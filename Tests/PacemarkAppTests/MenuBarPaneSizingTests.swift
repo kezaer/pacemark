@@ -79,13 +79,27 @@ struct MenuBarPaneSizingTests {
         }
     }
 
-    @Test func fivePaceSamplesAndTwoReadingStatesFitTheLegendCard() {
-        let legend = MenuBarMeterLegend(tuning: .defaults, date: Date()).frame(width: 488)
+    @Test(arguments: [448.0, 488.0, 536.0])
+    func twoPaceRowsAndTheReadingStatesFitTheLegendCard(width: Double) {
+        let legend = MenuBarMeterLegend(tuning: .defaults, date: Date())
         let host = NSHostingController(rootView: legend)
-        let size = host.sizeThatFits(in: CGSize(width: 488, height: 700))
-        #expect(size.width == 488)
-        #expect(size.height > 2 * PDS.Metrics.row)
+        let size = host.sizeThatFits(in: CGSize(width: width, height: 700))
+        #expect(size.width <= width)
+        #expect(size.height > 3 * PDS.Metrics.row)
         #expect(size.height < SettingsView.minimumWindowHeight - 2 * PDS.Space.xl)
+    }
+
+    @Test func miniatureTableRingKeepsThePreviewStrokeProportion() {
+        var tuning = MenuBarMeterTuning.defaults
+        tuning.ringLineWidth = 1
+        let meter = MenuBarMeter(summary: .neutral, fill: 0.64)
+        let renderer = MenuBarGaugeRenderer(palette: .init(isDarkMenuBar: false), tuning: tuning, heightLimit: 39)
+        let preview = renderer.uniformRingLayout(meters: [meter]).geometry
+        let table = MenuBarMeterGlyph(meter: meter, tuning: tuning, reservesMinimumLogoSize: false).ring
+
+        #expect(table.artworkWidth <= MenuBarMeterGlyph.defaultSize)
+        #expect(table.height <= MenuBarMeterGlyph.defaultSize)
+        #expect(abs(table.stroke / table.diameter - preview.stroke / preview.diameter) < 0.001)
     }
 
     @Test func numberAndLabelBandUseTheRenderedMeters() {

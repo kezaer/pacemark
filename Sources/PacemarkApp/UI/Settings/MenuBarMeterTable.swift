@@ -151,7 +151,8 @@ struct MenuBarMeterTable: View {
         let accountName = store.desktopAccountName(for: row.account.account)
         return HStack(spacing: PDS.Space.xs) {
             grip()
-            MenuBarMeterGlyph(meter: meter, tuning: tuning)
+            // Let the mark shrink inside this fixed slot so the pace arc keeps its proportional stroke.
+            MenuBarMeterGlyph(meter: meter, tuning: tuning, reservesMinimumLogoSize: false)
                 .frame(width: glyphWidth)
                 .opacity(row.isShown ? 1 : 0.55)
             HStack(spacing: LedgerMetrics.nameGap) {

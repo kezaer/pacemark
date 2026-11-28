@@ -63,15 +63,14 @@ struct MenuBarMeterGlyph: View {
     let tuning: MenuBarMeterTuning
     static let defaultSize: CGFloat = 21
     var size: CGFloat = Self.defaultSize
+    var reservesMinimumLogoSize = true
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         let renderer = MenuBarGaugeRenderer(palette: MenuBarPalette(isDarkMenuBar: scheme == .dark, increasedContrast: contrast == .increased), tuning: glyphTuning,
                                            heightLimit: 26)
-        let ring = MenuBarRingLayout(requestedDiameter: size - PDS.Space.xs, heightLimit: size,
-                                     ringWidth: tuning.ringLineWidth, showsTick: tuning.showPaceTick,
-                                     labelWidth: 0, labelHeight: 0, logoScale: tuning.markScale, hasVisibleLabels: false)
+        let ring = self.ring
         Canvas { canvas, _ in
             canvas.withCGContext { context in
                 context.translateBy(x: (size - ring.artworkWidth) / 2, y: (size + ring.height) / 2)
@@ -81,6 +80,13 @@ struct MenuBarMeterGlyph: View {
         }
         .frame(width: size, height: size)
             .accessibilityHidden(true)
+    }
+
+    var ring: MenuBarRingLayout {
+        MenuBarRingLayout(requestedDiameter: size - PDS.Space.xs, heightLimit: size,
+                          ringWidth: tuning.ringLineWidth, showsTick: tuning.showPaceTick,
+                          labelWidth: 0, labelHeight: 0, logoScale: tuning.markScale,
+                          hasVisibleLabels: false, reservesMinimumLogoSize: reservesMinimumLogoSize)
     }
 
     private var glyphTuning: MenuBarMeterTuning {
@@ -216,33 +222,68 @@ struct MenuBarMeterLegend: View {
         }
     }
 
+    private struct PaceSample {
+        let tier: MenuBarPace.Tier
+        let meaning: String
+        let used: Double
+
+        init(_ tier: MenuBarPace.Tier, _ meaning: String, used: Double) {
+            self.tier = tier
+            self.meaning = meaning
+            self.used = used
+        }
+    }
+
     private var paceStates: some View {
-        let samples: [(tier: MenuBarPace.Tier, meaning: String, used: Double)] = [
-            (.onPace, "Within 5 points of even use.", 0.50),
-            (.offPace(.fast), "5–15 points faster than even use.", 0.60),
-            (.offPace(.slow), "5–15 points slower than even use.", 0.40),
-            (.farOffPace(.fast), "Over 15 points faster than even use.", 0.75),
-            (.farOffPace(.slow), "Over 15 points slower than even use.", 0.25),
+        let rows: [[PaceSample?]] = [
+            [
+                PaceSample(.onPace, "Within 5 points of even use.", used: 0.50),
+                PaceSample(.offPace(.fast), "5–15 points faster than even use.", used: 0.60),
+                PaceSample(.offPace(.slow), "5–15 points slower than even use.", used: 0.36),
+            ],
+            [
+                PaceSample(.farOffPace(.fast), "Over 15 points faster than even use.", used: 0.75),
+                nil,
+                PaceSample(.farOffPace(.slow), "Over 15 points slower than even use.", used: 0.25),
+            ],
         ]
-        return Grid(horizontalSpacing: LedgerMetrics.rowGap, verticalSpacing: PDS.Space.xs) {
-            GridRow {
-                ForEach(samples.indices, id: \.self) { index in
-                    glyph(used: samples[index].used, live: true, size: 36)
-                        .padding(.vertical, PDS.Space.xs)
+        return Grid(horizontalSpacing: PDS.Space.l, verticalSpacing: PDS.Space.xs) {
+            ForEach(rows.indices, id: \.self) { row in
+                let samples = rows[row]
+                GridRow {
+                    ForEach(samples.indices, id: \.self) { column in
+                        if let sample = samples[column] {
+                            glyph(used: sample.used, live: true, size: 36)
+                                .padding(.top, row == 0 ? PDS.Space.xs : PDS.Space.s)
+                                .padding(.bottom, PDS.Space.xs)
+                                .frame(maxWidth: .infinity)
+                        } else {
+                            Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                        }
+                    }
                 }
-            }
-            GridRow(alignment: .firstTextBaseline) {
-                ForEach(samples.indices, id: \.self) { index in
-                    Text(samples[index].tier.label)
-                        .font(SettingsType.help.bold())
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
+                GridRow(alignment: .firstTextBaseline) {
+                    ForEach(samples.indices, id: \.self) { column in
+                        if let sample = samples[column] {
+                            Text(sample.tier.label)
+                                .font(SettingsType.help.bold())
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        } else {
+                            Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                        }
+                    }
                 }
-            }
-            GridRow(alignment: .firstTextBaseline) {
-                ForEach(samples.indices, id: \.self) { index in
-                    PDSHelpText(samples[index].meaning)
-                        .fixedSize(horizontal: false, vertical: true)
+                GridRow(alignment: .firstTextBaseline) {
+                    ForEach(samples.indices, id: \.self) { column in
+                        if let sample = samples[column] {
+                            PDSHelpText(sample.meaning)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } else {
+                            Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                        }
+                    }
                 }
             }
         }

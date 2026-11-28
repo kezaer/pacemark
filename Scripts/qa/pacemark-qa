@@ -26,7 +26,7 @@ def prepare():
     subprocess.run(['swift', 'build', '--package-path', PACKAGE], check=True, stdout=sys.stderr)
     source = ROOT / 'Pacemark.app'
     if not source.exists():
-        subprocess.run([ROOT / 'Scripts/pacemark.sh', 'build'], cwd=ROOT, check=True)
+        subprocess.run([ROOT / 'Scripts/build-app.sh', 'debug'], cwd=ROOT, check=True)
     with tempfile.TemporaryDirectory(dir=STATE) as directory:
         staged = Path(directory) / BUNDLE.name
         subprocess.run(['ditto', source, staged], check=True)

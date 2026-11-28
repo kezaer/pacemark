@@ -32,14 +32,18 @@ public struct MenuBarRingLayout: Sendable {
     private static let minimumInnerRadius = MenuBarGlyph.minimumRingLogoClearance
         / (1 - 1.2 * MenuBarGlyph.maximumNormalizedRingInkRadius)
 
-    public static func stroke(for diameter: Double, ringWidth: Double) -> Double {
-        min(ringWidth * diameter / baseDiameter, max(0.25, diameter / 2 - minimumInnerRadius))
+    public static func stroke(
+        for diameter: Double, ringWidth: Double, reservesMinimumLogoSize: Bool = true
+    ) -> Double {
+        let requiredRadius = reservesMinimumLogoSize ? minimumInnerRadius : MenuBarGlyph.minimumRingLogoClearance
+        return min(ringWidth * diameter / baseDiameter, max(0.25, diameter / 2 - requiredRadius))
     }
 
     public static func minimumHeight(
-        diameter: Double, labelHeight: Double, ringWidth: Double, showsTick: Bool, logoScale: Double
+        diameter: Double, labelHeight: Double, ringWidth: Double, showsTick: Bool, logoScale: Double,
+        reservesMinimumLogoSize: Bool = true
     ) -> Double {
-        let stroke = stroke(for: diameter, ringWidth: ringWidth)
+        let stroke = stroke(for: diameter, ringWidth: ringWidth, reservesMinimumLogoSize: reservesMinimumLogoSize)
         let scale = diameter / baseDiameter
         let tick = showsTick ? 0.75 * scale : 0
         let belowCenter = labelBandOffset(diameter: diameter, stroke: stroke, tick: tick, logoScale: logoScale)
@@ -56,7 +60,7 @@ public struct MenuBarRingLayout: Sendable {
     public init(
         requestedDiameter: Double, heightLimit: Double, ringWidth: Double, showsTick: Bool,
         labelWidth: Double, labelHeight: Double, logoScale: Double,
-        hasVisibleLabels: Bool = true
+        hasVisibleLabels: Bool = true, reservesMinimumLogoSize: Bool = true
     ) {
         let labelWidth = hasVisibleLabels ? labelWidth : 0
         let labelHeight = hasVisibleLabels ? labelHeight : 0
@@ -67,7 +71,8 @@ public struct MenuBarRingLayout: Sendable {
 
         var diameter = requested
         if hasVisibleLabels && Self.minimumHeight(diameter: diameter, labelHeight: labelHeight,
-                ringWidth: ringWidth, showsTick: showsTick, logoScale: logoScale) > heightLimit {
+                ringWidth: ringWidth, showsTick: showsTick, logoScale: logoScale,
+                reservesMinimumLogoSize: reservesMinimumLogoSize) > heightLimit {
             var lower = 0.0
             var upper = diameter
             while upper - lower > 0.001 {
@@ -83,7 +88,7 @@ public struct MenuBarRingLayout: Sendable {
         }
 
         let factor = diameter / Self.baseDiameter
-        let stroke = Self.stroke(for: diameter, ringWidth: ringWidth)
+        let stroke = Self.stroke(for: diameter, ringWidth: ringWidth, reservesMinimumLogoSize: reservesMinimumLogoSize)
         let tick = tickAtBase * factor
         let logo = (diameter - 2 * stroke) * logoScale
         let outerInset = hasVisibleLabels ? Self.labeledInset : Self.inset

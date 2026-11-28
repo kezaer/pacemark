@@ -214,9 +214,7 @@ final class PopoverTuningModel: ObservableObject {
         // judge "System glass" in the real menu-bar popover.
         let host = NSHostingController(rootView: PopoverView(store: store, onOpenSettings: {}, isPinnedTuningCopy: true, fitsMenuBarWindowHeight: true)
             .environment(\.loadingDate, fixtureDate)
-            // A named high-contrast NSAppearance does not update SwiftUI's environment.
-            // Set the same key in the isolated QA panel without changing system preferences.
-            .transformEnvironment(\._colorSchemeContrast) { if qaIncreasedContrast { $0 = .increased } }
+            .qaIncreasedContrast(qaIncreasedContrast)
             .defaultAppStorage(AppComposition.launchDefaults))
         host.safeAreaRegions = []
         host.sizingOptions = [.preferredContentSize]
@@ -236,6 +234,17 @@ final class PopoverTuningModel: ObservableObject {
         return panel
     }
 
+}
+
+extension View {
+    /// The isolated QA panel uses SwiftUI contrast in addition to its AppKit appearance.
+    func qaIncreasedContrast(_ enabled: Bool) -> some View {
+        #if DEBUG
+        self.transformEnvironment(\._colorSchemeContrast) { if enabled { $0 = .increased } }
+        #else
+        self
+        #endif
+    }
 }
 
 /// PC2: how the popover draws its surface — Pacemark's own r22 glass shell, or the glass the

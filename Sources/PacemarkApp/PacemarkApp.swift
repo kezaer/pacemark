@@ -1779,6 +1779,12 @@ private enum QALaunch {
         controller.configure(store: store)
         let dark = argument("--appearance") == "dark"
         let increasedContrast = CommandLine.arguments.contains("--qa-increase-contrast")
+        #if !DEBUG
+        if increasedContrast {
+            FileHandle.standardError.write(Data("Increase Contrast QA requires a debug app bundle.\n".utf8))
+            exit(64)
+        }
+        #endif
         let appearanceName: NSAppearance.Name = switch (dark, increasedContrast) {
         case (true, true): .accessibilityHighContrastDarkAqua
         case (false, true): .accessibilityHighContrastAqua
@@ -1798,7 +1804,7 @@ private enum QALaunch {
             // The virtual display has no system status bar. Model its button inset around the production label.
             let view = MenuBarStatusLabel(store: store, appearanceOverride: dark)
                 .defaultAppStorage(AppComposition.launchDefaults)
-                .transformEnvironment(\._colorSchemeContrast) { if increasedContrast { $0 = .increased } }
+                .qaIncreasedContrast(increasedContrast)
                 .padding(.horizontal, MenuBarGaugeRenderer.meterGap / 2)
                 .background {
                     if DemoFixture.scenarioRequest() != .multiAccount(.paceStates) {

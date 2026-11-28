@@ -17,7 +17,7 @@ The popover and menu bar label live in [the Mac UI directory](../../Sources/Pace
 From the checkout, run the light and dark fixture pass into a fresh directory.
 
 ```bash
-./Scripts/pacemark.sh build
+./Scripts/build-app.sh debug
 Scripts/qa/ui-pass.sh .build/qa-run-1
 ```
 
@@ -25,7 +25,8 @@ For the five pace states and their Settings previews, run
 `Scripts/qa/ui-pass.sh .build/qa-pace-states --pace-states`. The menu bar capture uses the
 production status artwork in an inactive fixture panel because the virtual display has no system
 menu bar. The pace pass also captures both Increase Contrast appearances and a limit-reached
-sentence beside a critical pace meter. Headless checks use `--render-popover <dir> --render-scenario pace-states` and
+sentence beside a critical pace meter. Increase Contrast uses a fixture override available in
+debug builds. Headless checks use `--render-popover <dir> --render-scenario pace-states` and
 `--render-menubar <dir> --render-scenario pace-states`.
 
 Open the resulting `index.html` to inspect the captured windows. To drive a single fixture, use the checkout's controller.
