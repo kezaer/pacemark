@@ -11,7 +11,7 @@ import Foundation
 /// strings u32 · { length u16 · utf8 }
 /// series u32 · { owner u32 · window u32 · deadline i64 (min = none) · duration i64 ·
 ///   firstObserved i64 · start u8 · behavior u8 · precision u8 · quantum u8 · flags u8 ·
-///   maxGap u32 · base i64 ·
+///   maxGap u32 · binAnchor i64 (min = none) · base i64 ·
 ///   tail u16 · { first u32 · span u32 · tenths u16 · polls u8 · flags u8 } ·
 ///   bins u8 · { max u16 · min u16 · polls u16 · flags u8 } ·
 ///   previous u8 · [ deadline i64 · duration i64 · firstObserved i64 · lastObserved i64 ·
@@ -24,7 +24,7 @@ public enum UsageHistoryCodec {
     private static let noDate = Int64.min
 
     static let headerBytes = 4 + 2 + 2 + 8 + 8 + 4 + 4
-    static let seriesHeaderBytes = 4 + 4 + 8 + 8 + 8 + 5 + 4 + 8
+    static let seriesHeaderBytes = 4 + 4 + 8 + 8 + 8 + 5 + 4 + 8 + 8
     static let plateauBytes = 12
     static let binBytes = 7
     static let previousHeaderBytes = 8 + 8 + 8 + 8 + 2 + 4 + 4 + 1
@@ -102,6 +102,7 @@ public enum UsageHistoryCodec {
             writer.u8(cycle.quantumTenths)
             writer.u8((cycle.nonMonotone ? 1 : 0) | (cycle.sawExhaustion ? 2 : 0))
             writer.u32(cycle.maxGapSeconds)
+            writer.i64(cycle.binAnchor ?? noDate)
             let base = series.tail.first?.firstSeen ?? 0
             // Offsets are u32 seconds from the first plateau; a tail spans one cycle at most,
             // so this only drops plateaus a clock jump would have put out of range.
@@ -198,6 +199,7 @@ public enum UsageHistoryCodec {
         let startRaw = reader.u8(), behaviorRaw = reader.u8(), precisionRaw = reader.u8()
         let quantum = reader.u8(), cycleFlags = reader.u8()
         let maxGap = reader.u32()
+        let binAnchor = reader.i64()
         let base = reader.i64()
         let tailCount = Int(reader.u16())
         guard ownerIndex < strings.count, windowIndex < strings.count,
@@ -209,6 +211,7 @@ public enum UsageHistoryCodec {
               HistoryLimits.validDurations.contains(duration),
               HistoryLimits.validTimes.contains(firstObserved),
               HistoryLimits.validTimes.contains(base),
+              binAnchor == noDate || HistoryLimits.validTimes.contains(binAnchor),
               tailCount <= HistoryLimits.tailCapacity,
               reader.has(tailCount * plateauBytes + 1)
         else { return nil }
@@ -273,7 +276,8 @@ public enum UsageHistoryCodec {
             cycle: HistoryCycle(
                 deadline: deadline == noDate ? nil : deadline, duration: duration, firstObserved: firstObserved,
                 start: start, behavior: behavior, precision: precision, quantumTenths: quantum,
-                nonMonotone: cycleFlags & 1 != 0, sawExhaustion: cycleFlags & 2 != 0, maxGapSeconds: maxGap
+                nonMonotone: cycleFlags & 1 != 0, sawExhaustion: cycleFlags & 2 != 0, maxGapSeconds: maxGap,
+                binAnchor: binAnchor == noDate ? nil : binAnchor
             ),
             tail: tail,
             bins: bins,

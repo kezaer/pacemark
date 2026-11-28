@@ -194,7 +194,7 @@ public struct HistoryCycle: Sendable, Equatable {
     public init(
         deadline: Int64?, duration: Int64, firstObserved: Int64, start: HistoryCycleStart,
         behavior: WindowBehavior, precision: ResetPrecision, quantumTenths: UInt8 = 10,
-        nonMonotone: Bool = false, sawExhaustion: Bool = false, maxGapSeconds: UInt32 = 0
+        nonMonotone: Bool = false, sawExhaustion: Bool = false, maxGapSeconds: UInt32 = 0, binAnchor: Int64? = nil
     ) {
         self.deadline = deadline
         self.duration = duration
@@ -206,13 +206,35 @@ public struct HistoryCycle: Sendable, Equatable {
         self.nonMonotone = nonMonotone
         self.sawExhaustion = sawExhaustion
         self.maxGapSeconds = maxGapSeconds
+        self.binAnchor = binAnchor
     }
+
+    /// R5 (fix round 3): where the current bins were laid out, fixed when the first bin is
+    /// written, so a same-cycle deadline correction never moves evidence already in bins.
+    /// Nil while there are no bins.
+    public var binAnchor: Int64?
 
     /// Where the cycle's coverage is anchored: deadline − D when known, else first reading.
     var anchor: Int64 {
         guard let deadline, behavior == .scheduled else { return firstObserved }
         return deadline - duration
     }
+
+    /// R6 (fix round 3): fraction `index` of 48 starts at anchor + D × index / 48, so the last
+    /// fraction ends exactly at the end of the window. Shared by bin lookup, span queries and
+    /// summaries.
+    static func fractionStart(_ index: Int, anchor: Int64, duration: Int64) -> Int64 {
+        anchor + duration * Int64(index) / Int64(HistoryLimits.binCount)
+    }
+
+    /// The fraction holding `time`, or nil outside [anchor, anchor + D).
+    static func fractionIndex(of time: Int64, anchor: Int64, duration: Int64) -> Int? {
+        guard duration > 0, !(time < anchor), time - anchor < duration else { return nil }
+        return Int((time - anchor) * Int64(HistoryLimits.binCount) / duration)
+    }
+
+    /// The bins' own geometry: their fixed anchor, or the cycle's for bins not yet written.
+    var binGeometryAnchor: Int64 { binAnchor ?? anchor }
 }
 
 /// The previous cycle, kept as 48 checkpoints at equal fractions of it (§1) plus the evidence
@@ -286,9 +308,10 @@ public struct HistorySeries: Sendable, Equatable {
 
     /// Bin `index`'s span of the current cycle, whole Unix seconds.
     public func binSpan(_ index: Int) -> ClosedRange<Int64> {
-        let width = max(1, cycle.duration / Int64(HistoryLimits.binCount))
-        let start = cycle.anchor + Int64(index) * width
-        return start...(start + width - 1)
+        let anchor = cycle.binGeometryAnchor
+        let start = HistoryCycle.fractionStart(index, anchor: anchor, duration: cycle.duration)
+        let end = HistoryCycle.fractionStart(index + 1, anchor: anchor, duration: cycle.duration)
+        return start...max(start, end - 1)
     }
 
     /// Live polls inside [from, to] (whole Unix seconds), counted per sub-span: a plateau or
