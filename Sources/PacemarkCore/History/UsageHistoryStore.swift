@@ -73,6 +73,9 @@ public final class UsageHistoryStore: UsageHistoryReading {
     /// M9: the erase already queued on the writer, so a second flush does not queue the same
     /// generation's erase again behind a newer snapshot write.
     private var queuedErase: UInt64?
+    /// R1 (fix round 3): the newest generation an erase or a write actually put on disk. A
+    /// Forget superseded by a newer one reports success only if this covers it.
+    private var durableGeneration: UInt64
     /// False for a store that exists only so Settings can offer Forget History (QA fixtures);
     /// it never records.
     public let acceptsRecordings: Bool
@@ -119,6 +122,7 @@ public final class UsageHistoryStore: UsageHistoryReading {
         isBlocked = blocked
         self.acceptsRecordings = acceptsRecordings
         writer = UsageHistoryWriter(persistence: persistence, barrier: loaded.generation)
+        durableGeneration = blocked ? 0 : loaded.generation
         self.maxDirtyAge = .seconds(maxDirtyAge)
         self.now = now
         self.sleep = sleep
@@ -212,7 +216,11 @@ public final class UsageHistoryStore: UsageHistoryReading {
         flushTask?.cancel()
         flushTask = nil
         pendingErase = generation
-        return await enqueueErase(generation)
+        if let result = await enqueueEraseInBackground(generation).value { return result }
+        // R1 (fix round 3): superseded before it ran (a newer Forget, or a write since). Only a
+        // covering erase or write that actually reached the disk makes this call a success.
+        await waitForPendingWrites()
+        return !(durableGeneration < generation)
     }
 
     // MARK: Writing
@@ -247,6 +255,7 @@ public final class UsageHistoryStore: UsageHistoryReading {
 
     private func didWrite(_ generation: UInt64, succeeded: Bool) {
         guard succeeded else { return markDirty() }
+        durableGeneration = max(durableGeneration, generation)
         // A durable write of a state at or after the erase's generation erases as well.
         if let pendingErase, !(generation < pendingErase) { self.pendingErase = nil }
     }
@@ -258,24 +267,22 @@ public final class UsageHistoryStore: UsageHistoryReading {
 
     private func didErase(_ generation: UInt64, succeeded: Bool) {
         if succeeded {
+            durableGeneration = max(durableGeneration, generation)
             if pendingErase == generation { pendingErase = nil }
         } else {
             markDirty()
         }
     }
 
-    private func enqueueErase(_ generation: UInt64) async -> Bool {
-        await enqueueEraseInBackground(generation).value
-    }
-
-    private func enqueueEraseInBackground(_ generation: UInt64) -> Task<Bool, Never> {
+    /// The erase's own result, or nil when it was skipped because something newer settled it.
+    private func enqueueEraseInBackground(_ generation: UInt64) -> Task<Bool?, Never> {
         let previous = writeChain
         let writer = self.writer
         queuedErase = generation
-        let task = Task { [weak self] () -> Bool in
+        let task = Task { [weak self] () -> Bool? in
             await previous?.value
             // M9: rechecked when it runs; a durable write since (or a newer Forget) settled it.
-            guard await self?.eraseIsStillPending(generation) ?? false else { return true }
+            guard await self?.eraseIsStillPending(generation) ?? false else { return nil }
             let erased = await writer.erase(generation: generation)
             await self?.didErase(generation, succeeded: erased)
             return erased
