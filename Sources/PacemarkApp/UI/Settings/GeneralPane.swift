@@ -21,9 +21,7 @@ struct GeneralSettingsPane: View {
         let slower = PollCadencePresentation.effectiveIntervals(
             for: store.providerOrder, cadences: store.pollCadences
         )
-        let subtitle = softwareUpdates.canCheckForUpdates ? "Refresh, startup and software updates."
-            : "How often Pacemark reads, and when it starts."
-        SettingsPaneScaffold(SettingsPane.general.label, subtitle: subtitle) {
+        SettingsPaneScaffold(SettingsPane.general.label, subtitle: "Pace limits, how often Pacemark reads, and when it starts.") {
             MenuBarMeterLegend(
                 tuning: controls.tuning, date: pinnedDate ?? Date(), tolerance: store.paceTolerance
             )

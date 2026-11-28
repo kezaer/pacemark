@@ -37,6 +37,25 @@ struct PreferencesTests {
         #expect(prefs.renewalDate(for: .claude) == nil)
     }
 
+    @Test func malformedStoredPaceLimitsFallBackIndependently() throws {
+        let suite = "org.pacemark.tests.pace-tolerance.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = Preferences(defaults: defaults)
+
+        defaults.set(true, forKey: "paceGreenLimit")
+        defaults.set(false, forKey: "paceYellowLimit")
+        #expect(preferences.paceTolerance == .default)
+
+        defaults.set(8, forKey: "paceGreenLimit")
+        defaults.set(26.5, forKey: "paceYellowLimit")
+        #expect(preferences.paceTolerance == PaceTolerance(greenLimit: 8, yellowLimit: 20))
+
+        defaults.set("3", forKey: "paceGreenLimit")
+        defaults.set(25, forKey: "paceYellowLimit")
+        #expect(preferences.paceTolerance == PaceTolerance(greenLimit: 10, yellowLimit: 25))
+    }
+
     @Test func intervalPersistsAndDefaults() {
         let prefs = Preferences(defaults: freshDefaults())
         #expect(prefs.pollIntervalMinutes == Preferences.defaultIntervalMinutes) // unset default

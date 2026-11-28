@@ -1,3 +1,4 @@
+import CoreFoundation
 import Foundation
 
 public enum AntigravitySourcePreference: String, Sendable, CaseIterable, Identifiable, Codable {
@@ -193,9 +194,18 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
 
     public var paceTolerance: PaceTolerance {
         get {
-            PaceTolerance(
-                greenLimit: defaults.object(forKey: Key.paceGreenLimit) as? Int ?? PaceTolerance.default.greenLimit,
-                yellowLimit: defaults.object(forKey: Key.paceYellowLimit) as? Int ?? PaceTolerance.default.yellowLimit
+            func limit(forKey key: String, fallback: Int) -> Int {
+                // NSNumber's Swift bridge also accepts CFBoolean and whole-valued floating-point numbers.
+                guard let number = defaults.object(forKey: key) as? NSNumber,
+                      CFGetTypeID(number) == CFNumberGetTypeID() else { return fallback }
+                switch String(cString: number.objCType) {
+                case "f", "d": return fallback
+                default: return number as? Int ?? fallback
+                }
+            }
+            return PaceTolerance(
+                greenLimit: limit(forKey: Key.paceGreenLimit, fallback: PaceTolerance.default.greenLimit),
+                yellowLimit: limit(forKey: Key.paceYellowLimit, fallback: PaceTolerance.default.yellowLimit)
             )
         }
         nonmutating set {
