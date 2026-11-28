@@ -46,12 +46,13 @@ extension UsageHistoryState {
         var fellInCycle = false
         switch transition {
         case .same(let adopted):
+            let binWidthChanged = duration != series.cycle.duration
             series.cycle.deadline = adopted
             series.cycle.duration = duration
             series.cycle.behavior = observation.behavior
             // P3 and F4 (fix rounds 2 and 4): a deadline adopted or corrected, or a new window
             // length, that moves the bins' geometry clears them. They are never remapped.
-            if !series.bins.isEmpty, series.cycle.binAnchor != series.cycle.anchor {
+            if !series.bins.isEmpty, binWidthChanged || series.cycle.binAnchor != series.cycle.anchor {
                 series.bins = []
                 series.cycle.binAnchor = nil
             }

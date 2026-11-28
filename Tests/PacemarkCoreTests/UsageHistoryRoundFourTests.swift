@@ -307,6 +307,25 @@ struct UsageHistoryRoundFourTests {
         #expect(try #require(f.series(state).previous).checkpoints[0] == HistoryLimits.unobservedTenths)
     }
 
+    /// F4: a new window length clears the bins even when deadline − duration stays put, since
+    /// their width changes. Passes on 47d33ac too (it cleared on a length change).
+    @Test func aNewWindowLengthClearsTheBinsAtTheSameAnchor() {
+        var state = UsageHistoryState()
+        for index in 0...96 {
+            state.record(f.observation(at: Double(index) * 5, used: Double(index) / 10, deadline: 18_000, duration: 18_000),
+                         owner: f.owner)
+        }
+        #expect(f.series(state).bins.contains { $0.isObserved })
+        let anchor = f.series(state).cycle.binAnchor
+        // 18,060 s window ending 60 s later: the same anchor, a different bin width.
+        state.record(f.observation(at: 97 * 5, used: 9.7, deadline: 18_060, duration: 18_060), owner: f.owner)
+        let series = f.series(state)
+        #expect(series.cycle.binAnchor == anchor)
+        #expect(series.bins.filter(\.isObserved).count == 1)
+        #expect(series.totalLivePolls == 97)
+        expectRoundTrips(state)
+    }
+
     /// F4: a summary uses a bin only when the bin lies wholly inside the checkpoint's fraction.
     @Test func aSummaryNeverUsesABinStraddlingItsFraction() {
         let anchor: Int64 = 1_000_000
