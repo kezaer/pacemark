@@ -209,11 +209,12 @@ final class PopoverTuningModel: ObservableObject {
     static func startAgent() {}
     func showPinnedPopover(store: UsageStore) {}
     #endif
-    static func pinnedPanel(store: UsageStore, fixtureDate: Date? = nil) -> NSPanel {
+    static func pinnedPanel(store: UsageStore, fixtureDate: Date? = nil, qaIncreasedContrast: Bool = false) -> NSPanel {
         // The pinned copy has no MenuBarExtra host, so it always draws the Pacemark shell;
         // judge "System glass" in the real menu-bar popover.
         let host = NSHostingController(rootView: PopoverView(store: store, onOpenSettings: {}, isPinnedTuningCopy: true, fitsMenuBarWindowHeight: true)
             .environment(\.loadingDate, fixtureDate)
+            .qaIncreasedContrast(qaIncreasedContrast)
             .defaultAppStorage(AppComposition.launchDefaults))
         host.safeAreaRegions = []
         host.sizingOptions = [.preferredContentSize]
@@ -233,6 +234,17 @@ final class PopoverTuningModel: ObservableObject {
         return panel
     }
 
+}
+
+extension View {
+    /// The isolated QA panel uses SwiftUI contrast in addition to its AppKit appearance.
+    func qaIncreasedContrast(_ enabled: Bool) -> some View {
+        #if DEBUG
+        self.transformEnvironment(\._colorSchemeContrast) { if enabled { $0 = .increased } }
+        #else
+        self
+        #endif
+    }
 }
 
 /// PC2: how the popover draws its surface — Pacemark's own r22 glass shell, or the glass the

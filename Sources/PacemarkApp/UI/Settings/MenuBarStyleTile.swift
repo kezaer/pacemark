@@ -63,14 +63,14 @@ struct MenuBarMeterGlyph: View {
     let tuning: MenuBarMeterTuning
     static let defaultSize: CGFloat = 21
     var size: CGFloat = Self.defaultSize
+    var reservesMinimumLogoSize = true
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        let renderer = MenuBarGaugeRenderer(palette: MenuBarPalette(isDarkMenuBar: scheme == .dark), tuning: glyphTuning,
+        let renderer = MenuBarGaugeRenderer(palette: MenuBarPalette(isDarkMenuBar: scheme == .dark, increasedContrast: contrast == .increased), tuning: glyphTuning,
                                            heightLimit: 26)
-        let ring = MenuBarRingLayout(requestedDiameter: size - PDS.Space.xs, heightLimit: size,
-                                     ringWidth: tuning.ringLineWidth, showsTick: tuning.showPaceTick,
-                                     labelWidth: 0, labelHeight: 0, logoScale: tuning.markScale, hasVisibleLabels: false)
+        let ring = self.ring
         Canvas { canvas, _ in
             canvas.withCGContext { context in
                 context.translateBy(x: (size - ring.artworkWidth) / 2, y: (size + ring.height) / 2)
@@ -80,6 +80,13 @@ struct MenuBarMeterGlyph: View {
         }
         .frame(width: size, height: size)
             .accessibilityHidden(true)
+    }
+
+    var ring: MenuBarRingLayout {
+        MenuBarRingLayout(requestedDiameter: size - PDS.Space.xs, heightLimit: size,
+                          ringWidth: tuning.ringLineWidth, showsTick: tuning.showPaceTick,
+                          labelWidth: 0, labelHeight: 0, logoScale: tuning.markScale,
+                          hasVisibleLabels: false, reservesMinimumLogoSize: reservesMinimumLogoSize)
     }
 
     private var glyphTuning: MenuBarMeterTuning {
@@ -140,6 +147,7 @@ struct MenuBarMeterLegend: View {
     let date: Date
 
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
     private let legend = [
         "Arc: how much quota is left, colored by your pace.",
         "Tick: where you’d be if you used it evenly until the reset.",
@@ -156,9 +164,9 @@ struct MenuBarMeterLegend: View {
         var style = tuning
         style.showNumber = false
         style.showPaceTick = true
-        let renderer = MenuBarGaugeRenderer(palette: .init(isDarkMenuBar: scheme == .dark), tuning: style)
-        let pace = MenuBarPace(usedFraction: 0.25, duration: 100, reset: date.addingTimeInterval(55), now: date)
-        let meter = MenuBarMeter(summary: .init(text: "75%", providerID: .claude, detail: nil, isNeutral: false),
+        let renderer = MenuBarGaugeRenderer(palette: .init(isDarkMenuBar: scheme == .dark, increasedContrast: contrast == .increased), tuning: style)
+        let pace = MenuBarPace(usedFraction: 0.45, duration: 100, reset: date.addingTimeInterval(55), now: date)
+        let meter = MenuBarMeter(summary: .init(text: "55%", providerID: .claude, detail: nil, isNeutral: false),
                                  fill: pace?.remaining, isLiveReading: true, pace: pace)
         let layout = MeterLegendLayout(renderer: renderer, meter: meter)
         return ZStack(alignment: .topLeading) {
@@ -203,26 +211,60 @@ struct MenuBarMeterLegend: View {
                     }
                 }
             }
-            HStack(alignment: .top, spacing: LedgerMetrics.rowGap) {
-                sample("On pace", "Lasts until the reset at this rate.", used: 0.25)
-                sample("Ahead of pace", "Runs out before the reset.", used: 0.59)
-                sample("Way ahead", "Runs out well before the reset.", used: 0.80)
-                sample("Last reading", "Prior reading.", used: 0.35, live: false)
-                sample("Waiting", "No reading yet.", used: nil, live: false)
-            }
-            .padding(.bottom, PDS.Space.xs)
+            paceSamples
+            readingStates
         }
     }
 
-    private func sample(_ label: String, _ meaning: String, used: Double?, live: Bool = true) -> some View {
+    private struct Sample {
+        let label: String
+        let meaning: String
+        let used: Double?
+        var live = true
+    }
+
+    private var paceSamples: some View {
+        HStack(spacing: PDS.Space.l) {
+            sample(Sample(label: MenuBarPace.Tier.onPace.label, meaning: "Within 5 points of even use.", used: 0.50))
+                .frame(maxWidth: .infinity)
+            VStack(spacing: PDS.Space.m) {
+                sample(Sample(label: MenuBarPace.Tier.offPace(.fast).label, meaning: "5–15 points faster than even use.", used: 0.60),
+                       reservesDescriptionSpace: true)
+                sample(Sample(label: MenuBarPace.Tier.farOffPace(.fast).label, meaning: "Over 15 points faster than even use.", used: 0.75),
+                       reservesDescriptionSpace: true)
+            }
+            .frame(maxWidth: .infinity)
+            VStack(spacing: PDS.Space.m) {
+                sample(Sample(label: MenuBarPace.Tier.offPace(.slow).label, meaning: "5–15 points slower than even use.", used: 0.36),
+                       reservesDescriptionSpace: true)
+                sample(Sample(label: MenuBarPace.Tier.farOffPace(.slow).label, meaning: "Over 15 points slower than even use.", used: 0.25),
+                       reservesDescriptionSpace: true)
+            }
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    private var readingStates: some View {
+        HStack(alignment: .top, spacing: PDS.Space.l) {
+            sample(Sample(label: "Last reading", meaning: "Prior reading.", used: 0.35, live: false))
+                .frame(maxWidth: .infinity)
+            sample(Sample(label: "Waiting", meaning: "No reading yet.", used: nil, live: false))
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    private func sample(_ sample: Sample, reservesDescriptionSpace: Bool = false) -> some View {
         VStack(spacing: PDS.Space.xs) {
-            glyph(used: used, live: live, size: 36)
+            glyph(used: sample.used, live: sample.live, size: 36)
                 .padding(.vertical, PDS.Space.xs)
-            Text(label).font(SettingsType.help.bold()).fixedSize(horizontal: false, vertical: true)
-            PDSHelpText(meaning).lineLimit(2)
+            Text(sample.label)
+                .font(SettingsType.help.bold())
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+            PDSHelpText(sample.meaning)
+                .lineLimit(2, reservesSpace: reservesDescriptionSpace)
         }
         .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity)
     }
 
     private func glyph(used: Double?, live: Bool, size: CGFloat) -> some View {
