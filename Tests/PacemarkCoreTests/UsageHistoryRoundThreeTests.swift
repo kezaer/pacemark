@@ -167,3 +167,42 @@ struct UsageHistoryRoundThreeTests {
         #expect(state == nil)
     }
 }
+
+/// R8 (fix round 3): the bulk-copy decoder relies on these exact layouts.
+struct UsageHistoryCodecLayoutTests {
+    @Test func plateauRecordsMatchTheWireLayout() {
+        #expect(MemoryLayout<PlateauRecord>.size == UsageHistoryCodec.plateauBytes)
+        #expect(MemoryLayout<PlateauRecord>.stride == UsageHistoryCodec.plateauBytes)
+        #expect(PlateauRecord.wireOffsets.count == 5)
+        for (path, offset) in PlateauRecord.wireOffsets {
+            #expect(MemoryLayout<PlateauRecord>.offset(of: path) == offset, "\(path)")
+        }
+    }
+
+    @Test func binRecordsMatchTheWireLayout() {
+        #expect(MemoryLayout<BinRecord>.size == UsageHistoryCodec.binBytes)
+        #expect(MemoryLayout<BinRecord>.stride == UsageHistoryCodec.binBytes)
+        #expect(BinRecord.wireOffsets.count == 7)
+        for (path, offset) in BinRecord.wireOffsets {
+            #expect(MemoryLayout<BinRecord>.offset(of: path) == offset, "\(path)")
+        }
+        #expect(MemoryLayout<UInt16>.stride == 2)
+    }
+
+    /// The runtime check refuses any record type whose stride is not the wire's.
+    @Test func aStrideOtherThanTheWiresIsRefused() {
+        let bytes = Data(repeating: 1, count: 24)
+        bytes.withUnsafeBytes { buffer in
+            var reader = ByteReader(buffer: buffer)
+            #expect(reader.records(UInt32.self, count: 2, wireStride: 3) == nil)
+            #expect(reader.records(PlateauRecord.self, count: 1, wireStride: 11) == nil)
+            #expect(reader.records(UInt32.self, count: 2, wireStride: 4) == [0x0101_0101, 0x0101_0101])
+        }
+    }
+
+    /// A worst-case round trip through the bulk-copy path, values included.
+    @Test func theBulkCopyRoundTripsEveryField() {
+        let state = UsageHistoryStoreTests.worstCase()
+        #expect(UsageHistoryCodec.decode(UsageHistoryCodec.encode(state)) == .state(state))
+    }
+}

@@ -218,7 +218,7 @@ public enum UsageHistoryCodec {
         // M8 (fix round 2): the whole tail block is copied in one go into records with the
         // file's own 12-byte layout (Apple platforms are little-endian, as the file is), so a
         // debug build does not pay six generic loads per plateau.
-        let records = reader.records(PlateauRecord.self, count: tailCount)
+        guard let records = reader.records(PlateauRecord.self, count: tailCount, wireStride: plateauBytes) else { return nil }
         var tail: [HistoryPlateau] = []
         tail.reserveCapacity(tailCount)
         var previousEnd = Int64.min
@@ -236,7 +236,8 @@ public enum UsageHistoryCodec {
         }
         let binCount = Int(reader.u8())
         guard binCount == 0 || binCount == HistoryLimits.binCount, reader.has(binCount * binBytes + 1) else { return nil }
-        let bins = reader.records(BinRecord.self, count: binCount).map {
+        guard let binRecords = reader.records(BinRecord.self, count: binCount, wireStride: binBytes) else { return nil }
+        let bins = binRecords.map {
             HistoryBin(maxTenths: UInt16($0.max0) | UInt16($0.max1) << 8, minTenths: UInt16($0.min0) | UInt16($0.min1) << 8,
                        livePolls: UInt16($0.polls0) | UInt16($0.polls1) << 8, afterGap: $0.flags & 1 != 0)
         }
@@ -259,7 +260,7 @@ public enum UsageHistoryCodec {
                   checkpointCount <= HistoryLimits.checkpointCount,
                   reader.has(checkpointCount * 2)
             else { return nil }
-            let checkpoints = reader.records(UInt16.self, count: checkpointCount)
+            guard let checkpoints = reader.records(UInt16.self, count: checkpointCount, wireStride: 2) else { return nil }
             previous = HistoryCycleSummary(
                 deadline: previousDeadline == noDate ? nil : previousDeadline,
                 duration: previousDuration, start: previousStart, endedBy: endedBy,
@@ -287,8 +288,14 @@ public enum UsageHistoryCodec {
 }
 
 /// One encoded plateau, in the file's layout: first u32 · span u32 · tenths u16 · polls u8 ·
-/// flags u8 (12 bytes, no padding).
-private struct PlateauRecord {
+/// flags u8 (12 bytes, no padding). R8: `UsageHistoryCodecLayoutTests` asserts its size,
+/// stride and every field offset against `wireOffsets`, and `records` refuses a stride that
+/// differs from the wire's.
+struct PlateauRecord {
+    static var wireOffsets: [PartialKeyPath<PlateauRecord>: Int] {
+        [\.first: 0, \.span: 4, \.tenths: 8, \.polls: 10, \.flags: 11]
+    }
+
     var first: UInt32
     var span: UInt32
     var tenths: UInt16
@@ -297,7 +304,11 @@ private struct PlateauRecord {
 }
 
 /// One encoded bin, byte by byte (7 bytes: max u16 · min u16 · polls u16 · flags u8, LE).
-private struct BinRecord {
+struct BinRecord {
+    static var wireOffsets: [PartialKeyPath<BinRecord>: Int] { [
+        \.max0: 0, \.max1: 1, \.min0: 2, \.min1: 3, \.polls0: 4, \.polls1: 5, \.flags: 6,
+    ] }
+
     var max0: UInt8, max1: UInt8, min0: UInt8, min1: UInt8, polls0: UInt8, polls1: UInt8, flags: UInt8
 }
 
@@ -320,7 +331,7 @@ private struct ByteWriter {
 
 /// Callers check `has(_:)` for a whole fixed-width block, then read it without per-field
 /// checks (M8: the worst case decodes inside 50 ms even in a debug build).
-private struct ByteReader {
+struct ByteReader {
     let buffer: UnsafeRawBufferPointer
     var offset = 0
 
@@ -340,8 +351,10 @@ private struct ByteReader {
 
     /// Copies `count` fixed-width records straight out of the buffer (bounds already checked
     /// by `has(_:)`). Only for types whose memory layout is the file's little-endian layout.
-    mutating func records<T>(_ type: T.Type, count: Int) -> [T] {
-        precondition(MemoryLayout<T>.size == MemoryLayout<T>.stride)
+    /// R8 (fix round 3): only when `T`'s size and stride equal the wire record's exactly;
+    /// otherwise nil, and the decode is refused rather than misread.
+    mutating func records<T>(_ type: T.Type, count: Int, wireStride: Int) -> [T]? {
+        guard MemoryLayout<T>.size == wireStride, MemoryLayout<T>.stride == wireStride else { return nil }
         let bytes = count * MemoryLayout<T>.stride
         defer { offset += bytes }
         return [T](unsafeUninitializedCapacity: count) { destination, initialized in
