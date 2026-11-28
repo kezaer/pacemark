@@ -42,8 +42,9 @@ Add a token when an existing role cannot express a need shared by multiple views
    Brand values are OKLCH stops, and contrast is asserted in `BrandColorValuesTests`.
 4. **One meaning per colour.** The Ledger and menu bar compare displayed remaining quota
    with the pace tick for live windows with a known future reset and duration. Either
-   direction uses green within 5 percentage points, yellow up to 15 points, and red beyond
-   15 points. Without pace evidence, green means above 50% left, yellow means above 15%
+   direction uses green within 10 percentage points, yellow up to 20 points, and red beyond
+   20 points by default. Settings › General lets users adjust both inclusive limits.
+   Without pace evidence, green means above 50% left, yellow means above 15%
    through 50%, and red means 15% or less. Both dark critical fills have accepted contrast
    exceptions on the neutral track and Ledger card. The numeral has its own contrast-checked ink.
    Account and lifecycle states use neutral ink. Provider refusals, limit-reached sentences

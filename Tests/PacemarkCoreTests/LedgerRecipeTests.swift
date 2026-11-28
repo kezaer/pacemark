@@ -176,15 +176,18 @@ struct LedgerRecipeTests {
         let week = window(.weekly, used: 15, resetsIn: 250_000)
         let candidates = PopoverSummaryRecipe.Candidate.readings(
             key: claude, title: "Main", row: row([session, week]))
-        let summary = PopoverSummaryRecipe(slots: [.nextReset, .tightest], candidates: candidates, spend: [], now: now)
+        let summary = PopoverSummaryRecipe(slots: [.nextReset, .tightest], candidates: candidates, spend: [], now: now,
+                                           paceTolerance: PaceTolerance(greenLimit: 3, yellowLimit: 8))
         #expect(summary.tiles.count == 2)
-        guard case .nextReset(let next) = summary.tiles[0], case .tightest(let tightest) = summary.tiles[1] else {
+        guard case .nextReset(let next) = summary.tiles.first, case .tightest(let tightest) = summary.tiles.last else {
             Issue.record("Expected both summary tiles")
             return
         }
         #expect(tightest.candidate.window == session)
         #expect(next.candidate.key == claude)
         #expect(next.candidate.window == session)
+        #expect(next.pace.tier == .farOffPace(.fast))
+        #expect(tightest.pace.tier == .farOffPace(.fast))
         #expect(next.nextResetCaption == "5h · 10% left")
         #expect(tightest.tightestCaption == "5h · empty in ~27m")
     }

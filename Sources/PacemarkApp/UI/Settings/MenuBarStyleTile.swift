@@ -145,6 +145,7 @@ struct MeterLegendLayout {
 struct MenuBarMeterLegend: View {
     let tuning: MenuBarMeterTuning
     let date: Date
+    let tolerance: PaceTolerance
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -165,7 +166,8 @@ struct MenuBarMeterLegend: View {
         style.showNumber = false
         style.showPaceTick = true
         let renderer = MenuBarGaugeRenderer(palette: .init(isDarkMenuBar: scheme == .dark, increasedContrast: contrast == .increased), tuning: style)
-        let pace = MenuBarPace(usedFraction: 0.45, duration: 100, reset: date.addingTimeInterval(55), now: date)
+        let pace = MenuBarPace(usedFraction: 0.45, duration: 100, reset: date.addingTimeInterval(55), now: date,
+                               paceTolerance: tolerance)
         let meter = MenuBarMeter(summary: .init(text: "55%", providerID: .claude, detail: nil, isNeutral: false),
                                  fill: pace?.remaining, isLiveReading: true, pace: pace)
         let layout = MeterLegendLayout(renderer: renderer, meter: meter)
@@ -220,24 +222,38 @@ struct MenuBarMeterLegend: View {
         let label: String
         let meaning: String
         let used: Double?
+        var expectedRemaining = 0.5
         var live = true
     }
 
     private var paceSamples: some View {
-        HStack(spacing: PDS.Space.l) {
-            sample(Sample(label: MenuBarPace.Tier.onPace.label, meaning: "Within 5 points of even use.", used: 0.50))
+        let green = tolerance.greenLimit
+        let yellow = tolerance.yellowLimit
+        let warningGap = Double(green + yellow) / 200
+        let criticalGap = Double(yellow + 5) / 100
+        // Keep a visible arc in both critical specimens by moving their ticks at wide tolerances.
+        let criticalOffset = max(0, criticalGap - 0.4)
+        let greenPoints = green == 1 ? "1 point" : "\(green) points"
+        return HStack(spacing: PDS.Space.l) {
+            sample(Sample(label: MenuBarPace.Tier.onPace.label, meaning: "Within \(greenPoints) of even use.", used: 0.50))
                 .frame(maxWidth: .infinity)
             VStack(spacing: PDS.Space.m) {
-                sample(Sample(label: MenuBarPace.Tier.offPace(.fast).label, meaning: "5–15 points faster than even use.", used: 0.60),
+                sample(Sample(label: MenuBarPace.Tier.offPace(.fast).label,
+                              meaning: "\(green)–\(yellow) points faster than even use.", used: 0.5 + warningGap),
                        reservesDescriptionSpace: true)
-                sample(Sample(label: MenuBarPace.Tier.farOffPace(.fast).label, meaning: "Over 15 points faster than even use.", used: 0.75),
+                sample(Sample(label: MenuBarPace.Tier.farOffPace(.fast).label,
+                              meaning: "Over \(yellow) points faster than even use.", used: min(0.9, 0.5 + criticalGap),
+                              expectedRemaining: 0.5 + criticalOffset),
                        reservesDescriptionSpace: true)
             }
             .frame(maxWidth: .infinity)
             VStack(spacing: PDS.Space.m) {
-                sample(Sample(label: MenuBarPace.Tier.offPace(.slow).label, meaning: "5–15 points slower than even use.", used: 0.36),
+                sample(Sample(label: MenuBarPace.Tier.offPace(.slow).label,
+                              meaning: "\(green)–\(yellow) points slower than even use.", used: 0.5 - warningGap),
                        reservesDescriptionSpace: true)
-                sample(Sample(label: MenuBarPace.Tier.farOffPace(.slow).label, meaning: "Over 15 points slower than even use.", used: 0.25),
+                sample(Sample(label: MenuBarPace.Tier.farOffPace(.slow).label,
+                              meaning: "Over \(yellow) points slower than even use.", used: max(0.1, 0.5 - criticalGap),
+                              expectedRemaining: 0.5 - criticalOffset),
                        reservesDescriptionSpace: true)
             }
             .frame(maxWidth: .infinity)
@@ -255,8 +271,7 @@ struct MenuBarMeterLegend: View {
 
     private func sample(_ sample: Sample, reservesDescriptionSpace: Bool = false) -> some View {
         VStack(spacing: PDS.Space.xs) {
-            glyph(used: sample.used, live: sample.live, size: 36)
-                .padding(.vertical, PDS.Space.xs)
+            glyph(sample, size: 36)
             Text(sample.label)
                 .font(SettingsType.help.bold())
                 .lineLimit(1)
@@ -267,11 +282,15 @@ struct MenuBarMeterLegend: View {
         .multilineTextAlignment(.center)
     }
 
-    private func glyph(used: Double?, live: Bool, size: CGFloat) -> some View {
-        let pace = used.flatMap { MenuBarPace(usedFraction: $0, duration: 3600, reset: date.addingTimeInterval(1800), now: date) }
-        let summary = MenuBarSummary(text: "", providerID: .claude, detail: nil, isNeutral: used == nil)
-        let meter = MenuBarMeter(summary: summary, fill: pace?.remaining, awaitingFirstReading: used == nil,
-                                 isLiveReading: live, pace: live ? pace : nil)
+    private func glyph(_ sample: Sample, size: CGFloat) -> some View {
+        let duration: TimeInterval = 3600
+        let pace = sample.used.flatMap {
+            MenuBarPace(usedFraction: $0, duration: duration, reset: date.addingTimeInterval(duration * sample.expectedRemaining),
+                        now: date, paceTolerance: tolerance)
+        }
+        let summary = MenuBarSummary(text: "", providerID: .claude, detail: nil, isNeutral: sample.used == nil)
+        let meter = MenuBarMeter(summary: summary, fill: pace?.remaining, awaitingFirstReading: sample.used == nil,
+                                 isLiveReading: sample.live, pace: sample.live ? pace : nil)
         var sampleTuning = tuning
         sampleTuning.showPaceTick = true
         return MenuBarMeterGlyph(meter: meter, tuning: sampleTuning, size: size)

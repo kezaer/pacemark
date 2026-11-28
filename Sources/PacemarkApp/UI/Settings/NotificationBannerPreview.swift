@@ -13,9 +13,11 @@ struct NotificationBannerPreview: View {
             if let rule = store.reminderRules.first {
                 let scope = store.reminderScope
                 let preview = NotificationContent.reminderPreview(
-                    rule: rule, scope: scope, candidates: store.summaryCandidates(at: fixture.now), now: fixture.now
+                    rule: rule, scope: scope, candidates: store.summaryCandidates(at: fixture.now), now: fixture.now,
+                    paceTolerance: store.paceTolerance
                 ) ?? NotificationContent.reminderPreview(
-                    rule: rule, scope: scope, candidates: fixture.candidates, now: fixture.now
+                    rule: rule, scope: scope, candidates: fixture.candidates(paceTolerance: store.paceTolerance),
+                    now: fixture.now, paceTolerance: store.paceTolerance
                 )
                 if let preview {
                     banner(preview)

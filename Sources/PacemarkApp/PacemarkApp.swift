@@ -1706,12 +1706,13 @@ private enum QALaunch {
 
     private struct PaceStatusComparison: View {
         let date: Date
+        let paceTolerance: PaceTolerance
         @Environment(\.colorScheme) private var scheme
 
         var body: some View {
             let kind = WindowKind.fiveHour
             let window = UsageWindow(kind: kind, utilization: 75, resetsAt: date.addingTimeInterval(9_000))
-            let pace = MenuBarPace(window: window, now: date)
+            let pace = MenuBarPace(window: window, now: date, paceTolerance: paceTolerance)
             let reading = UsageMeterReading(window: window)
             PDSCard("Pace and status", accessory: { EmptyView() }) {
                 VStack(alignment: .leading, spacing: PDS.Space.m) {
@@ -1721,7 +1722,7 @@ private enum QALaunch {
                         Text("\(reading.roundedPercentage(for: .remaining) ?? 0)%")
                             .font(PopoverLedgerType.value)
                             .foregroundStyle(LedgerInk.usage(pace?.tier, fallback: reading.severity, scheme: scheme))
-                        PDSHelpText("Using very fast")
+                        if let tier = pace?.tier { PDSHelpText(tier.label) }
                     }
                     if let limit = UsageLimitSentence(snapshot: DemoFixture.opencodeLimitedSnapshot, now: date) {
                         StatusSentence(text: limit.text, severity: .critical, indented: false)
@@ -1796,7 +1797,7 @@ private enum QALaunch {
 
         let panel: NSPanel
         if CommandLine.arguments.contains("--qa-pace-status-comparison") {
-            let host = NSHostingController(rootView: PaceStatusComparison(date: fixtureDate))
+            let host = NSHostingController(rootView: PaceStatusComparison(date: fixtureDate, paceTolerance: store.paceTolerance))
             panel = CapturePanel(contentViewController: host)
             panel.styleMask = [.borderless, .nonactivatingPanel]
             panel.title = "QA Popover"

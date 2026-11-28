@@ -24,7 +24,12 @@ struct GeneralSettingsPane: View {
         let subtitle = softwareUpdates.canCheckForUpdates ? "Refresh, startup and software updates."
             : "How often Pacemark reads, and when it starts."
         SettingsPaneScaffold(SettingsPane.general.label, subtitle: subtitle) {
-            MenuBarMeterLegend(tuning: controls.tuning, date: pinnedDate ?? Date())
+            MenuBarMeterLegend(
+                tuning: controls.tuning, date: pinnedDate ?? Date(), tolerance: store.paceTolerance
+            )
+            PaceToleranceSettingsTile(
+                tolerance: Binding(get: { store.paceTolerance }, set: store.setPaceTolerance)
+            )
             SettingsLedgerTile("Background activity") {
                 PDSRow {
                     VStack(alignment: .leading, spacing: PDS.Space.xs) {

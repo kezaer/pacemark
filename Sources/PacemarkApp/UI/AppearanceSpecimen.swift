@@ -25,6 +25,7 @@ struct AppearanceSpecimen: View {
     let meterStyle: MeterStyle
     let percentageMode: UsagePercentageMode
     let accountTitleInk: AccountTitleInk
+    let paceTolerance: PaceTolerance
     var accountLayout: AccountLayout = .standard
 
     @Environment(\.colorScheme) private var colorScheme
@@ -121,7 +122,7 @@ struct AppearanceSpecimen: View {
             if accountLayout == .ledger {
                 LedgerSectionView(provider: .claude, name: ProviderID.claude.displayName,
                                   entries: [entry], fragment: nil, capability: nil,
-                                  percentageMode: percentageMode, now: Date())
+                                  percentageMode: percentageMode, now: Date(), paceTolerance: paceTolerance)
             } else {
                 ProviderCardView(
                     providerID: .claude,
