@@ -50,9 +50,12 @@ extension UsageHistoryState {
             series.cycle.deadline = adopted
             series.cycle.duration = duration
             series.cycle.behavior = observation.behavior
-            // P3 and F4 (fix rounds 2 and 4): a deadline adopted or corrected, or a new window
-            // length, that moves the bins' geometry clears them. They are never remapped.
-            if !series.bins.isEmpty, binWidthChanged || series.cycle.binAnchor != series.cycle.anchor {
+            // P3 and F4 (fix rounds 2 and 4): a new window length, or a deadline adopted or
+            // corrected by more than the jitter tolerance, clears the bins; they are never
+            // remapped. Jitter within the tolerance keeps the bins and their anchor.
+            let tolerance = HistoryCycle.binAnchorTolerance(duration: duration, precision: series.cycle.precision)
+            let anchorMoved = series.cycle.binAnchor.map { abs($0 - series.cycle.anchor) > tolerance } ?? true
+            if !series.bins.isEmpty, binWidthChanged || anchorMoved {
                 series.bins = []
                 series.cycle.binAnchor = nil
             }
@@ -272,9 +275,12 @@ extension UsageHistoryState {
         }
         var checkpoints: [UInt16] = []
         checkpoints.reserveCapacity(HistoryLimits.checkpointCount)
+        // F4 follow-up: the fractions follow the bins' geometry, which sits within the jitter
+        // tolerance of the reported anchor (or is the reported anchor when there are no bins).
+        let anchor = cycle.binGeometryAnchor
         for index in 0..<HistoryLimits.checkpointCount {
-            let start = HistoryCycle.fractionStart(index, anchor: cycle.anchor, duration: cycle.duration)
-            let end = HistoryCycle.fractionStart(index + 1, anchor: cycle.anchor, duration: cycle.duration)
+            let start = HistoryCycle.fractionStart(index, anchor: anchor, duration: cycle.duration)
+            let end = HistoryCycle.fractionStart(index + 1, anchor: anchor, duration: cycle.duration)
             // A checkpoint covers [start, end): an endpoint exactly at `end` is the next one's.
             let inside = { (time: Int64) in !(time < start) && time < end }
             let fromTail = series.tail.last { inside($0.firstSeen) || inside($0.lastSeen) }

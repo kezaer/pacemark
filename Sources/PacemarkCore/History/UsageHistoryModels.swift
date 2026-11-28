@@ -242,6 +242,14 @@ public struct HistoryCycle: Sendable, Equatable {
         return Int(((time - anchor + 1) * count - 1) / duration)
     }
 
+    /// F4 follow-up (fix round 4): how far the reported anchor may drift from the bins' anchor
+    /// before the bins are cleared. A source that reports "resets in N seconds" (Codex without
+    /// an epoch) moves its deadline by seconds on every poll; that jitter keeps the bins.
+    /// max(120 s, the precision step), never more than half a bin width (D / 96).
+    static func binAnchorTolerance(duration: Int64, precision: ResetPrecision) -> Int64 {
+        min(max(120, Int64(precision.slack)), duration / Int64(2 * HistoryLimits.binCount))
+    }
+
     /// The bins' own geometry: their fixed anchor, or the cycle's for bins not yet written.
     var binGeometryAnchor: Int64 { binAnchor ?? anchor }
 }

@@ -397,7 +397,9 @@ struct UsageHistoryOwnershipTests {
 
         rig.advance(300)
         rig.extras[0].set(rig.reading("elsewhere", weeklyUsed: 5))
-        await rig.read(rig.reading("gmail", weeklyUsed: 42))
+        // The built-in merges first, still hidden, so its 42% is not recorded; then the
+        // extra's switch ends the merge and hands its readings back. Ordered, not raced.
+        await rig.read(rig.reading("gmail", weeklyUsed: 42), inOrder: [rig.key, extraKey])
         #expect(rig.store.displayProjection(for: .codex).mergeMap.isEmpty)
         #expect(tenths(rig.series()).suffix(3) == [300, 370, 410])
         rig.advance(300)

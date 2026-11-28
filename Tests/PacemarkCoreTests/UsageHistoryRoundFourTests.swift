@@ -283,28 +283,97 @@ struct UsageHistoryRoundFourTests {
 
     // MARK: F4
 
-    /// F4 (probe `shiftedSummaryRequiresProof`): a correction that moves the bins' geometry
-    /// clears them, so the summary never claims a fraction from a shifted bin.
-    @Test func aCorrectionThatMovesTheGeometryClearsTheBins() throws {
+    /// F4 (probe `shiftedSummaryRequiresProof`, with a shift beyond the jitter tolerance): a
+    /// correction that moves the bins' geometry clears them, so the summary never claims a
+    /// fraction from a shifted bin. On a 1-hour window the tolerance is half a bin, 37 s.
+    @Test func aCorrectionBeyondTheToleranceClearsTheBins() throws {
         var state = UsageHistoryState()
         state.record(f.observation(at: 0, used: 10, deadline: 3_600, duration: 3_600), owner: f.owner)
         for index in 0..<96 {
             state.record(f.observation(at: 10 + Double(index) / 3, used: 20 + Double(index) / 10, deadline: 3_600, duration: 3_600),
                          owner: f.owner)
         }
-        let before = f.series(state)
-        #expect(before.bins[0].isObserved)
-        state.record(f.observation(at: 43, used: 40, deadline: 3_630, duration: 3_600), owner: f.owner)
+        #expect(HistoryCycle.binAnchorTolerance(duration: 3_600, precision: .exact) == 37)
+        #expect(f.series(state).bins[0].isObserved)
+        state.record(f.observation(at: 43, used: 40, deadline: 3_660, duration: 3_600), owner: f.owner)
         // The old bins are gone; the one plateau folded after the correction starts new bins at
         // the corrected anchor.
         let after = f.series(state)
-        #expect(after.cycle.binAnchor == UsageHistoryFormatTests.start.historySeconds + 30)
+        #expect(after.cycle.binAnchor == UsageHistoryFormatTests.start.historySeconds + 60)
         #expect(after.bins.filter(\.isObserved).count == 1)
         #expect(!after.bins[0].isObserved)
-        #expect(after.bins.reduce(0) { $0 + Int($1.livePolls) } == 1)
-        state.record(f.observation(at: 61, used: 0, deadline: 7_230, duration: 3_600), owner: f.owner)
+        #expect(after.totalLivePolls - after.tail.reduce(0) { $0 + Int($1.livePolls) } == 1)
+        state.record(f.observation(at: 62, used: 0, deadline: 7_260, duration: 3_600), owner: f.owner)
         expectRoundTrips(state)
         #expect(try #require(f.series(state).previous).checkpoints[0] == HistoryLimits.unobservedTenths)
+    }
+
+    /// F4 follow-up: the probe's own shape, 30 s on a 1-hour window, is within the jitter
+    /// tolerance (37 s), so the bins keep their anchor and the summary follows the bins'
+    /// geometry: fraction 0 is the bin the first poll was folded into.
+    @Test func aShiftWithinTheToleranceKeepsTheBinsAndTheirGeometry() throws {
+        var state = UsageHistoryState()
+        state.record(f.observation(at: 0, used: 10, deadline: 3_600, duration: 3_600), owner: f.owner)
+        for index in 0..<96 {
+            state.record(f.observation(at: 10 + Double(index) / 3, used: 20 + Double(index) / 10, deadline: 3_600, duration: 3_600),
+                         owner: f.owner)
+        }
+        let bins = f.series(state).bins
+        state.record(f.observation(at: 43, used: 40, deadline: 3_630, duration: 3_600), owner: f.owner)
+        let after = f.series(state)
+        #expect(after.cycle.binAnchor == UsageHistoryFormatTests.start.historySeconds)
+        #expect(after.cycle.deadline == UsageHistoryFormatTests.start.historySeconds + 3_630)
+        #expect(after.bins[0] == bins[0])
+        state.record(f.observation(at: 61, used: 0, deadline: 7_230, duration: 3_600), owner: f.owner)
+        expectRoundTrips(state)
+        #expect(try #require(f.series(state).previous).checkpoints[0] == 100)
+    }
+
+    /// F4 follow-up: a Codex-like weekly window whose deadline is now + "resets in N seconds"
+    /// jitters by 1–30 s on every 5-minute poll for 3 days. The bins keep one anchor, every poll
+    /// is counted exactly once, and the closed cycle's summary keeps its binned checkpoints.
+    /// A 15-minute correction still clears the bins.
+    @Test func deadlineJitterKeepsTheBinsAndExactCounts() throws {
+        let polls = 3 * 24 * 12
+        func jitter(_ index: Int) -> TimeInterval {
+            let size = TimeInterval((index * 37) % 30 + 1)
+            return index.isMultiple(of: 2) ? size : -size
+        }
+        var state = UsageHistoryState()
+        var anchor: Int64?
+        for index in 0..<polls {
+            let outcome = state.record(
+                // From minute 1: a reading before the bins' (jittered) anchor has no fraction.
+                f.observation(at: 1 + Double(index) * 5, used: Double(index) / 10,
+                              deadline: UsageHistoryFormatTests.week + jitter(index)),
+                owner: f.owner
+            )
+            #expect(outcome.cycle == (index == 0 ? .first : .continuing))
+            let series = f.series(state)
+            if let fixed = anchor { #expect(series.cycle.binAnchor == fixed) } else { anchor = series.cycle.binAnchor }
+        }
+        let series = f.series(state)
+        let start = UsageHistoryFormatTests.start.historySeconds
+        let fixed = try #require(anchor)
+        #expect(abs(fixed - start) <= 30)
+        #expect(series.bins.filter(\.isObserved).count >= 18)
+        #expect(series.totalLivePolls == polls)
+        #expect(series.livePolls(from: 0, to: 4_000_000_000) == polls)
+        expectRoundTrips(state)
+
+        // The week ends with a refill: the summary keeps the binned fractions.
+        var refilled = state
+        refilled.record(f.observation(at: 7 * 1_440 + 5, used: 1, deadline: 2 * UsageHistoryFormatTests.week), owner: f.owner)
+        let previous = try #require(f.series(refilled).previous)
+        #expect(previous.checkpoints.prefix(18).allSatisfy { $0 != HistoryLimits.unobservedTenths })
+
+        // A 15-minute correction clears them.
+        state.record(f.observation(at: 1 + Double(polls) * 5, used: Double(polls) / 10, deadline: UsageHistoryFormatTests.week + 900),
+                     owner: f.owner)
+        let corrected = f.series(state)
+        #expect(corrected.cycle.binAnchor == start + 900)
+        #expect(corrected.bins.filter(\.isObserved).count == 1)
+        expectRoundTrips(state)
     }
 
     /// F4: a new window length clears the bins even when deadline − duration stays put, since
@@ -326,12 +395,13 @@ struct UsageHistoryRoundFourTests {
         expectRoundTrips(state)
     }
 
-    /// F4: a summary uses a bin only when the bin lies wholly inside the checkpoint's fraction.
-    @Test func aSummaryNeverUsesABinStraddlingItsFraction() {
+    /// F4: summary checkpoints follow the bins' own geometry, so a bin is always wholly inside
+    /// its fraction. Bins laid out 30 s after the reported anchor (within the tolerance) give
+    /// fraction 0 their reading rather than straddling fractions 0 and 1.
+    @Test func theSummaryFollowsTheBinsGeometry() {
         let anchor: Int64 = 1_000_000
         var bins = Array(repeating: HistoryBin.unobserved, count: HistoryLimits.binCount)
         bins[0] = HistoryBin(maxTenths: 400, minTenths: 400, livePolls: 1, afterGap: false)
-        // Bins laid out 30 seconds after the cycle's own anchor: bin 0 straddles fractions 0 and 1.
         let series = HistorySeries(
             owner: f.owner, windowID: "fiveHour",
             cycle: HistoryCycle(deadline: anchor + 3_600, duration: 3_600, firstObserved: anchor, start: .firstObservation,
@@ -339,12 +409,8 @@ struct UsageHistoryRoundFourTests {
             tail: [], bins: bins
         )
         let summary = UsageHistoryState.summary(of: series, endedBy: .refill)
-        #expect(summary.checkpoints[0] == HistoryLimits.unobservedTenths)
+        #expect(summary.checkpoints[0] == 400)
         #expect(summary.checkpoints[1] == HistoryLimits.unobservedTenths)
-        // Aligned, the same bin is the checkpoint.
-        var aligned = series
-        aligned.cycle.binAnchor = anchor
-        #expect(UsageHistoryState.summary(of: aligned, endedBy: .refill).checkpoints[0] == 400)
     }
 
     // MARK: F5

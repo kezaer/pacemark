@@ -126,6 +126,14 @@ final class DefaultLoginRig {
         await coordinator.waitForPendingPosts()
     }
 
+    /// One poll whose accounts merge in `order`, one after the other, instead of racing in
+    /// `refreshAll()`. For tests whose outcome depends on which merge lands first.
+    func read(_ snapshot: UsageSnapshot, inOrder order: [AccountKey]) async {
+        primary.set(snapshot)
+        for key in order { await store.refreshAccount(key, origin: .fullRefresh) }
+        await coordinator.waitForPendingPosts()
+    }
+
     func advance(_ seconds: TimeInterval) { clock.set(clock.now().addingTimeInterval(seconds)) }
 
     var label: String { store.accounts(for: providerID).first { $0.key == key }?.label ?? "" }
