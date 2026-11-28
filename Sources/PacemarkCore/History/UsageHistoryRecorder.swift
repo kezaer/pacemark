@@ -49,7 +49,9 @@ extension UsageHistoryState {
             series.cycle.duration = duration
             series.cycle.behavior = observation.behavior
             series.cycle.precision = observation.precision
-            series.cycle.quantumTenths = observation.quantumTenths
+            // N1: one fractional reading proves the source's resolution for the cycle; a later
+            // whole value proves nothing, so the finest step seen wins.
+            series.cycle.quantumTenths = min(series.cycle.quantumTenths, observation.quantumTenths)
             series.cycle.maxGapSeconds = max(series.cycle.maxGapSeconds, UInt32(clamping: gap))
             if valueFell, series.cycle.behavior == .scheduled {
                 series.cycle.nonMonotone = true

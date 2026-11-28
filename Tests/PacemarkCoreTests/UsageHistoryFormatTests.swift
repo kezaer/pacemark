@@ -37,6 +37,9 @@ struct UsageHistoryFormatTests {
         state.record(made, owner: owner)
         #expect(series(state).cycle.quantumTenths == 1)
         #expect(UsageHistoryCodec.decode(UsageHistoryCodec.encode(state)) == .state(state))
+        // A later whole value (as delivered) does not coarsen what a fractional one proved.
+        state.record(observation(at: 5, used: 13, deadline: 0, quantum: 10), owner: owner)
+        #expect(series(state).cycle.quantumTenths == 1)
         // Unknown resolution is the conservative whole percent.
         #expect(UsageWindow(kind: .weekly, utilization: 1, resetsAt: Self.start).utilizationQuantumTenths == 10)
         #expect(UtilizationQuantum.asDelivered(12.5) == 1)
