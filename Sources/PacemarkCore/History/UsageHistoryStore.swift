@@ -110,7 +110,9 @@ public final class UsageHistoryStore: UsageHistoryReading {
             // Unreadable right now (permissions, a locked volume): do not risk writing over it.
             blocked = true
         }
-        let decoded = loaded
+        // Pruning and the limits only ever drop whole series, so a count tells whether the
+        // load changed anything (a deep comparison would cost more than the decode, M8).
+        let decodedCount = loaded.series.count
         loaded.prune(now: now())
         loaded.enforceLimits(protecting: nil)
         state = loaded
@@ -120,7 +122,7 @@ public final class UsageHistoryStore: UsageHistoryReading {
         self.maxDirtyAge = .seconds(maxDirtyAge)
         self.now = now
         self.sleep = sleep
-        if loaded != decoded { markDirty() }
+        if loaded.series.count != decodedCount { markDirty() }
     }
 
     // MARK: Reading

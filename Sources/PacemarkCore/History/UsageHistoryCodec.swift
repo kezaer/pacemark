@@ -212,28 +212,30 @@ public enum UsageHistoryCodec {
               tailCount <= HistoryLimits.tailCapacity,
               reader.has(tailCount * plateauBytes + 1)
         else { return nil }
+        // M8 (fix round 2): the whole tail block is copied in one go into records with the
+        // file's own 12-byte layout (Apple platforms are little-endian, as the file is), so a
+        // debug build does not pay six generic loads per plateau.
+        let records = reader.records(PlateauRecord.self, count: tailCount)
         var tail: [HistoryPlateau] = []
         tail.reserveCapacity(tailCount)
         var previousEnd = Int64.min
-        for _ in 0..<tailCount {
-            let firstSeen = base + Int64(reader.u32())
-            let lastSeen = firstSeen + Int64(reader.u32())
-            let tenths = reader.u16(), polls = reader.u8(), flags = reader.u8()
+        for record in records {
+            let firstSeen = base + Int64(record.first)
+            let lastSeen = firstSeen + Int64(record.span)
             // M12 (fix round 2): a plateau holds at least one poll.
-            guard HistoryLimits.validTimes.contains(lastSeen), tenths <= 1_000, polls > 0, firstSeen >= previousEnd else {
-                return nil
-            }
+            guard lastSeen <= HistoryLimits.validTimes.upperBound, record.tenths <= 1_000, record.polls > 0,
+                  !(firstSeen < previousEnd)
+            else { return nil }
             previousEnd = lastSeen
-            tail.append(HistoryPlateau(firstSeen: firstSeen, lastSeen: lastSeen, tenths: tenths, livePolls: polls,
-                                       afterGap: flags & 1 != 0, limited: flags & 2 != 0))
+            tail.append(HistoryPlateau(firstSeen: firstSeen, lastSeen: lastSeen, tenths: record.tenths,
+                                       livePolls: record.polls, afterGap: record.flags & 1 != 0,
+                                       limited: record.flags & 2 != 0))
         }
         let binCount = Int(reader.u8())
         guard binCount == 0 || binCount == HistoryLimits.binCount, reader.has(binCount * binBytes + 1) else { return nil }
-        var bins: [HistoryBin] = []
-        bins.reserveCapacity(binCount)
-        for _ in 0..<binCount {
-            bins.append(HistoryBin(maxTenths: reader.u16(), minTenths: reader.u16(), livePolls: reader.u16(),
-                                   afterGap: reader.u8() & 1 != 0))
+        let bins = reader.records(BinRecord.self, count: binCount).map {
+            HistoryBin(maxTenths: UInt16($0.max0) | UInt16($0.max1) << 8, minTenths: UInt16($0.min0) | UInt16($0.min1) << 8,
+                       livePolls: UInt16($0.polls0) | UInt16($0.polls1) << 8, afterGap: $0.flags & 1 != 0)
         }
         let hasPrevious = reader.u8()
         var previous: HistoryCycleSummary?
@@ -254,9 +256,7 @@ public enum UsageHistoryCodec {
                   checkpointCount <= HistoryLimits.checkpointCount,
                   reader.has(checkpointCount * 2)
             else { return nil }
-            var checkpoints: [UInt16] = []
-            checkpoints.reserveCapacity(checkpointCount)
-            for _ in 0..<checkpointCount { checkpoints.append(reader.u16()) }
+            let checkpoints = reader.records(UInt16.self, count: checkpointCount)
             previous = HistoryCycleSummary(
                 deadline: previousDeadline == noDate ? nil : previousDeadline,
                 duration: previousDuration, start: previousStart, endedBy: endedBy,
@@ -280,6 +280,21 @@ public enum UsageHistoryCodec {
             previous: previous
         )
     }
+}
+
+/// One encoded plateau, in the file's layout: first u32 · span u32 · tenths u16 · polls u8 ·
+/// flags u8 (12 bytes, no padding).
+private struct PlateauRecord {
+    var first: UInt32
+    var span: UInt32
+    var tenths: UInt16
+    var polls: UInt8
+    var flags: UInt8
+}
+
+/// One encoded bin, byte by byte (7 bytes: max u16 · min u16 · polls u16 · flags u8, LE).
+private struct BinRecord {
+    var max0: UInt8, max1: UInt8, min0: UInt8, min1: UInt8, polls0: UInt8, polls1: UInt8, flags: UInt8
 }
 
 private struct ByteWriter {
@@ -317,6 +332,20 @@ private struct ByteReader {
     mutating func string(_ count: Int) -> String {
         defer { offset += count }
         return String(decoding: UnsafeRawBufferPointer(rebasing: buffer[offset..<(offset + count)]), as: UTF8.self)
+    }
+
+    /// Copies `count` fixed-width records straight out of the buffer (bounds already checked
+    /// by `has(_:)`). Only for types whose memory layout is the file's little-endian layout.
+    mutating func records<T>(_ type: T.Type, count: Int) -> [T] {
+        precondition(MemoryLayout<T>.size == MemoryLayout<T>.stride)
+        let bytes = count * MemoryLayout<T>.stride
+        defer { offset += bytes }
+        return [T](unsafeUninitializedCapacity: count) { destination, initialized in
+            if bytes > 0, let source = buffer.baseAddress {
+                UnsafeMutableRawPointer(destination.baseAddress!).copyMemory(from: source + offset, byteCount: bytes)
+            }
+            initialized = count
+        }
     }
 
     mutating func u8() -> UInt8 { load() }
