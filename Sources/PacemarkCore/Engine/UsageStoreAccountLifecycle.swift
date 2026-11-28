@@ -80,6 +80,9 @@ extension UsageStore {
         else { return }
         let (source, target) = entering ? (hidden, shown) : (shown, hidden)
         notificationCoordinator?.handOver(from: source, to: target, now: now(), raisesBankedBaselineOnly: entering)
+        // R1: the usage history takes the same path, so the series of the one account both
+        // rows read is never lost when the shown row is removed (it runs before that purge).
+        handOverHistory(from: source, to: target)
         guard let acknowledgements = bankedResetAcknowledgements,
               let acknowledged = acknowledgements.acknowledgedCount(for: source)
         else { return }
@@ -162,6 +165,7 @@ extension UsageStore {
         sessionReliabilityRecord?.endObservation(for: key)
         bankedResetAcknowledgements?.purge(for: key)
         notificationCoordinator?.purge(for: key)
+        purgeHistory(for: key)
         snapshots[key] = .pending(for: key.providerID)
         continuityCache?.remove(for: key)
         defaultLoginDidClear(key)
@@ -387,6 +391,7 @@ extension UsageStore {
         sessionReliabilityRecord?.endObservation(for: key)
         bankedResetAcknowledgements?.purge(for: key)
         notificationCoordinator?.purge(for: key)
+        purgeHistory(for: key)
         continuityCache?.remove(for: key)
         if let account = accounts(for: key.providerID).first(where: { $0.key == key }),
            account.borrowedHome == nil, !account.isBuiltIn {

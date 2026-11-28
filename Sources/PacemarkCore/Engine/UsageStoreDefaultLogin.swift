@@ -35,6 +35,9 @@ extension UsageStore {
                 // KTD6: another build rewrote this row's saved reading, so nothing kept
                 // under the row is known to be the bound account's. Purged, never parked.
                 purgeReminders(for: key)
+                // R1: the history recorded under the row goes the same way; the next reading
+                // mints a new owner. `reconcileHistoryOwners` drops the series after launch.
+                state.slots[index].historyOwner = nil
                 snapshots[key] = .pending(for: key.providerID)
                 continuityCache?.remove(for: key)
                 state.slots[index].continuityRemoved = true
@@ -195,9 +198,16 @@ extension UsageStore {
         return true
     }
 
-    private func commitDefaultLogin(_ state: DefaultLoginRecordsState) {
+    func commitDefaultLogin(_ state: DefaultLoginRecordsState) {
         let previous = defaultLoginState
         defaultLoginState = state
+        // R1: an owner the commit stopped referencing (an extra's previous account, an
+        // evicted remembered account) loses its series. A crash before this runs is finished
+        // by the same reconciliation at launch.
+        if previous?.slots.map(\.historyOwner) != state.slots.map(\.historyOwner)
+            || previous?.remembered.map(\.reminders.historyOwner) != state.remembered.map(\.reminders.historyOwner) {
+            reconcileHistoryOwners()
+        }
         // The rows depend only on the remembered list and the slots' bindings; the steady
         // per-reading commit changes neither, so it skips the rebuild.
         if previous?.remembered != state.remembered

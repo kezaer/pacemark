@@ -11,6 +11,10 @@ struct ParkedReminders: Codable, Equatable, Sendable {
     var useItUp: [UseItUpLedgerEntry] = []
     var bankedBaseline: Int?
     var bankedAcknowledged: Int?
+    /// P3/P4 R1: the account's usage-history owner, parked and restored with the rest of its
+    /// state. The series stay in the history file under this token; only the token moves.
+    /// Optional, so records written before it decode (`decodeIfPresent`, synthesized).
+    var historyOwner: HistoryOwner?
 
     static let none = ParkedReminders()
 }
@@ -61,6 +65,10 @@ struct SlotRecord: Codable, Equatable, Sendable {
     /// This build removed the slot's continuity record, so a missing record is expected.
     var continuityRemoved = false
     var pendingMirror: PendingMirror?
+    /// P3/P4 R1: the history owner of the account bound to this slot, committed with the
+    /// binding in the same record write, so a crash can never leave readings recorded under
+    /// the previous account. Optional, so records written before it decode.
+    var historyOwner: HistoryOwner?
 
     init(key: AccountKey) { self.key = key }
 }
@@ -300,6 +308,11 @@ enum DefaultLoginTransition {
         }
 
         if reading.kind != .lapsed { slot.lastAcceptedCapturedAt = reading.capturedAt }
+        // R1: a slot reading a known account (or detached from it) always has an owner; an
+        // older record without one, or one whose owner was purged, gets a fresh token.
+        if slot.binding != nil, slot.phase == .attached || slot.phase == .detached, slot.historyOwner == nil {
+            slot.historyOwner = .mint()
+        }
         if let label = effects.label {
             slot.mirroredLabel = label
         } else if slot.mirroredLabel == nil {
@@ -339,10 +352,17 @@ enum DefaultLoginTransition {
                 effects.prior = arriving.snapshot?.snapshot.map(DefaultLoginEffects.Prior.snapshot) ?? .none
                 effects.accountChanged = true
                 effects.removesContinuity = true
+                // R1: the remembered account brings its own history back.
+                slot.historyOwner = arriving.reminders.historyOwner
             } else if slot.phase == .cleared {
                 afterReset(identity, slot: &slot, context: context, effects: &effects)
+                // The reset left the previous account behind with its history purged.
+                slot.historyOwner = nil
             } else {
                 neverBound(identity, reading: reading, slot: &slot, context: context, state: &state, effects: &effects)
+                // R1: adopting the row's label and reading adopts the history it recorded
+                // before it had a slot record; another account's evidence starts fresh.
+                slot.historyOwner = effects.accountChanged ? nil : (slot.historyOwner ?? .accountKey(slot.key))
             }
             slot.binding = identity
             slot.phase = .attached
@@ -366,6 +386,8 @@ enum DefaultLoginTransition {
                 let parked = slot.parked ?? ParkedAccount()
                 if context.isBuiltIn { effects.label = parked.label }
                 effects.reminders = parked.reminders
+                // R1: so does its history; the detached series is dropped with its owner.
+                slot.historyOwner = parked.reminders.historyOwner
                 effects.prior = parked.snapshot?.snapshot.map(DefaultLoginEffects.Prior.snapshot) ?? .none
                 effects.accountChanged = true
             case .lapsed:
@@ -381,7 +403,10 @@ enum DefaultLoginTransition {
         }
 
         // The default login is a different account.
-        let leaving = outgoing(slot: slot, context: context)
+        var leaving = outgoing(slot: slot, context: context)
+        // R1: the leaving account parks its history owner with its reminders. A detached
+        // slot's parked state already holds the bound account's own owner.
+        if slot.phase != .detached { leaving.reminders.historyOwner = slot.historyOwner }
         // An extra never takes a remembered account's entry: that row yields to the
         // extra while it reads the account and returns if the extra is removed (KTD12).
         let arriving = context.isBuiltIn
@@ -397,6 +422,9 @@ enum DefaultLoginTransition {
         effects.prior = arriving?.snapshot?.snapshot.map(DefaultLoginEffects.Prior.snapshot) ?? .none
         effects.accountChanged = true
         effects.removesContinuity = true
+        // R1: an arriving remembered account (built-in only) brings its owner; any other
+        // arrival, and every extra (KTD3: an extra resets its history), starts a new series.
+        slot.historyOwner = arriving?.reminders.historyOwner
         slot.binding = identity
         slot.phase = .attached
         slot.parked = nil
@@ -470,6 +498,10 @@ enum DefaultLoginTransition {
         // of the known account's. The binding stays, so the account returns whole.
         var parked = outgoing(slot: slot, context: context)
         parked.identity = bound
+        // R1: the known account's history is parked; readings nobody can name get their own
+        // detached series, dropped when the account returns.
+        parked.reminders.historyOwner = slot.historyOwner
+        slot.historyOwner = nil
         slot.parked = parked
         slot.phase = .detached
         if context.isBuiltIn, context.label != context.defaultLabel { effects.label = context.defaultLabel }
@@ -496,6 +528,8 @@ enum DefaultLoginTransition {
         slot.lastAcceptedCapturedAt = nil
         slot.continuityRemoved = true
         slot.pendingMirror = nil
+        // R1: the store purged this account's history before clearing the slot.
+        slot.historyOwner = nil
         state.upsert(slot)
     }
 

@@ -156,6 +156,9 @@ public final class UsageStore {
     /// KTD1: use-it-up reminders and the banked-reset notice. Optional so tests, the demo
     /// store, and the render harness compose without it.
     let notificationCoordinator: NotificationCoordinator?
+    /// P3/P4 package 1: the shared usage history. Nil in demos, harnesses and tests that do
+    /// not inject one, which leaves recording inert (R13.1).
+    let usageHistory: UsageHistoryStore?
     public let warmUp: WarmUpAutomation
     let now: @Sendable () -> Date
     /// Builds the concrete provider for a newly added account. Lives in the composition
@@ -225,6 +228,7 @@ public final class UsageStore {
         sessionReliabilityRecord: SessionReliabilityRecord? = nil,
         bankedResetAcknowledgements: BankedResetAcknowledgements? = nil,
         notificationCoordinator: NotificationCoordinator? = nil,
+        usageHistory: UsageHistoryStore? = nil,
         warmUp: WarmUpAutomation? = nil,
         now: @escaping @Sendable () -> Date = { Date() },
         capturesAllAccounts: Bool = false,
@@ -249,6 +253,7 @@ public final class UsageStore {
         self.sessionReliabilityRecord = sessionReliabilityRecord
         self.bankedResetAcknowledgements = bankedResetAcknowledgements
         self.notificationCoordinator = notificationCoordinator
+        self.usageHistory = usageHistory
         self.warmUp = warmUp ?? WarmUpAutomation()
         self.now = now
         var configuredProviders = providers
@@ -319,6 +324,8 @@ public final class UsageStore {
         scheduler.host = self
         for provider in providers { scheduler.register(provider) }
         prepareDefaultLogin(cached: cachedSnapshots)
+        // R1 launch repair: series no slot, parked or remembered account references go.
+        reconcileHistoryOwners()
         if !popoverExpandedAccounts.isEmpty {
             var tracked = Set(accountsByProvider.values.flatMap { $0.map(\.key) })
             if let accountRegistry {
@@ -963,6 +970,9 @@ public final class UsageStore {
         // acknowledges banked resets; the pair fires one reminder, not two.
         if next.freshness == .live, !isMergedAway(key) {
             bankedResetAcknowledgements?.lower(for: key, currentCount: next.bankedResets)
+            // R13.1: recorded after the default-login transition (in `defaultLoginPrior`), so
+            // the owner is the account this reading belongs to.
+            recordHistory(next, for: key)
             evaluateNotifications(next, for: key)
         }
         updateContinuityCache(next, for: key)
