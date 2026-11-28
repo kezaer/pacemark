@@ -2,8 +2,13 @@ import Foundation
 
 /// P3/P4 package 1: the store side of the shared usage history. Recording happens only in
 /// `merge` for an accepted fresh live snapshot (never launch restore, a failed poll, a
-/// capability failure, a remembered row or a merged-away row), and only for windows whose own
-/// freshness is live. Ownership follows the default-login records (R1).
+/// capability failure or a remembered row), and only for windows whose own freshness is live.
+/// Ownership follows the default-login records (R1).
+///
+/// Fix round 7 (dev-lead decision): every engine row records its own series, a built-in the
+/// KTD11 one-row merge hides included (both homes keep being read). History never moves
+/// between rows; a consumer reads the series of the row the display shows, and when a merge
+/// ends each row continues with its own. Notifications still skip a merged-away row.
 ///
 /// Recorded windows (M7): every live window with a known length, before any display filter
 /// (Antigravity's other-model toggle, Codex's Spark counters). Visibility applies when the
@@ -30,7 +35,7 @@ extension UsageStore {
         return HistorySeriesRef(slot: key, owner: owner)
     }
 
-    /// The owner a row's history lives under right now, for purge, handover and tests.
+    /// The owner a row's history lives under right now, for purge and tests.
     func historyOwner(for key: AccountKey) -> HistoryOwner? {
         if providers.first(where: { $0.accountKey == key })?.reportsAccountIdentity == false {
             return .accountKey(key)
@@ -42,7 +47,7 @@ extension UsageStore {
     /// reading belongs to. Returns what was recorded, for the package 2 evaluator (S3).
     @discardableResult
     func recordHistory(_ snapshot: UsageSnapshot, for key: AccountKey) -> [(HistoryObservation, HistoryRecordOutcome)] {
-        guard let usageHistory, usageHistory.acceptsRecordings, snapshot.freshness == .live, !isMergedAway(key),
+        guard let usageHistory, usageHistory.acceptsRecordings, snapshot.freshness == .live,
               let ref = historyRefMintingOwnerIfNeeded(for: key, identity: snapshot.identity)
         else { return [] }
         let interval = pollCadences[key.providerID]?.effectiveInterval ?? schedulerChosenInterval

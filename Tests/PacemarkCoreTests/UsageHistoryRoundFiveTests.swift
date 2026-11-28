@@ -3,12 +3,12 @@ import Testing
 @testable import PacemarkCore
 
 // PR #9 fix round 5. Astra's re-check 4 probes (FourthBoundaryReview.swift on 226eec6) ported.
-// Each fails at runtime on 226eec6 unless its comment says otherwise.
+// Each fails at runtime on 226eec6 unless its comment says otherwise. The round's handover
+// tests were deleted in round 7, when history handover was removed.
 
 @MainActor
 struct UsageHistoryRoundFiveTests {
     let f = UsageHistoryFormatTests()
-    let target = HistoryOwner(raw: "t:target")
 
     func decoded(_ state: UsageHistoryState) throws -> UsageHistoryState {
         guard case .state(let loaded) = UsageHistoryCodec.decode(UsageHistoryCodec.encode(state)) else {
@@ -17,61 +17,6 @@ struct UsageHistoryRoundFiveTests {
         }
         #expect(loaded == state)
         return loaded
-    }
-
-    // MARK: 1. Handover keeps a recorded successor cycle
-
-    /// Probe `confirmedAvailableRefillIsNewerAcrossHandover`: after a confirmed refill to
-    /// "Available" (90% → 0%, no deadline), a handover in either direction keeps the new cycle,
-    /// not the expired 90% one that covers more time and has the larger deadline.
-    @Test func aRefillWithoutADeadlineWinsTheHandoverBothWays() throws {
-        var state = UsageHistoryState()
-        for minute in [0.0, 5, 10] {
-            state.record(f.observation(at: minute, used: 90, deadline: 18_000, duration: 18_000), owner: target)
-        }
-        state.handOver(from: target, to: f.owner)
-        let outcome = state.record(f.observation(at: 301, used: 0, deadline: nil, duration: 18_000), owner: f.owner)
-        #expect(outcome.cycle == .began(.refill))
-        let fresh = f.series(state)
-        var reverse = state
-        state.handOver(from: f.owner, to: target)
-        reverse.handOver(from: target, to: f.owner)
-        #expect(f.series(try decoded(state), owner: target).cycle == fresh.cycle)
-        #expect(f.series(state, owner: target).tail.map(\.tenths) == [0])
-        #expect(f.series(try decoded(reverse)) == fresh)
-    }
-
-    /// Probe `handoverKeepsRecordedLaterCycleAfterBackwardCorrection`: a backward deadline
-    /// correction the recorder confirmed as a new cycle is kept in either direction, though its
-    /// deadline is earlier.
-    @Test func aBackwardCorrectionWinsTheHandoverBothWays() throws {
-        var state = UsageHistoryState()
-        state.record(f.observation(at: 0, used: 30, deadline: 18_000, duration: 18_000), owner: target)
-        state.handOver(from: target, to: f.owner)
-        #expect(state.record(f.observation(at: 60, used: 41, deadline: 14_400, duration: 18_000), owner: f.owner).cycle
-            == .began(.unknown))
-        let fresh = f.series(state)
-        var reverse = state
-        state.handOver(from: f.owner, to: target)
-        reverse.handOver(from: target, to: f.owner)
-        #expect(f.series(try decoded(state), owner: target).tail.last?.tenths == 410)
-        #expect(f.series(state, owner: target).cycle == fresh.cycle)
-        #expect(f.series(try decoded(reverse)) == fresh)
-    }
-
-    /// The successor rule needs a recorded transition after the other's last reading. Two
-    /// first observations of different cycles still fall back to the later deadline. Passes on
-    /// 226eec6 too.
-    @Test func withoutARecordedTransitionTheLaterDeadlineStillWins() {
-        var state = UsageHistoryState()
-        state.record(f.observation(at: 0, used: 70), owner: target)
-        state.record(f.observation(at: 7 * 1_440 + 5, used: 2, deadline: 2 * UsageHistoryFormatTests.week), owner: f.owner)
-        #expect(f.series(state).cycle.start == .firstObservation)
-        var reverse = state
-        state.handOver(from: f.owner, to: target)
-        reverse.handOver(from: target, to: f.owner)
-        #expect(f.series(state, owner: target).tail.map(\.tenths) == [20])
-        #expect(f.series(reverse).tail.map(\.tenths) == [20])
     }
 
     // MARK: 2. The summary keeps its checkpoint anchor

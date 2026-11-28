@@ -7,8 +7,8 @@ import Testing
 // d05f9ac) ported as regression tests, plus the round's own tests. Each fails at runtime on
 // d05f9ac unless its comment says otherwise.
 
-/// Round-trips a state through the codec; a handover must never produce a file the next
-/// launch rejects (H3).
+/// Round-trips a state through the codec: recorded history must never produce a file the
+/// next launch rejects (H3).
 func expectRoundTrips(_ state: UsageHistoryState, sourceLocation: SourceLocation = #_sourceLocation) {
     #expect(UsageHistoryCodec.decode(UsageHistoryCodec.encode(state)) == .state(state), sourceLocation: sourceLocation)
 }
@@ -87,39 +87,6 @@ struct UsageHistoryRoundTwoStorageTests {
         await history.flushAndWait()
         #expect(s.store(memory).state.series.count == 1)
         #expect(history.pendingErase == nil)
-    }
-
-    // MARK: M10, H3 handover
-
-    /// M10 (probe `restoreWithCompactedSourceCountsUniquePolls`): handing evidence out and back
-    /// keeps the series with more coverage, each poll counted once.
-    @Test func aRoundTripHandoverCountsEachPollOnce() {
-        let target = HistoryOwner(raw: "t:target")
-        var state = UsageHistoryState()
-        for index in 0..<96 { state.record(f.observation(at: Double(index) * 5, used: Double(index) / 10), owner: target) }
-        state.handOver(from: target, to: f.owner)
-        for index in 96..<200 { state.record(f.observation(at: Double(index) * 5, used: Double(index) / 10), owner: f.owner) }
-        state.handOver(from: f.owner, to: target)
-        #expect(f.series(state, owner: target).livePolls(from: 0, to: 4_000_000_000) == 200)
-        expectRoundTrips(state)
-    }
-
-    /// H3 (probe `overlapDoesNotBlockRelaunch`), fix round 4: the incoming series covers more
-    /// time, so it replaces the target's whole; nothing is joined, so the tail still decodes.
-    @Test func anOverlappingHandoverStillDecodes() {
-        var state = UsageHistoryState()
-        let target = HistoryOwner(raw: "t:target")
-        state.record(f.observation(at: 0, used: 10), owner: target)
-        state.record(f.observation(at: 5, used: 12), owner: target)
-        state.record(f.observation(at: 0, used: 10), owner: f.owner)
-        state.record(f.observation(at: 10, used: 10), owner: f.owner)
-        state.handOver(from: f.owner, to: target)
-        #expect(UsageHistoryCodec.decode(UsageHistoryCodec.encode(state)) != .blocked)
-        expectRoundTrips(state)
-        let tail = f.series(state, owner: target).tail
-        #expect(tail.map(\.tenths) == [100])
-        #expect(tail.map(\.livePolls) == [2])
-        #expect(zip(tail, tail.dropFirst()).allSatisfy { $0.lastSeen < $1.firstSeen })
     }
 
     // MARK: M11 coverage
@@ -288,8 +255,8 @@ struct UsageHistoryRoundTwoOwnershipTests {
         #expect(history.series(owner: .accountKey(builtIn)).isEmpty)
     }
 
-    /// H4 (probe `resettingShownExtraKeepsBuiltInHistory`): Sign Out & Set Up Again on the shown
-    /// extra hands its evidence back to the hidden built-in before the reset purges it.
+    /// H4 (probe `resettingShownExtraKeepsBuiltInHistory`), fix round 7: Sign Out & Set Up Again
+    /// on the shown extra purges only its own series; the hidden built-in recorded its own.
     @Test func resettingTheShownExtraKeepsTheBuiltInsHistory() async {
         let rig = DefaultLoginRig(extraLabels: ["Account 2"])
         for value in [30.0, 37, 41] {
@@ -297,8 +264,12 @@ struct UsageHistoryRoundTwoOwnershipTests {
             rig.extras[0].set(rig.reading("same", weeklyUsed: value))
             await rig.read(rig.reading("same", weeklyUsed: value))
         }
+        let builtIn = rig.series()
+        let shownOwner = rig.store.historyOwner(for: rig.extras[0].accountKey)
         rig.store.invalidateUsageForAccountReset(rig.extras[0].accountKey)
+        #expect(rig.series() == builtIn)
         #expect(rig.series()?.tail.map(\.tenths) == [300, 370, 410])
+        #expect(shownOwner.map { rig.history.series(owner: $0).isEmpty } == true)
         expectRoundTrips(rig.history.state)
     }
 

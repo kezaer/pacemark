@@ -154,39 +154,6 @@ struct UsageHistoryFormatTests {
                                            duration: Self.fiveHours), owner: owner).cycle == .began(.unknown))
     }
 
-    // MARK: M1 handover
-
-    /// M1/fix round 4: handing over twice equals handing over once; the series with more
-    /// coverage is kept whole, with its exact poll count.
-    @Test func repeatedHandoversAreIdempotentAcrossTheBins() {
-        var state = UsageHistoryState()
-        let shown = HistoryOwner(raw: "t:shown")
-        for index in 0..<150 {
-            state.record(observation(at: Double(index) * 30, used: Double(index) / 4), owner: shown)
-            if index > 80 { state.record(observation(at: Double(index) * 30, used: Double(index) / 4), owner: owner) }
-        }
-        state.handOver(from: shown, to: owner)
-        let once = series(state)
-        state.handOver(from: shown, to: owner)
-        #expect(series(state) == once)
-        #expect(once.tail.count == HistoryLimits.tailCapacity)
-        let polls = once.tail.reduce(0) { $0 + Int($1.livePolls) } + once.bins.reduce(0) { $0 + Int($1.livePolls) }
-        #expect(polls == 150)
-    }
-
-    /// M2: the global limits hold after a handover adds series.
-    @Test func aHandoverRespectsTheGlobalSeriesLimit() {
-        var state = UsageHistoryState()
-        for index in 0..<HistoryLimits.maximumSeries {
-            state.record(observation(at: Double(index), used: 1, window: "w\(index)"), owner: owner)
-        }
-        let other = HistoryOwner(raw: "t:other")
-        state.record(observation(at: 10_000, used: 1, window: "extra"), owner: other)
-        state.handOver(from: owner, to: HistoryOwner(raw: "t:target"))
-        #expect(state.series.count <= HistoryLimits.maximumSeries)
-        #expect(UsageHistoryCodec.encodedSize(of: state) <= HistoryLimits.maximumBytes)
-    }
-
     // MARK: S2 helpers
 
     @Test func pollCountsIncludeWhollyContainedBins() {

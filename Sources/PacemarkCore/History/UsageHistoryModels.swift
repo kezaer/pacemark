@@ -358,18 +358,6 @@ public struct HistorySeries: Sendable, Equatable {
         return plateaus + coarse
     }
 
-    /// The current cycle's observed coverage in seconds (fix round 4 handover rule): each tail
-    /// plateau's observed span plus the width of each observed bin.
-    public var observedCoverage: Int64 {
-        let plateaus = tail.reduce(Int64(0)) { $0 + ($1.lastSeen - $1.firstSeen) }
-        let coarse = bins.indices.reduce(Int64(0)) { total, index in
-            guard bins[index].isObserved else { return total }
-            let span = binSpan(index)
-            return total + span.upperBound - span.lowerBound + 1
-        }
-        return plateaus + coarse
-    }
-
     /// Every live poll the current cycle holds, tail and bins.
     public var totalLivePolls: Int {
         tail.reduce(0) { $0 + Int($1.livePolls) } + bins.reduce(0) { $0 + Int($1.livePolls) }

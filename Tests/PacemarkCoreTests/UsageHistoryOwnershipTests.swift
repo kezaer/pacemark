@@ -313,10 +313,11 @@ struct UsageHistoryOwnershipTests {
         #expect(!tenths(rig.series()).isEmpty)
     }
 
-    // MARK: KTD11 one-row merge
+    // MARK: KTD11 one-row merge (fix round 7: every row records its own; nothing moves)
 
-    /// Merge begins: the shown extra takes the built-in's series (hidden → shown).
-    @Test func theMergeBeginningHandsTheBuiltInsSeriesToTheShownRow() async {
+    /// Merge begins: nothing moves. The hidden built-in keeps recording its own readings and
+    /// the shown extra's series holds only its own.
+    @Test func aMergeBeginningMovesNoHistory() async {
         let rig = DefaultLoginRig(extraLabels: ["Account 2"])
         rig.extras[0].set(rig.signedOut)
         await rig.read(rig.reading("gmail", weeklyUsed: 30))
@@ -328,39 +329,38 @@ struct UsageHistoryOwnershipTests {
         rig.advance(300)
         await rig.read(rig.reading("gmail", weeklyUsed: 32))
         #expect(rig.store.displayProjection(for: .codex).mergeMap == [rig.key: extraKey])
-        #expect(tenths(rig.series(extraKey)) == [300, 310, 320])
+        #expect(tenths(rig.series(extraKey)) == [320])
+        #expect(tenths(rig.series()) == [300, 310, 320])
         #expect(rig.store.historyOwner(for: extraKey) != rig.store.historyOwner(for: rig.key))
     }
 
-    /// While merged, only the shown row records; merge ends: the built-in takes the series.
-    @Test func theMergeEndingHandsTheShownRowsSeriesBack() async {
+    /// While merged both rows record their own readings; when the merge ends each continues
+    /// with its own series.
+    @Test func whileMergedBothRowsRecordTheirOwnReadings() async {
         let rig = DefaultLoginRig(extraLabels: ["Account 2"])
         rig.extras[0].set(rig.reading("gmail", weeklyUsed: 30))
         await rig.read(rig.reading("gmail", weeklyUsed: 30))
         #expect(rig.store.displayProjection(for: .codex).mergeMap == [rig.key: extraKey])
-        let builtIn = tenths(rig.series())
         for used in [31.0, 33] {
             rig.advance(300)
             rig.extras[0].set(rig.reading("gmail", weeklyUsed: used))
             await rig.read(rig.reading("gmail", weeklyUsed: used))
         }
-        // Merged away: the built-in recorded nothing while merged.
-        #expect(tenths(rig.series()) == builtIn)
-        #expect(tenths(rig.series(extraKey)).suffix(2) == [310, 330])
+        #expect(tenths(rig.series()) == [300, 310, 330])
+        #expect(tenths(rig.series(extraKey)) == [300, 310, 330])
 
         rig.extras[0].set(rig.signedOut)
         rig.advance(300)
         await rig.read(rig.reading("gmail", weeklyUsed: 34))
         #expect(rig.store.displayProjection(for: .codex).mergeMap.isEmpty)
-        // The built-in merged first in that poll, still hidden, so its reading was not
-        // recorded; the extra's sign-out ended the merge and handed the series back.
-        #expect(tenths(rig.series()).suffix(2) == [310, 330])
         rig.advance(300)
         await rig.read(rig.reading("gmail", weeklyUsed: 35))
-        #expect(tenths(rig.series()).suffix(3) == [310, 330, 350])
+        #expect(tenths(rig.series()) == [300, 310, 330, 340, 350])
+        #expect(tenths(rig.series(extraKey)) == [300, 310, 330])
     }
 
-    /// R1: removing the shown extra must not purge the history the hidden built-in reads too.
+    /// R1: removing the shown extra purges only its own series; the hidden built-in's, recorded
+    /// independently, is complete and untouched.
     @Test func removingTheShownExtraKeepsTheHiddenBuiltInsHistory() async {
         let rig = DefaultLoginRig(extraLabels: ["Account 2"])
         rig.extras[0].set(rig.reading("gmail", weeklyUsed: 30))
@@ -370,45 +370,46 @@ struct UsageHistoryOwnershipTests {
             rig.extras[0].set(rig.reading("gmail", weeklyUsed: used))
             await rig.read(rig.reading("gmail", weeklyUsed: used))
         }
+        let builtIn = rig.series()
         let shownOwner = rig.store.historyOwner(for: extraKey)!
         #expect(await rig.store.removeAccount(extraKey) == .removed)
         #expect(rig.history.series(owner: shownOwner).isEmpty)
-        #expect(tenths(rig.series()).suffix(2) == [310, 330])
+        #expect(rig.series() == builtIn)
+        #expect(tenths(rig.series()) == [300, 310, 330])
         rig.advance(300)
         await rig.read(rig.reading("gmail", weeklyUsed: 34))
-        #expect(tenths(rig.series()).suffix(3) == [310, 330, 340])
+        #expect(tenths(rig.series()) == [300, 310, 330, 340])
     }
 
     // MARK: Fix round 1 (A2–A5)
 
-    /// A2: an external login switch on the shown extra while merged must not take the
-    /// readings it recorded for the shared login with it: the built-in keeps 30 → 37 → 41%.
-    @Test func aLoginSwitchOnTheShownExtraKeepsItsReadingsOnTheBuiltIn() async {
-        let rig = DefaultLoginRig(extraLabels: ["Account 2"])
-        rig.extras[0].set(rig.reading("gmail", weeklyUsed: 30))
-        await rig.read(rig.reading("gmail", weeklyUsed: 30))
-        #expect(rig.store.displayProjection(for: .codex).mergeMap == [rig.key: extraKey])
-        for used in [37.0, 41] {
-            rig.advance(300)
-            rig.extras[0].set(rig.reading("gmail", weeklyUsed: used))
-            await rig.read(rig.reading("gmail", weeklyUsed: used))
-        }
-        #expect(tenths(rig.series(extraKey)).suffix(3) == [300, 370, 410])
+    /// A2: an external login switch on the shown extra while merged ends the merge; the
+    /// built-in keeps exactly its own readings, whatever order the two rows merge in.
+    @Test func aLoginSwitchOnTheShownExtraKeepsTheBuiltInsOwnReadings() async {
+        for builtInFirst in [true, false] {
+            let rig = DefaultLoginRig(extraLabels: ["Account 2"])
+            rig.extras[0].set(rig.reading("gmail", weeklyUsed: 30))
+            await rig.read(rig.reading("gmail", weeklyUsed: 30))
+            #expect(rig.store.displayProjection(for: .codex).mergeMap == [rig.key: extraKey])
+            for used in [37.0, 41] {
+                rig.advance(300)
+                rig.extras[0].set(rig.reading("gmail", weeklyUsed: used))
+                await rig.read(rig.reading("gmail", weeklyUsed: used))
+            }
+            #expect(tenths(rig.series(extraKey)) == [300, 370, 410])
 
-        rig.advance(300)
-        rig.extras[0].set(rig.reading("elsewhere", weeklyUsed: 5))
-        // The built-in merges first, still hidden, so its 42% is not recorded; then the
-        // extra's switch ends the merge and hands its readings back. Ordered, not raced.
-        await rig.read(rig.reading("gmail", weeklyUsed: 42), inOrder: [rig.key, extraKey])
-        #expect(rig.store.displayProjection(for: .codex).mergeMap.isEmpty)
-        #expect(tenths(rig.series()).suffix(3) == [300, 370, 410])
-        rig.advance(300)
-        await rig.read(rig.reading("gmail", weeklyUsed: 43))
-        #expect(tenths(rig.series()).suffix(4) == [300, 370, 410, 430])
-        #expect(tenths(rig.series(extraKey)) == [50])
+            rig.advance(300)
+            rig.extras[0].set(rig.reading("elsewhere", weeklyUsed: 5))
+            await rig.read(rig.reading("gmail", weeklyUsed: 42), inOrder: builtInFirst ? [rig.key, extraKey] : [extraKey, rig.key])
+            #expect(rig.store.displayProjection(for: .codex).mergeMap.isEmpty)
+            rig.advance(300)
+            await rig.read(rig.reading("gmail", weeklyUsed: 43))
+            #expect(tenths(rig.series()) == [300, 370, 410, 420, 430])
+            #expect(tenths(rig.series(extraKey)) == [50])
+        }
     }
 
-    /// A2: removing a borrowed shown extra ends the merge first, exactly like an owned one.
+    /// A2: removing a borrowed shown extra leaves the hidden built-in's own series untouched.
     @Test func removingABorrowedShownExtraKeepsTheHiddenBuiltInsHistory() async {
         let rig = DefaultLoginRig(extraLabels: ["Borrowed"], borrowedExtras: true)
         let borrowed = rig.extras[0].accountKey
@@ -420,10 +421,12 @@ struct UsageHistoryOwnershipTests {
             rig.extras[0].set(rig.reading("gmail", weeklyUsed: used))
             await rig.read(rig.reading("gmail", weeklyUsed: used))
         }
+        let builtIn = rig.series()
         let shownOwner = rig.store.historyOwner(for: borrowed)!
         #expect(await rig.store.removeAccount(borrowed) == .removed)
         #expect(rig.history.series(owner: shownOwner).isEmpty)
-        #expect(tenths(rig.series()).suffix(2) == [310, 330])
+        #expect(rig.series() == builtIn)
+        #expect(tenths(rig.series()) == [300, 310, 330])
     }
 
     /// A3: the exact crash point. A → B → A with A's history on disk; the app stops after the

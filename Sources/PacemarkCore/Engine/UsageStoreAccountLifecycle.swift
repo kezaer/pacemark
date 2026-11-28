@@ -79,22 +79,14 @@ extension UsageStore {
               hiddenIdentity == shownIdentity
         else { return }
         let (source, target) = entering ? (hidden, shown) : (shown, hidden)
-        transferMergedState(
-            from: source, to: target, entering: entering,
-            historyFrom: state.slot(for: source)?.historyOwner, historyTo: state.slot(for: target)?.historyOwner
-        )
+        transferMergedState(from: source, to: target, entering: entering)
     }
 
-    /// The KTD11 handover itself: reminders, acknowledgements and (R1) usage history move from
-    /// `source` to `target`. Callers have checked that both rows read the same login; the
-    /// history owners are passed in because a caller ending the merge on a login change
-    /// captures them before the change commits (A2).
-    func transferMergedState(
-        from source: AccountKey, to target: AccountKey, entering: Bool,
-        historyFrom: HistoryOwner?, historyTo: HistoryOwner?
-    ) {
+    /// The KTD11 handover itself: reminders and acknowledgements move from `source` to
+    /// `target`. Callers have checked that both rows read the same login. Usage history never
+    /// moves (fix round 7): each row records its own.
+    func transferMergedState(from source: AccountKey, to target: AccountKey, entering: Bool) {
         notificationCoordinator?.handOver(from: source, to: target, now: now(), raisesBankedBaselineOnly: entering)
-        if let historyFrom, let historyTo { usageHistory?.handOver(from: historyFrom, to: historyTo) }
         guard let acknowledgements = bankedResetAcknowledgements,
               let acknowledged = acknowledgements.acknowledgedCount(for: source)
         else { return }
@@ -180,14 +172,11 @@ extension UsageStore {
         // erase — makes the exclusion hold however that session ends.
         signOutRecord?.clearLastKnownSignedIn(for: key)
         sessionReliabilityRecord?.endObservation(for: key)
-        // H4 (fix round 2): resetting the shown row of a one-row merge first hands what it
-        // recorded for the shared login back to the hidden built-in, while both owners and the
-        // match still exist; only then is the reset row's state purged.
-        if let hidden = mergedBuiltIn(shownBy: key), let state = defaultLoginState {
-            transferMergedState(
-                from: key, to: hidden, entering: false,
-                historyFrom: state.slot(for: key)?.historyOwner, historyTo: state.slot(for: hidden)?.historyOwner
-            )
+        // H4 (fix round 2): resetting the shown row of a one-row merge first hands its
+        // reminders back to the hidden built-in while the match still exists; only then is the
+        // reset row's state purged. The built-in's history is its own and is untouched.
+        if let hidden = mergedBuiltIn(shownBy: key) {
+            transferMergedState(from: key, to: hidden, entering: false)
         }
         bankedResetAcknowledgements?.purge(for: key)
         notificationCoordinator?.purge(for: key)

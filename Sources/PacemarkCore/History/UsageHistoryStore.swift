@@ -166,13 +166,6 @@ public final class UsageHistoryStore: UsageHistoryReading {
 
     // MARK: Ownership (R1)
 
-    public func handOver(from source: HistoryOwner, to target: HistoryOwner) {
-        guard !isBlocked else { return }
-        let before = state
-        state.handOver(from: source, to: target)
-        if state != before { markDirty() }
-    }
-
     /// Account deletion, reset, or a replaced extra (R10: bumps the generation barrier).
     public func purge(owner: HistoryOwner) {
         guard !isBlocked, state.owners.contains(owner) else { return }

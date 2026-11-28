@@ -9,7 +9,6 @@ import Testing
 @MainActor
 struct UsageHistoryRoundThreeTests {
     let f = UsageHistoryFormatTests()
-    let target = HistoryOwner(raw: "t:additional")
 
     // MARK: R1
 
@@ -44,24 +43,6 @@ struct UsageHistoryRoundThreeTests {
         let second = Task { @MainActor in await history.forgetAll() }
         #expect(await [first.value, second.value] == [true, true])
         #expect(s.store(disk).state.series.isEmpty)
-    }
-
-    // MARK: R3
-
-    /// R3 (probe `handedBackPollsAtOddAnchorRemainUnique`), fix round 4: handing back keeps the
-    /// series with more coverage whole, so odd timestamps neither lose nor duplicate a poll.
-    @Test func handedBackPollsAtAnOddAnchorStayUnique() {
-        var state = UsageHistoryState()
-        for index in 0..<96 {
-            state.record(f.observation(at: Double(index) * 5 + 1.0 / 60, used: Double(index) / 10, deadline: 604_801), owner: target)
-        }
-        state.handOver(from: target, to: f.owner)
-        for index in 96..<200 {
-            state.record(f.observation(at: Double(index) * 5 + 1.0 / 60, used: Double(index) / 10, deadline: 604_801), owner: f.owner)
-        }
-        state.handOver(from: f.owner, to: target)
-        #expect(f.series(state, owner: target).livePolls(from: 0, to: 4_000_000_000) == 200)
-        expectRoundTrips(state)
     }
 
     // MARK: R4, R5, R6

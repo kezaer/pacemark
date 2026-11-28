@@ -112,13 +112,9 @@ extension UsageStore {
         if reading.kind != .lapsed { launchContinuity.removeValue(forKey: key) }
 
         // A2 (KTD11): a shown row whose login changes ends its merge. While the match still
-        // holds, the hidden built-in takes what the shown row recorded for their shared login,
-        // before the commit below releases the shown row's outgoing owner.
+        // holds, the hidden built-in takes the shown row's reminders. Its history is its own.
         if effects.accountChanged, let hidden = mergedBuiltIn(shownBy: key) {
-            transferMergedState(
-                from: key, to: hidden, entering: false,
-                historyFrom: before.slot(for: key)?.historyOwner, historyTo: before.slot(for: hidden)?.historyOwner
-            )
+            transferMergedState(from: key, to: hidden, entering: false)
         }
 
         if effects.accountChanged {

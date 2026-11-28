@@ -975,13 +975,15 @@ public final class UsageStore {
         // provider that stays logged-out) doesn't invalidate observers every cycle.
         if snapshots[key] != next { snapshots[key] = next }
         refreshDisplayMerge(for: key.providerID)
+        // R13.1: recorded after the default-login transition (in `defaultLoginPrior`), so
+        // the owner is the account this reading belongs to. Fix round 7: every engine row
+        // records its own live readings, a merged-away built-in included; history never moves
+        // between rows.
+        if next.freshness == .live { recordHistory(next, for: key) }
         // KTD11: a merged built-in's reading is E's account, so E alone reminds and
         // acknowledges banked resets; the pair fires one reminder, not two.
         if next.freshness == .live, !isMergedAway(key) {
             bankedResetAcknowledgements?.lower(for: key, currentCount: next.bankedResets)
-            // R13.1: recorded after the default-login transition (in `defaultLoginPrior`), so
-            // the owner is the account this reading belongs to.
-            recordHistory(next, for: key)
             evaluateNotifications(next, for: key)
         }
         updateContinuityCache(next, for: key)

@@ -276,41 +276,6 @@ struct UsageHistoryRecorderTests {
         #expect(state.owners == [other])
     }
 
-    /// KTD11 (fix round 4): the same cycle keeps one series, never a join. Equal coverage and
-    /// polls keep the target's own.
-    @Test func aHandoverInTheSameCycleKeepsOneSeries() {
-        var state = UsageHistoryState()
-        let shown = HistoryOwner(raw: "t:shown")
-        state.record(observation(at: 0, used: 10), owner: owner)
-        state.record(observation(at: 5, used: 11), owner: owner)
-        state.record(observation(at: 5, used: 12), owner: shown)
-        state.record(observation(at: 10, used: 13), owner: shown)
-        state.handOver(from: shown, to: owner)
-        #expect(series(state).tail.map(\.tenths) == [100, 110])
-        // The source keeps its own series.
-        #expect(state.series[HistorySeriesKey(owner: shown, windowID: "weekly")]?.tail.count == 2)
-    }
-
-    @Test func aHandoverTakesANewerCycleAndIgnoresAnOlderOne() {
-        var state = UsageHistoryState()
-        let newer = HistoryOwner(raw: "t:newer")
-        state.record(observation(at: 0, used: 70), owner: owner)
-        state.record(observation(at: 7 * 1440 + 5, used: 2, deadline: 2 * Self.week), owner: newer)
-        state.handOver(from: owner, to: newer)
-        #expect(state.series[HistorySeriesKey(owner: newer, windowID: "weekly")]?.tail.map(\.tenths) == [20])
-        state.handOver(from: newer, to: owner)
-        #expect(series(state).tail.map(\.tenths) == [20])
-        #expect(series(state).owner == owner)
-    }
-
-    @Test func aHandoverToAnOwnerWithoutTheWindowCopiesIt() {
-        var state = UsageHistoryState()
-        let target = HistoryOwner(raw: "t:target")
-        state.record(observation(at: 0, used: 10), owner: owner)
-        state.handOver(from: owner, to: target)
-        #expect(state.series[HistorySeriesKey(owner: target, windowID: "weekly")]?.owner == target)
-    }
-
     @Test func observationsComeOnlyFromLiveWindowsWithAKnownDuration() {
         let live = UsageWindow(kind: .weekly, utilization: 12.34, resetsAt: Self.start)
         let made = HistoryObservation(window: live, capturedAt: Self.start, fallback: .distantPast, effectiveInterval: 300)
