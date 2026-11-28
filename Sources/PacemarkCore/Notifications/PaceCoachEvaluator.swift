@@ -47,7 +47,7 @@ public enum PaceCoachTier: Sendable, Equatable, CustomStringConvertible {
 
 /// The skeleton's two time-gated warnings (§3.2), to prove R4's gate rule: a gate is checked
 /// on every live reading of a confirmed stint, not only on entry. Eligibility only.
-public enum PaceCoachMoment: String, Sendable, Equatable {
+public enum PaceCoachMoment: String, Sendable, Equatable, Hashable {
     /// W1 "Using very fast": confirmed red fast, e ≥ 0.10.
     case usingVeryFast = "W1"
     /// W2 "Using very slowly": confirmed red slow, 0.50 ≤ e ≤ 0.85, at least 1 point used.
@@ -57,11 +57,14 @@ public enum PaceCoachMoment: String, Sendable, Equatable {
 /// One live reading of one limit, as the evaluator needs it.
 public struct PaceCoachReading: Sendable, Equatable {
     public let observedAt: Date
-    /// Reported percent used, 0...100.
-    public let usedPercent: Double
+    /// M4: the meter's displayed remaining value in tenths (`UsageDisplayValue`), so the coach
+    /// classifies exactly what the meter shows, fractional ties included.
+    public let remainingTenths: Int
     public let deadline: Date?
     public let duration: TimeInterval
     public let behavior: WindowBehavior
+    /// S3: how precise the deadline is, for package 2's wording.
+    public let resetPrecision: ResetPrecision
     public let isLimited: Bool
     /// From the history recorder: a gap longer than max(3 × effective interval, 20 min), or
     /// a system wake, since the previous live reading (R4 continuity).
@@ -70,33 +73,51 @@ public struct PaceCoachReading: Sendable, Equatable {
     public let newCycle: HistoryCycleStart?
 
     public init(
-        observedAt: Date, usedPercent: Double, deadline: Date?, duration: TimeInterval,
-        behavior: WindowBehavior = .scheduled, isLimited: Bool = false, breaksContinuity: Bool = false,
-        newCycle: HistoryCycleStart? = nil
+        observedAt: Date, remainingTenths: Int, deadline: Date?, duration: TimeInterval,
+        behavior: WindowBehavior = .scheduled, resetPrecision: ResetPrecision = .exact, isLimited: Bool = false,
+        breaksContinuity: Bool = false, newCycle: HistoryCycleStart? = nil
     ) {
         self.observedAt = observedAt
-        self.usedPercent = usedPercent
+        self.remainingTenths = min(1_000, max(0, remainingTenths))
         self.deadline = deadline
         self.duration = duration
         self.behavior = behavior
+        self.resetPrecision = resetPrecision
         self.isLimited = isLimited
         self.breaksContinuity = breaksContinuity
         self.newCycle = newCycle
+    }
+
+    /// A reported percent used, displayed the way the meter displays it (decimal conversion
+    /// before subtracting, ties away from zero).
+    public init(
+        observedAt: Date, usedPercent: Double, deadline: Date?, duration: TimeInterval,
+        behavior: WindowBehavior = .scheduled, resetPrecision: ResetPrecision = .exact, isLimited: Bool = false,
+        breaksContinuity: Bool = false, newCycle: HistoryCycleStart? = nil
+    ) {
+        let remaining = UsageDisplayValue(utilization: usedPercent)?.percentRemaining ?? 0
+        self.init(observedAt: observedAt, remainingTenths: Int((remaining * 10).rounded()), deadline: deadline,
+                  duration: duration, behavior: behavior, resetPrecision: resetPrecision, isLimited: isLimited,
+                  breaksContinuity: breaksContinuity, newCycle: newCycle)
     }
 
     public init(observation: HistoryObservation, outcome: HistoryRecordOutcome) {
         let newCycle: HistoryCycleStart? = if case .began(let start) = outcome.cycle { start } else { nil }
         self.init(
             observedAt: observation.observedAt,
-            usedPercent: Double(observation.tenths) / 10,
+            remainingTenths: observation.remainingTenths,
             deadline: observation.deadline,
             duration: observation.duration,
             behavior: observation.behavior,
+            resetPrecision: observation.precision,
             isLimited: observation.isLimited,
             breaksContinuity: outcome.afterGap,
             newCycle: newCycle
         )
     }
+
+    /// Displayed percent used.
+    public var usedPercent: Double { Double(1_000 - remainingTenths) / 10 }
 
     /// Elapsed fraction of the window, e.
     public var elapsed: Double? {
@@ -104,6 +125,14 @@ public struct PaceCoachReading: Sendable, Equatable {
         let left = min(duration, max(0, deadline.timeIntervalSince(observedAt)))
         // Elapsed over duration, not 1 − left/D, so a gate at e = 0.10 opens at exactly 10%.
         return (duration - left) / duration
+    }
+
+    /// The meter's pace for this reading, under the shared eligibility (M4): scheduled, with
+    /// a deadline still ahead.
+    func pace(_ tolerance: PaceTolerance) -> MenuBarPace? {
+        guard behavior == .scheduled, let deadline, deadline > observedAt else { return nil }
+        return MenuBarPace(remainingTenths: remainingTenths, duration: duration, reset: deadline, now: observedAt,
+                           paceTolerance: tolerance)
     }
 }
 
@@ -123,7 +152,7 @@ public struct PaceTierState: Sendable, Equatable {
         /// Largest |d| seen, tenths of a point (R5 keeps the stint's peak).
         public var peakDeviationTenths: Int
         public var reachedRed: Bool
-        public var openedGates: Set<String>
+        public var openedGates: Set<PaceCoachMoment>
         /// The stint already existed at a baseline (first reading, new cycle or tolerance
         /// change). R9: states that already existed are adopted silently, so its gates stay shut.
         public var isBaseline: Bool
@@ -151,6 +180,9 @@ public enum PaceCoachDecision: Sendable, Equatable {
     /// The meter's tier is better than the confirmed one, but not by h yet (recovery-only
     /// hysteresis, R4): the confirmed tier holds and no candidate starts.
     case heldByHysteresis(raw: PaceCoachTier, confirmed: PaceCoachTier)
+    /// S3: a confirmed off-pace stint ended (recovery, or a turn to the other side), with what
+    /// it reached, for package 2's praise rules.
+    case stintClosed(PaceTierState.Stint)
     /// A new cycle closed the previous one's state (R3: refill evidence or unknown).
     case cycleEnded(start: HistoryCycleStart, lastTier: PaceCoachTier)
     /// A time gate of the current stint opened on this reading. Eligibility only.
@@ -180,7 +212,9 @@ public enum PaceTierMachine {
     }
 
     /// The meter's tier at the inclusive displayed-tenths boundaries of PR #8, with recovery
-    /// hysteresis against `confirmed`: a better tier counts only h past its boundary.
+    /// hysteresis against `confirmed`: a better tier counts only h past its boundary, and only
+    /// on the confirmed tier's own side (M6). A reading on the other side is classified by that
+    /// side's real boundaries: from red fast, +19.0 at 10/20 is yellow slow.
     public static func effectiveTier(
         deviationTenths: Int, tolerance: PaceTolerance, confirmed: PaceCoachTier?
     ) -> PaceCoachTier {
@@ -192,7 +226,9 @@ public enum PaceTierMachine {
             return .red(direction)
         }
         let raw = classify(margin: 0)
-        guard let confirmed, raw.rank < confirmed.rank else { return raw }
+        guard let confirmed, raw.rank < confirmed.rank, confirmed.direction == direction || deviationTenths == 0 else {
+            return raw
+        }
         return classify(margin: hysteresisTenths(tolerance))
     }
 
@@ -200,13 +236,19 @@ public enum PaceTierMachine {
     public static func advance(
         _ state: inout PaceTierState?, with reading: PaceCoachReading, tolerance: PaceTolerance
     ) -> [PaceCoachDecision] {
-        guard reading.behavior == .scheduled,
-              let pace = MenuBarPace(usedFraction: reading.usedPercent / 100, duration: reading.duration,
-                                     reset: reading.deadline, now: reading.observedAt, paceTolerance: tolerance),
-              let deviation = pace.deviationTenths, let elapsed = reading.elapsed
-        else { return [.ineligible] }
-
         var decisions: [PaceCoachDecision] = []
+        // M5: continuity is judged before eligibility, so an ineligible reading after a wake or
+        // gap still breaks the candidate and a fresh confirmation span is required.
+        if reading.breaksContinuity, var current = state, let candidate = current.candidate,
+           reading.observedAt > current.lastObservedAt {
+            decisions.append(.candidateDropped(candidate.tier, reason: .continuity))
+            current.candidate = nil
+            state = current
+        }
+        guard let pace = reading.pace(tolerance), let deviation = pace.deviationTenths, let elapsed = reading.elapsed else {
+            return decisions + [.ineligible]
+        }
+
         if var current = state, let start = reading.newCycle {
             decisions.append(.cycleEnded(start: start, lastTier: current.confirmed))
             current.candidate = nil
@@ -238,11 +280,6 @@ public enum PaceTierMachine {
             return decisions
         }
 
-        if reading.breaksContinuity, let candidate = current.candidate {
-            decisions.append(.candidateDropped(candidate.tier, reason: .continuity))
-            current.candidate = nil
-        }
-
         let tier = effectiveTier(deviationTenths: deviation, tolerance: tolerance, confirmed: current.confirmed)
         let raw = effectiveTier(deviationTenths: deviation, tolerance: tolerance, confirmed: nil)
         if raw != tier, tier == current.confirmed {
@@ -265,7 +302,9 @@ public enum PaceTierMachine {
                 current.confirmed = tier
                 current.candidate = nil
                 // A stint lasts while the confirmed tier stays off pace on the same side.
-                current.stint = current.stint?.direction == tier.direction && tier.rank > 0
+                let continues = current.stint?.direction == tier.direction && tier.rank > 0
+                if !continues, let closed = current.stint { decisions.append(.stintClosed(closed)) }
+                current.stint = continues
                     ? current.stint
                     : stint(for: tier, at: reading.observedAt, deviation: deviation, baseline: false)
                 // Entering red is an observed change even inside a stint adopted at a baseline.
@@ -288,8 +327,8 @@ public enum PaceTierMachine {
             stint.reachedRed = stint.reachedRed || current.confirmed.rank == 2
             // R4: gates are re-evaluated on every live reading of the stint.
             for moment in openGates(confirmed: current.confirmed, elapsed: elapsed, usedPercent: reading.usedPercent)
-            where !stint.isBaseline && !stint.openedGates.contains(moment.rawValue) {
-                stint.openedGates.insert(moment.rawValue)
+            where !stint.isBaseline && !stint.openedGates.contains(moment) {
+                stint.openedGates.insert(moment)
                 decisions.append(.gateOpened(moment, elapsed: elapsed))
             }
             current.stint = stint

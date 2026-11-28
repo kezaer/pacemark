@@ -155,7 +155,7 @@ struct PaceTierMachineTests {
         #expect(!decisions[4].contains { if case .gateOpened = $0 { true } else { false } })
         #expect(decisions[5] == [.gateOpened(.usingVerySlowly, elapsed: 0.5)])
         #expect(decisions[6].isEmpty)
-        #expect(state?.stint?.openedGates == ["W2"])
+        #expect(state?.stint?.openedGates == [.usingVerySlowly])
     }
 
     @Test func w1OpensFromTenPercentElapsed() {
@@ -196,5 +196,89 @@ struct PaceTierMachineTests {
         let unknown = PaceCoachReading(observedAt: Self.start, usedPercent: 10, deadline: nil, duration: 18_000)
         #expect(PaceTierMachine.advance(&state, with: unknown, tolerance: .default) == [.ineligible])
         #expect(state == nil)
+    }
+
+    // MARK: Fix round 1
+
+    /// M4: the coach classifies the meter's displayed value. 60.05% used at halfway is 40.0%
+    /// left (decimal subtraction, ties away from zero): green on both, never yellow.
+    @Test func theCoachAndTheMeterAgreeOnFractionalTies() throws {
+        let halfway = Self.start.addingTimeInterval(Self.week / 2)
+        let window = UsageWindow(kind: .weekly, utilization: 60.05, resetsAt: Self.start.addingTimeInterval(Self.week))
+        let meter = try #require(PaceEligibility.pace(for: window, now: halfway, paceTolerance: .default))
+        #expect(meter.tier == .onPace)
+        let direct = PaceCoachReading(observedAt: halfway, usedPercent: 60.05, deadline: window.resetSchedule.deadline,
+                                      duration: Self.week)
+        var state: PaceTierState?
+        #expect(PaceTierMachine.advance(&state, with: direct, tolerance: .default) == [.baselined(.green)])
+        let observation = try #require(HistoryObservation(window: window, capturedAt: halfway, fallback: halfway,
+                                                          effectiveInterval: 300))
+        var recorded: PaceTierState?
+        let reading = PaceCoachReading(observation: observation, outcome: HistoryRecordOutcome(
+            recorded: true, cycle: .first, afterGap: false, valueFell: false))
+        #expect(PaceTierMachine.advance(&recorded, with: reading, tolerance: .default) == [.baselined(.green)])
+
+        // 84.95% used is 15.1% left on the meter; 25.1% expected: −10.0, green on both.
+        let fiveHours: TimeInterval = 18_000
+        let late = Self.start.addingTimeInterval(fiveHours - 4_518)
+        let tie = UsageWindow(kind: .fiveHour, utilization: 84.95, resetsAt: Self.start.addingTimeInterval(fiveHours))
+        #expect(PaceEligibility.pace(for: tie, now: late, paceTolerance: .default)?.tier == .onPace)
+        var tied: PaceTierState?
+        let tieReading = PaceCoachReading(observedAt: late, usedPercent: 84.95, deadline: tie.resetSchedule.deadline,
+                                          duration: fiveHours)
+        #expect(PaceTierMachine.advance(&tied, with: tieReading, tolerance: .default) == [.baselined(.green)])
+    }
+
+    /// M4: a reading whose deadline has passed is ineligible, as on the meter.
+    @Test func aPassedDeadlineIsIneligible() {
+        var state: PaceTierState?
+        let passed = PaceCoachReading(observedAt: Self.start.addingTimeInterval(Self.week + 60), usedPercent: 50,
+                                      deadline: Self.start.addingTimeInterval(Self.week), duration: Self.week)
+        #expect(PaceTierMachine.advance(&state, with: passed, tolerance: .default) == [.ineligible])
+    }
+
+    /// M5: a continuity break on an ineligible reading still drops the candidate, and a fresh
+    /// confirmation span is needed afterwards.
+    @Test func aContinuityBreakOnAnIneligibleReadingStillDropsTheCandidate() {
+        var state: PaceTierState?
+        _ = PaceTierMachine.advance(&state, with: reading(1440, d: -5), tolerance: .default)
+        _ = PaceTierMachine.advance(&state, with: reading(1445, d: -12), tolerance: .default)
+        #expect(state?.candidate != nil)
+        let ineligible = PaceCoachReading(observedAt: Self.start.addingTimeInterval(1500 * 60), usedPercent: 20,
+                                          deadline: nil, duration: Self.week, breaksContinuity: true)
+        #expect(PaceTierMachine.advance(&state, with: ineligible, tolerance: .default)
+            == [.candidateDropped(.yellow(.fast), reason: .continuity), .ineligible])
+        #expect(state?.candidate == nil)
+        #expect(PaceTierMachine.advance(&state, with: reading(1505, d: -12), tolerance: .default) == [.candidateStarted(.yellow(.fast))])
+    }
+
+    /// M6: from red fast, a +19.0 reading at 10/20 is yellow slow (the slow side's own
+    /// boundaries), not red slow.
+    @Test func hysteresisAppliesOnlyOnTheConfirmedSide() {
+        #expect(PaceTierMachine.effectiveTier(deviationTenths: 190, tolerance: .default, confirmed: .red(.fast)) == .yellow(.slow))
+        #expect(PaceTierMachine.effectiveTier(deviationTenths: 90, tolerance: .default, confirmed: .red(.fast)) == .green)
+        #expect(PaceTierMachine.effectiveTier(deviationTenths: -190, tolerance: .default, confirmed: .red(.fast)) == .red(.fast))
+    }
+
+    /// S3: recovery returns the closed stint with what it reached.
+    @Test func recoveryReturnsTheClosedStint() throws {
+        let (_, decisions) = run([reading(1440, d: -5), reading(1445, d: -25), reading(1480, d: -25),
+                                  reading(1500, d: -3), reading(1540, d: -3)])
+        let closed = decisions.joined().compactMap { if case .stintClosed(let stint) = $0 { stint } else { nil } }
+        let stint = try #require(closed.first)
+        #expect(closed.count == 1)
+        #expect(stint.direction == .fast)
+        #expect(stint.reachedRed)
+        #expect(stint.peakDeviationTenths == 250)
+        #expect(!stint.isBaseline)
+    }
+
+    @Test func aReadingCarriesTheResetPrecision() {
+        let observation = HistoryObservation(windowID: "billing:Included", observedAt: Self.start, tenths: 300,
+                                             deadline: Self.start.addingTimeInterval(86_400), duration: 30 * 86_400,
+                                             precision: .day, effectiveInterval: 3_600)
+        let reading = PaceCoachReading(observation: observation, outcome: .ignored)
+        #expect(reading.resetPrecision == .day)
+        #expect(reading.remainingTenths == 700)
     }
 }
