@@ -69,25 +69,25 @@ struct PaceReplayTests {
 
     @Test func openCodeRolling() async {
         let timeline = await PaceReplay.run(.openCodeRolling)
-        let rolling = decisions(timeline, series: "key:opencode/primary fiveHour")
+        let rolling = decisions(timeline, series: "key(opencode/primary) fiveHour")
         #expect(!rolling.isEmpty)
         #expect(rolling.allSatisfy { $0 == .ineligible })
         #expect(Set(timeline.decisions.map(\.series)) == [
-            "key:opencode/primary fiveHour", "key:opencode/primary weekly", "key:opencode/primary billing:Monthly",
+            "key(opencode/primary) fiveHour", "key(opencode/primary) weekly", "key(opencode/primary) billing:Monthly",
         ])
-        let summary = timeline.lines.first { $0.contains("key:opencode/primary fiveHour ·") }
+        let summary = timeline.lines.first { $0.contains("key(opencode/primary) fiveHour ·") }
         #expect(summary?.contains("rolling") == true)
         #expect(summary?.contains("non-monotone") == false)
     }
 
     @Test func accountSwitch() async {
         let timeline = await PaceReplay.run(.accountSwitch)
-        #expect(Set(timeline.decisions.map(\.series)) == ["key:codex/primary weekly", "owner#1 weekly"])
+        #expect(Set(timeline.decisions.map(\.series)) == ["owner#1 weekly", "owner#2 weekly"])
         // A's tier state resumes: it baselines once, B baselines once.
         #expect(decisions(timeline).filter { if case .baselined = $0 { true } else { false } }.count == 2)
+        #expect(timeline.lines.contains { $0.contains("now writes as owner#2") })
         #expect(timeline.lines.contains { $0.contains("now writes as owner#1") })
-        #expect(timeline.lines.contains { $0.contains("now writes as key:codex/primary") })
-        #expect(timeline.lines.contains { $0.hasPrefix("  key:codex/primary weekly · 5 plateaus") })
+        #expect(timeline.lines.contains { $0.hasPrefix("  owner#1 weekly · 5 plateaus") })
     }
 
     @Test func correctionVsRefill() async {

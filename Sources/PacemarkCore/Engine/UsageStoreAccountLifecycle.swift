@@ -79,15 +79,32 @@ extension UsageStore {
               hiddenIdentity == shownIdentity
         else { return }
         let (source, target) = entering ? (hidden, shown) : (shown, hidden)
+        transferMergedState(
+            from: source, to: target, entering: entering,
+            historyFrom: state.slot(for: source)?.historyOwner, historyTo: state.slot(for: target)?.historyOwner
+        )
+    }
+
+    /// The KTD11 handover itself: reminders, acknowledgements and (R1) usage history move from
+    /// `source` to `target`. Callers have checked that both rows read the same login; the
+    /// history owners are passed in because a caller ending the merge on a login change
+    /// captures them before the change commits (A2).
+    func transferMergedState(
+        from source: AccountKey, to target: AccountKey, entering: Bool,
+        historyFrom: HistoryOwner?, historyTo: HistoryOwner?
+    ) {
         notificationCoordinator?.handOver(from: source, to: target, now: now(), raisesBankedBaselineOnly: entering)
-        // R1: the usage history takes the same path, so the series of the one account both
-        // rows read is never lost when the shown row is removed (it runs before that purge).
-        handOverHistory(from: source, to: target)
+        if let historyFrom, let historyTo { usageHistory?.handOver(from: historyFrom, to: historyTo) }
         guard let acknowledgements = bankedResetAcknowledgements,
               let acknowledged = acknowledgements.acknowledgedCount(for: source)
         else { return }
         if entering, let stored = acknowledgements.acknowledgedCount(for: target), !(acknowledged > stored) { return }
         acknowledgements.restore(count: acknowledged, for: target)
+    }
+
+    /// A2: the hidden built-in a shown row stands for, while the merge still holds.
+    func mergedBuiltIn(shownBy key: AccountKey) -> AccountKey? {
+        displayMergeMaps[key.providerID]?.first { $0.value == key }?.key
     }
 
     /// The gate inputs, read only once the built-in holds a strong Known identity: for a
@@ -290,6 +307,10 @@ extension UsageStore {
               !account.isBuiltIn
         else { return .notAllowed }
         if account.borrowedHome != nil {
+            // A2 (KTD11): as on the owned path, a row being removed holds no merge, so a
+            // built-in merged into it takes its state before the row's history is purged.
+            removingAccounts.insert(key)
+            refreshDisplayMerge(for: key.providerID)
             accountRegistry.removeAccount(key, keepingCLISourceStopped: keepingCLISourceStopped)
             signOutRecord?.purgeEvents(for: key)
             detachAccount(key)

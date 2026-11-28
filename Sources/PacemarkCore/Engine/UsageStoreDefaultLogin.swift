@@ -111,6 +111,16 @@ extension UsageStore {
         let effects = DefaultLoginTransition.apply(reading, for: key, context: context, to: &state)
         if reading.kind != .lapsed { launchContinuity.removeValue(forKey: key) }
 
+        // A2 (KTD11): a shown row whose login changes ends its merge. While the match still
+        // holds, the hidden built-in takes what the shown row recorded for their shared login,
+        // before the commit below releases the shown row's outgoing owner.
+        if effects.accountChanged, let hidden = mergedBuiltIn(shownBy: key) {
+            transferMergedState(
+                from: key, to: hidden, entering: false,
+                historyFrom: before.slot(for: key)?.historyOwner, historyTo: before.slot(for: hidden)?.historyOwner
+            )
+        }
+
         if effects.accountChanged {
             // A post still in flight for the previous account must write nothing here.
             attachmentGenerations[key, default: 0] &+= 1
@@ -122,6 +132,10 @@ extension UsageStore {
             writeMirror(pending, for: key)
             if var written = state.slot(for: key) {
                 written.pendingMirror = nil
+                // A3: the same commit records that this build removed the continuity record,
+                // as the launch repair does, so a crash before the next save is not read as
+                // another build's edit (which would purge the returning login's state).
+                if pending.removesContinuity { written.continuityRemoved = true }
                 state.upsert(written)
                 commitDefaultLogin(state)
             }

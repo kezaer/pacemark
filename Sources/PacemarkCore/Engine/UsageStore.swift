@@ -159,6 +159,9 @@ public final class UsageStore {
     /// P3/P4 package 1: the shared usage history. Nil in demos, harnesses and tests that do
     /// not inject one, which leaves recording inert (R13.1).
     let usageHistory: UsageHistoryStore?
+    /// S1: false from Forget History until the next recorded reading, so Settings can show
+    /// "History forgotten" only while it is true. Changes at most twice per Forget.
+    public internal(set) var hasUsageHistorySinceForget = true
     public let warmUp: WarmUpAutomation
     let now: @Sendable () -> Date
     /// Builds the concrete provider for a newly added account. Lives in the composition

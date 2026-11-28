@@ -172,7 +172,6 @@ public enum PaceReplay {
                 .read(at: hours * hour, account: account, windows: [Window(kind: .weekly, value: .used(used), deadline: week)])
             }
             return Script(provider: .codex, intervalMinutes: 60, steps: [
-                .note("A's first binding adopts the row's key-owned series (never-bound adopt)"),
                 read(24, "a", 40), read(25, "a", 42), read(26, "a", 44),
                 .note("The default login becomes account B"),
                 read(27, "b", 5), read(28, "b", 6),
@@ -208,6 +207,8 @@ public enum PaceReplay {
     final class ReplayProvider: UsageProvider, @unchecked Sendable { // guarded by `lock`
         let id: ProviderID
         let displayName: String
+        /// Like the real providers: OpenCode and Antigravity cannot name a login.
+        var reportsAccountIdentity: Bool { id != .opencode && id != .antigravity }
         private let lock = NSLock()
         private var snapshot: UsageSnapshot
         init(id: ProviderID) {
@@ -236,6 +237,7 @@ public enum PaceReplay {
         var buffer: [Recorded] = []
         var states: [HistorySeriesKey: PaceTierState] = [:]
         var aliases: [HistoryOwner: String] = [:]
+        var keyAliases: [HistoryOwner: String] = [:]
         var lines: [String] = []
         var entries: [PaceReplayTimeline.Entry] = []
         var quiet = 0
@@ -350,7 +352,7 @@ public enum PaceReplay {
             buffer = []
             for item in recorded {
                 let key = HistorySeriesKey(owner: item.ref.owner, windowID: item.observation.windowID)
-                let seriesName = "\(alias(item.ref.owner)) \(item.observation.windowID)"
+                let seriesName = "\(alias(item.ref)) \(item.observation.windowID)"
                 var state = states[key]
                 let reading = PaceCoachReading(observation: item.observation, outcome: item.outcome)
                 let decisions = PaceTierMachine.advance(&state, with: reading, tolerance: tolerance)
@@ -360,7 +362,7 @@ public enum PaceReplay {
                 }
                 var tags = historyTags(item.outcome)
                 if let previous = lastOwner[item.ref.slot], previous != item.ref.owner {
-                    tags.append("[history: \(item.ref.slot.description) now writes as \(alias(item.ref.owner))]")
+                    tags.append("[history: \(item.ref.slot.description) now writes as \(alias(item.ref))]")
                 }
                 lastOwner[item.ref.slot] = item.ref.owner
                 let interesting = decisions.filter { decision in
@@ -447,8 +449,13 @@ public enum PaceReplay {
             }
         }
 
+        private func alias(_ ref: HistorySeriesRef) -> String {
+            if ref.owner == .accountKey(ref.slot) { keyAliases[ref.owner] = "key(\(ref.slot.description))" }
+            return alias(ref.owner)
+        }
+
         private func alias(_ owner: HistoryOwner) -> String {
-            if owner.raw.hasPrefix("key:") { return owner.raw }
+            if let alias = keyAliases[owner] { return alias }
             if let alias = aliases[owner] { return alias }
             let alias = "owner#\(aliases.count + 1)"
             aliases[owner] = alias

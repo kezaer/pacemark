@@ -308,9 +308,10 @@ enum DefaultLoginTransition {
         }
 
         if reading.kind != .lapsed { slot.lastAcceptedCapturedAt = reading.capturedAt }
-        // R1: a slot reading a known account (or detached from it) always has an owner; an
-        // older record without one, or one whose owner was purged, gets a fresh token.
-        if slot.binding != nil, slot.phase == .attached || slot.phase == .detached, slot.historyOwner == nil {
+        // R1: a slot reading its bound login always has an owner; an older record without one,
+        // or one whose owner was purged, gets a fresh token. A4: a detached slot records
+        // nothing, so it gets none.
+        if slot.binding != nil, slot.phase == .attached, slot.historyOwner == nil {
             slot.historyOwner = .mint()
         }
         if let label = effects.label {
@@ -360,9 +361,8 @@ enum DefaultLoginTransition {
                 slot.historyOwner = nil
             } else {
                 neverBound(identity, reading: reading, slot: &slot, context: context, state: &state, effects: &effects)
-                // R1: adopting the row's label and reading adopts the history it recorded
-                // before it had a slot record; another account's evidence starts fresh.
-                slot.historyOwner = effects.accountChanged ? nil : (slot.historyOwner ?? .accountKey(slot.key))
+                // A4: nothing was recorded before the first binding, so the login starts fresh.
+                slot.historyOwner = nil
             }
             slot.binding = identity
             slot.phase = .attached
@@ -498,8 +498,8 @@ enum DefaultLoginTransition {
         // of the known account's. The binding stays, so the account returns whole.
         var parked = outgoing(slot: slot, context: context)
         parked.identity = bound
-        // R1: the known account's history is parked; readings nobody can name get their own
-        // detached series, dropped when the account returns.
+        // R1: the known account's history is parked; A4: readings nobody can name are not
+        // recorded at all.
         parked.reminders.historyOwner = slot.historyOwner
         slot.historyOwner = nil
         slot.parked = parked
@@ -559,6 +559,8 @@ enum DefaultLoginTransition {
     static func hideRemembered(_ key: AccountKey, in state: inout DefaultLoginRecordsState) -> Bool {
         guard let index = state.remembered.firstIndex(where: { $0.key == key && $0.hasRow }) else { return false }
         state.remembered[index].isHidden = true
+        // A5: removing the row removes its usage history; label and reminders stay as before.
+        state.remembered[index].reminders.historyOwner = nil
         return true
     }
 

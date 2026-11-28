@@ -63,7 +63,7 @@ struct UsageHistoryOwnershipTests {
     @Test func storesWithoutAHistoryRecordNothing() async {
         let store = UsageStore(providers: [CapabilityFailingProvider()], preferences: Preferences(defaults: DemoMemoryDefaults()))
         #expect(!store.keepsUsageHistory)
-        store.forgetUsageHistory()
+        _ = await store.forgetUsageHistory()
         store.systemDidWake()
     }
 
@@ -71,7 +71,7 @@ struct UsageHistoryOwnershipTests {
     @Test(arguments: [ProviderID.opencode, .antigravity])
     func providersWithoutIdentityRecordUnderTheirAccountKey(_ providerID: ProviderID) async {
         let clock = MutableDateSource(DefaultLoginRig.start)
-        let provider = MutableStubProvider(id: providerID, displayName: providerID.displayName, snapshot: .live(providerID, windows: [
+        let provider = NoIdentityStubProvider(id: providerID, snapshot: .live(providerID, windows: [
             UsageWindow(kind: .weekly, utilization: 30, resetsAt: DefaultLoginRig.start.addingTimeInterval(86_400)),
         ], at: DefaultLoginRig.start))
         let preferences = Preferences(defaults: DemoMemoryDefaults())
@@ -83,6 +83,35 @@ struct UsageHistoryOwnershipTests {
         let key = AccountKey(providerID: providerID, accountID: .primary)
         #expect(history.series(owner: .accountKey(key), windowID: "weekly")?.tail.map(\.tenths) == [300])
         #expect(store.defaultLoginState?.slot(for: key) == nil)
+    }
+
+    /// M7: windows are recorded before any display filter: Antigravity's other-model pool with
+    /// its toggle off, and Codex's Spark counters, are kept.
+    @Test func windowsAreRecordedBeforeDisplayFiltering() async {
+        let clock = MutableDateSource(DefaultLoginRig.start)
+        let reset = DefaultLoginRig.start.addingTimeInterval(3_600)
+        let provider = NoIdentityStubProvider(id: .antigravity, snapshot: .live(.antigravity, windows: [
+            UsageWindow(kind: AntigravityProvider.windowKind(.gemini, .fiveHour), utilization: 20, resetsAt: reset),
+            UsageWindow(kind: AntigravityProvider.windowKind(.claudeAndGPT, .fiveHour), utilization: 30, resetsAt: reset),
+        ], at: DefaultLoginRig.start))
+        let preferences = Preferences(defaults: DemoMemoryDefaults())
+        preferences.setSurfaceEnabled(true, for: UsageSurface.subscription(for: .antigravity)!)
+        preferences.showsAntigravityOtherModels = false
+        let history = UsageHistoryStore(persistence: InMemoryUsageHistoryPersistence(), now: clock.now)
+        let store = UsageStore(providers: [provider], preferences: preferences,
+                               defaultLoginRecords: DemoDefaultLoginRecordStore(), usageHistory: history, now: clock.now)
+        await store.refreshAll()
+        #expect(!store.showsAntigravityOtherModels)
+        let key = AccountKey(providerID: .antigravity, accountID: .primary)
+        #expect(history.series(owner: .accountKey(key)).count == 2)
+
+        let rig = DefaultLoginRig()
+        var reading = rig.reading(a, weeklyUsed: 10)
+        reading = reading.replacingWindows(reading.windows + [
+            UsageWindow(kind: .other("GPT-5-Codex-Spark 5h"), utilization: 4, resetsAt: DefaultLoginRig.start.addingTimeInterval(3_600)),
+        ])
+        await rig.read(reading)
+        #expect(rig.series(window: "other:GPT-5-Codex-Spark 5h") != nil)
     }
 
     // MARK: Default-login changes
@@ -128,21 +157,21 @@ struct UsageHistoryOwnershipTests {
         #expect(tenths(rig.series()) == [100, 110])
     }
 
-    @Test func aDetachedReadingGetsItsOwnSeriesAndTheAccountComesBackWhole() async {
+    /// A4: a reading nobody can name is not recorded at all, and the login comes back whole.
+    @Test func aDetachedReadingIsNotRecordedAndTheLoginComesBackWhole() async {
         let rig = DefaultLoginRig()
         await rig.read(rig.reading(a, weeklyUsed: 10))
         let ownerA = rig.store.historyOwner(for: rig.key)
+        let before = rig.history.state.owners
         rig.advance(300)
         await rig.read(rig.reading(nil, weeklyUsed: 70))
-        let detached = rig.store.historyOwner(for: rig.key)
-        #expect(detached != ownerA)
-        #expect(tenths(rig.series()) == [700])
+        #expect(rig.slot?.phase == .detached)
+        #expect(rig.history.state.owners == before)
+        #expect(!rig.history.state.series.values.flatMap(\.tail).contains { $0.tenths == 700 })
         rig.advance(300)
         await rig.read(rig.reading(a, weeklyUsed: 11))
         #expect(rig.store.historyOwner(for: rig.key) == ownerA)
         #expect(tenths(rig.series()) == [100, 110])
-        // The detached series is referenced by nothing any more.
-        #expect(!rig.history.state.owners.contains(detached!))
     }
 
     /// R1 test: a crash after any step of the change record order (commit with the pending
@@ -350,12 +379,140 @@ struct UsageHistoryOwnershipTests {
         #expect(tenths(rig.series()).suffix(3) == [310, 330, 340])
     }
 
+    // MARK: Fix round 1 (A2–A5)
+
+    /// A2: an external login switch on the shown extra while merged must not take the
+    /// readings it recorded for the shared login with it: the built-in keeps 30 → 37 → 41%.
+    @Test func aLoginSwitchOnTheShownExtraKeepsItsReadingsOnTheBuiltIn() async {
+        let rig = DefaultLoginRig(extraLabels: ["Account 2"])
+        rig.extras[0].set(rig.reading("gmail", weeklyUsed: 30))
+        await rig.read(rig.reading("gmail", weeklyUsed: 30))
+        #expect(rig.store.displayProjection(for: .codex).mergeMap == [rig.key: extraKey])
+        for used in [37.0, 41] {
+            rig.advance(300)
+            rig.extras[0].set(rig.reading("gmail", weeklyUsed: used))
+            await rig.read(rig.reading("gmail", weeklyUsed: used))
+        }
+        #expect(tenths(rig.series(extraKey)).suffix(3) == [300, 370, 410])
+
+        rig.advance(300)
+        rig.extras[0].set(rig.reading("elsewhere", weeklyUsed: 5))
+        await rig.read(rig.reading("gmail", weeklyUsed: 42))
+        #expect(rig.store.displayProjection(for: .codex).mergeMap.isEmpty)
+        #expect(tenths(rig.series()).suffix(3) == [300, 370, 410])
+        rig.advance(300)
+        await rig.read(rig.reading("gmail", weeklyUsed: 43))
+        #expect(tenths(rig.series()).suffix(4) == [300, 370, 410, 430])
+        #expect(tenths(rig.series(extraKey)) == [50])
+    }
+
+    /// A2: removing a borrowed shown extra ends the merge first, exactly like an owned one.
+    @Test func removingABorrowedShownExtraKeepsTheHiddenBuiltInsHistory() async {
+        let rig = DefaultLoginRig(extraLabels: ["Borrowed"], borrowedExtras: true)
+        let borrowed = rig.extras[0].accountKey
+        rig.extras[0].set(rig.reading("gmail", weeklyUsed: 30))
+        await rig.read(rig.reading("gmail", weeklyUsed: 30))
+        #expect(rig.store.displayProjection(for: .codex).mergeMap == [rig.key: borrowed])
+        for used in [31.0, 33] {
+            rig.advance(300)
+            rig.extras[0].set(rig.reading("gmail", weeklyUsed: used))
+            await rig.read(rig.reading("gmail", weeklyUsed: used))
+        }
+        let shownOwner = rig.store.historyOwner(for: borrowed)!
+        #expect(await rig.store.removeAccount(borrowed) == .removed)
+        #expect(rig.history.series(owner: shownOwner).isEmpty)
+        #expect(tenths(rig.series()).suffix(2) == [310, 330])
+    }
+
+    /// A3: the exact crash point. A → B → A with A's history on disk; the app stops after the
+    /// commit that clears the pending mirror and before A's fresh continuity record is saved.
+    @Test func aCrashAfterThePendingMirrorIsClearedKeepsTheReturningLoginsHistory() async throws {
+        let journal = JournalingRecordStore(rig: nil)
+        let rig = DefaultLoginRig()
+        journal.base = rig.records
+        rig.launch(recordStore: journal)
+        await rig.read(rig.reading(a, weeklyUsed: 10))
+        rig.advance(300)
+        await rig.read(rig.reading(b, weeklyUsed: 50))
+        let ownerA = try #require(rig.rows.first?.reminders.historyOwner)
+        await rig.history.flushAndWait()
+
+        journal.writes = []
+        rig.advance(300)
+        await rig.read(rig.reading(a, weeklyUsed: 11))
+        await rig.history.flushAndWait()
+        // The write right after the one that carried A's pending mirror is the clear commit.
+        let states = journal.writes.compactMap(DefaultLoginRecordsCodec.decode)
+        let pendingIndex = try #require(states.firstIndex { $0.slot(for: rig.key)?.pendingMirror != nil })
+        let cleared = states[pendingIndex + 1]
+        #expect(cleared.slot(for: rig.key)?.pendingMirror == nil)
+        #expect(cleared.slot(for: rig.key)?.continuityRemoved == true)
+
+        // Crash there: records as of the clear commit, no continuity record for A yet.
+        rig.records.write(DefaultLoginRecordsCodec.encode(cleared)!)
+        rig.continuity.remove(for: rig.key)
+        rig.launch()
+        #expect(rig.store.historyOwner(for: rig.key) == ownerA)
+        #expect(tenths(rig.history.series(owner: ownerA, windowID: "weekly")) == [100, 110])
+        rig.advance(300)
+        await rig.read(rig.reading(a, weeklyUsed: 12))
+        #expect(tenths(rig.series()) == [100, 110, 120])
+    }
+
+    /// A4: after a login change, a reading with no identity evidence is not recorded under
+    /// the login the slot was bound to.
+    @Test func aReadingWithNoIdentityAfterALoginChangeIsNotRecordedUnderTheOldLogin() async {
+        let rig = DefaultLoginRig()
+        await rig.read(rig.reading(a, weeklyUsed: 10))
+        let ownerA = rig.store.historyOwner(for: rig.key)!
+        rig.advance(300)
+        await rig.read(rig.reading(b, weeklyUsed: 50, identity: .some(nil)))
+        rig.advance(300)
+        await rig.read(rig.reading(b, weeklyUsed: 51, identity: .some(.unreadable)))
+        #expect(tenths(rig.history.series(owner: ownerA, windowID: "weekly")) == [100])
+        rig.advance(300)
+        await rig.read(rig.reading(b, weeklyUsed: 52))
+        #expect(tenths(rig.series()) == [520])
+        #expect(tenths(rig.history.series(owner: ownerA, windowID: "weekly")) == [100])
+    }
+
+    /// A4: a login's first binding does not adopt anything recorded before it.
+    @Test func aFirstBindingStartsFresh() async {
+        let rig = DefaultLoginRig()
+        await rig.read(rig.reading(nil, weeklyUsed: 70, identity: .some(nil)))
+        #expect(rig.history.state.series.isEmpty)
+        rig.advance(300)
+        await rig.read(rig.reading(a, weeklyUsed: 71))
+        #expect(tenths(rig.series()) == [710])
+        #expect(rig.store.historyOwner(for: rig.key) != .accountKey(rig.key))
+    }
+
+    /// A5: removing a remembered login removes its history; label and reminders stay.
+    @Test func removingARememberedLoginPurgesItsHistory() async throws {
+        let rig = DefaultLoginRig()
+        await rig.read(rig.reading(a, weeklyUsed: 10))
+        rig.store.renameAccount(rig.key, to: "Work")
+        rig.advance(300)
+        await rig.read(rig.reading(b, weeklyUsed: 50))
+        let remembered = try #require(rig.rows.first)
+        let ownerA = try #require(remembered.reminders.historyOwner)
+        #expect(rig.store.removeRememberedAccount(remembered.key))
+        #expect(rig.history.series(owner: ownerA).isEmpty)
+        #expect(rig.state.remembered.first { $0.id == remembered.id }?.label == "Work")
+        await rig.relaunch()
+        rig.advance(300)
+        await rig.read(rig.reading(a, weeklyUsed: 12))
+        #expect(rig.label == "Work")
+        #expect(tenths(rig.series()) == [120])
+        #expect(rig.store.historyOwner(for: rig.key) != ownerA)
+    }
+
     // MARK: Forget History
 
     @Test func forgetHistoryThroughTheStoreErasesEverySeries() async {
         let rig = DefaultLoginRig()
         await rig.read(rig.reading(a, weeklyUsed: 10))
-        rig.store.forgetUsageHistory()
+        _ = await rig.store.forgetUsageHistory()
         #expect(rig.history.state.series.isEmpty)
         await rig.relaunch()
         #expect(rig.history.state.series.isEmpty)
@@ -372,6 +529,27 @@ struct UsageHistoryOwnershipTests {
         rig.advance(120)
         await rig.read(rig.reading(a, weeklyUsed: 10))
         #expect(rig.series()?.tail.map(\.afterGap) == [false, true])
+    }
+}
+
+/// A provider that, like OpenCode and Antigravity, cannot name the login behind a reading.
+private struct NoIdentityStubProvider: UsageProvider {
+    let id: ProviderID
+    let snapshot: UsageSnapshot
+    var displayName: String { id.displayName }
+    var reportsAccountIdentity: Bool { false }
+    func fetchSnapshot() async -> UsageSnapshot { snapshot }
+}
+
+/// Records every envelope the store commits, so a test can restore the one at a crash point.
+final class JournalingRecordStore: DefaultLoginRecordStoring, @unchecked Sendable {
+    var base: (any DefaultLoginRecordStoring)?
+    var writes: [Data] = []
+    init(rig: DefaultLoginRig?) { base = nil }
+    func read() -> Data? { base?.read() }
+    func write(_ data: Data) {
+        writes.append(data)
+        base?.write(data)
     }
 }
 

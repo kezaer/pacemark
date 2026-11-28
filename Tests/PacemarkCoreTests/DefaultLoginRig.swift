@@ -56,7 +56,8 @@ final class DefaultLoginRig {
     init(
         provider: ProviderID = .codex,
         extraLabels: [String] = [],
-        banked: Bool = false
+        banked: Bool = false,
+        borrowedExtras: Bool = false
     ) {
         providerID = provider
         primary = ScriptedAccountProvider(id: provider)
@@ -70,8 +71,12 @@ final class DefaultLoginRig {
         acknowledgements = BankedResetAcknowledgements(defaults: defaults)
         continuity = UsageContinuityCache(defaults: defaults)
         records = DefaultLoginRecordStore(defaults: defaults)
-        let extraAccounts = extraLabels.map {
-            ProviderAccount(id: AccountID($0.lowercased()), providerID: provider, label: $0)
+        let extraAccounts = extraLabels.map { label in
+            borrowedExtras
+                ? ProviderAccount(borrowing: BorrowedHome(path: CanonicalHomePath(trustedCanonical: "/fixtures/\(label)")!,
+                                                          source: .manual),
+                                  providerID: provider, label: label)
+                : ProviderAccount(id: AccountID(label.lowercased()), providerID: provider, label: label)
         }
         if !extraAccounts.isEmpty { registry.seed([.builtIn(for: provider)] + extraAccounts) }
         extras = extraAccounts.map { ScriptedAccountProvider(id: provider, accountID: $0.id) }

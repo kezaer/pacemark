@@ -4,57 +4,61 @@ import Foundation
 /// `merge` for an accepted fresh live snapshot (never launch restore, a failed poll, a
 /// capability failure, a remembered row or a merged-away row), and only for windows whose own
 /// freshness is live. Ownership follows the default-login records (R1).
+///
+/// Recorded windows (M7): every live window with a known length, before any display filter
+/// (Antigravity's other-model toggle, Codex's Spark counters). Visibility applies when the
+/// history is presented or evaluated, never to what is kept. Windows without a known length
+/// are not recorded: pace and retention both need it.
 @MainActor
 extension UsageStore {
-    /// R1: the writer authority for `key`'s readings, or nil when nothing may be recorded.
-    /// A row with a slot record writes under the slot's owner (minting one for a bound slot
-    /// an older build wrote); a row without one, a provider with no observable identity,
-    /// writes under its own key. With a record store whose envelope this build cannot read,
-    /// account changes are not tracked, so nothing is recorded.
-    func historyRef(for key: AccountKey) -> HistorySeriesRef? {
-        guard usageHistory != nil else { return nil }
-        if defaultLoginRecordStore != nil, defaultLoginState == nil { return nil }
-        guard var state = defaultLoginState, var slot = state.slot(for: key) else {
-            return HistorySeriesRef(slot: key, owner: .accountKey(key))
-        }
-        switch slot.phase {
-        case .lapsed, .cleared:
-            return nil
-        case .attached, .detached:
-            if let owner = slot.historyOwner { return HistorySeriesRef(slot: key, owner: owner) }
-            guard slot.binding != nil else { return HistorySeriesRef(slot: key, owner: .accountKey(key)) }
-            let owner = HistoryOwner.mint()
-            slot.historyOwner = owner
-            state.upsert(slot)
-            commitDefaultLogin(state)
-            return HistorySeriesRef(slot: key, owner: owner)
-        }
+    /// R1 and A4: the writer authority for `key`'s reading, or nil when it must not be
+    /// recorded. A provider that reports identity records only a reading that names the login
+    /// its slot is bound to (not `.absent`, `.unreadable` or a missing outcome), under that
+    /// slot's owner. Minting an owner for a bound slot an older build wrote is a record
+    /// commit, hence the name. A provider that cannot report identity records under its key.
+    func historyRefMintingOwnerIfNeeded(for key: AccountKey, identity: AccountIdentityOutcome?) -> HistorySeriesRef? {
+        guard usageHistory != nil, let provider = providers.first(where: { $0.accountKey == key }) else { return nil }
+        guard provider.reportsAccountIdentity else { return HistorySeriesRef(slot: key, owner: .accountKey(key)) }
+        guard case .known(let reported) = identity, var state = defaultLoginState, var slot = state.slot(for: key),
+              slot.phase == .attached, slot.binding == reported
+        else { return nil }
+        if let owner = slot.historyOwner { return HistorySeriesRef(slot: key, owner: owner) }
+        let owner = HistoryOwner.mint()
+        slot.historyOwner = owner
+        state.upsert(slot)
+        commitDefaultLogin(state)
+        return HistorySeriesRef(slot: key, owner: owner)
     }
 
-    /// The owner a row's history lives under right now, for purge and handover.
+    /// The owner a row's history lives under right now, for purge, handover and tests.
     func historyOwner(for key: AccountKey) -> HistoryOwner? {
-        if let slot = defaultLoginState?.slot(for: key) { return slot.historyOwner }
-        return .accountKey(key)
+        if providers.first(where: { $0.accountKey == key })?.reportsAccountIdentity == false {
+            return .accountKey(key)
+        }
+        return defaultLoginState?.slot(for: key)?.historyOwner
     }
 
-    /// Called from `merge` after the default-login transition, so the owner is the account
-    /// the reading belongs to.
-    func recordHistory(_ snapshot: UsageSnapshot, for key: AccountKey) {
-        guard let usageHistory, snapshot.freshness == .live, !isMergedAway(key),
-              let ref = historyRef(for: key)
-        else { return }
+    /// Called from `merge` after the default-login transition, so the owner is the login the
+    /// reading belongs to. Returns what was recorded, for the package 2 evaluator (S3).
+    @discardableResult
+    func recordHistory(_ snapshot: UsageSnapshot, for key: AccountKey) -> [(HistoryObservation, HistoryRecordOutcome)] {
+        guard let usageHistory, usageHistory.acceptsRecordings, snapshot.freshness == .live, !isMergedAway(key),
+              let ref = historyRefMintingOwnerIfNeeded(for: key, identity: snapshot.identity)
+        else { return [] }
         let interval = pollCadences[key.providerID]?.effectiveInterval ?? schedulerChosenInterval
         let date = now()
-        let observations = visibleAntigravitySnapshot(snapshot).windows
-            .filter { !$0.kind.isCodexSparkCounter }
-            .compactMap { HistoryObservation(window: $0, capturedAt: snapshot.capturedAt, fallback: date,
-                                             effectiveInterval: interval) }
-        guard !observations.isEmpty else { return }
-        usageHistory.record(observations, for: ref)
+        let observations = snapshot.windows.compactMap {
+            HistoryObservation(window: $0, capturedAt: snapshot.capturedAt, fallback: date, effectiveInterval: interval)
+        }
+        guard !observations.isEmpty else { return [] }
+        let outcomes = usageHistory.record(observations, for: ref)
+        if outcomes.contains(where: \.recorded), !hasUsageHistorySinceForget { hasUsageHistorySinceForget = true }
+        return Array(zip(observations, outcomes))
     }
 
     /// Every owner something still references: each slot's owner, each parked or remembered
-    /// account's owner, and the key owner of every engine row without a slot record.
+    /// login's owner, and the key owner of every engine row whose provider cannot report
+    /// identity.
     func referencedHistoryOwners() -> Set<HistoryOwner>? {
         if defaultLoginRecordStore != nil, defaultLoginState == nil { return nil }
         var owners: Set<HistoryOwner> = []
@@ -67,15 +71,15 @@ extension UsageStore {
         for entry in state?.remembered ?? [] {
             if let owner = entry.reminders.historyOwner { owners.insert(owner) }
         }
-        for key in accountsByProvider.values.joined().map(\.key) where state?.slot(for: key) == nil {
-            owners.insert(.accountKey(key))
+        for provider in providers where !provider.reportsAccountIdentity {
+            owners.insert(.accountKey(provider.accountKey))
         }
         return owners
     }
 
-    /// R1: drops the series of accounts nothing references any more (an extra that changed
-    /// account, an evicted remembered account, a slot purged by the launch repair). Runs at
-    /// launch and after every record commit; a no-op when nothing is orphaned.
+    /// R1: drops the series of logins nothing references any more (an extra that changed
+    /// login, an evicted or removed remembered login, a slot purged by the launch repair).
+    /// Runs at launch and after every record commit that changes an owner.
     func reconcileHistoryOwners() {
         guard let usageHistory, let owners = referencedHistoryOwners() else { return }
         usageHistory.retain(owners: owners)
@@ -87,24 +91,19 @@ extension UsageStore {
         usageHistory.purge(owner: owner)
     }
 
-    /// KTD11 (R1): the series follow the reminders across the one-row merge, both ways.
-    func handOverHistory(from source: AccountKey, to target: AccountKey) {
-        guard let usageHistory,
-              let from = defaultLoginState?.slot(for: source)?.historyOwner,
-              let to = defaultLoginState?.slot(for: target)?.historyOwner
-        else { return }
-        usageHistory.handOver(from: from, to: to)
-    }
-
     // MARK: Public surface
 
     /// The history behind Settings' Forget History row; nil when the launch keeps none
     /// (demos, harnesses, tests).
     public var keepsUsageHistory: Bool { usageHistory != nil }
 
-    /// Settings › General: "Usage history is kept on this Mac for two cycles. [Forget History]".
-    public func forgetUsageHistory() {
-        usageHistory?.forgetAll()
+    /// Settings › General: "Usage history is kept on this Mac for two cycles. [Forget history]".
+    /// A1: true only once the erase is durable; false keeps it pending and retried. A launch
+    /// that keeps no history has nothing to erase.
+    public func forgetUsageHistory() async -> Bool {
+        hasUsageHistorySinceForget = false
+        guard let usageHistory else { return true }
+        return await usageHistory.forgetAll()
     }
 
     /// SystemWake seam (app target): flush before the Mac sleeps.
@@ -117,7 +116,7 @@ extension UsageStore {
         usageHistory?.noteSystemDidWake()
     }
 
-    /// Quit: write any unsaved history before the process exits.
+    /// Quit: write any unsaved history (and a pending erase) before the process exits.
     public func flushUsageHistory() async {
         await usageHistory?.flushAndWait()
     }
