@@ -180,6 +180,15 @@ extension UsageStore {
         // erase — makes the exclusion hold however that session ends.
         signOutRecord?.clearLastKnownSignedIn(for: key)
         sessionReliabilityRecord?.endObservation(for: key)
+        // H4 (fix round 2): resetting the shown row of a one-row merge first hands what it
+        // recorded for the shared login back to the hidden built-in, while both owners and the
+        // match still exist; only then is the reset row's state purged.
+        if let hidden = mergedBuiltIn(shownBy: key), let state = defaultLoginState {
+            transferMergedState(
+                from: key, to: hidden, entering: false,
+                historyFrom: state.slot(for: key)?.historyOwner, historyTo: state.slot(for: hidden)?.historyOwner
+            )
+        }
         bankedResetAcknowledgements?.purge(for: key)
         notificationCoordinator?.purge(for: key)
         purgeHistory(for: key)
@@ -404,6 +413,9 @@ extension UsageStore {
     }
 
     func detachAccount(_ key: AccountKey) {
+        // H2 (fix round 2): a key-owned row's owner is resolved through its provider, so it
+        // is captured before the provider is unregistered below.
+        let historyOwnerToPurge = historyOwner(for: key)
         warmUp.turnOff(for: key)
         removePopoverAccountExpansion(key)
         removeProvider(for: key)
@@ -412,7 +424,7 @@ extension UsageStore {
         sessionReliabilityRecord?.endObservation(for: key)
         bankedResetAcknowledgements?.purge(for: key)
         notificationCoordinator?.purge(for: key)
-        purgeHistory(for: key)
+        if let historyOwnerToPurge { usageHistory?.purge(owner: historyOwnerToPurge) }
         continuityCache?.remove(for: key)
         if let account = accounts(for: key.providerID).first(where: { $0.key == key }),
            account.borrowedHome == nil, !account.isBuiltIn {
