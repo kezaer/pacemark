@@ -8,6 +8,23 @@ struct PreferencesTests {
         DemoMemoryDefaults()
     }
 
+    @Test func paceToleranceRoundTripsAndDefaultsEachMissingKey() {
+        let defaults = freshDefaults()
+        let preferences = Preferences(defaults: defaults)
+        let custom = PaceTolerance(greenLimit: 3, yellowLimit: 8)
+        #expect(preferences.paceTolerance == .default)
+        preferences.paceTolerance = custom
+        #expect(Preferences(defaults: defaults).paceTolerance == custom)
+        defaults.removeObject(forKey: "paceYellowLimit")
+        #expect(preferences.paceTolerance == PaceTolerance(greenLimit: 3, yellowLimit: 20))
+        defaults.set(50, forKey: "paceYellowLimit")
+        defaults.removeObject(forKey: "paceGreenLimit")
+        #expect(preferences.paceTolerance == PaceTolerance(greenLimit: 10, yellowLimit: 50))
+        defaults.set(40, forKey: "paceGreenLimit")
+        defaults.set(0, forKey: "paceYellowLimit")
+        #expect(preferences.paceTolerance == PaceTolerance(greenLimit: 30, yellowLimit: 31))
+    }
+
     @Test func renewalDateRoundTrips() {
         let prefs = Preferences(defaults: freshDefaults())
         #expect(prefs.renewalDate(for: .claude) == nil)

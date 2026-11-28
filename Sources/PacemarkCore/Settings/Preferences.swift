@@ -26,6 +26,8 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         static let meterFormat = "meterFormat"
         static let meterShape = "meterShape"
         static let meterFill = "meterFill"
+        static let paceGreenLimit = "paceGreenLimit"
+        static let paceYellowLimit = "paceYellowLimit"
         static let menuBarFillSource = "menuBarFillSource"
         static let menuBarFillProviders = "menuBarFillProviders"
         static let menuBarProviderOrder = "menuBarProviderOrder"
@@ -186,6 +188,19 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
             if meterFormat != newValue.format { meterFormat = newValue.format }
             if meterShape != newValue.shape { meterShape = newValue.shape }
             if meterFill != newValue.fill { meterFill = newValue.fill }
+        }
+    }
+
+    public var paceTolerance: PaceTolerance {
+        get {
+            PaceTolerance(
+                greenLimit: defaults.object(forKey: Key.paceGreenLimit) as? Int ?? PaceTolerance.default.greenLimit,
+                yellowLimit: defaults.object(forKey: Key.paceYellowLimit) as? Int ?? PaceTolerance.default.yellowLimit
+            )
+        }
+        nonmutating set {
+            defaults.set(newValue.greenLimit, forKey: Key.paceGreenLimit)
+            defaults.set(newValue.yellowLimit, forKey: Key.paceYellowLimit)
         }
     }
 

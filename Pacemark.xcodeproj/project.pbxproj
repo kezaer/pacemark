@@ -178,6 +178,7 @@
 		A7F881744FF1E48C1D58AE0A /* UseItUpEvaluator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61CDD0CE29D08E386517570D /* UseItUpEvaluator.swift */; };
 		A82D66699B1662E473B64493 /* opencode-dark.svg in Resources */ = {isa = PBXBuildFile; fileRef = 87630BE7F9AD83386D6974F8 /* opencode-dark.svg */; };
 		A86D42CA6C5EDEF95CA1F2C7 /* LedgerSectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B594EEBCCB5F949DDDC839E /* LedgerSectionView.swift */; };
+		A9A0A1326FD145CBBF1303E5 /* PaceTolerance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 184C27060C4547B8404B4648 /* PaceTolerance.swift */; };
 		A9C30EC8EBCB0C50780EFD57 /* CopilotStatusSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10185F2AD0C99ABA28F2647F /* CopilotStatusSource.swift */; };
 		AA3BF01C768205A4C7BC0706 /* AccountStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 462AF31137FC7BB908F6A0CF /* AccountStorage.swift */; };
 		AA40FA2F0C9F9D9561833610 /* MenuBarPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D637037F9D2E023B39943CC /* MenuBarPane.swift */; };
@@ -351,6 +352,7 @@
 		154466B69A94CF32585A2BBE /* RefreshReceiptPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RefreshReceiptPresentation.swift; sourceTree = "<group>"; };
 		15BEBD168BB8E441FBE29880 /* ProviderAccountConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderAccountConfiguration.swift; sourceTree = "<group>"; };
 		179AA7B5D963BBA421FDB286 /* Account.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Account.swift; sourceTree = "<group>"; };
+		184C27060C4547B8404B4648 /* PaceTolerance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaceTolerance.swift; sourceTree = "<group>"; };
 		18F7C7E09BE036F6BCAA1E63 /* MiniPillPreviewHarness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPillPreviewHarness.swift; sourceTree = "<group>"; };
 		1B3FB3A080AF6C2FFFC24011 /* UsageMeterReading.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageMeterReading.swift; sourceTree = "<group>"; };
 		1C3EBCA33E29B3641F391769 /* claude-color.svg */ = {isa = PBXFileReference; path = "claude-color.svg"; sourceTree = "<group>"; };
@@ -684,6 +686,7 @@
 				6E3A1D1856F7DF040B3C1072 /* MenuBarRingLayout.swift */,
 				6833E0B5A23198CDD2E51CD7 /* MenuBarWindowResolver.swift */,
 				6E1EA7F7B41102C978844B50 /* MeterStyle.swift */,
+				184C27060C4547B8404B4648 /* PaceTolerance.swift */,
 				53F24F8A2DBE3229C22F455E /* PlanCapsulePresentation.swift */,
 				9BF0CF8A7617A49400B6EA9A /* PlanLabelPresentation.swift */,
 				9818AB5C5C3F8DF0C4DC239D /* PopoverSummaryRecipe.swift */,
@@ -1362,6 +1365,7 @@
 				34D7F62AC14DA7A3BCD0D423 /* OpenCodeDTOs.swift in Sources */,
 				EB6880EB2F25E13C61BCD202 /* OpenCodeProvider.swift in Sources */,
 				44C9348B835DBC36B9A698C9 /* OpenCodeUsageSource.swift in Sources */,
+				A9A0A1326FD145CBBF1303E5 /* PaceTolerance.swift in Sources */,
 				41DF4D80B0DF738662DB9F1A /* PacemarkImport.swift in Sources */,
 				1173DC3B1552793005D4388B /* PlanCapsulePresentation.swift in Sources */,
 				278BCCED0A823969963DC2A9 /* PlanLabelPresentation.swift in Sources */,

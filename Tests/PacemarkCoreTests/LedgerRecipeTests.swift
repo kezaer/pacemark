@@ -17,13 +17,14 @@ struct LedgerRecipeTests {
         _ windows: [UsageWindow], freshness: Freshness = .live, capturedMinutesAgo: Double = 42,
         attention: String? = nil, remembered: Bool = false, providerID: ProviderID = .claude,
         choice: MenuBarWindowChoice = .weekly, showsAntigravityFiveHourWindows: Bool = true,
-        bankedResets: Int? = nil
+        bankedResets: Int? = nil, paceTolerance: PaceTolerance = .default
     ) -> LedgerRowRecipe {
         let snapshot = UsageSnapshot(
             providerID: providerID, windows: windows, planLabel: nil, bankedResets: bankedResets,
             capturedAt: now.addingTimeInterval(-capturedMinutesAgo * 60), freshness: freshness
         )
-        return LedgerRowRecipe(snapshot: snapshot, percentageMode: .remaining, now: now, windowChoice: choice,
+        return LedgerRowRecipe(snapshot: snapshot, percentageMode: .remaining, now: now,
+                               paceTolerance: paceTolerance, windowChoice: choice,
                                attention: attention, showsCodexSparkCounters: true,
                                showsAntigravityFiveHourWindows: showsAntigravityFiveHourWindows,
                                isRemembered: remembered)
@@ -61,7 +62,7 @@ struct LedgerRecipeTests {
         #expect(recipe.windows.map(\.value.window.kind) == [.fiveHour, .weekly, model.kind, month.kind])
         #expect(recipe.windows.map(\.detailLabel) == ["5h", "Weekly", "Fable", "Monthly"])
         #expect(recipe.windows.first { $0.detailLabel == "Fable" }?.pace?.expectedRemaining == 0.5)
-        #expect(recipe.windows.first { $0.detailLabel == "Fable" }?.pace?.tier == .offPace(.fast))
+        #expect(recipe.windows.first { $0.detailLabel == "Fable" }?.pace?.tier == .onPace)
         #expect(row([short, model]).primary?.value.window.kind == .fiveHour)
         #expect(recipe.canExpand)
         let unavailable = window(.weekly, used: 65, resetsIn: 9_000, freshness: .unavailable(since: now))
@@ -126,27 +127,33 @@ struct LedgerRecipeTests {
         #expect(replay.windows.first?.pace?.expectedRemaining == 0.5)
     }
 
-    @Test func antigravityPoolRankingUsesBandDirectionAndAbsoluteDeviation() {
+    @Test func antigravityPoolRankingUsesCustomBandDirectionAndAbsoluteDeviation() {
         let gemini = WindowKind.other("Gemini weekly")
         let other = WindowKind.other("Other weekly")
         let halfWeek: TimeInterval = 302_400
-        let yellowSlow = window(gemini, used: 40, resetsIn: halfWeek)
-        let redSlow = window(other, used: 15, resetsIn: halfWeek)
-        #expect(row([yellowSlow, redSlow], providerID: .antigravity).primary?.value.window == redSlow)
+        let tolerance = PaceTolerance(greenLimit: 3, yellowLimit: 8)
+        func primary(_ first: UsageWindow, _ second: UsageWindow) -> UsageWindow? {
+            row([first, second], providerID: .antigravity, paceTolerance: tolerance).primary?.value.window
+        }
+        let yellowSlow = window(gemini, used: 45, resetsIn: halfWeek)
+        let redSlow = window(other, used: 35, resetsIn: halfWeek)
+        #expect(primary(yellowSlow, redSlow) == redSlow)
 
-        let lessRedSlow = window(gemini, used: 30, resetsIn: halfWeek)
-        #expect(row([lessRedSlow, redSlow], providerID: .antigravity).primary?.value.window == redSlow)
+        let lessRedSlow = window(gemini, used: 40, resetsIn: halfWeek)
+        #expect(primary(lessRedSlow, redSlow) == redSlow)
 
-        let redFast = window(gemini, used: 66, resetsIn: halfWeek)
-        #expect(row([redFast, redSlow], providerID: .antigravity).primary?.value.window == redFast)
+        let redFast = window(gemini, used: 59, resetsIn: halfWeek)
+        #expect(primary(redFast, redSlow) == redFast)
 
-        let yellowFast = window(gemini, used: 60, resetsIn: halfWeek)
+        let yellowFast = window(gemini, used: 58, resetsIn: halfWeek)
+        #expect(primary(yellowFast, redSlow) == redSlow)
         #expect(row([yellowFast, redSlow], providerID: .antigravity).primary?.value.window == redSlow)
+        #expect(row([redFast, redSlow], providerID: .antigravity).primary?.value.window == redSlow)
         let staleRed = redSlow.withFreshness(.stale(observedAt: now))
-        #expect(row([yellowFast, staleRed], providerID: .antigravity).primary?.value.window == yellowFast)
+        #expect(primary(yellowFast, staleRed) == yellowFast)
 
-        let sameReading = window(gemini, used: 15, resetsIn: halfWeek)
-        #expect(row([redSlow, sameReading], providerID: .antigravity).primary?.value.window == sameReading)
+        let sameReading = window(gemini, used: 35, resetsIn: halfWeek)
+        #expect(primary(redSlow, sameReading) == sameReading)
     }
 
     @Test func redSlowNeverOutranksProjectedDepletionInTightestSummary() throws {

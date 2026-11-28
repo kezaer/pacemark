@@ -54,7 +54,8 @@ public struct NotificationContent: Sendable, Equatable {
 
     /// A sample of the first rule at its lead time, using the tightest reading the rule can cover.
     public static func reminderPreview(
-        rule: ReminderRule, scope: Set<ReminderScope>, candidates: [PopoverSummaryRecipe.Candidate], now: Date
+        rule: ReminderRule, scope: Set<ReminderScope>, candidates: [PopoverSummaryRecipe.Candidate], now: Date,
+        paceTolerance: PaceTolerance = .default
     ) -> NotificationContent? {
         let eligible = candidates.filter { candidate in
             let kind = candidate.window.kind
@@ -62,7 +63,8 @@ public struct NotificationContent: Sendable, Equatable {
                   scope.contains(family) else { return false }
             return UseItUpEvaluator.length(of: kind).map { $0 > rule.leadInterval } ?? true
         }
-        guard let reading = PopoverSummaryRecipe.tightest(candidates: eligible, now: now) else { return nil }
+        guard let reading = PopoverSummaryRecipe.tightest(candidates: eligible, now: now, paceTolerance: paceTolerance)
+        else { return nil }
         let candidate = reading.candidate
         let kind = candidate.window.kind
         let deadline = now.addingTimeInterval(rule.leadInterval)

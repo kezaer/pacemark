@@ -55,7 +55,10 @@ public struct LedgerRowRecipe: Sendable, Equatable {
             return value.window.kind.compactName
         }
 
-        init(value: CompactAccountRowWindow, dimmed: Bool, remembered: Bool, bankedResets: Int?, now: Date) {
+        init(
+            value: CompactAccountRowWindow, dimmed: Bool, remembered: Bool, bankedResets: Int?, now: Date,
+            paceTolerance: PaceTolerance
+        ) {
             self.value = value
             let window = value.window
             self.bankedResets = PlanCapsulePresentation.resetsWithBankedCredit(window.kind) ? bankedResets : nil
@@ -67,7 +70,7 @@ public struct LedgerRowRecipe: Sendable, Equatable {
                 && !(reportedDeadline.map { $0 > now } ?? false)
             let deadline = unusedPool ? nil : reportedDeadline
             let pace = !unusedPool && !dimmed && window.freshness.isLive
-                && (deadline.map { $0 > now } ?? true) ? MenuBarPace(window: window, now: now) : nil
+                && (deadline.map { $0 > now } ?? true) ? MenuBarPace(window: window, now: now, paceTolerance: paceTolerance) : nil
             self.pace = pace
             resetDeadline = value.displayedPercentage == nil ? nil : deadline
             countdown = value.displayedPercentage == nil || unusedPool ? nil : deadline.map {
@@ -86,7 +89,7 @@ public struct LedgerRowRecipe: Sendable, Equatable {
 
     public init(
         snapshot: UsageSnapshot, percentageMode: UsagePercentageMode, now: Date,
-        windowChoice: MenuBarWindowChoice = .weekly,
+        paceTolerance: PaceTolerance = .default, windowChoice: MenuBarWindowChoice = .weekly,
         attention: String? = nil, showsCodexSparkCounters: Bool = false,
         showsAntigravityFiveHourWindows: Bool = true, isRemembered: Bool = false, lastReadAt: Date? = nil
     ) {
@@ -108,7 +111,8 @@ public struct LedgerRowRecipe: Sendable, Equatable {
                 window: window, shortLabel: Self.column(for: window.kind),
                 displayedPercentage: UsageMeterReading(window: window).roundedPercentage(for: percentageMode)
             )
-            return Window(value: value, dimmed: dimmed, remembered: isRemembered, bankedResets: bankedResets, now: now)
+            return Window(value: value, dimmed: dimmed, remembered: isRemembered, bankedResets: bankedResets,
+                          now: now, paceTolerance: paceTolerance)
         }
         windows = cells
         primary = Self.collapsedWindow(in: cells, providerID: snapshot.providerID, choice: windowChoice)

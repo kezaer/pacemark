@@ -180,7 +180,7 @@ extension UsageStore {
         MenuBarWindowResolver(
             snapshot: appDisplaySnapshot(for: key), choice: choice, ledgerChoice: menuBarWindowChoice(for: key.providerID),
             percentageMode: usagePercentageMode, now: date,
-            showsCodexSparkCounters: false, showsAntigravityFiveHourWindows: true
+            showsCodexSparkCounters: false, showsAntigravityFiveHourWindows: true, paceTolerance: paceTolerance
         )
     }
 
@@ -226,7 +226,9 @@ extension UsageStore {
         let date = date ?? now()
         let rows = menuBarMeterRows
         if menuBarMeterSelection.mode == .tightest {
-            if let reading = PopoverSummaryRecipe.tightest(candidates: summaryCandidates(at: date), now: date),
+            if let reading = PopoverSummaryRecipe.tightest(
+                candidates: summaryCandidates(at: date), now: date, paceTolerance: paceTolerance
+            ),
                let row = rows.first(where: { $0.key == reading.candidate.key }) {
                 let cell = menuBarReading(for: row.key, choice: .limit(reading.candidate.window.kind.persistentID), at: date).selected
                 return [menuBarMeter(for: row, cell: cell)]

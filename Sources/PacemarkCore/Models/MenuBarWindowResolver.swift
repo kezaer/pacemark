@@ -11,10 +11,11 @@ public struct MenuBarWindowResolver: Sendable {
     public init(
         snapshot: UsageSnapshot, choice: MenuBarMeterWindow, ledgerChoice: MenuBarWindowChoice,
         percentageMode: UsagePercentageMode, now: Date, showsCodexSparkCounters: Bool,
-        showsAntigravityFiveHourWindows: Bool
+        showsAntigravityFiveHourWindows: Bool, paceTolerance: PaceTolerance = .default
     ) {
         ledger = LedgerRowRecipe(snapshot: snapshot, percentageMode: percentageMode, now: now,
-                                 windowChoice: ledgerChoice, showsCodexSparkCounters: showsCodexSparkCounters,
+                                 paceTolerance: paceTolerance, windowChoice: ledgerChoice,
+                                 showsCodexSparkCounters: showsCodexSparkCounters,
                                  showsAntigravityFiveHourWindows: showsAntigravityFiveHourWindows)
         let leastLeft = ledger.windows.filter { $0.value.displayedPercentage != nil }
             .min { $0.value.window.percentRemaining < $1.value.window.percentRemaining }
@@ -22,7 +23,8 @@ public struct MenuBarWindowResolver: Sendable {
         case .auto:
             let key = AccountKey(providerID: snapshot.providerID, accountID: .primary)
             let candidates = PopoverSummaryRecipe.Candidate.readings(key: key, title: "", row: ledger)
-            let kind = PopoverSummaryRecipe.tightest(candidates: candidates, now: now)?.candidate.window.kind
+            let tightest = PopoverSummaryRecipe.tightest(candidates: candidates, now: now, paceTolerance: paceTolerance)
+            let kind = tightest?.candidate.window.kind
             selected = ledger.windows.first { $0.value.window.kind == kind } ?? leastLeft
             reportedLimit = nil
             isMissingLimit = false
