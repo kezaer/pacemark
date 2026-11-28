@@ -282,29 +282,32 @@ struct LedgerAccountRow: View {
         let tier = window.pace?.tier
         let amount = percentage.map { "\($0) percent \(percentageMode == .used ? "used" : "left")" } ?? "no reading"
         let spokenReading = [
-            window.detailLabel, amount, tier?.label.lowercased(), window.countdown.map(Countdown.spokenReset),
+            window.spokenLabel, amount, tier?.label.lowercased(), window.countdown.map(Countdown.spokenReset),
             window.bankedResets.map { BankedCreditDetails.tip(count: $0, details: snapshot.bankedCreditDetails, now: now) }
         ].compactMap { $0 }.joined(separator: ", ")
         return HStack(spacing: LedgerMetrics.rowGap) {
-            if showsLabel {
-                VStack(spacing: PDS.Space.xs) {
-                    Text(window.column.uppercased()).font(PopoverLedgerType.column)
-                        .foregroundStyle(PDS.Ink.inkTertiary)
-                        .lineLimit(1).minimumScaleFactor(0.66)
-                        .frame(width: LedgerMetrics.paceWidth, alignment: .leading)
+            HStack(spacing: LedgerMetrics.rowGap) {
+                if showsLabel {
+                    VStack(spacing: PDS.Space.xs) {
+                        Text(window.column.uppercased()).font(PopoverLedgerType.column)
+                            .foregroundStyle(PDS.Ink.inkTertiary)
+                            .lineLimit(1).minimumScaleFactor(0.66)
+                            .frame(width: LedgerMetrics.paceWidth, alignment: .leading)
+                        paceBar(window, dimmed: muted)
+                    }
+                } else {
                     paceBar(window, dimmed: muted)
                 }
-            } else {
-                paceBar(window, dimmed: muted)
+                Text(percentage.map { "\($0)%" } ?? "—")
+                    .font(PopoverLedgerType.value)
+                    .foregroundStyle(muted ? PDS.Ink.inkTertiary :
+                        LedgerInk.usage(tier, fallback: UsageMeterReading(window: window.value.window).severity, scheme: scheme))
+                    .contentTransition(PacemarkMotion.numericText(value: Double(percentage ?? 0), reduceMotion: reduceMotion))
+                    .animation(PacemarkMotion.resolved(PacemarkMotion.valueSpring, .movement, reduceMotion: reduceMotion),
+                               value: percentage)
+                    .frame(width: LedgerMetrics.percentageWidth, alignment: .trailing)
             }
-            Text(percentage.map { "\($0)%" } ?? "—")
-                .font(PopoverLedgerType.value)
-                .foregroundStyle(muted ? PDS.Ink.inkTertiary :
-                    LedgerInk.usage(tier, fallback: UsageMeterReading(window: window.value.window).severity, scheme: scheme))
-                .contentTransition(PacemarkMotion.numericText(value: Double(percentage ?? 0), reduceMotion: reduceMotion))
-                .animation(PacemarkMotion.resolved(PacemarkMotion.valueSpring, .movement, reduceMotion: reduceMotion),
-                           value: percentage)
-                .frame(width: LedgerMetrics.percentageWidth, alignment: .trailing)
+            .ledgerRollingTip(window.rollingTip)
             if showsInlineReset {
                 resetCell(window)
             } else {
@@ -392,6 +395,12 @@ struct LedgerAccountRow: View {
 }
 
 extension View {
+    /// F7 (fix round 4): the meter of a rolling window explains its colour.
+    @ViewBuilder
+    func ledgerRollingTip(_ text: String?) -> some View {
+        if let text { self.pdsHoverTip(text) } else { self }
+    }
+
     @ViewBuilder
     func ledgerResetHelp(deadline: Date?, window: UsageWindow, now: Date) -> some View {
         if let deadline, let text = Countdown.resetClockText(deadline: deadline, windowName: window.displayLabel ?? window.kind.spokenName, now: now) {
