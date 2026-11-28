@@ -130,15 +130,24 @@ pace_tolerance() {
 # percent and reset only and draws no pace tick (fixed severity bands); the weekly and
 # monthly rows keep theirs.
 rolling_meter() {
-    launch_fixture --scenario opencode-limited --appearance "$look" --popover
-    "$qa" ax press Personal --window popover
-    sleep 1
-    local tree="$out/opencode-rolling-$look.ax.txt"
-    "$qa" ax tree --window popover > "$tree"
-    grep -Eq 'AXUnknown +5h, 82 percent left, resets in' "$tree"
-    ! grep -Eq '5h, 82 percent left, (on pace|using)' "$tree"
-    grep -Eq 'Weekly, 53 percent left, on pace' "$tree"
-    shot opencode-rolling popover
+    # F7 (fix round 4): both OpenCode accounts' rolling 5-hour rows, with the hover tip pinned.
+    local account name tree
+    for account in Personal Work; do
+        name="opencode-rolling-$(echo "$account" | tr '[:upper:]' '[:lower:]')"
+        launch_fixture --scenario opencode-limited --appearance "$look" --popover --tip-prefix 'Rolling 5-hour window'
+        "$qa" ax press "$account" --window popover
+        sleep 1
+        tree="$out/$name-$look.ax.txt"
+        "$qa" ax tree --window popover > "$tree"
+        ! grep -Eq 'rolling window, [0-9]+ percent left, (on pace|using)' "$tree"
+        if [[ "$account" == Personal ]]; then
+            grep -Eq 'AXUnknown +5h, rolling window, 82 percent left, resets in' "$tree"
+            grep -Eq 'Weekly, 53 percent left, on pace' "$tree"
+        else
+            grep -Eq 'AXUnknown +5h, rolling window, 78 percent left, resets in' "$tree"
+        fi
+        shot "$name" popover
+    done
 }
 pace_states() {
     launch_fixture --scenario pace-states --appearance "$look" --popover --summary-slots tightest nextReset
