@@ -126,6 +126,20 @@ pace_tolerance() {
     bottom settings.scroll pace-tolerance-history-failed settings
     python3 Scripts/qa/history-row.py "$out/pace-tolerance-history-failed-bottom-$look.check.json"
 }
+# R7 (PR #9 fix round 3): OpenCode's rolling 5-hour window has no pace tier. Its row reads
+# percent and reset only and draws no pace tick (fixed severity bands); the weekly and
+# monthly rows keep theirs.
+rolling_meter() {
+    launch_fixture --scenario opencode-limited --appearance "$look" --popover
+    "$qa" ax press Personal --window popover
+    sleep 1
+    local tree="$out/opencode-rolling-$look.ax.txt"
+    "$qa" ax tree --window popover > "$tree"
+    grep -Eq 'AXUnknown +5h, 82 percent left, resets in' "$tree"
+    ! grep -Eq '5h, 82 percent left, (on pace|using)' "$tree"
+    grep -Eq 'Weekly, 53 percent left, on pace' "$tree"
+    shot opencode-rolling popover
+}
 pace_states() {
     launch_fixture --scenario pace-states --appearance "$look" --popover --summary-slots tightest nextReset
     "$qa" ax tree --window popover > "$out/pace-states-popover-$look.ax.txt"
@@ -171,6 +185,7 @@ pace_states() {
 for look in light dark; do
     if [[ "$mode" == --pace-tolerance ]]; then
         pace_tolerance
+        rolling_meter
         continue
     fi
     if [[ "$mode" == --pace-states ]]; then
