@@ -211,40 +211,33 @@ struct MenuBarMeterLegend: View {
                     }
                 }
             }
-            VStack(spacing: PDS.Space.s) {
-                paceStates
-                HStack(alignment: .top, spacing: LedgerMetrics.rowGap) {
-                    sample("Last reading", "Prior reading.", used: 0.35, live: false)
-                    sample("Waiting", "No reading yet.", used: nil, live: false)
-                }
-            }
-            .padding(.bottom, PDS.Space.xs)
+            legendSamples.padding(.bottom, PDS.Space.xs)
         }
     }
 
-    private struct PaceSample {
-        let tier: MenuBarPace.Tier
+    private struct Sample {
+        let label: String
         let meaning: String
-        let used: Double
-
-        init(_ tier: MenuBarPace.Tier, _ meaning: String, used: Double) {
-            self.tier = tier
-            self.meaning = meaning
-            self.used = used
-        }
+        let used: Double?
+        var live = true
     }
 
-    private var paceStates: some View {
-        let rows: [[PaceSample?]] = [
+    private var legendSamples: some View {
+        let rows: [[Sample?]] = [
             [
-                PaceSample(.onPace, "Within 5 points of even use.", used: 0.50),
-                PaceSample(.offPace(.fast), "5–15 points faster than even use.", used: 0.60),
-                PaceSample(.offPace(.slow), "5–15 points slower than even use.", used: 0.36),
+                Sample(label: MenuBarPace.Tier.onPace.label, meaning: "Within 5 points of even use.", used: 0.50),
+                Sample(label: MenuBarPace.Tier.offPace(.fast).label, meaning: "5–15 points faster than even use.", used: 0.60),
+                Sample(label: MenuBarPace.Tier.offPace(.slow).label, meaning: "5–15 points slower than even use.", used: 0.36),
             ],
             [
-                PaceSample(.farOffPace(.fast), "Over 15 points faster than even use.", used: 0.75),
                 nil,
-                PaceSample(.farOffPace(.slow), "Over 15 points slower than even use.", used: 0.25),
+                Sample(label: MenuBarPace.Tier.farOffPace(.fast).label, meaning: "Over 15 points faster than even use.", used: 0.75),
+                Sample(label: MenuBarPace.Tier.farOffPace(.slow).label, meaning: "Over 15 points slower than even use.", used: 0.25),
+            ],
+            [
+                nil,
+                Sample(label: "Last reading", meaning: "Prior reading.", used: 0.35, live: false),
+                Sample(label: "Waiting", meaning: "No reading yet.", used: nil, live: false),
             ],
         ]
         return Grid(horizontalSpacing: PDS.Space.l, verticalSpacing: PDS.Space.xs) {
@@ -253,7 +246,7 @@ struct MenuBarMeterLegend: View {
                 GridRow {
                     ForEach(samples.indices, id: \.self) { column in
                         if let sample = samples[column] {
-                            glyph(used: sample.used, live: true, size: 36)
+                            glyph(used: sample.used, live: sample.live, size: 36)
                                 .padding(.top, row == 0 ? PDS.Space.xs : PDS.Space.s)
                                 .padding(.bottom, PDS.Space.xs)
                                 .frame(maxWidth: .infinity)
@@ -265,7 +258,7 @@ struct MenuBarMeterLegend: View {
                 GridRow(alignment: .firstTextBaseline) {
                     ForEach(samples.indices, id: \.self) { column in
                         if let sample = samples[column] {
-                            Text(sample.tier.label)
+                            Text(sample.label)
                                 .font(SettingsType.help.bold())
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
@@ -288,17 +281,6 @@ struct MenuBarMeterLegend: View {
             }
         }
         .multilineTextAlignment(.center)
-    }
-
-    private func sample(_ label: String, _ meaning: String, used: Double?, live: Bool = true) -> some View {
-        VStack(spacing: PDS.Space.xs) {
-            glyph(used: used, live: live, size: 36)
-                .padding(.vertical, PDS.Space.xs)
-            Text(label).font(SettingsType.help.bold()).fixedSize(horizontal: false, vertical: true)
-            PDSHelpText(meaning).fixedSize(horizontal: false, vertical: true)
-        }
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity)
     }
 
     private func glyph(used: Double?, live: Bool, size: CGFloat) -> some View {
