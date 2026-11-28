@@ -162,6 +162,9 @@ public final class UsageStore {
     /// S1: false from Forget History until the next recorded reading, so Settings can show
     /// "History forgotten" only while it is true. Changes at most twice per Forget.
     public internal(set) var hasUsageHistorySinceForget = true
+    /// L2: a Forget history erase that has not reached the disk yet. Observed by Settings, so
+    /// an automatic retry that succeeds clears the failure message.
+    public internal(set) var isUsageHistoryErasePending = false
     public let warmUp: WarmUpAutomation
     let now: @Sendable () -> Date
     /// Builds the concrete provider for a newly added account. Lives in the composition
@@ -367,6 +370,9 @@ public final class UsageStore {
         menuBarMeterSelection = selection
         if selection != migratedSelection { preferences.menuBarMeterSelection = selection }
         didLoadMenuBarSelection = true
+        usageHistory?.onErasePendingChange = { [weak self] pending in
+            if self?.isUsageHistoryErasePending != pending { self?.isUsageHistoryErasePending = pending }
+        }
     }
 
     static func restoredSnapshot(

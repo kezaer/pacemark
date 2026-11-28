@@ -64,7 +64,15 @@ public final class UsageHistoryStore: UsageHistoryReading {
     public private(set) var isBlocked: Bool
     /// A Forget History whose erase has not reached the disk yet (A1). Every flush retries it
     /// before anything else is written.
-    public private(set) var pendingErase: UInt64?
+    public private(set) var pendingErase: UInt64? {
+        didSet { if (oldValue == nil) != (pendingErase == nil) { onErasePendingChange?(pendingErase != nil) } }
+    }
+    /// L2: told when an erase becomes pending or finally reaches the disk, so Settings can
+    /// clear its failure message after an automatic retry succeeds.
+    public var onErasePendingChange: (@MainActor (Bool) -> Void)?
+    /// M9: the erase already queued on the writer, so a second flush does not queue the same
+    /// generation's erase again behind a newer snapshot write.
+    private var queuedErase: UInt64?
     /// False for a store that exists only so Settings can offer Forget History (QA fixtures);
     /// it never records.
     public let acceptsRecordings: Bool
@@ -211,7 +219,7 @@ public final class UsageHistoryStore: UsageHistoryReading {
     public func flushNow() {
         flushTask?.cancel()
         flushTask = nil
-        if let pendingErase { _ = enqueueEraseInBackground(pendingErase) }
+        if let pendingErase, queuedErase != pendingErase { _ = enqueueEraseInBackground(pendingErase) }
         guard isDirty, !isBlocked else { return }
         isDirty = false
         state.prune(now: now())
@@ -241,6 +249,11 @@ public final class UsageHistoryStore: UsageHistoryReading {
         if let pendingErase, !(generation < pendingErase) { self.pendingErase = nil }
     }
 
+    private func eraseIsStillPending(_ generation: UInt64) -> Bool {
+        if queuedErase == generation { queuedErase = nil }
+        return pendingErase == generation
+    }
+
     private func didErase(_ generation: UInt64, succeeded: Bool) {
         if succeeded {
             if pendingErase == generation { pendingErase = nil }
@@ -256,8 +269,11 @@ public final class UsageHistoryStore: UsageHistoryReading {
     private func enqueueEraseInBackground(_ generation: UInt64) -> Task<Bool, Never> {
         let previous = writeChain
         let writer = self.writer
+        queuedErase = generation
         let task = Task { [weak self] () -> Bool in
             await previous?.value
+            // M9: rechecked when it runs; a durable write since (or a newer Forget) settled it.
+            guard await self?.eraseIsStillPending(generation) ?? false else { return true }
             let erased = await writer.erase(generation: generation)
             await self?.didErase(generation, succeeded: erased)
             return erased

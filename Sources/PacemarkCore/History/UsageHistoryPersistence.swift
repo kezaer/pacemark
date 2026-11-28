@@ -33,9 +33,15 @@ public struct FileUsageHistoryPersistence: UsageHistoryPersisting {
         )
     }
 
+    /// H1 (fix round 2): only a confirmed missing file is "nothing stored". A folder without
+    /// search permission makes `fileExists` false too, so the file is read directly and any
+    /// other error (permissions, I/O) is thrown, which blocks the store instead of emptying it.
     public func read() throws -> Data? {
-        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        return try Data(contentsOf: url)
+        do {
+            return try Data(contentsOf: url)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return nil
+        }
     }
 
     public func replace(with data: Data) throws {
@@ -55,9 +61,16 @@ public struct FileUsageHistoryPersistence: UsageHistoryPersisting {
         }
     }
 
+    /// H1: removal is attempted directly; only a confirmed missing file counts as removed.
+    /// A permission failure is thrown, so Forget history never reports a false success.
     public func remove() throws {
-        guard FileManager.default.fileExists(atPath: url.path) else { return }
-        try FileManager.default.removeItem(at: url)
+        do {
+            try FileManager.default.removeItem(at: url)
+        } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+            return
+        } catch let error as NSError where error.domain == NSPOSIXErrorDomain && error.code == Int(ENOENT) {
+            return
+        }
     }
 
     /// A temporary file left by an interrupted replacement is never read; the next write
