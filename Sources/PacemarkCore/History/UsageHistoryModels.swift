@@ -270,6 +270,11 @@ public struct HistoryCycleSummary: Sendable, Equatable {
     public var sawExhaustion: Bool
     public var nonMonotone: Bool
     public var maxGapSeconds: UInt32
+    /// Fix round 5: where fraction 0 of the checkpoints starts, whole Unix seconds. Fraction i
+    /// is [anchor + D × i / 48, anchor + D × (i + 1) / 48). It is the closed cycle's bin
+    /// geometry, which may sit within the jitter tolerance of deadline − duration, so it is
+    /// stored rather than derived.
+    public var anchor: Int64
     /// `checkpoints[i]` is the reading at the end of fraction (i + 1) / 48, or
     /// `HistoryLimits.unobservedTenths` where no observation covers that fraction (N2: never
     /// carried forward across an unobserved span).
@@ -277,11 +282,18 @@ public struct HistoryCycleSummary: Sendable, Equatable {
 
     public var isAdjacentToNext: Bool { endedBy == .refill }
 
+    /// Fraction `index`'s span, using only the summary's own fields.
+    public func fractionSpan(_ index: Int) -> Range<Int64> {
+        HistoryCycle.fractionStart(index, anchor: anchor, duration: duration)
+            ..< HistoryCycle.fractionStart(index + 1, anchor: anchor, duration: duration)
+    }
+
     public init(
         deadline: Int64?, duration: Int64, start: HistoryCycleStart, endedBy: HistoryCycleStart,
         firstObservedAt: Int64, lastObservedAt: Int64, lastTenths: UInt16, quantumTenths: UInt8,
-        sawExhaustion: Bool, nonMonotone: Bool, maxGapSeconds: UInt32, checkpoints: [UInt16]
+        sawExhaustion: Bool, nonMonotone: Bool, maxGapSeconds: UInt32, anchor: Int64? = nil, checkpoints: [UInt16]
     ) {
+        self.anchor = anchor ?? deadline.map { $0 - duration } ?? firstObservedAt
         self.deadline = deadline
         self.duration = duration
         self.start = start

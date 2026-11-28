@@ -47,15 +47,18 @@ extension UsageHistoryState {
         switch transition {
         case .same(let adopted):
             let binWidthChanged = duration != series.cycle.duration
+            // Fix round 5: a first deadline after none is an adoption, not jitter. The idle bins
+            // were laid out from the first reading and are cleared (P3), however close.
+            let adoptsDeadline = series.cycle.deadline == nil && adopted != nil
             series.cycle.deadline = adopted
             series.cycle.duration = duration
             series.cycle.behavior = observation.behavior
-            // P3 and F4 (fix rounds 2 and 4): a new window length, or a deadline adopted or
-            // corrected by more than the jitter tolerance, clears the bins; they are never
-            // remapped. Jitter within the tolerance keeps the bins and their anchor.
+            // P3 and F4 (fix rounds 2, 4 and 5): a new window length, a deadline adopted after
+            // none, or a correction of an existing deadline by more than the jitter tolerance
+            // clears the bins; they are never remapped. Jitter keeps the bins and their anchor.
             let tolerance = HistoryCycle.binAnchorTolerance(duration: duration, precision: series.cycle.precision)
             let anchorMoved = series.cycle.binAnchor.map { abs($0 - series.cycle.anchor) > tolerance } ?? true
-            if !series.bins.isEmpty, binWidthChanged || anchorMoved {
+            if !series.bins.isEmpty, adoptsDeadline || binWidthChanged || anchorMoved {
                 series.bins = []
                 series.cycle.binAnchor = nil
             }
@@ -118,12 +121,16 @@ extension UsageHistoryState {
         series = series.filter { $0.key.owner != owner }
     }
 
-    /// KTD11 display handover (R1; fix round 4 dev-lead decision): `target` takes `source`'s
-    /// series window by window. Histories are never merged. For the same cycle exactly one
-    /// series is kept: the one whose current cycle has more observed coverage, then more live
-    /// polls, then the target's own. The dropped series' previous-cycle summary is kept only
-    /// when the kept series has none. Across cycles the newer cycle is kept. The source keeps
-    /// its own series.
+    /// KTD11 display handover (R1; fix round 4 dev-lead decision; fix round 5): `target` takes
+    /// `source`'s series window by window. Histories are never merged.
+    /// 1. A series whose current cycle the recorder began (a refill or an unknown start) after
+    ///    everything the other series observed is its successor and is kept, whatever the
+    ///    deadlines say: a refill back to "Available" has none, a backward correction a smaller one.
+    /// 2. Otherwise the same cycle keeps one series: more observed coverage, then more live
+    ///    polls, then the target's own. The dropped series' previous-cycle summary is kept only
+    ///    when the kept series has none.
+    /// 3. Otherwise, across cycles, the later deadline (or last reading) is kept.
+    /// The source keeps its own series.
     public mutating func handOver(from source: HistoryOwner, to target: HistoryOwner) {
         guard source != target else { return }
         for (key, incoming) in series where key.owner == source {
@@ -134,6 +141,11 @@ extension UsageHistoryState {
                 series[targetKey] = moved
                 continue
             }
+            if Self.isSuccessor(incoming, of: stored) {
+                series[targetKey] = moved
+                continue
+            }
+            if Self.isSuccessor(stored, of: incoming) { continue }
             switch Self.transition(stored.cycle, to: incoming.cycle.deadline, valueFell: false,
                                    duration: incoming.cycle.duration, now: incoming.lastSeen) {
             case .same:
@@ -149,6 +161,13 @@ extension UsageHistoryState {
             }
         }
         enforceLimits(protecting: nil)
+    }
+
+    /// Fix round 5: `series`' current cycle was begun by a recorded transition (not a first
+    /// observation) strictly after `other`'s last reading, so `other` can only hold an older
+    /// cycle. At most one of two series can be the other's successor.
+    static func isSuccessor(_ series: HistorySeries, of other: HistorySeries) -> Bool {
+        series.cycle.start != .firstObservation && series.cycle.firstObserved > other.lastSeen
     }
 
     /// M2: the global series and byte limits, enforced after an insert, a handover and a
@@ -299,6 +318,7 @@ extension UsageHistoryState {
             sawExhaustion: cycle.sawExhaustion,
             nonMonotone: cycle.nonMonotone,
             maxGapSeconds: cycle.maxGapSeconds,
+            anchor: anchor,
             checkpoints: checkpoints
         )
     }

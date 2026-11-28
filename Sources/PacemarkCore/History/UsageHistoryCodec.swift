@@ -14,7 +14,7 @@ import Foundation
 ///   maxGap u32 · binAnchor i64 (min = none) · base i64 ·
 ///   tail u16 · { first u32 · span u32 · tenths u16 · polls u8 · flags u8 } ·
 ///   bins u8 · { max u16 · min u16 · polls u16 · flags u8 } ·
-///   previous u8 · [ deadline i64 · duration i64 · firstObserved i64 · lastObserved i64 ·
+///   previous u8 · [ deadline i64 · duration i64 · anchor i64 · firstObserved i64 · lastObserved i64 ·
 ///     lastTenths u16 · maxGap u32 · start u8 · endedBy u8 · quantum u8 · flags u8 ·
 ///     checkpoints u8 · { u16 } ] }
 /// ```
@@ -27,7 +27,7 @@ public enum UsageHistoryCodec {
     static let seriesHeaderBytes = 4 + 4 + 8 + 8 + 8 + 5 + 4 + 8 + 8
     static let plateauBytes = 12
     static let binBytes = 7
-    static let previousHeaderBytes = 8 + 8 + 8 + 8 + 2 + 4 + 4 + 1
+    static let previousHeaderBytes = 8 + 8 + 8 + 8 + 8 + 2 + 4 + 4 + 1
 
     /// The most bytes one series can take: the fixed header, a full tail, full bins and a
     /// full previous-cycle summary. Strings are counted separately, once per file.
@@ -131,6 +131,7 @@ public enum UsageHistoryCodec {
                 writer.u8(1)
                 writer.i64(previous.deadline ?? noDate)
                 writer.i64(previous.duration)
+                writer.i64(previous.anchor)
                 writer.i64(previous.firstObservedAt)
                 writer.i64(previous.lastObservedAt)
                 writer.u16(previous.lastTenths)
@@ -248,7 +249,7 @@ public enum UsageHistoryCodec {
         var previous: HistoryCycleSummary?
         if hasPrevious == 1 {
             guard reader.has(previousHeaderBytes) else { return nil }
-            let previousDeadline = reader.i64(), previousDuration = reader.i64()
+            let previousDeadline = reader.i64(), previousDuration = reader.i64(), previousAnchor = reader.i64()
             let firstObservedAt = reader.i64(), lastObservedAt = reader.i64()
             let lastTenths = reader.u16(), previousGap = reader.u32()
             let previousStartRaw = reader.u8(), endedByRaw = reader.u8(), previousQuantum = reader.u8(), flags = reader.u8()
@@ -258,6 +259,7 @@ public enum UsageHistoryCodec {
                   previousQuantum > 0,
                   previousDeadline == noDate || HistoryLimits.validTimes.contains(previousDeadline),
                   HistoryLimits.validDurations.contains(previousDuration),
+                  HistoryLimits.validBinAnchors.contains(previousAnchor),
                   HistoryLimits.validTimes.contains(firstObservedAt),
                   HistoryLimits.validTimes.contains(lastObservedAt),
                   checkpointCount <= HistoryLimits.checkpointCount,
@@ -269,7 +271,7 @@ public enum UsageHistoryCodec {
                 duration: previousDuration, start: previousStart, endedBy: endedBy,
                 firstObservedAt: firstObservedAt, lastObservedAt: lastObservedAt, lastTenths: lastTenths,
                 quantumTenths: previousQuantum, sawExhaustion: flags & 1 != 0, nonMonotone: flags & 2 != 0,
-                maxGapSeconds: previousGap, checkpoints: checkpoints
+                maxGapSeconds: previousGap, anchor: previousAnchor, checkpoints: checkpoints
             )
         } else if hasPrevious != 0 {
             return nil

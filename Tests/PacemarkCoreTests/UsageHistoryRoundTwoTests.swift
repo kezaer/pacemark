@@ -167,11 +167,15 @@ struct UsageHistoryRoundTwoStorageTests {
         var state = UsageHistoryState()
         for (index, old) in full.series.values.enumerated() {
             var series = old
-            series.windowID = String(repeating: "x", count: 38) + String(index)
+            // Fix round 5: 28 characters, so the fixture starts under the budget with the
+            // summary's stored anchor, and one more plateau per series still exceeds it.
+            series.windowID = String(repeating: "x", count: 28) + String(index)
             series.tail.removeLast()
             state.series[series.key] = series
         }
         #expect(UsageHistoryCodec.encodedSize(of: state) <= HistoryLimits.maximumBytes)
+        #expect(UsageHistoryCodec.encodedSize(of: state) + state.series.count * UsageHistoryCodec.plateauBytes
+            > HistoryLimits.maximumBytes)
         for series in Array(state.series.values) {
             let time = Date(historySeconds: series.lastSeen + 1)
             state.record(.init(windowID: series.windowID, observedAt: time, tenths: 700,
