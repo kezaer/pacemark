@@ -10,6 +10,9 @@ struct PaceToleranceSettingsTile: View {
     var onForgetHistory: @MainActor () async -> Bool = { true }
     /// S1: a reading was recorded since the last Forget, so the row offers Forget again.
     var hasHistorySinceForget = true
+    /// L2: an erase still waiting for the disk; when an automatic retry succeeds the failed
+    /// state turns into "History forgotten".
+    var isErasePending = false
     private let scale = Double(PaceTolerance.greenRange.lowerBound)...Double(PaceTolerance.yellowRange.upperBound)
 
     var body: some View {
@@ -20,7 +23,8 @@ struct PaceToleranceSettingsTile: View {
                      points: Binding(get: { tolerance.yellowLimit }, set: { tolerance = tolerance.settingYellowLimit($0) }),
                      help: "Red beyond \(tolerance.yellowLimit) points.")
             PaceToleranceExample(tolerance: $tolerance)
-            UsageHistoryRow(onForget: onForgetHistory, hasHistorySinceForget: hasHistorySinceForget)
+            UsageHistoryRow(onForget: onForgetHistory, hasHistorySinceForget: hasHistorySinceForget,
+                            isErasePending: isErasePending)
         }
     }
 
@@ -99,10 +103,13 @@ private struct UsageHistoryRow: View {
 
     let onForget: @MainActor () async -> Bool
     let hasHistorySinceForget: Bool
+    let isErasePending: Bool
     @State private var phase = Phase.idle
 
     var body: some View {
-        let shown = phase == .forgotten && hasHistorySinceForget ? .idle : phase
+        // L2: a failed erase that a later retry completed shows as forgotten.
+        let settled = phase == .failed && !isErasePending ? Phase.forgotten : phase
+        let shown = settled == .forgotten && hasHistorySinceForget ? .idle : settled
         HStack(spacing: PDS.Space.s) {
             PDSHelpText(shown == .failed
                 ? "Couldn’t erase usage history. Pacemark will keep trying."

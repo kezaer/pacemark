@@ -107,11 +107,14 @@ pace_tolerance() {
     grep -Fq 'Usage history is kept on this Mac for two cycles.' "$history"
     grep -Eq 'AXButton general[.]forgetHistory .*Forget history' "$history"
     bottom settings.scroll pace-tolerance-history settings
+    # L3: measured row height and rhythm against the card's footer.
+    python3 Scripts/qa/history-row.py "$out/pace-tolerance-history-bottom-$look.check.json"
     "$qa" ax press general.forgetHistory --window settings
     sleep 0.5
     "$qa" ax tree --window settings > "$history"
     grep -Eq 'AXButton general[.]forgetHistory .*History forgotten' "$history"
     bottom settings.scroll pace-tolerance-history-forgotten settings
+    python3 Scripts/qa/history-row.py "$out/pace-tolerance-history-forgotten-bottom-$look.check.json"
 
     # A1: an erase that cannot reach the disk is reported, with a way to try again.
     launch_fixture --scenario pace-states --appearance "$look" --pane general --history-erase-fails
@@ -121,6 +124,7 @@ pace_tolerance() {
     grep -Fq 'Couldn’t erase usage history. Pacemark will keep trying.' "$history"
     grep -Eq 'AXButton general[.]forgetHistory .*Try again' "$history"
     bottom settings.scroll pace-tolerance-history-failed settings
+    python3 Scripts/qa/history-row.py "$out/pace-tolerance-history-failed-bottom-$look.check.json"
 }
 pace_states() {
     launch_fixture --scenario pace-states --appearance "$look" --popover --summary-slots tightest nextReset
