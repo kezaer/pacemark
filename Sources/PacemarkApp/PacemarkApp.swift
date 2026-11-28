@@ -1231,9 +1231,23 @@ enum AppComposition {
             preferences: prefs,
             accountStorage: DemoAccountStorage(),
             defaultLoginRecords: DemoDefaultLoginRecordStore(),
+            usageHistory: demoUsageHistoryStore(),
             now: { DemoFixture.now },
             previewAccountLayout: prefs.accountLayout
         )
+    }
+
+    /// QA only (fix round 1, A1): `--qa-history-erase-fails` gives a demo store an in-memory
+    /// history whose writes and removals fail, so the live-window pass can capture Forget
+    /// History's failed state. It never records and never touches a file. Every other demo
+    /// launch keeps no history at all.
+    @MainActor
+    static func demoUsageHistoryStore(arguments: [String] = CommandLine.arguments) -> UsageHistoryStore? {
+        guard arguments.contains("--qa-history-erase-fails") else { return nil }
+        let persistence = InMemoryUsageHistoryPersistence()
+        persistence.failsWrites = true
+        persistence.failsRemoval = true
+        return UsageHistoryStore(persistence: persistence, acceptsRecordings: false)
     }
 
     @MainActor
@@ -1303,6 +1317,7 @@ enum AppComposition {
             // `defaultLoginRecords.v1`. Fixture providers carry no identity, so no reader runs.
             defaultLoginRecords: fixture.makeDefaultLoginRecordStore(),
             bankedResetAcknowledgements: BankedResetAcknowledgements(defaults: prefsDefaults),
+            usageHistory: demoUsageHistoryStore(),
             now: { [clock = controller?.clock] in paceDate ?? clock?.now() ?? Date() },
             previewAccountLayout: prefs.accountLayout
         )

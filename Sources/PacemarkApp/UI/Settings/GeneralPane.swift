@@ -27,7 +27,8 @@ struct GeneralSettingsPane: View {
             )
             PaceToleranceSettingsTile(
                 tolerance: Binding(get: { store.paceTolerance }, set: store.setPaceTolerance),
-                onForgetHistory: store.forgetUsageHistory
+                onForgetHistory: { await store.forgetUsageHistory() },
+                hasHistorySinceForget: store.hasUsageHistorySinceForget
             )
             SettingsLedgerTile("Background activity") {
                 PDSRow {

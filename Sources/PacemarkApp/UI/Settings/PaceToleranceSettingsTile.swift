@@ -6,8 +6,10 @@ import PacemarkCore
 
 struct PaceToleranceSettingsTile: View {
     @Binding var tolerance: PaceTolerance
-    /// P3/P4 R13.1: erases the shared usage history (a no-op where the launch keeps none).
-    var onForgetHistory: () -> Void = {}
+    /// P3/P4 R13.1 and A1: erases the shared usage history; true once the erase is durable.
+    var onForgetHistory: @MainActor () async -> Bool = { true }
+    /// S1: a reading was recorded since the last Forget, so the row offers Forget again.
+    var hasHistorySinceForget = true
     private let scale = Double(PaceTolerance.greenRange.lowerBound)...Double(PaceTolerance.yellowRange.upperBound)
 
     var body: some View {
@@ -18,7 +20,7 @@ struct PaceToleranceSettingsTile: View {
                      points: Binding(get: { tolerance.yellowLimit }, set: { tolerance = tolerance.settingYellowLimit($0) }),
                      help: "Red beyond \(tolerance.yellowLimit) points.")
             PaceToleranceExample(tolerance: $tolerance)
-            UsageHistoryRow(onForget: onForgetHistory)
+            UsageHistoryRow(onForget: onForgetHistory, hasHistorySinceForget: hasHistorySinceForget)
         }
     }
 
@@ -86,27 +88,43 @@ struct PaceToleranceSettingsTile: View {
     }
 }
 
-/// P3/P4 §1 and R13.1: the one visible part of the usage history. The sentence says where the
-/// history lives and how long; the action erases it at once (`UsageStore.forgetUsageHistory`).
-/// Laid out like the tolerance example's footer (help text and a small chip), not as a form
-/// row, so the sliders keep the card's shared trailing control edge and row height.
+/// P3/P4 §1, R13.1 and fix round 1 (A1, S1): the one visible part of the usage history. The
+/// sentence says where the history lives and how long; the action erases it and reports
+/// success only once the erase is on disk. A failed erase says so and offers to try again
+/// (the store also retries on its own). The forgotten state lasts until a new reading is
+/// recorded. Laid out like the tolerance example's footer (help text and a small chip) so the
+/// sliders keep the card's shared trailing edge and row height.
 private struct UsageHistoryRow: View {
-    let onForget: () -> Void
-    @State private var forgotten = false
+    enum Phase { case idle, erasing, forgotten, failed }
+
+    let onForget: @MainActor () async -> Bool
+    let hasHistorySinceForget: Bool
+    @State private var phase = Phase.idle
 
     var body: some View {
+        let shown = phase == .forgotten && hasHistorySinceForget ? .idle : phase
         HStack(spacing: PDS.Space.s) {
-            PDSHelpText("Usage history is kept on this Mac for two cycles.")
+            PDSHelpText(shown == .failed
+                ? "Couldn’t erase usage history. Pacemark will keep trying."
+                : "Usage history is kept on this Mac for two cycles.")
             Spacer(minLength: 0)
-            Button(forgotten ? "History Forgotten" : "Forget History") {
-                onForget()
-                forgotten = true
+            Button(title(for: shown)) {
+                phase = .erasing
+                Task { phase = await onForget() ? .forgotten : .failed }
             }
             .buttonStyle(SetupChipButtonStyle(size: .small))
-            .disabled(forgotten)
+            .disabled(shown == .erasing || shown == .forgotten)
             .accessibilityIdentifier("general.forgetHistory")
         }
-        .padding(.vertical, PDS.Space.s)
+    }
+
+    private func title(for phase: Phase) -> String {
+        switch phase {
+        case .idle: "Forget history"
+        case .erasing: "Forgetting…"
+        case .forgotten: "History forgotten"
+        case .failed: "Try again"
+        }
     }
 }
 

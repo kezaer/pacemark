@@ -30,6 +30,7 @@
 		159C1FDE387B5781D3263B3F /* UsageHistoryCompositionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52D98F61A17E34CFB761EAFE /* UsageHistoryCompositionTests.swift */; };
 		164DF84AECA85C0D10C7C0CE /* CursorProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = D01E078B5A6C2D91B6359492 /* CursorProvider.swift */; };
 		173A5E4D8840662DB89484A3 /* Sparkle.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = ECDFF2C11C370C53A2190920 /* Sparkle.xcframework */; };
+		17730BEB4417CCCE96ECC366 /* PaceEligibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A657A5624DA22C4F93B65E5 /* PaceEligibility.swift */; };
 		17F2421FE7539761433A2917 /* ProviderCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D97A6301B8B0EAAF29080C64 /* ProviderCardView.swift */; };
 		18CC00A31FC17B9986DBEB6E /* UsageModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 849C70296AB51E72BEE42B6B /* UsageModels.swift */; };
 		196760441D17F7DD8F56925E /* IdentityCapsule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06B29105FB9379779AE77FAA /* IdentityCapsule.swift */; };
@@ -410,6 +411,7 @@
 		3A1F7EA1D61D3F65F3F888FF /* LedgerPaceBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgerPaceBar.swift; sourceTree = "<group>"; };
 		3A256FF2603C04AB036C1B66 /* UsageStoreAccountLifecycle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageStoreAccountLifecycle.swift; sourceTree = "<group>"; };
 		3A5685974253A6607A27E3F7 /* MeterStyleTile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeterStyleTile.swift; sourceTree = "<group>"; };
+		3A657A5624DA22C4F93B65E5 /* PaceEligibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaceEligibility.swift; sourceTree = "<group>"; };
 		3A68262616120F1BF54CB1D2 /* LedgerRowRecipe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgerRowRecipe.swift; sourceTree = "<group>"; };
 		3CC17F1631E89A17F8E26322 /* CLIExecutableLocator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIExecutableLocator.swift; sourceTree = "<group>"; };
 		3D13CB54F4BB24F119889A67 /* ProviderCardIdentityRowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderCardIdentityRowTests.swift; sourceTree = "<group>"; };
@@ -710,6 +712,7 @@
 				6E3A1D1856F7DF040B3C1072 /* MenuBarRingLayout.swift */,
 				6833E0B5A23198CDD2E51CD7 /* MenuBarWindowResolver.swift */,
 				6E1EA7F7B41102C978844B50 /* MeterStyle.swift */,
+				3A657A5624DA22C4F93B65E5 /* PaceEligibility.swift */,
 				184C27060C4547B8404B4648 /* PaceTolerance.swift */,
 				53F24F8A2DBE3229C22F455E /* PlanCapsulePresentation.swift */,
 				9BF0CF8A7617A49400B6EA9A /* PlanLabelPresentation.swift */,
@@ -1410,6 +1413,7 @@
 				EB6880EB2F25E13C61BCD202 /* OpenCodeProvider.swift in Sources */,
 				44C9348B835DBC36B9A698C9 /* OpenCodeUsageSource.swift in Sources */,
 				03E0599C30DB642EE6D3F064 /* PaceCoachEvaluator.swift in Sources */,
+				17730BEB4417CCCE96ECC366 /* PaceEligibility.swift in Sources */,
 				FC138985DACD00325457C21B /* PaceReplay.swift in Sources */,
 				A9A0A1326FD145CBBF1303E5 /* PaceTolerance.swift in Sources */,
 				41DF4D80B0DF738662DB9F1A /* PacemarkImport.swift in Sources */,
