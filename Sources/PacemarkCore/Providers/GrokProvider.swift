@@ -103,13 +103,18 @@ public struct GrokProvider: UsageProvider {
         }
         guard let utilization, utilization.isFinite else { return nil }
 
+        // N1: a percentage field is precise as delivered; used ÷ limit is fractional. D2: the
+        // period's own length is kept even when it is not a week or a month.
         return UsageWindow(
             kind: BillingPeriodWindowClassifier.kind(
                 periodType: GrokPeriodType.normalized(period?.type),
                 durationSeconds: duration
             ),
             utilization: utilization,
-            resetsAt: end
+            resetSchedule: .scheduled(end),
+            utilizationQuantumTenths: config.creditUsagePercent.map(UtilizationQuantum.asDelivered)
+                ?? UtilizationQuantum.fractional,
+            declaredDuration: duration
         )
     }
 

@@ -357,7 +357,8 @@ public struct CursorProvider: UsageProvider {
                         utilization: pool.percentUsed,
                         resetSchedule: .scheduled(parsed.resetsAt),
                         resetLabel: parsed.resetLabel,
-                        resetPrecision: .day
+                        resetPrecision: .day,
+                        utilizationQuantumTenths: UtilizationQuantum.asDelivered(pool.percentUsed)
                     )
                 },
                 planLabel: parsed.planName,

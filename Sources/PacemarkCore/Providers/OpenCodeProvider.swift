@@ -9,6 +9,8 @@ public struct OpenCodeProvider: UsageProvider {
     public let displayName = ProviderID.opencode.displayName
     /// KTD12: its own serial lane behind the measured duty-cycle gate.
     public let pollingLane: ProviderPollingLane = .serial("opencode-cli")
+    /// KTD19: no workspace name or email is read, so no reading names its login.
+    public let reportsAccountIdentity = false
 
     /// KTD6: the fixed 30-day duration Copilot's monthly meter uses (Copilot KTD8).
     public static let monthlyKind = WindowKind.billingPeriod(label: "Monthly", duration: 30 * 24 * 60 * 60)
@@ -73,7 +75,8 @@ public struct OpenCodeProvider: UsageProvider {
             utilization: go.percentUsed,
             resetSchedule: .scheduled(go.resetsAt),
             isLimited: go.isLimited,
-            behavior: behavior
+            behavior: behavior,
+            utilizationQuantumTenths: UtilizationQuantum.asDelivered(go.percentUsed)
         )
     }
 

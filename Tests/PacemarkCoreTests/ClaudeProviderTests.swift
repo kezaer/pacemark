@@ -185,6 +185,15 @@ struct ClaudeProviderTests {
         #expect(snap.windows.first { $0.kind == .weekly }?.resetLabel == "Resets Jul 2 at 10am")
     }
 
+    /// P3/P4 fix round 1 (D1, N1): the panel's reset labels name a minute and its values are
+    /// whole percent.
+    @Test func panelWindowsCarryMinutePrecisionAndWholePercentResolution() async {
+        let snap = await provider(.panel(text: usagePanelFixture, planHint: nil)).fetchSnapshot()
+        #expect(snap.windows.allSatisfy { $0.resetPrecision == .minute })
+        #expect(snap.windows.allSatisfy { $0.utilizationQuantumTenths == UtilizationQuantum.wholePercent })
+        #expect(provider(.panel(text: usagePanelFixture, planHint: nil)).reportsAccountIdentity)
+    }
+
     @Test func percentageWithoutResetStaysLiveWithoutFabricatedDeadline() async {
         let panel = """
         Current session

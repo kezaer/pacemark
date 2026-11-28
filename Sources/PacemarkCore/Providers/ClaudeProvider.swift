@@ -106,12 +106,16 @@ public struct ClaudeProvider: UsageProvider {
                 let resetTimeZoneIdentifier = resetLabel.flatMap { _ in
                     window.resetTimeZoneIdentifier.flatMap { TimeZone(identifier: $0)?.identifier }
                 }
+                // D1/N1 (P3/P4 fix round 1): the panel's reset label names a clock time to
+                // the minute, and its percentages are whole.
                 return UsageWindow(
                     kind: window.kind,
                     utilization: window.percentUsed,
                     resetSchedule: resetSchedule,
                     resetLabel: resetLabel,
-                    resetTimeZoneIdentifier: resetTimeZoneIdentifier
+                    resetTimeZoneIdentifier: resetTimeZoneIdentifier,
+                    resetPrecision: .minute,
+                    utilizationQuantumTenths: UtilizationQuantum.wholePercent
                 )
             }
             return accountResult(UsageSnapshot(

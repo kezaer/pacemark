@@ -213,6 +213,15 @@ struct AntigravityProviderTests {
 
     // MARK: - Identity and lane
 
+    /// P3/P4 fix round 1 (N1, A4): Antigravity reports remaining fractions, finer than a tenth,
+    /// and cannot name the login behind a reading.
+    @Test func windowsCarryFractionalResolutionAndNoIdentity() async {
+        let snapshot = await fetch(.usage(AntigravityUsage(buckets: liveBuckets, credits: nil)))
+        #expect(!snapshot.windows.isEmpty)
+        #expect(snapshot.windows.allSatisfy { $0.utilizationQuantumTenths == UtilizationQuantum.fractional })
+        #expect(!AntigravityProvider(source: FixedAntigravitySource([])).reportsAccountIdentity)
+    }
+
     @Test func identityLaneAndCapacity() async {
         let source = FixedAntigravitySource([.usage(AntigravityUsage(buckets: liveBuckets, credits: nil))])
         let provider = AntigravityProvider(source: source)
