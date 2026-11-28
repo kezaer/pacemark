@@ -351,11 +351,13 @@ public struct CursorProvider: UsageProvider {
             return UsageSnapshot(
                 providerID: id,
                 windows: pools.map { pool in
+                    // R3 (P3/P4 REVISION 1): the panel names a billing date, not a time.
                     UsageWindow(
                         kind: .billingPeriod(label: pool.label, duration: 30 * 24 * 60 * 60),
                         utilization: pool.percentUsed,
-                        resetsAt: parsed.resetsAt,
-                        resetLabel: parsed.resetLabel
+                        resetSchedule: .scheduled(parsed.resetsAt),
+                        resetLabel: parsed.resetLabel,
+                        resetPrecision: .day
                     )
                 },
                 planLabel: parsed.planName,

@@ -56,7 +56,9 @@ public struct OpenCodeProvider: UsageProvider {
     /// (U2); `isLimited` keeps the source's own word for the limited sentence (D3).
     private func reading(_ usage: OpenCodeGoUsage) -> UsageSnapshot {
         let windows = [
-            window(.fiveHour, usage.rolling),
+            // R3 (P3/P4 REVISION 1): the 5-hour allowance is rolling, so its deadline moves
+            // with every reading and the history store never reads a fall as a new cycle.
+            window(.fiveHour, usage.rolling, behavior: .rolling),
             window(.weekly, usage.weekly),
             window(Self.monthlyKind, usage.monthly),
         ]
@@ -65,12 +67,13 @@ public struct OpenCodeProvider: UsageProvider {
         return UsageSnapshot(providerID: id, windows: windows, planLabel: nil, capturedAt: now(), freshness: .live)
     }
 
-    private func window(_ kind: WindowKind, _ go: OpenCodeGoWindow) -> UsageWindow {
+    private func window(_ kind: WindowKind, _ go: OpenCodeGoWindow, behavior: WindowBehavior = .scheduled) -> UsageWindow {
         UsageWindow(
             kind: kind,
             utilization: go.percentUsed,
             resetSchedule: .scheduled(go.resetsAt),
-            isLimited: go.isLimited
+            isLimited: go.isLimited,
+            behavior: behavior
         )
     }
 

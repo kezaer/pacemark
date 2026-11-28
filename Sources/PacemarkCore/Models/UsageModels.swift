@@ -260,6 +260,32 @@ public enum UsageWindowFreshness: Sendable, Equatable {
 
 }
 
+/// How a window's allowance renews (P3/P4 REVISION 1, R3). Carried from the provider
+/// boundary: a scheduled window resets all at once at its deadline; a rolling one (OpenCode's
+/// 5-hour) frees usage continuously, so its deadline moves with every reading and a fall in
+/// value is normal. Mac-local, like `isLimited`: never persisted in continuity or synced.
+public enum WindowBehavior: UInt8, Sendable, Equatable {
+    case scheduled = 0
+    case rolling = 1
+}
+
+/// How precise the provider's reset deadline is (R3). Copy may name an exact clock time only
+/// for `.exact` and `.minute`; a `.day` deadline (Cursor's billing date) names the day.
+public enum ResetPrecision: UInt8, Sendable, Equatable {
+    case exact = 0
+    case minute = 1
+    case day = 2
+
+    /// How far a reported deadline may sit from the true one, for cycle matching.
+    public var slack: TimeInterval {
+        switch self {
+        case .exact: 0
+        case .minute: 60
+        case .day: 24 * 60 * 60
+        }
+    }
+}
+
 /// One usage window: how much has been consumed and the source evidence for its reset.
 public struct UsageWindow: Sendable, Equatable {
     /// Optional presentation override on display snapshots. Window identity remains in kind.
@@ -282,6 +308,10 @@ public struct UsageWindow: Sendable, Equatable {
     /// that merely reads 100% is not. False for every other provider. Mac-local: never
     /// persisted or synced, because the sentence shows only on a live window.
     public let isLimited: Bool
+    /// R3: rolling vs scheduled renewal, from the provider boundary. Mac-local like `isLimited`.
+    public let behavior: WindowBehavior
+    /// R3: the reset deadline's precision, from the provider boundary. Mac-local.
+    public let resetPrecision: ResetPrecision
 
     public init(
         kind: WindowKind,
@@ -291,7 +321,9 @@ public struct UsageWindow: Sendable, Equatable {
         resetTimeZoneIdentifier: String? = nil,
         freshness: UsageWindowFreshness = .live,
         observedAt: Date? = nil,
-        isLimited: Bool = false
+        isLimited: Bool = false,
+        behavior: WindowBehavior = .scheduled,
+        resetPrecision: ResetPrecision = .exact
     ) {
         self.kind = kind
         self.utilization = utilization
@@ -301,6 +333,8 @@ public struct UsageWindow: Sendable, Equatable {
         self.freshness = freshness
         self.observedAt = observedAt ?? freshness.observedAt
         self.isLimited = isLimited
+        self.behavior = behavior
+        self.resetPrecision = resetPrecision
     }
 
     /// Convenience for providers that receive an exact machine deadline.
@@ -356,7 +390,9 @@ public struct UsageWindow: Sendable, Equatable {
             resetTimeZoneIdentifier: resetTimeZoneIdentifier,
             freshness: freshness,
             observedAt: observedAt,
-            isLimited: isLimited
+            isLimited: isLimited,
+            behavior: behavior,
+            resetPrecision: resetPrecision
         )
         copy.displayLabel = displayLabel
         return copy
