@@ -211,7 +211,8 @@ struct MenuBarMeterLegend: View {
                     }
                 }
             }
-            legendSamples.padding(.bottom, PDS.Space.xs)
+            paceSamples
+            readingStates
         }
     }
 
@@ -222,63 +223,46 @@ struct MenuBarMeterLegend: View {
         var live = true
     }
 
-    private var legendSamples: some View {
-        let rows: [[Sample?]] = [
-            [
-                Sample(label: MenuBarPace.Tier.onPace.label, meaning: "Within 5 points of even use.", used: 0.50),
-                Sample(label: MenuBarPace.Tier.offPace(.fast).label, meaning: "5–15 points faster than even use.", used: 0.60),
-                Sample(label: MenuBarPace.Tier.offPace(.slow).label, meaning: "5–15 points slower than even use.", used: 0.36),
-            ],
-            [
-                nil,
-                Sample(label: MenuBarPace.Tier.farOffPace(.fast).label, meaning: "Over 15 points faster than even use.", used: 0.75),
-                Sample(label: MenuBarPace.Tier.farOffPace(.slow).label, meaning: "Over 15 points slower than even use.", used: 0.25),
-            ],
-            [
-                nil,
-                Sample(label: "Last reading", meaning: "Prior reading.", used: 0.35, live: false),
-                Sample(label: "Waiting", meaning: "No reading yet.", used: nil, live: false),
-            ],
-        ]
-        return Grid(horizontalSpacing: PDS.Space.l, verticalSpacing: PDS.Space.xs) {
-            ForEach(rows.indices, id: \.self) { row in
-                let samples = rows[row]
-                GridRow {
-                    ForEach(samples.indices, id: \.self) { column in
-                        if let sample = samples[column] {
-                            glyph(used: sample.used, live: sample.live, size: 36)
-                                .padding(.top, row == 0 ? PDS.Space.xs : PDS.Space.s)
-                                .padding(.bottom, PDS.Space.xs)
-                                .frame(maxWidth: .infinity)
-                        } else {
-                            Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
-                        }
-                    }
-                }
-                GridRow(alignment: .firstTextBaseline) {
-                    ForEach(samples.indices, id: \.self) { column in
-                        if let sample = samples[column] {
-                            Text(sample.label)
-                                .font(SettingsType.help.bold())
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                        } else {
-                            Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
-                        }
-                    }
-                }
-                GridRow(alignment: .firstTextBaseline) {
-                    ForEach(samples.indices, id: \.self) { column in
-                        if let sample = samples[column] {
-                            PDSHelpText(sample.meaning)
-                                .lineLimit(2)
-                                .fixedSize(horizontal: false, vertical: true)
-                        } else {
-                            Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
-                        }
-                    }
-                }
+    private var paceSamples: some View {
+        HStack(spacing: PDS.Space.l) {
+            sample(Sample(label: MenuBarPace.Tier.onPace.label, meaning: "Within 5 points of even use.", used: 0.50))
+                .frame(maxWidth: .infinity)
+            VStack(spacing: PDS.Space.m) {
+                sample(Sample(label: MenuBarPace.Tier.offPace(.fast).label, meaning: "5–15 points faster than even use.", used: 0.60),
+                       reservesDescriptionSpace: true)
+                sample(Sample(label: MenuBarPace.Tier.farOffPace(.fast).label, meaning: "Over 15 points faster than even use.", used: 0.75),
+                       reservesDescriptionSpace: true)
             }
+            .frame(maxWidth: .infinity)
+            VStack(spacing: PDS.Space.m) {
+                sample(Sample(label: MenuBarPace.Tier.offPace(.slow).label, meaning: "5–15 points slower than even use.", used: 0.36),
+                       reservesDescriptionSpace: true)
+                sample(Sample(label: MenuBarPace.Tier.farOffPace(.slow).label, meaning: "Over 15 points slower than even use.", used: 0.25),
+                       reservesDescriptionSpace: true)
+            }
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    private var readingStates: some View {
+        HStack(alignment: .top, spacing: PDS.Space.l) {
+            sample(Sample(label: "Last reading", meaning: "Prior reading.", used: 0.35, live: false))
+                .frame(maxWidth: .infinity)
+            sample(Sample(label: "Waiting", meaning: "No reading yet.", used: nil, live: false))
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    private func sample(_ sample: Sample, reservesDescriptionSpace: Bool = false) -> some View {
+        VStack(spacing: PDS.Space.xs) {
+            glyph(used: sample.used, live: sample.live, size: 36)
+                .padding(.vertical, PDS.Space.xs)
+            Text(sample.label)
+                .font(SettingsType.help.bold())
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+            PDSHelpText(sample.meaning)
+                .lineLimit(2, reservesSpace: reservesDescriptionSpace)
         }
         .multilineTextAlignment(.center)
     }

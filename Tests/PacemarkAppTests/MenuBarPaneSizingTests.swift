@@ -79,13 +79,14 @@ struct MenuBarPaneSizingTests {
         }
     }
 
-    @Test(arguments: [448.0, 488.0, 536.0])
-    func twoPaceRowsAndTheReadingStatesFitTheLegendCard(width: Double) {
+    @Test(arguments: [448.0, 488.0, 536.0], [ColorScheme.light, .dark])
+    func centeredPaceColumnsAndSeparateReadingStatesFitTheLegendCard(width: Double, scheme: ColorScheme) {
         let legend = MenuBarMeterLegend(tuning: .defaults, date: Date())
+            .environment(\.colorScheme, scheme)
         let host = NSHostingController(rootView: legend)
-        let size = host.sizeThatFits(in: CGSize(width: width, height: 700))
+        let size = host.sizeThatFits(in: CGSize(width: width, height: SettingsView.minimumWindowHeight))
         #expect(size.width <= width)
-        #expect(size.height > 3 * PDS.Metrics.row)
+        #expect(size.height > SettingsView.minimumWindowHeight / 2)
         #expect(size.height < SettingsView.minimumWindowHeight - 2 * PDS.Space.xl)
     }
 
