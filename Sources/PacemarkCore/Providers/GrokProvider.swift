@@ -87,12 +87,18 @@ public struct GrokProvider: UsageProvider {
         let duration = start.map { end.timeIntervalSince($0) }
         guard duration == nil || (duration!.isFinite && duration! > 0) else { return nil }
 
+        // N1b/P2 (fix round 2): resolution per payload branch. A percentage field is precise
+        // as delivered; used ÷ limit is fractional; an omitted percentage (protobuf default 0)
+        // proves nothing, so it is whole percent.
         let utilization: Double?
+        var quantum = UtilizationQuantum.wholePercent
         if let preferred = config.creditUsagePercent {
             utilization = preferred
+            quantum = UtilizationQuantum.asDelivered(preferred)
         } else if let limit = config.monthlyLimit?.val, limit > 0,
                   let used = config.used?.val {
             utilization = used / limit * 100
+            quantum = UtilizationQuantum.fractional
         } else if period != nil {
             // Live capture 2026-08-01: proto3 omitted the zero-valued percentage while
             // retaining a complete typed period. In this verified new-shape response,
@@ -112,8 +118,7 @@ public struct GrokProvider: UsageProvider {
             ),
             utilization: utilization,
             resetSchedule: .scheduled(end),
-            utilizationQuantumTenths: config.creditUsagePercent.map(UtilizationQuantum.asDelivered)
-                ?? UtilizationQuantum.fractional,
+            utilizationQuantumTenths: quantum,
             declaredDuration: duration
         )
     }

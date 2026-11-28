@@ -31,6 +31,21 @@ struct GrokProviderTests {
         #expect(window.kind == .billingPeriod(label: "Weekly", duration: 7 * 24 * 60 * 60))
     }
 
+    /// Fix round 2 (N1b, P2): resolution per payload branch. An omitted percentage with a period
+    /// is the protobuf default 0, which proves nothing: whole percent, not fractional.
+    @Test func resolutionFollowsThePayloadBranch() async throws {
+        let omitted = await provider(.payload(try fixture(), transport: .http)).fetchSnapshot()
+        #expect(omitted.windows.first?.utilizationQuantumTenths == UtilizationQuantum.wholePercent)
+        let ratio = await provider(.payload(Data("""
+        {"config":{"monthlyLimit":{"val":"2000"},"used":{"val":500},"billingPeriodStart":"2026-07-01T00:00:00Z","billingPeriodEnd":"2026-08-01T00:00:00Z"}}
+        """.utf8), transport: .http)).fetchSnapshot()
+        #expect(ratio.windows.first?.utilizationQuantumTenths == UtilizationQuantum.fractional)
+        let percent = await provider(.payload(Data("""
+        {"config":{"creditUsagePercent":42.5,"currentPeriod":{"type":"USAGE_PERIOD_TYPE_MONTHLY","start":"2026-07-01T00:00:00Z","end":"2026-08-01T00:00:00Z"}}}
+        """.utf8), transport: .http)).fetchSnapshot()
+        #expect(percent.windows.first?.utilizationQuantumTenths == UtilizationQuantum.fractional)
+    }
+
     @Test func preferredPercentageAndTierWin() async {
         let body = Data("""
         {"config":{"creditUsagePercent":42.5,"currentPeriod":{"type":"USAGE_PERIOD_TYPE_MONTHLY","start":"2026-07-01T00:00:00Z","end":"2026-08-01T00:00:00Z"},"monthlyLimit":{"val":10000},"used":{"val":9000}},"subscriptionTier":"SuperGrok"}
