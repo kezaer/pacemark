@@ -219,7 +219,10 @@ public enum UsageHistoryCodec {
             let firstSeen = base + Int64(reader.u32())
             let lastSeen = firstSeen + Int64(reader.u32())
             let tenths = reader.u16(), polls = reader.u8(), flags = reader.u8()
-            guard HistoryLimits.validTimes.contains(lastSeen), tenths <= 1_000, firstSeen >= previousEnd else { return nil }
+            // M12 (fix round 2): a plateau holds at least one poll.
+            guard HistoryLimits.validTimes.contains(lastSeen), tenths <= 1_000, polls > 0, firstSeen >= previousEnd else {
+                return nil
+            }
             previousEnd = lastSeen
             tail.append(HistoryPlateau(firstSeen: firstSeen, lastSeen: lastSeen, tenths: tenths, livePolls: polls,
                                        afterGap: flags & 1 != 0, limited: flags & 2 != 0))

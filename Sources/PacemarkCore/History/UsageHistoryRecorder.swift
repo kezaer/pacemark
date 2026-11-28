@@ -33,6 +33,7 @@ extension UsageHistoryState {
             return HistoryRecordOutcome(recorded: true, cycle: .first, afterGap: false, valueFell: false)
         }
         guard time > series.lastSeen else { return .ignored }
+        let sizeBefore = (series.tail.count, series.bins.isEmpty, series.previous == nil)
 
         let gap = time - series.lastSeen
         var afterGap = gap > HistoryLimits.gapThreshold(effectiveInterval: observation.effectiveInterval)
@@ -45,6 +46,10 @@ extension UsageHistoryState {
         var fellInCycle = false
         switch transition {
         case .same(let adopted):
+            // P3 (fix round 2): a deadline adopted onto a cycle that had none (Antigravity's
+            // first prompt after Available) moves the cycle's anchor; bins mapped against the
+            // old anchor would be misplaced, so they are dropped.
+            if series.cycle.deadline == nil, adopted != nil { series.bins = [] }
             series.cycle.deadline = adopted
             series.cycle.duration = duration
             series.cycle.behavior = observation.behavior
@@ -75,6 +80,12 @@ extension UsageHistoryState {
             Self.append(observation, at: time, afterGap: false, to: &series)
         }
         self.series[key] = series
+        // M12 (fix round 2): growing an existing series (a new plateau, the first bins, a first
+        // previous-cycle summary) is held to the byte budget too.
+        if series.tail.count > sizeBefore.0 || (sizeBefore.1 && !series.bins.isEmpty)
+            || (sizeBefore.2 && series.previous != nil) {
+            enforceLimits(protecting: key)
+        }
         return HistoryRecordOutcome(recorded: true, cycle: cycle, afterGap: afterGap, valueFell: fellInCycle)
     }
 
@@ -119,10 +130,12 @@ extension UsageHistoryState {
             }
             let incomingTime = incoming.cycle.deadline ?? incoming.lastSeen
             switch Self.transition(stored.cycle, to: incoming.cycle.deadline, valueFell: false,
-                                   duration: incoming.cycle.duration, now: incomingTime) {
+                                   duration: incoming.cycle.duration, now: incoming.lastSeen) {
             case .same:
-                stored.tail = Self.joined(stored, with: incoming.tail)
+                stored.tail = Self.joined(stored, with: incoming)
                 stored.bins = Self.joined(stored.bins, with: incoming.bins)
+                // P6: a same-cycle merge keeps the finest resolution either side proved.
+                stored.cycle.quantumTenths = min(stored.cycle.quantumTenths, incoming.cycle.quantumTenths)
                 stored.cycle.nonMonotone = stored.cycle.nonMonotone || incoming.cycle.nonMonotone
                 stored.cycle.sawExhaustion = stored.cycle.sawExhaustion || incoming.cycle.sawExhaustion
                 stored.cycle.maxGapSeconds = max(stored.cycle.maxGapSeconds, incoming.cycle.maxGapSeconds)
@@ -173,14 +186,19 @@ extension UsageHistoryState {
                            now: Int64) -> Transition {
         guard cycle.behavior == .scheduled, let previous = cycle.deadline else { return .same(deadline ?? cycle.deadline) }
         let tolerance = HistoryLimits.refillTolerance(duration: duration, precision: cycle.precision)
+        // M13/P4 (fix round 2): one elapsed rule with the meter's `PaceEligibility`: a deadline
+        // has elapsed at its own second (not only after it).
+        let previousElapsed = !(previous > now)
         guard let deadline else {
-            return previous < now && valueFell ? .began(.refill) : .same(previous)
+            return previousElapsed && valueFell ? .began(.refill) : .same(previous)
         }
         let moved = deadline - previous
         if abs(moved) <= HistoryLimits.cycleTolerance + Int64(cycle.precision.slack) { return .same(deadline) }
-        guard moved > 0, valueFell else { return .began(.unknown) }
+        // M13: an inferred new deadline must still lie ahead; a moved but elapsed one is a
+        // correction, never a refill.
+        guard moved > 0, valueFell, deadline > now else { return .began(.unknown) }
         if abs(moved - duration) <= tolerance { return .began(.refill) }
-        let sessionAfterGap = previous < now && deadline - now <= duration + tolerance && moved < 2 * duration
+        let sessionAfterGap = previousElapsed && deadline - now <= duration + tolerance && moved < 2 * duration
         return .began(sessionAfterGap ? .refill : .unknown)
     }
 
@@ -213,22 +231,34 @@ extension UsageHistoryState {
         while series.tail.count > HistoryLimits.tailCapacity {
             let oldest = series.tail.removeFirst()
             guard !series.isRolling else { continue }
+            // M11 (fix round 2): coverage stays honest. A plateau outside the cycle's bins (read
+            // after the deadline) is not clamped into the last bin; one straddling a bin
+            // boundary marks both bins covered but its polls are not counted in either, so a
+            // bin's poll count only holds polls proven inside it.
+            guard let first = binIndexIfInside(oldest.firstSeen, in: series.cycle),
+                  let last = binIndexIfInside(oldest.lastSeen, in: series.cycle)
+            else { continue }
             if series.bins.isEmpty { series.bins = Array(repeating: .unobserved, count: HistoryLimits.binCount) }
-            let index = binIndex(of: oldest.firstSeen / 2 + oldest.lastSeen / 2, in: series.cycle)
-            var bin = series.bins[index]
-            bin.maxTenths = bin.isObserved ? max(bin.maxTenths, oldest.tenths) : oldest.tenths
-            bin.minTenths = bin.isObserved ? min(bin.minTenths, oldest.tenths) : oldest.tenths
-            bin.livePolls = bin.livePolls.addingReportingOverflow(UInt16(oldest.livePolls)).overflow
-                ? .max : bin.livePolls + UInt16(oldest.livePolls)
-            bin.afterGap = bin.afterGap || oldest.afterGap
-            series.bins[index] = bin
+            for index in first...last {
+                var bin = series.bins[index]
+                bin.maxTenths = bin.isObserved ? max(bin.maxTenths, oldest.tenths) : oldest.tenths
+                bin.minTenths = bin.isObserved ? min(bin.minTenths, oldest.tenths) : oldest.tenths
+                if first == last {
+                    bin.livePolls = bin.livePolls.addingReportingOverflow(UInt16(oldest.livePolls)).overflow
+                        ? .max : bin.livePolls + UInt16(oldest.livePolls)
+                }
+                bin.afterGap = bin.afterGap || oldest.afterGap
+                series.bins[index] = bin
+            }
         }
     }
 
-    static func binIndex(of time: Int64, in cycle: HistoryCycle) -> Int {
+    /// The bin holding `time`, or nil when it lies outside the cycle's 48 bins.
+    static func binIndexIfInside(_ time: Int64, in cycle: HistoryCycle) -> Int? {
         let width = max(1, cycle.duration / Int64(HistoryLimits.binCount))
+        guard !(time < cycle.anchor) else { return nil }
         let index = (time - cycle.anchor) / width
-        return Int(min(Int64(HistoryLimits.binCount - 1), max(0, index)))
+        return index < Int64(HistoryLimits.binCount) ? Int(index) : nil
     }
 
     /// §1 and N2: the closing cycle as 48 checkpoints at equal fractions of it, using its own
@@ -236,13 +266,12 @@ extension UsageHistoryState {
     /// no observation covers is unobserved, never carried forward from an earlier one.
     static func summary(of series: HistorySeries, endedBy next: HistoryCycleStart) -> HistoryCycleSummary {
         let cycle = series.cycle
-        var spans: [(from: Int64, to: Int64, tenths: UInt16)] = series.bins.indices.compactMap { index in
+        let binSpans: [(from: Int64, to: Int64, tenths: UInt16)] = series.bins.indices.compactMap { index in
             guard series.bins[index].isObserved else { return nil }
             let span = series.binSpan(index)
             return (span.lowerBound, span.upperBound, series.bins[index].maxTenths)
         }
-        spans += series.tail.map { ($0.firstSeen, $0.lastSeen, $0.tenths) }
-        spans.sort { $0.to < $1.to }
+        let tailSpans = series.tail.map { (from: $0.firstSeen, to: $0.lastSeen, tenths: $0.tenths) }
         let step = max(1, cycle.duration / Int64(HistoryLimits.checkpointCount))
         var checkpoints: [UInt16] = []
         checkpoints.reserveCapacity(HistoryLimits.checkpointCount)
@@ -250,7 +279,9 @@ extension UsageHistoryState {
             let end = cycle.anchor + Int64(index + 1) * step
             let start = end - step
             // A checkpoint covers [start, end): a span starting exactly at `end` is the next one's.
-            let covering = spans.last { $0.from < end && !($0.to < start) }
+            // P5: the tail's exact spans win over a coarse bin at the compaction boundary.
+            let covers = { (span: (from: Int64, to: Int64, tenths: UInt16)) in span.from < end && !(span.to < start) }
+            let covering = tailSpans.last(where: covers) ?? binSpans.last(where: covers)
             checkpoints.append(covering?.tenths ?? HistoryLimits.unobservedTenths)
         }
         return HistoryCycleSummary(
@@ -260,7 +291,7 @@ extension UsageHistoryState {
             endedBy: next,
             firstObservedAt: cycle.firstObserved,
             lastObservedAt: series.lastSeen,
-            lastTenths: series.tail.last?.tenths ?? spans.last?.tenths ?? 0,
+            lastTenths: series.tail.last?.tenths ?? binSpans.last?.tenths ?? 0,
             quantumTenths: cycle.quantumTenths,
             sawExhaustion: cycle.sawExhaustion,
             nonMonotone: cycle.nonMonotone,
@@ -269,27 +300,52 @@ extension UsageHistoryState {
         )
     }
 
-    /// M1: joins `incoming` into `own`'s tail without losing silence evidence or counting
-    /// any poll twice.
-    private static func joined(_ own: HistorySeries, with incoming: [HistoryPlateau]) -> [HistoryPlateau] {
+    /// M1, H3 and M10 (fix rounds 1 and 2): joins `incoming`'s tail into `own`'s without losing
+    /// silence evidence, counting any poll twice or producing overlapping spans.
+    /// - Own tail evidence the incoming bins already represent goes (the same login's polls,
+    ///   already counted there); incoming evidence own bins represent is not added.
+    /// - An incoming span overlapping exactly one own span of the same value extends it, but
+    ///   never into a neighbour; one overlapping several, or a different value, leaves the
+    ///   target's observations as they are.
+    /// - The result is ordered and non-overlapping, which the decoder requires.
+    private static func joined(_ own: HistorySeries, with incoming: HistorySeries) -> [HistoryPlateau] {
         var result = own.tail
-        let tailStart = own.tail.first?.firstSeen
-        for plateau in incoming {
-            if let index = result.firstIndex(where: { $0.firstSeen <= plateau.lastSeen && plateau.firstSeen <= $0.lastSeen }) {
-                if result[index].tenths == plateau.tenths, result[index].limited == plateau.limited {
-                    result[index].firstSeen = min(result[index].firstSeen, plateau.firstSeen)
-                    result[index].lastSeen = max(result[index].lastSeen, plateau.lastSeen)
-                    result[index].livePolls = max(result[index].livePolls, plateau.livePolls)
-                }
-                continue
+        if !incoming.bins.isEmpty, let incomingStart = incoming.tail.first?.firstSeen {
+            result.removeAll { plateau in
+                plateau.lastSeen < incomingStart
+                    && binIndexIfInside(plateau.firstSeen / 2 + plateau.lastSeen / 2, in: incoming.cycle)
+                        .map { incoming.bins[$0].isObserved } == true
             }
-            if let tailStart, plateau.lastSeen < tailStart, !own.bins.isEmpty,
-               own.bins[binIndex(of: plateau.firstSeen / 2 + plateau.lastSeen / 2, in: own.cycle)].isObserved {
-                continue
-            }
-            result.append(plateau)
         }
-        return result.sorted { $0.firstSeen < $1.firstSeen }
+        let ownStart = result.first?.firstSeen
+        for plateau in incoming.tail {
+            let overlapping = result.indices.filter { result[$0].firstSeen <= plateau.lastSeen && plateau.firstSeen <= result[$0].lastSeen }
+            if overlapping.isEmpty {
+                if let ownStart, plateau.lastSeen < ownStart, !own.bins.isEmpty,
+                   binIndexIfInside(plateau.firstSeen / 2 + plateau.lastSeen / 2, in: own.cycle)
+                       .map({ own.bins[$0].isObserved }) == true {
+                    continue
+                }
+                result.append(plateau)
+                result.sort { $0.firstSeen < $1.firstSeen }
+                continue
+            }
+            guard overlapping.count == 1, let index = overlapping.first,
+                  result[index].tenths == plateau.tenths, result[index].limited == plateau.limited
+            else { continue }
+            let lower = index > 0 ? result[index - 1].lastSeen + 1 : Int64.min
+            let upper = index + 1 < result.count ? result[index + 1].firstSeen - 1 : Int64.max
+            result[index].firstSeen = max(lower, min(result[index].firstSeen, plateau.firstSeen))
+            result[index].lastSeen = min(upper, max(result[index].lastSeen, plateau.lastSeen))
+            result[index].livePolls = max(result[index].livePolls, plateau.livePolls)
+        }
+        // Ordered and strictly non-overlapping, as the decoder requires.
+        var ordered: [HistoryPlateau] = []
+        for plateau in result.sorted(by: { $0.firstSeen < $1.firstSeen }) where plateau.livePolls > 0 {
+            if let last = ordered.last, !(plateau.firstSeen > last.lastSeen) { continue }
+            ordered.append(plateau)
+        }
+        return ordered
     }
 
     private static func joined(_ own: [HistoryBin], with incoming: [HistoryBin]) -> [HistoryBin] {
