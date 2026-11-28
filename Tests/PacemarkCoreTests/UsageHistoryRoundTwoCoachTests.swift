@@ -37,17 +37,16 @@ struct UsageHistoryRoundTwoCoachTests {
         #expect(closed?.peakDeviationTenths == 220)
     }
 
-    /// M14 (probe `rollingMeterAndCoachAgreeOnEligibility`): one rolling-window policy, shared.
-    /// A rolling window has the meter's pace tier, on the meter and in the coach alike.
+    /// M14/R7 (probe `rollingMeterAndCoachAgreeOnEligibility`): one rolling-window policy,
+    /// shared: since round 3 a rolling window has no tier on the meter or in the coach.
     @Test func theMeterAndTheCoachAgreeOnARollingWindow() throws {
         let time = Date(timeIntervalSince1970: 1_790_355_600)
         let window = UsageWindow(kind: .fiveHour, utilization: 80, resetSchedule: .scheduled(time.addingTimeInterval(16_000)),
                                  behavior: .rolling)
         let observation = try #require(HistoryObservation(window: window, capturedAt: time, fallback: time, effectiveInterval: 300))
         let coach = PaceCoachReading(observation: observation, outcome: .ignored)
-        let meter = PaceEligibility.pace(for: window, now: time, paceTolerance: .default)?.tier
-        #expect(meter != nil)
-        #expect(meter == coach.pace(.default)?.tier)
+        #expect(PaceEligibility.pace(for: window, now: time, paceTolerance: .default)?.tier == coach.pace(.default)?.tier)
+        #expect(coach.pace(.default) == nil)
     }
 
     /// L1 (probe `nonstandardWindowAllowsProjection`): a preserved non-standard Codex length

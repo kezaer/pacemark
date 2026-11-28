@@ -192,7 +192,7 @@ public enum PaceReplay {
             return Script(provider: .opencode, intervalMinutes: 10, steps: [
                 .note("No identity: every window is recorded under the account key (R1)"),
                 .note("The rolling 5-hour value falls and its deadline moves every poll: no new cycle, not non-monotone"),
-                .note("Its tier follows the meter's (PaceEligibility); rolling windows are excluded from rate and stall only"),
+                .note("R7: a rolling window has no pace tier, on the meter or in the coach: every reading is not pace-eligible"),
             ] + steps)
         case .accountSwitch:
             let read = { (hours: Double, account: String, used: Double) -> Step in

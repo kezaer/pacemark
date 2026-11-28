@@ -188,16 +188,15 @@ struct PaceTierMachineTests {
         #expect(state?.exhaustionObserved == true)
     }
 
-    /// M14 (fix round 2): a rolling window has the meter's tier (one policy, PaceEligibility);
-    /// a reading without a deadline is ineligible.
-    @Test func rollingReadingsFollowTheMeterAndDeadlineLessOnesAreIneligible() {
+    /// R7 (fix round 3): rolling and deadline-less readings are ineligible.
+    @Test func rollingAndDeadlineLessReadingsAreIneligible() {
         var state: PaceTierState?
         let unknown = PaceCoachReading(observedAt: Self.start, usedPercent: 10, deadline: nil, duration: 18_000)
         #expect(PaceTierMachine.advance(&state, with: unknown, tolerance: .default) == [.ineligible])
-        #expect(state == nil)
         let rolling = PaceCoachReading(observedAt: Self.start, usedPercent: 10, deadline: Self.start.addingTimeInterval(18_000),
                                        duration: 18_000, behavior: .rolling)
-        #expect(PaceTierMachine.advance(&state, with: rolling, tolerance: .default) == [.baselined(.green)])
+        #expect(PaceTierMachine.advance(&state, with: rolling, tolerance: .default) == [.ineligible])
+        #expect(state == nil)
     }
 
     // MARK: Fix round 1

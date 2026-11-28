@@ -17,18 +17,21 @@ public enum PaceEligibility {
         isUnusedPool(window, now: now) ? nil : window.resetSchedule.deadline
     }
 
-    /// M14 (fix round 2): the one rolling-window policy. A rolling window (OpenCode's 5-hour)
-    /// has the meter's pace tier against the deadline it reports, on the meter and in the pace
-    /// coach alike, so a banner can never disagree with the meter. Rolling windows are excluded
-    /// only from rate and stall analysis (packages 5 and 6), never from the tier.
+    /// R7 (fix round 3, replacing round 2's M14 choice): the one rolling-window policy. A
+    /// rolling window (OpenCode's 5-hour) has no pace tier anywhere, on the meter or in the pace
+    /// coach. It never ends a cycle, so "elapsed" against its moving deadline means nothing
+    /// (28% used read as red fast at e = 0), a mute until reset would never lift, and per-cycle
+    /// caps would become lifetime caps. The meter colours it by the fixed severity bands, as
+    /// any window without pace evidence; its weekly and monthly siblings keep their tiers.
     public static func allowsTier(_ behavior: WindowBehavior) -> Bool {
         switch behavior {
-        case .scheduled, .rolling: true
+        case .scheduled: true
+        case .rolling: false
         }
     }
 
-    /// The meter's pace for `window`, or nil when the window has none: not live, an unused
-    /// pool, or a deadline that has already passed.
+    /// The meter's pace for `window`, or nil when the window has none: not live, rolling, an
+    /// unused pool, or a deadline that has already passed.
     public static func pace(for window: UsageWindow, now: Date, paceTolerance: PaceTolerance) -> MenuBarPace? {
         guard window.freshness.isLive, allowsTier(window.behavior), !isUnusedPool(window, now: now),
               window.resetSchedule.deadline.map({ $0 > now }) ?? true

@@ -70,9 +70,9 @@ struct PaceReplayTests {
     @Test func openCodeRolling() async {
         let timeline = await PaceReplay.run(.openCodeRolling)
         let rolling = decisions(timeline, series: "key(opencode/primary) fiveHour")
-        // M14 (fix round 2): the rolling window has the meter's tier, so the coach tracks it.
-        #expect(rolling.first == .baselined(.yellow(.fast)))
-        #expect(!rolling.contains(.ineligible))
+        // R7 (fix round 3): a rolling window has no pace tier anywhere.
+        #expect(!rolling.isEmpty)
+        #expect(rolling.allSatisfy { $0 == .ineligible })
         #expect(Set(timeline.decisions.map(\.series)) == [
             "key(opencode/primary) fiveHour", "key(opencode/primary) weekly", "key(opencode/primary) billing:Monthly",
         ])

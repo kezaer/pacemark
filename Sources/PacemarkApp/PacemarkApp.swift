@@ -1769,7 +1769,8 @@ private enum QALaunch {
         var body: some View {
             let kind = WindowKind.fiveHour
             let window = UsageWindow(kind: kind, utilization: 75, resetsAt: date.addingTimeInterval(9_000))
-            let pace = MenuBarPace(window: window, now: date, paceTolerance: paceTolerance)
+            // R7: through the shared eligibility, like every meter.
+            let pace = PaceEligibility.pace(for: window, now: date, paceTolerance: paceTolerance)
             let reading = UsageMeterReading(window: window)
             PDSCard("Pace and status", accessory: { EmptyView() }) {
                 VStack(alignment: .leading, spacing: PDS.Space.m) {

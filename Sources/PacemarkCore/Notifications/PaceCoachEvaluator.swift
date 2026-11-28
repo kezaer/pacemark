@@ -127,8 +127,8 @@ public struct PaceCoachReading: Sendable, Equatable {
         return (duration - left) / duration
     }
 
-    /// The meter's pace for this reading, under the shared eligibility (M4): scheduled, with
-    /// a deadline still ahead.
+    /// The meter's pace for this reading, under the shared eligibility (M4, R7): a scheduled
+    /// window (never a rolling one) with a deadline still ahead.
     func pace(_ tolerance: PaceTolerance) -> MenuBarPace? {
         guard PaceEligibility.allowsTier(behavior), let deadline, deadline > observedAt else { return nil }
         return MenuBarPace(remainingTenths: remainingTenths, duration: duration, reset: deadline, now: observedAt,
@@ -188,7 +188,8 @@ public enum PaceCoachDecision: Sendable, Equatable {
     /// A time gate of the current stint opened on this reading. Eligibility only.
     case gateOpened(PaceCoachMoment, elapsed: Double)
     case exhaustionObserved
-    /// The reading is not pace-eligible (rolling, no deadline, no duration).
+    /// The reading is not pace-eligible: a rolling window (R7, `PaceEligibility.allowsTier`),
+    /// no deadline, a passed deadline, or no duration.
     case ineligible
 
     public enum DropReason: String, Sendable, Equatable {
