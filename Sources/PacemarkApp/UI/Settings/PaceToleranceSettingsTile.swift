@@ -86,18 +86,18 @@ struct PaceToleranceSettingsTile: View {
     }
 }
 
-/// P3/P4 §1 and R13.1: the one visible part of the usage history. The row says where the
+/// P3/P4 §1 and R13.1: the one visible part of the usage history. The sentence says where the
 /// history lives and how long; the action erases it at once (`UsageStore.forgetUsageHistory`).
+/// Laid out like the tolerance example's footer (help text and a small chip), not as a form
+/// row, so the sliders keep the card's shared trailing control edge and row height.
 private struct UsageHistoryRow: View {
     let onForget: () -> Void
     @State private var forgotten = false
 
     var body: some View {
-        PDSRow {
-            Text("Usage history is kept on this Mac for two cycles.")
-                .font(PDS.Typography.body)
-                .fixedSize(horizontal: false, vertical: true)
-        } trailing: {
+        HStack(spacing: PDS.Space.s) {
+            PDSHelpText("Usage history is kept on this Mac for two cycles.")
+            Spacer(minLength: 0)
             Button(forgotten ? "History Forgotten" : "Forget History") {
                 onForget()
                 forgotten = true
@@ -106,6 +106,7 @@ private struct UsageHistoryRow: View {
             .disabled(forgotten)
             .accessibilityIdentifier("general.forgetHistory")
         }
+        .padding(.vertical, PDS.Space.s)
     }
 }
 

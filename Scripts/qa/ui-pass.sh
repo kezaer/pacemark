@@ -100,6 +100,17 @@ pace_tolerance() {
     check_pace_limits pace-tolerance-yellow-crossover 1 2
     "$qa" ax press general.resetPaceTolerance --window settings
     check_pace_limits pace-tolerance-reset 10 20
+
+    # P3/P4 R13.1: the usage-history row and its one action, driven through Accessibility.
+    local history="$out/pace-tolerance-history-$look.ax.txt"
+    "$qa" ax tree --window settings > "$history"
+    grep -Fq 'Usage history is kept on this Mac for two cycles.' "$history"
+    grep -Eq 'AXButton general[.]forgetHistory .*Forget History' "$history"
+    bottom settings.scroll pace-tolerance-history settings
+    "$qa" ax press general.forgetHistory --window settings
+    "$qa" ax tree --window settings > "$history"
+    grep -Eq 'AXButton general[.]forgetHistory .*History Forgotten' "$history"
+    bottom settings.scroll pace-tolerance-history-forgotten settings
 }
 pace_states() {
     launch_fixture --scenario pace-states --appearance "$look" --popover --summary-slots tightest nextReset
