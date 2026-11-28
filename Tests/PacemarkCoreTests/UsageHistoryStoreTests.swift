@@ -45,7 +45,7 @@ struct UsageHistoryStoreTests {
                     owner: owner, windowID: window,
                     cycle: HistoryCycle(deadline: base + 604_800, duration: 604_800, firstObserved: base - 86_400,
                                         start: .refill, behavior: .scheduled, precision: .exact, quantumTenths: 10,
-                                        nonMonotone: account % 2 == 0, maxGapSeconds: 3_600),
+                                        nonMonotone: account % 2 == 0, maxGapSeconds: 3_600, binAnchor: base),
                     tail: tail,
                     bins: (0..<HistoryLimits.binCount).map {
                         HistoryBin(maxTenths: UInt16($0 * 20), minTenths: UInt16($0 * 10), livePolls: 999, afterGap: true)

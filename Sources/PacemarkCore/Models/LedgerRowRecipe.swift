@@ -56,6 +56,17 @@ public struct LedgerRowRecipe: Sendable, Equatable {
             return value.window.kind.compactName
         }
 
+        /// F7 (fix round 4): a rolling window has no pace tier, so its meter says why.
+        public var rollingTip: String? {
+            guard value.window.behavior == .rolling else { return nil }
+            return "Rolling \(value.window.kind.displayName.lowercased()) window. Colored by remaining quota instead of pace."
+        }
+
+        /// F7: the spoken window name, marked when the window is rolling ("5h, rolling window").
+        public var spokenLabel: String {
+            value.window.behavior == .rolling ? "\(detailLabel), rolling window" : detailLabel
+        }
+
         init(
             value: CompactAccountRowWindow, dimmed: Bool, remembered: Bool, bankedResets: Int?, now: Date,
             paceTolerance: PaceTolerance

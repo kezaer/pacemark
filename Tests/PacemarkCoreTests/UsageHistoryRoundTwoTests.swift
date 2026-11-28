@@ -89,10 +89,10 @@ struct UsageHistoryRoundTwoStorageTests {
         #expect(history.pendingErase == nil)
     }
 
-    // MARK: M10, H3, P6 handover
+    // MARK: M10, H3 handover
 
     /// M10 (probe `restoreWithCompactedSourceCountsUniquePolls`): handing evidence out and back
-    /// counts each poll once.
+    /// keeps the series with more coverage, each poll counted once.
     @Test func aRoundTripHandoverCountsEachPollOnce() {
         let target = HistoryOwner(raw: "t:target")
         var state = UsageHistoryState()
@@ -104,8 +104,8 @@ struct UsageHistoryRoundTwoStorageTests {
         expectRoundTrips(state)
     }
 
-    /// H3 (probe `overlapDoesNotBlockRelaunch`): an incoming span overlapping two target spans
-    /// keeps the target's observations and an ordered, non-overlapping tail.
+    /// H3 (probe `overlapDoesNotBlockRelaunch`), fix round 4: the incoming series covers more
+    /// time, so it replaces the target's whole; nothing is joined, so the tail still decodes.
     @Test func anOverlappingHandoverStillDecodes() {
         var state = UsageHistoryState()
         let target = HistoryOwner(raw: "t:target")
@@ -117,18 +117,9 @@ struct UsageHistoryRoundTwoStorageTests {
         #expect(UsageHistoryCodec.decode(UsageHistoryCodec.encode(state)) != .blocked)
         expectRoundTrips(state)
         let tail = f.series(state, owner: target).tail
-        #expect(tail.map(\.tenths) == [100, 120])
+        #expect(tail.map(\.tenths) == [100])
+        #expect(tail.map(\.livePolls) == [2])
         #expect(zip(tail, tail.dropFirst()).allSatisfy { $0.lastSeen < $1.firstSeen })
-    }
-
-    /// P6/M10 (probe `handoverKeepsQuantum`): a same-cycle merge keeps the finest resolution.
-    @Test func aHandoverKeepsTheFinestResolution() {
-        var state = UsageHistoryState()
-        state.record(f.observation(at: 0, used: 10), owner: s.ref.owner)
-        state.record(f.observation(at: 5, used: 10.1, quantum: 1), owner: f.owner)
-        state.handOver(from: f.owner, to: s.ref.owner)
-        #expect(f.series(state, owner: s.ref.owner).cycle.quantumTenths == 1)
-        expectRoundTrips(state)
     }
 
     // MARK: M11 coverage

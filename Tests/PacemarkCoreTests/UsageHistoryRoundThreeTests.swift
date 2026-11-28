@@ -46,22 +46,10 @@ struct UsageHistoryRoundThreeTests {
         #expect(s.store(disk).state.series.isEmpty)
     }
 
-    // MARK: R2, R3
+    // MARK: R3
 
-    /// R2 (probe `handoverRetainsKnownDistinctTargetReading`): a target reading that precedes
-    /// everything the source observed survives the handover.
-    @Test func aHandoverKeepsATargetReadingThatPrecedesTheSource() {
-        var state = UsageHistoryState()
-        state.record(f.observation(at: 2, used: 30), owner: target)
-        for index in 0..<101 { state.record(f.observation(at: 10 + Double(index) * 5, used: 40 + Double(index) / 10), owner: f.owner) }
-        state.handOver(from: f.owner, to: target)
-        let series = f.series(state, owner: target)
-        #expect(series.tail.contains { $0.tenths == 300 } || series.bins.contains { $0.minTenths == 300 })
-        expectRoundTrips(state)
-    }
-
-    /// R3 (probe `handedBackPollsAtOddAnchorRemainUnique`): containment uses actual endpoints,
-    /// so odd timestamps neither lose nor duplicate a poll.
+    /// R3 (probe `handedBackPollsAtOddAnchorRemainUnique`), fix round 4: handing back keeps the
+    /// series with more coverage whole, so odd timestamps neither lose nor duplicate a poll.
     @Test func handedBackPollsAtAnOddAnchorStayUnique() {
         var state = UsageHistoryState()
         for index in 0..<96 {
@@ -94,8 +82,9 @@ struct UsageHistoryRoundThreeTests {
         expectRoundTrips(state)
     }
 
-    /// R5 (probe `sameCycleCorrectionKeepsCountsAtObservedTimes`): a deadline correction inside
-    /// the cycle keeps bin counts at the times they were observed.
+    /// R5 (probe `sameCycleCorrectionKeepsCountsAtObservedTimes`), F4 (fix round 4): a deadline
+    /// correction inside the cycle never moves a count to a time it was not observed at; the
+    /// bins are cleared rather than remapped.
     @Test func aSameCycleCorrectionKeepsCountsAtTheirObservedTimes() {
         var state = UsageHistoryState()
         state.record(f.observation(at: 0, used: 1, deadline: 18_000, duration: 18_000), owner: f.owner)
@@ -107,7 +96,9 @@ struct UsageHistoryRoundThreeTests {
         let series = f.series(state)
         let anchor = UsageHistoryFormatTests.start.historySeconds
         #expect(series.livePolls(from: anchor + 900, to: anchor + 1_274) == 0)
-        #expect(series.livePolls(from: anchor, to: anchor + 374) == 1)
+        #expect(series.livePolls(from: anchor, to: anchor + 374) == 0)
+        // Cleared, then rebuilt at the corrected anchor by the next fold.
+        #expect(series.cycle.binAnchor == anchor + 900)
         expectRoundTrips(state)
     }
 

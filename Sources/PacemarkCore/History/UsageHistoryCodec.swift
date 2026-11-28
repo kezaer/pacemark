@@ -211,7 +211,7 @@ public enum UsageHistoryCodec {
               HistoryLimits.validDurations.contains(duration),
               HistoryLimits.validTimes.contains(firstObserved),
               HistoryLimits.validTimes.contains(base),
-              binAnchor == noDate || HistoryLimits.validTimes.contains(binAnchor),
+              binAnchor == noDate || HistoryLimits.validBinAnchors.contains(binAnchor),
               tailCount <= HistoryLimits.tailCapacity,
               reader.has(tailCount * plateauBytes + 1)
         else { return nil }
@@ -235,7 +235,10 @@ public enum UsageHistoryCodec {
                                        limited: record.flags & 2 != 0))
         }
         let binCount = Int(reader.u8())
-        guard binCount == 0 || binCount == HistoryLimits.binCount, reader.has(binCount * binBytes + 1) else { return nil }
+        // F5 (fix round 4): bins and their anchor come together.
+        guard binCount == 0 || binCount == HistoryLimits.binCount, (binCount == 0) == (binAnchor == noDate),
+              reader.has(binCount * binBytes + 1)
+        else { return nil }
         guard let binRecords = reader.records(BinRecord.self, count: binCount, wireStride: binBytes) else { return nil }
         let bins = binRecords.map {
             HistoryBin(maxTenths: UInt16($0.max0) | UInt16($0.max1) << 8, minTenths: UInt16($0.min0) | UInt16($0.min1) << 8,

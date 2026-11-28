@@ -156,21 +156,8 @@ struct UsageHistoryFormatTests {
 
     // MARK: M1 handover
 
-    /// M1: a shared plateau keeps its newer end and higher poll count.
-    @Test func aHandoverKeepsTheExtensionOfASharedPlateau() {
-        var state = UsageHistoryState()
-        let shown = HistoryOwner(raw: "t:shown")
-        state.record(observation(at: 0, used: 10), owner: owner)
-        state.record(observation(at: 5, used: 10), owner: owner)
-        for minute in stride(from: 0.0, through: 20, by: 5) { state.record(observation(at: minute, used: 10), owner: shown) }
-        state.handOver(from: shown, to: owner)
-        let tail = series(state).tail
-        #expect(tail.count == 1)
-        #expect(tail[0].lastSeen - tail[0].firstSeen == 20 * 60)
-        #expect(tail[0].livePolls == 5)
-    }
-
-    /// M1: handing over twice equals handing over once, across the tail and bin boundary.
+    /// M1/fix round 4: handing over twice equals handing over once; the series with more
+    /// coverage is kept whole, with its exact poll count.
     @Test func repeatedHandoversAreIdempotentAcrossTheBins() {
         var state = UsageHistoryState()
         let shown = HistoryOwner(raw: "t:shown")

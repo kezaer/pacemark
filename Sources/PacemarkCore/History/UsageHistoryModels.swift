@@ -101,6 +101,12 @@ public enum HistoryLimits {
     public static let validTimes: ClosedRange<Int64> = 0...(1 << 40)
     /// M2: decoded window lengths outside this range are corrupt (one minute to 400 days).
     public static let validDurations: ClosedRange<Int64> = 60...(400 * 86_400)
+    /// F6 (fix round 4): the highest persisted generation the store keeps counting from.
+    public static let maximumLoadedGeneration: UInt64 = 1 << 62
+    /// F5 (fix round 4): a bin anchor is a first reading or a deadline − duration, so it may lie
+    /// up to one longest window before the earliest valid time.
+    public static let validBinAnchors: ClosedRange<Int64> =
+        (validTimes.lowerBound - validDurations.upperBound)...validTimes.upperBound
 
     public static func gapThreshold(effectiveInterval: TimeInterval) -> Int64 {
         Int64(max(gapFloor, gapIntervals * max(0, min(effectiveInterval, 86_400))).rounded(.up))
@@ -227,10 +233,13 @@ public struct HistoryCycle: Sendable, Equatable {
         anchor + duration * Int64(index) / Int64(HistoryLimits.binCount)
     }
 
-    /// The fraction holding `time`, or nil outside [anchor, anchor + D).
+    /// The fraction holding `time`, or nil outside [anchor, anchor + D): the greatest index
+    /// whose `fractionStart` is at or before `time` (F3, fix round 4). With integer starts
+    /// a + ⌊D × i / 48⌋, that is the greatest i with D × i < 48 × (t − a + 1).
     static func fractionIndex(of time: Int64, anchor: Int64, duration: Int64) -> Int? {
         guard duration > 0, !(time < anchor), time - anchor < duration else { return nil }
-        return Int((time - anchor) * Int64(HistoryLimits.binCount) / duration)
+        let count = Int64(HistoryLimits.binCount)
+        return Int(((time - anchor + 1) * count - 1) / duration)
     }
 
     /// The bins' own geometry: their fixed anchor, or the cycle's for bins not yet written.
@@ -327,6 +336,23 @@ public struct HistorySeries: Sendable, Equatable {
                 ? total + Int(bins[index].livePolls) : total
         }
         return plateaus + coarse
+    }
+
+    /// The current cycle's observed coverage in seconds (fix round 4 handover rule): each tail
+    /// plateau's observed span plus the width of each observed bin.
+    public var observedCoverage: Int64 {
+        let plateaus = tail.reduce(Int64(0)) { $0 + ($1.lastSeen - $1.firstSeen) }
+        let coarse = bins.indices.reduce(Int64(0)) { total, index in
+            guard bins[index].isObserved else { return total }
+            let span = binSpan(index)
+            return total + span.upperBound - span.lowerBound + 1
+        }
+        return plateaus + coarse
+    }
+
+    /// Every live poll the current cycle holds, tail and bins.
+    public var totalLivePolls: Int {
+        tail.reduce(0) { $0 + Int($1.livePolls) } + bins.reduce(0) { $0 + Int($1.livePolls) }
     }
 
     /// S2 (for the stall package): the last rise in the tail and the live polls strictly after

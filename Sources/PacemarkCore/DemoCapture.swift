@@ -77,7 +77,7 @@ public struct DemoCapture: Codable, Equatable, Sendable {
 
         func snapshot(rebasedTo date: Date, identity: AccountIdentity? = nil) -> UsageSnapshot {
             UsageSnapshot(
-                providerID: provider, windows: windows.map { $0.rebased(to: date) },
+                providerID: provider, windows: windows.map { $0.rebased(to: date, provider: provider) },
                 planLabel: plan, accountEmail: email, bankedResets: credits,
                 capturedAt: readingOffset.map(date.addingTimeInterval), freshness: status.freshness,
                 identity: identity.map(AccountIdentityOutcome.known), planStatus: planStatus
@@ -177,6 +177,8 @@ public struct DemoCapture: Codable, Equatable, Sendable {
         let staleOffset: TimeInterval?
         let unavailableOffset: TimeInterval?
         let isLimited: Bool
+        /// F2 (fix round 4): "rolling" or "scheduled". Absent in older captures.
+        let behavior: String?
 
         init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -189,6 +191,7 @@ public struct DemoCapture: Codable, Equatable, Sendable {
             staleOffset = try values.decodeIfPresent(TimeInterval.self, forKey: .staleOffset)
             unavailableOffset = try values.decodeIfPresent(TimeInterval.self, forKey: .unavailableOffset)
             isLimited = try values.decodeIfPresent(Bool.self, forKey: .isLimited) ?? false
+            behavior = try values.decodeIfPresent(String.self, forKey: .behavior)
         }
 
         init(_ window: UsageWindow, at date: Date) {
@@ -206,9 +209,20 @@ public struct DemoCapture: Codable, Equatable, Sendable {
                 unavailableOffset = nil
             }
             isLimited = window.isLimited
+            behavior = window.behavior == .rolling ? "rolling" : "scheduled"
         }
 
-        func rebased(to date: Date) -> UsageWindow {
+        /// F2 (fix round 4): a capture keeps the window's behaviour. One taken before it was
+        /// recorded infers OpenCode's 5-hour window as rolling, as the provider reports it.
+        func resolvedBehavior(provider: ProviderID) -> WindowBehavior {
+            switch behavior {
+            case "rolling": .rolling
+            case "scheduled": .scheduled
+            default: provider == .opencode && kind == WindowKind.fiveHour.persistentID ? .rolling : .scheduled
+            }
+        }
+
+        func rebased(to date: Date, provider: ProviderID) -> UsageWindow {
             var windowKind = WindowKind(persistentID: kind) ?? .other(kind)
             if case .billingPeriod(let label, _) = windowKind, let billingDuration {
                 windowKind = .billingPeriod(label: label, duration: billingDuration)
@@ -219,7 +233,8 @@ public struct DemoCapture: Codable, Equatable, Sendable {
                     ?? .unresolved(unresolvedReset.flatMap(ResetUnresolvedReason.init(rawValue:)) ?? .absent),
                 freshness: unavailableOffset.map { .unavailable(since: date.addingTimeInterval($0)) }
                     ?? staleOffset.map { .stale(observedAt: date.addingTimeInterval($0)) } ?? .live,
-                observedAt: observedOffset.map(date.addingTimeInterval), isLimited: isLimited
+                observedAt: observedOffset.map(date.addingTimeInterval), isLimited: isLimited,
+                behavior: resolvedBehavior(provider: provider)
             )
         }
     }

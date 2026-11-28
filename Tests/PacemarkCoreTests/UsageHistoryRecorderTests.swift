@@ -276,8 +276,9 @@ struct UsageHistoryRecorderTests {
         #expect(state.owners == [other])
     }
 
-    /// KTD11 (R1): same cycle joins the tails, the target keeping its own overlapping evidence.
-    @Test func aHandoverInTheSameCycleJoinsTheTails() {
+    /// KTD11 (fix round 4): the same cycle keeps one series, never a join. Equal coverage and
+    /// polls keep the target's own.
+    @Test func aHandoverInTheSameCycleKeepsOneSeries() {
         var state = UsageHistoryState()
         let shown = HistoryOwner(raw: "t:shown")
         state.record(observation(at: 0, used: 10), owner: owner)
@@ -285,7 +286,7 @@ struct UsageHistoryRecorderTests {
         state.record(observation(at: 5, used: 12), owner: shown)
         state.record(observation(at: 10, used: 13), owner: shown)
         state.handOver(from: shown, to: owner)
-        #expect(series(state).tail.map(\.tenths) == [100, 110, 130])
+        #expect(series(state).tail.map(\.tenths) == [100, 110])
         // The source keeps its own series.
         #expect(state.series[HistorySeriesKey(owner: shown, windowID: "weekly")]?.tail.count == 2)
     }

@@ -39,12 +39,14 @@ public enum PaceEligibility {
         return MenuBarPace(window: window, now: now, paceTolerance: paceTolerance)
     }
 
-    /// The summary tiles keep listing an unused pool (it is the most available limit), with
-    /// its value and no pace tier, exactly as before the extraction. Every other window uses
-    /// `pace(for:)`.
+    /// The raw-quota and countdown selection (Auto, Tightest, Next reset) keeps listing an
+    /// unused pool (it is the most available limit) and, F1 (fix round 4), a live rolling
+    /// window, both with their value and no pace tier. Without a tier there is no rate
+    /// projection, so a rolling window ranks by remaining quota, and an exhausted one still
+    /// projects as empty now. Every other window uses `pace(for:)`.
     public static func summaryPace(for window: UsageWindow, now: Date, paceTolerance: PaceTolerance) -> MenuBarPace? {
         if let pace = pace(for: window, now: now, paceTolerance: paceTolerance) { return pace }
-        guard window.freshness.isLive, isUnusedPool(window, now: now) else { return nil }
+        guard window.freshness.isLive, isUnusedPool(window, now: now) || !allowsTier(window.behavior) else { return nil }
         return MenuBarPace(window: window.withResetSchedule(.unresolved(.elapsed)), now: now, paceTolerance: paceTolerance)
     }
 }

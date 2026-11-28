@@ -116,6 +116,10 @@ public final class UsageHistoryStore: UsageHistoryReading {
         // Pruning and the limits only ever drop whole series, so a count tells whether the
         // load changed anything (a deep comparison would cost more than the decode, M8).
         let decodedCount = loaded.series.count
+        // F6 (fix round 4): the generation only orders this process's writes and erases; the
+        // file just seeds it. A seed too close to the top to keep increasing starts again
+        // from zero, so an erase's generation is always above every durable one.
+        if loaded.generation > HistoryLimits.maximumLoadedGeneration { loaded.generation = 0 }
         loaded.prune(now: now())
         loaded.enforceLimits(protecting: nil)
         state = loaded

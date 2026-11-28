@@ -225,7 +225,8 @@ public enum DemoFixture {
         UsageSnapshot(
             providerID: .opencode,
             windows: [
-                UsageWindow(kind: .fiveHour, utilization: 22, resetsAt: soon(hours: 4, minutes: 10, seconds: 30), resetLabel: "Resets 3:10pm"),
+                UsageWindow(kind: .fiveHour, utilization: 22, resetSchedule: .scheduled(soon(hours: 4, minutes: 10, seconds: 30)),
+                            resetLabel: "Resets 3:10pm", behavior: .rolling),
                 UsageWindow(kind: .weekly, utilization: 64, resetsAt: soon(days: 2, hours: 3, minutes: 30), resetLabel: "Resets in 2d 3h"),
                 UsageWindow(
                     kind: OpenCodeProvider.monthlyKind,
