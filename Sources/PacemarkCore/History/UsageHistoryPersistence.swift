@@ -1,0 +1,92 @@
+import Foundation
+
+/// Raw storage for the history envelope (§1). `UsageHistoryCodec` decides whether what was
+/// read is usable. Injectable: tests and previews use `InMemoryUsageHistoryPersistence` or a
+/// file in a temporary directory, never the real location.
+public protocol UsageHistoryPersisting: Sendable {
+    /// Nil when nothing is stored yet.
+    func read() throws -> Data?
+    /// Replaces the stored bytes atomically: a reader sees the old bytes or the new ones.
+    func replace(with data: Data) throws
+}
+
+/// `~/Library/Application Support/Pacemark/usage-history.v1.bin`, mode 0600. A replacement is
+/// written to a temporary file in the same folder and renamed over the old one, so an
+/// interrupted write leaves the previous file intact and only a stray temporary file behind.
+public struct FileUsageHistoryPersistence: UsageHistoryPersisting {
+    public static let fileName = "usage-history.v1.bin"
+    private static let temporaryPrefix = ".usage-history.v1."
+
+    public let url: URL
+
+    public init(url: URL) { self.url = url }
+
+    public static func standard(fileManager: FileManager = .default) -> FileUsageHistoryPersistence? {
+        guard let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        return FileUsageHistoryPersistence(
+            url: support.appendingPathComponent("Pacemark", isDirectory: true).appendingPathComponent(fileName)
+        )
+    }
+
+    public func read() throws -> Data? {
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return try Data(contentsOf: url)
+    }
+
+    public func replace(with data: Data) throws {
+        let fileManager = FileManager.default
+        let folder = url.deletingLastPathComponent()
+        try fileManager.createDirectory(at: folder, withIntermediateDirectories: true,
+                                        attributes: [.posixPermissions: 0o700])
+        removeStrayTemporaryFiles(in: folder)
+        let temporary = folder.appendingPathComponent("\(Self.temporaryPrefix)\(UUID().uuidString).tmp")
+        guard fileManager.createFile(atPath: temporary.path, contents: data,
+                                     attributes: [.posixPermissions: 0o600]) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        guard rename(temporary.path, url.path) == 0 else {
+            try? fileManager.removeItem(at: temporary)
+            throw CocoaError(.fileWriteUnknown)
+        }
+    }
+
+    /// A temporary file left by an interrupted replacement is never read; the next write
+    /// clears it.
+    private func removeStrayTemporaryFiles(in folder: URL) {
+        let fileManager = FileManager.default
+        guard let names = try? fileManager.contentsOfDirectory(atPath: folder.path) else { return }
+        for name in names where name.hasPrefix(Self.temporaryPrefix) && name.hasSuffix(".tmp") {
+            try? fileManager.removeItem(at: folder.appendingPathComponent(name))
+        }
+    }
+}
+
+/// In-memory persistence for tests, demos and the replay harness.
+public final class InMemoryUsageHistoryPersistence: UsageHistoryPersisting, @unchecked Sendable { // guarded by `lock`
+    private let lock = NSLock()
+    private var stored: Data?
+    private var writes = 0
+    /// Makes the next replacements fail, to simulate an interrupted write.
+    public var failsWrites: Bool {
+        get { lock.withLock { failing } }
+        set { lock.withLock { failing = newValue } }
+    }
+    private var failing = false
+
+    public init(data: Data? = nil) { stored = data }
+
+    public var data: Data? { lock.withLock { stored } }
+    public var writeCount: Int { lock.withLock { writes } }
+
+    public func read() throws -> Data? { lock.withLock { stored } }
+
+    public func replace(with data: Data) throws {
+        try lock.withLock {
+            if failing { throw CocoaError(.fileWriteUnknown) }
+            stored = data
+            writes += 1
+        }
+    }
+}
