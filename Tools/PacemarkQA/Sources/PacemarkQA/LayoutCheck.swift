@@ -43,7 +43,8 @@ func checkLayout(_ root: AXUIElement, statusItem: Bool) throws {
     var contrastText: [[Double]] = []
     var guidePairs = 0
     var cards = 0
-    let controls = ["AXLink", "AXHeading", "AXStaticText", "AXButton", "AXPopUpButton", "AXCheckBox", "AXSwitch", "AXRadioButton", "AXTextField", "AXDateTimeArea"]
+    let controls = ["AXLink", "AXHeading", "AXStaticText", "AXButton", "AXPopUpButton", "AXCheckBox", "AXSwitch",
+                    "AXRadioButton", "AXTextField", "AXDateTimeArea", "AXSlider"]
     func inspect(_ node: AXUIElement, _ card: Element) {
         cards += 1
         var guides: [Element] = [], items: [Element] = [], leaves: [Element] = [], dividers: [Element] = [], rows: [(Element, [Element])] = []

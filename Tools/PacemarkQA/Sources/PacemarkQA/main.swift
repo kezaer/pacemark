@@ -55,7 +55,11 @@ func drive(_ pid: pid_t, _ args: [String], _ window: String?) throws {
         let id = string(node, kAXIdentifierAttribute), title = string(node, kAXTitleAttribute)
         let description = string(node, kAXDescriptionAttribute)
         if args.first == "tree" {
-            print(String(repeating: " ", count: depth), string(node, kAXRoleAttribute), id, title, description, string(node, kAXValueAttribute))
+            let role = string(node, kAXRoleAttribute)
+            let value = string(node, kAXValueAttribute)
+            let valueDescription = role == kAXSliderRole ? string(node, kAXValueDescriptionAttribute) : ""
+            print(String(repeating: " ", count: depth), role, id, title, description,
+                  [value, valueDescription].filter { !$0.isEmpty }.joined(separator: " "))
         } else if match == nil && (id == target || title == target || description == target) { match = node }
     }
     if args == ["tree"] { return }

@@ -99,7 +99,7 @@ def check(path, report):
                     nodes[k]
                     for k in groups[j]
                     if nodes[k]["role"]
-                    in ("AXButton", "AXCheckBox", "AXRadioGroup", "AXPopUpButton", "AXMenuButton")
+                    in ("AXButton", "AXCheckBox", "AXRadioGroup", "AXPopUpButton", "AXMenuButton", "AXSlider")
                 ]
                 if controls:
                     trailing = max(controls, key=right)

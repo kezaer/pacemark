@@ -86,7 +86,16 @@ pace_states() {
         "$qa" ax select-pane "$pane" --window settings
         sleep 0.3
         shot "pace-states-$pane" settings
-        if [[ "$pane" == menuBar || "$pane" == appearance ]]; then
+        if [[ "$pane" == general ]]; then
+            "$qa" ax set general.paceGreenLimit 3 --window settings
+            "$qa" ax set general.paceYellowLimit 8 --window settings
+            "$qa" ax tree --window settings > "$out/pace-states-general-custom-$look.ax.txt"
+            grep -Fq 'green marks 47% to 53% left.' "$out/pace-states-general-custom-$look.ax.txt"
+            shot "pace-states-general-custom" settings
+            "$qa" ax press general.resetPaceTolerance --window settings
+            "$qa" ax tree --window settings > "$out/pace-states-general-reset-$look.ax.txt"
+            grep -Fq 'green marks 40% to 60% left.' "$out/pace-states-general-reset-$look.ax.txt"
+        else
             bottom settings.scroll "pace-states-$pane" settings
         fi
     done
