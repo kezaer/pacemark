@@ -1,9 +1,9 @@
 #!/bin/bash
 set -eu
-out=${1:?Usage: ui-pass.sh output-directory [--pace-states]}
+out=${1:?Usage: ui-pass.sh output-directory [--pace-states|--pace-tolerance]}
 mode=${2:-}
-if [[ -n "$mode" && "$mode" != --pace-states ]]; then
-    echo 'Usage: ui-pass.sh output-directory [--pace-states]' >&2
+if [[ -n "$mode" && "$mode" != --pace-states && "$mode" != --pace-tolerance ]]; then
+    echo 'Usage: ui-pass.sh output-directory [--pace-states|--pace-tolerance]' >&2
     exit 64
 fi
 mkdir -p "$out"
@@ -68,6 +68,39 @@ launch_fixture() {
     done
     return 1
 }
+check_pace_limits() {
+    local name="$1" green="$2" yellow="$3"
+    local tree="$out/$name-$look.ax.txt"
+    "$qa" ax tree --window settings > "$tree"
+    grep -Eq "AXSlider general[.]paceGreenLimit .*On pace within $green $green points?$" "$tree"
+    grep -Eq "AXSlider general[.]paceYellowLimit .*Warn up to $yellow $yellow points?$" "$tree"
+}
+pace_tolerance() {
+    launch_fixture --scenario pace-states --appearance "$look" --pane general
+    check_pace_limits pace-tolerance-default 10 20
+    shot pace-tolerance-default settings
+
+    "$qa" ax increment general.paceGreenLimit --window settings
+    check_pace_limits pace-tolerance-increment 11 20
+    "$qa" ax decrement general.paceGreenLimit --window settings
+    check_pace_limits pace-tolerance-decrement 10 20
+
+    "$qa" ax set general.paceGreenLimit 3 --window settings
+    "$qa" ax set general.paceYellowLimit 8 --window settings
+    check_pace_limits pace-tolerance-custom 3 8
+    shot pace-tolerance-custom settings
+
+    "$qa" ax set general.paceGreenLimit 30 --window settings
+    check_pace_limits pace-tolerance-green-crossover 30 31
+    "$qa" ax set general.paceYellowLimit 50 --window settings
+    check_pace_limits pace-tolerance-maximum 30 50
+    shot pace-tolerance-maximum settings
+
+    "$qa" ax set general.paceYellowLimit 2 --window settings
+    check_pace_limits pace-tolerance-yellow-crossover 1 2
+    "$qa" ax press general.resetPaceTolerance --window settings
+    check_pace_limits pace-tolerance-reset 10 20
+}
 pace_states() {
     launch_fixture --scenario pace-states --appearance "$look" --popover --summary-slots tightest nextReset
     "$qa" ax tree --window popover > "$out/pace-states-popover-$look.ax.txt"
@@ -111,6 +144,10 @@ pace_states() {
     done
 }
 for look in light dark; do
+    if [[ "$mode" == --pace-tolerance ]]; then
+        pace_tolerance
+        continue
+    fi
     if [[ "$mode" == --pace-states ]]; then
         pace_states
         continue

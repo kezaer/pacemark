@@ -34,6 +34,17 @@ struct PaceToleranceSettingsTile: View {
             HStack(spacing: PDS.Space.s) {
                 slider(title, range: range, points: points)
                     .labelsHidden()
+                    .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
+                        points.wrappedValue += press.key == .rightArrow ? 1 : -1
+                        return .handled
+                    }
+                    .accessibilityAdjustableAction { direction in
+                        switch direction {
+                        case .increment: points.wrappedValue += 1
+                        case .decrement: points.wrappedValue -= 1
+                        @unknown default: break
+                        }
+                    }
                     .accessibilityValue(spokenValue)
                     .accessibilityIdentifier(id)
                     // Keep both tracks aligned and leave space for row labels at the minimum pane width.
@@ -55,11 +66,15 @@ struct PaceToleranceSettingsTile: View {
             set: { points.wrappedValue = Int($0.rounded()) }
         )
         if #available(macOS 26, *) {
-            Slider(value: value, in: scale, step: 1,
+            Slider(value: value, in: scale,
                    enabledBounds: Double(range.lowerBound)...Double(range.upperBound)) {
                 Text(title)
-            } tick: { value in
-                value.truncatingRemainder(dividingBy: 10) == 0 ? SliderTick(value) : nil
+            } ticks: {
+                SliderTick(10)
+                SliderTick(20)
+                SliderTick(30)
+                SliderTick(40)
+                SliderTick(50)
             }
         } else {
             // Sequoia's stepped slider would mark every point. The binding still rounds each edit.

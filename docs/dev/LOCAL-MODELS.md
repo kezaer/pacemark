@@ -30,6 +30,10 @@ and a limit-reached sentence beside a critical pace meter. Increase Contrast use
 debug builds. Headless checks use `--render-popover <dir> --render-scenario pace-states` and
 `--render-menubar <dir> --render-scenario pace-states`.
 
+For just the General pane at 10/20, 3/8, and 30/50 in both appearances, run
+`Scripts/qa/ui-pass.sh .build/qa-pace-tolerance --pace-tolerance`. Accessibility drives one-point
+adjustment, both slider crossovers, and Reset.
+
 Open the resulting `index.html` to inspect the captured windows. To drive a single fixture, use the checkout's controller.
 
 ```bash

@@ -67,6 +67,8 @@ func drive(_ pid: pid_t, _ args: [String], _ window: String?) throws {
     let result: AXError
     switch (args.first, args.count) {
     case ("press", 2): result = AXUIElementPerformAction(match, kAXPressAction as CFString)
+    case ("increment", 2): result = AXUIElementPerformAction(match, kAXIncrementAction as CFString)
+    case ("decrement", 2): result = AXUIElementPerformAction(match, kAXDecrementAction as CFString)
     case ("select-pane", 2):
         var row = match
         while string(row, kAXRoleAttribute) != kAXRowRole {
