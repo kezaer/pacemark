@@ -123,13 +123,17 @@ extension UsageHistoryState {
 
     /// KTD11 display handover (R1; fix round 4 dev-lead decision; fix round 5): `target` takes
     /// `source`'s series window by window. Histories are never merged.
-    /// 1. A series whose current cycle the recorder began (a refill or an unknown start) after
-    ///    everything the other series observed is its successor and is kept, whatever the
+    /// 1. Two series that already identify the same cycle (fix round 6: the same length, and
+    ///    deadlines within the jitter tolerance or both without one after a refill from the same
+    ///    previous cycle) keep one series by the same-cycle rule below, even when one row only
+    ///    saw the refill later than the other.
+    /// 2. Otherwise a series whose current cycle the recorder began (a refill or an unknown start)
+    ///    after everything the other series observed is its successor and is kept, whatever the
     ///    deadlines say: a refill back to "Available" has none, a backward correction a smaller one.
-    /// 2. Otherwise the same cycle keeps one series: more observed coverage, then more live
+    /// 3. Otherwise the same cycle keeps one series: more observed coverage, then more live
     ///    polls, then the target's own. The dropped series' previous-cycle summary is kept only
     ///    when the kept series has none.
-    /// 3. Otherwise, across cycles, the later deadline (or last reading) is kept.
+    /// 4. Otherwise, across cycles, the later deadline (or last reading) is kept.
     /// The source keeps its own series.
     public mutating func handOver(from source: HistoryOwner, to target: HistoryOwner) {
         guard source != target else { return }
@@ -141,13 +145,16 @@ extension UsageHistoryState {
                 series[targetKey] = moved
                 continue
             }
-            if Self.isSuccessor(incoming, of: stored) {
+            let sameCycle = Self.identifySameCycle(stored, incoming)
+            if !sameCycle, Self.isSuccessor(incoming, of: stored) {
                 series[targetKey] = moved
                 continue
             }
-            if Self.isSuccessor(stored, of: incoming) { continue }
-            switch Self.transition(stored.cycle, to: incoming.cycle.deadline, valueFell: false,
-                                   duration: incoming.cycle.duration, now: incoming.lastSeen) {
+            if !sameCycle, Self.isSuccessor(stored, of: incoming) { continue }
+            let transition = sameCycle ? .same(stored.cycle.deadline)
+                : Self.transition(stored.cycle, to: incoming.cycle.deadline, valueFell: false,
+                                  duration: incoming.cycle.duration, now: incoming.lastSeen)
+            switch transition {
             case .same:
                 let incomingWins = (incoming.observedCoverage, incoming.totalLivePolls)
                     > (stored.observedCoverage, stored.totalLivePolls)
@@ -161,6 +168,26 @@ extension UsageHistoryState {
             }
         }
         enforceLimits(protecting: nil)
+    }
+
+    /// Fix round 6: both series already hold the same cycle. Same length and behaviour, and
+    /// either deadlines within the jitter tolerance (at the coarser precision of the two), or
+    /// neither has a deadline and both ended the same previous cycle (equal previous deadlines)
+    /// by a refill.
+    static func identifySameCycle(_ a: HistorySeries, _ b: HistorySeries) -> Bool {
+        guard a.cycle.duration == b.cycle.duration, a.cycle.behavior == b.cycle.behavior else { return false }
+        switch (a.cycle.deadline, b.cycle.deadline) {
+        case let (first?, second?):
+            let precision = a.cycle.precision.rawValue > b.cycle.precision.rawValue ? a.cycle.precision : b.cycle.precision
+            return abs(first - second) <= HistoryCycle.binAnchorTolerance(duration: a.cycle.duration, precision: precision)
+        case (nil, nil):
+            guard let before = a.previous, let other = b.previous,
+                  a.cycle.start == .refill, b.cycle.start == .refill
+            else { return false }
+            return before.deadline == other.deadline
+        default:
+            return false
+        }
     }
 
     /// Fix round 5: `series`' current cycle was begun by a recorded transition (not a first
