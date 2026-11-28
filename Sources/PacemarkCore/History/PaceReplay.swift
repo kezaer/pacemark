@@ -21,6 +21,7 @@ public enum PaceReplayScenario: String, CaseIterable, Sendable {
     case copilotStaleEvidence = "copilot-stale-evidence"
     case monthlyDayPrecision = "monthly-day-precision"
     case nonMonotoneMidCycle = "non-monotone-mid-cycle"
+    case grokBillingResolution = "grok-billing-resolution"
 
     public var summary: String {
         switch self {
@@ -39,6 +40,7 @@ public enum PaceReplayScenario: String, CaseIterable, Sendable {
         case .copilotStaleEvidence: "Copilot's monthly window goes stale while readings keep arriving: nothing stale is recorded."
         case .monthlyDayPrecision: "A Cursor billing month with a day-only deadline: a same-day shift stays in the cycle."
         case .nonMonotoneMidCycle: "A weekly value falls mid-cycle with the same deadline: the cycle is marked non-monotone."
+        case .grokBillingResolution: "Grok's billing month: an omitted zero proves nothing (whole %), used ÷ limit is fractional."
         }
     }
 }
@@ -91,6 +93,8 @@ public enum PaceReplay {
         var staleSince: TimeInterval?
         /// When set, the source gives no deadline at all.
         var noDeadline = false
+        /// P7: the source's resolution when the provider decides it per reading (Grok).
+        var quantum: UInt8?
     }
 
     enum Step {
@@ -164,14 +168,15 @@ public enum PaceReplay {
             ])
         case .fiveHourWindow:
             var steps: [Step] = stride(from: 0.0, through: 295, by: 5).map { minutes in
-                let used = min(100, minutes * 0.5)
+                // P7 (fix round 2): Claude's panel reports whole percentages.
+                let used = min(100, (minutes * 0.5).rounded(.down))
                 return .read(at: minutes * 60, account: "work",
                              windows: [Window(kind: .fiveHour, value: .used(used), deadline: 5 * hour)])
             }
             steps.append(.note("The window refills: deadline +5 h and the value drops"))
             steps += stride(from: 300.0, through: 320, by: 5).map { minutes in
                 .read(at: minutes * 60, account: "work",
-                      windows: [Window(kind: .fiveHour, value: .used((minutes - 300) * 0.1), deadline: 10 * hour)])
+                      windows: [Window(kind: .fiveHour, value: .used(((minutes - 300) / 5).rounded(.down)), deadline: 10 * hour)])
             }
             return Script(provider: .claude, intervalMinutes: 5, steps: steps)
         case .openCodeRolling:
@@ -187,6 +192,7 @@ public enum PaceReplay {
             return Script(provider: .opencode, intervalMinutes: 10, steps: [
                 .note("No identity: every window is recorded under the account key (R1)"),
                 .note("The rolling 5-hour value falls and its deadline moves every poll: no new cycle, not non-monotone"),
+                .note("Its tier follows the meter's (PaceEligibility); rolling windows are excluded from rate and stall only"),
             ] + steps)
         case .accountSwitch:
             let read = { (hours: Double, account: String, used: Double) -> Step in
@@ -233,9 +239,10 @@ public enum PaceReplay {
             return Script(provider: .codex, intervalMinutes: 60, steps: steps)
         case .fiveHourAvailableGap:
             let kind = AntigravityProvider.windowKind(.gemini, .fiveHour)
+            // P1 (fix round 2): fast enough to reach red fast, then 100% well before the reset.
             var steps: [Step] = stride(from: 0.0, through: 290, by: 10).map { minutes in
                 .read(at: minutes * 60, account: nil,
-                      windows: [Window(kind: kind, value: .used(min(100, minutes / 3)), deadline: 5 * hour)])
+                      windows: [Window(kind: kind, value: .used(min(100, minutes / 2)), deadline: 5 * hour)])
             }
             steps.append(.note("The pool resets at 5 h; unused, Antigravity keeps reporting the elapsed reset"))
             steps += stride(from: 360.0, through: 400, by: 10).map { minutes in
@@ -284,6 +291,19 @@ public enum PaceReplay {
                 .note("The month renews: deadline +30 days and the value drops"),
                 .read(at: 30 * Self.day + 21 * hour, account: "work",
                       windows: [Window(kind: monthly, value: .used(1), deadline: 60 * Self.day + 20 * hour, precision: .day)]),
+            ])
+        case .grokBillingResolution:
+            // P2/P7 (fix round 2): the resolution GrokProvider sets per payload branch.
+            let monthly = WindowKind.billingPeriod(label: "Monthly", duration: 30 * Self.day)
+            let read = { (hours: Double, used: Double, quantum: UInt8) -> Step in
+                .read(at: 10 * Self.day + hours * hour, account: "work",
+                      windows: [Window(kind: monthly, value: .used(used), deadline: 30 * Self.day, quantum: quantum)])
+            }
+            return Script(provider: .grok, intervalMinutes: 60, steps: [
+                .note("The percentage is omitted with a period: the protobuf default 0, whole percent"),
+                read(0, 0, UtilizationQuantum.wholePercent), read(1, 0, UtilizationQuantum.wholePercent),
+                .note("Credits are used: used ÷ limit, fractional"),
+                read(2, 0.25, UtilizationQuantum.fractional), read(3, 0.75, UtilizationQuantum.fractional),
             ])
         case .nonMonotoneMidCycle:
             let read = { (hours: Double, used: Double) -> Step in
@@ -439,13 +459,22 @@ public enum PaceReplay {
                                    resetSchedule: window.noDeadline ? .unresolved(.absent) : .scheduled(deadline),
                                    freshness: freshness, isLimited: window.limited, behavior: window.behavior,
                                    resetPrecision: window.precision,
-                                   utilizationQuantumTenths: [.antigravity, .copilot].contains(script.provider)
-                                       ? UtilizationQuantum.fractional : UtilizationQuantum.asDelivered(used))
+                                   utilizationQuantumTenths: window.quantum ?? quantum(for: used))
             }
             return UsageSnapshot(
                 providerID: script.provider, windows: usageWindows, planLabel: nil, capturedAt: now, freshness: .live,
                 identity: account.map { .known(identity($0)) }
             )
+        }
+
+        /// P7: the resolution each provider's boundary sets (Claude whole percent; Antigravity
+        /// and Copilot fractional; others as delivered).
+        private func quantum(for used: Double) -> UInt8 {
+            switch script.provider {
+            case .claude: UtilizationQuantum.wholePercent
+            case .antigravity, .copilot: UtilizationQuantum.fractional
+            default: UtilizationQuantum.asDelivered(used)
+            }
         }
 
         private func identity(_ account: String) -> AccountIdentity {
@@ -459,6 +488,8 @@ public enum PaceReplay {
                 return AccountIdentity.copilot(login: "replay-\(account)")!
             case .cursor:
                 return AccountIdentity.cursor(email: "replay-\(account).invalid")!
+            case .grok:
+                return AccountIdentity.grok(email: "replay-\(account).invalid")!
             default:
                 return AccountIdentity.codex(accountID: "replay-\(account)")!
             }

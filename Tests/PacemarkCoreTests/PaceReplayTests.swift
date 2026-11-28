@@ -70,8 +70,9 @@ struct PaceReplayTests {
     @Test func openCodeRolling() async {
         let timeline = await PaceReplay.run(.openCodeRolling)
         let rolling = decisions(timeline, series: "key(opencode/primary) fiveHour")
-        #expect(!rolling.isEmpty)
-        #expect(rolling.allSatisfy { $0 == .ineligible })
+        // M14 (fix round 2): the rolling window has the meter's tier, so the coach tracks it.
+        #expect(rolling.first == .baselined(.yellow(.fast)))
+        #expect(!rolling.contains(.ineligible))
         #expect(Set(timeline.decisions.map(\.series)) == [
             "key(opencode/primary) fiveHour", "key(opencode/primary) weekly", "key(opencode/primary) billing:Monthly",
         ])
@@ -110,6 +111,30 @@ struct PaceReplayTests {
         #expect(timeline.lines.filter { $0.contains("[history: after a gap]") }.count == 6)
         #expect(timeline.lines.contains { $0.contains("longest gap 9h 0m") })
         #expect(!timeline.lines.contains { $0.contains("non-monotone") })
+    }
+
+    /// P1 (fix round 2): the first cycle reaches red fast and 100%; the ineligible Available
+    /// reading at 06:00 still ends it as a refill, and the first prompt at 06:50 baselines.
+    @Test func fiveHourAvailableGapEndsTheCycleOnTheAvailableReading() async {
+        let timeline = await PaceReplay.run(.fiveHourAvailableGap)
+        #expect(confirmations(timeline).contains(.red(.fast)))
+        #expect(decisions(timeline).contains(.exhaustionObserved))
+        let at = { (offset: TimeInterval) in timeline.decisions.filter { $0.offset == offset }.map(\.decision) }
+        #expect(at(6 * 3_600).contains { if case .cycleEnded(.refill, _) = $0 { true } else { false } })
+        #expect(at(6 * 3_600 + 50 * 60) == [.baselined(.green)])
+    }
+
+    /// P7 (fix round 2): Claude's 5-hour readings are whole percentages, as from the panel.
+    @Test func fiveHourWindowUsesClaudesWholePercentResolution() async {
+        let timeline = await PaceReplay.run(.fiveHourWindow)
+        #expect(timeline.lines.contains { $0.contains("fiveHour ·") && $0.contains("resolution whole %") })
+        #expect(!timeline.lines.contains { $0.contains("resolution 0.1%") })
+    }
+
+    /// P2/P7 (fix round 2): Grok's omitted zero is whole percent, used ÷ limit fractional.
+    @Test func grokBillingResolutionBecomesFractionalOnlyWithARatio() async {
+        let timeline = await PaceReplay.run(.grokBillingResolution)
+        #expect(timeline.lines.contains { $0.contains("billing:Monthly ·") && $0.contains("resolution 0.1%") })
     }
 
     @Test func fiveHourAvailableGapIsARefillWithAnAdoptedDeadline() async {
