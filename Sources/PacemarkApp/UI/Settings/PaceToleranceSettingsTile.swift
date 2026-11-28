@@ -6,6 +6,8 @@ import PacemarkCore
 
 struct PaceToleranceSettingsTile: View {
     @Binding var tolerance: PaceTolerance
+    /// P3/P4 R13.1: erases the shared usage history (a no-op where the launch keeps none).
+    var onForgetHistory: () -> Void = {}
     private let scale = Double(PaceTolerance.greenRange.lowerBound)...Double(PaceTolerance.yellowRange.upperBound)
 
     var body: some View {
@@ -16,6 +18,7 @@ struct PaceToleranceSettingsTile: View {
                      points: Binding(get: { tolerance.yellowLimit }, set: { tolerance = tolerance.settingYellowLimit($0) }),
                      help: "Red beyond \(tolerance.yellowLimit) points.")
             PaceToleranceExample(tolerance: $tolerance)
+            UsageHistoryRow(onForget: onForgetHistory)
         }
     }
 
@@ -79,6 +82,29 @@ struct PaceToleranceSettingsTile: View {
         } else {
             // Sequoia's stepped slider would mark every point. The binding still rounds each edit.
             Slider(value: value, in: scale) { Text(title) }
+        }
+    }
+}
+
+/// P3/P4 §1 and R13.1: the one visible part of the usage history. The row says where the
+/// history lives and how long; the action erases it at once (`UsageStore.forgetUsageHistory`).
+private struct UsageHistoryRow: View {
+    let onForget: () -> Void
+    @State private var forgotten = false
+
+    var body: some View {
+        PDSRow {
+            Text("Usage history is kept on this Mac for two cycles.")
+                .font(PDS.Typography.body)
+                .fixedSize(horizontal: false, vertical: true)
+        } trailing: {
+            Button(forgotten ? "History Forgotten" : "Forget History") {
+                onForget()
+                forgotten = true
+            }
+            .buttonStyle(SetupChipButtonStyle(size: .small))
+            .disabled(forgotten)
+            .accessibilityIdentifier("general.forgetHistory")
         }
     }
 }

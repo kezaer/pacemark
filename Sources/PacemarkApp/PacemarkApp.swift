@@ -78,6 +78,13 @@ enum Entry {
             }
             return
         }
+        if let index = CommandLine.arguments.firstIndex(of: PaceReplayCommand.flag) {
+            // P3/P4 R13.1: synthetic scenarios only, through an in-memory store with no
+            // notification coordinator. Registered with the inert-notification and isolated-
+            // services guards below, so even a composed store could not post or read a CLI.
+            PaceReplayCommand.run(scenario: CommandLine.arguments.dropFirst(index + 1).first)
+            return
+        }
         if let index = CommandLine.arguments.firstIndex(of: "--render-loading-preview") {
             let outDir = CommandLine.arguments.indices.contains(index + 1)
                 ? CommandLine.arguments[index + 1] : "loading-preview"
@@ -664,6 +671,11 @@ struct PacemarkApp: App {
             ? LoadingDemoController(loading: DemoFixture.scenarioRequest() == .multiAccount(.loading)) : nil
         let store = AppComposition.store(preferences: preferences, demoController: demoController)
         demoController?.configure(store: store)
+        // P3/P4 SystemWake seam: only a store that keeps a usage history listens.
+        AppComposition.systemWakeObserver.attach(to: store)
+        if store.keepsUsageHistory {
+            AppDelegate.flushUsageHistory = { @MainActor in await store.flushUsageHistory() }
+        }
         if !DemoFixture.isEnabled {
             SetupSessions.configure(
                 store: store,
@@ -906,6 +918,8 @@ enum SingleInstance {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     static var startUsageStore: (() -> Void)?
     static var stopDemo: (@MainActor () async -> Void)?
+    /// P3/P4 §1: unsaved usage history is written before the process exits.
+    static var flushUsageHistory: (@MainActor () async -> Void)?
     private var terminationTask: Task<Void, Never>?
     /// KTD10: the presentation delegate must be in place before launch completes, so a
     /// banner posted during the first refresh already presents while Settings is frontmost.
@@ -940,12 +954,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let stopDemo = Self.stopDemo
-        guard stopDemo != nil else { return .terminateNow }
+        let flushUsageHistory = Self.flushUsageHistory
+        guard stopDemo != nil || flushUsageHistory != nil else { return .terminateNow }
         if terminationTask == nil {
             terminationTask = Task {
                 if let stopDemo {
                     await stopDemo()
                     Self.stopDemo = nil
+                }
+                if let flushUsageHistory {
+                    await flushUsageHistory()
+                    Self.flushUsageHistory = nil
                 }
                 sender.reply(toApplicationShouldTerminate: true)
             }
@@ -1177,6 +1196,8 @@ enum AppComposition {
                 useItUpLedger: UseItUpLedger(defaults: launchDefaults),
                 bankedResetBaseline: BankedResetNotificationBaseline(defaults: launchDefaults)
             ),
+            // P3/P4 R13.1: never in a capture (DemoCapture must not see it) or an isolated launch.
+            usageHistory: capturingDemo ? nil : makeUsageHistoryStore(),
             warmUp: capturingDemo || usesInertWarmUp() ? WarmUpAutomation() : WarmUpAutomation(
                 defaults: launchDefaults, sender: WarmUpCLISender(claudeLocator: claudeExecutableLocator, antigravity: antigravityUsageSource as? AntigravityCLIUsageSource)
             ),
@@ -1566,6 +1587,7 @@ enum AppComposition {
             || arguments.contains("--render-popover")
             || arguments.contains("--render-loading-preview")
             || arguments.contains("--bench-ui")
+            || arguments.contains(PaceReplayCommand.flag)
             || isTestHost(environment: environment)
             || !bundle.supportsUserNotifications
     }
@@ -1590,6 +1612,7 @@ enum AppComposition {
             || arguments.contains("--render-popover")
             || arguments.contains("--render-loading-preview")
             || arguments.contains("--bench-ui")
+            || arguments.contains(PaceReplayCommand.flag)
             || isTestHost(environment: environment)
     }
 
@@ -1608,6 +1631,25 @@ enum AppComposition {
     ) -> Bool {
         usesIsolatedServices(arguments: arguments, environment: environment)
     }
+
+    /// P3/P4 package 1: the one usage history per launch, at
+    /// `~/Library/Application Support/Pacemark/usage-history.v1.bin`. Demo, render, bench,
+    /// replay and XCTest-host launches keep none, so they read and write no history file.
+    @MainActor
+    static func makeUsageHistoryStore(
+        arguments: [String] = CommandLine.arguments,
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        persistence: () -> (any UsageHistoryPersisting)? = { FileUsageHistoryPersistence.standard() }
+    ) -> UsageHistoryStore? {
+        guard !usesIsolatedServices(arguments: arguments, environment: environment),
+              DemoFixture.scenarioRequest(arguments: arguments) == .notRequested,
+              let persistence = persistence()
+        else { return nil }
+        return UsageHistoryStore(persistence: persistence)
+    }
+
+    /// The SystemWake seam's one observer per launch.
+    @MainActor static let systemWakeObserver = SystemWakeObserver()
 
     @MainActor
     static func makeSessionReliabilityRecord(
