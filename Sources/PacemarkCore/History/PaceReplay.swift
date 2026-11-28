@@ -14,6 +14,13 @@ public enum PaceReplayScenario: String, CaseIterable, Sendable {
     case openCodeRolling = "opencode-rolling"
     case accountSwitch = "account-switch"
     case correctionVsRefill = "correction-vs-refill"
+    case slowBurnW2 = "slow-burn-w2"
+    case steadyOnPaceWeek = "steady-on-pace-week"
+    case fiveHourAvailableGap = "five-hour-available-gap"
+    case busyThenStall = "busy-then-stall"
+    case copilotStaleEvidence = "copilot-stale-evidence"
+    case monthlyDayPrecision = "monthly-day-precision"
+    case nonMonotoneMidCycle = "non-monotone-mid-cycle"
 
     public var summary: String {
         switch self {
@@ -25,6 +32,13 @@ public enum PaceReplayScenario: String, CaseIterable, Sendable {
         case .openCodeRolling: "OpenCode's rolling 5-hour window beside its scheduled weekly, recorded under the account key."
         case .accountSwitch: "The default login moves A → B → A: each account keeps its own series and tier state."
         case .correctionVsRefill: "A deadline correction, a refill and a skipped cycle: only the refill is adjacent."
+        case .slowBurnW2: "A weekly limit used at 40% of the even rate: red slow from a third in, W2 opens when e reaches 0.50."
+        case .steadyOnPaceWeek: "An on-pace week polled 16 hours a day: each morning is after a gap, nothing is confirmed."
+        case .fiveHourAvailableGap: "Antigravity's 5-hour pool runs out, sits unused past its reset, then starts a new session."
+        case .busyThenStall: "Usage rises every poll for two hours, then stops: polls after the last rise accumulate."
+        case .copilotStaleEvidence: "Copilot's monthly window goes stale while readings keep arriving: nothing stale is recorded."
+        case .monthlyDayPrecision: "A Cursor billing month with a day-only deadline: a same-day shift stays in the cycle."
+        case .nonMonotoneMidCycle: "A weekly value falls mid-cycle with the same deadline: the cycle is marked non-monotone."
         }
     }
 }
@@ -70,6 +84,13 @@ public enum PaceReplay {
         var deadline: TimeInterval
         var behavior: WindowBehavior = .scheduled
         var limited = false
+        /// S5: the deadline's precision (Cursor's day-only date).
+        var precision: ResetPrecision = .exact
+        /// S5: when set, the window is stale since this many seconds from `start` (Copilot's
+        /// evidence that has stopped advancing); nil is live.
+        var staleSince: TimeInterval?
+        /// When set, the source gives no deadline at all.
+        var noDeadline = false
     }
 
     enum Step {
@@ -191,6 +212,88 @@ public enum PaceReplay {
                 .note("Skip: two weeks pass unread; deadline +2 weeks with a drop is not adjacent"),
                 read(21 * 24 + 4, 1, 4 * week + 3 * hour),
             ])
+        case .slowBurnW2:
+            let steps = stride(from: 0.0, through: 7 * 24 - 1, by: 1).map { hours -> Step in
+                .read(at: hours * hour, account: "work",
+                      windows: [Window(kind: .weekly, value: .used(hours / 168 * 40), deadline: week)])
+            }
+            return Script(provider: .codex, intervalMinutes: 60, steps: steps)
+        case .steadyOnPaceWeek:
+            var steps: [Step] = []
+            for day in 0..<7 {
+                let morning: TimeInterval = Double(day) * Self.day + 7 * hour
+                if day > 0 { steps.append(.wake(at: morning - 60)) }
+                for hourOfDay in stride(from: 7.0, to: 23, by: 1) {
+                    let at: TimeInterval = Double(day) * Self.day + hourOfDay * hour
+                    // Half a point ahead of even use all week: the value rises with the clock.
+                    let window = Window(kind: .weekly, value: .deviation(-0.5), deadline: week)
+                    steps.append(.read(at: at, account: "work", windows: [window]))
+                }
+            }
+            return Script(provider: .codex, intervalMinutes: 60, steps: steps)
+        case .fiveHourAvailableGap:
+            let kind = AntigravityProvider.windowKind(.gemini, .fiveHour)
+            var steps: [Step] = stride(from: 0.0, through: 290, by: 10).map { minutes in
+                .read(at: minutes * 60, account: nil,
+                      windows: [Window(kind: kind, value: .used(min(100, minutes / 3)), deadline: 5 * hour)])
+            }
+            steps.append(.note("The pool resets at 5 h; unused, Antigravity keeps reporting the elapsed reset"))
+            steps += stride(from: 360.0, through: 400, by: 10).map { minutes in
+                .read(at: minutes * 60, account: nil, windows: [Window(kind: kind, value: .used(0), deadline: 5 * hour)])
+            }
+            steps.append(.note("The first prompt starts a session that runs 5 hours from now"))
+            steps += stride(from: 410.0, through: 440, by: 10).map { minutes in
+                .read(at: minutes * 60, account: nil,
+                      windows: [Window(kind: kind, value: .used((minutes - 400) / 5), deadline: 410 * 60 + 5 * hour)])
+            }
+            return Script(provider: .antigravity, intervalMinutes: 10, steps: steps)
+        case .busyThenStall:
+            var steps: [Step] = stride(from: 0.0, through: 120, by: 5).map { minutes in
+                .read(at: 2 * Self.day + minutes * 60, account: "work",
+                      windows: [Window(kind: .weekly, value: .used(30 + minutes / 10), deadline: week)])
+            }
+            steps.append(.note("Usage stops; polls keep arriving every 5 minutes"))
+            steps += stride(from: 125.0, through: 165, by: 5).map { minutes in
+                .read(at: 2 * Self.day + minutes * 60, account: "work",
+                      windows: [Window(kind: .weekly, value: .used(42), deadline: week)])
+            }
+            return Script(provider: .codex, intervalMinutes: 5, steps: steps)
+        case .copilotStaleEvidence:
+            let monthly = WindowKind.billingPeriod(label: "Monthly", duration: 30 * Self.day)
+            var steps: [Step] = stride(from: 0.0, through: 30, by: 10).map { minutes in
+                .read(at: 10 * Self.day + minutes * 60, account: "octo",
+                      windows: [Window(kind: monthly, value: .used(20 + minutes / 30), deadline: 30 * Self.day)])
+            }
+            steps.append(.note("The session logs stop advancing: the window turns stale 15 minutes after its evidence"))
+            steps += stride(from: 40.0, through: 70, by: 10).map { minutes in
+                .read(at: 10 * Self.day + minutes * 60, account: "octo",
+                      windows: [Window(kind: monthly, value: .used(21), deadline: 30 * Self.day,
+                                       staleSince: 10 * Self.day + 30 * 60)])
+            }
+            return Script(provider: .copilot, intervalMinutes: 10, steps: steps)
+        case .monthlyDayPrecision:
+            let monthly = WindowKind.billingPeriod(label: "Included", duration: 30 * Self.day)
+            return Script(provider: .cursor, intervalMinutes: 60, steps: [
+                .read(at: 10 * Self.day, account: "work",
+                      windows: [Window(kind: monthly, value: .used(30), deadline: 30 * Self.day, precision: .day)]),
+                .read(at: 10 * Self.day + hour, account: "work",
+                      windows: [Window(kind: monthly, value: .used(31), deadline: 30 * Self.day, precision: .day)]),
+                .note("The billing date is re-read as a time 20 hours later on the same day: same cycle"),
+                .read(at: 10 * Self.day + 2 * hour, account: "work",
+                      windows: [Window(kind: monthly, value: .used(31), deadline: 30 * Self.day + 20 * hour, precision: .day)]),
+                .note("The month renews: deadline +30 days and the value drops"),
+                .read(at: 30 * Self.day + 21 * hour, account: "work",
+                      windows: [Window(kind: monthly, value: .used(1), deadline: 60 * Self.day + 20 * hour, precision: .day)]),
+            ])
+        case .nonMonotoneMidCycle:
+            let read = { (hours: Double, used: Double) -> Step in
+                .read(at: hours * hour, account: "work", windows: [Window(kind: .weekly, value: .used(used), deadline: week)])
+            }
+            return Script(provider: .codex, intervalMinutes: 60, steps: [
+                read(48, 30), read(49, 31), read(50, 32),
+                .note("The provider corrects its count down by 5 points; the deadline is unchanged"),
+                read(51, 27), read(52, 28),
+            ])
         }
     }
 
@@ -282,6 +385,10 @@ public enum PaceReplay {
                     clock.set(PaceReplay.start.addingTimeInterval(offset))
                     provider.set(snapshot(at: offset, account: account, windows: windows))
                     await store.refreshAll()
+                    if buffer.isEmpty {
+                        endQuiet()
+                        lines.append("\(time(offset))  -- live reading with no live window: nothing recorded")
+                    }
                     flushBuffer(at: offset)
                 case .fail(let offset):
                     clock.set(PaceReplay.start.addingTimeInterval(offset))
@@ -326,8 +433,14 @@ public enum PaceReplay {
                     let elapsed = 1 - min(duration, max(0, deadline.timeIntervalSince(now))) / duration
                     used = min(100, max(0, elapsed * 100 - deviation))
                 }
-                return UsageWindow(kind: window.kind, utilization: used, resetSchedule: .scheduled(deadline),
-                                   isLimited: window.limited, behavior: window.behavior)
+                let freshness: UsageWindowFreshness = window.staleSince
+                    .map { .stale(observedAt: PaceReplay.start.addingTimeInterval($0)) } ?? .live
+                return UsageWindow(kind: window.kind, utilization: used,
+                                   resetSchedule: window.noDeadline ? .unresolved(.absent) : .scheduled(deadline),
+                                   freshness: freshness, isLimited: window.limited, behavior: window.behavior,
+                                   resetPrecision: window.precision,
+                                   utilizationQuantumTenths: [.antigravity, .copilot].contains(script.provider)
+                                       ? UtilizationQuantum.fractional : UtilizationQuantum.asDelivered(used))
             }
             return UsageSnapshot(
                 providerID: script.provider, windows: usageWindows, planLabel: nil, capturedAt: now, freshness: .live,
@@ -342,6 +455,10 @@ public enum PaceReplay {
                 let hex = account.utf8.prefix(6).map { String(format: "%02x", $0) }.joined()
                 let suffix = hex + String(repeating: "0", count: 12 - hex.count)
                 return AccountIdentity.claude(accountUUID: "00000000-0000-4000-8000-\(suffix)", organizationUUID: nil)!
+            case .copilot:
+                return AccountIdentity.copilot(login: "replay-\(account)")!
+            case .cursor:
+                return AccountIdentity.cursor(email: "replay-\(account).invalid")!
             default:
                 return AccountIdentity.codex(accountID: "replay-\(account)")!
             }
@@ -374,9 +491,7 @@ public enum PaceReplay {
                     continue
                 }
                 endQuiet()
-                let deviation = MenuBarPace(usedFraction: reading.usedPercent / 100, duration: reading.duration,
-                                            reset: reading.deadline, now: reading.observedAt,
-                                            paceTolerance: tolerance)?.deviationTenths
+                let deviation = reading.pace(tolerance)?.deviationTenths
                 let ineligible = decisions.contains(.ineligible)
                 let text = (tags + interesting.map(describe) + (ineligible ? ["not pace-eligible"] : []))
                     .joined(separator: "; ")
@@ -419,6 +534,8 @@ public enum PaceReplay {
             case .gateOpened(let moment, let elapsed): "\(moment.rawValue) gate open at e \(String(format: "%.2f", elapsed)) (eligibility only, nothing posts)"
             case .exhaustionObserved: "exhaustion observed"
             case .ineligible: "not pace-eligible"
+            case .stintClosed(let stint):
+                "stint closed (\(stint.direction == .fast ? "fast" : "slow"), peak \(signedPoints(stint.direction == .fast ? -stint.peakDeviationTenths : stint.peakDeviationTenths))\(stint.reachedRed ? ", reached red" : ""))"
             }
         }
 
@@ -435,10 +552,18 @@ public enum PaceReplay {
             ]
             if cycle.nonMonotone { parts.append("non-monotone") }
             if cycle.sawExhaustion { parts.append("saw exhaustion") }
+            if cycle.maxGapSeconds > 0 { parts.append("longest gap \(duration(Int(cycle.maxGapSeconds)))") }
+            parts.append("resolution \(cycle.quantumTenths == 10 ? "whole %" : "0.\(cycle.quantumTenths)%")")
+            if cycle.precision != .exact { parts.append("deadline precision \(cycle.precision == .day ? "day" : "minute")") }
+            if let rise = series.pollsAfterLastRise() { parts.append("\(rise.polls) polls after the last rise") }
             if let previous = series.previous {
                 parts.append("previous cycle \(previous.isAdjacentToNext ? "adjacent" : "not adjacent"), last \(percent(Double(previous.lastTenths) / 10))")
             }
             return parts.joined(separator: " · ")
+        }
+
+        private func duration(_ seconds: Int) -> String {
+            seconds < 3_600 ? "\(seconds / 60)m" : "\(seconds / 3_600)h \(seconds % 3_600 / 60)m"
         }
 
         private func name(_ start: HistoryCycleStart) -> String {

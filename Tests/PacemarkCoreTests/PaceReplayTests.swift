@@ -96,6 +96,54 @@ struct PaceReplayTests {
         #expect(ends == [.unknown, .refill, .unknown])
     }
 
+    // MARK: Fix round 1 scenarios (S5)
+
+    @Test func slowBurnOpensW2AtHalfway() async {
+        let timeline = await PaceReplay.run(.slowBurnW2)
+        #expect(confirmations(timeline) == [.yellow(.slow), .red(.slow)])
+        #expect(decisions(timeline).contains(.gateOpened(.usingVerySlowly, elapsed: 0.5)))
+    }
+
+    @Test func steadyOnPaceWeekBreaksEachMorningAndConfirmsNothing() async {
+        let timeline = await PaceReplay.run(.steadyOnPaceWeek)
+        #expect(confirmations(timeline).isEmpty)
+        #expect(timeline.lines.filter { $0.contains("[history: after a gap]") }.count == 6)
+        #expect(timeline.lines.contains { $0.contains("longest gap 9h 0m") })
+        #expect(!timeline.lines.contains { $0.contains("non-monotone") })
+    }
+
+    @Test func fiveHourAvailableGapIsARefillWithAnAdoptedDeadline() async {
+        let timeline = await PaceReplay.run(.fiveHourAvailableGap)
+        #expect(timeline.lines.contains { $0.contains("[history: new cycle, refill evidence]") && $0.contains("not pace-eligible") })
+        #expect(timeline.lines.contains { $0.contains("cycle start refill") && $0.contains("previous cycle adjacent") })
+        #expect(!timeline.lines.contains { $0.contains("non-monotone") })
+        #expect(timeline.lines.contains { $0.contains("resolution 0.1%") })
+    }
+
+    @Test func busyThenStallCountsPollsAfterTheLastRise() async {
+        let timeline = await PaceReplay.run(.busyThenStall)
+        #expect(timeline.lines.contains { $0.contains("9 polls after the last rise") })
+    }
+
+    @Test func copilotStaleEvidenceRecordsNothingStale() async {
+        let timeline = await PaceReplay.run(.copilotStaleEvidence)
+        #expect(timeline.lines.filter { $0.contains("live reading with no live window: nothing recorded") }.count == 4)
+        #expect(timeline.lines.contains { $0.contains("billing:Monthly · 4 plateaus") })
+    }
+
+    @Test func monthlyDayPrecisionKeepsASameDayShiftInTheCycle() async {
+        let timeline = await PaceReplay.run(.monthlyDayPrecision)
+        let ends = decisions(timeline).compactMap { if case .cycleEnded(let start, _) = $0 { start } else { nil } }
+        #expect(ends == [.refill])
+        #expect(timeline.lines.contains { $0.contains("deadline precision day") })
+    }
+
+    @Test func nonMonotoneMidCycleIsMarked() async {
+        let timeline = await PaceReplay.run(.nonMonotoneMidCycle)
+        #expect(timeline.lines.contains { $0.contains("[history: value fell, non-monotone]") })
+        #expect(timeline.lines.contains { $0.contains("weekly · 5 plateaus") && $0.contains("non-monotone") })
+    }
+
     @Test func replayOutputCarriesNoIdentityOrEmail() async {
         for scenario in PaceReplayScenario.allCases {
             let text = await PaceReplay.run(scenario).text
