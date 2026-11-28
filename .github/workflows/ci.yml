@@ -33,15 +33,16 @@ jobs:
       # deadline test measured 5.6 s, `git --version` missed a 5 s deadline, and the Copilot
       # and OpenCode kill tests ran long (CI runs since 2026-11-13). Running them afterwards,
       # one at a time, keeps every assertion as written. A new suite that times a real
-      # process belongs in this list.
+      # process belongs in this list, as does the usage-history cold-load budget (50 ms),
+      # which measured 54.6 ms under the parallel load and ~25 ms on its own.
       - name: swift test (parallel)
         run: swift test --skip "$TIMED_PROCESS_SUITES"
         env:
-          TIMED_PROCESS_SUITES: AntigravityUsageSourceProcessTests|CLIVersionReaderTests|CopilotStatusSourceTests|OpenCodeUsageSourceProcessTests|StdioChildProcessTests
+          TIMED_PROCESS_SUITES: AntigravityUsageSourceProcessTests|CLIVersionReaderTests|CopilotStatusSourceTests|OpenCodeUsageSourceProcessTests|StdioChildProcessTests|UsageHistoryLoadBudgetTests
       - name: swift test (timed process suites, one at a time)
         run: swift test --skip-build --filter "$TIMED_PROCESS_SUITES" --no-parallel
         env:
-          TIMED_PROCESS_SUITES: AntigravityUsageSourceProcessTests|CLIVersionReaderTests|CopilotStatusSourceTests|OpenCodeUsageSourceProcessTests|StdioChildProcessTests
+          TIMED_PROCESS_SUITES: AntigravityUsageSourceProcessTests|CLIVersionReaderTests|CopilotStatusSourceTests|OpenCodeUsageSourceProcessTests|StdioChildProcessTests|UsageHistoryLoadBudgetTests
 
   mac-app-tests:
     name: Mac app tests

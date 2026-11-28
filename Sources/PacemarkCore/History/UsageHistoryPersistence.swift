@@ -8,6 +8,9 @@ public protocol UsageHistoryPersisting: Sendable {
     func read() throws -> Data?
     /// Replaces the stored bytes atomically: a reader sees the old bytes or the new ones.
     func replace(with data: Data) throws
+    /// Deletes the stored bytes (Forget History's fallback when a replacement fails, A1).
+    /// Succeeds when nothing is stored.
+    func remove() throws
 }
 
 /// `~/Library/Application Support/Pacemark/usage-history.v1.bin`, mode 0600. A replacement is
@@ -52,6 +55,11 @@ public struct FileUsageHistoryPersistence: UsageHistoryPersisting {
         }
     }
 
+    public func remove() throws {
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        try FileManager.default.removeItem(at: url)
+    }
+
     /// A temporary file left by an interrupted replacement is never read; the next write
     /// clears it.
     private func removeStrayTemporaryFiles(in folder: URL) {
@@ -74,6 +82,12 @@ public final class InMemoryUsageHistoryPersistence: UsageHistoryPersisting, @unc
         set { lock.withLock { failing = newValue } }
     }
     private var failing = false
+    /// Makes removals fail too, so an erase cannot fall back to deleting.
+    public var failsRemoval: Bool {
+        get { lock.withLock { failingRemoval } }
+        set { lock.withLock { failingRemoval = newValue } }
+    }
+    private var failingRemoval = false
 
     public init(data: Data? = nil) { stored = data }
 
@@ -87,6 +101,13 @@ public final class InMemoryUsageHistoryPersistence: UsageHistoryPersisting, @unc
             if failing { throw CocoaError(.fileWriteUnknown) }
             stored = data
             writes += 1
+        }
+    }
+
+    public func remove() throws {
+        try lock.withLock {
+            if failingRemoval { throw CocoaError(.fileWriteUnknown) }
+            stored = nil
         }
     }
 }

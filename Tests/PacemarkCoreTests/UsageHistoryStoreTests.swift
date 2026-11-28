@@ -2,8 +2,8 @@ import Foundation
 import Testing
 @testable import PacemarkCore
 
-/// P3/P4 §1 and R10: the envelope, its bounds, the serialized writer and Forget History. Every
-/// file here lives in a fresh temporary folder; nothing touches Application Support.
+/// P3/P4 §1, R10 and fix round 1: the envelope, its bounds, the serialized writer and Forget
+/// History. Every file here lives in a fresh temporary folder; nothing touches Application Support.
 @MainActor
 struct UsageHistoryStoreTests {
     nonisolated static let start = Date(timeIntervalSince1970: 1_798_934_400)
@@ -30,7 +30,7 @@ struct UsageHistoryStoreTests {
     }
 
     /// The worst case §1 names: 140 accounts × 6 windows, every series at every bound.
-    static func worstCase() -> UsageHistoryState {
+    nonisolated static func worstCase() -> UsageHistoryState {
         var state = UsageHistoryState(lastWakeAt: start.historySeconds, generation: 7)
         let windows = ["fiveHour", "weekly", "billing:Monthly", "other:Weekly (Fable)", "other:Weekly (Opus)", "other:GPT-5 Weekly"]
         let base = start.historySeconds
@@ -44,12 +44,16 @@ struct UsageHistoryStoreTests {
                 let series = HistorySeries(
                     owner: owner, windowID: window,
                     cycle: HistoryCycle(deadline: base + 604_800, duration: 604_800, firstObserved: base - 86_400,
-                                        start: .refill, behavior: .scheduled, precision: .exact, nonMonotone: account % 2 == 0),
+                                        start: .refill, behavior: .scheduled, precision: .exact, quantumTenths: 10,
+                                        nonMonotone: account % 2 == 0, maxGapSeconds: 3_600),
                     tail: tail,
-                    bins: (0..<HistoryLimits.binCount).map { HistoryBin(maxTenths: UInt16($0 * 20), livePolls: 999, afterGap: true) },
+                    bins: (0..<HistoryLimits.binCount).map {
+                        HistoryBin(maxTenths: UInt16($0 * 20), minTenths: UInt16($0 * 10), livePolls: 999, afterGap: true)
+                    },
                     previous: HistoryCycleSummary(
-                        deadline: base, duration: 604_800, start: .unknown, endedBy: .refill, lastObservedAt: base - 60,
-                        lastTenths: 1_000, sawExhaustion: true, nonMonotone: false, hadGap: true,
+                        deadline: base, duration: 604_800, start: .unknown, endedBy: .refill,
+                        firstObservedAt: base - 604_000, lastObservedAt: base - 60, lastTenths: 1_000, quantumTenths: 1,
+                        sawExhaustion: true, nonMonotone: false, maxGapSeconds: 28_800,
                         checkpoints: (0..<HistoryLimits.checkpointCount).map { UInt16($0 * 20) }
                     )
                 )
@@ -65,25 +69,18 @@ struct UsageHistoryStoreTests {
         let state = Self.worstCase()
         #expect(UsageHistoryCodec.decode(UsageHistoryCodec.encode(state)) == .state(state))
         #expect(UsageHistoryCodec.decode(UsageHistoryCodec.encode(UsageHistoryState())) == .state(UsageHistoryState()))
+        #expect(UsageHistoryCodec.encodedSize(of: state) == UsageHistoryCodec.encode(state).count)
     }
 
-    /// §1 test: worst case encodes < 1.5 MB and loads < 50 ms.
-    @Test func theWorstCaseEncodesUnderOneAndAHalfMegabytesAndLoadsUnderFiftyMilliseconds() throws {
+    /// §1: the worst case encodes < 1.5 MB. Its load time is budgeted in
+    /// `UsageHistoryLoadBudgetTests`, which CI runs on its own (M8).
+    @Test func theWorstCaseEncodesUnderOneAndAHalfMegabytes() {
         let state = Self.worstCase()
         #expect(state.series.count == HistoryLimits.maximumSeries)
         let data = UsageHistoryCodec.encode(state)
         #expect(data.count < 1_500_000, "\(data.count) bytes")
+        #expect(data.count < HistoryLimits.maximumBytes)
         #expect(HistoryLimits.maximumSeries * UsageHistoryCodec.maximumSeriesBytes < 1_500_000)
-        let persistence = InMemoryUsageHistoryPersistence(data: data)
-        var timings: [Duration] = []
-        for _ in 0..<5 {
-            let clock = ContinuousClock()
-            var loaded: UsageHistoryStore?
-            timings.append(clock.measure { loaded = store(persistence) })
-            #expect(loaded?.state.series.count == HistoryLimits.maximumSeries)
-        }
-        let median = timings.sorted()[2]
-        #expect(median < .milliseconds(50), "median load \(median)")
     }
 
     /// Mirrors `UsageContinuityCache.recordState`: a version this build does not know is
@@ -107,6 +104,62 @@ struct UsageHistoryStoreTests {
         #expect(UsageHistoryCodec.decode(data.prefix(data.count - 3)) == .blocked)
         #expect(UsageHistoryCodec.decode(Data("not history".utf8)) == .blocked)
         #expect(UsageHistoryCodec.decode(data + Data([0])) == .blocked)
+    }
+
+    /// M2: a current-version file whose times, lengths or counts are corrupt is blocked, and
+    /// loading it neither traps on overflow nor prunes anything.
+    @Test func aCorruptCurrentVersionFileIsBlockedSafely() async {
+        var state = UsageHistoryState()
+        state.record(observation(at: 0, used: 10), owner: ref.owner)
+        let good = UsageHistoryCodec.encode(state)
+        // Offsets of the first series' fields: header (32) + strings (2 × (2 + length)).
+        let strings = 4 + ref.owner.raw.utf8.count + "weekly".utf8.count
+        let series = 32 + strings - 4 + 4
+        func corrupt(at offset: Int, with value: Int64) -> Data {
+            var data = good
+            withUnsafeBytes(of: value.littleEndian) { data.replaceSubrange(offset..<(offset + 8), with: $0) }
+            return data
+        }
+        // owner u32, window u32, deadline i64, duration i64, firstObserved i64, …, base i64.
+        let cases = [
+            corrupt(at: series + 8, with: .max - 10),        // deadline near overflow
+            corrupt(at: series + 16, with: -5),              // negative window length
+            corrupt(at: series + 24, with: .max),            // first observation near overflow
+            corrupt(at: series + 8 + 24 + 5 + 4, with: .max - 1), // plateau base near overflow
+        ]
+        for data in cases {
+            #expect(UsageHistoryCodec.decode(data) == .blocked)
+            let persistence = InMemoryUsageHistoryPersistence(data: data)
+            let history = store(persistence)
+            #expect(history.isBlocked)
+            await history.flushAndWait()
+            #expect(persistence.data == data)
+        }
+        #expect(UsageHistoryCodec.decode(good) == .state(state))
+    }
+
+    /// M2: the series and byte limits hold after a load as well as after recording.
+    @Test func theLimitsAreEnforcedOnLoad() {
+        var state = Self.worstCase()
+        let extra = HistoryOwner.mint()
+        for window in 0..<20 {
+            var series = state.series.values.first!
+            series.owner = extra
+            series.windowID = "extra-\(window)"
+            series.tail = series.tail.map { var plateau = $0; plateau.lastSeen += 1; return plateau }
+            state.series[series.key] = series
+        }
+        let history = store(InMemoryUsageHistoryPersistence(data: UsageHistoryCodec.encode(state)))
+        #expect(history.state.series.count <= HistoryLimits.maximumSeries)
+        #expect(UsageHistoryCodec.encodedSize(of: history.state) <= HistoryLimits.maximumBytes)
+        #expect(history.hasUnsavedChanges)
+    }
+
+    @Test func overLongWindowIdsAreNotRecorded() {
+        var state = UsageHistoryState()
+        let long = String(repeating: "w", count: HistoryLimits.maximumStringBytes + 1)
+        #expect(state.record(observation(at: 0, used: 10, window: long), owner: ref.owner) == .ignored)
+        #expect(state.series.isEmpty)
     }
 
     // MARK: File persistence
@@ -166,7 +219,7 @@ struct UsageHistoryStoreTests {
         #expect(store(persistence).series(owner: ref.owner, windowID: "weekly")?.tail.count == 2)
     }
 
-    // MARK: Debounce
+    // MARK: Debounce and load
 
     /// §1/R10: at most one write per dirty period; the timer flushes once.
     @Test func writesAreDebouncedToTheMaximumDirtyAge() async {
@@ -195,16 +248,48 @@ struct UsageHistoryStoreTests {
         #expect(persistence.writeCount == 1)
     }
 
-    // MARK: Forget History (generation barrier)
+    @Test func loadingPrunesSeriesPastRetention() async {
+        let persistence = InMemoryUsageHistoryPersistence()
+        let history = store(persistence)
+        history.record([observation(at: 0, used: 10)], for: ref)
+        await history.flushAndWait()
+        #expect(UsageHistoryStore(persistence: persistence, now: { Self.start.addingTimeInterval(13 * 86_400) })
+            .state.series.count == 1)
+        let later = UsageHistoryStore(persistence: persistence, now: { Self.start.addingTimeInterval(14 * 86_400) })
+        #expect(later.state.series.isEmpty)
+    }
+
+    /// M3: a cold load that pruned something writes the pruned state back.
+    @Test func aColdLoadThatPrunesWritesThePrunedStateBack() async {
+        let persistence = InMemoryUsageHistoryPersistence()
+        let history = store(persistence)
+        history.record([observation(at: 0, used: 10)], for: ref)
+        await history.flushAndWait()
+        let writes = persistence.writeCount
+        let later = UsageHistoryStore(persistence: persistence, now: { Self.start.addingTimeInterval(14 * 86_400) },
+                                      sleep: { _ in })
+        await waitForCondition { persistence.writeCount > writes }
+        await later.waitForPendingWrites()
+        #expect(UsageHistoryCodec.decode(persistence.data!) == .state(UsageHistoryState()))
+        // An unchanged load writes nothing.
+        let unchanged = InMemoryUsageHistoryPersistence(data: persistence.data)
+        let quiet = UsageHistoryStore(persistence: unchanged, now: { Self.start }, sleep: { _ in })
+        await quiet.waitForPendingWrites()
+        #expect(unchanged.writeCount == 0)
+        #expect(!quiet.hasUnsavedChanges)
+    }
+
+    // MARK: Forget History (A1, generation barrier)
 
     @Test func forgetHistoryDuringAPendingWriteLeavesNothingAcrossRelaunch() async {
         let persistence = InMemoryUsageHistoryPersistence()
         let history = store(persistence)
         history.record([observation(at: 0, used: 10)], for: ref)
         history.flushNow()        // queued, not yet written
-        history.forgetAll()       // queued after it
+        let erased = await history.forgetAll()
+        #expect(erased)
         #expect(history.state.series.isEmpty)
-        await history.waitForPendingWrites()
+        #expect(history.pendingErase == nil)
 
         let relaunched = store(persistence)
         #expect(relaunched.state.series.isEmpty)
@@ -213,6 +298,41 @@ struct UsageHistoryStoreTests {
         relaunched.record([observation(at: 10, used: 12)], for: ref)
         await relaunched.flushAndWait()
         #expect(store(persistence).state.series.count == 1)
+    }
+
+    /// A1: a failing replacement does not report success; removing the file erases instead,
+    /// so the old reading does not return at the next launch.
+    @Test func forgetWithAFailingReplacementStillErasesAcrossRelaunch() async {
+        let persistence = InMemoryUsageHistoryPersistence()
+        let history = store(persistence)
+        history.record([observation(at: 0, used: 10)], for: ref)
+        await history.flushAndWait()
+        persistence.failsWrites = true
+        #expect(await history.forgetAll())
+        #expect(store(persistence).state.series.isEmpty)
+    }
+
+    /// A1: when the erase cannot reach the disk at all, Forget reports failure, the erase
+    /// stays pending, and the next flush (here: quit) finishes it once the disk recovers.
+    @Test func aFailedEraseIsReportedKeptPendingAndRetried() async {
+        let persistence = InMemoryUsageHistoryPersistence()
+        let history = store(persistence)
+        history.record([observation(at: 0, used: 10)], for: ref)
+        await history.flushAndWait()
+        persistence.failsWrites = true
+        persistence.failsRemoval = true
+        #expect(await history.forgetAll() == false)
+        #expect(history.pendingErase == 1)
+        #expect(history.hasUnsavedChanges)
+        #expect(history.state.series.isEmpty)
+        // Still failing: a flush retries and keeps it pending.
+        await history.flushAndWait()
+        #expect(history.pendingErase == 1)
+        persistence.failsWrites = false
+        persistence.failsRemoval = false
+        await history.flushAndWait()
+        #expect(history.pendingErase == nil)
+        #expect(store(persistence).state.series.isEmpty)
     }
 
     @Test func aWriteOlderThanTheNewestEraseIsDropped() async {
@@ -235,8 +355,7 @@ struct UsageHistoryStoreTests {
         future[4] = 9
         let persistence = InMemoryUsageHistoryPersistence(data: future)
         let history = store(persistence)
-        history.forgetAll()
-        await history.waitForPendingWrites()
+        #expect(await history.forgetAll())
         #expect(!history.isBlocked)
         #expect(UsageHistoryCodec.decode(persistence.data!) == .state(UsageHistoryState(generation: 1)))
     }
@@ -252,15 +371,45 @@ struct UsageHistoryStoreTests {
         #expect(store(persistence).state.series.isEmpty)
     }
 
-    @Test func loadingPrunesSeriesPastRetention() async {
-        let persistence = InMemoryUsageHistoryPersistence()
-        let history = store(persistence)
-        history.record([observation(at: 0, used: 10)], for: ref)
-        await history.flushAndWait()
-        #expect(UsageHistoryStore(persistence: persistence, now: { Self.start.addingTimeInterval(13 * 86_400) })
-            .state.series.count == 1)
-        let later = UsageHistoryStore(persistence: persistence, now: { Self.start.addingTimeInterval(14 * 86_400) })
-        #expect(later.state.series.isEmpty)
+    @Test func aStoreThatAcceptsNoRecordingsRecordsNothing() {
+        let history = UsageHistoryStore(persistence: InMemoryUsageHistoryPersistence(), acceptsRecordings: false)
+        #expect(history.record([observation(at: 0, used: 10)], for: ref).isEmpty)
+        #expect(history.state.series.isEmpty)
+    }
+
+    @Test func theReadingSurfaceExposesSeriesPerOwnerAndTheLastWake() {
+        let history = store(InMemoryUsageHistoryPersistence())
+        let reader: any UsageHistoryReading = history
+        history.record([observation(at: 0, used: 10), observation(at: 0, used: 20, window: "fiveHour")], for: ref)
+        history.noteSystemDidWake()
+        #expect(reader.series(owner: ref.owner).map(\.windowID) == ["fiveHour", "weekly"])
+        #expect(reader.lastWakeAt == Self.start.addingTimeInterval(3_600))
+    }
+}
+
+/// M8: the cold-load budget, measured from a file-backed fixture. CI runs this suite in its
+/// one-at-a-time step, not under the parallel test load, so it measures the load and not the
+/// runner's contention.
+@MainActor
+struct UsageHistoryLoadBudgetTests {
+    @Test func theWorstCaseLoadsFromAFileUnderFiftyMilliseconds() throws {
+        let folder = try UsageHistoryStoreTests.temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent(FileUsageHistoryPersistence.fileName)
+        let state = UsageHistoryStoreTests.worstCase()
+        try FileUsageHistoryPersistence(url: url).replace(with: UsageHistoryCodec.encode(state))
+        var timings: [Duration] = []
+        for _ in 0..<7 {
+            let clock = ContinuousClock()
+            var loaded: UsageHistoryStore?
+            timings.append(clock.measure {
+                loaded = UsageHistoryStore(persistence: FileUsageHistoryPersistence(url: url),
+                                           now: { UsageHistoryStoreTests.start.addingTimeInterval(3_600) })
+            })
+            #expect(loaded?.state.series.count == HistoryLimits.maximumSeries)
+        }
+        let median = timings.sorted()[3]
+        #expect(median < .milliseconds(50), "median cold load \(median)")
     }
 }
 

@@ -1,43 +1,67 @@
 import Foundation
 
-/// The bounded binary envelope of `usage-history.v1.bin` (§1, R10). Little-endian, fixed-width
-/// records, strings interned once. A header this build does not know is never written over
-/// (mirrors `UsageContinuityCache.recordState`): decoding reports `.blocked` and the store
-/// stays read-only for the session.
+/// The bounded binary envelope of `usage-history.v1.bin` (§1, R10, fix round 1). Little-endian,
+/// fixed-width records, strings interned once. A header this build does not know, or a body
+/// that fails validation, is never written over (mirrors `UsageContinuityCache.recordState`):
+/// decoding reports `.blocked` and the store stays read-only until Forget History.
 ///
-/// Layout, version 1:
+/// Layout, version 1 (unreleased until package 1 ships, so fix round 1 amends it in place):
 /// ```
 /// magic "PMUH" · version u16 · reserved u16 · generation u64 · lastWakeAt i64 (min = none)
 /// strings u32 · { length u16 · utf8 }
 /// series u32 · { owner u32 · window u32 · deadline i64 (min = none) · duration i64 ·
-///   firstObserved i64 · start u8 · behavior u8 · precision u8 · flags u8 · base i64 ·
+///   firstObserved i64 · start u8 · behavior u8 · precision u8 · quantum u8 · flags u8 ·
+///   maxGap u32 · base i64 ·
 ///   tail u16 · { first u32 · span u32 · tenths u16 · polls u8 · flags u8 } ·
-///   bins u8 · { max u16 · polls u16 · flags u8 } ·
-///   previous u8 · [ deadline i64 · duration i64 · lastObservedAt i64 · lastTenths u16 ·
-///     start u8 · endedBy u8 · flags u8 · checkpoints u8 · { u16 } ] }
+///   bins u8 · { max u16 · min u16 · polls u16 · flags u8 } ·
+///   previous u8 · [ deadline i64 · duration i64 · firstObserved i64 · lastObserved i64 ·
+///     lastTenths u16 · maxGap u32 · start u8 · endedBy u8 · quantum u8 · flags u8 ·
+///     checkpoints u8 · { u16 } ] }
 /// ```
 public enum UsageHistoryCodec {
     public static let currentVersion: UInt16 = 1
     static let magic: [UInt8] = Array("PMUH".utf8)
     private static let noDate = Int64.min
 
+    static let headerBytes = 4 + 2 + 2 + 8 + 8 + 4 + 4
+    static let seriesHeaderBytes = 4 + 4 + 8 + 8 + 8 + 5 + 4 + 8
+    static let plateauBytes = 12
+    static let binBytes = 7
+    static let previousHeaderBytes = 8 + 8 + 8 + 8 + 2 + 4 + 4 + 1
+
     /// The most bytes one series can take: the fixed header, a full tail, full bins and a
     /// full previous-cycle summary. Strings are counted separately, once per file.
-    public static let maximumSeriesBytes = 4 + 4 + 8 + 8 + 8 + 4 + 8
-        + 2 + HistoryLimits.tailCapacity * 12
-        + 1 + HistoryLimits.binCount * 5
-        + 1 + 8 + 8 + 8 + 2 + 3 + 1 + HistoryLimits.checkpointCount * 2
+    public static let maximumSeriesBytes = seriesHeaderBytes
+        + 2 + HistoryLimits.tailCapacity * plateauBytes
+        + 1 + HistoryLimits.binCount * binBytes
+        + 1 + previousHeaderBytes + HistoryLimits.checkpointCount * 2
 
     public enum Decoded: Equatable, Sendable {
         case state(UsageHistoryState)
-        /// Unknown magic or version, or a body this build cannot read: never overwritten.
+        /// Unknown magic or version, or a body this build cannot read or trust: never overwritten.
         case blocked
+    }
+
+    /// The exact encoded size, strings included (M2's byte limit), without encoding.
+    static func encodedSize(of state: UsageHistoryState) -> Int {
+        var strings: Set<String> = []
+        var size = headerBytes
+        for series in state.series.values {
+            strings.insert(series.owner.raw)
+            strings.insert(series.windowID)
+            size += seriesHeaderBytes + 2 + min(series.tail.count, HistoryLimits.tailCapacity) * plateauBytes
+                + 1 + min(series.bins.count, HistoryLimits.binCount) * binBytes + 1
+            if let previous = series.previous {
+                size += previousHeaderBytes + min(previous.checkpoints.count, HistoryLimits.checkpointCount) * 2
+            }
+        }
+        return size + strings.reduce(0) { $0 + 2 + min($1.utf8.count, Int(UInt16.max)) }
     }
 
     // MARK: Encode
 
     public static func encode(_ state: UsageHistoryState) -> Data {
-        var writer = ByteWriter()
+        var writer = ByteWriter(capacity: encodedSize(of: state))
         writer.bytes(magic)
         writer.u16(currentVersion)
         writer.u16(0)
@@ -75,7 +99,9 @@ public enum UsageHistoryCodec {
             writer.u8(cycle.start.rawValue)
             writer.u8(cycle.behavior.rawValue)
             writer.u8(cycle.precision.rawValue)
+            writer.u8(cycle.quantumTenths)
             writer.u8((cycle.nonMonotone ? 1 : 0) | (cycle.sawExhaustion ? 2 : 0))
+            writer.u32(cycle.maxGapSeconds)
             let base = series.tail.first?.firstSeen ?? 0
             // Offsets are u32 seconds from the first plateau; a tail spans one cycle at most,
             // so this only drops plateaus a clock jump would have put out of range.
@@ -92,10 +118,11 @@ public enum UsageHistoryCodec {
                 writer.u8(plateau.livePolls)
                 writer.u8((plateau.afterGap ? 1 : 0) | (plateau.limited ? 2 : 0))
             }
-            let bins = series.bins.prefix(HistoryLimits.binCount)
+            let bins = series.bins.count == HistoryLimits.binCount ? series.bins : []
             writer.u8(UInt8(bins.count))
             for bin in bins {
                 writer.u16(bin.maxTenths)
+                writer.u16(bin.minTenths)
                 writer.u16(bin.livePolls)
                 writer.u8(bin.afterGap ? 1 : 0)
             }
@@ -103,11 +130,14 @@ public enum UsageHistoryCodec {
                 writer.u8(1)
                 writer.i64(previous.deadline ?? noDate)
                 writer.i64(previous.duration)
+                writer.i64(previous.firstObservedAt)
                 writer.i64(previous.lastObservedAt)
                 writer.u16(previous.lastTenths)
+                writer.u32(previous.maxGapSeconds)
                 writer.u8(previous.start.rawValue)
                 writer.u8(previous.endedBy.rawValue)
-                writer.u8((previous.sawExhaustion ? 1 : 0) | (previous.nonMonotone ? 2 : 0) | (previous.hadGap ? 4 : 0))
+                writer.u8(previous.quantumTenths)
+                writer.u8((previous.sawExhaustion ? 1 : 0) | (previous.nonMonotone ? 2 : 0))
                 let checkpoints = previous.checkpoints.prefix(HistoryLimits.checkpointCount)
                 writer.u8(UInt8(checkpoints.count))
                 for checkpoint in checkpoints { writer.u16(checkpoint) }
@@ -120,25 +150,36 @@ public enum UsageHistoryCodec {
 
     // MARK: Decode
 
+    /// M2: every count, enum, time and length is validated before use; any violation blocks.
+    /// M8: each fixed-width block is bounds-checked once, then read without per-field checks.
     public static func decode(_ data: Data) -> Decoded {
         data.withUnsafeBytes { buffer -> Decoded in
             var reader = ByteReader(buffer: buffer)
-            guard let magicBytes = reader.bytes(4), magicBytes == magic,
-                  let version = reader.u16(), version == currentVersion,
-                  reader.u16() != nil,
-                  let generation = reader.u64(),
-                  let wake = reader.i64(),
-                  let stringCount = reader.u32()
+            guard reader.has(headerBytes - 4),
+                  reader.uncheckedBytesEqual(magic),
+                  reader.u16() == currentVersion
             else { return .blocked }
+            _ = reader.u16()
+            let generation = reader.u64()
+            let wake = reader.i64()
+            guard wake == noDate || HistoryLimits.validTimes.contains(wake) else { return .blocked }
+            guard reader.has(4) else { return .blocked }
+            let stringCount = Int(reader.u32())
+            // Two strings per series at most, so a count beyond that is corruption.
+            guard stringCount <= 8 * HistoryLimits.maximumSeries else { return .blocked }
             var strings: [String] = []
-            strings.reserveCapacity(Int(min(stringCount, 4096)))
+            strings.reserveCapacity(stringCount)
             for _ in 0..<stringCount {
-                guard let length = reader.u16(), let string = reader.string(Int(length)) else { return .blocked }
-                strings.append(string)
+                guard reader.has(2) else { return .blocked }
+                let length = Int(reader.u16())
+                guard length <= HistoryLimits.maximumStringBytes, reader.has(length) else { return .blocked }
+                strings.append(reader.string(length))
             }
-            guard let seriesCount = reader.u32() else { return .blocked }
+            guard reader.has(4) else { return .blocked }
+            let seriesCount = Int(reader.u32())
+            guard seriesCount <= 4 * HistoryLimits.maximumSeries else { return .blocked }
             var series: [HistorySeriesKey: HistorySeries] = [:]
-            series.reserveCapacity(Int(min(seriesCount, UInt32(HistoryLimits.maximumSeries))))
+            series.reserveCapacity(seriesCount)
             for _ in 0..<seriesCount {
                 guard let decoded = decodeSeries(&reader, strings: strings) else { return .blocked }
                 series[decoded.key] = decoded
@@ -151,69 +192,85 @@ public enum UsageHistoryCodec {
     }
 
     private static func decodeSeries(_ reader: inout ByteReader, strings: [String]) -> HistorySeries? {
-        guard let ownerIndex = reader.u32(), let windowIndex = reader.u32(),
-              Int(ownerIndex) < strings.count, Int(windowIndex) < strings.count,
-              let deadline = reader.i64(), let duration = reader.i64(), let firstObserved = reader.i64(),
-              let startRaw = reader.u8(), let start = HistoryCycleStart(rawValue: startRaw),
-              let behaviorRaw = reader.u8(), let behavior = WindowBehavior(rawValue: behaviorRaw),
-              let precisionRaw = reader.u8(), let precision = ResetPrecision(rawValue: precisionRaw),
-              let cycleFlags = reader.u8(),
-              let base = reader.i64(),
-              let tailCount = reader.u16(), Int(tailCount) <= HistoryLimits.tailCapacity,
-              duration > 0
+        guard reader.has(seriesHeaderBytes + 2) else { return nil }
+        let ownerIndex = Int(reader.u32()), windowIndex = Int(reader.u32())
+        let deadline = reader.i64(), duration = reader.i64(), firstObserved = reader.i64()
+        let startRaw = reader.u8(), behaviorRaw = reader.u8(), precisionRaw = reader.u8()
+        let quantum = reader.u8(), cycleFlags = reader.u8()
+        let maxGap = reader.u32()
+        let base = reader.i64()
+        let tailCount = Int(reader.u16())
+        guard ownerIndex < strings.count, windowIndex < strings.count,
+              let start = HistoryCycleStart(rawValue: startRaw),
+              let behavior = WindowBehavior(rawValue: behaviorRaw),
+              let precision = ResetPrecision(rawValue: precisionRaw),
+              quantum > 0,
+              deadline == noDate || HistoryLimits.validTimes.contains(deadline),
+              HistoryLimits.validDurations.contains(duration),
+              HistoryLimits.validTimes.contains(firstObserved),
+              HistoryLimits.validTimes.contains(base),
+              tailCount <= HistoryLimits.tailCapacity,
+              reader.has(tailCount * plateauBytes + 1)
         else { return nil }
         var tail: [HistoryPlateau] = []
-        tail.reserveCapacity(Int(tailCount))
+        tail.reserveCapacity(tailCount)
+        var previousEnd = Int64.min
         for _ in 0..<tailCount {
-            guard let first = reader.u32(), let span = reader.u32(), let tenths = reader.u16(),
-                  let polls = reader.u8(), let flags = reader.u8()
-            else { return nil }
-            let firstSeen = base + Int64(first)
-            tail.append(HistoryPlateau(
-                firstSeen: firstSeen, lastSeen: firstSeen + Int64(span), tenths: tenths, livePolls: polls,
-                afterGap: flags & 1 != 0, limited: flags & 2 != 0
-            ))
+            let firstSeen = base + Int64(reader.u32())
+            let lastSeen = firstSeen + Int64(reader.u32())
+            let tenths = reader.u16(), polls = reader.u8(), flags = reader.u8()
+            guard HistoryLimits.validTimes.contains(lastSeen), tenths <= 1_000, firstSeen >= previousEnd else { return nil }
+            previousEnd = lastSeen
+            tail.append(HistoryPlateau(firstSeen: firstSeen, lastSeen: lastSeen, tenths: tenths, livePolls: polls,
+                                       afterGap: flags & 1 != 0, limited: flags & 2 != 0))
         }
-        guard let binCount = reader.u8(), binCount == 0 || Int(binCount) == HistoryLimits.binCount else { return nil }
+        let binCount = Int(reader.u8())
+        guard binCount == 0 || binCount == HistoryLimits.binCount, reader.has(binCount * binBytes + 1) else { return nil }
         var bins: [HistoryBin] = []
-        bins.reserveCapacity(Int(binCount))
+        bins.reserveCapacity(binCount)
         for _ in 0..<binCount {
-            guard let maxTenths = reader.u16(), let polls = reader.u16(), let flags = reader.u8() else { return nil }
-            bins.append(HistoryBin(maxTenths: maxTenths, livePolls: polls, afterGap: flags & 1 != 0))
+            bins.append(HistoryBin(maxTenths: reader.u16(), minTenths: reader.u16(), livePolls: reader.u16(),
+                                   afterGap: reader.u8() & 1 != 0))
         }
-        guard let hasPrevious = reader.u8() else { return nil }
+        let hasPrevious = reader.u8()
         var previous: HistoryCycleSummary?
         if hasPrevious == 1 {
-            guard let previousDeadline = reader.i64(), let previousDuration = reader.i64(),
-                  let lastObservedAt = reader.i64(), let lastTenths = reader.u16(),
-                  let previousStartRaw = reader.u8(), let previousStart = HistoryCycleStart(rawValue: previousStartRaw),
-                  let endedByRaw = reader.u8(), let endedBy = HistoryCycleStart(rawValue: endedByRaw),
-                  let flags = reader.u8(),
-                  let checkpointCount = reader.u8(), Int(checkpointCount) <= HistoryLimits.checkpointCount
+            guard reader.has(previousHeaderBytes) else { return nil }
+            let previousDeadline = reader.i64(), previousDuration = reader.i64()
+            let firstObservedAt = reader.i64(), lastObservedAt = reader.i64()
+            let lastTenths = reader.u16(), previousGap = reader.u32()
+            let previousStartRaw = reader.u8(), endedByRaw = reader.u8(), previousQuantum = reader.u8(), flags = reader.u8()
+            let checkpointCount = Int(reader.u8())
+            guard let previousStart = HistoryCycleStart(rawValue: previousStartRaw),
+                  let endedBy = HistoryCycleStart(rawValue: endedByRaw),
+                  previousQuantum > 0,
+                  previousDeadline == noDate || HistoryLimits.validTimes.contains(previousDeadline),
+                  HistoryLimits.validDurations.contains(previousDuration),
+                  HistoryLimits.validTimes.contains(firstObservedAt),
+                  HistoryLimits.validTimes.contains(lastObservedAt),
+                  checkpointCount <= HistoryLimits.checkpointCount,
+                  reader.has(checkpointCount * 2)
             else { return nil }
             var checkpoints: [UInt16] = []
-            checkpoints.reserveCapacity(Int(checkpointCount))
-            for _ in 0..<checkpointCount {
-                guard let checkpoint = reader.u16() else { return nil }
-                checkpoints.append(checkpoint)
-            }
+            checkpoints.reserveCapacity(checkpointCount)
+            for _ in 0..<checkpointCount { checkpoints.append(reader.u16()) }
             previous = HistoryCycleSummary(
                 deadline: previousDeadline == noDate ? nil : previousDeadline,
                 duration: previousDuration, start: previousStart, endedBy: endedBy,
-                lastObservedAt: lastObservedAt, lastTenths: lastTenths,
-                sawExhaustion: flags & 1 != 0, nonMonotone: flags & 2 != 0, hadGap: flags & 4 != 0,
-                checkpoints: checkpoints
+                firstObservedAt: firstObservedAt, lastObservedAt: lastObservedAt, lastTenths: lastTenths,
+                quantumTenths: previousQuantum, sawExhaustion: flags & 1 != 0, nonMonotone: flags & 2 != 0,
+                maxGapSeconds: previousGap, checkpoints: checkpoints
             )
         } else if hasPrevious != 0 {
             return nil
         }
         return HistorySeries(
-            owner: HistoryOwner(raw: strings[Int(ownerIndex)]),
-            windowID: strings[Int(windowIndex)],
+            owner: HistoryOwner(raw: strings[ownerIndex]),
+            windowID: strings[windowIndex],
             cycle: HistoryCycle(
                 deadline: deadline == noDate ? nil : deadline, duration: duration, firstObserved: firstObserved,
-                start: start, behavior: behavior, precision: precision,
-                nonMonotone: cycleFlags & 1 != 0, sawExhaustion: cycleFlags & 2 != 0
+                start: start, behavior: behavior, precision: precision, quantumTenths: quantum,
+                nonMonotone: cycleFlags & 1 != 0, sawExhaustion: cycleFlags & 2 != 0, maxGapSeconds: maxGap
             ),
             tail: tail,
             bins: bins,
@@ -225,7 +282,7 @@ public enum UsageHistoryCodec {
 private struct ByteWriter {
     var data = Data()
 
-    init() { data.reserveCapacity(64 * 1024) }
+    init(capacity: Int) { data.reserveCapacity(capacity) }
 
     mutating func bytes(_ bytes: [UInt8]) { data.append(contentsOf: bytes) }
     mutating func u8(_ value: UInt8) { data.append(value) }
@@ -239,34 +296,35 @@ private struct ByteWriter {
     }
 }
 
+/// Callers check `has(_:)` for a whole fixed-width block, then read it without per-field
+/// checks (M8: the worst case decodes inside 50 ms even in a debug build).
 private struct ByteReader {
     let buffer: UnsafeRawBufferPointer
     var offset = 0
 
     var isAtEnd: Bool { offset == buffer.count }
 
-    mutating func bytes(_ count: Int) -> [UInt8]? {
-        guard count >= 0, buffer.count - offset >= count else { return nil }
-        defer { offset += count }
-        return Array(buffer[offset..<(offset + count)])
+    func has(_ count: Int) -> Bool { count >= 0 && buffer.count - offset >= count }
+
+    mutating func uncheckedBytesEqual(_ expected: [UInt8]) -> Bool {
+        defer { offset += expected.count }
+        return expected.indices.allSatisfy { buffer[offset + $0] == expected[$0] }
     }
 
-    mutating func string(_ count: Int) -> String? {
-        guard count >= 0, buffer.count - offset >= count else { return nil }
+    mutating func string(_ count: Int) -> String {
         defer { offset += count }
         return String(decoding: UnsafeRawBufferPointer(rebasing: buffer[offset..<(offset + count)]), as: UTF8.self)
     }
 
-    mutating func u8() -> UInt8? { load() }
-    mutating func u16() -> UInt16? { load().map(UInt16.init(littleEndian:)) }
-    mutating func u32() -> UInt32? { load().map(UInt32.init(littleEndian:)) }
-    mutating func u64() -> UInt64? { load().map(UInt64.init(littleEndian:)) }
-    mutating func i64() -> Int64? { load().map(Int64.init(littleEndian:)) }
+    mutating func u8() -> UInt8 { load() }
+    mutating func u16() -> UInt16 { UInt16(littleEndian: load()) }
+    mutating func u32() -> UInt32 { UInt32(littleEndian: load()) }
+    mutating func u64() -> UInt64 { UInt64(littleEndian: load()) }
+    mutating func i64() -> Int64 { Int64(littleEndian: load()) }
 
-    private mutating func load<T: FixedWidthInteger>() -> T? {
-        let size = MemoryLayout<T>.size
-        guard buffer.count - offset >= size else { return nil }
-        defer { offset += size }
+    @inline(__always)
+    private mutating func load<T: FixedWidthInteger>() -> T {
+        defer { offset += MemoryLayout<T>.size }
         return buffer.loadUnaligned(fromByteOffset: offset, as: T.self)
     }
 }
