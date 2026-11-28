@@ -1,0 +1,141 @@
+import Foundation
+import Testing
+@testable import PacemarkCore
+
+/// P3/P4 R13.1: the replay scenarios double as tests of the recorder, the ownership path and
+/// the tier machine together, through a real `UsageStore` merge.
+@MainActor
+struct PaceReplayTests {
+    func decisions(_ timeline: PaceReplayTimeline, series: String? = nil) -> [PaceCoachDecision] {
+        timeline.decisions.filter { series == nil || $0.series == series }.map(\.decision)
+    }
+
+    func gates(_ timeline: PaceReplayTimeline) -> [PaceCoachMoment] {
+        decisions(timeline).compactMap { if case .gateOpened(let moment, _) = $0 { moment } else { nil } }
+    }
+
+    func confirmations(_ timeline: PaceReplayTimeline) -> [PaceCoachTier] {
+        decisions(timeline).compactMap { if case .confirmed(_, let to) = $0 { to } else { nil } }
+    }
+
+    @Test func everyScenarioRunsAndIsDeterministic() async {
+        for scenario in PaceReplayScenario.allCases {
+            let first = await PaceReplay.run(scenario)
+            let second = await PaceReplay.run(scenario)
+            #expect(first.text == second.text, "\(scenario.rawValue)")
+            #expect(first.lines.first == "pace replay: \(scenario.rawValue)")
+            #expect(!first.decisions.isEmpty, "\(scenario.rawValue)")
+        }
+    }
+
+    @Test func fastThenRecoverWeek() async {
+        let timeline = await PaceReplay.run(.fastThenRecoverWeek)
+        #expect(confirmations(timeline) == [.yellow(.fast), .red(.fast), .yellow(.fast), .green])
+        #expect(gates(timeline) == [.usingVeryFast])
+    }
+
+    @Test func boundaryHover() async {
+        let timeline = await PaceReplay.run(.boundaryHover)
+        let all = decisions(timeline)
+        #expect(all.contains(.candidateDropped(.yellow(.fast), reason: .superseded)))
+        #expect(all.filter { if case .heldByHysteresis = $0 { true } else { false } }.count == 4)
+        #expect(all.contains(.rebaselined(.yellow(.fast))))
+        #expect(confirmations(timeline) == [.yellow(.fast), .green, .yellow(.fast), .green, .green, .yellow(.fast)])
+    }
+
+    @Test func idleAccount() async {
+        let timeline = await PaceReplay.run(.idleAccount)
+        #expect(confirmations(timeline) == [.yellow(.slow), .red(.slow)])
+        #expect(gates(timeline).isEmpty)
+        #expect(decisions(timeline).contains(.cycleEnded(start: .unknown, lastTier: .red(.slow))))
+    }
+
+    @Test func gapOverSleep() async {
+        let timeline = await PaceReplay.run(.gapOverSleep)
+        #expect(decisions(timeline).contains(.candidateDropped(.yellow(.fast), reason: .continuity)))
+        #expect(timeline.lines.contains { $0.hasSuffix("-- failed poll: 0 observations recorded") })
+        #expect(confirmations(timeline) == [.yellow(.fast)])
+        // Plateaus split at both gaps, each with its own poll count.
+        #expect(timeline.lines.contains { $0.contains("polls per sub-span [2,1,2g,2,2,1,1g]") })
+    }
+
+    @Test func fiveHourWindow() async {
+        let timeline = await PaceReplay.run(.fiveHourWindow)
+        #expect(gates(timeline) == [.usingVeryFast])
+        #expect(decisions(timeline).contains(.exhaustionObserved))
+        #expect(decisions(timeline).contains(.cycleEnded(start: .refill, lastTier: .green)))
+        #expect(timeline.lines.contains { $0.contains("previous cycle adjacent") })
+    }
+
+    @Test func openCodeRolling() async {
+        let timeline = await PaceReplay.run(.openCodeRolling)
+        let rolling = decisions(timeline, series: "key:opencode/primary fiveHour")
+        #expect(!rolling.isEmpty)
+        #expect(rolling.allSatisfy { $0 == .ineligible })
+        #expect(Set(timeline.decisions.map(\.series)) == [
+            "key:opencode/primary fiveHour", "key:opencode/primary weekly", "key:opencode/primary billing:Monthly",
+        ])
+        let summary = timeline.lines.first { $0.contains("key:opencode/primary fiveHour ·") }
+        #expect(summary?.contains("rolling") == true)
+        #expect(summary?.contains("non-monotone") == false)
+    }
+
+    @Test func accountSwitch() async {
+        let timeline = await PaceReplay.run(.accountSwitch)
+        #expect(Set(timeline.decisions.map(\.series)) == ["key:codex/primary weekly", "owner#1 weekly"])
+        // A's tier state resumes: it baselines once, B baselines once.
+        #expect(decisions(timeline).filter { if case .baselined = $0 { true } else { false } }.count == 2)
+        #expect(timeline.lines.contains { $0.contains("now writes as owner#1") })
+        #expect(timeline.lines.contains { $0.contains("now writes as key:codex/primary") })
+        #expect(timeline.lines.contains { $0.hasPrefix("  key:codex/primary weekly · 5 plateaus") })
+    }
+
+    @Test func correctionVsRefill() async {
+        let timeline = await PaceReplay.run(.correctionVsRefill)
+        let ends = decisions(timeline).compactMap { if case .cycleEnded(let start, _) = $0 { start } else { nil } }
+        #expect(ends == [.unknown, .refill, .unknown])
+    }
+
+    @Test func replayOutputCarriesNoIdentityOrEmail() async {
+        for scenario in PaceReplayScenario.allCases {
+            let text = await PaceReplay.run(scenario).text
+            #expect(!text.contains("@"))
+            #expect(!text.contains("replay-"))
+            #expect(!text.contains(" t:") && !text.contains("owner t:"))
+            #expect(text.range(of: #"t:[0-9a-f]{8}-"#, options: .regularExpression) == nil)
+        }
+    }
+}
+
+/// R12: a distinctive history value never reaches DemoCapture, feedback diagnostics or the
+/// replay output.
+@MainActor
+struct UsageHistoryPrivacyTests {
+    @Test func aDistinctiveHistoryValueStaysInHistory() async throws {
+        let rig = DefaultLoginRig()
+        // 61.7% only ever lives in history: the current reading is 70%.
+        await rig.read(rig.reading("private", weeklyUsed: 61.7))
+        rig.advance(300)
+        await rig.read(rig.reading("private", weeklyUsed: 70))
+        #expect(rig.series()?.tail.map(\.tenths) == [617, 700])
+
+        let capture = DemoCapture(store: rig.store, preferences: Preferences(defaults: rig.defaults), at: rig.clock.now(),
+                                  hasT3Claude: false, hasT3Antigravity: false)
+        let encoded = try #require(String(data: JSONEncoder().encode(capture), encoding: .utf8))
+        #expect(encoded.contains("0.7"))
+        for needle in ["61.7", "0.617", "617"] { #expect(!encoded.contains(needle), "\(needle)") }
+
+        let diagnostics = FeedbackDiagnosticsCollector.diagnostics(
+            store: rig.store, platform: .init(appVersion: "1.0", operatingSystem: "macOS 15.0", architecture: "arm64"),
+            cliVersions: []
+        )
+        let lines = diagnostics.lines.joined(separator: "\n")
+        for needle in ["61.7", "617", "70"] { #expect(!lines.contains(needle), "\(needle)") }
+
+        for scenario in PaceReplayScenario.allCases {
+            let text = await PaceReplay.run(scenario).text
+            #expect(!text.contains("61.7%"), "\(scenario.rawValue)")
+            #expect(!text.contains("private"), "\(scenario.rawValue)")
+        }
+    }
+}
