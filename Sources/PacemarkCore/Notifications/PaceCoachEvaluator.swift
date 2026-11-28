@@ -130,7 +130,7 @@ public struct PaceCoachReading: Sendable, Equatable {
     /// The meter's pace for this reading, under the shared eligibility (M4): scheduled, with
     /// a deadline still ahead.
     func pace(_ tolerance: PaceTolerance) -> MenuBarPace? {
-        guard behavior == .scheduled, let deadline, deadline > observedAt else { return nil }
+        guard PaceEligibility.allowsTier(behavior), let deadline, deadline > observedAt else { return nil }
         return MenuBarPace(remainingTenths: remainingTenths, duration: duration, reset: deadline, now: observedAt,
                            paceTolerance: tolerance)
     }
@@ -245,16 +245,17 @@ public enum PaceTierMachine {
             current.candidate = nil
             state = current
         }
+        // M13/P1 (fix round 2): a new cycle the recorder confirmed ends the old state before
+        // eligibility is checked, so an ineligible first reading of the cycle (Antigravity's
+        // Available pool, no deadline) still closes it and the next prompt baselines afresh.
+        if let current = state, let start = reading.newCycle {
+            decisions.append(.cycleEnded(start: start, lastTier: current.confirmed))
+            state = nil
+        }
         guard let pace = reading.pace(tolerance), let deviation = pace.deviationTenths, let elapsed = reading.elapsed else {
             return decisions + [.ineligible]
         }
 
-        if var current = state, let start = reading.newCycle {
-            decisions.append(.cycleEnded(start: start, lastTier: current.confirmed))
-            current.candidate = nil
-            current.stint = nil
-            state = nil
-        }
         guard var current = state else {
             let tier = effectiveTier(deviationTenths: deviation, tolerance: tolerance, confirmed: nil)
             state = PaceTierState(
@@ -323,7 +324,10 @@ public enum PaceTierMachine {
         }
 
         if var stint = current.stint {
-            stint.peakDeviationTenths = max(stint.peakDeviationTenths, abs(deviation))
+            // M14 (fix round 2): the peak counts only deviations on the stint's own side.
+            if (deviation < 0) == (stint.direction == .fast) {
+                stint.peakDeviationTenths = max(stint.peakDeviationTenths, abs(deviation))
+            }
             stint.reachedRed = stint.reachedRed || current.confirmed.rank == 2
             // R4: gates are re-evaluated on every live reading of the stint.
             for moment in openGates(confirmed: current.confirmed, elapsed: elapsed, usedPercent: reading.usedPercent)

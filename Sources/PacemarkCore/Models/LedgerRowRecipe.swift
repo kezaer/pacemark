@@ -12,7 +12,8 @@ public struct PaceProjection: Sendable, Equatable {
             return
         }
         guard let deadline = window.resetSchedule.deadline, deadline > now,
-              let duration = MenuBarPace.duration(for: window.kind), let expected = pace.expectedRemaining,
+              // L1 (fix round 2): a source-declared length (a non-standard Codex window) projects.
+              let duration = MenuBarPace.duration(for: window), let expected = pace.expectedRemaining,
               expected <= 0.9, pace.remaining < 1 else { return nil }
         let estimate = duration * (1 - expected) * pace.remaining / (1 - pace.remaining)
         guard estimate < deadline.timeIntervalSince(now) else { return nil }
