@@ -21,8 +21,8 @@ struct MenuBarGlyphTests {
         let meter = MenuBarMeter(summary: summary, fill: nil, isLiveReading: true, pace: pace, countdown: "3d")
         #expect(meter.expectedFill == (mode == .used ? 0.25 : 0.75))
         #expect(meter.accessibilityReading == (mode == .used
-            ? "Codex Weekly, 15 percent used, using slowly, resets in 3 days"
-            : "Codex Weekly, 85 percent left, using slowly, resets in 3 days"))
+            ? "Codex Weekly, 15 percent used, on pace, resets in 3 days"
+            : "Codex Weekly, 85 percent left, on pace, resets in 3 days"))
 
         let unknown = MenuBarMeter(summary: summary, fill: nil, isLiveReading: true)
         #expect(unknown.expectedFill == nil)

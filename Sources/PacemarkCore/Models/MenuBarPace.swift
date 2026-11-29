@@ -54,14 +54,20 @@ public struct MenuBarPace: Sendable, Equatable {
     /// Unknown reset evidence leaves the tier unset so the meter can use its normal severity.
     public let tier: Tier?
 
-    public init?(usedFraction: Double, duration: TimeInterval?, reset: Date?, now: Date) {
+    public init?(
+        usedFraction: Double, duration: TimeInterval?, reset: Date?, now: Date, paceTolerance: PaceTolerance = .default
+    ) {
         guard usedFraction.isFinite else { return nil }
         let used = min(1, max(0, usedFraction))
         guard let displayed = UsageDisplayValue(usedFraction: used) else { return nil }
-        self.init(usedFraction: used, displayed: displayed, duration: duration, reset: reset, now: now)
+        self.init(usedFraction: used, displayed: displayed, duration: duration, reset: reset, now: now,
+                  paceTolerance: paceTolerance)
     }
 
-    private init(usedFraction: Double, displayed: UsageDisplayValue, duration: TimeInterval?, reset: Date?, now: Date) {
+    private init(
+        usedFraction: Double, displayed: UsageDisplayValue, duration: TimeInterval?, reset: Date?, now: Date,
+        paceTolerance: PaceTolerance
+    ) {
         remaining = 1 - usedFraction
         let expected: UsageDisplayValue?
         if let duration, duration.isFinite, duration > 0,
@@ -90,16 +96,17 @@ public struct MenuBarPace: Sendable, Equatable {
         deviationTenths = delta
         let direction: Direction = delta < 0 ? .fast : .slow
         switch abs(delta) {
-        case ...50: tier = .onPace
-        case ...150: tier = .offPace(direction)
+        case ...(paceTolerance.greenLimit * 10): tier = .onPace
+        case ...(paceTolerance.yellowLimit * 10): tier = .offPace(direction)
         default: tier = .farOffPace(direction)
         }
     }
 
-    public init?(window: UsageWindow, now: Date) {
+    public init?(window: UsageWindow, now: Date, paceTolerance: PaceTolerance = .default) {
         guard let displayed = UsageDisplayValue(window: window) else { return nil }
         self.init(usedFraction: min(1, max(0, window.utilization / 100)), displayed: displayed,
-                  duration: Self.duration(for: window.kind), reset: window.resetSchedule.deadline, now: now)
+                  duration: Self.duration(for: window.kind), reset: window.resetSchedule.deadline, now: now,
+                  paceTolerance: paceTolerance)
     }
 
     public static func duration(for kind: WindowKind) -> TimeInterval? {

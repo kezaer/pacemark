@@ -81,13 +81,64 @@ struct MenuBarPaneSizingTests {
 
     @Test(arguments: [448.0, 488.0, 536.0], [ColorScheme.light, .dark])
     func centeredPaceColumnsAndSeparateReadingStatesFitTheLegendCard(width: Double, scheme: ColorScheme) {
-        let legend = MenuBarMeterLegend(tuning: .defaults, date: Date())
+        let legend = MenuBarMeterLegend(tuning: .defaults, date: Date(), tolerance: .default)
             .environment(\.colorScheme, scheme)
         let host = NSHostingController(rootView: legend)
         let size = host.sizeThatFits(in: CGSize(width: width, height: SettingsView.minimumWindowHeight))
         #expect(size.width <= width)
         #expect(size.height > SettingsView.minimumWindowHeight / 2)
         #expect(size.height < SettingsView.minimumWindowHeight - 2 * PDS.Space.xl)
+    }
+
+    @Test(arguments: [
+        PaceTolerance(greenLimit: 1, yellowLimit: 2), PaceTolerance(greenLimit: 3, yellowLimit: 8),
+        PaceTolerance.default, PaceTolerance(greenLimit: 30, yellowLimit: 31),
+        PaceTolerance(greenLimit: 30, yellowLimit: 50),
+    ])
+    func generalPaneFitsAtMinimumSettingsSize(tolerance: PaceTolerance) {
+        let defaults = DemoMemoryDefaults()
+        let preferences = Preferences(defaults: defaults)
+        preferences.paceTolerance = tolerance
+        let store = UsageStore(providers: [], preferences: preferences)
+        let controller = NSHostingController(rootView: GeneralSettingsPane(
+            intervalMinutes: .constant(15), launchAtLogin: .constant(false),
+            softwareUpdates: DisabledSoftwareUpdateController(), store: store,
+            onIntervalChange: { _ in }, onLaunchAtLoginChange: { _ in }
+        ).defaultAppStorage(defaults))
+        // Reserve the sidebar and its divider in the minimum window proposal.
+        let proposal = CGSize(width: SettingsView.minimumWindowWidth - 216 - PDS.Metrics.dividerSlot,
+                              height: SettingsView.minimumWindowHeight)
+        let size = controller.sizeThatFits(in: proposal)
+        #expect(size.width == proposal.width)
+        #expect(size.height == proposal.height)
+        #expect(controller.sizeThatFits(in: .zero).height < proposal.height / 2)
+        let tile = NSHostingController(rootView: PaceToleranceSettingsTile(tolerance: .constant(tolerance)))
+        let content = tile.sizeThatFits(in: CGSize(width: proposal.width - 2 * PDS.Space.xl, height: proposal.height))
+        #expect(content.width <= proposal.width - 2 * PDS.Space.xl)
+        #expect(content.height < proposal.height / 2)
+
+        let barWidth = content.width - 2 * PDS.Space.m
+        let diagram = PaceToleranceDiagram(tolerance: tolerance)
+        let diagramProposal = CGSize(width: barWidth, height: proposal.height)
+        let sizeAtTolerance = NSHostingController(rootView: diagram).sizeThatFits(in: diagramProposal)
+        let sizeAtDefault = NSHostingController(rootView: PaceToleranceDiagram(tolerance: .default))
+            .sizeThatFits(in: diagramProposal)
+        #expect(sizeAtTolerance == sizeAtDefault)
+
+        for isAbove in [true, false] {
+            let edges = diagram.edges.filter { $0.isAbove == isAbove }
+            let limit = isAbove ? tolerance.greenLimit : tolerance.yellowLimit
+            #expect(edges.map(\.percent) == [50 - limit, 50 + limit])
+            let labelRanges = edges.map { edge in
+                let label = Text("\(edge.percent)%").font(PDS.Typography.numberSmall)
+                let width = NSHostingView(rootView: label).fittingSize.width
+                let center = edge.labelCenter(width: barWidth, textWidth: width)
+                return (center - width / 2)...(center + width / 2)
+            }
+            #expect(labelRanges[0].lowerBound >= 0)
+            #expect(labelRanges[1].upperBound <= barWidth)
+            #expect(labelRanges[0].upperBound + PDS.Space.xs <= labelRanges[1].lowerBound)
+        }
     }
 
     @Test func miniatureTableRingKeepsThePreviewStrokeProportion() {

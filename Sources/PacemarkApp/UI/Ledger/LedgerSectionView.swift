@@ -12,6 +12,7 @@ struct LedgerSectionView: View {
     let capability: CapabilityRecoveryPresentation?
     let percentageMode: UsagePercentageMode
     let now: Date
+    let paceTolerance: PaceTolerance
     var usesEmailAsName = false
     var capabilityMessage: String?
     var actions: LedgerAccountActions?
@@ -31,7 +32,7 @@ struct LedgerSectionView: View {
         let rows = fragment.map { entries[$0] } ?? entries[...]
         let recipes = rows.map { entry in
             readings[entry.account.key] ?? Self.recipe(
-                for: entry, percentageMode: percentageMode, now: now
+                for: entry, percentageMode: percentageMode, now: now, paceTolerance: paceTolerance
             )
         }
         let accounts = zip(rows, recipes)
@@ -134,11 +135,12 @@ struct LedgerSectionView: View {
     }
 
     nonisolated static func recipe(
-        for entry: ProviderAccountEntry, percentageMode: UsagePercentageMode, now: Date,
+        for entry: ProviderAccountEntry, percentageMode: UsagePercentageMode, now: Date, paceTolerance: PaceTolerance,
         windowChoice: MenuBarWindowChoice = .weekly
     ) -> LedgerRowRecipe {
         LedgerRowRecipe(
-            snapshot: entry.snapshot, percentageMode: percentageMode, now: now, windowChoice: windowChoice,
+            snapshot: entry.snapshot, percentageMode: percentageMode, now: now, paceTolerance: paceTolerance,
+            windowChoice: windowChoice,
             isRemembered: entry.isRemembered, lastReadAt: entry.lastReadAt
         )
     }

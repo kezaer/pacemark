@@ -137,7 +137,9 @@ struct DemoFixtureTests {
         #expect(meters.map(\.summary.providerID) == [.claude, .claude, .codex, .codex, .antigravity, .antigravity])
         #expect(meters.map(\.badge) == ["PRO", "WORK", "200", "200", "G1", "G2"])
         #expect(meters.map(\.summary.text) == ["100%", "20%", "75%", "30%", "100%", "40%"])
-        #expect(meters.map { $0.pace?.tier } == [.farOffPace(.slow), .farOffPace(.fast), .farOffPace(.slow), .offPace(.fast), .farOffPace(.slow), .offPace(.fast)])
+        #expect(meters.map { $0.pace?.tier } == [
+            .farOffPace(.slow), .farOffPace(.fast), .farOffPace(.slow), .onPace, .farOffPace(.slow), .onPace,
+        ])
         #expect(meters.allSatisfy { $0.pace?.expectedRemaining != nil })
     }
 
@@ -157,7 +159,7 @@ struct DemoFixtureTests {
             .onPace, .offPace(.fast), .offPace(.slow), .farOffPace(.fast), .farOffPace(.slow),
         ])
         #expect(meters.map { $0.pace?.expectedRemaining } == Array(repeating: 0.5, count: 5))
-        #expect(meters.map(\.summary.text) == ["50%", "41%", "59%", "22%", "80%"])
+        #expect(meters.map(\.summary.text) == ["50%", "35%", "65%", "20%", "80%"])
         #expect(meters.map(\.badge) == ["ON", "F1", "S1", "F2", "S2"])
         let windows = fixture.accounts.flatMap { store.snapshot(for: $0.key).windows }
         let expectedKinds: Set<WindowKind> = [
@@ -165,6 +167,13 @@ struct DemoFixtureTests {
         ]
         #expect(Set(windows.map(\.kind)) == expectedKinds)
         #expect(windows.allSatisfy { MenuBarPace(window: $0, now: DemoFixture.paceStatesDate)?.expectedRemaining == 0.5 })
+
+        let custom = PaceTolerance(greenLimit: 3, yellowLimit: 8)
+        store.setPaceTolerance(custom)
+        #expect(preferences.paceTolerance == custom)
+        #expect(store.menuBarMeters.map { $0.pace?.tier } == [
+            .onPace, .farOffPace(.fast), .farOffPace(.slow), .farOffPace(.fast), .farOffPace(.slow),
+        ])
     }
 
     @MainActor @Test func menuBarAccountLabelsFollowExplicitBadges() async {

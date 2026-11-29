@@ -10,24 +10,25 @@ struct SettingsPreviewFixtures {
         self.now = now
         entries = [
             Self.entry(.claude, name: "Personal", plan: "Max", weeklyUsed: 50, sessionUsed: 50, offset: 3600, now: now),
-            Self.entry(.claude, name: "Work", plan: "Pro", weeklyUsed: 60, sessionUsed: 75, offset: 0, now: now),
-            Self.entry(.codex, name: "Pro 200", plan: "Pro", weeklyUsed: 40, sessionUsed: 50, offset: 7200, now: now),
-            Self.entry(.codex, name: "100", plan: "Pro Lite", weeklyUsed: 75, sessionUsed: 50, offset: 10800, now: now),
+            Self.entry(.claude, name: "Work", plan: "Pro", weeklyUsed: 65, sessionUsed: 80, offset: 0, now: now),
+            Self.entry(.codex, name: "Pro 200", plan: "Pro", weeklyUsed: 35, sessionUsed: 50, offset: 7200, now: now),
+            Self.entry(.codex, name: "100", plan: "Pro Lite", weeklyUsed: 80, sessionUsed: 20, offset: 10800, now: now),
         ]
     }
 
-    var candidates: [PopoverSummaryRecipe.Candidate] {
+    func candidates(paceTolerance: PaceTolerance) -> [PopoverSummaryRecipe.Candidate] {
         entries.flatMap { entry in
             PopoverSummaryRecipe.Candidate.readings(
                 key: entry.account.key, title: entry.account.label,
-                row: LedgerSectionView.recipe(for: entry, percentageMode: .remaining, now: now)
+                row: LedgerSectionView.recipe(for: entry, percentageMode: .remaining, now: now, paceTolerance: paceTolerance)
             )
         }
     }
 
-    func summary(slots: [PopoverSummarySlot]) -> PopoverSummaryRecipe {
-        PopoverSummaryRecipe(slots: slots, candidates: candidates,
-                                    spend: [DemoFixture.anthropicSpend, DemoFixture.openAISpend], now: now)
+    func summary(slots: [PopoverSummarySlot], paceTolerance: PaceTolerance) -> PopoverSummaryRecipe {
+        PopoverSummaryRecipe(slots: slots, candidates: candidates(paceTolerance: paceTolerance),
+                             spend: [DemoFixture.anthropicSpend, DemoFixture.openAISpend], now: now,
+                             paceTolerance: paceTolerance)
     }
 
     private static func entry(

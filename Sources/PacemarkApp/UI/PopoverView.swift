@@ -68,13 +68,14 @@ struct PopoverView: View {
 
     var body: some View {
         let _ = BenchCounters.hit("PopoverView")
+        let paceTolerance = store.paceTolerance
         // SQ1: a window shorter than the popover clips the card list, never the header.
         PopoverTopPinnedLayout(reportIdealHeight: idealHeightReport,
                                maximumContentHeight: isLedger ? ledgerScreenContentHeight : nil) {
             if isLedger || CommandLine.arguments.contains("--qa-display") {
-                ScrollViewReader { proxy in timeline(scrollProxy: proxy) }
+                ScrollViewReader { proxy in timeline(scrollProxy: proxy, paceTolerance: paceTolerance) }
             } else {
-                timeline(scrollProxy: nil)
+                timeline(scrollProxy: nil, paceTolerance: paceTolerance)
             }
         }
     }
@@ -116,7 +117,7 @@ struct PopoverView: View {
     private var shellMargin: CGFloat { isLedger ? LedgerMetrics.margin : tuning.values.shellMargin }
     private var shellCorner: CGFloat { isLedger ? LedgerMetrics.corner : tuning.values.shellCornerRadius }
 
-    private func timeline(scrollProxy: ScrollViewProxy?) -> some View {
+    private func timeline(scrollProxy: ScrollViewProxy?, paceTolerance: PaceTolerance) -> some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let now = pinnedDate ?? context.date
             let _ = BenchCounters.hit("PopoverView.timeline")
@@ -148,7 +149,7 @@ struct PopoverView: View {
                     return entries.map { entry in
                         (entry.account.key, LedgerSectionView.recipe(
                             for: entry, percentageMode: store.usagePercentageMode, now: now,
-                            windowChoice: choice
+                            paceTolerance: paceTolerance, windowChoice: choice
                         ))
                     }
                 }
@@ -432,7 +433,7 @@ struct PopoverView: View {
         return LedgerSectionView(
             provider: provider, name: store.displayNames[provider] ?? provider.displayName,
             entries: entries, fragment: fragment.accountRange, capability: fragment.isFirstFragment ? capability : nil,
-            percentageMode: store.usagePercentageMode, now: now,
+            percentageMode: store.usagePercentageMode, now: now, paceTolerance: store.paceTolerance,
             usesEmailAsName: store.useEmailAsAccountName,
             capabilityMessage: capabilityMessage,
             actions: LedgerAccountActions(
@@ -477,7 +478,7 @@ struct PopoverView: View {
         let status = PopoverHeaderStatusResolver.setup(.init(setupText: setupText, now: now))
         let wantsReading = slots.contains(.tightest) || slots.contains(.nextReset)
         let summary = PopoverSummaryRecipe(slots: slots, candidates: wantsReading ? store.summaryCandidates(at: now) : [],
-                                           spend: spend, now: now)
+                                           spend: spend, now: now, paceTolerance: store.paceTolerance)
         return VStack(spacing: .zero) {
             LedgerHeader(
                 status: status, live: accounts.count {

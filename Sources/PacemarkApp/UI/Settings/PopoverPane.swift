@@ -47,7 +47,7 @@ struct PopoverSettingsPane: View {
                 LedgerSectionView(provider: provider, name: provider.displayName,
                                   entries: fixture.entries.filter { $0.account.providerID == provider },
                                   fragment: nil, capability: nil, percentageMode: store.usagePercentageMode,
-                                  now: fixture.now)
+                                  now: fixture.now, paceTolerance: store.paceTolerance)
             }
         }
         .frame(width: CGFloat(LedgerMetrics.columns.columnWidth))
@@ -81,7 +81,7 @@ struct PopoverSettingsPane: View {
     private func percentageSample(_ mode: UsagePercentageMode) -> some View {
         if let window = fixture.entries
             .first(where: { $0.account.providerID == .codex })?.snapshot.windows.first(where: { $0.kind == .weekly }),
-           let pace = MenuBarPace(window: window, now: fixture.now) {
+           let pace = MenuBarPace(window: window, now: fixture.now, paceTolerance: store.paceTolerance) {
             let reading = UsageMeterReading(window: window)
             HStack(spacing: PDS.Space.xs) {
                 LedgerPaceBar(remaining: pace.remaining, pace: pace, severity: reading.severity ?? .healthy,
@@ -163,7 +163,8 @@ struct PopoverSettingsPane: View {
         let slots = [summarySlot1, summarySlot2].filter { $0 != .off }
         let now = pinnedDate ?? .now
         let recipe = PopoverSummaryRecipe(slots: slots, candidates: store.summaryCandidates(at: now),
-                                          spend: store.apiSpendProviderOrder.map { store.apiSpendSnapshot(for: $0) }, now: now)
+                                          spend: store.apiSpendProviderOrder.map { store.apiSpendSnapshot(for: $0) },
+                                          now: now, paceTolerance: store.paceTolerance)
         return Group {
             if slots.isEmpty {
                 PDSHelpText("No summary tiles").frame(maxWidth: .infinity)

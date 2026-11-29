@@ -7,6 +7,6 @@
 | Meter | The usage display for a selected account and window in the menu bar. |
 | Runs out first | Automatic window selection for a meter. Pacemark chooses the most constrained eligible window. |
 | Count | The display choice between **What's used** and **What's left**. Both use the same provider reading. |
-| Pace | Remaining quota compared with what would be left at an even rate. Staying within 5 percentage points is on pace. A difference of more than 5 and up to 15 is yellow, and more than 15 is red. Using quota too fast or too slowly uses the same bands. |
+| Pace | Remaining quota compared with what would be left at an even rate. By default, a difference of up to 10 percentage points is green, more than 10 and up to 20 is yellow, and more than 20 is red. Settings › General lets you change the limits. The same bands apply when you use quota faster or slower than an even rate. |
 | Summary tiles | The summaries selected for the top of the popover. |
 | Warm-up | An opt-in message that spends subscription quota to start an eligible idle window. See [warm-up rules](docs/dev/warm-up.md). |

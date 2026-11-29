@@ -45,6 +45,7 @@ public final class UsageStore {
     public private(set) var expandAccountsHorizontally: Bool
     public private(set) var useEmailAsAccountName: Bool
     public private(set) var meterStyle: MeterStyle
+    public private(set) var paceTolerance: PaceTolerance
     @ObservationIgnored private var didLoadMenuBarSelection = false
     public var showMenuBarLabels: Bool {
         didSet { preferences.defaults.set(showMenuBarLabels, forKey: "menuBarMeters.showLabels") }
@@ -307,6 +308,7 @@ public final class UsageStore {
         self.expandAccountsHorizontally = preferences.expandAccountsHorizontally
         self.useEmailAsAccountName = preferences.useEmailAsAccountName
         self.meterStyle = preferences.meterStyle
+        self.paceTolerance = preferences.paceTolerance
         self.composedProviderOrder = configuredProviders.map(\.id).uniqued()
         self.showsAntigravityOtherModels = preferences.showsAntigravityOtherModels
         self.useItUpRemindersEnabled = preferences.useItUpRemindersEnabled
@@ -599,6 +601,12 @@ public final class UsageStore {
         meterStyle = style
     }
 
+
+    public func setPaceTolerance(_ tolerance: PaceTolerance) {
+        guard paceTolerance != tolerance else { return }
+        preferences.paceTolerance = tolerance
+        paceTolerance = tolerance
+    }
 
     public func setShowsAntigravityOtherModels(_ enabled: Bool) {
         guard showsAntigravityOtherModels != enabled else { return }

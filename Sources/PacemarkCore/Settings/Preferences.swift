@@ -1,3 +1,4 @@
+import CoreFoundation
 import Foundation
 
 public enum AntigravitySourcePreference: String, Sendable, CaseIterable, Identifiable, Codable {
@@ -26,6 +27,8 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         static let meterFormat = "meterFormat"
         static let meterShape = "meterShape"
         static let meterFill = "meterFill"
+        static let paceGreenLimit = "paceGreenLimit"
+        static let paceYellowLimit = "paceYellowLimit"
         static let menuBarFillSource = "menuBarFillSource"
         static let menuBarFillProviders = "menuBarFillProviders"
         static let menuBarProviderOrder = "menuBarProviderOrder"
@@ -186,6 +189,28 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
             if meterFormat != newValue.format { meterFormat = newValue.format }
             if meterShape != newValue.shape { meterShape = newValue.shape }
             if meterFill != newValue.fill { meterFill = newValue.fill }
+        }
+    }
+
+    public var paceTolerance: PaceTolerance {
+        get {
+            func limit(forKey key: String, fallback: Int) -> Int {
+                // NSNumber's Swift bridge also accepts CFBoolean and whole-valued floating-point numbers.
+                guard let number = defaults.object(forKey: key) as? NSNumber,
+                      CFGetTypeID(number) == CFNumberGetTypeID() else { return fallback }
+                switch String(cString: number.objCType) {
+                case "f", "d": return fallback
+                default: return number as? Int ?? fallback
+                }
+            }
+            return PaceTolerance(
+                greenLimit: limit(forKey: Key.paceGreenLimit, fallback: PaceTolerance.default.greenLimit),
+                yellowLimit: limit(forKey: Key.paceYellowLimit, fallback: PaceTolerance.default.yellowLimit)
+            )
+        }
+        nonmutating set {
+            defaults.set(newValue.greenLimit, forKey: Key.paceGreenLimit)
+            defaults.set(newValue.yellowLimit, forKey: Key.paceYellowLimit)
         }
     }
 

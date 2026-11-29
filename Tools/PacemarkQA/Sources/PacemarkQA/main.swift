@@ -55,7 +55,11 @@ func drive(_ pid: pid_t, _ args: [String], _ window: String?) throws {
         let id = string(node, kAXIdentifierAttribute), title = string(node, kAXTitleAttribute)
         let description = string(node, kAXDescriptionAttribute)
         if args.first == "tree" {
-            print(String(repeating: " ", count: depth), string(node, kAXRoleAttribute), id, title, description, string(node, kAXValueAttribute))
+            let role = string(node, kAXRoleAttribute)
+            let value = string(node, kAXValueAttribute)
+            let valueDescription = role == kAXSliderRole ? string(node, kAXValueDescriptionAttribute) : ""
+            print(String(repeating: " ", count: depth), role, id, title, description,
+                  [value, valueDescription].filter { !$0.isEmpty }.joined(separator: " "))
         } else if match == nil && (id == target || title == target || description == target) { match = node }
     }
     if args == ["tree"] { return }
@@ -63,6 +67,8 @@ func drive(_ pid: pid_t, _ args: [String], _ window: String?) throws {
     let result: AXError
     switch (args.first, args.count) {
     case ("press", 2): result = AXUIElementPerformAction(match, kAXPressAction as CFString)
+    case ("increment", 2): result = AXUIElementPerformAction(match, kAXIncrementAction as CFString)
+    case ("decrement", 2): result = AXUIElementPerformAction(match, kAXDecrementAction as CFString)
     case ("select-pane", 2):
         var row = match
         while string(row, kAXRoleAttribute) != kAXRowRole {

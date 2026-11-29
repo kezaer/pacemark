@@ -81,8 +81,11 @@ public struct PopoverSummaryRecipe {
 
     public let tiles: [Tile]
 
-    public init(slots: [PopoverSummarySlot], candidates: [Candidate], spend: [APISpendSnapshot], now: Date) {
-        let readings = Self.readings(candidates, now: now)
+    public init(
+        slots: [PopoverSummarySlot], candidates: [Candidate], spend: [APISpendSnapshot], now: Date,
+        paceTolerance: PaceTolerance = .default
+    ) {
+        let readings = Self.readings(candidates, now: now, paceTolerance: paceTolerance)
         let tightest = slots.contains(.tightest) ? Self.tightest(readings) : nil
         let nextReset = readings.filter { $0.countdown != nil }.min {
             guard let first = $0.candidate.window.resetSchedule.deadline,
@@ -100,8 +103,8 @@ public struct PopoverSummaryRecipe {
         }
     }
 
-    public static func tightest(candidates: [Candidate], now: Date) -> Reading? {
-        tightest(readings(candidates, now: now))
+    public static func tightest(candidates: [Candidate], now: Date, paceTolerance: PaceTolerance = .default) -> Reading? {
+        tightest(readings(candidates, now: now, paceTolerance: paceTolerance))
     }
 
     private static func tightest(_ readings: [Reading]) -> Reading? {
@@ -112,10 +115,11 @@ public struct PopoverSummaryRecipe {
         }
     }
 
-    private static func readings(_ candidates: [Candidate], now: Date) -> [Reading] {
+    private static func readings(_ candidates: [Candidate], now: Date, paceTolerance: PaceTolerance) -> [Reading] {
         candidates.compactMap { candidate in
             let window = candidate.window
-            guard window.freshness.isLive, let pace = MenuBarPace(window: window, now: now) else { return nil }
+            guard window.freshness.isLive,
+                  let pace = MenuBarPace(window: window, now: now, paceTolerance: paceTolerance) else { return nil }
             let deadline = window.resetSchedule.deadline
             guard deadline.map({ $0 > now }) ?? true else { return nil }
             return Reading(candidate: candidate, pace: pace,

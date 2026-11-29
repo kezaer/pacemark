@@ -12,6 +12,8 @@ struct DemoCaptureSettings: Codable, Equatable, Sendable {
     let meterFormat: String
     let meterShape: String
     let meterFill: String
+    let paceGreenLimit: Int
+    let paceYellowLimit: Int
     let menuBarIconStyle: String
     let antigravitySourcePreference: String
     let apiSpendPeriod: String
@@ -45,6 +47,8 @@ struct DemoCaptureSettings: Codable, Equatable, Sendable {
         meterFormat = try values.decodeIfPresent(String.self, forKey: .meterFormat) ?? defaults.meterFormat
         meterShape = try values.decodeIfPresent(String.self, forKey: .meterShape) ?? defaults.meterShape
         meterFill = try values.decodeIfPresent(String.self, forKey: .meterFill) ?? defaults.meterFill
+        paceGreenLimit = try values.decodeIfPresent(Int.self, forKey: .paceGreenLimit) ?? defaults.paceGreenLimit
+        paceYellowLimit = try values.decodeIfPresent(Int.self, forKey: .paceYellowLimit) ?? defaults.paceYellowLimit
         menuBarIconStyle = try values.decodeIfPresent(String.self, forKey: .menuBarIconStyle) ?? defaults.menuBarIconStyle
         antigravitySourcePreference = try values.decodeIfPresent(String.self, forKey: .antigravitySourcePreference) ?? defaults.antigravitySourcePreference
         apiSpendPeriod = try values.decodeIfPresent(String.self, forKey: .apiSpendPeriod) ?? defaults.apiSpendPeriod
@@ -70,6 +74,9 @@ struct DemoCaptureSettings: Codable, Equatable, Sendable {
         meterFormat = preferences.meterFormat.rawValue
         meterShape = preferences.meterShape.rawValue
         meterFill = preferences.meterFill.rawValue
+        let paceTolerance = preferences.paceTolerance
+        paceGreenLimit = paceTolerance.greenLimit
+        paceYellowLimit = paceTolerance.yellowLimit
         menuBarIconStyle = preferences.menuBarIconStyle.rawValue
         antigravitySourcePreference = preferences.antigravitySourcePreference.rawValue
         apiSpendPeriod = preferences.apiSpendPeriod.rawValue
@@ -101,6 +108,7 @@ struct DemoCaptureSettings: Codable, Equatable, Sendable {
         preferences.meterFormat = GaugeFormat(rawValue: meterFormat) ?? preferences.meterFormat
         preferences.meterShape = GaugeShape(rawValue: meterShape) ?? preferences.meterShape
         preferences.meterFill = GaugeFill(rawValue: meterFill) ?? preferences.meterFill
+        preferences.paceTolerance = PaceTolerance(greenLimit: paceGreenLimit, yellowLimit: paceYellowLimit)
         preferences.menuBarIconStyle = MenuBarIconStyle(rawValue: menuBarIconStyle) ?? preferences.menuBarIconStyle
         preferences.antigravitySourcePreference = AntigravitySourcePreference(rawValue: antigravitySourcePreference) ?? preferences.antigravitySourcePreference
         preferences.apiSpendPeriod = APISpendPeriod(rawValue: apiSpendPeriod) ?? preferences.apiSpendPeriod
