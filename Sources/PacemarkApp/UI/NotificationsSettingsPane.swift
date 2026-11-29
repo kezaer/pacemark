@@ -224,11 +224,25 @@ struct NotificationsSettingsPane: View {
                     permissionNotice
                         .transition(.settingsReveal(reduceMotion: reduceMotion))
                 }
-                paceRows(presentation)
+                // Each setting is its own card row, so the card draws a divider between them.
+                PDSToggleRow(title: NotificationsPanePresentation.paceWarningsTitle,
+                             help: NotificationsPanePresentation.paceWarningsHelp,
+                             isOn: switchBinding(.paceWarnings, isOn: presentation.paceWarningsEnabled))
+                    .accessibilityIdentifier("notifications.paceWarnings")
+                    .disabled(!presentation.switchesEnabled)
+                PDSToggleRow(title: NotificationsPanePresentation.pacePraiseTitle,
+                             help: NotificationsPanePresentation.pacePraiseHelp,
+                             isOn: switchBinding(.pacePraise, isOn: presentation.pacePraiseEnabled))
+                    .accessibilityIdentifier("notifications.pacePraise")
+                    .disabled(!presentation.switchesEnabled)
                 useItUpRows(presentation)
                 if presentation.showsScopeControls {
-                    scopeRows(presentation)
+                    appliesTo
                         .transition(.settingsReveal(reduceMotion: reduceMotion))
+                    PDSPickerRow("Accounts", help: NotificationsPanePresentation.capsHelp) {
+                        accountsMenu(presentation)
+                    }
+                    .transition(.settingsReveal(reduceMotion: reduceMotion))
                 }
             }
             SettingsLedgerTile("Codex") {
@@ -269,23 +283,6 @@ struct NotificationsSettingsPane: View {
             RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .strokeBorder(ClaudeSetupStyle.stepBorder(dark: colorScheme == .dark), lineWidth: 1)
         )
-    }
-
-    // MARK: Pace moments (§3.7)
-
-    private func paceRows(_ presentation: NotificationsPanePresentation) -> some View {
-        VStack(alignment: .leading, spacing: .zero) {
-            PDSToggleRow(title: NotificationsPanePresentation.paceWarningsTitle,
-                         help: NotificationsPanePresentation.paceWarningsHelp,
-                         isOn: switchBinding(.paceWarnings, isOn: presentation.paceWarningsEnabled))
-                .accessibilityIdentifier("notifications.paceWarnings")
-                .disabled(!presentation.switchesEnabled)
-            PDSToggleRow(title: NotificationsPanePresentation.pacePraiseTitle,
-                         help: NotificationsPanePresentation.pacePraiseHelp,
-                         isOn: switchBinding(.pacePraise, isOn: presentation.pacePraiseEnabled))
-                .accessibilityIdentifier("notifications.pacePraise")
-                .disabled(!presentation.switchesEnabled)
-        }
     }
 
     // MARK: Use-it-up reminders (R2–R9), behind a disclosure (§3.7)
@@ -376,19 +373,13 @@ struct NotificationsSettingsPane: View {
 
     // MARK: Applies to and Accounts (§3.7)
 
-    private func scopeRows(_ presentation: NotificationsPanePresentation) -> some View {
-        VStack(alignment: .leading, spacing: .zero) {
-            VStack(alignment: .leading, spacing: PDS.Space.xs) {
-                SettingsCapsLabel("Applies to")
-                scopeChips
-                SettingsLedgerHelp(NotificationsPanePresentation.appliesToHelp)
-                    .padding(.bottom, PDS.Space.xs)
-            }
-            .padding(.top, PDS.Space.xs)
-            PDSPickerRow("Accounts", help: NotificationsPanePresentation.capsHelp) {
-                accountsMenu(presentation)
-            }
+    private var appliesTo: some View {
+        VStack(alignment: .leading, spacing: PDS.Space.xs) {
+            SettingsCapsLabel("Applies to")
+            scopeChips
+            SettingsLedgerHelp(NotificationsPanePresentation.appliesToHelp)
         }
+        .padding(.vertical, PDS.Space.s)
     }
 
     private var scopeChips: some View {

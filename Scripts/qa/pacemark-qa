@@ -64,6 +64,9 @@ def launch(arguments, display):
     parser.add_argument('--key', action='store_true')
     parser.add_argument('--midgrey', action='store_true')
     parser.add_argument('--history-erase-fails', action='store_true')
+    parser.add_argument('--notification-status', choices=['notDetermined', 'denied', 'authorized', 'unavailable'])
+    parser.add_argument('--preview-moment', choices=['usingVeryFast', 'outOfQuotaEarly', 'backOnPace', 'beforeReset'])
+    parser.add_argument('--reminders-expanded', action='store_true')
     options = parser.parse_args(arguments)
     args = ['--qa-display', display, '--appearance', options.appearance, '--demo']
     if options.scenario != 'single-account':
@@ -85,6 +88,12 @@ def launch(arguments, display):
         args.append('--qa-midgrey')
     if options.history_erase_fails:
         args.append('--qa-history-erase-fails')
+    if options.notification_status:
+        args.extend(['--qa-notification-status', options.notification_status])
+    if options.preview_moment:
+        args.extend(['--qa-preview-moment', options.preview_moment])
+    if options.reminders_expanded:
+        args.append('--qa-reminders-expanded')
     if options.bank_tip:
         args.append('--qa-bank-tip')
     if options.menu_bar_overflow:

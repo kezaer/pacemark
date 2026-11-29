@@ -149,3 +149,7 @@ All paths are under `Sources/`.
 ### Measured Mac layout
 
 Rows in a form card share the same trailing control edge. Use one divider below a table’s column headings. Allow 8pt from header ink or controls to either vertical edge of the header and 8pt between table columns. Single-line rows share a height, as do rows with help in the same card. Enabled text and links need 4.5:1 contrast on the rendered surface. Disabled text and checkbox outlines need 3:1. When a master switch is off, show its row and help. Reveal dependent controls when it turns on, using standard Settings motion and respecting Reduce Motion. Preserve their stored values while hidden.
+
+### Notification banners
+
+Banner copy lives in Core (`PaceCoachContent`, `NotificationContent`) and passes the copy check. State plain facts in sentence case without exclamation marks. Name a limit as the popover speaks it, with the provider and, when the provider shows several accounts, the account label in parentheses ("Claude Weekly (Work)"). A fast-use body gives the projected run-out. An empty limit says "reports 0% left" unless the provider itself says the limit is reached. Name a clock time only when the reset's precision supports one; a day-only reset names the day. A grouped banner merges limits per account, lists at most three, then "and N more". Warnings play a sound; praise is passive and silent, also while Pacemark is frontmost. Preview every variant with `swift run Pacemark --render-notifications <directory>`.

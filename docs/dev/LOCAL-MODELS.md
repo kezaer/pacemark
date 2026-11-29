@@ -143,8 +143,19 @@ replay and XCTest-host launches keep no history.
 
 `swift run Pacemark --replay-pace <scenario>` prints the pace coach's decision timeline for a
 synthetic scenario (`--replay-pace` alone lists them). Scenarios run through a real store merge,
-the default-login ownership and the history recorder with in-memory state; they never read the
-real history file and never post.
+the default-login ownership, the history recorder and the pace coach with in-memory state; each
+banner the coach would post is printed as a `BANNER` line, and `banners posted: N` ends the run.
+They never read the real history file and never reach the notification center.
+
+`swift run Pacemark --render-notifications <directory>` writes every pace banner variant (each
+shipped moment single, grouped and labelled, day-only precision) light and dark, plus
+`manifest.json` with title, body, level, sound, category and actions. Fixture copy only.
+
+QA flags for the live-window pass (demo launches only): `--qa-notification-status
+notDetermined|denied|authorized|unavailable` scripts the permission state shared by Settings and
+the popover's one-time "Pace notifications are on" row; `--qa-preview-moment
+usingVeryFast|outOfQuotaEarly|backOnPace|beforeReset` selects the banner preview;
+`--qa-reminders-expanded` opens the reminder disclosure.
 
 To verify an erase on a real build, one time:
 
