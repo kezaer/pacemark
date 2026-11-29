@@ -10,6 +10,7 @@ struct MenuBarMeterTable: View {
     let date: Date
     @Binding var hoveredAccount: AccountKey?
     let onOpenAccounts: () -> Void
+    var modeFocused: AccessibilityFocusState<Bool>.Binding
 
     @Environment(\.colorScheme) private var scheme
     @GestureState private var drag: Drag?
@@ -41,6 +42,7 @@ struct MenuBarMeterTable: View {
                 }
                 .pdsSegmented()
                 .accessibilityIdentifier("menuBar.mode")
+                .accessibilityFocused(modeFocused)
                 .fixedSize()
             }
             VStack(alignment: .leading, spacing: .zero) {

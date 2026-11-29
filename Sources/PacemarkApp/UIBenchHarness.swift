@@ -1249,6 +1249,7 @@ private struct BenchSceneStandIn: View {
     let credentialStore: CredentialStore
     let notificationClient: any NotificationAuthorizing
     private let launchControl: any LaunchAtLoginControlling = DemoLaunchAtLogin()
+    @State private var menuBarOverflow = MenuBarOverflowMonitor()
 
     var body: some View {
         let _ = BenchCounters.hit("SceneStandIn")
@@ -1265,6 +1266,7 @@ private struct BenchSceneStandIn: View {
                 .fixedSize()
                 .allowsHitTesting(false)
         }
+        .environment(\.menuBarOverflow, menuBarOverflow)
         .environment(\.colorScheme, .light)
     }
 }

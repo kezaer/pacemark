@@ -1,9 +1,9 @@
 #!/bin/bash
 set -eu
-out=${1:?Usage: ui-pass.sh output-directory [--pace-states|--pace-tolerance]}
+out=${1:?Usage: ui-pass.sh output-directory [--pace-states|--pace-tolerance|--menu-bar-overflow]}
 mode=${2:-}
-if [[ -n "$mode" && "$mode" != --pace-states && "$mode" != --pace-tolerance ]]; then
-    echo 'Usage: ui-pass.sh output-directory [--pace-states|--pace-tolerance]' >&2
+if [[ -n "$mode" && "$mode" != --pace-states && "$mode" != --pace-tolerance && "$mode" != --menu-bar-overflow ]]; then
+    echo 'Usage: ui-pass.sh output-directory [--pace-states|--pace-tolerance|--menu-bar-overflow]' >&2
     exit 64
 fi
 mkdir -p "$out"
@@ -191,7 +191,59 @@ pace_states() {
         shot "$pane-top" settings
     done
 }
+menu_bar_overflow() {
+    launch_fixture --scenario menubar --appearance "$look" --pane menuBar --menu-bar-overflow
+    shot overflow-full status
+    "$qa" ax press "Fit only the compact meter" --window status
+    sleep 1.3
+    shot overflow-compact status
+    shot overflow-compact-settings settings
+    "$qa" ax tree --window settings > "$out/overflow-compact-$look.ax.txt"
+    grep -Fq 'Tightest meter · Limited space' "$out/overflow-compact-$look.ax.txt"
+
+    "$qa" ax press "Hide all meters" --window status
+    sleep 0.8
+    shot overflow-hidden-settings settings
+    "$qa" ax tree --window settings > "$out/overflow-hidden-$look.ax.txt"
+    grep -Fq 'Meters hidden by macOS' "$out/overflow-hidden-$look.ax.txt"
+    grep -Fq 'macOS hid the meters. The tightest meter returns when it fits.' "$out/overflow-hidden-$look.ax.txt"
+    "$qa" ax press menuBar.showFewerMeters --window settings
+    shot overflow-shortcut settings
+
+    "$qa" ax press "Restore room" --window status
+    sleep 3.5
+    shot overflow-restored status
+    "$qa" ax tree --window settings > "$out/overflow-restored-$look.ax.txt"
+    if grep -Fq 'menuBar.showFewerMeters' "$out/overflow-restored-$look.ax.txt"; then return 1; fi
+    python3 - "$out" "$look" <<'PYQA'
+import json
+from pathlib import Path
+import sys
+
+directory, appearance = Path(sys.argv[1]), sys.argv[2]
+
+def elements(capture):
+    return json.loads((directory / f"overflow-{capture}-{appearance}.check.json").read_text())["geometry"]
+
+def image(capture):
+    return next(row for row in elements(capture) if row["role"] == "AXImage")
+
+before, compact, after = (image(capture) for capture in ("full", "compact", "restored"))
+assert before["w"] > 180 and compact["w"] < before["w"] / 4
+assert before["w"] == after["w"] and before["title"] == after["title"]
+assert len(compact["title"]) < len(before["title"])
+
+def mode_y(capture):
+    return next(row["y"] for row in elements(capture) if row["id"] == "menuBar.mode")
+
+assert mode_y("shortcut") < mode_y("hidden-settings") - 100
+PYQA
+}
 for look in light dark; do
+    if [[ "$mode" == --menu-bar-overflow ]]; then
+        menu_bar_overflow
+        continue
+    fi
     if [[ "$mode" == --pace-tolerance ]]; then
         pace_tolerance
         rolling_meter

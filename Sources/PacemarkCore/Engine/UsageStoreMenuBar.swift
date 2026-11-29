@@ -226,20 +226,28 @@ extension UsageStore {
         let date = date ?? now()
         let rows = menuBarMeterRows
         if menuBarMeterSelection.mode == .tightest {
-            if let reading = PopoverSummaryRecipe.tightest(
-                candidates: summaryCandidates(at: date), now: date, paceTolerance: paceTolerance
-            ),
-               let row = rows.first(where: { $0.key == reading.candidate.key }) {
-                let cell = menuBarReading(for: row.key, choice: .limit(reading.candidate.window.kind.persistentID), at: date).selected
-                return [menuBarMeter(for: row, cell: cell)]
-            }
-            return tightestFallback(in: rows, at: date).map { [$0] } ?? []
+            return tightestMenuBarMeter(in: rows, at: date, showsLabel: showMenuBarLabels).map { [$0] } ?? []
         }
 
-        let chosen = rows.filter(\.isShown)
-        return chosen.map { row in
+        return rows.filter(\.isShown).map { row in
             menuBarMeter(for: row, cell: menuBarReading(for: row, at: date).selected)
         }
+    }
+
+    public func compactMenuBarMeters(at date: Date? = nil) -> [MenuBarMeter] {
+        tightestMenuBarMeter(in: menuBarMeterRows, at: date ?? now(), showsLabel: false).map { [$0] } ?? []
+    }
+
+    private func tightestMenuBarMeter(
+        in rows: [MenuBarMeterResolver.ResolvedMeter], at date: Date, showsLabel: Bool
+    ) -> MenuBarMeter? {
+        if let reading = PopoverSummaryRecipe.tightest(
+            candidates: summaryCandidates(at: date), now: date, paceTolerance: paceTolerance
+        ), let row = rows.first(where: { $0.key == reading.candidate.key }) {
+            let cell = menuBarReading(for: row.key, choice: .limit(reading.candidate.window.kind.persistentID), at: date).selected
+            return makeMenuBarMeter(for: row, cell: cell, showsLabel: showsLabel)
+        }
+        return tightestFallback(in: rows, at: date, showsLabel: showsLabel)
     }
 
     public func popoverMeter(for account: DisplayAccount, at date: Date) -> MenuBarMeter {
@@ -250,7 +258,7 @@ extension UsageStore {
     }
 
     private func tightestFallback(
-        in rows: [MenuBarMeterResolver.ResolvedMeter], at date: Date
+        in rows: [MenuBarMeterResolver.ResolvedMeter], at date: Date, showsLabel: Bool
     ) -> MenuBarMeter? {
         let accounts = rows.filter { !$0.account.isRemembered }
         let stale = accounts.flatMap { row in
@@ -263,7 +271,7 @@ extension UsageStore {
             }.map { (row: row, cell: $0) }
         }.min { $0.cell.value.window.percentRemaining < $1.cell.value.window.percentRemaining }
         if let stale {
-            return menuBarMeter(for: stale.row, cell: stale.cell)
+            return makeMenuBarMeter(for: stale.row, cell: stale.cell, showsLabel: showsLabel)
         }
         let fallback = accounts.first { row in
             let snapshot = snapshot(for: row.key)
@@ -271,7 +279,7 @@ extension UsageStore {
         }
         guard let row = fallback ?? accounts.first else { return nil }
         let cell = fallback.flatMap { menuBarReading(for: $0, at: date).selected }
-        return menuBarMeter(for: row, cell: cell)
+        return makeMenuBarMeter(for: row, cell: cell, showsLabel: showsLabel)
     }
 
     private func menuBarNeedsAttention(_ snapshot: UsageSnapshot) -> Bool {
@@ -282,13 +290,19 @@ extension UsageStore {
     public func menuBarMeter(
         for row: MenuBarMeterResolver.ResolvedMeter, cell: LedgerRowRecipe.Window?
     ) -> MenuBarMeter {
+        makeMenuBarMeter(for: row, cell: cell, showsLabel: showMenuBarLabels)
+    }
+
+    private func makeMenuBarMeter(
+        for row: MenuBarMeterResolver.ResolvedMeter, cell: LedgerRowRecipe.Window?, showsLabel: Bool
+    ) -> MenuBarMeter {
         let key = row.key
         let snapshot = snapshot(for: key)
         let reading = cell.map { UsageMeterReading(window: $0.value.window) }
         let number = reading?.roundedPercentage(for: usagePercentageMode)
         let windowName = cell.map { " \($0.value.window.kind.menuBarTerm)" } ?? ""
         let name = refreshReceiptTitle(for: key)
-        let badge = showMenuBarLabels ? row.item.label.flatMap { $0.isEmpty ? nil : $0 } : nil
+        let badge = showsLabel ? row.item.label.flatMap { $0.isEmpty ? nil : $0 } : nil
         return MenuBarMeter(
             summary: MenuBarSummary(text: number.map { "\($0)%" } ?? "—", providerID: key.providerID,
                                     detail: name + windowName, isNeutral: number == nil,

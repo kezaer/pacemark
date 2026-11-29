@@ -18,6 +18,13 @@ struct MenuBarGaugeRenderer {
     let tuning: MenuBarMeterTuning
     var heightLimit = Self.statusItemHeight
 
+    var compact: Self {
+        var compactTuning = tuning
+        compactTuning.showNumber = false
+        compactTuning.iconSize = .base
+        return Self(palette: palette, tuning: compactTuning, heightLimit: heightLimit)
+    }
+
     // Optical centers within the existing 18pt image, in bottom-up coordinates.
     static let meterGap: CGFloat = 6
     private var ink: NSColor { palette.ink.menuBarColor }
