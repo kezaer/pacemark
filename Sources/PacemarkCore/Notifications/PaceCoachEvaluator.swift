@@ -45,13 +45,60 @@ public enum PaceCoachTier: Sendable, Equatable, CustomStringConvertible {
     }
 }
 
-/// The skeleton's two time-gated warnings (§3.2), to prove R4's gate rule: a gate is checked
-/// on every live reading of a confirmed stint, not only on entry. Eligibility only.
-public enum PaceCoachMoment: String, Sendable, Equatable, Hashable {
+/// The coach's moments (§3.2). W1 and W2 are time-gated: R4 checks a gate on every live
+/// reading of a confirmed stint, not only on entry. Package 2 ships W1, W3 and P2
+/// (`shipped`); W2's gate is still tracked as eligibility for package 3 but never proposed.
+public enum PaceCoachMoment: String, Sendable, Equatable, Hashable, Codable, CaseIterable {
     /// W1 "Using very fast": confirmed red fast, e ≥ 0.10.
     case usingVeryFast = "W1"
     /// W2 "Using very slowly": confirmed red slow, 0.50 ≤ e ≤ 0.85, at least 1 point used.
     case usingVerySlowly = "W2"
+    /// W3 "Out of quota early": the window reports 0% left or the source says it is limited,
+    /// e ≤ 0.90. Once per cycle.
+    case outOfQuotaEarly = "W3"
+    /// P2 "Back on pace": after a confirmed red stint, confirmed green. Once per red stint.
+    case backOnPace = "P2"
+
+    /// R13 item 2: the moments this release proposes.
+    public static let shipped: [PaceCoachMoment] = [.usingVeryFast, .outOfQuotaEarly, .backOnPace]
+
+    public var category: PaceCoachCategory {
+        switch self {
+        case .usingVeryFast, .usingVerySlowly, .outOfQuotaEarly: .warning
+        case .backOnPace: .praise
+        }
+    }
+
+    /// §3.2 precedence inside one evaluation of one limit: W3 > W1/W2 > P2.
+    var precedence: Int {
+        switch self {
+        case .outOfQuotaEarly: 0
+        case .usingVeryFast, .usingVerySlowly: 1
+        case .backOnPace: 2
+        }
+    }
+}
+
+/// §3.5: the banner families, each with its own daily cap and sound.
+public enum PaceCoachCategory: String, Sendable, Equatable, Hashable, Codable, CaseIterable {
+    /// W1–W3: at most 3 accepted banners a day, with sound.
+    case warning
+    /// P1–P4: at most 2 accepted banners a day, silent end to end.
+    case praise
+
+    public var dailyCap: Int {
+        switch self {
+        case .warning: 3
+        case .praise: 2
+        }
+    }
+
+    public var level: NotificationLevel {
+        switch self {
+        case .warning: .active
+        case .praise: .passive
+        }
+    }
 }
 
 /// One live reading of one limit, as the evaluator needs it.

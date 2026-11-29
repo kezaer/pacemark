@@ -1,5 +1,17 @@
 import Foundation
 
+/// How a banner interrupts (P3/P4 §3.5, revising KTD10 for pace levels only). The app maps
+/// it to `UNNotificationInterruptionLevel` and to the sound, and the foreground delegate
+/// reads it back, so a silent level stays silent end to end (R2).
+public enum NotificationLevel: String, Sendable, Equatable {
+    /// With sound: reminders, banked resets and pace warnings.
+    case active
+    /// Silent: pace praise.
+    case passive
+
+    public var playsSound: Bool { self == .active }
+}
+
 /// A notification request, free of UserNotifications types so Core can build and test
 /// it (KTD1). Payloads carry display names only (KTD12).
 public struct NotificationContent: Sendable, Equatable {
@@ -9,12 +21,23 @@ public struct NotificationContent: Sendable, Equatable {
     public let threadIdentifier: String
     public let title: String
     public let body: String
+    public let level: NotificationLevel
+    /// The banner's action set (`PaceBannerCategory`), nil for none.
+    public let categoryIdentifier: String?
+    /// R8/R12: what a banner action needs, opaque (account keys, window ids and numbers only).
+    public let payload: PaceBannerPayload?
 
-    public init(identifier: String, threadIdentifier: String, title: String, body: String) {
+    public init(
+        identifier: String, threadIdentifier: String, title: String, body: String,
+        level: NotificationLevel = .active, categoryIdentifier: String? = nil, payload: PaceBannerPayload? = nil
+    ) {
         self.identifier = identifier
         self.threadIdentifier = threadIdentifier
         self.title = title
         self.body = body
+        self.level = level
+        self.categoryIdentifier = categoryIdentifier
+        self.payload = payload
     }
 
     public static func threadIdentifier(for account: AccountKey) -> String {

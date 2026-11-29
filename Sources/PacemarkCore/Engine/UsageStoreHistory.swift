@@ -14,6 +14,12 @@ import Foundation
 /// (Antigravity's other-model toggle, Codex's Spark counters). Visibility applies when the
 /// history is presented or evaluated, never to what is kept. Windows without a known length
 /// are not recorded: pace and retention both need it.
+/// What one merge recorded: the writer authority and each kept observation with its outcome.
+struct RecordedHistory {
+    let ref: HistorySeriesRef
+    let entries: [(HistoryObservation, HistoryRecordOutcome)]
+}
+
 @MainActor
 extension UsageStore {
     /// R1 and A4: the writer authority for `key`'s reading, or nil when it must not be
@@ -44,21 +50,22 @@ extension UsageStore {
     }
 
     /// Called from `merge` after the default-login transition, so the owner is the login the
-    /// reading belongs to. Returns what was recorded, for the package 2 evaluator (S3).
+    /// reading belongs to. Returns what was recorded, for the pace coach (S3): only the
+    /// observations the recorder actually kept.
     @discardableResult
-    func recordHistory(_ snapshot: UsageSnapshot, for key: AccountKey) -> [(HistoryObservation, HistoryRecordOutcome)] {
+    func recordHistory(_ snapshot: UsageSnapshot, for key: AccountKey) -> RecordedHistory? {
         guard let usageHistory, usageHistory.acceptsRecordings, snapshot.freshness == .live,
               let ref = historyRefMintingOwnerIfNeeded(for: key, identity: snapshot.identity)
-        else { return [] }
+        else { return nil }
         let interval = pollCadences[key.providerID]?.effectiveInterval ?? schedulerChosenInterval
         let date = now()
         let observations = snapshot.windows.compactMap {
             HistoryObservation(window: $0, capturedAt: snapshot.capturedAt, fallback: date, effectiveInterval: interval)
         }
-        guard !observations.isEmpty else { return [] }
+        guard !observations.isEmpty else { return nil }
         let outcomes = usageHistory.record(observations, for: ref)
         if outcomes.contains(where: \.recorded), !hasUsageHistorySinceForget { hasUsageHistorySinceForget = true }
-        return Array(zip(observations, outcomes))
+        return RecordedHistory(ref: ref, entries: zip(observations, outcomes).filter { $0.1.recorded })
     }
 
     /// Every owner something still references: each slot's owner, each parked or remembered
@@ -88,12 +95,16 @@ extension UsageStore {
     func reconcileHistoryOwners() {
         guard let usageHistory, let owners = referencedHistoryOwners() else { return }
         usageHistory.retain(owners: owners)
+        // P3/P4 package 2: the coach's decision state goes with its owner's history.
+        notificationCoordinator?.paceCoach.retain(owners: owners)
     }
 
     /// Account removal, stop-tracking and the reset boundary: the row's history goes with it.
     func purgeHistory(for key: AccountKey) {
         guard let usageHistory, let owner = historyOwner(for: key) else { return }
         usageHistory.purge(owner: owner)
+        notificationCoordinator?.paceCoach.purge(owner: owner)
+        recentRateHints[key] = nil
     }
 
     // MARK: Public surface
@@ -107,6 +118,7 @@ extension UsageStore {
     /// that keeps no history has nothing to erase.
     public func forgetUsageHistory() async -> Bool {
         hasUsageHistorySinceForget = false
+        if !recentRateHints.isEmpty { recentRateHints = [:] }
         guard let usageHistory else { return true }
         return await usageHistory.forgetAll()
     }

@@ -47,6 +47,7 @@ extension UsageStore {
         guard map != previous else { return }
         for (hidden, shown) in previous where map[hidden] != shown {
             handOverMergedReminders(hidden: hidden, shown: shown, entering: false)
+            rebaselinePaceCoach(for: hidden)
         }
         // Before `merge` evaluates the shown row in this turn (KTD11).
         for (hidden, shown) in map where previous[hidden] != shown {

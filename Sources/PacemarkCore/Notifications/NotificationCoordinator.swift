@@ -38,15 +38,19 @@ public final class NotificationCoordinator {
     private var useItUpInFlight: [LimitKey: UseItUpLedgerEntry] = [:]
     private var bankedCountInFlight: [AccountKey: Int] = [:]
     private var pendingPosts: [UUID: Task<Void, Never>] = [:]
+    /// P3/P4 package 2: the pace coach, posting through the same seam (KTD1).
+    public let paceCoach: PaceCoachCoordinator
 
     public init(
         poster: any NotificationPosting,
         useItUpLedger: UseItUpLedger = UseItUpLedger(),
-        bankedResetBaseline: BankedResetNotificationBaseline = BankedResetNotificationBaseline()
+        bankedResetBaseline: BankedResetNotificationBaseline = BankedResetNotificationBaseline(),
+        paceCoach: PaceCoachCoordinator? = nil
     ) {
         self.poster = poster
         self.useItUpLedger = useItUpLedger
         self.bankedResetBaseline = bankedResetBaseline
+        self.paceCoach = paceCoach ?? PaceCoachCoordinator(poster: poster)
     }
 
     /// KTD2: the store calls this only for a fresh live merge. `isStillAttached` is read
@@ -158,6 +162,7 @@ public final class NotificationCoordinator {
         while let post = pendingPosts.values.first {
             await post.value
         }
+        await paceCoach.waitForPendingPosts()
     }
 
     private func evaluateUseItUp(
