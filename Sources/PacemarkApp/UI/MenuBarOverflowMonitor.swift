@@ -109,7 +109,11 @@ enum MenuBarPlacement {
         let candidates = original.map { primary in [primary] + windows.filter { $0 !== primary } } ?? windows
         for window in candidates {
             let frame = window.frame
-            guard !frame.isEmpty, let screen = screens.first(where: { isAtTop(frame, of: $0.frame) }) else { continue }
+            guard !frame.isEmpty else { continue }
+            // Two displays can share a top edge. Prefer the window’s own screen if its
+            // frame still intersects that menu bar, then use geometry for unassigned windows.
+            let assignedScreen = window.screen.flatMap { isAtTop(frame, of: $0.frame) ? $0 : nil }
+            guard let screen = assignedScreen ?? screens.first(where: { isAtTop(frame, of: $0.frame) }) else { continue }
             let host = Host(display: screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? UInt32,
                             trailingEdge: frame.maxX.rounded())
             let sides = [screen.auxiliaryTopLeftArea, screen.auxiliaryTopRightArea].compactMap { $0 }
