@@ -66,7 +66,8 @@ struct MenuBarPreviewStrip: View {
                 PDSRow {
                     PDSHelpText(presentation == .compactHidden
                         ? "macOS hid the meters. The tightest meter returns when it fits."
-                        : "macOS ran out of room. Showing the tightest meter until space returns.")
+                        : "macOS ran out of room. Showing the tightest meter for now.")
+                        .layoutPriority(1)
                 } trailing: {
                     Button("Show fewer meters", action: onShowFewerMeters)
                         .buttonStyle(SetupChipButtonStyle(size: .small))

@@ -1808,6 +1808,7 @@ private enum QALaunch {
 
     private struct OverflowStatus: View {
         private enum Room { case full, compact, none }
+        static let size = NSSize(width: 640, height: 94)
 
         let store: UsageStore
         let monitor: MenuBarOverflowMonitor
@@ -1825,7 +1826,7 @@ private enum QALaunch {
             }
             .padding(PDS.Space.m)
             // Keep the inactive fixture panel the same size across all three states.
-            .frame(width: 680, height: 94, alignment: .trailing)
+            .frame(width: Self.size.width, height: Self.size.height, alignment: .trailing)
             .background(dark ? Color(white: 0.13) : Color(white: 0.91))
             .environment(\.menuBarOverflow, monitor)
             .defaultAppStorage(AppComposition.launchDefaults)
@@ -2000,8 +2001,10 @@ private enum QALaunch {
             status.appearance = appearance
             status.hidesOnDeactivate = false
             status.ignoresMouseEvents = true
-            // Park below Settings so neither window affects the other’s capture or glass.
-            status.setFrameTopLeftPoint(NSPoint(x: screen.frame.midX, y: screen.frame.minY + 120))
+            // Keep the fixture out of the Settings capture and its glass sampling.
+            status.setContentSize(OverflowStatus.size)
+            status.setFrameTopLeftPoint(NSPoint(x: screen.frame.maxX - OverflowStatus.size.width - 24,
+                                                y: screen.frame.minY + 120))
             status.orderFrontRegardless()
             return status
         }
