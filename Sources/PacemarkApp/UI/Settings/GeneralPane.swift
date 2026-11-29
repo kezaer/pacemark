@@ -31,6 +31,7 @@ struct GeneralSettingsPane: View {
                 hasHistorySinceForget: store.hasUsageHistorySinceForget,
                 isErasePending: store.isUsageHistoryErasePending
             )
+            .id(PaceBannerActionRouter.toleranceAnchor)
             SettingsLedgerTile("Background activity") {
                 PDSRow {
                     VStack(alignment: .leading, spacing: PDS.Space.xs) {

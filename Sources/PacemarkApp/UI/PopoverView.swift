@@ -348,6 +348,10 @@ struct PopoverView: View {
                         let input = PopoverHeaderStatusResolver.Input(
                             oldestLiveCapture: anchors.oldestLive, newestCheck: anchors.newestCheck, now: now
                         )
+                        // R9: the one-time permission row, above the footer, only while undecided.
+                        if AppComposition.pacePermission.showsPopoverRow(store: store) {
+                            PacePermissionRow(store: store, model: AppComposition.pacePermission)
+                        }
                         LedgerFooter(store: store, freshness: PopoverHeaderStatusResolver.freshness(input),
                                      staleCount: snapshots.count { providerCardHasTransientStaleState($0) },
                                      openMenuBarSettings: { openSettingsDismissingPopover(action: onOpenMenuBarSettings) })
@@ -356,6 +360,8 @@ struct PopoverView: View {
                     }
                 }
                 .zIndex(1)
+                // R9: read the permission (never ask) each time the popover opens.
+                .task { await AppComposition.pacePermission.refresh(store: store) }
             }
             // M9C (Sep 2026): no entrance motion at all, not even on the first open. Kyle
             // reviewed the once-per-session fade in the live build and called for instant —
@@ -448,7 +454,8 @@ struct PopoverView: View {
             ),
             retryProvider: { store.refreshProviderNow(provider) },
             readings: readings, expanded: expanded,
-            toggleExpansion: { store.togglePopoverAccountExpansion($0) }
+            toggleExpansion: { store.togglePopoverAccountExpansion($0) },
+            recentRateHints: store.recentRateHints
         )
     }
 

@@ -93,6 +93,16 @@ enum Entry {
             PaceReplayCommand.run(scenario: CommandLine.arguments.dropFirst(index + 1).first)
             return
         }
+        if let index = CommandLine.arguments.firstIndex(of: NotificationRenderHarness.flag) {
+            // P3/P4 package 2: every pace banner variant, light and dark, plus a manifest.
+            // Registered with the inert-notification and isolated-services guards below.
+            guard CommandLine.arguments.indices.contains(index + 1) else {
+                FileHandle.standardError.write(Data("Expected \(NotificationRenderHarness.flag) <dir>\n".utf8))
+                exit(EXIT_FAILURE)
+            }
+            MainActor.assumeIsolated { NotificationRenderHarness.run(outputDirectory: CommandLine.arguments[index + 1]) }
+            return
+        }
         if let index = CommandLine.arguments.firstIndex(of: "--render-loading-preview") {
             let outDir = CommandLine.arguments.indices.contains(index + 1)
                 ? CommandLine.arguments[index + 1] : "loading-preview"
@@ -815,6 +825,18 @@ struct PacemarkApp: App {
                     if !AppComposition.isTestHost(), Bundle.main.bundleURL.pathExtension == "app" {
                         menuBarOverflow.start()
                     }
+                    // §3.9 / R8: banner actions land here, on the main actor.
+                    let openPane: @MainActor (SettingsPane, String?) -> Void = { pane, anchor in
+                        if let anchor { SettingsScrollRequest.pending = anchor }
+                        openSettings(pane: pane)
+                        if let anchor {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { SettingsScrollRequest.request(anchor) }
+                        }
+                    }
+                    AppComposition.notificationClient.setActionHandler { [store] request in
+                        PaceBannerActionRouter(store: store, openSettings: openPane, chooseLimits: PaceMuteChooser.run)
+                            .handle(request)
+                    }
                 }
                 // Track OS light/dark flips so `.system` content re-resolves live (chrome
                 // follows the OS on its own via `NSApp.appearance == nil`). Attached to the
@@ -838,7 +860,8 @@ struct PacemarkApp: App {
                 launchControl: AppComposition.settingsLaunchControl,
                 duplicateDetector: AppComposition.settingsDuplicateDetector,
                 // U6: the one client per launch; inert under `--demo` and unbundled runs (KTD9).
-                notificationClient: AppComposition.notificationClient
+                // R9: through the shared model, so Settings and the popover row ask only once.
+                notificationClient: AppComposition.pacePermission
             )
             .environment(\.menuBarOverflow, menuBarOverflow)
             .defaultAppStorage(AppComposition.menuBarControlDefaults)
@@ -1664,6 +1687,27 @@ enum AppComposition {
     /// it and `SettingsView` reads and requests permission through it (U6).
     @MainActor static let notificationClient: any NotificationClient = makeNotificationClient()
 
+    /// R9: the permission state and the one serialized authorization request, shared by the
+    /// popover row and Settings. QA: a demo launch may script the status
+    /// (`--qa-notification-status notDetermined|denied|authorized|unavailable`).
+    @MainActor static let pacePermission = PacePermissionModel(
+        client: qaNotificationClient() ?? notificationClient
+    )
+
+    static func qaNotificationClient(arguments: [String] = CommandLine.arguments) -> ScriptedNotificationClient? {
+        guard arguments.contains("--demo"), let index = arguments.firstIndex(of: "--qa-notification-status"),
+              arguments.indices.contains(index + 1)
+        else { return nil }
+        let status: NotificationAuthorization? = switch arguments[index + 1] {
+        case "notDetermined": .notDetermined
+        case "denied": .denied
+        case "authorized": .authorized
+        case "unavailable": .unavailable
+        default: nil
+        }
+        return status.map { ScriptedNotificationClient(status: $0, requestOutcome: .authorized) }
+    }
+
     static func usesInertNotificationClient(
         arguments: [String] = CommandLine.arguments,
         environment: [String: String] = ProcessInfo.processInfo.environment,
@@ -1672,6 +1716,7 @@ enum AppComposition {
         arguments.contains("--demo")
             || arguments.contains("--render-popover")
             || arguments.contains("--render-loading-preview")
+            || arguments.contains(NotificationRenderHarness.flag)
             || arguments.contains("--bench-ui")
             || arguments.contains(PaceReplayCommand.flag)
             || arguments.contains(Entry.dumpFailuresFlag)
@@ -1698,6 +1743,7 @@ enum AppComposition {
         arguments.contains("--demo")
             || arguments.contains("--render-popover")
             || arguments.contains("--render-loading-preview")
+            || arguments.contains(NotificationRenderHarness.flag)
             || arguments.contains("--bench-ui")
             || arguments.contains(PaceReplayCommand.flag)
             || arguments.contains(Entry.dumpFailuresFlag)
@@ -2019,7 +2065,8 @@ private enum QALaunch {
             let view = SettingsView(store: store, softwareUpdates: SoftwareUpdateController(enabled: false),
                 preferences: preferences, credentialStore: AppComposition.settingsCredentialStore,
                 launchControl: AppComposition.settingsLaunchControl, duplicateDetector: AppComposition.settingsDuplicateDetector,
-                notificationClient: ScriptedNotificationClient(status: .authorized))
+                notificationClient: AppComposition.qaNotificationClient().map { _ in AppComposition.pacePermission }
+                    ?? ScriptedNotificationClient(status: .authorized))
                 .environment(\.menuBarOverflow, overflow)
                 .defaultAppStorage(AppComposition.launchDefaults)
                 .environment(\.loadingDate, fixtureDate)

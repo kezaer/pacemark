@@ -4,40 +4,68 @@ import PacemarkSharedUI
 import SwiftUI
 import PacemarkCore
 
-// MARK: - Notifications (U6, 2026-09-26 notifications plan)
+// MARK: - Notifications (U6, 2026-09-26 notifications plan; P3/P4 package 2 §3.7)
 
-/// The two master switches the pane owns (R3, R14). Both share one permission (R17).
-enum NotificationSwitch: Equatable, Sendable {
+/// The switches the pane owns (R3, R14, §3.7). All share one permission (R17, R9).
+enum NotificationSwitch: Equatable, Sendable, CaseIterable {
+    case paceWarnings
+    case pacePraise
     case useItUp
     case bankedResets
 }
 
-/// What the pane shows for a given permission and preference state (R8, R9, R17, R18, KTD11).
-/// Pure, so the states are testable without mounting the view.
+/// What the pane shows for a given permission and preference state (R8, R9, R17, R18, KTD11,
+/// §3.7). Pure, so the states are testable without mounting the view.
 struct NotificationsPanePresentation: Equatable {
     static let rulesHelpEmpty = "With no reminders, nothing is sent. The switch stays on so your scope is kept."
     static let emptyListText = "No reminders. Nothing will be sent until you add one."
     static let installedAppHelp = "Notifications need the installed Pacemark app."
     static let permissionNotice =
         "Notifications are turned off for Pacemark in System Settings, so nothing here can be sent."
+    static let paceWarningsTitle = "Warn when clearly off pace"
+    /// Only the shipped warnings (W1, W3); "very slowly" joins when W2 ships.
+    static let paceWarningsHelp = "Using very fast, or out of quota early."
+    static let pacePraiseTitle = "Celebrate good pace"
+    /// Only the shipped praise (P2).
+    static let pacePraiseHelp = "Back on pace after a stretch of very fast or very slow use."
+    static let remindersTitle = "Remind me before unused usage resets"
+    static let remindersHelp = "A notification when a limit is close to resetting and you still have plenty left."
+    static let capsHelp = "At most 3 warnings and 2 notes of praise a day. Uses your pace limits from General."
+    static let appliesToHelp = "Applies to every notification above. 5-hour windows reset too often to be worth a "
+        + "notification for most people. A reminder only applies to windows longer than its lead time."
+    /// §3.7 fix: every provider whose limits count as billing periods, OpenCode included.
+    static let billingPeriodProviders: [ProviderID] = [.grok, .cursor, .copilot, .opencode]
+
+    static var billingPeriodChip: String {
+        "Billing periods · \(billingPeriodProviders.map(\.displayName).formatted(.list(type: .and)))"
+    }
 
     /// Nil until the first check lands; read as undecided, so nothing flashes a notice.
     let authorization: NotificationAuthorization?
+    let paceWarningsEnabled: Bool
+    let pacePraiseEnabled: Bool
     let useItUpEnabled: Bool
     let bankedResetsEnabled: Bool
     let ruleCount: Int
     let settingsAreDefault: Bool
     /// R9: the slowest effective interval, in whole minutes (`PollCadencePresentation`).
     let latenessMinutes: Int
+    let accountCount: Int
+    let excludedCount: Int
 
     @MainActor
     init(store: UsageStore, authorization: NotificationAuthorization?, latenessMinutes: Int) {
         self.authorization = authorization
+        self.paceWarningsEnabled = store.paceWarningsEnabled
+        self.pacePraiseEnabled = store.pacePraiseEnabled
         self.useItUpEnabled = store.useItUpRemindersEnabled
         self.bankedResetsEnabled = store.bankedResetNotificationsEnabled
         self.ruleCount = store.reminderRules.count
         self.settingsAreDefault = store.reminderSettingsAreDefault
         self.latenessMinutes = latenessMinutes
+        let accounts = NotificationsPanePresentation.paceAccounts(store)
+        self.accountCount = accounts.count
+        self.excludedCount = accounts.filter { store.paceExcludedAccounts.contains($0.key) }.count
     }
 
     /// R18: the notice tile at the top of the pane.
@@ -51,8 +79,27 @@ struct NotificationsPanePresentation: Equatable {
 
     var showsReminderControls: Bool { switchesEnabled && useItUpEnabled }
 
+    /// §3.7: Applies to and Accounts govern the pace moments and the reminders, so they show
+    /// while any of those switches is on.
+    var showsScopeControls: Bool { switchesEnabled && (paceWarningsEnabled || pacePraiseEnabled || useItUpEnabled) }
+
     /// R8: only when the rules or the Applies-to choices differ from the defaults.
     var showsResetToDefaults: Bool { !settingsAreDefault }
+
+    /// §3.7: the disclosure that holds the reminder rules ("2 reminders").
+    var reminderSummary: String {
+        switch ruleCount {
+        case 0: "No reminders"
+        case 1: "1 reminder"
+        default: "\(ruleCount) reminders"
+        }
+    }
+
+    var accountsSummary: String {
+        if excludedCount == 0 { return "All accounts" }
+        if excludedCount == accountCount { return "No accounts" }
+        return "\(accountCount - excludedCount) of \(accountCount) accounts"
+    }
 
     /// R9: the firing guarantees, with the lateness figure bound to the slowest lane.
     var rulesHelp: String {
@@ -60,20 +107,38 @@ struct NotificationsPanePresentation: Equatable {
         return "Each reminder fires once per reset, and only from a fresh reading. Timing follows "
             + "your refresh interval, so a reminder can land up to \(latenessMinutes)\u{00A0}min late."
     }
+
+    /// The engine rows the Accounts menu lists, in provider order.
+    @MainActor
+    static func paceAccounts(_ store: UsageStore) -> [(key: AccountKey, title: String)] {
+        store.providerOrder.flatMap { providerID -> [(key: AccountKey, title: String)] in
+            let accounts = store.accounts(for: providerID)
+            return accounts.map { account in
+                let name = providerID.displayName
+                return (account.key, accounts.count > 1 ? "\(name) (\(store.desktopAccountName(for: account)))" : name)
+            }
+        }
+    }
 }
 
 /// Permission and switch effects shared by the pane and its deterministic tests (R17, R18,
-/// KTD11). The client is injected; nothing here touches `UNUserNotificationCenter`.
+/// KTD11, R9). The client is injected; nothing here touches `UNUserNotificationCenter`.
 @MainActor
 enum NotificationsSettingsInteractions {
-    /// R18: runs every time Settings opens. A denial turns both switches off and persists
-    /// that; a re-grant clears the notice but leaves the switches for the user (KTD11).
+    /// R18: runs every time Settings opens. A denial turns every switch off and persists that
+    /// (the pace switches are remembered); a re-grant clears the notice and restores the pace
+    /// switches a denial turned off, leaving the reminder and banked switches for the user
+    /// (KTD11, R9).
     static func refreshAuthorization(
         store: UsageStore,
         client: any NotificationAuthorizing
     ) async -> NotificationAuthorization {
         let status = await client.authorizationStatus()
-        if status == .denied { turnBothOff(store) }
+        switch status {
+        case .denied: turnAllOff(store)
+        case .authorized: store.restorePaceSwitchesAfterGrant()
+        case .notDetermined, .unavailable: break
+        }
         return status
     }
 
@@ -102,7 +167,7 @@ enum NotificationsSettingsInteractions {
         case .authorized:
             break
         case .denied:
-            turnBothOff(store)
+            turnAllOff(store)
         case .notDetermined, .unavailable:
             set(which, false, store)
         }
@@ -111,22 +176,24 @@ enum NotificationsSettingsInteractions {
 
     private static func set(_ which: NotificationSwitch, _ isOn: Bool, _ store: UsageStore) {
         switch which {
+        case .paceWarnings: store.setPaceWarningsEnabled(isOn)
+        case .pacePraise: store.setPacePraiseEnabled(isOn)
         case .useItUp: store.setUseItUpRemindersEnabled(isOn)
         case .bankedResets: store.setBankedResetNotificationsEnabled(isOn)
         }
     }
 
-    private static func turnBothOff(_ store: UsageStore) {
+    /// A denial: the pace switches go off remembered (R9), the others off as before.
+    static func turnAllOff(_ store: UsageStore) {
+        store.suspendPaceSwitchesForDenial()
         store.setUseItUpRemindersEnabled(false)
         store.setBankedResetNotificationsEnabled(false)
     }
 }
 
-/// R1–R9, R14, R18: the Notifications destination. Stateless (KTD3): the permission state
-/// and the switch effects live on `SettingsView`; the rules and scope are read from and
-/// written through the store (KTD14). R20: every part is a current Settings component —
-/// `SettingsTile`, `SettingsSwitchRow`, `SettingsHelpText`, `SettingsGroupLabel`,
-/// `SettingsPillBadge`, the recessed well — and the rule row is the only new one.
+/// R1–R9, R14, R18, §3.7: the Notifications destination. Stateless (KTD3) apart from the
+/// reminder disclosure: the permission state and the switch effects live on `SettingsView`;
+/// the rules, scope and accounts are read from and written through the store (KTD14).
 struct NotificationsSettingsPane: View {
     let store: UsageStore
     let authorization: NotificationAuthorization?
@@ -134,6 +201,7 @@ struct NotificationsSettingsPane: View {
     let onSetSwitch: (NotificationSwitch, Bool) -> Void
     let onOpenSystemSettings: () -> Void
 
+    @State private var remindersExpanded = ProcessInfo.processInfo.arguments.contains("--qa-reminders-expanded")
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -148,14 +216,22 @@ struct NotificationsSettingsPane: View {
     var body: some View {
         let _ = BenchCounters.hit("NotificationsSettingsPane")
         let presentation = presentation
-        SettingsPaneScaffold(SettingsPane.notifications.label, subtitle: "Reminders about unused limits and banked resets.") {
+        SettingsPaneScaffold(SettingsPane.notifications.label,
+                             subtitle: "Pace warnings, reminders about unused limits and banked resets.") {
             NotificationBannerPreview(store: store)
-            SettingsLedgerTile("Alerts") {
+            SettingsLedgerTile("Pace") {
                 if presentation.showsPermissionNotice {
                     permissionNotice
                         .transition(.settingsReveal(reduceMotion: reduceMotion))
                 }
+                paceRows(presentation)
                 useItUpRows(presentation)
+                if presentation.showsScopeControls {
+                    scopeRows(presentation)
+                        .transition(.settingsReveal(reduceMotion: reduceMotion))
+                }
+            }
+            SettingsLedgerTile("Codex") {
                 bankedResetsRow(presentation)
             }
         }
@@ -165,6 +241,7 @@ struct NotificationsSettingsPane: View {
             PacemarkMotion.resolved(PacemarkMotion.settle, .movement, reduceMotion: reduceMotion),
             value: presentation.showsPermissionNotice
         )
+        .animation(rowAnimation, value: presentation.showsScopeControls)
     }
 
     // MARK: Permission notice (R18)
@@ -194,12 +271,29 @@ struct NotificationsSettingsPane: View {
         )
     }
 
-    // MARK: Use-it-up reminders (R2–R9)
+    // MARK: Pace moments (§3.7)
+
+    private func paceRows(_ presentation: NotificationsPanePresentation) -> some View {
+        VStack(alignment: .leading, spacing: .zero) {
+            PDSToggleRow(title: NotificationsPanePresentation.paceWarningsTitle,
+                         help: NotificationsPanePresentation.paceWarningsHelp,
+                         isOn: switchBinding(.paceWarnings, isOn: presentation.paceWarningsEnabled))
+                .accessibilityIdentifier("notifications.paceWarnings")
+                .disabled(!presentation.switchesEnabled)
+            PDSToggleRow(title: NotificationsPanePresentation.pacePraiseTitle,
+                         help: NotificationsPanePresentation.pacePraiseHelp,
+                         isOn: switchBinding(.pacePraise, isOn: presentation.pacePraiseEnabled))
+                .accessibilityIdentifier("notifications.pacePraise")
+                .disabled(!presentation.switchesEnabled)
+        }
+    }
+
+    // MARK: Use-it-up reminders (R2–R9), behind a disclosure (§3.7)
 
     private func useItUpRows(_ presentation: NotificationsPanePresentation) -> some View {
         VStack(alignment: .leading, spacing: .zero) {
-            PDSToggleRow(title: "Remind me before unused usage resets",
-                         help: "A notification when a limit is close to resetting and you still have plenty left.",
+            PDSToggleRow(title: NotificationsPanePresentation.remindersTitle,
+                         help: NotificationsPanePresentation.remindersHelp,
                          isOn: switchBinding(.useItUp, isOn: presentation.useItUpEnabled))
                 .accessibilityIdentifier("notifications.unusedReset")
                 .disabled(!presentation.switchesEnabled)
@@ -209,25 +303,31 @@ struct NotificationsSettingsPane: View {
             }
 
             if presentation.showsReminderControls {
-                VStack(alignment: .leading, spacing: SettingsMetrics.labelToStackedControl) {
-                    ruleWell
-                    SettingsLedgerHelp(presentation.rulesHelp)
-                }
-
-                appliesTo
-
-                if presentation.showsResetToDefaults {
-                    Button("Reset to defaults") {
-                        withAnimation(rowAnimation) { store.resetReminderSettingsToDefaults() }
+                DisclosureGroup(isExpanded: $remindersExpanded) {
+                    VStack(alignment: .leading, spacing: SettingsMetrics.labelToStackedControl) {
+                        ruleWell
+                        SettingsLedgerHelp(presentation.rulesHelp)
+                        if presentation.showsResetToDefaults {
+                            Button("Reset to defaults") {
+                                withAnimation(rowAnimation) { store.resetReminderSettingsToDefaults() }
+                            }
+                            .buttonStyle(.link)
+                            .font(SettingsType.help)
+                            .transition(.settingsReveal(reduceMotion: reduceMotion))
+                        }
                     }
-                    .buttonStyle(.link)
-                    .font(SettingsType.help)
-                    .transition(.settingsReveal(reduceMotion: reduceMotion))
+                    .padding(.top, PDS.Space.xs)
+                } label: {
+                    Text(presentation.reminderSummary).font(PDS.Typography.body)
                 }
+                .accessibilityIdentifier("notifications.reminders")
+                .padding(.bottom, PDS.Space.s)
+                .transition(.settingsReveal(reduceMotion: reduceMotion))
             }
         }
         .animation(rowAnimation, value: presentation.showsReminderControls)
         .animation(rowAnimation, value: presentation.showsResetToDefaults)
+        .animation(rowAnimation, value: remindersExpanded)
     }
 
     /// KTD15: the rules in a recessed well with hairline separators, "Add reminder" at its foot.
@@ -274,39 +374,65 @@ struct NotificationsSettingsPane: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var appliesTo: some View {
-        VStack(alignment: .leading, spacing: PDS.Space.xs) {
-            SettingsCapsLabel("Applies to")
-            scopeChips
-            SettingsLedgerHelp("5-hour windows reset too often to be worth a notification for most people. A reminder only applies to windows longer than its lead time.")
-                .padding(.bottom, PDS.Space.xs)
+    // MARK: Applies to and Accounts (§3.7)
+
+    private func scopeRows(_ presentation: NotificationsPanePresentation) -> some View {
+        VStack(alignment: .leading, spacing: .zero) {
+            VStack(alignment: .leading, spacing: PDS.Space.xs) {
+                SettingsCapsLabel("Applies to")
+                scopeChips
+                SettingsLedgerHelp(NotificationsPanePresentation.appliesToHelp)
+                    .padding(.bottom, PDS.Space.xs)
+            }
+            .padding(.top, PDS.Space.xs)
+            PDSPickerRow("Accounts", help: NotificationsPanePresentation.capsHelp) {
+                accountsMenu(presentation)
+            }
         }
-        .padding(.top, PDS.Space.xs)
     }
 
     private var scopeChips: some View {
         HStack(spacing: PDS.Space.xs) {
             Toggle("Weekly limits", isOn: scopeBinding(.weekly))
-            Toggle("Billing periods · \(WarmUpCapability.billingPeriodProviders.map(\.displayName).formatted(.list(type: .and)))", isOn: scopeBinding(.billingPeriod))
+            Toggle(NotificationsPanePresentation.billingPeriodChip, isOn: scopeBinding(.billingPeriod))
             Toggle("5-hour windows", isOn: scopeBinding(.fiveHour))
         }
         .toggleStyle(ReminderScopeChipStyle())
         .fixedSize(horizontal: true, vertical: false)
     }
 
+    private func accountsMenu(_ presentation: NotificationsPanePresentation) -> some View {
+        Menu {
+            ForEach(NotificationsPanePresentation.paceAccounts(store), id: \.key) { account in
+                Toggle(account.title, isOn: Binding(
+                    get: { !store.paceExcludedAccounts.contains(account.key) },
+                    set: { store.setPaceAccount(account.key, included: $0) }
+                ))
+            }
+            if presentation.excludedCount > 0 {
+                // A menu section draws the native separator.
+                Section {
+                    Button("All accounts") { store.setPaceExcludedAccounts([]) }
+                }
+            }
+        } label: {
+            Text(presentation.accountsSummary)
+        }
+        .menuStyle(.button)
+        .fixedSize()
+        .accessibilityIdentifier("notifications.accounts")
+    }
+
     // MARK: Banked resets (R14)
 
     private func bankedResetsRow(_ presentation: NotificationsPanePresentation) -> some View {
-        VStack(alignment: .leading, spacing: SettingsMetrics.labelToControl) {
-            SettingsLedgerSwitch(
-                title: "Tell me when Codex banks a new reset",
-                help: "Codex can bank spare limit resets for later. Pacemark reads the count on each refresh and never spends one.",
-                isOn: switchBinding(.bankedResets, isOn: presentation.bankedResetsEnabled)
-            )
-            .disabled(!presentation.switchesEnabled)
-
-
-        }
+        SettingsLedgerSwitch(
+            title: "Tell me when Codex banks a new reset",
+            help: "Codex can bank spare limit resets for later. Pacemark reads the count on each refresh and never spends one.",
+            isOn: switchBinding(.bankedResets, isOn: presentation.bankedResetsEnabled)
+        )
+        .accessibilityIdentifier("notifications.bankedResets")
+        .disabled(!presentation.switchesEnabled)
     }
 
     // MARK: Bindings and motion

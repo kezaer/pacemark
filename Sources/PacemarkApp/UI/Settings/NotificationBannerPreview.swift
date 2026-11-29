@@ -4,34 +4,112 @@ import PacemarkSharedUI
 import SwiftUI
 import PacemarkCore
 
+/// §3.7 / R13 item 2: the moments the preview picker offers, the shipped pace moments and the
+/// existing reminder.
+enum NotificationPreviewMoment: String, CaseIterable, Identifiable {
+    case usingVeryFast
+    case outOfQuotaEarly
+    case backOnPace
+    case beforeReset
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .usingVeryFast: "Using very fast"
+        case .outOfQuotaEarly: "Out of quota early"
+        case .backOnPace: "Back on pace"
+        case .beforeReset: "Before reset"
+        }
+    }
+
+    var paceMoment: PaceCoachMoment? {
+        switch self {
+        case .usingVeryFast: .usingVeryFast
+        case .outOfQuotaEarly: .outOfQuotaEarly
+        case .backOnPace: .backOnPace
+        case .beforeReset: nil
+        }
+    }
+
+    /// How the banner arrives and what its Options menu offers, under the preview.
+    var deliveryNote: String {
+        switch self {
+        case .usingVeryFast, .outOfQuotaEarly:
+            "With sound. Options: \(PaceBannerCategory.muteTitle), \(PaceBannerCategory.adjustLimitsTitle), \(PaceBannerCategory.notificationSettingsTitle)"
+        case .backOnPace:
+            "Silent. Options: \(PaceBannerCategory.muteTitle), \(PaceBannerCategory.adjustLimitsTitle), \(PaceBannerCategory.notificationSettingsTitle)"
+        case .beforeReset:
+            "With sound. Fires once per reset for each reminder."
+        }
+    }
+
+    static func initial(arguments: [String] = ProcessInfo.processInfo.arguments) -> Self {
+        guard let index = arguments.firstIndex(of: "--qa-preview-moment"), arguments.indices.contains(index + 1),
+              let moment = Self(rawValue: arguments[index + 1]) else { return .usingVeryFast }
+        return moment
+    }
+}
+
 struct NotificationBannerPreview: View {
     let store: UsageStore
+    @State private var moment = NotificationPreviewMoment.initial()
 
     var body: some View {
         let fixture = SettingsPreviewFixtures()
         SettingsLedgerTile("Banner preview") {
-            if let rule = store.reminderRules.first {
-                let scope = store.reminderScope
-                let preview = NotificationContent.reminderPreview(
-                    rule: rule, scope: scope, candidates: store.summaryCandidates(at: fixture.now), now: fixture.now,
-                    paceTolerance: store.paceTolerance
-                ) ?? NotificationContent.reminderPreview(
-                    rule: rule, scope: scope, candidates: fixture.candidates(paceTolerance: store.paceTolerance),
-                    now: fixture.now, paceTolerance: store.paceTolerance
-                )
-                if let preview {
-                    banner(preview)
-                } else {
-                    SettingsLedgerHelp("Choose a limit family with a window longer than the reminder’s lead time.")
+            PDSPickerRow("Moment") {
+                Picker("Moment", selection: $moment) {
+                    ForEach(NotificationPreviewMoment.allCases) { Text($0.title).tag($0) }
                 }
-            } else {
+                .labelsHidden()
+                .pdsFormPicker()
+                .fixedSize()
+                .accessibilityIdentifier("notifications.previewMoment")
+            }
+            if let content = content(fixture: fixture) {
+                NotificationBannerView(content: content)
+                SettingsLedgerHelp(moment.deliveryNote)
+                    .padding(.bottom, PDS.Space.xs)
+            } else if store.reminderRules.isEmpty {
                 SettingsLedgerHelp("Add a reminder to see an example.")
+                    .padding(.bottom, PDS.Space.xs)
+            } else {
+                SettingsLedgerHelp("Choose a limit family with a window longer than the reminder’s lead time.")
+                    .padding(.bottom, PDS.Space.xs)
             }
         }
     }
 
-    private func banner(_ content: NotificationContent) -> some View {
-        HStack(spacing: PDS.Space.s) {
+    private func content(fixture: SettingsPreviewFixtures) -> NotificationContent? {
+        let candidates = store.summaryCandidates(at: fixture.now)
+        let sampleCandidates = candidates.isEmpty ? fixture.candidates(paceTolerance: store.paceTolerance) : candidates
+        guard let paceMoment = moment.paceMoment else {
+            guard let rule = store.reminderRules.first else { return nil }
+            return NotificationContent.reminderPreview(
+                rule: rule, scope: store.reminderScope, candidates: candidates, now: fixture.now, paceTolerance: store.paceTolerance
+            ) ?? NotificationContent.reminderPreview(
+                rule: rule, scope: store.reminderScope, candidates: fixture.candidates(paceTolerance: store.paceTolerance),
+                now: fixture.now, paceTolerance: store.paceTolerance
+            )
+        }
+        // A weekly limit of the first account the user tracks, else the fixture's.
+        let candidate = sampleCandidates.first { $0.window.kind == .weekly } ?? sampleCandidates.first
+        let key = candidate?.key ?? AccountKey(providerID: .claude, accountID: .primary)
+        let member = PaceCoachContent.sampleMember(
+            paceMoment, kind: candidate?.window.kind ?? .weekly, providerName: key.providerID.displayName,
+            accountLabel: nil, account: key, now: fixture.now
+        )
+        return PaceCoachContent.banner([member], now: fixture.now)
+    }
+}
+
+/// The banner as macOS draws it, closely enough to judge copy and length.
+struct NotificationBannerView: View {
+    let content: NotificationContent
+
+    var body: some View {
+        HStack(alignment: .top, spacing: PDS.Space.s) {
             SettingsAppIcon(size: 28)
             VStack(alignment: .leading, spacing: PDS.Space.xs) {
                 HStack {
@@ -40,13 +118,16 @@ struct NotificationBannerPreview: View {
                     Text("now").font(PopoverLedgerType.sentence).foregroundStyle(PDS.Ink.inkTertiary)
                 }
                 Text(content.title).font(PopoverLedgerType.name)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(content.body).font(PopoverLedgerType.sentence)
                     .foregroundStyle(PDS.Ink.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(PDS.Space.s)
         .background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: PDS.Radius.card))
         .padding(.bottom, PDS.Space.xs)
         .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("notifications.bannerPreview")
     }
 }

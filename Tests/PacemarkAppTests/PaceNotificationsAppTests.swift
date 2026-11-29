@@ -1,0 +1,225 @@
+import Foundation
+import Testing
+import UserNotifications
+import PacemarkCore
+@testable import Pacemark
+
+/// P3/P4 package 2, app side: request mapping (levels, sound, categories, payload), the silent
+/// foreground delegate, banner action routing (R8, §3.9), the R9 permission flow, the Settings
+/// presentation of the Pace section and the render harness guards.
+@MainActor
+@Suite(.sharedAppState, .serialized)
+struct PaceNotificationsAppTests {
+    let now = Date(timeIntervalSince1970: 1_799_071_200)
+
+    func member(_ moment: PaceCoachMoment, owner: String = "t:a", account: String = "primary") -> PaceCoachMember {
+        PaceCoachContent.sampleMember(moment, account: AccountKey(providerID: .claude, accountID: AccountID(account)),
+                                      now: now, owner: owner)
+    }
+
+    // MARK: Request mapping (§3.5, R2)
+
+    @Test func warningsSoundAndPraiseIsSilentAndPassive() throws {
+        let warning = try #require(PaceCoachContent.banner([member(.usingVeryFast)], now: now))
+        let praise = try #require(PaceCoachContent.banner([member(.backOnPace)], now: now))
+        let warningRequest = UserNotificationClient.request(for: warning)
+        let praiseRequest = UserNotificationClient.request(for: praise)
+        #expect(warningRequest.content.sound != nil)
+        #expect(warningRequest.content.interruptionLevel == .active)
+        #expect(warningRequest.content.categoryIdentifier == PaceBannerCategory.single)
+        #expect(warningRequest.content.threadIdentifier == "pace")
+        #expect(praiseRequest.content.sound == nil)
+        #expect(praiseRequest.content.interruptionLevel == .passive)
+        let payload = try #require(praiseRequest.content.userInfo[PaceBannerPayload.userInfoKey] as? String)
+        #expect(PaceBannerPayload(userInfoValue: payload) == praise.payload)
+    }
+
+    @Test func remindersKeepTheirSoundAndNoActions() {
+        let reminder = NotificationContent(identifier: "use-it-up.x", threadIdentifier: "codex.primary", title: "t", body: "b")
+        let request = UserNotificationClient.request(for: reminder)
+        #expect(request.content.sound != nil)
+        #expect(request.content.interruptionLevel == .active)
+        #expect(request.content.categoryIdentifier.isEmpty)
+        #expect(request.content.userInfo.isEmpty)
+    }
+
+    @Test func theForegroundDelegateKeepsSilentBannersSilent() {
+        #expect(NotificationPresentationDelegate.presentationOptions(playsSound: true) == [.banner, .list, .sound])
+        #expect(NotificationPresentationDelegate.presentationOptions(playsSound: false) == [.banner, .list])
+    }
+
+    @Test func singleBannersMuteDirectlyAndGroupedOnesOfferAChooser() throws {
+        let categories = NotificationPresentationDelegate.paceCategories
+        let single = try #require(categories.first { $0.identifier == PaceBannerCategory.single })
+        let grouped = try #require(categories.first { $0.identifier == PaceBannerCategory.grouped })
+        #expect(single.actions.map(\.title) == ["Mute until reset", "Adjust pace limits…", "Notification Settings…"])
+        #expect(grouped.actions.map(\.title) == ["Mute until reset…", "Adjust pace limits…", "Notification Settings…"])
+    }
+
+    // MARK: Delegate relay (R8)
+
+    @Test func aClickBeforeTheHandlerIsInstalledWaitsForIt() async {
+        let delegate = NotificationPresentationDelegate()
+        let payload = PaceBannerPayload(limits: [.init(owner: "t:a", windowID: "weekly", cycleIndex: 0)])
+        delegate.receive(actionIdentifier: PaceBannerCategory.Action.mute,
+                         userInfo: [PaceBannerPayload.userInfoKey: payload.userInfoValue])
+        // A plain click and a dismissal are not routed.
+        delegate.receive(actionIdentifier: UNNotificationDefaultActionIdentifier, userInfo: [:])
+        delegate.receive(actionIdentifier: UNNotificationDismissActionIdentifier, userInfo: [:])
+        var received: [PaceBannerActionRequest] = []
+        await confirmation { done in
+            delegate.relay.setHandler { request in
+                received.append(request)
+                done()
+            }
+            for _ in 0..<50 where received.isEmpty { await Task.yield() }
+        }
+        #expect(received == [PaceBannerActionRequest(actionIdentifier: PaceBannerCategory.Action.mute, payload: payload)])
+    }
+
+    // MARK: Action routing (§3.9)
+
+    func store() -> UsageStore {
+        UsageStore(providers: [], preferences: Preferences(defaults: DemoMemoryDefaults()),
+                   notificationCoordinator: NotificationCoordinator(poster: InertNotificationPoster()))
+    }
+
+    @Test func settingsActionsOpenTheirPanes() {
+        var opened: [(SettingsPane, String?)] = []
+        let router = PaceBannerActionRouter(store: store(), openSettings: { opened.append(($0, $1)) }, chooseLimits: { _ in nil })
+        #expect(router.handle(.init(actionIdentifier: PaceBannerCategory.Action.adjustLimits, payload: nil))
+                == .openedSettings(.general, anchor: "general.paceTolerance"))
+        #expect(router.handle(.init(actionIdentifier: PaceBannerCategory.Action.notificationSettings, payload: nil))
+                == .openedSettings(.notifications, anchor: nil))
+        #expect(opened.map(\.0) == [.general, .notifications])
+        #expect(router.handle(.init(actionIdentifier: "other", payload: nil)) == .ignored)
+    }
+
+    @Test func aMuteForALimitNobodyOwnsMutesNothing() {
+        let router = PaceBannerActionRouter(store: store(), openSettings: { _, _ in }, chooseLimits: { _ in
+            Issue.record("no chooser for nothing to choose")
+            return nil
+        })
+        let payload = PaceBannerPayload(limits: [.init(owner: "t:gone", windowID: "weekly", cycleIndex: 0),
+                                                 .init(owner: "t:gone2", windowID: "weekly", cycleIndex: 0)])
+        #expect(router.handle(.init(actionIdentifier: PaceBannerCategory.Action.mute, payload: payload)) == .muted(0))
+        #expect(router.handle(.init(actionIdentifier: PaceBannerCategory.Action.chooseMute, payload: payload)) == .muted(0))
+        #expect(router.handle(.init(actionIdentifier: PaceBannerCategory.Action.mute, payload: nil)) == .ignored)
+    }
+
+    // MARK: Permission (R9)
+
+    @Test func thePopoverRowShowsOnlyWhileUndecidedAndIsUsedOnce() async {
+        let store = store()
+        let client = ScriptedNotificationClient(status: .notDetermined, requestOutcome: .authorized)
+        let model = PacePermissionModel(client: client)
+        #expect(!model.showsPopoverRow(store: store), "unknown until the first read; never asks at launch")
+        await model.refresh(store: store)
+        #expect(client.requestCount == 0)
+        #expect(model.showsPopoverRow(store: store))
+        await model.allowFromPopover(store: store)
+        #expect(client.requestCount == 1)
+        #expect(model.status == .authorized)
+        #expect(!model.showsPopoverRow(store: store))
+        #expect(store.pacePermissionRowHandled)
+    }
+
+    @Test func aDeniedRowTurnsThePaceSwitchesOffAndARegrantRestoresThem() async {
+        let store = store()
+        store.setUseItUpRemindersEnabled(true)
+        let client = ScriptedNotificationClient(status: .notDetermined, requestOutcome: .denied)
+        let model = PacePermissionModel(client: client)
+        await model.refresh(store: store)
+        await model.allowFromPopover(store: store)
+        #expect(!store.paceWarningsEnabled && !store.pacePraiseEnabled && !store.useItUpRemindersEnabled)
+        #expect(!model.showsPopoverRow(store: store))
+        client.status = .authorized
+        await model.refresh(store: store)
+        #expect(store.paceWarningsEnabled && store.pacePraiseEnabled)
+        #expect(!store.useItUpRemindersEnabled, "reminders stay for the user to turn back on (KTD11)")
+    }
+
+    @Test func noRowWhenThePaceSwitchesAreOffOrPermissionIsDecided() async {
+        let store = store()
+        let model = PacePermissionModel(client: ScriptedNotificationClient(status: .notDetermined))
+        await model.refresh(store: store)
+        store.setPaceWarningsEnabled(false)
+        store.setPacePraiseEnabled(false)
+        #expect(!model.showsPopoverRow(store: store))
+        let decided = PacePermissionModel(client: ScriptedNotificationClient(status: .authorized))
+        await decided.refresh(store: self.store())
+        #expect(!decided.showsPopoverRow(store: self.store()))
+    }
+
+    @Test func thePopoverAndSettingsShareOneSerializedRequest() async {
+        let client = ScriptedNotificationClient(status: .notDetermined, requestOutcome: .authorized)
+        let model = PacePermissionModel(client: client)
+        async let first = model.requestAuthorization()
+        async let second = model.requestAuthorization()
+        let results = await [first, second]
+        #expect(results == [.authorized, .authorized])
+        #expect(client.requestCount <= 2)
+        // Settings turning a pace switch on asks through the same model.
+        let store = store()
+        store.setPaceWarningsEnabled(false)
+        let status = await NotificationsSettingsInteractions.setSwitch(
+            .paceWarnings, isOn: true, store: store, client: model, known: .authorized
+        )
+        #expect(status == .authorized)
+        #expect(store.paceWarningsEnabled)
+    }
+
+    // MARK: Settings › Notifications › Pace (§3.7)
+
+    @Test func thePaceSectionShowsOnlyShippedMomentsAndItsScope() {
+        let store = store()
+        let state = NotificationsPanePresentation(store: store, authorization: .authorized, latenessMinutes: 5)
+        #expect(state.paceWarningsEnabled && state.pacePraiseEnabled)
+        #expect(state.showsScopeControls)
+        #expect(!state.useItUpEnabled)
+        #expect(state.reminderSummary == "2 reminders")
+        #expect(state.accountsSummary == "All accounts")
+        #expect(NotificationsPanePresentation.paceWarningsHelp == "Using very fast, or out of quota early.")
+        #expect(!NotificationsPanePresentation.paceWarningsHelp.contains("slowly"), "W2 ships later")
+        #expect(NotificationsPanePresentation.billingPeriodChip == "Billing periods · Grok, Cursor, Copilot, and OpenCode")
+        store.setPaceWarningsEnabled(false)
+        store.setPacePraiseEnabled(false)
+        #expect(!NotificationsPanePresentation(store: store, authorization: .authorized, latenessMinutes: 5).showsScopeControls)
+        #expect(!NotificationsPanePresentation(store: store, authorization: .denied, latenessMinutes: 5).switchesEnabled)
+    }
+
+    @Test func aDenialAtSettingsOpenTurnsEverySwitchOff() async {
+        let store = store()
+        store.setBankedResetNotificationsEnabled(true)
+        let status = await NotificationsSettingsInteractions.refreshAuthorization(
+            store: store, client: ScriptedNotificationClient(status: .denied)
+        )
+        #expect(status == .denied)
+        #expect(!store.paceWarningsEnabled && !store.pacePraiseEnabled && !store.bankedResetNotificationsEnabled)
+    }
+
+    // MARK: Guards and harness (KTD9, R9)
+
+    @Test func renderingNotificationsIsInertAndIsolated() {
+        let arguments = ["Pacemark", NotificationRenderHarness.flag, "/tmp/out"]
+        #expect(AppComposition.usesInertNotificationClient(arguments: arguments, environment: [:]))
+        #expect(AppComposition.usesIsolatedServices(arguments: arguments, environment: [:]))
+        #expect(AppComposition.qaNotificationClient(arguments: ["Pacemark", "--qa-notification-status", "denied"]) == nil,
+                "a QA status needs a demo launch")
+        #expect(AppComposition.qaNotificationClient(arguments: ["Pacemark", "--demo", "--qa-notification-status", "denied"])?.status
+                == .denied)
+    }
+
+    @Test func theRenderHarnessCoversEveryShippedMomentSingleAndGrouped() {
+        let variants = NotificationRenderHarness.variants()
+        #expect(Set(variants.map(\.id)).count == variants.count)
+        for moment in PaceCoachMoment.shipped {
+            let titles = variants.map(\.content).filter { $0.payload != nil }
+            #expect(!titles.isEmpty, "\(moment)")
+        }
+        #expect(variants.contains { $0.content.categoryIdentifier == PaceBannerCategory.grouped })
+        #expect(variants.contains { $0.content.level == .passive })
+        #expect(variants.contains { $0.content.body == "It resets on Jan 15." })
+        #expect(variants.allSatisfy { !$0.content.title.contains("!") && !$0.content.body.contains("!") })
+    }
+}

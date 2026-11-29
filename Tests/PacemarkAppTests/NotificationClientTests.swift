@@ -246,6 +246,13 @@ private final class RecordingNotificationCenter: UserNotificationCenterClient, @
         }
     }
 
+    @MainActor func setNotificationCategories(_ categories: Set<UNNotificationCategory>) {
+        lock.withLock { _categories = categories }
+    }
+
+    var categories: Set<UNNotificationCategory> { lock.withLock { _categories } }
+    private var _categories: Set<UNNotificationCategory> = []
+
     @MainActor func setDelegate(_ delegate: NotificationPresentationDelegate) {
         self.delegate = delegate
     }

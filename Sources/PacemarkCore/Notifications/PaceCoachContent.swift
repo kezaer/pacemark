@@ -293,3 +293,31 @@ public enum PaceCoachContent {
         return String(hash, radix: 16)
     }
 }
+
+// MARK: - Samples (Settings banner preview, `--render-notifications`)
+
+extension PaceCoachContent {
+    /// A representative member for `moment` on a `kind` limit, `elapsed` into the window that
+    /// ends at `deadline`. Never a real reading: the preview and the renderer only show copy.
+    public static func sampleMember(
+        _ moment: PaceCoachMoment, kind: WindowKind = .weekly, providerName: String = "Claude", accountLabel: String? = nil,
+        account: AccountKey = AccountKey(providerID: .claude, accountID: .primary), now: Date,
+        duration: TimeInterval = 7 * 86_400, precision: ResetPrecision = .exact, limited: Bool = true, owner: String = "t:sample"
+    ) -> PaceCoachMember {
+        let (elapsed, used): (Double, Double) = switch moment {
+        case .usingVeryFast: (0.30, 52)
+        case .outOfQuotaEarly: (0.62, 100)
+        case .backOnPace: (0.42, 40)
+        case .usingVerySlowly: (0.60, 20)
+        }
+        let deadline = now.addingTimeInterval(duration * (1 - elapsed))
+        let reading = PaceCoachReading(observedAt: now, usedPercent: used, deadline: deadline, duration: duration,
+                                       resetPrecision: precision, isLimited: moment == .outOfQuotaEarly && limited)
+        return PaceCoachMember(
+            ref: PaceLimitRef(slot: account, owner: HistoryOwner(raw: owner), windowID: kind.persistentID),
+            moment: moment, cycleIndex: 0, stintStartedAt: moment == .outOfQuotaEarly ? nil : now, evidenceAt: now,
+            kind: kind, providerName: providerName, accountLabel: accountLabel, reading: reading,
+            direction: moment == .backOnPace ? .fast : nil, revision: 0
+        )
+    }
+}
