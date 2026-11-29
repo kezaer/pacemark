@@ -1,0 +1,387 @@
+import Foundation
+import Testing
+@testable import PacemarkCore
+
+/// P3/P4 package 2, R2: the delivery contract through a real `UsageStore` merge. Proposal →
+/// submitted → accepted; recheck at flush; caps reserved on submit and committed on acceptance;
+/// coalescing with an injected scheduler; grouping; mute; praise silent.
+@MainActor
+struct PaceCoachDeliveryTests {
+    /// 30%/day from Monday 00:00: red fast is confirmed at hour 32 (e 0.19), so W1 posts there.
+    func driveToVeryFast(_ harness: PaceCoachHarness, _ index: Int = 0, account: String = "a", through: Double = 33) async {
+        await harness.readSteadily(index, account: account, usedPerDay: 30, from: 0, to: through)
+    }
+
+    @Test func veryFastPostsOnceWithSoundOnThePaceThread() async throws {
+        let harness = PaceCoachHarness()
+        await driveToVeryFast(harness, through: 60)
+        let banners = harness.paceBanners
+        #expect(banners.count == 1)
+        let banner = try #require(banners.first)
+        #expect(banner.title == "Codex Weekly: using very fast")
+        #expect(banner.body.hasPrefix("At this rate it runs out in ~"))
+        #expect(banner.level == .active)
+        #expect(banner.categoryIdentifier == PaceBannerCategory.single)
+        #expect(banner.threadIdentifier == "pace")
+        #expect(harness.record()?.veryFastDeliveries.count == 1)
+        // Accepted at hour 32, Monday 08:00 UTC.
+        #expect(harness.coach.ledger.caps == PaceCoachCaps(day: "2027-01-04", counts: [.warning: 1]))
+    }
+
+    @Test func aRejectedBannerCommitsNothingAndStaysOwed() async throws {
+        let harness = PaceCoachHarness(accepts: false)
+        await driveToVeryFast(harness)
+        #expect(harness.paceBanners.count == 2, "proposed at hour 32 and again at 33 while owed")
+        let record = try #require(harness.record())
+        #expect(record.veryFastDeliveries.isEmpty)
+        #expect(record.owed.map(\.moment) == [.usingVeryFast])
+        #expect(harness.coach.ledger.acceptedToday(.warning, now: harness.clock.now(), calendar: harness.utc) == 0)
+        harness.poster.setAccepts(true)
+        await harness.readSteadily(usedPerDay: 30, from: 34, to: 36)
+        #expect(harness.paceBanners.count == 3)
+        #expect(harness.record()?.veryFastDeliveries.count == 1)
+        #expect(harness.record()?.owed.isEmpty == true)
+    }
+
+    @Test func aBannerInFlightIsNotProposedAgain() async throws {
+        let harness = PaceCoachHarness()
+        await driveToVeryFast(harness, through: 31)
+        harness.poster.gate.suspendNextFetch()
+        harness.at(hours: 32)
+        harness.providers[0].set(harness.reading(weeklyUsed: 32 / 24 * 30))
+        await harness.store.refreshAccount(harness.keys[0], origin: .fullRefresh)
+        await harness.poster.gate.waitUntilStarted()
+        harness.at(hours: 33)
+        harness.providers[0].set(harness.reading(weeklyUsed: 33 / 24 * 30))
+        await harness.store.refreshAccount(harness.keys[0], origin: .fullRefresh)
+        harness.poster.gate.release()
+        await harness.coordinator.waitForPendingPosts()
+        #expect(harness.paceBanners.count == 1)
+    }
+
+    @Test func outOfQuotaFiresOncePerCycleAndOutranksVeryFast() async throws {
+        let harness = PaceCoachHarness()
+        await driveToVeryFast(harness, through: 40)
+        #expect(harness.paceBanners.map(\.title) == ["Codex Weekly: using very fast"])
+        await harness.read(at: 41) { $0.reading(weeklyUsed: 100, limited: true) }
+        await harness.read(at: 42) { $0.reading(weeklyUsed: 100, limited: true) }
+        await harness.read(at: 43) { $0.reading(weeklyUsed: 100) }
+        let titles = harness.paceBanners.map(\.title)
+        #expect(titles == ["Codex Weekly: using very fast", "Codex Weekly: limit reached"])
+        // ICU puts a narrow no-break space before "AM".
+        #expect(harness.paceBanners.last?.body.replacingOccurrences(of: "\u{202F}", with: " ")
+            == "It resets Sunday at 12:00 AM, in 5d 7h.")
+        #expect(harness.record()?.outOfQuotaDelivered == true)
+    }
+
+    @Test func zeroLeftWithoutTheLimitFlagSaysReportsZero() async throws {
+        let harness = PaceCoachHarness()
+        await harness.read(at: 0) { $0.reading(weeklyUsed: 0) }
+        await harness.read(at: 20) { $0.reading(weeklyUsed: 100) }
+        #expect(harness.paceBanners.map(\.title) == ["Codex Weekly reports 0% left"])
+    }
+
+    @Test func aBaselineThatIsAlreadyExhaustedOrRedStaysSilent() async throws {
+        let harness = PaceCoachHarness()
+        await harness.read(at: 30) { $0.reading(weeklyUsed: 100, limited: true) }
+        await harness.read(at: 31) { $0.reading(weeklyUsed: 100, limited: true) }
+        let red = PaceCoachHarness()
+        await red.readSteadily(usedPerDay: 30, from: 40, to: 50)
+        #expect(harness.paceBanners.isEmpty)
+        #expect(red.paceBanners.isEmpty)
+    }
+
+    @Test func backOnPaceIsSilentAndFiresOncePerRedStint() async throws {
+        let harness = PaceCoachHarness()
+        await driveToVeryFast(harness, through: 40)
+        // Idle at 50% until the even line catches up (green by hour ~70, confirmed an hour later).
+        for hours in stride(from: 41.0, through: 90, by: 1) {
+            await harness.read(at: hours) { $0.reading(weeklyUsed: 50) }
+        }
+        let praise = harness.paceBanners.filter { $0.level == .passive }
+        #expect(praise.count == 1)
+        #expect(praise.first?.title == "Codex Weekly is back on pace")
+        #expect(praise.first?.body.hasPrefix("Usage slowed to an even rate.") == true)
+        #expect(harness.coach.ledger.acceptedToday(.praise, now: harness.clock.now(), calendar: harness.utc) == 1)
+    }
+
+    @Test func praiseIsDeferredWhenAWarningPostsInTheSameWave() async throws {
+        let harness = PaceCoachHarness(extraLabels: ["Work"])
+        // Account 0: very fast to hour 40, then idle until it is back on pace at hour 72.
+        for hours in stride(from: 0.0, through: 59, by: 1) {
+            await harness.read(0, at: hours) { $0.reading("a", weeklyUsed: min(hours, 40) / 24 * 30) }
+            harness.scheduler.runAll()
+            await harness.coordinator.waitForPendingPosts()
+        }
+        #expect(harness.paceBanners.count == 1)
+        // Account 1 starts on pace at hour 60 and turns very fast by hour 71; nothing flushes.
+        for hours in stride(from: 60.0, through: 72, by: 1) {
+            await harness.read(0, at: hours) { $0.reading("a", weeklyUsed: 50) }
+            await harness.read(1, at: hours) { $0.reading("w", weeklyUsed: 35.7 + (hours - 60) * 2.6) }
+        }
+        #expect(Set(harness.coach.pendingMembers.map(\.moment)) == [.usingVeryFast, .backOnPace])
+        harness.scheduler.runAll()
+        await harness.coordinator.waitForPendingPosts()
+        #expect(harness.paceBanners.count == 2)
+        #expect(harness.paceBanners.last?.level == .active)
+        // The praise stayed owed and goes out with the next wave.
+        await harness.read(0, at: 73) { $0.reading("a", weeklyUsed: 50) }
+        harness.scheduler.runAll()
+        await harness.coordinator.waitForPendingPosts()
+        #expect(harness.paceBanners.count == 3)
+        #expect(harness.paceBanners.last?.level == .passive)
+    }
+
+    @Test func dailyCapsHoldAcrossAccountsAndResetAtLocalMidnight() async throws {
+        let harness = PaceCoachHarness()
+        // Monday (hours 24–47): three warnings were already accepted, for other accounts.
+        let monday = PaceCoachHarness.start.addingTimeInterval(30 * 3_600)
+        for _ in 0..<3 { harness.coach.ledger.noteAccepted(.warning, at: monday, calendar: harness.utc) }
+        await driveToVeryFast(harness, through: 47)
+        #expect(harness.paceBanners.isEmpty, "the day's three warnings are spent")
+        #expect(harness.record()?.owed.map(\.moment) == [.usingVeryFast], "a capped warning stays owed")
+        // Tuesday 00:00 local (hour 48) is a new day: the owed W1 posts on the next reading.
+        await harness.readSteadily(usedPerDay: 30, from: 48, to: 48)
+        #expect(harness.paceBanners.count == 1)
+    }
+
+    @Test func capCapacityIsReservedWhileABannerIsInFlight() async throws {
+        let harness = PaceCoachHarness(extraLabels: ["Work"])
+        let monday = PaceCoachHarness.start.addingTimeInterval(30 * 3_600)
+        for _ in 0..<2 { harness.coach.ledger.noteAccepted(.warning, at: monday, calendar: harness.utc) }
+        // Both accounts reach red fast; each wave is flushed by hand.
+        for hours in stride(from: 0.0, through: 31, by: 1) {
+            for index in 0..<2 {
+                await harness.read(index, at: hours) { $0.reading(index == 0 ? "a" : "w", weeklyUsed: hours / 24 * 30) }
+            }
+        }
+        harness.scheduler.runAll()
+        harness.poster.gate.suspendNextFetch()
+        await harness.readWithoutSettling(0, at: 32) { $0.reading("a", weeklyUsed: 32.0 / 24 * 30) }
+        harness.scheduler.runAll()
+        await harness.poster.gate.waitUntilStarted()
+        await harness.readWithoutSettling(1, at: 32.5) { $0.reading("w", weeklyUsed: 32.5 / 24 * 30) }
+        await harness.readWithoutSettling(1, at: 33) { $0.reading("w", weeklyUsed: 33.0 / 24 * 30) }
+        harness.scheduler.runAll()
+        #expect(harness.paceBanners.count == 1, "the third warning slot is reserved by the banner in flight")
+        harness.poster.gate.release()
+        await harness.coordinator.waitForPendingPosts()
+        #expect(harness.coach.ledger.acceptedToday(.warning, now: harness.clock.now(), calendar: harness.utc) == 3)
+    }
+
+    @Test func twoTrackedAccountsCoalesceFor45SecondsIntoOneBanner() async throws {
+        let harness = PaceCoachHarness(extraLabels: ["Work"])
+        for hours in stride(from: 0.0, through: 32, by: 1) {
+            for index in 0..<2 {
+                await harness.read(index, at: hours) { $0.reading(index == 0 ? "a" : "w", weeklyUsed: hours / 24 * 30) }
+            }
+        }
+        #expect(harness.paceBanners.isEmpty, "nothing posts before the coalescing window ends")
+        #expect(harness.scheduler.delays.allSatisfy { $0 == 45 })
+        #expect(harness.coach.pendingMembers.count == 2)
+        harness.scheduler.runAll()
+        await harness.coordinator.waitForPendingPosts()
+        let banner = try #require(harness.paceBanners.first)
+        #expect(harness.paceBanners.count == 1)
+        #expect(banner.title == "2 limits are using very fast")
+        #expect(banner.body == "Codex Weekly (Main), Codex Weekly (Work).")
+        #expect(banner.categoryIdentifier == PaceBannerCategory.grouped)
+        #expect(banner.payload?.limits.count == 2)
+    }
+
+    @Test func oneTrackedAccountPostsWithoutWaiting() async throws {
+        let harness = PaceCoachHarness()
+        await driveToVeryFast(harness, through: 32)
+        #expect(harness.scheduler.delays.isEmpty)
+        #expect(harness.paceBanners.count == 1)
+    }
+
+    @Test func limitsOfOneAccountInOneWaveShareABanner() async throws {
+        let harness = PaceCoachHarness { $0.reminderScope = Set(ReminderScope.allCases) }
+        await harness.read(at: 0) { $0.reading(weeklyUsed: 0, fiveHourUsed: 0) }
+        await harness.read(at: 0.5) { $0.reading(weeklyUsed: 1, fiveHourUsed: 5) }
+        // Both limits are exhausted in the same poll.
+        await harness.read(at: 1) { $0.reading(weeklyUsed: 100, limited: true, fiveHourUsed: 100) }
+        let banner = try #require(harness.paceBanners.first)
+        #expect(harness.paceBanners.count == 1)
+        #expect(banner.title == "2 limits reached")
+        #expect(banner.body == "Codex 5-hour and Weekly.")
+    }
+
+    @Test func aLoginChangeDuringSubmissionCommitsToTheOriginalOwner() async throws {
+        let harness = PaceCoachHarness()
+        await driveToVeryFast(harness, through: 31)
+        let ownerA = try #require(harness.owner())
+        harness.poster.gate.suspendNextFetch()
+        harness.at(hours: 32)
+        harness.providers[0].set(harness.reading("a", weeklyUsed: 40))
+        await harness.store.refreshAccount(harness.keys[0], origin: .fullRefresh)
+        await harness.poster.gate.waitUntilStarted()
+        // The default login becomes B while A's banner is in flight.
+        await harness.readWithoutSettling(at: 32.5) { $0.reading("b", weeklyUsed: 5) }
+        let ownerB = try #require(harness.owner())
+        #expect(ownerA != ownerB)
+        harness.poster.gate.release()
+        await harness.coordinator.waitForPendingPosts()
+        let recordA = try #require(harness.coach.ledger.record(for: HistorySeriesKey(owner: ownerA, windowID: "weekly")))
+        #expect(recordA.veryFastDeliveries.count == 1)
+        let recordB = harness.coach.ledger.record(for: HistorySeriesKey(owner: ownerB, windowID: "weekly"))
+        #expect(recordB?.veryFastDeliveries.isEmpty == true)
+    }
+
+    @Test func aLoginChangeBeforeTheFlushDropsTheProposal() async throws {
+        let harness = PaceCoachHarness(extraLabels: ["Work"])
+        for hours in stride(from: 0.0, through: 32, by: 1) {
+            await harness.read(0, at: hours) { $0.reading("a", weeklyUsed: hours / 24 * 30) }
+        }
+        #expect(harness.coach.pendingMembers.count == 1)
+        await harness.read(0, at: 32.2) { $0.reading("b", weeklyUsed: 5) }
+        harness.scheduler.runAll()
+        await harness.coordinator.waitForPendingPosts()
+        #expect(harness.paceBanners.isEmpty)
+    }
+
+    @Test func aPreferenceChangeBeforeTheFlushDropsTheProposal() async throws {
+        let harness = PaceCoachHarness(extraLabels: ["Work"])
+        for hours in stride(from: 0.0, through: 32, by: 1) {
+            await harness.read(0, at: hours) { $0.reading("a", weeklyUsed: hours / 24 * 30) }
+        }
+        harness.store.setPacePraiseEnabled(false)
+        harness.scheduler.runAll()
+        await harness.coordinator.waitForPendingPosts()
+        #expect(harness.paceBanners.isEmpty, "proposed under revision 0, flushed under revision 1")
+        // Still owed: the next live reading proposes it again under the new revision.
+        await harness.read(0, at: 33) { $0.reading("a", weeklyUsed: 33.0 / 24 * 30) }
+        harness.scheduler.runAll()
+        await harness.coordinator.waitForPendingPosts()
+        #expect(harness.paceBanners.count == 1)
+    }
+
+    @Test func turningWarningsOffStopsThem() async throws {
+        let harness = PaceCoachHarness { $0.paceWarningsEnabled = false }
+        await driveToVeryFast(harness, through: 40)
+        #expect(harness.paceBanners.isEmpty)
+        #expect(harness.record()?.owed.map(\.moment) == [.usingVeryFast], "decision state is kept while off")
+    }
+
+    @Test func anExcludedAccountGetsNoPaceBannersAndNoReminders() async throws {
+        let harness = PaceCoachHarness { preferences in
+            preferences.useItUpRemindersEnabled = true
+            preferences.paceExcludedAccounts = [AccountKey(providerID: .codex, accountID: .primary)]
+        }
+        await driveToVeryFast(harness, through: 40)
+        await harness.read(at: 160) { $0.reading(weeklyUsed: 20) }
+        #expect(harness.posted.isEmpty)
+    }
+
+    @Test func outOfScopeLimitsStaySilent() async throws {
+        let harness = PaceCoachHarness { $0.reminderScope = [.billingPeriod] }
+        await driveToVeryFast(harness, through: 40)
+        #expect(harness.paceBanners.isEmpty)
+    }
+
+    @Test func muteUntilResetSilencesTheLimitUntilARefill() async throws {
+        let harness = PaceCoachHarness()
+        await driveToVeryFast(harness, through: 32)
+        let payload = try #require(harness.paceBanners.first?.payload)
+        #expect(harness.store.mutePaceLimits(payload.limits) == 1)
+        await harness.read(at: 33) { $0.reading(weeklyUsed: 100, limited: true) }
+        #expect(harness.paceBanners.count == 1, "W3 is muted")
+        // The refill: a week on, the value drops and the deadline moves by one window.
+        await harness.read(at: 168.5) { $0.reading(weeklyUsed: 0, deadline: 2 * PaceCoachHarness.week) }
+        #expect(harness.record()?.isMuted == false)
+        #expect(harness.record()?.mute == nil)
+    }
+
+    @Test func aStaleMuteActionIsRefused() async throws {
+        let harness = PaceCoachHarness()
+        await driveToVeryFast(harness, through: 32)
+        let payload = try #require(harness.paceBanners.first?.payload)
+        let limit = try #require(payload.limits.first)
+        let stale = PaceBannerPayload.Limit(owner: limit.owner, windowID: limit.windowID, cycleIndex: limit.cycleIndex + 1)
+        let stranger = PaceBannerPayload.Limit(owner: "t:unknown", windowID: limit.windowID, cycleIndex: limit.cycleIndex)
+        #expect(harness.store.mutePaceLimits([stale, stranger]) == 0)
+        // After a login change the payload's owner is no longer evaluable.
+        await harness.read(at: 33) { $0.reading("b", weeklyUsed: 5) }
+        #expect(harness.store.mutePaceLimits(payload.limits) == 0)
+        #expect(harness.store.paceMuteChoices(for: payload).isEmpty)
+    }
+
+    @Test func theGroupedBannersChooserNamesEachLimit() async throws {
+        let harness = PaceCoachHarness(extraLabels: ["Work"])
+        for hours in stride(from: 0.0, through: 32, by: 1) {
+            for index in 0..<2 {
+                await harness.read(index, at: hours) { $0.reading(index == 0 ? "a" : "w", weeklyUsed: hours / 24 * 30) }
+            }
+        }
+        harness.scheduler.runAll()
+        await harness.coordinator.waitForPendingPosts()
+        let payload = try #require(harness.paceBanners.first?.payload)
+        let choices = harness.store.paceMuteChoices(for: payload)
+        #expect(choices.map(\.title).sorted() == ["Codex Weekly (Main)", "Codex Weekly (Work)"])
+        #expect(harness.store.mutePaceLimits([try #require(choices.first).limit]) == 1)
+        #expect(harness.store.paceMuteChoices(for: payload).count == 1)
+    }
+
+    @Test func praiseExpiresSixHoursAfterItsConfirmingReading() async throws {
+        let harness = PaceCoachHarness()
+        await driveToVeryFast(harness, through: 40)
+        // Idle at 50%: back on pace is confirmed at hour 72 (Wednesday 00:00), when that day's
+        // two notes of praise are already spent.
+        let wednesday = PaceCoachHarness.start.addingTimeInterval(72 * 3_600)
+        for _ in 0..<2 { harness.coach.ledger.noteAccepted(.praise, at: wednesday, calendar: harness.utc) }
+        for hours in stride(from: 41.0, through: 73, by: 1) {
+            await harness.read(at: hours) { $0.reading(weeklyUsed: 50) }
+        }
+        #expect(harness.record()?.owed.map(\.moment) == [.backOnPace])
+        for hours in stride(from: 74.0, through: 97, by: 1) {
+            await harness.read(at: hours) { $0.reading(weeklyUsed: 50) }
+        }
+        #expect(harness.record()?.owed.isEmpty == true, "expired six hours after hour 72")
+        #expect(harness.paceBanners.filter { $0.level == .passive }.isEmpty, "Thursday's cap is free, but the praise expired")
+    }
+
+    @Test func anOwedWarningExpiresWhenItsEvidenceIsLost() async throws {
+        let harness = PaceCoachHarness()
+        let monday = PaceCoachHarness.start.addingTimeInterval(30 * 3_600)
+        for _ in 0..<3 { harness.coach.ledger.noteAccepted(.warning, at: monday, calendar: harness.utc) }
+        await driveToVeryFast(harness, through: 35)
+        #expect(harness.record()?.owed.map(\.moment) == [.usingVeryFast])
+        // The Mac sleeps over Monday night: the next reading is after a wake.
+        harness.at(hours: 47)
+        harness.store.systemDidWake()
+        await harness.readSteadily(usedPerDay: 30, from: 48, to: 50)
+        #expect(harness.record()?.owed.isEmpty == true)
+        #expect(harness.paceBanners.isEmpty, "a warning whose stint continuity was lost is not sent late")
+    }
+
+    @Test func anInertPosterCommitsNothing() async throws {
+        let harness = PaceCoachHarness(accepts: false)
+        await driveToVeryFast(harness, through: 40)
+        #expect(harness.record()?.veryFastDeliveries.isEmpty == true)
+        #expect(harness.coach.ledger.caps.counts.values.allSatisfy { $0 == 0 })
+    }
+
+    @Test func removingTheAccountPurgesItsCoachState() async throws {
+        let harness = PaceCoachHarness(extraLabels: ["Work"])
+        for hours in stride(from: 0.0, through: 2, by: 1) {
+            await harness.read(1, at: hours) { $0.reading("w", weeklyUsed: hours) }
+        }
+        let owner = try #require(harness.owner(1))
+        #expect(harness.coach.ledger.records.keys.contains { $0.owner == owner })
+        await harness.store.removeAccount(harness.keys[1])
+        #expect(!harness.coach.ledger.records.keys.contains { $0.owner == owner })
+    }
+
+    @Test func decisionStateSurvivesARelaunch() async throws {
+        let storage = InMemoryPaceCoachLedgerStorage()
+        let harness = PaceCoachHarness(ledgerStorage: storage)
+        await driveToVeryFast(harness, through: 32)
+        let before = try #require(harness.record())
+        harness.launch()
+        #expect(harness.record() == before)
+        // The same stint does not warn again after the relaunch.
+        await harness.readSteadily(usedPerDay: 30, from: 33, to: 36)
+        #expect(harness.paceBanners.count == 1)
+    }
+}

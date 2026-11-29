@@ -1,0 +1,150 @@
+import Foundation
+@testable import PacemarkCore
+
+/// Runs a coalescing flush only when the test says so (R2: injected scheduler).
+@MainActor
+final class ManualPaceScheduler: PaceCoachScheduling, @unchecked Sendable { // main actor only
+    private(set) var delays: [TimeInterval] = []
+    private var work: [@MainActor () -> Void] = []
+
+    func schedule(after delay: TimeInterval, _ work: @escaping @MainActor () -> Void) {
+        delays.append(delay)
+        self.work.append(work)
+    }
+
+    var hasWork: Bool { !work.isEmpty }
+
+    func runAll() {
+        let due = work
+        work = []
+        for item in due { item() }
+    }
+}
+
+/// A store with the real history recorder and the real pace coach over in-memory storage,
+/// scripted Codex accounts and a UTC calendar. Weekly windows reset a week after `start`.
+@MainActor
+final class PaceCoachHarness {
+    /// Sunday 2027-01-03 00:00 UTC (the replay's start).
+    static let start = Date(timeIntervalSince1970: 1_798_934_400)
+    static let week: TimeInterval = 7 * 86_400
+
+    let defaults = DemoMemoryDefaults()
+    let clock = MutableDateSource(PaceCoachHarness.start)
+    let poster: RecordingNotificationPoster
+    let scheduler = ManualPaceScheduler()
+    let ledgerStorage: InMemoryPaceCoachLedgerStorage
+    let providers: [ScriptedAccountProvider]
+    let registry: AccountRegistry
+    private(set) var store: UsageStore!
+    private(set) var coordinator: NotificationCoordinator!
+    private(set) var history: UsageHistoryStore!
+    var coach: PaceCoachCoordinator { coordinator.paceCoach }
+
+    var utc: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        calendar.locale = Locale(identifier: "en_US_POSIX")
+        return calendar
+    }
+
+    init(extraLabels: [String] = [], accepts: Bool = true, ledgerStorage: InMemoryPaceCoachLedgerStorage = .init(),
+         configure: (Preferences) -> Void = { _ in }) {
+        poster = RecordingNotificationPoster(accepts: accepts)
+        self.ledgerStorage = ledgerStorage
+        registry = AccountRegistry(defaults: defaults)
+        let extras = extraLabels.map { ProviderAccount(id: AccountID($0.lowercased()), providerID: .codex, label: $0) }
+        if !extras.isEmpty { registry.seed([.builtIn(for: .codex)] + extras) }
+        providers = [ScriptedAccountProvider(id: .codex)] + extras.map { ScriptedAccountProvider(id: .codex, accountID: $0.id) }
+        let preferences = Preferences(defaults: defaults)
+        preferences.pollIntervalMinutes = 60
+        configure(preferences)
+        launch()
+    }
+
+    func launch() {
+        let coach = PaceCoachCoordinator(
+            poster: poster, ledger: PaceCoachLedger(storage: ledgerStorage), scheduler: scheduler,
+            calendar: utc, now: clock.now
+        )
+        coordinator = NotificationCoordinator(
+            poster: poster, useItUpLedger: UseItUpLedger(defaults: defaults),
+            bankedResetBaseline: BankedResetNotificationBaseline(defaults: defaults), paceCoach: coach
+        )
+        history = UsageHistoryStore(persistence: InMemoryUsageHistoryPersistence(), now: clock.now,
+                                    sleep: { _ in try? await Task.sleep(for: .seconds(3_600)) })
+        store = UsageStore(
+            providers: providers,
+            preferences: Preferences(defaults: defaults),
+            accountRegistry: registry,
+            accountStorage: PaceCoachTestStorage(),
+            continuityCache: UsageContinuityCache(defaults: defaults),
+            defaultLoginRecords: DefaultLoginRecordStore(defaults: defaults),
+            notificationCoordinator: coordinator,
+            usageHistory: history,
+            now: clock.now
+        )
+    }
+
+    var keys: [AccountKey] { providers.map(\.accountKey) }
+
+    func at(hours: Double) { clock.set(Self.start.addingTimeInterval(hours * 3_600)) }
+
+    /// A live Codex reading of one weekly window (and optionally a 5-hour one).
+    func reading(
+        _ account: String = "a", weeklyUsed: Double, limited: Bool = false, deadline: TimeInterval = PaceCoachHarness.week,
+        fiveHourUsed: Double? = nil, precision: ResetPrecision = .exact
+    ) -> UsageSnapshot {
+        let now = clock.now()
+        var windows = [UsageWindow(kind: .weekly, utilization: weeklyUsed,
+                                   resetSchedule: .scheduled(Self.start.addingTimeInterval(deadline)),
+                                   isLimited: limited, resetPrecision: precision)]
+        if let fiveHourUsed {
+            // The first five hours of the week.
+            windows.insert(UsageWindow(kind: .fiveHour, utilization: fiveHourUsed, resetSchedule: .scheduled(Self.start.addingTimeInterval(5 * 3_600)),
+                                       isLimited: limited), at: 0)
+        }
+        return UsageSnapshot(
+            providerID: .codex, windows: windows, planLabel: "plus", capturedAt: now, freshness: .live,
+            identity: .known(AccountIdentity.codex(accountID: account)!)
+        )
+    }
+
+    /// One poll of `index`'s row at `hours`, then settle every post.
+    func read(_ index: Int = 0, at hours: Double, _ snapshot: (PaceCoachHarness) -> UsageSnapshot) async {
+        at(hours: hours)
+        providers[index].set(snapshot(self))
+        await store.refreshAccount(providers[index].accountKey, origin: .fullRefresh)
+        await coordinator.waitForPendingPosts()
+    }
+
+    /// One poll that does not wait for posts, for a test that holds one open.
+    func readWithoutSettling(_ index: Int = 0, at hours: Double, _ snapshot: (PaceCoachHarness) -> UsageSnapshot) async {
+        at(hours: hours)
+        providers[index].set(snapshot(self))
+        await store.refreshAccount(providers[index].accountKey, origin: .fullRefresh)
+    }
+
+    /// Hourly weekly readings at `usedPerDay` from `from` to `to` hours (inclusive).
+    func readSteadily(_ index: Int = 0, account: String = "a", usedPerDay: Double, from: Double, to: Double,
+                      offset: Double = 0) async {
+        for hours in stride(from: from, through: to, by: 1) {
+            await read(index, at: hours) { $0.reading(account, weeklyUsed: min(100, offset + hours / 24 * usedPerDay)) }
+        }
+    }
+
+    var posted: [NotificationContent] { poster.posted }
+    var paceBanners: [NotificationContent] { poster.posted.filter { $0.threadIdentifier == PaceCoachContent.threadIdentifier } }
+
+    func owner(_ index: Int = 0) -> HistoryOwner? { store.historyOwner(for: providers[index].accountKey) }
+
+    func record(_ index: Int = 0, window: String = "weekly") -> PaceCoachLimitRecord? {
+        owner(index).flatMap { coach.ledger.record(for: HistorySeriesKey(owner: $0, windowID: window)) }
+    }
+}
+
+/// No-op storage so these tests never touch the real Application Support tree.
+struct PaceCoachTestStorage: AccountStorageManaging {
+    func ensureDirectories(for account: PacemarkOwnedHome) -> Result<Void, AccountStorageFailure> { .success(()) }
+    func removeDirectories(for account: PacemarkOwnedHome) async -> Result<Void, AccountStorageFailure> { .success(()) }
+}

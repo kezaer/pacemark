@@ -116,13 +116,16 @@ public enum PaceCoachContent {
     public static func banner(
         _ members: [PaceCoachMember], now: Date, timeZone: TimeZone = .current, locale: Locale = .current
     ) -> NotificationContent? {
+        // Identifiers sort by member id (stable for the same members); copy follows the
+        // engine's account order, so it never depends on the random owner tokens.
         let sorted = members.sorted { $0.id < $1.id }
-        guard let first = sorted.first else { return nil }
+        let presented = members.sorted { ($0.ref.slot.description, $0.ref.windowID) < ($1.ref.slot.description, $1.ref.windowID) }
+        guard let first = presented.first else { return nil }
         let category = first.moment.category
-        let text = sorted.count == 1
+        let text = presented.count == 1
             ? single(first, now: now, timeZone: timeZone, locale: locale)
-            : grouped(sorted)
-        let payload = PaceBannerPayload(limits: sorted.map {
+            : grouped(presented)
+        let payload = PaceBannerPayload(limits: presented.map {
             PaceBannerPayload.Limit(owner: $0.ref.owner.raw, windowID: $0.ref.windowID, cycleIndex: $0.cycleIndex)
         })
         return NotificationContent(

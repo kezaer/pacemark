@@ -241,7 +241,9 @@ private struct StoredCaps: Codable {
         praise = caps.counts[.praise, default: 0]
     }
 
-    var value: PaceCoachCaps { PaceCoachCaps(day: day, counts: [.warning: warnings, .praise: praise]) }
+    var value: PaceCoachCaps {
+        PaceCoachCaps(day: day, counts: [.warning: warnings, .praise: praise].filter { $0.value > 0 })
+    }
 }
 
 private struct StoredTier: Codable {

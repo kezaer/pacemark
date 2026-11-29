@@ -182,6 +182,46 @@ struct PaceReplayTests {
 
 /// R12: a distinctive history value never reaches DemoCapture, feedback diagnostics or the
 /// replay output.
+/// P3/P4 package 2: the replay runs through the real coach. Each shipped moment fires exactly
+/// once on its golden path, and never on hover, idle, gap, rolling or merged-away paths.
+@MainActor
+struct PaceReplayBannerTests {
+    func titles(_ scenario: PaceReplayScenario) async -> [String] {
+        await PaceReplay.run(scenario).banners.map(\.content.title)
+    }
+
+    @Test func veryFastThenBackOnPaceEachFireOnce() async {
+        let timeline = await PaceReplay.run(.fastThenRecoverWeek)
+        #expect(timeline.banners.map(\.content.title) == ["Codex Weekly: using very fast", "Codex Weekly is back on pace"])
+        #expect(timeline.banners.map(\.content.level) == [.active, .passive])
+        #expect(timeline.lines.last == "banners posted: 2")
+    }
+
+    @Test func outOfQuotaFiresOnceAfterVeryFast() async {
+        #expect(await titles(.outOfQuotaWeek) == ["Codex Weekly: using very fast", "Codex Weekly: limit reached"])
+    }
+
+    @Test func backOnPaceFromSlowFiresOnce() async {
+        let timeline = await PaceReplay.run(.slowThenBackOnPace)
+        #expect(timeline.banners.map(\.content.title) == ["Codex Weekly is back on pace"])
+        #expect(timeline.banners.first?.content.body.hasPrefix("Usage caught up") == true)
+    }
+
+    @Test func fiveHourWindowsWarnThenReportZero() async {
+        #expect(await titles(.fiveHourWindow) == ["Claude 5-hour: using very fast", "Claude 5-hour reports 0% left"])
+    }
+
+    @Test func noBannerOnHoverIdleGapRollingOrStaleEvidence() async {
+        for scenario: PaceReplayScenario in [
+            .boundaryHover, .idleAccount, .gapOverSleep, .openCodeRolling, .steadyOnPaceWeek, .slowBurnW2,
+            .copilotStaleEvidence, .busyThenStall, .accountSwitch, .correctionVsRefill, .monthlyDayPrecision,
+            .nonMonotoneMidCycle, .grokBillingResolution,
+        ] {
+            #expect(await titles(scenario).isEmpty, "\(scenario.rawValue)")
+        }
+    }
+}
+
 @MainActor
 struct UsageHistoryPrivacyTests {
     @Test func aDistinctiveHistoryValueStaysInHistory() async throws {
