@@ -39,6 +39,44 @@ history and captures it before and after, then relaunches the fixture with
 `--history-erase-fails` (an in-memory history whose writes fail) and captures the failed state
 ("Couldn’t erase usage history. Pacemark will keep trying." with Try again).
 
+### Menu bar overflow
+
+Run the overflow pass after assembling the debug bundle.
+
+```bash
+Scripts/qa/ui-pass.sh .build/qa/menu-bar-overflow --menu-bar-overflow
+```
+
+The virtual display has no system menu bar, so an inactive fixture panel runs the production
+label and overflow controller with 13 labeled demo meters. Accessibility actions inject a hidden
+full strip with room for the compact meter, then a hidden compact meter, then room for the full
+strip. The pass captures each appearance, checks that the restored artwork matches the original
+width and accessibility reading, and measures that **Show fewer meters** scrolls to the table.
+The Settings copy and the shortcut clear when the full strip returns.
+
+For a packaged app, SwiftUI does not expose the `NSStatusItem` for a `MenuBarExtra`. The monitor
+uses the app's existing status-window discovery and checks the public AppKit frame against the
+display hosting the item. A zero-size, off-screen, truncated or notch-crossing frame is evidence
+that the artwork does not fit. The width from the item's trailing edge to the edge of its menu
+bar region is an upper bound. It leaves restoration to native placement, with settling time,
+8 points of restoration margin, and backoff after a refused expansion. No Accessibility or
+Screen Recording permission is required in the packaged app.
+
+A standalone SwiftUI probe on a notched macOS 27.2.1 display (1800 points wide) measured a
+52-point status window wholly within the right-hand region after resizing down. A requested
+540-point image produced a 556-point window crossing the 1010-point notch boundary, and a
+requested 1150-point image produced a window beyond the display's right edge. AppKit's
+`isVisible` stayed true for these draws, and occlusion bits did not establish placement.
+[Apple also documents that `NSStatusItem.isVisible` stays true when the item runs out of
+space](https://developer.apple.com/documentation/appkit/nsstatusitem/isvisible).
+
+For physical acceptance, use demo accounts on macOS 15 and 27. Try a long labeled strip with
+different frontmost apps and on built-in and external displays, then free enough space to restore
+the strip. If the system hides even the compact meter, reopen Pacemark from Spotlight or Finder
+to reach Menu Bar settings. Window geometry can lag system placement on macOS 27. The fixture
+verifies the app's response to the signal, and a physical pass still needs to verify the signal
+and restoration with a crowded menu bar on each OS.
+
 ### Usage history and `--replay-pace`
 
 The shared usage history records only from `UsageStore.merge` on a fresh live reading, for live
