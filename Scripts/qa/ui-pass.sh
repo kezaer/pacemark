@@ -200,6 +200,7 @@ menu_bar_overflow() {
     shot overflow-compact-settings settings
     "$qa" ax tree --window settings > "$out/overflow-compact-$look.ax.txt"
     grep -Fq 'Tightest meter · Limited space' "$out/overflow-compact-$look.ax.txt"
+    grep -Fiq 'Selected 13' "$out/overflow-compact-$look.ax.txt"
 
     "$qa" ax press "Hide all meters" --window status
     sleep 0.8
@@ -215,6 +216,7 @@ menu_bar_overflow() {
     shot overflow-restored status
     "$qa" ax tree --window settings > "$out/overflow-restored-$look.ax.txt"
     if grep -Fq 'menuBar.showFewerMeters' "$out/overflow-restored-$look.ax.txt"; then return 1; fi
+    grep -Fiq 'In menu bar 13' "$out/overflow-restored-$look.ax.txt"
     python3 - "$out" "$look" <<'PYQA'
 import json
 from pathlib import Path
