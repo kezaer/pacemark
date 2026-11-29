@@ -239,6 +239,13 @@ def mode_y(capture):
     return next(row["y"] for row in elements(capture) if row["id"] == "menuBar.mode")
 
 assert mode_y("shortcut") < mode_y("hidden-settings") - 100
+
+rows = elements("shortcut")
+meters = next(row for row in rows if row["role"] == "AXHeading" and row["title"].lower() == "meters")
+while meters["id"] != "pds.card":
+    assert meters["parent"] >= 0
+    meters = rows[meters["parent"]]
+assert 16 <= meters["y"] <= 24.5, meters["y"]
 PYQA
 }
 for look in light dark; do

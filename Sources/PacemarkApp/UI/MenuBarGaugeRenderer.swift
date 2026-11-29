@@ -21,7 +21,6 @@ struct MenuBarGaugeRenderer {
     var compact: Self {
         var compactTuning = tuning
         compactTuning.showNumber = false
-        compactTuning.iconSize = .base
         return Self(palette: palette, tuning: compactTuning, heightLimit: heightLimit)
     }
 
@@ -38,8 +37,9 @@ struct MenuBarGaugeRenderer {
         static let empty = Piece(width: 0) { _ in }
     }
 
-    func image(meters: [MenuBarMeter], highlighting key: AccountKey? = nil) -> NSImage {
-        let layout = uniformRingLayout(meters: meters)
+    func image(meters: [MenuBarMeter], highlighting key: AccountKey? = nil,
+               layout suppliedLayout: UniformRingLayout? = nil) -> NSImage {
+        let layout = suppliedLayout ?? uniformRingLayout(meters: meters)
         let height = layout.geometry.height
         let content: Piece
         if meters.isEmpty {
@@ -210,6 +210,15 @@ struct MenuBarGaugeRenderer {
 
     var effectiveIconSize: MenuBarMeterTuning.IconSize {
         MenuBarMeterTuning.IconSize.allCases.last { $0.rawValue <= tuning.iconSize.rawValue && supports($0) } ?? .base
+    }
+
+    func compactLayout(matching full: UniformRingLayout) -> UniformRingLayout {
+        let geometry = MenuBarRingLayout(
+            requestedDiameter: full.geometry.diameter, heightLimit: heightLimit, ringWidth: tuning.ringLineWidth,
+            showsTick: tuning.showPaceTick, labelWidth: 0, labelHeight: 0, logoScale: tuning.markScale,
+            hasVisibleLabels: false
+        )
+        return UniformRingLayout(geometry: geometry, fontSize: 0)
     }
 
     func uniformRingLayout(meters: [MenuBarMeter]) -> UniformRingLayout {

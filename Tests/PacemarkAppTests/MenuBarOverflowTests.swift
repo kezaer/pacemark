@@ -6,15 +6,50 @@ import Testing
 @MainActor
 @Suite(.sharedAppState)
 struct MenuBarOverflowTests {
-    @Test func measuresTheHostingDisplayAndRejectsAFrameUnderTheNotch() {
-        let left = CGRect(x: 1800, y: 1131, width: 790, height: 38)
+    @Test func rejectsClippingAndStaleInBoundsFrames() {
         let right = CGRect(x: 2810, y: 1131, width: 790, height: 38)
-        let clipped = CGRect(x: 2721, y: 1130, width: 556, height: 39)
-        let compact = CGRect(x: 3241, y: 1130, width: 36, height: 39)
+        func frame(x: CGFloat, width: CGFloat, y: CGFloat = 1130) -> MenuBarPlacement.Frame {
+            .init(display: 2, item: CGRect(x: x, y: y, width: width, height: 39),
+                  span: right, isOrdered: true, expandsLeft: true)
+        }
+        let compact = frame(x: 2817, width: 56)
+        let stale = frame(x: 2817, width: 516)
+        let clipped = frame(x: 2721, width: 556)
+        let placed = frame(x: 3241, width: 36)
 
-        #expect(MenuBarPlacement.measure(clipped, within: [left, right], isVisible: true, displayedWidth: 540).placement == .hidden)
-        #expect(MenuBarPlacement.measure(compact, within: [left, right], isVisible: true, displayedWidth: 20).availableWidth == 451)
-        #expect(MenuBarPlacement.measure(.zero, within: [right], isVisible: true, displayedWidth: 20).placement == .hidden)
+        #expect(compact.measure(displayedWidth: 40).availableWidth == 47)
+        #expect(stale.measure(displayedWidth: 500, previous: compact).placement == .hidden)
+        #expect(stale.measure(displayedWidth: 500, hosted: false).placement == .hidden)
+        #expect(clipped.measure(displayedWidth: 540).placement == .hidden)
+        #expect(frame(x: 3200, width: 36, y: 1010).measure(displayedWidth: 20).placement == .hidden)
+        #expect(placed.measure(displayedWidth: 20).availableWidth == 451)
+    }
+
+    @Test func visibilityWinsAcrossDisplayCandidatesInEitherOrder() {
+        let placed = MenuBarOverflowPolicy.Sample(.visible, availableWidth: 451)
+        let narrower = MenuBarOverflowPolicy.Sample(.visible, availableWidth: 120)
+        let zero = MenuBarOverflowPolicy.Sample(.hidden)
+        let missing = MenuBarOverflowPolicy.Sample(.unknown)
+        #expect(MenuBarPlacement.sharedSample([zero, missing, placed, narrower]) == placed)
+        #expect(MenuBarPlacement.sharedSample([narrower, placed, missing, zero]) == placed)
+        #expect(MenuBarPlacement.sharedSample([missing]) == missing)
+        #expect(MenuBarPlacement.sharedSample([]) == missing)
+    }
+
+    @Test func compactMeterKeepsTheDiameterStrokeAndClearanceOfTheFullStrip() {
+        var tuning = MenuBarMeterTuning.defaults
+        tuning.iconSize = .plus10
+        tuning.ringLineWidth = 2
+        let renderer = MenuBarGaugeRenderer(palette: .init(isDarkMenuBar: true), tuning: tuning, heightLimit: 39)
+        let meter = MenuBarMeter(summary: .init(text: "50%", providerID: .claude, detail: nil, isNeutral: false),
+                                fill: 0.5, badge: "Work")
+        let full = renderer.uniformRingLayout(meters: [meter]).geometry
+        let compact = renderer.compactLayout(matching: renderer.uniformRingLayout(meters: [meter])).geometry
+
+        #expect(compact.diameter == full.diameter)
+        #expect(compact.stroke == full.stroke)
+        #expect(compact.innerRadius == full.innerRadius)
+        #expect(!compact.showsLabelBand)
     }
 
     @Test(arguments: [false, true])
@@ -68,5 +103,15 @@ struct MenuBarOverflowTests {
         #expect(store.menuBarMeterSelection == selection)
         #expect(preferences.menuBarMeterSelection == storedSelection)
         #expect(store.showMenuBarLabels == labelsEnabled)
+
+        monitor.updatePlacement(.init(.hidden), at: 6)
+        monitor.updatePlacement(.init(.hidden), at: 6.4)
+        monitor.updatePlacement(.init(.hidden), at: 7)
+        monitor.updatePlacement(.init(.hidden), at: 7.4)
+        #expect(monitor.presentation == .compactHidden)
+        for row in store.menuBarMeterRows.filter(\.isShown) { store.setMenuBarShown(false, for: row) }
+        let mark = artwork()
+        #expect(mark.meters.isEmpty)
+        #expect(mark.image.size.width < compact.image.size.width)
     }
 }

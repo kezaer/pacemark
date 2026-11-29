@@ -56,21 +56,39 @@ struct MenuBarOverflowPolicyTests {
         #expect(policy.presentation == .full)
     }
 
-    @Test func refusedExpansionBacksOffUntilLayoutChanges() {
+    @Test func reducingTheStripTriesTheSmallerArtworkWhileTheCompactMeterIsHidden() {
+        var policy = MenuBarOverflowPolicy(startingCompact: true)
+        policy.update(.init(.hidden), fullWidth: 240, displayedWidth: 28, at: 0)
+        policy.update(.init(.hidden), fullWidth: 240, displayedWidth: 28, at: 0.4)
+        #expect(policy.presentation == .compactHidden)
+        #expect(!policy.presentation.drawsCompactArtwork(fullWidth: 20, compactWidth: 28))
+        let room = MenuBarOverflowPolicy.Sample(.visible, availableWidth: 22)
+        policy.update(room, fullWidth: 20, displayedWidth: 20, at: 0.5)
+        policy.update(room, fullWidth: 20, displayedWidth: 20, at: 0.9)
+        #expect(policy.presentation == .full)
+    }
+
+    @Test func appActivationsPreserveBackoffUntilCapacityImproves() {
         var policy = MenuBarOverflowPolicy()
+        let room = MenuBarOverflowPolicy.Sample(.visible, availableWidth: 300)
         policy.update(.init(.hidden), fullWidth: 240, at: 0)
         policy.update(.init(.hidden), fullWidth: 240, at: 0.4)
-        policy.update(.init(.visible), fullWidth: 240, at: 3)
-        policy.update(.init(.visible), fullWidth: 240, at: 3.4)
+        policy.update(room, fullWidth: 240, at: 3)
+        policy.update(room, fullWidth: 240, at: 3.4)
         #expect(policy.presentation == .full)
         policy.update(.init(.hidden), fullWidth: 240, at: 4)
         policy.update(.init(.hidden), fullWidth: 240, at: 4.4)
-        policy.update(.init(.visible), fullWidth: 240, at: 7)
-        #expect(!policy.isSettling)
+        #expect(policy.presentation == .compact)
 
         policy.layoutChanged()
-        policy.update(.init(.visible), fullWidth: 240, at: 7.5)
-        policy.update(.init(.visible), fullWidth: 240, at: 8)
+        policy.update(room, fullWidth: 240, at: 7)
+        policy.layoutChanged()
+        policy.update(room, fullWidth: 240, at: 7.5)
+        #expect(!policy.isSettling)
+
+        let wider = MenuBarOverflowPolicy.Sample(.visible, availableWidth: 310)
+        policy.update(wider, fullWidth: 240, at: 7.6)
+        policy.update(wider, fullWidth: 240, at: 8)
         #expect(policy.presentation == .full)
     }
 }

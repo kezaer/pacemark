@@ -36,17 +36,24 @@ struct MenuBarStatusArtwork {
     let image: NSImage
     let fullWidth: CGFloat
 
-    init(store: UsageStore, renderer: MenuBarGaugeRenderer, presentation: MenuBarOverflowPolicy.Presentation) {
-        let configured = store.menuBarMeters
-        let full = renderer.image(meters: configured)
+    init(store: UsageStore, renderer: MenuBarGaugeRenderer, presentation: MenuBarOverflowPolicy.Presentation,
+         date: Date? = nil, highlighting key: AccountKey? = nil) {
+        let configured = store.menuBarMeters(at: date)
+        let layout = renderer.uniformRingLayout(meters: configured)
+        let full = renderer.image(meters: configured, highlighting: key, layout: layout)
         fullWidth = full.size.width
         if presentation.usesCompactStrip {
-            meters = store.compactMenuBarMeters()
-            image = renderer.compact.image(meters: meters)
-        } else {
-            meters = configured
-            image = full
+            let compactMeters = store.compactMenuBarMeters(at: date)
+            let compact = renderer.compact.image(meters: compactMeters, highlighting: key,
+                                                 layout: renderer.compactLayout(matching: layout))
+            if presentation.drawsCompactArtwork(fullWidth: fullWidth, compactWidth: compact.size.width) {
+                meters = compactMeters
+                image = compact
+                return
+            }
         }
+        meters = configured
+        image = full
     }
 
     var accessibilityLabel: String {

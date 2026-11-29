@@ -1233,6 +1233,20 @@ enum UIBenchHarness {
                 store.refreshAccountNow(claudeKey)
                 return true
             }
+            // The stand-in has no native status item. Include the production scheduler and
+            // empty-window probe on idle ticks without placing anything in the real bar.
+            if standIn {
+                BenchCounters.reset()
+                let cpu = cpuNow()
+                try? await Task.sleep(for: .seconds(6))
+                let elapsed = cpuMs(since: cpu)
+                let polls = BenchCounters.counts["MenuBarOverflowMonitor.readPlacement", default: 0]
+                say("  idle status monitor: \(polls) polls, \(f(elapsed))ms main-thread CPU over 6s")
+                var result = UIBenchResult(id: "counts/scene-stand-in-idle-status-monitor", kind: "idle")
+                result.metrics["cpuMs"] = .single(elapsed)
+                result.metrics["polls"] = .single(Double(polls))
+                record(result)
+            }
             host.teardown()
         }
     }
@@ -1265,6 +1279,8 @@ private struct BenchSceneStandIn: View {
             MenuBarStatusLabel(store: store)
                 .fixedSize()
                 .allowsHitTesting(false)
+                .onAppear { menuBarOverflow.start() }
+                .onDisappear { menuBarOverflow.stop() }
         }
         .environment(\.menuBarOverflow, menuBarOverflow)
         .environment(\.colorScheme, .light)

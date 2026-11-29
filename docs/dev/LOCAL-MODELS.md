@@ -54,28 +54,41 @@ strip. The pass captures each appearance, checks that the restored artwork match
 width and accessibility reading, and measures that **Show fewer meters** scrolls to the table.
 The Settings copy and the shortcut clear when the full strip returns.
 
-For a packaged app, SwiftUI does not expose the `NSStatusItem` for a `MenuBarExtra`. The monitor
-uses the app's existing status-window discovery and checks the public AppKit frame against the
-display hosting the item. A zero-size, off-screen, truncated or notch-crossing frame is evidence
-that the artwork does not fit. The width from the item's trailing edge to the edge of its menu
-bar region is an upper bound. It leaves restoration to native placement, with settling time,
-8 points of restoration margin, and backoff after a refused expansion. No Accessibility or
-Screen Recording permission is required in the packaged app.
+For a packaged app, SwiftUI does not expose its `NSStatusItem`. Pacemark finds borderless
+status-level windows through AppKit and tests each one against the trailing menu-bar region
+on its own display. A visible copy keeps the shared strip reachable, and the placed copy with
+the most room governs expansion. Missing frames are unknown, and display and Space changes
+allow time for windows to settle. The controller leaves eight points of spare room for
+expansion and preserves its retry deadline across app activations.
 
-A standalone SwiftUI probe on a notched macOS 27.2.1 display (1800 points wide) measured a
-52-point status window wholly within the right-hand region after resizing down. A requested
-540-point image produced a 556-point window crossing the 1010-point notch boundary, and a
-requested 1150-point image produced a window beyond the display's right edge. AppKit's
-`isVisible` stayed true for these draws, and occlusion bits did not establish placement.
-[Apple also documents that `NSStatusItem.isVisible` stays true when the item runs out of
+On macOS 27.2.1, a standalone native probe first placed a 56-point window at x = 1017 on the
+right side of the notch. A refused expansion reported a 516-point window at the same x,
+fully inside the 1800-point display, while the system menu bar host stopped exposing the
+button. AppKit continued to report an ordered window and the same occlusion state. Pacemark
+starts with the compact artwork on macOS 27 to measure a placed anchor, and detects larger
+frames that grow from a frozen leading edge. When Accessibility access is already enabled,
+it also checks placement in MenuBarAgent. The app makes no permission request. The untrusted
+probe could read its own application menu but could not read its own status extras or the
+agent. Core Graphics reported no local status-window entries on this OS.
+[Apple documents that `NSStatusItem.isVisible` stays true when the item runs out of
 space](https://developer.apple.com/documentation/appkit/nsstatusitem/isvisible).
 
-For physical acceptance, use demo accounts on macOS 15 and 27. Try a long labeled strip with
-different frontmost apps and on built-in and external displays, then free enough space to restore
-the strip. If the system hides even the compact meter, reopen Pacemark from Spotlight or Finder
-to reach Menu Bar settings. Window geometry can lag system placement on macOS 27. The fixture
-verifies the app's response to the signal, and a physical pass still needs to verify the signal
-and restoration with a crowded menu bar on each OS.
+On the signed debug build, this command exercises the native bar with in-memory demo
+selections. It starts with 26 labeled meters and reduces the selection to four after
+15 seconds, so the chosen strip can be restored without switching foreground applications.
+
+```bash
+Scripts/pacemark.sh quit
+open -g /Applications/Pacemark.app --args --demo multi-20 --qa-menu-bar-overflow
+```
+
+With T3 Code frontmost on the built-in display, MenuBarAgent reported a 51 × 30 pt compact
+status extra and then the restored 153 × 41 pt strip. The six zero-size elements returned by
+System Events’ first menu bar are the inactive application menus. Pacemark’s status extra
+is in the separate `AXExtrasMenuBar` attribute. On macOS 15, native placement and restoration
+still need physical verification. The AppKit-only signal can also miss an unchanged stale
+frame where the system host cannot be inspected. If the system hides even the compact
+meter, reopen Pacemark from Spotlight or Finder to reach Menu Bar settings temporarily.
 
 ### Usage history and `--replay-pace`
 

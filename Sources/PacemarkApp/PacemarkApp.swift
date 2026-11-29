@@ -651,7 +651,7 @@ enum Entry {
 /// Xcode app target's Info.plist when finalizing the bundle (U1/KTD8).
 struct PacemarkApp: App {
     @State private var store: UsageStore
-    @State private var menuBarOverflow = MenuBarOverflowMonitor()
+    @State private var menuBarOverflow: MenuBarOverflowMonitor
     // A signed demo or XCTest host must not download/install into its own app bundle.
     @StateObject private var softwareUpdates = SoftwareUpdateController(
         enabled: !DemoFixture.isEnabled && !AppComposition.isTestHost()
@@ -686,12 +686,23 @@ struct PacemarkApp: App {
         self.preferences = preferences
         self.demoController = demoController
         _store = State(initialValue: store)
+        let hasNativeMenuBar = !AppComposition.isTestHost() && Bundle.main.bundleURL.pathExtension == "app"
+        let startsCompact: Bool
+        if #available(macOS 27, *) { startsCompact = hasNativeMenuBar } else { startsCompact = false }
+        _menuBarOverflow = State(initialValue: MenuBarOverflowMonitor(startingCompact: startsCompact))
         AppDelegate.startUsageStore = {
             if demoController?.loading == true { demoController?.start() }
             else {
                 Task { await store.start() }
             }
         }
+        #if DEBUG
+        if DemoFixture.isEnabled, CommandLine.arguments.contains("--qa-menu-bar-overflow") {
+            AppDelegate.startUsageStore = {
+                Task { await Self.exerciseNativeMenuBarOverflow(store) }
+            }
+        }
+        #endif
         #if PACEMARK_BENCH
         if let reportURL = LoadingNativeBench.reportURL {
             AppDelegate.startUsageStore = {
@@ -705,6 +716,27 @@ struct PacemarkApp: App {
             AppDelegate.stopDemo = nil
         }
     }
+
+    #if DEBUG
+    /// The real-bar counterpart to the virtual-display pass. It changes only demo preferences,
+    /// so the full strip can come back while the frontmost application and display stay fixed.
+    private static func exerciseNativeMenuBarOverflow(_ store: UsageStore) async {
+        let rows = store.menuBarMeterRows.filter { !$0.account.isRemembered }
+        func choose(_ count: Int) {
+            for (index, row) in rows.enumerated() {
+                if index < count { store.setMeterLabel("Meter \(index + 1)", for: row) }
+                store.setMenuBarShown(index < count, for: row)
+            }
+            print("Native overflow demo: \(count) selected meters")
+            fflush(nil)
+        }
+        store.setMenuBarMode(.chosen)
+        store.showMenuBarLabels = true
+        choose(26)
+        try? await Task.sleep(for: .seconds(15))
+        choose(4)
+    }
+    #endif
 
     // ML1: `--bench-ui scene` measures `BenchSceneStandIn` (UIBenchHarness.swift), not this body.
     // Mirror a change to what this body reads or builds into the stand-in before measuring it.
@@ -750,7 +782,8 @@ struct PacemarkApp: App {
                 // dark pin got right by accident and a system-appearance check would get wrong.
                 .task {
                     AppDelegate.reopenSettings = {
-                        openSettings(pane: menuBarOverflow.presentation.usesCompactStrip ? .menuBar : nil)
+                        let overflow = menuBarOverflow.presentation.usesCompactStrip
+                        openSettings(pane: overflow ? .menuBar : nil, rememberPane: !overflow)
                     }
                     MenuBarAppearanceMonitor.shared.start()
                     if !AppComposition.isTestHost(), Bundle.main.bundleURL.pathExtension == "app" {
@@ -811,8 +844,8 @@ struct PacemarkApp: App {
     /// like a no-op because the already-open window stays buried. Activating brings it
     /// forward and makes it key on both first open and re-open. (`Done`/⌘W close it via
     /// the view's `dismiss`; this method reopens cleanly afterward.)
-    private func openSettings(pane: SettingsPane? = nil) {
-        if let pane { preferences.settingsPane = pane }
+    private func openSettings(pane: SettingsPane? = nil, rememberPane: Bool = true) {
+        if let pane, rememberPane { preferences.settingsPane = pane }
         // SW1: a window that is already showing is only brought forward. One that is arriving
         // is shown at zero opacity, placed, then revealed, so the placement never shows.
         // `openWindow` orders the window front synchronously (measured, macOS 26), but nothing
@@ -822,6 +855,7 @@ struct PacemarkApp: App {
         // only a click fades.
         let existing = Self.settingsWindow
         let isArriving = existing?.isVisible != true
+        if isArriving { AppDelegate.transientSettingsPane = rememberPane ? nil : pane }
         let fades = isArriving && !PacemarkMotion.isKeyboardInitiated
         if isArriving, let existing {
             existing.animationBehavior = .none
@@ -832,7 +866,8 @@ struct PacemarkApp: App {
         Self.settingsWindow?.hidesOnDeactivate = false
         NSApp.activate(ignoringOtherApps: true)
         if let pane, !isArriving {
-            NotificationCenter.default.post(name: .openSettingsPane, object: pane)
+            NotificationCenter.default.post(name: .openSettingsPane,
+                                            object: SettingsPaneRequest(pane: pane, remember: rememberPane))
         }
         if isArriving { Self.settingsWindow?.alphaValue = 0 }
         // `.defaultPosition(.center)` (and SwiftUI's persisted frame) can land the window on
@@ -953,6 +988,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     static var reopenSettings: (@MainActor () -> Void)?
+    static var transientSettingsPane: SettingsPane?
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         guard let reopen = Self.reopenSettings else { return true }

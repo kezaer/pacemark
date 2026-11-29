@@ -7,6 +7,10 @@ public struct MenuBarOverflowPolicy: Sendable {
         case full, compact, compactHidden
 
         public var usesCompactStrip: Bool { self != .full }
+
+        public func drawsCompactArtwork(fullWidth: CGFloat, compactWidth: CGFloat) -> Bool {
+            usesCompactStrip && compactWidth <= fullWidth
+        }
     }
 
     public enum Placement: Equatable, Sendable {
@@ -31,6 +35,7 @@ public struct MenuBarOverflowPolicy: Sendable {
     private var retryAt: TimeInterval = 0
     private var retryDelay: TimeInterval = 2
     private var fullVisibleSince: TimeInterval?
+    private var expansionCapacity: CGFloat?
 
     // Give layout time to settle after a Space change or an image resize.
     private static let settleTime: TimeInterval = 0.35
@@ -39,12 +44,13 @@ public struct MenuBarOverflowPolicy: Sendable {
     private static let compactDwell: TimeInterval = 2
     private static let maximumRetryDelay: TimeInterval = 60
 
-    public init() {}
+    public init(startingCompact: Bool = false) {
+        presentation = startingCompact ? .compact : .full
+    }
 
-    /// A different frontmost app, screen, or configured strip may make an earlier test useful.
+    /// A new layout invalidates an unsettled sample. It does not erase refused expansions.
     public mutating func layoutChanged() {
         pending = nil
-        if presentation.usesCompactStrip { retryAt = compactSince + Self.compactDwell }
     }
 
     /// Call with a monotonic timestamp. Unknown samples leave the current presentation alone.
@@ -54,7 +60,10 @@ public struct MenuBarOverflowPolicy: Sendable {
         if presentation == .full, sample.placement == .visible {
             let since = fullVisibleSince ?? now
             fullVisibleSince = since
-            if now - since >= Self.compactDwell { retryDelay = Self.compactDwell }
+            if now - since >= Self.compactDwell {
+                retryDelay = Self.compactDwell
+                expansionCapacity = nil
+            }
         } else {
             fullVisibleSince = nil
         }
@@ -70,15 +79,21 @@ public struct MenuBarOverflowPolicy: Sendable {
         }
         guard now >= pending.since + Self.settleTime else { return }
 
+        let previous = presentation
         presentation = target
         self.pending = nil
         switch target {
         case .full:
-            // If the compositor refuses this expansion, back off before trying again.
-            retryDelay = min(retryDelay * 2, Self.maximumRetryDelay)
+            if displayedWidth.map({ fullWidth > $0 }) ?? true {
+                // If the compositor refuses this expansion, back off before trying again.
+                retryDelay = min(retryDelay * 2, Self.maximumRetryDelay)
+                expansionCapacity = sample.availableWidth
+            }
         case .compact:
-            compactSince = now
-            retryAt = now + retryDelay
+            if previous == .full {
+                compactSince = now
+                retryAt = now + retryDelay
+            }
         case .compactHidden:
             break
         }
@@ -95,9 +110,15 @@ public struct MenuBarOverflowPolicy: Sendable {
             // A strip no wider than the visible compact meter has already proved it fits.
             let needsMoreWidth = displayedWidth.map { fullWidth > $0 } ?? true
             let hasSpareRoom = sample.availableWidth.map { $0 >= fullWidth + Self.restoreMargin } ?? true
-            if sample.placement == .visible, now >= retryAt, !needsMoreWidth || hasSpareRoom { return .full }
+            let capacityImproved = sample.availableWidth.map { width in
+                expansionCapacity.map { width >= $0 + Self.restoreMargin } ?? false
+            } ?? false
+            let canRetry = now >= retryAt || (capacityImproved && now >= compactSince + Self.compactDwell)
+            if sample.placement == .visible, !needsMoreWidth || (canRetry && hasSpareRoom) { return .full }
         case .compactHidden:
-            if sample.placement == .visible { return .compact }
+            if sample.placement == .visible {
+                return displayedWidth.map { fullWidth <= $0 } == true ? .full : .compact
+            }
         }
         return presentation
     }
