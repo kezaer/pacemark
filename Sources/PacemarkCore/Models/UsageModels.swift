@@ -260,6 +260,46 @@ public enum UsageWindowFreshness: Sendable, Equatable {
 
 }
 
+/// How a window's allowance renews (P3/P4 REVISION 1, R3). Carried from the provider
+/// boundary: a scheduled window resets all at once at its deadline; a rolling one (OpenCode's
+/// 5-hour) frees usage continuously, so its deadline moves with every reading and a fall in
+/// value is normal. Mac-local, like `isLimited`: never persisted in continuity or synced.
+public enum WindowBehavior: UInt8, Sendable, Equatable {
+    case scheduled = 0
+    case rolling = 1
+}
+
+/// How precise the provider's reset deadline is (R3). Copy may name an exact clock time only
+/// for `.exact` and `.minute`; a `.day` deadline (Cursor's billing date) names the day.
+public enum ResetPrecision: UInt8, Sendable, Equatable {
+    case exact = 0
+    case minute = 1
+    case day = 2
+
+    /// How far a reported deadline may sit from the true one, for cycle matching.
+    public var slack: TimeInterval {
+        switch self {
+        case .exact: 0
+        case .minute: 60
+        case .day: 24 * 60 * 60
+        }
+    }
+}
+
+/// N1 (P3/P4 fix round 1): the smallest step a source reports, in tenths of a percentage point.
+/// 10 is whole percent (Claude's panel), 1 is a tenth or finer (fractional sources). Unknown
+/// resolution is the conservative 10. Carried from the provider boundary like `behavior`.
+public enum UtilizationQuantum {
+    public static let wholePercent: UInt8 = 10
+    public static let fractional: UInt8 = 1
+
+    /// For a source whose payload shape decides its precision per reading: a value with a
+    /// fractional part proves fractional resolution; a whole value proves nothing, so 10.
+    public static func asDelivered(_ value: Double) -> UInt8 {
+        value.isFinite && value.rounded() != value ? fractional : wholePercent
+    }
+}
+
 /// One usage window: how much has been consumed and the source evidence for its reset.
 public struct UsageWindow: Sendable, Equatable {
     /// Optional presentation override on display snapshots. Window identity remains in kind.
@@ -282,6 +322,15 @@ public struct UsageWindow: Sendable, Equatable {
     /// that merely reads 100% is not. False for every other provider. Mac-local: never
     /// persisted or synced, because the sentence shows only on a live window.
     public let isLimited: Bool
+    /// R3: rolling vs scheduled renewal, from the provider boundary. Mac-local like `isLimited`.
+    public let behavior: WindowBehavior
+    /// R3: the reset deadline's precision, from the provider boundary. Mac-local.
+    public let resetPrecision: ResetPrecision
+    /// N1: the source's reporting resolution in tenths of a point. Mac-local.
+    public let utilizationQuantumTenths: UInt8
+    /// D2: the window length the source declared, when its kind does not imply one (Codex's
+    /// non-standard `limit_window_seconds`, a Grok billing period of unusual length). Mac-local.
+    public let declaredDuration: TimeInterval?
 
     public init(
         kind: WindowKind,
@@ -291,7 +340,11 @@ public struct UsageWindow: Sendable, Equatable {
         resetTimeZoneIdentifier: String? = nil,
         freshness: UsageWindowFreshness = .live,
         observedAt: Date? = nil,
-        isLimited: Bool = false
+        isLimited: Bool = false,
+        behavior: WindowBehavior = .scheduled,
+        resetPrecision: ResetPrecision = .exact,
+        utilizationQuantumTenths: UInt8 = UtilizationQuantum.wholePercent,
+        declaredDuration: TimeInterval? = nil
     ) {
         self.kind = kind
         self.utilization = utilization
@@ -301,6 +354,10 @@ public struct UsageWindow: Sendable, Equatable {
         self.freshness = freshness
         self.observedAt = observedAt ?? freshness.observedAt
         self.isLimited = isLimited
+        self.behavior = behavior
+        self.resetPrecision = resetPrecision
+        self.utilizationQuantumTenths = max(1, utilizationQuantumTenths)
+        self.declaredDuration = declaredDuration.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
     }
 
     /// Convenience for providers that receive an exact machine deadline.
@@ -356,7 +413,11 @@ public struct UsageWindow: Sendable, Equatable {
             resetTimeZoneIdentifier: resetTimeZoneIdentifier,
             freshness: freshness,
             observedAt: observedAt,
-            isLimited: isLimited
+            isLimited: isLimited,
+            behavior: behavior,
+            resetPrecision: resetPrecision,
+            utilizationQuantumTenths: utilizationQuantumTenths,
+            declaredDuration: declaredDuration
         )
         copy.displayLabel = displayLabel
         return copy

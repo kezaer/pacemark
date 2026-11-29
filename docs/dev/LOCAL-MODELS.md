@@ -34,6 +34,38 @@ For just the General pane at 10/20, 3/8, and 30/50 in both appearances, run
 `Scripts/qa/ui-pass.sh .build/qa-pace-tolerance --pace-tolerance`. Accessibility drives one-point
 adjustment, both slider crossovers, and Reset.
 
+The pace-tolerance pass also finds the usage-history row through Accessibility, presses Forget
+history and captures it before and after, then relaunches the fixture with
+`--history-erase-fails` (an in-memory history whose writes fail) and captures the failed state
+("Couldn’t erase usage history. Pacemark will keep trying." with Try again).
+
+### Usage history and `--replay-pace`
+
+The shared usage history records only from `UsageStore.merge` on a fresh live reading, for live
+windows with a known length, under the owner token of the login the row's default-login slot is
+bound to (OpenCode and Antigravity under the row's hashed key). It is written at most once a
+minute, on sleep and on quit; Forget history erases it and returns only once the erase is on
+disk, otherwise the erase stays pending and is retried on every flush. Demo, render, bench,
+replay and XCTest-host launches keep no history.
+
+`swift run Pacemark --replay-pace <scenario>` prints the pace coach's decision timeline for a
+synthetic scenario (`--replay-pace` alone lists them). Scenarios run through a real store merge,
+the default-login ownership and the history recorder with in-memory state; they never read the
+real history file and never post.
+
+To verify an erase on a real build, one time:
+
+```bash
+file="$HOME/Library/Application Support/Pacemark/usage-history.v1.bin"
+# 1. Launch the installed app, wait for one refresh, then quit it.
+stat -f '%Sp %z' "$file"     # -rw------- and more than 32 bytes
+# 2. Launch again, open Settings › General › Pace tolerance, press Forget history and wait for
+#    "History forgotten", then quit.
+stat -f '%z' "$file"          # 32: an empty envelope (or no file if the replacement failed)
+# 3. Launch again and quit before the next refresh: the file is still 32 bytes, so nothing
+#    erased came back.
+```
+
 Open the resulting `index.html` to inspect the captured windows. To drive a single fixture, use the checkout's controller.
 
 ```bash

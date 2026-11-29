@@ -44,6 +44,10 @@ final class DefaultLoginRig {
     let acknowledgements: BankedResetAcknowledgements
     let continuity: UsageContinuityCache
     let records: DefaultLoginRecordStore
+    /// P3/P4 R1: every default-login suite also runs the usage history, in memory, so the
+    /// ownership rules are exercised by each existing transition test.
+    let historyPersistence = InMemoryUsageHistoryPersistence()
+    private(set) var history: UsageHistoryStore!
     private(set) var store: UsageStore!
     private(set) var coordinator: NotificationCoordinator!
 
@@ -52,7 +56,8 @@ final class DefaultLoginRig {
     init(
         provider: ProviderID = .codex,
         extraLabels: [String] = [],
-        banked: Bool = false
+        banked: Bool = false,
+        borrowedExtras: Bool = false
     ) {
         providerID = provider
         primary = ScriptedAccountProvider(id: provider)
@@ -66,8 +71,12 @@ final class DefaultLoginRig {
         acknowledgements = BankedResetAcknowledgements(defaults: defaults)
         continuity = UsageContinuityCache(defaults: defaults)
         records = DefaultLoginRecordStore(defaults: defaults)
-        let extraAccounts = extraLabels.map {
-            ProviderAccount(id: AccountID($0.lowercased()), providerID: provider, label: $0)
+        let extraAccounts = extraLabels.map { label in
+            borrowedExtras
+                ? ProviderAccount(borrowing: BorrowedHome(path: CanonicalHomePath(trustedCanonical: "/fixtures/\(label)")!,
+                                                          source: .manual),
+                                  providerID: provider, label: label)
+                : ProviderAccount(id: AccountID(label.lowercased()), providerID: provider, label: label)
         }
         if !extraAccounts.isEmpty { registry.seed([.builtIn(for: provider)] + extraAccounts) }
         extras = extraAccounts.map { ScriptedAccountProvider(id: provider, accountID: $0.id) }
@@ -80,6 +89,9 @@ final class DefaultLoginRig {
     /// `recordStore` swaps in another record store (a counting double) for this launch.
     func launch(records usesRecords: Bool = true, recordStore: (any DefaultLoginRecordStoring)? = nil) {
         coordinator = NotificationCoordinator(poster: poster, useItUpLedger: ledger, bankedResetBaseline: baseline)
+        // A history that never flushes on its own; `relaunch()` writes it first.
+        history = UsageHistoryStore(persistence: historyPersistence, now: clock.now,
+                                    sleep: { _ in try? await Task.sleep(for: .seconds(3_600)) })
         store = UsageStore(
             providers: [primary] + extras,
             preferences: Preferences(defaults: defaults),
@@ -90,14 +102,35 @@ final class DefaultLoginRig {
             defaultLoginRecords: usesRecords ? (recordStore ?? records) : nil,
             bankedResetAcknowledgements: acknowledgements,
             notificationCoordinator: coordinator,
+            usageHistory: history,
             now: clock.now
         )
+    }
+
+    /// A clean quit and relaunch: the history is written first, as the app does on quit.
+    func relaunch(records usesRecords: Bool = true) async {
+        await history.flushAndWait()
+        launch(records: usesRecords)
+    }
+
+    /// The series `key`'s row writes to right now.
+    func series(_ key: AccountKey? = nil, window: String = "weekly") -> HistorySeries? {
+        guard let owner = store.historyOwner(for: key ?? self.key) else { return nil }
+        return history.series(owner: owner, windowID: window)
     }
 
     /// One poll: `snapshot` is what the built-in row's provider returns.
     func read(_ snapshot: UsageSnapshot) async {
         primary.set(snapshot)
         await store.refreshAll()
+        await coordinator.waitForPendingPosts()
+    }
+
+    /// One poll whose accounts merge in `order`, one after the other, instead of racing in
+    /// `refreshAll()`. For tests whose outcome depends on which merge lands first.
+    func read(_ snapshot: UsageSnapshot, inOrder order: [AccountKey]) async {
+        primary.set(snapshot)
+        for key in order { await store.refreshAccount(key, origin: .fullRefresh) }
         await coordinator.waitForPendingPosts()
     }
 

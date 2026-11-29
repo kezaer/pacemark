@@ -81,7 +81,8 @@ struct PopoverSettingsPane: View {
     private func percentageSample(_ mode: UsagePercentageMode) -> some View {
         if let window = fixture.entries
             .first(where: { $0.account.providerID == .codex })?.snapshot.windows.first(where: { $0.kind == .weekly }),
-           let pace = MenuBarPace(window: window, now: fixture.now, paceTolerance: store.paceTolerance) {
+           // R7: through the shared eligibility, like every meter.
+           let pace = PaceEligibility.pace(for: window, now: fixture.now, paceTolerance: store.paceTolerance) {
             let reading = UsageMeterReading(window: window)
             HStack(spacing: PDS.Space.xs) {
                 LedgerPaceBar(remaining: pace.remaining, pace: pace, severity: reading.severity ?? .healthy,

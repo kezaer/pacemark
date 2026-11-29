@@ -35,6 +35,9 @@ extension UsageStore {
                 // KTD6: another build rewrote this row's saved reading, so nothing kept
                 // under the row is known to be the bound account's. Purged, never parked.
                 purgeReminders(for: key)
+                // R1: the history recorded under the row goes the same way; the next reading
+                // mints a new owner. `reconcileHistoryOwners` drops the series after launch.
+                state.slots[index].historyOwner = nil
                 snapshots[key] = .pending(for: key.providerID)
                 continuityCache?.remove(for: key)
                 state.slots[index].continuityRemoved = true
@@ -108,6 +111,12 @@ extension UsageStore {
         let effects = DefaultLoginTransition.apply(reading, for: key, context: context, to: &state)
         if reading.kind != .lapsed { launchContinuity.removeValue(forKey: key) }
 
+        // A2 (KTD11): a shown row whose login changes ends its merge. While the match still
+        // holds, the hidden built-in takes the shown row's reminders. Its history is its own.
+        if effects.accountChanged, let hidden = mergedBuiltIn(shownBy: key) {
+            transferMergedState(from: key, to: hidden, entering: false)
+        }
+
         if effects.accountChanged {
             // A post still in flight for the previous account must write nothing here.
             attachmentGenerations[key, default: 0] &+= 1
@@ -119,6 +128,10 @@ extension UsageStore {
             writeMirror(pending, for: key)
             if var written = state.slot(for: key) {
                 written.pendingMirror = nil
+                // A3: the same commit records that this build removed the continuity record,
+                // as the launch repair does, so a crash before the next save is not read as
+                // another build's edit (which would purge the returning login's state).
+                if pending.removesContinuity { written.continuityRemoved = true }
                 state.upsert(written)
                 commitDefaultLogin(state)
             }
@@ -195,9 +208,16 @@ extension UsageStore {
         return true
     }
 
-    private func commitDefaultLogin(_ state: DefaultLoginRecordsState) {
+    func commitDefaultLogin(_ state: DefaultLoginRecordsState) {
         let previous = defaultLoginState
         defaultLoginState = state
+        // R1: an owner the commit stopped referencing (an extra's previous account, an
+        // evicted remembered account) loses its series. A crash before this runs is finished
+        // by the same reconciliation at launch.
+        if previous?.slots.map(\.historyOwner) != state.slots.map(\.historyOwner)
+            || previous?.remembered.map(\.reminders.historyOwner) != state.remembered.map(\.reminders.historyOwner) {
+            reconcileHistoryOwners()
+        }
         // The rows depend only on the remembered list and the slots' bindings; the steady
         // per-reading commit changes neither, so it skips the rebuild.
         if previous?.remembered != state.remembered

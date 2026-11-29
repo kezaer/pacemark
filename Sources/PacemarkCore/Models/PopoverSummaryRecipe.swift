@@ -118,10 +118,9 @@ public struct PopoverSummaryRecipe {
     private static func readings(_ candidates: [Candidate], now: Date, paceTolerance: PaceTolerance) -> [Reading] {
         candidates.compactMap { candidate in
             let window = candidate.window
-            guard window.freshness.isLive,
-                  let pace = MenuBarPace(window: window, now: now, paceTolerance: paceTolerance) else { return nil }
-            let deadline = window.resetSchedule.deadline
-            guard deadline.map({ $0 > now }) ?? true else { return nil }
+            // M4: the same eligibility as the Ledger row and the pace coach.
+            guard let pace = PaceEligibility.summaryPace(for: window, now: now, paceTolerance: paceTolerance) else { return nil }
+            let deadline = PaceEligibility.effectiveDeadline(for: window, now: now)
             return Reading(candidate: candidate, pace: pace,
                            projection: PaceProjection(window: window, pace: pace, now: now),
                            countdown: deadline.map { Countdown.string(to: $0, now: now) })

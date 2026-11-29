@@ -12,7 +12,8 @@ public struct PaceProjection: Sendable, Equatable {
             return
         }
         guard let deadline = window.resetSchedule.deadline, deadline > now,
-              let duration = MenuBarPace.duration(for: window.kind), let expected = pace.expectedRemaining,
+              // L1 (fix round 2): a source-declared length (a non-standard Codex window) projects.
+              let duration = MenuBarPace.duration(for: window), let expected = pace.expectedRemaining,
               expected <= 0.9, pace.remaining < 1 else { return nil }
         let estimate = duration * (1 - expected) * pace.remaining / (1 - pace.remaining)
         guard estimate < deadline.timeIntervalSince(now) else { return nil }
@@ -55,6 +56,17 @@ public struct LedgerRowRecipe: Sendable, Equatable {
             return value.window.kind.compactName
         }
 
+        /// F7 (fix round 4): a rolling window has no pace tier, so its meter says why.
+        public var rollingTip: String? {
+            guard value.window.behavior == .rolling else { return nil }
+            return "Rolling \(value.window.kind.displayName.lowercased()) window. Colored by remaining quota instead of pace."
+        }
+
+        /// F7: the spoken window name, marked when the window is rolling ("5h, rolling window").
+        public var spokenLabel: String {
+            value.window.behavior == .rolling ? "\(detailLabel), rolling window" : detailLabel
+        }
+
         init(
             value: CompactAccountRowWindow, dimmed: Bool, remembered: Bool, bankedResets: Int?, now: Date,
             paceTolerance: PaceTolerance
@@ -62,15 +74,10 @@ public struct LedgerRowRecipe: Sendable, Equatable {
             self.value = value
             let window = value.window
             self.bankedResets = PlanCapsulePresentation.resetsWithBankedCredit(window.kind) ? bankedResets : nil
-            let reportedDeadline = window.resetSchedule.deadline
-            // Antigravity can report an elapsed reset for a full pool with no active usage.
-            // A later reported deadline remains valid, even when the pool is full.
-            let unusedPool = AntigravityRowLabels.parse(window.kind) != nil
-                && window.utilization == 0
-                && !(reportedDeadline.map { $0 > now } ?? false)
-            let deadline = unusedPool ? nil : reportedDeadline
-            let pace = !unusedPool && !dimmed && window.freshness.isLive
-                && (deadline.map { $0 > now } ?? true) ? MenuBarPace(window: window, now: now, paceTolerance: paceTolerance) : nil
+            // M4: one eligibility rule for the Ledger, the summary tiles and the pace coach.
+            let unusedPool = PaceEligibility.isUnusedPool(window, now: now)
+            let deadline = PaceEligibility.effectiveDeadline(for: window, now: now)
+            let pace = dimmed ? nil : PaceEligibility.pace(for: window, now: now, paceTolerance: paceTolerance)
             self.pace = pace
             resetDeadline = value.displayedPercentage == nil ? nil : deadline
             countdown = value.displayedPercentage == nil || unusedPool ? nil : deadline.map {

@@ -9,6 +9,8 @@ public struct OpenCodeProvider: UsageProvider {
     public let displayName = ProviderID.opencode.displayName
     /// KTD12: its own serial lane behind the measured duty-cycle gate.
     public let pollingLane: ProviderPollingLane = .serial("opencode-cli")
+    /// KTD19: no workspace name or email is read, so no reading names its login.
+    public let reportsAccountIdentity = false
 
     /// KTD6: the fixed 30-day duration Copilot's monthly meter uses (Copilot KTD8).
     public static let monthlyKind = WindowKind.billingPeriod(label: "Monthly", duration: 30 * 24 * 60 * 60)
@@ -56,7 +58,9 @@ public struct OpenCodeProvider: UsageProvider {
     /// (U2); `isLimited` keeps the source's own word for the limited sentence (D3).
     private func reading(_ usage: OpenCodeGoUsage) -> UsageSnapshot {
         let windows = [
-            window(.fiveHour, usage.rolling),
+            // R3 (P3/P4 REVISION 1): the 5-hour allowance is rolling, so its deadline moves
+            // with every reading and the history store never reads a fall as a new cycle.
+            window(.fiveHour, usage.rolling, behavior: .rolling),
             window(.weekly, usage.weekly),
             window(Self.monthlyKind, usage.monthly),
         ]
@@ -65,12 +69,14 @@ public struct OpenCodeProvider: UsageProvider {
         return UsageSnapshot(providerID: id, windows: windows, planLabel: nil, capturedAt: now(), freshness: .live)
     }
 
-    private func window(_ kind: WindowKind, _ go: OpenCodeGoWindow) -> UsageWindow {
+    private func window(_ kind: WindowKind, _ go: OpenCodeGoWindow, behavior: WindowBehavior = .scheduled) -> UsageWindow {
         UsageWindow(
             kind: kind,
             utilization: go.percentUsed,
             resetSchedule: .scheduled(go.resetsAt),
-            isLimited: go.isLimited
+            isLimited: go.isLimited,
+            behavior: behavior,
+            utilizationQuantumTenths: UtilizationQuantum.asDelivered(go.percentUsed)
         )
     }
 

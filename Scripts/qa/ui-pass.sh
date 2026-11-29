@@ -100,6 +100,54 @@ pace_tolerance() {
     check_pace_limits pace-tolerance-yellow-crossover 1 2
     "$qa" ax press general.resetPaceTolerance --window settings
     check_pace_limits pace-tolerance-reset 10 20
+
+    # P3/P4 R13.1: the usage-history row and its one action, driven through Accessibility.
+    local history="$out/pace-tolerance-history-$look.ax.txt"
+    "$qa" ax tree --window settings > "$history"
+    grep -Fq 'Usage history is kept on this Mac for two cycles.' "$history"
+    grep -Eq 'AXButton general[.]forgetHistory .*Forget history' "$history"
+    bottom settings.scroll pace-tolerance-history settings
+    # L3: measured row height and rhythm against the card's footer.
+    python3 Scripts/qa/history-row.py "$out/pace-tolerance-history-bottom-$look.check.json"
+    "$qa" ax press general.forgetHistory --window settings
+    sleep 0.5
+    "$qa" ax tree --window settings > "$history"
+    grep -Eq 'AXButton general[.]forgetHistory .*History forgotten' "$history"
+    bottom settings.scroll pace-tolerance-history-forgotten settings
+    python3 Scripts/qa/history-row.py "$out/pace-tolerance-history-forgotten-bottom-$look.check.json"
+
+    # A1: an erase that cannot reach the disk is reported, with a way to try again.
+    launch_fixture --scenario pace-states --appearance "$look" --pane general --history-erase-fails
+    "$qa" ax press general.forgetHistory --window settings
+    sleep 0.5
+    "$qa" ax tree --window settings > "$history"
+    grep -Fq 'Couldn’t erase usage history. Pacemark will keep trying.' "$history"
+    grep -Eq 'AXButton general[.]forgetHistory .*Try again' "$history"
+    bottom settings.scroll pace-tolerance-history-failed settings
+    python3 Scripts/qa/history-row.py "$out/pace-tolerance-history-failed-bottom-$look.check.json"
+}
+# R7 (PR #9 fix round 3): OpenCode's rolling 5-hour window has no pace tier. Its row reads
+# percent and reset only and draws no pace tick (fixed severity bands); the weekly and
+# monthly rows keep theirs.
+rolling_meter() {
+    # F7 (fix round 4): both OpenCode accounts' rolling 5-hour rows, with the hover tip pinned.
+    local account name tree
+    for account in Personal Work; do
+        name="opencode-rolling-$(echo "$account" | tr '[:upper:]' '[:lower:]')"
+        launch_fixture --scenario opencode-limited --appearance "$look" --popover --tip-prefix 'Rolling 5-hour window'
+        "$qa" ax press "$account" --window popover
+        sleep 1
+        tree="$out/$name-$look.ax.txt"
+        "$qa" ax tree --window popover > "$tree"
+        ! grep -Eq 'rolling window, [0-9]+ percent left, (on pace|using)' "$tree"
+        if [[ "$account" == Personal ]]; then
+            grep -Eq 'AXUnknown +5h, rolling window, 82 percent left, resets in' "$tree"
+            grep -Eq 'Weekly, 53 percent left, on pace' "$tree"
+        else
+            grep -Eq 'AXUnknown +5h, rolling window, 78 percent left, resets in' "$tree"
+        fi
+        shot "$name" popover
+    done
 }
 pace_states() {
     launch_fixture --scenario pace-states --appearance "$look" --popover --summary-slots tightest nextReset
@@ -146,6 +194,7 @@ pace_states() {
 for look in light dark; do
     if [[ "$mode" == --pace-tolerance ]]; then
         pace_tolerance
+        rolling_meter
         continue
     fi
     if [[ "$mode" == --pace-states ]]; then

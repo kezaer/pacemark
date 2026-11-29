@@ -26,7 +26,10 @@ struct GeneralSettingsPane: View {
                 tuning: controls.tuning, date: pinnedDate ?? Date(), tolerance: store.paceTolerance
             )
             PaceToleranceSettingsTile(
-                tolerance: Binding(get: { store.paceTolerance }, set: store.setPaceTolerance)
+                tolerance: Binding(get: { store.paceTolerance }, set: store.setPaceTolerance),
+                onForgetHistory: { await store.forgetUsageHistory() },
+                hasHistorySinceForget: store.hasUsageHistorySinceForget,
+                isErasePending: store.isUsageHistoryErasePending
             )
             SettingsLedgerTile("Background activity") {
                 PDSRow {

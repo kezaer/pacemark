@@ -79,12 +79,24 @@ extension UsageStore {
               hiddenIdentity == shownIdentity
         else { return }
         let (source, target) = entering ? (hidden, shown) : (shown, hidden)
+        transferMergedState(from: source, to: target, entering: entering)
+    }
+
+    /// The KTD11 handover itself: reminders and acknowledgements move from `source` to
+    /// `target`. Callers have checked that both rows read the same login. Usage history never
+    /// moves (fix round 7): each row records its own.
+    func transferMergedState(from source: AccountKey, to target: AccountKey, entering: Bool) {
         notificationCoordinator?.handOver(from: source, to: target, now: now(), raisesBankedBaselineOnly: entering)
         guard let acknowledgements = bankedResetAcknowledgements,
               let acknowledged = acknowledgements.acknowledgedCount(for: source)
         else { return }
         if entering, let stored = acknowledgements.acknowledgedCount(for: target), !(acknowledged > stored) { return }
         acknowledgements.restore(count: acknowledged, for: target)
+    }
+
+    /// A2: the hidden built-in a shown row stands for, while the merge still holds.
+    func mergedBuiltIn(shownBy key: AccountKey) -> AccountKey? {
+        displayMergeMaps[key.providerID]?.first { $0.value == key }?.key
     }
 
     /// The gate inputs, read only once the built-in holds a strong Known identity: for a
@@ -160,8 +172,15 @@ extension UsageStore {
         // erase — makes the exclusion hold however that session ends.
         signOutRecord?.clearLastKnownSignedIn(for: key)
         sessionReliabilityRecord?.endObservation(for: key)
+        // H4 (fix round 2): resetting the shown row of a one-row merge first hands its
+        // reminders back to the hidden built-in while the match still exists; only then is the
+        // reset row's state purged. The built-in's history is its own and is untouched.
+        if let hidden = mergedBuiltIn(shownBy: key) {
+            transferMergedState(from: key, to: hidden, entering: false)
+        }
         bankedResetAcknowledgements?.purge(for: key)
         notificationCoordinator?.purge(for: key)
+        purgeHistory(for: key)
         snapshots[key] = .pending(for: key.providerID)
         continuityCache?.remove(for: key)
         defaultLoginDidClear(key)
@@ -286,6 +305,10 @@ extension UsageStore {
               !account.isBuiltIn
         else { return .notAllowed }
         if account.borrowedHome != nil {
+            // A2 (KTD11): as on the owned path, a row being removed holds no merge, so a
+            // built-in merged into it takes its state before the row's history is purged.
+            removingAccounts.insert(key)
+            refreshDisplayMerge(for: key.providerID)
             accountRegistry.removeAccount(key, keepingCLISourceStopped: keepingCLISourceStopped)
             signOutRecord?.purgeEvents(for: key)
             detachAccount(key)
@@ -379,6 +402,9 @@ extension UsageStore {
     }
 
     func detachAccount(_ key: AccountKey) {
+        // H2 (fix round 2): a key-owned row's owner is resolved through its provider, so it
+        // is captured before the provider is unregistered below.
+        let historyOwnerToPurge = historyOwner(for: key)
         warmUp.turnOff(for: key)
         removePopoverAccountExpansion(key)
         removeProvider(for: key)
@@ -387,6 +413,7 @@ extension UsageStore {
         sessionReliabilityRecord?.endObservation(for: key)
         bankedResetAcknowledgements?.purge(for: key)
         notificationCoordinator?.purge(for: key)
+        if let historyOwnerToPurge { usageHistory?.purge(owner: historyOwnerToPurge) }
         continuityCache?.remove(for: key)
         if let account = accounts(for: key.providerID).first(where: { $0.key == key }),
            account.borrowedHome == nil, !account.isBuiltIn {

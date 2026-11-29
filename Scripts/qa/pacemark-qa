@@ -67,6 +67,7 @@ def launch(arguments, display):
     parser.add_argument('--twelve-hour', action='store_true')
     parser.add_argument('--key', action='store_true')
     parser.add_argument('--midgrey', action='store_true')
+    parser.add_argument('--history-erase-fails', action='store_true')
     options = parser.parse_args(arguments)
     args = ['--qa-display', display, '--appearance', options.appearance, '--demo']
     if options.scenario != 'single-account':
@@ -86,6 +87,8 @@ def launch(arguments, display):
         args.append('--qa-key')
     if options.midgrey:
         args.append('--qa-midgrey')
+    if options.history_erase_fails:
+        args.append('--qa-history-erase-fails')
     if options.bank_tip:
         args.append('--qa-bank-tip')
     if options.status_item:

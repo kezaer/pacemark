@@ -104,6 +104,11 @@ public protocol UsageProvider: Sendable {
     /// True when a probe outside `UserRequestedProbeContext` may answer from a cached
     /// status, so a user request arriving mid-probe needs its own follow-up probe.
     var reusesCachedStatusOnTimerProbes: Bool { get }
+    /// P3/P4 fix round 1 (A4): whether readings can name the login they came from. A provider
+    /// that can is recorded in usage history only when a reading names the bound login; one
+    /// that cannot (OpenCode, Antigravity) records under its account key, with the documented
+    /// limit that a login switch made outside Pacemark is not detectable.
+    var reportsAccountIdentity: Bool { get }
     func fetchSnapshot() async -> UsageSnapshot
     func fetchResult() async -> UsageProviderFetchResult
     /// Called synchronously when the store removes, stops tracking or resets this account,
@@ -119,6 +124,7 @@ public extension UsageProvider {
     var accountCapacity: Int { AccountRegistry.testedEnvelope }
     var reportsProviderCapability: Bool { false }
     var reusesCachedStatusOnTimerProbes: Bool { false }
+    var reportsAccountIdentity: Bool { true }
     func fetchResult() async -> UsageProviderFetchResult {
         UsageProviderFetchResult(snapshot: await fetchSnapshot())
     }

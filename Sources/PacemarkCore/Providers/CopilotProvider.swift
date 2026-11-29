@@ -124,7 +124,9 @@ public struct CopilotProvider: UsageProvider {
             kind: Self.window,
             utilization: used / entitlement * 100,
             resetSchedule: reset.map(ResetSchedule.scheduled) ?? .unresolved(.absent),
-            freshness: isCurrent ? .live : .stale(observedAt: evidenceAt)
+            freshness: isCurrent ? .live : .stale(observedAt: evidenceAt),
+            // N1: premium requests over an entitlement, finer than a tenth.
+            utilizationQuantumTenths: UtilizationQuantum.fractional
         )
         return UsageSnapshot(providerID: id, windows: [window], planLabel: nil, capturedAt: now, freshness: .live)
     }

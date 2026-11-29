@@ -156,6 +156,15 @@ public final class UsageStore {
     /// KTD1: use-it-up reminders and the banked-reset notice. Optional so tests, the demo
     /// store, and the render harness compose without it.
     let notificationCoordinator: NotificationCoordinator?
+    /// P3/P4 package 1: the shared usage history. Nil in demos, harnesses and tests that do
+    /// not inject one, which leaves recording inert (R13.1).
+    let usageHistory: UsageHistoryStore?
+    /// S1: false from Forget History until the next recorded reading, so Settings can show
+    /// "History forgotten" only while it is true. Changes at most twice per Forget.
+    public internal(set) var hasUsageHistorySinceForget = true
+    /// L2: a Forget history erase that has not reached the disk yet. Observed by Settings, so
+    /// an automatic retry that succeeds clears the failure message.
+    public internal(set) var isUsageHistoryErasePending = false
     public let warmUp: WarmUpAutomation
     let now: @Sendable () -> Date
     /// Builds the concrete provider for a newly added account. Lives in the composition
@@ -225,6 +234,7 @@ public final class UsageStore {
         sessionReliabilityRecord: SessionReliabilityRecord? = nil,
         bankedResetAcknowledgements: BankedResetAcknowledgements? = nil,
         notificationCoordinator: NotificationCoordinator? = nil,
+        usageHistory: UsageHistoryStore? = nil,
         warmUp: WarmUpAutomation? = nil,
         now: @escaping @Sendable () -> Date = { Date() },
         capturesAllAccounts: Bool = false,
@@ -249,6 +259,7 @@ public final class UsageStore {
         self.sessionReliabilityRecord = sessionReliabilityRecord
         self.bankedResetAcknowledgements = bankedResetAcknowledgements
         self.notificationCoordinator = notificationCoordinator
+        self.usageHistory = usageHistory
         self.warmUp = warmUp ?? WarmUpAutomation()
         self.now = now
         var configuredProviders = providers
@@ -319,6 +330,8 @@ public final class UsageStore {
         scheduler.host = self
         for provider in providers { scheduler.register(provider) }
         prepareDefaultLogin(cached: cachedSnapshots)
+        // R1 launch repair: series no slot, parked or remembered account references go.
+        reconcileHistoryOwners()
         if !popoverExpandedAccounts.isEmpty {
             var tracked = Set(accountsByProvider.values.flatMap { $0.map(\.key) })
             if let accountRegistry {
@@ -357,6 +370,9 @@ public final class UsageStore {
         menuBarMeterSelection = selection
         if selection != migratedSelection { preferences.menuBarMeterSelection = selection }
         didLoadMenuBarSelection = true
+        usageHistory?.onErasePendingChange = { [weak self] pending in
+            if self?.isUsageHistoryErasePending != pending { self?.isUsageHistoryErasePending = pending }
+        }
     }
 
     static func restoredSnapshot(
@@ -959,6 +975,11 @@ public final class UsageStore {
         // provider that stays logged-out) doesn't invalidate observers every cycle.
         if snapshots[key] != next { snapshots[key] = next }
         refreshDisplayMerge(for: key.providerID)
+        // R13.1: recorded after the default-login transition (in `defaultLoginPrior`), so
+        // the owner is the account this reading belongs to. Fix round 7: every engine row
+        // records its own live readings, a merged-away built-in included; history never moves
+        // between rows.
+        if next.freshness == .live { recordHistory(next, for: key) }
         // KTD11: a merged built-in's reading is E's account, so E alone reminds and
         // acknowledges banked resets; the pair fires one reminder, not two.
         if next.freshness == .live, !isMergedAway(key) {

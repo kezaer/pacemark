@@ -23,7 +23,9 @@ public enum DemoFixture {
             windows = [UsageWindow(kind: .weekly, utilization: 36, resetsAt: date.addingTimeInterval(540_000))]
         case .opencode:
             // OpenCode plan KTD6: Go's three windows, in the order the card reads them.
-            windows = [UsageWindow(kind: .fiveHour, utilization: 18, resetsAt: date.addingTimeInterval(9_600)),
+            // R7: rolling, as OpenCodeProvider marks it, so the demo shows no pace tier on it.
+            windows = [UsageWindow(kind: .fiveHour, utilization: 18, resetSchedule: .scheduled(date.addingTimeInterval(9_600)),
+                                   behavior: .rolling),
                        UsageWindow(kind: .weekly, utilization: 47, resetsAt: date.addingTimeInterval(281_000)),
                        UsageWindow(kind: OpenCodeProvider.monthlyKind, utilization: 71, resetsAt: date.addingTimeInterval(1_641_600))]
         default:
@@ -165,7 +167,9 @@ public enum DemoFixture {
             providerID: .opencode,
             windows: [
                 // 18% used → 82% left: healthy.
-                UsageWindow(kind: .fiveHour, utilization: 18, resetsAt: soon(hours: 2, minutes: 40, seconds: 30), resetLabel: "Resets 1:40pm"),
+                // R7: rolling, as OpenCodeProvider marks it: no pace tier, fixed bands only.
+                UsageWindow(kind: .fiveHour, utilization: 18, resetSchedule: .scheduled(soon(hours: 2, minutes: 40, seconds: 30)),
+                            resetLabel: "Resets 1:40pm", behavior: .rolling),
                 // 47% used → 53% left: healthy, just above the low band.
                 UsageWindow(kind: .weekly, utilization: 47, resetsAt: soon(days: 3, hours: 6, minutes: 30), resetLabel: "Resets in 3d 6h"),
                 // 71% used → 29% left: low.
@@ -221,7 +225,8 @@ public enum DemoFixture {
         UsageSnapshot(
             providerID: .opencode,
             windows: [
-                UsageWindow(kind: .fiveHour, utilization: 22, resetsAt: soon(hours: 4, minutes: 10, seconds: 30), resetLabel: "Resets 3:10pm"),
+                UsageWindow(kind: .fiveHour, utilization: 22, resetSchedule: .scheduled(soon(hours: 4, minutes: 10, seconds: 30)),
+                            resetLabel: "Resets 3:10pm", behavior: .rolling),
                 UsageWindow(kind: .weekly, utilization: 64, resetsAt: soon(days: 2, hours: 3, minutes: 30), resetLabel: "Resets in 2d 3h"),
                 UsageWindow(
                     kind: OpenCodeProvider.monthlyKind,

@@ -13,6 +13,8 @@ public struct AntigravityProvider: UsageProvider {
     /// A timer probe can answer from the source's sticky signed-out or stopped state, so a
     /// Check Now that lands during one gets its own fresh read, as Copilot does.
     public let reusesCachedStatusOnTimerProbes = true
+    /// `agy` exposes no account identity to a no-turn usage read.
+    public let reportsAccountIdentity = false
 
     private let source: any AntigravityUsageSource
     private let locale: Locale
@@ -83,7 +85,9 @@ public struct AntigravityProvider: UsageProvider {
         UsageWindow(
             kind: windowKind(bucket.pool, bucket.window),
             utilization: min(100, max(0, (1 - bucket.remainingFraction) * 100)),
-            resetSchedule: bucket.resetsAt.map(ResetSchedule.scheduled) ?? .unresolved(.absent)
+            resetSchedule: bucket.resetsAt.map(ResetSchedule.scheduled) ?? .unresolved(.absent),
+            // N1: a remaining fraction, finer than a tenth.
+            utilizationQuantumTenths: UtilizationQuantum.fractional
         )
     }
 

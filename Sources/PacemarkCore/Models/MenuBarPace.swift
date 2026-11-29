@@ -105,8 +105,23 @@ public struct MenuBarPace: Sendable, Equatable {
     public init?(window: UsageWindow, now: Date, paceTolerance: PaceTolerance = .default) {
         guard let displayed = UsageDisplayValue(window: window) else { return nil }
         self.init(usedFraction: min(1, max(0, window.utilization / 100)), displayed: displayed,
-                  duration: Self.duration(for: window.kind), reset: window.resetSchedule.deadline, now: now,
+                  duration: Self.duration(for: window), reset: window.resetSchedule.deadline, now: now,
                   paceTolerance: paceTolerance)
+    }
+
+    /// The meter's pace from a displayed remaining value in tenths (the history's unit), so
+    /// the pace coach classifies exactly what the meter shows (fix round 1, M4).
+    init?(remainingTenths: Int, duration: TimeInterval?, reset: Date?, now: Date, paceTolerance: PaceTolerance) {
+        guard let displayed = UsageDisplayValue(percentRemaining: Double(min(1_000, max(0, remainingTenths))) / 10) else {
+            return nil
+        }
+        self.init(usedFraction: 1 - displayed.percentRemaining / 100, displayed: displayed, duration: duration,
+                  reset: reset, now: now, paceTolerance: paceTolerance)
+    }
+
+    /// D2: a source-declared length wins; otherwise the kind's own.
+    public static func duration(for window: UsageWindow) -> TimeInterval? {
+        window.declaredDuration ?? duration(for: window.kind)
     }
 
     public static func duration(for kind: WindowKind) -> TimeInterval? {

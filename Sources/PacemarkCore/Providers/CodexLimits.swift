@@ -37,9 +37,13 @@ enum CodexWindowMapping {
                       reset.timeIntervalSince1970.isFinite, window.usedPercent.isFinite else { return nil }
                 let duration = window.windowSeconds.flatMap { $0.isFinite && $0 < Double(Int.max) ? $0 : nil }
                 let kind = CodexWindowClassifier.kind(limitWindowSeconds: duration, positionalDefault: positionalDefault)
+                // N1: Codex sends `used_percent` as it is; D2: a declared length that is not
+                // 5 h or a week is kept, so its pace and history do not depend on the label.
                 return UsageWindow(
                     kind: bucket.label.map { .other("\($0) \(kind.shortLabel)") } ?? kind,
-                    utilization: window.usedPercent, resetsAt: reset
+                    utilization: window.usedPercent, resetSchedule: .scheduled(reset),
+                    utilizationQuantumTenths: UtilizationQuantum.asDelivered(window.usedPercent),
+                    declaredDuration: duration
                 )
             }
         }
