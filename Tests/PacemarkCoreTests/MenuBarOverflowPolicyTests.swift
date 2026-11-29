@@ -2,7 +2,7 @@ import Testing
 @testable import PacemarkCore
 
 struct MenuBarOverflowPolicyTests {
-    @Test func compactNeedsStableEvidenceAndRestoresWithHeadroom() {
+    @Test func compactNeedsStableEvidenceAndRestoresWithSpareRoom() {
         var policy = MenuBarOverflowPolicy()
         policy.update(.init(.visible, availableWidth: 199), fullWidth: 200, at: 0)
         policy.update(.init(.visible, availableWidth: 200), fullWidth: 200, at: 0.4)
@@ -22,7 +22,7 @@ struct MenuBarOverflowPolicyTests {
         #expect(policy.presentation == .full)
     }
 
-    @Test func shrinkingTheConfiguredStripToTheVisibleWidthNeedsNoExtraHeadroom() {
+    @Test func shrinkingTheConfiguredStripToTheVisibleWidthNeedsNoExtraSpareRoom() {
         var policy = MenuBarOverflowPolicy()
         policy.update(.init(.hidden), fullWidth: 200, at: 0)
         policy.update(.init(.hidden), fullWidth: 200, at: 0.4)

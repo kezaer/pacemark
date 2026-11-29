@@ -94,8 +94,8 @@ public struct MenuBarOverflowPolicy: Sendable {
             if sample.placement == .hidden { return .compactHidden }
             // A strip no wider than the visible compact meter has already proved it fits.
             let needsMoreWidth = displayedWidth.map { fullWidth > $0 } ?? true
-            let hasHeadroom = sample.availableWidth.map { $0 >= fullWidth + Self.restoreMargin } ?? true
-            if sample.placement == .visible, now >= retryAt, !needsMoreWidth || hasHeadroom { return .full }
+            let hasSpareRoom = sample.availableWidth.map { $0 >= fullWidth + Self.restoreMargin } ?? true
+            if sample.placement == .visible, now >= retryAt, !needsMoreWidth || hasSpareRoom { return .full }
         case .compactHidden:
             if sample.placement == .visible { return .compact }
         }
