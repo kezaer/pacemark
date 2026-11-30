@@ -17,6 +17,13 @@ public struct NotificationEvaluationContext: Sendable, Equatable {
     }
 }
 
+/// Armed by an accepted signed-in reading. A confirmed sign-out consumes the edge,
+/// even if delivery is disabled. A banner's UUID identifies that episode after relaunch.
+enum SignOutNotificationState: Codable, Equatable, Sendable {
+    case armed
+    case signedOut(outcome: ProviderSetupOutcome, episode: UUID)
+}
+
 /// KTD1: runs both evaluators on each fresh live merge and posts through the injected
 /// seam. KTD6: a ledger is written only after the poster accepts, and only while the
 /// account is still attached; an in-flight marker stops a second merge from posting the
@@ -28,7 +35,16 @@ public final class NotificationCoordinator {
         let windowID: String
     }
 
+    private static let signOutStorageKey = "signOutNotifications.v1"
+
     private let poster: any NotificationPosting
+    private let signOutDefaults: UserDefaults
+    private var signOutStates: [AccountKey: SignOutNotificationState] {
+        didSet {
+            guard signOutStates != oldValue else { return }
+            signOutDefaults.set(try? JSONEncoder().encode(signOutStates), forKey: Self.signOutStorageKey)
+        }
+    }
     private let useItUpLedger: UseItUpLedger
     private let bankedResetBaseline: BankedResetNotificationBaseline
     private var limitsInFlight: Set<LimitKey> = []
@@ -48,9 +64,13 @@ public final class NotificationCoordinator {
         poster: any NotificationPosting,
         useItUpLedger: UseItUpLedger = UseItUpLedger(defaults: DemoMemoryDefaults()),
         bankedResetBaseline: BankedResetNotificationBaseline = BankedResetNotificationBaseline(defaults: DemoMemoryDefaults()),
-        paceCoach: PaceCoachCoordinator? = nil
+        paceCoach: PaceCoachCoordinator? = nil,
+        signOutDefaults: UserDefaults = DemoMemoryDefaults()
     ) {
         self.poster = poster
+        self.signOutDefaults = signOutDefaults
+        self.signOutStates = signOutDefaults.data(forKey: Self.signOutStorageKey)
+            .flatMap { try? JSONDecoder().decode([AccountKey: SignOutNotificationState].self, from: $0) } ?? [:]
         self.useItUpLedger = useItUpLedger
         self.bankedResetBaseline = bankedResetBaseline
         self.paceCoach = paceCoach ?? PaceCoachCoordinator(poster: poster)
@@ -72,7 +92,8 @@ public final class NotificationCoordinator {
             paceCoach: PaceCoachCoordinator(
                 poster: poster, ledger: PaceCoachLedger(storage: DefaultsPaceCoachLedgerStorage(defaults: defaults)),
                 scheduler: scheduler, calendar: calendar, now: now
-            )
+            ),
+            signOutDefaults: defaults
         )
     }
 
@@ -89,8 +110,51 @@ public final class NotificationCoordinator {
         evaluateBankedReset(snapshot, for: account, context: context, isStillAttached: isStillAttached)
     }
 
+    func receiveSignInObservation(
+        _ freshness: Freshness, for account: AccountKey, accountLabel: String?,
+        canDeliver: @escaping @MainActor () -> Bool
+    ) {
+        if freshness == .live {
+            signOutStates[account] = .armed
+            return
+        }
+        guard let outcome = freshness.signInOutcome, outcome.confirmsSignOut,
+              signOutStates[account] == .armed else { return }
+
+        guard let accountLabel, canDeliver() else {
+            // An excluded or disabled account still consumes the edge.
+            signOutStates[account] = nil
+            return
+        }
+        let episode = UUID()
+        let state = SignOutNotificationState.signedOut(outcome: outcome, episode: episode)
+        signOutStates[account] = state
+        let content = SignOutBanner.content(for: account, accountLabel: accountLabel, outcome: outcome, episode: episode)
+        post(content, canDeliver: { self.signOutStates[account] == state && canDeliver() }) { accepted in
+            guard !accepted, self.signOutStates[account] == state else { return }
+            self.signOutStates[account] = nil
+        }
+    }
+
+    func signOutRecovery(for identifier: String) -> (AccountKey, ProviderSetupOutcome)? {
+        let prefix = "\(SignOutBanner.category)."
+        guard identifier.hasPrefix(prefix), let id = UUID(uuidString: String(identifier.dropFirst(prefix.count)))
+        else { return nil }
+        for (key, state) in signOutStates {
+            if case .signedOut(let outcome, let episode) = state, episode == id { return (key, outcome) }
+        }
+        return nil
+    }
+
+    func signOutState(for account: AccountKey) -> SignOutNotificationState? { signOutStates[account] }
+
+    func restoreSignOutState(_ state: SignOutNotificationState?, for account: AccountKey) {
+        signOutStates[account] = state
+    }
+
     /// Account removal and Sign Out & Set Up Again, beside the acknowledgement purge (KTD7).
     public func purge(for account: AccountKey) {
+        signOutStates[account] = nil
         useItUpLedger.purge(for: account)
         bankedResetBaseline.purge(for: account)
     }
@@ -251,12 +315,16 @@ public final class NotificationCoordinator {
         }
     }
 
-    private func post(_ content: NotificationContent, completion: @escaping @MainActor (Bool) -> Void) {
+    private func post(
+        _ content: NotificationContent,
+        canDeliver: @escaping @MainActor () -> Bool = { true },
+        completion: @escaping @MainActor (Bool) -> Void
+    ) {
         let poster = poster
         let id = UUID()
         // Main-actor isolated, so the body cannot run before this assignment lands.
         pendingPosts[id] = Task { @MainActor in
-            let accepted = await poster.post(content)
+            let accepted = canDeliver() ? await poster.post(content) : false
             completion(accepted)
             // Every accepted post sweeps muted pace banners, so a removal that failed
             // while this post was in flight is retried now rather than at the next poll.

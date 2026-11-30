@@ -25,10 +25,12 @@ public enum CodexCLI {
     /// plain official command.
     public static func accountLoginCommand(
         codexHome: String?,
-        mode: SetupHandoffMode = .standard
+        mode: SetupHandoffMode = .standard,
+        usesConfiguredCredentialStore: Bool = false
     ) -> String {
         let home = codexHome.map { "CODEX_HOME=\(shellQuoted($0)) " } ?? "env -u CODEX_HOME "
-        return "\(home)codex \(loginArguments(for: mode).joined(separator: " "))"
+        let args = loginArguments(for: mode, usesConfiguredCredentialStore: usesConfiguredCredentialStore)
+        return "\(home)codex \(args.joined(separator: " "))"
     }
 
     /// Static, redaction-safe Terminal content. The only runtime values are an absolute
@@ -38,7 +40,8 @@ public enum CodexCLI {
         executablePath: String?,
         codexHome: String? = nil,
         mode: SetupHandoffMode = .standard,
-        completionMarker: SetupCompletionMarker? = nil
+        completionMarker: SetupCompletionMarker? = nil,
+        usesConfiguredCredentialStore: Bool = false
     ) -> String {
         let accountExport = codexHome.map { "export CODEX_HOME=\(shellQuoted($0))\n" } ?? "unset CODEX_HOME\n"
         let accountNote = codexHome == nil ? "" : """
@@ -74,7 +77,8 @@ public enum CodexCLI {
         }
 
         let executable = shellQuoted(executablePath)
-        let invocation = "\(executable) \(loginArguments(for: mode).joined(separator: " "))"
+        let args = loginArguments(for: mode, usesConfiguredCredentialStore: usesConfiguredCredentialStore)
+        let invocation = "\(executable) \(args.joined(separator: " "))"
         let launch = completionMarker.map {
             SetupCompletionCommand.wrap(invocation, marker: $0, mode: mode)
         } ?? "exec \(invocation)"
@@ -90,8 +94,9 @@ public enum CodexCLI {
         """
     }
 
-    private static func loginArguments(for mode: SetupHandoffMode) -> [String] {
-        ["-c", fileStoreOverride, "login"] + (mode == .deviceCode ? ["--device-auth"] : [])
+    private static func loginArguments(for mode: SetupHandoffMode, usesConfiguredCredentialStore: Bool) -> [String] {
+        let overrides = usesConfiguredCredentialStore ? [] : ["-c", fileStoreOverride]
+        return overrides + loginArguments + (mode == .deviceCode ? ["--device-auth"] : [])
     }
 
     private static func shellQuoted(_ value: String) -> String {

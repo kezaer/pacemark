@@ -41,6 +41,7 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         static let antigravityStoppedClient = "antigravityStoppedClient"
         static let antigravitySignedOut = "antigravitySignedOut"
         static let antigravitySourcePreference = "antigravitySourcePreference"
+        static let antigravityPreviouslyLiveHomes = "antigravityPreviouslyLiveHomes"
         static let antigravitySignedOutHomes = "antigravitySignedOutHomes.v1"
         static let menuBarIconStyle = "menuBarIconStyle"
         static let showAllProviderAccountsInMenuBar = "showAllProviderAccountsInMenuBar"
@@ -48,6 +49,8 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         static let apiSpendPeriod = "apiSpendPeriod"
         static let legacySettingsPane = "settingsPane"
         static let useItUpRemindersEnabled = "useItUpRemindersEnabled"
+        static let notificationsEnabled = "notificationsEnabled"
+        static let signOutNotificationsEnabled = "signOutNotificationsEnabled"
         static let bankedResetNotificationsEnabled = "bankedResetNotificationsEnabled"
         static let reminderRules = "reminderRules.v1"
         static let reminderScope = "reminderScope.v1"
@@ -353,6 +356,11 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         nonmutating set { defaults.set(newValue.rawValue, forKey: Key.antigravitySourcePreference) }
     }
 
+    var antigravityPreviouslyLiveHomes: Set<String> {
+        get { Set(defaults.stringArray(forKey: Key.antigravityPreviouslyLiveHomes) ?? []) }
+        nonmutating set { defaults.set(newValue.sorted(), forKey: Key.antigravityPreviouslyLiveHomes) }
+    }
+
     public var antigravitySignedOutHomes: Set<String> {
         get { Set(defaults.stringArray(forKey: Key.antigravitySignedOutHomes) ?? []) }
         nonmutating set { defaults.set(newValue.sorted(), forKey: Key.antigravitySignedOutHomes) }
@@ -406,6 +414,16 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
     }
 
     /// R14: off by default.
+    public var notificationsEnabled: Bool {
+        get { defaults.object(forKey: Key.notificationsEnabled) as? Bool ?? true }
+        nonmutating set { defaults.set(newValue, forKey: Key.notificationsEnabled) }
+    }
+
+    public var signOutNotificationsEnabled: Bool {
+        get { defaults.object(forKey: Key.signOutNotificationsEnabled) as? Bool ?? true }
+        nonmutating set { defaults.set(newValue, forKey: Key.signOutNotificationsEnabled) }
+    }
+
     public var bankedResetNotificationsEnabled: Bool {
         get { defaults.bool(forKey: Key.bankedResetNotificationsEnabled) }
         nonmutating set { defaults.set(newValue, forKey: Key.bankedResetNotificationsEnabled) }

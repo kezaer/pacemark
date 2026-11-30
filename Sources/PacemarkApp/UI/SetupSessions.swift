@@ -97,6 +97,7 @@ struct SetupFailureAnnouncer {
 @MainActor
 enum SetupSessions {
     enum RecoveryRoute: Equatable {
+        case openT3Code
         case documentation(URL)
         case setup(SetupHandoffMode)
         /// KTD5 (2026-09-19 sign-in plan): workspace approval, for Claude as well as Cursor.
@@ -511,7 +512,17 @@ enum SetupSessions {
         if action == .seeOpenCodeGoPlans {
             store?.armRecheckOnNextPopoverOpen(account.key)
         }
-        switch recoveryRoute(for: action) {
+        let selectedAction = if action == .connectCodex, account.borrowedHome?.source.isT3 == true {
+            SetupRecoveryAction.openT3Code
+        } else {
+            action
+        }
+        switch recoveryRoute(for: selectedAction) {
+        case .openT3Code:
+            guard !AppComposition.usesIsolatedServices(),
+                  let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.t3tools.t3code")
+            else { return }
+            NSWorkspace.shared.open(url)
         case .documentation(let url), .privacyGuidance(let url):
             if store?.isReplayingDemoCapture != true { NSWorkspace.shared.open(url) }
         case .setup(.standard):
@@ -567,6 +578,8 @@ enum SetupSessions {
              .connectGrok, .reconnectGrok, .connectCursor, .connectCopilot, .connectOpenCode,
              .connectAntigravity:
             .setup(.standard)
+        case .openT3Code:
+            .openT3Code
         case .installCodexCLI:
             .documentation(URL(string: "https://developers.openai.com/codex/cli/")!)
         case .connectCodexDeviceCode, .connectGrokDeviceCode:
@@ -1005,15 +1018,12 @@ enum SetupSessions {
         openCodeExecutableOverride: String? = OpenCodeLaunchArguments.executableOverride(
             arguments: ProcessInfo.processInfo.arguments
         ),
-        openCodeVersionReader: @escaping OpenCodeVersionReading = readOpenCodeVersion
+        openCodeVersionReader: @escaping OpenCodeVersionReading = readOpenCodeVersion,
+        antigravityLaunchResolver: AntigravityLaunchResolver = AntigravityLaunchResolver(t3: T3Installation())
     ) async -> SetupPreparationResult {
         guard let setup = SetupCapableAccount(account) else { return .failure(.stagingFailed) }
-        if account.providerID == .antigravity {
-            let preference = store?.antigravitySourcePreference ?? AppComposition.launchPreferences.antigravitySourcePreference
-            if preference == .autoPreferT3, AppComposition.isT3AntigravityAvailable() {
-                return .failure(.provider(.antigravitySignedOutInT3))
-            }
-        }
+        let antigravityPreference = store?.antigravitySourcePreference ?? .autoPreferT3
+        let antigravityOutcome = store?.snapshot(for: account.key).freshness.signInOutcome
         let accountCompletionMarker = completionMarker(
             for: setup,
             builtInClaudeWorkspace: builtInClaudeWorkspace
@@ -1098,18 +1108,31 @@ enum SetupSessions {
                     }
                     manualCommand = resolved
                 case .codex:
-                    let executable = CodexCLI.resolveExecutable()
-                    guard executable != nil else { return .failure(.executableMissing) }
                     let configuration = ProviderAccountConfiguration.make(for: account)
+                    let executable: String?
+                    let home: String?
+                    if let borrowed = configuration.borrowedCodexHome {
+                        guard BorrowedHomePaths.existingDirectory(borrowed.path.url) == borrowed.path else {
+                            return .failure(.provider(.codexHomeMissing))
+                        }
+                        executable = CodexAppServerProvider.defaultExecutable(borrowed)
+                        home = borrowed.path.rawPath
+                    } else {
+                        executable = CodexCLI.resolveExecutable()
+                        home = configuration.codexHomeDirectory?.path
+                    }
+                    guard executable != nil else { return .failure(.executableMissing) }
                     script = CodexCLI.loginScript(
                         executablePath: executable,
-                        codexHome: configuration.codexHomeDirectory?.path,
+                        codexHome: home,
                         mode: mode,
-                        completionMarker: completionMarker
+                        completionMarker: completionMarker,
+                        usesConfiguredCredentialStore: configuration.borrowedCodexHome != nil
                     )
                     manualCommand = CodexCLI.accountLoginCommand(
-                        codexHome: configuration.codexHomeDirectory?.path,
-                        mode: mode
+                        codexHome: home,
+                        mode: mode,
+                        usesConfiguredCredentialStore: configuration.borrowedCodexHome != nil
                     )
                 case .grok:
                     let executable = GrokCLI.resolveExecutable()
@@ -1203,15 +1226,21 @@ enum SetupSessions {
                         purpose: purpose
                     )
                 case .antigravity:
-                    // Setup is only available for the system CLI's own home.
-                    guard let executable = AntigravityCLI.resolveExecutable() else {
-                        return .failure(.executableMissing)
-                    }
+                    // Match the source that reported sign-out. Never fall back to the system
+                    // login if the managed source disappeared between the read and the click.
+                    let preference = antigravityOutcome == .antigravitySignedOut
+                        ? .systemCLI : antigravityPreference
+                    guard let launch = antigravityLaunchResolver.resolve(preference: preference),
+                          antigravityOutcome != .antigravitySignedOutInT3 || launch.signInHome != .system
+                    else { return .failure(.executableMissing) }
                     script = AntigravityCLI.loginScript(
-                        executablePath: executable,
+                        executablePath: launch.executable,
+                        home: launch.signInHome,
                         completionMarker: completionMarker
                     )
-                    manualCommand = AntigravityCLI.manualLoginCommand(executablePath: executable)
+                    manualCommand = AntigravityCLI.manualLoginCommand(
+                        executablePath: launch.executable, home: launch.signInHome
+                    )
                 default:
                     return .failure(.stagingFailed)
                 }

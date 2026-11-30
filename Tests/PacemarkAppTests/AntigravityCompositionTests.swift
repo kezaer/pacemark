@@ -75,13 +75,27 @@ struct AntigravityCompositionTests {
         #expect(neverSignedInOutcome(for: .antigravity) == .antigravitySignedOut)
     }
 
+    @Test func managedSignInUsesTheSameHomeAndStorageModeAsTheProbe() {
+        let home = AntigravitySignInHome.t3Managed(
+            instanceID: "fixture", probeHome: URL(fileURLWithPath: "/fixture/home with spaces")
+        )
+        let args = AntigravityCLI.manualLoginCommand(executablePath: "/fixture/bin/agy", home: home)
+        #expect(args == "env HOME='/fixture/home with spaces' SSH_CONNECTION='127.0.0.1 0 127.0.0.1 0' '/fixture/bin/agy' acp --login")
+        #expect(AntigravityCLI.loginScript(executablePath: "/fixture/bin/agy", home: home).contains("exec " + args))
+        for outcome in [ProviderSetupOutcome.antigravitySignedOut, .antigravitySignedOutInT3] {
+            #expect(outcome.recoveryPresentation.status == "Sign in with the official Antigravity CLI")
+            #expect(outcome.recoveryPresentation.primaryAction == .connectAntigravity)
+            #expect(outcome.recoveryPresentation.automaticPolicy == .boundedChecksAfterHandoff)
+        }
+    }
+
     @Test func theSignInScriptRunsOnlyTheCLIsOwnLogin() {
         let script = AntigravityCLI.loginScript(executablePath: "/opt/homebrew/bin/agy")
-        #expect(script.contains("exec '/opt/homebrew/bin/agy' acp --login"))
+        #expect(script.contains("exec env -u SSH_CONNECTION '/opt/homebrew/bin/agy' acp --login"))
         #expect(!script.contains("/usage"))
         #expect(!script.contains(" -p "))
         #expect(AntigravityCLI.manualLoginCommand(executablePath: "/opt/homebrew/bin/agy")
-            == "'/opt/homebrew/bin/agy' acp --login")
+            == "env -u SSH_CONNECTION '/opt/homebrew/bin/agy' acp --login")
         let missing = AntigravityCLI.loginScript(executablePath: nil)
         #expect(missing.contains("Antigravity CLI was not found"))
         #expect(missing.contains("exit 127"))

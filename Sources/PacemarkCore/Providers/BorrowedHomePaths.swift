@@ -29,7 +29,7 @@ public enum BorrowedHomePaths {
         return "/" + tail.reversed().joined(separator: "/")
     }
 
-    static func existingDirectory(_ url: URL) -> CanonicalHomePath? {
+    public static func existingDirectory(_ url: URL) -> CanonicalHomePath? {
         guard url.isFileURL, let resolved = realpath(url.path, nil) else { return nil }
         defer { free(resolved) }
         let path = String(cString: resolved)

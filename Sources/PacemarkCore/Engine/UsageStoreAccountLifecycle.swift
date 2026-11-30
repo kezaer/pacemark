@@ -51,6 +51,7 @@ extension UsageStore {
         }
         // Before `merge` evaluates the shown row in this turn (KTD11).
         for (hidden, shown) in map where previous[hidden] != shown {
+            notificationCoordinator?.restoreSignOutState(nil, for: hidden)
             handOverMergedReminders(hidden: hidden, shown: shown, entering: true)
         }
         if map.isEmpty {

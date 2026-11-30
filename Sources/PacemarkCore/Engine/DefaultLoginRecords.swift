@@ -11,6 +11,7 @@ struct ParkedReminders: Codable, Equatable, Sendable {
     var useItUp: [UseItUpLedgerEntry] = []
     var bankedBaseline: Int?
     var bankedAcknowledged: Int?
+    var signOutNotification: SignOutNotificationState?
     /// P3/P4 R1: the account's usage-history owner, parked and restored with the rest of its
     /// state. The series stay in the history file under this token; only the token moves.
     /// Optional, so records written before it decode (`decodeIfPresent`, synthesized).

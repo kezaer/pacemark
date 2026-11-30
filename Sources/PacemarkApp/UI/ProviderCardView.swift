@@ -1897,6 +1897,7 @@ extension SetupSessions.RecoveryRoute {
     var systemImage: String {
         switch self {
         case .documentation, .privacyGuidance: "globe"
+        case .openT3Code: "arrow.up.forward.app"
         // The device-code flow also runs in Terminal, but it sits beside a Terminal sign-in
         // as the alternative, so it needs a glyph of its own: the code is what you type.
         case .setup(.deviceCode): "number"

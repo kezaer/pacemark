@@ -225,7 +225,7 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
         case .claudeStartupQuestion: "Claude Code is waiting on a one-time question"
         case .claudeTransientCapture: "Couldn’t read Claude usage\u{00A0}—\u{00A0}will retry"
         case .codexCLIMissing: ProviderSignInCopy.cliMissing(for: .codex)
-        case .codexSignedOutInT3: "Sign in to this Codex account in T3 Code"
+        case .codexSignedOutInT3: "Sign in to this Codex provider in T3 Code"
         case .codexSignedOutInFolder: "Sign in to Codex using this folder as CODEX_HOME"
         case .codexAppServerUnsupported: "Update the Codex CLI for this account to read usage"
         case .codexAPIKeyHome: "Sign in with a ChatGPT subscription to see Codex usage"
@@ -270,11 +270,28 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
         case .antigravityCLIMissing: ProviderSignInCopy.cliMissing(for: .antigravity)
         case .antigravityUpdateRequired: "Antigravity usage needs agy\u{00A0}1.5.9 or newer"
         case .antigravityUnsupportedClient: "Pacemark paused Antigravity reads after an agy change. Contact support"
-        case .antigravitySignedOutInT3: "Sign in to Antigravity in T3 Code"
-        case .antigravitySignedOut: ProviderSignInCopy.status(for: .antigravity)
+        case .antigravitySignedOut, .antigravitySignedOutInT3: ProviderSignInCopy.status(for: .antigravity)
         case .antigravityFormatChanged: "Pacemark can’t read Antigravity usage after an agy change. Contact support"
         case .antigravityTransientCapture: "Couldn’t read Antigravity usage\u{00A0}—\u{00A0}will retry"
         }
+    }
+
+    /// Only outcomes that positively identify a missing or rejected subscription login.
+    public var confirmsSignOut: Bool {
+        switch self {
+        case .claudeLoginRequired, .codexAuthAbsent, .codexRejectedAuth, .codexSignedOutInT3,
+             .codexSignedOutInFolder, .grokAuthAbsent, .grokRejectedAuth, .cursorAuthAbsent,
+             .copilotSignedOut, .opencodeSignedOut, .opencodeSignInExpired,
+             .antigravitySignedOut, .antigravitySignedOutInT3:
+            true
+        default:
+            false
+        }
+    }
+
+    public var requiresSignIn: Bool {
+        confirmsSignOut || isNeverSignedIn || self == .codexUnsafePermissions || self == .codexMalformedAuth
+            || self == .grokUnsafePermissions || self == .grokMalformedAuth
     }
 
     public var isPermanent: Bool {
@@ -352,8 +369,14 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
                   secondaryLabel: "Open Guided Setup", secondaryAction: .openClaudeSetup)
         case .codexCLIMissing:
             .init(status: message, primaryLabel: "Install Codex CLI", primaryAction: .installCodexCLI)
-        case .codexSignedOutInT3, .codexSignedOutInFolder, .codexAppServerUnsupported,
-             .codexAPIKeyHome, .codexHomeMissing, .codexAppServerUnavailable, .antigravitySignedOutInT3:
+        case .codexSignedOutInT3:
+            .init(status: message, primaryLabel: "Open T3 Code", primaryAction: .openT3Code,
+                  secondaryLabel: "Check Now", secondaryAction: .checkNow)
+        case .codexSignedOutInFolder, .codexAPIKeyHome:
+            .init(status: message, primaryLabel: ProviderSignInCopy.button, primaryAction: .connectCodex,
+                  secondaryLabel: "Check Now", secondaryAction: .checkNow,
+                  automaticPolicy: .boundedChecksAfterHandoff)
+        case .codexAppServerUnsupported, .codexHomeMissing, .codexAppServerUnavailable:
             .init(status: message, primaryLabel: "Check Now", primaryAction: .checkNow)
         case .codexAuthAbsent:
             .init(status: message, primaryLabel: ProviderSignInCopy.button, primaryAction: .connectCodex,
@@ -454,7 +477,7 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
         case .antigravityUnsupportedClient, .antigravityFormatChanged:
             .init(status: message, primaryLabel: "Contact Support", primaryAction: .contactSupport,
                   secondaryLabel: "Check Now", secondaryAction: .checkNow)
-        case .antigravitySignedOut:
+        case .antigravitySignedOut, .antigravitySignedOutInT3:
             .init(status: message, primaryLabel: ProviderSignInCopy.button, primaryAction: .connectAntigravity,
                   secondaryLabel: "Check Now", secondaryAction: .checkNow,
                   automaticPolicy: .boundedChecksAfterHandoff)
@@ -468,6 +491,7 @@ public enum SetupRecoveryAction: Sendable, Equatable, Hashable {
     case installClaudeCLI
     case openClaudeSetup
     case installCodexCLI
+    case openT3Code
     case connectCodex
     case connectCodexDeviceCode
     case reconnectCodex

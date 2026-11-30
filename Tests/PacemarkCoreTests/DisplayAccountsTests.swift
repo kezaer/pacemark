@@ -513,7 +513,9 @@ struct DisplayAccountsTests {
         rig.advance(600)
         await rig.read(rig.dueReading("gmail"))
         #expect(rig.store.displayAccounts(for: .codex).first?.key == rig.key)
-        #expect(rig.poster.posted.count == 1)
+        #expect(rig.poster.posted.filter { $0.identifier.hasPrefix("use-it-up.") }.count == 1)
+        #expect(rig.poster.posted.filter { $0.categoryIdentifier == SignOutBanner.category }.map(\.threadIdentifier)
+            == [NotificationContent.threadIdentifier(for: extraKey)])
     }
 
     /// KTD11, entering direction: the built-in reminded while the rows were separate, so
@@ -553,7 +555,9 @@ struct DisplayAccountsTests {
         #expect(rig.store.displayProjection(for: .codex).mergeMap == [rig.key: extraKey])
         rig.advance(600)
         await rig.read(rig.dueReading("gmail"))
-        #expect(rig.poster.posted.count == 1)
+        #expect(rig.poster.posted.filter { $0.identifier.hasPrefix("use-it-up.") }.count == 1)
+        #expect(rig.poster.posted.filter { $0.categoryIdentifier == SignOutBanner.category }.map(\.threadIdentifier)
+            == [NotificationContent.threadIdentifier(for: extraKey)])
     }
 
     /// Entering the merge, the banked state only rises: the shown row keeps a higher count

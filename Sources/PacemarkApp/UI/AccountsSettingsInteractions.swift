@@ -235,7 +235,7 @@ enum AccountsSettingsInteractions {
         account: ProviderAccount
     ) -> RecoveryRowActions? {
         guard case .stale(let reason) = snapshot.freshness,
-              let presentation = reason.providerSetupOutcome?.recoveryPresentation
+              let presentation = presentedSetupOutcome(for: reason, providerID: account.providerID)?.recoveryPresentation
         else { return nil }
         return RecoveryRowActions(presentation: presentation, accountLabel: account.label)
     }

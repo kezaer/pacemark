@@ -19,9 +19,10 @@ extension AccountsSettingsTile {
         let removalState = store.accountRemovalStates[account.key]
         let setupState = SetupSessions.state(for: account)
         let setupFailure = SetupSessions.failureMessage(for: account)
+        let accountCapability = snapshot.freshness.signInOutcome == nil ? capability : nil
         let capabilityRow = AccountsSettingsInteractions.capabilityRowPresentation(
             snapshot: snapshot,
-            capability: capability
+            capability: accountCapability
         )
         // R11: fetch-recovery ("Check Again", "Install…", "Reconnect…") is fetch state,
         // so it goes with the status text while the provider is off; the plain sign-in
@@ -51,7 +52,7 @@ extension AccountsSettingsTile {
         // wording — and read from Core's `ProviderSetupOutcome`, never duplicated here.
         let setupSentence: String? = {
             guard case .stale(let reason) = snapshot.freshness else { return nil }
-            return reason.providerSetupOutcome?.message
+            return presentedSetupOutcome(for: reason, providerID: account.providerID)?.message
         }()
         let source = accountSource(for: row)
         let plan = PlanLabelPresentation.displayName(snapshot.exportedPlanLabel, provider: account.providerID)
@@ -90,7 +91,7 @@ extension AccountsSettingsTile {
                         )
                     }
                     Spacer(minLength: 4)
-                    if removalState == nil, capability == nil {
+                    if removalState == nil, accountCapability == nil {
                         recoveryButtons(
                             for: account, status: status, setupState: setupState,
                             recoveryActions: recoveryActions

@@ -759,6 +759,27 @@ struct AntigravityUsageSourceProcessTests {
         #expect(contents.isEmpty)
     }
 
+    @Test func anAntigravityPromptAfterALiveReadNeedsConfirmationEvenAfterRelaunch() async throws {
+        let fake = try FakeAgy(privateScript: true)
+        defer { fake.remove() }
+        let preferences = Preferences(defaults: DemoMemoryDefaults())
+        let memory = AntigravityProbeMemory.preferences(preferences)
+        #expect(buckets(await fake.source(memory: memory).capture())?.count == 4)
+
+        let relaunched = fake.source(memory: memory)
+        let prompt = "echo 'Authentication required. Please visit the URL to log in:' >&2\nsleep 60\n"
+        try fake.hook("usage", pre: prompt)
+        #expect(await relaunched.capture() == .failed(.transient(.authenticationFailed)))
+        #expect(preferences.antigravitySignedOutHomes.isEmpty)
+        try fake.hook("usage", pre: "")
+        #expect(buckets(await relaunched.capture())?.count == 4)
+
+        try fake.hook("usage", pre: prompt)
+        #expect(await relaunched.capture() == .failed(.transient(.authenticationFailed)))
+        #expect(await relaunched.capture() == .failed(.signedOut))
+        #expect(preferences.antigravitySignedOutHomes == ["system"])
+    }
+
     @Test func aSignInPromptOnTheCreditsReadIsSignedOutToo() async throws {
         let fake = try FakeAgy(privateScript: true)
         defer { fake.remove() }

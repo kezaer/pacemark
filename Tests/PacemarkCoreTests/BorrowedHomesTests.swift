@@ -19,7 +19,17 @@ struct BorrowedHomesTests {
         #expect(SetupCapableAccount(cli)?.ownedHome == nil)
         #expect(SetupCapableAccount(cli)?.account == cli)
         #expect(SetupCapableAccount(owned)?.ownedHome?.account == owned)
-        #expect(SetupCapableAccount(borrowed) == nil)
+        let borrowedSetup = try #require(SetupCapableAccount(borrowed))
+        #expect(borrowedSetup.ownedHome == nil)
+        let workspace = URL(fileURLWithPath: "/fixture/support/Claude")
+        let marker = AccountStorage.setupCompletionMarker(for: borrowedSetup, builtInClaudeWorkspace: workspace)
+        #expect(marker.pendingPath.hasPrefix("/fixture/support/Setup/"))
+        #expect(!marker.pendingPath.hasPrefix(path.rawPath))
+        let managed = ProviderAccount(
+            borrowing: .init(path: path, source: .t3Instance(instanceID: "fixture", displayName: nil)),
+            providerID: .codex, label: "Managed"
+        )
+        #expect(SetupCapableAccount(managed) == nil)
         #expect(PersistedAccount(borrowed) == nil)
 
         let defaults = try makeDefaults()

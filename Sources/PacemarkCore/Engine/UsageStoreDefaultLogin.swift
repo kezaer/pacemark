@@ -269,6 +269,7 @@ extension UsageStore {
     private func writeMirror(_ mirror: PendingMirror, for key: AccountKey) {
         if let label = mirror.label { writeLabel(label, for: key) }
         if let reminders = mirror.reminders {
+            notificationCoordinator?.restoreSignOutState(reminders.signOutNotification, for: key)
             notificationCoordinator?.restore(
                 useItUp: reminders.useItUp,
                 bankedBaseline: reminders.bankedBaseline,
@@ -300,6 +301,7 @@ extension UsageStore {
             useItUp: parked?.useItUp ?? [],
             bankedBaseline: parked?.bankedBaseline,
             bankedAcknowledged: bankedResetAcknowledgements?.acknowledgedCount(for: key),
+            signOutNotification: notificationCoordinator?.signOutState(for: key),
             hiddenPopoverWindows: popoverHiddenWindows[key]
         )
     }

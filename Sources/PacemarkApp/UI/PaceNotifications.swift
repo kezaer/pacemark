@@ -127,6 +127,7 @@ struct PacePermissionRow: View {
 /// What a banner action did, for tests and the QA log.
 enum PaceBannerActionOutcome: Equatable {
     case ignored
+    case startedSignIn(AccountKey)
     case muted(Int)
     case chooserCancelled
     case openedSettings(SettingsPane, anchor: String?)
@@ -141,6 +142,9 @@ struct PaceBannerActionRouter {
     let store: UsageStore
     let openSettings: @MainActor (SettingsPane, String?) -> Void
     let chooseLimits: @MainActor ([UsageStore.PaceMuteChoice]) -> [PaceBannerPayload.Limit]?
+    var recoverSignIn: @MainActor (SetupRecoveryAction, ProviderAccount, @escaping () -> Void) -> Void = {
+        SetupSessions.performRecovery($0, for: $1, onRetry: $2)
+    }
 
     @discardableResult
     func handle(_ request: PaceBannerActionRequest) -> PaceBannerActionOutcome {
@@ -148,6 +152,11 @@ struct PaceBannerActionRouter {
         // clicked one (by macOS's request identifier) and any other listing a muted limit go.
         defer { store.reconcilePaceBanners() }
         switch request.actionIdentifier {
+        case SignOutBanner.action:
+            guard let id = request.requestIdentifier,
+                  let recovery = store.signOutNotificationRecovery(for: id) else { return .ignored }
+            recoverSignIn(recovery.action, recovery.account) { store.refreshAccountNow(recovery.account.key) }
+            return .startedSignIn(recovery.account.key)
         case PaceBannerCategory.Action.mute:
             guard let payload = request.payload else { return .ignored }
             return .muted(store.mutePaceLimits(payload.limits))

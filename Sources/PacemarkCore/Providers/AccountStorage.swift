@@ -21,7 +21,8 @@ public struct SetupCapableAccount: Sendable, Hashable {
     }
 
     public init?(_ account: ProviderAccount) {
-        guard account.isBuiltIn || PacemarkOwnedHome(account) != nil else { return nil }
+        let manualCodexHome = account.providerID == .codex && account.borrowedHome?.source == .manual
+        guard account.isBuiltIn || PacemarkOwnedHome(account) != nil || manualCodexHome else { return nil }
         self.account = account
     }
 }
@@ -181,7 +182,7 @@ public enum AccountStorage {
         builtInClaudeWorkspace: URL = ClaudeUsageWorkspace.defaultDirectoryURL
     ) -> SetupCompletionMarker {
         let account = setup.account
-        guard account.isBuiltIn else {
+        if setup.ownedHome != nil {
             let directory = accountDirectoryURL(for: account)
             return SetupCompletionMarker(
                 pendingPath: directory.appendingPathComponent(".pacemark-setup-pending").path,
@@ -191,7 +192,8 @@ public enum AccountStorage {
         let directory = builtInClaudeWorkspace
             .deletingLastPathComponent()
             .appendingPathComponent("Setup", isDirectory: true)
-        let stem = ".pacemark-\(safePathComponent(account.providerID.raw))-setup"
+        let key = account.borrowedHome == nil ? account.providerID.raw : "\(account.providerID.raw)-\(account.id.raw)"
+        let stem = ".pacemark-\(safePathComponent(key))-setup"
         return SetupCompletionMarker(
             pendingPath: directory.appendingPathComponent("\(stem)-pending").path,
             completedPath: directory.appendingPathComponent("\(stem)-complete").path

@@ -103,6 +103,97 @@ struct NotificationCoordinatorTests {
         #expect(harness.ledger.entry(for: codexBuiltIn, windowID: "weekly") != nil)
     }
 
+    @Test func confirmedSignOutPostsOnceAndAnAcceptedLiveReadingRearmsIt() async throws {
+        let id = ProviderID.antigravity
+        let key = AccountKey(providerID: id, accountID: .primary)
+        let live = dueWeekly(id)
+        let signedOut = UsageSnapshot.stale(for: id, reason: .providerSetup(.antigravitySignedOutInT3))
+        let provider = MutableStubProvider(id: id, displayName: id.displayName, snapshot: signedOut)
+        let harness = makeHarness(providers: [provider], useItUp: false) {
+            $0.setSurfaceEnabled(true, for: .antigravitySubscription)
+        }
+
+        await harness.store.refreshAll()
+        await settle(harness)
+        #expect(harness.poster.posted.isEmpty)
+
+        provider.set(live)
+        await harness.store.refreshAll()
+        provider.set(.stale(for: id, reason: .providerSetup(.antigravityTransientCapture)))
+        await harness.store.refreshAll()
+        await settle(harness)
+        #expect(harness.poster.posted.isEmpty)
+
+        provider.set(signedOut)
+        await harness.store.refreshAll()
+        await harness.store.refreshAll()
+        await settle(harness)
+        let banner = try #require(harness.poster.posted.first)
+        #expect(harness.poster.posted.count == 1)
+        #expect(banner.title == "Antigravity · Main signed out")
+        #expect(banner.categoryIdentifier == SignOutBanner.category)
+        #expect(harness.store.signOutNotificationRecovery(for: banner.identifier)?.account.key == key)
+        #expect(harness.store.signOutNotificationRecovery(for: banner.identifier)?.action == .connectAntigravity)
+
+        provider.set(live)
+        await harness.store.refreshAll()
+        #expect(harness.store.signOutNotificationRecovery(for: banner.identifier) == nil)
+        provider.set(signedOut)
+        await harness.store.refreshAll()
+        await settle(harness)
+        #expect(harness.poster.posted.count == 2)
+        #expect(harness.poster.posted.last?.identifier != banner.identifier)
+    }
+
+    @Test(arguments: ["master", "signOut", "excluded", "disabled"])
+    func disabledOrExcludedSignOutsConsumeTheEdgeWithoutPosting(filter: String) async {
+        let provider = MutableStubProvider(id: .codex, displayName: "Codex", snapshot: dueWeekly(.codex))
+        let harness = makeHarness(providers: [provider], useItUp: false)
+        #expect(harness.store.notificationsEnabled)
+        #expect(harness.store.signOutNotificationsEnabled)
+        await harness.store.refreshAll()
+        switch filter {
+        case "master": harness.store.setNotificationsEnabled(false)
+        case "signOut": harness.store.setSignOutNotificationsEnabled(false)
+        case "excluded": harness.store.setPaceAccount(codexBuiltIn, included: false)
+        default: harness.store.setSurfaceEnabled(false, for: .codexSubscription)
+        }
+
+        provider.set(.stale(for: .codex, reason: .providerSetup(.codexRejectedAuth)))
+        await harness.store.refreshAccount(codexBuiltIn)
+        await settle(harness)
+        #expect(harness.poster.posted.isEmpty)
+
+        if filter != "disabled" {
+            harness.store.setNotificationsEnabled(true)
+            harness.store.setSignOutNotificationsEnabled(true)
+            harness.store.setPaceAccount(codexBuiltIn, included: true)
+            await harness.store.refreshAll()
+            await settle(harness)
+            #expect(harness.poster.posted.isEmpty)
+        }
+    }
+
+    @Test func aDeliveredSignOutRoutesAfterRelaunchAndDoesNotPostAgain() async throws {
+        let defaults = DemoMemoryDefaults()
+        let poster = RecordingNotificationPoster()
+        let key = codexBuiltIn
+        let stale = Freshness.stale(.providerSetup(.codexRejectedAuth))
+        let before = NotificationCoordinator(poster: poster, defaults: defaults)
+        before.receiveSignInObservation(.live, for: key, accountLabel: "Main", canDeliver: { true })
+        before.receiveSignInObservation(stale, for: key, accountLabel: "Main", canDeliver: { true })
+        await before.waitForPendingPosts()
+        let identifier = try #require(poster.posted.first?.identifier)
+
+        let after = NotificationCoordinator(poster: poster, defaults: defaults)
+        after.receiveSignInObservation(stale, for: key, accountLabel: "Main", canDeliver: { true })
+        await after.waitForPendingPosts()
+        #expect(poster.posted.count == 1)
+        #expect(after.signOutRecovery(for: identifier)?.0 == key)
+        after.purge(for: key)
+        #expect(after.signOutRecovery(for: identifier) == nil)
+    }
+
     @Test func failedPollWithRetainedWindowsPostsNothing() async {
         let provider = MutableStubProvider(id: .codex, displayName: "Codex", snapshot: dueWeekly(.codex))
         let harness = makeHarness(providers: [provider], useItUp: false)

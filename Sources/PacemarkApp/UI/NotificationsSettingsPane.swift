@@ -8,6 +8,8 @@ import PacemarkCore
 
 /// The switches the pane owns (R3, R14, §3.7). All share one permission (R17, R9).
 enum NotificationSwitch: Equatable, Sendable, CaseIterable {
+    case master
+    case signOut
     case paceWarnings
     case pacePraise
     case useItUp
@@ -35,7 +37,7 @@ struct NotificationsPanePresentation: Equatable {
     static let billingPeriodProviders: [ProviderID] = [.grok, .cursor, .copilot, .opencode]
     /// L4: the chip says "Billing periods"; the providers are named here.
     static var appliesToHelp: String {
-        "Applies to every notification above. Billing periods are "
+        "Applies to pace alerts and reminders. Billing periods are "
             + "\(billingPeriodProviders.map(\.displayName).formatted(.list(type: .and)))’s monthly limits. "
             + "5-hour windows reset too often to be worth a notification for most people. A reminder only "
             + "applies to windows longer than its lead time."
@@ -77,6 +79,8 @@ struct NotificationsPanePresentation: Equatable {
     let paceWarningsEnabled: Bool
     let pacePraiseEnabled: Bool
     let useItUpEnabled: Bool
+    let masterEnabled: Bool
+    let signOutEnabled: Bool
     let bankedResetsEnabled: Bool
     let ruleCount: Int
     let settingsAreDefault: Bool
@@ -91,6 +95,8 @@ struct NotificationsPanePresentation: Equatable {
         self.paceWarningsEnabled = store.paceWarningsEnabled
         self.pacePraiseEnabled = store.pacePraiseEnabled
         self.useItUpEnabled = store.useItUpRemindersEnabled
+        self.masterEnabled = store.notificationsEnabled
+        self.signOutEnabled = store.signOutNotificationsEnabled
         self.bankedResetsEnabled = store.bankedResetNotificationsEnabled
         self.ruleCount = store.reminderRules.count
         self.settingsAreDefault = store.reminderRulesAreDefault
@@ -117,7 +123,8 @@ struct NotificationsPanePresentation: Equatable {
     func displayed(_ isOn: Bool) -> Bool { switchesEnabled && isOn }
 
     /// R18 / KTD11: denied and unavailable both leave the switches unreachable.
-    var switchesEnabled: Bool { authorization != .denied && authorization != .unavailable }
+    var permissionAllowsSwitches: Bool { authorization != .denied && authorization != .unavailable }
+    var switchesEnabled: Bool { permissionAllowsSwitches && masterEnabled }
 
     /// KTD9: an unbundled process can never post, so it says why instead of prompting.
     var showsInstalledAppHelp: Bool { authorization == .unavailable }
@@ -127,6 +134,8 @@ struct NotificationsPanePresentation: Equatable {
     /// §3.7: Applies to and Accounts govern the pace moments and the reminders, so they show
     /// while any of those switches is on.
     var showsScopeControls: Bool { switchesEnabled && (paceWarningsEnabled || pacePraiseEnabled || useItUpEnabled) }
+
+    var showsAccountControls: Bool { showsScopeControls || (switchesEnabled && signOutEnabled) }
 
     /// V8: only when the reminder rules differ from the defaults (Applies to is shared).
     var showsResetToDefaults: Bool { !settingsAreDefault }
@@ -220,6 +229,8 @@ enum NotificationsSettingsInteractions {
 
     private static func set(_ which: NotificationSwitch, _ isOn: Bool, _ store: UsageStore) {
         switch which {
+        case .master: store.setNotificationsEnabled(isOn)
+        case .signOut: store.setSignOutNotificationsEnabled(isOn)
         case .paceWarnings: store.setPaceWarningsEnabled(isOn)
         case .pacePraise: store.setPacePraiseEnabled(isOn)
         case .useItUp: store.setUseItUpRemindersEnabled(isOn)
@@ -263,12 +274,27 @@ struct NotificationsSettingsPane: View {
         let _ = BenchCounters.hit("NotificationsSettingsPane")
         let presentation = presentation
         SettingsPaneScaffold(SettingsPane.notifications.label,
-                             subtitle: "Pace warnings, reminders about unused limits and banked resets.") {
+                             subtitle: "Account sign-outs, pace warnings, reminders and banked resets.") {
             if let callout = presentation.callout {
                 calloutView(callout)
                     .transition(.settingsReveal(reduceMotion: reduceMotion))
             }
             NotificationBannerPreview(store: store)
+            SettingsLedgerTile("Delivery") {
+                PDSToggleRow(title: "Allow notifications",
+                             isOn: switchBinding(.master, isOn: presentation.permissionAllowsSwitches && presentation.masterEnabled))
+                    .accessibilityIdentifier("notifications.master")
+                    .disabled(!presentation.permissionAllowsSwitches)
+                PDSToggleRow(title: "Account sign-outs",
+                             help: "Get a notification when a tracked account signs out.",
+                             isOn: switchBinding(.signOut, isOn: presentation.displayed(presentation.signOutEnabled)))
+                    .accessibilityIdentifier("notifications.signOut")
+                    .disabled(!presentation.switchesEnabled)
+                if presentation.showsAccountControls {
+                    PDSPickerRow("Accounts") { accountsMenu(presentation) }
+                        .transition(.settingsReveal(reduceMotion: reduceMotion))
+                }
+            }
             SettingsLedgerTile("Pace") {
                 // Each setting is its own card row, so the card draws a divider between them (V5).
                 PDSToggleRow(title: NotificationsPanePresentation.paceWarningsTitle,
@@ -292,8 +318,6 @@ struct NotificationsSettingsPane: View {
                 }
                 if presentation.showsScopeControls {
                     appliesTo
-                        .transition(.settingsReveal(reduceMotion: reduceMotion))
-                    PDSPickerRow("Accounts") { accountsMenu(presentation) }
                         .transition(.settingsReveal(reduceMotion: reduceMotion))
                 }
                 // V3: the caps note is the card's full-width footer.
@@ -320,6 +344,7 @@ struct NotificationsSettingsPane: View {
             value: presentation.callout
         )
         .animation(rowAnimation, value: presentation.showsScopeControls)
+        .animation(rowAnimation, value: presentation.showsAccountControls)
         .animation(rowAnimation, value: presentation.showsReminderControls)
         .animation(rowAnimation, value: presentation.showsResetToDefaults)
         .animation(rowAnimation, value: remindersExpanded)

@@ -65,6 +65,8 @@ public final class UsageStore {
     /// KTD14: notification preferences, mirrored so the Notifications pane edits through
     /// the store the way `meterStyle` does.
     public private(set) var useItUpRemindersEnabled: Bool
+    public private(set) var notificationsEnabled: Bool
+    public private(set) var signOutNotificationsEnabled: Bool
     public private(set) var bankedResetNotificationsEnabled: Bool
     public private(set) var reminderRules: [ReminderRule]
     public private(set) var reminderScope: Set<ReminderScope>
@@ -343,6 +345,8 @@ public final class UsageStore {
         self.composedProviderOrder = configuredProviders.map(\.id).uniqued()
         self.showsAntigravityOtherModels = preferences.showsAntigravityOtherModels
         self.useItUpRemindersEnabled = preferences.useItUpRemindersEnabled
+        self.notificationsEnabled = preferences.notificationsEnabled
+        self.signOutNotificationsEnabled = preferences.signOutNotificationsEnabled
         self.bankedResetNotificationsEnabled = preferences.bankedResetNotificationsEnabled
         self.reminderRules = preferences.reminderRules
         self.reminderScope = preferences.reminderScope
@@ -631,6 +635,19 @@ public final class UsageStore {
         guard useItUpRemindersEnabled != enabled else { return }
         preferences.useItUpRemindersEnabled = enabled
         useItUpRemindersEnabled = enabled
+    }
+
+    public func setNotificationsEnabled(_ enabled: Bool) {
+        guard notificationsEnabled != enabled else { return }
+        preferences.notificationsEnabled = enabled
+        notificationsEnabled = enabled
+        pacePreferenceRevision &+= 1
+        reconcilePaceBanners()
+    }
+
+    public func setSignOutNotificationsEnabled(_ enabled: Bool) {
+        preferences.signOutNotificationsEnabled = enabled
+        signOutNotificationsEnabled = enabled
     }
 
     public func setBankedResetNotificationsEnabled(_ enabled: Bool) {
@@ -984,6 +1001,7 @@ public final class UsageStore {
         // provider that stays logged-out) doesn't invalidate observers every cycle.
         if snapshots[key] != next { snapshots[key] = next }
         refreshDisplayMerge(for: key.providerID)
+        evaluateSignOutNotification(fresh.freshness, for: key)
         // R13.1: recorded after the default-login transition (in `defaultLoginPrior`), so
         // the owner is the account this reading belongs to. Fix round 7: every engine row
         // records its own live readings, a merged-away built-in included; history never moves
@@ -1010,6 +1028,37 @@ public final class UsageStore {
         return true
     }
 
+    private func evaluateSignOutNotification(_ freshness: Freshness, for key: AccountKey) {
+        guard let notificationCoordinator, !isMergedAway(key) else { return }
+        let account = signOutNotificationAccount(for: key)
+        let generation = attachmentGenerations[key, default: 0]
+        notificationCoordinator.receiveSignInObservation(
+            freshness, for: key, accountLabel: account.map { desktopAccountName(for: $0) }
+        ) { [weak self] in
+            guard let self, self.acceptsResult(for: key, attachmentGeneration: generation) else { return false }
+            return self.signOutNotificationAccount(for: key) != nil
+        }
+    }
+
+    private func signOutNotificationAccount(for key: AccountKey) -> ProviderAccount? {
+        guard notificationsEnabled, signOutNotificationsEnabled, providerOrder.contains(key.providerID),
+              !removingAccounts.contains(key), isPaceAccountIncluded(key)
+        else { return nil }
+        return displayAccounts(for: key.providerID).first { $0.key == key && !$0.isRemembered }?.account
+    }
+
+    public func signOutNotificationRecovery(
+        for identifier: String
+    ) -> (account: ProviderAccount, action: SetupRecoveryAction)? {
+        guard let (key, outcome) = notificationCoordinator?.signOutRecovery(for: identifier),
+              let account = signOutNotificationAccount(for: key),
+              snapshots[key]?.freshness != .live
+        else { return nil }
+        // If a newer confirmed outcome is visible, it controls recovery for this row.
+        let latest = snapshots[key]?.freshness.signInOutcome ?? outcome
+        return (account, latest.recoveryPresentation.primaryAction)
+    }
+
     /// KTD2: only a fresh live merge reaches here, so a launch restore, a failed poll's
     /// retained windows, and a capability failure never notify. The completion re-checks
     /// this attachment, so a post that races a removal or reset writes no ledger (KTD6).
@@ -1022,12 +1071,12 @@ public final class UsageStore {
             accountLabel: visible.count > 1 ? visible.first { $0.key == key }?.label : nil,
             useItUp: UseItUpSettings(
                 // §3.7: Settings › Notifications › Accounts covers the reminders too.
-                isEnabled: useItUpRemindersEnabled && isPaceAccountIncluded(key),
+                isEnabled: notificationsEnabled && useItUpRemindersEnabled && isPaceAccountIncluded(key),
                 rules: reminderRules,
                 scope: reminderScope,
                 showCodexSparkCounters: false
             ),
-            bankedResetsEnabled: bankedResetNotificationsEnabled
+            bankedResetsEnabled: notificationsEnabled && bankedResetNotificationsEnabled
         )
         let generation = attachmentGenerations[key, default: 0]
         notificationCoordinator.receive(visibleAntigravitySnapshot(snapshot), for: key, context: context, now: now()) { [weak self] in

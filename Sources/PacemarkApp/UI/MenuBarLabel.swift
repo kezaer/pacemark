@@ -38,17 +38,24 @@ struct MenuBarStatusArtwork {
     let meters: [MenuBarMeter]
     let image: NSImage
     let fullWidth: CGFloat
+    let needsSignIn: Bool
 
     init(store: UsageStore, renderer: MenuBarGaugeRenderer, presentation: MenuBarOverflowPolicy.Presentation,
          date: Date? = nil, highlighting key: AccountKey? = nil) {
         let configured = store.menuBarMeters(at: date)
         let layout = renderer.uniformRingLayout(meters: configured)
-        let full = renderer.image(meters: configured, highlighting: key, layout: layout)
+        needsSignIn = store.providerOrder.contains { provider in
+            store.displayAccounts(for: provider).contains { row in
+                !row.isRemembered && store.snapshot(for: row.key).freshness.needsSignIn
+            }
+        }
+        let full = renderer.image(meters: configured, highlighting: key, layout: layout, needsSignIn: needsSignIn)
         fullWidth = full.size.width
         if presentation.usesCompactStrip {
             let compactMeters = store.compactMenuBarMeters(at: date)
             let compact = renderer.compact.image(meters: compactMeters, highlighting: key,
-                                                 layout: renderer.compactLayout(matching: layout))
+                                                 layout: renderer.compactLayout(matching: layout),
+                                                 needsSignIn: needsSignIn)
             if presentation.drawsCompactArtwork(fullWidth: fullWidth, compactWidth: compact.size.width) {
                 meters = compactMeters
                 image = compact
@@ -61,7 +68,8 @@ struct MenuBarStatusArtwork {
 
     var accessibilityLabel: String {
         let description = meters.compactMap(\.accessibilityReading).joined(separator: ". ")
-        return description.isEmpty ? "Pacemark" : description
+        let readings = description.isEmpty ? "Pacemark" : description
+        return needsSignIn ? "\(readings). Account sign-in required" : readings
     }
 }
 

@@ -51,7 +51,8 @@ struct LedgerAccountRow: View {
                     identityColumn(dimmed: recipe.isDimmed && recovery.message == nil,
                                    showsStatus: true, count: entry.isRemembered ? bankedCount : nil)
                     HStack(spacing: PDS.Space.xs) {
-                        status(message, waitingStart: recovery.waitingStart)
+                        status(message, waitingStart: recovery.waitingStart,
+                               wraps: snapshot.freshness.signInOutcome != nil)
                         recoveryActions(recovery)
                     }
                     .frame(maxWidth: .infinity, alignment: .trailing)
@@ -152,6 +153,7 @@ struct LedgerAccountRow: View {
                 .foregroundStyle(nameInk(dimmed: dimmed))
                 .truncationMode(truncatesInMiddle ? .middle : .tail)
                 .lineLimit(1)
+                .minimumScaleFactor(snapshot.freshness.signInOutcome != nil && !identity.isEmailTitle ? 0.9 : 1)
                 .layoutPriority(identity.isEmailTitle ? 0 : 1)
             if let badge = fit.badge {
                 LedgerChip(text: badge.title, icon: badge.icon, outlined: badge.isConnected)
@@ -172,22 +174,22 @@ struct LedgerAccountRow: View {
         return .primary
     }
 
-    @ViewBuilder private func status(_ message: String, waitingStart: Date?) -> some View {
+    @ViewBuilder private func status(_ message: String, waitingStart: Date?, wraps: Bool) -> some View {
         if let start = waitingStart {
             TimelineView(.periodic(from: start, by: 1)) { tick in
                 let elapsed = max(0, (pinnedDate ?? tick.date).timeIntervalSince(start))
                 statusText("\(message) · \(LedgerStatusClock.text(elapsed))")
             }
         } else {
-            statusText(message)
+            statusText(message, wraps: wraps)
         }
     }
 
-    private func statusText(_ text: String) -> some View {
+    private func statusText(_ text: String, wraps: Bool = false) -> some View {
         Text(text)
             .font(PopoverLedgerType.sentence)
             .foregroundStyle(PDS.Ink.inkTertiary)
-            .lineLimit(1)
+            .lineLimit(wraps ? 2 : 1)
             .minimumScaleFactor(0.82)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -386,7 +388,9 @@ struct LedgerAccountRow: View {
         } else {
             fullMessage
         }
-        let chips = capabilityMessage != nil && failure == nil && plan == nil ? [] : setupRowChips(
+        let capabilityOwnsRecovery = capabilityMessage != nil && failure == nil && plan == nil
+            && snapshot.freshness.signInOutcome == nil
+        let chips = capabilityOwnsRecovery ? [] : setupRowChips(
             state: state, presentation: plan ?? outcome?.recoveryPresentation, hasFailureMessage: failure != nil
         )
         return Recovery(message: message, chips: chips, canStop: setupSessionOffersStopWaiting(for: account))

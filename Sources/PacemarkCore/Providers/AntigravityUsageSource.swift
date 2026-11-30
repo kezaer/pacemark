@@ -373,6 +373,8 @@ public struct AntigravityProbeMemory: Sendable {
     let saveStoppedClients: @Sendable ([AntigravityStoppedClient]) -> Void
     let loadSignedOutHomes: @Sendable () -> Set<String>
     let saveSignedOutHomes: @Sendable (Set<String>) -> Void
+    let loadPreviouslyLiveHomes: @Sendable () -> Set<String>
+    let savePreviouslyLiveHomes: @Sendable (Set<String>) -> Void
 
     public init(
         loadStoppedClient: @escaping @Sendable () -> AntigravityStoppedClient?,
@@ -392,12 +394,16 @@ public struct AntigravityProbeMemory: Sendable {
         loadStoppedClients: @escaping @Sendable () -> [AntigravityStoppedClient],
         saveStoppedClients: @escaping @Sendable ([AntigravityStoppedClient]) -> Void,
         loadSignedOutHomes: @escaping @Sendable () -> Set<String>,
-        saveSignedOutHomes: @escaping @Sendable (Set<String>) -> Void
+        saveSignedOutHomes: @escaping @Sendable (Set<String>) -> Void,
+        loadPreviouslyLiveHomes: @escaping @Sendable () -> Set<String> = { [] },
+        savePreviouslyLiveHomes: @escaping @Sendable (Set<String>) -> Void = { _ in }
     ) {
         self.loadStoppedClients = loadStoppedClients
         self.saveStoppedClients = saveStoppedClients
         self.loadSignedOutHomes = loadSignedOutHomes
         self.saveSignedOutHomes = saveSignedOutHomes
+        self.loadPreviouslyLiveHomes = loadPreviouslyLiveHomes
+        self.savePreviouslyLiveHomes = savePreviouslyLiveHomes
     }
 
     /// Nothing outlives the source: tests and the one-shot `--probe-antigravity` run.
@@ -425,7 +431,9 @@ public struct AntigravityProbeMemory: Sendable {
                 }
                 return homes
             },
-            saveSignedOutHomes: { preferences.antigravitySignedOutHomes = $0 }
+            saveSignedOutHomes: { preferences.antigravitySignedOutHomes = $0 },
+            loadPreviouslyLiveHomes: { preferences.antigravityPreviouslyLiveHomes },
+            savePreviouslyLiveHomes: { preferences.antigravityPreviouslyLiveHomes = $0 }
         )
     }
 }
@@ -496,10 +504,17 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
     private var stoppedClients: [String: Stop] {
         didSet { memory.saveStoppedClients(stoppedClients.values.map(\.stored)) }
     }
-    /// Set by a sign-in prompt. Only `clearsSignedOut` origins clear it.
+    /// Set when a sign-in prompt is confirmed. Only `clearsSignedOut` origins clear it.
     private var signedOutHomes: Set<String> {
         didSet { if signedOutHomes != oldValue { memory.saveSignedOutHomes(signedOutHomes) } }
     }
+
+    private var previouslyLiveHomes: Set<String> {
+        didSet {
+            if previouslyLiveHomes != oldValue { memory.savePreviouslyLiveHomes(previouslyLiveHomes) }
+        }
+    }
+    private var unconfirmedSignInPrompts: Set<String> = []
 
     public init(
         resolveExecutable: @escaping @Sendable () -> String? = { AntigravityCLI.resolveExecutable() },
@@ -584,6 +599,7 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
             uniquingKeysWith: { _, latest in latest }
         )
         self.signedOutHomes = memory.loadSignedOutHomes()
+        self.previouslyLiveHomes = memory.loadPreviouslyLiveHomes()
     }
 
     public func capture() async -> AntigravityCapture {
@@ -661,28 +677,45 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
         let usageCapture = AntigravityUsageClassifier.classifyUsage(usageOutput)
         guard case .usage(let usage) = usageCapture else {
             if usageCapture == .failed(.unsupportedClient) { stoppedClients[stoppedKey] = Stop(key: key, version: version) }
-            if usageCapture == .failed(.signedOut) {
-                signedOutHomes.insert(signInKey)
-                return .failed(home.signedOutFailure)
-            }
+            if usageCapture == .failed(.signedOut) { return handleSignInPrompt(for: home) }
             return usageCapture
         }
 
         let creditsOutput = await spawn(.credits, executable: executable, environment: environment, prepared: &preparedWorkingDirectory)
         switch AntigravityUsageClassifier.classifyCredits(creditsOutput) {
         case .balance(let credits):
+            noteLiveReading(for: signInKey)
             verifiedLaunch = key.map { (resolved.plan, $0) }
             return .usage(AntigravityUsage(buckets: usage.buckets, credits: credits))
         case .unavailable:
+            noteLiveReading(for: signInKey)
             verifiedLaunch = key.map { (resolved.plan, $0) }
             return usageCapture
         case .unsupportedClient:
             stoppedClients[stoppedKey] = Stop(key: key, version: version)
             return .failed(.unsupportedClient)
         case .signedOut:
-            signedOutHomes.insert(signInKey)
-            return .failed(home.signedOutFailure)
+            return handleSignInPrompt(for: home)
         }
+    }
+
+    private func noteLiveReading(for home: String) {
+        previouslyLiveHomes.insert(home)
+        unconfirmedSignInPrompts.remove(home)
+    }
+
+    /// agy can show the same sign-in prompt after a Keychain auth timeout with a valid login.
+    /// Preserve the 1.8.2 confirmation rule per source, including after a relaunch.
+    private func handleSignInPrompt(for home: AntigravitySignInHome) -> AntigravityCapture {
+        let key = home.memoryKey
+        if !Self.clearsSignedOut(UserRequestedProbeContext.origins), previouslyLiveHomes.contains(key),
+           unconfirmedSignInPrompts.insert(key).inserted {
+            return .failed(.transient(.authenticationFailed))
+        }
+        signedOutHomes.insert(key)
+        previouslyLiveHomes.remove(key)
+        unconfirmedSignInPrompts.remove(key)
+        return .failed(home.signedOutFailure)
     }
 
     /// Resolution runs a login shell, so a routine poll reuses the last path. A user request
@@ -758,6 +791,8 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
 
     func markWarmUpSignedOut(_ home: AntigravitySignInHome) {
         signedOutHomes.insert(home.memoryKey)
+        previouslyLiveHomes.remove(home.memoryKey)
+        unconfirmedSignInPrompts.remove(home.memoryKey)
     }
 
     private struct ResolvedLaunch: Sendable {

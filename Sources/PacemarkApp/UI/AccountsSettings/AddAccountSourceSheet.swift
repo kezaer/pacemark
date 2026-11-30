@@ -23,6 +23,9 @@ struct SharedT3AccountSources: Sendable {
             return Self(claudeName: capture.hasT3Claude ? "Claude" : nil,
                         antigravityPath: capture.hasT3Antigravity ? "/demo-capture/antigravity" : nil)
         }
+        if DemoFixture.scenarioRequest() == .multiAccount(.signInT3) {
+            return Self(antigravityPath: "/demo/antigravity")
+        }
         guard !AppComposition.usesInertAntigravity() else { return Self() }
         return await Task.detached(priority: .utility) {
             let installation = T3Installation()

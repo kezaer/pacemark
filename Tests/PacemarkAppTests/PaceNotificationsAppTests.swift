@@ -50,7 +50,7 @@ struct PaceNotificationsAppTests {
     }
 
     @Test func singleBannersMuteDirectlyAndGroupedOnesOfferAChooser() throws {
-        let categories = NotificationPresentationDelegate.paceCategories
+        let categories = NotificationPresentationDelegate.categories
         let single = try #require(categories.first { $0.identifier == PaceBannerCategory.single })
         let grouped = try #require(categories.first { $0.identifier == PaceBannerCategory.grouped })
         #expect(single.actions.map(\.title) == ["Mute until reset", "Adjust pace limits…", "Notification Settings…"])
@@ -111,6 +111,40 @@ struct PaceNotificationsAppTests {
     func store() -> UsageStore {
         UsageStore(providers: [], preferences: Preferences(defaults: DemoMemoryDefaults()),
                    notificationCoordinator: NotificationCoordinator(poster: InertNotificationPoster()))
+    }
+
+    @Test func signOutActionRoutesToTheRightAccountAndSetupHandoff() async throws {
+        let client = ScriptedNotificationClient(status: .authorized)
+        let coordinator = NotificationCoordinator(poster: client)
+        let preferences = Preferences(defaults: DemoMemoryDefaults())
+        preferences.setSurfaceEnabled(true, for: .antigravitySubscription)
+        let account = ProviderAccount.builtIn(for: .antigravity)
+        let provider = SignOutActionProvider()
+        let store = UsageStore(providers: [provider], preferences: preferences, accounts: [account],
+                               notificationCoordinator: coordinator)
+        let key = account.key
+        await store.refreshAll()
+        await provider.signOut()
+        await store.refreshAll()
+        await coordinator.waitForPendingPosts()
+        let banner = try #require(client.posted.first { $0.categoryIdentifier == SignOutBanner.category })
+        let request = UserNotificationClient.request(for: banner)
+        let category = try #require(NotificationPresentationDelegate.categories.first { $0.identifier == SignOutBanner.category })
+        #expect(category.actions.map(\.title) == ["Sign In"])
+        var started: [AccountKey] = []
+        let router = PaceBannerActionRouter(store: store, openSettings: { _, _ in }, chooseLimits: { _ in nil },
+                                           recoverSignIn: { action, account, _ in
+            #expect(action == .connectAntigravity)
+            #expect(SetupSessions.recoveryRoute(for: action) == .setup(.standard))
+            started.append(account.key)
+        })
+        let action = PaceBannerActionRequest(actionIdentifier: SignOutBanner.action, userInfo: request.content.userInfo,
+                                             requestIdentifier: request.identifier)
+        #expect(router.handle(action) == .startedSignIn(key))
+        #expect(started == [key])
+        store.setSignOutNotificationsEnabled(false)
+        #expect(router.handle(action) == .ignored)
+        #expect(started == [key])
     }
 
     @Test func settingsActionsOpenTheirPanes() {
@@ -352,4 +386,17 @@ private final class SweepCountingPoster: NotificationPosting, @unchecked Sendabl
         lock.withLock { _reads += 1 }
         return []
     }
+}
+
+
+private actor SignOutActionProvider: UsageProvider {
+    let id: ProviderID = .antigravity
+    let displayName = "Antigravity"
+    private var snapshot = DemoFixture.antigravitySnapshot
+
+    func signOut() {
+        snapshot = .stale(for: id, reason: .providerSetup(.antigravitySignedOutInT3))
+    }
+
+    func fetchSnapshot() async -> UsageSnapshot { snapshot }
 }
