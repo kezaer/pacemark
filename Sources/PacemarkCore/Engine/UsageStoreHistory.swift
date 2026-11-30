@@ -116,9 +116,11 @@ extension UsageStore {
         usageHistory?.noteSystemWillSleep()
     }
 
-    /// SystemWake seam: every series' next reading is after a gap.
+    /// Break history continuity before dispatching anything that can land after wake.
     public func systemDidWake() {
         usageHistory?.noteSystemDidWake()
+        engineDidWake()
+        requestFreshness(.systemWake)
     }
 
     /// Quit: write any unsaved history (and a pending erase) before the process exits.

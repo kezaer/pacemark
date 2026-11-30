@@ -175,6 +175,10 @@ AX commands require Accessibility permission. Capture requires Screen Recording 
 The pinned popover uses the app's own shell. Final acceptance of the system MenuBarExtra glass requires a human look.
 
 Each capture has a JSON layout report linked by its image stem (`.check.json`).
+For the stale reading tooltip, launch the `multi-mixed` scenario with `--popover
+--tip-prefix 'Stale reading'`. The fixture pins the tooltip on the older Codex Work row.
+Capture the popover in both appearances without moving the pointer.
+
 The comparison uses ImageMagick, blurs both captures by one pixel, and counts pixels
 whose grayscale difference exceeds 4%. The contact sheet flags every nonzero score.
 After reviewing a complete pass, run `Scripts/qa/baseline.sh approve <run-dir>`

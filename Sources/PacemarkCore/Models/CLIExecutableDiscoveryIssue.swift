@@ -1,4 +1,4 @@
-public enum CLIExecutableDiscoveryIssue: String, Sendable, Equatable {
+public enum CLIExecutableDiscoveryIssue: String, Codable, Sendable, Equatable {
     case shellTimeout
     case shellSpawnFailure
     case invalidShellOutput

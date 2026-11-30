@@ -25,7 +25,7 @@ public enum ClaudeCapabilityDiagnosticOutcome: String, Sendable, Equatable, Case
 
 /// How the print-mode (`claude -p "/usage"`) attempt ended. Every value except
 /// `report`, `timedOutAfterReport` and `signedOut` sends the probe on to the PTY fallback.
-public enum ClaudePrintStage: String, Sendable, Equatable, CaseIterable {
+public enum ClaudePrintStage: String, Codable, Sendable, Equatable, CaseIterable {
     case report
     /// The report was complete in stdout, but the process then hung until its deadline.
     /// The report is used; nothing is retried.
@@ -44,7 +44,7 @@ public enum ClaudePrintStage: String, Sendable, Equatable, CaseIterable {
 }
 
 /// How the PTY fallback's boot screen was classified.
-public enum ClaudePTYBootStage: String, Sendable, Equatable, CaseIterable {
+public enum ClaudePTYBootStage: String, Codable, Sendable, Equatable, CaseIterable {
     case ready
     case loginRequired
     case trustRequired
@@ -59,7 +59,7 @@ public enum ClaudePTYBootStage: String, Sendable, Equatable, CaseIterable {
 /// What the PTY captured after typing `/usage` into a ready prompt. `unparseable` still
 /// reaches the provider as panel text (and from there its transient stale state); the
 /// trace exists so `--probe-claude` can name it.
-public enum ClaudePTYPanelStage: String, Sendable, Equatable, CaseIterable {
+public enum ClaudePTYPanelStage: String, Codable, Sendable, Equatable, CaseIterable {
     case parsed
     case unparseable
     case empty
@@ -157,6 +157,19 @@ public struct ClaudeCaptureTrace: Sendable, Equatable {
         case .report, .timedOutAfterReport: return nil
         default: return "print-\(stage.rawValue)"
         }
+    }
+
+    var probeFailureStage: ProbeFailureStage? {
+        let attempts = print.map { ClaudePrintAttempts(first: $0, retry: printRetry) }
+        if let ptyBoot {
+            guard ptyBoot == .ready else { return .claudePTYBoot(ptyBoot, afterPrint: attempts) }
+            guard let ptyPanel else { return .claudePTYPanelMissing(afterPrint: attempts) }
+            return ptyPanel == .parsed ? nil : .claudePTYPanel(ptyPanel, afterPrint: attempts)
+        }
+        guard let attempts else { return nil }
+        let lastPrint = attempts.retry ?? attempts.first
+        guard lastPrint != .report, lastPrint != .timedOutAfterReport else { return nil }
+        return .claudePrint(attempts)
     }
 }
 

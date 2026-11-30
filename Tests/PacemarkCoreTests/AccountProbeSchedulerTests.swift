@@ -264,6 +264,320 @@ struct AccountProbeSchedulerTests {
 
     // MARK: Concurrent lane and backoff (AE8)
 
+    @Test func repeatedPopoverOpensDoNotStarveOverdueSiblingsBehindTheGate() async {
+        let clock = MutableDateSource(t0)
+        let prefs = preferences()
+        prefs.pollIntervalMinutes = 2
+        let order = ProbeOrder()
+        let lane = ProviderPollingLane.serial("claude-cli")
+        let accounts = [.builtIn(for: .claude)] + (1..<20).map {
+            ProviderAccount(id: AccountID("account-\($0)"), providerID: .claude, label: "Account \($0)")
+        }
+        let providers = accounts.map { account in
+            LaneProbe(id: .claude, accountID: account.id, lane: lane, order: order,
+                      onFetch: { clock.set(clock.now().addingTimeInterval(20)) }) {
+                .init(snapshot: self.liveSnapshot(.claude, at: clock.now()))
+            }
+        }
+        let store = UsageStore(providers: providers, preferences: prefs, accounts: accounts, now: clock.now)
+        await store.refreshAll()
+
+        // Each pass runs the real lane gate against the simulated clock. Other accounts
+        // must keep their place while the earlier registered accounts become overdue again.
+        for _ in 0..<40 {
+            clock.set(clock.now().addingTimeInterval(60))
+            store.refreshOnPopoverOpen()
+            await store.scheduler.waitUntilLanesIdle()
+        }
+        #expect(providers.allSatisfy { $0.fetchCount > 1 })
+    }
+
+    @Test func aSignedOutExtraKeepsItsTimerTurnsUnderContinuousFreshnessRequests() async throws {
+        let clock = MutableDateSource(t0)
+        let prefs = preferences()
+        prefs.pollIntervalMinutes = 2
+        let order = ProbeOrder()
+        let lane = ProviderPollingLane.serial("claude-cli")
+        let accounts = [.builtIn(for: .claude)] + (1..<20).map {
+            ProviderAccount(id: AccountID("account-\($0)"), providerID: .claude, label: "Account \($0)")
+        }
+        let extra = try #require(accounts.last)
+        let opensStart = t0.addingTimeInterval(20 * 20)
+        let signsInAt = opensStart.addingTimeInterval(120 * 60)
+        let providers = accounts.map { account in
+            LaneProbe(id: .claude, accountID: account.id, lane: lane, order: order,
+                      onFetch: { clock.set(clock.now().addingTimeInterval(20)) }) {
+                if account.key == extra.key, clock.now() < signsInAt {
+                    return .init(snapshot: .stale(for: .claude, reason: .providerSetup(.claudeLoginRequired)))
+                }
+                return .init(snapshot: self.liveSnapshot(.claude, at: clock.now()))
+            }
+        }
+        let signedOut = try #require(providers.last)
+        let store = UsageStore(providers: providers, preferences: prefs, accounts: accounts, now: clock.now)
+        await store.refreshAll()
+        #expect(signedOut.fetchCount == 1)
+
+        var previousCount = signedOut.fetchCount
+        for minute in 1...240 {
+            clock.set(max(clock.now(), opensStart.addingTimeInterval(Double(minute * 60))))
+            store.refreshOnPopoverOpen()
+            await store.scheduler.waitUntilLanesIdle()
+            if minute.isMultiple(of: 30), minute < 120 {
+                #expect(signedOut.fetchCount > previousCount, "No timer turn in the half hour ending at minute \(minute)")
+                previousCount = signedOut.fetchCount
+            }
+            if minute == 140 {
+                #expect(store.snapshot(for: extra.key).freshness == .live)
+            }
+        }
+        #expect(store.snapshot(for: extra.key).freshness == .live)
+    }
+
+    @Test func accountResetGivesTheNewLoginItsOwnQuickRetry() async {
+        let clock = MutableDateSource(t0)
+        let failed = LaneProbe(id: .claude, accountID: .primary, lane: .serial("claude-cli"), order: ProbeOrder()) {
+            .init(snapshot: .stale(for: .claude, reason: .transient("offline")))
+        }
+        let store = UsageStore(providers: [failed], preferences: preferences(), now: clock.now)
+        await store.refreshAll()
+        #expect(store.scheduler.wakeDelay() == 30)
+
+        clock.set(t0.addingTimeInterval(10))
+        store.invalidateUsageForAccountReset(failed.accountKey)
+        await store.refreshAccount(failed.accountKey)
+        #expect(failed.fetchCount == 2)
+        #expect(store.scheduler.wakeDelay() == 30)
+
+        clock.set(t0.addingTimeInterval(40))
+        store.dispatchDueNow()
+        await store.scheduler.waitUntilLanesIdle()
+        #expect(failed.fetchCount == 3)
+    }
+
+    @Test func accountResetRearmsARecoveryTriggerSpentByThePreviousLogin() async {
+        let clock = MutableDateSource(t0)
+        let failed = LaneProbe(id: .claude, accountID: .primary, lane: .serial("claude-cli"), order: ProbeOrder()) {
+            .init(snapshot: .stale(for: .claude, reason: .transient("offline")))
+        }
+        let store = UsageStore(providers: [failed], preferences: preferences(), now: clock.now)
+        await store.refreshAll()
+
+        clock.set(t0.addingTimeInterval(30))
+        store.dispatchDueNow()
+        await store.scheduler.waitUntilLanesIdle()
+        clock.set(t0.addingTimeInterval(60))
+        store.networkDidRestore()
+        await store.scheduler.waitUntilLanesIdle()
+        #expect(failed.fetchCount == 3)
+
+        clock.set(t0.addingTimeInterval(70))
+        store.invalidateUsageForAccountReset(failed.accountKey)
+        await store.refreshAccount(failed.accountKey)
+        clock.set(t0.addingTimeInterval(100))
+        store.dispatchDueNow()
+        await store.scheduler.waitUntilLanesIdle()
+        #expect(failed.fetchCount == 5)
+
+        clock.set(t0.addingTimeInterval(130))
+        store.networkDidRestore()
+        await store.scheduler.waitUntilLanesIdle()
+        #expect(failed.fetchCount == 6)
+    }
+
+    @Test func transientFailureRetriesShortlyAfterTheProbeFinishes() async {
+        let clock = MutableDateSource(t0)
+        let failUntil = t0.addingTimeInterval(80)
+        let provider = LaneProbe(id: .claude, accountID: .primary, lane: .serial("claude-cli"), order: ProbeOrder()) {
+            clock.now() < failUntil
+                ? .init(snapshot: .stale(for: .claude, reason: .transient("retry")))
+                : .init(snapshot: self.liveSnapshot(.claude, at: clock.now()))
+        }
+        let store = UsageStore(providers: [provider], preferences: preferences(), now: clock.now)
+        provider.suspendNextFetch()
+        store.dispatchDueNow()
+        await provider.waitUntilStarted()
+        clock.set(t0.addingTimeInterval(50))
+        provider.release()
+        await store.scheduler.waitUntilLanesIdle()
+
+        #expect(store.scheduler.wakeDelay() == 30)
+        clock.set(t0.addingTimeInterval(79))
+        store.dispatchDueNow()
+        #expect(store.scheduler.allLanesIdle)
+        clock.set(failUntil)
+        store.dispatchDueNow()
+        await store.scheduler.waitUntilLanesIdle()
+        #expect(provider.fetchCount == 2)
+        #expect(store.snapshot(for: provider.accountKey).freshness == .live)
+    }
+
+    @Test func openingPopoverCanRecoverTheOnlyStaleRowDuringBackoff() async {
+        let clock = MutableDateSource(t0)
+        let date = t0
+        let provider = LaneProbe(id: .claude, accountID: .primary, lane: .serial("claude-cli"), order: ProbeOrder()) {
+            let elapsed = clock.now().timeIntervalSince(date)
+            if (300..<360).contains(elapsed) {
+                return .init(snapshot: .stale(for: .claude, reason: .providerSetup(.claudeTransientCapture)))
+            }
+            return .init(snapshot: UsageSnapshot(
+                providerID: .claude,
+                windows: [UsageWindow(kind: .weekly, utilization: 45, resetsAt: date.addingTimeInterval(86_400))],
+                planLabel: nil, capturedAt: clock.now(), freshness: .live
+            ))
+        }
+        let store = UsageStore(providers: [provider], preferences: preferences(), now: clock.now)
+        await store.refreshAll()
+        for elapsed: TimeInterval in [300, 330] {
+            clock.set(t0.addingTimeInterval(elapsed))
+            store.dispatchDueNow()
+            await store.scheduler.waitUntilLanesIdle()
+        }
+        #expect(store.snapshot(for: provider.accountKey).capturedAt == t0)
+        #expect(store.snapshot(for: provider.accountKey).freshness == .stale(.providerSetup(.claudeTransientCapture)))
+
+        clock.set(t0.addingTimeInterval(360))
+        provider.suspendNextFetch()
+        store.refreshOnPopoverOpen()
+        store.refreshOnPopoverOpen()
+        await settle { provider.fetchCount == 4 }
+        provider.release()
+        await store.scheduler.waitUntilLanesIdle()
+        #expect(provider.fetchCount == 4)
+        #expect(store.snapshot(for: provider.accountKey).freshness == .live)
+        #expect(!store.isRefreshing)
+    }
+
+    @Test(arguments: [PollFreshnessTrigger.systemWake, .networkRestored])
+    func recoveryEventDispatchesDueAndBackedOffAccountsOnce(trigger: PollFreshnessTrigger) async {
+        let clock = MutableDateSource(t0)
+        let order = ProbeOrder()
+        let failed = LaneProbe(id: .claude, accountID: .primary, lane: .serial("claude-cli"), order: order) {
+            .init(snapshot: .stale(for: .claude, reason: .transient("offline")))
+        }
+        let due = LaneProbe(id: .codex, accountID: .primary, lane: .concurrent, order: order) {
+            .init(snapshot: self.liveSnapshot(.codex, at: clock.now()))
+        }
+        let store = UsageStore(providers: [failed, due], preferences: preferences(), now: clock.now)
+        await store.refreshAll()
+        clock.set(t0.addingTimeInterval(30))
+        store.dispatchDueNow()
+        await store.scheduler.waitUntilLanesIdle()
+        #expect(failed.fetchCount == 2)
+
+        clock.set(t0.addingTimeInterval(300))
+        failed.suspendNextFetch()
+        func recover() {
+            if trigger == .systemWake { store.systemDidWake() }
+            else { store.networkDidRestore() }
+        }
+        recover()
+        recover()
+        await settle { failed.fetchCount == 3 && due.fetchCount == 2 }
+        failed.release()
+        await store.scheduler.waitUntilLanesIdle()
+        #expect(failed.fetchCount == 3 && due.fetchCount == 2)
+
+        // This reading is still stale. More events of the same kind honor its backoff.
+        clock.set(t0.addingTimeInterval(420))
+        recover()
+        await store.scheduler.waitUntilLanesIdle()
+        #expect(failed.fetchCount == 3 && due.fetchCount == 2)
+    }
+
+    @Test func automaticRefreshEventsRespectTheMeasuredLaneBudget() async {
+        let clock = MutableDateSource(t0)
+        let deadline = t0.addingTimeInterval(320)
+        let prefs = preferences()
+        prefs.pollIntervalMinutes = 2
+        let failed = LaneProbe(id: .claude, accountID: .primary, lane: .serial("claude-cli"), order: ProbeOrder()) {
+            clock.now() < deadline
+                ? .init(snapshot: .stale(for: .claude, reason: .transient("timeout")))
+                : .init(snapshot: self.liveSnapshot(.claude, at: clock.now()))
+        }
+        failed.suspendNextFetch()
+        let store = UsageStore(providers: [failed], preferences: prefs, now: clock.now)
+        store.dispatchDueNow()
+        await failed.waitUntilStarted()
+        clock.set(t0.addingTimeInterval(200))
+        failed.release()
+        await store.scheduler.waitUntilLanesIdle()
+
+        clock.set(t0.addingTimeInterval(230))
+        store.refreshOnPopoverOpen()
+        store.systemDidWake()
+        store.networkDidRestore()
+        await store.scheduler.waitUntilLanesIdle()
+        #expect(failed.fetchCount == 1)
+        #expect(store.scheduler.wakeDelay() == 90)
+
+        clock.set(deadline)
+        store.dispatchDueNow()
+        await store.scheduler.waitUntilLanesIdle()
+        #expect(failed.fetchCount == 2)
+        #expect(store.snapshot(for: failed.accountKey).freshness == .live)
+    }
+
+    @Test func networkReturnDuringAStaleProbeIsServedIfThatProbeFails() async {
+        let clock = MutableDateSource(t0)
+        let recoveryAt = t0.addingTimeInterval(70)
+        let failed = LaneProbe(id: .claude, accountID: .primary, lane: .serial("claude-cli"), order: ProbeOrder()) {
+            clock.now() < recoveryAt
+                ? .init(snapshot: .stale(for: .claude, reason: .transient("offline")))
+                : .init(snapshot: self.liveSnapshot(.claude, at: clock.now()))
+        }
+        let store = UsageStore(providers: [failed], preferences: preferences(), now: clock.now)
+        await store.refreshAll()
+
+        clock.set(t0.addingTimeInterval(30))
+        failed.suspendNextFetch()
+        store.dispatchDueNow()
+        await failed.waitUntilStarted()
+        clock.set(t0.addingTimeInterval(40))
+        store.networkDidRestore()
+        store.networkDidRestore()
+        #expect(failed.fetchCount == 2)
+        failed.release()
+        await store.scheduler.waitUntilLanesIdle()
+        #expect(store.scheduler.wakeDelay() == 30)
+
+        clock.set(recoveryAt)
+        store.dispatchDueNow()
+        await store.scheduler.waitUntilLanesIdle()
+        #expect(failed.fetchCount == 3)
+        #expect(store.snapshot(for: failed.accountKey).freshness == .live)
+    }
+
+    @Test(arguments: [ProviderPollingLane.concurrent, .serial("codex-app-server")])
+    func oneSlowLaunchProbeDoesNotDelayAnotherAccountsRetry(blockedLane: ProviderPollingLane) async {
+        let clock = MutableDateSource(t0)
+        let order = ProbeOrder()
+        let retryAt = t0.addingTimeInterval(30)
+        let failed = LaneProbe(id: .claude, accountID: .primary, lane: .concurrent, order: order) {
+            clock.now() < retryAt
+                ? .init(snapshot: .stale(for: .claude, reason: .transient("offline")))
+                : .init(snapshot: self.liveSnapshot(.claude, at: clock.now()))
+        }
+        let blocked = LaneProbe(id: .codex, accountID: .primary, lane: blockedLane, order: order) {
+            .init(snapshot: self.liveSnapshot(.codex, at: clock.now()))
+        }
+        blocked.suspendNextFetch()
+        let store = UsageStore(providers: [failed, blocked], preferences: preferences(), now: clock.now)
+        let launch = Task { await store.start() }
+        await blocked.waitUntilStarted()
+        await settle { store.snapshot(for: failed.accountKey).freshness == .stale(.transient("offline")) }
+        #expect(store.engine?.secondsUntilNextPoll == 30)
+
+        clock.set(retryAt)
+        store.dispatchDueNow()
+        await settle { store.snapshot(for: failed.accountKey).freshness == .live }
+        #expect(failed.fetchCount == 2)
+        #expect(store.snapshot(for: failed.accountKey).freshness == .live)
+        #expect(blocked.fetchCount == 1 && store.probingAccounts.contains(blocked.accountKey))
+        blocked.release()
+        await launch.value
+    }
+
     @Test func codexAccountsFetchConcurrentlyAndOnlyTheFailingOneBacksOff() async {
         let clock = MutableDateSource(t0)
         let order = ProbeOrder()
@@ -298,18 +612,25 @@ struct AccountProbeSchedulerTests {
         await refresh.value
         #expect(failing.fetchCount == 1)
 
+        // The failing account gets the quick retry while its healthy siblings aren't due.
+        clock.set(t0.addingTimeInterval(30))
+        store.dispatchDueNow()
+        await store.scheduler.waitUntilLanesIdle()
+        #expect(failing.fetchCount == 2)
+        #expect(healthy.fetchCount == 1 && primary.fetchCount == 1)
+
         // One interval on: the healthy accounts are due, the failing one is backing off.
         clock.set(t0.addingTimeInterval(5 * 60 + 1))
         store.dispatchDueNow()
         await settle { healthy.fetchCount == 2 && primary.fetchCount == 2 }
         #expect(healthy.fetchCount == 2)
-        #expect(failing.fetchCount == 1)
-
-        // Two intervals on (5 × 2¹ = 10 min): the failing account is due again.
-        clock.set(t0.addingTimeInterval(10 * 60 + 1))
-        store.dispatchDueNow()
-        await settle { failing.fetchCount == 2 }
         #expect(failing.fetchCount == 2)
+
+        // Two intervals after the quick retry (5 × 2¹ = 10 min): due again.
+        clock.set(t0.addingTimeInterval(10 * 60 + 30))
+        store.dispatchDueNow()
+        await settle { failing.fetchCount == 3 }
+        #expect(failing.fetchCount == 3)
     }
 
     @Test func priorityAtConcurrentDispatchBoundaryCoalescesWithTheDispatchedProbe() async {

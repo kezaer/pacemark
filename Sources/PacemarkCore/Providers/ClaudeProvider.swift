@@ -47,7 +47,11 @@ public struct ClaudeProvider: UsageProvider {
         let before = inheritsToken ? nil : emailSource?.readAccountIdentity()
         let capture = await source.captureWithTrace()
         let result = reading(from: capture.result).withCLIVersion(capture.trace.cliVersion)
-        guard result.snapshot.freshness == .live else { return result }
+        guard result.snapshot.freshness == .live else {
+            // Discovery failures take precedence over any trace from an invalidated launch.
+            guard result.capability == .available else { return result }
+            return result.withFailureStage(capture.trace.probeFailureStage ?? result.failureStage)
+        }
         if inheritsToken {
             return accountResult(result.snapshot.withIdentity(.absent)).withCLIVersion(result.cliVersion)
         }
@@ -80,10 +84,12 @@ public struct ClaudeProvider: UsageProvider {
             return accountResult(stale(.providerSetup(.claudeUnknownUI)))
         case .transientCapture:
             return accountResult(stale(.providerSetup(.claudeTransientCapture)))
+                .withFailureStage(.capture)
         case .panel(let text, let planHint):
             let parsed = ClaudeUsageParser.parse(text)
             guard !parsed.isEmpty else {
                 return accountResult(stale(.providerSetup(.claudeTransientCapture)))
+                    .withFailureStage(.parse)
             }
             let capturedAt = now()
             let windows = parsed.map { window in

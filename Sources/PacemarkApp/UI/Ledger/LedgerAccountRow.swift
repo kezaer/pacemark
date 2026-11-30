@@ -14,6 +14,7 @@ struct LedgerAccountRow: View {
     let now: Date
     let actions: LedgerAccountActions?
     var capabilityMessage: String?
+    var pollInterval = LaneSchedule.chosenInterval(minutes: Preferences.defaultIntervalMinutes)
     var isExpanded = false
     var toggleExpansion: ((AccountKey) -> Void)?
 
@@ -26,6 +27,12 @@ struct LedgerAccountRow: View {
 
     private var account: ProviderAccount { entry.account }
     private var snapshot: UsageSnapshot { entry.snapshot }
+
+    private var staleTip: String? {
+        guard !entry.isRemembered,
+              let reason = snapshot.staleReadingFailure(at: now, pollInterval: pollInterval) else { return nil }
+        return "Stale reading\n\(reason.message)"
+    }
 
     private var pinsCreditTip: Bool {
         account.isBuiltIn && account.providerID == .codex && ProcessInfo.processInfo.arguments.contains("--qa-bank-tip")
@@ -40,6 +47,7 @@ struct LedgerAccountRow: View {
             HStack(spacing: LedgerMetrics.rowGap) {
                 accountName(dimmed: recipe.isDimmed && recovery.message == nil,
                             showsStale: recipe.isDimmed && message == nil)
+                    .ledgerHoverTip(staleTip)
                     .frame(maxWidth: message == nil ? .infinity : 86, alignment: .leading)
                 if let message {
                     HStack(spacing: PDS.Space.xs) {
@@ -307,7 +315,7 @@ struct LedgerAccountRow: View {
                                value: percentage)
                     .frame(width: LedgerMetrics.percentageWidth, alignment: .trailing)
             }
-            .ledgerRollingTip(window.rollingTip)
+            .ledgerHoverTip(window.rollingTip)
             if showsInlineReset {
                 resetCell(window)
             } else {
@@ -395,9 +403,8 @@ struct LedgerAccountRow: View {
 }
 
 extension View {
-    /// F7 (fix round 4): the meter of a rolling window explains its colour.
     @ViewBuilder
-    func ledgerRollingTip(_ text: String?) -> some View {
+    func ledgerHoverTip(_ text: String?) -> some View {
         if let text { self.pdsHoverTip(text) } else { self }
     }
 

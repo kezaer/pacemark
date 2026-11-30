@@ -47,7 +47,7 @@ public struct AntigravityUsage: Sendable, Equatable {
 }
 
 /// Where a format-changed result came from. Logged by stage only: never the output.
-public enum AntigravityFormatStage: String, Sendable, Equatable {
+public enum AntigravityFormatStage: String, Codable, Sendable, Equatable {
     /// Exit 0 with no stdout.
     case output
     /// A no-turn answer for a command other than the one asked.
@@ -59,7 +59,7 @@ public enum AntigravityFormatStage: String, Sendable, Equatable {
 }
 
 /// Why a reading is transient. Typed so diagnostics can count causes without any output.
-public enum AntigravityTransientCause: String, Sendable, Equatable {
+public enum AntigravityTransientCause: String, Codable, Sendable, Equatable {
     case spawnFailed
     /// `--version` failed, timed out or printed no recognisable version.
     case unreadableVersion

@@ -436,6 +436,7 @@ struct PopoverView: View {
             percentageMode: store.usagePercentageMode, now: now, paceTolerance: store.paceTolerance,
             usesEmailAsName: store.useEmailAsAccountName,
             capabilityMessage: capabilityMessage,
+            pollInterval: (store.pollCadences[provider] ?? store.pollCadence(for: provider)).chosenInterval,
             actions: LedgerAccountActions(
                 retry: { store.refreshAccountNow($0) }, canMakeMain: { store.canPromoteAccount($0) },
                 makeMain: { _ = store.promoteAccount($0) }, settings: openSettingsDismissingPopover

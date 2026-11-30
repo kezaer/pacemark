@@ -147,6 +147,14 @@ struct AntigravityProviderTests {
 
     // MARK: - Failures
 
+    @Test func theFetchResultKeepsTheExistingTypedFailureStage() async {
+        let source = FixedAntigravitySource([.failed(.formatChanged(.usageData)), .failed(.transient(.deadline))])
+        let provider = AntigravityProvider(source: source)
+        #expect(await provider.fetchResult().diagnosticFailureStage == .antigravityFormat(.usageData))
+        #expect(await provider.fetchResult().diagnosticFailureStage == .antigravityTransient(.deadline))
+        #expect(await source.calls == 2)
+    }
+
     @Test func everyFailureIsTheMatchingStaleSnapshot() async {
         let cases: [(AntigravityCaptureFailure, ProviderSetupOutcome)] = [
             (.cliMissing, .antigravityCLIMissing),

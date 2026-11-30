@@ -54,10 +54,25 @@ re-enable always run at once while their time still counts against the budget. `
 follows user-initiated work only; a timer pass that drains for a minute must not spin the header,
 because at the envelope the lane is busy most of the time by design.
 
-Two bounds keep the queue honest without a hard cap: per-account failure backoff
-(`chosen × 2^n`, capped at `max(30 min, effective)`; a permanent setup state such as signed-out
-or trust-required is not a failure, so it keeps its cadence instead of drifting to the cap), and a
-never-signed-in extra account waiting `4 × chosen` unless it is the provider's selected primary.
+After a transient failure, the account becomes due 30 seconds after the probe finishes.
+Further failures double the chosen interval from twice its value, with the measured effective
+interval as a lower bound and `max(30 min, effective)` as the cap. Permanent setup states such
+as signed-out or trust-required keep their cadence. A never-signed-in extra account waits
+`4 × chosen` unless it is the provider's selected primary. Identity refusals already retry
+immediately and enter ordinary backoff when their refusal limit is reached.
+
+Opening the popover moves stale readings and readings at least one interval old ahead of
+ordinary due work. The earliest still-due request goes first, with the account's scheduled
+due time breaking ties within one event. Reopening keeps the position of accounts already
+waiting. After three consecutive freshness turns, the next permitted CLI turn goes to the
+most overdue account outside that queue if one is due. The count carries across lane passes.
+System wake and network return also dispatch due work immediately. Each of
+these events can bring forward one retry per transient failure streak per account. Repeat events
+coalesce, retries are spaced at least 30 seconds from the last failure, and the serial lane's
+measured budget applies throughout. Explicit Refresh and Check Now retain their existing priority
+and use the provider's user-requested probe path. Automatic freshness requests use regular
+polling, including Copilot's status cache and Antigravity's signed-out and unsupported-client
+guards.
 
 ## Why This Matters
 

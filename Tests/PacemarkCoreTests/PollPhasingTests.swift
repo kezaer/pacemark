@@ -2,32 +2,6 @@ import Foundation
 import Testing
 @testable import PacemarkCore
 
-/// R2M2 / R2M3: when the one scheduled poll happens, and when opening the popover is
-/// allowed to move it. Nothing here raises the cadence — every case is the same poll at a
-/// different moment, bounded by the enforced interval floor.
-struct PollPhasingTests {
-    private let now = Date(timeIntervalSince1970: 2_000_000_000)
-    private let interval: TimeInterval = 5 * 60
-
-    @Test func popoverOpenGateComparesTheOldestLiveCaptureToTheInterval() {
-        // Nothing live: no capture to freshen, and probing on every open would burn a CLI
-        // session per open.
-        #expect(UsageStore.shouldRefreshOnPopoverOpen(
-            oldestLiveCapture: nil, now: now, intervalMinutes: 5
-        ) == false)
-        #expect(UsageStore.shouldRefreshOnPopoverOpen(
-            oldestLiveCapture: now.addingTimeInterval(-interval + 1), now: now, intervalMinutes: 5
-        ) == false)
-        #expect(UsageStore.shouldRefreshOnPopoverOpen(
-            oldestLiveCapture: now.addingTimeInterval(-interval), now: now, intervalMinutes: 5
-        ))
-        // The floor applies here too, so a sub-minimum preference can't shorten the gate.
-        #expect(UsageStore.shouldRefreshOnPopoverOpen(
-            oldestLiveCapture: now.addingTimeInterval(-59), now: now, intervalMinutes: 0
-        ) == false)
-    }
-}
-
 @MainActor
 struct PollPhasingStoreTests {
     private let start = Date(timeIntervalSince1970: 2_000_000_000)
