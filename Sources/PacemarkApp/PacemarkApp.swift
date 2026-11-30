@@ -7,7 +7,15 @@ import PacemarkCore
 
 @main
 enum Entry {
+    static let dumpFailuresFlag = "--dump-failures"
+
     static func main() {
+        if CommandLine.arguments.contains(dumpFailuresFlag) {
+            MainActor.assumeIsolated {
+                failureDiagnosticLines(arguments: CommandLine.arguments).forEach { print($0) }
+            }
+            return
+        }
         if CommandLine.arguments.contains("--qa-display") {
             MainActor.assumeIsolated { QALaunch.run() }
             return
@@ -168,6 +176,19 @@ enum Entry {
             exit(0)
         }
         PacemarkApp.main()
+    }
+
+    @MainActor
+    static func failureDiagnosticLines(
+        arguments: [String],
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        defaults: UserDefaults = .standard
+    ) -> [String] {
+        let otherArguments = arguments.filter { $0 != dumpFailuresFlag }
+        guard !otherArguments.contains("--qa-display"),
+              !AppComposition.usesIsolatedServices(arguments: otherArguments, environment: environment)
+        else { return [] }
+        return ProbeFailureRecord(defaults: defaults).diagnosticLines()
     }
 
     private static func runClaudeProbe() {
@@ -1187,6 +1208,7 @@ enum AppComposition {
             defaultLoginRecords: makeDefaultLoginRecordStore(isDemo: DemoFixture.isEnabled),
             signOutRecord: signOutRecord,
             sessionReliabilityRecord: capturingDemo ? nil : makeSessionReliabilityRecord(),
+            probeFailureRecord: capturingDemo || usesIsolatedServices() ? nil : ProbeFailureRecord(defaults: launchDefaults),
             bankedResetAcknowledgements: bankedResetAcknowledgements,
             notificationCoordinator: capturingDemo ? nil : NotificationCoordinator(
                 poster: notificationClient,
@@ -1600,6 +1622,7 @@ enum AppComposition {
             || arguments.contains("--render-loading-preview")
             || arguments.contains("--bench-ui")
             || arguments.contains(PaceReplayCommand.flag)
+            || arguments.contains(Entry.dumpFailuresFlag)
             || isTestHost(environment: environment)
             || !bundle.supportsUserNotifications
     }
@@ -1625,6 +1648,7 @@ enum AppComposition {
             || arguments.contains("--render-loading-preview")
             || arguments.contains("--bench-ui")
             || arguments.contains(PaceReplayCommand.flag)
+            || arguments.contains(Entry.dumpFailuresFlag)
             || isTestHost(environment: environment)
     }
 

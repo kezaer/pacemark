@@ -37,15 +37,24 @@ public struct OpenCodeProvider: UsageProvider {
     }
 
     public func fetchSnapshot() async -> UsageSnapshot {
+        await fetchResult().snapshot
+    }
+
+    public func fetchResult() async -> UsageProviderFetchResult {
         switch await source.capture(home: home) {
         case .goUsage(let usage):
-            return reading(usage)
+            return UsageProviderFetchResult(snapshot: reading(usage))
         case .noGoPlan:
-            return noGoPlan(at: now())
+            return UsageProviderFetchResult(snapshot: noGoPlan(at: now()))
         case .failed(let failure):
             // Providers never throw: the store's continuity keeps the last windows, now
             // dimmed, and `planStatus` with them (KTD7).
-            return .stale(for: id, reason: failure.failureReason)
+            let result = UsageProviderFetchResult(snapshot: .stale(for: id, reason: failure.failureReason))
+            switch failure {
+            case .formatChanged(let stage): return result.withFailureStage(.openCodeFormat(stage))
+            case .transient(let cause): return result.withFailureStage(.openCodeTransient(cause))
+            default: return result
+            }
         }
     }
 

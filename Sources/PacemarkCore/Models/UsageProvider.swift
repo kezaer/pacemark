@@ -48,6 +48,7 @@ public struct UsageProviderFetchResult: Sendable, Equatable {
     /// a failure: it moves no backoff, dims no row and never reaches a setup session,
     /// which would read a stale snapshot during a handoff as retry exhaustion.
     public let discard: UsageFetchDiscard?
+    var failureStage: ProbeFailureStage?
 
     public init(
         snapshot: UsageSnapshot,
@@ -81,10 +82,42 @@ public struct UsageProviderFetchResult: Sendable, Equatable {
 
     var withoutDiscard: UsageProviderFetchResult {
         UsageProviderFetchResult(snapshot: snapshot, capability: capability, cliVersion: cliVersion)
+            .withFailureStage(failureStage ?? diagnosticFailureStage)
     }
 
     func withCLIVersion(_ version: String?) -> Self {
         UsageProviderFetchResult(snapshot: snapshot, capability: capability, discard: discard, cliVersion: version)
+            .withFailureStage(failureStage)
+    }
+
+    func withFailureStage(_ stage: ProbeFailureStage?) -> Self {
+        var result = self
+        result.failureStage = stage
+        return result
+    }
+
+    var diagnosticFailureStage: ProbeFailureStage? {
+        if discard == .identityUnreadable { return .identityRefused }
+        if let failureStage { return failureStage }
+        switch capability {
+        case .confirmedAbsent: return .discoveryAbsent
+        case .inconclusive(let issue): return .discovery(issue)
+        case .unknown, .discovering: return .capabilityUnavailable
+        case .available, nil: break
+        }
+        switch snapshot.freshness {
+        case .live: return nil
+        case .pending: return .incomplete
+        case .stale(let reason):
+            return switch reason {
+            case .providerSetup(let outcome): .setup(outcome)
+            case .decode: .parse
+            case .transient: .transient
+            case .needsReauth: .needsReauth
+            case .scopeDenied: .scopeDenied
+            case .notLoggedIn: .notLoggedIn
+            }
+        }
     }
 }
 

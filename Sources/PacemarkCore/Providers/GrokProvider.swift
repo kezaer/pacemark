@@ -36,17 +36,20 @@ public struct GrokProvider: UsageProvider {
     /// from that same pair. With no reader wired the provider reports no identity.
     public func fetchResult() async -> UsageProviderFetchResult {
         let before = emailSource?.readAccountIdentity()
-        let snapshot = await fetchUsageSnapshot()
+        let capture = await source.fetchUsage()
+        let snapshot = usageSnapshot(for: capture)
         guard snapshot.freshness == .live, let before, let emailSource else {
-            return UsageProviderFetchResult(snapshot: snapshot)
+            let result = UsageProviderFetchResult(snapshot: snapshot)
+            if case .methodUnavailable = capture { return result.withFailureStage(.methodUnavailable) }
+            return result
         }
         let outcome = AccountIdentityOutcome.bracketing(before: before, after: emailSource.readAccountIdentity())
         guard outcome != .unreadable else { return .identityUnreadable(for: id) }
         return UsageProviderFetchResult(snapshot: snapshot.withIdentity(outcome).withAccountEmail(before.email))
     }
 
-    private func fetchUsageSnapshot() async -> UsageSnapshot {
-        switch await source.fetchUsage() {
+    private func usageSnapshot(for capture: GrokUsageSourceResult) -> UsageSnapshot {
+        switch capture {
         case .payload(let data, _): return decode(data)
         case .methodUnavailable: return stale(.providerSetup(.grokTransientCapture))
         case .cliNotFound: return stale(.providerSetup(.grokCLIMissing))

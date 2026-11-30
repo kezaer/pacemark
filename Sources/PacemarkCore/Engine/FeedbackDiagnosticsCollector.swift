@@ -65,7 +65,7 @@ public enum FeedbackDiagnosticsCollector {
         platform: Platform,
         cliVersions: [FeedbackDiagnostics.CLI]
     ) -> FeedbackDiagnostics {
-        diagnostics(
+        var result = diagnostics(
             platform: platform,
             cliVersions: cliVersions,
             registered: store.registeredProviderOrder,
@@ -73,5 +73,7 @@ public enum FeedbackDiagnosticsCollector {
             accounts: { store.accounts(for: $0).map(\.key) },
             freshness: { store.snapshot(for: $0).freshness }
         )
+        result.probeFailureCounts = store.probeFailureRecord?.counts ?? []
+        return result
     }
 }

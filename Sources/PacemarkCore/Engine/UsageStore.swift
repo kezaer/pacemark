@@ -150,6 +150,7 @@ public final class UsageStore {
     /// care compose without it.
     let signOutRecord: SignOutRecord?
     let sessionReliabilityRecord: SessionReliabilityRecord?
+    let probeFailureRecord: ProbeFailureRecord?
     /// Per-account banked-reset announcements. Optional so tests and the demo
     /// store compose without it; the shipping store always has one (KTD6).
     let bankedResetAcknowledgements: BankedResetAcknowledgements?
@@ -231,6 +232,7 @@ public final class UsageStore {
         defaultLoginRecords: (any DefaultLoginRecordStoring)? = nil,
         signOutRecord: SignOutRecord? = nil,
         sessionReliabilityRecord: SessionReliabilityRecord? = nil,
+        probeFailureRecord: ProbeFailureRecord? = nil,
         bankedResetAcknowledgements: BankedResetAcknowledgements? = nil,
         notificationCoordinator: NotificationCoordinator? = nil,
         usageHistory: UsageHistoryStore? = nil,
@@ -256,6 +258,7 @@ public final class UsageStore {
         self.defaultLoginRecordStore = defaultLoginRecords
         self.signOutRecord = signOutRecord
         self.sessionReliabilityRecord = sessionReliabilityRecord
+        self.probeFailureRecord = probeFailureRecord
         self.bankedResetAcknowledgements = bankedResetAcknowledgements
         self.notificationCoordinator = notificationCoordinator
         self.usageHistory = usageHistory
@@ -1225,6 +1228,11 @@ extension UsageStore: AccountProbeSchedulerHost {
     }
 
     func schedulerMerge(key: AccountKey, result: UsageProviderFetchResult, attachmentGeneration: UInt64) -> Bool {
+        if let probeFailureRecord, let stage = result.diagnosticFailureStage,
+           acceptsResult(for: key, attachmentGeneration: attachmentGeneration),
+           let account = accounts(for: key.providerID).first(where: { $0.key == key }) {
+            probeFailureRecord.note(provider: key.providerID, builtIn: account.isBuiltIn, stage: stage, at: now())
+        }
         let notifiesSetup = result.capability == nil || result.capability == .available
         let accepted = mergeResult(
             key: key, result: result, notifiesSetup: notifiesSetup, attachmentGeneration: attachmentGeneration

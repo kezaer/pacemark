@@ -327,6 +327,10 @@ public struct CursorProvider: UsageProvider {
     }
 
     public func fetchSnapshot() async -> UsageSnapshot {
+        await fetchResult().snapshot
+    }
+
+    public func fetchResult() async -> UsageProviderFetchResult {
         // Identity is an independent free status read, so start it alongside the panel
         // capture instead of after it. Its outcome never reaches `freshness`, and only
         // the `.panel` success path joins it — a failed capture must return as soon as
@@ -342,13 +346,13 @@ public struct CursorProvider: UsageProvider {
         case .panel(let text):
             let capturedAt = now()
             guard let parsed = CursorUsageParser.parse(text, now: capturedAt) else {
-                return stale(.providerSetup(.cursorTransientCapture))
+                return stale(.providerSetup(.cursorTransientCapture)).withFailureStage(.parse)
             }
             guard let pools = parsed.subscription.visiblePools else {
-                return stale(.providerSetup(.cursorTransientCapture))
+                return stale(.providerSetup(.cursorTransientCapture)).withFailureStage(.parse)
             }
             let email = await emailTask.value
-            return UsageSnapshot(
+            return UsageProviderFetchResult(snapshot: UsageSnapshot(
                 providerID: id,
                 windows: pools.map { pool in
                     // R3 (P3/P4 REVISION 1): the panel names a billing date, not a time.
@@ -370,18 +374,18 @@ public struct CursorProvider: UsageProvider {
                 // reader returns nil for every miss, a timed-out spawn included, so a
                 // missing email is no evidence either way and the row is left as it is.
                 identity: AccountIdentity.cursor(email: email).map(AccountIdentityOutcome.known)
-            )
+            ))
         case .loginRequired: return stale(.providerSetup(.cursorAuthAbsent))
         case .workspaceTrustRequired: return stale(.providerSetup(.cursorTrustRequired))
         case .mcpApprovalRequired: return stale(.providerSetup(.cursorMCPApprovalRequired))
         case .cliNotFound: return stale(.providerSetup(.cursorCLIMissing))
         case .unknownUI: return stale(.providerSetup(.cursorUnknownUI))
-        case .transientCapture: return stale(.providerSetup(.cursorTransientCapture))
+        case .transientCapture: return stale(.providerSetup(.cursorTransientCapture)).withFailureStage(.capture)
         }
     }
 
-    private func stale(_ reason: FailureReason) -> UsageSnapshot {
-        .stale(for: id, reason: reason)
+    private func stale(_ reason: FailureReason) -> UsageProviderFetchResult {
+        UsageProviderFetchResult(snapshot: .stale(for: id, reason: reason))
     }
 }
 

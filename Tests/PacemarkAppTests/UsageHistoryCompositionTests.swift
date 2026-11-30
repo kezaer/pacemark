@@ -20,6 +20,27 @@ struct UsageHistoryCompositionTests {
         #expect(AppComposition.makeNotificationClient(arguments: arguments, environment: [:], bundle: bundle) is InertNotificationClient)
     }
 
+    @Test func dumpFailuresIsAnInertIsolatedLaunch() {
+        let arguments = ["Pacemark", "--dump-failures"]
+        let bundle = NotificationBundleDescriptor(identifier: "com.kezaer.pacemark", url: URL(fileURLWithPath: "/Applications/Pacemark.app"))
+        #expect(AppComposition.usesIsolatedServices(arguments: arguments, environment: [:]))
+        #expect(AppComposition.usesInertNotificationClient(arguments: arguments, environment: [:], bundle: bundle))
+    }
+
+    @Test func dumpFailuresReadsOnlyTheRecordAndSkipsDemoAndTestLaunches() throws {
+        let defaults = DemoMemoryDefaults()
+        let data = Data(#"[{"timestamp":42,"provider":"claude","account":"extra","stage":{"capture":{}}}]"#.utf8)
+        defaults.set(data, forKey: "probeFailures.v1")
+        let arguments = ["Pacemark", "--dump-failures"]
+
+        #expect(Entry.failureDiagnosticLines(arguments: arguments, environment: [:], defaults: defaults) == [
+            "timestamp=2001-01-01T00:00:42Z provider=claude account=extra stage=capture",
+        ])
+        #expect(Entry.failureDiagnosticLines(arguments: arguments + ["--demo"], environment: [:], defaults: defaults).isEmpty)
+        #expect(Entry.failureDiagnosticLines(arguments: arguments, environment: hosted, defaults: defaults).isEmpty)
+        #expect(defaults.data(forKey: "probeFailures.v1") == data)
+    }
+
     @Test func onlyARealLaunchKeepsAUsageHistory() {
         let memory = InMemoryUsageHistoryPersistence()
         for arguments in [
