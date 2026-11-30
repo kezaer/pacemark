@@ -119,11 +119,18 @@ extension Optional {
 
 func displayShutdown() -> AsyncStream<Void> {
     signal(SIGTERM, SIG_IGN)
-    let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+    let termination = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+    // The controller holds the write end and sends no data. Read readiness signals EOF.
+    let controller = DispatchSource.makeReadSource(fileDescriptor: FileHandle.standardInput.fileDescriptor, queue: .main)
     return AsyncStream { continuation in
-        source.setEventHandler { continuation.finish() }
-        continuation.onTermination = { _ in source.cancel() }
-        source.activate()
+        termination.setEventHandler { continuation.finish() }
+        controller.setEventHandler { continuation.finish() }
+        continuation.onTermination = { _ in
+            termination.cancel()
+            controller.cancel()
+        }
+        termination.activate()
+        controller.activate()
     }
 }
 

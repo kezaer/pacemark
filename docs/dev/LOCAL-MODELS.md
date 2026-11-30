@@ -35,11 +35,13 @@ The display has a fixed name and serial, so later runs reuse that profile. The h
 disconnects the display on exit. No supported opt-out for automatic profile registration
 was found, and the QA scripts leave system-owned files alone. The pass keeps its session log
 in the chosen output directory. Concurrent checkouts wait up to five minutes on a per-user
-cache lock that the controller holds through disconnect verification.
+cache lock that the controller holds through disconnect verification. If the controller
+exits unexpectedly, its pipe closes and the display owner disconnects and releases the lock.
 
 `Scripts/qa/display-smoke.sh` connects and disconnects the fixed display twice. WindowServer
 chooses its position for this profile check. The first cycle permits initialization and the
-second requires zero additions. CI runs the same check.
+second requires zero additions. CI runs the same check and verifies that killing only the
+controller disconnects the display and allows the next run to acquire the lock.
 When its macOS runner cannot create a virtual display, the job reports the smoke test as
 skipped and profile reuse must be verified on a logged-in Mac.
 
