@@ -133,6 +133,8 @@ struct NotificationsPanePresentation: Equatable {
 
     /// §3.7: Applies to and Accounts govern the pace moments and the reminders, so they show
     /// while any of those switches is on.
+    var showsDependentRows: Bool { masterEnabled }
+
     var showsScopeControls: Bool { switchesEnabled && (paceWarningsEnabled || pacePraiseEnabled || useItUpEnabled) }
 
     var showsAccountControls: Bool { showsScopeControls || (switchesEnabled && signOutEnabled) }
@@ -282,59 +284,67 @@ struct NotificationsSettingsPane: View {
             NotificationBannerPreview(store: store)
             SettingsLedgerTile("Delivery") {
                 PDSToggleRow(title: "Allow notifications",
+                             help: "Control whether Pacemark sends macOS notifications.",
                              isOn: switchBinding(.master, isOn: presentation.permissionAllowsSwitches && presentation.masterEnabled))
                     .accessibilityIdentifier("notifications.master")
                     .disabled(!presentation.permissionAllowsSwitches)
-                PDSToggleRow(title: "Account sign-outs",
-                             help: "Get a notification when a tracked account signs out.",
-                             isOn: switchBinding(.signOut, isOn: presentation.displayed(presentation.signOutEnabled)))
-                    .accessibilityIdentifier("notifications.signOut")
-                    .disabled(!presentation.switchesEnabled)
-                if presentation.showsAccountControls {
-                    PDSPickerRow("Accounts") { accountsMenu(presentation) }
+                if presentation.showsDependentRows {
+                    PDSToggleRow(title: "Account sign-outs",
+                                 help: "Get a notification when a tracked account signs out.",
+                                 isOn: switchBinding(.signOut, isOn: presentation.displayed(presentation.signOutEnabled)))
+                        .accessibilityIdentifier("notifications.signOut")
+                        .disabled(!presentation.switchesEnabled)
                         .transition(.settingsReveal(reduceMotion: reduceMotion))
+                    if presentation.showsAccountControls {
+                        PDSPickerRow("Accounts") { accountsMenu(presentation) }
+                            .transition(.settingsReveal(reduceMotion: reduceMotion))
+                    }
                 }
             }
-            SettingsLedgerTile("Pace") {
-                // Each setting is its own card row, so the card draws a divider between them (V5).
-                PDSToggleRow(title: NotificationsPanePresentation.paceWarningsTitle,
-                             help: NotificationsPanePresentation.paceWarningsHelp,
-                             isOn: switchBinding(.paceWarnings, isOn: presentation.displayed(presentation.paceWarningsEnabled)))
-                    .accessibilityIdentifier("notifications.paceWarnings")
-                    .disabled(!presentation.switchesEnabled)
-                PDSToggleRow(title: NotificationsPanePresentation.pacePraiseTitle,
-                             help: NotificationsPanePresentation.pacePraiseHelp,
-                             isOn: switchBinding(.pacePraise, isOn: presentation.displayed(presentation.pacePraiseEnabled)))
-                    .accessibilityIdentifier("notifications.pacePraise")
-                    .disabled(!presentation.switchesEnabled)
-                PDSToggleRow(title: NotificationsPanePresentation.remindersTitle,
-                             help: NotificationsPanePresentation.remindersHelp,
-                             isOn: switchBinding(.useItUp, isOn: presentation.displayed(presentation.useItUpEnabled)))
-                    .accessibilityIdentifier("notifications.unusedReset")
-                    .disabled(!presentation.switchesEnabled)
-                if presentation.showsReminderControls {
-                    reminderDisclosure(presentation)
-                        .transition(.settingsReveal(reduceMotion: reduceMotion))
+            if presentation.showsDependentRows {
+                SettingsLedgerTile("Pace") {
+                    // Each setting is its own card row, so the card draws a divider between them (V5).
+                    PDSToggleRow(title: NotificationsPanePresentation.paceWarningsTitle,
+                                 help: NotificationsPanePresentation.paceWarningsHelp,
+                                 isOn: switchBinding(.paceWarnings, isOn: presentation.displayed(presentation.paceWarningsEnabled)))
+                        .accessibilityIdentifier("notifications.paceWarnings")
+                        .disabled(!presentation.switchesEnabled)
+                    PDSToggleRow(title: NotificationsPanePresentation.pacePraiseTitle,
+                                 help: NotificationsPanePresentation.pacePraiseHelp,
+                                 isOn: switchBinding(.pacePraise, isOn: presentation.displayed(presentation.pacePraiseEnabled)))
+                        .accessibilityIdentifier("notifications.pacePraise")
+                        .disabled(!presentation.switchesEnabled)
+                    PDSToggleRow(title: NotificationsPanePresentation.remindersTitle,
+                                 help: NotificationsPanePresentation.remindersHelp,
+                                 isOn: switchBinding(.useItUp, isOn: presentation.displayed(presentation.useItUpEnabled)))
+                        .accessibilityIdentifier("notifications.unusedReset")
+                        .disabled(!presentation.switchesEnabled)
+                    if presentation.showsReminderControls {
+                        reminderDisclosure(presentation)
+                            .transition(.settingsReveal(reduceMotion: reduceMotion))
+                    }
+                    if presentation.showsScopeControls {
+                        appliesTo
+                            .transition(.settingsReveal(reduceMotion: reduceMotion))
+                    }
+                    // V3: the caps note is the card's full-width footer.
+                    SettingsLedgerHelp(NotificationsPanePresentation.capsHelp)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, PDS.Space.s)
+                        // VL1: the footer dims with the card's disabled rows.
+                        .disabled(!presentation.switchesEnabled)
                 }
-                if presentation.showsScopeControls {
-                    appliesTo
-                        .transition(.settingsReveal(reduceMotion: reduceMotion))
-                }
-                // V3: the caps note is the card's full-width footer.
-                SettingsLedgerHelp(NotificationsPanePresentation.capsHelp)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, PDS.Space.s)
-                    // VL1: the footer dims with the card's disabled rows.
+                .transition(.settingsReveal(reduceMotion: reduceMotion))
+                SettingsLedgerTile("Codex") {
+                    SettingsLedgerSwitch(
+                        title: "Tell me when Codex banks a new reset",
+                        help: "Codex can bank spare limit resets for later. Pacemark reads the count on each refresh and never spends one.",
+                        isOn: switchBinding(.bankedResets, isOn: presentation.displayed(presentation.bankedResetsEnabled))
+                    )
+                    .accessibilityIdentifier("notifications.bankedResets")
                     .disabled(!presentation.switchesEnabled)
-            }
-            SettingsLedgerTile("Codex") {
-                SettingsLedgerSwitch(
-                    title: "Tell me when Codex banks a new reset",
-                    help: "Codex can bank spare limit resets for later. Pacemark reads the count on each refresh and never spends one.",
-                    isOn: switchBinding(.bankedResets, isOn: presentation.displayed(presentation.bankedResetsEnabled))
-                )
-                .accessibilityIdentifier("notifications.bankedResets")
-                .disabled(!presentation.switchesEnabled)
+                }
+                .transition(.settingsReveal(reduceMotion: reduceMotion))
             }
         }
         // RM1: `.movement`, so under Reduce Motion the callout's height snaps; its fade rides
@@ -343,6 +353,7 @@ struct NotificationsSettingsPane: View {
             PacemarkMotion.resolved(PacemarkMotion.settle, .movement, reduceMotion: reduceMotion),
             value: presentation.callout
         )
+        .animation(rowAnimation, value: presentation.showsDependentRows)
         .animation(rowAnimation, value: presentation.showsScopeControls)
         .animation(rowAnimation, value: presentation.showsAccountControls)
         .animation(rowAnimation, value: presentation.showsReminderControls)

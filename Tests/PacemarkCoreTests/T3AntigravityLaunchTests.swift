@@ -28,6 +28,10 @@ struct T3AntigravityLaunchTests {
         #expect(t3.antigravity() == nil)
         #expect(resolver.resolve()?.signInHome == .system)
         #expect(!files.fileExists(atPath: probeHomes.path))
+        let signedOutLaunch = try #require(resolver.resolveSignIn(target: .t3Managed))
+        #expect(signedOutLaunch.executable == executable.path)
+        #expect(signedOutLaunch.signInHome.memoryKey == "t3:antigravity")
+        #expect(!files.fileExists(atPath: token.path))
         // An unreadable, empty fixture still qualifies by existence. It contains no token bytes.
         try Data().write(to: token)
         try files.setAttributes([.posixPermissions: 0o000], ofItemAtPath: token.path)
@@ -50,6 +54,8 @@ struct T3AntigravityLaunchTests {
         try Data(#"{"releaseId":"../fixture"}"#.utf8).write(to: tools.appendingPathComponent("active.json"))
         #expect(t3.antigravity() == nil)
         #expect(resolver.resolve()?.signInHome == .system)
+        #expect(resolver.resolveSignIn(target: .t3Managed) == nil)
+        #expect(resolver.resolveSignIn(target: .system)?.signInHome == .system)
     }
 
     @Test func probeLinkReplacementAndParentChecksFailClosed() throws {

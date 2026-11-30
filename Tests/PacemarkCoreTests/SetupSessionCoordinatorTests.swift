@@ -812,6 +812,26 @@ import Testing
         #expect(coordinator.state(for: account.key) == .failed(.provider(.codexCallbackIncomplete)))
     }
 
+    @Test(arguments: [SetupHandoffCompletion.succeeded, .failed, .unknown])
+    func managedAntigravityAndManualCodexUseTheFinalSignInFailure(_ completion: SetupHandoffCompletion) throws {
+        let harness = SetupCoordinatorHarness()
+        let coordinator = harness.makeCoordinator()
+        let antigravity = ProviderAccount.builtIn(for: .antigravity).key
+        let folder = try #require(CanonicalHomePath(trustedCanonical: "/fixture/codex"))
+        let codex = AccountKey(providerID: .codex, accountID: .borrowedHome(folder))
+        let cases: [(AccountKey, ProviderSetupOutcome, SetupSessionFailure)] = [
+            (antigravity, .antigravitySignedOutInT3, .closedBeforeSignIn),
+            (codex, .codexSignedOutInFolder,
+             .provider(completion == .succeeded ? .codexStorageMismatch : .codexCallbackIncomplete)),
+        ]
+        for (key, outcome, expected) in cases {
+            harness.existingAccounts.insert(key)
+            coordinator.handoffDidEnd(key, completion: completion)
+            coordinator.receive(.stale(for: key.providerID, reason: .providerSetup(outcome)), for: key)
+            #expect(coordinator.state(for: key) == .failed(expected))
+        }
+    }
+
     @Test func completedHandoffRestoredAfterRelaunchStillRunsFinalClassification() {
         let harness = SetupCoordinatorHarness()
         let coordinator = harness.makeCoordinator()

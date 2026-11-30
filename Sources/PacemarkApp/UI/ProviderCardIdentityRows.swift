@@ -491,7 +491,7 @@ struct AccountSectionView: View {
         // PA12: the add-account preset borrows its provider's typed never-signed-in outcome,
         // so an untyped row stops being its own third dialect of "sign in".
         let outcome = presentedSetupOutcome(for: reason, providerID: account.providerID)
-        let recoveryPresentation = outcome?.recoveryPresentation
+        let recoveryPresentation = outcome?.recoveryPresentation(for: account)
         let failureMessage = SetupSessions.failureMessage(for: account)
         VStack(alignment: .leading, spacing: PDS.Space.xs) {
             // R2M1: the four branches here are all session states, and swapping one for

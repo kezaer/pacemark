@@ -100,6 +100,7 @@ enum SetupSessions {
         case openT3Code
         case documentation(URL)
         case setup(SetupHandoffMode)
+        case antigravitySignIn(AntigravitySignInTarget)
         /// KTD5 (2026-09-19 sign-in plan): workspace approval, for Claude as well as Cursor.
         /// It was `cursorWorkspace` while Cursor was the only provider whose approval prompt
         /// needed its own handoff purpose.
@@ -138,6 +139,8 @@ enum SetupSessions {
     /// waiting surface can tell the `/login` case (R6) from a never-onboarded extra config
     /// (AE7) without re-reading the CLI version from a view.
     private static var handoffInteractiveReasons: [AccountKey: ClaudeInteractiveLaunchReason] = [:]
+    // Antigravity has one setup slot. Keep its explicit destination through Try Again.
+    private static var requestedAntigravityTargets: [AccountKey: AntigravitySignInTarget] = [:]
     private static var requestedTrustReasons: [AccountKey: ClaudeInteractiveLaunchReason] = [:]
     /// Review #1 (2026-09-19 sign-in review): the purpose of a staging that was *refused*
     /// before any handoff opened. `SetupSessionCoordinator.invalidateWork` clears
@@ -181,6 +184,7 @@ enum SetupSessions {
             activeScripts.removeValue(forKey: key)
             handoffTerminalApps.removeValue(forKey: key)
             handoffInteractiveReasons.removeValue(forKey: key)
+            requestedAntigravityTargets.removeValue(forKey: key)
             requestedTrustReasons.removeValue(forKey: key)
             refusedHandoffPurposes.removeValue(forKey: key)
             SetupSessionActivity.shared.set(nil, for: key)
@@ -313,13 +317,14 @@ enum SetupSessions {
         self.claudeExecutableLocator = claudeExecutableLocator
         self.builtInClaudeWorkspace = builtInClaudeWorkspace
         let coordinator = SetupSessionCoordinator(
-            prepare: { account, mode, purpose in
+            prepare: { account, mode, purpose, antigravityTarget in
                 await prepareHandoff(
                     for: account,
                     mode: mode,
                     purpose: purpose,
                     builtInClaudeWorkspace: builtInClaudeWorkspace,
-                    claudeExecutableLocator: claudeExecutableLocator
+                    claudeExecutableLocator: claudeExecutableLocator,
+                    antigravityTarget: antigravityTarget
                 )
             },
             open: { handoff in await openPreparedHandoff(handoff) },
@@ -414,14 +419,24 @@ enum SetupSessions {
     static func openSetup(
         for account: ProviderAccount,
         onRetry: @escaping () -> Void,
-        confirmed: Bool = false
+        confirmed: Bool = false,
+        antigravityTarget: AntigravitySignInTarget? = nil,
+        fromNotification: Bool = false,
+        presentStandaloneConfirmation: ((SetupHandoffPurpose) -> Bool)? = nil
     ) {
         guard let setup = SetupCapableAccount(account),
-              confirmed || !requestsBuiltInSignInConfirmation(for: account, purpose: .setup, onRetry: onRetry)
+              confirmed || !requestsBuiltInSignInConfirmation(
+                for: account, purpose: .setup, onRetry: onRetry, prefersStandalone: fromNotification,
+                presentStandalone: presentStandaloneConfirmation
+              )
         else { return }
+        if account.providerID == .antigravity, let antigravityTarget,
+           coordinator?.acceptsNewStart(for: account.key, purpose: .setup) == true {
+            requestedAntigravityTargets[account.key] = antigravityTarget
+        }
         noteHandoffBegan(for: account)
         if let coordinator {
-            coordinator.begin(for: account)
+            coordinator.begin(for: account, antigravityTarget: requestedAntigravityTargets[account.key])
             return
         }
         // Render harnesses do not construct the app composition root. Preserve their
@@ -457,10 +472,19 @@ enum SetupSessions {
     private static func requestsBuiltInSignInConfirmation(
         for account: ProviderAccount,
         purpose: SetupHandoffPurpose,
-        onRetry: @escaping () -> Void
+        onRetry: @escaping () -> Void,
+        prefersStandalone: Bool = false,
+        presentStandalone: ((SetupHandoffPurpose) -> Bool)? = nil
     ) -> Bool {
         guard needsBuiltInSignInConfirmation(for: account) else { return false }
-        BuiltInSignInConfirmation.shared.request(account: account, purpose: purpose, onRetry: onRetry)
+        var presenter = presentStandalone
+        if presenter == nil, !AppComposition.usesIsolatedServices() {
+            presenter = { BuiltInSignInConfirmation.runAlert(for: $0) }
+        }
+        BuiltInSignInConfirmation.shared.request(
+            account: account, purpose: purpose, onRetry: onRetry,
+            prefersStandalone: prefersStandalone, presentStandalone: presenter
+        )
         return true
     }
 
@@ -505,6 +529,8 @@ enum SetupSessions {
     static func performRecovery(
         _ action: SetupRecoveryAction,
         for account: ProviderAccount,
+        fromNotification: Bool = false,
+        presentStandaloneConfirmation: ((SetupHandoffPurpose) -> Bool)? = nil,
         onRetry: @escaping () -> Void
     ) {
         // KTD7 (OpenCode plan): the plans page may sell the user a Go plan, so the next
@@ -512,13 +538,9 @@ enum SetupSessions {
         if action == .seeOpenCodeGoPlans {
             store?.armRecheckOnNextPopoverOpen(account.key)
         }
-        let selectedAction = if action == .connectCodex, account.borrowedHome?.source.isT3 == true {
-            SetupRecoveryAction.openT3Code
-        } else {
-            action
-        }
-        switch recoveryRoute(for: selectedAction) {
+        switch recoveryRoute(for: action, account: account) {
         case .openT3Code:
+            store?.armRecheckOnNextPopoverOpen(account.key)
             guard !AppComposition.usesIsolatedServices(),
                   let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.t3tools.t3code")
             else { return }
@@ -526,7 +548,10 @@ enum SetupSessions {
         case .documentation(let url), .privacyGuidance(let url):
             if store?.isReplayingDemoCapture != true { NSWorkspace.shared.open(url) }
         case .setup(.standard):
-            openSetup(for: account, onRetry: onRetry)
+            openSetup(for: account, onRetry: onRetry, fromNotification: fromNotification,
+                      presentStandaloneConfirmation: presentStandaloneConfirmation)
+        case .antigravitySignIn(let target):
+            openSetup(for: account, onRetry: onRetry, antigravityTarget: target)
         case .workspaceTrust:
             noteHandoffBegan(for: account)
             // Only a start the coordinator will accept gets a new reason; a refused second
@@ -569,15 +594,23 @@ enum SetupSessions {
 
     /// App-boundary routing for the complete typed recovery table. Keeping this pure makes the
     /// UI contract testable without opening Terminal, System Settings, or a browser.
+    static func recoveryRoute(for action: SetupRecoveryAction, account: ProviderAccount) -> RecoveryRoute {
+        if action == .connectCodex, account.borrowedHome?.source.isT3 == true { return .openT3Code }
+        return recoveryRoute(for: action)
+    }
+
     static func recoveryRoute(for action: SetupRecoveryAction) -> RecoveryRoute {
         switch action {
         case .installClaudeCLI:
             // R8: Anthropic's current official installation guide.
             .documentation(URL(string: "https://code.claude.com/docs/en/installation")!)
         case .openClaudeSetup, .connectCodex, .reconnectCodex, .resolveCodexStorage,
-             .connectGrok, .reconnectGrok, .connectCursor, .connectCopilot, .connectOpenCode,
-             .connectAntigravity:
+             .connectGrok, .reconnectGrok, .connectCursor, .connectCopilot, .connectOpenCode:
             .setup(.standard)
+        case .connectAntigravity:
+            .antigravitySignIn(.system)
+        case .connectAntigravityInT3:
+            .antigravitySignIn(.t3Managed)
         case .openT3Code:
             .openT3Code
         case .installCodexCLI:
@@ -789,6 +822,8 @@ enum SetupSessions {
         interactiveReason: ClaudeInteractiveLaunchReason? = nil
     ) -> String {
         switch failure {
+        case .antigravityManagedHomeUnavailable:
+            return "Managed Antigravity source unavailable. Sign in to Antigravity in T3 Code."
         case .executableMissing:
             return "\(cliProductName(for: account)) CLI wasn’t found. Install or update it, then try again."
         case .updateRequired:
@@ -921,6 +956,7 @@ enum SetupSessions {
             guard let token = claim.coordinatorToken,
                   coordinator.settleConnected(account.key, token: token) else { return }
             SetupSessionActivity.shared.endWaiting(for: account.key)
+            requestedAntigravityTargets.removeValue(forKey: account.key)
             refusedHandoffPurposes.removeValue(forKey: account.key)
             return
         }
@@ -933,7 +969,8 @@ enum SetupSessions {
     static func settle(for account: ProviderAccount) {
         SetupSessionActivity.shared.endWaiting(for: account.key)
         SetupSessionActivity.shared.releaseConnectedPayoff(for: account.key)
-        // Review #1: a connected account has nothing left to resume.
+        // A connected account has nothing left to resume.
+        requestedAntigravityTargets.removeValue(forKey: account.key)
         refusedHandoffPurposes.removeValue(forKey: account.key)
         if let coordinator {
             if let token = coordinator.connectedPayoffToken(for: account.key) {
@@ -962,6 +999,7 @@ enum SetupSessions {
         completionTasks.removeValue(forKey: account.key)?.cancel()
         handoffTerminalApps.removeValue(forKey: account.key)
         handoffInteractiveReasons.removeValue(forKey: account.key)
+        requestedAntigravityTargets.removeValue(forKey: account.key)
         requestedTrustReasons.removeValue(forKey: account.key)
         // Review #1: the user abandoned this attempt, so its refusal describes nothing.
         refusedHandoffPurposes.removeValue(forKey: account.key)
@@ -1019,11 +1057,12 @@ enum SetupSessions {
             arguments: ProcessInfo.processInfo.arguments
         ),
         openCodeVersionReader: @escaping OpenCodeVersionReading = readOpenCodeVersion,
-        antigravityLaunchResolver: AntigravityLaunchResolver = AntigravityLaunchResolver(t3: T3Installation())
+        antigravityTarget: AntigravitySignInTarget? = nil,
+        antigravityLaunchResolver: AntigravityLaunchResolver = AntigravityLaunchResolver(t3: T3Installation()),
+        borrowedCodexExecutableResolver: @escaping @Sendable (BorrowedHome) -> String? = CodexAppServerProvider.defaultExecutable
     ) async -> SetupPreparationResult {
         guard let setup = SetupCapableAccount(account) else { return .failure(.stagingFailed) }
         let antigravityPreference = store?.antigravitySourcePreference ?? .autoPreferT3
-        let antigravityOutcome = store?.snapshot(for: account.key).freshness.signInOutcome
         let accountCompletionMarker = completionMarker(
             for: setup,
             builtInClaudeWorkspace: builtInClaudeWorkspace
@@ -1115,7 +1154,7 @@ enum SetupSessions {
                         guard BorrowedHomePaths.existingDirectory(borrowed.path.url) == borrowed.path else {
                             return .failure(.provider(.codexHomeMissing))
                         }
-                        executable = CodexAppServerProvider.defaultExecutable(borrowed)
+                        executable = borrowedCodexExecutableResolver(borrowed)
                         home = borrowed.path.rawPath
                     } else {
                         executable = CodexCLI.resolveExecutable()
@@ -1132,7 +1171,8 @@ enum SetupSessions {
                     manualCommand = CodexCLI.accountLoginCommand(
                         codexHome: home,
                         mode: mode,
-                        usesConfiguredCredentialStore: configuration.borrowedCodexHome != nil
+                        usesConfiguredCredentialStore: configuration.borrowedCodexHome != nil,
+                        executablePath: executable
                     )
                 case .grok:
                     let executable = GrokCLI.resolveExecutable()
@@ -1226,13 +1266,14 @@ enum SetupSessions {
                         purpose: purpose
                     )
                 case .antigravity:
-                    // Match the source that reported sign-out. Never fall back to the system
-                    // login if the managed source disappeared between the read and the click.
-                    let preference = antigravityOutcome == .antigravitySignedOut
-                        ? .systemCLI : antigravityPreference
-                    guard let launch = antigravityLaunchResolver.resolve(preference: preference),
-                          antigravityOutcome != .antigravitySignedOutInT3 || launch.signInHome != .system
-                    else { return .failure(.executableMissing) }
+                    let launch = if let antigravityTarget {
+                        antigravityLaunchResolver.resolveSignIn(target: antigravityTarget)
+                    } else {
+                        antigravityLaunchResolver.resolve(preference: antigravityPreference)
+                    }
+                    guard let launch else {
+                        return .failure(antigravityTarget == .t3Managed ? .antigravityManagedHomeUnavailable : .executableMissing)
+                    }
                     script = AntigravityCLI.loginScript(
                         executablePath: launch.executable,
                         home: launch.signInHome,

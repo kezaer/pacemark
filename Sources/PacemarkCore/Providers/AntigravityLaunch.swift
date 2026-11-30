@@ -1,6 +1,11 @@
 import Darwin
 import Foundation
 
+public enum AntigravitySignInTarget: Sendable, Equatable {
+    case system
+    case t3Managed
+}
+
 public enum AntigravitySignInHome: Sendable, Equatable {
     case system
     case t3Managed(instanceID: String, probeHome: URL)
@@ -93,17 +98,29 @@ public struct AntigravityLaunchResolver: Sendable {
     }
 
     public func resolve(preference: AntigravitySourcePreference = .autoPreferT3) -> AntigravityLaunchPlan? {
-        if preference == .autoPreferT3, let install = t3.antigravity() {
-            let probeHome = probeHomesRoot.appendingPathComponent(
-                T3Installation.instanceHash(install.instanceID), isDirectory: true
-            )
-            if ProbeHomeLinker().ensureSignInLink(probeHome: probeHome, target: install.dataDirectory) {
-                return .init(
-                    executable: install.executable.path,
-                    signInHome: .t3Managed(instanceID: install.instanceID, probeHome: probeHome)
-                )
-            }
+        if preference == .autoPreferT3, let install = t3.antigravity(), let launch = managedLaunch(install) {
+            return launch
         }
-        return resolveSystemExecutable().map { .init(executable: $0, signInHome: .system) }
+        return resolveSignIn(target: .system)
+    }
+
+    public func resolveSignIn(target: AntigravitySignInTarget) -> AntigravityLaunchPlan? {
+        switch target {
+        case .system:
+            return resolveSystemExecutable().map { .init(executable: $0, signInHome: .system) }
+        case .t3Managed:
+            return t3.antigravityForSignIn().flatMap(managedLaunch)
+        }
+    }
+
+    private func managedLaunch(_ install: T3AntigravityInstall) -> AntigravityLaunchPlan? {
+        let probeHome = probeHomesRoot.appendingPathComponent(
+            T3Installation.instanceHash(install.instanceID), isDirectory: true
+        )
+        guard ProbeHomeLinker().ensureSignInLink(probeHome: probeHome, target: install.dataDirectory) else { return nil }
+        return .init(
+            executable: install.executable.path,
+            signInHome: .t3Managed(instanceID: install.instanceID, probeHome: probeHome)
+        )
     }
 }

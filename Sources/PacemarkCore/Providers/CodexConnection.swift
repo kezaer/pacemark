@@ -26,11 +26,13 @@ public enum CodexCLI {
     public static func accountLoginCommand(
         codexHome: String?,
         mode: SetupHandoffMode = .standard,
-        usesConfiguredCredentialStore: Bool = false
+        usesConfiguredCredentialStore: Bool = false,
+        executablePath: String? = nil
     ) -> String {
         let home = codexHome.map { "CODEX_HOME=\(shellQuoted($0)) " } ?? "env -u CODEX_HOME "
         let args = loginArguments(for: mode, usesConfiguredCredentialStore: usesConfiguredCredentialStore)
-        return "\(home)codex \(args.joined(separator: " "))"
+        let executable = executablePath.map(shellQuoted) ?? executableName
+        return "\(home)\(executable) \(args.joined(separator: " "))"
     }
 
     /// Static, redaction-safe Terminal content. The only runtime values are an absolute

@@ -6,6 +6,7 @@ import PacemarkCore
 /// Antigravity registration: one single-account provider on its own CLI lane, one shared read
 /// path, the launches that never start `agy`, and the Terminal sign-in handoff's script.
 @MainActor
+@Suite(.sharedAppState)
 struct AntigravityCompositionTests {
     private let realLaunch: [String: String] = [:]
 
@@ -69,10 +70,11 @@ struct AntigravityCompositionTests {
     }
 
     @Test func signInAndInstallRouteThroughTheSharedHandoff() {
-        #expect(SetupSessions.recoveryRoute(for: .connectAntigravity) == .setup(.standard))
+        #expect(SetupSessions.recoveryRoute(for: .connectAntigravity) == .antigravitySignIn(.system))
         #expect(SetupSessions.recoveryRoute(for: .installAntigravityCLI)
             == .documentation(AntigravityCLI.installationURL))
         #expect(neverSignedInOutcome(for: .antigravity) == .antigravitySignedOut)
+        #expect(SetupSessions.recoveryRoute(for: .connectAntigravityInT3) == .antigravitySignIn(.t3Managed))
     }
 
     @Test func managedSignInUsesTheSameHomeAndStorageModeAsTheProbe() {
@@ -84,9 +86,96 @@ struct AntigravityCompositionTests {
         #expect(AntigravityCLI.loginScript(executablePath: "/fixture/bin/agy", home: home).contains("exec " + args))
         for outcome in [ProviderSetupOutcome.antigravitySignedOut, .antigravitySignedOutInT3] {
             #expect(outcome.recoveryPresentation.status == "Sign in with the official Antigravity CLI")
-            #expect(outcome.recoveryPresentation.primaryAction == .connectAntigravity)
+            let expected: SetupRecoveryAction = outcome == .antigravitySignedOutInT3
+                ? .connectAntigravityInT3 : .connectAntigravity
+            #expect(outcome.recoveryPresentation.primaryAction == expected)
             #expect(outcome.recoveryPresentation.automaticPolicy == .boundedChecksAfterHandoff)
         }
+    }
+
+    @Test func aManagedRecoveryAndItsRetryPassTheSameTargetToPreparation() async {
+        let account = ProviderAccount.builtIn(for: .antigravity)
+        var targets: [AntigravitySignInTarget?] = []
+        let coordinator = SetupSessionCoordinator(
+            prepare: { _, _, _, target in
+                targets.append(target)
+                return .failure(.antigravityManagedHomeUnavailable)
+            },
+            open: { _ in .failure(.terminalRejected) }, accountExists: { $0 == account.key },
+            requestRefresh: { _ in }
+        )
+        defer {
+            coordinator.forceCancel(account.key)
+            SetupSessions.withCoordinator(coordinator) { SetupSessions.settle(for: account) }
+        }
+        SetupSessions.withCoordinator(coordinator) {
+            SetupSessions.performRecovery(.connectAntigravityInT3, for: account, onRetry: {})
+        }
+        for _ in 0..<50 where coordinator.state(for: account.key) == .preparing { await Task.yield() }
+        #expect(coordinator.state(for: account.key) == .failed(.antigravityManagedHomeUnavailable))
+        SetupSessions.withCoordinator(coordinator) {
+            SetupSessions.tryAgain(for: account, route: .startNewHandoff(.setup), onRetry: {})
+        }
+        for _ in 0..<50 where coordinator.state(for: account.key) == .preparing { await Task.yield() }
+        #expect(targets == [.t3Managed, .t3Managed])
+    }
+
+    @Test func stagingUsesTheRequestedAntigravityHomeWithNoLiveSnapshotOrSignInFile() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent("pacemark-sign-in-\(UUID())", isDirectory: true)
+        defer { try? files.removeItem(at: root) }
+        let tools = root.appendingPathComponent(".t3/tools/antigravity-acp/darwin-arm64")
+        let managed = tools.appendingPathComponent("versions/fixture/antigravity")
+        let users = root.appendingPathComponent(".t3/userdata")
+        let instance = "ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32"
+        let dataHome = users.appendingPathComponent("providers/antigravity/\(instance)/antigravity-acp")
+        for folder in [managed.deletingLastPathComponent(), dataHome] {
+            try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        try Data(#"{"providerInstances":{"antigravity":{"driver":"antigravity","enabled":true}}}"#.utf8)
+            .write(to: users.appendingPathComponent("settings.json"))
+        try Data(#"{"releaseId":"fixture"}"#.utf8).write(to: tools.appendingPathComponent("active.json"))
+        try Data().write(to: managed)
+        try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: managed.path)
+
+        let workspace = root.appendingPathComponent("ClaudeProbe")
+        let probeHomes = root.appendingPathComponent("Sign In Homes")
+        let resolver = AntigravityLaunchResolver(
+            t3: T3Installation(userHome: root, architecture: .arm64), probeHomesRoot: probeHomes,
+            resolveSystemExecutable: { "/fixture/system-agy" }
+        )
+        let account = ProviderAccount.builtIn(for: .antigravity)
+        for target in [AntigravitySignInTarget.t3Managed, .system] {
+            let result = await SetupSessions.prepareHandoff(
+                for: account, mode: .standard, builtInClaudeWorkspace: workspace,
+                antigravityTarget: target, antigravityLaunchResolver: resolver
+            )
+            guard case .success(let handoff) = result else {
+                Issue.record("Could not stage the requested Antigravity source")
+                continue
+            }
+            let prepared = SetupSessions.stagedHandoff(for: account.key)
+            if let prepared {
+                let script = try String(contentsOf: prepared.scriptURL, encoding: .utf8)
+                #expect(script.contains(prepared.manualCommand))
+                #expect(prepared.manualCommand.contains("HOME='\(probeHomes.appendingPathComponent(instance).path)'")
+                    == (target == .t3Managed))
+                #expect(prepared.manualCommand.contains(managed.path) == (target == .t3Managed))
+                #expect(prepared.manualCommand.contains("/fixture/system-agy") == (target == .system))
+            } else {
+                Issue.record("No staged Antigravity script")
+            }
+            await SetupSessions.discardPreparedHandoff(handoff)
+        }
+
+        try files.removeItem(at: dataHome)
+        let missing = await SetupSessions.prepareHandoff(
+            for: account, mode: .standard, builtInClaudeWorkspace: workspace,
+            antigravityTarget: .t3Managed, antigravityLaunchResolver: resolver
+        )
+        #expect(missing == .failure(.antigravityManagedHomeUnavailable))
+        #expect(SetupSessions.stagedHandoff(for: account.key) == nil)
+        #expect(SetupSessions.failureMessage(for: .antigravityManagedHomeUnavailable, account: account).contains("T3 Code"))
     }
 
     @Test func theSignInScriptRunsOnlyTheCLIsOwnLogin() {

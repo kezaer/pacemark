@@ -52,7 +52,8 @@ struct LedgerAccountRow: View {
                                    showsStatus: true, count: entry.isRemembered ? bankedCount : nil)
                     HStack(spacing: PDS.Space.xs) {
                         status(message, waitingStart: recovery.waitingStart,
-                               wraps: snapshot.freshness.signInOutcome != nil)
+                               wraps: snapshot.freshness.needsSignIn
+                                   || SetupSessions.state(for: account) == .failed(.antigravityManagedHomeUnavailable))
                         recoveryActions(recovery)
                     }
                     .frame(maxWidth: .infinity, alignment: .trailing)
@@ -376,7 +377,8 @@ struct LedgerAccountRow: View {
             reason.isPermanent || reason.providerSetupOutcome == .opencodeFormatChanged
                 || (reason.providerSetupOutcome != nil && snapshot.windows.isEmpty) { reason } else { nil }
         let outcome = reason.flatMap { presentedSetupOutcome(for: $0, providerID: account.providerID) }
-        guard let fullMessage = failure ?? plan?.status ?? outcome?.message ?? reason?.message else { return Recovery() }
+        let outcomeRecovery = outcome?.recoveryPresentation(for: account)
+        guard let fullMessage = failure ?? plan?.status ?? outcomeRecovery?.status ?? reason?.message else { return Recovery() }
         let message: String = if failure == nil, plan?.primaryAction == .seeOpenCodeGoPlans {
             "No Go plan"
         } else if failure == nil, let outcome {
@@ -391,7 +393,7 @@ struct LedgerAccountRow: View {
         let capabilityOwnsRecovery = capabilityMessage != nil && failure == nil && plan == nil
             && snapshot.freshness.signInOutcome == nil
         let chips = capabilityOwnsRecovery ? [] : setupRowChips(
-            state: state, presentation: plan ?? outcome?.recoveryPresentation, hasFailureMessage: failure != nil
+            state: state, presentation: plan ?? outcomeRecovery, hasFailureMessage: failure != nil
         )
         return Recovery(message: message, chips: chips, canStop: setupSessionOffersStopWaiting(for: account))
     }

@@ -52,7 +52,7 @@ extension AccountsSettingsTile {
         // wording — and read from Core's `ProviderSetupOutcome`, never duplicated here.
         let setupSentence: String? = {
             guard case .stale(let reason) = snapshot.freshness else { return nil }
-            return presentedSetupOutcome(for: reason, providerID: account.providerID)?.message
+            return presentedSetupOutcome(for: reason, providerID: account.providerID)?.recoveryPresentation(for: account).status
         }()
         let source = accountSource(for: row)
         let plan = PlanLabelPresentation.displayName(snapshot.exportedPlanLabel, provider: account.providerID)

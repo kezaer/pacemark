@@ -71,6 +71,15 @@ public struct T3Installation: Sendable {
     }
 
     public func antigravity() -> T3AntigravityInstall? {
+        antigravity(requiresSignInFile: true)
+    }
+
+    /// An explicit login may need to recreate the CLI's own sign-in file.
+    func antigravityForSignIn() -> T3AntigravityInstall? {
+        antigravity(requiresSignInFile: false)
+    }
+
+    private func antigravity(requiresSignInFile: Bool) -> T3AntigravityInstall? {
         let tools = root.appendingPathComponent("tools/antigravity-acp/darwin-\(architecture.rawValue)")
         guard let settings = try? Data(contentsOf: settingsFile),
               let instances = T3SettingsParser.parse(settings),
@@ -92,10 +101,13 @@ public struct T3Installation: Sendable {
                 "userdata/providers/antigravity/\(Self.instanceHash(instance.id))/antigravity-acp",
                 isDirectory: true
             )
-            let token = directory.appendingPathComponent("antigravity-oauth-token")
-            guard files.fileExists(atPath: directory.path, isDirectory: &isDirectory), isDirectory.boolValue,
-                  files.fileExists(atPath: token.path, isDirectory: &isDirectory), !isDirectory.boolValue
+            guard files.fileExists(atPath: directory.path, isDirectory: &isDirectory), isDirectory.boolValue
             else { continue }
+            if requiresSignInFile {
+                let token = directory.appendingPathComponent("antigravity-oauth-token")
+                guard files.fileExists(atPath: token.path, isDirectory: &isDirectory), !isDirectory.boolValue
+                else { continue }
+            }
             return T3AntigravityInstall(instanceID: instance.id, executable: executable, dataDirectory: directory)
         }
         return nil

@@ -312,6 +312,7 @@ extension UsageStore {
               let account = accounts(for: key.providerID).first(where: { $0.key == key }),
               !account.isBuiltIn
         else { return .notAllowed }
+        if let blocked = await setupHandoffBlock(for: account) { return blocked }
         if account.borrowedHome != nil {
             // A2 (KTD11): as on the owned path, a row being removed holds no merge, so a
             // built-in merged into it takes its state before the row's history is purged.
@@ -323,7 +324,6 @@ extension UsageStore {
             return .removed
         }
         guard let home = PacemarkOwnedHome(account) else { return .notAllowed }
-        if let blocked = await setupHandoffBlock(for: account) { return blocked }
         removingAccounts.insert(key)
         accountRemovalStates[key] = .removing
         // U10 (KTD11): a row being removed holds no merge, so a built-in merged into it

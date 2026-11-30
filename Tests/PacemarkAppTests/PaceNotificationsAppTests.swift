@@ -115,8 +115,9 @@ struct PaceNotificationsAppTests {
 
     @Test func signOutActionRoutesToTheRightAccountAndSetupHandoff() async throws {
         let client = ScriptedNotificationClient(status: .authorized)
-        let coordinator = NotificationCoordinator(poster: client)
-        let preferences = Preferences(defaults: DemoMemoryDefaults())
+        let defaults = DemoMemoryDefaults()
+        let coordinator = NotificationCoordinator(poster: client, defaults: defaults)
+        let preferences = Preferences(defaults: defaults)
         preferences.setSurfaceEnabled(true, for: .antigravitySubscription)
         let account = ProviderAccount.builtIn(for: .antigravity)
         let provider = SignOutActionProvider()
@@ -124,7 +125,7 @@ struct PaceNotificationsAppTests {
                                notificationCoordinator: coordinator)
         let key = account.key
         await store.refreshAll()
-        await provider.signOut()
+        await provider.fail(with: .antigravitySignedOutInT3)
         await store.refreshAll()
         await coordinator.waitForPendingPosts()
         let banner = try #require(client.posted.first { $0.categoryIdentifier == SignOutBanner.category })
@@ -132,19 +133,72 @@ struct PaceNotificationsAppTests {
         let category = try #require(NotificationPresentationDelegate.categories.first { $0.identifier == SignOutBanner.category })
         #expect(category.actions.map(\.title) == ["Sign In"])
         var started: [AccountKey] = []
-        let router = PaceBannerActionRouter(store: store, openSettings: { _, _ in }, chooseLimits: { _ in nil },
+        let relaunched = UsageStore(
+            providers: [provider], preferences: preferences, accounts: [account],
+            notificationCoordinator: NotificationCoordinator(poster: client, defaults: defaults)
+        )
+        #expect(relaunched.snapshot(for: key).freshness == .pending)
+        let router = PaceBannerActionRouter(store: relaunched, openSettings: { _, _ in }, chooseLimits: { _ in nil },
                                            recoverSignIn: { action, account, _ in
-            #expect(action == .connectAntigravity)
-            #expect(SetupSessions.recoveryRoute(for: action) == .setup(.standard))
+            #expect(action == .connectAntigravityInT3)
+            #expect(SetupSessions.recoveryRoute(for: action) == .antigravitySignIn(.t3Managed))
             started.append(account.key)
         })
         let action = PaceBannerActionRequest(actionIdentifier: SignOutBanner.action, userInfo: request.content.userInfo,
                                              requestIdentifier: request.identifier)
         #expect(router.handle(action) == .startedSignIn(key))
         #expect(started == [key])
-        store.setSignOutNotificationsEnabled(false)
+        await provider.fail(with: .antigravityTransientCapture)
+        await relaunched.refreshAll()
+        #expect(router.handle(action) == .startedSignIn(key))
+        await provider.fail(with: .antigravitySignedOut)
+        await relaunched.refreshAll()
+        #expect(router.handle(action) == .startedSignIn(key))
+        relaunched.setSignOutNotificationsEnabled(false)
         #expect(router.handle(action) == .ignored)
-        #expect(started == [key])
+        #expect(started == [key, key, key])
+    }
+
+    @Test(arguments: [false, true])
+    func builtInOpenCodeBannerPresentsAStandaloneConfirmation(accepts: Bool) async throws {
+        let client = ScriptedNotificationClient(status: .authorized)
+        let notifications = NotificationCoordinator(poster: client)
+        let preferences = Preferences(defaults: DemoMemoryDefaults())
+        preferences.setSurfaceEnabled(true, for: .opencodeSubscription)
+        let provider = SignOutActionProvider(id: .opencode)
+        let account = ProviderAccount.builtIn(for: .opencode)
+        let store = UsageStore(providers: [provider], preferences: preferences, accounts: [account],
+                               notificationCoordinator: notifications)
+        await store.refreshAll()
+        await provider.fail(with: .opencodeSignedOut)
+        await store.refreshAll()
+        await notifications.waitForPendingPosts()
+        let banner = try #require(client.posted.first { $0.categoryIdentifier == SignOutBanner.category })
+        let center = BuiltInSignInConfirmation.shared
+        center.reset()
+        defer { center.reset() }
+        var prompts: [SetupHandoffPurpose] = []
+        let setup = SetupSessionCoordinator(
+            prepare: { _, _, _ in .failure(.stagingFailed) },
+            open: { _ in .failure(.terminalRejected) },
+            accountExists: { $0 == account.key }, requestRefresh: { _ in }
+        )
+        let router = PaceBannerActionRouter(
+            store: store, openSettings: { _, _ in }, chooseLimits: { _ in nil },
+            presentStandaloneSignInConfirmation: {
+                prompts.append($0)
+                return accepts
+            }
+        )
+        let action = PaceBannerActionRequest(actionIdentifier: SignOutBanner.action, payload: nil,
+                                             requestIdentifier: banner.identifier)
+        SetupSessions.withCoordinator(setup) {
+            #expect(router.handle(action) == .startedSignIn(account.key))
+            #expect(prompts == [.setup])
+            #expect(center.pending == nil)
+            #expect(setup.state(for: account.key) == (accepts ? .preparing : .idle))
+            setup.forceCancel(account.key)
+        }
     }
 
     @Test func settingsActionsOpenTheirPanes() {
@@ -202,12 +256,17 @@ struct PaceNotificationsAppTests {
         #expect(!store.useItUpRemindersEnabled, "reminders stay for the user to turn back on (KTD11)")
     }
 
-    @Test func noRowWhenThePaceSwitchesAreOffOrPermissionIsDecided() async {
+    @Test func popoverPermissionIncludesSignOutsAndObeysTheMasterSwitch() async {
         let store = store()
         let model = PacePermissionModel(client: ScriptedNotificationClient(status: .notDetermined))
         await model.refresh(store: store)
         store.setPaceWarningsEnabled(false)
         store.setPacePraiseEnabled(false)
+        #expect(model.showsPopoverRow(store: store), "Sign-outs alone need permission")
+        store.setNotificationsEnabled(false)
+        #expect(!model.showsPopoverRow(store: store))
+        store.setNotificationsEnabled(true)
+        store.setSignOutNotificationsEnabled(false)
         #expect(!model.showsPopoverRow(store: store))
         let decided = PacePermissionModel(client: ScriptedNotificationClient(status: .authorized))
         await decided.refresh(store: self.store())
@@ -390,12 +449,18 @@ private final class SweepCountingPoster: NotificationPosting, @unchecked Sendabl
 
 
 private actor SignOutActionProvider: UsageProvider {
-    let id: ProviderID = .antigravity
-    let displayName = "Antigravity"
-    private var snapshot = DemoFixture.antigravitySnapshot
+    let id: ProviderID
+    let displayName: String
+    private var snapshot: UsageSnapshot
 
-    func signOut() {
-        snapshot = .stale(for: id, reason: .providerSetup(.antigravitySignedOutInT3))
+    init(id: ProviderID = .antigravity) {
+        self.id = id
+        self.displayName = id.displayName
+        self.snapshot = DemoFixture.loadingSnapshot(for: id, at: DemoFixture.now)
+    }
+
+    func fail(with outcome: ProviderSetupOutcome) {
+        snapshot = .stale(for: id, reason: .providerSetup(outcome))
     }
 
     func fetchSnapshot() async -> UsageSnapshot { snapshot }

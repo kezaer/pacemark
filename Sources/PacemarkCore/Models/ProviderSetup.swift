@@ -333,6 +333,15 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
     /// **Sign In** the first time and **Sign In Again** on a re-auth, on every provider and
     /// every surface. "Connect Codex", "Connect Grok", "Connect Cursor", "Reconnect …" and
     /// "Open Claude Setup" were five names for those two acts.
+    public func recoveryPresentation(for account: ProviderAccount) -> ProviderRecoveryPresentation {
+        if self == .codexAPIKeyHome, account.borrowedHome?.source.isT3 == true {
+            return .init(status: "Sign in with a ChatGPT subscription in T3 Code",
+                         primaryLabel: "Open T3 Code", primaryAction: .openT3Code,
+                         secondaryLabel: "Check Now", secondaryAction: .checkNow)
+        }
+        return recoveryPresentation
+    }
+
     public var recoveryPresentation: ProviderRecoveryPresentation {
         switch self {
         case .claudeCLIMissing:
@@ -478,7 +487,8 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
             .init(status: message, primaryLabel: "Contact Support", primaryAction: .contactSupport,
                   secondaryLabel: "Check Now", secondaryAction: .checkNow)
         case .antigravitySignedOut, .antigravitySignedOutInT3:
-            .init(status: message, primaryLabel: ProviderSignInCopy.button, primaryAction: .connectAntigravity,
+            .init(status: message, primaryLabel: ProviderSignInCopy.button,
+                  primaryAction: self == .antigravitySignedOutInT3 ? .connectAntigravityInT3 : .connectAntigravity,
                   secondaryLabel: "Check Now", secondaryAction: .checkNow,
                   automaticPolicy: .boundedChecksAfterHandoff)
         case .antigravityTransientCapture:
@@ -514,6 +524,7 @@ public enum SetupRecoveryAction: Sendable, Equatable, Hashable {
     case installAntigravityCLI
     /// Runs the CLI's own interactive Google sign-in in Terminal.
     case connectAntigravity
+    case connectAntigravityInT3
     /// Opens the same pre-filled feedback email as Settings › About › Send Feedback
     /// (KTD21), so Pacemark still sends nothing itself.
     case contactSupport

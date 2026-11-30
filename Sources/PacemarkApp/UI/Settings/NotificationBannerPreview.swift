@@ -71,7 +71,7 @@ struct NotificationBannerPreview: View {
                 }
                 .fixedSize()
             }
-            if let content = content(fixture: fixture) {
+            if let content = content(for: moment, fixture: fixture) {
                 NotificationBannerView(content: content)
                 SettingsLedgerHelp(moment.deliveryNote)
                     .padding(.bottom, PDS.Space.xs)
@@ -85,7 +85,7 @@ struct NotificationBannerPreview: View {
         }
     }
 
-    private func content(fixture: SettingsPreviewFixtures) -> NotificationContent? {
+    func content(for moment: NotificationPreviewMoment, fixture: SettingsPreviewFixtures = .init()) -> NotificationContent? {
         if moment == .signedOut {
             return SignOutBanner.content(
                 for: AccountKey(providerID: .antigravity, accountID: .primary),

@@ -120,6 +120,62 @@ struct MenuBarOverflowTests {
     }
 
     @Test(arguments: [false, true])
+    func signInArtworkSurvivesBaseSizeCompactAndAnEmptySelection(dark: Bool) async throws {
+        let prefs = Preferences(defaults: DemoMemoryDefaults())
+        prefs.setSurfaceEnabled(true, for: .antigravitySubscription)
+        let account = ProviderAccount.builtIn(for: .antigravity)
+        let fixture = DemoFixture.multiFixture(for: .remembered)
+        let provider = DemoUsageProvider(
+            id: .antigravity, displayName: "Antigravity",
+            snapshot: .stale(for: .antigravity, reason: .providerSetup(.antigravitySignedOutInT3))
+        )
+        let store = UsageStore(
+            providers: fixture.providers + [provider], preferences: prefs, accounts: fixture.accounts + [account],
+            defaultLoginRecords: fixture.makeDefaultLoginRecordStore()
+        )
+        await store.refreshAll()
+        let hasRememberedRows = store.displayAccounts(for: .claude).contains { $0.isRemembered }
+        #expect(hasRememberedRows)
+        let tuning = MenuBarMeterTuning(showNumber: true, iconSize: .base)
+        let renderer = MenuBarGaugeRenderer(palette: .init(isDarkMenuBar: dark), tuning: tuning, heightLimit: 24)
+        func art(_ presentation: MenuBarOverflowPolicy.Presentation) -> MenuBarStatusArtwork {
+            MenuBarStatusArtwork(store: store, renderer: renderer, presentation: presentation)
+        }
+        let full = art(.full)
+        #expect(full.meters.count > 1)
+        #expect(full.needsSignIn)
+        #expect(full.accessibilityLabel.hasSuffix("Account sign-in required"))
+        for compact in [art(.compact), art(.compactHidden)] {
+            #expect(compact.meters.count == 1)
+            #expect(compact.needsSignIn)
+            #expect(compact.fullWidth == full.fullWidth)
+            #expect(compact.image.size.height == full.image.size.height)
+            #expect(compact.image.size.width < full.image.size.width)
+            let compactWithoutWarning = renderer.compact.image(
+                meters: compact.meters, layout: renderer.compactLayout(matching: renderer.uniformRingLayout(meters: full.meters))
+            )
+            #expect(compact.image.size.width > compactWithoutWarning.size.width)
+        }
+
+        for row in store.menuBarMeterRows where row.isShown {
+            store.setMenuBarShown(false, for: row)
+        }
+        let empty = art(.full)
+        #expect(empty.meters.isEmpty)
+        #expect(empty.needsSignIn)
+        #expect(empty.accessibilityLabel == "Pacemark. Account sign-in required")
+        let fallback = renderer.image(meters: [])
+        #expect(empty.image.size.width > fallback.size.width)
+        #expect(empty.image.size.height == fallback.size.height)
+
+        store.setSurfaceEnabled(false, for: .antigravitySubscription)
+        let disabled = art(.full)
+        #expect(!disabled.needsSignIn)
+        #expect(disabled.accessibilityLabel == "Pacemark")
+        #expect(disabled.image.size == fallback.size)
+    }
+
+    @Test(arguments: [false, true])
     func switchesToAnUnlabelledTightestMeterAndRestoresTheConfiguredStrip(dark: Bool) async throws {
         let preferences = Preferences(defaults: DemoMemoryDefaults())
         DemoFixture.applyMenuBarDemoPreferences(to: preferences)

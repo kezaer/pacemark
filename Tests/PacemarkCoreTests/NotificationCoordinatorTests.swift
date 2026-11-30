@@ -133,7 +133,7 @@ struct NotificationCoordinatorTests {
         #expect(banner.title == "Antigravity · Main signed out")
         #expect(banner.categoryIdentifier == SignOutBanner.category)
         #expect(harness.store.signOutNotificationRecovery(for: banner.identifier)?.account.key == key)
-        #expect(harness.store.signOutNotificationRecovery(for: banner.identifier)?.action == .connectAntigravity)
+        #expect(harness.store.signOutNotificationRecovery(for: banner.identifier)?.action == .connectAntigravityInT3)
 
         provider.set(live)
         await harness.store.refreshAll()
@@ -190,6 +190,10 @@ struct NotificationCoordinatorTests {
         await after.waitForPendingPosts()
         #expect(poster.posted.count == 1)
         #expect(after.signOutRecovery(for: identifier)?.0 == key)
+        after.paceCoach.reconcileDeliveredPaceBanners()
+        await after.waitForPendingPosts()
+        #expect(poster.delivered.map(\.identifier) == [identifier])
+        #expect(poster.withdrawn.isEmpty)
         after.purge(for: key)
         #expect(after.signOutRecovery(for: identifier) == nil)
     }

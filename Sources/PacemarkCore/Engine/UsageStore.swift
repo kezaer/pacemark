@@ -519,23 +519,27 @@ public final class UsageStore {
         requestFreshness(.popoverOpen)
     }
 
-    /// KTD7 (OpenCode plan): after **See Go Plans**, arm one re-check of that account for the
-    /// next popover open. Arming again before that open is still one re-check.
+    /// After See Go Plans or Open T3 Code, check the same account on the next popover open.
+    /// Arming again before that open still queues one check.
     public func armRecheckOnNextPopoverOpen(_ key: AccountKey) {
         popoverOpenRechecks.insert(key)
     }
 
     /// Spends every armed re-check, whatever happens to it: one open, one probe per account.
     /// It is a front-of-queue request like Check Now, so the duty-cycle gate does not hold it
-    /// and the account's own row shows the work. An account that has since left the no-plan
-    /// state, been removed or switched off has nothing to re-check.
+    /// and the account's own row shows the work. Skip a removed, disabled or recovered account.
     private func runPopoverOpenRechecks() {
         guard !popoverOpenRechecks.isEmpty else { return }
         let armed = popoverOpenRechecks
         popoverOpenRechecks.removeAll()
-        for key in armed.sorted(by: { $0.description < $1.description })
-        where snapshots[key]?.planStatus != nil && schedulerIsEligible(key) {
-            refreshAccountNow(key)
+        for key in armed.sorted(by: { $0.description < $1.description }) where schedulerIsEligible(key) {
+            let snapshot = snapshot(for: key)
+            let isT3Source = accounts(for: key.providerID).contains {
+                $0.key == key && $0.borrowedHome?.source.isT3 == true
+            }
+            if snapshot.planStatus != nil || (isT3Source && snapshot.freshness != .live) {
+                refreshAccountNow(key)
+            }
         }
     }
 
@@ -1054,9 +1058,7 @@ public final class UsageStore {
               let account = signOutNotificationAccount(for: key),
               snapshots[key]?.freshness != .live
         else { return nil }
-        // If a newer confirmed outcome is visible, it controls recovery for this row.
-        let latest = snapshots[key]?.freshness.signInOutcome ?? outcome
-        return (account, latest.recoveryPresentation.primaryAction)
+        return (account, outcome.recoveryPresentation(for: account).primaryAction)
     }
 
     /// KTD2: only a fresh live merge reaches here, so a launch restore, a failed poll's
