@@ -85,6 +85,27 @@ struct PopoverColumnsSizingTests {
         #expect(layout.presentations.map(\.badge) == [.connected])
     }
 
+    @Test func emailTruncationFollowsTheVisibleConnectedBadge() {
+        let title = "platform-operations@example.com"
+        let fit = LedgerBankedColumnLayout.Presentation.self
+        let minimum = fit.nameWidth(for: "plat…") + LedgerIdentityBadge.connectedTextOnly.widthWithGap
+        let yielded = fit.init(title: title, plan: nil, badge: .connected, available: minimum - 1)
+        let compact = fit.init(title: title, plan: nil, badge: .connected, available: minimum)
+        let full = fit.init(title: title, plan: nil, badge: .connected,
+                            available: fit.nameWidth(for: title) + LedgerIdentityBadge.connected.widthWithGap)
+        let stale = fit.init(title: title, plan: nil, badge: .stale, available: minimum)
+
+        #expect(yielded.badge == nil)
+        #expect(yielded.truncationMode(isEmailTitle: true, hasBankedChip: false) == .middle)
+        #expect(compact.badge == .connectedTextOnly)
+        #expect(compact.truncationMode(isEmailTitle: true, hasBankedChip: false) == .tail)
+        #expect(full.badge == .connected)
+        #expect(full.truncationMode(isEmailTitle: true, hasBankedChip: false) == .tail)
+        #expect(stale.truncationMode(isEmailTitle: true, hasBankedChip: false) == .middle)
+        #expect(yielded.truncationMode(isEmailTitle: true, hasBankedChip: true) == .tail)
+        #expect(yielded.truncationMode(isEmailTitle: false, hasBankedChip: false) == .tail)
+    }
+
     @Test func connectedYieldsToTheWholeNameOnAStatusRow() {
         let identity = LedgerBankedColumnLayout.Identity(title: "Build", plan: "Pro Lite", bankedChipWidth: nil,
                                                          showsStatus: true, badge: .connected)

@@ -1066,6 +1066,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 $0.isVisible && $0.identifier?.rawValue == "settings"
             }
             guard self.settingsNavigation.finishClosing(closing, windowIsVisible: settingsIsVisible) else { return }
+            // A close can cancel the reveal before it restores the reused window.
+            window.alphaValue = 1
+            window.animationBehavior = .utilityWindow
             if !NSApp.windows.contains(where: { $0.isVisible && $0.styleMask.contains(.titled) }) {
                 NSApp.setActivationPolicy(.accessory)
             }

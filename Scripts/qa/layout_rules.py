@@ -47,22 +47,31 @@ def check(path, report):
     def bottom(n):
         return n["y"] + n["h"]
 
-    def visible(n):
+    def visible(n, *, include_feather=True):
         if n["y"] < 0 or bottom(n) > height or n["x"] < 0 or right(n) > width:
             return False
         parent = n["parent"]
         while parent >= 0:
             ancestor = nodes[parent]
-            if ancestor["role"] == "AXScrollArea" and (
-                n["y"] < ancestor["y"] or bottom(n) > bottom(ancestor)
-            ):
-                return False
+            if ancestor["role"] == "AXScrollArea":
+                lower_edge = bottom(ancestor) if include_feather else ink_bottom.get(parent, bottom(ancestor))
+                if n["y"] < ancestor["y"] or bottom(n) > lower_edge:
+                    return False
             parent = ancestor["parent"]
         return True
 
     groups = defaultdict(list)
     for i, n in enumerate(nodes):
         groups[n["parent"]].append(i)
+    # Match PopoverScrollMetrics and PopoverScrollFeather. The bottom 14pt
+    # intentionally fade when more than 4pt of content extends below the viewport.
+    # Measure text ink where the scroll mask leaves it opaque.
+    ink_bottom = {
+        i: bottom(n) - 14
+        for i, n in enumerate(nodes)
+        if n["role"] == "AXScrollArea" and n["id"] == "popover.cards"
+        and any(bottom(nodes[j]) > bottom(n) + 4 for j in groups[i])
+    }
     rows = [n for n in nodes if n["role"] == "AXRow"]
     brand = next((n for n in nodes if n["title"].startswith("Pacemark, v")), None)
     if rows and brand:
@@ -328,10 +337,16 @@ def check(path, report):
                 gap = menu["x"] - (edge + 1 / scale) if edge is not None else 0
                 record("B11", "Painted capsule to window control (pt)", gap, gap >= 8)
 
-    for prefix, marker in (("warmUp", "Active hours"), ("notifications", "Add reminder")):
+    # The reminder editor starts collapsed. The switch reveals its disclosure,
+    # and "Add reminder" appears only after the user expands it.
+    dependent_controls = (
+        ("warmUp", lambda n: "active hours" in n["title"].lower()),
+        ("notifications", lambda n: n["id"] == "notifications.reminders"),
+    )
+    for prefix, matches_control in dependent_controls:
         for state in ("enabled", "disabled"):
             if pose.startswith(f"{prefix}-{state}-"):
-                present = any(marker.lower() in n["title"].lower() for n in nodes)
+                present = any(matches_control(n) for n in nodes)
                 record("Dependent controls", prefix + " " + state, int(present), present == (state == "enabled"))
 
     visible_nodes = [n for n in nodes if visible(n) and n["title"]]
@@ -382,7 +397,7 @@ def check(path, report):
     for n in nodes + painted:
         role = n["role"]
         if (
-            not visible(n)
+            not visible(n, include_feather=False)
             or not (n["title"] or role == "AXDateTimeArea" and n.get("value"))
             or role
             not in (

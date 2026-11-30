@@ -35,21 +35,49 @@ struct PaceCoachFixRoundOneTests {
         #expect(harness.record()?.owed.map(\.moment) == [.usingVeryFast])
     }
 
-    // MARK: A2 replay never touches the caller's preferences
+    // MARK: A2 replay and unconfigured notification ledgers stay in memory
 
-    @Test func replaysNeverTouchStandardDefaults() async {
-        let keys = ["useItUpLedger.v1", "bankedResetNotificationBaseline.v1", DefaultsPaceCoachLedgerStorage.key]
-        let standard = UserDefaults.standard
-        let saved = keys.map { standard.object(forKey: $0) }
-        defer { for (key, value) in zip(keys, saved) { standard.set(value, forKey: key) } }
-        let sentinel = Data("caller-owned".utf8)
-        for key in keys { standard.set(sentinel, forKey: key) }
-        for scenario in PaceReplayScenario.allCases { _ = await PaceReplay.run(scenario) }
-        for key in keys { #expect(standard.data(forKey: key) == sentinel, "\(key)") }
-        // The default ledgers of a bare coordinator live in memory too.
+    @Test func eachReplayOwnsItsPreferencesAndLedgers() async throws {
+        let scenario = PaceReplayScenario.fastThenRecoverWeek
+        let script = PaceReplay.script(for: scenario)
+        let runner = PaceReplay.Runner(scenario: scenario, script: script)
+        let defaults = try #require(runner.store.preferences.defaults as? DemoMemoryDefaults)
+        let account = AccountKey(providerID: .codex, accountID: AccountID("replay-isolation"))
+        let now = PaceReplay.start
+        let entry = UseItUpLedgerEntry(account: account, windowID: "weekly",
+                                        deadline: now.addingTimeInterval(604_800), firedKeys: ["test"])
+
+        let timeline = await runner.run()
+        #expect(!timeline.banners.isEmpty)
+        #expect(!runner.coordinator.paceCoach.ledger.records.isEmpty)
+        runner.coordinator.restore(useItUp: [entry], bankedBaseline: 3, for: account, now: now)
+        #expect(UseItUpLedger(defaults: defaults).entries().contains(entry))
+        #expect(BankedResetNotificationBaseline(defaults: defaults).baselineCount(for: account) == 3)
+
+        let fresh = PaceReplay.Runner(scenario: scenario, script: script)
+        #expect(fresh.store.preferences.defaults is DemoMemoryDefaults)
+        #expect(fresh.store.preferences.defaults !== defaults)
+        let parked = fresh.coordinator.parkedState(for: account)
+        #expect(parked.useItUp.isEmpty && parked.bankedBaseline == nil)
+        #expect(fresh.coordinator.paceCoach.ledger.records.isEmpty)
+        #expect(await fresh.run().text == timeline.text)
+    }
+
+    @Test func unconfiguredNotificationCoordinatorsOwnTheirLedgers() {
+        let account = AccountKey(providerID: .codex, accountID: AccountID("coordinator-isolation"))
+        let now = PaceReplay.start
+        let entry = UseItUpLedgerEntry(account: account, windowID: "weekly",
+                                        deadline: now.addingTimeInterval(604_800), firedKeys: ["test"])
         let coordinator = NotificationCoordinator(poster: InertNotificationPoster())
-        coordinator.purge(for: AccountKey(providerID: .codex, accountID: .primary))
-        for key in keys { #expect(standard.data(forKey: key) == sentinel, "\(key)") }
+        coordinator.restore(useItUp: [entry], bankedBaseline: 3, for: account, now: now)
+        coordinator.paceCoach.ledger.noteAccepted(.warning, at: now, calendar: .current)
+        #expect(coordinator.parkedState(for: account).useItUp == [entry])
+        #expect(coordinator.parkedState(for: account).bankedBaseline == 3)
+
+        let fresh = NotificationCoordinator(poster: InertNotificationPoster())
+        let parked = fresh.parkedState(for: account)
+        #expect(parked.useItUp.isEmpty && parked.bankedBaseline == nil)
+        #expect(fresh.paceCoach.ledger.acceptedToday(.warning, now: now, calendar: .current) == 0)
     }
 
     // MARK: A3 flush rechecks the current state
