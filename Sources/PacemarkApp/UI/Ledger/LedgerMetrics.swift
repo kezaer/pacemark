@@ -4,6 +4,29 @@ import PacemarkSharedUI
 import SwiftUI
 import PacemarkCore
 
+enum LedgerLayoutVariant: String, Sendable {
+    case inline = "A", repeated = "B", polished = "C", tiles = "D"
+
+    static let demo: Self? = {
+        switch DemoFixture.scenarioRequest() {
+        case .singleAccount, .multiAccount: break
+        default: return nil
+        }
+        let args = CommandLine.arguments
+        guard let index = args.firstIndex(of: "--ledger-variant"), args.indices.contains(index + 1) else { return nil }
+        return Self(rawValue: args[index + 1])
+    }()
+
+    // Each tile fits a limit, its percentage, a short bar and the compact reset clock.
+    static let tileWidth: CGFloat = 100
+    static let tileBandHeight: CGFloat = 34
+    static let tilesPerBand = 3
+
+    // B needs space for the repeated account name, limit, plan and banked-reset chip.
+    static let repeatedPaceWidth: CGFloat = 44
+    static let repeatedPercentageWidth: CGFloat = 34
+}
+
 enum LedgerMetrics {
     static let margin: CGFloat = PDS.Space.m
     static let corner: CGFloat = 16
@@ -32,6 +55,18 @@ enum LedgerMetrics {
     )
 
     static func width(for columns: Int) -> CGFloat { columns == 2 ? 750 : 384 }
+
+    static func readingWidth(for variant: LedgerLayoutVariant?) -> CGFloat {
+        paceWidth(for: variant) + percentageWidth(for: variant) + resetWidth + 2 * rowGap
+    }
+
+    static func paceWidth(for variant: LedgerLayoutVariant?) -> CGFloat {
+        variant == .repeated ? LedgerLayoutVariant.repeatedPaceWidth : paceWidth
+    }
+
+    static func percentageWidth(for variant: LedgerLayoutVariant?) -> CGFloat {
+        variant == .repeated ? LedgerLayoutVariant.repeatedPercentageWidth : percentageWidth
+    }
 }
 
 enum PopoverLedgerType {

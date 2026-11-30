@@ -53,9 +53,10 @@ struct LedgerSectionView: View {
         let accounts = zip(rows, presentations)
         let hasDetailRows = presentations.contains { !$0.detailWindows.isEmpty }
         let shownWindows = presentations.compactMap(\.inlineWindow)
+        let variant = presentations.first?.variant
         let kinds = Set(shownWindows.map(\.value.window.kind.persistentID))
         let column = kinds.count == 1 ? shownWindows.first?.column : kinds.isEmpty && provider == .copilot ? "Month" : nil
-        let paceHeading = hasDetailRows ? "PACE" : "PACE · \((column ?? "LIMIT").uppercased())"
+        let paceHeading = hasDetailRows || variant == .repeated ? "PACE" : "PACE · \((column ?? "LIMIT").uppercased())"
         let showsPrimaryLabel = hasDetailRows || kinds.count > 1
         let identities = rows.map { Self.identity(for: $0, usesEmailAsName: usesEmailAsName) }
         let banked = accounts.map { entry, presentation in
@@ -67,7 +68,8 @@ struct LedgerSectionView: View {
             return LedgerIdentityBadge.resolve(showsStale: presentation.recipe.isDimmed && presentation.message == nil,
                                                connected: pinsPayoff || connectedAccounts.contains(entry.account.key))
         }
-        let paceLeading = width - 2 * PDS.Space.m - LedgerMetrics.readingWidth
+        let paceLeading = width - 2 * PDS.Space.m - LedgerMetrics.readingWidth(for: variant)
+        let showsReadAge = variant != nil && rows.allSatisfy { providerCardHasTransientStaleState($0.snapshot) }
         let columnLayout = LedgerBankedColumnLayout(
             identities: accounts.enumerated().map { index, pair in
                 LedgerBankedColumnLayout.Identity(
@@ -80,7 +82,8 @@ struct LedgerSectionView: View {
             }, paceLeading: paceLeading, hasBankedChips: banked.contains { $0 != nil }
         )
         PDSCard(name, count: entries.count, mark: { ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark) },
-                accessory: { header(paceHeading: paceHeading) }) {
+                accessory: { header(paceHeading: paceHeading, showsReadAge: showsReadAge, variant: variant,
+                                    usesTiles: presentations.contains { $0.usesTiles }) }) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, entry in
                 LedgerAccountRow(
                     entry: entry, identity: identities[index],
@@ -104,7 +107,7 @@ struct LedgerSectionView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 
-    private func header(paceHeading: String) -> some View {
+    private func header(paceHeading: String, showsReadAge: Bool, variant: LedgerLayoutVariant?, usesTiles: Bool) -> some View {
         HStack(spacing: LedgerMetrics.rowGap) {
             if let capability, let account = entries.first?.account {
                 let recovery = capability.recovery
@@ -120,6 +123,8 @@ struct LedgerSectionView: View {
                         SetupSessions.performRecovery(action, for: account, onRetry: retryProvider)
                     }
                 }
+            } else if usesTiles {
+                tableHeading(percentageMode == .used ? "USED" : "LEFT", width: LedgerMetrics.resetWidth)
             } else {
                 HStack(spacing: .zero) {
                     Text(paceHeading)
@@ -129,8 +134,9 @@ struct LedgerSectionView: View {
                     Text(percentageMode == .used ? "USED" : "LEFT").fixedSize().padding(.leading, PDS.Space.m)
                 }.font(PopoverLedgerType.column).tracking(PDS.Typography.tracking)
                     .foregroundStyle(PDS.Ink.inkSecondary)
-                    .frame(width: LedgerMetrics.paceWidth + LedgerMetrics.rowGap + LedgerMetrics.percentageWidth, alignment: .trailing)
-                tableHeading("RESETS", width: LedgerMetrics.resetWidth)
+                    .frame(width: LedgerMetrics.paceWidth(for: variant) + LedgerMetrics.rowGap
+                           + LedgerMetrics.percentageWidth(for: variant), alignment: .trailing)
+                tableHeading(showsReadAge ? "READ" : "RESETS", width: LedgerMetrics.resetWidth)
             }
         }
     }
@@ -173,10 +179,9 @@ struct LedgerSectionView: View {
         entries.map { entry in
             let key = entry.account.key
             let reading = readings[key]
-            let details = reading?.detailWindows.count ?? 0
             return PopoverColumnSlot(id: "ledger:\(key.description)", providerID: provider,
                                      fragmentHeader: Double(LedgerMetrics.sectionHeaderHeight),
-                                     fixedHeight: Double(LedgerMetrics.paddedRowHeight + CGFloat(details) * LedgerMetrics.detailRowHeight),
+                                     fixedHeight: Double(LedgerMetrics.paddedRowHeight + (reading?.detailHeight ?? 0)),
                                      hiddenWindowIDs: reading?.hiddenWindowIDs ?? [])
         }
     }

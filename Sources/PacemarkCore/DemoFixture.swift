@@ -467,6 +467,7 @@ extension DemoFixture {
         case multiThree = "multi-3"
         case menubar
         case popoverWindows = "popover-windows"
+        case layoutVariants = "layout-variants"
         case paceStates = "pace-states"
         case signIn = "sign-in"
         case signInT3 = "sign-in-t3"
@@ -863,20 +864,35 @@ extension DemoFixture {
                 demoAccount(provider: .codex, id: "codex-main", label: "Personal", plan: "Prolite", fiveHour: 9, weekly: 36, builtIn: true),
                 demoAccount(provider: .codex, id: "codex-work", label: "Work", plan: "Pro", fiveHour: 54, weekly: 79),
             ]
-        case .popoverWindows:
+        case .popoverWindows, .layoutVariants:
             let now = DemoFixture.now
+            let comparison = scenario == .layoutVariants
+            let capturedAt = comparison ? now.addingTimeInterval(-60) : now
             let weekly = UsageWindow(kind: .weekly, utilization: 58, resetsAt: soon(days: 3))
             let mainCodex = UsageSnapshot(providerID: .codex, windows: codexSnapshot.windows,
-                                         planLabel: "Prolite", bankedResets: 4, capturedAt: now, freshness: .live)
+                                         planLabel: "Prolite", bankedResets: 4, capturedAt: capturedAt, freshness: .live)
             let workCodex = UsageSnapshot(providerID: .codex, windows: [weekly],
-                                         planLabel: "Pro", bankedResets: 12, capturedAt: now, freshness: .live)
+                                         planLabel: "Pro", bankedResets: 12, capturedAt: capturedAt, freshness: .live)
+            let claude = comparison ? UsageSnapshot(providerID: .claude, windows: [
+                UsageWindow(kind: .fiveHour, utilization: 68, resetsAt: soon(hours: 3, minutes: 15)),
+            ] + claudeSnapshot.windows.filter { $0.kind != .fiveHour }, planLabel: "Max",
+                capturedAt: capturedAt, freshness: .live) : claudeSnapshot
+            let antigravity = comparison ? UsageSnapshot(providerID: .antigravity, windows: antigravitySnapshot.windows,
+                planLabel: antigravitySnapshot.planLabel, capturedAt: capturedAt, freshness: .live) : antigravitySnapshot
             let work = ProviderAccount(id: AccountID("work"), providerID: .codex, label: "200")
             pairs = [
-                builtInProviderPair(provider: .claude, snapshot: claudeSnapshot, label: "Main"),
+                builtInProviderPair(provider: .claude, snapshot: claude, label: "Main"),
                 builtInProviderPair(provider: .codex, snapshot: mainCodex, label: "100"),
                 (work, DemoUsageProvider(id: .codex, displayName: "Codex", snapshot: workCodex, accountID: work.id)),
-                builtInProviderPair(provider: .antigravity, snapshot: antigravitySnapshot, label: "Main"),
             ]
+            if comparison {
+                let readAt = now.addingTimeInterval(-2 * 3600)
+                let grok = UsageSnapshot(providerID: .grok,
+                    windows: grokSnapshot.windows.map { $0.withFreshness(.stale(observedAt: readAt)) },
+                    planLabel: nil, capturedAt: readAt, freshness: .stale(.transient("Couldn’t reach Grok")))
+                pairs.append(builtInProviderPair(provider: .grok, snapshot: grok, label: "Main"))
+            }
+            pairs.append(builtInProviderPair(provider: .antigravity, snapshot: antigravity, label: "Main"))
         case .menubar:
             let now = DemoFixture.now
             pairs = menuBarComparisonReadings.map { reading, _ in

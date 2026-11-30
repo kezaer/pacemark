@@ -1467,7 +1467,7 @@ enum AppComposition {
         for scenario: DemoFixture.MultiAccountScenario
     ) -> [any APISpendProvider] {
         switch scenario {
-        case .paceStates, .popoverWindows, .popoverSetup, .signIn, .signInT3:
+        case .paceStates, .popoverWindows, .layoutVariants, .popoverSetup, .signIn, .signInT3:
             []
         case .spendStates:
             [

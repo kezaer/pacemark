@@ -144,7 +144,8 @@ struct PopoverView: View {
                                                               now: now, paceTolerance: paceTolerance)
                         return (entry.account.key, LedgerAccountPresentation(
                             recipe: recipe, hidden: store.hiddenPopoverWindowIDs(for: entry.account.key),
-                            recovery: LedgerAccountRow.recovery(for: entry, capabilityMessage: capabilityMessage)
+                            recovery: LedgerAccountRow.recovery(for: entry, capabilityMessage: capabilityMessage),
+                            variant: LedgerLayoutVariant.demo
                         ))
                     }
                 }
@@ -340,6 +341,7 @@ struct PopoverView: View {
                         store: store, anchors: anchors, now: now,
                         setup: isLedger ? ledgerSetupStatus(entries) : compatibilitySetupStatus,
                         ledgerStaleCount: isLedger ? snapshots.count { providerCardHasTransientStaleState($0) } : nil,
+                        ledgerStaleNames: isLedger && LedgerLayoutVariant.demo != nil ? staleNames(in: entries) : nil,
                         openMenuBarSettings: { openSettingsDismissingPopover(action: onOpenMenuBarSettings) },
                         openSettings: openSettingsDismissingPopover
                     )
@@ -409,6 +411,15 @@ struct PopoverView: View {
             .environment(\.pacemarkTuning, tuning.values)
             // D7/AE7 (OpenCode plan): the built-in OpenCode sign-in warning.
             .builtInSignInConfirmation()
+        }
+    }
+
+    private func staleNames(in entries: [ProviderAccountEntry]) -> [String] {
+        entries.filter { providerCardHasTransientStaleState($0.snapshot) }.map { entry in
+            let provider = entry.account.providerID
+            let name = store.displayNames[provider] ?? provider.displayName
+            guard entries.count(where: { $0.account.providerID == provider }) > 1 else { return name }
+            return "\(name) \(LedgerSectionView.identity(for: entry, usesEmailAsName: store.useEmailAsAccountName).title)"
         }
     }
 

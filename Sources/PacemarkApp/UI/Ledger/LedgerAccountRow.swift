@@ -30,6 +30,9 @@ struct LedgerAccountRow: View {
     private var snapshot: UsageSnapshot { entry.snapshot }
     private var recipe: LedgerRowRecipe { presentation.recipe }
     private var plan: String? { PlanLabelPresentation.displayName(snapshot.planLabel, provider: account.providerID) }
+    private var showsStaleAge: Bool {
+        presentation.variant != nil && !entry.isRemembered && providerCardHasTransientStaleState(snapshot)
+    }
 
     private var staleTip: String? {
         guard !entry.isRemembered,
@@ -58,23 +61,37 @@ struct LedgerAccountRow: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .trailing)
                 } else {
-                    identityColumn(dimmed: recipe.isDimmed,
-                                   showsStatus: false, count: bankedCount)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    readingColumn {
-                        if let window = presentation.inlineWindow {
-                            reading(window, showsLabel: showsPrimaryLabel, showsInlineReset: false)
-                        } else if let message = presentation.hiddenWindowsMessage {
-                            statusText(message)
-                                .frame(width: LedgerMetrics.readingWidth)
+                    HStack(spacing: PDS.Space.xs) {
+                        identityColumn(dimmed: recipe.isDimmed,
+                                       showsStatus: false, count: bankedCount, limitLabel: presentation.inlineIdentityLabel)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if let label = presentation.inlineRailLabel {
+                            Text(label).font(PopoverLedgerType.sentence).foregroundStyle(PDS.Ink.inkSecondary)
+                                .lineLimit(1).minimumScaleFactor(0.8)
                         }
                     }
-                    .layoutPriority(1)
+                    if !presentation.usesTiles {
+                        readingColumn {
+                            if let window = presentation.inlineWindow {
+                                reading(window, showsLabel: presentation.inlineIdentityLabel == nil
+                                        && presentation.inlineRailLabel == nil && showsPrimaryLabel,
+                                        showsInlineReset: false)
+                            } else if let message = presentation.hiddenWindowsMessage {
+                                statusText(message)
+                                    .frame(width: LedgerMetrics.readingWidth(for: presentation.variant))
+                            }
+                        }
+                        .layoutPriority(1)
+                    }
                 }
             }
             .frame(height: LedgerMetrics.accountContentHeight)
-            ForEach(presentation.detailWindows, id: \.value.window.kind) { window in
-                detailRow(window)
+            if presentation.usesTiles {
+                tileBands
+            } else {
+                ForEach(presentation.detailWindows, id: \.value.window.kind) { window in
+                    detailRow(window)
+                }
             }
         }
         .contentShape(Rectangle())
@@ -119,7 +136,7 @@ struct LedgerAccountRow: View {
         }
     }
 
-    private func identityColumn(dimmed: Bool, showsStatus: Bool, count: Int?) -> some View {
+    private func identityColumn(dimmed: Bool, showsStatus: Bool, count: Int?, limitLabel: String? = nil) -> some View {
         let alignsRememberedStatus = showsStatus && entry.isRemembered
         let chipWidth = count.map(LedgerSectionView.bankedWidth)
         let column = chipWidth != nil || alignsRememberedStatus ? bankedColumn : nil
@@ -127,7 +144,7 @@ struct LedgerAccountRow: View {
             chipWidth.map { column.identityWidth(chipWidth: $0) } ?? column.trailing
         }
         return HStack(spacing: LedgerMetrics.rowGap) {
-            accountName(dimmed: dimmed)
+            accountName(dimmed: dimmed && !showsStaleAge, limitLabel: limitLabel)
                 .ledgerHoverTip(staleTip)
                 .frame(maxWidth: showsStatus && column == nil ? LedgerMetrics.statusIdentityWidth : .infinity, alignment: .leading)
                 .frame(width: identityWidth, alignment: .leading)
@@ -140,17 +157,15 @@ struct LedgerAccountRow: View {
         }
     }
 
-    private func accountName(dimmed: Bool) -> some View {
-        nameLine(dimmed: dimmed, fit: identityFit)
+    private func accountName(dimmed: Bool, limitLabel: String?) -> some View {
+        nameLine(dimmed: dimmed, fit: identityFit, limitLabel: limitLabel)
             .padding(.leading, LedgerMetrics.accountNameInset)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
-    private func nameLine(dimmed: Bool, fit: LedgerBankedColumnLayout.Presentation) -> some View {
-        return HStack(spacing: LedgerMetrics.nameGap) {
-            Text(identity.title)
-                .font(PopoverLedgerType.name).kerning(-0.1)
-                .foregroundStyle(nameInk(dimmed: dimmed))
+    private func nameLine(dimmed: Bool, fit: LedgerBankedColumnLayout.Presentation, limitLabel: String?) -> some View {
+        HStack(spacing: LedgerMetrics.nameGap) {
+            identityText(dimmed: dimmed, limitLabel: limitLabel)
                 .truncationMode(fit.truncationMode(isEmailTitle: identity.isEmailTitle, hasBankedChip: bankedCount != nil))
                 .lineLimit(1)
                 .minimumScaleFactor(snapshot.freshness.signInOutcome != nil && !identity.isEmailTitle ? 0.9 : 1)
@@ -164,6 +179,15 @@ struct LedgerAccountRow: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private func identityText(dimmed: Bool, limitLabel: String?) -> Text {
+        let name = Text(identity.title).font(PopoverLedgerType.name).kerning(-0.1)
+            .foregroundStyle(nameInk(dimmed: dimmed))
+        guard let limitLabel else { return name }
+        let limit = Text(verbatim: " · \(limitLabel)").font(PopoverLedgerType.sentence)
+            .foregroundStyle(PDS.Ink.inkSecondary)
+        return Text("\(name)\(limit)")
     }
 
     private func nameInk(dimmed: Bool) -> Color {
@@ -239,9 +263,19 @@ struct LedgerAccountRow: View {
 
     private func detailRow(_ window: LedgerRowRecipe.Window) -> some View {
         HStack(spacing: LedgerMetrics.rowGap) {
-            Text(window.detailLabel.uppercased())
-                .font(PopoverLedgerType.column).tracking(0.35)
-                .foregroundStyle(PDS.Ink.inkTertiary)
+            Group {
+                switch presentation.variant {
+                case .repeated: identityText(dimmed: recipe.isDimmed && !showsStaleAge, limitLabel: window.detailLabel)
+                case nil:
+                    Text(window.detailLabel.uppercased())
+                        .font(PopoverLedgerType.column).tracking(0.35)
+                        .foregroundStyle(PDS.Ink.inkTertiary)
+                default:
+                    Text(window.detailLabel)
+                        .font(PopoverLedgerType.sentence)
+                        .foregroundStyle(PDS.Ink.inkSecondary)
+                }
+            }
                 .lineLimit(1).minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let passedReset = window.passedReset {
@@ -255,8 +289,44 @@ struct LedgerAccountRow: View {
                 reading(window, showsLabel: false)
             }
         }
-        .padding(.leading, PDS.Space.l)
-        .frame(height: LedgerMetrics.detailRowHeight)
+        .padding(.leading, presentation.variant == nil ? PDS.Space.l : LedgerMetrics.accountNameInset)
+        .frame(height: presentation.detailRowHeight)
+    }
+
+    private var tileBands: some View {
+        let windows = presentation.detailWindows
+        let perBand = LedgerLayoutVariant.tilesPerBand
+        return VStack(alignment: .leading, spacing: .zero) {
+            ForEach(Array(stride(from: 0, to: windows.count, by: perBand)), id: \.self) { start in
+                HStack(spacing: PDS.Space.s) {
+                    ForEach(windows[start..<min(start + perBand, windows.count)], id: \.value.window.kind) { window in
+                        limitTile(window)
+                    }
+                }
+                .frame(height: LedgerLayoutVariant.tileBandHeight)
+            }
+        }
+        .padding(.leading, LedgerMetrics.accountNameInset)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func limitTile(_ window: LedgerRowRecipe.Window) -> some View {
+        let muted = recipe.isDimmed || !window.value.window.freshness.isLive
+        let width = LedgerLayoutVariant.tileWidth
+        return VStack(alignment: .leading, spacing: .zero) {
+            HStack(spacing: PDS.Space.xs) {
+                Text(window.detailLabel).font(PopoverLedgerType.sentence)
+                    .foregroundStyle(PDS.Ink.inkSecondary).lineLimit(1)
+                Spacer(minLength: 0)
+                percentageText(window, muted: muted)
+            }
+            HStack(spacing: PDS.Space.xs) {
+                paceBar(window, dimmed: muted, width: width - LedgerMetrics.resetWidth - PDS.Space.xs)
+                resetCell(window)
+            }
+        }
+        .frame(width: width)
+        .accessibilityElement(children: .contain)
     }
 
     private func bankedChip(_ count: Int) -> some View {
@@ -269,7 +339,7 @@ struct LedgerAccountRow: View {
 
     private func readingColumn<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         HStack(spacing: LedgerMetrics.rowGap) {
-            Color.clear.frame(width: LedgerMetrics.readingWidth, height: 1)
+            Color.clear.frame(width: LedgerMetrics.readingWidth(for: presentation.variant), height: 1)
         }
         .frame(height: LedgerMetrics.accountContentHeight)
         .overlay(alignment: .trailing, content: content)
@@ -279,12 +349,13 @@ struct LedgerAccountRow: View {
         let muted = recipe.isDimmed || !window.value.window.freshness.isLive
         let percentage = window.value.displayedPercentage
         let tier = window.pace?.tier
+        let paceWidth = LedgerMetrics.paceWidth(for: presentation.variant)
         let amount = percentage.map { "\($0) percent \(percentageMode == .used ? "used" : "left")" } ?? "no reading"
         // R6 / R11: the one recent-rate hint, hover tip and VoiceOver first; never on a rolling window.
         let liveWindow = window.value.window
         let rateHint = muted || liveWindow.behavior == .rolling ? nil : recentRateHints[liveWindow.kind.persistentID]
         let spokenReading = [
-            window.spokenLabel, amount, tier?.label.lowercased(), window.countdown.map(Countdown.spokenReset),
+            window.spokenLabel, amount, tier?.label.lowercased(), staleAge(window) ?? window.countdown.map(Countdown.spokenReset),
             window.bankedResets.map { BankedCreditDetails.tip(count: $0, details: snapshot.bankedCreditDetails, now: now) },
             rateHint
         ].compactMap { $0 }.joined(separator: ", ")
@@ -295,20 +366,14 @@ struct LedgerAccountRow: View {
                         Text(window.column.uppercased()).font(PopoverLedgerType.column)
                             .foregroundStyle(PDS.Ink.inkTertiary)
                             .lineLimit(1).minimumScaleFactor(0.66)
-                            .frame(width: LedgerMetrics.paceWidth, alignment: .leading)
-                        paceBar(window, dimmed: muted)
+                            .frame(width: paceWidth, alignment: .leading)
+                        paceBar(window, dimmed: muted, width: paceWidth)
                     }
                 } else {
-                    paceBar(window, dimmed: muted)
+                    paceBar(window, dimmed: muted, width: paceWidth)
                 }
-                Text(percentage.map { "\($0)%" } ?? "—")
-                    .font(PopoverLedgerType.value)
-                    .foregroundStyle(muted ? PDS.Ink.inkTertiary :
-                        LedgerInk.usage(tier, fallback: UsageMeterReading(window: window.value.window).severity, scheme: scheme))
-                    .contentTransition(PacemarkMotion.numericText(value: Double(percentage ?? 0), reduceMotion: reduceMotion))
-                    .animation(PacemarkMotion.resolved(PacemarkMotion.valueSpring, .movement, reduceMotion: reduceMotion),
-                               value: percentage)
-                    .frame(width: LedgerMetrics.percentageWidth, alignment: .trailing)
+                percentageText(window, muted: muted)
+                    .frame(width: LedgerMetrics.percentageWidth(for: presentation.variant), alignment: .trailing)
             }
             .ledgerHoverTip(window.rollingTip ?? rateHint)
             if showsInlineReset {
@@ -321,20 +386,41 @@ struct LedgerAccountRow: View {
         .accessibilityLabel(spokenReading)
     }
 
-    private func resetCell(_ window: LedgerRowRecipe.Window) -> some View {
-        HStack(spacing: PDS.Space.xs) {
-            Text(window.countdown == "resets now" ? "now" : window.countdown ?? "—")
-                .font(PopoverLedgerType.countdown).lineLimit(1).minimumScaleFactor(0.8)
-                .foregroundStyle(PDS.Ink.inkTertiary)
-                .ledgerResetHelp(deadline: window.resetDeadline, window: window.value.window, now: now)
-        }
-        .frame(width: LedgerMetrics.resetWidth, alignment: .trailing)
+    private func percentageText(_ window: LedgerRowRecipe.Window, muted: Bool) -> some View {
+        let percentage = window.value.displayedPercentage
+        return Text(percentage.map { "\($0)%" } ?? "—")
+            .font(PopoverLedgerType.value)
+            .foregroundStyle(muted ? PDS.Ink.inkTertiary :
+                LedgerInk.usage(window.pace?.tier, fallback: UsageMeterReading(window: window.value.window).severity, scheme: scheme))
+            .contentTransition(PacemarkMotion.numericText(value: Double(percentage ?? 0), reduceMotion: reduceMotion))
+            .animation(PacemarkMotion.resolved(PacemarkMotion.valueSpring, .movement, reduceMotion: reduceMotion),
+                       value: percentage)
     }
 
-    private func paceBar(_ window: LedgerRowRecipe.Window, dimmed: Bool) -> some View {
+    private func staleAge(_ window: LedgerRowRecipe.Window) -> String? {
+        guard showsStaleAge && window.value.displayedPercentage != nil else { return nil }
+        return Countdown.updatedLabel(capturedAt: window.value.window.observedAt ?? snapshot.capturedAt, now: now)?
+            .replacingOccurrences(of: " hr ago", with: " h ago")
+    }
+
+    @ViewBuilder
+    private func resetCell(_ window: LedgerRowRecipe.Window) -> some View {
+        let age = staleAge(window)
+        let text = Text(age ?? (window.countdown == "resets now" ? "now" : window.countdown ?? "—"))
+            .font(PopoverLedgerType.countdown).lineLimit(1).minimumScaleFactor(0.8)
+            .foregroundStyle(PDS.Ink.inkTertiary)
+            .frame(width: LedgerMetrics.resetWidth, alignment: .trailing)
+        if age != nil {
+            text.ledgerHoverTip(staleTip)
+        } else {
+            text.ledgerResetHelp(deadline: window.resetDeadline, window: window.value.window, now: now)
+        }
+    }
+
+    private func paceBar(_ window: LedgerRowRecipe.Window, dimmed: Bool, width: CGFloat) -> some View {
         let remaining = window.value.displayedPercentage == nil ? 0 : window.value.window.percentRemaining / 100
         let severity = UsageMeterReading(window: window.value.window).severity ?? .healthy
-        return LedgerPaceBar(remaining: remaining, pace: window.pace, severity: severity,
+        return LedgerPaceBar(remaining: remaining, pace: window.pace, severity: severity, width: width,
                              dimmed: dimmed, mode: window.value.displayedPercentage == nil ? .remaining : percentageMode)
     }
 
@@ -406,6 +492,7 @@ struct LedgerAccountRow: View {
 struct LedgerAccountPresentation {
     let recipe: LedgerRowRecipe
     let recovery: LedgerAccountRow.Recovery
+    let variant: LedgerLayoutVariant?
     let inlineWindow: LedgerRowRecipe.Window?
     let detailWindows: [LedgerRowRecipe.Window]
     let hidesAllWindows: Bool
@@ -413,15 +500,33 @@ struct LedgerAccountPresentation {
     let bankedCount: Int?
 
     var message: String? { recovery.message ?? recipe.message }
+    var usesTiles: Bool { variant == .tiles && message == nil && !detailWindows.isEmpty }
+    var inlineIdentityLabel: String? { variant == .repeated ? inlineWindow?.detailLabel : nil }
+    var inlineRailLabel: String? {
+        variant == .inline && recipe.windows.count > 1 ? inlineWindow?.detailLabel : nil
+    }
+    var detailRowHeight: CGFloat {
+        variant == .repeated ? LedgerMetrics.accountContentHeight : LedgerMetrics.detailRowHeight
+    }
+    var detailHeight: CGFloat {
+        if usesTiles {
+            let perBand = LedgerLayoutVariant.tilesPerBand
+            let bands = (detailWindows.count + perBand - 1) / perBand
+            return CGFloat(bands) * LedgerLayoutVariant.tileBandHeight
+        }
+        return CGFloat(detailWindows.count) * detailRowHeight
+    }
 
     var hiddenWindowsMessage: String? {
         guard hidesAllWindows else { return nil }
         return recipe.windows.count == 1 ? "Window hidden" : "Windows hidden"
     }
 
-    init(recipe: LedgerRowRecipe, hidden: Set<String> = [], recovery: LedgerAccountRow.Recovery = .init()) {
+    init(recipe: LedgerRowRecipe, hidden: Set<String> = [], recovery: LedgerAccountRow.Recovery = .init(),
+         variant: LedgerLayoutVariant? = nil) {
         self.recipe = recipe
         self.recovery = recovery
+        self.variant = variant
         hiddenWindowIDs = hidden
         let windows = recipe.windows.filter { !hidden.contains($0.value.window.kind.persistentID) }
         hidesAllWindows = !recipe.windows.isEmpty && windows.isEmpty
@@ -429,12 +534,20 @@ struct LedgerAccountPresentation {
         // visible window can use them, including when the meters are on separate lines.
         bankedCount = windows.compactMap(\.bankedResets).first
         // Keep the labels and placement of a multi-window account when one remains visible.
-        if recipe.windows.count == 1, recovery.message == nil, recipe.message == nil {
-            inlineWindow = windows.first
-            detailWindows = []
-        } else {
+        if recovery.message != nil || recipe.message != nil || variant == .tiles {
             inlineWindow = nil
             detailWindows = windows
+        } else {
+            let chosen = switch variant {
+            case .inline: windows.min { first, second in
+                (first.value.displayedPercentage == nil ? .infinity : first.value.window.percentRemaining)
+                    < (second.value.displayedPercentage == nil ? .infinity : second.value.window.percentRemaining)
+            }
+            case .repeated: windows.first
+            default: recipe.windows.count == 1 ? windows.first : nil
+            }
+            inlineWindow = chosen
+            detailWindows = windows.filter { $0.value.window.kind != chosen?.value.window.kind }
         }
     }
 }

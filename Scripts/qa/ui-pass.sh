@@ -6,11 +6,11 @@ if [[ ${1:-} != --run-pass ]]; then
     exit
 fi
 shift
-usage='Usage: ui-pass.sh output-directory [--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--pace-notifications|--banked-connected|--logo-sidebar|--always-open]'
+usage='Usage: ui-pass.sh output-directory [--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--ledger-layout-variants]'
 out=${1:?$usage}
 mode=${2:-}
 case "$mode" in
-    ''|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--pace-notifications|--banked-connected|--logo-sidebar|--always-open) ;;
+    ''|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--ledger-layout-variants) ;;
     *) echo "$usage" >&2; exit 64 ;;
 esac
 mkdir -p "$out"
@@ -476,6 +476,15 @@ PYTHON
     shot always-open-settings-fable-hidden settings
 }
 for look in light dark; do
+    if [[ "$mode" == --ledger-layout-variants ]]; then
+        launch_fixture --scenario layout-variants --appearance "$look" --popover
+        shot current popover
+        for variant in A B C D; do
+            launch_fixture --scenario layout-variants --appearance "$look" --popover --ledger-variant "$variant"
+            shot "$variant" popover
+        done
+        continue
+    fi
     if [[ "$mode" == --always-open ]]; then
         always_open
         continue

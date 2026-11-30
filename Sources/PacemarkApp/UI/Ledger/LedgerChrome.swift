@@ -96,6 +96,7 @@ struct PopoverFooter: View {
     /// Ledger adds the freshness prefix, stale count, and divider. The other layouts use
     /// the same status slot and controls with their original compact receipts.
     let ledgerStaleCount: Int?
+    var ledgerStaleNames: [String]? = nil
     let openMenuBarSettings: () -> Void
     let openSettings: () -> Void
 
@@ -174,6 +175,9 @@ struct PopoverFooter: View {
             return status.text
         }
         let freshness = status.kind == .updated ? "Updated " + status.text.lowercased() : status.text
+        if let names = ledgerStaleNames, !names.isEmpty {
+            return "\(freshness) · \(names.joined(separator: ", ")) stale"
+        }
         return staleCount > 0 ? "\(freshness) · \(staleCount) stale" : freshness
     }
 
