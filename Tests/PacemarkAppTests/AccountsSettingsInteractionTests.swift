@@ -848,6 +848,7 @@ struct AccountsSettingsInteractionTests {
             providers: [
                 DemoUsageProvider(id: .claude, displayName: "Claude", snapshot: DemoFixture.claudeSnapshot),
             ],
+            preferences: Preferences(defaults: DemoMemoryDefaults()),
             accounts: [builtIn]
         )
         #expect(AccountsSettingsInteractions.builtInRowActions(
@@ -896,6 +897,7 @@ struct AccountsSettingsInteractionTests {
                 DemoUsageProvider(id: .claude, displayName: "Claude", snapshot: DemoFixture.claudeSnapshot),
                 DemoUsageProvider(id: .claude, displayName: "Claude", snapshot: DemoFixture.claudeSnapshot, accountID: extra.id),
             ],
+            preferences: Preferences(defaults: DemoMemoryDefaults()),
             accounts: [builtIn, extra]
         )
         #expect(AccountsSettingsInteractions.promotionState(for: extra, in: demoStore) == .unavailable)

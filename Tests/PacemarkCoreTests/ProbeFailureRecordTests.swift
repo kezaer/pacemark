@@ -50,10 +50,8 @@ struct ProbeFailureRecordTests {
         #expect(record.counts == [.init(stage: .identityRefused, count: 3)])
     }
 
-    @Test func boundsTheStoredRingAndReopensItFromAnotherDefaultsInstance() throws {
-        let suite = "org.pacemark.tests.probeFailures.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+    @Test func boundsTheStoredRingAndReopensItFromPersistedData() throws {
+        let defaults = DemoMemoryDefaults()
         let record = ProbeFailureRecord(defaults: defaults)
         for offset in 0..<55 {
             record.note(provider: .codex, builtIn: false, stage: offset < 5 ? .parse : .codexAppServer(.deadline),
@@ -65,7 +63,9 @@ struct ProbeFailureRecordTests {
         #expect(entries.first?.timestamp == t0.addingTimeInterval(5))
         #expect(entries.last?.timestamp == t0.addingTimeInterval(54))
 
-        let reopened = ProbeFailureRecord(defaults: try #require(UserDefaults(suiteName: suite)))
+        let reopenedDefaults = DemoMemoryDefaults()
+        reopenedDefaults.set(persisted, forKey: ProbeFailureRecord.storageKey)
+        let reopened = ProbeFailureRecord(defaults: reopenedDefaults)
         #expect(reopened.counts == [.init(stage: .codexAppServer(.deadline), count: 50)])
         #expect(reopened.diagnosticLines() == record.diagnosticLines())
     }

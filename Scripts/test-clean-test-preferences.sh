@@ -1,0 +1,97 @@
+#!/bin/bash
+set -euo pipefail
+scripts=$(cd "$(dirname "$0")" && pwd)
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+export HOME="$scratch"
+preferences="$HOME/Library/Preferences"
+mkdir -p "$preferences"
+cd "$preferences"
+
+uuid=12345678-9abc-4abc-8abc-0123456789ab
+fixtures=(
+    "org.pacemark.tests.pace-tolerance.$uuid.plist"
+    "org.pacemark.update-test.$uuid.plist"
+    "org.pacemark.tests.probeFailures.$uuid.plist"
+    "org.pacemark.tests.pace-number-probe.$uuid.plist"
+    "org.pacemark.diagnostics.p6.fixture.12345.plist"
+    "pacemark.review.readonly.$uuid.plist"
+    "org.pacemark.review.${uuid//-/}.plist"
+    "org.pacemark.qa.${uuid//-/}.plist"
+    "org.pacemark.qa.$uuid.plist"
+    "org.pacemark.tests.pace-tolerance.plist"
+    "org.pacemark.tests.update.plist"
+    "org.pacemark.tests.host.plist"
+)
+preserved=(
+    com.kezaer.pacemark.plist
+    Pacemark.plist
+    com.kylezantos.headroom.plist
+    org.pacemark.tests.release.plist
+    org.pacemark.diagnostics.p6.fixture.release.plist
+    org.pacemark.diagnostics.release.plist
+    org.pacemark.review.release.plist
+)
+touch "${fixtures[@]}" "${preserved[@]}"
+ln -s Pacemark.plist "org.pacemark.tests.symlink.$uuid.plist"
+
+clean="$scripts/clean-test-preferences.sh"
+printf '%s\n' "${fixtures[@]}" | LC_ALL=C sort > "$scratch/expected"
+"$clean" | sed '$d' | LC_ALL=C sort > "$scratch/matched"
+diff -u "$scratch/expected" "$scratch/matched"
+[[ $("$clean" --count) == "Matched ${#fixtures[@]} files" ]]
+"$clean" --delete > "$scratch/deleted"
+for file in "${fixtures[@]}"; do [[ ! -e "$file" ]]; done
+for file in "${preserved[@]}"; do [[ -f "$file" ]]; done
+[[ -L "org.pacemark.tests.symlink.$uuid.plist" ]]
+[[ $("$clean" --count) == 'Matched 0 files' ]]
+echo 'Preference matcher passed.'
+
+guard="$scripts/check-test-preferences.sh"
+status=0
+"$guard" sh -c 'exit 23' > "$scratch/guard" || status=$?
+[[ $status == 23 ]]
+status=0
+"$guard" touch org.pacemark.unknown-fixture.plist pacemark.unknown-fixture.plist 'Pacemark Unknown Fixture.plist' \
+    > "$scratch/guard" 2>&1 || status=$?
+[[ $status == 1 ]]
+grep -Eq '^Preference files before [0-9]+, after [0-9]+, new 3$' "$scratch/guard"
+grep -Fxq '  + org.pacemark.unknown-fixture.plist' "$scratch/guard"
+grep -Fxq '  + pacemark.unknown-fixture.plist' "$scratch/guard"
+grep -Fxq '  + Pacemark Unknown Fixture.plist' "$scratch/guard"
+echo 'Preference guard passed.'
+
+expect_guard_status() {
+    local expected="$1" status=0
+    shift
+    "$@" > "$scratch/guard" 2>&1 || status=$?
+    if [[ $status != "$expected" ]]; then
+        cat "$scratch/guard" >&2
+        return 1
+    fi
+}
+
+export HOME="$scratch/attribution-home"
+preferences="$HOME/Library/Preferences"
+mkdir -p "$preferences"
+legacy="org.pacemark.tests.pace-tolerance.$uuid.plist"
+mkdir "$scratch/bin"
+cat > "$scratch/bin/swift" <<'SH'
+#!/bin/sh
+touch "$LEGACY_PLIST"
+SH
+cp "$scratch/bin/swift" "$scratch/bin/xcodebuild"
+chmod +x "$scratch/bin/swift" "$scratch/bin/xcodebuild"
+export PATH="$scratch/bin:$PATH"
+expect_guard_status 1 env CI=false LEGACY_PLIST="$preferences/$legacy" "$guard" swift test
+grep -Fxq "  + $legacy" "$scratch/guard" || { cat "$scratch/guard" >&2; exit 1; }
+expect_guard_status 1 env CI=false LEGACY_PLIST="$preferences/org.pacemark.update-test.$uuid.plist" "$scripts/test-mac-app.sh"
+legacy="org.pacemark.tests.pace-tolerance.${uuid/12345678/11223344}.plist"
+expect_guard_status 0 env CI=false LEGACY_PLIST="$preferences/$legacy" PACEMARK_LEAK_GUARD_ATTRIBUTE=1 "$guard" swift test
+grep -Fxq 'Attributed to swift: 0 new preference files and 0 new QA display profiles' "$scratch/guard"
+
+expect_guard_status 1 env CI=false "$guard" --attribute swift touch "$preferences/org.pacemark.tests.pace-tolerance.plist"
+expect_guard_status 1 env CI=false "$guard" --attribute mac touch "$preferences/org.pacemark.tests.update.plist"
+expect_guard_status 1 env CI=false "$guard" --attribute qa touch "$preferences/org.pacemark.qa.fixture.plist"
+expect_guard_status 1 env CI=true "$guard" --attribute mac touch "$preferences/pacemark.concurrent-legacy.plist"
+echo 'Local attribution and global CI enforcement passed.'

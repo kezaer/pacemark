@@ -69,6 +69,7 @@ targets:
     platform: macOS
     sources:
       - path: Tests/PacemarkAppTests
+      - path: Tests/PacemarkTestSupport
     dependencies:
       - target: Pacemark
     settings:

@@ -10,20 +10,44 @@
 - (CGDirectDisplayID)displayID;
 @end
 
-// CoreGraphics retains the display for the lifetime of this object.
+// Keep one monitor identity across QA sessions so ColorSync reuses its profile.
+static const uint32_t qaSerial = 0x504d51;
+static const uint32_t qaProduct = 0x5141;
+static const uint32_t qaVendor = 0xf0f0;
+
+// Releasing the reference disconnects the display from WindowServer.
 static id retainedDisplay;
-CGDirectDisplayID createQADisplay(void) {
+bool isQADisplay(CGDirectDisplayID display) {
+    return CGDisplayVendorNumber(display) == qaVendor &&
+           CGDisplayModelNumber(display) == qaProduct;
+}
+
+void destroyQADisplay(void) {
+    retainedDisplay = nil;
+}
+
+CGDirectDisplayID createQADisplay(bool *unavailable) {
+    *unavailable = false;
     @try {
         id descriptor = [NSClassFromString(@"CGVirtualDisplayDescriptor") new];
-        [descriptor setValue:@"Pacemark QA" forKey:@"name"];
+        if (!descriptor) {
+            *unavailable = true;
+            return 0;
+        }
+        [descriptor setValue:@"Pacemark QA Fixture" forKey:@"name"];
         [descriptor setValue:@3024 forKey:@"maxPixelsWide"];
         [descriptor setValue:@1964 forKey:@"maxPixelsHigh"];
-        [descriptor setValue:@(arc4random_uniform(0xffffff) + 1) forKey:@"serialNum"];
-        [descriptor setValue:@0x5141 forKey:@"productID"];
-        [descriptor setValue:@0xf0f0 forKey:@"vendorID"];
+        [descriptor setValue:@(qaSerial) forKey:@"serialNum"];
+        [descriptor setValue:@(qaSerial) forKey:@"serialNumber"];
+        [descriptor setValue:@(qaProduct) forKey:@"productID"];
+        [descriptor setValue:@(qaVendor) forKey:@"vendorID"];
         [descriptor setValue:[NSValue valueWithSize:NSMakeSize(345, 224)] forKey:@"sizeInMillimeters"];
         [descriptor setValue:dispatch_get_main_queue() forKey:@"queue"];
         retainedDisplay = [[NSClassFromString(@"CGVirtualDisplay") alloc] initWithDescriptor:descriptor];
+        if (!retainedDisplay) {
+            *unavailable = true;
+            return 0;
+        }
         id mode = [[NSClassFromString(@"CGVirtualDisplayMode") alloc] initWithWidth:1512 height:982 refreshRate:60];
         id settings = [NSClassFromString(@"CGVirtualDisplaySettings") new];
         [settings setValue:@1 forKey:@"hiDPI"];

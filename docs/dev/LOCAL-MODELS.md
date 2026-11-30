@@ -6,7 +6,9 @@ Settings › Accounts manages which provider logins appear.
 
 ## Build and replay
 
-Run `swift build` and `swift test` with Xcode 27 selected. Use a built-in demo such as `swift run Pacemark --demo single-account` for fixture data. Captured replay reads a local developer capture and keeps account edits in memory. Use `swift run Pacemark --demo captured` after creating a capture with the app's `--capture-demo` option. Keep real captures out of the repository.
+With Xcode 27 selected, run `swift build` and `Scripts/check-test-preferences.sh swift test`. For hosted Mac app tests, run `Scripts/build-app.sh --deps-only` and `Scripts/test-mac-app.sh`. Unit tests use `DemoMemoryDefaults`. Integration tests that exercise plist persistence use a fixed suite from `PersistentDefaultsFixture`, which resets the domain before the test and removes the domain and plist after it.
+
+Use a built-in demo such as `swift run Pacemark --demo single-account` for fixture data. Captured replay reads a local developer capture and keeps account edits in memory. Use `swift run Pacemark --demo captured` after creating a capture with the app's `--capture-demo` option. Keep real captures out of the repository.
 
 ## Find the UI
 
@@ -20,6 +22,32 @@ From the checkout, run the light and dark fixture pass into a fresh directory.
 ./Scripts/build-app.sh debug
 Scripts/qa/ui-pass.sh .build/qa-run-1
 ```
+
+The guard reports all new Pacemark preference plists and QA display profiles, including when
+capture fails. By default it fails on any new matching file in either directory. The `complete`
+marker is written after capture, display teardown and the outer guard succeed.
+For diagnostics on a shared Mac, set `PACEMARK_LEAK_GUARD_ATTRIBUTE=1` for SwiftPM, the
+hosted app wrapper or the live pass, or use `--attribute swift|mac|qa` with the guard.
+This mode reports every addition and fails on additions matching that run's known fixture
+names. CI always enforces the full inventory. On first use, macOS can register one root-owned
+`Pacemark QA Fixture-<display UUID>.icc` in `/Library/ColorSync/Profiles/Displays`.
+The display has a fixed name and serial, so later runs reuse that profile. The helper
+disconnects the display on exit. No supported opt-out for automatic profile registration
+was found, and the QA scripts leave system-owned files alone. The pass keeps its session log
+in the chosen output directory. Concurrent checkouts wait up to five minutes on a per-user
+cache lock that the controller holds through disconnect verification. If the controller
+exits unexpectedly, its pipe closes and the display owner disconnects and releases the lock.
+
+`Scripts/qa/display-smoke.sh` connects and disconnects the fixed display twice. WindowServer
+chooses its position for this profile check. The first cycle permits initialization and the
+second requires zero additions. CI runs the same check and verifies that killing only the
+controller disconnects the display and allows the next run to acquire the lock.
+When its macOS runner cannot create a virtual display, the job reports the smoke test as
+skipped and profile reuse must be verified on a logged-in Mac.
+
+Wrap ad-hoc probes with `Scripts/check-test-preferences.sh <command>` and use in-memory
+defaults for synthetic settings. `Scripts/clean-test-preferences.sh --count` inventories
+known historical test plists. A developer can use `--delete` to remove those matches.
 
 For the five pace states and their Settings previews, run
 `Scripts/qa/ui-pass.sh .build/qa-pace-states --pace-states`. The menu bar capture uses the
@@ -150,7 +178,7 @@ qa=Scripts/qa/pacemark-qa
 "$qa" display down
 ```
 
-Use a built-in demo scenario or `single-account`. The launch command accepts `--long-lists columns|scroll` and `--meter-style micro.chip.event` (or another supported meter token). Each launch replaces this session's previous QA window. The controller copies the built app to a separately identified fixture bundle, runs it with a fresh QA defaults suite, and places a nonactivating panel on a 1512 × 982 point virtual display. The display uses private CoreGraphics classes and requires a logged-in graphical session.
+Use a built-in demo scenario or `single-account`. The launch command accepts `--long-lists columns|scroll` and `--meter-style micro.chip.event` (or another supported meter token). Each launch replaces this session's previous QA window. The controller copies the built app to a separately identified fixture bundle, runs it with in-memory defaults, and places a nonactivating panel on a 1512 × 982 point virtual display. The display uses private CoreGraphics classes and requires a logged-in graphical session.
 
 AX commands require Accessibility permission. Capture requires Screen Recording permission. The helper checks each permission without prompting and prints the responsible process name and path on denial. In System Settings → Privacy & Security, grant the indicated permission to that host. The pass records missing permissions in the contact sheet and exits unsuccessfully if captures remain outstanding.
 

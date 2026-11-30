@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 """Own one fixture process and display per checkout, using child handles rather than saved PIDs."""
 import argparse
+from contextlib import ExitStack
 import hashlib
 import json
 import os
 from pathlib import Path
-import selectors
 import shutil
 import signal
 import socket
 import subprocess
 import sys
 import tempfile
+from display_session import ready_line, stop, virtual_display
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / 'Tools/PacemarkQA'
@@ -20,6 +21,8 @@ STATE = Path(tempfile.gettempdir()) / ('pmqa-' + hashlib.sha256(os.fsencode(ROOT
 SOCKET = STATE / 'control'
 BUNDLE = STATE / 'QA Fixture.app'
 QA_ID = 'org.pacemark.qa.fixture'
+PASS_LOG = os.getenv('PACEMARK_QA_PASS_LOG')
+LOG = Path(PASS_LOG) if PASS_LOG else STATE / 'session.log'
 
 
 def prepare():
@@ -36,16 +39,6 @@ def prepare():
         if BUNDLE.exists():
             shutil.rmtree(BUNDLE)
         staged.rename(BUNDLE)
-
-
-def stop(child):
-    if child and child.poll() is None:
-        child.terminate()
-        try:
-            child.wait(timeout=3)
-        except subprocess.TimeoutExpired:
-            child.kill()
-            child.wait()
 
 
 def launch(arguments, display):
@@ -114,84 +107,89 @@ def launch(arguments, display):
 
 
 def ready(child):
-    with selectors.DefaultSelector() as selector:
-        selector.register(child.stdout, selectors.EVENT_READ)
-        if selector.select(timeout=15):
-            line = child.stdout.readline().strip()
-            if line:
-                return line
-    raise RuntimeError('QA child failed readiness check (see ' + str(STATE / 'session.log') + ')')
+    try:
+        line = ready_line(child)
+        if line:
+            return line
+    except RuntimeError:
+        pass
+    raise RuntimeError(f'QA child failed readiness check (see {LOG})')
 
 
 def serve(server):
-    display = app = None
+    app = None
     def interrupt(*_):
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, interrupt)
     try:
         prepare()
-        display = subprocess.Popen([HELPER, 'display'], stdout=subprocess.PIPE, text=True)
-        display_id = str(int(ready(display)))
-        server.settimeout(1)
-        while display.poll() is None:
-            try:
-                client, _ = server.accept()
-            except socket.timeout:
-                continue
-            with client, client.makefile('rb') as stream:
+        with ExitStack() as session:
+            display, display_id = session.enter_context(virtual_display(HELPER))
+            session.callback(lambda: stop(app))
+            server.settimeout(1)
+            while display.poll() is None:
                 try:
-                    args = json.loads(stream.readline())
-                    if args == ['display', 'down']:
-                        stop(app)
-                        stop(display)
-                        client.sendall(b'[0,""]\n')
-                        break
-                    if args == ['display', 'up']:
-                        message = display_id
-                    elif args == ['quit']:
-                        stop(app)
-                        message = ''
-                    elif args[0] == 'launch':
-                        stop(app)
-                        app = launch(args[1:], display_id)
-                        message = ready(app)
-                        if message != 'QA ready ' + display_id:
-                            raise RuntimeError('Unexpected QA placement: ' + message)
-                        message += ' PID ' + str(app.pid)
-                    else:
-                        if app is None or app.poll() is not None:
-                            raise RuntimeError('No live QA fixture')
-                        command = [HELPER, str(app.pid), display_id, *args]
-                        result = subprocess.run(command, capture_output=True, text=True, timeout=45)
-                        if result.returncode:
-                            raise RuntimeError(result.stderr.strip())
-                        message = result.stdout
-                    response = [0, message]
-                except (Exception, SystemExit) as error:
-                    response = [1, str(error)]
-                client.sendall(json.dumps(response).encode() + b'\n')
+                    client, _ = server.accept()
+                except socket.timeout:
+                    continue
+                with client, client.makefile('rb') as stream:
+                    try:
+                        args = json.loads(stream.readline())
+                        if args == ['display', 'down']:
+                            session.close()
+                            client.sendall(b'[0,""]\n')
+                            break
+                        if args == ['display', 'up']:
+                            message = display_id
+                        elif args == ['quit']:
+                            stop(app)
+                            message = ''
+                        elif args[0] == 'launch':
+                            stop(app)
+                            app = launch(args[1:], display_id)
+                            message = ready(app)
+                            if message != 'QA ready ' + display_id:
+                                raise RuntimeError('Unexpected QA placement: ' + message)
+                            message += ' PID ' + str(app.pid)
+                        else:
+                            if app is None or app.poll() is not None:
+                                raise RuntimeError('No live QA fixture')
+                            command = [HELPER, str(app.pid), display_id, *args]
+                            result = subprocess.run(command, capture_output=True, text=True, timeout=45)
+                            if result.returncode:
+                                raise RuntimeError(result.stderr.strip())
+                            message = result.stdout
+                        response = [0, message]
+                    except (Exception, SystemExit) as error:
+                        response = [1, str(error)]
+                    client.sendall(json.dumps(response).encode() + b'\n')
     finally:
-        stop(app)
-        stop(display)
-        SOCKET.unlink(missing_ok=True)
         if BUNDLE.exists():
             shutil.rmtree(BUNDLE)
+        SOCKET.unlink(missing_ok=True)
+        if PASS_LOG:
+            STATE.rmdir()
 
 
 def main(args):
     os.umask(0o077)
-    STATE.mkdir(mode=0o700, exist_ok=True)
     if args[0] == 'serve':
         serve(socket.socket(fileno=int(args[1])))
         return
     if args == ['display', 'up'] and not SOCKET.exists():
-        with socket.socket(socket.AF_UNIX) as server:
+        STATE.mkdir(mode=0o700, exist_ok=True)
+        with LOG.open('x' if PASS_LOG else 'w') as log, socket.socket(socket.AF_UNIX) as server:
             server.bind(str(SOCKET))
             server.listen()
-            with (STATE / 'session.log').open('w') as log:
+            try:
                 subprocess.Popen([sys.executable, __file__, 'serve', str(server.fileno())],
                                  stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                                  pass_fds=(server.fileno(),), start_new_session=True)
+            except OSError:
+                SOCKET.unlink()
+                if PASS_LOG:
+                    STATE.rmdir()
+                raise
     if args and args[0] == 'shot' and len(args) > 1:
         args[1] = os.path.abspath(args[1])
     capture = None
@@ -205,7 +203,7 @@ def main(args):
         with client.makefile('rb') as stream:
             response = stream.readline()
             if not response:
-                raise RuntimeError('QA service stopped; see ' + str(STATE / 'session.log'))
+                raise RuntimeError(f'QA service stopped; see {LOG}')
             status, message = json.loads(response)
             if capture and not status:
                 from contrast import check

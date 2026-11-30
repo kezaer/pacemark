@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import PacemarkTestSupport
 @testable import PacemarkCore
 
 /// U8 test scenarios: renewal-date round-trip and poll-interval persistence/default.
@@ -37,10 +38,8 @@ struct PreferencesTests {
         #expect(prefs.renewalDate(for: .claude) == nil)
     }
 
-    @Test func malformedStoredPaceLimitsFallBackIndependently() throws {
-        let suite = "org.pacemark.tests.pace-tolerance.\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+    @Test func malformedStoredPaceLimitsFallBackIndependently() {
+        let defaults = freshDefaults()
         let preferences = Preferences(defaults: defaults)
 
         defaults.set(true, forKey: "paceGreenLimit")
@@ -54,6 +53,16 @@ struct PreferencesTests {
         defaults.set("3", forKey: "paceGreenLimit")
         defaults.set(25, forKey: "paceYellowLimit")
         #expect(preferences.paceTolerance == PaceTolerance(greenLimit: 10, yellowLimit: 25))
+    }
+
+    @Test func persistedPaceTolerancePreservesIntegerAndBooleanTypes() throws {
+        try PersistentDefaultsFixture.paceTolerance.run { defaults, domain in
+            defaults.set(3, forKey: "paceGreenLimit")
+            defaults.set(true, forKey: "paceYellowLimit")
+            #expect(defaults.synchronize())
+            let reopened = try #require(UserDefaults(suiteName: domain))
+            #expect(Preferences(defaults: reopened).paceTolerance == PaceTolerance(greenLimit: 3, yellowLimit: 20))
+        }
     }
 
     @Test func intervalPersistsAndDefaults() {

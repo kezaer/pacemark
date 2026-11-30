@@ -4,9 +4,9 @@ Build Pacemark with Xcode 27, Swift 6 and XcodeGen. The deployment target is mac
 
 ```sh
 swift build
-swift test
+./Scripts/check-test-preferences.sh swift test
 ./Scripts/build-app.sh --deps-only
-xcodebuild -project Pacemark.xcodeproj -scheme PacemarkAppTests -destination 'platform=macOS' -derivedDataPath .xcode-derived CODE_SIGNING_ALLOWED=NO test
+./Scripts/test-mac-app.sh
 ./Scripts/pacemark.sh build
 ```
 
