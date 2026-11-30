@@ -213,7 +213,7 @@ final class PopoverTuningModel: ObservableObject {
     ) -> NSPanel {
         // The pinned copy has no MenuBarExtra host, so it always draws the Pacemark shell;
         // judge "System glass" in the real menu-bar popover.
-        let root = PopoverView(store: store, onOpenSettings: {}, isPinnedTuningCopy: true,
+        let root = PopoverView(store: store, onOpenSettings: { _ in }, isPinnedTuningCopy: true,
                                fitsMenuBarWindowHeight: qaHeight == nil)
             .environment(\.loadingDate, fixtureDate)
             .qaIncreasedContrast(qaIncreasedContrast)

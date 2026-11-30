@@ -132,7 +132,7 @@ legacy = path.name.startswith(("footer-standard-", "footer-compact-"))
 cards = with_id("popover.cards")
 footer = with_id("popover.footer")
 refresh = with_id("popover.footer.refresh")
-options = with_id("popover.footer.options")
+settings = with_id("popover.footer.settings")
 quit_button = with_id("popover.footer.quit")
 window = nodes[0]
 side = 19 if legacy else 12
@@ -147,21 +147,24 @@ check("Window width (pt)", window["w"], 750 if two_columns else 384)
 check("Card viewport side inset (pt)", cards["x"], side, 0.5)
 check("Card viewport top matches the sides (pt)", cards["y"], cards["x"], 0.5)
 check("Footer bottom inset (pt)", window["h"] - footer["y"] - footer["h"], bottom, 0.5)
-check("Header gear is absent", sum(n["id"] in {"gearshape", "popover.footer.settings"} for n in nodes), 0)
-check("Refresh and Options match in width (pt)", refresh["w"], options["w"], 0.5)
-check("Refresh and Options match in height (pt)", refresh["h"], options["h"], 0.5)
-for name, control in [("Refresh", refresh), ("Options", options), ("Quit", quit_button)]:
+check("Header gear is absent", sum(n["id"] == "gearshape" for n in nodes), 0)
+check("One Settings control inside the footer", sum(
+    n["id"] == "popover.footer.settings" and n["parent"] == nodes.index(footer) for n in nodes
+), 1)
+for name, control in [("Refresh", refresh), ("Settings", settings), ("Quit", quit_button)]:
+    check(f"{name} hit area width (pt)", control["w"], 40, 0.5)
+    check(f"{name} hit area height (pt)", control["h"], 40, 0.5)
     check(f"{name} vertical center in footer (pt)", control["y"] + control["h"] / 2,
           footer["y"] + footer["h"] / 2, 0.5)
-check("Refresh immediately precedes Options (pt)", options["x"] - right(refresh), 4, 0.5)
-check("Options immediately precedes Quit (pt)", quit_button["x"] - right(options), 4, 0.5)
-check("Accessible Options label", int(options["title"] == "Options"), 1)
+check("Refresh immediately precedes Settings (pt)", settings["x"] - right(refresh), 4, 0.5)
+check("Settings immediately precedes Quit (pt)", quit_button["x"] - right(settings), 4, 0.5)
+check("Accessible Settings button", int(settings["title"] == "Settings" and settings["role"] == "AXButton"), 1)
 check("Accessible Quit label", int(quit_button["title"] == "Quit Pacemark"), 1)
 refreshing = "-refreshing-" in path.name
 expected_label = "Refreshing usage" if refreshing else "Refresh"
 check("Accessible Refresh label", int(refresh["title"] == expected_label), 1)
 check("Refresh is enabled only while idle", int(refresh["enabled"]), int(not refreshing))
-check("Options remain enabled", int(options["enabled"]), 1)
+check("Settings remains enabled", int(settings["enabled"]), 1)
 check("Card viewport to footer gap (pt)", footer["y"] - cards["y"] - cards["h"], 20 if legacy else 4, 0.5)
 
 if "-short-" in path.name:

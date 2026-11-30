@@ -465,7 +465,7 @@ enum PopoverRenderHarness {
     /// window is refitted once it has.
     private static func snapshotPopover(store: UsageStore, dark: Bool, to url: URL, fixtureDate: Date? = nil) async -> Bool {
         let root = PopoverView(
-            store: store, onOpenSettings: {},
+            store: store, onOpenSettings: { _ in },
             forceSolidSurface: CommandLine.arguments.contains("--solid-popover")
         )
             .padding(24)
@@ -602,7 +602,7 @@ enum PopoverRenderHarness {
 
         let root = PopoverView(
             store: store,
-            onOpenSettings: {},
+            onOpenSettings: { _ in },
             forceSolidSurface: true,
             // Must fit the whole locked scenario: Claude (3 windows) + Codex (2 windows)
             // + both API Spend rows. At 410 the second spend row clipped under the footer

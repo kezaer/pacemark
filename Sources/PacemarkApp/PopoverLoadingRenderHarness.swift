@@ -123,7 +123,7 @@ enum PopoverLoadingRenderHarness {
     private static func capture(_ name: String, store: UsageStore, date: Date, directory: URL) async throws {
         for dark in [false, true] {
             let url = directory.appendingPathComponent("loading-\(name)-\(dark ? "dark" : "light").png")
-            let root = PopoverView(store: store, onOpenSettings: {}, forceSolidSurface: true, forcedCardsHeight: 960)
+            let root = PopoverView(store: store, onOpenSettings: { _ in }, forceSolidSurface: true, forcedCardsHeight: 960)
                 .environment(\.loadingDate, date)
                 .environment(\.colorScheme, dark ? .dark : .light)
                 .transaction { $0.animation = nil; $0.disablesAnimations = true }

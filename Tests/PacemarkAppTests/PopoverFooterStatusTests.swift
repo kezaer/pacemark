@@ -252,12 +252,40 @@ struct PopoverFooterShortcutTests {
         return UsageStore(providers: [], apiSpendProviders: [probe], preferences: prefs, previewAccountLayout: layout)
     }
 
+    @Test(arguments: [false, true])
+    func footerActionClosesPopoverBeforeOpeningGeneral(windowIsOpen: Bool) throws {
+        let navigation = SettingsNavigation(pane: .menuBar)
+        let hosted = Hosted(EmptyView())
+        defer { hosted.close() }
+        var openActions: [SettingsNavigation.OpenAction] = []
+
+        #expect(hosted.window.isVisible)
+        PopoverView.openGeneralSettings(from: hosted.window) { pane in
+            #expect(!hosted.window.isVisible)
+            openActions.append(navigation.open(pane: pane, windowIsOpen: windowIsOpen))
+        }
+
+        #expect(navigation.pane == .general)
+        #expect(openActions.count == 1)
+        let action = try #require(openActions.first)
+        if windowIsOpen {
+            #expect(action == .focus)
+        } else if case .start = action {
+            #expect(navigation.paneSwitchIsInstant)
+        } else {
+            Issue.record("Expected a new Settings window to start opening")
+        }
+    }
+
     @Test(arguments: AccountLayout.allCases)
-    func closedOptionsMenuStillAllowsSettingsAndRefreshShortcuts(layout: AccountLayout) async throws {
+    func popoverAllowsSettingsAndRefreshShortcuts(layout: AccountLayout) async throws {
         let probe = SpendProbe(fails: false)
         let store = store(for: probe, layout: layout)
         var settingsOpens = 0
-        let hosted = Hosted(PopoverView(store: store, onOpenSettings: { settingsOpens += 1 }))
+        let hosted = Hosted(PopoverView(store: store, onOpenSettings: { pane in
+            #expect(pane == nil)
+            settingsOpens += 1
+        }))
         defer { hosted.close() }
 
         try await hosted.settle()
@@ -310,7 +338,7 @@ struct PopoverFooterShortcutTests {
 
         var body: some View {
             PopoverFooterActions(isRefreshing: store.visibleRefreshWork.isInFlight, refresh: refresh,
-                                 openSettings: {}, openMenuBarSettings: {})
+                                 openGeneralSettings: {}, settingsShortcut: {})
         }
     }
 }

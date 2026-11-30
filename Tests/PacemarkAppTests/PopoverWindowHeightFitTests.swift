@@ -80,7 +80,7 @@ struct PopoverWindowHeightFitTests {
     /// view, a hosting view sizes the window to the content whatever its sizing options.
     private func hostInWindow(_ store: UsageStore, fitsWindow: Bool) async -> Hosted {
         let probe = FooterProbe()
-        let root = PopoverView(store: store, onOpenSettings: {}, fitsMenuBarWindowHeight: fitsWindow)
+        let root = PopoverView(store: store, onOpenSettings: { _ in }, fitsMenuBarWindowHeight: fitsWindow)
             .overlayPreferenceValue(PopoverFooterAnchorKey.self) { anchor in
                 GeometryReader { proxy in
                     let frame = anchor.map { proxy[$0].offsetBy(dx: proxy.frame(in: .global).minX, dy: proxy.frame(in: .global).minY) }
@@ -215,7 +215,7 @@ struct PopoverWindowHeightFitTests {
     func theHostChromeRoundsOnlyLeavesSpanningTheContent(multiAccount: Bool) async throws {
         let store = multiAccount ? await multiSeven() : await singleClaude()
         let hosting = NSHostingView(rootView: AnyView(
-            PopoverView(store: store, onOpenSettings: {}, fitsMenuBarWindowHeight: false)
+            PopoverView(store: store, onOpenSettings: { _ in }, fitsMenuBarWindowHeight: false)
         ))
         let window = NSWindow(
             contentRect: NSRect(origin: Self.parkedOrigin, size: NSSize(width: 384, height: 600)),
