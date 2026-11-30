@@ -19,7 +19,9 @@ final class MenuBarOverflowMonitor {
     @ObservationIgnored private var fullWidth: CGFloat?
     @ObservationIgnored private var displayedWidth: CGFloat = 0
     @ObservationIgnored private var displayedCompact: Bool?
-    @ObservationIgnored private var layoutNeedsRecheck = false
+    @ObservationIgnored private var popoverOpen = false
+    @ObservationIgnored private var trackingMenus: Set<ObjectIdentifier> = []
+    @ObservationIgnored private var reopenPending = false
     @ObservationIgnored private var check: Task<Void, Never>?
     @ObservationIgnored private var notifications: [AnyCancellable] = []
     @ObservationIgnored private var placedFrames: [UInt32: MenuBarPlacement.Frame] = [:]
@@ -52,6 +54,18 @@ final class MenuBarOverflowMonitor {
                 self?.scheduleCheck(after: .milliseconds(350))
             })
         }
+        for name in [NSMenu.didBeginTrackingNotification, NSMenu.didEndTrackingNotification] {
+            notifications.append(app.publisher(for: name).receive(on: DispatchQueue.main).sink { [weak self] note in
+                guard let self, let menu = note.object as? NSMenu else { return }
+                let id = ObjectIdentifier(menu)
+                if name == NSMenu.didBeginTrackingNotification {
+                    self.trackingMenus.insert(id)
+                } else {
+                    self.trackingMenus.remove(id)
+                }
+                self.updateStatusItemPresentation()
+            })
+        }
         scheduleCheck(after: .milliseconds(350))
     }
 
@@ -80,11 +94,31 @@ final class MenuBarOverflowMonitor {
 
     func recoverOnReopen() {
         guard !notifications.isEmpty else { return }
-        if usesRemoteMenuBar, !AXIsProcessTrusted(), fullWidth != nil {
-            policy.recheck(.reopen, at: ProcessInfo.processInfo.systemUptime)
-            publishPresentation()
+        if usesRemoteMenuBar, fullWidth != nil {
+            if popoverOpen || !trackingMenus.isEmpty {
+                reopenPending = true
+            } else {
+                policy.recheck(.reopen, at: ProcessInfo.processInfo.systemUptime)
+                publishPresentation()
+            }
         }
         scheduleCheck(after: .milliseconds(350))
+    }
+
+    func setPopoverOpen(_ isOpen: Bool) {
+        popoverOpen = isOpen
+        updateStatusItemPresentation()
+    }
+
+    private func updateStatusItemPresentation() {
+        let presented = popoverOpen || !trackingMenus.isEmpty
+        policy.setStatusItemPresented(presented, at: ProcessInfo.processInfo.systemUptime)
+        if !presented, reopenPending {
+            reopenPending = false
+            recoverOnReopen()
+        } else if !notifications.isEmpty {
+            scheduleCheck(after: .milliseconds(350))
+        }
     }
 
     private func publishPresentation() {
@@ -95,7 +129,6 @@ final class MenuBarOverflowMonitor {
     var isSettling: Bool { policy.isSettling }
 
     private func layoutChanged(clearAnchors: Bool) {
-        layoutNeedsRecheck = true
         if clearAnchors {
             placedFrames.removeAll()
             placementReadyAt = ProcessInfo.processInfo.systemUptime + 0.9
@@ -104,21 +137,22 @@ final class MenuBarOverflowMonitor {
         scheduleCheck(after: .milliseconds(350))
     }
 
-    private func scheduleCheck(after delay: Duration) {
+    private func scheduleCheck(after delay: Duration, allowsSpeculation: Bool = false) {
         check?.cancel()
         let transition = max(0, placementReadyAt - ProcessInfo.processInfo.systemUptime)
         check = Task { [weak self] in
             try? await Task.sleep(for: max(delay, .seconds(transition)), tolerance: .milliseconds(50))
             guard let self, !Task.isCancelled else { return }
-            await self.readPlacement()
+            await self.readPlacement(allowsSpeculation: allowsSpeculation)
             guard !Task.isCancelled else { return }
             // A layout resize by another item does not always send notifications to our app.
             let idleDelay: Duration = self.presentation.usesCompactStrip ? .seconds(2) : .seconds(5)
-            self.scheduleCheck(after: self.isSettling ? .milliseconds(400) : idleDelay)
+            self.scheduleCheck(after: self.isSettling ? .milliseconds(400) : idleDelay,
+                               allowsSpeculation: !self.isSettling)
         }
     }
 
-    private func readPlacement() async {
+    private func readPlacement(allowsSpeculation: Bool) async {
         BenchCounters.hit("MenuBarOverflowMonitor.readPlacement")
         // Do not measure the old image as the new one during a SwiftUI update.
         let now = ProcessInfo.processInfo.systemUptime
@@ -141,12 +175,11 @@ final class MenuBarOverflowMonitor {
                 } else {
                     hosted = [:]
                 }
-            } else {
-                recheck = layoutNeedsRecheck ? .layoutChange : .periodic
+            } else if allowsSpeculation {
+                recheck = .speculative
             }
         }
         guard !Task.isCancelled else { return }
-        layoutNeedsRecheck = false
         let sample: MenuBarOverflowPolicy.Sample
         if let hosted {
             // The host agrees with what the user can reach even if every AppKit proxy
@@ -220,6 +253,11 @@ enum MenuBarPlacement {
             let spanWidth = expandsLeft ? min(span.maxX, item.maxX) - span.minX : span.maxX - max(span.minX, item.minX)
             return .init(.visible, availableWidth: max(displayedWidth, spanWidth - buttonPadding))
         }
+    }
+
+    static func hostLeaf(role: String?, childrenError: AXError) -> Hosted {
+        guard childrenError == .noValue || childrenError == .attributeUnsupported else { return .unknown }
+        return [kAXButtonRole, kAXMenuBarItemRole, kAXStaticTextRole].contains(role ?? "") ? .absent : .unknown
     }
 
     static func hostedSample(_ hosted: Hosted, on display: Display, displayedWidth: CGFloat) -> MenuBarOverflowPolicy.Sample {
@@ -326,13 +364,14 @@ private enum MenuBarHostAccessibility {
         }
         guard pid == hostPID else { return .absent }
         guard depth > 0 else { return .unknown }
-        if let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] {
+        let (childrenError, childrenValue) = copyAttribute(element, kAXChildrenAttribute)
+        if childrenError == .success, let children = childrenValue as? [AXUIElement] {
             return children.reduce(.absent) { current, child in
                 current.merging(placement(child, in: bar, hostPID: hostPID, depth: depth - 1))
             }
         }
         let role = attribute(element, kAXRoleAttribute) as? String
-        return [kAXButtonRole, kAXMenuBarItemRole, kAXStaticTextRole].contains(role ?? "") ? .absent : .unknown
+        return MenuBarPlacement.hostLeaf(role: role, childrenError: childrenError)
     }
 
     private static func frame(_ element: AXUIElement) -> CGRect? {
@@ -348,8 +387,14 @@ private enum MenuBarHostAccessibility {
     }
 
     private static func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+        let (error, value) = copyAttribute(element, name)
+        return error == .success ? value : nil
+    }
+
+    private static func copyAttribute(_ element: AXUIElement, _ name: String) -> (AXError, CFTypeRef?) {
         var value: CFTypeRef?
-        return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+        let error = AXUIElementCopyAttributeValue(element, name as CFString, &value)
+        return (error, value)
     }
 }
 

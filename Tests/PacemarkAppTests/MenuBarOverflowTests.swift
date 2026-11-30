@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import PacemarkCore
 import Testing
 @testable import Pacemark
@@ -52,6 +53,17 @@ struct MenuBarOverflowTests {
         #expect(MenuBarPlacement.sharedSample([.init(.hidden), .init(.unknown)]).placement == .unknown)
     }
 
+    @Test func timedOutAXChildrenDoNotMeanALeafIsAbsent() {
+        for role in [kAXButtonRole, kAXMenuBarItemRole, kAXStaticTextRole] {
+            #expect(MenuBarPlacement.hostLeaf(role: role, childrenError: .cannotComplete) == .unknown)
+            #expect(MenuBarPlacement.hostLeaf(role: role, childrenError: .failure) == .unknown)
+            #expect(MenuBarPlacement.hostLeaf(role: role, childrenError: .noValue) == .absent)
+            #expect(MenuBarPlacement.hostLeaf(role: role, childrenError: .attributeUnsupported) == .absent)
+        }
+        #expect(MenuBarPlacement.hostLeaf(role: kAXGroupRole, childrenError: .noValue) == .unknown)
+        #expect(MenuBarPlacement.hostLeaf(role: kAXButtonRole, childrenError: .success) == .unknown)
+    }
+
     @Test func unchangedUntrustedProxyGetsRecheckedAndRevealsDisplacement() {
         let monitor = MenuBarOverflowMonitor()
         let span = CGRect(x: 1010, y: 1131, width: 790, height: 38)
@@ -64,29 +76,29 @@ struct MenuBarOverflowTests {
         #expect(staleSample.placement == .visible)
 
         monitor.updateWidths(full: 200, displayed: 200)
-        for second in stride(from: 0.0, through: 55.0, by: 5) {
-            monitor.updatePlacement(staleSample, at: second, recheck: .periodic)
+        for second in stride(from: 0.0, through: 2695.0, by: 5) {
+            monitor.updatePlacement(staleSample, at: second, recheck: .speculative)
             #expect(monitor.presentation == .full)
         }
-        monitor.updatePlacement(staleSample, at: 60, recheck: .periodic)
+        monitor.updatePlacement(staleSample, at: 2700, recheck: .speculative)
         #expect(monitor.presentation == .compact)
         #expect(monitor.reportedPresentation == .full)
 
         monitor.updateWidths(full: 200, displayed: 30)
         let unacknowledged = stale.measure(displayedWidth: 30, previous: stale)
         #expect(unacknowledged.placement == .unknown)
-        monitor.updatePlacement(unacknowledged, at: 60.35)
+        monitor.updatePlacement(unacknowledged, at: 2700.35)
 
         let displaced = frame(x: 1040, width: 46).measure(displayedWidth: 30)
-        monitor.updatePlacement(displaced, at: 60.8)
+        monitor.updatePlacement(displaced, at: 2700.8)
         #expect(monitor.reportedPresentation == .full)
-        monitor.updatePlacement(displaced, at: 61.2)
+        monitor.updatePlacement(displaced, at: 2701.2)
         #expect(monitor.presentation == .compact)
         #expect(monitor.reportedPresentation == .compact)
 
         let roomReturns = frame(x: 1420, width: 46).measure(displayedWidth: 30)
-        monitor.updatePlacement(roomReturns, at: 65)
-        monitor.updatePlacement(roomReturns, at: 65.4)
+        monitor.updatePlacement(roomReturns, at: 2705)
+        monitor.updatePlacement(roomReturns, at: 2705.4)
         #expect(monitor.presentation == .full)
         #expect(monitor.reportedPresentation == .full)
     }

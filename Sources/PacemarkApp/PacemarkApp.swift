@@ -763,6 +763,8 @@ struct PacemarkApp: App {
                 // build switches to the system surface (PC2).
                 .popoverSurfaceHost()
                 .modifier(CapturedDemoLinks(isReplaying: store.isReplayingDemoCapture))
+                .onAppear { menuBarOverflow.setPopoverOpen(true) }
+                .onDisappear { menuBarOverflow.setPopoverOpen(false) }
 
                 .task {
                     await store.start()

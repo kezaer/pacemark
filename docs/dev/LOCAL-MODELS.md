@@ -66,15 +66,19 @@ right side of the notch. A refused expansion reported a 516-point window at the 
 fully inside the 1800-point display, while the system menu bar host stopped exposing the
 button. AppKit continued to report an ordered window and the same occlusion state. Pacemark
 starts with the compact artwork on macOS 27 to measure a placed anchor and detects larger
-frames that grow from a frozen leading edge. Without Accessibility access, the monitor tries
-the compact artwork again after 60 seconds, or following an app activation once 20 seconds
-have elapsed since the previous check. Reopening Pacemark requests an immediate check.
-A check with inconclusive geometry releases the compact artwork after about three seconds.
-Startup and these brief checks keep the normal Settings preview and reopen route until a
-refusal is observed.
+frames that grow from a frozen leading edge. Activation, Space, wake, display and window
+notifications only measure placement. Without Accessibility access, a silent placement
+loss can trigger a speculative compact check on an idle poll after 45 minutes. Successive
+healthy checks extend the interval to 90 minutes and then two hours. Speculation waits for
+native popovers and menus to close and for two minutes of quiet after status item interaction.
+Reopening Pacemark requests a check immediately when the item’s UI is closed. Verified
+placement loss still switches to the compact meter promptly. An inconclusive check releases
+the compact artwork after about three seconds. The Settings warning and special reopen
+route require evidence of refusal.
 
 When Accessibility access is already enabled, the monitor uses MenuBarAgent’s hosted button
-bounds, including when the AppKit proxy is parked. Incomplete host reads are unknown. Pacemark
+bounds, including when the AppKit proxy is parked. Incomplete host reads, including children-read
+timeouts on elements with leaf roles, are unknown. Pacemark
 makes no permission request. The untrusted probe could read its own application menu but could
 not read its own status extras or the agent. Core Graphics reported no local status-window
 entries on this OS.

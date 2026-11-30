@@ -28,7 +28,7 @@ public struct MenuBarOverflowPolicy: Sendable {
     }
 
     public enum Recheck: Equatable, Sendable {
-        case periodic, layoutChange, reopen
+        case speculative, reopen
     }
 
     public private(set) var presentation: Presentation = .full
@@ -44,7 +44,11 @@ public struct MenuBarOverflowPolicy: Sendable {
     private var observedRefusal = false
     private var overCapacitySince: TimeInterval?
     private var compactCheckUntil: TimeInterval?
-    private var lastCheckAt: TimeInterval?
+    private var nextSpeculativeCheckAt: TimeInterval?
+    private var speculativeInterval = Self.initialSpeculativeInterval
+    private var isSpeculativeCheck = false
+    private var statusItemPresented = false
+    private var lastStatusItemInteraction: TimeInterval?
 
     // Give layout time to settle after a Space change or an image resize.
     private static let settleTime: TimeInterval = 0.35
@@ -53,8 +57,10 @@ public struct MenuBarOverflowPolicy: Sendable {
     private static let compactDwell: TimeInterval = 2
     private static let maximumRetryDelay: TimeInterval = 60
     private static let compactCheckDuration: TimeInterval = 3
-    private static let periodicCheckInterval: TimeInterval = 60
-    private static let layoutCheckInterval: TimeInterval = 20
+    // Leave a healthy bar alone for well over half an hour after calibrating it.
+    private static let initialSpeculativeInterval: TimeInterval = 45 * 60
+    private static let maximumSpeculativeInterval: TimeInterval = 2 * 60 * 60
+    private static let interactionQuietTime: TimeInterval = 2 * 60
 
     public init(startingCompact: Bool = false) {
         presentation = startingCompact ? .compact : .full
@@ -66,31 +72,57 @@ public struct MenuBarOverflowPolicy: Sendable {
         overCapacitySince = nil
     }
 
+    /// The native popover or an AppKit menu is present. Closing is also interaction:
+    /// the speculative check should wait while the status item is fresh in the user's attention.
+    public mutating func setStatusItemPresented(_ isPresented: Bool, at now: TimeInterval) {
+        guard statusItemPresented != isPresented else { return }
+        statusItemPresented = isPresented
+        lastStatusItemInteraction = now
+        layoutChanged()
+    }
+
     /// A remote proxy can look unchanged after losing placement. Temporarily request the
-    /// smaller image to get a new placement anchor, without reporting a refusal yet.
+    /// smaller image to get a new anchor, without reporting a refusal yet.
     public mutating func recheck(_ reason: Recheck, at now: TimeInterval) {
-        guard presentation == .full else { return }
-        let elapsed = now - (lastCheckAt ?? now)
-        let interval = reason == .layoutChange ? Self.layoutCheckInterval : Self.periodicCheckInterval
-        guard reason == .reopen || elapsed >= interval else { return }
+        guard presentation == .full, !statusItemPresented else { return }
+        if reason == .speculative {
+            guard let deadline = nextSpeculativeCheckAt, now >= deadline,
+                  lastStatusItemInteraction.map({ now >= $0 + Self.interactionQuietTime }) ?? true else { return }
+        }
         presentation = .compact
-        lastCheckAt = now
+        isSpeculativeCheck = reason == .speculative
         compactCheckUntil = now + Self.compactCheckDuration
         fullVisibleSince = nil
         layoutChanged()
+    }
+
+    private mutating func finishCompactCheck(at now: TimeInterval, confirmedRoom: Bool) {
+        if isSpeculativeCheck, confirmedRoom {
+            speculativeInterval = min(speculativeInterval * 2, Self.maximumSpeculativeInterval)
+        }
+        isSpeculativeCheck = false
+        nextSpeculativeCheckAt = now + speculativeInterval
+        compactCheckUntil = nil
+    }
+
+    private mutating func observeRefusal() {
+        observedRefusal = true
+        isSpeculativeCheck = false
+        speculativeInterval = Self.initialSpeculativeInterval
     }
 
     /// Call with a monotonic timestamp. Unknown samples cannot confirm a refusal.
     public mutating func update(
         _ sample: Sample, fullWidth: CGFloat, displayedWidth: CGFloat? = nil, at now: TimeInterval
     ) {
-        if lastCheckAt == nil { lastCheckAt = now }
+        if nextSpeculativeCheckAt == nil { nextSpeculativeCheckAt = now + speculativeInterval }
+        guard !statusItemPresented else { return }
         if presentation == .compact, !observedRefusal {
             if compactCheckUntil == nil { compactCheckUntil = now + Self.compactCheckDuration }
             if sample.placement == .visible, let capacity = sample.availableWidth, capacity < fullWidth {
                 let since = overCapacitySince ?? now
                 overCapacitySince = since
-                if now >= since + Self.settleTime { observedRefusal = true }
+                if now >= since + Self.settleTime { observeRefusal() }
             } else {
                 overCapacitySince = nil
             }
@@ -98,7 +130,7 @@ public struct MenuBarOverflowPolicy: Sendable {
             if !observedRefusal, let deadline = compactCheckUntil, now >= deadline,
                sample.placement != .hidden, overCapacitySince == nil {
                 presentation = .full
-                compactCheckUntil = nil
+                finishCompactCheck(at: now, confirmedRoom: false)
                 layoutChanged()
                 return
             }
@@ -131,9 +163,8 @@ public struct MenuBarOverflowPolicy: Sendable {
         self.pending = nil
         switch target {
         case .full:
-            lastCheckAt = now
+            finishCompactCheck(at: now, confirmedRoom: true)
             observedRefusal = false
-            compactCheckUntil = nil
             if displayedWidth.map({ fullWidth > $0 }) ?? true {
                 // If the compositor refuses this expansion, back off before trying again.
                 retryDelay = min(retryDelay * 2, Self.maximumRetryDelay)
@@ -141,12 +172,12 @@ public struct MenuBarOverflowPolicy: Sendable {
             }
         case .compact:
             if previous == .full {
-                observedRefusal = true
+                observeRefusal()
                 compactSince = now
                 retryAt = now + retryDelay
             }
         case .compactHidden:
-            observedRefusal = true
+            observeRefusal()
         }
     }
 

@@ -14,11 +14,62 @@ struct MenuBarOverflowPolicyTests {
         #expect(policy.reportedPresentation == .full)
     }
 
+    @Test func routineChecksLeaveAHealthyStripAtFullWidthForThirtyMinutes() {
+        var policy = MenuBarOverflowPolicy()
+        let room = MenuBarOverflowPolicy.Sample(.visible, availableWidth: 450)
+        for second in stride(from: 0, through: 30 * 60, by: 5) {
+            if second.isMultiple(of: 25) { policy.layoutChanged() }
+            policy.update(room, fullWidth: 200, displayedWidth: 200, at: Double(second))
+            if !second.isMultiple(of: 25) { policy.recheck(.speculative, at: Double(second)) }
+            #expect(policy.presentation == .full)
+        }
+    }
+
+    @Test func anOpenPopoverAndRecentInteractionDeferSpeculation() {
+        var policy = MenuBarOverflowPolicy()
+        let room = MenuBarOverflowPolicy.Sample(.visible, availableWidth: 450)
+        policy.update(room, fullWidth: 200, displayedWidth: 200, at: 0)
+        policy.setStatusItemPresented(true, at: 2699)
+        policy.recheck(.speculative, at: 2700)
+        policy.recheck(.reopen, at: 2701)
+        policy.update(.init(.hidden), fullWidth: 200, displayedWidth: 200, at: 2800)
+        #expect(policy.presentation == .full)
+
+        policy.setStatusItemPresented(false, at: 3000)
+        policy.recheck(.speculative, at: 3119)
+        #expect(policy.presentation == .full)
+        policy.recheck(.speculative, at: 3120)
+        #expect(policy.presentation == .compact)
+        #expect(policy.reportedPresentation == .full)
+    }
+
+    @Test func successfulSpeculationDoublesTheQuietIntervalUpToTwoHours() {
+        var policy = MenuBarOverflowPolicy()
+        let room = MenuBarOverflowPolicy.Sample(.visible, availableWidth: 450)
+        policy.update(room, fullWidth: 200, displayedWidth: 200, at: 0)
+
+        policy.recheck(.speculative, at: 2700)
+        #expect(policy.presentation == .compact)
+        policy.update(room, fullWidth: 200, displayedWidth: 30, at: 2701)
+        policy.update(room, fullWidth: 200, displayedWidth: 30, at: 2702)
+        #expect(policy.presentation == .full)
+        policy.recheck(.speculative, at: 8101)
+        #expect(policy.presentation == .full)
+        policy.recheck(.speculative, at: 8102)
+        #expect(policy.presentation == .compact)
+        policy.update(room, fullWidth: 200, displayedWidth: 30, at: 8103)
+        policy.update(room, fullWidth: 200, displayedWidth: 30, at: 8104)
+        policy.recheck(.speculative, at: 15303)
+        #expect(policy.presentation == .full)
+        policy.recheck(.speculative, at: 15304)
+        #expect(policy.presentation == .compact)
+    }
+
     @Test func reopeningCanRequestABoundedCheckWithoutClaimingARefusal() {
         var policy = MenuBarOverflowPolicy()
         policy.update(.init(.visible), fullWidth: 200, displayedWidth: 200, at: 0)
-        policy.recheck(.layoutChange, at: 10)
-        #expect(policy.presentation == .full)
+        policy.setStatusItemPresented(true, at: 1)
+        policy.setStatusItemPresented(false, at: 2)
 
         policy.recheck(.reopen, at: 10)
         #expect(policy.presentation == .compact)
@@ -28,11 +79,6 @@ struct MenuBarOverflowPolicyTests {
         policy.update(.init(.unknown), fullWidth: 200, displayedWidth: 30, at: 13.1)
         #expect(policy.presentation == .full)
         #expect(policy.reportedPresentation == .full)
-
-        policy.recheck(.layoutChange, at: 19)
-        #expect(policy.presentation == .full)
-        policy.recheck(.layoutChange, at: 30)
-        #expect(policy.presentation == .compact)
     }
 
     @Test func compactNeedsStableEvidenceAndRestoresWithSpareRoom() {
