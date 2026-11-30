@@ -28,6 +28,16 @@ struct LedgerSectionView: View {
         !requiredWidths.isEmpty && requiredWidths.allSatisfy { $0 <= available }
     }
 
+    static func bankedLabel(_ count: Int) -> String {
+        count < 100 ? count.formatted() : "99+"
+    }
+
+    static func bankedCounts(for recipe: LedgerRowRecipe, isExpanded: Bool) -> [Int] {
+        if isExpanded && recipe.canExpand { return recipe.windows.compactMap(\.bankedResets) }
+        guard recipe.message == nil, let count = recipe.primary?.bankedResets else { return [] }
+        return [count]
+    }
+
     var body: some View {
         let _ = BenchCounters.hit("LedgerSectionView")
         let rows = fragment.map { entries[$0] } ?? entries[...]
@@ -48,6 +58,9 @@ struct LedgerSectionView: View {
         let column = kinds.count == 1 ? shownWindows.first?.column : kinds.isEmpty && provider == .copilot ? "Month" : nil
         let paceHeading = hasExpandedRows ? "PACE" : "PACE · \((column ?? "LIMIT").uppercased())"
         let showsPrimaryLabel = hasExpandedRows || kinds.count > 1
+        let widestBankedCount = accounts.flatMap { entry, recipe in
+            Self.bankedCounts(for: recipe, isExpanded: expanded.contains(entry.account.key))
+        }.max()
         let minimumNames = accounts.compactMap { entry, recipe -> CGFloat? in
             guard let plan = PlanLabelPresentation.displayName(entry.snapshot.planLabel, provider: provider) else { return nil }
             let title = Self.identity(for: entry, usesEmailAsName: usesEmailAsName).title
@@ -55,8 +68,9 @@ struct LedgerSectionView: View {
             let nameWidth = (prefix as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold)]).width
             let planWidth = (plan as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 10, weight: .semibold)]).width
             let bankedWidth: CGFloat
-            if !expanded.contains(entry.account.key), let count = recipe.primary?.bankedResets {
-                let label = count < 100 ? count.formatted() : "99+"
+            if !(recipe.canExpand && expanded.contains(entry.account.key)), recipe.message == nil,
+               recipe.primary?.bankedResets != nil, let widestBankedCount {
+                let label = Self.bankedLabel(widestBankedCount)
                 let textWidth = (label as NSString).size(withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)]).width
                 bankedWidth = ceil(textWidth) + PDS.Metrics.rowMark + 3 * PDS.Space.xs + PDS.Space.s
             } else {
@@ -71,7 +85,8 @@ struct LedgerSectionView: View {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, entry in
                 LedgerAccountRow(
                     entry: entry, identity: Self.identity(for: entry, usesEmailAsName: usesEmailAsName),
-                    recipe: recipes[index], showsPlan: showsPlans, showsPrimaryLabel: showsPrimaryLabel,
+                    recipe: recipes[index], showsPlan: showsPlans, widestBankedCount: widestBankedCount,
+                    showsPrimaryLabel: showsPrimaryLabel,
                     percentageMode: percentageMode, now: now, actions: actions, capabilityMessage: capabilityMessage,
                     pollInterval: pollInterval,
                     isExpanded: expanded.contains(entry.account.key), toggleExpansion: toggleExpansion

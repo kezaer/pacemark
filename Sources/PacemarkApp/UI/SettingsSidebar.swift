@@ -189,10 +189,8 @@ enum AppVersionLabel {
 
 struct SettingsAppIcon: View {
     let size: CGFloat
-    var header = false
-    @Environment(\.colorScheme) private var scheme
     var body: some View {
-        if let image = header ? (scheme == .dark ? AppIconGlyph.darkMark : AppIconGlyph.lightMark) : AppIconGlyph.tile {
+        if let image = AppIconGlyph.tile {
             Image(nsImage: image)
                 .renderingMode(.original)
                 .resizable()
@@ -209,8 +207,6 @@ struct SettingsAppIcon: View {
 enum AppIconGlyph {
     static let image = url(forResource: "pacemark-mark").flatMap(NSImage.init(contentsOf:))
     static let tile = url(forResource: "pacemark-icon").flatMap(NSImage.init(contentsOf:))
-    static let darkMark = url(forResource: "pacemark-header-dark").flatMap(NSImage.init(contentsOf:))
-    static let lightMark = url(forResource: "pacemark-header-light").flatMap(NSImage.init(contentsOf:))
 
     private static func url(forResource name: String) -> URL? {
         if let url = Bundle.main.url(forResource: name, withExtension: "svg") {

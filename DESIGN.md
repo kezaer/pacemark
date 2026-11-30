@@ -75,6 +75,8 @@ Add a token when an existing role cannot express a need shared by multiple views
 
 A menu-bar strip reserves one shared label band whenever any meter has a label. Unlabelled gauges in that strip share the labelled gauge’s baseline.
 
+The popover header pairs the Pacemark name with the live count and aligns its title with the leading edge of card content. The Ledger places banked-reset chips in a shared column at the trailing edge of the account area. Plan capsules stay beside names, and only rows with a chip use the column’s space.
+
 ## Where tokens live
 
 All paths are under `Sources/`.

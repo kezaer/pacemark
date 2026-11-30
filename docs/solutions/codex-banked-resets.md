@@ -55,3 +55,5 @@ on the Mac.
 For a live-window fixture capture, launch the QA controller with
 `--scenario banked-resets --popover --bank-tip`. The flag pins the same PDS label and
 expiry text under the built-in demo account’s chip.
+The `Scripts/qa/ui-pass.sh <output-directory> --popover-header` pass measures the
+shared chip column across the Pro Lite and Pro rows in both appearances.

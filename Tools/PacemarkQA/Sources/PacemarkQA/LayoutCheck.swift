@@ -88,6 +88,9 @@ func checkLayout(_ root: AXUIElement, statusItem: Bool) throws {
             if CFEqual(ancestor, root) { break }
         }
         let layoutItems = (dividers + leaves + items).sorted { $0.frame.midY < $1.frame.midY }
+        // The compatibility popover propagates the fragment ID to individual account
+        // rows. Those frames sit inside the card padding already.
+        let measuresCardInsets = card.id == "pds.card" || !items.isEmpty
         leaves = leaves.filter { viewport.intersects($0.frame) }
         dividers = dividers.filter { viewport.intersects($0.frame) }
         if let window = element(root)?.frame {
@@ -99,7 +102,7 @@ func checkLayout(_ root: AXUIElement, statusItem: Bool) throws {
         }
         for (i, item) in leaves.enumerated() {
             let f = item.frame
-            if min(f.minX - card.frame.minX, card.frame.maxX - f.maxX) < 12 {
+            if measuresCardInsets && min(f.minX - card.frame.minX, card.frame.maxX - f.maxX) < 12 {
                 violations.append("Card inset below 12pt: \(item.description) in \(card.frame)")
             }
             if item.truncated { violations.append("Truncated: \(item.title)") }

@@ -21,7 +21,4 @@ render() {
 render mac icon 16 32 64 128 256 512 1024
 app_art=Sources/PacemarkApp/Resources/AppIcon
 cp "$art" "$app_art/pacemark-icon.svg"
-# Drop the Midnight tile for popover headers and adapt its foreground to the surface.
-sed '/<rect /d' "$art" > "$app_art/pacemark-header-dark.svg"
-sed 's/#ffffff/#0c1a2e/g' "$app_art/pacemark-header-dark.svg" > "$app_art/pacemark-header-light.svg"
 cp Resources/Brand/pacemark-mark.svg Sources/PacemarkApp/Resources/AppIcon/pacemark-mark.svg

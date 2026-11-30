@@ -44,7 +44,7 @@ public enum PDS {
     public static let dividerSlot: CGFloat = 1
     public static let sectionHeader: CGFloat = 26
     public static let cardHeader = sectionHeader + Space.xs
-    public static let rowMark: CGFloat = 12, providerMark: CGFloat = 14, headerMark: CGFloat = 20
+    public static let rowMark: CGFloat = 12, providerMark: CGFloat = 14
   }
 }
 

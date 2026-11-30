@@ -9,6 +9,7 @@ struct LedgerAccountRow: View {
     let identity: DesktopAccountIdentity
     let recipe: LedgerRowRecipe
     var showsPlan = true
+    let widestBankedCount: Int?
     let showsPrimaryLabel: Bool
     let percentageMode: UsagePercentageMode
     let now: Date
@@ -56,6 +57,11 @@ struct LedgerAccountRow: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .trailing)
                 } else {
+                    if !showsDetails, let count = recipe.primary?.bankedResets {
+                        bankedColumn(count)
+                            .pdsHoverTip(BankedCreditDetails.tip(count: count, details: snapshot.bankedCreditDetails, now: now),
+                                         pinned: pinsCreditTip)
+                    }
                     readingColumn {
                         if !showsDetails, let window = recipe.primary {
                             reading(window, showsLabel: showsPrimaryLabel, showsInlineReset: false)
@@ -168,11 +174,6 @@ struct LedgerAccountRow: View {
             if showsPlan, let plan = PlanLabelPresentation.displayName(snapshot.planLabel, provider: account.providerID) {
                 LedgerChip(text: plan).fixedSize().layoutPriority(2)
             }
-            if !isExpanded, let window = recipe.primary, let count = window.bankedResets {
-                bankedChip(count).padding(.leading, PDS.Space.s - LedgerMetrics.nameGap)
-                    .pdsHoverTip(BankedCreditDetails.tip(count: count, details: snapshot.bankedCreditDetails, now: now),
-                                 pinned: pinsCreditTip)
-            }
         }
     }
 
@@ -254,7 +255,7 @@ struct LedgerAccountRow: View {
                 .foregroundStyle(PDS.Ink.inkTertiary)
                 .lineLimit(1).minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if let count = window.bankedResets { bankedChip(count) }
+            if let count = window.bankedResets { bankedColumn(count) }
             if let passedReset = window.passedReset {
                 readingColumn {
                     Text(passedReset)
@@ -271,9 +272,20 @@ struct LedgerAccountRow: View {
     }
 
     private func bankedChip(_ count: Int) -> some View {
-        LedgerChip(text: count < 100 ? count.formatted() : "99+", icon: "arrow.counterclockwise",
+        LedgerChip(text: LedgerSectionView.bankedLabel(count), icon: "arrow.counterclockwise",
                    outlined: true, compact: true)
             .monospacedDigit().fixedSize()
+    }
+
+    private func bankedColumn(_ count: Int) -> some View {
+        // Measure the widest chip with the same view that paints it. The leading overlay
+        // keeps one- and two-digit counts on the same column edge.
+        bankedChip(widestBankedCount ?? count).hidden()
+            .overlay(alignment: .leading) {
+                bankedChip(count)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("ledger.bankedResets")
+            }
     }
 
     private func readingColumn<Content: View>(@ViewBuilder content: () -> Content) -> some View {

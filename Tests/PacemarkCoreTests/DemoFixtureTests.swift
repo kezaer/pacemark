@@ -211,10 +211,10 @@ struct DemoFixtureTests {
             if snapshot.hasLiveCriticalResettableWindow { criticalLabels.append(label) }
         }
         #expect(labeled["Personal"]! == nil)
-        #expect(labeled["Northwind Research Workspace"]! == 2)
-        #expect(labeled["On call"]! == 1)
+        #expect(labeled["100"]! == 4)
+        #expect(labeled["200"]! == 4)
         #expect(labeled["Quiet"]! == 0)
-        #expect(criticalLabels == ["On call"])
+        #expect(criticalLabels == ["200"])
 
         for scenario in DemoFixture.MultiAccountScenario.allCases where scenario != .bankedResets {
             for provider in DemoFixture.multiFixture(for: scenario).providers {

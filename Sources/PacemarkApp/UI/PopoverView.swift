@@ -129,6 +129,11 @@ struct PopoverView: View {
                 entries[id] = Self.accountEntries(for: id, in: store)
             }
             let accountsByVisibleProvider = entriesByProvider.mapValues { $0.map(\.account) }
+            let liveCount = entriesByProvider.values.joined().count { entry in
+                !entry.isRemembered && entry.snapshot.freshness == .live && entry.snapshot.windows.contains {
+                    $0.freshness.isLive && $0.utilization.isFinite
+                }
+            }
             let anyProviderMultiAccount = surfaceUsesAccountRows(
                 accountsByProvider: accountsByVisibleProvider
             )
@@ -213,10 +218,10 @@ struct PopoverView: View {
                 Group {
                     if isLedger {
                         ledgerTop(entries: entriesByProvider, slots: summarySlots, spend: ledgerSpend, columns: columnPlan.columnCount,
-                                  now: now, scrollProxy: scrollProxy)
+                                  now: now, scrollProxy: scrollProxy, liveCount: liveCount)
                             .padding(.bottom, PDS.Space.s)
                     } else {
-                        header(now: now)
+                        header(now: now, liveCount: liveCount)
                             .padding(.bottom, tuning.values.headerGap - tuning.values.cardGap)
                     }
                 }
@@ -450,7 +455,7 @@ struct PopoverView: View {
     private func ledgerTop(
         entries: [ProviderID: [ProviderAccountEntry]],
         slots: [PopoverSummarySlot], spend: [APISpendSnapshot], columns: Int,
-        now: Date, scrollProxy: ScrollViewProxy?
+        now: Date, scrollProxy: ScrollViewProxy?, liveCount: Int
     ) -> some View {
         let visible = store.providerOrder.flatMap { entries[$0] ?? [] }
         let accounts = visible.filter { !$0.isRemembered }
@@ -482,11 +487,7 @@ struct PopoverView: View {
                                            spend: spend, now: now, paceTolerance: store.paceTolerance)
         return VStack(spacing: .zero) {
             LedgerHeader(
-                status: status, live: accounts.count {
-                    $0.snapshot.freshness == .live && $0.snapshot.windows.contains {
-                        $0.freshness.isLive && $0.utilization.isFinite
-                    }
-                },
+                status: status, live: liveCount,
                 waitingStart: waitingStart, refreshing: store.visibleRefreshWork.isInFlight,
                 refresh: { store.refreshNow() }, settings: openSettingsDismissingPopover
             )
@@ -729,7 +730,7 @@ struct PopoverView: View {
     /// the setup stage a provider card is showing below it (PA10 —
     /// `PopoverHeaderStatusText`). The gear's visible glyph stays small but its hit area is
     /// padded out to the 40×40 floor.
-    private func header(now: Date) -> some View {
+    private func header(now: Date, liveCount: Int) -> some View {
         let statusBaselineOffset = Self.baselineOffsetMatchingTitle(for: Self.statusFont)
         let gearBaselineOffset = Self.inkCenterAboveBaseline(Self.titleFont)
         // All three elements align on one *cap-centre* axis (measured against real
@@ -738,19 +739,11 @@ struct PopoverView: View {
         // status raised so its cap centre matches the title's, and the gear centred at
         // the title's cap centre above the baseline.
         return HStack(alignment: .firstTextBaseline, spacing: PDS.Space.s) {
-            SettingsAppIcon(size: PDS.Metrics.headerMark, header: true)
-                .alignmentGuide(.firstTextBaseline) { $0.height / 2 + gearBaselineOffset }
-            Text("Pacemark")
-                .font(PDS.Typography.paneTitle)
-                .kerning(-0.2)
-                // SQ1: the hosting test reads where the title landed. SwiftUI builds no
-                // accessibility tree without an assistive client, so an identifier can't be found.
-                .anchorPreference(key: PopoverHeaderTitleAnchorKey.self, value: .bounds) { $0 }
+            PopoverHeading(live: liveCount, font: PDS.Typography.paneTitle, kerning: -0.2,
+                           chipBaselineOffset: statusBaselineOffset)
+                .padding(.leading, tuning.values.cardPadding)
             Spacer(minLength: 8)
             headerStatusSlot(now: now, baselineOffset: statusBaselineOffset)
-            // Native glass control. Its circular boundary sits flush at the content margin —
-            // matching "Usage" on the left edge — which fixes the old alignment (a bare glyph
-            // whose hit-area padding floated it ~9pt inside the edge).
             Button(action: openSettingsDismissingPopover) {
                 Image(systemName: "gearshape")
                     .font(PDS.Typography.rowTitle)

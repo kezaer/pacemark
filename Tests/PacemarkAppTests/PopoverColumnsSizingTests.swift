@@ -33,6 +33,21 @@ struct PopoverColumnsSizingTests {
         #expect(!LedgerSectionView.admitsPlans(requiredWidths: [89, 91], available: 90))
     }
 
+    @Test(arguments: [nil, 0, 4, 12, 100] as [Int?])
+    func bankedColumnSizesToVisibleReadingsEvenWithoutAPlan(count: Int?) {
+        let now = DemoFixture.now
+        let snapshot = UsageSnapshot(providerID: .codex, windows: [
+            UsageWindow(kind: .fiveHour, utilization: 20, resetsAt: now.addingTimeInterval(3600)),
+            UsageWindow(kind: .weekly, utilization: 40, resetsAt: now.addingTimeInterval(86_400)),
+        ], planLabel: nil, bankedResets: count, capturedAt: now, freshness: .live)
+        let recipe = LedgerRowRecipe(snapshot: snapshot, percentageMode: .remaining, now: now)
+        #expect(recipe.canExpand)
+        let positive = [count].compactMap { $0 }.filter { $0 > 0 }
+        #expect(LedgerSectionView.bankedCounts(for: recipe, isExpanded: false) == positive)
+        #expect(LedgerSectionView.bankedCounts(for: recipe, isExpanded: true) == positive + positive)
+        #expect(LedgerSectionView.bankedLabel(100) == "99+")
+    }
+
     @Test func thePlanWaitsForEveryHeightThenSplitsPastTheCap() async {
         let model = PopoverPlanModel(cap: 640)
         let all = slots(.claude, 7) + slots(.codex, 1)

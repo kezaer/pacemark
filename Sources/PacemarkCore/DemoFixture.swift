@@ -1041,22 +1041,22 @@ extension DemoFixture {
                 demoAccount(
                     provider: .codex,
                     id: "codex-main",
-                    label: "Northwind Research Workspace",
-                    plan: "Plus",
+                    label: "100",
+                    plan: "Prolite",
                     fiveHour: 9,
                     weekly: 36,
-                    bankedResets: 2,
-                    expiryDays: [6, 12],
+                    bankedResets: 4,
+                    expiryDays: [6, 12, 18, 24],
                     builtIn: true
                 ),
                 demoAccount(
                     provider: .codex,
                     id: "codex-critical",
-                    label: "On call",
-                    plan: "Plus",
+                    label: "200",
+                    plan: "Pro",
                     fiveHour: 88,
                     weekly: 36,
-                    bankedResets: 1
+                    bankedResets: 4
                 ),
                 demoAccount(
                     provider: .codex,
