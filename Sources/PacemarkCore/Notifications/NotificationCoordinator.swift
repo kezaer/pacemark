@@ -256,7 +256,11 @@ public final class NotificationCoordinator {
         let id = UUID()
         // Main-actor isolated, so the body cannot run before this assignment lands.
         pendingPosts[id] = Task { @MainActor in
-            completion(await poster.post(content))
+            let accepted = await poster.post(content)
+            completion(accepted)
+            // Every accepted post sweeps muted pace banners, so a removal that failed
+            // while this post was in flight is retried now rather than at the next poll.
+            if accepted { self.paceCoach.reconcileDeliveredPaceBanners() }
             self.pendingPosts[id] = nil
         }
     }

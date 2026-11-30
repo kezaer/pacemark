@@ -405,3 +405,56 @@ struct WithdrawalSweepProbes {
         #expect(h.poster.delivered.count == 80, "banners without a pace payload are never touched")
     }
 }
+
+/// Astra's re-check 4 probe (PostAndUpgradeProbe.swift): an accepted non-pace notice also
+/// sweeps, so a pace removal that failed while it was in flight is retried on acceptance.
+@MainActor
+@Suite(.serialized)
+struct NonPaceAcceptanceSweepProbes {
+    @Test func anAcceptedBankedResetNoticeRetriesAFailedWithdrawal() async throws {
+        let h = PaceCoachHarness { $0.bankedResetNotificationsEnabled = true }
+        await h.readSteadily(usedPerDay: 30, from: 0, to: 33)
+        let warning = try #require(h.paceBanners.first)
+        func withBanked(_ count: Int) -> UsageSnapshot {
+            let reading = h.reading(weeklyUsed: 42)
+            return UsageSnapshot(providerID: reading.providerID, windows: reading.windows, planLabel: reading.planLabel,
+                                 bankedResets: count, capturedAt: reading.capturedAt, freshness: .live, identity: reading.identity)
+        }
+        await h.read(at: 34) { _ in withBanked(1) }
+        h.poster.gate.suspendNextFetch()
+        await h.readWithoutSettling(at: 35) { _ in withBanked(2) }
+        await h.poster.gate.waitUntilStarted()
+        #expect(h.poster.posted.last?.identifier == "codex-banked.primary.2")
+        await h.coach.waitForPendingPosts()
+        h.poster.setRemovalTakes(false)
+        #expect(h.store.mutePaceLimits(try #require(warning.payload).limits) == 1)
+        await h.coach.waitForPendingPosts()
+        #expect(h.poster.delivered.contains(warning))
+        h.poster.setRemovalTakes(true)
+        h.poster.gate.release()
+        await h.coordinator.waitForPendingPosts()
+        await h.coach.waitForPendingPosts()
+        #expect(h.poster.delivered.contains { $0.identifier == "codex-banked.primary.2" })
+        #expect(!h.poster.delivered.contains(warning))
+    }
+
+    @Test func anAcceptedUseItUpReminderRetriesAFailedWithdrawal() async throws {
+        let h = PaceCoachHarness { $0.useItUpRemindersEnabled = true }
+        await h.readSteadily(usedPerDay: 30, from: 0, to: 33)
+        let warning = try #require(h.paceBanners.first)
+        h.poster.gate.suspendNextFetch()
+        await h.readWithoutSettling(at: 167) { $0.reading(weeklyUsed: 42) }
+        await h.poster.gate.waitUntilStarted()
+        #expect(h.poster.posted.last?.identifier.hasPrefix("use-it-up.") == true)
+        await h.coach.waitForPendingPosts()
+        h.poster.setRemovalTakes(false)
+        #expect(h.store.mutePaceLimits(try #require(warning.payload).limits) == 1)
+        await h.coach.waitForPendingPosts()
+        h.poster.setRemovalTakes(true)
+        h.poster.gate.release()
+        await h.coordinator.waitForPendingPosts()
+        await h.coach.waitForPendingPosts()
+        #expect(h.poster.delivered.contains { $0.identifier.hasPrefix("use-it-up.") })
+        #expect(!h.poster.delivered.contains(warning))
+    }
+}
