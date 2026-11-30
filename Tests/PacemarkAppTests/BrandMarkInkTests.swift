@@ -89,6 +89,32 @@ struct BrandMarkInkTests {
         #expect(abs(blossom.coverage - 0.369) < 0.01)
     }
 
+    @MainActor
+    @Test(arguments: [false, true])
+    func emptyMenuBarTintPreservesTrackAndPaceMark(_ dark: Bool) throws {
+        try #require(AppIconGlyph.image != nil, "missing bundled Pacemark alpha template")
+        let renderer = MenuBarGaugeRenderer(palette: MenuBarPalette(isDarkMenuBar: dark), tuning: .defaults)
+        let layout = renderer.uniformRingLayout(meters: [])
+        let image = renderer.image(meters: [], layout: layout)
+        let side = min(layout.geometry.diameter, 20)
+        let inset = (image.size.height - side) / 2
+        // Resolve the SVG coordinates in the production source-atop composite.
+        let scale = 10
+        let bitmap = try MenuBarRenderHarness.rasterize(image, scale: scale)
+        func alpha(_ x: CGFloat, _ y: CGFloat) throws -> CGFloat {
+            let col = Int(x * side / 100 * CGFloat(scale))
+            let row = Int((inset + y * side / 100) * CGFloat(scale))
+            return try #require(bitmap.colorAt(x: col, y: row)).alphaComponent
+        }
+
+        #expect(try alpha(20, 57.5) > 0.95, "filled arc")
+        #expect(try abs(alpha(80, 57.5) - 0.28) < 0.04, "muted track")
+        #expect(try alpha(35, 31.5) > 0.95, "tick crossing the arc")
+        #expect(try alpha(31.5, 25.5) > 0.95, "tick extending beyond the arc")
+        #expect(try alpha(38, 30) < 0.10, "clear gutter on one side of the tick")
+        #expect(try alpha(32, 33) < 0.10, "clear gutter on the other side of the tick")
+    }
+
     /// Grok and Cursor ship a light/dark pair. Both are the same path with a different fill,
     /// so their trimmed boxes must be identical — otherwise the mark would jump sideways
     /// when the appearance changes.

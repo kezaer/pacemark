@@ -34,8 +34,7 @@ struct SettingsSidebar: View {
         VStack(alignment: .leading, spacing: .zero) {
             header
                 .padding(.top, PDS.Space.xl + PDS.Space.l)
-                // The native sidebar contributes its standard 16pt row inset.
-                .padding(.horizontal, PDS.Space.l + Self.rowContentPadding)
+                .padding(.horizontal, PDS.Metrics.nativeSidebarRowInset + Self.rowContentPadding)
                 .padding(.bottom, Self.navigationGap - 10) // The native list contributes its own 10pt inset.
 
             List(selection: $selection) {
@@ -82,7 +81,6 @@ struct SettingsSidebar: View {
     private var header: some View {
         HStack(spacing: PDS.Metrics.sidebarLabelGap) {
             SettingsAppIcon(size: PDS.Metrics.sidebarIcon)
-                .frame(width: PDS.Metrics.sidebarIcon)
             VStack(alignment: .leading, spacing: PDS.Space.xs) {
                 Text("Pacemark")
                     .font(PDS.Typography.rowTitle)

@@ -235,7 +235,7 @@ def check(path, report):
                 and node["y"] <= (word["y"] + word["h"] / 2) * height <= bottom(node)]
 
     pose = Path(path).stem
-    if pose.startswith("logo-sidebar-"):
+    if pose.startswith("menuBar-top-"):
         general = {n["role"]: n for n in nodes if n["id"] == "pane.general"}
         glyph, label = general.get("AXImage"), general.get("AXStaticText")
         if not (brand and glyph and label):

@@ -407,8 +407,8 @@ for look in light dark; do
         continue
     fi
     if [[ "$mode" == --logo-sidebar ]]; then
-        launch_fixture --scenario menubar --appearance "$look" --pane menuBar
-        shot logo-sidebar settings
+        launch_fixture --scenario multi-20 --appearance "$look" --pane menuBar
+        shot menuBar-top settings
         continue
     fi
     if [[ "$mode" == --popover-header ]]; then

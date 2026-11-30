@@ -41,6 +41,7 @@ public enum PDS {
   public enum Metrics {
     public static let row: CGFloat = 28, rowCompact: CGFloat = 24, control: CGFloat = 24
     public static let sidebarRow: CGFloat = 28, sidebarIcon: CGFloat = 16
+    public static let nativeSidebarRowInset: CGFloat = 16
     public static let sidebarLabelGap = Space.s
     public static let dividerSlot: CGFloat = 1
     public static let sectionHeader: CGFloat = 26
