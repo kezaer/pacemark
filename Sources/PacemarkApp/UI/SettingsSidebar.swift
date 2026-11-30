@@ -80,7 +80,8 @@ struct SettingsSidebar: View {
     /// Identity block replacing the removed window title and Done footer (KD3).
     private var header: some View {
         HStack(spacing: PDS.Metrics.sidebarLabelGap) {
-            SettingsAppIcon(size: PDS.Metrics.sidebarIcon)
+            SettingsAppIcon(size: PDS.Metrics.sidebarHeaderIcon)
+                .frame(width: PDS.Metrics.sidebarIcon)
             VStack(alignment: .leading, spacing: PDS.Space.xs) {
                 Text("Pacemark")
                     .font(PDS.Typography.rowTitle)

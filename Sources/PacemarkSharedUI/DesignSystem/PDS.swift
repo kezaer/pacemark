@@ -41,6 +41,10 @@ public enum PDS {
   public enum Metrics {
     public static let row: CGFloat = 28, rowCompact: CGFloat = 24, control: CGFloat = 24
     public static let sidebarRow: CGFloat = 28, sidebarIcon: CGFloat = 16
+    /// The Settings sidebar's app tile: larger than a row glyph, centred on the same column
+    /// (it overhangs the 16 pt glyph slot equally on both sides, so the name still starts
+    /// at the row-label edge).
+    public static let sidebarHeaderIcon: CGFloat = 22
     public static let nativeSidebarRowInset: CGFloat = 16
     public static let sidebarLabelGap = Space.s
     public static let dividerSlot: CGFloat = 1
