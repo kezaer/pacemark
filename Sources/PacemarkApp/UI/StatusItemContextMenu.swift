@@ -11,9 +11,6 @@ final class StatusItemContextMenu: NSObject, NSMenuItemValidation {
         let canRefresh: () -> Bool
         let refresh: () -> Void
         let openSettings: () -> Void
-        let canCheckForUpdates: () -> Bool
-        let checkForUpdates: () -> Void
-        let openAbout: () -> Void
         let quit: () -> Void
     }
 
@@ -131,7 +128,6 @@ final class StatusItemContextMenu: NSObject, NSMenuItemValidation {
         watchingAvailability = observation
         withObservationTracking {
             _ = actions.canRefresh()
-            _ = actions.canCheckForUpdates()
         } onChange: { [weak self] in
             // Observation fires before the write. The menu's nested run loop also needs
             // the update, so schedule it in event-tracking as well as common modes.
@@ -158,9 +154,7 @@ final class StatusItemContextMenu: NSObject, NSMenuItemValidation {
         }
         add("Refresh Now", action: #selector(refresh))
         add("Settings…", action: #selector(openSettings), key: ",")
-        add("Check for Updates…", action: #selector(checkForUpdates))
         menu.addItem(.separator())
-        add("About Pacemark", action: #selector(openAbout))
         add("Quit Pacemark", action: #selector(quit), key: "q")
         return menu
     }
@@ -169,7 +163,6 @@ final class StatusItemContextMenu: NSObject, NSMenuItemValidation {
         guard let actions else { return false }
         switch menuItem.action {
         case #selector(refresh): return actions.canRefresh()
-        case #selector(checkForUpdates): return actions.canCheckForUpdates()
         default: return true
         }
     }
@@ -182,16 +175,6 @@ final class StatusItemContextMenu: NSObject, NSMenuItemValidation {
     @objc private func openSettings() {
         PopoverWindowDismissal.dismiss(popoverWindow)
         actions?.openSettings()
-    }
-
-    @objc private func checkForUpdates() {
-        guard let actions, actions.canCheckForUpdates() else { return }
-        actions.checkForUpdates()
-    }
-
-    @objc private func openAbout() {
-        PopoverWindowDismissal.dismiss(popoverWindow)
-        actions?.openAbout()
     }
 
     @objc private func quit() { actions?.quit() }
