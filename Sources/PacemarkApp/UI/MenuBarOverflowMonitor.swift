@@ -291,7 +291,7 @@ enum MenuBarPlacement {
     }
 
     @MainActor static func frames(displays: [Display]) -> [Frame] {
-        let candidates = NSApp.windows.filter { $0.level == .statusBar && !$0.styleMask.contains(.titled) }
+        let candidates = NSApp.windows.filter(isStatusWindowCandidate)
         return candidates.compactMap { window in
             let frame = window.frame
             let assignedID = window.screen?.deviceDescription[.init("NSScreenNumber")] as? UInt32
@@ -303,14 +303,24 @@ enum MenuBarPlacement {
                              expandsLeft: display.expandsLeft)
             }
             // A zero-size original may still have a screen while its replicas are placed.
-            guard let assigned, frame.isEmpty || window.contentView.map(containsStatusButton) == true else { return nil }
+            guard let assigned, frame.isEmpty || statusButton(in: window) != nil else { return nil }
             return Frame(display: assigned.id, item: frame, span: assigned.span, isOrdered: false,
                          expandsLeft: assigned.expandsLeft)
         }
     }
 
-    @MainActor private static func containsStatusButton(_ view: NSView) -> Bool {
-        view is NSStatusBarButton || view.subviews.contains(where: containsStatusButton)
+    @MainActor static func isStatusWindowCandidate(_ window: NSWindow) -> Bool {
+        window.level == .statusBar && !window.styleMask.contains(.titled)
+    }
+
+    @MainActor static func statusButton(in window: NSWindow) -> NSStatusBarButton? {
+        guard isStatusWindowCandidate(window), let view = window.contentView else { return nil }
+        return statusButton(in: view)
+    }
+
+    @MainActor private static func statusButton(in view: NSView) -> NSStatusBarButton? {
+        if let button = view as? NSStatusBarButton { return button }
+        return view.subviews.lazy.compactMap { statusButton(in: $0) }.first
     }
 
     private static func intersectsMenuBar(_ item: CGRect, screen: CGRect) -> Bool {

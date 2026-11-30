@@ -782,7 +782,9 @@ struct PacemarkApp: App {
         MenuBarExtra {
             PopoverView(store: store, onOpenSettings: { openSettings() },
                         onOpenAPISpend: { openSettings(pane: .apiSpend) },
-                        onOpenMenuBarSettings: { openSettings(pane: .menuBar) }, fitsMenuBarWindowHeight: true)
+                        onOpenMenuBarSettings: { openSettings(pane: .menuBar) },
+                        onResolvePopoverWindow: { appDelegate.statusItemMenu.popoverWindow = $0 },
+                        fitsMenuBarWindowHeight: true)
                 .defaultAppStorage(AppComposition.menuBarControlDefaults)
                 .environment(\.loadingDate, paceDate)
                 // PC1 (Kyle, 2026-09-23): on Tahoe the MenuBarExtra window draws its own
@@ -824,10 +826,13 @@ struct PacemarkApp: App {
                     MenuBarAppearanceMonitor.shared.start()
                     if !AppComposition.isTestHost() {
                         appDelegate.statusItemMenu.actions = .init(
-                            canRefresh: { !store.isRefreshing }, refresh: { store.refreshNow() },
+                            canRefresh: { !store.visibleRefreshWork.isInFlight }, refresh: { store.refreshNow() },
                             openSettings: { openSettings() },
                             canCheckForUpdates: { softwareUpdates.presentation.canCheckForUpdates },
-                            checkForUpdates: { softwareUpdates.checkForUpdates() },
+                            checkForUpdates: {
+                                NSApp.activate(ignoringOtherApps: true)
+                                softwareUpdates.checkForUpdates()
+                            },
                             openAbout: { openSettings(pane: .about) },
                             quit: { NSApp.terminate(nil) }
                         )
@@ -1052,6 +1057,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                                name: NSWindow.willCloseNotification, object: nil)
         FirstLaunchImport.showIfImported()
         Self.startUsageStore?()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        statusItemMenu.uninstall()
     }
 
     @objc func settingsClosing(_ notification: Notification) {

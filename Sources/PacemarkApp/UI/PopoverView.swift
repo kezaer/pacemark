@@ -20,6 +20,7 @@ struct PopoverView: View {
     var onOpenSettings: () -> Void
     var onOpenAPISpend: (() -> Void)? = nil
     var onOpenMenuBarSettings: (() -> Void)? = nil
+    var onResolvePopoverWindow: ((NSWindow) -> Void)? = nil
     /// Render-harness only: `ImageRenderer` can't rasterize the Liquid Glass shell, so the
     /// marketing export forces the solid surface branch (a flat dark shell that also
     /// matches the design artboard). The live app leaves this off and keeps its glass.
@@ -632,23 +633,7 @@ struct PopoverView: View {
     }
 
     private func openSettingsDismissingPopover(action: (() -> Void)?) {
-        if let window = popoverWindow {
-            if PacemarkMotion.isKeyboardInitiated {
-                window.close()
-            } else {
-                let fading = window
-                NSAnimationContext.runAnimationGroup { context in
-                    context.duration = PacemarkMotion.windowOutDuration
-                    context.timingFunction = PacemarkMotion.windowCurve
-                    fading.animator().alphaValue = 0
-                } completionHandler: {
-                    MainActor.assumeIsolated {
-                        fading.close()
-                        fading.alphaValue = 1
-                    }
-                }
-            }
-        }
+        PopoverWindowDismissal.dismiss(popoverWindow)
         (action ?? onOpenSettings)()
     }
 
@@ -666,6 +651,7 @@ struct PopoverView: View {
     private func configurePopoverWindow(_ window: NSWindow?, from anchor: NSView) {
         popoverWindow = window
         guard let window else { return }
+        onResolvePopoverWindow?(window)
         // The first layout has no previous close to plan from.
         if plannedVerticalCardsHeightCap == nil { planVerticalCardsHeight(under: window) }
         if fitsMenuBarWindowHeight, heightFitter.window !== window {
