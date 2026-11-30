@@ -1,5 +1,9 @@
 #!/bin/bash
 set -eu
+if [[ ${1:-} != --run-pass ]]; then
+    exec "$(dirname "$0")/../check-test-preferences.sh" --allow-qa-profile "$0" --run-pass "$@"
+fi
+shift
 out=${1:?Usage: ui-pass.sh output-directory [--pace-states|--pace-tolerance|--menu-bar-overflow]}
 mode=${2:-}
 if [[ -n "$mode" && "$mode" != --pace-states && "$mode" != --pace-tolerance && "$mode" != --menu-bar-overflow ]]; then
@@ -14,14 +18,21 @@ if [[ -e "$out/index.html" ]]; then
 fi
 cd "$(dirname "$0")/../.."
 qa=Scripts/qa/pacemark-qa
-export PACEMARK_QA_SESSION="pass-$$"
+export PACEMARK_QA_SESSION="pass:$out:$$"
+export PACEMARK_QA_PASS_LOG="$out/session.log"
+display_up=0
 finish() {
     local status=$?
-    "$qa" display down >/dev/null || true
+    if [[ $display_up == 1 ]] && ! "$qa" display down; then
+        [[ $status != 0 ]] || status=1
+    fi
     if [[ $status != 0 ]]; then
         echo '<p>Partial pass. Only completed captures are listed.</p>' >> "$out/index.html"
+    else
+        touch "$out/complete"
     fi
     echo '</main>' >> "$out/index.html"
+    exit "$status"
 }
 trap finish EXIT
 trap 'exit 130' INT
@@ -32,6 +43,7 @@ cat > "$out/index.html" <<'HTML'
 <h1>Pacemark live-window QA</h1><main>
 HTML
 "$qa" display up
+display_up=1
 checks_pass=1
 can_ax=1
 can_shoot=1
@@ -321,4 +333,3 @@ if [[ $can_ax != 1 || $can_shoot != 1 || $checks_pass != 1 ]]; then
     exit 2
 fi
 python3 Scripts/qa/validate-run.py "$out"
-touch "$out/complete"

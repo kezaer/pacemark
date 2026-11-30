@@ -36,6 +36,8 @@ allowed = {
         '"Headroom OpenAI Admin API Key"', '"Headroom Anthropic Admin API Key"', '"Headroom xAI Management API Key"',),
     "Sources/PacemarkCore/Engine/PacemarkImport.swift": ('"co.zantos.headroom.bench."',),
     "Tests/PacemarkCoreTests/PacemarkImportTests.swift": ('"co.zantos.headroom.bench."',),
+    "Scripts/clean-test-preferences.sh": ('"com.kylezantos.headroom.plist"',),
+    "Scripts/test-clean-test-preferences.sh": ('com.kylezantos.headroom.plist',),
 }
 historical = ("BUGS.md", "docs/solutions/")
 result = subprocess.run(["git", "grep", "-inE", "headroom|zantos"], capture_output=True, text=True)

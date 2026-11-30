@@ -20,6 +20,8 @@ STATE = Path(tempfile.gettempdir()) / ('pmqa-' + hashlib.sha256(os.fsencode(ROOT
 SOCKET = STATE / 'control'
 BUNDLE = STATE / 'QA Fixture.app'
 QA_ID = 'org.pacemark.qa.fixture'
+PASS_LOG = os.getenv('PACEMARK_QA_PASS_LOG')
+LOG = Path(PASS_LOG) if PASS_LOG else STATE / 'session.log'
 
 
 def prepare():
@@ -39,13 +41,16 @@ def prepare():
 
 
 def stop(child):
-    if child and child.poll() is None:
-        child.terminate()
-        try:
-            child.wait(timeout=3)
-        except subprocess.TimeoutExpired:
-            child.kill()
-            child.wait()
+    if child is None:
+        return None
+    if child.poll() is not None:
+        return child.returncode
+    child.terminate()
+    try:
+        return child.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        child.kill()
+        return child.wait()
 
 
 def launch(arguments, display):
@@ -120,7 +125,7 @@ def ready(child):
             line = child.stdout.readline().strip()
             if line:
                 return line
-    raise RuntimeError('QA child failed readiness check (see ' + str(STATE / 'session.log') + ')')
+    raise RuntimeError(f'QA child failed readiness check (see {LOG})')
 
 
 def serve(server):
@@ -143,8 +148,9 @@ def serve(server):
                     args = json.loads(stream.readline())
                     if args == ['display', 'down']:
                         stop(app)
-                        stop(display)
-                        client.sendall(b'[0,""]\n')
+                        status = stop(display)
+                        response = [0, ''] if status == 0 else [1, f'QA display teardown failed; see {LOG}']
+                        client.sendall(json.dumps(response).encode() + b'\n')
                         break
                     if args == ['display', 'up']:
                         message = display_id
@@ -173,25 +179,32 @@ def serve(server):
     finally:
         stop(app)
         stop(display)
-        SOCKET.unlink(missing_ok=True)
         if BUNDLE.exists():
             shutil.rmtree(BUNDLE)
+        SOCKET.unlink(missing_ok=True)
+        if PASS_LOG:
+            STATE.rmdir()
 
 
 def main(args):
     os.umask(0o077)
-    STATE.mkdir(mode=0o700, exist_ok=True)
     if args[0] == 'serve':
         serve(socket.socket(fileno=int(args[1])))
         return
     if args == ['display', 'up'] and not SOCKET.exists():
-        with socket.socket(socket.AF_UNIX) as server:
+        STATE.mkdir(mode=0o700, exist_ok=True)
+        with LOG.open('x' if PASS_LOG else 'w') as log, socket.socket(socket.AF_UNIX) as server:
             server.bind(str(SOCKET))
             server.listen()
-            with (STATE / 'session.log').open('w') as log:
+            try:
                 subprocess.Popen([sys.executable, __file__, 'serve', str(server.fileno())],
                                  stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                                  pass_fds=(server.fileno(),), start_new_session=True)
+            except OSError:
+                SOCKET.unlink()
+                if PASS_LOG:
+                    STATE.rmdir()
+                raise
     if args and args[0] == 'shot' and len(args) > 1:
         args[1] = os.path.abspath(args[1])
     capture = None
@@ -205,7 +218,7 @@ def main(args):
         with client.makefile('rb') as stream:
             response = stream.readline()
             if not response:
-                raise RuntimeError('QA service stopped; see ' + str(STATE / 'session.log'))
+                raise RuntimeError(f'QA service stopped; see {LOG}')
             status, message = json.loads(response)
             if capture and not status:
                 from contrast import check

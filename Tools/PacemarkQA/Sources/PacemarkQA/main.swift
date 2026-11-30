@@ -112,6 +112,16 @@ extension Optional {
     }
 }
 
+func displayShutdown() -> AsyncStream<Void> {
+    signal(SIGTERM, SIG_IGN)
+    let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+    return AsyncStream { continuation in
+        source.setEventHandler { continuation.finish() }
+        continuation.onTermination = { _ in source.cancel() }
+        source.activate()
+    }
+}
+
 func run() async throws {
     var args = Array(CommandLine.arguments.dropFirst())
     if args.count == 2, ["words", "words-fast"].contains(args[0]) {
@@ -127,9 +137,14 @@ func run() async throws {
         var screens = [CGDirectDisplayID](repeating: 0, count: 64), count: UInt32 = 0
         guard CGGetActiveDisplayList(64, &screens, &count) == .success else { throw Failure("No display list") }
         guard count > 0, count < screens.count else { throw Failure("Active desktop unavailable") }
+        guard !screens.prefix(Int(count)).contains(where: isQADisplay) else {
+            throw Failure("The fixed QA display is already in use")
+        }
         let right = screens.prefix(Int(count)).map { CGDisplayBounds($0).maxX }.max() ?? 0
+        let shutdown = displayShutdown()
         let id = createQADisplay()
-        guard id != 0, id != main, CGMainDisplayID() == main, CGDisplayIsInMirrorSet(id) == 0 else {
+        defer { destroyQADisplay() }
+        guard id != 0, isQADisplay(id), id != main, CGMainDisplayID() == main, CGDisplayIsInMirrorSet(id) == 0 else {
             throw Failure("Separate virtual display unavailable")
         }
         var config: CGDisplayConfigRef?
@@ -144,10 +159,16 @@ func run() async throws {
               CGDisplayCopyDisplayMode(id)?.pixelWidth == 3024 else { throw Failure("Virtual display placement failed") }
         print(id)
         fflush(nil)
-        while true { try await Task.sleep(for: .seconds(60)) }
+        for await _ in shutdown {}
+        destroyQADisplay()
+        for _ in 0..<20 {
+            if CGDisplayIsOnline(id) == 0 { return }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        throw Failure("Virtual display did not disconnect")
     }
     guard args.count >= 3, let pid = Int32(args.removeFirst()), let id = UInt32(args.removeFirst()),
-          id != CGMainDisplayID(), CGDisplayModelNumber(id) == 0x5141, CGDisplayIsInMirrorSet(id) == 0
+          id != CGMainDisplayID(), isQADisplay(id), CGDisplayIsInMirrorSet(id) == 0
     else { throw Failure("Expected the active QA display and PID") }
     guard let owner = NSRunningApplication(processIdentifier: pid),
           owner.bundleIdentifier == "org.pacemark.qa.fixture",

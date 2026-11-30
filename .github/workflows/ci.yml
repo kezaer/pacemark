@@ -27,6 +27,7 @@ jobs:
       - run: xcodebuild -version && swift --version
       - run: ./Scripts/check-pacemark-copy.sh
       - run: ./Scripts/check-design-system.sh
+      - run: ./Scripts/test-clean-test-preferences.sh
       - run: swift build
       # These suites launch real programs and time them against deadlines of a few seconds.
       # On this 3-core runner the other ~2,400 tests running at once starved them: a 0.5 s
@@ -36,11 +37,11 @@ jobs:
       # process belongs in this list, as does the usage-history cold-load budget (50 ms),
       # which measured 54.6 ms under the parallel load and ~25 ms on its own.
       - name: swift test (parallel)
-        run: swift test --skip "$TIMED_PROCESS_SUITES"
+        run: Scripts/check-test-preferences.sh swift test --skip "$TIMED_PROCESS_SUITES"
         env:
           TIMED_PROCESS_SUITES: AntigravityUsageSourceProcessTests|CLIVersionReaderTests|CopilotStatusSourceTests|OpenCodeUsageSourceProcessTests|StdioChildProcessTests|UsageHistoryLoadBudgetTests
       - name: swift test (timed process suites, one at a time)
-        run: swift test --skip-build --filter "$TIMED_PROCESS_SUITES" --no-parallel
+        run: Scripts/check-test-preferences.sh swift test --skip-build --filter "$TIMED_PROCESS_SUITES" --no-parallel
         env:
           TIMED_PROCESS_SUITES: AntigravityUsageSourceProcessTests|CLIVersionReaderTests|CopilotStatusSourceTests|OpenCodeUsageSourceProcessTests|StdioChildProcessTests|UsageHistoryLoadBudgetTests
 
@@ -54,12 +55,6 @@ jobs:
         run: ./Scripts/build-app.sh --deps-only
       - name: Cold-host handoff cleanup
         run: |
-          xcodebuild -project Pacemark.xcodeproj -scheme PacemarkAppTests \
-            -destination 'platform=macOS' -derivedDataPath ./.xcode-derived \
-            -only-testing:PacemarkAppTests/ClaudeExecutableDiscoveryInteractionTests \
-            PACEMARK_HOST_BUNDLE_ID=org.pacemark.tests.host CODE_SIGNING_ALLOWED=NO test
+          Scripts/test-mac-app.sh -only-testing:PacemarkAppTests/ClaudeExecutableDiscoveryInteractionTests
       - name: PacemarkAppTests
-        run: |
-          xcodebuild -project Pacemark.xcodeproj -scheme PacemarkAppTests \
-            -destination 'platform=macOS' -derivedDataPath ./.xcode-derived \
-            PACEMARK_HOST_BUNDLE_ID=org.pacemark.tests.host CODE_SIGNING_ALLOWED=NO test
+        run: Scripts/test-mac-app.sh

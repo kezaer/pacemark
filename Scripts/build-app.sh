@@ -86,8 +86,7 @@ stamp_sparkle_info() {
 if [[ "${DEPS_ONLY}" == "1" ]]; then
   prepare_sparkle_artifact
   echo "✓ Sparkle ${SPARKLE_VERSION} ready at ${SPARKLE_ARTIFACT_DIR}/Sparkle.xcframework"
-  echo "  Run tests with: xcodebuild -project Pacemark.xcodeproj -scheme PacemarkAppTests \\"
-  echo "    -destination 'platform=macOS' -derivedDataPath ./${DERIVED_DATA} test"
+  echo "  Run tests with: Scripts/test-mac-app.sh"
   exit 0
 fi
 
