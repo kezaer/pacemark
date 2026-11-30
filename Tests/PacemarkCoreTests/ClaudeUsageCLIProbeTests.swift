@@ -380,6 +380,30 @@ struct ClaudeUsageCLIProbeTests {
         #expect(trace.failedStage == "pty-panel-unparseable")
     }
 
+    @Test func successfulPTYReadKeepsThePlanFromItsStartupBanner() async throws {
+        let fixture = try FakeClaude(script: """
+        #!/bin/zsh
+        if [[ "$1" == "--version" ]]; then
+          print '2.1.216 (Claude Code)'
+          exit 0
+        fi
+        print 'Claude Code v2.1.216'
+        print 'Opus 4.8 · Claude Max 20x'
+        print '❯ Try "fix lint errors"'
+        if read -r -t 8 captured; then
+          print 'Current session'
+          print '12% used'
+        fi
+        """)
+        defer { fixture.remove() }
+
+        let snapshot = await ClaudeProvider(source: fixture.probe()).fetchSnapshot()
+
+        #expect(snapshot.freshness == .live)
+        #expect(snapshot.windows.first?.utilization == 12)
+        #expect(snapshot.planLabel == "Max 20x")
+    }
+
     @Test func silentPTYAfterTheUsageCommandIsAnEmptyPanel() async throws {
         let fixture = try FakeClaude(script: """
         #!/bin/zsh
@@ -389,6 +413,7 @@ struct ClaudeUsageCLIProbeTests {
         fi
         /bin/stty -echo || exit 1
         print 'Claude Code v2.1.216'
+        print 'Opus 4.8 · Claude Max 20x'
         print '❯ Try "fix lint errors"'
         if read -r -t 8 captured; then
           print -r -- "input:$captured" >> "$PACEMARK_FIXTURE_TRACE"
