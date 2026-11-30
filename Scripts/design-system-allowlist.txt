@@ -7,5 +7,6 @@ Sources/PacemarkSharedUI/APISpendRow.swift|scaled-font|Spend rows measure their 
 Sources/PacemarkSharedUI/IdentityRow.swift|scaled-font|Identity text follows the row scale.
 Sources/PacemarkSharedUI/UsageBarView.swift|scaled-font|Meter text follows its measured width and display scale.
 Sources/PacemarkSharedUI/StatusSentence.swift|scaled-font|Status text follows the row scale.
+Sources/PacemarkApp/UI/Ledger/LedgerAccountRow.swift|divider|Demo account heading rule uses the shared card ink and a measured one-pixel height.
 Sources/PacemarkApp/UI/SettingsView.swift|native-divider|Native vertical split between sidebar and detail
 Sources/PacemarkApp/UI/Settings/MenuBarMeterTable.swift|native-divider|Native window-choice menu section separator

@@ -220,7 +220,7 @@ struct DemoFixtureTests {
         #expect(criticalLabels == ["200"])
 
         let bankedScenarios: Set<DemoFixture.MultiAccountScenario> = [
-            .bankedResets, .bankedNames, .bankedConnected, .bankedColumns, .popoverWindows, .layoutVariants,
+            .bankedResets, .bankedNames, .bankedConnected, .bankedColumns, .popoverWindows, .layoutVariants, .layoutVariantsTwoClaude,
         ]
         for scenario in DemoFixture.MultiAccountScenario.allCases where !bankedScenarios.contains(scenario) {
             for provider in DemoFixture.multiFixture(for: scenario).providers {

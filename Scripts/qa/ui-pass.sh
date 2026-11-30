@@ -6,11 +6,11 @@ if [[ ${1:-} != --run-pass ]]; then
     exit
 fi
 shift
-usage='Usage: ui-pass.sh output-directory [--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--ledger-layout-variants]'
+usage='Usage: ui-pass.sh output-directory [--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--ledger-layout-variants|--ledger-name-alignment]'
 out=${1:?$usage}
 mode=${2:-}
 case "$mode" in
-    ''|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--ledger-layout-variants) ;;
+    ''|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--ledger-layout-variants|--ledger-name-alignment) ;;
     *) echo "$usage" >&2; exit 64 ;;
 esac
 mkdir -p "$out"
@@ -74,6 +74,9 @@ shot() {
             if [[ $status != 0 && $status != 2 ]]; then return "$status"; fi
             if [[ "$mode" == --popover-footer || "$mode" == --banked-connected ]]; then
                 python3 Scripts/qa/popover-footer.py "$report"
+            fi
+            if [[ "$mode" == --ledger-name-alignment ]]; then
+                python3 Scripts/qa/ledger-name-alignment.py "$report"
             fi
             python3 Scripts/qa/report-capture.py "$out/$name" || checks_pass=0
         fi
@@ -476,6 +479,13 @@ PYTHON
     shot always-open-settings-fable-hidden settings
 }
 for look in light dark; do
+    if [[ "$mode" == --ledger-name-alignment ]]; then
+        for variant in C1 C2; do
+            launch_fixture --scenario layout-variants-two-claude --appearance "$look" --popover --ledger-variant "$variant"
+            shot "$variant" popover
+        done
+        continue
+    fi
     if [[ "$mode" == --ledger-layout-variants ]]; then
         launch_fixture --scenario layout-variants --appearance "$look" --popover
         shot current popover

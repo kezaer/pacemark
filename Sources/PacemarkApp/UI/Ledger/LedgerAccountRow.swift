@@ -30,6 +30,7 @@ struct LedgerAccountRow: View {
     private var snapshot: UsageSnapshot { entry.snapshot }
     private var recipe: LedgerRowRecipe { presentation.recipe }
     private var plan: String? { PlanLabelPresentation.displayName(snapshot.planLabel, provider: account.providerID) }
+    private var nameInset: CGFloat { LedgerMetrics.accountNameInset(for: account.providerID, variant: presentation.variant) }
     private var showsStaleAge: Bool {
         presentation.variant != nil && !entry.isRemembered && providerCardHasTransientStaleState(snapshot)
     }
@@ -86,6 +87,14 @@ struct LedgerAccountRow: View {
                 }
             }
             .frame(height: LedgerMetrics.accountContentHeight)
+            .overlay(alignment: .bottom) {
+                if presentation.variant?.alignsNamesWithMark == true,
+                   presentation.inlineWindow == nil, !presentation.detailWindows.isEmpty {
+                    // The account boundary uses the card's full-strength, padded separator.
+                    PDSDivider().opacity(0.55)
+                        .accessibilityIdentifier("ledger.account.hairline")
+                }
+            }
             if presentation.usesTiles {
                 tileBands
             } else {
@@ -159,7 +168,7 @@ struct LedgerAccountRow: View {
 
     private func accountName(dimmed: Bool, limitLabel: String?) -> some View {
         nameLine(dimmed: dimmed, fit: identityFit, limitLabel: limitLabel)
-            .padding(.leading, LedgerMetrics.accountNameInset)
+            .padding(.leading, nameInset)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
@@ -289,7 +298,8 @@ struct LedgerAccountRow: View {
                 reading(window, showsLabel: false)
             }
         }
-        .padding(.leading, presentation.variant == nil ? PDS.Space.l : LedgerMetrics.accountNameInset)
+        .padding(.leading, presentation.variant == nil ? PDS.Space.l :
+                    presentation.variant == .flushLimits ? nameInset : LedgerMetrics.accountNameInset)
         .frame(height: presentation.detailRowHeight)
     }
 

@@ -79,9 +79,13 @@ struct LedgerSectionView: View {
                     showsStatus: pair.1.message != nil, badge: badges[index],
                     alignsRememberedStatus: pair.0.isRemembered
                 )
-            }, paceLeading: paceLeading, hasBankedChips: banked.contains { $0 != nil }
+            }, paceLeading: paceLeading, hasBankedChips: banked.contains { $0 != nil },
+            nameInset: LedgerMetrics.accountNameInset(for: provider, variant: variant)
         )
-        PDSCard(name, count: entries.count, mark: { ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark) },
+        PDSCard(name, count: entries.count, mark: {
+            ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark,
+                             measuresLeadingEdge: variant?.alignsNamesWithMark == true && CommandLine.arguments.contains("--qa-display"))
+        },
                 accessory: { header(paceHeading: paceHeading, showsReadAge: showsReadAge, variant: variant,
                                     usesTiles: presentations.contains { $0.usesTiles }) }) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, entry in
@@ -238,11 +242,12 @@ struct LedgerBankedColumnLayout {
         let badge: LedgerIdentityBadge?
         let showsPlan: Bool
 
-        init(title: String, plan: String?, badge: LedgerIdentityBadge?, available: CGFloat) {
-            let nameWidth = Self.nameWidth(for: title)
+        init(title: String, plan: String?, badge: LedgerIdentityBadge?, available: CGFloat,
+             nameInset: CGFloat = LedgerMetrics.accountNameInset) {
+            let nameWidth = nameInset + Self.titleWidth(for: title)
             if let badge, badge.isConnected, nameWidth + badge.widthWithGap > available {
                 // Leave room for a short name or four leading characters and the truncation mark.
-                let minimum = min(nameWidth, Self.nameWidth(for: String(title.prefix(4)) + "…"))
+                let minimum = min(nameWidth, nameInset + Self.titleWidth(for: String(title.prefix(4)) + "…"))
                 let compact = LedgerIdentityBadge.connectedTextOnly
                 self.badge = minimum + compact.widthWithGap <= available ? compact : nil
             } else {
@@ -257,9 +262,13 @@ struct LedgerBankedColumnLayout {
         }
 
         static func nameWidth(for title: String) -> CGFloat {
+            LedgerMetrics.accountNameInset + titleWidth(for: title)
+        }
+
+        private static func titleWidth(for title: String) -> CGFloat {
             let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
             let width = (title as NSString).size(withAttributes: [.font: font, .kern: -0.1]).width
-            return LedgerMetrics.accountNameInset + ceil(width)
+            return ceil(width)
         }
 
         static func planWidth(for plan: String) -> CGFloat {
@@ -272,7 +281,7 @@ struct LedgerBankedColumnLayout {
     let column: Column?
     let presentations: [Presentation]
 
-    init(identities: [Identity], paceLeading: CGFloat, hasBankedChips: Bool) {
+    init(identities: [Identity], paceLeading: CGFloat, hasBankedChips: Bool, nameInset: CGFloat = LedgerMetrics.accountNameInset) {
         let chipColumn = hasBankedChips ? Column(trailing: paceLeading - LedgerMetrics.rowGap) : nil
         func available(for identity: Identity) -> CGFloat {
             if let chipColumn {
@@ -284,7 +293,8 @@ struct LedgerBankedColumnLayout {
 
         column = chipColumn
         presentations = identities.map { identity in
-            Presentation(title: identity.title, plan: identity.plan, badge: identity.badge, available: available(for: identity))
+            Presentation(title: identity.title, plan: identity.plan, badge: identity.badge, available: available(for: identity),
+                         nameInset: nameInset)
         }
     }
 }

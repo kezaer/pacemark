@@ -468,6 +468,7 @@ extension DemoFixture {
         case menubar
         case popoverWindows = "popover-windows"
         case layoutVariants = "layout-variants"
+        case layoutVariantsTwoClaude = "layout-variants-two-claude"
         case paceStates = "pace-states"
         case signIn = "sign-in"
         case signInT3 = "sign-in-t3"
@@ -864,9 +865,9 @@ extension DemoFixture {
                 demoAccount(provider: .codex, id: "codex-main", label: "Personal", plan: "Prolite", fiveHour: 9, weekly: 36, builtIn: true),
                 demoAccount(provider: .codex, id: "codex-work", label: "Work", plan: "Pro", fiveHour: 54, weekly: 79),
             ]
-        case .popoverWindows, .layoutVariants:
+        case .popoverWindows, .layoutVariants, .layoutVariantsTwoClaude:
             let now = DemoFixture.now
-            let comparison = scenario == .layoutVariants
+            let comparison = scenario != .popoverWindows
             let capturedAt = comparison ? now.addingTimeInterval(-60) : now
             let weekly = UsageWindow(kind: .weekly, utilization: 58, resetsAt: soon(days: 3))
             let mainCodex = UsageSnapshot(providerID: .codex, windows: codexSnapshot.windows,
@@ -885,6 +886,16 @@ extension DemoFixture {
                 builtInProviderPair(provider: .codex, snapshot: mainCodex, label: "100"),
                 (work, DemoUsageProvider(id: .codex, displayName: "Codex", snapshot: workCodex, accountID: work.id)),
             ]
+            if scenario == .layoutVariantsTwoClaude {
+                let account = ProviderAccount(id: AccountID("work"), providerID: .claude, label: "Work")
+                let snapshot = UsageSnapshot(providerID: .claude, windows: [
+                    UsageWindow(kind: .fiveHour, utilization: 27, resetsAt: soon(hours: 1, minutes: 48)),
+                    UsageWindow(kind: .weekly, utilization: 46, resetsAt: soon(days: 2, hours: 7)),
+                    UsageWindow(kind: .other("Weekly (Fable)"), utilization: 81, resetsAt: soon(days: 2, hours: 7)),
+                ], planLabel: "Pro", capturedAt: capturedAt, freshness: .live)
+                pairs.insert((account, DemoUsageProvider(id: .claude, displayName: "Claude", snapshot: snapshot,
+                                                         accountID: account.id)), at: 1)
+            }
             if comparison {
                 let readAt = now.addingTimeInterval(-2 * 3600)
                 let grok = UsageSnapshot(providerID: .grok,

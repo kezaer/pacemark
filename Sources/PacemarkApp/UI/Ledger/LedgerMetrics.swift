@@ -6,6 +6,9 @@ import PacemarkCore
 
 enum LedgerLayoutVariant: String, Sendable {
     case inline = "A", repeated = "B", polished = "C", tiles = "D"
+    case indentedLimits = "C1", flushLimits = "C2"
+
+    var alignsNamesWithMark: Bool { self == .indentedLimits || self == .flushLimits }
 
     static let demo: Self? = {
         switch DemoFixture.scenarioRequest() {
@@ -55,6 +58,14 @@ enum LedgerMetrics {
     )
 
     static func width(for columns: Int) -> CGFloat { columns == 2 ? 750 : 384 }
+
+    static func accountNameInset(for provider: ProviderID, variant: LedgerLayoutVariant?) -> CGFloat {
+        guard variant?.alignsNamesWithMark == true else { return accountNameInset }
+        let slot = PDS.Metrics.providerMark
+        let mark = PacemarkBrandMark.markSize(for: provider.raw, slot: Double(slot))
+        // Some marks overhang their slots by less than half a point. Keep text inside the card inset.
+        return max(0, (slot - CGFloat(mark.width)) / 2)
+    }
 
     static func readingWidth(for variant: LedgerLayoutVariant?) -> CGFloat {
         paceWidth(for: variant) + percentageWidth(for: variant) + resetWidth + 2 * rowGap
