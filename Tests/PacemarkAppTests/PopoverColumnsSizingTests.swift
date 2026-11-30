@@ -28,9 +28,57 @@ struct PopoverColumnsSizingTests {
         try? await Task.sleep(for: .milliseconds(5))
     }
 
-    @Test func cardPlanAdmissionUsesTheWidestRequiredRow() {
-        #expect(LedgerSectionView.admitsPlans(requiredWidths: [89, 90], available: 90))
-        #expect(!LedgerSectionView.admitsPlans(requiredWidths: [89, 91], available: 90))
+    @Test func bankedColumnFollowsTheWidestChipBearingIdentity() throws {
+        let first = LedgerBankedColumnLayout.Identity(title: "100", plan: "Pro Lite", hasCollapsedChip: true,
+                                                      hasChip: true, showsStatus: false)
+        let second = LedgerBankedColumnLayout.Identity(title: "200", plan: "Pro", hasCollapsedChip: true,
+                                                       hasChip: true, showsStatus: false)
+        let withoutChip = LedgerBankedColumnLayout.Identity(title: "Customer Ops", plan: "Pro", hasCollapsedChip: false,
+                                                            hasChip: false, showsStatus: false)
+        let layout = LedgerBankedColumnLayout(identities: [first, second, withoutChip], paceLeading: 156, chipWidth: 36)
+        #expect(layout.showsPlans == [true, true, true])
+        let widest = try #require(first.planWidth) + first.nameWidth
+        #expect(layout.column?.leading == widest + 8)
+    }
+
+    @Test func bankedColumnDropsThePlanBeforeTruncatingAFullName() throws {
+        let long = LedgerBankedColumnLayout.Identity(title: "platform-operations@example.com", plan: "Pro Lite",
+                                                     hasCollapsedChip: true, hasChip: true, showsStatus: false)
+        let short = LedgerBankedColumnLayout.Identity(title: "QA", plan: "Pro Lite", hasCollapsedChip: true,
+                                                      hasChip: true, showsStatus: false)
+        let layout = LedgerBankedColumnLayout(identities: [long, short], paceLeading: 156, chipWidth: 36)
+        #expect(layout.showsPlans == [false, true])
+        let leading = try #require(layout.column?.leading)
+        #expect(leading == 108)
+        #expect(long.nameWidth > leading - 8)
+    }
+
+    @Test(arguments: [LedgerIdentityBadge.stale, .connected])
+    func accountBadgeIsBudgetedBeforeTheBankedIdentityPlan(badge: LedgerIdentityBadge) throws {
+        let identity = LedgerBankedColumnLayout.Identity(title: "100", plan: "Pro Lite", hasCollapsedChip: true,
+                                                         hasChip: true, showsStatus: false, badge: badge)
+        let layout = LedgerBankedColumnLayout(identities: [identity], paceLeading: 156, chipWidth: 30)
+        let column = try #require(layout.column)
+        #expect(layout.showsPlans == [false])
+        #expect(column.leading == min(114, identity.nameWidth + badge.widthWithGap + 8))
+        if badge == .stale {
+            #expect(column.identityWidth >= identity.nameWidth + badge.widthWithGap)
+            #expect(LedgerIdentityBadge.resolve(showsStale: true, connected: true) == .stale)
+        }
+    }
+
+    @Test func rememberedRowsShareTheStatusEdgeWhileRowsWithoutCreditsKeepTheirPlan() throws {
+        let credit = LedgerBankedColumnLayout.Identity(title: "Work", plan: "Pro", hasCollapsedChip: true,
+                                                        hasChip: true, showsStatus: true, alignsRememberedStatus: true)
+        let noCredit = LedgerBankedColumnLayout.Identity(title: "Studio", plan: "Plus", hasCollapsedChip: false,
+                                                          hasChip: false, showsStatus: true, alignsRememberedStatus: true)
+        let layout = LedgerBankedColumnLayout(identities: [credit, noCredit], paceLeading: 156, chipWidth: 37)
+        let column = try #require(layout.column)
+        let studioWidth = try #require(noCredit.planWidth) + noCredit.nameWidth
+        #expect(layout.showsPlans == [true, true])
+        #expect(studioWidth > column.identityWidth)
+        #expect(studioWidth <= column.widthBeforeStatus)
+        #expect(column.widthBeforeStatus == column.identityWidth + 8 + column.width)
     }
 
     @Test(arguments: [nil, 0, 4, 12, 100] as [Int?])
@@ -42,9 +90,13 @@ struct PopoverColumnsSizingTests {
         ], planLabel: nil, bankedResets: count, capturedAt: now, freshness: .live)
         let recipe = LedgerRowRecipe(snapshot: snapshot, percentageMode: .remaining, now: now)
         #expect(recipe.canExpand)
-        let positive = [count].compactMap { $0 }.filter { $0 > 0 }
-        #expect(LedgerSectionView.bankedCounts(for: recipe, isExpanded: false) == positive)
-        #expect(LedgerSectionView.bankedCounts(for: recipe, isExpanded: true) == positive + positive)
+        let positive = count.flatMap { $0 > 0 ? $0 : nil }
+        let remembered = LedgerRowRecipe(snapshot: snapshot, percentageMode: .remaining, now: now,
+                                         isRemembered: true, lastReadAt: now.addingTimeInterval(-120))
+        #expect(remembered.message?.hasPrefix("Last read") == true)
+        #expect(LedgerSectionView.collapsedBankedCount(for: recipe, isRemembered: false, isExpanded: false) == positive)
+        #expect(LedgerSectionView.collapsedBankedCount(for: remembered, isRemembered: true, isExpanded: false) == positive)
+        #expect(LedgerSectionView.collapsedBankedCount(for: remembered, isRemembered: true, isExpanded: true) == nil)
         #expect(LedgerSectionView.bankedLabel(100) == "99+")
     }
 

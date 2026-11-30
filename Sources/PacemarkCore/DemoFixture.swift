@@ -506,9 +506,11 @@ extension DemoFixture {
         /// retryable stale row. `spend-states` can only pose one shape per row, and the
         /// nil-amount collapse is the shape it exists to show.
         case spendRetained = "spend-retained"
-        /// Codex banked resets: a long healthy title with two credits, one Critical account
-        /// with one credit, a reported-zero Codex row, and a Claude row with no count.
+        /// Codex banked resets alongside short names, a reported zero and an absent count.
         case bankedResets = "banked-resets"
+        case bankedNames = "banked-names"
+        /// A split Codex card with different credit layouts in each column and a retained reading.
+        case bankedColumns = "banked-columns"
         /// Copilot plan U7: every registered provider, one built-in account each. `multi-5`
         /// already means five accounts, so the name says providers.
         case fiveProviders = "five-providers"
@@ -1060,13 +1062,44 @@ extension DemoFixture {
                 ),
                 demoAccount(
                     provider: .codex,
-                    id: "codex-zero",
+                    id: "codex-quiet",
                     label: "Quiet",
                     plan: "Plus",
                     fiveHour: 22,
                     weekly: 48,
-                    bankedResets: 0
+                    bankedResets: 12
                 ),
+                demoAccount(
+                    provider: .codex, id: "codex-zero", label: "No credits", plan: "Plus",
+                    fiveHour: 22, weekly: 48, bankedResets: 0
+                ),
+            ]
+        case .bankedNames:
+            pairs = [
+                demoAccount(provider: .codex, id: "billing-team", label: "billing-team", plan: "Pro",
+                            fiveHour: 9, weekly: 36, bankedResets: 4, builtIn: true),
+                demoAccount(provider: .codex, id: "account-15", label: "Account 15", plan: "Prolite",
+                            fiveHour: 88, weekly: 36, bankedResets: 12),
+                demoAccount(provider: .codex, id: "email", label: "platform-operations@example.com", plan: "Prolite",
+                            fiveHour: 22, weekly: 48, email: "platform-operations@example.com", bankedResets: 3),
+                demoAccount(provider: .codex, id: "qa", label: "QA", plan: "Prolite",
+                            fiveHour: 28, weekly: 52, bankedResets: 6),
+                demoAccount(provider: .codex, id: "customer-ops", label: "Customer Ops", plan: "Pro",
+                            fiveHour: 26, weekly: 30),
+            ]
+        case .bankedColumns:
+            pairs = [
+                demoAccount(provider: .codex, id: "codex-main", label: "100", plan: "Prolite",
+                            fiveHour: 9, weekly: 36, bankedResets: 4,
+                            freshness: .stale(.transient("Couldn’t reach Codex — will retry")),
+                            capturedSecondsAgo: 11 * 60, builtIn: true),
+                demoAccount(provider: .codex, id: "codex-200", label: "200", plan: "Pro",
+                            fiveHour: 18, weekly: 30, bankedResets: 4),
+            ] + Array(generatedAccounts(provider: .codex, count: 15).dropFirst()) + [
+                demoAccount(provider: .codex, id: "codex-qa", label: "QA", plan: "Prolite",
+                            fiveHour: 28, weekly: 52, bankedResets: 6),
+                demoAccount(provider: .codex, id: "codex-billing-team", label: "billing-team", plan: "Pro",
+                            fiveHour: 22, weekly: 48, bankedResets: 12),
             ]
         case .duplicateLabels:
             pairs = [
@@ -1220,7 +1253,8 @@ extension DemoFixture {
             plan: String,
             readAgo: TimeInterval,
             fiveHour: (used: Double, resetsIn: TimeInterval),
-            weekly: (used: Double, resetsIn: TimeInterval)
+            weekly: (used: Double, resetsIn: TimeInterval),
+            bankedResets: Int? = nil
         ) -> RememberedAccount {
             let readAt = now.addingTimeInterval(-readAgo)
             let email = "\(label.lowercased().replacingOccurrences(of: " ", with: ""))@example.com"  // placeholder (see claudeSnapshot)
@@ -1240,6 +1274,7 @@ extension DemoFixture {
                 ],
                 planLabel: plan,
                 accountEmail: email,
+                bankedResets: bankedResets,
                 capturedAt: readAt,
                 freshness: .live
             )
@@ -1252,7 +1287,8 @@ extension DemoFixture {
                 // AE1: read two minutes ago, 22% and 10% left, both resets ahead (1h 08m, 2d 4h).
                 entry(providerID, id: "remembered-\(prefix)-work", label: "Work",
                       plan: providerID == .claude ? "Team" : "Pro", readAgo: 120,
-                      fiveHour: (78, 68 * 60 + 30), weekly: (90, 2 * 86_400 + 4 * 3_600 + 30 * 60)),
+                      fiveHour: (78, 68 * 60 + 30), weekly: (90, 2 * 86_400 + 4 * 3_600 + 30 * 60),
+                      bankedResets: providerID == .codex ? 12 : nil),
                 // AE2: read two days ago; the 5-hour window reset three hours after the read
                 // and the weekly one six hours ago, so no number is shown.
                 entry(providerID, id: "remembered-\(prefix)-studio", label: "Studio",

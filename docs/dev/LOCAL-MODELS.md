@@ -182,6 +182,8 @@ Run `Scripts/qa/ui-pass.sh <output-directory> --popover-header` to measure the p
 
 Use a built-in demo scenario or `single-account`. The launch command accepts `--long-lists columns|scroll` and `--meter-style micro.chip.event` (or another supported meter token). Each launch replaces this session's previous QA window. The controller copies the built app to a separately identified fixture bundle, runs it with in-memory defaults, and places a nonactivating panel on a 1512 × 982 point virtual display. The display uses private CoreGraphics classes and requires a logged-in graphical session.
 
+Add `--minimum-settings-size` to capture a Settings fixture at its minimum content size of 720 × 600 pt.
+
 AX commands require Accessibility permission. Capture requires Screen Recording permission. The helper checks each permission without prompting and prints the responsible process name and path on denial. In System Settings → Privacy & Security, grant the indicated permission to that host. The pass records missing permissions in the contact sheet and exits unsuccessfully if captures remain outstanding.
 
 The pinned popover uses the app's own shell. Final acceptance of the system MenuBarExtra glass requires a human look.

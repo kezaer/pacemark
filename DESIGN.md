@@ -75,7 +75,9 @@ Add a token when an existing role cannot express a need shared by multiple views
 
 A menu-bar strip reserves one shared label band whenever any meter has a label. Unlabelled gauges in that strip share the labelled gauge’s baseline.
 
-The popover header pairs the Pacemark name with the live count and aligns its title with the leading edge of card content. The Ledger places banked-reset chips in a shared column at the trailing edge of the account area. Plan capsules stay beside names, and only rows with a chip use the column’s space.
+The popover header pairs the Pacemark name with the live count and aligns its title with the leading edge of card content. The Ledger aligns banked-reset chips 8 pt after the widest chip-bearing identity where space permits, with at least 12 pt before the pace bar. Reserve the status badge before fitting the full name and plan, and drop the plan first. Remembered rows share a status start, and rows without a chip can use that space for their identity.
+
+In General’s Reading a meter diagram, the three numbered callouts share a row above the artwork. The legend sits to the right, centred alongside the diagram.
 
 ## Where tokens live
 

@@ -130,19 +130,20 @@ struct MeterLegendLayout {
 
     var anchors: [CGPoint] {
         [outerPoint(fill / 2), outerPoint(expected, overhang: ring.tickOverhang),
-         CGPoint(x: number.midX, y: number.maxY)]
+         CGPoint(x: number.midX, y: number.minY)]
     }
 
     var badges: [CGRect] {
-        let centers = [CGPoint(x: gauge.minX, y: gauge.minY - badgeSize),
-                       CGPoint(x: anchors[1].x, y: gauge.minY - badgeSize),
-                       CGPoint(x: number.midX, y: number.maxY + badgeSize)]
-        return centers.map { CGRect(x: $0.x - badgeSize / 2, y: $0.y - badgeSize / 2,
-                                    width: badgeSize, height: badgeSize) }
+        [gauge.minX, anchors[1].x, number.midX].map { x in
+            CGRect(x: x - badgeSize / 2, y: gauge.minY - 1.5 * badgeSize,
+                   width: badgeSize, height: badgeSize)
+        }
     }
 }
 
 struct MenuBarMeterLegend: View {
+    static let staleDescription = "Couldn’t refresh.\nShowing the last reading."
+
     let tuning: MenuBarMeterTuning
     let date: Date
     let tolerance: PaceTolerance
@@ -159,6 +160,9 @@ struct MenuBarMeterLegend: View {
         Text(String(number)).font(PDS.Typography.caps)
             .frame(width: PDS.Space.l, height: PDS.Space.l)
             .background(.regularMaterial, in: Circle())
+            .overlay {
+                if scheme == .light { Circle().strokeBorder(PDS.Ink.cardStroke) }
+            }
     }
 
     private var example: some View {
@@ -196,13 +200,13 @@ struct MenuBarMeterLegend: View {
                 badge(index + 1).position(x: rect.midX, y: rect.midY)
             }
         }
-        .frame(width: layout.number.maxX, height: max(layout.gauge.maxY, layout.badges[2].maxY))
+        .frame(width: layout.number.maxX, height: layout.gauge.maxY)
         .accessibilityHidden(true)
     }
 
     var body: some View {
         SettingsLedgerTile("Reading a meter") {
-            HStack(spacing: PDS.Space.l) {
+            HStack(alignment: .center, spacing: PDS.Space.l) {
                 example
                 VStack(alignment: .leading, spacing: PDS.Space.s) {
                     ForEach(legend.indices, id: \.self) { index in
@@ -262,7 +266,7 @@ struct MenuBarMeterLegend: View {
 
     private var readingStates: some View {
         HStack(alignment: .top, spacing: PDS.Space.l) {
-            sample(Sample(label: "Last reading", meaning: "Prior reading.", used: 0.35, live: false))
+            sample(Sample(label: "Stale", meaning: Self.staleDescription, used: 0.35, live: false))
                 .frame(maxWidth: .infinity)
             sample(Sample(label: "Waiting", meaning: "No reading yet.", used: nil, live: false))
                 .frame(maxWidth: .infinity)

@@ -1045,8 +1045,13 @@ private struct RefreshFooter: View {
             if line.checked {
                 Image(systemName: "checkmark").font(PDS.Typography.caps).foregroundStyle(.tertiary)
             }
-            Text(line.text).foregroundStyle(.secondary)
-            if let count = line.count { Text(count).foregroundStyle(.tertiary).padding(.leading, PDS.Space.xs) }
+            Text(line.text).foregroundStyle(.secondary).truncationMode(.tail)
+            if let count = line.count {
+                Text(count).foregroundStyle(.tertiary)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.leading, PDS.Space.xs)
+                    .layoutPriority(1)
+            }
         }
         .font(PDS.Typography.secondary.monospacedDigit())
         .lineLimit(1)

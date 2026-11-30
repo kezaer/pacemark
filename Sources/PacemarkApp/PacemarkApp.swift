@@ -2028,7 +2028,9 @@ private enum QALaunch {
             panel.styleMask = [.titled, .closable, .resizable, .nonactivatingPanel, .fullSizeContentView]
             panel.titleVisibility = .hidden
             panel.titlebarAppearsTransparent = true
-            panel.setContentSize(NSSize(width: SettingsView.windowWidth, height: SettingsView.windowHeight))
+            let minimum = CommandLine.arguments.contains("--qa-minimum-settings-size")
+            panel.setContentSize(NSSize(width: minimum ? SettingsView.minimumWindowWidth : SettingsView.windowWidth,
+                                        height: minimum ? SettingsView.minimumWindowHeight : SettingsView.windowHeight))
             panel.backgroundColor = .clear
             panel.isOpaque = false
             panel.title = "QA Settings"

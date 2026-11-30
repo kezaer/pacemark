@@ -46,6 +46,7 @@ def launch(arguments, display):
     parser.add_argument('--scenario', required=True)
     parser.add_argument('--appearance', choices=['light', 'dark'], default='light')
     parser.add_argument('--pane')
+    parser.add_argument('--minimum-settings-size', action='store_true')
     parser.add_argument('--status-item', action='store_true')
     parser.add_argument('--menu-bar-overflow', action='store_true')
     parser.add_argument('--increase-contrast', action='store_true')
@@ -100,6 +101,8 @@ def launch(arguments, display):
         args.append('--popover')
     if options.pane:
         args.extend(['--pane', options.pane])
+    if options.minimum_settings_size:
+        args.append('--qa-minimum-settings-size')
     if options.long_lists == 'scroll':
         args.append('--vertical-accounts')
     if options.account_layout:

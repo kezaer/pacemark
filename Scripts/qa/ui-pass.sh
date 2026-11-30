@@ -48,10 +48,21 @@ display_up=1
 checks_pass=1
 can_ax=1
 can_shoot=1
+capture_window() {
+    local error attempt
+    for attempt in 1 2 3; do
+        if error=$("$qa" shot "$1" --window "$2" 2>&1); then return 0; fi
+        [[ "$error" == 'QA window missing or outside display' && $attempt -lt 3 ]] || break
+        # ScreenCaptureKit can see the panel a turn after AppKit marks it ready.
+        sleep 0.5
+    done
+    echo "$error" >&2
+    return 1
+}
 shot() {
     [[ $can_shoot == 1 ]] || return 0
     local name="$1-$look.png" window="$2" error
-    if error=$("$qa" shot "$out/$name" --window "$window" 2>&1); then
+    if error=$(capture_window "$out/$name" "$window" 2>&1); then
         if [[ $can_ax == 1 ]]; then
             local status=0
             local report="$out/${name%.png}.check.json"
@@ -283,6 +294,12 @@ popover_header() {
     done
     launch_fixture --scenario banked-resets --appearance "$look" --popover
     shot header-banked-resets popover
+    launch_fixture --scenario banked-names --appearance "$look" --popover
+    shot header-banked-names popover
+    launch_fixture --scenario banked-columns --appearance "$look" --popover
+    shot header-banked-columns popover
+    launch_fixture --scenario remembered --appearance "$look" --popover
+    shot header-banked-remembered popover
 }
 for look in light dark; do
     if [[ "$mode" == --popover-header ]]; then
