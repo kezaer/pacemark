@@ -28,6 +28,16 @@ struct PaceCoachDeliveryTests {
         #expect(harness.coach.ledger.caps == PaceCoachCaps(day: "2027-01-04", counts: [.warning: 1]))
     }
 
+    @Test func aHiddenPopoverWindowStillPostsItsPaceWarning() async {
+        let harness = PaceCoachHarness()
+        let key = AccountKey(providerID: .codex, accountID: .primary)
+        harness.store.setPopoverWindowShown(false, for: key, windowID: "weekly")
+        await driveToVeryFast(harness)
+
+        #expect(harness.store.hiddenPopoverWindowIDs(for: key) == ["weekly"])
+        #expect(harness.paceBanners.map(\.title) == ["Codex Weekly: using very fast"])
+    }
+
     @Test func aRejectedBannerCommitsNothingAndStaysOwed() async throws {
         let harness = PaceCoachHarness(accepts: false)
         await driveToVeryFast(harness)

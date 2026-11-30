@@ -35,7 +35,11 @@ public final class UsageStore {
     public let accountTitleInk: AccountTitleInk = .neutral
     /// The normal app uses Ledger. An explicit override is available to fixture launches.
     public let accountLayout: AccountLayout
-    public private(set) var popoverExpandedAccounts: Set<AccountKey>
+    var popoverHiddenWindows: [AccountKey: [String]] {
+        didSet {
+            if popoverHiddenWindows != oldValue { preferences.popoverHiddenWindows = popoverHiddenWindows }
+        }
+    }
     public var popoverSummarySlot1: PopoverSummarySlot {
         didSet { preferences.popoverSummarySlot1 = popoverSummarySlot1 }
     }
@@ -328,7 +332,8 @@ public final class UsageStore {
         self.menuBarBadgeOverrides = badges
         self.usagePercentageMode = preferences.usagePercentageMode
         self.accountLayout = previewAccountLayout ?? preferences.effectiveAccountLayout
-        self.popoverExpandedAccounts = preferences.popoverExpandedAccounts
+        self.popoverHiddenWindows = preferences.popoverHiddenWindows
+        preferences.removeLegacyPopoverExpansion()
         self.popoverSummarySlot1 = preferences.popoverSummarySlot1
         self.popoverSummarySlot2 = preferences.popoverSummarySlot2 == preferences.popoverSummarySlot1 ? .off : preferences.popoverSummarySlot2
         self.expandAccountsHorizontally = preferences.expandAccountsHorizontally
@@ -351,6 +356,8 @@ public final class UsageStore {
         scheduler.host = self
         for provider in providers { scheduler.register(provider) }
         prepareDefaultLogin(cached: cachedSnapshots)
+        migratePopoverWindowPreferences()
+        boundStoredPopoverWindowPreferences()
         // R1 launch repair: series no slot, parked or remembered account references go.
         reconcileHistoryOwners()
         migratePaceExclusions()
@@ -362,21 +369,6 @@ public final class UsageStore {
             self?.paceCoachLiveState() ?? PaceCoachCoordinator.LiveState(
                 settings: PaceCoachSettings(warningsEnabled: false, praiseEnabled: false, scope: []), rows: [:]
             )
-        }
-        if !popoverExpandedAccounts.isEmpty {
-            var tracked = Set(accountsByProvider.values.flatMap { $0.map(\.key) })
-            if let accountRegistry {
-                for id in composedProviderOrder {
-                    tracked.formUnion(accountRegistry.accounts(for: id, capacity: .max).map(\.key))
-                    // T3 discovery can suppress the CLI row without removing it from tracking.
-                    if !accountRegistry.isBuiltInHidden(for: id) {
-                        tracked.insert(AccountKey(providerID: id, accountID: .primary))
-                    }
-                }
-            }
-            let remembered = (defaultLoginState?.remembered ?? []).filter { !$0.isHidden }.map(\.key)
-            tracked.formUnion(remembered)
-            setPopoverExpandedAccounts(popoverExpandedAccounts.intersection(tracked))
         }
         for id in registeredProviderOrder { refreshDisplayMerge(for: id) }
         let migratedSelection = preferences.migrateLegacyMenuBarSelection(
@@ -589,18 +581,10 @@ public final class UsageStore {
         usagePercentageMode = mode
     }
 
-    public func togglePopoverAccountExpansion(_ key: AccountKey) {
-        setPopoverExpandedAccounts(popoverExpandedAccounts.symmetricDifference([key]))
-    }
-
-    func removePopoverAccountExpansion(_ key: AccountKey) {
-        setPopoverExpandedAccounts(popoverExpandedAccounts.subtracting([key]))
-    }
-
-    private func setPopoverExpandedAccounts(_ keys: Set<AccountKey>) {
-        guard keys != popoverExpandedAccounts else { return }
-        preferences.popoverExpandedAccounts = keys
-        popoverExpandedAccounts = keys
+    func boundIdentityForAccountPreferences(for key: AccountKey) -> AccountIdentity? {
+        guard providers.first(where: { $0.accountKey == key })?.reportsAccountIdentity != false,
+              let slot = defaultLoginState?.slot(for: key), slot.phase != .detached else { return nil }
+        return slot.binding
     }
 
     public func setUseEmailAsAccountName(_ enabled: Bool) {

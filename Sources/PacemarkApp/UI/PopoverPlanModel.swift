@@ -14,6 +14,7 @@ struct PopoverColumnSlot: Equatable {
     /// The header each piece of this item's card repeats (the Compact column labels).
     var fragmentHeader: Double = 0
     var fixedHeight: Double? = nil
+    var hiddenWindowIDs: Set<String> = []
 
     var isSpend: Bool { providerID == nil }
     var groupID: String { providerID?.raw ?? Self.spendID }
@@ -32,7 +33,7 @@ struct PopoverColumnSlot: Equatable {
 /// does a first plan that draws the one column already on screen.
 ///
 /// Replan triggers (KTD2, amended by the U1 spike): the popover closing, an account-set change,
-/// and a layout preference change. The U1 spike found the popover's view state survives close
+/// and a layout or window visibility preference change. The U1 spike found the popover's view state survives close
 /// and reopen, and that a width change made on open shows the old width for ~116ms first, so the
 /// plan for the next open is made as the popover closes, from the heights it last drew.
 @MainActor
@@ -64,7 +65,9 @@ final class PopoverPlanModel {
         // The preference can draw before onChange runs, including when new rows have
         // not reported heights yet. Never carry a former two-column plan in vertical-only mode.
         let allowsExpansion = self.allowsHorizontalExpansion && allowsHorizontalExpansion
-        return drawn(allowsExpansion ? plan : nil, for: slots, allowsExpansion: allowsExpansion)
+        // The Settings edit may first reach the view on reopen, before onChange updates the model.
+        let previous = allowsExpansion && !hasVisibilityChange(in: slots) ? plan : nil
+        return drawn(previous, for: slots, allowsExpansion: allowsExpansion)
     }
 
     private func drawn(
@@ -81,12 +84,21 @@ final class PopoverPlanModel {
 
     func update(slots newSlots: [PopoverColumnSlot]) {
         guard newSlots != slots else { return }
+        if hasVisibilityChange(in: newSlots) { generation += 1 }
         slots = newSlots
         slotIDs = newSlots.map(\.id)
         // Removed accounts' heights would otherwise linger for the life of the popover.
         let live = Set(slotIDs + newSlots.compactMap(\.headerID))
         heights = heights.filter { live.contains($0.key) }
         replanIfNeeded()
+    }
+
+    private func hasVisibilityChange(in newSlots: [PopoverColumnSlot]) -> Bool {
+        guard slots != newSlots else { return false }
+        let previous = Dictionary(slots.map { ($0.id, $0.hiddenWindowIDs) }, uniquingKeysWith: { first, _ in first })
+        return newSlots.contains { slot in
+            previous[slot.id].map { $0 != slot.hiddenWindowIDs } ?? false
+        }
     }
 
     /// A measured content height, without card padding. Height changes alone never replan (R6);

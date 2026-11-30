@@ -22,7 +22,7 @@ enum LedgerMetrics {
     static let percentageWidth: CGFloat = 42
     static let resetWidth: CGFloat = 52
     static let rowGap: CGFloat = PDS.Space.s
-    static let disclosureWidth = PDS.Metrics.providerMark
+    static let accountNameInset = PDS.Metrics.providerMark + nameGap
     static let nameGap: CGFloat = PDS.Space.xs
     static let statusIdentityWidth: CGFloat = 86
     static let readingWidth = paceWidth + percentageWidth + resetWidth + 2 * rowGap

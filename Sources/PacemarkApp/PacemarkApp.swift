@@ -1469,7 +1469,7 @@ enum AppComposition {
         for scenario: DemoFixture.MultiAccountScenario
     ) -> [any APISpendProvider] {
         switch scenario {
-        case .paceStates:
+        case .paceStates, .popoverWindows:
             []
         case .spendStates:
             [
@@ -2060,6 +2060,17 @@ private enum QALaunch {
             }
             store.showMenuBarLabels = pose != "off"
         }
+        if let pose = argument("--qa-popover-hidden-windows"),
+           DemoFixture.scenarioRequest() == .multiAccount(.popoverWindows) {
+            let key = AccountKey(providerID: pose == "codex-main" ? .codex : .claude, accountID: .primary)
+            let hidden: [WindowKind] = switch pose {
+            case "fable": [.other("Weekly (Fable)")]
+            case "claude": [.fiveHour, .weekly, .other("Weekly (Fable)")]
+            case "codex-main": [.weekly]
+            default: []
+            }
+            for kind in hidden { store.setPopoverWindowShown(false, for: key, windowID: kind.persistentID) }
+        }
         controller.configure(store: store)
         let dark = argument("--appearance") == "dark"
         let increasedContrast = CommandLine.arguments.contains("--qa-increase-contrast")
@@ -2105,8 +2116,11 @@ private enum QALaunch {
             panel.styleMask = [.borderless, .nonactivatingPanel]
             panel.title = "QA Gallery"
         } else if CommandLine.arguments.contains("--popover") {
+            // Match the short-window guard used by the popover's vertical list sizing.
+            let shortHeight = CommandLine.arguments.contains("--qa-minimum-popover-height")
+                ? PopoverCardMetrics.verticalCardsHeightMin : nil
             panel = PopoverTuningModel.pinnedPanel(store: store, fixtureDate: fixtureDate,
-                                                  qaIncreasedContrast: increasedContrast)
+                                                  qaIncreasedContrast: increasedContrast, qaHeight: shortHeight)
             panel.title = "QA Popover"
         } else {
             guard let pane = SettingsPane(rawValue: argument("--pane") ?? SettingsPane.general.rawValue) else { exit(64) }

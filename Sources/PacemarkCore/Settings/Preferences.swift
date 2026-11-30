@@ -21,7 +21,7 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         static let usagePercentageMode = "usagePercentageMode"
         static let accountTitleInk = "accountTitleInk"
         static let accountLayout = "accountLayout"
-        static let popoverExpandedAccounts = "t3.popover.expandedAccounts"
+        static let popoverHiddenWindows = "t3.popover.hiddenWindows"
         static let expandAccountsHorizontally = "expandAccountsHorizontally"
         static let useEmailAsAccountName = "useEmailAsAccountName"
         static let meterFormat = "meterFormat"
@@ -126,17 +126,22 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         nonmutating set { defaults.set(newValue.rawValue, forKey: PopoverSummarySlot.firstKey) }
     }
 
-    public var popoverExpandedAccounts: Set<AccountKey> {
+    var popoverHiddenWindows: [AccountKey: [String]] {
         get {
-            guard let data = defaults.data(forKey: Key.popoverExpandedAccounts),
-                  let keys = try? JSONDecoder().decode([AccountKey].self, from: data)
-            else { return [] }
-            return Set(keys)
+            guard let data = defaults.data(forKey: Key.popoverHiddenWindows) else { return [:] }
+            return (try? JSONDecoder().decode([AccountKey: [String]].self, from: data)) ?? [:]
         }
         nonmutating set {
-            let keys = newValue.sorted { $0.description < $1.description }
-            defaults.set(try? JSONEncoder().encode(keys), forKey: Key.popoverExpandedAccounts)
+            defaults.set(try? JSONEncoder().encode(newValue), forKey: Key.popoverHiddenWindows)
         }
+    }
+
+    var legacyPopoverHiddenWindows: [String: [String]]? {
+        defaults.dictionary(forKey: Key.popoverHiddenWindows) as? [String: [String]]
+    }
+
+    func removeLegacyPopoverExpansion() {
+        defaults.removeObject(forKey: "t3.popover.expandedAccounts")
     }
 
     public var popoverSummarySlot2: PopoverSummarySlot {
@@ -553,5 +558,20 @@ public enum AppearancePreference: String, CaseIterable, Identifiable, Sendable {
         case .light: "Light"
         case .dark: "Dark"
         }
+    }
+}
+
+/// A persisted list is oldest first. Re-showing and hiding a window again adds a new choice.
+enum PopoverWindowVisibility {
+    static let limit = 32
+
+    static func bounded(_ windows: [String]) -> [String] {
+        var seen: Set<String> = []
+        var newest: [String] = []
+        for window in windows.reversed() where seen.insert(window).inserted {
+            newest.append(window)
+            if newest.count == limit { break }
+        }
+        return newest.reversed()
     }
 }

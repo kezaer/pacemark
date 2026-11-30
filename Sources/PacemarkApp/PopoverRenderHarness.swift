@@ -399,16 +399,6 @@ enum PopoverRenderHarness {
         let fixture = DemoFixture.multiFixture(for: scenario, includesLedgerDetails: preferences.accountLayout == .ledger)
         // Use settled readings at multi-20 instead of waiting for its 4s-per-account simulated probes.
         let pairs = scenario == .envelope ? DemoFixture.settledEnvelopePairs() : Array(zip(fixture.accounts, fixture.providers))
-        if CommandLine.arguments.contains("--ledger-expanded-demo") {
-            let expandedProviders: Set<ProviderID> = switch scenario {
-            case .menubar, .sixProviders: [.claude, .antigravity]
-            case .bankedResets: [.codex]
-            default: []
-            }
-            preferences.popoverExpandedAccounts = Set(pairs.map(\.account).filter {
-                $0.isBuiltIn && expandedProviders.contains($0.providerID)
-            }.map(\.key))
-        }
         for providerID in Set(pairs.map(\.account.providerID)) {
             if let surface = UsageSurface.subscription(for: providerID) {
                 preferences.setSurfaceEnabled(true, for: surface)

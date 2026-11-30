@@ -124,18 +124,7 @@ extension UsageStore {
             signOutRecord?.clearLastKnownSignedIn(for: key)
         }
         if state != before { commitDefaultLogin(state) }
-        if effects.needsMirror, let pending = state.slot(for: key)?.pendingMirror {
-            writeMirror(pending, for: key)
-            if var written = state.slot(for: key) {
-                written.pendingMirror = nil
-                // A3: the same commit records that this build removed the continuity record,
-                // as the launch repair does, so a crash before the next save is not read as
-                // another build's edit (which would purge the returning login's state).
-                if pending.removesContinuity { written.continuityRemoved = true }
-                state.upsert(written)
-                commitDefaultLogin(state)
-            }
-        }
+        if effects.needsMirror { finishDefaultLoginMirror(for: key) }
 
         switch effects.prior {
         case .current: return current
@@ -154,9 +143,31 @@ extension UsageStore {
         } else {
             let label = accounts(for: key.providerID).first(where: { $0.key == key })?.label
                 ?? ProviderAccount.builtInDefaultLabel
+            let outgoing = state.slot(for: key)
             DefaultLoginTransition.clear(key, label: label, in: &state)
+            if var cleared = state.slot(for: key) {
+                let wasParked = outgoing?.phase == .detached || outgoing?.phase == .cleared
+                let hidden = wasParked
+                    ? outgoing?.parked?.reminders.hiddenPopoverWindows : popoverHiddenWindows[key]
+                cleared.parked?.reminders.hiddenPopoverWindows = hidden
+                if !wasParked, popoverHiddenWindows[key] != nil {
+                    cleared.pendingMirror = PendingMirror(reminders: ParkedReminders.none)
+                }
+                state.upsert(cleared)
+            }
         }
         if state != before { commitDefaultLogin(state) }
+        finishDefaultLoginMirror(for: key)
+    }
+
+    private func finishDefaultLoginMirror(for key: AccountKey) {
+        guard var state = defaultLoginState, var slot = state.slot(for: key), let pending = slot.pendingMirror else { return }
+        writeMirror(pending, for: key)
+        slot.pendingMirror = nil
+        // A launch between this write and the next reading sees that continuity was deliberately removed.
+        if pending.removesContinuity { slot.continuityRemoved = true }
+        state.upsert(slot)
+        commitDefaultLogin(state)
     }
 
     func defaultLoginDidRename(_ key: AccountKey, to label: String) {
@@ -265,6 +276,7 @@ extension UsageStore {
                 now: now()
             )
             bankedResetAcknowledgements?.restore(count: reminders.bankedAcknowledged, for: key)
+            writePopoverWindowIDs(reminders.hiddenPopoverWindows ?? [], for: [key])
         }
         if mirror.removesContinuity { continuityCache?.remove(for: key) }
     }
@@ -287,12 +299,127 @@ extension UsageStore {
         return ParkedReminders(
             useItUp: parked?.useItUp ?? [],
             bankedBaseline: parked?.bankedBaseline,
-            bankedAcknowledged: bankedResetAcknowledgements?.acknowledgedCount(for: key)
+            bankedAcknowledged: bankedResetAcknowledgements?.acknowledgedCount(for: key),
+            hiddenPopoverWindows: popoverHiddenWindows[key]
         )
     }
 
     private func purgeReminders(for key: AccountKey) {
         bankedResetAcknowledgements?.purge(for: key)
         notificationCoordinator?.purge(for: key)
+    }
+}
+
+@MainActor
+extension UsageStore {
+    /// Absence from the known roster does not retire a choice. Reconciliation only
+    /// bounds each list, including the copies parked by the default-login transaction.
+    func boundStoredPopoverWindowPreferences() {
+        popoverHiddenWindows = popoverHiddenWindows.mapValues(PopoverWindowVisibility.bounded)
+        guard var state = defaultLoginState else { return }
+        for index in state.slots.indices {
+            state.slots[index].parked?.reminders.boundPopoverWindowChoices()
+            state.slots[index].pendingMirror?.reminders?.boundPopoverWindowChoices()
+        }
+        for index in state.remembered.indices {
+            state.remembered[index].reminders.boundPopoverWindowChoices()
+        }
+        if state != defaultLoginState { commitDefaultLogin(state) }
+    }
+
+    public func hiddenPopoverWindowIDs(for key: AccountKey) -> Set<String> {
+        Set(hiddenPopoverWindowOrder(for: key))
+    }
+
+    private func hiddenPopoverWindowOrder(for key: AccountKey) -> [String] {
+        if let remembered = rememberedAccountRows[key.providerID]?.first(where: { $0.key == key }) {
+            return remembered.hiddenPopoverWindows
+        }
+        let remembered = rememberedPreferenceRecord(for: key)?.reminders.hiddenPopoverWindows ?? []
+        // Stored choices for the displayed slot come last when combining a merged pair.
+        let others = displayPreferenceKeys(for: key).subtracting([key]).sorted { $0.description < $1.description }
+        let combined = remembered + (others + [key]).flatMap { popoverHiddenWindows[$0] ?? [] }
+        return PopoverWindowVisibility.bounded(combined)
+    }
+
+    public func setPopoverWindowShown(_ shown: Bool, for key: AccountKey, windowID: String) {
+        let previous = hiddenPopoverWindowOrder(for: key)
+        let wasShown = !previous.contains(windowID)
+        guard shown != wasShown else { return }
+        let hidden = shown ? previous.filter { $0 != windowID } : PopoverWindowVisibility.bounded(previous + [windowID])
+        if let remembered = rememberedPreferenceRecord(for: key), var state = defaultLoginState,
+           let index = state.remembered.firstIndex(where: { $0.key == remembered.key }) {
+            state.remembered[index].reminders.hiddenPopoverWindows = hidden.isEmpty ? nil : hidden
+            commitDefaultLogin(state)
+            if remembered.key == key { return }
+        }
+        writePopoverWindowIDs(hidden, for: displayPreferenceKeys(for: key))
+    }
+
+    func writePopoverWindowIDs(_ windows: [String], for keys: Set<AccountKey>) {
+        let hidden = PopoverWindowVisibility.bounded(windows)
+        var updated = popoverHiddenWindows
+        for key in keys { updated[key] = hidden.isEmpty ? nil : hidden }
+        if updated != popoverHiddenWindows { popoverHiddenWindows = updated }
+    }
+
+    private func rememberedPreferenceRecord(for key: AccountKey) -> RememberedAccount? {
+        let identity = boundIdentityForAccountPreferences(for: key)
+        return defaultLoginState?.remembered.first { row in
+            !row.isHidden && (row.key == key || (identity?.strength == .strong && row.identity == identity))
+        }
+    }
+
+    /// The configured catalog includes stopped providers and suppressed built-ins.
+    /// Persisted keys outside it may still be rediscovered and are retained as well.
+    private var displayPreferenceAccountKeys: Set<AccountKey> {
+        let primaries = accountSettingsProviderOrder.map { AccountKey(providerID: $0, accountID: .primary) }
+        return Set(primaries).union(menuBarTrackedAccounts).union(accountRegistry?.configuredAccountKeys ?? [])
+    }
+
+    /// Migrate the draft's string tokens. Resolved logins continue through the existing
+    /// default-login records; unknown digest tokens have no catalog entry to adopt them.
+    func migratePopoverWindowPreferences() {
+        guard let legacy = preferences.legacyPopoverHiddenWindows else { return }
+        func ids(_ token: String) -> [String] { legacy[token] ?? [] }
+        func boundIDs(for key: AccountKey, identity: AccountIdentity) -> [String] {
+            let prefix = identity.strength == .strong ? "id:\(key.providerID.raw)" : "slot:\(key.description)"
+            return ids("\(prefix):\(identity.digestVersion):\(identity.digest)")
+        }
+        var active: [AccountKey: [String]] = [:]
+        let known = Dictionary(displayPreferenceAccountKeys.map { ($0.description, $0) },
+                               uniquingKeysWith: { first, _ in first })
+        for token in legacy.keys where token.hasPrefix("key:") {
+            let description = token.dropFirst(4)
+            if let key = known[String(description)] {
+                active[key] = ids(token)
+                continue
+            }
+            let parts = description.split(separator: "/", maxSplits: 1)
+            guard parts.count == 2 else { continue }
+            let key = AccountKey(providerID: ProviderID(String(parts[0])), accountID: AccountID(String(parts[1])))
+            active[key] = ids(token)
+        }
+        if var state = defaultLoginState {
+            for index in state.slots.indices {
+                let slot = state.slots[index]
+                if let parked = slot.parked?.identity, slot.phase == .detached || slot.phase == .cleared {
+                    let parkedIDs = boundIDs(for: slot.key, identity: parked)
+                    if !parkedIDs.isEmpty { state.slots[index].parked?.reminders.hiddenPopoverWindows = parkedIDs }
+                } else if let binding = slot.binding {
+                    active[slot.key, default: []] += boundIDs(for: slot.key, identity: binding)
+                }
+            }
+            for index in state.remembered.indices where !state.remembered[index].isHidden {
+                let row = state.remembered[index]
+                var hidden = active.removeValue(forKey: row.key) ?? []
+                if let identity = row.identity { hidden += boundIDs(for: row.key, identity: identity) }
+                if !hidden.isEmpty { state.remembered[index].reminders.hiddenPopoverWindows = hidden }
+            }
+            if state != defaultLoginState { commitDefaultLogin(state) }
+        }
+        popoverHiddenWindows = active.filter { !$0.value.isEmpty }
+        // Replace the legacy payload even if no usable choices were found.
+        preferences.popoverHiddenWindows = popoverHiddenWindows
     }
 }

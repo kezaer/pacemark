@@ -116,6 +116,73 @@ struct BorrowedHomesTests {
         await store.waitForAccountProbesToFinish()
     }
 
+    @Test(arguments: [false, true])
+    @MainActor func detachClearsManualDisplayPreferencesAndKeepsT3Choices(isT3: Bool) async throws {
+        let defaults = DemoMemoryDefaults()
+        let registry = AccountRegistry(defaults: defaults)
+        let prefs = Preferences(defaults: defaults)
+        let home = try t3Home("display-choices", name: "Fixture")
+        if isT3 {
+            _ = T3DiscoveryCache(defaults: defaults).record(.found([home]))
+        } else {
+            _ = try registry.addBorrowedHome(home.path, label: "Fixture", for: .codex, capacity: 20).get()
+        }
+        let accounts = registry.accounts(for: .codex)
+        let account = try #require(accounts.first { $0.borrowedHome != nil })
+        let store = UsageStore(providers: accounts.map(demoProvider), preferences: prefs, accountRegistry: registry,
+                               accountStorage: FailIfTouchedStorage(), providerFactory: demoProvider)
+        let meter = try #require(store.menuBarMeterRows.first { $0.key == account.key })
+        store.setMenuBarShown(false, for: meter)
+        store.setPopoverWindowShown(false, for: account.key, windowID: "weekly")
+        #expect(await store.removeAccount(account.key) == .removed)
+
+        #expect(prefs.menuBarMeterSelection?.seenAccounts?.contains(account.key) == isT3)
+        #expect(prefs.menuBarMeterSelection?.hidden.contains { $0.account == account.key } == isT3)
+        #expect(prefs.popoverHiddenWindows[account.key] == (isT3 ? ["weekly"] : nil))
+    }
+
+    @Test @MainActor func hidingADetachedT3HomeKeepsItsParkedWindowChoices() async throws {
+        let defaults = DemoMemoryDefaults()
+        let registry = AccountRegistry(defaults: defaults)
+        let home = try t3Home("parked-visibility", name: "Fixture")
+        _ = T3DiscoveryCache(defaults: defaults).record(.found([home]))
+        let account = try #require(registry.accounts(for: .codex).first { $0.borrowedHome != nil })
+        let borrowed = ScriptedAccountProvider(id: .codex, accountID: account.id)
+        let store = UsageStore(
+            providers: [borrowed], preferences: Preferences(defaults: defaults), accountRegistry: registry,
+            accountStorage: FailIfTouchedStorage(), providerFactory: { row in
+                if row.key == account.key { return borrowed }
+                return demoProvider(row)
+            }, defaultLoginRecords: DemoDefaultLoginRecordStore()
+        )
+        let identity = try #require(AccountIdentity.codex(accountID: "fixture"))
+        func reading(_ identity: AccountIdentityOutcome) -> UsageSnapshot {
+            let date = Date()
+            return UsageSnapshot(providerID: .codex, windows: [
+                UsageWindow(kind: .fiveHour, utilization: 15, resetsAt: date.addingTimeInterval(3_600)),
+                UsageWindow(kind: .weekly, utilization: 25, resetsAt: date.addingTimeInterval(86_400)),
+            ], planLabel: nil, capturedAt: date, freshness: .live, identity: identity)
+        }
+
+        borrowed.set(reading(.known(identity)))
+        await store.refreshAccount(account.key, origin: .fullRefresh)
+        store.setPopoverWindowShown(false, for: account.key, windowID: "weekly")
+        borrowed.set(reading(.absent))
+        await store.refreshAccount(account.key, origin: .fullRefresh)
+        #expect(store.defaultLoginState?.slot(for: account.key)?.phase == .detached)
+        #expect(store.hiddenPopoverWindowIDs(for: account.key).isEmpty)
+        store.setPopoverWindowShown(false, for: account.key, windowID: "fiveHour")
+
+        #expect(await store.removeAccount(account.key) == .removed)
+        #expect(store.defaultLoginState?.slot(for: account.key)?.parked?.reminders.hiddenPopoverWindows == ["weekly"])
+
+        borrowed.set(reading(.known(identity)))
+        #expect(store.restoreBorrowedAccount(account.key))
+        await store.refreshAccount(account.key, origin: .fullRefresh)
+        #expect(store.hiddenPopoverWindowIDs(for: account.key) == ["weekly", "fiveHour"])
+        await store.waitForAccountProbesToFinish()
+    }
+
     @Test @MainActor func observedCLIVersionFollowsTheActiveAttachment() async throws {
         let defaults = try makeDefaults()
         let registry = AccountRegistry(defaults: defaults)

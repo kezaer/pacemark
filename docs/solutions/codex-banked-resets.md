@@ -21,8 +21,7 @@ its own only while a live 5-hour or weekly window is Critical (≤15% remaining)
 open it. The first live show of a higher count opens once, for four seconds, and that
 acknowledgement is stored per account. A failed poll keeps the last known count. The menu bar and Settings specimens ignore the count.
 
-Ledger shows the same credit count next to the 5-hour and weekly countdowns. A collapsed
-row shows it when its selected window can be refreshed by those credits.
+Ledger shows the credit count on the account line when its 5-hour or weekly window is shown.
 
 ## Live observation (2026-09-22)
 

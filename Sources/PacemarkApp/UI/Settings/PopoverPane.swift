@@ -22,6 +22,82 @@ struct PopoverSettingsPane: View {
                 }.padding(.vertical, PDS.Space.s)
             }
             summaryTiles
+            windowVisibility
+        }
+    }
+
+    private var windowVisibility: some View {
+        let now = pinnedDate ?? .now
+        let accounts = store.providerOrder.flatMap { provider in
+            store.displayAccounts(for: provider).compactMap { row -> (DisplayAccount, [LedgerRowRecipe.Window])? in
+                let recipe = LedgerRowRecipe(snapshot: store.appDisplaySnapshot(for: row.key),
+                                             percentageMode: store.usagePercentageMode, now: now)
+                return recipe.windows.isEmpty ? nil : (row, recipe.windows)
+            }
+        }
+        return SettingsLedgerTile("Windows") {
+            if accounts.isEmpty {
+                SettingsLedgerHelp("Windows appear here after the first usage reading.")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, PDS.Space.s)
+            } else {
+                VStack(spacing: .zero) {
+                    windowColumns(
+                        account: SettingsTableHeading("Account")
+                            .padding(.leading, LedgerMetrics.accountNameInset)
+                            .pdsColumnGuide("pds.heading.text.account"),
+                        window: SettingsTableHeading("Window").pdsColumnGuide("pds.heading.text.window"),
+                        shown: SettingsTableHeading("Show in popover")
+                    )
+                    .padding(.vertical, PDS.Space.s)
+                    PDSTableRows(followsHeadings: true) {
+                        ForEach(accounts, id: \.0.key) { account, windows in
+                            ForEach(windows, id: \.value.window.kind.persistentID) { window in
+                                windowRow(account, window: window)
+                            }
+                        }
+                    }
+                }
+                .pdsTableStart()
+            }
+        }
+        .accessibilityIdentifier("popoverSettings.windows")
+    }
+
+    private func windowRow(_ account: DisplayAccount, window: LedgerRowRecipe.Window) -> some View {
+        let key = account.key
+        let title = store.desktopAccountName(for: account.account)
+        let windowID = window.value.window.kind.persistentID
+        let name = "\(key.providerID.displayName), \(title), \(window.spokenLabel)"
+        return windowColumns(
+            account: HStack(spacing: LedgerMetrics.nameGap) {
+                ProviderLogoView(providerID: key.providerID, size: PDS.Metrics.providerMark)
+                Text(title).font(PopoverLedgerType.name).lineLimit(1)
+                    .pdsColumnGuide("pds.cell.text.account")
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(key.providerID.displayName), \(title)")
+            .pdsHoverTip("\(key.providerID.displayName) · \(title)"),
+            window: Text(window.detailLabel).font(PopoverLedgerType.sentence).lineLimit(1)
+                .pdsHoverTip(window.spokenLabel).pdsColumnGuide("pds.cell.text.window"),
+            shown: Toggle("Show \(name) in popover", isOn: Binding(
+                get: { !store.hiddenPopoverWindowIDs(for: key).contains(windowID) },
+                set: { store.setPopoverWindowShown($0, for: key, windowID: windowID) }
+            ))
+            .toggleStyle(.checkbox).labelsHidden()
+            .accessibilityIdentifier("popoverSettings.show.\(key.description).\(windowID)")
+        )
+        .frame(height: PDS.Metrics.row)
+    }
+
+    private func windowColumns<Account: View, Window: View, Show: View>(
+        account: Account, window: Window, shown: Show
+    ) -> some View {
+        HStack(spacing: PDS.Space.s) {
+            PDSColumns.text.cell(account)
+            PDSColumns.text.cell(window)
+            // Five 24 pt units fit the tracked heading and center the checkboxes beneath it.
+            shown.frame(width: 5 * PDS.Space.xl)
         }
     }
 
@@ -163,7 +239,7 @@ struct PopoverSettingsPane: View {
     private var summaryPreview: some View {
         let slots = [summarySlot1, summarySlot2].filter { $0 != .off }
         let now = pinnedDate ?? .now
-        let recipe = PopoverSummaryRecipe(slots: slots, candidates: store.summaryCandidates(at: now),
+        let recipe = PopoverSummaryRecipe(slots: slots, candidates: store.popoverSummaryCandidates(at: now),
                                           spend: store.apiSpendProviderOrder.map { store.apiSpendSnapshot(for: $0) },
                                           now: now, paceTolerance: store.paceTolerance)
         return Group {

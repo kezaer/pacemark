@@ -81,7 +81,7 @@ struct PopoverTopPinnedLayout: Layout {
 
 /// Fits the height with the top edge under the status item. Sequoia uses this for every layout.
 /// Ledger also uses it on later systems because the open MenuBarExtra can keep its old frame
-/// after disclosure changes the content's ideal height.
+/// after the list changes the content's ideal height.
 @MainActor
 final class PopoverWindowHeightFitter {
     weak var window: NSWindow?

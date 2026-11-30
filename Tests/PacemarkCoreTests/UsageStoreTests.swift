@@ -1596,7 +1596,7 @@ struct UsageStoreTests {
         ], preferences: preferences)
         await store.refreshAll()
 
-        // The default follows the Ledger's collapsed pool and offers both reported limits.
+        // The default chooses the preferred pool and offers both reported limits.
         #expect(store.menuBarReading(for: store.menuBarMeterRows[0], at: .now).ledger.windows.count == 2)
         #expect(store.menuBarMeterRows[0].item.window == .auto)
         #expect(store.menuBarMeters.first?.summary.text == "38%")

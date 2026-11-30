@@ -87,6 +87,11 @@ extension UsageStore {
     /// `target`. Callers have checked that both rows read the same login. Usage history never
     /// moves (fix round 7): each row records its own.
     func transferMergedState(from source: AccountKey, to target: AccountKey, entering: Bool) {
+        // Resolve the pair's hidden-window choices before either slot changes identity.
+        if entering {
+            let hidden = (popoverHiddenWindows[source] ?? []) + (popoverHiddenWindows[target] ?? [])
+            writePopoverWindowIDs(hidden, for: [source, target])
+        }
         notificationCoordinator?.handOver(from: source, to: target, now: now(), raisesBankedBaselineOnly: entering)
         guard let acknowledgements = bankedResetAcknowledgements,
               let acknowledged = acknowledgements.acknowledgedCount(for: source)
@@ -270,7 +275,7 @@ extension UsageStore {
     @discardableResult
     public func removeRememberedAccount(_ key: AccountKey) -> Bool {
         guard defaultLoginHideRemembered(key) else { return false }
-        removePopoverAccountExpansion(key)
+        removeDisplayPreferences(for: key)
         return true
     }
 
@@ -408,7 +413,6 @@ extension UsageStore {
         // is captured before the provider is unregistered below.
         let historyOwnerToPurge = historyOwner(for: key)
         warmUp.turnOff(for: key)
-        removePopoverAccountExpansion(key)
         removeProvider(for: key)
         // KTD14: deliberate detaches clear sign-in observations and retained usage.
         signOutRecord?.clearLastKnownSignedIn(for: key)
@@ -422,17 +426,18 @@ extension UsageStore {
         }
         recentRateHints[key] = nil
         continuityCache?.remove(for: key)
-        if let account = accounts(for: key.providerID).first(where: { $0.key == key }),
-           account.borrowedHome == nil, !account.isBuiltIn {
-            setMenuBarBadge(nil, for: key)
-            var selection = menuBarMeterSelection
-            selection.items.removeAll { $0.account == key }
-            selection.hidden.removeAll { $0.account == key }
-            selection.seenAccounts?.remove(key)
-            menuBarMeterSelection = selection
+        let account = accounts(for: key.providerID).first { $0.key == key }
+        let isT3 = account?.borrowedHome?.source.isT3 == true
+        if let account, !account.isBuiltIn, !isT3 {
+            if account.borrowedHome == nil { setMenuBarBadge(nil, for: key) }
+            removeDisplayPreferences(for: key)
         }
         menuBarBadgeOverrides.removeValue(forKey: key)
-        defaultLoginDidClear(key, removed: key.accountID != .primary)
+        // Hiding a discovered T3 home is reversible. Keep the bound login's prior
+        // window choices in its cleared slot while the rest of the detach resets state.
+        let hasParkedVisibility = defaultLoginState?.slot(for: key)?.parked?.reminders.hiddenPopoverWindows != nil
+        let keepsVisibility = isT3 && (popoverHiddenWindows[key] != nil || hasParkedVisibility)
+        defaultLoginDidClear(key, removed: key.accountID != .primary && !keepsVisibility)
         removingAccounts.remove(key)
         accountRemovalStates.removeValue(forKey: key)
         setupCoordinator?.markRemoved(key)

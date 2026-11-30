@@ -6,11 +6,11 @@ if [[ ${1:-} != --run-pass ]]; then
     exit
 fi
 shift
-usage='Usage: ui-pass.sh output-directory [--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-header|--pace-notifications|--banked-connected|--logo-sidebar]'
+usage='Usage: ui-pass.sh output-directory [--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-header|--pace-notifications|--banked-connected|--logo-sidebar|--always-open]'
 out=${1:?$usage}
 mode=${2:-}
 case "$mode" in
-    ''|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-header|--pace-notifications|--banked-connected|--logo-sidebar) ;;
+    ''|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-header|--pace-notifications|--banked-connected|--logo-sidebar|--always-open) ;;
     *) echo "$usage" >&2; exit 64 ;;
 esac
 mkdir -p "$out"
@@ -396,7 +396,79 @@ pace_notifications() {
     "$qa" ax tree --window popover > "$out/popover-pace-authorized-$look.ax.txt"
     forbid 'Pace notifications need macOS permission.' "$out/popover-pace-authorized-$look.ax.txt"
 }
+always_open() {
+    local fable='popoverSettings.show.claude/primary.other:Weekly (Fable)'
+    local tree
+    launch_fixture --scenario popover-windows --appearance "$look" --popover
+    tree="$out/always-open-default-$look.ax.txt"
+    "$qa" ax tree --window popover > "$tree"
+    grep -Fq 'FABLE' "$tree"
+    grep -Fq '100 account' "$tree"
+    grep -Fq '200 account' "$tree"
+    [[ $(grep -c 'AXStaticText    5H$' "$tree") == 2 ]]
+    [[ $(grep -c 'AXStaticText    WEEKLY$' "$tree") == 2 ]]
+    forbid 'Shows all quota windows' "$tree"
+    shot always-open-default popover
+
+    launch_fixture --scenario popover-windows --appearance "$look" --popover --minimum-popover-height
+    shot always-open-minimum popover
+    bottom popover.cards always-open-minimum popover
+    "$qa" ax tree --window popover > "$out/always-open-minimum-$look.ax.txt"
+    python3 - "$out" "$look" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+
+root, look = Path(sys.argv[1]), sys.argv[2]
+def size(name):
+    geometry = json.loads((root / f"always-open-{name}-{look}.check.json").read_text())["geometry"]
+    return geometry[0]["w"], geometry[0]["h"]
+
+width, height = size("default")
+assert height > 300, (look, height)
+assert size("minimum") == size("minimum-bottom") == (width, 300)
+PYTHON
+
+    launch_fixture --scenario popover-windows --appearance "$look" --popover --popover-hidden-windows fable
+    tree="$out/always-open-fable-hidden-$look.ax.txt"
+    "$qa" ax tree --window popover > "$tree"
+    forbid 'FABLE' "$tree"
+    [[ $(grep -c 'AXStaticText    5H$' "$tree") == 2 ]]
+    shot always-open-fable-hidden popover
+
+    launch_fixture --scenario popover-windows --appearance "$look" --popover --popover-hidden-windows claude
+    tree="$out/always-open-claude-hidden-$look.ax.txt"
+    "$qa" ax tree --window popover > "$tree"
+    forbid 'FABLE' "$tree"
+    grep -Fq 'Windows hidden' "$tree"
+    [[ $(grep -c 'AXStaticText    5H$' "$tree") == 1 ]]
+    shot always-open-claude-hidden popover
+
+    launch_fixture --scenario popover-windows --appearance "$look" --popover --popover-hidden-windows codex-main
+    tree="$out/always-open-codex-main-hidden-$look.ax.txt"
+    "$qa" ax tree --window popover > "$tree"
+    grep -Fq '100 account' "$tree"
+    grep -Fq 'Window hidden' "$tree"
+    shot always-open-codex-main-hidden popover
+
+    launch_fixture --scenario popover-windows --appearance "$look" --pane appearance
+    bottom settings.scroll always-open-settings settings
+    tree="$out/always-open-settings-$look.ax.txt"
+    "$qa" ax tree --window settings > "$tree"
+    [[ $(grep -c 'AXCheckBox popoverSettings.show.* 1$' "$tree") == 7 ]]
+    grep -Fq 'pds.cell.text.account  Claude, Main' "$tree"
+    grep -Fq 'pds.cell.text.account  Antigravity, Main' "$tree"
+    grep -F "$fable" "$tree" | grep -Eq ' 1$'
+    "$qa" ax press "$fable" --window settings
+    "$qa" ax tree --window settings > "$tree"
+    grep -F "$fable" "$tree" | grep -Eq ' 0$'
+    shot always-open-settings-fable-hidden settings
+}
 for look in light dark; do
+    if [[ "$mode" == --always-open ]]; then
+        always_open
+        continue
+    fi
     if [[ "$mode" == --banked-connected ]]; then
         for scene in banked-connected banked-resets banked-names banked-columns; do
             launch_fixture --scenario "$scene" --appearance "$look" --popover

@@ -139,9 +139,8 @@ extension UsageStore {
     /// while a row was unbound never reaches a later login through the row's key (M4); a
     /// detached slot's binding is not its login any more (P3).
     func paceAccountTokens(for key: AccountKey) -> [String] {
-        if providers.first(where: { $0.accountKey == key })?.reportsAccountIdentity != false,
-           let slot = defaultLoginState?.slot(for: key), slot.phase != .detached, let binding = slot.binding {
-            return ["id:\(binding.providerID.raw):\(binding.digest)"]
+        if let identity = boundIdentityForAccountPreferences(for: key) {
+            return ["id:\(identity.providerID.raw):\(identity.digest)"]
         }
         return ["key:\(key.description)"]
     }

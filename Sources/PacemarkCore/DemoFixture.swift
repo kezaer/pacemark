@@ -466,6 +466,7 @@ extension DemoFixture {
         case multiTwo = "multi-2"
         case multiThree = "multi-3"
         case menubar
+        case popoverWindows = "popover-windows"
         case paceStates = "pace-states"
         case multiFive = "multi-5"
         /// Popover account layout plan: the reported case, 7 Claude + 1 Codex, which needs a
@@ -848,6 +849,20 @@ extension DemoFixture {
                 demoAccount(provider: .claude, id: "studio", label: "Studio", plan: "Max", fiveHour: 12, weekly: 41),
                 demoAccount(provider: .codex, id: "codex-main", label: "Personal", plan: "Prolite", fiveHour: 9, weekly: 36, builtIn: true),
                 demoAccount(provider: .codex, id: "codex-work", label: "Work", plan: "Pro", fiveHour: 54, weekly: 79),
+            ]
+        case .popoverWindows:
+            let now = DemoFixture.now
+            let weekly = UsageWindow(kind: .weekly, utilization: 58, resetsAt: soon(days: 3))
+            let mainCodex = UsageSnapshot(providerID: .codex, windows: codexSnapshot.windows,
+                                         planLabel: "Prolite", bankedResets: 4, capturedAt: now, freshness: .live)
+            let workCodex = UsageSnapshot(providerID: .codex, windows: [weekly],
+                                         planLabel: "Pro", bankedResets: 12, capturedAt: now, freshness: .live)
+            let work = ProviderAccount(id: AccountID("work"), providerID: .codex, label: "200")
+            pairs = [
+                builtInProviderPair(provider: .claude, snapshot: claudeSnapshot, label: "Main"),
+                builtInProviderPair(provider: .codex, snapshot: mainCodex, label: "100"),
+                (work, DemoUsageProvider(id: .codex, displayName: "Codex", snapshot: workCodex, accountID: work.id)),
+                builtInProviderPair(provider: .antigravity, snapshot: antigravitySnapshot, label: "Main"),
             ]
         case .menubar:
             let now = DemoFixture.now

@@ -72,6 +72,12 @@ public struct MenuBarMeterSelection: Codable, Equatable, Sendable {
         self.hidden = hidden
     }
 
+    mutating func removeAccount(_ key: AccountKey) {
+        items.removeAll { $0.account == key }
+        hidden.removeAll { $0.account == key }
+        seenAccounts?.remove(key)
+    }
+
     /// Remember both shown and hidden accounts. Temporarily absent accounts keep their
     /// settings, and new ones join at the end even if their provider is currently off.
     public mutating func appendNewAccounts(_ accounts: [AccountKey]) {
