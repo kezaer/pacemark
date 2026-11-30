@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 import UserNotifications
@@ -292,5 +293,23 @@ struct PaceNotificationsAppTests {
         #expect(entries.count == 2)
         #expect(entries.map { $0.representedObject as? String } == ["codex/a", "codex/b"])
         #expect(entries.map(\.state) == [.on, .off])
+    }
+
+    // MARK: Fix round 3
+
+    /// VN3: the longest grouped body stays within four lines at a banner's text width,
+    /// without truncation, and the all-limited title does not repeat "limit".
+    @Test func theWorstCaseGroupedBannerFitsFourLines() throws {
+        let variant = try #require(NotificationRenderHarness.variants().first { $0.id == "W1-grouped-worst-case" })
+        #expect(variant.content.body.contains("more"))
+        // A macOS banner's text column is about 290 pt wide at the 13 pt system font.
+        let font = NSFont.systemFont(ofSize: 13)
+        let rect = (variant.content.body as NSString).boundingRect(
+            with: NSSize(width: 290, height: 1_000), options: [.usesLineFragmentOrigin], attributes: [.font: font]
+        )
+        let lines = Int((rect.height / ceil(font.ascender - font.descender + font.leading)).rounded(.up))
+        #expect(lines <= 4, "\(lines) lines: \(variant.content.body)")
+        let ranOut = try #require(NotificationRenderHarness.variants().first { $0.id == "W3-grouped-one-account" })
+        #expect(ranOut.content.title == "2 limits ran out")
     }
 }

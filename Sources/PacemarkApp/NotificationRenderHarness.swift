@@ -69,6 +69,15 @@ enum NotificationRenderHarness {
                 member(.outOfQuotaEarly),
                 member(.outOfQuotaEarly, provider: .codex, limited: false),
             ])),
+            // VN3 (fix round 3): the longest grouped body: a labelled account with two windows,
+            // another account and "and 2 more".
+            Variant(id: "W1-grouped-worst-case", content: banner([
+                member(.usingVeryFast, label: "Work", account: "work"),
+                member(.usingVeryFast, kind: .fiveHour, label: "Work", account: "work", duration: 5 * 3_600),
+                member(.usingVeryFast, provider: .codex, label: "Personal", account: "personal"),
+                member(.usingVeryFast, provider: .grok),
+                member(.usingVeryFast, kind: monthly, provider: .copilot, duration: 30 * 86_400),
+            ])),
             Variant(id: "P2-single", content: banner([member(.backOnPace)])),
             Variant(id: "P2-from-slow", content: banner([member(.backOnPace, direction: .slow)])),
             Variant(id: "P2-grouped-many", content: banner([

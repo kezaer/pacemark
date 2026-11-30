@@ -295,10 +295,11 @@ struct UserNotificationClient: NotificationClient {
         }
     }
 
-    /// M6: a withdrawn member's banner leaves Notification Center.
-    func withdraw(identifiers: [String]) async {
-        guard !identifiers.isEmpty else { return }
+    /// M6: a muted limit's banner leaves Notification Center whole.
+    func withdraw(identifiers: [String]) async -> Bool {
+        guard !identifiers.isEmpty else { return true }
         center.removeDeliveredNotifications(withIdentifiers: identifiers)
+        return true
     }
 
     @MainActor func openSystemSettings() {

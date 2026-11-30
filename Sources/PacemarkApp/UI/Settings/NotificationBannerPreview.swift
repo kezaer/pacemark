@@ -88,17 +88,15 @@ struct NotificationBannerPreview: View {
         // the first account the user tracks (never a rolling window), else the fixture's.
         let scheduled = sampleCandidates.filter { $0.window.behavior == .scheduled }
         let candidate = scheduled.first { $0.window.kind == .weekly } ?? scheduled.first
+        let key = candidate?.key ?? AccountKey(providerID: .claude, accountID: .primary)
         guard let paceMoment = moment.paceMoment else {
+            // L1 (fix round 3): the first rule at exactly its threshold, on the same limit and
+            // with the same naming as the pace previews ("50% of Claude Weekly is still unused").
             guard let rule = store.reminderRules.first else { return nil }
-            return NotificationContent.reminderPreview(
-                rule: rule, scope: store.reminderScope, candidates: candidate.map { [$0] } ?? [], now: fixture.now,
-                paceTolerance: store.paceTolerance, namesAccount: false
-            ) ?? NotificationContent.reminderPreview(
-                rule: rule, scope: store.reminderScope, candidates: scheduled, now: fixture.now,
-                paceTolerance: store.paceTolerance, namesAccount: false
+            return NotificationContent.reminderSample(
+                rule: rule, kind: candidate?.window.kind ?? .weekly, account: key, now: fixture.now
             )
         }
-        let key = candidate?.key ?? AccountKey(providerID: .claude, accountID: .primary)
         let member = PaceCoachContent.sampleMember(
             paceMoment, kind: candidate?.window.kind ?? .weekly, providerName: key.providerID.displayName,
             accountLabel: nil, account: key, now: fixture.now
