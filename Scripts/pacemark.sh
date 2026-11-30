@@ -8,7 +8,8 @@ ObjC.bindFunction('getpgid', ['int', ['int']])
 
 function isRunning(app) {
     // NSRunningApplication's termination flag can lag while osascript waits.
-    return $.getpgid(app.processIdentifier) !== -1
+    const pid = app.processIdentifier
+    return pid > 0 && $.getpgid(pid) !== -1
 }
 
 function isNonFixture(app) {

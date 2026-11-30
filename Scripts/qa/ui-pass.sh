@@ -398,10 +398,12 @@ pace_notifications() {
 }
 for look in light dark; do
     if [[ "$mode" == --banked-connected ]]; then
-        for scene in banked-connected banked-resets banked-names banked-columns remembered; do
+        for scene in banked-connected banked-resets banked-names banked-columns; do
             launch_fixture --scenario "$scene" --appearance "$look" --popover
             shot "header-$scene" popover
         done
+        launch_fixture --scenario remembered --appearance "$look" --popover
+        shot header-banked-remembered popover
         continue
     fi
     if [[ "$mode" == --popover-header ]]; then

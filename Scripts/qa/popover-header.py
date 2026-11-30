@@ -5,6 +5,8 @@ import re
 import sys
 from pathlib import Path
 
+from layout_rules import capture_words
+
 
 path = Path(sys.argv[1])
 report = json.loads(path.read_text())
@@ -31,11 +33,28 @@ def descendants_of(parent):
     return [n for n in nodes if n["parent"] == index]
 
 
-def check_banked_rows(expected, label_widths=None, fragment=0, remembered=False):
+def rendered_name_width(words, node, title):
+    width, height = nodes[0]["w"], nodes[0]["h"]
+    inside = sorted(
+        (word for word in words
+         if node["x"] <= (word["x"] + word["w"] / 2) * width <= right(node)
+         and node["y"] <= (word["y"] + word["h"] / 2) * height <= node["y"] + node["h"]),
+        key=lambda word: word["x"],
+    )
+    expected = title.split()
+    for start in range(len(inside)):
+        run = inside[start:start + len(expected)]
+        if [word["text"] for word in run] == expected:
+            return round((right(run[-1]) - run[0]["x"]) * width, 1)
+    return 0
+
+
+def check_banked_rows(expected, name_widths=None, fragment=0, remembered=False, status_titles=None):
     card = with_id(f"popover.card.codex#{fragment}")
     card_children = descendants_of(card)
     named_chips = []
     status_starts = []
+    words = capture_words(path.with_name(path.name.replace(".check.json", ".png"))) if name_widths else []
     for title, identity, count in expected:
         rows = [n for n in card_children if n["title"] == f"{title} account"]
         check(f"{title} account row", len(rows), 1)
@@ -47,11 +66,16 @@ def check_banked_rows(expected, label_widths=None, fragment=0, remembered=False)
             check(f"{title} last-read label", len(status), 1)
             if status:
                 status_starts.append(status[0]["x"])
+        if status_titles and title in status_titles:
+            check(f"{title} status message", sum(n["title"] == status_titles[title] for n in children), 1)
         names = [n for n in children if n["title"] == identity]
         check(f"{title} identity", len(names), 1)
-        if names and label_widths and title in label_widths:
-            required = label_widths[title]
-            check(f"{title} full label width (pt)", min(names[0]["w"], required), required, 0.5)
+        if names and name_widths and title in name_widths:
+            minimum = name_widths[title]
+            rendered = rendered_name_width(words, names[0], title)
+            measurements.append({"label": f"{title} rendered name width (pt)", "value": rendered, "minimum": minimum})
+            if rendered < minimum:
+                report["violations"].append(f"{title} rendered name width: {rendered} pt, expected at least {minimum} pt")
         chips = [n for n in children if n["id"] == "ledger.bankedResets"]
         check(f"{title} chip count", len(chips), int(count is not None))
         if count is None or len(chips) != 1:
@@ -113,15 +137,19 @@ if path.name.startswith("header-banked-resets-"):
                        ("Quiet", "Quiet, Plus", "12"), ("No credits", "No credits, Plus", None)])
 elif path.name.startswith("header-banked-connected-"):
     check("Connected Codex card width (pt)", with_id("popover.card.codex#0")["w"], 359)
-    check_banked_rows([("100", "100, Connected", "4"), ("QA", "QA, Connected", "4")],
-                      label_widths={"100": 109, "QA": 104})
+    check_banked_rows(
+        [("100", "100, Connected", "4"), ("QA", "QA, Connected", "4"),
+         ("Release", "Release", "99+"), ("Build", "Build", None)],
+        name_widths={"100": 21, "QA": 16, "Release": 40, "Build": 26},
+        status_titles={"Build": "Reading for the first time…"},
+    )
 elif path.name.startswith("header-banked-names-"):
     email = "platform-operations@example.com"
     check_banked_rows(
         [("billing-team", "billing-team", "4"), ("Account 15", "Account 15", "12"),
          (email, email, "3"), ("QA", "QA, Pro Lite", "6"), ("Customer Ops", "Customer Ops, Pro", None)],
-        # Rounded widths of the full labels at the Ledger fonts, including their disclosure and plan padding.
-        label_widths={"billing-team": 93, "Account 15": 88, "QA": 88, "Customer Ops": 138},
+        # Minimum ink widths allow for the difference between Vision's fast and accurate bounds.
+        name_widths={"billing-team": 69, "Account 15": 63, "QA": 16, "Customer Ops": 83},
     )
 elif path.name.startswith("header-banked-remembered-"):
     check_banked_rows([("Work", "Work, Pro", "12"), ("Studio", "Studio, Plus", None)], remembered=True)

@@ -71,7 +71,7 @@ struct LedgerSectionView: View {
         let showsPrimaryLabel = hasExpandedRows || kinds.count > 1
         let identities = rows.map { Self.identity(for: $0, usesEmailAsName: usesEmailAsName) }
         let badges = accounts.map { entry, recipe in
-            let pinsPayoff = Self.pinsConnected && recipe.primary?.bankedResets != nil
+            let pinsPayoff = Self.pinsConnected && (recipe.primary?.bankedResets != nil || recipe.message != nil)
             return LedgerIdentityBadge.resolve(showsStale: recipe.isDimmed && recipe.message == nil,
                                                connected: pinsPayoff || connectedAccounts.contains(entry.account.key))
         }
@@ -97,8 +97,8 @@ struct LedgerSectionView: View {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, entry in
                 LedgerAccountRow(
                     entry: entry, identity: identities[index],
-                    recipe: recipes[index], showsPlan: columnLayout.showsPlans[index],
-                    badge: columnLayout.badges[index], bankedColumn: columnLayout.column, collapsedBankedCount: banked[index].collapsed,
+                    recipe: recipes[index], presentation: columnLayout.presentations[index],
+                    bankedColumn: columnLayout.column, collapsedBankedCount: banked[index].collapsed,
                     showsPrimaryLabel: showsPrimaryLabel,
                     percentageMode: percentageMode, now: now, actions: actions, capabilityMessage: capabilityMessage,
                     pollInterval: pollInterval,
@@ -241,24 +241,43 @@ struct LedgerBankedColumnLayout {
         var badge: LedgerIdentityBadge? = nil
         var alignsRememberedStatus = false
 
-        var nameWidth: CGFloat {
+        var nameWidth: CGFloat { Presentation.nameWidth(for: title) }
+        var planWidth: CGFloat? { plan.map(Presentation.planWidth(for:)) }
+    }
+
+    struct Presentation {
+        let badge: LedgerIdentityBadge?
+        let showsPlan: Bool
+
+        init(title: String, plan: String?, badge: LedgerIdentityBadge?, available: CGFloat) {
+            let nameWidth = Self.nameWidth(for: title)
+            if let badge, badge.isConnected, nameWidth + badge.widthWithGap > available {
+                // Leave room for a short name or four leading characters and the truncation mark.
+                let minimum = min(nameWidth, Self.nameWidth(for: String(title.prefix(4)) + "…"))
+                let compact = LedgerIdentityBadge.connectedTextOnly
+                self.badge = minimum + compact.widthWithGap <= available ? compact : nil
+            } else {
+                self.badge = badge
+            }
+            let nameAndBadge = nameWidth + (self.badge?.widthWithGap ?? 0)
+            showsPlan = plan.map { nameAndBadge + Self.planWidth(for: $0) <= available } ?? false
+        }
+
+        static func nameWidth(for title: String) -> CGFloat {
             let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
             let width = (title as NSString).size(withAttributes: [.font: font, .kern: -0.1]).width
             return LedgerMetrics.disclosureWidth + LedgerMetrics.nameGap + ceil(width)
         }
 
-        var planWidth: CGFloat? {
-            plan.map {
-                let font = NSFont.systemFont(ofSize: 10, weight: .semibold)
-                return ceil(($0 as NSString).size(withAttributes: [.font: font]).width)
-                    + 2 * PDS.Space.xs + LedgerMetrics.nameGap
-            }
+        static func planWidth(for plan: String) -> CGFloat {
+            let font = NSFont.systemFont(ofSize: 10, weight: .semibold)
+            return ceil((plan as NSString).size(withAttributes: [.font: font]).width)
+                + 2 * PDS.Space.xs + LedgerMetrics.nameGap
         }
     }
 
     let column: Column?
-    let badges: [LedgerIdentityBadge?]
-    let showsPlans: [Bool]
+    let presentations: [Presentation]
 
     init(identities: [Identity], paceLeading: CGFloat, hasBankedChips: Bool) {
         let chipColumn = hasBankedChips ? Column(trailing: paceLeading - LedgerMetrics.rowGap) : nil
@@ -270,19 +289,9 @@ struct LedgerBankedColumnLayout {
             return identity.showsStatus ? LedgerMetrics.statusIdentityWidth : paceLeading - LedgerMetrics.rowGap
         }
 
-        let nameWidths = identities.map(\.nameWidth)
-        let fittedBadges = zip(identities, nameWidths).map { identity, nameWidth -> LedgerIdentityBadge? in
-            guard let badge = identity.badge, badge == .connected else { return identity.badge }
-            return nameWidth + badge.widthWithGap <= available(for: identity)
-                ? badge : .connectedTextOnly
-        }
-        badges = fittedBadges
         column = chipColumn
-        showsPlans = identities.indices.map { index in
-            let identity = identities[index]
-            guard let plan = identity.planWidth else { return false }
-            let nameAndBadge = nameWidths[index] + (fittedBadges[index]?.widthWithGap ?? 0)
-            return nameAndBadge + plan <= available(for: identity)
+        presentations = identities.map { identity in
+            Presentation(title: identity.title, plan: identity.plan, badge: identity.badge, available: available(for: identity))
         }
     }
 }

@@ -1081,7 +1081,11 @@ extension DemoFixture {
                             fiveHour: 9, weekly: 36, bankedResets: 4, builtIn: true),
                 demoAccount(provider: .codex, id: "codex-qa", label: "QA", plan: "Prolite",
                             fiveHour: 28, weekly: 52, bankedResets: 4),
-            ] + Array(generatedAccounts(provider: .codex, count: 18).dropFirst())
+                demoAccount(provider: .codex, id: "codex-release", label: "Release", plan: "Prolite",
+                            fiveHour: 28, weekly: 52, bankedResets: 100),
+                demoAccount(provider: .codex, id: "codex-build", label: "Build", plan: "Prolite",
+                            fiveHour: 0, weekly: 0, freshness: .pending),
+            ] + Array(generatedAccounts(provider: .codex, count: 16).dropFirst())
         case .bankedNames:
             pairs = [
                 demoAccount(provider: .codex, id: "billing-team", label: "billing-team", plan: "Pro",

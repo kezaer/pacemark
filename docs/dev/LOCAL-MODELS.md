@@ -191,7 +191,7 @@ qa=Scripts/qa/pacemark-qa
 
 Run `Scripts/qa/ui-pass.sh <output-directory> --popover-header` to measure the popover heading and Codex banked-reset column in light and dark. This pass covers Ledger, Standard and Compact in one column, two columns and Scroll vertically.
 
-Run `Scripts/qa/ui-pass.sh <output-directory> --banked-connected` to capture the Connected badge in a 359 pt Codex card and measure the gap between banked resets and the meter in both appearances.
+Run `Scripts/qa/ui-pass.sh <output-directory> --banked-connected` to measure rendered account names, banked-reset gaps, and remembered status alignment in both appearances. The 359 pt Codex card includes two text-only Connected badges and two rows where the badge yields to the name.
 
 Use a built-in demo scenario or `single-account`. The launch command accepts `--long-lists columns|scroll` and `--meter-style micro.chip.event` (or another supported meter token). Each launch replaces this session's previous QA window. The controller copies the built app to a separately identified fixture bundle, runs it with in-memory defaults, and places a nonactivating panel on a 1512 × 982 point virtual display. The display uses private CoreGraphics classes and requires a logged-in graphical session.
 

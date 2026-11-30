@@ -16,6 +16,15 @@ def table_column(node, centers):
     return min(range(len(centers)), key=lambda index: abs(centers[index] - midpoint))
 
 
+def capture_words(path):
+    helper = Path(__file__).resolve().parents[2] / "Tools/PacemarkQA/.build/debug/PacemarkQA"
+    try:
+        payload = subprocess.check_output([helper, "words", str(path)], text=True, timeout=5)
+    except subprocess.TimeoutExpired:
+        payload = subprocess.check_output([helper, "words-fast", str(path)], text=True, timeout=30)
+    return json.loads(payload)
+
+
 def check(path, report):
     nodes = report["geometry"]
     for node in nodes:
@@ -212,12 +221,7 @@ def check(path, report):
     ]
     # Read actual painted words in addition to AX frames. This separates chips,
     # values and text inside compound controls which share one accessibility node.
-    helper = Path(__file__).resolve().parents[2] / "Tools/PacemarkQA/.build/debug/PacemarkQA"
-    try:
-        payload = subprocess.check_output([helper, "words", str(path)], text=True, timeout=5)
-    except subprocess.TimeoutExpired:
-        payload = subprocess.check_output([helper, "words-fast", str(path)], text=True, timeout=30)
-    words = json.loads(payload)
+    words = capture_words(path)
     def color(x, y):
         i = (round(y * scale) * pw + round(x * scale)) * 3
         return pixels[i:i + 3]
