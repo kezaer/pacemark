@@ -161,6 +161,7 @@ struct LedgerAccountRow: View {
                 LedgerChip(text: plan).fixedSize().layoutPriority(2)
             }
         }
+        .accessibilityElement(children: .combine)
     }
 
     private func nameInk(dimmed: Bool) -> Color {
