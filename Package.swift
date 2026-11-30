@@ -34,9 +34,10 @@ let package = Package(
             resources: [.process("Resources")],
             swiftSettings: dialKit ? [.define("PACEMARK_DIALKIT")] : []
         ),
+        .target(name: "PacemarkTestSupport", path: "Tests/PacemarkTestSupport"),
         .testTarget(
             name: "PacemarkCoreTests",
-            dependencies: ["PacemarkCore"],
+            dependencies: ["PacemarkCore", "PacemarkTestSupport"],
             resources: [.process("Fixtures")]
         ),
     ]

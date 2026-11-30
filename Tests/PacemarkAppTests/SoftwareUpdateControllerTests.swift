@@ -11,31 +11,25 @@ struct SoftwareUpdateControllerTests {
         allowsAutomaticUpdates: Bool = true,
         _ body: (SoftwareUpdateController, SPUUpdater, String) throws -> Void
     ) throws {
-        let identifier = "org.pacemark.update-test.\(UUID().uuidString)"
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(identifier)
-        let contents = root.appendingPathComponent("Fixture.app/Contents")
-        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
-        defer {
-            UserDefaults.standard.removePersistentDomain(forName: identifier)
-            CFPreferencesAppSynchronize(identifier as CFString)
-            let plist = FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent("Library/Preferences/\(identifier).plist")
-            try? FileManager.default.removeItem(at: plist)
-            try? FileManager.default.removeItem(at: root)
+        try PersistentDefaultsFixture.update.run { _, identifier in
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            let contents = root.appendingPathComponent("Fixture.app/Contents")
+            try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let info: [String: Any] = [
+                "CFBundleIdentifier": identifier, "CFBundleName": "Updater Fixture",
+                "CFBundleVersion": "1", "CFBundlePackageType": "APPL",
+                "SUEnableAutomaticChecks": true, "SUAllowsAutomaticUpdates": allowsAutomaticUpdates,
+                "SUAutomaticallyUpdate": false,
+            ]
+            try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+                .write(to: contents.appendingPathComponent("Info.plist"))
+            let bundle = try #require(Bundle(url: contents.deletingLastPathComponent()))
+            let driver = SPUStandardUserDriver(hostBundle: bundle, delegate: nil)
+            let updater = SPUUpdater(hostBundle: bundle, applicationBundle: bundle, userDriver: driver, delegate: nil)
+            let subject = SoftwareUpdateController(updater: updater)
+            try body(subject, updater, identifier)
         }
-        let info: [String: Any] = [
-            "CFBundleIdentifier": identifier, "CFBundleName": "Updater Fixture",
-            "CFBundleVersion": "1", "CFBundlePackageType": "APPL",
-            "SUEnableAutomaticChecks": true, "SUAllowsAutomaticUpdates": allowsAutomaticUpdates,
-            "SUAutomaticallyUpdate": false,
-        ]
-        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
-            .write(to: contents.appendingPathComponent("Info.plist"))
-        let bundle = try #require(Bundle(url: contents.deletingLastPathComponent()))
-        let driver = SPUStandardUserDriver(hostBundle: bundle, delegate: nil)
-        let updater = SPUUpdater(hostBundle: bundle, applicationBundle: bundle, userDriver: driver, delegate: nil)
-        let subject = SoftwareUpdateController(updater: updater)
-        try body(subject, updater, identifier)
     }
 
     @Test func automaticInstallationIsOptInAndPersists() throws {
