@@ -5,18 +5,17 @@ import SwiftUI
 import Testing
 @testable import Pacemark
 
-/// SQ1 (macOS 15.0 report, 2026-10-11: "The header 'Usage' is clipped"): when the popover's
-/// window is shorter than its content, the header must stay in the window and the card list
-/// gives up the difference. OS-independent: the window here is sized by hand, the way a
+/// SQ1: when the popover's window is shorter than its content, the footer must
+/// stay in the window and the card list gives up the difference. OS-independent: the window here is sized by hand, the way a
 /// `MenuBarExtra` window that grew late or too little would be.
 @MainActor
 @Suite(.sharedAppState, .serialized)
 struct PopoverWindowHeightFitTests {
     // MARK: Hosted popover in a short window
 
-    /// Where the header title landed, in the hosting view's top-left coordinates.
+    /// Where the footer landed, in the hosting view's top-left coordinates.
     @MainActor
-    private final class TitleProbe {
+    private final class FooterProbe {
         var frame: CGRect?
     }
 
@@ -24,7 +23,7 @@ struct PopoverWindowHeightFitTests {
     private struct Hosted {
         let hosting: NSHostingView<AnyView>
         let window: NSWindow
-        let title: TitleProbe
+        let footer: FooterProbe
 
         func settle(turns: Int = 40) async {
             for _ in 0..<turns {
@@ -80,9 +79,9 @@ struct PopoverWindowHeightFitTests {
     /// The popover in a parked 800×900 window, inside a plain container: as a window's content
     /// view, a hosting view sizes the window to the content whatever its sizing options.
     private func hostInWindow(_ store: UsageStore, fitsWindow: Bool) async -> Hosted {
-        let probe = TitleProbe()
+        let probe = FooterProbe()
         let root = PopoverView(store: store, onOpenSettings: {}, fitsMenuBarWindowHeight: fitsWindow)
-            .overlayPreferenceValue(PopoverHeaderTitleAnchorKey.self) { anchor in
+            .overlayPreferenceValue(PopoverFooterAnchorKey.self) { anchor in
                 GeometryReader { proxy in
                     let frame = anchor.map { proxy[$0].offsetBy(dx: proxy.frame(in: .global).minX, dy: proxy.frame(in: .global).minY) }
                     Color.clear.onChange(of: frame, initial: true) { probe.frame = frame }
@@ -102,14 +101,16 @@ struct PopoverWindowHeightFitTests {
         hosting.autoresizingMask = [.width, .height]
         container.addSubview(hosting)
         window.orderFrontRegardless()
-        return Hosted(hosting: hosting, window: window, title: probe)
+        return Hosted(hosting: hosting, window: window, footer: probe)
     }
 
     private func defaults() -> UserDefaults {
         DemoMemoryDefaults()
     }
 
-    private func store(_ pairs: [(account: ProviderAccount, provider: any UsageProvider)]) async -> UsageStore {
+    private func store(
+        _ pairs: [(account: ProviderAccount, provider: any UsageProvider)], layout: AccountLayout
+    ) async -> UsageStore {
         let prefs = Preferences(defaults: defaults())
         for id in Set(pairs.map(\.account.providerID)) {
             if let surface = UsageSurface.subscription(for: id) { prefs.setSurfaceEnabled(true, for: surface) }
@@ -127,41 +128,41 @@ struct PopoverWindowHeightFitTests {
                     snapshot: .pending(for: account.providerID), accountID: account.id
                 )
             },
-            // The shell-margin and shortfall expectations use the Standard layout.
-            previewAccountLayout: .standard
+            previewAccountLayout: layout
         )
         await store.refreshAll()
         return store
     }
 
-    private func singleClaude() async -> UsageStore {
+    private func singleClaude(layout: AccountLayout = .standard) async -> UsageStore {
         await store([(
             ProviderAccount.builtIn(for: .claude),
             DemoUsageProvider(id: .claude, displayName: "Claude", snapshot: DemoFixture.claudeSnapshot)
-        )])
+        )], layout: layout)
     }
 
-    private func multiSeven() async -> UsageStore {
+    private func multiSeven(layout: AccountLayout = .standard) async -> UsageStore {
         let fixture = DemoFixture.multiFixture(for: .multiSeven)
-        return await store(Array(zip(fixture.accounts, fixture.providers)))
+        return await store(Array(zip(fixture.accounts, fixture.providers)), layout: layout)
     }
 
-    @Test(arguments: [false, true])
-    func theHeaderStaysInAWindowShorterThanItsContent(multiAccount: Bool) async throws {
-        let store = multiAccount ? await multiSeven() : await singleClaude()
-        let (hosted, fitting, fullViewport) = await host(store, shortfall: 120)
+    @Test(arguments: AccountLayout.allCases)
+    func theFooterStaysInAWindowShorterThanItsContent(layout: AccountLayout) async throws {
+        let store = await multiSeven(layout: layout)
+        let shortfall: CGFloat = 120
+        let (hosted, fitting, fullViewport) = await host(store, shortfall: shortfall)
         defer { hosted.teardown() }
-        // The window really is shorter than the popover wants.
-        #expect(abs(hosted.window.frame.height - (fitting.height - 120)) < 0.5)
-        let title = try #require(hosted.title.frame)
+
+        #expect(abs(hosted.window.frame.height - (fitting.height - shortfall)) < 0.5)
+        let footer = try #require(hosted.footer.frame)
         let bounds = hosted.hosting.bounds
-        #expect(title.minY >= bounds.minY - 0.5)
-        #expect(title.maxY <= bounds.maxY + 0.5)
-        // The 19pt shell margin still sits above the title's line box.
-        #expect(title.minY >= PopoverCardMetrics.shellMargin - 1)
-        // The scrollable card list gives up the difference, so header and footer both stay.
+        let bottomInset = layout == .ledger ? 0 : PopoverCardMetrics.shellMargin
+        #expect(abs(bounds.maxY - footer.maxY - bottomInset) < 1)
+        #expect(footer.height >= 40)
+        #expect(footer.minY >= bounds.minY)
         let viewport = try #require(hosted.viewport)
-        #expect(abs(viewport - (fullViewport - 120)) < 1)
+        #expect(viewport > 0)
+        #expect(abs(viewport - (fullViewport - shortfall)) < 1)
     }
 
     /// The macOS 15 path, forced on: the fitter shrinks a too-tall window to the content and
@@ -199,15 +200,15 @@ struct PopoverWindowHeightFitTests {
         await hosted.settle()
         #expect(abs(hosted.window.frame.height - ideal.height) < 0.5)
         #expect(abs(hosted.window.frame.maxY - top) < 0.5)
-        let title = try #require(hosted.title.frame)
-        #expect(title.minY >= PopoverCardMetrics.shellMargin - 1)
+        let footer = try #require(hosted.footer.frame)
+        #expect(abs(hosted.hosting.bounds.maxY - footer.maxY - PopoverCardMetrics.shellMargin) < 1)
     }
 
     // MARK: Host chrome rounding (SQ2)
 
     /// Hosted as the window's content view, the way `MenuBarExtra` hosts it, the popover's
-    /// window chrome (PC1) rounds only leaves that span the content. On macOS 15.7.7 the header's
-    /// title, status line and gear were such leaves and drew pill-clipped. On macOS 26 the leaves
+    /// window chrome (PC1) rounds only leaves that span the content. On macOS 15.7.7 the
+    /// small text and controls are also direct leaves, and rounding them clipped their ink. On macOS 26 the leaves
     /// here are small `KeyViewProxy` views that draw nothing; before SQ2 they were rounded too,
     /// which is what this test catches on a 26 host.
     @Test(arguments: [false, true])
@@ -225,7 +226,7 @@ struct PopoverWindowHeightFitTests {
         window.collectionBehavior = [.transient, .ignoresCycle, .stationary]
         window.contentView = hosting
         window.orderFrontRegardless()
-        let hosted = Hosted(hosting: hosting, window: window, title: TitleProbe())
+        let hosted = Hosted(hosting: hosting, window: window, footer: FooterProbe())
         defer { hosted.teardown() }
         await hosted.settle()
 

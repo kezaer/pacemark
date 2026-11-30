@@ -55,6 +55,7 @@ def launch(arguments, display):
     parser.add_argument('--popover', action='store_true')
     parser.add_argument('--minimum-popover-height', action='store_true')
     parser.add_argument('--popover-hidden-windows', choices=['fable', 'claude', 'codex-main'])
+    parser.add_argument('--short-popover', action='store_true')
     parser.add_argument('--long-lists', choices=['columns', 'scroll'], default='columns')
     parser.add_argument('--account-layout', choices=['ledger', 'standard', 'compact'])
     parser.add_argument('--meter-style')
@@ -70,6 +71,8 @@ def launch(arguments, display):
     parser.add_argument('--preview-moment', choices=['usingVeryFast', 'outOfQuotaEarly', 'backOnPace', 'beforeReset'])
     parser.add_argument('--reminders-expanded', action='store_true')
     options = parser.parse_args(arguments)
+    if options.short_popover and not options.popover:
+        parser.error('--short-popover requires --popover')
     args = ['--qa-display', display, '--appearance', options.appearance, '--demo']
     if options.scenario != 'single-account':
         if not options.scenario.isalnum() and not options.scenario.replace('-', '').isalnum():
@@ -114,6 +117,8 @@ def launch(arguments, display):
         args.append('--qa-minimum-popover-height')
     if options.popover_hidden_windows:
         args.extend(['--qa-popover-hidden-windows', options.popover_hidden_windows])
+    if options.short_popover:
+        args.append('--qa-short-popover')
     if options.pane:
         args.extend(['--pane', options.pane])
     if options.minimum_settings_size:

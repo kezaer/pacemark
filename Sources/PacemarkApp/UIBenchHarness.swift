@@ -788,7 +788,7 @@ enum UIBenchHarness {
     private static func benchSettings(pane: SettingsPane, scenario: UIBenchOptions.Scenario, runs: Int) async {
         say("\n## settings-open pane=\(pane.rawValue) scenario=\(scenario.rawValue)")
         let (store, preferences) = await makeStore(scenario)
-        // Settings opens from the popover's gear, so the label and the popover drew first.
+        // Settings opens from the popover’s Options menu, so the label and the popover drew first.
         await primeMenuBarLabel(store)
         _ = await measurePopoverOpen(store, label: "settings-primer")
         var samples: [SettingsOpen] = []

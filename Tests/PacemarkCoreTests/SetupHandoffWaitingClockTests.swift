@@ -2,9 +2,9 @@ import Foundation
 import Testing
 @testable import PacemarkCore
 
-/// R2M12: the popover header clocks an open Terminal handoff. Before this, the start lived
+/// R2M12: the popover footer clocks an open Terminal handoff. Before this, the start lived
 /// only in memory, so a handoff that outlived a relaunch had no trustworthy start and the
-/// header fell back to the card's own line. These pin the durable half: the start is written
+/// footer fell back to the card's own line. These pin the durable half: the start is written
 /// beside the marker's generation, read back against an injected `now`, cleared everywhere a
 /// handoff ends, and never guessed.
 @Suite struct SetupHandoffWaitingClockTests {

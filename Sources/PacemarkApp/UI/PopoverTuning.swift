@@ -95,7 +95,6 @@ final class PopoverTuningModel: ObservableObject {
                 .slider("shellMargin", keyPath: \.shellMargin, range: 0...40, step: 0.5, unit: "pt"),
                 .slider("shellCornerRadius", keyPath: \.shellCornerRadius, range: 0...40, step: 0.5, unit: "pt"),
                 .slider("cardGap", keyPath: \.cardGap, range: 0...48, step: 1, unit: "pt"),
-                .slider("headerGap", keyPath: \.headerGap, range: 0...40, step: 1, unit: "pt"),
             ]),
             .group("card", children: [
                 .slider("cardPadding", keyPath: \.cardPadding, range: 0...32, step: 0.5, unit: "pt"),

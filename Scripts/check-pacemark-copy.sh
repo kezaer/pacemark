@@ -6,6 +6,8 @@ from pathlib import Path
 import re
 
 tokens = re.compile(r'//[^\n]*|/\*.*?\*/|"""(.*?)"""|"((?:\\.|[^"\\\n])*)"', re.S)
+popover_shell_files = {'PopoverView.swift', 'LedgerChrome.swift'}
+live_count_copy = re.compile(r'(?:Pacemark, )?(?:\\\([^)]*\)|\d+) live')
 for target in ('PacemarkApp', 'PacemarkCore', 'PacemarkSharedUI'):
     for path in (Path('Sources') / target).rglob('*.swift'):
         source = path.read_text()
@@ -15,6 +17,11 @@ for target in ('PacemarkApp', 'PacemarkCore', 'PacemarkSharedUI'):
             raise SystemExit(f'{path}:{number}: use an ellipsis in the placeholder or action label')
         for match in tokens.finditer(source):
             literal = match.group(1) or match.group(2)
+            if literal and path.name in popover_shell_files and (
+                literal == 'Pacemark' or live_count_copy.fullmatch(literal)
+            ):
+                number = source.count('\n', 0, match.start()) + 1
+                raise SystemExit(f'{path}:{number}: omit the standalone popover title and live count')
             if literal and ('UI' in path.parts or path.name == 'AboutLinks.swift'):
                 if re.search(r"\w'\w|\.\.\.", literal):
                     number = source.count('\n', 0, match.start()) + 1

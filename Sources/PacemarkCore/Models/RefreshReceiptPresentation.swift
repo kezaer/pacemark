@@ -45,8 +45,8 @@ public enum RefreshReceiptPresentation {
         return "\(providerName) \(accountTitle)"
     }
 
-    /// The Mac footer (R4/R5): the recipe owns hand-back (`isResting` is its rest phase), and
-    /// recorded outcomes own the checkmark.
+    /// The Mac footer decides when to return to the freshness stamp. Recorded outcomes
+    /// determine whether a reading gets a checkmark.
     public static func line(run: UserRefreshRun?, isResting: Bool, now: Date,
                             title: (AccountKey) -> String) -> Line? {
         guard !isResting, let run else { return nil }

@@ -16,14 +16,10 @@ enum PopoverLoadingRenderHarness {
         let owner = LoadingDemoController(clock: LoadingDemoClock(pinned: anchor), automaticCompletion: false,
             preparationDelay: .zero, waitingDelay: .zero, probeDelay: .zero, spendDelay: .zero)
         let defaults = DemoMemoryDefaults()
-        let preferences = Preferences(defaults: defaults)
-        // The footer fixtures compare one vessel per provider while the cards still exercise
-        // both extra Claude accounts and their separate probe states.
-        preferences.showAllProviderAccountsInMenuBar = false
         let store = AppComposition.demoMultiAccountStore(scenario: .loading, controller: owner, defaults: defaults)
         owner.configure(store: store)
         do {
-            try await captureFlow(store: store, preferences: preferences, owner: owner, anchor: anchor, directory: directory)
+            try await captureFlow(store: store, owner: owner, anchor: anchor, directory: directory)
             await owner.shutdown()
         } catch {
             await owner.shutdown()
@@ -39,18 +35,8 @@ enum PopoverLoadingRenderHarness {
         throw CaptureFailure.checkpoint(label)
     }
 
-    private static func recipe(_ store: UsageStore, at date: Date) -> ReprintRecipe {
-        let mains = Dictionary(uniqueKeysWithValues: store.providerOrder.compactMap { id in
-            store.primaryAccount(for: id).map { (id, $0.key) }
-        })
-        return ReprintRecipe(meters: store.refreshAnimationMeters(), automatic: store.refreshAnimationIsAutomatic,
-            currentMains: mains, run: store.userRefreshRun, probingAccounts: store.probingAccounts,
-            probeEndTimes: store.lastProbeEndTimes, spendInFlightProviders: store.apiSpendInFlightProviders,
-            visibleWork: store.visibleRefreshWork, now: date)
-    }
-
     private static func captureFlow(
-        store: UsageStore, preferences: Preferences, owner: LoadingDemoController, anchor: Date, directory: URL
+        store: UsageStore, owner: LoadingDemoController, anchor: Date, directory: URL
     ) async throws {
         let mains = store.providerOrder.compactMap { store.primaryAccount(for: $0) }
         guard let claude = mains.first(where: { $0.providerID == .claude }),
@@ -73,42 +59,23 @@ enum PopoverLoadingRenderHarness {
             throw CaptureFailure.checkpoint("pending account queued")
         }
         owner.clock.set(anchor.addingTimeInterval(0.05))
-        guard recipe(store, at: owner.clock.now()).phase == .spinner else { throw CaptureFailure.checkpoint("spinner") }
-        try await capture("spinner-wipe-pending-queued", store: store, date: owner.clock.now(), directory: directory)
-        owner.clock.set(anchor.addingTimeInterval(0.25))
-        guard recipe(store, at: owner.clock.now()).pills.allSatisfy({ $0.ink == .ghost }) else {
-            throw CaptureFailure.checkpoint("ghost")
-        }
-        try await capture("ghost-two", store: store, date: owner.clock.now(), directory: directory)
-        let originalSelection = preferences.menuBarFillSource
-        preferences.menuBarFillSource = .providers(Set(DemoFixture.registeredProviderOrder))
-        let allPills = recipe(store, at: owner.clock.now()).pills.count
-        guard allPills == DemoFixture.registeredProviderOrder.count,
-              allPills <= HalftonePillRow.Layout.maximumCount else {
-            throw CaptureFailure.checkpoint("every provider vessel")
-        }
-        try await capture("ghost-all-providers", store: store, date: owner.clock.now(), directory: directory)
-        preferences.menuBarFillSource = .auto
-        try await capture("ghost-automatic", store: store, date: owner.clock.now(), directory: directory)
-        preferences.menuBarFillSource = originalSelection
+        guard store.visibleRefreshWork.isInFlight else { throw CaptureFailure.checkpoint("refresh in flight") }
+        try await capture("refresh-pending-queued", store: store, date: owner.clock.now(), directory: directory)
         await held[0].release()
         try await wait("Claude landed and pending probing") {
             store.userRefreshRun?.entries[claude.key]?.outcome == .live && store.probingAccounts.contains(pending.key)
         }
         owner.clock.set(anchor.addingTimeInterval(0.425))
-        guard case .printing = recipe(store, at: owner.clock.now()).pills.first?.ink else {
-            throw CaptureFailure.checkpoint("real fresh print")
-        }
-        try await capture("printing-pending-active", store: store, date: owner.clock.now(), directory: directory)
+        try await capture("landed-pending-active", store: store, date: owner.clock.now(), directory: directory)
         for gate in held { await gate.release() }
         try await wait("spend tail") { store.apiSpendInFlightProviders == [.claude, .codex] && store.probingAccounts.isEmpty }
         owner.clock.set(anchor.addingTimeInterval(1))
-        guard recipe(store, at: owner.clock.now()).phase == .spendTail else { throw CaptureFailure.checkpoint("spend tail") }
+        guard store.visibleRefreshWork.isInFlight else { throw CaptureFailure.checkpoint("spend tail") }
         try await capture("spend-tail-fetching", store: store, date: owner.clock.now(), directory: directory)
         for gate in spends { await gate.release() }
         try await wait("full refresh completed") { !store.isRefreshing }
         owner.clock.set(anchor.addingTimeInterval(1.25))
-        guard recipe(store, at: owner.clock.now()).phase == .hold else { throw CaptureFailure.checkpoint("end hold") }
+        guard store.visibleRefreshWork.showsPopoverReceipt(at: owner.clock.now()) else { throw CaptureFailure.checkpoint("end hold") }
         try await capture("end-hold", store: store, date: owner.clock.now(), directory: directory)
 
         owner.clock.set(anchor.addingTimeInterval(3))
@@ -146,11 +113,11 @@ enum PopoverLoadingRenderHarness {
         try await wait("final verification") { store.probingAccounts.contains(codex.key) }
         guard SetupSessions.state(for: codex) == .verifying,
               store.userRefreshRun?.entries[codex.key]?.origin == .setupCheck,
-              recipe(store, at: owner.clock.now()).isEnabled else { throw CaptureFailure.checkpoint("confirming without user refresh") }
+              !store.visibleRefreshWork.isInFlight else { throw CaptureFailure.checkpoint("confirming without user refresh") }
         try await capture("setup-confirming", store: store, date: owner.clock.now(), directory: directory)
         await verification.release()
         await store.waitForAccountProbesToFinish()
-        print("✓ 13 real loading checkpoints × both appearances; owned requests released")
+        print("✓ 10 loading checkpoints × both appearances; owned requests released")
     }
 
     private static func capture(_ name: String, store: UsageStore, date: Date, directory: URL) async throws {

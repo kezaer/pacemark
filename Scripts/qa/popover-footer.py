@@ -1,4 +1,4 @@
-"""Check header and banked-reset geometry on the live popover fixture."""
+"""Check footer, card viewport, and banked-reset geometry on the live popover fixture."""
 
 import json
 import re
@@ -26,6 +26,34 @@ def with_id(identifier):
 
 def right(item):
     return item["x"] + item["w"]
+
+
+def check_painted_refresh(text, footer, refresh, window):
+    capture = path.with_name(path.name.removesuffix(".check.json") + ".png")
+    words = capture_words(capture)
+    status_words = [word for word in words
+                    if footer["x"] <= (word["x"] + word["w"] / 2) * window["w"] < refresh["x"]
+                    and footer["y"] <= (word["y"] + word["h"] / 2) * window["h"] <= footer["y"] + footer["h"]]
+    painted = " ".join(word["text"] for word in sorted(status_words, key=lambda word: word["x"]))
+    report["footerOCR"] = painted
+
+    # The AX tree can advance by one or more landings after the screenshot. Verify the
+    # receipt total, allowing the painted completed count to be from an earlier frame.
+    total = re.search(r"\bof (\d+)$", text)
+    if total:
+        match = re.search(rf"\b(\d+) of {total[1]}\b", painted, re.IGNORECASE)
+        visible = match is not None and 0 <= int(match[1]) <= int(total[1])
+        if visible:
+            prefix = painted[:match.start()]
+            visible = bool(re.search(r"\bRefreshing\b" if not legacy else r"[a-z]", prefix, re.IGNORECASE))
+    elif text.startswith("Checking"):
+        visible = re.search(r"\bChecking \d+ accounts?\b", painted, re.IGNORECASE) is not None
+    else:
+        visible = re.search(r"\bRefreshing\b", painted, re.IGNORECASE) is not None
+    visible = visible and re.search(r"\b(?:ago|just now)\b", painted, re.IGNORECASE) is None
+    check("Painted footer shows refresh progress", int(visible), 1)
+    if not visible:
+        report["violations"].append(f"Footer OCR read {painted!r} while AX reported {text!r}")
 
 
 def descendants_of(parent):
@@ -100,42 +128,71 @@ def check_banked_rows(expected, name_widths=None, fragment=0, remembered=False, 
         return card["x"] + card["w"] - edges[0]
 
 
-legacy = path.name.startswith(("header-standard-", "header-compact-"))
-headings = [n for n in nodes if n["id"] == "popover.heading"]
-check("Number of accessible headings with title and live count", sum(
-    n["role"] == "AXHeading" and re.fullmatch(r"Pacemark, \d+ live", n["title"]) is not None for n in headings
-), 1)
-check("Header count", len(headings), 1)
+legacy = path.name.startswith(("footer-standard-", "footer-compact-"))
 cards = with_id("popover.cards")
-settings = with_id("gearshape")
-two_columns = "-columns-" in path.name or path.name.startswith("header-banked-connected-")
-check("Window width (pt)", nodes[0]["w"], 750 if two_columns else 384)
-check("Card viewport top (pt)", cards["y"], 62 if legacy else 50, 0.5)
-check("Settings hit area top (pt)", settings["y"], 11 if legacy else 6, 0.5)
-check("Settings hit area trailing inset (pt)", nodes[0]["w"] - settings["x"] - settings["w"], 11 if legacy else 4, 0.5)
-if not legacy:
-    refresh = with_id("arrow.clockwise")
-    check("Refresh hit area top (pt)", refresh["y"], 6, 0.5)
-    check("Refresh to Settings offset (pt)", settings["x"] - refresh["x"], 32, 0.5)
+footer = with_id("popover.footer")
+refresh = with_id("popover.footer.refresh")
+options = with_id("popover.footer.options")
+quit_button = with_id("popover.footer.quit")
+window = nodes[0]
+side = 19 if legacy else 12
+bottom = 19 if legacy else 0
 
-if headings:
-    heading = headings[0]
-    # Ledger exposes a padded card item. Compatibility layouts use the 13pt card inset.
-    leading = cards["x"] + 13 if legacy else with_id("pds.item")["x"]
-    check("Title offset from card content (pt)", heading["x"] - leading, 0, 0.5)
-    check("Heading height (pt)", heading["h"], 24 if legacy else 18, 0.5)
-    check("Heading top (pt)", heading["y"], 23 if legacy else 17, 0.5)
+check("Accessible popover titles or live counts", sum(
+    n["id"] == "popover.heading" or re.fullmatch(r"(?:Pacemark, )?\d+ live", n["title"]) is not None
+    for n in nodes
+), 0)
+two_columns = "-columns-" in path.name or path.name.startswith("footer-banked-connected-")
+check("Window width (pt)", window["w"], 750 if two_columns else 384)
+check("Card viewport side inset (pt)", cards["x"], side, 0.5)
+check("Card viewport top matches the sides (pt)", cards["y"], cards["x"], 0.5)
+check("Footer bottom inset (pt)", window["h"] - footer["y"] - footer["h"], bottom, 0.5)
+check("Header gear is absent", sum(n["id"] in {"gearshape", "popover.footer.settings"} for n in nodes), 0)
+check("Refresh and Options match in width (pt)", refresh["w"], options["w"], 0.5)
+check("Refresh and Options match in height (pt)", refresh["h"], options["h"], 0.5)
+for name, control in [("Refresh", refresh), ("Options", options), ("Quit", quit_button)]:
+    check(f"{name} vertical center in footer (pt)", control["y"] + control["h"] / 2,
+          footer["y"] + footer["h"] / 2, 0.5)
+check("Refresh immediately precedes Options (pt)", options["x"] - right(refresh), 4, 0.5)
+check("Options immediately precedes Quit (pt)", quit_button["x"] - right(options), 4, 0.5)
+check("Accessible Options label", int(options["title"] == "Options"), 1)
+check("Accessible Quit label", int(quit_button["title"] == "Quit Pacemark"), 1)
+refreshing = "-refreshing-" in path.name
+expected_label = "Refreshing usage" if refreshing else "Refresh"
+check("Accessible Refresh label", int(refresh["title"] == expected_label), 1)
+check("Refresh is enabled only while idle", int(refresh["enabled"]), int(not refreshing))
+check("Options remain enabled", int(options["enabled"]), 1)
+check("Card viewport to footer gap (pt)", footer["y"] - cards["y"] - cards["h"], 20 if legacy else 4, 0.5)
 
-if legacy and "-scroll-" in path.name:
-    count = [n for n in nodes if n["title"] == "62 of 62"]
-    check("Number of refresh count labels", len(count), 1)
-    if count:
-        check("Unclipped refresh count width (pt)", count[0]["w"], 45, 0.5)
+if "-short-" in path.name:
+    check("Short window height (pt)", window["h"], 180, 0.5)
+    overflowing = any(n["id"].startswith("popover.card.") and n["y"] + n["h"] > footer["y"] for n in nodes)
+    if "-bottom-" not in path.name:
+        check("Cards exceed the short viewport", int(overflowing), 1)
 
-if path.name.startswith("header-banked-resets-"):
+if refreshing:
+    status = with_id("popover.footer.status")
+    text = status["title"]
+    progress = (text.startswith("Refreshing") or re.fullmatch(r"Checking \d+ accounts?…", text)
+                or (legacy and re.fullmatch(r".+, \d+ of \d+", text)))
+    check("In-flight footer shows refresh progress", int(bool(progress)), 1)
+    check("Refresh receipt is static text", int(status["role"] == "AXStaticText"), 1)
+    check_painted_refresh(text, footer, refresh, window)
+elif "-setup-" in path.name:
+    status = with_id("popover.footer.status")
+    expected = "Sign in to Codex to begin" if legacy else "1 needs sign-in"
+    check("Setup status owns the footer", int(status["title"] == expected), 1)
+    # AX keeps the full title even when SwiftUI truncates the visible line.
+    if legacy:
+        check("Full Codex setup sentence fits (pt)", min(status["w"], 131), 131, 0.5)
+elif "-single-" in path.name or "-short-" in path.name:
+    status = with_id("popover.footer.status")
+    check("Footer shows a freshness stamp", int("ago" in status["title"] or "just now" in status["title"].lower()), 1)
+
+if path.name.startswith("footer-banked-resets-"):
     check_banked_rows([("100", "100, Pro Lite", "4"), ("200", "200, Pro", "4"),
                        ("Quiet", "Quiet, Plus", "12"), ("No credits", "No credits, Plus", None)])
-elif path.name.startswith("header-banked-connected-"):
+elif path.name.startswith("footer-banked-connected-"):
     check("Connected Codex card width (pt)", with_id("popover.card.codex#0")["w"], 359)
     check_banked_rows(
         [("100", "100, Connected", "4"), ("QA", "QA, Connected", "4"),
@@ -143,7 +200,7 @@ elif path.name.startswith("header-banked-connected-"):
         name_widths={"100": 21, "QA": 16, "Release": 40, "Build": 26},
         status_titles={"Build": "Reading for the first time…"},
     )
-elif path.name.startswith("header-banked-names-"):
+elif path.name.startswith("footer-banked-names-"):
     email = "platform-operations@example.com"
     check_banked_rows(
         [("billing-team", "billing-team", "4"), ("Account 15", "Account 15", "12"),
@@ -151,9 +208,9 @@ elif path.name.startswith("header-banked-names-"):
         # Minimum ink widths allow for the difference between Vision's fast and accurate bounds.
         name_widths={"billing-team": 69, "Account 15": 63, "QA": 16, "Customer Ops": 83},
     )
-elif path.name.startswith("header-banked-remembered-"):
+elif path.name.startswith("footer-banked-remembered-"):
     check_banked_rows([("Work", "Work, Pro", "12"), ("Studio", "Studio, Plus", None)], remembered=True)
-elif path.name.startswith("header-banked-columns-"):
+elif path.name.startswith("footer-banked-columns-"):
     left = check_banked_rows([("100", "100, Stale", "4"), ("200", "200, Pro", "4")])
     right_offset = check_banked_rows([("QA", "QA, Pro Lite", "6"), ("billing-team", "billing-team", "12")], fragment=1)
     if left is not None and right_offset is not None:

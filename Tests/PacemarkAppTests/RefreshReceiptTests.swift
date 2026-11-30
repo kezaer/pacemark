@@ -8,16 +8,16 @@ import Testing
     private let work = AccountKey(providerID: .claude, accountID: AccountID("work"))
     private let now = Date(timeIntervalSince1970: 100)
 
-    /// The footer passes the recipe's rest phase; the presentation lives in Core (U6).
-    private func line(_ run: UserRefreshRun?, phase: ReprintRecipe.Phase = .spinner, date: Date? = nil) -> RefreshReceiptPresentation.Line? {
-        RefreshReceiptPresentation.line(run: run, isResting: phase == .rest, now: date ?? now,
+    /// The footer passes whether refresh work has settled; the presentation lives in Core (U6).
+    private func line(_ run: UserRefreshRun?, isResting: Bool = false, date: Date? = nil) -> RefreshReceiptPresentation.Line? {
+        RefreshReceiptPresentation.line(run: run, isResting: isResting, now: date ?? now,
                                         title: { $0 == self.work ? "Claude Work" : "Claude" })
     }
     @Test func setupOnlyAndRestLeaveTheSlotToTheStamp() {
         #expect(line(nil) == nil)
         let run = UserRefreshRun(startedAt: now, entries: [claude: .init(origin: .setupCheck, requestedAt: now)])
         #expect(line(run) == nil)
-        #expect(line(run, phase: .rest) == nil)
+        #expect(line(run, isResting: true) == nil)
     }
     @Test func beforeAnythingLandsItCountsOnlyUserRequests() {
         let run = UserRefreshRun(startedAt: now, entries: [claude: .init(origin: .accountAction, requestedAt: now),
@@ -29,9 +29,9 @@ import Testing
             outcome: .stale, landedAt: now), work: .init(origin: .fullRefresh, requestedAt: now,
             outcome: .live, landedAt: now.addingTimeInterval(1))])
         let expected = RefreshReceiptPresentation.Line(checked: true, text: "Claude Work", count: "2 of 2")
-        #expect(line(run, phase: .spendTail, date: now.addingTimeInterval(4)) == expected)
-        #expect(line(run, phase: .hold, date: now.addingTimeInterval(4.4)) == expected)
-        #expect(line(run, phase: .rest, date: now.addingTimeInterval(4.5)) == nil)
+        #expect(line(run, date: now.addingTimeInterval(4)) == expected)
+        #expect(line(run, date: now.addingTimeInterval(4.4)) == expected)
+        #expect(line(run, isResting: true, date: now.addingTimeInterval(4.5)) == nil)
     }
     @Test func outcomeIsHistoricalAndTiesAreDeterministic() {
         let run = UserRefreshRun(startedAt: now, entries: [claude: .init(origin: .accountAction, requestedAt: now,
@@ -41,7 +41,7 @@ import Testing
     }
     @Test func newRunDuringHoldKeepsReceiptVisible() {
         let run = UserRefreshRun(startedAt: now, entries: [claude: .init(origin: .fullRefresh, requestedAt: now)])
-        #expect(line(run, phase: .spinner) != nil)
+        #expect(line(run) != nil)
     }
 
     /// U6: the phone's check-now line reuses these strings, so pin them here as the Mac

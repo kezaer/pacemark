@@ -4,7 +4,7 @@ import PacemarkCore
 import SwiftUI
 
 public struct HalftoneVesselView: View {
-    private let state: LoadingPillState
+    private let level: Double
     private let motion: LoadingMotion
     private let size: CGSize
     private let columns: Int
@@ -12,10 +12,10 @@ public struct HalftoneVesselView: View {
     private let sloshEndedAt: Date?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    public init(state: LoadingPillState, motion: LoadingMotion = .still,
+    public init(level: Double, motion: LoadingMotion = .still,
                 width: CGFloat = 14, height: CGFloat = 22, columns: Int = 5, rows: Int = 10,
                 sloshEndedAt: Date? = nil) {
-        self.state = state
+        self.level = min(1, max(0, level))
         self.motion = motion
         size = CGSize(width: width, height: height)
         self.columns = columns
@@ -24,7 +24,7 @@ public struct HalftoneVesselView: View {
     }
 
     public var body: some View {
-        LoadingTimeline(active: !reduceMotion && (state.isSloshing || motion != .still),
+        LoadingTimeline(active: !reduceMotion && motion != .still,
                         until: reduceMotion ? nil : sloshEndedAt.map(Self.waveEnd),
                         interval: motion == .drip ? 1 / 30 : LoadingMotionConstants.sloshFrameInterval) { date in
             Canvas { context, bounds in
@@ -48,18 +48,12 @@ public struct HalftoneVesselView: View {
         let inner = CGRect(origin: .zero, size: bounds).insetBy(dx: geometry.inset, dy: geometry.inset)
         field.clip(to: Path(roundedRect: inner, cornerRadius: inner.width / 2))
         let dripping = motion == .drip
-        let level = dripping ? 0 : state.level
-        let sloshing = LoadingMotionClock.isSloshing(active: state.isSloshing || motion == .slosh,
+        let level = dripping ? 0 : level
+        let sloshing = LoadingMotionClock.isSloshing(active: motion == .slosh,
                                                     endedAt: sloshEndedAt, now: date, reduceMotion: reduceMotion)
         let phase = Double(LoadingMotionClock.sloshPhase(at: date)) / Double(LoadingMotionConstants.sloshFrameCount)
         let cycle = date.timeIntervalSince1970.truncatingRemainder(dividingBy: LoadingMotionConstants.dripCycle)
         let fall = max(0, cycle) / LoadingMotionConstants.dripFall
-        let inkMode: LoadingInk
-        switch (reduceMotion, state.ink) {
-        case (true, .ghostWipe(let progress)): inkMode = .crossfade(progress: 1 - progress)
-        case (true, .printing(let progress)): inkMode = .crossfade(progress: progress)
-        default: inkMode = state.ink
-        }
         for dot in geometry.dots {
             let x = (dot.x - inner.minX) / inner.width
             let y = (dot.y - inner.minY) / inner.height
@@ -75,8 +69,7 @@ public struct HalftoneVesselView: View {
                     wet = max(wet, max(0, 1 - ring * 18) * max(0, 1 - abs(y - 0.85) * 12) * (1 - ripple))
                 }
             }
-            let multiplier = inkMode.coverage(at: y)
-            let coverage = HalftoneGeometry.emptyCoverage + (1 - HalftoneGeometry.emptyCoverage) * wet * multiplier
+            let coverage = HalftoneGeometry.emptyCoverage + (1 - HalftoneGeometry.emptyCoverage) * wet
             let radius = geometry.radius(coverage: coverage)
             let circle = Path(ellipseIn: CGRect(x: dot.x - radius, y: dot.y - radius, width: 2 * radius, height: 2 * radius))
             var ink = field

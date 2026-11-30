@@ -29,7 +29,7 @@ enum ClaudeSetupSession {
         SetupSessionActivity.shared.set(date, for: AccountKey(providerID: .claude, accountID: accountID))
     }
 
-    /// Built-in-account accessor kept for the single-account flow (popover header,
+    /// Built-in-account accessor kept for the single-account flow (popover footer,
     /// render harness).
     static var openedSetupAt: Date? {
         get { openedSetupAt(for: .primary) }
@@ -525,7 +525,7 @@ struct ClaudeWaitingCard: View {
                 if content.showsProgress {
                     let loading = content.loadingMotion(reduceMotion: reduceMotion)
                     // R7: a persistent vessel occupies the old title indicator's slot.
-                    HalftoneVesselView(state: .init(id: "claude-setup", level: loading.level),
+                    HalftoneVesselView(level: loading.level,
                                       motion: loading.motion, width: 10, height: 16, columns: 4, rows: 8)
                 }
                 Text(content.title)
@@ -723,7 +723,7 @@ struct ClaudePrimaryButtonStyle: ButtonStyle {
 /// resting container for all our buttons." That also lines up with the macOS HIG — push
 /// buttons carry a visible border, every custom button needs a press state, and borderless
 /// buttons belong in toolbars and status bars, which is exactly where the glyph-only
-/// controls (gear, `+`, `…`, copy, trash, reset) still live on `HoverButtonStyle`.
+/// controls (Refresh, `+`, `…`, copy, trash, reset) still live on `HoverButtonStyle`.
 ///
 /// So there is one chrome now: a resting container everywhere, hover lifts the fill one
 /// step, pressed goes one step further plus `PacemarkMotion.pressScale`. `Chrome` survives

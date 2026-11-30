@@ -209,29 +209,6 @@ extension UsageStore {
         }
     }
 
-    /// The Standard and Compact refresh button retains its legacy provider animation.
-    /// Menu Bar visibility and ordering have no effect on this popover control.
-    public var refreshAnimationIsAutomatic: Bool { preferences.menuBarFillSource == .auto }
-
-    public func refreshAnimationMeters() -> [MenuBarMeter] {
-        guard let selected = preferences.menuBarFillSource.providerIDs else {
-            return [MenuBarMeter(summary: .neutral, fill: nil)]
-        }
-        let date = now()
-        let enabled = Set(providerOrder)
-        let order = (preferences.menuBarProviderOrder + providerOrder).uniqued()
-        return order.filter { enabled.contains($0) && selected.contains($0) }.flatMap { id in
-            let rows = displayAccounts(for: id).filter { !$0.isRemembered }
-            let participants = preferences.showAllProviderAccountsInMenuBar ? rows : Array(rows.prefix(1))
-            let choice = MenuBarMeterWindow(legacyChoice: menuBarWindowChoice(for: id))
-            return participants.map { account in
-                let row = MenuBarMeterResolver.ResolvedMeter(account: account, item: .init(account: account.key), isShown: true)
-                let cell = menuBarReading(for: row.key, choice: choice, at: date).selected
-                return menuBarMeter(for: row, cell: cell)
-            }
-        }
-    }
-
     public var menuBarMeters: [MenuBarMeter] { menuBarMeters(at: nil) }
 
     public func menuBarMeters(at date: Date?) -> [MenuBarMeter] {

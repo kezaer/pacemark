@@ -54,9 +54,9 @@ Add a token when an existing role cannot express a need shared by multiple views
    container; bare glyph buttons only in toolbar/title rows.
 6. **Motion only from `PacemarkMotion`**. Never declare
    your own curve, duration, or spring in a view. No pulsing, breathing, or looping
-   attention animations, ever. The loading drip is the approved exception: one falling
+   attention animations, ever. The footer’s Refresh symbol rotates only during active work and respects Reduce Motion. The loading drip also reflects live state: one falling
    drop per 1.8s while waiting on the user, with a 0.45s fall and 0.6s ripple; no scale or
-   opacity pulse. Slosh, print, ghost wipe, end hold and drain durations live in
+   opacity pulse. Slosh, end hold and drain durations live in
    `PacemarkCore/Models/LoadingMotion.swift` (loading-language KTD21).
 7. **Provider parity** (AGENTS.md): styling reaches Claude, Codex, Grok, Cursor, Antigravity, Copilot, and OpenCode alike.
    Per-provider values go through `ProviderStyle`. Never special-case one provider's look inline.
@@ -82,7 +82,9 @@ Fresh Settings windows open on General unless the action specifies a pane. A sta
 Settings action brings a visible window forward on its current pane. New menu-bar
 configurations use Base for Icon size, and existing selections retain their saved size.
 
-The popover header pairs the Pacemark name with the live count and aligns its title with the leading edge of card content. The Ledger aligns banked-reset chips 8 pt after the widest chip-bearing identity where space permits, with at least 12 pt before the pace bar. Reserve the status badge before fitting the full name and plan, and drop the plan first. Remembered rows share a status start, and rows without a chip can use that space for their identity.
+The popover starts with the scrollable card list at the shell’s top inset. Optional summary tiles scroll with the cards. The footer stays visible as the window shortens. It shows setup status in place of the freshness stamp while a card needs input. Refresh, Options and Quit have 40 pt hit areas and 4 pt gaps in every layout. The card viewport starts at the same inset above and beside the cards. Refresh shows activity and disables itself while a user refresh runs. Options opens Settings or goes straight to the Menu Bar pane. The popover handles ⌘, and ⌘R with Options closed.
+
+The Ledger aligns banked-reset chips 8 pt after the widest chip-bearing identity where space permits, with at least 12 pt before the pace bar. Reserve the status badge before fitting the full name and plan, and drop the plan first. Remembered rows share a status start, and rows without a chip can use that space for their identity.
 
 In General’s Reading a meter diagram, the three numbered callouts share a row above the artwork. The legend sits to the right, centred alongside the diagram.
 
@@ -95,7 +97,7 @@ All paths are under `Sources/`.
 | Motion | `PacemarkSharedUI/PacemarkMotion.swift` | `settle` (house curve, 200ms), `quickSettle`, `pressDown` + `pressScale` 0.96, `hoverIn`/`hoverOut` (glyph pills), `rowHoverIn`/`rowHoverOut` (plain ease for full-width rows whose ink changes on hover), `valueSpring` (critically damped, never overshoots a value), `reorder`, `paneIn`/`paneOut`, `partIn`/`partOut`. Reduce Motion: wrap with `resolved(_:_:reduceMotion:)`, `fade`, `numericText`. AppKit event detection and window curve stay in `PacemarkApp/UI/PacemarkMotion+AppKit.swift`. |
 | Brand & semantic colour | `PacemarkCore/Models/BrandColorValues.swift` | `PacemarkBrandColorValues`, `PacemarkBrandRamp` (OKLCH), `PacemarkColorValues` (text inks, hairlines, wells, fills), `PacemarkSeverityColorValues`. SwiftUI-free. |
 | Colour call surface (shared by both apps) | `PacemarkSharedUI/ProviderStyle.swift` | `accent`, `textAccent`, `secondaryText`/`tertiaryText`, `accountTitleInk`, meter inks, `severityColor`/`severityFill`, `recessedWell`, CTA gradients, SVG mark per scheme. |
-| Popover shell | `PopoverCardMetrics` (`PopoverView.swift`) | Shell width 384, margin 19, card width derived from them. `shellWidth(columns:)` is 384 for one column and 750 for two (two cards plus the 20pt gap); `cardsHeightCap` 640 is where one column becomes two, and where two columns scroll. With Scroll vertically, `verticalCardsHeightCap` scrolls at the screen's free height less `popoverChromeHeight`, at most 900 (a 300 guard covers a bad screen reading). |
+| Popover shell | `PopoverCardMetrics` (`PopoverView.swift`) | Shell width 384, margin 19, card width derived from them. `shellWidth(columns:)` is 384 for one column and 750 for two (two cards plus the 20pt gap); `cardsHeightCap` 640 is where one column becomes two, and where two columns scroll. With Scroll vertically, `verticalCardsHeightCap` scrolls at the screen's free height less `popoverChromeHeight`, at most 900 (a 300 guard covers a bad screen reading). The chrome budget covers footer, spacing and screen clearance. |
 | Popover columns | Core `AccountColumnsPlanner` (`Models/AccountColumnsPlan.swift`) → `PopoverPlanModel` → `PopoverColumnsLayout` | Card pad 13, card gap 20, account gap 26 (Standard) or 4 (Compact). Never more than two columns. |
 | Compact account row | `PacemarkApp/UI/CompactAccountRow.swift` (`CompactAccountRow`, `CompactCardHeader`), decided by Core `CompactAccountRowRecipe` | Approved 2026-10-13: row 26, rows 4 apart, title 13 semibold, cells 84 wide and 12 apart, cell numeral 15 semibold, no per-cell label. One `CompactCardHeader` per card (26pt: 11pt tertiary "5h left"/"wk used" right-aligned over each number column, the provider name over the account names, one hairline) repeats in each column a split card occupies. Meters draw as the Micro twin of the user's style. A Standard section among Compact rows sits 11pt further out each side. |
 | Ledger account row and summary | `PacemarkApp/UI/Ledger/`: `LedgerMetrics`, `PopoverLedgerType`, `LedgerAccountRow`, `LedgerSummaryStrip`. Decisions in Core `LedgerRowRecipe` and `PopoverSummaryRecipe`. | 36pt rows with a 70pt pace bar and monospaced percentage and reset columns. Multi-window accounts list every shown window under the identity line. A single reading can sit on the identity line when there is no status message. Settings › Popover uses a shared table with a checkbox per account window. Hiding every window keeps the account’s identity and status visible. Optional summaries use the shown windows and the same pace bar for quota. Pace numerals use `PDS.Ink` warning and critical tokens. Ledger sections use `PDSCard`. Fixed-height summary tiles share `PDSCardSurface`. |
@@ -124,7 +126,7 @@ All paths are under `Sources/`.
 | Primary action (one per card) | `ClaudePrimaryButtonStyle` / `CodexPrimaryButtonStyle` | A second primary |
 | An account's status + its recovery (sign in, try again, install, check now) on a popover card | `CardRowAction` — the sentence is the primary action, the secondary trails as a glyph; `CardRowStatusLine` / `CardRowWaitingLine` when there is nothing to open | A status sentence with a chip row under it |
 | Any other text-labelled secondary button | `SetupChipButtonStyle` (`.regular` card foot, `.small` account row, Settings) | `HoverButtonStyle` on a word |
-| Glyph-only control (gear, +, …, copy, trash, chevron) | `HoverButtonStyle` | A chip container |
+| Glyph-only control (refresh, +, …, copy, trash, chevron) | `HoverButtonStyle` | A chip container |
 | A row of card actions | `CardActionRow` / `ActionChipFlow` | Manual `HStack` wrapping |
 | Account / spend title line | `IdentityRow` | Re-deriving title recipe |
 | Status line under an account | `StatusSentence` + `StatusSentenceSeverity` | Severity (meter) colours |
@@ -135,9 +137,11 @@ All paths are under `Sources/`.
 | API spend line | `APISpendRow`, resolved from Core `APISpendPresentation` | A separate spend renderer |
 | Provider cards across an iPad's width | `FlowingColumns` + `.flowingColumnsCard(id:)` | Fixed column counts, `.offset` handovers |
 | Pending numeric-meter layout | Static `SkeletonMeter` beside the account's loading vessel | Animated skeletons, pulses |
-| Loading and waiting vessel | `HalftoneVesselView` / `HalftonePillRow` (shared), `MiniPill` (macOS rows) | Slosh while working, drip while waiting on the user, ghost → print when a fresh reading lands; `SetupMotion` and `ReprintRecipe` decide states. |
+| Loading and waiting vessel | `HalftoneVesselView` (shared), `MiniPill` (Mac rows) | `SetupMotion` drives slosh while working and drip while waiting for the user. |
 | Provider mark | `ProviderLogoView` | Loading SVGs directly |
 | Revealing a Settings sub-option | `.transition(.settingsReveal)` | Ad-hoc slide/scale |
+
+The footer’s former multi-vessel Refresh animation and its reprint recipe are retired. The loading fixture still captures active refresh receipts, account checks, spend, and guided setup.
 
 ## Verifying a UI change
 

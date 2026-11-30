@@ -112,7 +112,7 @@ struct PacePermissionRow: View {
             .buttonStyle(SetupChipButtonStyle(size: .small))
             .accessibilityIdentifier("popover.pacePermission")
         }
-        .frame(height: LedgerMetrics.footerHeight)
+        .frame(height: LedgerMetrics.permissionRowHeight)
         .overlay(alignment: .top) {
             // The footer's own hairline, so the row reads as part of the footer, not a card.
             Rectangle().fill(PDS.Ink.separator).frame(height: PDS.Metrics.dividerSlot / 2)

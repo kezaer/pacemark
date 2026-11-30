@@ -23,7 +23,7 @@ enum CodexSetupSession {
         SetupSessionActivity.shared.set(date, for: AccountKey(providerID: .codex, accountID: accountID))
     }
 
-    /// Built-in-account accessor kept for the single-account flow (popover header,
+    /// Built-in-account accessor kept for the single-account flow (popover footer,
     /// render harness).
     static var openedSetupAt: Date? {
         get { openedSetupAt(for: .primary) }
@@ -292,7 +292,7 @@ struct CodexWaitingCard: View {
                 ProviderLogoView(providerID: .codex, size: 20)
                 let loading = loadingMotion(reduceMotion: reduceMotion)
                 // R7: the same title-slot vessel as Claude; setup phases own its motion.
-                HalftoneVesselView(state: .init(id: "codex-setup", level: loading.level),
+                HalftoneVesselView(level: loading.level,
                                   motion: loading.motion, width: 10, height: 16, columns: 4, rows: 8)
                 Text(phase?.copy.title ?? (mode == .deviceCode ? "Finish device-code sign-in…" : "Finish signing in…"))
                     .font(PDS.Typography.rowTitle)
