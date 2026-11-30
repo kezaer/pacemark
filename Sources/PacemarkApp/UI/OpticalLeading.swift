@@ -70,6 +70,26 @@ enum OpticalLeading {
         return unroundedCorrection(for: first, font: font)
     }
 
+    /// The first visible character's ink in the shaped title, including fallback fonts
+    /// and any additional glyphs that form the same character.
+    static func firstGlyphInkCenter(in text: String, font: NSFont, kerning: CGFloat) -> CGFloat? {
+        guard let first = text.firstIndex(where: { !$0.isWhitespace }) else { return nil }
+        let start = first.utf16Offset(in: text)
+        let end = text.index(after: first).utf16Offset(in: text)
+        let title = NSAttributedString(string: text, attributes: [.font: font, .kern: kerning])
+        let line = CTLineCreateWithAttributedString(title)
+        var ink = CGRect.null
+        for run in CTLineGetGlyphRuns(line) as! [CTRun] {
+            var indices = [CFIndex](repeating: 0, count: CTRunGetGlyphCount(run))
+            CTRunGetStringIndices(run, CFRange(), &indices)
+            for (glyph, index) in indices.enumerated() where (start..<end).contains(index) {
+                let bounds = CTRunGetImageBounds(run, nil, CFRange(location: glyph, length: 1))
+                if !bounds.isEmpty { ink = ink.union(bounds) }
+            }
+        }
+        return ink.isEmpty ? nil : ink.midX
+    }
+
     private static func unroundedCorrection(for character: Character, font: NSFont) -> CGFloat {
         bearing(of: character, font: font) + overhang(for: character) * font.pointSize
     }

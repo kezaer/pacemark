@@ -2,13 +2,16 @@
 
 import json
 from pathlib import Path
+import struct
+import subprocess
 import sys
 
 
 path = Path(sys.argv[1])
 variant = path.name.rsplit("-", 1)[0]
 indented = variant != "C2"
-vertical = variant in ("C1v-a", "C1v-b")
+centered_width = {"C1v-c": 1.5, "C1v-d": 2}.get(variant)
+vertical = variant.startswith("C1v-")
 joined = variant == "C1v-b"
 report = json.loads(path.read_text())
 nodes = report["geometry"]
@@ -34,6 +37,59 @@ def bottom(node):
     return node["y"] + node["h"]
 
 
+class PaintedInk:
+    def __init__(self, path, window):
+        with path.open("rb") as image:
+            image.seek(16)
+            self.width, height = struct.unpack(">II", image.read(8))
+        self.scale = self.width / window["w"]
+        self.pixels = subprocess.check_output(["magick", str(path), "-colorspace", "sRGB", "-depth", "8", "rgb:-"])
+        if len(self.pixels) != self.width * height * 3:
+            raise ValueError(f"Unexpected capture raster size for {path}")
+
+    def delta(self, x, y, substrate):
+        offset = (y * self.width + x) * 3
+        ref = (y * self.width + substrate) * 3
+        return sum(abs(a - b) for a, b in zip(self.pixels[offset:offset+3], self.pixels[ref:ref+3]))
+
+    def first_glyph_center(self, title):
+        # The fixture's M and W are connected shapes. Trace the leftmost shape in 2D
+        # because the sloping W and the following o can overlap in column projection.
+        scale = self.scale
+        left = round(title["x"] * scale)
+        substrate = left - round(4 * scale)
+        ys = range(round(title["y"] * scale), round(bottom(title) * scale))
+        xs = range(left - 1, round((title["x"] + title["w"]) * scale))
+        ink = {(x, y) for x in xs for y in ys if self.delta(x, y, substrate) >= 85}
+        if not ink:
+            raise ValueError(f"No painted initial in {title['title']!r}")
+        start = min(ink)
+        ink.remove(start)
+        pending = [start]
+        right = start[0]
+        while pending:
+            x, y = pending.pop()
+            right = max(right, x)
+            for neighbor in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+                if neighbor in ink:
+                    ink.remove(neighbor)
+                    pending.append(neighbor)
+        return (start[0] + right + 1) / (2 * scale)
+
+    def rule_center(self, rule):
+        scale = self.scale
+        y = round((rule["y"] + rule["h"] / 2) * scale)
+        left = round((rule["x"] - 2) * scale)
+        right = round((rule["x"] + rule["w"] + 2) * scale)
+        # Read the straight midsection. Contrast-weighted edge pixels account for
+        # the antialiasing of a rule placed at a fractional point coordinate.
+        weights = [max(0, self.delta(x, y, left - 2) - 3) for x in range(left, right)]
+        if not sum(weights):
+            raise ValueError("No painted grouping rule")
+        return sum((x + .5) * weight for x, weight in zip(range(left, right), weights)) / (sum(weights) * scale)
+
+
+paint = PaintedInk(path.with_name(path.name.replace(".check.json", ".png")), nodes[0]) if centered_width else None
 details = {"claude": ("5h", "Weekly", "Fable"), "antigravity": ("5h", "Weekly")}
 for provider, names in {"claude": ("Main", "Work"), "codex": ("100", "200"),
                         "grok": ("Main",), "antigravity": ("Main",)}.items():
@@ -52,7 +108,7 @@ for provider, names in {"claude": ("Main", "Work"), "codex": ("100", "200"),
         hairlines = [node for node in leaves if node["id"] == "ledger.account.hairline"]
         group_rules = [node for node in leaves if node["id"] == "ledger.account.limitRule"]
         record(f"{label} detail sequence", int(tuple(node["title"] for node in limits) == expected_limits), 1)
-        record(f"{label} name-line separator count", len(hairlines), int(bool(expected_limits) and variant != "C1v-a"))
+        record(f"{label} name-line separator count", len(hairlines), int(bool(expected_limits) and (joined or not vertical)))
         record(f"{label} vertical separator count", len(group_rules), int(len(expected_limits) > 1 and vertical))
         for limit in limits:
             axis = card["x"] + 30 if indented else title["x"]
@@ -68,13 +124,19 @@ for provider, names in {"claude": ("Main", "Work"), "codex": ("100", "200"),
         if group_rules and limits:
             rule = group_rules[0]
             first, last = limits[0], limits[-1]
-            record(f"{label} vertical rule-to-name leading edge (pt)", rule["x"] - title["x"], 0, 0.5)
-            record(f"{label} vertical rule width (pt)", rule["w"], 0.5, 0.5)
+            if paint:
+                glyph_center = paint.first_glyph_center(title)
+                record(f"{label} painted first glyph center (pt)", glyph_center, rule["x"] + rule["w"] / 2, 0.5)
+                record(f"{label} painted rule-to-first-glyph center (pt)", paint.rule_center(rule) - glyph_center, 0, 0.5)
+            else:
+                record(f"{label} vertical rule-to-name leading edge (pt)", rule["x"] - title["x"], 0, 0.5)
+            record(f"{label} vertical rule width (pt)", rule["w"], centered_width or 0.5, 0.5)
             record(f"{label} vertical rule starts between name and first limit",
                    int(bottom(title) < rule["y"] <= first["y"]), 1)
             record(f"{label} vertical rule ends at last limit center (pt)", bottom(rule) - last["y"] - last["h"] / 2, 0, 0.5)
-            record(f"{label} vertical rule clears the limit labels",
-                   int(min(n["x"] for n in limits) - rule["x"] - rule["w"] >= 12), 1)
+            clearance = min(n["x"] for n in limits) - rule["x"] - rule["w"]
+            minimum = 8 if centered_width else 12
+            record(f"{label} rule-to-label gap meets {minimum} pt", int(clearance >= minimum), 1)
             if joined and hairlines:
                 line = hairlines[0]
                 record(f"{label} joined rule corner horizontal gap (pt)", rule["x"] - line["x"], 0, 0.5)

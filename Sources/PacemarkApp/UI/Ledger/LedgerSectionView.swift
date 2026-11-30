@@ -266,8 +266,9 @@ struct LedgerBankedColumnLayout {
         }
 
         private static func titleWidth(for title: String) -> CGFloat {
-            let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
-            let width = (title as NSString).size(withAttributes: [.font: font, .kern: -0.1]).width
+            let width = (title as NSString).size(withAttributes: [
+                .font: PopoverLedgerType.nameFont, .kern: PopoverLedgerType.nameKerning,
+            ]).width
             return ceil(width)
         }
 

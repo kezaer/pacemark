@@ -50,6 +50,25 @@ struct LedgerAccountRow: View {
         let _ = BenchCounters.hit("LedgerAccountRow")
         let recovery = presentation.recovery
         let message = presentation.message
+        let drawsGroupRule = presentation.variant?.drawsVerticalRule == true &&
+            presentation.inlineWindow == nil && presentation.detailWindows.count > 1
+        let centeredWidth = presentation.variant?.centeredRuleWidth
+        let glyphCenter = drawsGroupRule && centeredWidth != nil ? OpticalLeading.firstGlyphInkCenter(
+            in: identity.title, font: PopoverLedgerType.nameFont, kerning: PopoverLedgerType.nameKerning
+        ) : nil
+        let ruleWidth = centeredWidth ?? 1 / displayScale
+        let ruleLeading = glyphCenter.map { center in
+            // SwiftUI rasterizes the name at the nearest pixel. Place the rule on that
+            // same grid so rounding the stroke's own left edge doesn't displace its center.
+            let textOrigin = (nameInset * displayScale).rounded() / displayScale
+            return ((textOrigin + center - ruleWidth / 2) * displayScale).rounded() / displayScale
+        } ?? nameInset
+        let detailLeading: CGFloat = switch presentation.variant {
+        case nil: PDS.Space.l
+        case .flushLimits: nameInset
+        default: glyphCenter == nil ? LedgerMetrics.accountNameInset :
+            max(LedgerMetrics.accountNameInset, ruleLeading + ruleWidth + PDS.Space.s)
+        }
         VStack(spacing: .zero) {
             HStack(spacing: LedgerMetrics.rowGap) {
                 if let message {
@@ -101,14 +120,13 @@ struct LedgerAccountRow: View {
                 tileBands
             } else {
                 ForEach(presentation.detailWindows, id: \.value.window.kind) { window in
-                    detailRow(window)
+                    detailRow(window, leadingInset: detailLeading)
                 }
             }
         }
         .overlay(alignment: .topLeading) {
-            if presentation.variant?.drawsVerticalRule == true,
-               presentation.inlineWindow == nil, presentation.detailWindows.count > 1 {
-                limitGroupRule
+            if drawsGroupRule {
+                limitGroupRule(width: ruleWidth, leading: ruleLeading, rounded: centeredWidth != nil)
             }
         }
         .contentShape(Rectangle())
@@ -153,20 +171,20 @@ struct LedgerAccountRow: View {
         }
     }
 
-    private var limitGroupRule: some View {
+    private func limitGroupRule(width: CGFloat, leading: CGFloat, rounded: Bool) -> some View {
         // Leave breathing room under the name in the vertical-only version. The joined rule
         // touches the underside of the horizontal hairline without painting its corner twice.
         let gap = presentation.variant == .joinedLimitRule ? 0 : PDS.Space.xs / 2
         let height = presentation.detailHeight - presentation.detailRowHeight / 2 - gap
-        return Rectangle()
+        return RoundedRectangle(cornerRadius: rounded ? width / 2 : 0)
             .fill(PDS.Ink.separator.opacity(LedgerMetrics.accountRuleOpacity))
-            .frame(width: 1 / displayScale, height: height)
+            .frame(width: width, height: height)
             .allowsHitTesting(false)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Limit group rule")
             .accessibilityIdentifier("ledger.account.limitRule")
             .accessibilityHidden(!CommandLine.arguments.contains("--qa-display"))
-            .offset(x: nameInset, y: LedgerMetrics.accountContentHeight + gap)
+            .offset(x: leading, y: LedgerMetrics.accountContentHeight + gap)
     }
 
     private func identityColumn(dimmed: Bool, showsStatus: Bool, count: Int?, limitLabel: String? = nil) -> some View {
@@ -215,7 +233,7 @@ struct LedgerAccountRow: View {
     }
 
     private func identityText(dimmed: Bool, limitLabel: String?) -> Text {
-        let name = Text(identity.title).font(PopoverLedgerType.name).kerning(-0.1)
+        let name = Text(identity.title).font(PopoverLedgerType.name).kerning(PopoverLedgerType.nameKerning)
             .foregroundStyle(nameInk(dimmed: dimmed))
         guard let limitLabel else { return name }
         let limit = Text(verbatim: " · \(limitLabel)").font(PopoverLedgerType.sentence)
@@ -294,7 +312,7 @@ struct LedgerAccountRow: View {
         }
     }
 
-    private func detailRow(_ window: LedgerRowRecipe.Window) -> some View {
+    private func detailRow(_ window: LedgerRowRecipe.Window, leadingInset: CGFloat) -> some View {
         HStack(spacing: LedgerMetrics.rowGap) {
             Group {
                 switch presentation.variant {
@@ -322,8 +340,7 @@ struct LedgerAccountRow: View {
                 reading(window, showsLabel: false)
             }
         }
-        .padding(.leading, presentation.variant == nil ? PDS.Space.l :
-                    presentation.variant == .flushLimits ? nameInset : LedgerMetrics.accountNameInset)
+        .padding(.leading, leadingInset)
         .frame(height: presentation.detailRowHeight)
     }
 

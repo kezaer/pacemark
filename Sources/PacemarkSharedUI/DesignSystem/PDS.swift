@@ -14,7 +14,8 @@ public enum PDS {
     public static let paneSubtitle = Font.system(size: 12)
     public static let caps = Font.system(size: 10, weight: .semibold)
     public static let tracking: CGFloat = 0.6
-    public static let rowTitle = Font.system(size: 13, weight: .semibold)
+    public static let rowTitleSize: CGFloat = 13
+    public static let rowTitle = Font.system(size: rowTitleSize, weight: .semibold)
     public static let body = Font.system(size: 13)
     public static let secondary = Font.system(size: 11)
     public static let number = rowTitle.monospacedDigit()

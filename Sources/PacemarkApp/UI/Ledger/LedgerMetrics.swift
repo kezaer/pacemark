@@ -8,10 +8,18 @@ enum LedgerLayoutVariant: String, Sendable {
     case inline = "A", repeated = "B", polished = "C", tiles = "D"
     case indentedLimits = "C1", flushLimits = "C2"
     case verticalLimitRule = "C1v-a", joinedLimitRule = "C1v-b"
+    case centeredLimitRule = "C1v-c", thickCenteredLimitRule = "C1v-d"
 
     var alignsNamesWithMark: Bool { drawsNameRule || drawsVerticalRule }
     var drawsNameRule: Bool { self == .indentedLimits || self == .flushLimits || self == .joinedLimitRule }
-    var drawsVerticalRule: Bool { self == .verticalLimitRule || self == .joinedLimitRule }
+    var drawsVerticalRule: Bool { self == .verticalLimitRule || self == .joinedLimitRule || centeredRuleWidth != nil }
+    var centeredRuleWidth: CGFloat? {
+        switch self {
+        case .centeredLimitRule: 1.5
+        case .thickCenteredLimitRule: 2
+        default: nil
+        }
+    }
 
     static let demo: Self? = {
         switch DemoFixture.scenarioRequest() {
@@ -90,6 +98,8 @@ enum PopoverLedgerType {
     static let caps = PDS.Typography.caps
     static let column = PDS.Typography.caps
     static let name = PDS.Typography.rowTitle
+    static let nameKerning: CGFloat = -0.1
+    static var nameFont: NSFont { .systemFont(ofSize: PDS.Typography.rowTitleSize, weight: .semibold) }
     static let sentence = PDS.Typography.secondary
     static let value = PDS.Typography.number
     static let unit = PDS.Typography.secondary
