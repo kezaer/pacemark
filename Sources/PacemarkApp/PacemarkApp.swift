@@ -683,7 +683,6 @@ enum Entry {
 struct PacemarkApp: App {
     @State private var store: UsageStore
     @State private var menuBarOverflow: MenuBarOverflowMonitor
-    @State private var settingsNavigation = SettingsNavigation()
     // A signed demo or XCTest host must not download/install into its own app bundle.
     @StateObject private var softwareUpdates = SoftwareUpdateController(
         enabled: !DemoFixture.isEnabled && !AppComposition.isTestHost()
@@ -698,7 +697,6 @@ struct PacemarkApp: App {
         FirstLaunchImport.run()
         if AppComposition.capturedDemo == nil { PopoverTuningModel.startAgent() }
         let preferences = AppComposition.launchPreferences
-        preferences.removeLegacySettingsPane()
         // Hosted tests supply their own setup boundaries. A launch-time demo controller
         // would install inert cleanup over tests that stage real handoff fixture scripts.
         let demoController = DemoFixture.isEnabled && !AppComposition.isTestHost()
@@ -856,7 +854,7 @@ struct PacemarkApp: App {
         Window("Pacemark Settings", id: "settings") {
             SettingsView(
                 store: store,
-                navigation: settingsNavigation,
+                navigation: appDelegate.settingsNavigation,
                 softwareUpdates: softwareUpdates,
                 preferences: preferences,
                 credentialStore: AppComposition.settingsCredentialStore,
@@ -897,18 +895,18 @@ struct PacemarkApp: App {
     /// forward and makes it key on both first open and re-open. (`Done`/⌘W close it via
     /// the view's `dismiss`; this method reopens cleanly afterward.)
     private func openSettings(pane: SettingsPane? = nil) {
-        // SW1: a window that is already showing is only brought forward. One that is arriving
-        // is shown at zero opacity, placed, then revealed, so the placement never shows.
-        // `openWindow` orders the window front synchronously (measured, macOS 26), but nothing
-        // reaches the screen before this runloop turn ends, so zeroing the alpha right after
-        // it hides the first frame too. A reused window drops its close animation first so
-        // AppKit adds nothing of its own to the order-in. KB1: from ⌘, the reveal is instant;
-        // only a click fades.
+        let navigation = appDelegate.settingsNavigation
         let existing = Self.settingsWindow
-        let isArriving = existing?.isVisible != true
-        settingsNavigation.open(pane: pane, windowIsOpen: !isArriving)
-        let fades = isArriving && !PacemarkMotion.isKeyboardInitiated
-        if isArriving, let existing {
+        let opening: UUID?
+        switch navigation.open(pane: pane, windowIsOpen: existing?.isVisible == true) {
+        case .coalesce: return
+        case .focus: opening = nil
+        case .start(let request): opening = request
+        }
+        // SW1: a reused window drops its close animation for this order-in. Hide the first
+        // frame until placement, and skip the entrance fade for keyboard opens (KB1).
+        let fades = !PacemarkMotion.isKeyboardInitiated
+        if opening != nil, let existing {
             existing.animationBehavior = .none
             existing.alphaValue = 0
         }
@@ -916,18 +914,35 @@ struct PacemarkApp: App {
         openWindow(id: "settings")
         Self.settingsWindow?.hidesOnDeactivate = false
         NSApp.activate(ignoringOtherApps: true)
-        if isArriving { Self.settingsWindow?.alphaValue = 0 }
-        // `.defaultPosition(.center)` (and SwiftUI's persisted frame) can land the window on
-        // whichever display it was last on — often the wrong one on a multi-monitor setup.
-        // A menu-bar app is invoked from wherever the user is looking, so re-home it onto the
-        // screen under the cursor. Deferred a runloop tick so SwiftUI has sized the window to
-        // its content; while arriving it is still invisible, so the move never shows.
-        DispatchQueue.main.async {
-            Self.settingsWindow?.hidesOnDeactivate = false
-            Self.placeSettingsWindowOnActiveScreen()
-            guard isArriving, let window = Self.settingsWindow else { return }
-            Self.reveal(window, fading: fades)
+        if let opening {
+            Self.settingsWindow?.alphaValue = 0
+            Task { await Self.revealSettingsWhenReady(navigation: navigation, opening: opening, fading: fades) }
+        } else {
+            DispatchQueue.main.async { Self.placeSettingsWindowOnActiveScreen() }
         }
+    }
+
+    private static func revealSettingsWhenReady(navigation: SettingsNavigation, opening: UUID, fading: Bool) async {
+        // macOS 15 can order the SwiftUI window on a later turn. Keep the opening request
+        // active until it orders in and the entrance finishes, even if another link arrives.
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(2))
+        while navigation.isOpening(opening) {
+            if let window = settingsWindow, window.isVisible {
+                window.hidesOnDeactivate = false
+                window.alphaValue = 0
+                placeSettingsWindowOnActiveScreen()
+                reveal(window, fading: fading) { navigation.finishOpening(opening) }
+                return
+            }
+            guard clock.now < deadline else { break }
+            try? await Task.sleep(for: .milliseconds(16))
+        }
+        guard navigation.isOpening(opening) else { return }
+        // If SwiftUI took longer than expected, let a later order-in show the window.
+        settingsWindow?.alphaValue = 1
+        settingsWindow?.animationBehavior = .utilityWindow
+        navigation.finishOpening(opening)
     }
 
     private static var settingsWindow: NSWindow? {
@@ -937,16 +952,19 @@ struct PacemarkApp: App {
     /// SW1: the entrance, then AppKit's utility-window fade for whichever way the user closes
     /// it (red button, ⌘W). The behavior only governs order-in and order-out, so setting it on
     /// a window that is already ordered in changes nothing about this entrance.
-    private static func reveal(_ window: NSWindow, fading: Bool) {
+    private static func reveal(_ window: NSWindow, fading: Bool, completion: @escaping @MainActor () -> Void) {
         window.animationBehavior = .utilityWindow
         guard fading else {
             window.alphaValue = 1
+            completion()
             return
         }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = PacemarkMotion.windowInDuration
             context.timingFunction = PacemarkMotion.windowCurve
             window.animator().alphaValue = 1
+        } completionHandler: {
+            Task { @MainActor in completion() }
         }
     }
 
@@ -1006,6 +1024,7 @@ enum SingleInstance {
 /// close properly" can be verified with `swift run Pacemark`.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    let settingsNavigation = SettingsNavigation()
     static var startUsageStore: (() -> Void)?
     static var stopDemo: (@MainActor () async -> Void)?
     /// P3/P4 §1: unsaved usage history is written before the process exits.
@@ -1025,9 +1044,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Self.startUsageStore?()
     }
 
-    @objc private func settingsClosing(_ notification: Notification) {
+    @objc func settingsClosing(_ notification: Notification) {
         guard let window = notification.object as? NSWindow, window.identifier?.rawValue == "settings" else { return }
+        let closing = settingsNavigation.beginClosing()
         DispatchQueue.main.async {
+            let settingsIsVisible = window.isVisible || NSApp.windows.contains {
+                $0.isVisible && $0.identifier?.rawValue == "settings"
+            }
+            guard self.settingsNavigation.finishClosing(closing, windowIsVisible: settingsIsVisible) else { return }
             if !NSApp.windows.contains(where: { $0.isVisible && $0.styleMask.contains(.titled) }) {
                 NSApp.setActivationPolicy(.accessory)
             }
@@ -1186,7 +1210,8 @@ enum AppComposition {
     /// not itself launched with `--demo`.
     static func resolveLaunchDefaults(
         arguments: [String] = CommandLine.arguments,
-        environment: [String: String] = ProcessInfo.processInfo.environment
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        standardDefaults: () -> UserDefaults = { .standard }
     ) -> UserDefaults {
         if arguments.contains("--qa-display") {
             let defaults = DemoMemoryDefaults()
@@ -1200,7 +1225,11 @@ enum AppComposition {
         }
         let request = DemoFixture.scenarioRequest(arguments: arguments)
         guard request != .notRequested || usesIsolatedServices(arguments: arguments, environment: environment)
-                || arguments.contains("--render-menubar") else { return .standard }
+                || arguments.contains("--render-menubar") else {
+            let defaults = standardDefaults()
+            Preferences(defaults: defaults).removeLegacySettingsPane()
+            return defaults
+        }
         if case .multiAccount = request {
             let defaults = DemoMemoryDefaults()
             if request == .multiAccount(.menubar) {
@@ -2061,11 +2090,8 @@ private enum QALaunch {
                                                   qaIncreasedContrast: increasedContrast)
             panel.title = "QA Popover"
         } else {
-            let navigation = SettingsNavigation()
-            if let rawPane = argument("--pane") {
-                guard let pane = SettingsPane(rawValue: rawPane) else { exit(64) }
-                navigation.open(pane: pane, windowIsOpen: false)
-            }
+            guard let pane = SettingsPane(rawValue: argument("--pane") ?? SettingsPane.general.rawValue) else { exit(64) }
+            let navigation = SettingsNavigation(pane: pane)
             let view = SettingsView(store: store, navigation: navigation,
                 softwareUpdates: SoftwareUpdateController(enabled: false),
                 preferences: preferences, credentialStore: AppComposition.settingsCredentialStore,

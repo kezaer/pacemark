@@ -478,19 +478,64 @@ private struct ClaudeDuplicateLoginScan: View {
 @MainActor
 @Observable
 final class SettingsNavigation {
+    enum OpenAction: Equatable {
+        case start(UUID)
+        case focus
+        case coalesce
+    }
+
+    private enum WindowPhase: Equatable {
+        case idle
+        case opening(UUID)
+        case closing(UUID)
+    }
+
     private(set) var pane: SettingsPane
     private(set) var paneSwitchIsInstant = true
+    @ObservationIgnored private var windowPhase = WindowPhase.idle
 
     init(pane: SettingsPane = .general) {
         self.pane = pane
     }
 
-    func open(pane requestedPane: SettingsPane?, windowIsOpen: Bool) {
-        if windowIsOpen {
+    func open(pane requestedPane: SettingsPane?, windowIsOpen: Bool) -> OpenAction {
+        switch windowPhase {
+        case .opening:
+            if let requestedPane { select(requestedPane, instantly: true) }
+            return .coalesce
+        case .idle where windowIsOpen:
             if let requestedPane { select(requestedPane, instantly: false) }
-        } else {
+            return .focus
+        case .idle, .closing:
+            let request = UUID()
+            windowPhase = .opening(request)
             select(requestedPane ?? .general, instantly: true)
+            return .start(request)
         }
+    }
+
+    func isOpening(_ request: UUID) -> Bool {
+        windowPhase == .opening(request)
+    }
+
+    func finishOpening(_ request: UUID) {
+        if isOpening(request) { windowPhase = .idle }
+    }
+
+    func beginClosing() -> UUID {
+        let request = UUID()
+        windowPhase = .closing(request)
+        return request
+    }
+
+    func finishClosing(_ request: UUID, windowIsVisible: Bool) -> Bool {
+        guard windowPhase == .closing(request) else { return false }
+        windowPhase = .idle
+        // The Window menu opens the scene directly. Reset its selection once the old
+        // window is hidden so that opening through the menu starts on General too.
+        guard !windowIsVisible else { return false }
+        select(.general, instantly: true)
+        return true
     }
 
     func select(_ pane: SettingsPane, instantly: Bool) {

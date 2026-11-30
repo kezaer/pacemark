@@ -7,7 +7,7 @@ public enum PacemarkImport {
     public static func shouldImport(key: String) -> Bool {
         let localPrefixes = ["companionSync.", "SU", "NS", "Apple", "com.apple.", "WebKit",
                              "AK", "pacemark.import.", "co.zantos.headroom.bench."]
-        let localKeys = ["launchAtLogin", "sessionReliability.v1", "claudeSignOutRecord.v1"]
+        let localKeys = ["launchAtLogin", "sessionReliability.v1", "claudeSignOutRecord.v1", "settingsPane"]
         return !localKeys.contains(key) && !localPrefixes.contains(where: key.hasPrefix)
     }
 
