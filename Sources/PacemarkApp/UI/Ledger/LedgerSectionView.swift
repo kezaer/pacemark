@@ -23,9 +23,21 @@ struct LedgerSectionView: View {
     var toggleExpansion: ((AccountKey) -> Void)?
 
     @State private var width = CGFloat(LedgerMetrics.columns.columnWidth)
+    @State private var connectedAccounts: Set<AccountKey> = []
 
-    static func admitsPlans(requiredWidths: [CGFloat], available: CGFloat) -> Bool {
-        !requiredWidths.isEmpty && requiredWidths.allSatisfy { $0 <= available }
+    static func bankedLabel(_ count: Int) -> String {
+        count < 100 ? count.formatted() : "99+"
+    }
+
+    static func collapsedBankedCount(for recipe: LedgerRowRecipe, isRemembered: Bool, isExpanded: Bool) -> Int? {
+        guard !(isExpanded && recipe.canExpand), recipe.message == nil || isRemembered else { return nil }
+        return recipe.primary?.bankedResets
+    }
+
+    private static func bankedWidth(_ count: Int) -> CGFloat {
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
+        let label = bankedLabel(count) as NSString
+        return ceil(label.size(withAttributes: [.font: font]).width) + PDS.Metrics.rowMark + 3 * PDS.Space.xs
     }
 
     var body: some View {
@@ -48,33 +60,46 @@ struct LedgerSectionView: View {
         let column = kinds.count == 1 ? shownWindows.first?.column : kinds.isEmpty && provider == .copilot ? "Month" : nil
         let paceHeading = hasExpandedRows ? "PACE" : "PACE · \((column ?? "LIMIT").uppercased())"
         let showsPrimaryLabel = hasExpandedRows || kinds.count > 1
-        let minimumNames = accounts.compactMap { entry, recipe -> CGFloat? in
-            guard let plan = PlanLabelPresentation.displayName(entry.snapshot.planLabel, provider: provider) else { return nil }
-            let title = Self.identity(for: entry, usesEmailAsName: usesEmailAsName).title
-            let prefix = String(title.prefix(8)) + (title.count > 8 ? "…" : "")
-            let nameWidth = (prefix as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold)]).width
-            let planWidth = (plan as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 10, weight: .semibold)]).width
-            let bankedWidth: CGFloat
-            if !expanded.contains(entry.account.key), let count = recipe.primary?.bankedResets {
-                let label = count < 100 ? count.formatted() : "99+"
-                let textWidth = (label as NSString).size(withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)]).width
-                bankedWidth = ceil(textWidth) + PDS.Metrics.rowMark + 3 * PDS.Space.xs + PDS.Space.s
-            } else {
-                bankedWidth = 0
-            }
-            return bankedWidth + ceil(nameWidth) + ceil(planWidth) + 2 * PDS.Space.xs + 2 * LedgerMetrics.nameGap + LedgerMetrics.disclosureWidth
+        let identities = rows.map { Self.identity(for: $0, usesEmailAsName: usesEmailAsName) }
+        let badges = accounts.map { entry, recipe in
+            LedgerIdentityBadge.resolve(showsStale: recipe.isDimmed && recipe.message == nil,
+                                        connected: connectedAccounts.contains(entry.account.key))
         }
-        let available = width - 2 * PDS.Space.m - LedgerMetrics.readingWidth - LedgerMetrics.rowGap
-        let showsPlans = Self.admitsPlans(requiredWidths: minimumNames, available: available)
+        let banked = accounts.map { entry, recipe in
+            let showsDetails = recipe.canExpand && expanded.contains(entry.account.key)
+            let collapsed = Self.collapsedBankedCount(for: recipe, isRemembered: entry.isRemembered, isExpanded: showsDetails)
+            return (collapsed: collapsed, widest: showsDetails ? recipe.windows.compactMap(\.bankedResets).max() : collapsed)
+        }
+        let paceLeading = width - 2 * PDS.Space.m - LedgerMetrics.readingWidth
+        let columnLayout = LedgerBankedColumnLayout(
+            identities: accounts.enumerated().map { index, pair in
+                LedgerBankedColumnLayout.Identity(
+                    title: identities[index].title,
+                    plan: PlanLabelPresentation.displayName(pair.0.snapshot.planLabel, provider: provider),
+                    hasCollapsedChip: banked[index].collapsed != nil, hasChip: banked[index].widest != nil,
+                    showsStatus: pair.1.message != nil, badge: badges[index],
+                    alignsRememberedStatus: pair.0.isRemembered
+                )
+            }, paceLeading: paceLeading, chipWidth: banked.compactMap(\.widest).max().map(Self.bankedWidth)
+        )
         PDSCard(name, count: entries.count, mark: { ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark) },
                 accessory: { header(paceHeading: paceHeading) }) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, entry in
                 LedgerAccountRow(
-                    entry: entry, identity: Self.identity(for: entry, usesEmailAsName: usesEmailAsName),
-                    recipe: recipes[index], showsPlan: showsPlans, showsPrimaryLabel: showsPrimaryLabel,
+                    entry: entry, identity: identities[index],
+                    recipe: recipes[index], showsPlan: columnLayout.showsPlans[index],
+                    badge: badges[index], bankedColumn: columnLayout.column, collapsedBankedCount: banked[index].collapsed,
+                    showsPrimaryLabel: showsPrimaryLabel,
                     percentageMode: percentageMode, now: now, actions: actions, capabilityMessage: capabilityMessage,
                     pollInterval: pollInterval,
-                    isExpanded: expanded.contains(entry.account.key), toggleExpansion: toggleExpansion
+                    isExpanded: expanded.contains(entry.account.key), toggleExpansion: toggleExpansion,
+                    connected: Binding(
+                        get: { connectedAccounts.contains(entry.account.key) },
+                        set: { connected in
+                            if connected { connectedAccounts.insert(entry.account.key) }
+                            else { connectedAccounts.remove(entry.account.key) }
+                        }
+                    )
                 )
                 .id(entry.account.key)
             }
@@ -158,6 +183,96 @@ struct LedgerSectionView: View {
             return PopoverColumnSlot(id: "ledger:\(key.description)", providerID: provider,
                                      fragmentHeader: Double(LedgerMetrics.sectionHeaderHeight),
                                      fixedHeight: Double(LedgerMetrics.paddedRowHeight + CGFloat(details) * LedgerMetrics.detailRowHeight))
+        }
+    }
+}
+
+enum LedgerIdentityBadge: Equatable {
+    case stale, connected
+
+    static func resolve(showsStale: Bool, connected: Bool) -> Self? {
+        if showsStale { return .stale }
+        return connected ? .connected : nil
+    }
+
+    var title: String {
+        switch self {
+        case .stale: "Stale"
+        case .connected: "Connected"
+        }
+    }
+
+    var widthWithGap: CGFloat {
+        let font = NSFont.systemFont(ofSize: 10, weight: .semibold)
+        let label = ceil((title as NSString).size(withAttributes: [.font: font]).width)
+        let icon = self == .connected ? PDS.Metrics.rowMark + PDS.Space.xs : 0
+        return label + icon + 2 * PDS.Space.xs + LedgerMetrics.nameGap
+    }
+}
+
+struct LedgerBankedColumnLayout {
+    struct Column {
+        let leading: CGFloat
+        let width: CGFloat
+
+        var identityWidth: CGFloat { max(0, leading - LedgerMetrics.rowGap) }
+        var widthBeforeStatus: CGFloat { leading + width }
+    }
+
+    struct Identity {
+        let title: String
+        let plan: String?
+        let hasCollapsedChip: Bool
+        let hasChip: Bool
+        let showsStatus: Bool
+        var badge: LedgerIdentityBadge? = nil
+        var alignsRememberedStatus = false
+
+        var nameWidth: CGFloat {
+            let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
+            let width = (title as NSString).size(withAttributes: [.font: font, .kern: -0.1]).width
+            return LedgerMetrics.disclosureWidth + LedgerMetrics.nameGap + ceil(width)
+        }
+
+        var planWidth: CGFloat? {
+            plan.map {
+                let font = NSFont.systemFont(ofSize: 10, weight: .semibold)
+                return ceil(($0 as NSString).size(withAttributes: [.font: font]).width)
+                    + 2 * PDS.Space.xs + LedgerMetrics.nameGap
+            }
+        }
+    }
+
+    let column: Column?
+    let showsPlans: [Bool]
+
+    init(identities: [Identity], paceLeading: CGFloat, chipWidth: CGFloat?) {
+        let widestColumn = chipWidth.map { Column(leading: paceLeading - PDS.Space.m - $0, width: $0) }
+        let widths = identities.map { identity in
+            (nameAndBadge: identity.nameWidth + (identity.badge?.widthWithGap ?? 0), plan: identity.planWidth)
+        }
+        func available(for identity: Identity, column: Column?) -> CGFloat {
+            if let column {
+                if identity.hasCollapsedChip { return column.identityWidth }
+                if identity.alignsRememberedStatus { return column.widthBeforeStatus }
+            }
+            return identity.showsStatus ? LedgerMetrics.statusIdentityWidth : paceLeading - LedgerMetrics.rowGap
+        }
+
+        let widestBankedIdentity = zip(identities, widths).compactMap { identity, width -> CGFloat? in
+            guard identity.hasChip else { return nil }
+            if let plan = width.plan, width.nameAndBadge + plan <= available(for: identity, column: widestColumn) {
+                return width.nameAndBadge + plan
+            }
+            return width.nameAndBadge
+        }.max() ?? 0
+        let resolvedColumn = widestColumn.map {
+            Column(leading: min($0.leading, widestBankedIdentity + LedgerMetrics.rowGap), width: $0.width)
+        }
+        column = resolvedColumn
+        showsPlans = zip(identities, widths).map { identity, width in
+            guard let plan = width.plan else { return false }
+            return width.nameAndBadge + plan <= available(for: identity, column: resolvedColumn)
         }
     }
 }

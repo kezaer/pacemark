@@ -72,7 +72,10 @@ struct MenuBarPaneSizingTests {
                                  fill: 0.55, isLiveReading: true, pace: pace)
         let layout = MeterLegendLayout(renderer: renderer, meter: meter)
         #expect(abs(layout.numberFont.pointSize / layout.ring.diameter - 0.50) < 0.0001)
+        #expect(Set(layout.badges.map(\.midY)).count == 1)
+        #expect(layout.anchors[2] == CGPoint(x: layout.number.midX, y: layout.number.minY))
         for (index, rect) in layout.badges.enumerated() {
+            #expect(rect.maxY < layout.gauge.minY)
             #expect(!rect.intersects(layout.gauge))
             #expect(!rect.intersects(layout.number))
             #expect(layout.badges.dropFirst(index + 1).allSatisfy { !rect.intersects($0) })
@@ -94,8 +97,8 @@ struct MenuBarPaneSizingTests {
         PaceTolerance(greenLimit: 1, yellowLimit: 2), PaceTolerance(greenLimit: 3, yellowLimit: 8),
         PaceTolerance.default, PaceTolerance(greenLimit: 30, yellowLimit: 31),
         PaceTolerance(greenLimit: 30, yellowLimit: 50),
-    ])
-    func generalPaneFitsAtMinimumSettingsSize(tolerance: PaceTolerance) {
+    ], [ColorScheme.light, .dark])
+    func generalPaneFitsAtMinimumSettingsSize(tolerance: PaceTolerance, scheme: ColorScheme) {
         let defaults = DemoMemoryDefaults()
         let preferences = Preferences(defaults: defaults)
         preferences.paceTolerance = tolerance
@@ -104,7 +107,7 @@ struct MenuBarPaneSizingTests {
             intervalMinutes: .constant(15), launchAtLogin: .constant(false),
             softwareUpdates: DisabledSoftwareUpdateController(), store: store,
             onIntervalChange: { _ in }, onLaunchAtLoginChange: { _ in }
-        ).defaultAppStorage(defaults))
+        ).defaultAppStorage(defaults).environment(\.colorScheme, scheme))
         // Reserve the sidebar and its divider in the minimum window proposal.
         let proposal = CGSize(width: SettingsView.minimumWindowWidth - 216 - PDS.Metrics.dividerSlot,
                               height: SettingsView.minimumWindowHeight)
@@ -112,8 +115,21 @@ struct MenuBarPaneSizingTests {
         #expect(size.width == proposal.width)
         #expect(size.height == proposal.height)
         #expect(controller.sizeThatFits(in: .zero).height < proposal.height / 2)
+
+        let cardProposal = CGSize(width: proposal.width - 2 * PDS.Space.xl, height: proposal.height)
+        let legend = NSHostingController(rootView: MenuBarMeterLegend(tuning: .defaults, date: Date(), tolerance: tolerance)
+            .environment(\.colorScheme, scheme))
+        let legendSize = legend.sizeThatFits(in: cardProposal)
+        #expect(legendSize.width == cardProposal.width)
+        #expect(legendSize.height < proposal.height - 2 * PDS.Space.xl)
+        let staleWidth = (cardProposal.width - 2 * PDS.Space.m - PDS.Space.l) / 2
+        let staleProposal = CGSize(width: staleWidth, height: cardProposal.height)
+        let staleHelp = PDSHelpText(MenuBarMeterLegend.staleDescription)
+        #expect(NSHostingController(rootView: staleHelp).sizeThatFits(in: staleProposal).height
+            == NSHostingController(rootView: staleHelp.lineLimit(2)).sizeThatFits(in: staleProposal).height)
+
         let tile = NSHostingController(rootView: PaceToleranceSettingsTile(tolerance: .constant(tolerance)))
-        let content = tile.sizeThatFits(in: CGSize(width: proposal.width - 2 * PDS.Space.xl, height: proposal.height))
+        let content = tile.sizeThatFits(in: cardProposal)
         #expect(content.width <= proposal.width - 2 * PDS.Space.xl)
         #expect(content.height < proposal.height / 2)
 

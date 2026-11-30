@@ -6,12 +6,13 @@ if [[ ${1:-} != --run-pass ]]; then
     exit
 fi
 shift
-out=${1:?Usage: ui-pass.sh output-directory [--pace-states|--pace-tolerance|--menu-bar-overflow]}
+usage='Usage: ui-pass.sh output-directory [--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-header]'
+out=${1:?$usage}
 mode=${2:-}
-if [[ -n "$mode" && "$mode" != --pace-states && "$mode" != --pace-tolerance && "$mode" != --menu-bar-overflow ]]; then
-    echo 'Usage: ui-pass.sh output-directory [--pace-states|--pace-tolerance|--menu-bar-overflow]' >&2
-    exit 64
-fi
+case "$mode" in
+    ''|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-header) ;;
+    *) echo "$usage" >&2; exit 64 ;;
+esac
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 if [[ -e "$out/index.html" || -e "$out/session.log" ]]; then
@@ -47,14 +48,33 @@ display_up=1
 checks_pass=1
 can_ax=1
 can_shoot=1
+capture_window() {
+    local error attempt
+    for attempt in 1 2 3; do
+        if error=$("$qa" shot "$1" --window "$2" 2>&1); then return 0; fi
+        [[ "$error" == 'QA window missing or outside display' && $attempt -lt 3 ]] || break
+        # ScreenCaptureKit can see the panel a turn after AppKit marks it ready.
+        sleep 0.5
+    done
+    echo "$error" >&2
+    return 1
+}
 shot() {
     [[ $can_shoot == 1 ]] || return 0
     local name="$1-$look.png" window="$2" error
-    if error=$("$qa" shot "$out/$name" --window "$window" 2>&1); then
+    if error=$(capture_window "$out/$name" "$window" 2>&1); then
         if [[ $can_ax == 1 ]]; then
             local status=0
-            "$qa" check --image "$out/$name" --window "$window" > "$out/${name%.png}.check.json" || status=$?
+            local report="$out/${name%.png}.check.json"
+            if [[ "$mode" == --popover-header ]]; then
+                "$qa" check --window "$window" > "$report" || status=$?
+            else
+                "$qa" check --image "$out/$name" --window "$window" > "$report" || status=$?
+            fi
             if [[ $status != 0 && $status != 2 ]]; then return "$status"; fi
+            if [[ "$mode" == --popover-header ]]; then
+                python3 Scripts/qa/popover-header.py "$report"
+            fi
             python3 Scripts/qa/report-capture.py "$out/$name" || checks_pass=0
         fi
     else
@@ -260,7 +280,32 @@ while meters["id"] != "pds.card":
 assert 16 <= meters["y"] <= 24.5, meters["y"]
 PYQA
 }
+popover_header() {
+    local layout layout_mode scenario lists
+    for layout in ledger standard compact; do
+        for layout_mode in single columns scroll; do
+            scenario=multi-20
+            lists=columns
+            if [[ "$layout_mode" == single ]]; then scenario=single-account; fi
+            if [[ "$layout_mode" == scroll ]]; then lists=scroll; fi
+            launch_fixture --scenario "$scenario" --appearance "$look" --popover --account-layout "$layout" --long-lists "$lists"
+            shot "header-$layout-$layout_mode" popover
+        done
+    done
+    launch_fixture --scenario banked-resets --appearance "$look" --popover
+    shot header-banked-resets popover
+    launch_fixture --scenario banked-names --appearance "$look" --popover
+    shot header-banked-names popover
+    launch_fixture --scenario banked-columns --appearance "$look" --popover
+    shot header-banked-columns popover
+    launch_fixture --scenario remembered --appearance "$look" --popover
+    shot header-banked-remembered popover
+}
 for look in light dark; do
+    if [[ "$mode" == --popover-header ]]; then
+        popover_header
+        continue
+    fi
     if [[ "$mode" == --menu-bar-overflow ]]; then
         menu_bar_overflow
         continue

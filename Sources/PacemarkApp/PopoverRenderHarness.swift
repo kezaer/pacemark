@@ -380,8 +380,10 @@ enum PopoverRenderHarness {
         store.refreshNow()
         try? await Task.sleep(for: .milliseconds(700))
         await awaitSettledRefresh(store)
-        return await snapshotPopover(store: store, dark: dark, to: url,
-                                     fixtureDate: scenario == .paceStates ? DemoFixture.paceStatesDate : nil)
+        let fixtureDate: Date? = if scenario == .paceStates { DemoFixture.paceStatesDate }
+            else if CommandLine.arguments.contains("--render-refresh-receipt") { store.visibleRefreshWork.clearedAt }
+            else { nil }
+        return await snapshotPopover(store: store, dark: dark, to: url, fixtureDate: fixtureDate)
     }
 
     /// The store a multi-account capture draws, set up the way `AppComposition.demoMultiAccountStore`
@@ -418,6 +420,7 @@ enum PopoverRenderHarness {
                 preferences.setSurfaceEnabled(true, for: surface)
             }
         }
+        let receiptDate = CommandLine.arguments.contains("--render-refresh-receipt") ? DemoFixture.now : nil
         return UsageStore(
             providers: pairs.map(\.provider),
             apiSpendProviders: spendProviders,
@@ -426,6 +429,7 @@ enum PopoverRenderHarness {
             // Default-login U11: the fixture's in-memory records (`remembered` poses its
             // remembered rows from them); never the user's `defaultLoginRecords.v1`.
             defaultLoginRecords: fixture.makeDefaultLoginRecordStore(),
+            now: { receiptDate ?? Date() },
             previewAccountLayout: preferences.accountLayout
         )
     }

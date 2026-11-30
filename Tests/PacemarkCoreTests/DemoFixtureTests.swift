@@ -101,7 +101,9 @@ struct DemoFixtureTests {
         #expect(DemoFixture.multiFixture(for: .spendStates).accounts.count == 4)
         // R2B2: one Claude account posing the partial capture, one Codex account beside it.
         #expect(DemoFixture.multiFixture(for: .windowUnavailable).accounts.count == 2)
-        #expect(DemoFixture.multiFixture(for: .bankedResets).accounts.count == 4)
+        #expect(DemoFixture.multiFixture(for: .bankedResets).accounts.count == 5)
+        #expect(DemoFixture.multiFixture(for: .bankedNames).accounts.count == 5)
+        #expect(DemoFixture.multiFixture(for: .bankedColumns).accounts.count == 18)
         #expect(DemoFixture.multiFixture(for: .fiveProviders).accounts.count == 5)
         #expect(DemoFixture.multiFixture(for: .copilotNoReading).accounts.count == 2)
         #expect(DemoFixture.multiFixture(for: .sixProviders).accounts.count == DemoFixture.registeredProviderOrder.count)
@@ -197,7 +199,7 @@ struct DemoFixtureTests {
         }
     }
 
-    /// The banked-resets demo poses every capsule state and keeps the count off every other scenario.
+    /// The banked demos pose absent, zero, one-digit and two-digit credits.
     @Test func bankedResetsScenarioPosesCountsAndOneCriticalWindow() async {
         let fixture = DemoFixture.multiFixture(for: .bankedResets)
         let byAccount = Dictionary(uniqueKeysWithValues: fixture.accounts.map { ($0.key, $0.label) })
@@ -211,12 +213,14 @@ struct DemoFixtureTests {
             if snapshot.hasLiveCriticalResettableWindow { criticalLabels.append(label) }
         }
         #expect(labeled["Personal"]! == nil)
-        #expect(labeled["Northwind Research Workspace"]! == 2)
-        #expect(labeled["On call"]! == 1)
-        #expect(labeled["Quiet"]! == 0)
-        #expect(criticalLabels == ["On call"])
+        #expect(labeled["100"]! == 4)
+        #expect(labeled["200"]! == 4)
+        #expect(labeled["Quiet"]! == 12)
+        #expect(labeled["No credits"]! == 0)
+        #expect(criticalLabels == ["200"])
 
-        for scenario in DemoFixture.MultiAccountScenario.allCases where scenario != .bankedResets {
+        let bankedScenarios: Set<DemoFixture.MultiAccountScenario> = [.bankedResets, .bankedNames, .bankedColumns]
+        for scenario in DemoFixture.MultiAccountScenario.allCases where !bankedScenarios.contains(scenario) {
             for provider in DemoFixture.multiFixture(for: scenario).providers {
                 let snapshot = await provider.fetchSnapshot()
                 #expect(snapshot.bankedResets == nil)

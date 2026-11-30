@@ -16,28 +16,20 @@ struct LedgerHeader: View {
     let refresh: () -> Void
     let settings: () -> Void
 
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.loadingDate) private var pinnedDate
 
     var body: some View {
         HStack(spacing: PDS.Space.s) {
-            HStack(alignment: .firstTextBaseline, spacing: PDS.Space.s) {
-                SettingsAppIcon(size: PDS.Metrics.headerMark, header: true)
-                    .alignmentGuide(.firstTextBaseline) { dimensions in
-                        dimensions.height / 2 + NSFont.systemFont(ofSize: 13, weight: .semibold).capHeight / 2
-                    }
-                Text("Pacemark").font(PopoverLedgerType.header).kerning(-0.1)
-                    .anchorPreference(key: PopoverHeaderTitleAnchorKey.self, value: .bounds) { $0 }
-            }
-            statusChip("\(live) live", isLive: live > 0).fixedSize()
+            PopoverHeading(live: live, font: PopoverLedgerType.header, kerning: -0.1)
+                .padding(.leading, PDS.Space.m)
             if let waitingStart {
                 TimelineView(.periodic(from: waitingStart, by: 1)) { tick in
                     let elapsed = max(0, (pinnedDate ?? tick.date).timeIntervalSince(waitingStart))
-                    statusChip("Waiting · \(LedgerStatusClock.text(elapsed))", isLive: false)
+                    PopoverHeaderChip(text: "Waiting · \(LedgerStatusClock.text(elapsed))")
                         .accessibilityLabel(PopoverHeaderStatusText.waiting(elapsed: elapsed))
                 }
             } else if let status {
-                statusChip(status.text, isLive: false)
+                PopoverHeaderChip(text: status.text)
             }
             Spacer(minLength: 0)
             LedgerIconButton(icon: "arrow.clockwise", title: "Refresh", action: refresh)
@@ -48,8 +40,37 @@ struct LedgerHeader: View {
         }
         .frame(height: LedgerMetrics.headerHeight)
     }
+}
 
-    private func statusChip(_ text: String, isLive: Bool) -> some View {
+struct PopoverHeading: View {
+    let live: Int
+    let font: Font
+    let kerning: CGFloat
+    var chipBaselineOffset: CGFloat? = nil
+
+    var body: some View {
+        HStack(alignment: chipBaselineOffset == nil ? .center : .firstTextBaseline, spacing: PDS.Space.s) {
+            Text("Pacemark").font(font).kerning(kerning)
+                .anchorPreference(key: PopoverHeaderTitleAnchorKey.self, value: .bounds) { $0 }
+            PopoverHeaderChip(text: "\(live) live", isLive: live > 0)
+                .fixedSize()
+                .alignmentGuide(.firstTextBaseline) { dimensions in
+                    dimensions[.firstTextBaseline] + (chipBaselineOffset ?? 0)
+                }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityLabel("Pacemark, \(live) live")
+        .accessibilityIdentifier("popover.heading")
+    }
+}
+
+private struct PopoverHeaderChip: View {
+    let text: String
+    var isLive = false
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
         HStack(spacing: PDS.Space.xs) {
             Circle().fill(isLive
                 ? Color(nsColor: MenuBarPalette(isDarkMenuBar: scheme == .dark).liquid(for: .healthy).menuBarColor)

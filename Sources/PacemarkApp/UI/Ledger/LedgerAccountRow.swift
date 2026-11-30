@@ -9,6 +9,9 @@ struct LedgerAccountRow: View {
     let identity: DesktopAccountIdentity
     let recipe: LedgerRowRecipe
     var showsPlan = true
+    let badge: LedgerIdentityBadge?
+    let bankedColumn: LedgerBankedColumnLayout.Column?
+    let collapsedBankedCount: Int?
     let showsPrimaryLabel: Bool
     let percentageMode: UsagePercentageMode
     let now: Date
@@ -17,13 +20,13 @@ struct LedgerAccountRow: View {
     var pollInterval = LaneSchedule.chosenInterval(minutes: Preferences.defaultIntervalMinutes)
     var isExpanded = false
     var toggleExpansion: ((AccountKey) -> Void)?
+    @Binding var connected: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accountTitleInk) private var titleInk
     @Environment(\.loadingDate) private var pinnedDate
     @State private var hovering = false
-    @State private var connected = false
 
     private var account: ProviderAccount { entry.account }
     private var snapshot: UsageSnapshot { entry.snapshot }
@@ -45,17 +48,18 @@ struct LedgerAccountRow: View {
         let showsDetails = isExpanded && recipe.canExpand
         VStack(spacing: .zero) {
             HStack(spacing: LedgerMetrics.rowGap) {
-                accountName(dimmed: recipe.isDimmed && recovery.message == nil,
-                            showsStale: recipe.isDimmed && message == nil)
-                    .ledgerHoverTip(staleTip)
-                    .frame(maxWidth: message == nil ? .infinity : 86, alignment: .leading)
                 if let message {
+                    identityColumn(dimmed: recipe.isDimmed && recovery.message == nil, badge: badge == .connected ? badge : nil,
+                                   showsStatus: true, count: entry.isRemembered ? collapsedBankedCount : nil)
                     HStack(spacing: PDS.Space.xs) {
                         status(message, waitingStart: recovery.waitingStart)
                         recoveryActions(recovery)
                     }
                     .frame(maxWidth: .infinity, alignment: .trailing)
                 } else {
+                    identityColumn(dimmed: recipe.isDimmed, badge: badge,
+                                   showsStatus: false, count: collapsedBankedCount)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     readingColumn {
                         if !showsDetails, let window = recipe.primary {
                             reading(window, showsLabel: showsPrimaryLabel, showsInlineReset: false)
@@ -118,25 +122,43 @@ struct LedgerAccountRow: View {
         }
     }
 
-    @ViewBuilder private func accountName(dimmed: Bool, showsStale: Bool) -> some View {
+    private func identityColumn(dimmed: Bool, badge: LedgerIdentityBadge?, showsStatus: Bool, count: Int?) -> some View {
+        let alignsRememberedStatus = showsStatus && entry.isRemembered
+        let column = count != nil || alignsRememberedStatus ? bankedColumn : nil
+        let identityWidth = count == nil ? column?.widthBeforeStatus : column?.identityWidth
+        return HStack(spacing: LedgerMetrics.rowGap) {
+            accountName(dimmed: dimmed, badge: badge)
+                .ledgerHoverTip(staleTip)
+                .frame(maxWidth: showsStatus && column == nil ? LedgerMetrics.statusIdentityWidth : .infinity, alignment: .leading)
+                .frame(width: identityWidth, alignment: .leading)
+            if let count {
+                bankedChip(count)
+                    .pdsHoverTip(BankedCreditDetails.tip(count: count, details: snapshot.bankedCreditDetails, now: now),
+                                 pinned: pinsCreditTip)
+                    .frame(width: alignsRememberedStatus ? column?.width : nil, alignment: .leading)
+            }
+        }
+    }
+
+    @ViewBuilder private func accountName(dimmed: Bool, badge: LedgerIdentityBadge?) -> some View {
         if recipe.canExpand, let toggleExpansion {
             Button {
                 withAnimation(PacemarkMotion.resolved(PacemarkMotion.settle, .movement, reduceMotion: reduceMotion)) {
                     toggleExpansion(account.key)
                 }
             } label: {
-                accountNameLabel(hasDisclosure: true, dimmed: dimmed, showsStale: showsStale)
+                accountNameLabel(hasDisclosure: true, dimmed: dimmed, badge: badge)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityHint("Shows all quota windows")
             .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
         } else {
-            accountNameLabel(hasDisclosure: false, dimmed: dimmed, showsStale: showsStale)
+            accountNameLabel(hasDisclosure: false, dimmed: dimmed, badge: badge)
         }
     }
 
-    private func accountNameLabel(hasDisclosure: Bool, dimmed: Bool, showsStale: Bool) -> some View {
+    private func accountNameLabel(hasDisclosure: Bool, dimmed: Bool, badge: LedgerIdentityBadge?) -> some View {
         HStack(spacing: LedgerMetrics.nameGap) {
             Group {
                 if hasDisclosure {
@@ -150,28 +172,34 @@ struct LedgerAccountRow: View {
             }
             .frame(width: LedgerMetrics.disclosureWidth)
             .accessibilityHidden(true)
-            nameLine(dimmed: dimmed, showsStale: showsStale)
+            nameLine(dimmed: dimmed, badge: badge)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
-    private func nameLine(dimmed: Bool, showsStale: Bool) -> some View {
+    private func nameLine(dimmed: Bool, badge: LedgerIdentityBadge?) -> some View {
         HStack(spacing: LedgerMetrics.nameGap) {
             Text(identity.title)
                 .font(PopoverLedgerType.name).kerning(-0.1)
                 .foregroundStyle(nameInk(dimmed: dimmed))
-                .truncationMode(identity.isEmailTitle ? .middle : .tail)
+                .truncationMode(identity.isEmailTitle && collapsedBankedCount == nil ? .middle : .tail)
                 .lineLimit(1)
                 .layoutPriority(identity.isEmailTitle ? 0 : 1)
-            if connected { LedgerChip(text: "Connected", icon: "checkmark", outlined: true) }
-            if showsStale { LedgerChip(text: "Stale").fixedSize() }
+            if let badge {
+                Group {
+                    if badge == .connected {
+                        ViewThatFits(in: .horizontal) {
+                            LedgerChip(text: badge.title, icon: "checkmark", outlined: true).fixedSize()
+                            LedgerChip(text: badge.title, outlined: true).fixedSize()
+                        }
+                    } else {
+                        LedgerChip(text: badge.title).fixedSize()
+                    }
+                }
+                .layoutPriority(3)
+            }
             if showsPlan, let plan = PlanLabelPresentation.displayName(snapshot.planLabel, provider: account.providerID) {
                 LedgerChip(text: plan).fixedSize().layoutPriority(2)
-            }
-            if !isExpanded, let window = recipe.primary, let count = window.bankedResets {
-                bankedChip(count).padding(.leading, PDS.Space.s - LedgerMetrics.nameGap)
-                    .pdsHoverTip(BankedCreditDetails.tip(count: count, details: snapshot.bankedCreditDetails, now: now),
-                                 pinned: pinsCreditTip)
             }
         }
     }
@@ -248,13 +276,19 @@ struct LedgerAccountRow: View {
     }
 
     private func detailRow(_ window: LedgerRowRecipe.Window) -> some View {
-        HStack(spacing: LedgerMetrics.rowGap) {
-            Text(window.detailLabel.uppercased())
-                .font(PopoverLedgerType.column).tracking(0.35)
-                .foregroundStyle(PDS.Ink.inkTertiary)
-                .lineLimit(1).minimumScaleFactor(0.8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if let count = window.bankedResets { bankedChip(count) }
+        let identityWidth = window.bankedResets == nil ? nil
+            : bankedColumn.map { max(0, $0.identityWidth - PDS.Space.l) }
+        return HStack(spacing: LedgerMetrics.rowGap) {
+            HStack(spacing: LedgerMetrics.rowGap) {
+                Text(window.detailLabel.uppercased())
+                    .font(PopoverLedgerType.column).tracking(0.35)
+                    .foregroundStyle(PDS.Ink.inkTertiary)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(width: identityWidth, alignment: .leading)
+                if let count = window.bankedResets { bankedChip(count) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             if let passedReset = window.passedReset {
                 readingColumn {
                     Text(passedReset)
@@ -271,9 +305,11 @@ struct LedgerAccountRow: View {
     }
 
     private func bankedChip(_ count: Int) -> some View {
-        LedgerChip(text: count < 100 ? count.formatted() : "99+", icon: "arrow.counterclockwise",
+        LedgerChip(text: LedgerSectionView.bankedLabel(count), icon: "arrow.counterclockwise",
                    outlined: true, compact: true)
             .monospacedDigit().fixedSize()
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("ledger.bankedResets")
     }
 
     private func readingColumn<Content: View>(@ViewBuilder content: () -> Content) -> some View {
