@@ -19,13 +19,7 @@ struct UsageStoreRefreshRunTests {
         })
     }
 
-    private func reprint(_ store: UsageStore, at date: Date) -> ReprintRecipe {
-        ReprintRecipe(meters: store.menuBarMeters, automatic: true, currentMains: [:],
-            run: store.userRefreshRun, probingAccounts: store.probingAccounts, probeEndTimes: store.lastProbeEndTimes,
-            spendInFlightProviders: store.apiSpendInFlightProviders, visibleWork: store.visibleRefreshWork, now: date)
-    }
-
-    @Test func landedAccountActionHoldsThenRestsWhileUnrelatedSetupContinues() async {
+    @Test func landedAccountActionClearsVisibleWorkWhileUnrelatedSetupContinues() async {
         let clock = MutableDateSource(t0)
         let setup = probe(.claude, clock: clock)
         let action = probe(.codex, clock: clock)
@@ -34,11 +28,9 @@ struct UsageStoreRefreshRunTests {
         let store = UsageStore(providers: [setup, action], preferences: preferences(), now: clock.now)
         store.refreshAccountNow(setup.accountKey, origin: .setupCheck)
         await setup.waitUntilStarted()
-        #expect(reprint(store, at: clock.now()).phase == .rest)
         #expect(store.visibleRefreshWork == VisibleRefreshWork())
         store.refreshAccountNow(action.accountKey, origin: .accountAction)
         await action.waitUntilStarted()
-        #expect(reprint(store, at: clock.now()).phase == .spinner)
         #expect(store.visibleRefreshWork == VisibleRefreshWork(isInFlight: true))
         clock.set(t0.addingTimeInterval(1))
         action.release()
@@ -46,12 +38,9 @@ struct UsageStoreRefreshRunTests {
         #expect(store.isRefreshing)
         #expect(store.probingAccounts == [setup.accountKey])
         #expect(store.visibleRefreshWork == VisibleRefreshWork(clearedAt: clock.now()))
-        #expect(reprint(store, at: clock.now().addingTimeInterval(0.49)).phase == .hold)
-        #expect(reprint(store, at: clock.now().addingTimeInterval(0.5)).phase == .rest)
         clock.set(t0.addingTimeInterval(3))
         setup.release()
         await store.scheduler.waitUntilLanesIdle()
-        #expect(reprint(store, at: clock.now()).phase == .rest)
         #expect(store.visibleRefreshWork.clearedAt == t0.addingTimeInterval(1))
     }
 
@@ -66,7 +55,6 @@ struct UsageStoreRefreshRunTests {
         let historicalRun = store.userRefreshRun
         let historicalWork = store.visibleRefreshWork
         #expect(historicalRun?.entries[action.accountKey]?.outcome == .stale)
-        #expect(reprint(store, at: clock.now()).phase == .hold)
 
         clock.set(t0.addingTimeInterval(0.1))
         let setup = sameAccount ? action : unrelated
@@ -76,15 +64,12 @@ struct UsageStoreRefreshRunTests {
         #expect(store.userRefreshRun?.id == historicalRun?.id)
         #expect(store.userRefreshRun?.entries[action.accountKey] == historicalRun?.entries[action.accountKey])
         #expect(store.visibleRefreshWork == historicalWork)
-        #expect(reprint(store, at: t0.addingTimeInterval(0.49)).phase == .hold)
-        #expect(reprint(store, at: t0.addingTimeInterval(0.5)).phase == .rest)
 
         clock.set(t0.addingTimeInterval(0.6))
         setup.release()
         await store.scheduler.waitUntilLanesIdle()
         #expect(store.userRefreshRun?.entries[action.accountKey] == historicalRun?.entries[action.accountKey])
         #expect(store.visibleRefreshWork == historicalWork)
-        #expect(reprint(store, at: clock.now()).phase == .rest)
     }
 
     @Test func setupCheckAfterRetentionStartsSetupOnlyRun() async {
@@ -101,7 +86,6 @@ struct UsageStoreRefreshRunTests {
         #expect(store.userRefreshRun?.id != historicalID)
         #expect(store.userRefreshRun?.entries[provider.accountKey]?.origin == .setupCheck)
         #expect(store.accountActionCheckingKeys.isEmpty)
-        #expect(reprint(store, at: clock.now()).phase == .rest)
         provider.release()
         await store.scheduler.waitUntilLanesIdle()
     }
@@ -117,7 +101,6 @@ struct UsageStoreRefreshRunTests {
         let store = UsageStore(providers: [setup], apiSpendProviders: [spend], preferences: prefs, now: clock.now)
         store.refreshAccountNow(setup.accountKey, origin: .setupCheck)
         await setup.waitUntilStarted()
-        #expect(reprint(store, at: clock.now()).phase == .rest)
         setup.release()
         await store.scheduler.waitUntilLanesIdle()
         #expect(store.visibleRefreshWork == VisibleRefreshWork())
@@ -125,14 +108,12 @@ struct UsageStoreRefreshRunTests {
         clock.set(t0.addingTimeInterval(0.1))
         let refresh = Task { await store.refreshAPISpendOnly() }
         await spend.gate.waitUntilStarted()
-        #expect(reprint(store, at: clock.now()).phase == .spendTail)
+        #expect(store.visibleRefreshWork.isInFlight)
         clock.set(t0.addingTimeInterval(0.2))
         spend.gate.release()
         await refresh.value
         #expect(store.userRefreshRun?.id == setupRunID)
         #expect(store.visibleRefreshWork == VisibleRefreshWork(clearedAt: clock.now()))
-        #expect(reprint(store, at: clock.now().addingTimeInterval(0.49)).phase == .hold)
-        #expect(reprint(store, at: clock.now().addingTimeInterval(0.5)).phase == .rest)
     }
 
     @Test func fullRunRetainsEveryLandingAndClearTimeThenANewRequestStartsFresh() async {
@@ -292,7 +273,6 @@ struct UsageStoreRefreshRunTests {
         #expect(store.userRefreshRun?.refreshingClearedAt == nil)
         #expect(store.apiSpendInFlightProviders == [.claude])
         #expect(store.visibleRefreshWork.isInFlight)
-        #expect(reprint(store, at: clock.now()).phase == .spendTail)
         clock.set(t0.addingTimeInterval(3))
         store.clearExpiredUserRefreshRun(at: clock.now())
         #expect(store.userRefreshRun?.id == id)
@@ -417,14 +397,7 @@ struct UsageStoreRefreshRunTests {
         #expect(store.apiSpendInFlightProviders.isEmpty)
         #expect(!store.isRefreshing)
         #expect(store.refreshingClearedAt == clock.now())
-        let held = ReprintRecipe(meters: store.menuBarMeters, automatic: true, currentMains: [:],
-            run: store.userRefreshRun, probingAccounts: store.probingAccounts, probeEndTimes: store.lastProbeEndTimes,
-            spendInFlightProviders: store.apiSpendInFlightProviders, visibleWork: store.visibleRefreshWork, now: clock.now().addingTimeInterval(0.49))
-        #expect(held.phase == .hold)
-        let rested = ReprintRecipe(meters: store.menuBarMeters, automatic: true, currentMains: [:],
-            run: store.userRefreshRun, probingAccounts: store.probingAccounts, probeEndTimes: store.lastProbeEndTimes,
-            spendInFlightProviders: store.apiSpendInFlightProviders, visibleWork: store.visibleRefreshWork, now: clock.now().addingTimeInterval(0.5))
-        #expect(rested.phase == .rest)
+        #expect(store.visibleRefreshWork == VisibleRefreshWork(clearedAt: clock.now()))
     }
 
     @Test func accountAndProviderChecksStayScoped() async {

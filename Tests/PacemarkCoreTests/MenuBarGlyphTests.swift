@@ -29,23 +29,4 @@ struct MenuBarGlyphTests {
         #expect(unknown.accessibilityReading == (mode == .used
             ? "Codex Weekly, 15 percent used" : "Codex Weekly, 85 percent left"))
     }
-
-    @Test func refreshingOneSubscriptionDoesNotAnimateTheOtherAccountsPill() {
-        let main = AccountKey(providerID: .codex, accountID: AccountID("pro100"))
-        let other = AccountKey(providerID: .codex, accountID: AccountID("pro200"))
-        let meters = [main, other].map { key in
-            MenuBarMeter(
-                summary: .init(text: "50%", providerID: .codex, detail: nil, isNeutral: false),
-                fill: 0.5, sourceAccountKey: key, glyph: .providerMark(.codex), badge: key == main ? "100" : "200"
-            )
-        }
-        let now = Date()
-        let recipe = ReprintRecipe(
-            meters: meters, automatic: false, currentMains: [.codex: main], run: nil,
-            probingAccounts: [other], probeEndTimes: [:], spendInFlightProviders: [],
-            visibleWork: .init(clearedAt: now), now: now
-        )
-        #expect(recipe.pills.map(\.id) == [main.description, other.description])
-        #expect(recipe.pills.map(\.isSloshing) == [false, true])
-    }
 }

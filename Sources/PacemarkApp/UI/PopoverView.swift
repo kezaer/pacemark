@@ -332,26 +332,18 @@ struct PopoverView: View {
                     let entries = store.providerOrder.flatMap { entriesByProvider[$0] ?? [] }.filter { !$0.isRemembered }
                     let snapshots = entries.map(\.snapshot)
                     let anchors = FreshnessStamp.Anchors(snapshots: snapshots)
-                    if isLedger {
-                        // R9: the one-time permission row, above the footer, only while undecided.
-                        if AppComposition.pacePermission.showsPopoverRow(store: store) {
-                            PacePermissionRow(store: store, model: AppComposition.pacePermission)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        LedgerFooter(
-                            store: store, anchors: anchors, now: now,
-                            setup: ledgerSetupStatus(entries),
-                            staleCount: snapshots.count { providerCardHasTransientStaleState($0) },
-                            openMenuBarSettings: { openSettingsDismissingPopover(action: onOpenMenuBarSettings) },
-                            openSettings: openSettingsDismissingPopover
-                        )
-                    } else {
-                        RefreshFooter(
-                            store: store, anchors: anchors, now: now, setup: compatibilitySetupStatus,
-                            openMenuBarSettings: { openSettingsDismissingPopover(action: onOpenMenuBarSettings) },
-                            openSettings: openSettingsDismissingPopover
-                        )
+                    // R9: the one-time permission row, above the footer, only while undecided.
+                    if isLedger, AppComposition.pacePermission.showsPopoverRow(store: store) {
+                        PacePermissionRow(store: store, model: AppComposition.pacePermission)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
+                    PopoverFooter(
+                        store: store, anchors: anchors, now: now,
+                        setup: isLedger ? ledgerSetupStatus(entries) : compatibilitySetupStatus,
+                        ledgerStaleCount: isLedger ? snapshots.count { providerCardHasTransientStaleState($0) } : nil,
+                        openMenuBarSettings: { openSettingsDismissingPopover(action: onOpenMenuBarSettings) },
+                        openSettings: openSettingsDismissingPopover
+                    )
                 }
                 .anchorPreference(key: PopoverFooterAnchorKey.self, value: .bounds) { $0 }
                 .zIndex(1)
@@ -363,8 +355,7 @@ struct PopoverView: View {
             // the popover is opened dozens of times a day and any fade reads as latency.
             // 19pt inset / 20pt tile gap / 384pt overall — tuned in the onboarding HTML
             // mockup (Jul 2026); roomier than the original concentric 12pt scheme.
-            .padding(.horizontal, shellMargin)
-            .padding(.top, isLedger ? LedgerMetrics.topInset : shellMargin)
+            .padding([.horizontal, .top], shellMargin)
             .padding(.bottom, isLedger ? 0 : shellMargin)
             // KTD4 / KTD5: pinned from the stored plan, never animated (R7).
             .frame(width: shellWidth(columns: columnPlan.columnCount))
@@ -745,89 +736,6 @@ struct PopoverView: View {
         return store.appDisplaySnapshot(for: .codex).codexConnectionAction
     }
 
-}
-
-/// KTD17/KTD18: only the small footer observes fast work signals and redraws its clock.
-/// The card stack and PopoverView's minute timeline never receive per-frame state writes.
-private struct RefreshFooter: View {
-    let store: UsageStore
-    let anchors: FreshnessStamp.Anchors
-    let now: Date
-    let setup: PopoverSetupStatus
-    let openMenuBarSettings: () -> Void
-    let openSettings: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        let run = store.userRefreshRun
-        let work = store.visibleRefreshWork
-        let holdEnd = work.popoverReceiptDeadline
-        LoadingTimeline(active: false, until: holdEnd, interval: 1 / 4) { date in
-            let resting = !work.isInFlight && !(holdEnd.map { date < $0 } ?? false)
-            let receipt = RefreshReceiptPresentation.line(run: run, isResting: resting, now: date,
-                                                          title: { store.refreshReceiptTitle(for: $0) })
-            HStack(spacing: PDS.Space.s) {
-                LoadingTimeline(active: receipt == nil && setup.waitingStart != nil, interval: 1) { clock in
-                    let status = PopoverFooterStatus.resolve(setup: setup, anchors: anchors, now: now, clock: clock)
-                    ZStack(alignment: .leading) {
-                        if let receipt {
-                            receiptLine(receipt).id(receipt).transition(receiptTransition)
-                        } else {
-                            Text(status.text)
-                                .accessibilityIdentifier("popover.footer.status")
-                                .pdsHoverTip(status.text)
-                                .font(PDS.Typography.secondary.monospacedDigit())
-                                .foregroundStyle(ProviderStyle.tertiaryText(scheme: scheme))
-                                .lineLimit(1)
-                                .contentTransition(status.rollValue.map {
-                                    PacemarkMotion.numericText(value: $0, reduceMotion: reduceMotion)
-                                } ?? .identity)
-                                .id(status.kind)
-                                .transition(receiptTransition)
-                        }
-                    }
-                    .clipped()
-                    .animation(PacemarkMotion.resolved(PacemarkMotion.settle, .crossfade,
-                                reduceMotion: reduceMotion), value: status.kind)
-                    .animation(PacemarkMotion.resolved(PacemarkMotion.settle, .crossfade,
-                                reduceMotion: reduceMotion), value: receipt)
-                }
-                Spacer(minLength: 0)
-                PopoverFooterActions(
-                    isRefreshing: work.isInFlight, refresh: { store.refreshNow() },
-                    openSettings: openSettings, openMenuBarSettings: openMenuBarSettings
-                )
-                PopoverQuitButton()
-            }
-            .frame(height: PopoverFooterActions.hitSize)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("popover.footer")
-        }
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var receiptTransition: AnyTransition {
-        reduceMotion ? .opacity : .asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity),
-                                              removal: .move(edge: .top).combined(with: .opacity))
-    }
-
-    private func receiptLine(_ line: RefreshReceiptPresentation.Line) -> some View {
-        HStack(spacing: PDS.Space.xs) {
-            if line.checked {
-                Image(systemName: "checkmark").font(PDS.Typography.caps).foregroundStyle(.tertiary)
-            }
-            Text(line.text).foregroundStyle(.secondary).truncationMode(.tail)
-            if let count = line.count {
-                Text(count).foregroundStyle(.tertiary)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .padding(.leading, PDS.Space.xs)
-                    .layoutPriority(1)
-            }
-        }
-        .font(PDS.Typography.secondary.monospacedDigit())
-        .lineLimit(1)
-    }
 }
 
 /// PA10: derive the setup message from the same outcome or action the card presents.

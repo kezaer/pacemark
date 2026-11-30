@@ -66,7 +66,7 @@ struct FetchingUsageLine: View {
     var body: some View {
         let loading = readLoading()
         HStack(spacing: IdentityRowMetrics.spacing) {
-            HalftoneVesselView(state: .init(id: "fetching", level: LoadingMotionConstants.decorativeLevel),
+            HalftoneVesselView(level: LoadingMotionConstants.decorativeLevel,
                               motion: loading.motion, sloshEndedAt: loading.endedAt)
             Text("Fetching usage…")
                 .font(PDS.Typography.secondary)

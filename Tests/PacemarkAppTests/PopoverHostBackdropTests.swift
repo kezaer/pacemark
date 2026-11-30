@@ -4,7 +4,7 @@ import Testing
 
 /// SQ2 (macOS 15.7.7 VM, 2026-10-30): PC1 rounded every leaf of the popover's content view to
 /// the shell's 22pt corner. On macOS 15 those leaves include the header's own drawing, so
-/// "Usage" drew as "Jsage", the status line lost both ends and the gear became a diamond.
+/// "Usage" drew as "Jsage", the status line lost both ends and the toolbar glyph became a diamond.
 /// Only a leaf spanning the content is a host backdrop worth rounding.
 @Suite(.sharedAppState)
 struct PopoverHostBackdropTests {
@@ -24,8 +24,8 @@ struct PopoverHostBackdropTests {
         let headerLeaves = [
             NSRect(x: 19, y: 26, width: 60, height: 21),      // "Usage" (CGDrawingView)
             NSRect(x: 192, y: 28, width: 133, height: 14),    // header status line (CGDrawingView)
-            NSRect(x: 341, y: 27, width: 16, height: 16),     // gear (_NSShapeHitTestingView)
-            NSRect(x: 333, y: 19, width: 32, height: 32),     // gear focus ring (_FocusRingView)
+            NSRect(x: 341, y: 27, width: 16, height: 16),     // toolbar glyph (_NSShapeHitTestingView)
+            NSRect(x: 333, y: 19, width: 32, height: 32),     // toolbar glyph focus ring (_FocusRingView)
             NSRect(x: 141, y: -41.5, width: 32, height: 32),  // KeyViewProxy
         ]
         for leaf in headerLeaves {

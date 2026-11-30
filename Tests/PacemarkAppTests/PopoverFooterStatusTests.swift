@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import SwiftUI
 import PacemarkCore
 import Testing
 @testable import Pacemark
@@ -182,5 +184,133 @@ struct ProviderCardSessionKeyTests {
             providerCardSessionKey(.waiting(attempt: 0))
                 == providerCardSessionKey(.waiting(attempt: 9))
         )
+    }
+}
+
+@MainActor
+@Suite(.sharedAppState, .serialized)
+struct PopoverFooterShortcutTests {
+    @MainActor
+    private final class Hosted {
+        let window: NSWindow
+        let hosting: NSHostingView<AnyView>
+
+        init<Content: View>(_ view: Content) {
+            let frame = NSRect(x: -20_000, y: -20_000, width: 384, height: 360)
+            hosting = NSHostingView(rootView: AnyView(view))
+            window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
+            window.contentView = hosting
+            window.orderFrontRegardless()
+        }
+
+        func settle(until ready: () -> Bool = { true }) async throws {
+            for _ in 0..<200 {
+                try await Task.sleep(for: .milliseconds(5))
+                hosting.layoutSubtreeIfNeeded()
+                window.displayIfNeeded()
+                if ready() { return }
+            }
+            Issue.record("Hosted footer did not reach the expected state")
+        }
+
+        func pressCommand(_ character: String, keyCode: UInt16) throws -> Bool {
+            let event = try #require(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: character,
+                charactersIgnoringModifiers: character, isARepeat: false, keyCode: keyCode
+            ))
+            return window.performKeyEquivalent(with: event)
+        }
+
+        func close() {
+            window.orderOut(nil)
+            window.contentView = nil
+            window.close()
+        }
+    }
+
+    private struct SpendProbe: APISpendProvider {
+        let id = ProviderID.codex
+        let displayName = "Demo spend"
+        let checkpoint = LoadingDemoCheckpoint()
+        let fails: Bool
+
+        func fetchSpend(period: APISpendPeriod) async -> APISpendSnapshot {
+            await checkpoint.enter()
+            if fails {
+                return .stale(providerID: id, displayName: displayName, periodLabel: period.label, reason: .transient("Offline"))
+            }
+            return DemoFixture.openAISpend
+        }
+    }
+
+    private func store(for probe: SpendProbe, layout: AccountLayout = .ledger) -> UsageStore {
+        let prefs = Preferences(defaults: DemoMemoryDefaults())
+        prefs.setSurfaceEnabled(true, for: .openAIAPI)
+        return UsageStore(providers: [], apiSpendProviders: [probe], preferences: prefs, previewAccountLayout: layout)
+    }
+
+    @Test(arguments: AccountLayout.allCases)
+    func closedOptionsMenuStillAllowsSettingsAndRefreshShortcuts(layout: AccountLayout) async throws {
+        let probe = SpendProbe(fails: false)
+        let store = store(for: probe, layout: layout)
+        var settingsOpens = 0
+        let hosted = Hosted(PopoverView(store: store, onOpenSettings: { settingsOpens += 1 }))
+        defer { hosted.close() }
+
+        try await hosted.settle()
+        #expect(try hosted.pressCommand(",", keyCode: 43))
+        #expect(settingsOpens == 1)
+        // The Settings callback dismisses a real popover. Test the refresh shortcut on reopen.
+        hosted.window.orderFrontRegardless()
+        try await hosted.settle()
+        #expect(try hosted.pressCommand("r", keyCode: 15))
+        try await hosted.settle { store.lastFullRefreshCompletedAt != nil }
+        #expect(await probe.checkpoint.entries == 1)
+    }
+
+    @Test(arguments: [false, true])
+    func refreshShortcutIsDisabledDuringSpendAndReenabledAfterCompletion(fails: Bool) async throws {
+        let probe = SpendProbe(fails: fails)
+        let store = store(for: probe)
+        var refreshActions = 0
+        let hosted = Hosted(ObservedActions(store: store, refresh: { refreshActions += 1 }))
+        defer { hosted.close() }
+
+        try await hosted.settle()
+        #expect(try hosted.pressCommand("r", keyCode: 15))
+        #expect(refreshActions == 1)
+        await probe.checkpoint.hold()
+        let work = Task { await store.refreshAPISpendOnly() }
+        do {
+            try await hosted.settle { store.visibleRefreshWork.isInFlight }
+            try await hosted.settle()
+            _ = try hosted.pressCommand("r", keyCode: 15)
+            #expect(refreshActions == 1)
+        } catch {
+            await probe.checkpoint.release()
+            await work.value
+            throw error
+        }
+        await probe.checkpoint.release()
+        await work.value
+
+        try await hosted.settle { !store.visibleRefreshWork.isInFlight }
+        #expect(try hosted.pressCommand("r", keyCode: 15))
+        #expect(refreshActions == 2)
+        let freshness = store.apiSpendSnapshot(for: probe.id).freshness
+        #expect(freshness == (fails ? .stale(.transient("Offline")) : .live))
+    }
+
+    private struct ObservedActions: View {
+        let store: UsageStore
+        let refresh: () -> Void
+
+        var body: some View {
+            PopoverFooterActions(isRefreshing: store.visibleRefreshWork.isInFlight, refresh: refresh,
+                                 openSettings: {}, openMenuBarSettings: {})
+        }
     }
 }

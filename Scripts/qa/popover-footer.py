@@ -105,8 +105,9 @@ cards = with_id("popover.cards")
 footer = with_id("popover.footer")
 refresh = with_id("popover.footer.refresh")
 options = with_id("popover.footer.options")
+quit_button = with_id("popover.footer.quit")
 window = nodes[0]
-top = 19 if legacy else 10
+side = 19 if legacy else 12
 bottom = 19 if legacy else 0
 
 check("Accessible popover titles or live counts", sum(
@@ -115,16 +116,19 @@ check("Accessible popover titles or live counts", sum(
 ), 0)
 two_columns = "-columns-" in path.name or path.name.startswith("footer-banked-connected-")
 check("Window width (pt)", window["w"], 750 if two_columns else 384)
-check("Card viewport top (pt)", cards["y"], top, 0.5)
+check("Card viewport side inset (pt)", cards["x"], side, 0.5)
+check("Card viewport top matches the sides (pt)", cards["y"], cards["x"], 0.5)
 check("Footer bottom inset (pt)", window["h"] - footer["y"] - footer["h"], bottom, 0.5)
 check("Header gear is absent", sum(n["id"] in {"gearshape", "popover.footer.settings"} for n in nodes), 0)
 check("Refresh and Options match in width (pt)", refresh["w"], options["w"], 0.5)
 check("Refresh and Options match in height (pt)", refresh["h"], options["h"], 0.5)
-for name, control in [("Refresh", refresh), ("Options", options)]:
+for name, control in [("Refresh", refresh), ("Options", options), ("Quit", quit_button)]:
     check(f"{name} vertical center in footer (pt)", control["y"] + control["h"] / 2,
           footer["y"] + footer["h"] / 2, 0.5)
 check("Refresh immediately precedes Options (pt)", options["x"] - right(refresh), 4, 0.5)
+check("Options immediately precedes Quit (pt)", quit_button["x"] - right(options), 4, 0.5)
 check("Accessible Options label", int(options["title"] == "Options"), 1)
+check("Accessible Quit label", int(quit_button["title"] == "Quit Pacemark"), 1)
 refreshing = "-refreshing-" in path.name
 expected_label = "Refreshing usage" if refreshing else "Refresh"
 check("Accessible Refresh label", int(refresh["title"] == expected_label), 1)
@@ -140,7 +144,10 @@ if "-short-" in path.name:
 
 if refreshing:
     status = with_id("popover.footer.status")
-    check("In-flight footer shows refresh progress", int(status["title"].startswith("Refreshing")), 1)
+    text = status["title"]
+    progress = (text.startswith("Refreshing") or re.fullmatch(r"Checking \d+ accounts?…", text)
+                or (legacy and re.fullmatch(r".+, \d+ of \d+", text)))
+    check("In-flight footer shows refresh progress", int(bool(progress)), 1)
 elif "-setup-" in path.name:
     status = with_id("popover.footer.status")
     expected = "Sign in to Codex to begin" if legacy else "1 needs sign-in"

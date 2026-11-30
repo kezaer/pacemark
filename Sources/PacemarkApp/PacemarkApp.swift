@@ -904,7 +904,7 @@ struct PacemarkApp: App {
 
     /// Open (or re-focus) the Settings window. An accessory / `LSUIElement` app is not
     /// activated by `openWindow` alone, so the window would open *behind* the frontmost
-    /// app or never take keyboard focus — and clicking the gear a second time would look
+    /// app or never take keyboard focus — and choosing Settings a second time would look
     /// like a no-op because the already-open window stays buried. Activating brings it
     /// forward and makes it key on both first open and re-open. (`Done`/⌘W close it via
     /// the view's `dismiss`; this method reopens cleanly afterward.)

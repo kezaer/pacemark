@@ -292,7 +292,7 @@ import Testing
 
     /// R2C6: PA10's popover footer, the guided setup card and the Settings account row read
     /// one vocabulary because they read one source.
-    @Test func headerAndCardTitleShareTheSignInVocabulary() {
+    @Test func footerAndCardTitleShareTheSignInVocabulary() {
         #expect(ProviderSignInCopy.popoverSetup(for: .claude) == "Sign in to Claude to begin")
         #expect(ProviderSignInCopy.popoverSetup(for: .codex) == "Sign in to Codex to begin")
         #expect(ProviderSignInCopy.popoverSetup(for: .codex, again: true) == "Sign in to Codex again")

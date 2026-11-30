@@ -34,78 +34,6 @@ struct MiniPillTests {
         #expect(MiniPillPose(mode: .drain(progress: 1), level: 0.73, date: date, reduceMotion: false).level == 0)
     }
 
-    @Test func allRowCountsFitAndKeepTheirInputOrder() {
-        for count in 1...7 {
-            let layout = HalftonePillRow.Layout(count: count)
-            #expect(layout.origins.count == count)
-            #expect(layout.origins == layout.origins.sorted())
-            #expect(layout.origins.first! >= 0)
-            #expect(layout.origins.last! + layout.pillWidth <= layout.width)
-            #expect(abs(layout.origins.first! - (layout.width - layout.origins.last! - layout.pillWidth)) < 0.001)
-            #expect(layout.columns == (count >= 4 ? 3 : 4))
-            if count >= 4 { #expect(layout.gap > 0) }
-        }
-    }
-
-    /// U6 (Copilot plan): five pills draw five, and none is dropped.
-    @Test func fivePillsDrawFiveAndDropNone() {
-        #expect(HalftonePillRow.Layout(count: 5).origins.count == 5)
-    }
-
-    /// U7 (OpenCode plan): the one-to-five rows are pinned to the geometry they had before a
-    /// sixth provider, so adding six moves none of them.
-    @Test func oneToFivePillRowsKeepTheirGeometry() {
-        let expected: [Int: (width: Double, gap: Double, columns: Int, origins: [Double])] = [
-            1: (10, 7, 4, [17]),
-            2: (10, 7, 4, [8.5, 25.5]),
-            3: (10, 7, 4, [0, 17, 34]),
-            4: (8.6, 3.2, 3, [0, 11.8, 23.6, 35.4]),
-            5: (7.2, 2, 3, [0, 9.2, 18.4, 27.6, 36.8]),
-        ]
-        for (count, pinned) in expected {
-            let layout = HalftonePillRow.Layout(count: count)
-            #expect(layout.width == 44)
-            #expect(layout.pillWidth == pinned.width)
-            #expect(abs(layout.gap - pinned.gap) < 0.0001)
-            #expect(layout.columns == pinned.columns)
-            #expect(layout.origins.count == pinned.origins.count)
-            for (origin, want) in zip(layout.origins, pinned.origins) { #expect(abs(origin - want) < 0.0001) }
-        }
-    }
-
-    /// U7 (OpenCode plan, KTD14): six 6pt pills with 1.6pt gaps fill the same 44pt slot, so
-    /// the Refresh button keeps its size.
-    @Test func sixPillsAreSixPointsWideInsideTheSameSlot() {
-        let layout = HalftonePillRow.Layout(count: 6)
-        #expect(layout.width == 44)
-        #expect(layout.pillWidth == 6)
-        #expect(abs(layout.gap - 1.6) < 0.0001)
-        #expect(layout.columns == 3)
-        #expect(layout.origins.count == 6)
-        for (index, origin) in layout.origins.enumerated() {
-            #expect(abs(origin - Double(index) * 7.6) < 0.0001)
-        }
-        #expect(abs(layout.origins.last! + layout.pillWidth - 44) < 0.0001)
-    }
-
-    /// Seven providers can be selected: seven 5pt pills with 1.5pt gaps fill the same 44pt
-    /// slot, so the Refresh button keeps its size; an eighth is never drawn.
-    @Test func sevenPillsAreFivePointsWideInsideTheSameSlot() {
-        let layout = HalftonePillRow.Layout(count: 7)
-        #expect(HalftonePillRow.Layout.maximumCount == 7)
-        #expect(layout.width == 44)
-        #expect(layout.pillWidth == 5)
-        #expect(abs(layout.gap - 1.5) < 0.0001)
-        #expect(layout.columns == 3)
-        #expect(layout.origins.count == 7)
-        for (index, origin) in layout.origins.enumerated() {
-            #expect(abs(origin - Double(index) * 6.5) < 0.0001)
-        }
-        #expect(layout.origins.first! >= 0)
-        #expect(abs(layout.origins.last! + layout.pillWidth - 44) < 0.0001)
-        #expect(HalftonePillRow.Layout(count: 8).origins.count == 7)
-    }
-
     @Test nonisolated func timelinePausesWhenStillPinnedOrAfterItsTail() {
         let now = Date(timeIntervalSince1970: 10)
         #expect(LoadingTimeline<EmptyView>.isPaused(active: false, until: nil, now: now, pinned: false))
@@ -122,16 +50,12 @@ struct MiniPillTests {
         let settled = LoadingTimeline<EmptyView>.frameDate(pinned: nil, paused: paused, now: now, scheduled: lastTick)
         #expect(settled == now)
         #expect(!LoadingMotionClock.isSloshing(active: false, endedAt: end, now: settled))
-        let footerRecipe: (Date) -> ReprintRecipe = { date in
-            ReprintRecipe(meters: [], automatic: true, currentMains: [:], run: nil,
-                          probingAccounts: [], probeEndTimes: [:], spendInFlightProviders: [],
-                          visibleWork: VisibleRefreshWork(clearedAt: Date(timeIntervalSince1970: 10.5)), now: date)
-        }
-        #expect(footerRecipe(settled).isEnabled)
+        let work = VisibleRefreshWork(clearedAt: Date(timeIntervalSince1970: 10.5))
+        #expect(!work.showsPopoverReceipt(at: settled))
 
         let running = LoadingTimeline<EmptyView>.frameDate(pinned: nil, paused: false, now: now, scheduled: lastTick)
         #expect(running == lastTick)
-        #expect(footerRecipe(running).phase == .hold)
+        #expect(work.showsPopoverReceipt(at: running))
         let pinned = LoadingTimeline<EmptyView>.frameDate(pinned: lastTick, paused: true, now: now, scheduled: now)
         #expect(pinned == lastTick)
         #expect(LoadingMotionClock.isSloshing(active: false, endedAt: end, now: pinned))

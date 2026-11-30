@@ -1,6 +1,3 @@
-#if SWIFT_PACKAGE
-import PacemarkSharedUI
-#endif
 import SwiftUI
 import AppKit
 import PacemarkCore
@@ -26,7 +23,7 @@ struct PopoverFooterActions: View {
             .buttonStyle(HoverButtonStyle(horizontalPadding: 0, verticalPadding: 0))
             .disabled(isRefreshing)
             .keyboardShortcut("r", modifiers: .command)
-            .pdsHoverTip("Refresh")
+            .pdsHoverTip(isRefreshing ? "Refreshing…" : "Refresh")
             .accessibilityLabel(isRefreshing ? "Refreshing usage" : "Refresh")
             .accessibilityIdentifier("popover.footer.refresh")
             .padding(PDS.Space.s)
@@ -45,20 +42,27 @@ struct PopoverFooterActions: View {
             .accessibilityLabel("Options")
             .accessibilityIdentifier("popover.footer.options")
             .padding(PDS.Space.s)
+
+            Button {
+                NSApp.terminate(nil)
+            } label: {
+                PopoverFooterGlyph(symbol: "power")
+            }
+            .buttonStyle(HoverButtonStyle(horizontalPadding: 0, verticalPadding: 0))
+            .pdsHoverTip("Quit Pacemark")
+            .accessibilityLabel("Quit Pacemark")
+            .accessibilityIdentifier("popover.footer.quit")
+            .padding(PDS.Space.s)
         }
         .fixedSize()
-    }
-}
-
-struct PopoverQuitButton: View {
-    var body: some View {
-        Button { NSApp.terminate(nil) } label: {
-            PopoverFooterGlyph(symbol: "power")
+        .background {
+            // AppKit only routes the menu item’s shortcut while its menu is open.
+            Button("Settings", action: openSettings)
+                .keyboardShortcut(",", modifiers: .command)
+                .frame(width: 0, height: 0)
+                .opacity(0)
+                .accessibilityHidden(true)
         }
-        .buttonStyle(HoverButtonStyle(horizontalPadding: 0, verticalPadding: 0))
-        .pdsHoverTip("Quit Pacemark")
-        .accessibilityLabel("Quit Pacemark")
-        .padding(PDS.Space.s)
     }
 }
 
@@ -74,54 +78,51 @@ private struct PopoverFooterGlyph: View {
         Image(systemName: symbol)
             .symbolEffect(.rotate.clockwise.wholeSymbol, options: .repeating, isActive: spinning && !reduceMotion)
             .font(PDS.Typography.rowTitle)
-            .foregroundStyle(isEnabled ? PDS.Ink.inkSecondary : PDS.Ink.inkTertiary)
+            .foregroundStyle(isEnabled ? PDS.Ink.inkSecondary : PDS.Ink.disabledText)
             .frame(width: Self.pillSize, height: Self.pillSize)
     }
 }
 
-struct LedgerFooter: View {
+/// The footer alone observes work and redraws its clocks.
+struct PopoverFooter: View {
     let store: UsageStore
     let anchors: FreshnessStamp.Anchors
     let now: Date
     let setup: PopoverSetupStatus
-    let staleCount: Int
+    /// Ledger adds the freshness prefix, stale count, and divider. The other layouts use
+    /// the same status slot and controls with their original compact receipts.
+    let ledgerStaleCount: Int?
     let openMenuBarSettings: () -> Void
     let openSettings: () -> Void
-    @Environment(\.colorScheme) private var scheme
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let run = store.userRefreshRun
         let work = store.visibleRefreshWork
-        let holdEnd = work.popoverReceiptDeadline
-        let titles = run?.entries.keys.reduce(into: [AccountKey: String]()) {
-            $0[$1] = store.refreshReceiptTitle(for: $1)
-        } ?? [:]
-
         HStack(spacing: PDS.Space.xs) {
-            LoadingTimeline(active: false, until: holdEnd, interval: 1 / 4) { date in
-                let resting = !work.isInFlight && !(holdEnd.map { date < $0 } ?? false)
-                let receipt = RefreshReceiptPresentation.line(run: run, isResting: resting, now: date) { titles[$0] ?? "" }
-                let text: String? = if let receipt {
-                    receipt.count.map { "Refreshing · \($0)" } ?? receipt.text
-                } else if work.isInFlight && !resting {
-                    "Refreshing…"
-                } else {
-                    nil
-                }
-                if let text {
-                    statusText(text)
-                } else {
-                    LoadingTimeline(active: setup.waitingStart != nil, interval: 1) { clock in
-                        let status = PopoverFooterStatus.resolve(setup: setup, anchors: anchors, now: now, clock: clock)
-                        switch status.kind {
-                        case .setup, .waiting:
-                            statusText(status.text)
-                        case .updated, .lastChecked, .never:
-                            let freshness = status.kind == .updated ? "Updated " + status.text.lowercased() : status.text
-                            let stale = staleCount > 0 ? " · \(staleCount) stale" : ""
-                            statusText(freshness + stale)
+            LoadingTimeline(active: false, until: work.popoverReceiptDeadline, interval: 1 / 4) { date in
+                let receipt = RefreshReceiptPresentation.line(
+                    run: run, isResting: !work.showsPopoverReceipt(at: date), now: date,
+                    title: { store.refreshReceiptTitle(for: $0) }
+                )
+                LoadingTimeline(active: receipt == nil && !work.isInFlight && setup.waitingStart != nil, interval: 1) { clock in
+                    let status = PopoverFooterStatus.resolve(setup: setup, anchors: anchors, now: now, clock: clock)
+                    ZStack(alignment: .leading) {
+                        if let receipt {
+                            receiptLine(receipt).id(receipt).transition(receiptTransition)
+                        } else if work.isInFlight {
+                            statusLine("Refreshing…").transition(receiptTransition)
+                        } else {
+                            statusLine(freshnessText(status), rollValue: status.rollValue)
+                                .id(status.kind)
+                                .transition(receiptTransition)
                         }
                     }
+                    .clipped()
+                    .animation(transitionAnimation, value: status.kind)
+                    .animation(transitionAnimation, value: receipt)
+                    .animation(transitionAnimation, value: work.isInFlight)
                 }
             }
             Spacer(minLength: 0)
@@ -129,22 +130,76 @@ struct LedgerFooter: View {
                 isRefreshing: work.isInFlight, refresh: { store.refreshNow() },
                 openSettings: openSettings, openMenuBarSettings: openMenuBarSettings
             )
-            PopoverQuitButton()
         }
         .frame(height: PopoverFooterActions.hitSize)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("popover.footer")
         .overlay(alignment: .top) {
-            Rectangle().fill(.primary.opacity(0.09)).frame(height: 0.5)
-                .padding(.horizontal, -LedgerMetrics.margin)
+            if ledgerStaleCount != nil {
+                Rectangle().fill(.primary.opacity(0.09)).frame(height: 0.5)
+                    .padding(.horizontal, -LedgerMetrics.margin)
+            }
         }
-        .padding(.top, PDS.Space.xs)
+        .padding(.top, ledgerStaleCount == nil ? 0 : PDS.Space.xs)
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func statusText(_ text: String) -> some View {
+    private var transitionAnimation: Animation? {
+        PacemarkMotion.resolved(PacemarkMotion.settle, .crossfade, reduceMotion: reduceMotion)
+    }
+
+    private var receiptTransition: AnyTransition {
+        reduceMotion ? .opacity : .asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity),
+                                              removal: .move(edge: .top).combined(with: .opacity))
+    }
+
+    private func freshnessText(_ status: PopoverFooterStatus) -> String {
+        guard let staleCount = ledgerStaleCount, status.kind != .setup, status.kind != .waiting else {
+            return status.text
+        }
+        let freshness = status.kind == .updated ? "Updated " + status.text.lowercased() : status.text
+        return staleCount > 0 ? "\(freshness) · \(staleCount) stale" : freshness
+    }
+
+    private func statusLine(_ text: String, rollValue: Double? = nil) -> some View {
         Text(text)
-            .font(PopoverLedgerType.sentence).monospacedDigit()
+            .contentTransition(rollValue.map {
+                PacemarkMotion.numericText(value: $0, reduceMotion: reduceMotion)
+            } ?? .identity)
+            .modifier(PopoverFooterStatusLabel(text: text))
+    }
+
+    @ViewBuilder private func receiptLine(_ line: RefreshReceiptPresentation.Line) -> some View {
+        if ledgerStaleCount != nil {
+            statusLine(line.count.map { "Refreshing · \($0)" } ?? line.text)
+        } else {
+            let summary = line.count.map { "\(line.text), \($0)" } ?? line.text
+            HStack(spacing: PDS.Space.xs) {
+                if line.checked {
+                    Image(systemName: "checkmark").font(PDS.Typography.caps)
+                }
+                Text(line.text)
+                if let count = line.count {
+                    Text(count)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.leading, PDS.Space.xs)
+                        .layoutPriority(1)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(summary)
+            .modifier(PopoverFooterStatusLabel(text: summary))
+        }
+    }
+}
+
+private struct PopoverFooterStatusLabel: ViewModifier {
+    let text: String
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content
+            .font(PDS.Typography.secondary.monospacedDigit())
             .foregroundStyle(ProviderStyle.tertiaryText(scheme: scheme))
             .lineLimit(1)
             .accessibilityIdentifier("popover.footer.status")
@@ -158,6 +213,10 @@ extension VisibleRefreshWork {
         // then settle immediately so its fixed clock cannot hold a completed receipt open.
         guard DemoFixture.qaDate == nil else { return nil }
         return clearedAt?.addingTimeInterval(LoadingMotionConstants.endHoldDuration)
+    }
+
+    func showsPopoverReceipt(at date: Date) -> Bool {
+        isInFlight || popoverReceiptDeadline.map { date < $0 } == true
     }
 }
 

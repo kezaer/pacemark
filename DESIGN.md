@@ -54,9 +54,9 @@ Add a token when an existing role cannot express a need shared by multiple views
    container; bare glyph buttons only in toolbar/title rows.
 6. **Motion only from `PacemarkMotion`**. Never declare
    your own curve, duration, or spring in a view. No pulsing, breathing, or looping
-   attention animations, ever. The loading drip is the approved exception: one falling
+   attention animations, ever. The footer’s Refresh symbol rotates only during active work and respects Reduce Motion. The loading drip also reflects live state: one falling
    drop per 1.8s while waiting on the user, with a 0.45s fall and 0.6s ripple; no scale or
-   opacity pulse. Slosh, print, ghost wipe, end hold and drain durations live in
+   opacity pulse. Slosh, end hold and drain durations live in
    `PacemarkCore/Models/LoadingMotion.swift` (loading-language KTD21).
 7. **Provider parity** (AGENTS.md): styling reaches Claude, Codex, Grok, Cursor, Antigravity, Copilot, and OpenCode alike.
    Per-provider values go through `ProviderStyle`. Never special-case one provider's look inline.
@@ -82,7 +82,7 @@ Fresh Settings windows open on General unless the action specifies a pane. A sta
 Settings action brings a visible window forward on its current pane. New menu-bar
 configurations use Base for Icon size, and existing selections retain their saved size.
 
-The popover starts with the scrollable card list at the shell’s top inset. Optional summary tiles scroll with the cards. The footer stays visible as the window shortens. It shows setup status in place of the freshness stamp while a card needs input. Refresh and Options sit together in the footer with matching hit areas. Refresh shows activity and disables itself while a user refresh runs. Options opens Settings or goes straight to the Menu Bar pane.
+The popover starts with the scrollable card list at the shell’s top inset. Optional summary tiles scroll with the cards. The footer stays visible as the window shortens. It shows setup status in place of the freshness stamp while a card needs input. Refresh, Options and Quit have 40 pt hit areas and 4 pt gaps in every layout. The card viewport starts at the same inset above and beside the cards. Refresh shows activity and disables itself while a user refresh runs. Options opens Settings or goes straight to the Menu Bar pane. The popover handles ⌘, and ⌘R with Options closed.
 
 The Ledger aligns banked-reset chips 8 pt after the widest chip-bearing identity where space permits, with at least 12 pt before the pace bar. Reserve the status badge before fitting the full name and plan, and drop the plan first. Remembered rows share a status start, and rows without a chip can use that space for their identity.
 
@@ -137,9 +137,11 @@ All paths are under `Sources/`.
 | API spend line | `APISpendRow`, resolved from Core `APISpendPresentation` | A separate spend renderer |
 | Provider cards across an iPad's width | `FlowingColumns` + `.flowingColumnsCard(id:)` | Fixed column counts, `.offset` handovers |
 | Pending numeric-meter layout | Static `SkeletonMeter` beside the account's loading vessel | Animated skeletons, pulses |
-| Loading and waiting vessel | `HalftoneVesselView` / `HalftonePillRow` (shared), `MiniPill` (macOS rows) | Slosh while working, drip while waiting on the user, ghost → print when a fresh reading lands; `SetupMotion` and `ReprintRecipe` decide states. |
+| Loading and waiting vessel | `HalftoneVesselView` (shared), `MiniPill` (Mac rows) | `SetupMotion` drives slosh while working and drip while waiting for the user. |
 | Provider mark | `ProviderLogoView` | Loading SVGs directly |
 | Revealing a Settings sub-option | `.transition(.settingsReveal)` | Ad-hoc slide/scale |
+
+The footer’s former multi-vessel Refresh animation and its reprint recipe are retired. The loading fixture still captures active refresh receipts, account checks, spend, and guided setup.
 
 ## Verifying a UI change
 

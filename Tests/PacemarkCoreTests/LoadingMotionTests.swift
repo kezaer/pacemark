@@ -18,14 +18,6 @@ struct LoadingMotionTests {
         #expect(!LoadingMotionClock.isSloshing(active: true, endedAt: nil, now: date(4.3), reduceMotion: true))
     }
 
-    @Test func ghostPlaceholdersHaveNoDistinctValuesOrMotion() {
-        let row = LoadingPillState.ghostRow()
-        #expect(row.count == 3)
-        #expect(Set(row.map(\.level)).count == 1)
-        #expect(Set(row.map(\.id)).count == 3)
-        #expect(row.allSatisfy { $0.ink == .ghost && !$0.isSloshing })
-    }
-
     @Test func setupMeaningIsIndependentOfProviderAndPrompt() {
         for prompt in [SetupWaitingPrompt.signIn, .deviceCode, .workspaceApproval, .signInNeedsLoginCommand] {
             for surface in [SetupMotion.Surface.card, .row, .settings] {

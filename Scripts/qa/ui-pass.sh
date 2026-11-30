@@ -290,9 +290,9 @@ popover_footer() {
             if [[ "$layout_mode" == scroll ]]; then lists=scroll; fi
             launch_fixture --scenario "$scenario" --appearance "$look" --popover --account-layout "$layout" --long-lists "$lists"
             shot "footer-$layout-$layout_mode" popover
-            if [[ "$layout-$layout_mode" == ledger-columns ]]; then
+            if [[ "$layout_mode" == columns ]]; then
                 "$qa" ax press popover.footer.refresh --window popover
-                shot footer-ledger-columns-refreshing popover
+                shot "footer-$layout-columns-refreshing" popover
             fi
         done
         launch_fixture --scenario multi-20 --appearance "$look" --popover --account-layout "$layout" --long-lists scroll --short-popover

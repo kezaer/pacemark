@@ -194,7 +194,7 @@ qa=Scripts/qa/pacemark-qa
 "$qa" display down
 ```
 
-Run `Scripts/qa/ui-pass.sh <output-directory> --popover-footer` to capture and measure the card viewport, pinned footer, matching Refresh and Options hit areas, and Codex banked-reset column in light and dark. The pass covers Ledger, Standard and Compact at their natural heights and in a 180 pt fixture window, with a live reading and with a Codex setup card. Ledger is also captured mid-refresh. Use `pacemark-qa launch --popover --short-popover` with a demo scenario to reproduce the short window.
+Run `Scripts/qa/ui-pass.sh <output-directory> --popover-footer` to capture and measure the card viewport, pinned footer, matching Refresh and Options hit areas, and Codex banked-reset column in light and dark. The pass covers Ledger, Standard and Compact at their natural heights and in a 180 pt fixture window, with a live reading and with a Codex setup card. Each layout is also captured mid-refresh. Use `pacemark-qa launch --popover --short-popover` with a demo scenario to reproduce the short window.
 
 Run `Scripts/qa/ui-pass.sh <output-directory> --banked-connected` to measure rendered account names, banked-reset gaps, and remembered status alignment in both appearances. The 359 pt Codex card includes two text-only Connected badges and two rows where the badge yields to the name.
 
