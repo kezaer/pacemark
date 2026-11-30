@@ -39,6 +39,71 @@ history and captures it before and after, then relaunches the fixture with
 `--history-erase-fails` (an in-memory history whose writes fail) and captures the failed state
 ("Couldn’t erase usage history. Pacemark will keep trying." with Try again).
 
+### Menu bar overflow
+
+Run the overflow pass after assembling the debug bundle.
+
+```bash
+Scripts/qa/ui-pass.sh .build/qa/menu-bar-overflow --menu-bar-overflow
+```
+
+The virtual display has no system menu bar, so an inactive fixture panel runs the production
+label and overflow controller with 13 labeled demo meters. Accessibility actions inject a hidden
+full strip with room for the compact meter, then a hidden compact meter, then room for the full
+strip. The pass captures each appearance, checks that the restored artwork matches the original
+width and accessibility reading, and measures that **Show fewer meters** scrolls to the table.
+The Settings copy and the shortcut clear when the full strip returns.
+
+For a packaged app, SwiftUI does not expose its `NSStatusItem`. Pacemark finds borderless
+status-level windows through AppKit and tests each one against the trailing menu-bar region
+on its own display. A visible copy keeps the shared strip reachable, and the placed copy with
+the most room governs expansion. Missing frames are unknown, and display and Space changes
+allow time for windows to settle. The controller leaves eight points of spare room after a confirmed refusal and preserves its retry deadline across
+app activations.
+
+On macOS 27.2.1, a standalone native probe first placed a 56-point window at x = 1017 on the
+right side of the notch. A refused expansion reported a 516-point window at the same x,
+fully inside the 1800-point display, while the system menu bar host stopped exposing the
+button. AppKit continued to report an ordered window and the same occlusion state. Pacemark
+starts with the compact artwork on macOS 27 to measure a placed anchor and detects larger
+frames that grow from a frozen leading edge. Activation, Space, wake, display and window
+notifications only measure placement. Without Accessibility access, a silent placement
+loss can trigger a speculative compact check on an idle poll after 45 minutes. Successive
+healthy checks extend the interval to 90 minutes and then two hours. Speculation waits for
+native popovers and menus to close and for two minutes of quiet after status item interaction.
+Reopening Pacemark requests a check immediately when the item’s UI is closed. Verified
+placement loss still switches to the compact meter promptly. An inconclusive check releases
+the compact artwork after about three seconds. The Settings warning and special reopen
+route require evidence of refusal.
+
+When Accessibility access is already enabled, the monitor uses MenuBarAgent’s hosted button
+bounds, including when the AppKit proxy is parked. Incomplete host reads, including children-read
+timeouts on elements with leaf roles, are unknown. Pacemark
+makes no permission request. The untrusted probe could read its own application menu but could
+not read its own status extras or the agent. Core Graphics reported no local status-window
+entries on this OS.
+[Apple documents that `NSStatusItem.isVisible` stays true when the item runs out of
+space](https://developer.apple.com/documentation/appkit/nsstatusitem/isvisible).
+
+On the signed debug build, this command exercises the native bar with in-memory demo
+selections. It starts with 26 labeled meters and reduces the selection to four after
+15 seconds, so the chosen strip can be restored without switching foreground applications.
+Eight seconds later it invokes the same placement recheck as reopen while keeping all four
+meters selected and leaving Settings closed.
+
+```bash
+Scripts/pacemark.sh quit
+open -g /Applications/Pacemark.app --args --demo multi-20 --qa-menu-bar-overflow
+```
+
+With T3 Code frontmost on the built-in display, MenuBarAgent reported a 51 × 30 pt compact
+status extra and then the restored 153 × 41 pt strip. The six zero-size elements returned by
+System Events’ first menu bar are the inactive application menus. Pacemark’s status extra
+is in the separate `AXExtrasMenuBar` attribute. On macOS 15, native placement and restoration
+still need physical verification. Regression tests inject an unchanged stale AppKit frame and
+verify that the compact recheck discovers the newly limited room. If the system hides even the compact
+meter, reopen Pacemark from Spotlight or Finder to reach Menu Bar settings temporarily.
+
 ### Usage history and `--replay-pace`
 
 The shared usage history records only from `UsageStore.merge` on a fresh live reading, for live

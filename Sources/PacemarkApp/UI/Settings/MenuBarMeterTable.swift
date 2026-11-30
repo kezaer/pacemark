@@ -10,7 +10,9 @@ struct MenuBarMeterTable: View {
     let date: Date
     @Binding var hoveredAccount: AccountKey?
     let onOpenAccounts: () -> Void
+    var modeFocused: AccessibilityFocusState<Bool>.Binding
 
+    @Environment(\.menuBarOverflow) private var overflow
     @Environment(\.colorScheme) private var scheme
     @GestureState private var drag: Drag?
     private let rowHeight = PDS.Metrics.control + 2 * PDS.Space.s
@@ -30,8 +32,9 @@ struct MenuBarMeterTable: View {
         let rows = store.menuBarMeterRows
         let shown = rows.filter(\.isShown)
         let hidden = rows.filter { !$0.isShown }
+        let isCompact = overflow?.reportedPresentation.usesCompactStrip == true
         SettingsLedgerTile(title: "Meters") {
-            SettingsCapsLabel("In menu bar \(shown.count)")
+            SettingsCapsLabel(isCompact ? "Selected \(shown.count)" : "In menu bar \(shown.count)")
         } content: {
             PDSPickerRow("Show", help: store.menuBarMeterSelection.mode == .chosen
                 ? "Chosen meters shows the accounts below in order." : "Follows whichever account will run out first.") {
@@ -41,6 +44,7 @@ struct MenuBarMeterTable: View {
                 }
                 .pdsSegmented()
                 .accessibilityIdentifier("menuBar.mode")
+                .accessibilityFocused(modeFocused)
                 .fixedSize()
             }
             VStack(alignment: .leading, spacing: .zero) {

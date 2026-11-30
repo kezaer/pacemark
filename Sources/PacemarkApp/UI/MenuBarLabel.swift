@@ -7,20 +7,61 @@ struct MenuBarStatusLabel: View {
     var appearanceOverride: Bool?
     private var controls = MenuBarMeterControls()
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.menuBarOverflow) private var overflow
 
     var body: some View {
         let _ = BenchCounters.hit("MenuBarStatusLabel")
-        let tuning = controls.tuning
-        let meters = store.menuBarMeters
         let renderer = MenuBarGaugeRenderer(
             palette: MenuBarPalette(
                 isDarkMenuBar: appearanceOverride ?? MenuBarAppearanceMonitor.shared.isDarkMenuBar,
                 increasedContrast: contrast == .increased
-            ),
-            tuning: tuning)
+            ), tuning: controls.tuning)
+        let presentation = overflow?.presentation ?? .full
+        let artwork = MenuBarStatusArtwork(store: store, renderer: renderer, presentation: presentation)
+        Image(nsImage: artwork.image)
+            .accessibilityLabel(artwork.accessibilityLabel)
+            .onChange(of: Widths(full: artwork.fullWidth, displayed: artwork.image.size.width,
+                                 isCompact: presentation.usesCompactStrip), initial: true) { _, widths in
+                overflow?.updateWidths(full: widths.full, displayed: widths.displayed, isCompact: widths.isCompact)
+            }
+    }
+
+    private struct Widths: Equatable {
+        let full: CGFloat
+        let displayed: CGFloat
+        let isCompact: Bool
+    }
+}
+
+@MainActor
+struct MenuBarStatusArtwork {
+    let meters: [MenuBarMeter]
+    let image: NSImage
+    let fullWidth: CGFloat
+
+    init(store: UsageStore, renderer: MenuBarGaugeRenderer, presentation: MenuBarOverflowPolicy.Presentation,
+         date: Date? = nil, highlighting key: AccountKey? = nil) {
+        let configured = store.menuBarMeters(at: date)
+        let layout = renderer.uniformRingLayout(meters: configured)
+        let full = renderer.image(meters: configured, highlighting: key, layout: layout)
+        fullWidth = full.size.width
+        if presentation.usesCompactStrip {
+            let compactMeters = store.compactMenuBarMeters(at: date)
+            let compact = renderer.compact.image(meters: compactMeters, highlighting: key,
+                                                 layout: renderer.compactLayout(matching: layout))
+            if presentation.drawsCompactArtwork(fullWidth: fullWidth, compactWidth: compact.size.width) {
+                meters = compactMeters
+                image = compact
+                return
+            }
+        }
+        meters = configured
+        image = full
+    }
+
+    var accessibilityLabel: String {
         let description = meters.compactMap(\.accessibilityReading).joined(separator: ". ")
-        Image(nsImage: renderer.image(meters: meters))
-            .accessibilityLabel(description.isEmpty ? "Pacemark" : description)
+        return description.isEmpty ? "Pacemark" : description
     }
 }
 
@@ -94,7 +135,7 @@ final class MenuBarAppearanceMonitor {
     }
 
     private func bind() -> Bool {
-        guard let window = Self.statusBarWindow() else {
+        guard let window = Self.statusBarWindows().first else {
             readCurrentAppearance()
             return false
         }
@@ -122,8 +163,12 @@ final class MenuBarAppearanceMonitor {
         isDarkMenuBar = Self.isDark(window.appearance ?? window.effectiveAppearance)
     }
 
-    private static func statusBarWindow() -> NSWindow? {
-        NSApplication.shared.windows.first { String(describing: type(of: $0)) == "NSStatusBarWindow" }
+    static func statusBarWindows() -> [NSWindow] {
+        NSApplication.shared.windows.filter(isStatusBarWindow)
+    }
+
+    static func isStatusBarWindow(_ window: NSWindow) -> Bool {
+        String(describing: type(of: window)) == "NSStatusBarWindow"
     }
 
     private static func isDark(_ appearance: NSAppearance) -> Bool {

@@ -651,6 +651,7 @@ enum Entry {
 /// Xcode app target's Info.plist when finalizing the bundle (U1/KTD8).
 struct PacemarkApp: App {
     @State private var store: UsageStore
+    @State private var menuBarOverflow: MenuBarOverflowMonitor
     // A signed demo or XCTest host must not download/install into its own app bundle.
     @StateObject private var softwareUpdates = SoftwareUpdateController(
         enabled: !DemoFixture.isEnabled && !AppComposition.isTestHost()
@@ -685,12 +686,24 @@ struct PacemarkApp: App {
         self.preferences = preferences
         self.demoController = demoController
         _store = State(initialValue: store)
+        let hasNativeMenuBar = !AppComposition.isTestHost() && Bundle.main.bundleURL.pathExtension == "app"
+        let usesRemoteMenuBar: Bool
+        if #available(macOS 27, *) { usesRemoteMenuBar = hasNativeMenuBar } else { usesRemoteMenuBar = false }
+        let overflowMonitor = MenuBarOverflowMonitor(usesRemoteMenuBar: usesRemoteMenuBar)
+        _menuBarOverflow = State(initialValue: overflowMonitor)
         AppDelegate.startUsageStore = {
             if demoController?.loading == true { demoController?.start() }
             else {
                 Task { await store.start() }
             }
         }
+        #if DEBUG
+        if DemoFixture.isEnabled, CommandLine.arguments.contains("--qa-menu-bar-overflow") {
+            AppDelegate.startUsageStore = {
+                Task { await Self.exerciseNativeMenuBarOverflow(store, monitor: overflowMonitor) }
+            }
+        }
+        #endif
         #if PACEMARK_BENCH
         if let reportURL = LoadingNativeBench.reportURL {
             AppDelegate.startUsageStore = {
@@ -704,6 +717,31 @@ struct PacemarkApp: App {
             AppDelegate.stopDemo = nil
         }
     }
+
+    #if DEBUG
+    /// The real-bar counterpart to the virtual-display pass. It changes only demo preferences,
+    /// so the full strip can come back while the frontmost application and display stay fixed.
+    private static func exerciseNativeMenuBarOverflow(_ store: UsageStore, monitor: MenuBarOverflowMonitor) async {
+        let rows = store.menuBarMeterRows.filter { !$0.account.isRemembered }
+        func choose(_ count: Int) {
+            for (index, row) in rows.enumerated() {
+                if index < count { store.setMeterLabel("Meter \(index + 1)", for: row) }
+                store.setMenuBarShown(index < count, for: row)
+            }
+            print("Native overflow demo: \(count) selected meters")
+            fflush(nil)
+        }
+        store.setMenuBarMode(.chosen)
+        store.showMenuBarLabels = true
+        choose(26)
+        try? await Task.sleep(for: .seconds(15))
+        choose(4)
+        try? await Task.sleep(for: .seconds(8))
+        print("Native overflow demo: rechecking four unchanged meters (AX trusted: \(AXIsProcessTrusted()))")
+        fflush(nil)
+        monitor.recoverOnReopen()
+    }
+    #endif
 
     // ML1: `--bench-ui scene` measures `BenchSceneStandIn` (UIBenchHarness.swift), not this body.
     // Mirror a change to what this body reads or builds into the stand-in before measuring it.
@@ -725,6 +763,8 @@ struct PacemarkApp: App {
                 // build switches to the system surface (PC2).
                 .popoverSurfaceHost()
                 .modifier(CapturedDemoLinks(isReplaying: store.isReplayingDemoCapture))
+                .onAppear { menuBarOverflow.setPopoverOpen(true) }
+                .onDisappear { menuBarOverflow.setPopoverOpen(false) }
 
                 .task {
                     await store.start()
@@ -736,6 +776,7 @@ struct PacemarkApp: App {
                 }
         } label: {
             MenuBarStatusLabel(store: store)
+                .environment(\.menuBarOverflow, menuBarOverflow)
                 .defaultAppStorage(AppComposition.menuBarControlDefaults)
 
                 .task { await store.start() }
@@ -747,8 +788,15 @@ struct PacemarkApp: App {
                 // a dark wallpaper still gets a dark menu bar, which is exactly the case the old
                 // dark pin got right by accident and a system-appearance check would get wrong.
                 .task {
-                    AppDelegate.reopenSettings = { openSettings() }
+                    AppDelegate.reopenSettings = {
+                        let overflow = menuBarOverflow.reportedPresentation.usesCompactStrip
+                        menuBarOverflow.recoverOnReopen()
+                        openSettings(pane: overflow ? .menuBar : nil, rememberPane: !overflow)
+                    }
                     MenuBarAppearanceMonitor.shared.start()
+                    if !AppComposition.isTestHost(), Bundle.main.bundleURL.pathExtension == "app" {
+                        menuBarOverflow.start()
+                    }
                 }
                 // Track OS light/dark flips so `.system` content re-resolves live (chrome
                 // follows the OS on its own via `NSApp.appearance == nil`). Attached to the
@@ -774,6 +822,7 @@ struct PacemarkApp: App {
                 // U6: the one client per launch; inert under `--demo` and unbundled runs (KTD9).
                 notificationClient: AppComposition.notificationClient
             )
+            .environment(\.menuBarOverflow, menuBarOverflow)
             .defaultAppStorage(AppComposition.menuBarControlDefaults)
             .environment(\.loadingDate, paceDate)
             .modifier(CapturedDemoLinks(isReplaying: store.isReplayingDemoCapture))
@@ -803,8 +852,8 @@ struct PacemarkApp: App {
     /// like a no-op because the already-open window stays buried. Activating brings it
     /// forward and makes it key on both first open and re-open. (`Done`/⌘W close it via
     /// the view's `dismiss`; this method reopens cleanly afterward.)
-    private func openSettings(pane: SettingsPane? = nil) {
-        if let pane { preferences.settingsPane = pane }
+    private func openSettings(pane: SettingsPane? = nil, rememberPane: Bool = true) {
+        if let pane, rememberPane { preferences.settingsPane = pane }
         // SW1: a window that is already showing is only brought forward. One that is arriving
         // is shown at zero opacity, placed, then revealed, so the placement never shows.
         // `openWindow` orders the window front synchronously (measured, macOS 26), but nothing
@@ -814,6 +863,7 @@ struct PacemarkApp: App {
         // only a click fades.
         let existing = Self.settingsWindow
         let isArriving = existing?.isVisible != true
+        if isArriving { AppDelegate.transientSettingsPane = rememberPane ? nil : pane }
         let fades = isArriving && !PacemarkMotion.isKeyboardInitiated
         if isArriving, let existing {
             existing.animationBehavior = .none
@@ -824,7 +874,8 @@ struct PacemarkApp: App {
         Self.settingsWindow?.hidesOnDeactivate = false
         NSApp.activate(ignoringOtherApps: true)
         if let pane, !isArriving {
-            NotificationCenter.default.post(name: .openSettingsPane, object: pane)
+            NotificationCenter.default.post(name: .openSettingsPane,
+                                            object: SettingsPaneRequest(pane: pane, remember: rememberPane))
         }
         if isArriving { Self.settingsWindow?.alphaValue = 0 }
         // `.defaultPosition(.center)` (and SwiftUI's persisted frame) can land the window on
@@ -945,6 +996,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     static var reopenSettings: (@MainActor () -> Void)?
+    static var transientSettingsPane: SettingsPane?
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         guard let reopen = Self.reopenSettings else { return true }
@@ -1798,6 +1850,48 @@ private enum QALaunch {
         }
     }
 
+    private struct OverflowStatus: View {
+        private enum Room { case full, compact, none }
+        static let size = NSSize(width: 640, height: 94)
+
+        let store: UsageStore
+        let monitor: MenuBarOverflowMonitor
+        let dark: Bool
+        @State private var room: Room = .full
+
+        var body: some View {
+            VStack(alignment: .trailing, spacing: PDS.Space.s) {
+                MenuBarStatusLabel(store: store, appearanceOverride: dark).fixedSize()
+                HStack(spacing: PDS.Space.s) {
+                    Button("Fit only the compact meter") { room = .compact }
+                    Button("Hide all meters") { room = .none }
+                    Button("Restore room") { room = .full }
+                }
+            }
+            .padding(PDS.Space.m)
+            // Keep the inactive fixture panel the same size across all three states.
+            .frame(width: Self.size.width, height: Self.size.height, alignment: .trailing)
+            .background(dark ? Color(white: 0.13) : Color(white: 0.91))
+            .environment(\.menuBarOverflow, monitor)
+            .defaultAppStorage(AppComposition.launchDefaults)
+            .task(id: room) {
+                // The virtual display has no system menu bar. Feed the production controller
+                // the same placements the native probe would see, including failed compact.
+                for _ in 0..<18 {
+                    guard !Task.isCancelled else { return }
+                    let sample: MenuBarOverflowPolicy.Sample = switch room {
+                    case .full: .init(.visible, availableWidth: 900)
+                    case .compact:
+                        monitor.presentation.usesCompactStrip ? .init(.visible, availableWidth: 140) : .init(.hidden)
+                    case .none: .init(.hidden)
+                    }
+                    monitor.updatePlacement(sample, at: ProcessInfo.processInfo.systemUptime)
+                    try? await Task.sleep(for: .milliseconds(250))
+                }
+            }
+        }
+    }
+
     @MainActor static func run() {
         guard Bundle.main.bundleIdentifier == "org.pacemark.qa.fixture" else { exit(64) }
         if AppComposition.isTestHost(), DemoFixture.isEnabled {
@@ -1822,8 +1916,23 @@ private enum QALaunch {
         let controller = LoadingDemoController(loading: DemoFixture.scenarioRequest() == .multiAccount(.loading),
                                                clock: LoadingDemoClock(pinned: fixtureDate))
         let preferences = AppComposition.launchPreferences
+        let overflow = CommandLine.arguments.contains("--qa-menu-bar-overflow") ? MenuBarOverflowMonitor() : nil
         let store: UsageStore
-        if argument("--pane") == SettingsPane.warmUp.rawValue && DemoFixture.scenarioRequest() == .multiAccount(.menubar) {
+        if overflow != nil {
+            let all = DemoFixture.settledEnvelopePairs()
+            let pairs = [ProviderID.claude, .codex, .grok, .cursor].flatMap { provider in
+                all.filter { $0.account.providerID == provider }.prefix(provider == .cursor ? 1 : 4)
+            }
+            for surface in [UsageSurface.claudeSubscription, .codexSubscription, .grokSubscription, .cursorSubscription] {
+                preferences.setSurfaceEnabled(true, for: surface)
+            }
+            preferences.menuBarMeterSelection = .init(items: pairs.enumerated().map { index, pair in
+                .init(account: pair.account.key, label: "Meter \(index + 1)")
+            })
+            store = UsageStore(providers: pairs.map(\.provider), preferences: preferences, accounts: pairs.map(\.account),
+                               now: { fixtureDate })
+            store.showMenuBarLabels = true
+        } else if argument("--pane") == SettingsPane.warmUp.rawValue && DemoFixture.scenarioRequest() == .multiAccount(.menubar) {
             store = MenuBarRenderHarness.fixtureStore(preferences: preferences, warmUpSample: true)
         } else {
             store = AppComposition.store(preferences: preferences, demoController: controller)
@@ -1890,6 +1999,7 @@ private enum QALaunch {
                 preferences: preferences, credentialStore: AppComposition.settingsCredentialStore,
                 launchControl: AppComposition.settingsLaunchControl, duplicateDetector: AppComposition.settingsDuplicateDetector,
                 notificationClient: ScriptedNotificationClient(status: .authorized))
+                .environment(\.menuBarOverflow, overflow)
                 .defaultAppStorage(AppComposition.launchDefaults)
                 .environment(\.loadingDate, fixtureDate)
                 .environment(\.openURL, OpenURLAction { _ in .discarded })
@@ -1927,6 +2037,21 @@ private enum QALaunch {
         panel.setFrameTopLeftPoint(NSPoint(x: screen.frame.minX + 24, y: screen.frame.maxY - 24))
         panel.orderFrontRegardless()
         if CommandLine.arguments.contains("--qa-key") { panel.makeKey() }
+        let overflowPanel = overflow.map { monitor in
+            let host = NSHostingController(rootView: OverflowStatus(store: store, monitor: monitor, dark: dark))
+            let status = CapturePanel(contentViewController: host)
+            status.styleMask = [.borderless, .nonactivatingPanel]
+            status.title = "QA Status"
+            status.appearance = appearance
+            status.hidesOnDeactivate = false
+            status.ignoresMouseEvents = true
+            // Keep the fixture out of the Settings capture and its glass sampling.
+            status.setContentSize(OverflowStatus.size)
+            status.setFrameTopLeftPoint(NSPoint(x: screen.frame.maxX - OverflowStatus.size.width - 24,
+                                                y: screen.frame.minY + 120))
+            status.orderFrontRegardless()
+            return status
+        }
         Task {
             await store.start()
             try? await Task.sleep(for: .milliseconds(500))
@@ -1941,6 +2066,6 @@ private enum QALaunch {
             print("QA ready \(id)")
             fflush(nil)
         }
-        withExtendedLifetime((backdrop, panel, controller)) { app.run() }
+        withExtendedLifetime((backdrop, panel, overflowPanel, controller)) { app.run() }
     }
 }

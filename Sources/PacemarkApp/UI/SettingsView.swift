@@ -37,6 +37,7 @@ struct SettingsView: View {
     /// in `init` either: the `Window` content is built in `App.body`, which rarely re-runs, so
     /// an init-time seed could reopen on a stale pane (see the App.body solution doc).
     @State private var sidebarSelection: SettingsPane?
+    @State private var transientPane: SettingsPane?
     /// KB1: whether the latest pane switch came from the keyboard.
     @State private var paneSwitchIsInstant = false
     @State private var hasVisitedAccounts = false
@@ -156,10 +157,15 @@ struct SettingsView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .openSettingsPane)) { note in
-            if let pane = note.object as? SettingsPane { sidebarSelection = pane }
+            guard let request = note.object as? SettingsPaneRequest else { return }
+            transientPane = request.remember ? nil : request.pane
+            sidebarSelection = request.pane
         }
         .onChange(of: selectedPane) { _, newValue in
-            preferences.settingsPane = newValue
+            if newValue != transientPane {
+                transientPane = nil
+                preferences.settingsPane = newValue
+            }
             if newValue == .accounts { hasVisitedAccounts = true }
         }
         .confirmationDialog(
@@ -384,7 +390,10 @@ struct SettingsView: View {
         // R4: reopen on the last-visited destination; an unknown stored value already
         // decodes to General in `Preferences`. R2B1: on the *first* open — nothing stored —
         // a Mac with no account signed in opens on Accounts instead, where all of its work is.
-        let storedPane = preferences.initialSettingsPane(hasSignedInAccount: hasSignedInAccount)
+        let override = AppDelegate.transientSettingsPane
+        AppDelegate.transientSettingsPane = nil
+        transientPane = override
+        let storedPane = override ?? preferences.initialSettingsPane(hasSignedInAccount: hasSignedInAccount)
         // LP1: the opening pane arrives with the window, not as a pane switch.
         paneSwitchIsInstant = true
         sidebarSelection = storedPane
@@ -515,6 +524,11 @@ private struct ClaudeDuplicateLoginScan: View {
 
 // (RenewalDateField removed — plan-renewal dates were cut from all UI in the
 // Jul 2026 density audit; `Preferences.renewalDate` remains for stored data.)
+
+struct SettingsPaneRequest {
+    let pane: SettingsPane
+    let remember: Bool
+}
 
 extension Notification.Name {
     static let openSettingsPane = Self("Pacemark.openSettingsPane")
