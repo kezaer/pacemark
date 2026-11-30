@@ -69,8 +69,7 @@ struct PaceCoachDeliveryTests {
         let titles = harness.paceBanners.map(\.title)
         #expect(titles == ["Codex Weekly: using very fast", "Codex Weekly: limit reached"])
         // ICU puts a narrow no-break space before "AM".
-        #expect(harness.paceBanners.last?.body.replacingOccurrences(of: "\u{202F}", with: " ")
-            == "It resets Sunday at 12:00 AM, in 5d 7h.")
+        #expect(harness.paceBanners.last?.body.spaced == "It resets Sunday at 12:00 AM, in 5d 7h.")
         #expect(harness.record()?.outOfQuotaDelivered == true)
     }
 
@@ -184,7 +183,7 @@ struct PaceCoachDeliveryTests {
         let banner = try #require(harness.paceBanners.first)
         #expect(harness.paceBanners.count == 1)
         #expect(banner.title == "2 limits are using very fast")
-        #expect(banner.body == "Codex Weekly (Main) runs out in about 2d; and Codex Weekly (Work) runs out in about 2d.")
+        #expect(banner.body == "Codex Weekly (Main) runs out in about 2d and Codex Weekly (Work) runs out in about 2d.")
         #expect(banner.categoryIdentifier == PaceBannerCategory.grouped)
         #expect(banner.payload?.limits.count == 2)
     }
@@ -204,7 +203,7 @@ struct PaceCoachDeliveryTests {
         await harness.read(at: 1) { $0.reading(weeklyUsed: 100, limited: true, fiveHourUsed: 100) }
         let banner = try #require(harness.paceBanners.first)
         #expect(harness.paceBanners.count == 1)
-        #expect(banner.title == "2 limits are at their limit")
+        #expect(banner.title == "2 limits ran out")
         #expect(banner.body.replacingOccurrences(of: "\u{202F}", with: " ")
             == "Codex: 5-hour is at its limit until today at 5:00 AM and Weekly is at its limit until Jan 10 at 12:00 AM.")
     }

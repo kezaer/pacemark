@@ -119,17 +119,34 @@ public enum PaceCoachRules {
         return .unknown
     }
 
-    /// A4 / H2: applies the cycle a hidden row's own history reached while the coach did not
-    /// evaluate it (merged away), without a reading: a deadline that moved on by about a window
-    /// is a refill (a later correction does not hide it), the mute lifts on refill, and the tier
-    /// state is dropped so the next reading baselines silently. M3: whether the window ran out
-    /// in the current cycle is kept, from the record or the history summary.
+    /// Fix round 3 (H2, M3): one recorded observation of a row that is not evaluated (merged
+    /// away). The recorder's own transition decides: its refill begins a cycle and lifts the
+    /// mute exactly once; a correction stays in the cycle; a deadline that moved on by a window
+    /// or more without a refill is an unknown cycle (mute kept). Exhaustion seen while hidden is
+    /// kept for the cycle. No tier machine runs and nothing becomes owed.
+    public static func observeHidden(_ record: inout PaceCoachLimitRecord, reading: PaceCoachReading) {
+        if let start = cycleChange(record, deadline: reading.deadline, duration: reading.duration,
+                                   precision: reading.resetPrecision, recorder: reading.newCycle, deadlineRefills: false) {
+            beginCycle(&record, start: start)
+            record.cycleDeadline = reading.deadline
+        } else if let deadline = reading.deadline {
+            record.cycleDeadline = deadline
+        }
+        if reading.isLimited || reading.remainingTenths == 0 { record.exhaustedThisCycle = true }
+        record.duration = reading.duration
+        record.tier = nil
+        record.owed = []
+    }
+
+    /// A4: a row that comes back from a merge starts from a silent baseline. Its cycle facts are
+    /// already current (`observeHidden`); a deadline that moved on by a window or more without a
+    /// recorded refill is an unknown cycle, never a refill (H2).
     public static func reconcile(
         _ record: inout PaceCoachLimitRecord, deadline: Date?, duration: TimeInterval, precision: ResetPrecision,
         sawExhaustion: Bool
     ) {
         if let start = cycleChange(record, deadline: deadline, duration: duration, precision: precision,
-                                   recorder: nil, deadlineRefills: true) {
+                                   recorder: nil, deadlineRefills: false) {
             beginCycle(&record, start: start)
         }
         if let deadline { record.cycleDeadline = deadline }

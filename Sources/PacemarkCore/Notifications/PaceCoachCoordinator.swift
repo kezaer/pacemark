@@ -135,6 +135,8 @@ public final class PaceCoachCoordinator {
     private var reservedVeryFast: [HistorySeriesKey: [Date]] = [:]
     private var inFlight: Set<String> = []
     private var pendingPosts: [UUID: Task<Void, Never>] = [:]
+    /// M6: request identifiers with a withdrawal in flight.
+    private var withdrawing: Set<String> = []
     /// H3: the last evaluation of each limit, so a settled submission can re-propose what it
     /// held back without waiting for another poll.
     private var lastContext: [HistorySeriesKey: (ref: PaceLimitRef, kind: WindowKind, reading: PaceCoachReading,
@@ -155,6 +157,8 @@ public final class PaceCoachCoordinator {
     }
 
     public var pendingMembers: [PaceCoachMember] { pending.values.sorted { $0.id < $1.id } }
+    /// L2: the limits whose last evaluation is kept for a recheck (tests).
+    var contextKeys: Set<HistorySeriesKey> { Set(lastContext.keys) }
     public var hasScheduledFlush: Bool { flushScheduled }
 
     // MARK: Evaluation
@@ -180,6 +184,8 @@ public final class PaceCoachCoordinator {
             propose(record: record, ref: ref, kind: input.kind, reading: reading, context: context, now: now)
         }
         ledger.prune(now: now)
+        // L2 (fix round 3): contexts live only as long as their records.
+        lastContext = lastContext.filter { ledger.records[$0.key] != nil }
         guard !pending.isEmpty, !flushScheduled else { return }
         if context.trackedAccounts > 1 {
             flushScheduled = true
@@ -305,7 +311,7 @@ public final class PaceCoachCoordinator {
             // cooldown never restarts when a slow poster finally answers.
             ledger.commitAcceptance(
                 PaceCoachAcceptedBanner(identifier: content.identifier, category: category,
-                                        memberIDs: members.map(\.id).sorted(), acceptedAt: now(), members: members),
+                                        memberIDs: members.map(\.id).sorted(), acceptedAt: now()),
                 calendar: calendar,
                 deliveries: members.map { member in
                     (member.ref.seriesKey, member.lifetime, { record in
@@ -349,39 +355,25 @@ public final class PaceCoachCoordinator {
         }
     }
 
-    // MARK: Withdraw and rebuild (M6)
+    // MARK: Withdrawal (M6)
 
-    /// Removes members from the banners that carry them. A banner left empty is withdrawn; one
-    /// with members left is rebuilt under the same request identifier, silently and without
-    /// spending a cap, from the members' persisted copy (fix round 2: also after a relaunch).
-    /// The stored membership changes only once the poster took the replacement.
+    /// Fix round 3 (dev-lead decision): a delivered banner is withdrawn WHOLE as soon as any of
+    /// its members is muted; nothing is reposted. One withdrawal per request identifier at a
+    /// time; the banner is forgotten only when the poster confirms, so a failed withdrawal is
+    /// tried again by the next mute.
     public func withdraw(memberIDs: Set<String>) {
         guard !memberIDs.isEmpty else { return }
-        let date = now()
         for banner in ledger.acceptedBanners where !Set(banner.memberIDs).isDisjoint(with: memberIDs) {
-            let remaining = banner.memberIDs.filter { !memberIDs.contains($0) }
-            let poster = poster
             let identifier = banner.identifier
-            if remaining.isEmpty {
-                track { [weak self] in
-                    await poster.withdraw(identifiers: [identifier])
-                    await MainActor.run { self?.ledger.replaceAcceptedBanner(identifier, memberIDs: []) }
-                }
-                continue
-            }
-            let kept = banner.members.filter { remaining.contains($0.id) }
-            guard kept.count == remaining.count,
-                  let rebuilt = PaceCoachContent.banner(kept, now: date, timeZone: calendar.timeZone,
-                                                        locale: calendar.locale ?? .current, identifier: identifier)
-            else { continue }
-            let quiet = NotificationContent(
-                identifier: rebuilt.identifier, threadIdentifier: rebuilt.threadIdentifier, title: rebuilt.title,
-                body: rebuilt.body, level: .passive, categoryIdentifier: rebuilt.categoryIdentifier, payload: rebuilt.payload
-            )
+            guard !withdrawing.contains(identifier) else { continue }
+            withdrawing.insert(identifier)
+            let poster = poster
             track { [weak self] in
-                let accepted = await poster.post(quiet)
-                guard accepted else { return }
-                await MainActor.run { self?.ledger.replaceAcceptedBanner(identifier, memberIDs: remaining) }
+                let removed = await poster.withdraw(identifiers: [identifier])
+                await MainActor.run {
+                    self?.withdrawing.remove(identifier)
+                    if removed { self?.ledger.forgetAcceptedBanner(identifier) }
+                }
             }
         }
     }
@@ -408,8 +400,8 @@ public final class PaceCoachCoordinator {
     }
 
     /// §3.9 Mute until reset, from a banner action or the grouped banner's chooser. Each limit
-    /// is revalidated (R8, A5). Muted limits leave the banners that listed them (M6). Returns
-    /// the limits that were muted.
+    /// is revalidated (R8, A5) and stays quiet in future banners; a delivered banner listing it
+    /// is withdrawn whole (M6). Returns the limits that were muted.
     @discardableResult
     public func mute(_ limits: [PaceBannerPayload.Limit], now: Date) -> [PaceBannerPayload.Limit] {
         let owners = Set(liveState?().owners.values.map { $0 } ?? [])
@@ -428,7 +420,8 @@ public final class PaceCoachCoordinator {
                 })
             }
         }
-        // A grouped banner keeps the limits that were not muted.
+        // M6: the banner that listed a muted limit is withdrawn whole; the mute only affects
+        // future banners.
         withdraw(memberIDs: withdrawn)
         return muted
     }
@@ -439,14 +432,29 @@ public final class PaceCoachCoordinator {
         return limits.filter { actionableRecord($0, owners: owners).map { !$0.isMuted } ?? false }
     }
 
-    /// A4 / H2: applies the cycle a hidden row's own history reached while it was not evaluated.
+    /// H2/M3 (fix round 3): a merged-away row's recorded observations keep its records' cycle
+    /// facts current, from the recorder's own transitions, while it is not evaluated.
+    public func observeHidden(_ inputs: [Input]) {
+        for input in inputs {
+            let key = HistorySeriesKey(owner: input.ref.owner, windowID: input.observation.windowID)
+            guard let record = ledger.record(for: key) else { continue }
+            ledger.modify(key, lifetime: record.lifetime) { record in
+                PaceCoachRules.observeHidden(&record, reading: PaceCoachReading(observation: input.observation,
+                                                                                outcome: input.outcome))
+            }
+            pending.removeValue(forKey: key)
+        }
+    }
+
+    /// A4: a row that comes back from a merge baselines silently; its cycle facts came from
+    /// `observeHidden` (a missed transition with no recording is an unknown cycle).
     public func reconcile(owner: HistoryOwner, cycles: [String: HistoryCycle]) {
         for record in ledger.records.values where record.key.owner == owner {
             guard let cycle = cycles[record.key.windowID] else { continue }
             ledger.modify(record.key, lifetime: record.lifetime) { record in
                 PaceCoachRules.reconcile(
                     &record, deadline: cycle.deadline.map(Date.init(historySeconds:)), duration: TimeInterval(cycle.duration),
-                    precision: cycle.precision, sawExhaustion: cycle.sawExhaustion
+                    precision: cycle.precision, sawExhaustion: false
                 )
             }
             pending.removeValue(forKey: record.key)
@@ -456,11 +464,13 @@ public final class PaceCoachCoordinator {
     public func retain(owners: Set<HistoryOwner>) {
         ledger.retain(owners: owners)
         pending = pending.filter { owners.contains($0.key.owner) }
+        lastContext = lastContext.filter { owners.contains($0.key.owner) }
     }
 
     public func purge(owner: HistoryOwner) {
         ledger.purge(owner: owner)
         pending = pending.filter { $0.key.owner != owner }
         reservedVeryFast = reservedVeryFast.filter { $0.key.owner != owner }
+        lastContext = lastContext.filter { $0.key.owner != owner }
     }
 }

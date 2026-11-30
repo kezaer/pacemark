@@ -156,24 +156,19 @@ public struct PaceCoachCaps: Sendable, Equatable {
     }
 }
 
-/// An accepted banner (M6): its request identifier and the members it carries, so one member
-/// can be withdrawn without spending another cap.
+/// An accepted banner (M6): its request identifier and the members it carries, so a muted
+/// member's banner can be withdrawn by identifier (fix round 3: whole, never rebuilt).
 public struct PaceCoachAcceptedBanner: Sendable, Equatable {
     public let identifier: String
     public let category: PaceCoachCategory
     public let memberIDs: [String]
     public let acceptedAt: Date
-    /// Fix round 2 (M6): the members' copy, persisted so a banner can be rebuilt without one of
-    /// its members after a relaunch.
-    public var members: [PaceCoachMember]
 
-    public init(identifier: String, category: PaceCoachCategory, memberIDs: [String], acceptedAt: Date,
-                members: [PaceCoachMember] = []) {
+    public init(identifier: String, category: PaceCoachCategory, memberIDs: [String], acceptedAt: Date) {
         self.identifier = identifier
         self.category = category
         self.memberIDs = memberIDs
         self.acceptedAt = acceptedAt
-        self.members = members
     }
 }
 
@@ -283,19 +278,11 @@ public final class PaceCoachLedger {
         save()
     }
 
-    /// M6: a banner's membership after one or more members were withdrawn, written only once
-    /// the poster took the replacement (or the withdrawal). Empty forgets it.
-    public func replaceAcceptedBanner(_ identifier: String, memberIDs: [String]) {
-        guard let index = acceptedBanners.firstIndex(where: { $0.identifier == identifier }) else { return }
-        let banner = acceptedBanners[index]
-        if memberIDs.isEmpty {
-            acceptedBanners.remove(at: index)
-        } else {
-            acceptedBanners[index] = PaceCoachAcceptedBanner(
-                identifier: banner.identifier, category: banner.category, memberIDs: memberIDs, acceptedAt: banner.acceptedAt,
-                members: banner.members.filter { memberIDs.contains($0.id) }
-            )
-        }
+    /// M6: a banner the system confirmed withdrawn.
+    public func forgetAcceptedBanner(_ identifier: String) {
+        let kept = acceptedBanners.filter { $0.identifier != identifier }
+        guard kept.count != acceptedBanners.count else { return }
+        acceptedBanners = kept
         save()
     }
 
@@ -411,79 +398,18 @@ private struct StoredBanner: Codable {
     var category: String
     var memberIDs: [String]
     var acceptedAt: Date
-    var members: [Lossy<StoredMember>]?
 
     init(_ banner: PaceCoachAcceptedBanner) {
         identifier = banner.identifier
         category = banner.category.rawValue
         memberIDs = banner.memberIDs
         acceptedAt = banner.acceptedAt
-        members = banner.members.map { Lossy(value: StoredMember($0)) }
     }
 
     var value: PaceCoachAcceptedBanner? {
         PaceCoachCategory(rawValue: category).map {
-            PaceCoachAcceptedBanner(identifier: identifier, category: $0, memberIDs: memberIDs, acceptedAt: acceptedAt,
-                                    members: (members ?? []).compactMap(\.value?.value))
+            PaceCoachAcceptedBanner(identifier: identifier, category: $0, memberIDs: memberIDs, acceptedAt: acceptedAt)
         }
-    }
-}
-
-/// M6: enough of a member to rebuild its banner copy after a relaunch. Owner tokens, window ids,
-/// the display label the banner already showed, and numbers.
-private struct StoredMember: Codable {
-    var slotProvider: String
-    var slotAccount: String
-    var owner: String
-    var windowID: String
-    var moment: String
-    var lifetime: String
-    var cycleIndex: Int
-    var stintStartedAt: Date?
-    var evidenceAt: Date
-    var providerName: String
-    var accountLabel: String?
-    var observedAt: Date
-    var remainingTenths: Int
-    var deadline: Date?
-    var duration: TimeInterval
-    var precision: UInt8
-    var isLimited: Bool
-    var fast: Bool?
-
-    init(_ member: PaceCoachMember) {
-        slotProvider = member.ref.slot.providerID.raw
-        slotAccount = member.ref.slot.accountID.raw
-        owner = member.ref.owner.raw
-        windowID = member.ref.windowID
-        moment = member.moment.rawValue
-        lifetime = member.lifetime
-        cycleIndex = member.cycleIndex
-        stintStartedAt = member.stintStartedAt
-        evidenceAt = member.evidenceAt
-        providerName = member.providerName
-        accountLabel = member.accountLabel
-        observedAt = member.reading.observedAt
-        remainingTenths = member.reading.remainingTenths
-        deadline = member.reading.deadline
-        duration = member.reading.duration
-        precision = member.reading.resetPrecision.rawValue
-        isLimited = member.reading.isLimited
-        fast = member.direction.map { $0 == .fast }
-    }
-
-    var value: PaceCoachMember? {
-        guard let moment = PaceCoachMoment(rawValue: moment), let kind = WindowKind(persistentID: windowID) else { return nil }
-        let slot = AccountKey(providerID: ProviderID(slotProvider), accountID: AccountID(slotAccount))
-        return PaceCoachMember(
-            ref: PaceLimitRef(slot: slot, owner: HistoryOwner(raw: owner), windowID: windowID),
-            moment: moment, lifetime: lifetime, cycleIndex: cycleIndex, stintStartedAt: stintStartedAt, evidenceAt: evidenceAt,
-            kind: kind, providerName: providerName, accountLabel: accountLabel,
-            reading: PaceCoachReading(observedAt: observedAt, remainingTenths: remainingTenths, deadline: deadline,
-                                      duration: duration, resetPrecision: ResetPrecision(rawValue: precision) ?? .exact,
-                                      isLimited: isLimited),
-            direction: fast.map { $0 ? .fast : .slow }, revision: 0
-        )
     }
 }
 

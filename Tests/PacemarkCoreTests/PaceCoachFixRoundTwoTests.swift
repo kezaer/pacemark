@@ -46,7 +46,7 @@ struct PaceCoachFixRoundTwoTests {
         await harness.coordinator.waitForPendingPosts()
         let body = try #require(harness.paceBanners.first?.body)
         // 45% used at e = 0.19 runs out in about 1d 15h; the proposal's 40% would say ~2d.
-        #expect(body.hasPrefix("At this rate it runs out in about 1d 15h"))
+        #expect(body.spaced.hasPrefix("At this rate it runs out in about 1d 15h"))
     }
 
     // MARK: H2 cycle identity is the deadline, not the history series
@@ -62,19 +62,30 @@ struct PaceCoachFixRoundTwoTests {
         #expect(harness.paceBanners.count == 1, "the same deadline is the same cycle")
     }
 
-    @Test func aHiddenRefillFollowedByACorrectionStillLiftsTheMute() {
+    @Test func aHiddenRefillRecordedThenCorrectedLiftsTheMuteOnce() {
         let deadline = start.addingTimeInterval(week)
         var record = PaceCoachLimitRecord(key: HistorySeriesKey(owner: HistoryOwner(raw: "t:x"), windowID: "weekly"),
                                           duration: week, now: start)
         record.cycleDeadline = deadline
         record.outOfQuotaDelivered = true
         record.mute = PaceCoachMute(cycleIndex: 0, deadline: deadline, mutedAt: start)
-        // While hidden: a refill (deadline + 1 week), then a 3-hour correction of the new deadline.
-        PaceCoachRules.reconcile(&record, deadline: deadline.addingTimeInterval(week + 3 * 3_600), duration: week,
-                                 precision: .exact, sawExhaustion: false)
+        // Fix round 3 (H2): the recorder's refill, then its correction 24 hours later.
+        let refill = deadline.addingTimeInterval(week)
+        PaceCoachRules.observeHidden(&record, reading: PaceCoachReading(
+            observedAt: start.addingTimeInterval(week + 600), usedPercent: 2, deadline: refill, duration: week, newCycle: .refill))
+        PaceCoachRules.observeHidden(&record, reading: PaceCoachReading(
+            observedAt: start.addingTimeInterval(week + 1_200), usedPercent: 2, deadline: refill.addingTimeInterval(86_400),
+            duration: week, newCycle: .unknown))
         #expect(!record.isMuted)
-        #expect(record.cycleIndex == 1)
+        #expect(record.cycleIndex == 1, "the correction is not another cycle")
         #expect(!record.outOfQuotaDelivered, "W3 is armed again for the new cycle")
+        // A deadline that moved on by a week with no recorded refill never lifts a mute.
+        var unknown = PaceCoachLimitRecord(key: record.key, duration: week, now: start)
+        unknown.cycleDeadline = deadline
+        unknown.mute = PaceCoachMute(cycleIndex: 0, deadline: deadline, mutedAt: start)
+        PaceCoachRules.reconcile(&unknown, deadline: deadline.addingTimeInterval(week), duration: week, precision: .exact,
+                                 sawExhaustion: false)
+        #expect(unknown.isMuted && unknown.cycleIndex == 1)
     }
 
     @Test func aCorrectionIsNotANewCycleForTheCoach() {
@@ -148,7 +159,7 @@ struct PaceCoachFixRoundTwoTests {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
         coach.ledger.commitAcceptance(PaceCoachAcceptedBanner(identifier: "pace.warning.x", category: .warning,
-                                                              memberIDs: [old.id], acceptedAt: start, members: [old]),
+                                                              memberIDs: [old.id], acceptedAt: start),
                                       calendar: calendar, deliveries: [])
         coach.liveState = {
             .init(settings: PaceCoachSettings(warningsEnabled: true, praiseEnabled: true, scope: [.weekly]),
@@ -266,29 +277,35 @@ struct PaceCoachFixRoundTwoTests {
         return try #require(harness.coach.ledger.acceptedBanners.first)
     }
 
-    @Test func mutingBothMembersAfterARelaunchWithdrawsTheBanner() async throws {
+    /// Fix round 3 (M6 decision): muting one member after a relaunch withdraws the delivered
+    /// banner whole; nothing is reposted.
+    @Test func mutingOneMemberAfterARelaunchWithdrawsTheWholeBanner() async throws {
         let storage = InMemoryPaceCoachLedgerStorage()
         let harness = PaceCoachHarness(extraLabels: ["Work"], ledgerStorage: storage)
         let banner = try await groupedBanner(harness)
         let payload = try #require(harness.paceBanners.first?.payload)
+        let posted = harness.posted.count
         harness.launch()
         await harness.read(0, at: 33) { $0.reading("a", weeklyUsed: 41.25) }
         await harness.read(1, at: 33) { $0.reading("w", weeklyUsed: 41.25) }
         #expect(harness.store.mutePaceLimits([payload.limits[0]]) == 1)
         await harness.coordinator.waitForPendingPosts()
-        #expect(harness.paceBanners.last?.payload?.limits.count == 1, "rebuilt from the persisted copy")
-        #expect(harness.store.mutePaceLimits([payload.limits[1]]) == 1)
-        await harness.coordinator.waitForPendingPosts()
         #expect(harness.poster.withdrawn == [banner.identifier])
+        #expect(harness.coach.ledger.acceptedBanners.isEmpty)
+        #expect(harness.posted.count == posted, "no replacement banner")
     }
 
-    @Test func aRejectedReplacementKeepsTheMembership() async throws {
+    @Test func aRejectedWithdrawalKeepsTheBannerForTheNextMute() async throws {
         let harness = PaceCoachHarness(extraLabels: ["Work"])
         let banner = try await groupedBanner(harness)
         harness.poster.setAccepts(false)
         harness.coach.withdraw(memberIDs: [banner.memberIDs[0]])
         await harness.coordinator.waitForPendingPosts()
         #expect(harness.coach.ledger.acceptedBanners.first?.memberIDs == banner.memberIDs)
+        harness.poster.setAccepts(true)
+        harness.coach.withdraw(memberIDs: [banner.memberIDs[1]])
+        await harness.coordinator.waitForPendingPosts()
+        #expect(harness.poster.withdrawn == [banner.identifier])
     }
 
     // MARK: P1 previous cycle

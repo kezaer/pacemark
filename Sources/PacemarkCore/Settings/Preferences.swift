@@ -53,7 +53,8 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         static let reminderScope = "reminderScope.v1"
         static let paceWarningsEnabled = "paceWarningsEnabled"
         static let pacePraiseEnabled = "pacePraiseEnabled"
-        static let paceExcludedAccounts = "paceExcludedAccounts.v1"
+        static let paceExcludedAccounts = "paceExcludedAccounts.v2"
+        static let legacyPaceExcludedAccounts = "paceExcludedAccounts.v1"
         static let paceCoachMigration = "paceCoachMigration.v1"
         static let pacePermissionRow = "pacePermissionRow.v1"
         static let paceSwitchesSuspendedByDenial = "paceSwitchesSuspendedByDenial.v1"
@@ -469,23 +470,28 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
     /// identity tokens (fix round 1, N4): a login's identity digest where the provider reports
     /// one, else the row's key, so an exclusion follows the account across default-login
     /// changes and a merged pair. Empty means all accounts.
-    /// Fix round 2 (M4): the first package build stored JSON-encoded account keys; they read as
-    /// key tokens (the store moves a bound row's to its login).
+    /// Fix round 3 (M4): stored as `paceExcludedAccounts.v2`, a string array of tokens.
     public var paceExcludedAccounts: Set<String> {
-        get {
-            if let tokens = defaults.stringArray(forKey: Key.paceExcludedAccounts) { return Set(tokens) }
-            guard let data = defaults.data(forKey: Key.paceExcludedAccounts),
-                  let keys = try? JSONDecoder().decode([AccountKey].self, from: data)
-            else { return [] }
-            return Set(keys.map { "key:\($0.description)" })
-        }
-        nonmutating set {
-            if newValue.isEmpty {
-                defaults.removeObject(forKey: Key.paceExcludedAccounts)
-            } else {
-                defaults.set(newValue.sorted(), forKey: Key.paceExcludedAccounts)
-            }
-        }
+        get { Set(defaults.stringArray(forKey: Key.paceExcludedAccounts) ?? []) }
+        nonmutating set { defaults.set(newValue.sorted(), forKey: Key.paceExcludedAccounts) }
+    }
+
+    /// Whether the current exclusions were ever written (the migration has run).
+    public var hasPaceExclusionsV2: Bool { defaults.object(forKey: Key.paceExcludedAccounts) != nil }
+
+    /// M4: what an earlier build left under `paceExcludedAccounts.v1`. The first package build
+    /// stored JSON-encoded account keys (`needsLoginMigration`: a bound row's key moves to its
+    /// login); the next one stored tokens already (kept exactly as they are).
+    public var legacyPaceExclusions: (tokens: Set<String>, needsLoginMigration: Bool)? {
+        if let tokens = defaults.stringArray(forKey: Key.legacyPaceExcludedAccounts) { return (Set(tokens), false) }
+        guard let data = defaults.data(forKey: Key.legacyPaceExcludedAccounts),
+              let keys = try? JSONDecoder().decode([AccountKey].self, from: data)
+        else { return nil }
+        return (Set(keys.map { "key:\($0.description)" }), true)
+    }
+
+    public func clearLegacyPaceExclusions() {
+        defaults.removeObject(forKey: Key.legacyPaceExcludedAccounts)
     }
 
     /// R9 activation (`paceCoachMigration.v1`): the first launch of a build with the coach

@@ -1011,6 +1011,11 @@ public final class UsageStore {
             updateRecentRateHints(for: key, recorded: recorded)
             evaluateNotifications(next, for: key, recorded: recorded)
         }
+        // H2/M3 (fix round 3): a merged-away row is not evaluated, but its recorded transitions
+        // keep its coach records' cycle facts current.
+        if next.freshness == .live, isMergedAway(key), let recorded {
+            observeHiddenPaceCoach(next, for: key, recorded: recorded)
+        }
         updateContinuityCache(next, for: key)
         if notifiesSetup { setupCoordinator?.receive(next, for: key) }
         if next.freshness == .live { evaluateWarmUp() }

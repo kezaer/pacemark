@@ -183,3 +183,10 @@ final class HarnessProvider: UsageProvider, @unchecked Sendable { // guarded by 
     func set(_ snapshot: UsageSnapshot) { lock.withLock { self.snapshot = snapshot } }
     func fetchSnapshot() async -> UsageSnapshot { lock.withLock { snapshot } }
 }
+
+extension String {
+    /// Copy with its non-breaking and narrow no-break spaces as plain spaces, for comparisons.
+    var spaced: String {
+        replacingOccurrences(of: "\u{00A0}", with: " ").replacingOccurrences(of: "\u{202F}", with: " ")
+    }
+}

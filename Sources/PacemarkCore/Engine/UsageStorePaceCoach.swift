@@ -31,6 +31,17 @@ extension UsageStore {
         coach.receive(account: key, inputs: inputs, context: context, now: now())
     }
 
+    func observeHiddenPaceCoach(_ snapshot: UsageSnapshot, for key: AccountKey, recorded: RecordedHistory) {
+        guard let coach = notificationCoordinator?.paceCoach else { return }
+        let kinds = Dictionary(paceVisibleWindows(snapshot).map { ($0.kind.persistentID, $0.kind) },
+                               uniquingKeysWith: { first, _ in first })
+        coach.observeHidden(recorded.entries.compactMap { observation, outcome in
+            kinds[observation.windowID].map {
+                PaceCoachCoordinator.Input(ref: recorded.ref, observation: observation, outcome: outcome, kind: $0)
+            }
+        })
+    }
+
     /// The windows the display shows for a snapshot, the ones the coach evaluates.
     func paceVisibleWindows(_ snapshot: UsageSnapshot) -> [UsageWindow] {
         visibleAntigravitySnapshot(snapshot).windows.filter { window in
@@ -135,22 +146,24 @@ extension UsageStore {
         return ["key:\(key.description)"]
     }
 
-    /// M4: exclusions saved by the first package build were row keys; a bound row's key
-    /// exclusion moves to its login, an unbound row keeps its key.
+    /// M4 (fix round 3): runs once, when no current-format exclusions exist yet. Only the first
+    /// package build's key data is converted (a bound row's key moves to its login); tokens a
+    /// later build wrote, a deliberate unbound-row `key:` exclusion included, are kept as they are.
     func migratePaceExclusions() {
-        guard !paceExcludedAccounts.isEmpty else { return }
-        var next = paceExcludedAccounts
-        for provider in providers {
-            let keyToken = "key:\(provider.accountKey.description)"
-            guard next.contains(keyToken), let token = paceAccountTokens(for: provider.accountKey).first,
-                  token != keyToken else { continue }
-            next.remove(keyToken)
-            next.insert(token)
+        guard !preferences.hasPaceExclusionsV2, let legacy = preferences.legacyPaceExclusions else { return }
+        var next = legacy.tokens
+        if legacy.needsLoginMigration {
+            for provider in providers {
+                let keyToken = "key:\(provider.accountKey.description)"
+                guard next.contains(keyToken), let token = paceAccountTokens(for: provider.accountKey).first,
+                      token != keyToken else { continue }
+                next.remove(keyToken)
+                next.insert(token)
+            }
         }
-        if next != paceExcludedAccounts {
-            preferences.paceExcludedAccounts = next
-            paceExcludedAccounts = next
-        }
+        preferences.paceExcludedAccounts = next
+        preferences.clearLegacyPaceExclusions()
+        paceExcludedAccounts = next
     }
 
     public func isPaceAccountIncluded(_ key: AccountKey) -> Bool {
@@ -167,7 +180,7 @@ extension UsageStore {
     }
 
     public func setPaceExcludedAccounts(_ excluded: Set<String>) {
-        guard paceExcludedAccounts != excluded else { return }
+        guard paceExcludedAccounts != excluded || !preferences.hasPaceExclusionsV2 else { return }
         preferences.paceExcludedAccounts = excluded
         paceExcludedAccounts = excluded
         pacePreferenceRevision &+= 1

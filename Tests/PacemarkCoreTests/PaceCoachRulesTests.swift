@@ -255,13 +255,13 @@ struct PaceCoachContentTests {
         PaceCoachContent.banner(members, now: now, timeZone: utc, locale: posix)!
     }
 
-    func plain(_ text: String) -> String { text.replacingOccurrences(of: "\u{202F}", with: " ") }
+    func plain(_ text: String) -> String { text.spaced }
 
     @Test func veryFastGivesTheProjectedRunOut() {
         let content = banner([member(.usingVeryFast, used: 40)])
         #expect(content.title == "Claude Weekly: using very fast")
         // 40% used at e = 0.19: 60% left lasts 1.5 × 32 h = 48 h, 88 h before the reset.
-        #expect(content.body == "At this rate it runs out in about 2d, about 3d 16h before it resets.")
+        #expect(content.body.spaced == "At this rate it runs out in about 2d, about 3d 16h before it resets.")
         #expect(content.level == .active)
         #expect(content.categoryIdentifier == PaceBannerCategory.single)
     }
@@ -282,10 +282,10 @@ struct PaceCoachContentTests {
     @Test func backOnPaceNamesTheDirectionAndIsSilent() {
         let fast = banner([member(.backOnPace, used: 19, direction: .fast)])
         #expect(fast.title == "Claude Weekly is back on pace")
-        #expect(fast.body == "Usage slowed to an even rate. 81% left with 5d 16h to go.")
+        #expect(fast.body.spaced == "Usage slowed to an even rate. 81% left with 5d 16h to go.")
         #expect(fast.level == .passive)
         let slow = banner([member(.backOnPace, used: 19, direction: .slow)])
-        #expect(slow.body == "Usage caught up with an even rate. 81% left with 5d 16h to go.")
+        #expect(slow.body.spaced == "Usage caught up with an even rate. 81% left with 5d 16h to go.")
     }
 
     @Test func aLabelNamesTheAccount() {
@@ -302,7 +302,7 @@ struct PaceCoachContentTests {
         ]
         let content = banner(members)
         #expect(content.title == "5 limits are using very fast")
-        #expect(content.body == "Claude (Work): 5-hour runs out in about 2d and Weekly runs out in about 2d; Claude Weekly (Home) runs out in about 2d; and 2 more.")
+        #expect(content.body.spaced == "Claude (Work): 5-hour runs out in about 2d and Weekly runs out in about 2d; Claude Weekly (Home) runs out in about 2d; and 2 more.")
         #expect(content.categoryIdentifier == PaceBannerCategory.grouped)
         #expect(content.payload?.limits.count == 5)
     }
@@ -313,7 +313,7 @@ struct PaceCoachContentTests {
             member(.outOfQuotaEarly, used: 100, kind: .fiveHour, account: "b", owner: "t:2"),
         ])
         #expect(content.title == "2 limits need attention")
-        #expect(plain(content.body) == "Claude Weekly runs out in about 2d; and Claude 5-hour reports 0% left until Sunday at 12:00 AM.")
+        #expect(plain(content.body) == "Claude Weekly runs out in about 2d and Claude 5-hour reports 0% left until Sunday at 12:00 AM.")
         let praise = banner([
             member(.backOnPace, used: 20, account: "a", owner: "t:1"),
             member(.backOnPace, used: 20, account: "b", owner: "t:2"),

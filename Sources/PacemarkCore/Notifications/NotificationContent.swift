@@ -105,6 +105,16 @@ public struct NotificationContent: Sendable, Equatable {
                        accountLabel: namesAccount ? candidate.title : nil, now: now)
     }
 
+    /// Fix round 3 (L1): a reminder sample at exactly the rule's threshold and lead time, named
+    /// like the pace previews ("50% of Claude Weekly is still unused").
+    public static func reminderSample(rule: ReminderRule, kind: WindowKind, account: AccountKey, now: Date) -> NotificationContent {
+        let deadline = now.addingTimeInterval(rule.leadInterval)
+        let entry = UseItUpLedgerEntry(account: account, windowID: kind.persistentID, deadline: deadline, firedKeys: [rule.firingKey])
+        let proposal = UseItUpProposal(account: account, kind: kind, deadline: deadline, percentLeft: rule.threshold,
+                                       dueRules: [rule], ledgerEntry: entry)
+        return useItUp(proposal, providerName: account.providerID.displayName, accountLabel: nil, now: now)
+    }
+
     /// R16: "Codex banked a reset" / "{Account} now has N banked resets." With one Codex
     /// account (`accountLabel` nil) the body reads "You now have N banked resets."
     public static func bankedReset(_ proposal: BankedResetProposal, accountLabel: String?) -> NotificationContent {

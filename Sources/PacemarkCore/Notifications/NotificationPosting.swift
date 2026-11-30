@@ -7,12 +7,13 @@ public protocol NotificationPosting: Sendable {
     /// unavailable, or failed post returns false, so nothing is marked fired (KTD6). Posting
     /// an identifier that is already delivered replaces that banner (R2 rebuild).
     func post(_ content: NotificationContent) async -> Bool
-    /// Fix round 1 (M6): removes delivered banners by request identifier.
-    func withdraw(identifiers: [String]) async
+    /// M6: removes delivered banners by request identifier. True when the system took the
+    /// request; false leaves the caller's record of the banner in place to try again.
+    func withdraw(identifiers: [String]) async -> Bool
 }
 
 extension NotificationPosting {
-    public func withdraw(identifiers: [String]) async {}
+    public func withdraw(identifiers: [String]) async -> Bool { true }
 }
 
 /// KTD9: the poster for every process that must never touch the notification center —

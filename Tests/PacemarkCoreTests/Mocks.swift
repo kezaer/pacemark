@@ -388,7 +388,13 @@ final class RecordingNotificationPoster: NotificationPosting, @unchecked Sendabl
     private var _withdrawn: [String] = []
     var withdrawn: [String] { lock.withLock { _withdrawn } }
 
-    func withdraw(identifiers: [String]) async {
-        lock.withLock { _withdrawn += identifiers }
+    /// A withdrawal goes through the same gate and answer as a post; only an accepted one is
+    /// recorded.
+    func withdraw(identifiers: [String]) async -> Bool {
+        await gate.enter()
+        return lock.withLock {
+            if _accepts { _withdrawn += identifiers }
+            return _accepts
+        }
     }
 }

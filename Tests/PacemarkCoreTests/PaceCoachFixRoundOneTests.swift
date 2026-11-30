@@ -118,7 +118,9 @@ struct PaceCoachFixRoundOneTests {
         extra.set(refill)
         await rig.read(refill, inOrder: [rig.key, extra.accountKey])
         #expect(rig.series()?.cycle.start == .refill)
-        #expect(coach.ledger.record(for: key)?.isMuted == true, "not evaluated while merged away")
+        // Fix round 3 (H2): the recorder's refill is applied to the hidden row's record as it is
+        // recorded, so the mute lifts then, exactly once.
+        #expect(coach.ledger.record(for: key)?.isMuted == false)
         // The extra moves to "c": the merge ends and the built-in is reconciled.
         rig.advance(600)
         extra.set(rig.reading("c", weeklyUsed: 5))
@@ -151,7 +153,9 @@ struct PaceCoachFixRoundOneTests {
         let next = deadline.addingTimeInterval(week)
         PaceCoachRules.reconcile(&record, deadline: next, duration: week, precision: .exact, sawExhaustion: false)
         PaceCoachRules.reconcile(&record, deadline: next, duration: week, precision: .exact, sawExhaustion: false)
-        #expect(record.cycleIndex == 1 && !record.isMuted)
+        // Fix round 3 (H2): a deadline difference alone is an unknown cycle, applied once, and
+        // never lifts a mute; only the recorder's refill does.
+        #expect(record.cycleIndex == 1 && record.isMuted)
     }
 
     // MARK: A5 account lifetime
@@ -308,7 +312,9 @@ struct PaceCoachFixRoundOneTests {
 
     // MARK: M6 withdraw and rebuild
 
-    @Test func withdrawingOneMemberRebuildsTheRestWithoutSpendingACap() async throws {
+    /// Fix round 3 (M6 decision): withdrawing any member withdraws the banner whole, with no
+    /// replacement and no cap spent.
+    @Test func withdrawingOneMemberWithdrawsTheWholeBanner() async throws {
         let harness = PaceCoachHarness(extraLabels: ["Work"])
         for hours in stride(from: 0.0, through: 32, by: 1) {
             for index in 0..<2 {
@@ -323,16 +329,10 @@ struct PaceCoachFixRoundOneTests {
         let caps = harness.coach.ledger.caps
         harness.coach.withdraw(memberIDs: [accepted.memberIDs[0]])
         await harness.coordinator.waitForPendingPosts()
-        let rebuilt = try #require(harness.paceBanners.last)
-        #expect(harness.paceBanners.count == 2)
-        #expect(rebuilt.identifier == banner.identifier)
-        #expect(rebuilt.level == .passive)
-        #expect(rebuilt.payload?.limits.count == 1)
-        #expect(harness.coach.ledger.caps == caps)
-        harness.coach.withdraw(memberIDs: [accepted.memberIDs[1]])
-        await harness.coordinator.waitForPendingPosts()
+        #expect(harness.paceBanners.count == 1, "nothing is reposted")
         #expect(harness.poster.withdrawn == [banner.identifier])
         #expect(harness.coach.ledger.acceptedBanners.isEmpty)
+        #expect(harness.coach.ledger.caps == caps)
     }
 
     // MARK: N1 forward-compatible ledger
@@ -439,12 +439,12 @@ struct PaceCoachFixRoundOneTests {
 
     @Test func durationsRoundBySize() {
         #expect(PaceCoachContent.estimate(12 * 60) == "10m")
-        #expect(PaceCoachContent.estimate(85 * 60 + 40) == "1h 25m")
+        #expect(PaceCoachContent.estimate(85 * 60 + 40) == "1h\u{00A0}25m")
         #expect(PaceCoachContent.estimate(5 * 3_600 + 58 * 60) == "6h")
         #expect(PaceCoachContent.estimate(7 * 3_600 + 29 * 60) == "7h")
-        #expect(PaceCoachContent.estimate(46 * 3_600 + 10 * 60) == "1d 22h")
+        #expect(PaceCoachContent.estimate(46 * 3_600 + 10 * 60) == "1d\u{00A0}22h")
         #expect(PaceCoachContent.list(["A", "B"], more: 0) == "A and B")
-        #expect(PaceCoachContent.list(["A", "B", "C"], more: 2) == "A, B, C and 2 more")
+        #expect(PaceCoachContent.list(["A", "B", "C"], more: 2) == "A, B, C and 2\u{00A0}more")
     }
 
     @Test func aMixedAuthorityGroupNeverClaimsEveryMemberReportsZero() throws {
@@ -455,7 +455,7 @@ struct PaceCoachFixRoundOneTests {
                                                  account: AccountKey(providerID: .codex, accountID: .primary),
                                                  now: now, limited: false, owner: "t:2")
         let content = try #require(PaceCoachContent.banner([limited, zero], now: now, timeZone: TimeZone(identifier: "UTC")!))
-        #expect(content.title == "2 limits ran out early")
+        #expect(content.title == "2 limits ran out or report 0% left")
         #expect(content.body.contains("Claude Weekly is at its limit until"))
         #expect(content.body.contains("Codex Weekly reports 0% left until"))
     }

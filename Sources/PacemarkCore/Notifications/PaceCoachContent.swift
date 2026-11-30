@@ -154,14 +154,12 @@ public enum PaceCoachContent {
     }
 
     /// One banner for `members` (all one category). N2: active if any member is.
-    /// `identifier` keeps a rebuilt banner (M6) under the request it replaces.
     public static func banner(
-        _ members: [PaceCoachMember], now: Date, timeZone: TimeZone = .current, locale: Locale = .current,
-        identifier: String? = nil
+        _ members: [PaceCoachMember], now: Date, timeZone: TimeZone = .current, locale: Locale = .current
     ) -> NotificationContent? {
         // Copy follows the engine's account order, so it never depends on random owner tokens.
         let presented = members.sorted { ($0.ref.slot.description, $0.ref.windowID) < ($1.ref.slot.description, $1.ref.windowID) }
-        guard let first = presented.first, let id = identifier ?? Self.identifier(for: members) else { return nil }
+        guard let first = presented.first, let id = Self.identifier(for: members) else { return nil }
         let text = presented.count == 1
             ? single(first, now: now, timeZone: timeZone, locale: locale)
             : grouped(presented, now: now, timeZone: timeZone, locale: locale)
@@ -225,7 +223,7 @@ public enum PaceCoachContent {
         }
         let when = ResetClockFormatter.phrase(for: deadline, now: now, timeZone: timeZone, locale: locale,
                                               includesTimeOnDistantDates: true)
-        return "It resets \(when), in \(Countdown.string(to: deadline, now: now))."
+        return "It resets \(when), in \(countdown(to: deadline, now: now))."
     }
 
     /// "46% left with 3d 2h to go." / "46% left until it resets on Thursday."
@@ -235,7 +233,7 @@ public enum PaceCoachContent {
         if reading.resetPrecision == .day {
             return "\(left) left until it resets \(dayPhrase(deadline, now: now, timeZone: timeZone, locale: locale))."
         }
-        return "\(left) left with \(Countdown.string(to: deadline, now: now)) to go."
+        return "\(left) left with \(countdown(to: deadline, now: now)) to go."
     }
 
     /// "today", "tomorrow", "on Thursday" or "on Dec 3": never a clock time.
@@ -297,8 +295,9 @@ public enum PaceCoachContent {
         } else if moments == [.outOfQuotaEarly] {
             let limited = members.filter(\.reading.isLimited).count
             // M5: a group whose sources disagree never claims every member reports zero.
-            title = limited == count ? "\(count) limits are at their limit"
-                : limited == 0 ? "\(count) limits report 0% left" : "\(count) limits ran out early"
+            // VN3 (fix round 3): no "limits … their limit".
+            title = limited == count ? "\(count) limits ran out"
+                : limited == 0 ? "\(count) limits report 0% left" : "\(count) limits ran out or report 0% left"
         } else if moments == [.backOnPace] {
             title = "\(count) limits are back on pace"
         } else {
@@ -330,9 +329,15 @@ public enum PaceCoachContent {
             }
         }
         let extra = count - listed
-        // Accounts are separated by semicolons, the last with "and" (L5).
-        let parts = segments + (extra > 0 ? ["\(extra) more"] : [])
-        let body = parts.count > 1 ? parts.dropLast().joined(separator: "; ") + "; and " + (parts.last ?? "") : parts.first ?? ""
+        // L5 / VN1 (fix round 3): two parts join with " and "; three or more with semicolons, the
+        // last with "; and". VN2: "2 more" never breaks between its words.
+        let parts = segments + (extra > 0 ? ["\(extra)\u{00A0}more"] : [])
+        let body: String = switch parts.count {
+        case 0: ""
+        case 1: parts[0]
+        case 2: "\(parts[0]) and \(parts[1])"
+        default: parts.dropLast().joined(separator: "; ") + "; and " + (parts.last ?? "")
+        }
         return (title, body + ".")
     }
 
@@ -356,7 +361,7 @@ public enum PaceCoachContent {
 
     /// L5: "A and B", "A, B and C", "A, B, C and 2 more".
     static func list(_ items: [String], more: Int) -> String {
-        let all = more > 0 ? items + ["\(more) more"] : items
+        let all = more > 0 ? items + ["\(more)\u{00A0}more"] : items
         guard all.count > 1 else { return all.first ?? "" }
         return all.dropLast().joined(separator: ", ") + " and " + (all.last ?? "")
     }
@@ -374,10 +379,15 @@ public enum PaceCoachContent {
         let seconds = max(0, interval)
         let fives = max(1, Int((seconds / 300).rounded())) * 5
         if fives < 60 { return "\(fives)m" }
-        if fives < 6 * 60 { return fives % 60 == 0 ? "\(fives / 60)h" : "\(fives / 60)h \(fives % 60)m" }
+        if fives < 6 * 60 { return fives % 60 == 0 ? "\(fives / 60)h" : "\(fives / 60)h\u{00A0}\(fives % 60)m" }
         let hours = Int((seconds / 3_600).rounded())
         if hours < 24 { return "\(hours)h" }
-        return hours % 24 == 0 ? "\(hours / 24)d" : "\(hours / 24)d \(hours % 24)h"
+        return hours % 24 == 0 ? "\(hours / 24)d" : "\(hours / 24)d\u{00A0}\(hours % 24)h"
+    }
+
+    /// VN2: a countdown ("2d 16h") never breaks between its units.
+    static func countdown(to deadline: Date, now: Date) -> String {
+        Countdown.string(to: deadline, now: now).replacingOccurrences(of: " ", with: "\u{00A0}")
     }
 
     /// FNV-1a, 64-bit: stable across launches and platforms, unlike `Hasher`.
