@@ -828,12 +828,6 @@ struct PacemarkApp: App {
                         appDelegate.statusItemMenu.actions = .init(
                             canRefresh: { !store.visibleRefreshWork.isInFlight }, refresh: { store.refreshNow() },
                             openSettings: { openSettings() },
-                            canCheckForUpdates: { softwareUpdates.presentation.canCheckForUpdates },
-                            checkForUpdates: {
-                                NSApp.activate(ignoringOtherApps: true)
-                                softwareUpdates.checkForUpdates()
-                            },
-                            openAbout: { openSettings(pane: .about) },
                             quit: { NSApp.terminate(nil) }
                         )
                         appDelegate.statusItemMenu.install()
