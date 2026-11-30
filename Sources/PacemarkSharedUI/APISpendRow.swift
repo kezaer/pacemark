@@ -121,9 +121,9 @@ public struct APISpendRow<Mark: View, Waiting: View, AmountDecoration: ViewModif
                     Color.clear.frame(width: IdentityRowMetrics.contentTrailingInset * scale, height: 1)
                 }
             }
-            // The live "Updated N min ago" sub-line is dropped — the popover header
+            // The live "Updated N min ago" sub-line is dropped — the popover footer
             // already carries one consolidated stamp. Non-live states keep their
-            // status line because it carries information the header does not (U2).
+            // status line because it carries information the footer does not (U2).
             if snapshot.freshness != .live, let message = status.message {
                 // S2B: the account rows' own sentence, not a local copy of its recipe —
                 // `StatusSentenceSeverity` carries the spend card's quiet and neutral inks

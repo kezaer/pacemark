@@ -292,6 +292,8 @@ popover_footer() {
             shot "footer-$layout-$layout_mode" popover
             if [[ "$layout_mode" == columns ]]; then
                 "$qa" ax press popover.footer.refresh --window popover
+                # Give the phase transition time to paint before ScreenCaptureKit reads it.
+                sleep 0.25
                 shot "footer-$layout-columns-refreshing" popover
             fi
         done

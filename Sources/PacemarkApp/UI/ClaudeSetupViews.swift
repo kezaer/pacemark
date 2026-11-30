@@ -29,7 +29,7 @@ enum ClaudeSetupSession {
         SetupSessionActivity.shared.set(date, for: AccountKey(providerID: .claude, accountID: accountID))
     }
 
-    /// Built-in-account accessor kept for the single-account flow (popover header,
+    /// Built-in-account accessor kept for the single-account flow (popover footer,
     /// render harness).
     static var openedSetupAt: Date? {
         get { openedSetupAt(for: .primary) }

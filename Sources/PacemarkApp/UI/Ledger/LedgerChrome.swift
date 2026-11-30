@@ -58,6 +58,10 @@ struct PopoverFooterActions: View {
         .background {
             // AppKit only routes the menu item’s shortcut while its menu is open.
             Button("Settings", action: openSettings)
+                .buttonStyle(.plain)
+                .focusable(false)
+                .focusEffectDisabled()
+                .allowsHitTesting(false)
                 .keyboardShortcut(",", modifiers: .command)
                 .frame(width: 0, height: 0)
                 .opacity(0)
@@ -108,21 +112,29 @@ struct PopoverFooter: View {
                 )
                 LoadingTimeline(active: receipt == nil && !work.isInFlight && setup.waitingStart != nil, interval: 1) { clock in
                     let status = PopoverFooterStatus.resolve(setup: setup, anchors: anchors, now: now, clock: clock)
+                    let phase: StatusPhase = if work.isInFlight || receipt != nil {
+                        .refreshing
+                    } else if status.kind == .setup || status.kind == .waiting {
+                        .setup
+                    } else {
+                        .idle
+                    }
                     ZStack(alignment: .leading) {
-                        if let receipt {
-                            receiptLine(receipt).id(receipt).transition(receiptTransition)
-                        } else if work.isInFlight {
-                            statusLine("Refreshing…").transition(receiptTransition)
-                        } else {
-                            statusLine(freshnessText(status), rollValue: status.rollValue)
-                                .id(status.kind)
-                                .transition(receiptTransition)
+                        Group {
+                            switch phase {
+                            case .refreshing:
+                                receiptLine(receipt ?? .init(checked: false, text: "Refreshing…", count: nil))
+                            case .setup, .idle:
+                                statusLine(freshnessText(status), rollValue: status.rollValue)
+                            }
                         }
+                        // Account names and counts can change every probe. Only a new
+                        // phase replaces the view, so a burst of landings stays visible.
+                        .id(phase)
+                        .transition(receiptTransition)
                     }
                     .clipped()
-                    .animation(transitionAnimation, value: status.kind)
-                    .animation(transitionAnimation, value: receipt)
-                    .animation(transitionAnimation, value: work.isInFlight)
+                    .animation(transitionAnimation, value: phase)
                 }
             }
             Spacer(minLength: 0)
@@ -142,6 +154,10 @@ struct PopoverFooter: View {
         }
         .padding(.top, ledgerStaleCount == nil ? 0 : PDS.Space.xs)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private enum StatusPhase {
+        case idle, refreshing, setup
     }
 
     private var transitionAnimation: Animation? {
@@ -188,6 +204,7 @@ struct PopoverFooter: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(summary)
+            .accessibilityAddTraits(.isStaticText)
             .modifier(PopoverFooterStatusLabel(text: summary))
         }
     }

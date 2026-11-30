@@ -36,7 +36,6 @@ struct PopoverView: View {
     var fitsMenuBarWindowHeight: Bool = false
     /// Hosted sizing tests supply a fixed screen height.
     var visibleScreenHeightOverride: CGFloat? = nil
-    /// The live QA panel can model the available height of a short MenuBarExtra window.
 
     @State private var popoverWindow: NSWindow?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

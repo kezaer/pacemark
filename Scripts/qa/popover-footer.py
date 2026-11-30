@@ -1,4 +1,4 @@
-"""Check header and banked-reset geometry on the live popover fixture."""
+"""Check footer, card viewport, and banked-reset geometry on the live popover fixture."""
 
 import json
 import re
@@ -26,6 +26,34 @@ def with_id(identifier):
 
 def right(item):
     return item["x"] + item["w"]
+
+
+def check_painted_refresh(text, footer, refresh, window):
+    capture = path.with_name(path.name.removesuffix(".check.json") + ".png")
+    words = capture_words(capture)
+    status_words = [word for word in words
+                    if footer["x"] <= (word["x"] + word["w"] / 2) * window["w"] < refresh["x"]
+                    and footer["y"] <= (word["y"] + word["h"] / 2) * window["h"] <= footer["y"] + footer["h"]]
+    painted = " ".join(word["text"] for word in sorted(status_words, key=lambda word: word["x"]))
+    report["footerOCR"] = painted
+
+    # The AX tree can advance by one or more landings after the screenshot. Verify the
+    # receipt total, allowing the painted completed count to be from an earlier frame.
+    total = re.search(r"\bof (\d+)$", text)
+    if total:
+        match = re.search(rf"\b(\d+) of {total[1]}\b", painted, re.IGNORECASE)
+        visible = match is not None and 0 <= int(match[1]) <= int(total[1])
+        if visible:
+            prefix = painted[:match.start()]
+            visible = bool(re.search(r"\bRefreshing\b" if not legacy else r"[a-z]", prefix, re.IGNORECASE))
+    elif text.startswith("Checking"):
+        visible = re.search(r"\bChecking \d+ accounts?\b", painted, re.IGNORECASE) is not None
+    else:
+        visible = re.search(r"\bRefreshing\b", painted, re.IGNORECASE) is not None
+    visible = visible and re.search(r"\b(?:ago|just now)\b", painted, re.IGNORECASE) is None
+    check("Painted footer shows refresh progress", int(visible), 1)
+    if not visible:
+        report["violations"].append(f"Footer OCR read {painted!r} while AX reported {text!r}")
 
 
 def descendants_of(parent):
@@ -148,6 +176,8 @@ if refreshing:
     progress = (text.startswith("Refreshing") or re.fullmatch(r"Checking \d+ accounts?…", text)
                 or (legacy and re.fullmatch(r".+, \d+ of \d+", text)))
     check("In-flight footer shows refresh progress", int(bool(progress)), 1)
+    check("Refresh receipt is static text", int(status["role"] == "AXStaticText"), 1)
+    check_painted_refresh(text, footer, refresh, window)
 elif "-setup-" in path.name:
     status = with_id("popover.footer.status")
     expected = "Sign in to Codex to begin" if legacy else "1 needs sign-in"

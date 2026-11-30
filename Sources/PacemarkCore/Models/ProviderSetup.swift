@@ -1,11 +1,11 @@
 /// R2C6 — one verb for the whole flow: **sign in**. The app used to name one act four ways
 /// ("sign in" / "connect" / "set up" / "needs sign-in"), so a status sentence, a card title,
-/// the popover header and a Settings row could each call it something different and the
+/// the popover footer and a Settings row could each call it something different and the
 /// reader had to work out whether the buttons did different things. All four CLIs call it
 /// `login`; "connect" describes nothing the user actually does.
 ///
 /// The wording lives in Core rather than in a view because four surfaces render it — the
-/// popover card, the popover header, the guided setup card and the Settings account row —
+/// popover card, the popover footer, the guided setup card and the Settings account row —
 /// and a rename that reaches three of them is how the four names happened the first time.
 public enum ProviderSignInCopy {
     /// B3T: every label here is a button on some surface, so both are Title Case.
