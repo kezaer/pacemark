@@ -29,7 +29,7 @@ enum PopoverWindowDismissal {
 
 /// SQ1 (macOS 15.0 report, 2026-10-11: "The header 'Usage' is clipped"): the popover's root.
 /// A hosting view centres content that is taller than it, so a `MenuBarExtra` window shorter
-/// than the popover cut the header and the footer by the same amount.
+/// than the popover clipped both ends of its content.
 ///
 /// The root still answers the content's ideal size for every proposal, so the host sizes and
 /// grows its window exactly as before. (A hosting view grows its window from the size its root
@@ -37,8 +37,8 @@ enum PopoverWindowDismissal {
 /// the column sizing tests caught it.) What changes is placement. In a window shorter than the
 /// content (the proposal), the content is laid out at the window's height in a box centred on
 /// this root's centre. The host centres this root in the window, so that box is the window: the
-/// header sits at its top, and the card list (the one flexible piece) gives up the difference, so
-/// the footer stays too. At or above the ideal height nothing moves.
+/// card list starts at the top inset and gives up the difference. The footer stays at the
+/// bottom. At or above the ideal height nothing moves.
 struct PopoverTopPinnedLayout: Layout {
     /// The content's ideal height, reported from inside layout as it is placed. Only the
     /// window fitter reads it, and it acts on the next main turn, never during the pass.
@@ -217,8 +217,8 @@ final class PopoverWindowHeightFitter {
     #endif
 }
 
-/// SQ1: the header title's bounds. Only the hosting test reads it; nothing in the app does.
-struct PopoverHeaderTitleAnchorKey: PreferenceKey {
+/// SQ1: the pinned footer bounds for the hosted sizing tests.
+struct PopoverFooterAnchorKey: PreferenceKey {
     static let defaultValue: Anchor<CGRect>? = nil
 
     static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {

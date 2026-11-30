@@ -3,33 +3,7 @@ import Testing
 @testable import PacemarkCore
 
 @MainActor
-struct ReprintSourceIdentityTests {
-    private func identity(_ store: UsageStore) -> ReprintSourceIdentity {
-        ReprintSourceIdentity(meters: store.refreshAnimationMeters(), automatic: true,
-            currentMains: Dictionary(uniqueKeysWithValues: store.providerOrder.compactMap { id in
-                store.primaryAccount(for: id).map { (id, $0.key) }
-            }))
-    }
-
-    @Test func automaticIgnoresSummaryWinnerAndExplicitPreservesShownOrder() {
-        let claude = AccountKey(providerID: .claude, accountID: .primary)
-        let codex = AccountKey(providerID: .codex, accountID: .primary)
-        func meter(_ id: ProviderID, key: AccountKey?) -> MenuBarMeter {
-            MenuBarMeter(summary: .init(text: "50%", providerID: id, detail: nil, isNeutral: false), fill: 0.5, sourceAccountKey: key)
-        }
-        let mains: [ProviderID: AccountKey] = [.codex: codex, .claude: claude]
-        let first = ReprintSourceIdentity(meters: [meter(.claude, key: nil)], automatic: true, currentMains: mains)
-        let winnerChanged = ReprintSourceIdentity(meters: [meter(.codex, key: nil)], automatic: true,
-            currentMains: [.claude: claude, .codex: codex])
-        #expect(first == winnerChanged)
-        #expect(first.keys == [claude, codex])
-        let explicit = ReprintSourceIdentity(meters: [meter(.codex, key: codex), meter(.claude, key: claude)],
-            automatic: false, currentMains: mains)
-        #expect(explicit.keys == [codex, claude])
-        #expect(explicit != ReprintSourceIdentity(meters: [meter(.claude, key: claude), meter(.codex, key: codex)],
-            automatic: false, currentMains: mains))
-    }
-
+struct ReprintAccountChangeTests {
     @Test func automaticSourceChangesWhenPendingMainIsDetachedDuringSpend() async throws {
         let anchor = Date(timeIntervalSince1970: 2_000_000_000)
         let clock = MutableDateSource(anchor)
@@ -62,7 +36,6 @@ struct ReprintSourceIdentityTests {
         spend.gate.suspendNextFetch()
         let refresh = Task { await store.refreshAPISpendOnly() }
         await spend.gate.waitUntilStarted()
-        let before = identity(store)
         func recipe() -> ReprintRecipe {
             ReprintRecipe(meters: store.refreshAnimationMeters(), automatic: true,
                 currentMains: [.claude: store.primaryAccount(for: .claude)!.key],
@@ -78,7 +51,6 @@ struct ReprintSourceIdentityTests {
         #expect(recipe().pills.first?.ink == .full)
         #expect(!recipe().isEnabled)
         #expect(store.refreshAnimationMeters().map(\.sourceAccountKey) == [nil])
-        #expect(identity(store) != before)
         probes[0].release()
         spend.gate.release()
         await refresh.value

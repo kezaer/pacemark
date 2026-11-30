@@ -6,11 +6,11 @@ if [[ ${1:-} != --run-pass ]]; then
     exit
 fi
 shift
-usage='Usage: ui-pass.sh output-directory [--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-header|--pace-notifications|--banked-connected|--logo-sidebar|--always-open]'
+usage='Usage: ui-pass.sh output-directory [--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--pace-notifications|--banked-connected|--logo-sidebar|--always-open]'
 out=${1:?$usage}
 mode=${2:-}
 case "$mode" in
-    ''|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-header|--pace-notifications|--banked-connected|--logo-sidebar|--always-open) ;;
+    ''|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--pace-notifications|--banked-connected|--logo-sidebar|--always-open) ;;
     *) echo "$usage" >&2; exit 64 ;;
 esac
 mkdir -p "$out"
@@ -66,14 +66,14 @@ shot() {
         if [[ $can_ax == 1 ]]; then
             local status=0
             local report="$out/${name%.png}.check.json"
-            if [[ "$mode" == --popover-header || "$mode" == --banked-connected ]]; then
+            if [[ "$mode" == --popover-footer || "$mode" == --banked-connected ]]; then
                 "$qa" check --window "$window" > "$report" || status=$?
             else
                 "$qa" check --image "$out/$name" --window "$window" > "$report" || status=$?
             fi
             if [[ $status != 0 && $status != 2 ]]; then return "$status"; fi
-            if [[ "$mode" == --popover-header || "$mode" == --banked-connected ]]; then
-                python3 Scripts/qa/popover-header.py "$report"
+            if [[ "$mode" == --popover-footer || "$mode" == --banked-connected ]]; then
+                python3 Scripts/qa/popover-footer.py "$report"
             fi
             python3 Scripts/qa/report-capture.py "$out/$name" || checks_pass=0
         fi
@@ -280,7 +280,7 @@ while meters["id"] != "pds.card":
 assert 16 <= meters["y"] <= 24.5, meters["y"]
 PYQA
 }
-popover_header() {
+popover_footer() {
     local layout layout_mode scenario lists
     for layout in ledger standard compact; do
         for layout_mode in single columns scroll; do
@@ -289,17 +289,26 @@ popover_header() {
             if [[ "$layout_mode" == single ]]; then scenario=single-account; fi
             if [[ "$layout_mode" == scroll ]]; then lists=scroll; fi
             launch_fixture --scenario "$scenario" --appearance "$look" --popover --account-layout "$layout" --long-lists "$lists"
-            shot "header-$layout-$layout_mode" popover
+            shot "footer-$layout-$layout_mode" popover
+            if [[ "$layout-$layout_mode" == ledger-columns ]]; then
+                "$qa" ax press popover.footer.refresh --window popover
+                shot footer-ledger-columns-refreshing popover
+            fi
         done
+        launch_fixture --scenario multi-20 --appearance "$look" --popover --account-layout "$layout" --long-lists scroll --short-popover
+        shot "footer-$layout-short" popover
+        launch_fixture --scenario popover-setup --appearance "$look" --popover --account-layout "$layout"
+        shot "footer-$layout-setup" popover
+        launch_fixture --scenario popover-setup --appearance "$look" --popover --account-layout "$layout" --short-popover
+        shot "footer-$layout-setup-short" popover
+        if [[ "$layout" == ledger ]]; then
+            bottom popover.cards "footer-$layout-setup-short" popover
+        fi
     done
-    launch_fixture --scenario banked-resets --appearance "$look" --popover
-    shot header-banked-resets popover
-    launch_fixture --scenario banked-names --appearance "$look" --popover
-    shot header-banked-names popover
-    launch_fixture --scenario banked-columns --appearance "$look" --popover
-    shot header-banked-columns popover
-    launch_fixture --scenario remembered --appearance "$look" --popover
-    shot header-banked-remembered popover
+    for scenario in banked-resets banked-names banked-columns remembered; do
+        launch_fixture --scenario "$scenario" --appearance "$look" --popover
+        shot "footer-banked-${scenario#banked-}" popover
+    done
 }
 # P3/P4 package 2: Settings › Notifications › Pace in every permission state, the reminder
 # disclosure, each banner preview moment, and the popover's one-time permission row.
@@ -472,10 +481,10 @@ for look in light dark; do
     if [[ "$mode" == --banked-connected ]]; then
         for scene in banked-connected banked-resets banked-names banked-columns; do
             launch_fixture --scenario "$scene" --appearance "$look" --popover
-            shot "header-$scene" popover
+            shot "footer-$scene" popover
         done
         launch_fixture --scenario remembered --appearance "$look" --popover
-        shot header-banked-remembered popover
+        shot footer-banked-remembered popover
         continue
     fi
     if [[ "$mode" == --logo-sidebar ]]; then
@@ -483,8 +492,8 @@ for look in light dark; do
         shot menuBar-top settings
         continue
     fi
-    if [[ "$mode" == --popover-header ]]; then
-        popover_header
+    if [[ "$mode" == --popover-footer ]]; then
+        popover_footer
         continue
     fi
     if [[ "$mode" == --pace-notifications ]]; then

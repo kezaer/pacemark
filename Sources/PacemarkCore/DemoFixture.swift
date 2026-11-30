@@ -479,6 +479,7 @@ extension DemoFixture {
         /// on the ceiling and never close it).
         case envelope = "multi-20"
         case multiMixed = "multi-mixed"
+        case popoverSetup = "popover-setup"
         /// Two Claude accounts under a provider-wide missing-CLI verdict: one retains
         /// last-known meters and one has never produced usage. Exercises U3 recovery UI.
         case capabilityFailure = "capability-failure"
@@ -920,6 +921,13 @@ extension DemoFixture {
                 + generatedAccounts(provider: .grok, count: 20, probeDuration: 4)
                 + [builtInProviderPair(provider: .cursor, snapshot: cursorSnapshot),
                    builtInProviderPair(provider: .copilot, snapshot: copilotSnapshot)]
+        case .popoverSetup:
+            pairs = [
+                builtInProviderPair(provider: .codex, snapshot: .stale(
+                    for: .codex, reason: .notLoggedIn(UsageStore.finishSignInMessage)
+                )),
+                builtInProviderPair(provider: .grok, snapshot: grokSnapshot),
+            ]
         case .multiMixed:
             pairs = [
                 demoAccount(provider: .claude, id: "personal", label: "Personal", plan: "Max", fiveHour: 28, weekly: 62, builtIn: true),

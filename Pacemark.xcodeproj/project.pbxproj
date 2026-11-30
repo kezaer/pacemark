@@ -294,7 +294,6 @@
 		E9460107C1A961521868234A /* StatusItemContextMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D9C12874EFA9F8A25648E1E /* StatusItemContextMenu.swift */; };
 		EB6880EB2F25E13C61BCD202 /* OpenCodeProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 403EF371EE21A774A1E49518 /* OpenCodeProvider.swift */; };
 		EC0A86637CC2CDBC0E228D57 /* StatusItemContextMenuTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FB71D995CFB657C05A5F82F /* StatusItemContextMenuTests.swift */; };
-		EC5BD15FB9A632143C2248D6 /* PopoverHeaderStatusTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10C41BFE0ED5C16FA349F5B1 /* PopoverHeaderStatusTests.swift */; };
 		ECB65BE702DC5DF7C154138D /* UsageMeterReading.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B3FB3A080AF6C2FFFC24011 /* UsageMeterReading.swift */; };
 		ECFF978EB1FB19382A6831A5 /* ReminderRuleRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5D6072481369B74A3600DBA /* ReminderRuleRow.swift */; };
 		ED8A6EA6CB1A6B77EA3FBEC6 /* SetupWaitingMotionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58A600BB3881BA1FD059DB6E /* SetupWaitingMotionTests.swift */; };
@@ -312,6 +311,7 @@
 		F399A5219E9DCDEADC49F0F1 /* SettingsPanes.swift in Sources */ = {isa = PBXBuildFile; fileRef = D869BA2445EADCCBBFE86FAF /* SettingsPanes.swift */; };
 		F4B4611C2789F6A300133714 /* ProviderAccountConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15BEBD168BB8E441FBE29880 /* ProviderAccountConfiguration.swift */; };
 		F4D893B7C9B1FEC688A21736 /* UsageDTOs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4503BE67BEF4D4EA58768512 /* UsageDTOs.swift */; };
+		F61DF0EB5575C38FEC11CDFD /* PopoverFooterStatusTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8A4D8566054C17F73F0AB47 /* PopoverFooterStatusTests.swift */; };
 		F69AF0615F5AE9CF51C2F339 /* UsageProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = A18EAFA6F198E66126A871F2 /* UsageProvider.swift */; };
 		F6B551139F8F08E7B36597D2 /* FeedbackIssue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F0F97AE7A3DE75B908F087B /* FeedbackIssue.swift */; };
 		F716CAE56ADA116806DE5E25 /* LoadingDemoController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48CA1548550EB671D1319BC2 /* LoadingDemoController.swift */; };
@@ -375,7 +375,6 @@
 		0FB71D995CFB657C05A5F82F /* StatusItemContextMenuTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusItemContextMenuTests.swift; sourceTree = "<group>"; };
 		10185F2AD0C99ABA28F2647F /* CopilotStatusSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CopilotStatusSource.swift; sourceTree = "<group>"; };
 		10696EDE3672F051A9094546 /* PaceNotificationsAppTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaceNotificationsAppTests.swift; sourceTree = "<group>"; };
-		10C41BFE0ED5C16FA349F5B1 /* PopoverHeaderStatusTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopoverHeaderStatusTests.swift; sourceTree = "<group>"; };
 		1243E0C09E89FCE5FBAC1534 /* MiniPillTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPillTests.swift; sourceTree = "<group>"; };
 		12774B318907FA69B82012AF /* pacemark-mark.svg */ = {isa = PBXFileReference; path = "pacemark-mark.svg"; sourceTree = "<group>"; };
 		14407D7518B9EA4BFBDA3D46 /* OpenCodeDTOs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenCodeDTOs.swift; sourceTree = "<group>"; };
@@ -588,6 +587,7 @@
 		A712ABC58E0447EE4CCCD730 /* SetupMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupMotion.swift; sourceTree = "<group>"; };
 		A7D1016B303C9AC137200F87 /* BuiltInSignInConfirmation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuiltInSignInConfirmation.swift; sourceTree = "<group>"; };
 		A82A702A189C3ADE3EA22B09 /* UsageDisplayValue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageDisplayValue.swift; sourceTree = "<group>"; };
+		A8A4D8566054C17F73F0AB47 /* PopoverFooterStatusTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopoverFooterStatusTests.swift; sourceTree = "<group>"; };
 		AA3C89874821A9902FFBE61A /* AccountsSettingsWaitTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountsSettingsWaitTests.swift; sourceTree = "<group>"; };
 		AFE459499878AA96B42230C0 /* SetupCompletionCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupCompletionCommand.swift; sourceTree = "<group>"; };
 		B000F7E9EEEB51C66130CF4D /* PacemarkMotionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PacemarkMotionTests.swift; sourceTree = "<group>"; };
@@ -1107,7 +1107,7 @@
 				B000F7E9EEEB51C66130CF4D /* PacemarkMotionTests.swift */,
 				10696EDE3672F051A9094546 /* PaceNotificationsAppTests.swift */,
 				2088DBA863224494E6C755A9 /* PopoverColumnsSizingTests.swift */,
-				10C41BFE0ED5C16FA349F5B1 /* PopoverHeaderStatusTests.swift */,
+				A8A4D8566054C17F73F0AB47 /* PopoverFooterStatusTests.swift */,
 				CCC252D29C8604309BB62496 /* PopoverHostBackdropTests.swift */,
 				FA3C5F72E9E55FEB6A6AC56C /* PopoverRenderHarnessStoreTests.swift */,
 				60E0EAE58361CB5746397575 /* PopoverWindowHeightFitTests.swift */,
@@ -1670,7 +1670,7 @@
 				398BE00453368526A34F056F /* PacemarkMotionTests.swift in Sources */,
 				99F8D9D5AB87544E39F9613A /* PersistentDefaultsFixture.swift in Sources */,
 				76BD5E0BB384174A914AB04C /* PopoverColumnsSizingTests.swift in Sources */,
-				EC5BD15FB9A632143C2248D6 /* PopoverHeaderStatusTests.swift in Sources */,
+				F61DF0EB5575C38FEC11CDFD /* PopoverFooterStatusTests.swift in Sources */,
 				6C920349B25276EB8C20B4A2 /* PopoverHostBackdropTests.swift in Sources */,
 				BBEBD81FD5F17234A66D64C5 /* PopoverRenderHarnessStoreTests.swift in Sources */,
 				4B7B7806ED317CA329BFCA99 /* PopoverWindowHeightFitTests.swift in Sources */,

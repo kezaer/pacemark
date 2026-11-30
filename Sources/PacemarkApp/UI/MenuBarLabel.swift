@@ -65,18 +65,6 @@ struct MenuBarStatusArtwork {
     }
 }
 
-struct MenuBarSettingsButton: View {
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: "slider.horizontal.3")
-        }
-        .accessibilityLabel("Menu Bar Settings")
-        .help("Open Menu Bar settings")
-    }
-}
-
 /// The live appearance of the menu bar itself (L1A).
 ///
 /// `MenuBarExtra` hands out no `NSStatusItem`, so there is no supported handle on the status

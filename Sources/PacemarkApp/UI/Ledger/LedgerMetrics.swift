@@ -8,8 +8,7 @@ enum LedgerMetrics {
     static let margin: CGFloat = PDS.Space.m
     static let topInset: CGFloat = 10
     static let corner: CGFloat = 16
-    static let headerHeight: CGFloat = 32
-    static let footerHeight: CGFloat = 38
+    static let permissionRowHeight: CGFloat = 38
     static let summaryHeight: CGFloat = 2 * PDS.Space.m + 13 + 21 + PDS.Space.s + 13 + 3 * PDS.Space.xs
     static let sectionHeaderHeight = PDS.Metrics.sectionHeader
     static let sectionTop: CGFloat = PDS.Space.xs
@@ -37,7 +36,6 @@ enum LedgerMetrics {
 }
 
 enum PopoverLedgerType {
-    static let header = PDS.Typography.rowTitle
     static let hero = PDS.Typography.numberLarge
     static let caps = PDS.Typography.caps
     static let column = PDS.Typography.caps

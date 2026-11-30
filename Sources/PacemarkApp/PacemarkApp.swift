@@ -1469,7 +1469,7 @@ enum AppComposition {
         for scenario: DemoFixture.MultiAccountScenario
     ) -> [any APISpendProvider] {
         switch scenario {
-        case .paceStates, .popoverWindows:
+        case .paceStates, .popoverWindows, .popoverSetup:
             []
         case .spendStates:
             [
@@ -2116,9 +2116,13 @@ private enum QALaunch {
             panel.styleMask = [.borderless, .nonactivatingPanel]
             panel.title = "QA Gallery"
         } else if CommandLine.arguments.contains("--popover") {
-            // Match the short-window guard used by the popover's vertical list sizing.
-            let shortHeight = CommandLine.arguments.contains("--qa-minimum-popover-height")
-                ? PopoverCardMetrics.verticalCardsHeightMin : nil
+            let shortHeight: CGFloat? = if CommandLine.arguments.contains("--qa-short-popover") {
+                180
+            } else if CommandLine.arguments.contains("--qa-minimum-popover-height") {
+                PopoverCardMetrics.verticalCardsHeightMin
+            } else {
+                nil
+            }
             panel = PopoverTuningModel.pinnedPanel(store: store, fixtureDate: fixtureDate,
                                                   qaIncreasedContrast: increasedContrast, qaHeight: shortHeight)
             panel.title = "QA Popover"

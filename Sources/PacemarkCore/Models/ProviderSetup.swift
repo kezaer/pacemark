@@ -36,8 +36,8 @@ public enum ProviderSignInCopy {
         "\(again ? "Sign in again" : "Sign in") with the official \(cliName(for: providerID))"
     }
 
-    /// PA10's one-line popover header, derived from the same state the card switches on.
-    public static func header(for providerID: ProviderID, again: Bool = false) -> String {
+    /// PA10's one-line popover setup status, derived from the same state the card switches on.
+    public static func popoverSetup(for providerID: ProviderID, again: Bool = false) -> String {
         again
             ? "Sign in to \(providerID.displayName) again"
             : "Sign in to \(providerID.displayName) to begin"
