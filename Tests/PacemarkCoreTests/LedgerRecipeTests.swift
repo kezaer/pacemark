@@ -49,6 +49,20 @@ struct LedgerRecipeTests {
                 == "No Go plan on this workspace")
     }
 
+    @Test func staleReadingExposesItsTypedReasonOnlyAfterTwoIntervals() {
+        let reason = FailureReason.providerSetup(.claudeTransientCapture)
+        let stale = UsageSnapshot(
+            providerID: .claude,
+            windows: [window(used: 45, resetsIn: 3_600)],
+            planLabel: nil, capturedAt: now, freshness: .stale(reason)
+        )
+        #expect(stale.staleReadingFailure(at: now.addingTimeInterval(600), pollInterval: 300) == nil)
+        #expect(stale.staleReadingFailure(at: now.addingTimeInterval(601), pollInterval: 300) == reason)
+        let live = UsageSnapshot(providerID: .claude, windows: stale.windows, planLabel: nil,
+                                 capturedAt: now, freshness: .live)
+        #expect(live.staleReadingFailure(at: now.addingTimeInterval(601), pollInterval: 300) == nil)
+    }
+
     @Test func weeklyWinsEvenWhenTheSessionRunsOutFirst() {
         let short = window(used: 97, resetsIn: 9_000)
         let week = window(.weekly, used: 15, resetsIn: 322_000)

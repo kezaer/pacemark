@@ -557,6 +557,13 @@ public struct UsageSnapshot: Sendable, Equatable {
     /// other reading.
     public let planStatus: PlanStatus?
 
+    /// The reason to show beside a retained reading that is more than two intervals old.
+    public func staleReadingFailure(at date: Date, pollInterval: TimeInterval) -> FailureReason? {
+        guard case .stale(let reason) = freshness, let capturedAt,
+              date.timeIntervalSince(capturedAt) > 2 * pollInterval else { return nil }
+        return reason
+    }
+
     /// KTD7 (OpenCode plan): a stored value, so its raw value is permanent once shipped.
     public enum PlanStatus: String, Sendable, Equatable, Codable {
         /// Signed in, but the workspace has no plan with usage limits to read.
