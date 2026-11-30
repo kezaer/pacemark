@@ -671,8 +671,9 @@ struct PacemarkApp: App {
             ? LoadingDemoController(loading: DemoFixture.scenarioRequest() == .multiAccount(.loading)) : nil
         let store = AppComposition.store(preferences: preferences, demoController: demoController)
         demoController?.configure(store: store)
-        // P3/P4 SystemWake seam: only a store that keeps a usage history listens.
-        AppComposition.systemWakeObserver.attach(to: store)
+        if !AppComposition.usesIsolatedServices() {
+            AppComposition.systemWakeObserver.attach(to: store)
+        }
         if store.keepsUsageHistory {
             AppDelegate.flushUsageHistory = { @MainActor in await store.flushUsageHistory() }
         }
@@ -728,10 +729,6 @@ struct PacemarkApp: App {
 
                 .task {
                     await store.start()
-                    // R2M2: `start()` is idempotent and early-returns once the loop
-                    // exists, so this is the only place the popover can freshen on open.
-                    // The store decides whether it's worth a poll (oldest live capture
-                    // older than one interval) and re-phases the cadence if it is.
                     store.refreshOnPopoverOpen()
                 }
         } label: {

@@ -171,7 +171,6 @@ public final class UsageStore {
     /// root (R13) and is injected so the store never names concrete provider types.
     let providerFactory: (@MainActor (ProviderAccount) -> any UsageProvider)?
     private(set) var engine: PollingEngine?
-    private var isStarting = false
     @ObservationIgnored var removingAccounts: Set<AccountKey> = []
     /// KTD7 (OpenCode plan): accounts whose no-plan row sent the user to the plans page. The
     /// next popover open re-checks each one once, so a plan bought there shows up without a
@@ -460,13 +459,9 @@ public final class UsageStore {
     /// second call (e.g. the popover re-appearing) does not restart the loop or
     /// reset the cadence.
     public func start() async {
-        guard engine == nil, !isStarting else { return }
-        isStarting = true
-        defer { isStarting = false }
-        await refreshAll()
-        // KTD6: the loop sleeps until the earliest due account in an idle lane (each
-        // account phased toward its own reset, R2M3 carried per account) and a tick only
-        // dispatches; the lanes drain in their own tasks and re-arm the sleep at pass end.
+        guard engine == nil else { return }
+        // Schedule independently of the first full refresh. A slow launch probe or spend read
+        // must not delay another account's next scheduled attempt.
         let engine = PollingEngine(
             nextWake: { [weak self] in
                 self?.scheduler.wakeDelay()
@@ -479,40 +474,21 @@ public final class UsageStore {
                 self?.scheduler.dispatchDue()
             }
         )
-        engine.start()
         self.engine = engine
+        engine.start()
+        await refreshAll()
     }
 
     /// Immediate off-cadence refresh — the Refresh button and other explicit user actions
-    /// (KTD9). Popover open deliberately does *not* land here: it goes through
-    /// `refreshOnPopoverOpen()`, which gates on capture age (R2M2).
+    /// (KTD9). Popover open goes through the measured timer budget.
     public func refreshNow(origin: UserRefreshOrigin = .fullRefresh) {
         Task { await refreshAll(origin: origin) }
     }
 
-    /// R2M2: freshen on popover open, but only when the timer was about to fire anyway.
-    /// The popover is the app's highest-frequency moment and a Claude poll is a full CLI
-    /// session, so this wakes the queue only once the oldest live capture has already aged
-    /// past a full poll interval; the lane's pass-end rephase then puts the next tick a full
-    /// interval after the fresh data. At most one extra poll per interval; the cadence
-    /// itself is never raised (AGENTS.md's cost warning).
     public func refreshOnPopoverOpen() {
-        // KTD10: a remembered row shows its age as of this open, before any guard below.
         ageRememberedSnapshots()
-        // Read before the re-checks: they are user-origin requests that raise `isRefreshing`
-        // themselves, and must never cost the other accounts this open's wake.
-        let userRefreshInFlight = isRefreshing
         runPopoverOpenRechecks()
-        // A user refresh already in flight is freshening the data by itself.
-        guard !userRefreshInFlight else { return }
-        guard Self.shouldRefreshOnPopoverOpen(
-            oldestLiveCapture: oldestLiveCapture,
-            now: now(),
-            intervalMinutes: preferences.pollIntervalMinutes
-        ) else { return }
-        // KTD6: wake the queue for whatever is due instead of forcing every account; the
-        // lane's pass-end rephase moves the next tick a full interval past the fresh data.
-        scheduler.dispatchDue()
+        requestFreshness(.popoverOpen)
     }
 
     /// KTD7 (OpenCode plan): after **See Go Plans**, arm one re-check of that account for the
@@ -535,27 +511,31 @@ public final class UsageStore {
         }
     }
 
-    /// Oldest capture time among snapshots that are actually live. Permanently stale rows
-    /// are excluded on purpose: their retained `capturedAt` only gets older, so counting
-    /// them would make every popover open trigger a refresh forever.
-    var oldestLiveCapture: Date? {
-        snapshots.values
-            .filter { $0.freshness == .live }
-            .compactMap(\.capturedAt)
-            .min()
+    /// Called after the system reports a usable network path again.
+    public func networkDidRestore() {
+        requestFreshness(.networkRestored)
     }
 
-    nonisolated static func shouldRefreshOnPopoverOpen(
-        oldestLiveCapture: Date?,
-        now: Date,
-        intervalMinutes: Int
-    ) -> Bool {
-        // Nothing live means nothing to freshen — a never-signed-in or failing account has
-        // its own recovery affordance in the card, and probing it on every open would burn a
-        // CLI session per open.
-        guard let oldestLiveCapture else { return false }
-        let interval = Double(PollingEngine.clampedIntervalMinutes(intervalMinutes)) * 60
-        return now.timeIntervalSince(oldestLiveCapture) >= interval
+    func requestFreshness(_ trigger: PollFreshnessTrigger) {
+        let date = now()
+        let interval = schedulerChosenInterval
+        let keys = Set(snapshots.compactMap { key, snapshot -> AccountKey? in
+            guard schedulerIsEligible(key) else { return nil }
+            switch snapshot.freshness {
+            case .live:
+                guard let capturedAt = snapshot.capturedAt,
+                      date.timeIntervalSince(capturedAt) >= interval else { return nil }
+            case .stale(let reason):
+                guard !reason.isPermanent || snapshot.capturedAt != nil else { return nil }
+            case .pending:
+                return nil
+            }
+            return key
+        })
+        guard trigger != .popoverOpen || !keys.isEmpty else { return }
+        let deadlineMoved = scheduler.prioritizeFreshness(keys, trigger: trigger)
+        scheduler.dispatchDue()
+        if deadlineMoved || trigger == .systemWake { engine?.rephase() }
     }
 
     /// Refresh only API spend providers. Settings uses this for spend-only controls so
@@ -1252,9 +1232,9 @@ extension UsageStore: AccountProbeSchedulerHost {
         return accepted
     }
 
-    func schedulerLaneDidGoIdle(_ lane: ProviderPollingLane) {
+    func schedulerScheduleDidChange() {
         refreshPollCadences()
-        // KTD6: the next sleep is computed from the pass's new due times.
+        // KTD6: a serial pass or a concurrent result may move the earliest wake.
         engine?.rephase()
     }
 

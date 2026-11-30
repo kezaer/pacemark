@@ -8,9 +8,11 @@ import Foundation
 /// the prior `UsageSnapshot.capturedAt`, so capture time can never stand in for "when
 /// did we last try this account".
 public enum LaneSchedule {
-    /// KTD5: growing spacing stops here, or at the effective interval when that is longer,
-    /// so a failing account is never due sooner than a healthy one.
+    /// KTD5: growing spacing stops here, or at the effective interval when that is longer.
     public static let backoffCap: TimeInterval = 30 * 60
+    /// One quick retry after a transient failure, measured from the end of the probe.
+    /// The serial lane still has to pass the measured budget before it can start.
+    static let firstRetryDelay: TimeInterval = 30
     /// KTD5 / R13: an abandoned Add Account waits four intervals, replacing the old
     /// every-fourth-timer-cycle rule with a due-time statement of the same cost bound.
     public static let neverSignedInMultiplier: Double = 4
@@ -39,6 +41,12 @@ public enum LaneSchedule {
         /// Decided when the attempt starts (KTD4): a first success after backoff, or the
         /// first capture after a sign-in, must not report its stretched gap as the lane's.
         public var lastGapOnCadence: Bool
+        var lastFailureEnd: Date?
+        /// A foreground or recovery event may move a backoff deadline earlier once per
+        /// failure streak for that trigger. The floor still begins at the last completion.
+        var expeditedDue: Date?
+        var expeditedBy: Set<PollFreshnessTrigger> = []
+        var freshnessRequested = false
 
         public init(
             key: AccountKey,
@@ -107,7 +115,7 @@ public enum LaneSchedule {
         Double(PollingEngine.clampedIntervalMinutes(minutes)) * 60
     }
 
-    /// The smallest spacing two attempts of one account may ever have (R20).
+    /// The smallest regular interval when phasing toward a reset (R20).
     static var intervalFloor: TimeInterval {
         Double(Preferences.minimumIntervalMinutes) * 60
     }
@@ -130,11 +138,22 @@ public enum LaneSchedule {
         chosen: TimeInterval,
         effective: TimeInterval
     ) -> Date {
+        let scheduled = scheduledDue(for: record, chosen: chosen, effective: effective)
+        return record.expeditedDue.map { min($0, scheduled) } ?? scheduled
+    }
+
+    private static func scheduledDue(
+        for record: AccountRecord, chosen: TimeInterval, effective: TimeInterval
+    ) -> Date {
         guard !record.forcedDue, let last = record.lastAttempt else { return .distantPast }
+        if record.consecutiveFailures == 1 {
+            return (record.lastFailureEnd ?? last).addingTimeInterval(firstRetryDelay)
+        }
         if record.consecutiveFailures > 0 {
             // KTD5: doubling from the chosen interval, never sooner than a healthy account in
-            // a stretched lane (the effective interval), never later than the cap.
-            let doubled = chosen * pow(2, Double(record.consecutiveFailures))
+            // a stretched lane (the effective interval), never later than the cap. The
+            // quick retry occupies the first failure slot.
+            let doubled = chosen * pow(2, Double(record.consecutiveFailures - 1))
             let spaced = min(max(doubled, effective), max(backoffCap, effective))
             return last.addingTimeInterval(max(intervalFloor, spaced))
         }
@@ -163,8 +182,8 @@ public enum LaneSchedule {
     }
 
     /// KTD6 / KTD7 ordering for a lane that serves one account at a time: a priority
-    /// request first, then an overdue primary, then the most overdue account. Nil when
-    /// nothing is due.
+    /// request first, then due freshness requests, an overdue primary, and the most overdue
+    /// account. Nil when nothing is due.
     public static func nextAccount(
         records: [AccountRecord],
         priority: [AccountKey],
@@ -175,6 +194,7 @@ public enum LaneSchedule {
         let keys = Set(records.map(\.key))
         if let requested = priority.first(where: keys.contains) { return requested }
         let due = records.filter { isDue($0, now: now, chosen: chosen, effective: effective) }
+        if let requested = due.first(where: \.freshnessRequested) { return requested.key }
         let dueDate = { (record: AccountRecord) in nextDue(for: record, chosen: chosen, effective: effective) }
         if let primary = due.filter(\.isPrimary).min(by: { dueDate($0) < dueDate($1) }) {
             return primary.key
@@ -195,8 +215,7 @@ public enum LaneSchedule {
         let requestedSet = Set(requested)
         let due = records
             .filter { !requestedSet.contains($0.key) && isDue($0, now: now, chosen: chosen, effective: effective) }
-            .map(\.key)
-        return requested + due
+        return requested + due.filter(\.freshnessRequested).map(\.key) + due.filter { !$0.freshnessRequested }.map(\.key)
     }
 
     // MARK: Duty cycle (KTD4)
@@ -285,6 +304,12 @@ public enum LaneSchedule {
         guard case .providerSetup(let outcome) = reason else { return false }
         return outcome.isNeverSignedIn
     }
+}
+
+enum PollFreshnessTrigger: Hashable, Sendable {
+    case popoverOpen
+    case systemWake
+    case networkRestored
 }
 
 /// KTD12: what Settings reads for one provider. `effectiveInterval` is measured (KTD4),

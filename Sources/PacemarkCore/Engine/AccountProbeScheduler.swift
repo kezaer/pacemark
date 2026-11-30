@@ -29,8 +29,8 @@ protocol AccountProbeSchedulerHost: AnyObject {
     /// Merges the result with continuity and exports compact surfaces when the key is a
     /// primary (KTD9). Returns whether the result was accepted.
     func schedulerMerge(key: AccountKey, result: UsageProviderFetchResult, attachmentGeneration: UInt64) -> Bool
-    /// A lane pass ended, or a concurrent lane's last in-flight fetch finished (KTD6, KTD9).
-    func schedulerLaneDidGoIdle(_ lane: ProviderPollingLane)
+    /// A serial pass ended or a concurrent result changed the account's next deadline.
+    func schedulerScheduleDidChange()
     /// User-initiated work started or drained (KTD2).
     func schedulerUserWorkDidChange(hasPending: Bool)
     /// An account's probe started or ended, timer and user work alike. The refresh animation for
@@ -76,6 +76,8 @@ final class AccountProbeScheduler {
     /// The attachment generation each in-flight probe started under. A request that
     /// arrives after a reset or handoff boundary cannot be answered by that probe.
     private var inFlightAttachment: [AccountKey: UInt64] = [:]
+    /// Wake or reconnect can arrive while a probe begun earlier is still waiting.
+    private var recoveryAfterInFlight: [AccountKey: Set<PollFreshnessTrigger>] = [:]
     /// In-flight probes that started under `UserRequestedProbeContext`.
     private var inFlightUserRequested: Set<AccountKey> = []
     private var lanes: [ProviderPollingLane: LaneState] = [:]
@@ -130,6 +132,7 @@ final class AccountProbeScheduler {
         }
         priorityLocatorGeneration.removeValue(forKey: key)
         identityRefusals.removeValue(forKey: key)
+        recoveryAfterInFlight.removeValue(forKey: key)
         finish(key, outcome: .dropped)
     }
 
@@ -141,6 +144,8 @@ final class AccountProbeScheduler {
             record.lastAttempt = nil
             record.previousAttempt = nil
             record.forcedDue = true
+            record.freshnessRequested = false
+            record.expeditedDue = nil
             records[key] = record
         }
     }
@@ -187,12 +192,50 @@ final class AccountProbeScheduler {
         if !isInFlight(key) { dispatchUserWork(in: lane) }
     }
 
+    /// Put stale or aged readings ahead of timer work. A foreground or recovery event
+    /// still uses ordinary probe semantics and the measured lane budget.
+    func prioritizeFreshness(_ keys: Set<AccountKey>, trigger: PollFreshnessTrigger) -> Bool {
+        guard !keys.isEmpty, let host else { return false }
+        let now = host.schedulerNow
+        let chosen = host.schedulerChosenInterval
+        var deadlineMoved = false
+        for (lane, state) in lanes {
+            let eligible = liveRecords(in: lane)
+            let effective = effectiveInterval(in: lane, records: eligible, chosen: chosen)
+            for var record in eligible where keys.contains(record.key) {
+                if state.inFlight.contains(record.key) {
+                    if trigger != .popoverOpen, !record.expeditedBy.contains(trigger),
+                       inFlightAttachment[record.key] == host.schedulerAttachmentGeneration(for: record.key) {
+                        recoveryAfterInFlight[record.key, default: []].insert(trigger)
+                    }
+                    continue
+                }
+                record.freshnessRequested = true
+                if record.consecutiveFailures > 1,
+                   let lastFailureEnd = record.lastFailureEnd,
+                   !record.expeditedBy.contains(trigger) {
+                    let retry = max(now, lastFailureEnd.addingTimeInterval(LaneSchedule.firstRetryDelay))
+                    if retry < LaneSchedule.nextDue(for: record, chosen: chosen, effective: effective) {
+                        record.expeditedDue = retry
+                        record.expeditedBy.insert(trigger)
+                        deadlineMoved = true
+                    }
+                }
+                records[record.key] = record
+            }
+        }
+        return deadlineMoved
+    }
+
     /// KTD11: a surface went off. Queued user requests for its accounts can no longer be
     /// served, so their waiters are released instead of pinning `isRefreshing` and a full
     /// refresh open; an in-flight probe still finishes on its own.
     func withdraw(_ keys: [AccountKey]) {
         for key in keys {
             if let lane = laneOf[key] { lanes[lane]?.priority.removeAll { $0 == key } }
+            records[key]?.freshnessRequested = false
+            records[key]?.expeditedDue = nil
+            recoveryAfterInFlight.removeValue(forKey: key)
             priorityLocatorGeneration.removeValue(forKey: key)
             if !isInFlight(key) { finish(key, outcome: .dropped) }
         }
@@ -283,15 +326,15 @@ final class AccountProbeScheduler {
         return records.keys.filter { $0.providerID == providerID && host.schedulerIsEligible($0) }.count
     }
 
-    /// KTD6: seconds until the earliest due account in an idle lane, or until a closed
-    /// lane's budget reopens, clamped by `LaneSchedule.wakeDelay`.
+    /// KTD6: seconds until the earliest due account that can start, clamped by
+    /// `LaneSchedule.wakeDelay`. In a concurrent lane each account is independent.
     func wakeDelay() -> TimeInterval {
         guard let host else { return LaneSchedule.chosenInterval(minutes: Preferences.defaultIntervalMinutes) }
         let now = host.schedulerNow
         let chosen = host.schedulerChosenInterval
         var candidates: [Date] = []
-        for (lane, state) in lanes where !state.draining && state.inFlight.isEmpty {
-            let records = liveRecords(in: lane)
+        for (lane, state) in lanes where !state.draining {
+            let records = liveRecords(in: lane).filter { !state.inFlight.contains($0.key) }
             let effective = effectiveInterval(in: lane, records: records, chosen: chosen)
             let dueDates = records.map { LaneSchedule.nextDue(for: $0, chosen: chosen, effective: effective) }
             guard var earliest = dueDates.min() else { continue }
@@ -347,7 +390,7 @@ final class AccountProbeScheduler {
         lanes[lane]?.passCapability = [:]
         lanes[lane]?.userOnly = false
         lanes[lane]?.draining = false
-        host.schedulerLaneDidGoIdle(lane)
+        host.schedulerScheduleDidChange()
         notifyIdleWaitersIfNeeded()
         // Work may have become due while the pass ran (a priority request arriving as the
         // loop exited, or the gate reopening); let the next wake or request restart it.
@@ -386,10 +429,8 @@ final class AccountProbeScheduler {
                     appliesCapabilityImmediately: true,
                     preReservedAttachmentGeneration: attachment
                 )
-                if self.lanes[lane]?.inFlight.isEmpty == true {
-                    self.host?.schedulerLaneDidGoIdle(lane)
-                    self.notifyIdleWaitersIfNeeded()
-                }
+                self.host?.schedulerScheduleDidChange()
+                self.notifyIdleWaitersIfNeeded()
             }
         }
     }
@@ -407,6 +448,7 @@ final class AccountProbeScheduler {
                 lanes[lane]?.inFlight.remove(key)
                 inFlightAttachment.removeValue(forKey: key)
             }
+            recoveryAfterInFlight.removeValue(forKey: key)
             // A record without a provider would be selected again at once (serial lane) or
             // keep the wake at one second (concurrent lane).
             if host?.schedulerProvider(for: key) == nil { unregister(key) } else { finish(key, outcome: .dropped) }
@@ -420,6 +462,8 @@ final class AccountProbeScheduler {
             record.previousAttempt = record.lastAttempt
             record.lastAttempt = start
             record.forcedDue = false
+            record.freshnessRequested = false
+            record.expeditedDue = nil
             records[key] = record
         }
         if preReservedAttachmentGeneration == nil { lanes[lane]?.inFlight.insert(key) }
@@ -442,6 +486,7 @@ final class AccountProbeScheduler {
 
         inFlightAttachment.removeValue(forKey: key)
         inFlightUserRequested.remove(key)
+        let recoveryTriggers = recoveryAfterInFlight.removeValue(forKey: key) ?? []
         // The store may have gone away while the probe ran; nothing left to merge into.
         guard let liveHost = self.host else { return }
         let end = liveHost.schedulerNow
@@ -460,8 +505,17 @@ final class AccountProbeScheduler {
         // about the row that now holds this key, so it must not move its backoff either.
         if accepted, var record = records[key] {
             let outcome = LaneSchedule.outcome(of: result)
-            record.consecutiveFailures = LaneSchedule.consecutiveFailures(after: outcome, previous: record.consecutiveFailures)
+            // Identity refusals already retried at the lane's next turn. If the bound
+            // converted one into an accepted failure, enter backoff without another quick try.
+            let previousFailures = fetched.discard == .identityUnreadable
+                ? max(1, record.consecutiveFailures) : record.consecutiveFailures
+            record.consecutiveFailures = LaneSchedule.consecutiveFailures(after: outcome, previous: previousFailures)
+            record.lastFailureEnd = outcome == .transientFailure ? end : nil
+            if outcome != .transientFailure { record.expeditedBy.removeAll() }
             records[key] = record
+            if outcome == .transientFailure {
+                for trigger in recoveryTriggers { _ = prioritizeFreshness([key], trigger: trigger) }
+            }
         }
         if accepted, let capability = result.capability {
             if appliesCapabilityImmediately {

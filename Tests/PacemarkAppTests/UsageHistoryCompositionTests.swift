@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import Network
 import PacemarkCore
 import Testing
 @testable import Pacemark
@@ -60,12 +61,25 @@ struct UsageHistoryCompositionTests {
         #expect(events == ["sleep", "wake"])
     }
 
-    @Test func aStoreWithoutHistoryIsNotAttached() {
+    @Test func networkMonitorRefreshesOnlyAfterAnOfflineToOnlineTransition() async {
         let center = NotificationCenter()
         let observer = SystemWakeObserver(center: center)
-        let store = UsageStore(providers: [], preferences: Preferences(defaults: DemoMemoryDefaults()))
-        observer.attach(to: store)
-        center.post(name: NSWorkspace.didWakeNotification, object: nil)
-        #expect(!store.keepsUsageHistory)
+        let (statuses, continuation) = AsyncStream.makeStream(of: NWPath.Status.self)
+        let provider = DemoUsageProvider(id: .claude, displayName: "Claude", snapshot: DemoFixture.claudeSnapshot)
+        let store = UsageStore(providers: [provider], preferences: Preferences(defaults: DemoMemoryDefaults()))
+        observer.attach(to: store, networkStatuses: { statuses })
+        defer { observer.stop() }
+
+        continuation.yield(.satisfied)
+        continuation.yield(.satisfied)
+        continuation.yield(.unsatisfied)
+        for _ in 0..<100 { await Task.yield() }
+        #expect(store.snapshot(for: provider.accountKey).freshness == .pending)
+
+        continuation.yield(.satisfied)
+        for _ in 0..<400 where store.snapshot(for: provider.accountKey).freshness == .pending {
+            await Task.yield()
+        }
+        #expect(store.snapshot(for: provider.accountKey).freshness == .live)
     }
 }

@@ -53,11 +53,10 @@ public final class PollingEngine {
         task?.cancel()
         task = Task { [weak self] in
             while !Task.isCancelled {
-                guard let self else { return }
-                let seconds = self.secondsUntilNextPoll
+                guard let seconds = self?.secondsUntilNextPoll else { return }
                 try? await Task.sleep(for: .seconds(seconds))
                 if Task.isCancelled { break }
-                await self.tick()
+                await self?.tick()
             }
         }
     }
