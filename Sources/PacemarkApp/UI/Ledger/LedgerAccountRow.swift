@@ -145,12 +145,11 @@ struct LedgerAccountRow: View {
     }
 
     private func nameLine(dimmed: Bool, fit: LedgerBankedColumnLayout.Presentation) -> some View {
-        let truncatesInMiddle = identity.isEmailTitle && bankedCount == nil && !connected && fit.badge?.isConnected != true
         return HStack(spacing: LedgerMetrics.nameGap) {
             Text(identity.title)
                 .font(PopoverLedgerType.name).kerning(-0.1)
                 .foregroundStyle(nameInk(dimmed: dimmed))
-                .truncationMode(truncatesInMiddle ? .middle : .tail)
+                .truncationMode(fit.truncationMode(isEmailTitle: identity.isEmailTitle, hasBankedChip: bankedCount != nil))
                 .lineLimit(1)
                 .layoutPriority(identity.isEmailTitle ? 0 : 1)
             if let badge = fit.badge {

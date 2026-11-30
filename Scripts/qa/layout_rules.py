@@ -328,10 +328,16 @@ def check(path, report):
                 gap = menu["x"] - (edge + 1 / scale) if edge is not None else 0
                 record("B11", "Painted capsule to window control (pt)", gap, gap >= 8)
 
-    for prefix, marker in (("warmUp", "Active hours"), ("notifications", "Add reminder")):
+    # The reminder editor starts collapsed. The switch reveals its disclosure,
+    # and "Add reminder" appears only after the user expands it.
+    dependent_controls = (
+        ("warmUp", lambda n: "active hours" in n["title"].lower()),
+        ("notifications", lambda n: n["id"] == "notifications.reminders"),
+    )
+    for prefix, matches_control in dependent_controls:
         for state in ("enabled", "disabled"):
             if pose.startswith(f"{prefix}-{state}-"):
-                present = any(marker.lower() in n["title"].lower() for n in nodes)
+                present = any(matches_control(n) for n in nodes)
                 record("Dependent controls", prefix + " " + state, int(present), present == (state == "enabled"))
 
     visible_nodes = [n for n in nodes if visible(n) and n["title"]]

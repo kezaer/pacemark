@@ -247,6 +247,10 @@ struct LedgerBankedColumnLayout {
             showsPlan = plan.map { nameAndBadge + Self.planWidth(for: $0) <= available } ?? false
         }
 
+        func truncationMode(isEmailTitle: Bool, hasBankedChip: Bool) -> Text.TruncationMode {
+            isEmailTitle && !hasBankedChip && badge?.isConnected != true ? .middle : .tail
+        }
+
         static func nameWidth(for title: String) -> CGFloat {
             let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
             let width = (title as NSString).size(withAttributes: [.font: font, .kern: -0.1]).width

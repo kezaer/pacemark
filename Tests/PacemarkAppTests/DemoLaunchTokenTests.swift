@@ -222,7 +222,8 @@ struct SettingsNavigationTests {
         #expect(navigation.pane == .appearance)
     }
 
-    @Test func closingTheNativeWindowResetsThePaneForAWindowMenuOpen() async {
+    @Test(arguments: [false, true])
+    func closingTheNativeWindowRestoresItForAWindowMenuOpen(interruptsReveal: Bool) async {
         let delegate = AppDelegate()
         let navigation = delegate.settingsNavigation
         let window = NSWindow(
@@ -237,7 +238,13 @@ struct SettingsNavigationTests {
                            name: NSWindow.willCloseNotification, object: window)
         defer { center.removeObserver(delegate) }
         window.orderFront(nil)
-        navigation.select(.accounts, instantly: false)
+        if interruptsReveal {
+            _ = navigation.open(pane: .accounts, windowIsOpen: false)
+            window.alphaValue = 0
+            window.animationBehavior = .none
+        } else {
+            navigation.select(.accounts, instantly: false)
+        }
 
         window.close()
         #expect(navigation.pane == .accounts)
@@ -248,6 +255,9 @@ struct SettingsNavigationTests {
         // The Window menu orders in the scene without issuing a navigation request.
         window.orderFront(nil)
         defer { window.orderOut(nil) }
+        #expect(window.isVisible)
+        #expect(window.alphaValue == 1)
+        #expect(window.animationBehavior == .utilityWindow)
         #expect(navigation.pane == .general)
         #expect(navigation.paneSwitchIsInstant)
     }
