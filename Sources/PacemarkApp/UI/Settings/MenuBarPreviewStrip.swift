@@ -34,7 +34,8 @@ struct MenuBarPreviewStrip: View {
         SettingsLedgerTile(title: "Preview") {
             Text(caption)
                 .font(PopoverLedgerType.sentence.monospacedDigit())
-                .foregroundStyle(mayHide || presentation.usesCompactStrip ? PDS.Ink.paceWarning(previewAppearance ?? scheme) : .secondary)
+                .foregroundStyle(mayHide || presentation.usesCompactStrip
+                                 ? PDS.Ink.paceWarning(previewAppearance ?? scheme) : PDS.Ink.inkSecondary)
                 .lineLimit(1)
         } content: {
             ViewThatFits(in: .horizontal) {
