@@ -201,6 +201,9 @@ AX commands require Accessibility permission. Capture requires Screen Recording 
 
 The pinned popover uses the app's own shell. Final acceptance of the system MenuBarExtra glass requires a human look.
 
+For the Settings sidebar header, run `Scripts/qa/ui-pass.sh .build/qa-logo-sidebar --logo-sidebar`.
+It checks the painted icon center and both text leading edges against the General row to within 0.5 pt in each appearance.
+
 Each capture has a JSON layout report linked by its image stem (`.check.json`).
 For the stale reading tooltip, launch the `multi-mixed` scenario with `--popover
 --tip-prefix 'Stale reading'`. The fixture pins the tooltip on the older Codex Work row.

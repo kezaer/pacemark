@@ -6,11 +6,11 @@ if [[ ${1:-} != --run-pass ]]; then
     exit
 fi
 shift
-usage='Usage: ui-pass.sh output-directory [--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-header|--pace-notifications|--banked-connected]'
+usage='Usage: ui-pass.sh output-directory [--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-header|--pace-notifications|--banked-connected|--logo-sidebar]'
 out=${1:?$usage}
 mode=${2:-}
 case "$mode" in
-    ''|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-header|--pace-notifications|--banked-connected) ;;
+    ''|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-header|--pace-notifications|--banked-connected|--logo-sidebar) ;;
     *) echo "$usage" >&2; exit 64 ;;
 esac
 mkdir -p "$out"
@@ -404,6 +404,11 @@ for look in light dark; do
         done
         launch_fixture --scenario remembered --appearance "$look" --popover
         shot header-banked-remembered popover
+        continue
+    fi
+    if [[ "$mode" == --logo-sidebar ]]; then
+        launch_fixture --scenario menubar --appearance "$look" --pane menuBar
+        shot logo-sidebar settings
         continue
     fi
     if [[ "$mode" == --popover-header ]]; then

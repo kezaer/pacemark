@@ -5,8 +5,11 @@ catalog=Sources/PacemarkApp/Resources/Assets.xcassets/AppIcon.appiconset
 art=Resources/Brand/pacemark-icon.svg
 staging=$(mktemp -d)
 trap 'rm -rf "$staging"' EXIT
-# Center the 96-unit source tile on the macOS 824/1024 grid.
-sed 's/viewBox="0 0 100 100"/viewBox="-9.650485 -9.650485 119.30097 119.30097"/' "$art" > "$staging/mac.svg"
+# Center the 100-unit source tile on the macOS 824/1024 grid.
+sed 's/viewBox="0 0 100 100"/viewBox="-12.135922 -12.135922 124.271844 124.271844"/' "$art" > "$staging/mac.svg"
+# At 16 px the 3-unit pace mark covers less than half a pixel. Give just that
+# raster a 0.84 px stroke so the mark holds up against the green arc.
+sed '/<line /s/stroke-width="3"/stroke-width="6.5"/' "$staging/mac.svg" > "$staging/mac-small.svg"
 render() {
   local platform="$1" prefix="$2"
   shift 2
@@ -18,7 +21,10 @@ render() {
     swift Scripts/render-icon.swift "$staging/$platform.svg" "$catalog/$prefix" "$@"
   fi
 }
-render mac icon 16 32 64 128 256 512 1024
+render mac-small icon 16
+render mac icon 32 64 128 256 512 1024
 app_art=Sources/PacemarkApp/Resources/AppIcon
+mark=Resources/Brand/pacemark-mark.svg
+sed '/<rect /d' "$art" > "$mark"
 cp "$art" "$app_art/pacemark-icon.svg"
-cp Resources/Brand/pacemark-mark.svg Sources/PacemarkApp/Resources/AppIcon/pacemark-mark.svg
+cp "$mark" "$app_art/pacemark-mark.svg"

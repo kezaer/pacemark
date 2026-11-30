@@ -27,22 +27,22 @@ struct SettingsSidebar: View {
     /// L10A: gap between the identity block and the first navigation row.
     private static let navigationGap: CGFloat = PDS.Space.m
 
-    private static let logoSize: CGFloat = 32
+    private static let rowContentPadding = PDS.Space.s
 
     var body: some View {
         let _ = BenchCounters.hit("SettingsSidebar")
         VStack(alignment: .leading, spacing: .zero) {
             header
                 .padding(.top, PDS.Space.xl + PDS.Space.l)
-                // Match the native sidebar row inset plus its content padding.
-                .padding(.horizontal, PDS.Space.xl)
+                // The native sidebar contributes its standard 16pt row inset.
+                .padding(.horizontal, PDS.Space.l + Self.rowContentPadding)
                 .padding(.bottom, Self.navigationGap - 10) // The native list contributes its own 10pt inset.
 
             List(selection: $selection) {
                 ForEach(SettingsPane.allCases) { pane in
                     PDSSidebarRow(pane.label, symbol: pane.symbolName)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, PDS.Space.s)
+                        .padding(.horizontal, Self.rowContentPadding)
                         .foregroundStyle(selection == pane ? selectionInk : Color.primary)
                         .background {
                             if selection == pane {
@@ -80,8 +80,9 @@ struct SettingsSidebar: View {
 
     /// Identity block replacing the removed window title and Done footer (KD3).
     private var header: some View {
-        HStack(spacing: PDS.Space.s) {
-            SettingsAppIcon(size: Self.logoSize)
+        HStack(spacing: PDS.Metrics.sidebarLabelGap) {
+            SettingsAppIcon(size: PDS.Metrics.sidebarIcon)
+                .frame(width: PDS.Metrics.sidebarIcon)
             VStack(alignment: .leading, spacing: PDS.Space.xs) {
                 Text("Pacemark")
                     .font(PDS.Typography.rowTitle)
@@ -201,7 +202,7 @@ struct SettingsAppIcon: View {
     }
 }
 
-/// Loads the vessel mark straight from its bundled SVG (mirrors `ProviderLogoView`'s
+/// Loads the Pacemark mark straight from its bundled SVG (mirrors `ProviderLogoView`'s
 /// `BrandIconImage` lookup) so the Settings sidebar always renders crisp, resolution-
 /// independent art instead of depending on the OS's cached app-icon snapshot.
 enum AppIconGlyph {
