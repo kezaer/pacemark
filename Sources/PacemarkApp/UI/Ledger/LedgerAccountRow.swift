@@ -21,6 +21,8 @@ struct LedgerAccountRow: View {
     var isExpanded = false
     var toggleExpansion: ((AccountKey) -> Void)?
     @Binding var connected: Bool
+    /// R6: this row's recent-rate hints by window id, from its own history.
+    var recentRateHints: [String: String] = [:]
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
@@ -325,9 +327,13 @@ struct LedgerAccountRow: View {
         let percentage = window.value.displayedPercentage
         let tier = window.pace?.tier
         let amount = percentage.map { "\($0) percent \(percentageMode == .used ? "used" : "left")" } ?? "no reading"
+        // R6 / R11: the one recent-rate hint, hover tip and VoiceOver first; never on a rolling window.
+        let liveWindow = window.value.window
+        let rateHint = muted || liveWindow.behavior == .rolling ? nil : recentRateHints[liveWindow.kind.persistentID]
         let spokenReading = [
             window.spokenLabel, amount, tier?.label.lowercased(), window.countdown.map(Countdown.spokenReset),
-            window.bankedResets.map { BankedCreditDetails.tip(count: $0, details: snapshot.bankedCreditDetails, now: now) }
+            window.bankedResets.map { BankedCreditDetails.tip(count: $0, details: snapshot.bankedCreditDetails, now: now) },
+            rateHint
         ].compactMap { $0 }.joined(separator: ", ")
         return HStack(spacing: LedgerMetrics.rowGap) {
             HStack(spacing: LedgerMetrics.rowGap) {
@@ -351,7 +357,7 @@ struct LedgerAccountRow: View {
                                value: percentage)
                     .frame(width: LedgerMetrics.percentageWidth, alignment: .trailing)
             }
-            .ledgerHoverTip(window.rollingTip)
+            .ledgerHoverTip(window.rollingTip ?? rateHint)
             if showsInlineReset {
                 resetCell(window)
             } else {

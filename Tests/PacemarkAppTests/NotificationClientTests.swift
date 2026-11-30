@@ -93,6 +93,20 @@ struct NotificationClientTests {
         #expect(request.trigger == nil)
     }
 
+    /// M6 (fix round 4): the sweep's two seams pass straight through to the center.
+    @Test func theSweepReadsAndRemovesThroughTheCenter() async {
+        let center = RecordingNotificationCenter(status: .authorized)
+        let client = UserNotificationClient(center: center, bundleIdentifier: appBundle.identifier)
+        let payload = PaceBannerPayload(limits: [.init(owner: "t:a", windowID: "weekly", cycleIndex: 0)])
+        center.setDelivered([DeliveredBanner(identifier: "pace.warning.1", payload: payload),
+                             DeliveredBanner(identifier: "use-it-up.1", payload: nil)])
+        #expect(await client.deliveredBanners().map(\.identifier) == ["pace.warning.1", "use-it-up.1"])
+        await client.remove(identifiers: [])
+        #expect(center.removed.isEmpty)
+        await client.remove(identifiers: ["pace.warning.1"])
+        #expect(center.removed == ["pace.warning.1"])
+    }
+
     @Test func deniedOrFailedPostReportsFailure() async {
         let denied = RecordingNotificationCenter(status: .denied)
         #expect(!(await UserNotificationClient(center: denied, bundleIdentifier: appBundle.identifier).post(sampleContent)))
@@ -245,6 +259,23 @@ private final class RecordingNotificationCenter: UserNotificationCenterClient, @
             _addedRequests.append(request)
         }
     }
+
+    @MainActor func setNotificationCategories(_ categories: Set<UNNotificationCategory>) {
+        lock.withLock { _categories = categories }
+    }
+
+    var categories: Set<UNNotificationCategory> { lock.withLock { _categories } }
+    private var _removed: [String] = []
+    var removed: [String] { lock.withLock { _removed } }
+
+    func removeDeliveredNotifications(withIdentifiers identifiers: [String]) {
+        lock.withLock { _removed += identifiers }
+    }
+
+    private var _delivered: [DeliveredBanner] = []
+    func setDelivered(_ banners: [DeliveredBanner]) { lock.withLock { _delivered = banners } }
+    func deliveredBanners() async -> [DeliveredBanner] { lock.withLock { _delivered } }
+    private var _categories: Set<UNNotificationCategory> = []
 
     @MainActor func setDelegate(_ delegate: NotificationPresentationDelegate) {
         self.delegate = delegate

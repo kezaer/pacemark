@@ -140,7 +140,7 @@ struct PaceTierMachineTests {
             reading(1440, d: -25), reading(1500, d: -25),
             reading(7 * 1440 + 5, d: 0, newCycle: .refill, deadline: 2 * Self.week),
         ])
-        #expect(decisions[2] == [.cycleEnded(start: .refill, lastTier: .red(.fast)), .baselined(.green)])
+        #expect(decisions[2] == [.cycleEnded(start: .refill, lastTier: .red(.fast), exhaustionObserved: false), .baselined(.green)])
         #expect(state?.stint == nil)
     }
 

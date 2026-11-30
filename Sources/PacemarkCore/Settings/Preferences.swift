@@ -51,6 +51,13 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         static let bankedResetNotificationsEnabled = "bankedResetNotificationsEnabled"
         static let reminderRules = "reminderRules.v1"
         static let reminderScope = "reminderScope.v1"
+        static let paceWarningsEnabled = "paceWarningsEnabled"
+        static let pacePraiseEnabled = "pacePraiseEnabled"
+        static let paceExcludedAccounts = "paceExcludedAccounts.v2"
+        static let legacyPaceExcludedAccounts = "paceExcludedAccounts.v1"
+        static let paceCoachMigration = "paceCoachMigration.v1"
+        static let pacePermissionRow = "pacePermissionRow.v1"
+        static let paceSwitchesSuspendedByDenial = "paceSwitchesSuspendedByDenial.v1"
         static func menuBarWindowSource(_ id: ProviderID) -> String { "menuBarWindowSource.\(id.raw)" }
         static func renewal(_ id: ProviderID) -> String { "renewalDate.\(id.raw)" }
         static func surfaceEnabled(_ surface: UsageSurface) -> String { "surfaceEnabled.\(surface.rawValue)" }
@@ -442,6 +449,83 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         nonmutating set {
             guard let data = try? JSONEncoder().encode(newValue.map(\.rawValue).sorted()) else { return }
             defaults.set(data, forKey: Key.reminderScope)
+        }
+    }
+
+    // MARK: Pace coach (P3/P4 package 2, §3.7, R9)
+
+    /// "Warn when clearly off pace": on unless the user turned it off (PO: everything on).
+    public var paceWarningsEnabled: Bool {
+        get { defaults.object(forKey: Key.paceWarningsEnabled) as? Bool ?? true }
+        nonmutating set { defaults.set(newValue, forKey: Key.paceWarningsEnabled) }
+    }
+
+    /// "Celebrate good pace": on unless the user turned it off.
+    public var pacePraiseEnabled: Bool {
+        get { defaults.object(forKey: Key.pacePraiseEnabled) as? Bool ?? true }
+        nonmutating set { defaults.set(newValue, forKey: Key.pacePraiseEnabled) }
+    }
+
+    /// Settings › Notifications › Accounts: the accounts the Pace section leaves out, as
+    /// identity tokens (fix round 1, N4): a login's identity digest where the provider reports
+    /// one, else the row's key, so an exclusion follows the account across default-login
+    /// changes and a merged pair. Empty means all accounts.
+    /// Fix round 3 (M4): stored as `paceExcludedAccounts.v2`, a string array of tokens.
+    public var paceExcludedAccounts: Set<String> {
+        get { Set(defaults.stringArray(forKey: Key.paceExcludedAccounts) ?? []) }
+        nonmutating set { defaults.set(newValue.sorted(), forKey: Key.paceExcludedAccounts) }
+    }
+
+    /// Whether the current exclusions were ever written (the migration has run).
+    public var hasPaceExclusionsV2: Bool { defaults.object(forKey: Key.paceExcludedAccounts) != nil }
+
+    /// M4: what an earlier build left under `paceExcludedAccounts.v1`. The first package build
+    /// stored JSON-encoded account keys (`needsLoginMigration`: a bound row's key moves to its
+    /// login); the next one stored tokens already (kept exactly as they are).
+    public var legacyPaceExclusions: (tokens: Set<String>, needsLoginMigration: Bool)? {
+        if let tokens = defaults.stringArray(forKey: Key.legacyPaceExcludedAccounts) { return (Set(tokens), false) }
+        guard let data = defaults.data(forKey: Key.legacyPaceExcludedAccounts),
+              let keys = try? JSONDecoder().decode([AccountKey].self, from: data)
+        else { return nil }
+        return (Set(keys.map { "key:\($0.description)" }), true)
+    }
+
+    public func clearLegacyPaceExclusions() {
+        defaults.removeObject(forKey: Key.legacyPaceExcludedAccounts)
+    }
+
+    /// R9 activation (`paceCoachMigration.v1`): the first launch of a build with the coach
+    /// seeds only the pace switches that were never stored (on), keeps an explicit off and
+    /// leaves the existing reminder and banked-reset settings alone. Returns true on that
+    /// first launch only. The coach's decision state starts empty, so every limit's first
+    /// reading is a silent baseline.
+    @discardableResult
+    public func activatePaceCoach() -> Bool {
+        guard defaults.object(forKey: Key.paceCoachMigration) == nil else { return false }
+        if defaults.object(forKey: Key.paceWarningsEnabled) == nil { defaults.set(true, forKey: Key.paceWarningsEnabled) }
+        if defaults.object(forKey: Key.pacePraiseEnabled) == nil { defaults.set(true, forKey: Key.pacePraiseEnabled) }
+        defaults.set(1, forKey: Key.paceCoachMigration)
+        return true
+    }
+
+    public var isPaceCoachActivated: Bool { defaults.object(forKey: Key.paceCoachMigration) != nil }
+
+    /// R9: the one-time popover row that asks for notification permission. Once it has been
+    /// used (or permission was decided another way) it never returns, so relaunch does not ask.
+    public var pacePermissionRowHandled: Bool {
+        get { defaults.bool(forKey: Key.pacePermissionRow) }
+        nonmutating set { defaults.set(newValue, forKey: Key.pacePermissionRow) }
+    }
+
+    /// R9: the pace switches a denial turned off, restored when permission is granted again.
+    public var paceSwitchesSuspendedByDenial: Set<String> {
+        get { Set(defaults.stringArray(forKey: Key.paceSwitchesSuspendedByDenial) ?? []) }
+        nonmutating set {
+            if newValue.isEmpty {
+                defaults.removeObject(forKey: Key.paceSwitchesSuspendedByDenial)
+            } else {
+                defaults.set(newValue.sorted(), forKey: Key.paceSwitchesSuspendedByDenial)
+            }
         }
     }
 

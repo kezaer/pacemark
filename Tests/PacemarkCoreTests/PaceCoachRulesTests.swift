@@ -1,0 +1,336 @@
+import Foundation
+import Testing
+@testable import PacemarkCore
+
+/// P3/P4 package 2: the pure moment rules (§3.2, R3–R5) and the banner copy (§3.6, R3), both
+/// directions, single and grouped.
+@MainActor
+struct PaceCoachRulesTests {
+    let start = Date(timeIntervalSince1970: 1_798_934_400)
+    let week: TimeInterval = 7 * 86_400
+    let owner = HistoryOwner(raw: "t:test")
+
+    func reading(_ hours: Double, used: Double, limited: Bool = false, gap: Bool = false,
+                 newCycle: HistoryCycleStart? = nil, deadline: TimeInterval? = nil) -> PaceCoachReading {
+        PaceCoachReading(observedAt: start.addingTimeInterval(hours * 3_600), usedPercent: used,
+                         deadline: start.addingTimeInterval(deadline ?? week), duration: week, isLimited: limited,
+                         breaksContinuity: gap, newCycle: newCycle)
+    }
+
+    func fresh() -> PaceCoachLimitRecord {
+        PaceCoachLimitRecord(key: HistorySeriesKey(owner: owner, windowID: "weekly"), duration: week, now: start)
+    }
+
+    /// Hourly at `perDay` %/day from hour `from` through `to`.
+    func drive(_ record: inout PaceCoachLimitRecord, perDay: Double, from: Double, to: Double, offset: Double = 0) {
+        for hours in stride(from: from, through: to, by: 1) {
+            PaceCoachRules.advance(&record, with: reading(hours, used: offset + hours / 24 * perDay), tolerance: .default,
+                                   evaluationGap: 3 * 3_600)
+        }
+    }
+
+    func moments(_ record: PaceCoachLimitRecord) -> [PaceCoachMoment] { record.owed.map(\.moment) }
+
+    // MARK: W1
+
+    @Test func veryFastIsOwedWhenRedFastIsConfirmedAfterTheGate() {
+        var record = fresh()
+        drive(&record, perDay: 30, from: 0, to: 31)
+        #expect(moments(record).isEmpty)
+        drive(&record, perDay: 30, from: 32, to: 32)
+        #expect(moments(record) == [.usingVeryFast])
+        #expect(record.owed.first?.stintStartedAt == record.tier?.stint?.startedAt)
+    }
+
+    @Test func aRedStintAdoptedAtTheBaselineOwesNothing() {
+        var record = fresh()
+        drive(&record, perDay: 30, from: 40, to: 60)
+        #expect(record.tier?.confirmed == .red(.fast))
+        #expect(moments(record).isEmpty)
+    }
+
+    @Test func veryFastRespectsItsCooldownAndTwoPerCycle() {
+        var record = fresh()
+        drive(&record, perDay: 30, from: 0, to: 32)
+        let owed = try! #require(record.owed.first)
+        let now = start.addingTimeInterval(32 * 3_600)
+        #expect(PaceCoachRules.isProposable(owed, in: record, now: now))
+        PaceCoachRules.commitDelivery(&record, moment: .usingVeryFast, stint: owed.stintStartedAt, at: now)
+        #expect(record.owed.isEmpty)
+        // A second stint inside D/7 (one day) waits; after it, it may go; a third never does.
+        let second = PaceCoachOwed(moment: .usingVeryFast, stintStartedAt: now.addingTimeInterval(3_600), evidenceAt: now)
+        record.owed = [second]
+        #expect(!PaceCoachRules.isProposable(second, in: record, now: now.addingTimeInterval(20 * 3_600)))
+        #expect(PaceCoachRules.isProposable(second, in: record, now: now.addingTimeInterval(25 * 3_600)))
+        record.veryFastDeliveries.append(now.addingTimeInterval(25 * 3_600))
+        #expect(!PaceCoachRules.isProposable(second, in: record, now: now.addingTimeInterval(60 * 3_600)))
+    }
+
+    @Test func anOwedVeryFastExpiresWithItsStintOrAContinuityBreak() {
+        var record = fresh()
+        drive(&record, perDay: 30, from: 0, to: 32)
+        var gapped = record
+        PaceCoachRules.advance(&gapped, with: reading(33, used: 41.25, gap: true), tolerance: .default, evaluationGap: 3 * 3_600)
+        #expect(moments(gapped).isEmpty)
+        // An evaluation gap (a row that was merged away) counts as a break too.
+        var resumed = record
+        PaceCoachRules.advance(&resumed, with: reading(40, used: 50), tolerance: .default, evaluationGap: 3 * 3_600)
+        #expect(moments(resumed).isEmpty)
+    }
+
+    // MARK: W3
+
+    @Test func outOfQuotaIsOwedOnceAndReplacesVeryFast() {
+        var record = fresh()
+        drive(&record, perDay: 30, from: 0, to: 32)
+        PaceCoachRules.advance(&record, with: reading(33, used: 100, limited: true), tolerance: .default, evaluationGap: 3 * 3_600)
+        #expect(moments(record) == [.outOfQuotaEarly])
+        PaceCoachRules.commitDelivery(&record, moment: .outOfQuotaEarly, stint: nil, at: start)
+        PaceCoachRules.advance(&record, with: reading(34, used: 100, limited: true), tolerance: .default, evaluationGap: 3 * 3_600)
+        #expect(moments(record).isEmpty)
+        #expect(record.outOfQuotaDelivered)
+    }
+
+    @Test func outOfQuotaNeedsTenPercentOfTheWindowLeft() {
+        var record = fresh()
+        PaceCoachRules.advance(&record, with: reading(150, used: 85), tolerance: .default, evaluationGap: 3 * 3_600)
+        PaceCoachRules.advance(&record, with: reading(152, used: 100), tolerance: .default, evaluationGap: 3 * 3_600)
+        #expect(moments(record).isEmpty, "e = 0.905")
+        #expect(record.tier?.exhaustionObserved == true, "R3: exhaustion is recorded whether or not W3 is sent")
+    }
+
+    @Test func anOwedOutOfQuotaExpiresWhenTheLimitIsNoLongerExhausted() {
+        var record = fresh()
+        PaceCoachRules.advance(&record, with: reading(10, used: 20), tolerance: .default, evaluationGap: 3 * 3_600)
+        PaceCoachRules.advance(&record, with: reading(11, used: 100), tolerance: .default, evaluationGap: 3 * 3_600)
+        #expect(moments(record) == [.outOfQuotaEarly])
+        PaceCoachRules.advance(&record, with: reading(12, used: 99), tolerance: .default, evaluationGap: 3 * 3_600)
+        #expect(moments(record).isEmpty)
+    }
+
+    // MARK: P2
+
+    @Test func backOnPaceNeedsARedStintThatRecoversIntoGreen() {
+        var record = fresh()
+        drive(&record, perDay: 30, from: 0, to: 40)
+        for hours in stride(from: 41.0, through: 72, by: 1) {
+            PaceCoachRules.advance(&record, with: reading(hours, used: 50), tolerance: .default, evaluationGap: 3 * 3_600)
+        }
+        #expect(record.owed.map(\.moment) == [.usingVeryFast, .backOnPace].filter { $0 == .backOnPace })
+        #expect(record.owed.first?.direction == .fast)
+    }
+
+    @Test func aYellowStintEarnsNoPraise() {
+        var record = fresh()
+        // 25%/day: yellow fast from about hour 23, never red, then idle back to green.
+        drive(&record, perDay: 25, from: 0, to: 40)
+        #expect(record.tier?.confirmed == .yellow(.fast))
+        for hours in stride(from: 41.0, through: 70, by: 1) {
+            PaceCoachRules.advance(&record, with: reading(hours, used: 41.7), tolerance: .default, evaluationGap: 3 * 3_600)
+        }
+        #expect(record.tier?.confirmed == .green)
+        #expect(moments(record).isEmpty)
+    }
+
+    @Test func praiseExpiresSixHoursAfterItsEvidence() {
+        var record = fresh()
+        drive(&record, perDay: 30, from: 0, to: 40)
+        for hours in stride(from: 41.0, through: 72, by: 1) {
+            PaceCoachRules.advance(&record, with: reading(hours, used: 50), tolerance: .default, evaluationGap: 3 * 3_600)
+        }
+        let owed = try! #require(record.owed.first { $0.moment == .backOnPace })
+        #expect(PaceCoachRules.isProposable(owed, in: record, now: owed.evidenceAt.addingTimeInterval(5 * 3_600)))
+        #expect(!PaceCoachRules.isProposable(owed, in: record, now: owed.evidenceAt.addingTimeInterval(6 * 3_600)))
+    }
+
+    @Test func w3OutranksW1OutranksP2() {
+        let now = start
+        let owed = [
+            PaceCoachOwed(moment: .backOnPace, stintStartedAt: now, evidenceAt: now),
+            PaceCoachOwed(moment: .usingVeryFast, stintStartedAt: now, evidenceAt: now),
+            PaceCoachOwed(moment: .outOfQuotaEarly, stintStartedAt: nil, evidenceAt: now),
+        ]
+        #expect(PaceCoachRules.strongest(owed)?.moment == .outOfQuotaEarly)
+        #expect(PaceCoachRules.strongest(Array(owed.prefix(2)))?.moment == .usingVeryFast)
+    }
+
+    // MARK: Mute and cycles (R3)
+
+    @Test func aMuteLiftsOnRefillButNotOnACorrection() {
+        var record = fresh()
+        drive(&record, perDay: 30, from: 0, to: 32)
+        record.mute = PaceCoachMute(cycleIndex: record.cycleIndex, deadline: record.cycleDeadline, mutedAt: start)
+        #expect(record.isMuted)
+        var corrected = record
+        PaceCoachRules.advance(&corrected, with: reading(33, used: 41, newCycle: .unknown, deadline: week + 3 * 3_600),
+                               tolerance: .default, evaluationGap: 3 * 3_600)
+        #expect(corrected.isMuted, "a correction before the muted deadline keeps the mute")
+        var refilled = record
+        PaceCoachRules.advance(&refilled, with: reading(168.5, used: 1, newCycle: .refill, deadline: 2 * week),
+                               tolerance: .default, evaluationGap: 3 * 3_600)
+        #expect(!refilled.isMuted)
+        var skipped = record
+        PaceCoachRules.advance(&skipped, with: reading(3 * 168, used: 1, newCycle: .unknown, deadline: 4 * week),
+                               tolerance: .default, evaluationGap: 3 * 3_600)
+        #expect(skipped.isMuted, "M2: a skipped cycle is not refill evidence")
+    }
+
+    @Test func aNewCycleClearsDeliveriesAndOwed() {
+        var record = fresh()
+        drive(&record, perDay: 30, from: 0, to: 32)
+        PaceCoachRules.commitDelivery(&record, moment: .usingVeryFast, stint: record.owed.first?.stintStartedAt, at: start)
+        PaceCoachRules.advance(&record, with: reading(168.5, used: 1, newCycle: .refill, deadline: 2 * week),
+                               tolerance: .default, evaluationGap: 3 * 3_600)
+        #expect(record.cycleIndex == 1)
+        #expect(record.veryFastDeliveries.isEmpty && record.deliveredInStint.isEmpty && record.owed.isEmpty)
+    }
+
+    @Test func aToleranceChangeNeverOwesAnything() {
+        var record = fresh()
+        drive(&record, perDay: 30, from: 0, to: 20)
+        for hours in stride(from: 21.0, through: 30, by: 1) {
+            PaceCoachRules.advance(&record, with: reading(hours, used: hours / 24 * 30),
+                                   tolerance: PaceTolerance(greenLimit: 1, yellowLimit: 2), evaluationGap: 3 * 3_600)
+        }
+        #expect(record.tier?.confirmed == .red(.fast))
+        #expect(moments(record).isEmpty, "a slider change rebaselines silently")
+    }
+
+    // MARK: Ledger
+
+    @Test func theLedgerRoundTripsEveryField() {
+        let storage = InMemoryPaceCoachLedgerStorage()
+        let ledger = PaceCoachLedger(storage: storage)
+        var record = fresh()
+        drive(&record, perDay: 30, from: 0, to: 33)
+        record.mute = PaceCoachMute(cycleIndex: 0, deadline: start, mutedAt: start)
+        record.veryFastDeliveries = [start]
+        record.deliveredInStint = [.backOnPace: start]
+        record.owed.append(PaceCoachOwed(moment: .backOnPace, stintStartedAt: start, evidenceAt: start, direction: .slow))
+        ledger.update(record)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        ledger.noteAccepted(.praise, at: start, calendar: calendar)
+        let reloaded = PaceCoachLedger(storage: storage)
+        #expect(reloaded.record(for: record.key) == record)
+        #expect(reloaded.caps == ledger.caps)
+    }
+
+    @Test func theLedgerDropsRecordsNobodyEvaluatesAndUnknownOwners() {
+        let ledger = PaceCoachLedger()
+        ledger.update(fresh())
+        ledger.prune(now: start.addingTimeInterval(13 * 86_400))
+        #expect(ledger.records.count == 1)
+        ledger.prune(now: start.addingTimeInterval(15 * 86_400))
+        #expect(ledger.records.isEmpty)
+        ledger.update(fresh())
+        ledger.retain(owners: [HistoryOwner(raw: "t:other")])
+        #expect(ledger.records.isEmpty)
+    }
+}
+
+/// §3.6 as amended by R3: the copy, both directions, single and grouped.
+struct PaceCoachContentTests {
+    let now = Date(timeIntervalSince1970: 1_798_934_400 + 32 * 3_600)
+    let start = Date(timeIntervalSince1970: 1_798_934_400)
+    let utc = TimeZone(identifier: "UTC")!
+    let posix = Locale(identifier: "en_US_POSIX")
+
+    func member(
+        _ moment: PaceCoachMoment, used: Double, limited: Bool = false, precision: ResetPrecision = .exact,
+        kind: WindowKind = .weekly, account: String = "primary", label: String? = nil, direction: MenuBarPace.Direction? = nil,
+        owner: String = "t:a"
+    ) -> PaceCoachMember {
+        let reading = PaceCoachReading(observedAt: now, usedPercent: used, deadline: start.addingTimeInterval(7 * 86_400),
+                                       duration: 7 * 86_400, resetPrecision: precision, isLimited: limited)
+        return PaceCoachMember(
+            ref: PaceLimitRef(slot: AccountKey(providerID: .claude, accountID: AccountID(account)), owner: HistoryOwner(raw: owner),
+                              windowID: kind.persistentID),
+            moment: moment, cycleIndex: 0, stintStartedAt: moment == .outOfQuotaEarly ? nil : start, evidenceAt: now,
+            kind: kind, providerName: "Claude", accountLabel: label, reading: reading, direction: direction, revision: 0
+        )
+    }
+
+    func banner(_ members: [PaceCoachMember]) -> NotificationContent {
+        PaceCoachContent.banner(members, now: now, timeZone: utc, locale: posix)!
+    }
+
+    func plain(_ text: String) -> String { text.spaced }
+
+    @Test func veryFastGivesTheProjectedRunOut() {
+        let content = banner([member(.usingVeryFast, used: 40)])
+        #expect(content.title == "Claude Weekly: using very fast")
+        // 40% used at e = 0.19: 60% left lasts 1.5 × 32 h = 48 h, 88 h before the reset.
+        #expect(content.body.spaced == "At this rate it runs out in about 2d, about 3d 16h before it resets.")
+        #expect(content.level == .active)
+        #expect(content.categoryIdentifier == PaceBannerCategory.single)
+    }
+
+    @Test func outOfQuotaSaysLimitReachedOnlyWhenTheSourceSaysSo() {
+        #expect(banner([member(.outOfQuotaEarly, used: 100, limited: true)]).title == "Claude Weekly: limit reached")
+        #expect(banner([member(.outOfQuotaEarly, used: 100)]).title == "Claude Weekly reports 0% left")
+        #expect(plain(banner([member(.outOfQuotaEarly, used: 100)]).body) == "It resets Sunday at 12:00 AM, in 5d 16h.")
+    }
+
+    @Test func aDayOnlyDeadlineNamesTheDayWithoutAClock() {
+        let content = banner([member(.outOfQuotaEarly, used: 100, precision: .day)])
+        #expect(content.body == "It resets on Sunday.")
+        let praise = banner([member(.backOnPace, used: 30, precision: .day, direction: .fast)])
+        #expect(praise.body == "Usage slowed to an even rate. 70% left until it resets on Sunday.")
+    }
+
+    @Test func backOnPaceNamesTheDirectionAndIsSilent() {
+        let fast = banner([member(.backOnPace, used: 19, direction: .fast)])
+        #expect(fast.title == "Claude Weekly is back on pace")
+        #expect(fast.body.spaced == "Usage slowed to an even rate. 81% left with 5d 16h to go.")
+        #expect(fast.level == .passive)
+        let slow = banner([member(.backOnPace, used: 19, direction: .slow)])
+        #expect(slow.body.spaced == "Usage caught up with an even rate. 81% left with 5d 16h to go.")
+    }
+
+    @Test func aLabelNamesTheAccount() {
+        #expect(banner([member(.usingVeryFast, used: 40, label: "Work")]).title == "Claude Weekly (Work): using very fast")
+    }
+
+    @Test func groupedBannersMergePerAccountThenListThree() {
+        let members = [
+            member(.usingVeryFast, used: 40, kind: .weekly, account: "a", label: "Work", owner: "t:1"),
+            member(.usingVeryFast, used: 40, kind: .fiveHour, account: "a", label: "Work", owner: "t:1"),
+            member(.usingVeryFast, used: 40, kind: .weekly, account: "b", label: "Home", owner: "t:2"),
+            member(.usingVeryFast, used: 40, kind: .weekly, account: "c", label: "Lab", owner: "t:3"),
+            member(.usingVeryFast, used: 40, kind: .weekly, account: "d", label: "Ops", owner: "t:4"),
+        ]
+        let content = banner(members)
+        #expect(content.title == "5 limits are using very fast")
+        #expect(content.body.spaced == "Claude (Work): 5-hour runs out in about 2d and Weekly runs out in about 2d; Claude Weekly (Home) runs out in about 2d; and 2 more.")
+        #expect(content.categoryIdentifier == PaceBannerCategory.grouped)
+        #expect(content.payload?.limits.count == 5)
+    }
+
+    @Test func mixedWarningsSayWhichIsWhich() {
+        let content = banner([
+            member(.usingVeryFast, used: 40, kind: .weekly, account: "a", owner: "t:1"),
+            member(.outOfQuotaEarly, used: 100, kind: .fiveHour, account: "b", owner: "t:2"),
+        ])
+        #expect(content.title == "2 limits need attention")
+        #expect(plain(content.body) == "Claude Weekly runs out in about 2d and Claude 5-hour reports 0% left until Sunday at 12:00 AM.")
+        let praise = banner([
+            member(.backOnPace, used: 20, account: "a", owner: "t:1"),
+            member(.backOnPace, used: 20, account: "b", owner: "t:2"),
+        ])
+        #expect(praise.title == "2 limits are back on pace")
+        #expect(praise.level == .passive)
+    }
+
+    @Test func identifiersAreDeterministicAndOpaque() {
+        let a = banner([member(.usingVeryFast, used: 40, owner: "t:1"), member(.usingVeryFast, used: 40, account: "b", owner: "t:2")])
+        let b = banner([member(.usingVeryFast, used: 40, account: "b", owner: "t:2"), member(.usingVeryFast, used: 40, owner: "t:1")])
+        #expect(a.identifier == b.identifier)
+        #expect(a.identifier.hasPrefix("pace.warning."))
+        #expect(!a.identifier.contains("primary"))
+        let payload = try! #require(a.payload)
+        #expect(PaceBannerPayload(userInfoValue: payload.userInfoValue) == payload)
+        #expect(!payload.userInfoValue.contains("Claude"))
+        #expect(PaceBannerPayload(userInfoValue: "{}") == nil)
+    }
+}

@@ -36,10 +36,62 @@ protocol NotificationAuthorizing: Sendable {
 protocol NotificationClient: NotificationPosting, NotificationAuthorizing {
     /// KTD10: `AppDelegate` installs the presentation delegate before launch completes.
     @MainActor func installPresentationDelegate()
+    /// §3.9 / R8: the main-actor handler banner actions are routed to.
+    @MainActor func setActionHandler(_ handler: @escaping @MainActor @Sendable (PaceBannerActionRequest) -> Void)
 }
 
 extension NotificationClient {
     @MainActor func installPresentationDelegate() {}
+    @MainActor func setActionHandler(_ handler: @escaping @MainActor @Sendable (PaceBannerActionRequest) -> Void) {}
+}
+
+/// R8: what a banner action carries across the delegate boundary. Extracted on the delegate's
+/// own thread from the non-Sendable response, so only this value hops to the main actor. The
+/// payload is opaque (owner tokens, window ids, cycle numbers).
+struct PaceBannerActionRequest: Sendable, Equatable {
+    let actionIdentifier: String
+    let payload: PaceBannerPayload?
+    /// Fix round 4 (M6): macOS's request identifier for the banner that was clicked.
+    let requestIdentifier: String?
+
+    init(actionIdentifier: String, payload: PaceBannerPayload?, requestIdentifier: String? = nil) {
+        self.actionIdentifier = actionIdentifier
+        self.payload = payload
+        self.requestIdentifier = requestIdentifier
+    }
+
+    init(actionIdentifier: String, userInfo: [AnyHashable: Any], requestIdentifier: String? = nil) {
+        self.actionIdentifier = actionIdentifier
+        payload = (userInfo[PaceBannerPayload.userInfoKey] as? String).flatMap(PaceBannerPayload.init(userInfoValue:))
+        self.requestIdentifier = requestIdentifier
+    }
+}
+
+/// Holds the main-actor action handler for the nonisolated delegate. A click that arrives
+/// before the handler is installed (the app launched by the click) waits for it.
+final class NotificationActionRelay: @unchecked Sendable { // guarded by `lock`
+    private let lock = NSLock()
+    private var handler: (@MainActor @Sendable (PaceBannerActionRequest) -> Void)?
+    private var waiting: [PaceBannerActionRequest] = []
+
+    func setHandler(_ handler: @escaping @MainActor @Sendable (PaceBannerActionRequest) -> Void) {
+        let queued = lock.withLock {
+            self.handler = handler
+            defer { waiting = [] }
+            return waiting
+        }
+        guard !queued.isEmpty else { return }
+        Task { @MainActor in queued.forEach(handler) }
+    }
+
+    func deliver(_ request: PaceBannerActionRequest) {
+        let handler: (@MainActor @Sendable (PaceBannerActionRequest) -> Void)? = lock.withLock {
+            if self.handler == nil { waiting.append(request) }
+            return self.handler
+        }
+        guard let handler else { return }
+        Task { @MainActor in handler(request) }
+    }
 }
 
 /// The main bundle as KTD9 reads it, injected so tests prove the guard without a launch.
@@ -66,6 +118,13 @@ protocol UserNotificationCenterClient: Sendable {
     func requestAuthorization(options: UNAuthorizationOptions) async throws -> Bool
     func add(_ request: UNNotificationRequest) async throws
     @MainActor func setDelegate(_ delegate: NotificationPresentationDelegate)
+    /// §3.9: the pace banners' action sets.
+    @MainActor func setNotificationCategories(_ categories: Set<UNNotificationCategory>)
+    /// M6: removes delivered banners.
+    func removeDeliveredNotifications(withIdentifiers identifiers: [String])
+    /// M6 (fix round 4): the delivered banners' identifiers and pace payloads, extracted from
+    /// the non-Sendable notifications inside the center.
+    func deliveredBanners() async -> [DeliveredBanner]
 }
 
 /// The real center. Built only behind the KTD9 guard.
@@ -87,21 +146,86 @@ private struct SystemUserNotificationCenter: UserNotificationCenterClient, @unch
     @MainActor func setDelegate(_ delegate: NotificationPresentationDelegate) {
         center.delegate = delegate
     }
+
+    @MainActor func setNotificationCategories(_ categories: Set<UNNotificationCategory>) {
+        center.setNotificationCategories(categories)
+    }
+
+    func removeDeliveredNotifications(withIdentifiers identifiers: [String]) {
+        center.removeDeliveredNotifications(withIdentifiers: identifiers)
+    }
+
+    func deliveredBanners() async -> [DeliveredBanner] {
+        await center.deliveredNotifications().map { notification in
+            let request = notification.request
+            let payload = (request.content.userInfo[PaceBannerPayload.userInfoKey] as? String)
+                .flatMap(PaceBannerPayload.init(userInfoValue:))
+            return DeliveredBanner(identifier: request.identifier, payload: payload)
+        }
+    }
 }
 
 /// KTD10: nonisolated and completion-handler based — a `@MainActor` delegate with async
-/// methods fails to compile over the non-Sendable `UNNotification` parameters. KTD8: only
-/// `willPresent`, so banners still show while Settings is frontmost; taps keep the
-/// system default. `center.delegate` is weak, so the client holds this strongly.
+/// methods fails to compile over the non-Sendable `UNNotification` parameters. KTD8:
+/// `willPresent` keeps banners showing while Settings is frontmost. R2: a silent request (no
+/// sound, praise) stays silent in the foreground too. §3.9 / R8: `didReceive` extracts a
+/// Sendable request and the relay hops it to the main-actor handler; a plain click (the
+/// default action) and a dismissal do nothing. `center.delegate` is weak, so the client holds
+/// this strongly.
 final class NotificationPresentationDelegate: NSObject, UNUserNotificationCenterDelegate, Sendable {
     static let presentationOptions: UNNotificationPresentationOptions = [.banner, .list, .sound]
+    static let silentPresentationOptions: UNNotificationPresentationOptions = [.banner, .list]
+
+    let relay = NotificationActionRelay()
+
+    static func presentationOptions(playsSound: Bool) -> UNNotificationPresentationOptions {
+        playsSound ? presentationOptions : silentPresentationOptions
+    }
 
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void
     ) {
-        completionHandler(Self.presentationOptions)
+        completionHandler(Self.presentationOptions(playsSound: notification.request.content.sound != nil))
+    }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping @Sendable () -> Void
+    ) {
+        receive(actionIdentifier: response.actionIdentifier, userInfo: response.notification.request.content.userInfo,
+                requestIdentifier: response.notification.request.identifier)
+        completionHandler()
+    }
+
+    /// The testable half of `didReceive`: only pace actions reach the handler.
+    func receive(actionIdentifier: String, userInfo: [AnyHashable: Any], requestIdentifier: String? = nil) {
+        guard Self.routedActions.contains(actionIdentifier) else { return }
+        relay.deliver(PaceBannerActionRequest(actionIdentifier: actionIdentifier, userInfo: userInfo,
+                                              requestIdentifier: requestIdentifier))
+    }
+
+    static let routedActions: Set<String> = [
+        PaceBannerCategory.Action.mute, PaceBannerCategory.Action.chooseMute,
+        PaceBannerCategory.Action.adjustLimits, PaceBannerCategory.Action.notificationSettings,
+    ]
+
+    /// §3.9: a single-limit banner mutes directly; a grouped one opens the limit chooser. The
+    /// two Settings actions bring Pacemark forward.
+    static var paceCategories: Set<UNNotificationCategory> {
+        let mute = UNNotificationAction(identifier: PaceBannerCategory.Action.mute, title: PaceBannerCategory.muteTitle, options: [])
+        let choose = UNNotificationAction(identifier: PaceBannerCategory.Action.chooseMute,
+                                          title: PaceBannerCategory.chooseMuteTitle, options: [.foreground])
+        let adjust = UNNotificationAction(identifier: PaceBannerCategory.Action.adjustLimits,
+                                          title: PaceBannerCategory.adjustLimitsTitle, options: [.foreground])
+        let settings = UNNotificationAction(identifier: PaceBannerCategory.Action.notificationSettings,
+                                            title: PaceBannerCategory.notificationSettingsTitle, options: [.foreground])
+        return [
+            UNNotificationCategory(identifier: PaceBannerCategory.single, actions: [mute, adjust, settings], intentIdentifiers: []),
+            UNNotificationCategory(identifier: PaceBannerCategory.grouped, actions: [choose, adjust, settings], intentIdentifiers: []),
+        ]
     }
 }
 
@@ -139,13 +263,18 @@ struct UserNotificationClient: NotificationClient {
     }
 
     /// KTD12: the Core identifiers become the request and thread identifiers unchanged, so
-    /// a repost replaces its banner. Interruption level stays `.active` (KTD10).
+    /// a repost replaces its banner. §3.5 revises KTD10 for pace levels only: `.active` with
+    /// sound (reminders, banked resets, pace warnings), `.passive` and silent (praise). R8: the
+    /// action payload rides in userInfo as one opaque string.
     static func request(for content: NotificationContent) -> UNNotificationRequest {
         let body = UNMutableNotificationContent()
         body.title = content.title
         body.body = content.body
         body.threadIdentifier = content.threadIdentifier
-        body.sound = .default
+        body.sound = content.level.playsSound ? .default : nil
+        body.interruptionLevel = content.level == .active ? .active : .passive
+        if let category = content.categoryIdentifier { body.categoryIdentifier = category }
+        if let payload = content.payload { body.userInfo = [PaceBannerPayload.userInfoKey: payload.userInfoValue] }
         return UNNotificationRequest(identifier: content.identifier, content: body, trigger: nil)
     }
 
@@ -184,6 +313,17 @@ struct UserNotificationClient: NotificationClient {
         }
     }
 
+    /// M6 (fix round 4): the withdrawal sweep reads Notification Center through the client.
+    func deliveredBanners() async -> [DeliveredBanner] {
+        await center.deliveredBanners()
+    }
+
+    /// Fire and forget; the next sweep's read confirms it.
+    func remove(identifiers: [String]) async {
+        guard !identifiers.isEmpty else { return }
+        center.removeDeliveredNotifications(withIdentifiers: identifiers)
+    }
+
     @MainActor func openSystemSettings() {
         for url in Self.systemSettingsURLs(bundleIdentifier: bundleIdentifier) where openURL(url) {
             return
@@ -192,6 +332,11 @@ struct UserNotificationClient: NotificationClient {
 
     @MainActor func installPresentationDelegate() {
         center.setDelegate(presentationDelegate)
+        center.setNotificationCategories(NotificationPresentationDelegate.paceCategories)
+    }
+
+    @MainActor func setActionHandler(_ handler: @escaping @MainActor @Sendable (PaceBannerActionRequest) -> Void) {
+        presentationDelegate.relay.setHandler(handler)
     }
 }
 

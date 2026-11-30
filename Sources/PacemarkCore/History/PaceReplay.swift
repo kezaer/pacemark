@@ -1,10 +1,12 @@
 import Foundation
 
-/// `--replay-pace <scenario>` (P3/P4 R13.1): synthetic readings run through a real
-/// `UsageStore` merge, the real default-login ownership and the real history recorder, then
-/// through `PaceTierMachine`. Prints the decision timeline. Nothing posts: the store has no
-/// notification coordinator. Scenarios use invented accounts only; the harness never reads the
-/// user's history file, so no real data can reach its output (R12).
+/// `--replay-pace <scenario>` (P3/P4 R13.1, package 2): synthetic readings run through a real
+/// `UsageStore` merge, the real default-login ownership, the real history recorder and the real
+/// pace coach (tier machine, owed moments, delivery contract). Prints the decision timeline and
+/// every banner the coach would post. Nothing reaches the system: the coordinator posts to an
+/// in-memory recorder. The pace switches are on and Applies to covers every family, so 5-hour
+/// scenarios show their moments too. Scenarios use invented accounts only; the harness never
+/// reads the user's history file, so no real data can reach its output (R12).
 public enum PaceReplayScenario: String, CaseIterable, Sendable {
     case fastThenRecoverWeek = "fast-then-recover-week"
     case boundaryHover = "boundary-hover"
@@ -22,6 +24,13 @@ public enum PaceReplayScenario: String, CaseIterable, Sendable {
     case monthlyDayPrecision = "monthly-day-precision"
     case nonMonotoneMidCycle = "non-monotone-mid-cycle"
     case grokBillingResolution = "grok-billing-resolution"
+    case outOfQuotaWeek = "out-of-quota-week"
+    case slowThenBackOnPace = "slow-then-back-on-pace"
+    case secondVeryFast = "second-very-fast"
+    case lateExhaustion = "late-exhaustion"
+    case yellowOnlyDip = "yellow-only-dip"
+    case sideFlip = "side-flip"
+    case weekTwoRefill = "week-two-refill"
 
     public var summary: String {
         switch self {
@@ -41,6 +50,13 @@ public enum PaceReplayScenario: String, CaseIterable, Sendable {
         case .monthlyDayPrecision: "A Cursor billing month with a day-only deadline: a same-day shift stays in the cycle."
         case .nonMonotoneMidCycle: "A weekly value falls mid-cycle with the same deadline: the cycle is marked non-monotone."
         case .grokBillingResolution: "Grok's billing month: an omitted zero proves nothing (whole %), used ÷ limit is fractional."
+        case .outOfQuotaWeek: "A weekly limit used very fast until the source reports it limited on day 4: W1, then W3 once."
+        case .slowThenBackOnPace: "A weekly limit barely used for three days, then caught up: red slow, then P2 once (W2 ships later)."
+        case .secondVeryFast: "Three red stints in one week: W1, a second W1 held by the D/7 cooldown, then none (two per cycle)."
+        case .lateExhaustion: "On pace all week, then 100% with less than a tenth of the window left: no W3 (e > 0.90)."
+        case .yellowOnlyDip: "A day a little fast (yellow), then back on pace: no warning and no praise."
+        case .sideFlip: "Very fast for two days, then unread until it lands on the slow side of green: no P2 (same-side rule)."
+        case .weekTwoRefill: "An on-pace week that refills into week two: the cycle ends with adjacent refill evidence (for P4/F1)."
         }
     }
 }
@@ -51,6 +67,8 @@ public struct PaceReplayTimeline: Sendable, Equatable {
     public let lines: [String]
     /// Every decision, in order, keyed by series (owner alias and window), for tests.
     public let decisions: [Entry]
+    /// Every banner the coach posted, in order.
+    public let banners: [PaceReplay.Banner]
 
     public struct Entry: Sendable, Equatable {
         public let offset: TimeInterval
@@ -305,6 +323,69 @@ public enum PaceReplay {
                 .note("Credits are used: used ÷ limit, fractional"),
                 read(2, 0.25, UtilizationQuantum.fractional), read(3, 0.75, UtilizationQuantum.fractional),
             ])
+        case .outOfQuotaWeek:
+            // 30%/day from Monday 00:00: red fast within the first day, 100% at day 3 08:00.
+            let steps = stride(from: 0.0, through: 5 * 24, by: 1).map { hours -> Step in
+                let used = min(100, hours / 24 * 30)
+                return .read(at: hours * hour, account: "work",
+                             windows: [Window(kind: .weekly, value: .used(used), deadline: week, limited: !(used < 100))])
+            }
+            return Script(provider: .codex, intervalMinutes: 60, steps: steps)
+        case .slowThenBackOnPace:
+            // 2%/day for three days (red slow), 30%/day for two, then the even rate.
+            let steps = stride(from: 0.0, through: 6 * 24, by: 1).map { hours -> Step in
+                let days = hours / 24
+                let used = days < 3 ? days * 2 : (days < 5 ? 6 + (days - 3) * 30 : 66 + (days - 5) * 100 / 7)
+                return .read(at: hours * hour, account: "work", windows: [Window(kind: .weekly, value: .used(used), deadline: week)])
+            }
+            return Script(provider: .codex, intervalMinutes: 60, steps: steps)
+        case .secondVeryFast:
+            let read = { (hours: Double, used: Double) -> Step in
+                .read(at: hours * hour, account: "work", windows: [Window(kind: .weekly, value: .used(used), deadline: week)])
+            }
+            var steps: [Step] = [read(0, 0), read(17, 30.3)]
+            steps += stride(from: 18.0, through: 40, by: 1).map { read($0, 30.9) }
+            steps.append(.note("A second red stint 23 hours after the first W1: held by the 24-hour cooldown"))
+            steps.append(read(40.5, 60))
+            steps += stride(from: 41.0, through: 89, by: 1).map { read($0, 60) }
+            steps.append(.note("A third red stint: the cycle's two W1s are spent"))
+            steps += stride(from: 90.0, through: 92, by: 1).map { read($0, 95) }
+            return Script(provider: .codex, intervalMinutes: 60, steps: steps)
+        case .lateExhaustion:
+            var steps = stride(from: 0.0, through: 154, by: 1).map { hours -> Step in
+                .read(at: hours * hour, account: "work", windows: [Window(kind: .weekly, value: .used(hours / 168 * 100), deadline: week)])
+            }
+            steps.append(.note("100% at e = 0.92: too late to be early"))
+            steps += [155.0, 156].map {
+                .read(at: $0 * hour, account: "work", windows: [Window(kind: .weekly, value: .used(100), deadline: week)])
+            }
+            return Script(provider: .codex, intervalMinutes: 60, steps: steps)
+        case .yellowOnlyDip:
+            let steps = stride(from: 0.0, through: 96, by: 1).map { hours -> Step in
+                let even = hours / 168 * 100
+                let used = hours < 24 ? even : (hours < 48 ? even + 14 : max(even, 48.0 / 168 * 100 + 14))
+                return .read(at: hours * hour, account: "work", windows: [Window(kind: .weekly, value: .used(used), deadline: week)])
+            }
+            return Script(provider: .codex, intervalMinutes: 60, steps: steps)
+        case .sideFlip:
+            var steps = stride(from: 0.0, through: 40, by: 1).map { hours -> Step in
+                .read(at: hours * hour, account: "work", windows: [Window(kind: .weekly, value: .used(hours / 24 * 30), deadline: week)])
+            }
+            steps.append(.note("Unread for 60 hours; it comes back green on the slow side (+4.5)"))
+            steps += [(100.0, 55.0), (101, 55.6)].map { hours, used in
+                .read(at: hours * hour, account: "work", windows: [Window(kind: .weekly, value: .used(used), deadline: week)])
+            }
+            return Script(provider: .codex, intervalMinutes: 60, steps: steps)
+        case .weekTwoRefill:
+            var steps = stride(from: 0.0, through: 167, by: 1).map { hours -> Step in
+                .read(at: hours * hour, account: "work", windows: [Window(kind: .weekly, value: .used(hours / 168 * 100 - 1), deadline: week)])
+            }
+            steps.append(.note("The week refills: deadline +1 week, value drops"))
+            steps += stride(from: 168.5, through: 171.5, by: 1).map { hours in
+                .read(at: hours * hour, account: "work",
+                      windows: [Window(kind: .weekly, value: .used(max(0, (hours - 168) / 168 * 100)), deadline: 2 * week)])
+            }
+            return Script(provider: .codex, intervalMinutes: 60, steps: steps)
         case .nonMonotoneMidCycle:
             let read = { (hours: Double, used: Double) -> Step in
                 .read(at: hours * hour, account: "work", windows: [Window(kind: .weekly, value: .used(used), deadline: week)])
@@ -349,6 +430,45 @@ public enum PaceReplay {
         let outcome: HistoryRecordOutcome
     }
 
+    struct Evaluated {
+        let ref: PaceLimitRef
+        let reading: PaceCoachReading
+        let decisions: [PaceCoachDecision]
+    }
+
+    /// The replay's poster: accepts every banner and keeps it, so the timeline can print it.
+    final class ReplayPoster: NotificationPosting, @unchecked Sendable { // guarded by `lock`
+        private let lock = NSLock()
+        private var contents: [NotificationContent] = []
+        var posted: [NotificationContent] { lock.withLock { contents } }
+        func post(_ content: NotificationContent) async -> Bool {
+            lock.withLock { contents.append(content) }
+            return true
+        }
+    }
+
+    /// Runs a coalescing flush when the replay clock reaches it.
+    final class ReplayScheduler: PaceCoachScheduling, @unchecked Sendable { // main actor only
+        let clock: ReplayClock
+        private var work: [(due: Date, run: @MainActor () -> Void)] = []
+        init(clock: ReplayClock) { self.clock = clock }
+        @MainActor func schedule(after delay: TimeInterval, _ work: @escaping @MainActor () -> Void) {
+            self.work.append((clock.now().addingTimeInterval(delay), work))
+        }
+        @MainActor func runDue() {
+            let now = clock.now()
+            let due = work.filter { !($0.due > now) }
+            work.removeAll { !($0.due > now) }
+            for item in due { item.run() }
+        }
+    }
+
+    /// A banner as the timeline and tests see it.
+    public struct Banner: Sendable, Equatable {
+        public let offset: TimeInterval
+        public let content: NotificationContent
+    }
+
     @MainActor
     final class Runner {
         let scenario: PaceReplayScenario
@@ -371,18 +491,32 @@ public enum PaceReplay {
             self.script = script
             tolerance = script.tolerance
             provider = ReplayProvider(id: script.provider)
-            let preferences = Preferences(defaults: DemoMemoryDefaults())
+            // A2: one memory suite for everything the replay stores, never the caller's defaults.
+            let defaults = DemoMemoryDefaults()
+            let preferences = Preferences(defaults: defaults)
             preferences.pollIntervalMinutes = script.intervalMinutes
             // OpenCode's surface is off by default; a replay always reads its provider.
             if let surface = UsageSurface.subscription(for: script.provider) {
                 preferences.setSurfaceEnabled(true, for: surface)
             }
             let clock = self.clock
+            preferences.paceTolerance = script.tolerance
+            preferences.reminderScope = Set(ReminderScope.allCases)
             let history = UsageHistoryStore(persistence: InMemoryUsageHistoryPersistence(), now: { clock.now() })
+            var utc = Calendar(identifier: .gregorian)
+            utc.timeZone = TimeZone(identifier: "UTC") ?? .gmt
+            utc.locale = Locale(identifier: "en_US_POSIX")
+            scheduler = ReplayScheduler(clock: clock)
+            let coach = PaceCoachCoordinator(poster: poster, scheduler: scheduler, calendar: utc, now: { clock.now() })
+            coordinator = NotificationCoordinator(
+                poster: poster, useItUpLedger: UseItUpLedger(defaults: defaults),
+                bankedResetBaseline: BankedResetNotificationBaseline(defaults: defaults), paceCoach: coach
+            )
             store = UsageStore(
                 providers: [provider],
                 preferences: preferences,
                 defaultLoginRecords: DemoDefaultLoginRecordStore(),
+                notificationCoordinator: coordinator,
                 usageHistory: history,
                 now: { clock.now() }
             )
@@ -390,10 +524,18 @@ public enum PaceReplay {
         }
 
         private var historyStore: UsageHistoryStore!
+        let poster = ReplayPoster()
+        let scheduler: ReplayScheduler
+        let coordinator: NotificationCoordinator
+        var evaluated: [Evaluated] = []
+        var banners: [Banner] = []
 
         func run() async -> PaceReplayTimeline {
             historyStore.didRecord = { [weak self] ref, observation, outcome in
                 self?.buffer.append(Recorded(ref: ref, observation: observation, outcome: outcome))
+            }
+            coordinator.paceCoach.didEvaluate = { [weak self] ref, reading, decisions in
+                self?.evaluated.append(Evaluated(ref: ref, reading: reading, decisions: decisions))
             }
             lines.append("pace replay: \(scenario.rawValue)")
             lines.append(scenario.summary)
@@ -403,13 +545,16 @@ public enum PaceReplay {
                 switch step {
                 case .read(let offset, let account, let windows):
                     clock.set(PaceReplay.start.addingTimeInterval(offset))
+                    scheduler.runDue()
                     provider.set(snapshot(at: offset, account: account, windows: windows))
                     await store.refreshAll()
+                    await coordinator.waitForPendingPosts()
                     if buffer.isEmpty {
                         endQuiet()
                         lines.append("\(time(offset))  -- live reading with no live window: nothing recorded")
                     }
                     flushBuffer(at: offset)
+                    printBanners(at: offset)
                 case .fail(let offset):
                     clock.set(PaceReplay.start.addingTimeInterval(offset))
                     provider.set(.stale(for: script.provider, reason: .transient("Replay failed poll")))
@@ -427,6 +572,7 @@ public enum PaceReplay {
                     endQuiet()
                     lines.append("            -- tolerance \(describe(tolerance)) → \(describe(next))")
                     tolerance = next
+                    store.setPaceTolerance(next)
                 case .note(let text):
                     endQuiet()
                     lines.append("            -- \(text)")
@@ -437,7 +583,8 @@ public enum PaceReplay {
             for series in historyStore.state.series.values.sorted(by: { (alias($0.owner), $0.windowID) < (alias($1.owner), $1.windowID) }) {
                 lines.append(describe(series))
             }
-            return PaceReplayTimeline(scenario: scenario, lines: lines, decisions: entries)
+            lines.append("banners posted: \(banners.count)")
+            return PaceReplayTimeline(scenario: scenario, lines: lines, decisions: entries, banners: banners)
         }
 
         private func snapshot(at offset: TimeInterval, account: String?, windows: [Window]) -> UsageSnapshot {
@@ -498,13 +645,18 @@ public enum PaceReplay {
         private func flushBuffer(at offset: TimeInterval) {
             let recorded = buffer
             buffer = []
+            var evaluations = evaluated
+            evaluated = []
             for item in recorded {
-                let key = HistorySeriesKey(owner: item.ref.owner, windowID: item.observation.windowID)
                 let seriesName = "\(alias(item.ref)) \(item.observation.windowID)"
-                var state = states[key]
                 let reading = PaceCoachReading(observation: item.observation, outcome: item.outcome)
-                let decisions = PaceTierMachine.advance(&state, with: reading, tolerance: tolerance)
-                states[key] = state
+                // The coach's own decisions for this observation; none for a window it does not
+                // evaluate (hidden from the display, or a merged-away row).
+                let match = evaluations.firstIndex {
+                    $0.ref.owner == item.ref.owner && $0.ref.windowID == item.observation.windowID
+                        && $0.reading.observedAt == reading.observedAt
+                }
+                let decisions = match.map { evaluations.remove(at: $0).decisions } ?? []
                 for decision in decisions {
                     entries.append(PaceReplayTimeline.Entry(offset: offset, series: seriesName, decision: decision))
                 }
@@ -529,6 +681,17 @@ public enum PaceReplay {
                 lines.append("\(time(offset))  \(pad(seriesName, 21))  \(pad(percent(reading.usedPercent), 7))  "
                     + "\(pad(reading.elapsed.map { String(format: "%.2f", $0) } ?? "–", 5))  "
                     + "\(pad(ineligible ? "–" : deviation.map(signedPoints) ?? "–", 6))  \(text)")
+            }
+        }
+
+        private func printBanners(at offset: TimeInterval) {
+            let posted = poster.posted
+            guard posted.count > banners.count else { return }
+            for content in posted[banners.count...] {
+                endQuiet()
+                banners.append(Banner(offset: offset, content: content))
+                let level = content.level == .active ? "with sound" : "silent"
+                lines.append("\(time(offset))  BANNER (\(level)) \(content.title) — \(content.body)")
             }
         }
 
@@ -561,8 +724,12 @@ public enum PaceReplay {
             case .candidateDropped(let tier, let reason): "candidate \(tier) dropped (\(reason.rawValue))"
             case .confirmed(let from, let to): "CONFIRMED \(from) → \(to)"
             case .heldByHysteresis(let raw, let confirmed): "meter reads \(raw), \(confirmed) holds (recovery needs h past the limit)"
-            case .cycleEnded(let start, let last): "cycle ended (\(start == .refill ? "refill" : "unknown")), last tier \(last)"
-            case .gateOpened(let moment, let elapsed): "\(moment.rawValue) gate open at e \(String(format: "%.2f", elapsed)) (eligibility only, nothing posts)"
+            case .cycleEnded(let start, let last, let exhausted):
+                "cycle ended (\(start == .refill ? "refill" : "unknown")), last tier \(last)\(exhausted ? ", ran out" : "")"
+            case .gateOpened(let moment, let elapsed):
+                PaceCoachMoment.shipped.contains(moment)
+                    ? "\(moment.rawValue) gate open at e \(String(format: "%.2f", elapsed))"
+                    : "\(moment.rawValue) gate open at e \(String(format: "%.2f", elapsed)) (not shipped yet, nothing posts)"
             case .exhaustionObserved: "exhaustion observed"
             case .ineligible: "not pace-eligible"
             case .stintClosed(let stint):

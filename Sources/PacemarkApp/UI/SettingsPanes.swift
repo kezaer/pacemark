@@ -22,17 +22,27 @@ struct SettingsPaneScaffold<Content: View>: View {
 
     var body: some View {
         let _ = BenchCounters.hit("SettingsPaneScaffold")
-        ScrollView(.vertical) {
-            VStack(alignment: .leading, spacing: PDS.Space.l) {
-                SettingsPaneHeading(title: title, subtitle: subtitle)
-                content
+        ScrollViewReader { proxy in
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: PDS.Space.l) {
+                    SettingsPaneHeading(title: title, subtitle: subtitle)
+                    content
+                }
+                .padding(PDS.Space.xl)
+                // L9A: the window is resizable now, so the pane's measure is capped and
+                // left-aligned rather than tracking the column. Without this a 1200pt-wide
+                // window runs a help line the whole way across.
+                .frame(maxWidth: SettingsView.detailContentMaxWidth, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(PDS.Space.xl)
-            // L9A: the window is resizable now, so the pane's measure is capped and
-            // left-aligned rather than tracking the column. Without this a 1200pt-wide
-            // window runs a help line the whole way across.
-            .frame(maxWidth: SettingsView.detailContentMaxWidth, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // P3/P4 §3.9: "Adjust pace limits…" opens General at the tolerance card.
+            .onAppear {
+                if let anchor = SettingsScrollRequest.pending { proxy.scrollTo(anchor, anchor: .top) }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .settingsScrollTo)) { note in
+                guard let anchor = note.object as? String, SettingsScrollRequest.consume() == anchor else { return }
+                proxy.scrollTo(anchor, anchor: .top)
+            }
         }
         .accessibilityIdentifier("settings.scroll")
         .scrollIndicators(.automatic)

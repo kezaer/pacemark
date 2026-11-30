@@ -64,6 +64,19 @@ public final class UsageStore {
     public private(set) var bankedResetNotificationsEnabled: Bool
     public private(set) var reminderRules: [ReminderRule]
     public private(set) var reminderScope: Set<ReminderScope>
+    /// P3/P4 package 2 (§3.7): the Pace section's switches and account filter.
+    public internal(set) var paceWarningsEnabled: Bool
+    public internal(set) var pacePraiseEnabled: Bool
+    public internal(set) var paceExcludedAccounts: Set<String>
+    /// R2: bumps on every change the pace coach reads (switches, scope, accounts, tolerance),
+    /// so a proposal made before the change is dropped at flush.
+    @ObservationIgnored public internal(set) var pacePreferenceRevision: UInt64 = 0
+    /// R6: one recent-rate hover hint per displayed window, computed at merge from the row's
+    /// own history (engine key → window id → text). Reassigned only when a hint changes.
+    public internal(set) var recentRateHints: [AccountKey: [String: String]] = [:]
+    /// H4 (fix round 2): the owner each row's hints were computed for; a hint is shown only
+    /// while the row still records under that owner.
+    @ObservationIgnored var recentRateHintOwners: [AccountKey: HistoryOwner] = [:]
     public private(set) var enabledSurfaces: Set<UsageSurface>
     public private(set) var providerCapabilities: [ProviderID: ProviderCapabilityStatus]
     public internal(set) var accountRemovalStates: [AccountKey: AccountRemovalState] = [:]
@@ -328,12 +341,28 @@ public final class UsageStore {
         self.bankedResetNotificationsEnabled = preferences.bankedResetNotificationsEnabled
         self.reminderRules = preferences.reminderRules
         self.reminderScope = preferences.reminderScope
+        // R9: the coach ships with its Settings section, so it activates here. Only pace
+        // switches never stored are seeded on; explicit offs and reminder settings stay.
+        preferences.activatePaceCoach()
+        self.paceWarningsEnabled = preferences.paceWarningsEnabled
+        self.pacePraiseEnabled = preferences.pacePraiseEnabled
+        self.paceExcludedAccounts = preferences.paceExcludedAccounts
         self.enabledSurfaces = Set(UsageSurface.allCases.filter { preferences.isSurfaceEnabled($0) })
         scheduler.host = self
         for provider in providers { scheduler.register(provider) }
         prepareDefaultLogin(cached: cachedSnapshots)
         // R1 launch repair: series no slot, parked or remembered account references go.
         reconcileHistoryOwners()
+        migratePaceExclusions()
+        defer {
+            // M6 (fix round 4): a launch sweep removes banners for limits muted before it.
+            notificationCoordinator?.paceCoach.reconcileDeliveredPaceBanners()
+        }
+        notificationCoordinator?.paceCoach.liveState = { [weak self] in
+            self?.paceCoachLiveState() ?? PaceCoachCoordinator.LiveState(
+                settings: PaceCoachSettings(warningsEnabled: false, praiseEnabled: false, scope: []), rows: [:]
+            )
+        }
         if !popoverExpandedAccounts.isEmpty {
             var tracked = Set(accountsByProvider.values.flatMap { $0.map(\.key) })
             if let accountRegistry {
@@ -605,6 +634,7 @@ public final class UsageStore {
         guard paceTolerance != tolerance else { return }
         preferences.paceTolerance = tolerance
         paceTolerance = tolerance
+        pacePreferenceRevision &+= 1
     }
 
     public func setShowsAntigravityOtherModels(_ enabled: Bool) {
@@ -659,11 +689,23 @@ public final class UsageStore {
         guard reminderScope != scope else { return }
         preferences.reminderScope = scope
         reminderScope = scope
+        pacePreferenceRevision &+= 1
     }
 
     /// R8: whether "Reset to defaults" should show.
     public var reminderSettingsAreDefault: Bool {
         ReminderRules.isDefault(rules: reminderRules, scope: reminderScope)
+    }
+
+    /// Fix round 1 (V8): whether the reminder rules alone are the defaults.
+    public var reminderRulesAreDefault: Bool {
+        ReminderRules.isDefault(rules: reminderRules, scope: ReminderScope.defaults)
+    }
+
+    /// V8: "Reset to defaults" in the reminders disclosure restores the rules only; Applies to
+    /// is shared with the pace moments and stays.
+    public func resetReminderRulesToDefaults() {
+        setReminderRules(ReminderRules.defaults)
     }
 
     /// R8: restores both the rules and the Applies-to choices.
@@ -962,12 +1004,21 @@ public final class UsageStore {
         // the owner is the account this reading belongs to. Fix round 7: every engine row
         // records its own live readings, a merged-away built-in included; history never moves
         // between rows.
-        if next.freshness == .live { recordHistory(next, for: key) }
+        let recorded = next.freshness == .live ? recordHistory(next, for: key) : nil
+        // H4: a row whose owner changed (also a hidden one) drops hints computed for the old one.
+        if next.freshness == .live { invalidateRecentRateHintsIfOwnerChanged(for: key) }
         // KTD11: a merged built-in's reading is E's account, so E alone reminds and
-        // acknowledges banked resets; the pair fires one reminder, not two.
+        // acknowledges banked resets; the pair fires one reminder, not two. The pace coach
+        // follows the same rule: a merged-away row records but is never evaluated.
         if next.freshness == .live, !isMergedAway(key) {
             bankedResetAcknowledgements?.lower(for: key, currentCount: next.bankedResets)
-            evaluateNotifications(next, for: key)
+            updateRecentRateHints(for: key, recorded: recorded)
+            evaluateNotifications(next, for: key, recorded: recorded)
+        }
+        // H2/M3 (fix round 3): a merged-away row is not evaluated, but its recorded transitions
+        // keep its coach records' cycle facts current.
+        if next.freshness == .live, isMergedAway(key), let recorded {
+            observeHiddenPaceCoach(next, for: key, recorded: recorded)
         }
         updateContinuityCache(next, for: key)
         if notifiesSetup { setupCoordinator?.receive(next, for: key) }
@@ -978,7 +1029,7 @@ public final class UsageStore {
     /// KTD2: only a fresh live merge reaches here, so a launch restore, a failed poll's
     /// retained windows, and a capability failure never notify. The completion re-checks
     /// this attachment, so a post that races a removal or reset writes no ledger (KTD6).
-    private func evaluateNotifications(_ snapshot: UsageSnapshot, for key: AccountKey) {
+    private func evaluateNotifications(_ snapshot: UsageSnapshot, for key: AccountKey, recorded: RecordedHistory?) {
         guard let notificationCoordinator else { return }
         // KTD8: the label appears once the provider shows several rows, remembered included.
         let visible = displayAccounts(for: key.providerID).map(\.account)
@@ -986,7 +1037,8 @@ public final class UsageStore {
             providerName: key.providerID.displayName,
             accountLabel: visible.count > 1 ? visible.first { $0.key == key }?.label : nil,
             useItUp: UseItUpSettings(
-                isEnabled: useItUpRemindersEnabled,
+                // §3.7: Settings › Notifications › Accounts covers the reminders too.
+                isEnabled: useItUpRemindersEnabled && isPaceAccountIncluded(key),
                 rules: reminderRules,
                 scope: reminderScope,
                 showCodexSparkCounters: false
@@ -996,6 +1048,10 @@ public final class UsageStore {
         let generation = attachmentGenerations[key, default: 0]
         notificationCoordinator.receive(visibleAntigravitySnapshot(snapshot), for: key, context: context, now: now()) { [weak self] in
             self?.acceptsResult(for: key, attachmentGeneration: generation) ?? false
+        }
+        if let recorded {
+            evaluatePaceCoach(snapshot, for: key, recorded: recorded, accountLabel: context.accountLabel,
+                              coach: notificationCoordinator.paceCoach)
         }
     }
 

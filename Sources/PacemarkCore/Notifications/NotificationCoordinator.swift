@@ -38,15 +38,42 @@ public final class NotificationCoordinator {
     private var useItUpInFlight: [LimitKey: UseItUpLedgerEntry] = [:]
     private var bankedCountInFlight: [AccountKey: Int] = [:]
     private var pendingPosts: [UUID: Task<Void, Never>] = [:]
+    /// P3/P4 package 2: the pace coach, posting through the same seam (KTD1).
+    public let paceCoach: PaceCoachCoordinator
 
+    /// Fix round 1 (A2): every ledger a caller does not pass lives in memory, never in
+    /// `UserDefaults.standard`, so a harness or test that forgets one cannot touch the user's
+    /// preferences. The app composes through `init(poster:defaults:)`.
     public init(
         poster: any NotificationPosting,
-        useItUpLedger: UseItUpLedger = UseItUpLedger(),
-        bankedResetBaseline: BankedResetNotificationBaseline = BankedResetNotificationBaseline()
+        useItUpLedger: UseItUpLedger = UseItUpLedger(defaults: DemoMemoryDefaults()),
+        bankedResetBaseline: BankedResetNotificationBaseline = BankedResetNotificationBaseline(defaults: DemoMemoryDefaults()),
+        paceCoach: PaceCoachCoordinator? = nil
     ) {
         self.poster = poster
         self.useItUpLedger = useItUpLedger
         self.bankedResetBaseline = bankedResetBaseline
+        self.paceCoach = paceCoach ?? PaceCoachCoordinator(poster: poster)
+    }
+
+    /// A1: the production composition. All three ledgers, the pace coach's included, persist in
+    /// `defaults` (the launch defaults), so decision state survives a relaunch.
+    public convenience init(
+        poster: any NotificationPosting,
+        defaults: UserDefaults,
+        scheduler: any PaceCoachScheduling = TaskPaceCoachScheduler(),
+        calendar: Calendar = .autoupdatingCurrent,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
+        self.init(
+            poster: poster,
+            useItUpLedger: UseItUpLedger(defaults: defaults),
+            bankedResetBaseline: BankedResetNotificationBaseline(defaults: defaults),
+            paceCoach: PaceCoachCoordinator(
+                poster: poster, ledger: PaceCoachLedger(storage: DefaultsPaceCoachLedgerStorage(defaults: defaults)),
+                scheduler: scheduler, calendar: calendar, now: now
+            )
+        )
     }
 
     /// KTD2: the store calls this only for a fresh live merge. `isStillAttached` is read
@@ -158,6 +185,7 @@ public final class NotificationCoordinator {
         while let post = pendingPosts.values.first {
             await post.value
         }
+        await paceCoach.waitForPendingPosts()
     }
 
     private func evaluateUseItUp(
@@ -228,7 +256,11 @@ public final class NotificationCoordinator {
         let id = UUID()
         // Main-actor isolated, so the body cannot run before this assignment lands.
         pendingPosts[id] = Task { @MainActor in
-            completion(await poster.post(content))
+            let accepted = await poster.post(content)
+            completion(accepted)
+            // Every accepted post sweeps muted pace banners, so a removal that failed
+            // while this post was in flight is retried now rather than at the next poll.
+            if accepted { self.paceCoach.reconcileDeliveredPaceBanners() }
             self.pendingPosts[id] = nil
         }
     }

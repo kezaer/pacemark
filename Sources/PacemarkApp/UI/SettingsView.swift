@@ -282,7 +282,16 @@ struct SettingsView: View {
                         setNotificationAuthorization(status)
                     }
                 },
-                onOpenSystemSettings: { notificationClient.openSystemSettings() }
+                onOpenSystemSettings: { notificationClient.openSystemSettings() },
+                // V2: the same serialized request as the popover row (`PacePermissionModel`).
+                onAllow: {
+                    Task {
+                        let status = await notificationClient.requestAuthorization()
+                        if status == .denied { NotificationsSettingsInteractions.turnAllOff(store) }
+                        if status == .authorized { store.restorePaceSwitchesAfterGrant() }
+                        setNotificationAuthorization(status)
+                    }
+                }
             )
         case .accounts:
             AccountsSettingsPane(

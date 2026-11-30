@@ -47,6 +47,7 @@ extension UsageStore {
         guard map != previous else { return }
         for (hidden, shown) in previous where map[hidden] != shown {
             handOverMergedReminders(hidden: hidden, shown: shown, entering: false)
+            rebaselinePaceCoach(for: hidden)
         }
         // Before `merge` evaluates the shown row in this turn (KTD11).
         for (hidden, shown) in map where previous[hidden] != shown {
@@ -414,7 +415,12 @@ extension UsageStore {
         sessionReliabilityRecord?.endObservation(for: key)
         bankedResetAcknowledgements?.purge(for: key)
         notificationCoordinator?.purge(for: key)
-        if let historyOwnerToPurge { usageHistory?.purge(owner: historyOwnerToPurge) }
+        if let historyOwnerToPurge {
+            usageHistory?.purge(owner: historyOwnerToPurge)
+            // A5: the coach's records go with the captured owner, the hints with the row.
+            notificationCoordinator?.paceCoach.purge(owner: historyOwnerToPurge)
+        }
+        recentRateHints[key] = nil
         continuityCache?.remove(for: key)
         if let account = accounts(for: key.providerID).first(where: { $0.key == key }),
            account.borrowedHome == nil, !account.isBuiltIn {

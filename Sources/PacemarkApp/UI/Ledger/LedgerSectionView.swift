@@ -21,6 +21,8 @@ struct LedgerSectionView: View {
     var readings: [AccountKey: LedgerRowRecipe] = [:]
     var expanded: Set<AccountKey> = []
     var toggleExpansion: ((AccountKey) -> Void)?
+    /// R6: the store's recent-rate hints (engine key → window id → text).
+    var recentRateHints: [AccountKey: [String: String]] = [:]
 
     @State private var width = CGFloat(LedgerMetrics.columns.columnWidth)
     @State private var connectedAccounts: Set<AccountKey> = []
@@ -99,7 +101,8 @@ struct LedgerSectionView: View {
                             if connected { connectedAccounts.insert(entry.account.key) }
                             else { connectedAccounts.remove(entry.account.key) }
                         }
-                    )
+                    ),
+                    recentRateHints: recentRateHints[entry.account.key] ?? [:]
                 )
                 .id(entry.account.key)
             }

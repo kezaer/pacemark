@@ -176,25 +176,22 @@ struct ReminderRuleRow: View {
             )
             .labelsHidden()
             ReminderUnitPicker(unit: unitBinding, singular: rule.amount == 1, label: labels.unit)
-                .frame(width: Self.unitWidth, height: 20)
+                .frame(width: Self.unitWidth, height: PDS.Metrics.control)
             connective("before reset, if")
         }
     }
 
     private var thresholdClause: some View {
+        // V6: the stepper sits against its field, as in the lead clause: [50][^v] % or more is left.
         HStack(spacing: Self.spacing) {
-            HStack(spacing: PDS.Space.xs) {
-                numberField($thresholdText, field: .threshold, width: Self.thresholdFieldWidth, label: labels.threshold)
-                Text("%").foregroundStyle(PDS.Ink.inkSecondary)
-                    .accessibilityHidden(true)
-            }
+            numberField($thresholdText, field: .threshold, width: Self.thresholdFieldWidth, label: labels.threshold)
             Stepper(
                 labels.thresholdStepper,
                 onIncrement: { stepThreshold(up: true) },
                 onDecrement: { stepThreshold(up: false) }
             )
             .labelsHidden()
-            connective("or more is left")
+            connective("% or more is left")
         }
     }
 
@@ -204,7 +201,8 @@ struct ReminderRuleRow: View {
                 .font(SettingsType.help)
                 .frame(width: 22, height: 22, alignment: .trailing)
         }
-        .buttonStyle(HoverButtonStyle(horizontalPadding: 2, verticalPadding: 2))
+        // V6: no horizontal inset, so the glyph ends on the card's trailing control edge.
+        .buttonStyle(HoverButtonStyle(horizontalPadding: 0, verticalPadding: 2))
         .foregroundStyle(PDS.Ink.inkSecondary)
         .help("Remove this reminder")
         .accessibilityLabel(labels.remove)
@@ -282,7 +280,8 @@ private struct ReminderUnitPicker: NSViewRepresentable {
     let label: String
 
     final class Button: NSPopUpButton {
-        override var intrinsicContentSize: NSSize { NSSize(width: 68, height: 20) }
+        // VL2 (fix round 2): 24 pt, the height of the numeric field and stepper beside it.
+        override var intrinsicContentSize: NSSize { NSSize(width: 76, height: PDS.Metrics.control) }
 
         var selectUnit: ((ReminderLeadUnit) -> Void)?
 
@@ -300,8 +299,8 @@ private struct ReminderUnitPicker: NSViewRepresentable {
 
     func makeNSView(context: Context) -> Button {
         let button = Button(frame: .zero, pullsDown: false)
-        button.controlSize = .small
-        button.font = .systemFont(ofSize: NSFont.systemFontSize(for: .small))
+        button.controlSize = .regular
+        button.font = .systemFont(ofSize: NSFont.systemFontSize(for: .regular))
         for unit in ReminderLeadUnit.allCases {
             button.addItem(withTitle: unit.rawValue)
             button.lastItem?.representedObject = unit.rawValue

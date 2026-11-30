@@ -47,7 +47,7 @@ struct PaceReplayTests {
         let timeline = await PaceReplay.run(.idleAccount)
         #expect(confirmations(timeline) == [.yellow(.slow), .red(.slow)])
         #expect(gates(timeline).isEmpty)
-        #expect(decisions(timeline).contains(.cycleEnded(start: .unknown, lastTier: .red(.slow))))
+        #expect(decisions(timeline).contains(.cycleEnded(start: .unknown, lastTier: .red(.slow), exhaustionObserved: false)))
     }
 
     @Test func gapOverSleep() async {
@@ -63,7 +63,7 @@ struct PaceReplayTests {
         let timeline = await PaceReplay.run(.fiveHourWindow)
         #expect(gates(timeline) == [.usingVeryFast])
         #expect(decisions(timeline).contains(.exhaustionObserved))
-        #expect(decisions(timeline).contains(.cycleEnded(start: .refill, lastTier: .green)))
+        #expect(decisions(timeline).contains(.cycleEnded(start: .refill, lastTier: .green, exhaustionObserved: true)))
         #expect(timeline.lines.contains { $0.contains("previous cycle adjacent") })
     }
 
@@ -93,8 +93,9 @@ struct PaceReplayTests {
 
     @Test func correctionVsRefill() async {
         let timeline = await PaceReplay.run(.correctionVsRefill)
-        let ends = decisions(timeline).compactMap { if case .cycleEnded(let start, _) = $0 { start } else { nil } }
-        #expect(ends == [.unknown, .refill, .unknown])
+        let ends = decisions(timeline).compactMap { if case .cycleEnded(let start, _, _) = $0 { start } else { nil } }
+        // Fix round 2 (H2): the correction (deadline +3 h, no drop) stays in the coach's cycle.
+        #expect(ends == [.refill, .unknown])
     }
 
     // MARK: Fix round 1 scenarios (S5)
@@ -120,7 +121,7 @@ struct PaceReplayTests {
         #expect(confirmations(timeline).contains(.red(.fast)))
         #expect(decisions(timeline).contains(.exhaustionObserved))
         let at = { (offset: TimeInterval) in timeline.decisions.filter { $0.offset == offset }.map(\.decision) }
-        #expect(at(6 * 3_600).contains { if case .cycleEnded(.refill, _) = $0 { true } else { false } })
+        #expect(at(6 * 3_600).contains { if case .cycleEnded(.refill, _, _) = $0 { true } else { false } })
         #expect(at(6 * 3_600 + 50 * 60) == [.baselined(.green)])
     }
 
@@ -158,7 +159,7 @@ struct PaceReplayTests {
 
     @Test func monthlyDayPrecisionKeepsASameDayShiftInTheCycle() async {
         let timeline = await PaceReplay.run(.monthlyDayPrecision)
-        let ends = decisions(timeline).compactMap { if case .cycleEnded(let start, _) = $0 { start } else { nil } }
+        let ends = decisions(timeline).compactMap { if case .cycleEnded(let start, _, _) = $0 { start } else { nil } }
         #expect(ends == [.refill])
         #expect(timeline.lines.contains { $0.contains("deadline precision day") })
     }
@@ -182,6 +183,66 @@ struct PaceReplayTests {
 
 /// R12: a distinctive history value never reaches DemoCapture, feedback diagnostics or the
 /// replay output.
+/// P3/P4 package 2: the replay runs through the real coach. Each shipped moment fires exactly
+/// once on its golden path, and never on hover, idle, gap, rolling or merged-away paths.
+@MainActor
+struct PaceReplayBannerTests {
+    func titles(_ scenario: PaceReplayScenario) async -> [String] {
+        await PaceReplay.run(scenario).banners.map(\.content.title)
+    }
+
+    @Test func veryFastThenBackOnPaceEachFireOnce() async {
+        let timeline = await PaceReplay.run(.fastThenRecoverWeek)
+        #expect(timeline.banners.map(\.content.title) == ["Codex Weekly: using very fast", "Codex Weekly is back on pace"])
+        #expect(timeline.banners.map(\.content.level) == [.active, .passive])
+        #expect(timeline.lines.last == "banners posted: 2")
+    }
+
+    @Test func outOfQuotaFiresOnceAfterVeryFast() async {
+        #expect(await titles(.outOfQuotaWeek) == ["Codex Weekly: using very fast", "Codex Weekly: limit reached"])
+    }
+
+    @Test func backOnPaceFromSlowFiresOnce() async {
+        let timeline = await PaceReplay.run(.slowThenBackOnPace)
+        #expect(timeline.banners.map(\.content.title) == ["Codex Weekly is back on pace"])
+        #expect(timeline.banners.first?.content.body.hasPrefix("Usage caught up") == true)
+    }
+
+    @Test func fiveHourWindowsWarnThenReportZero() async {
+        #expect(await titles(.fiveHourWindow) == ["Claude 5-hour: using very fast", "Claude 5-hour reports 0% left"])
+    }
+
+    /// L7: a second W1 in one cycle waits for the D/7 cooldown; a third red stint gets none.
+    @Test func aSecondVeryFastWaitsForItsCooldownAndAThirdNeverFires() async {
+        let timeline = await PaceReplay.run(.secondVeryFast)
+        let veryFast = timeline.banners.filter { $0.content.title.hasSuffix("using very fast") }
+        #expect(veryFast.map(\.offset) == [18 * 3_600, 42 * 3_600])
+        #expect(timeline.banners.filter { $0.content.level == .passive }.count == 2, "one P2 per red stint")
+    }
+
+    /// L7: the sides of green are not the same recovery (M3).
+    @Test func aSideFlipEarnsNoPraise() async {
+        #expect(await titles(.sideFlip) == ["Codex Weekly: using very fast"])
+    }
+
+    /// L7: a refill into week two ends the cycle with adjacent evidence, silently.
+    @Test func weekTwoRefillEndsTheCycleAsARefill() async {
+        let timeline = await PaceReplay.run(.weekTwoRefill)
+        #expect(timeline.banners.isEmpty)
+        #expect(timeline.decisions.map(\.decision).contains(.cycleEnded(start: .refill, lastTier: .green, exhaustionObserved: false)))
+    }
+
+    @Test func noBannerOnHoverIdleGapRollingOrStaleEvidence() async {
+        for scenario: PaceReplayScenario in [
+            .boundaryHover, .idleAccount, .gapOverSleep, .openCodeRolling, .steadyOnPaceWeek, .slowBurnW2,
+            .copilotStaleEvidence, .busyThenStall, .accountSwitch, .correctionVsRefill, .monthlyDayPrecision,
+            .nonMonotoneMidCycle, .grokBillingResolution, .lateExhaustion, .yellowOnlyDip, .weekTwoRefill,
+        ] {
+            #expect(await titles(scenario).isEmpty, "\(scenario.rawValue)")
+        }
+    }
+}
+
 @MainActor
 struct UsageHistoryPrivacyTests {
     @Test func aDistinctiveHistoryValueStaysInHistory() async throws {
