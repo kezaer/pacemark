@@ -1,5 +1,31 @@
+#if SWIFT_PACKAGE
+import PacemarkSharedUI
+#endif
 import AppKit
 import SwiftUI
+
+@MainActor
+enum PopoverWindowDismissal {
+    /// Context menus close the popover immediately before they begin tracking. Settings
+    /// opened from the popover can crossfade, with an immediate handoff for shortcuts.
+    static func dismiss(_ window: NSWindow?, immediately: Bool = false) {
+        guard let window, window.isVisible else { return }
+        if immediately || PacemarkMotion.isKeyboardInitiated {
+            window.close()
+        } else {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = PacemarkMotion.windowOutDuration
+                context.timingFunction = PacemarkMotion.windowCurve
+                window.animator().alphaValue = 0
+            } completionHandler: {
+                MainActor.assumeIsolated {
+                    window.close()
+                    window.alphaValue = 1
+                }
+            }
+        }
+    }
+}
 
 /// SQ1 (macOS 15.0 report, 2026-10-11: "The header 'Usage' is clipped"): the popover's root.
 /// A hosting view centres content that is taller than it, so a `MenuBarExtra` window shorter

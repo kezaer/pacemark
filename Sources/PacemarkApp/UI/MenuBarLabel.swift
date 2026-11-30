@@ -80,11 +80,9 @@ struct MenuBarSettingsButton: View {
 /// The live appearance of the menu bar itself (L1A).
 ///
 /// `MenuBarExtra` hands out no `NSStatusItem`, so there is no supported handle on the status
-/// item's button. The status item does live in an `NSStatusBarWindow` inside this process,
-/// though, and that window's appearance is the very thing the old dark pin was working
-/// around: the system sets it from the menu bar's backplate, so it reports dark over a dark
-/// wallpaper even when the system appearance is light. We find that window by class name and
-/// KVO its `effectiveAppearance`.
+/// item's button. We find its AppKit window through the same discovery as overflow and
+/// observe `effectiveAppearance`. The system sets it from the menu bar's backplate, so it
+/// reports dark over a dark wallpaper even when the system appearance is light.
 ///
 /// `NSApp.effectiveAppearance` is deliberately **not** the source: it is the process
 /// appearance (which Pacemark's own theme switch pins), and it would answer "light" for the
@@ -135,7 +133,7 @@ final class MenuBarAppearanceMonitor {
     }
 
     private func bind() -> Bool {
-        guard let window = Self.statusBarWindows().first else {
+        guard let window = NSApplication.shared.windows.first(where: { MenuBarPlacement.statusButton(in: $0) != nil }) else {
             readCurrentAppearance()
             return false
         }
@@ -161,14 +159,6 @@ final class MenuBarAppearanceMonitor {
         // `window.appearance` is still preferred if the system ever starts setting one.
         // The light→dark settle took ~45ms at launch, before the item is drawn.
         isDarkMenuBar = Self.isDark(window.appearance ?? window.effectiveAppearance)
-    }
-
-    static func statusBarWindows() -> [NSWindow] {
-        NSApplication.shared.windows.filter(isStatusBarWindow)
-    }
-
-    static func isStatusBarWindow(_ window: NSWindow) -> Bool {
-        String(describing: type(of: window)) == "NSStatusBarWindow"
     }
 
     private static func isDark(_ appearance: NSAppearance) -> Bool {

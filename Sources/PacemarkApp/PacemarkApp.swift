@@ -782,7 +782,9 @@ struct PacemarkApp: App {
         MenuBarExtra {
             PopoverView(store: store, onOpenSettings: { openSettings() },
                         onOpenAPISpend: { openSettings(pane: .apiSpend) },
-                        onOpenMenuBarSettings: { openSettings(pane: .menuBar) }, fitsMenuBarWindowHeight: true)
+                        onOpenMenuBarSettings: { openSettings(pane: .menuBar) },
+                        onResolvePopoverWindow: { appDelegate.statusItemMenu.popoverWindow = $0 },
+                        fitsMenuBarWindowHeight: true)
                 .defaultAppStorage(AppComposition.menuBarControlDefaults)
                 .environment(\.loadingDate, paceDate)
                 // PC1 (Kyle, 2026-09-23): on Tahoe the MenuBarExtra window draws its own
@@ -822,8 +824,20 @@ struct PacemarkApp: App {
                         openSettings(pane: overflow ? .menuBar : nil)
                     }
                     MenuBarAppearanceMonitor.shared.start()
-                    if !AppComposition.isTestHost(), Bundle.main.bundleURL.pathExtension == "app" {
-                        menuBarOverflow.start()
+                    if !AppComposition.isTestHost() {
+                        appDelegate.statusItemMenu.actions = .init(
+                            canRefresh: { !store.visibleRefreshWork.isInFlight }, refresh: { store.refreshNow() },
+                            openSettings: { openSettings() },
+                            canCheckForUpdates: { softwareUpdates.presentation.canCheckForUpdates },
+                            checkForUpdates: {
+                                NSApp.activate(ignoringOtherApps: true)
+                                softwareUpdates.checkForUpdates()
+                            },
+                            openAbout: { openSettings(pane: .about) },
+                            quit: { NSApp.terminate(nil) }
+                        )
+                        appDelegate.statusItemMenu.install()
+                        if Bundle.main.bundleURL.pathExtension == "app" { menuBarOverflow.start() }
                     }
                     // §3.9 / R8: banner actions land here, on the main actor.
                     let openPane: @MainActor (SettingsPane, String?) -> Void = { pane, anchor in
@@ -1025,6 +1039,7 @@ enum SingleInstance {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let settingsNavigation = SettingsNavigation()
+    let statusItemMenu = StatusItemContextMenu()
     static var startUsageStore: (() -> Void)?
     static var stopDemo: (@MainActor () async -> Void)?
     /// P3/P4 §1: unsaved usage history is written before the process exits.
@@ -1042,6 +1057,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                                name: NSWindow.willCloseNotification, object: nil)
         FirstLaunchImport.showIfImported()
         Self.startUsageStore?()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        statusItemMenu.uninstall()
     }
 
     @objc func settingsClosing(_ notification: Notification) {
