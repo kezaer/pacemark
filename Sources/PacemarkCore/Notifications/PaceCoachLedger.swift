@@ -2,9 +2,10 @@ import Foundation
 
 // P3/P4 package 2: the pace coach's decision state (§0.2, R2). Observation lives in the usage
 // history; everything the coach decides lives here: each limit's tier machine, what is owed,
-// what was delivered, mutes, the global daily caps and which accepted banner carried which
-// moments. Written only by the main-actor coordinator; deliveries and caps only after the
-// poster accepts (KTD6, R2), in one persisted update.
+// what was delivered, mutes and the global daily caps. Which limits a delivered banner lists
+// lives in the banner itself (its payload), never here. Written only by the main-actor
+// coordinator; deliveries and caps only after the poster accepts (KTD6, R2), in one persisted
+// update.
 //
 // Keyed by history owner and window id, never by `AccountKey`: the owner token already parks
 // and restores with its login across default-login changes (R1), so the coach's state follows

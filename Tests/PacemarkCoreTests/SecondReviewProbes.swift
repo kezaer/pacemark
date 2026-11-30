@@ -378,6 +378,11 @@ struct WithdrawalSweepProbes {
         let second = try #require(h.paceBanners.last)
         #expect(first.identifier != second.identifier)
         #expect(h.store.mutePaceLimits(try #require(first.payload).limits) == 1)
+        // The mute's sweeps finish while the post is still held, so only the sweep that follows
+        // its acceptance can catch the second banner.
+        for _ in 0..<500 where h.poster.withdrawn.isEmpty { await Task.yield() }
+        for _ in 0..<100 { await Task.yield() }
+        #expect(h.poster.withdrawn == [first.identifier])
         h.poster.gate.release()
         await h.coordinator.waitForPendingPosts()
         #expect(Set(h.poster.withdrawn) == [first.identifier, second.identifier])
