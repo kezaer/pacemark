@@ -64,7 +64,9 @@ immediately and enter ordinary backoff when their refusal limit is reached.
 Opening the popover moves stale readings and readings at least one interval old ahead of
 ordinary due work. The earliest still-due request goes first, with the account's scheduled
 due time breaking ties within one event. Reopening keeps the position of accounts already
-waiting. System wake and network return also dispatch due work immediately. Each of
+waiting. After three consecutive freshness turns, the next permitted CLI turn goes to the
+most overdue account outside that queue if one is due. The count carries across lane passes.
+System wake and network return also dispatch due work immediately. Each of
 these events can bring forward one retry per transient failure streak per account. Repeat events
 coalesce, retries are spaced at least 30 seconds from the last failure, and the serial lane's
 measured budget applies throughout. Explicit Refresh and Check Now retain their existing priority

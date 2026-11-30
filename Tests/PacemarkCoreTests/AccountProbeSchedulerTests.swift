@@ -292,6 +292,48 @@ struct AccountProbeSchedulerTests {
         #expect(providers.allSatisfy { $0.fetchCount > 1 })
     }
 
+    @Test func aSignedOutExtraKeepsItsTimerTurnsUnderContinuousFreshnessRequests() async throws {
+        let clock = MutableDateSource(t0)
+        let prefs = preferences()
+        prefs.pollIntervalMinutes = 2
+        let order = ProbeOrder()
+        let lane = ProviderPollingLane.serial("claude-cli")
+        let accounts = [.builtIn(for: .claude)] + (1..<20).map {
+            ProviderAccount(id: AccountID("account-\($0)"), providerID: .claude, label: "Account \($0)")
+        }
+        let extra = try #require(accounts.last)
+        let opensStart = t0.addingTimeInterval(20 * 20)
+        let signsInAt = opensStart.addingTimeInterval(120 * 60)
+        let providers = accounts.map { account in
+            LaneProbe(id: .claude, accountID: account.id, lane: lane, order: order,
+                      onFetch: { clock.set(clock.now().addingTimeInterval(20)) }) {
+                if account.key == extra.key, clock.now() < signsInAt {
+                    return .init(snapshot: .stale(for: .claude, reason: .providerSetup(.claudeLoginRequired)))
+                }
+                return .init(snapshot: self.liveSnapshot(.claude, at: clock.now()))
+            }
+        }
+        let signedOut = try #require(providers.last)
+        let store = UsageStore(providers: providers, preferences: prefs, accounts: accounts, now: clock.now)
+        await store.refreshAll()
+        #expect(signedOut.fetchCount == 1)
+
+        var previousCount = signedOut.fetchCount
+        for minute in 1...240 {
+            clock.set(max(clock.now(), opensStart.addingTimeInterval(Double(minute * 60))))
+            store.refreshOnPopoverOpen()
+            await store.scheduler.waitUntilLanesIdle()
+            if minute.isMultiple(of: 30), minute < 120 {
+                #expect(signedOut.fetchCount > previousCount, "No timer turn in the half hour ending at minute \(minute)")
+                previousCount = signedOut.fetchCount
+            }
+            if minute == 140 {
+                #expect(store.snapshot(for: extra.key).freshness == .live)
+            }
+        }
+        #expect(store.snapshot(for: extra.key).freshness == .live)
+    }
+
     @Test func accountResetGivesTheNewLoginItsOwnQuickRetry() async {
         let clock = MutableDateSource(t0)
         let failed = LaneProbe(id: .claude, accountID: .primary, lane: .serial("claude-cli"), order: ProbeOrder()) {

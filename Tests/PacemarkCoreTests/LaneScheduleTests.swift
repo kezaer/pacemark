@@ -58,6 +58,24 @@ struct LaneScheduleTests {
         #expect(next == work)
     }
 
+    @Test func aReservedTimerTurnStillYieldsToExplicitPriority() {
+        var freshness = record(work, lastAttempt: -9 * 60)
+        freshness.freshnessRequestOrder = 1
+        let primary = record(claude, primary: true, lastAttempt: -6 * 60)
+        let oldestTimer = record(lab, lastAttempt: -8 * 60)
+        let records = [primary, freshness, oldestTimer]
+
+        #expect(LaneSchedule.nextAccount(
+            records: records, priority: [], now: now, chosen: chosen, effective: chosen, reserveTimerTurn: true
+        ) == lab)
+        #expect(LaneSchedule.nextAccount(
+            records: records, priority: [work], now: now, chosen: chosen, effective: chosen, reserveTimerTurn: true
+        ) == work)
+        #expect(LaneSchedule.nextAccount(
+            records: [freshness], priority: [], now: now, chosen: chosen, effective: chosen, reserveTimerTurn: true
+        ) == work)
+    }
+
     @Test func mostOverdueExtraIsServedWhenNoPrimaryIsDue() {
         let records = [
             record(claude, primary: true, lastAttempt: -60),

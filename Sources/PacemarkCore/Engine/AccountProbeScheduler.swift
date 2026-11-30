@@ -51,6 +51,8 @@ protocol AccountProbeSchedulerHost: AnyObject {
 /// through the host.
 @MainActor
 final class AccountProbeScheduler {
+    private static let freshnessBurstLimit = 3
+
     private struct LaneState {
         var draining = false
         /// KTD7: a pass a user request started serves user work only; timer-due siblings
@@ -60,6 +62,9 @@ final class AccountProbeScheduler {
         /// Ordered, unique: a repeated request for an account already waiting is coalesced (KTD7).
         var priority: [AccountKey] = []
         var log: [LaneSchedule.ProbeSpan] = []
+        /// A closed gate can end a pass after one probe. Keep the count across passes
+        /// so the oldest overdue timer account gets the next permitted turn.
+        var consecutiveFreshnessTurns = 0
         var passCapability: [ProviderID: UInt64] = [:]
         var newestCapability: [ProviderID: ProviderCapabilityState] = [:]
     }
@@ -390,6 +395,10 @@ final class AccountProbeScheduler {
 
         while let key = nextSerialKey(in: lane) {
             let isPriority = lanes[lane]?.priority.contains(key) == true
+            if !isPriority, !userPending.contains(key), let state = lanes[lane] {
+                lanes[lane]?.consecutiveFreshnessTurns = records[key]?.freshnessRequestOrder == nil
+                    ? 0 : min(state.consecutiveFreshnessTurns + 1, Self.freshnessBurstLimit)
+            }
             lanes[lane]?.priority.removeAll { $0 == key }
             let requestedLocatorGeneration = priorityLocatorGeneration.removeValue(forKey: key)
             await probe(
@@ -638,7 +647,8 @@ final class AccountProbeScheduler {
             priority: state.priority,
             now: now,
             chosen: chosen,
-            effective: effectiveInterval(in: lane, records: records, chosen: chosen)
+            effective: effectiveInterval(in: lane, records: records, chosen: chosen),
+            reserveTimerTurn: state.consecutiveFreshnessTurns >= Self.freshnessBurstLimit
         )
     }
 

@@ -182,19 +182,24 @@ public enum LaneSchedule {
     }
 
     /// KTD6 / KTD7 ordering for a lane that serves one account at a time: a priority
-    /// request first, then due freshness requests, an overdue primary, and the most overdue
-    /// account. Nil when nothing is due.
+    /// request first. A reserved timer turn goes to the most overdue account outside
+    /// the freshness queue. Otherwise, due freshness requests lead the ordinary cadence.
     public static func nextAccount(
         records: [AccountRecord],
         priority: [AccountKey],
         now: Date,
         chosen: TimeInterval,
-        effective: TimeInterval
+        effective: TimeInterval,
+        reserveTimerTurn: Bool = false
     ) -> AccountKey? {
         let keys = Set(records.map(\.key))
         if let requested = priority.first(where: keys.contains) { return requested }
         let due = records.filter { isDue($0, now: now, chosen: chosen, effective: effective) }
         let dueDate = { (record: AccountRecord) in nextDue(for: record, chosen: chosen, effective: effective) }
+        if reserveTimerTurn,
+           let timer = due.filter({ $0.freshnessRequestOrder == nil }).min(by: { dueDate($0) < dueDate($1) }) {
+            return timer.key
+        }
         if let requested = orderedFreshnessRequests(due, dueDate: dueDate).first { return requested.key }
         if let primary = due.filter(\.isPrimary).min(by: { dueDate($0) < dueDate($1) }) {
             return primary.key
