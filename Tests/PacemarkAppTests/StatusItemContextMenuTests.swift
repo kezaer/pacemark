@@ -17,6 +17,48 @@ struct StatusItemContextMenuTests {
         #expect(!StatusItemContextMenu.isContextClick(.rightMouseUp, modifiers: []))
     }
 
+    @Test func primaryStatusWindowUsesItsButtonAndConvertsWindowCoordinates() {
+        let window = statusWindow()
+        let button = NSStatusBarButton(frame: NSRect(x: 5, y: 0, width: 50, height: 24))
+        window.contentView?.addSubview(button)
+
+        #expect(StatusItemContextMenu.statusAnchor(at: NSPoint(x: 15, y: 12), source: window, windows: [window]) === button)
+        #expect(StatusItemContextMenu.statusAnchor(at: NSPoint(x: 3, y: 12), source: window, windows: [window]) == nil)
+        button.isHidden = true
+        #expect(StatusItemContextMenu.statusAnchor(at: NSPoint(x: 15, y: 12), source: window, windows: [window]) == nil)
+    }
+
+    @Test func screenRelativeEventFindsReplicantContentIncludingTheTopEdge() throws {
+        let primary = statusWindow()
+        let replica = statusWindow(x: 800)
+        let top = NSPoint(x: replica.frame.midX, y: replica.frame.maxY)
+        let event = try mouseDown(.rightMouseDown, location: top)
+
+        #expect(event.window == nil)
+        #expect(StatusItemContextMenu.statusAnchor(for: event, windows: [primary, replica]) === replica.contentView)
+        let outside = try mouseDown(.rightMouseDown, location: NSPoint(x: top.x, y: top.y + 1))
+        #expect(StatusItemContextMenu.statusAnchor(for: outside, windows: [primary, replica]) == nil)
+        replica.contentView?.isHidden = true
+        #expect(StatusItemContextMenu.statusAnchor(for: event, windows: [primary, replica]) == nil)
+    }
+
+    @Test func rejectsHiddenTitledAndNonStatusWindows() {
+        let window = statusWindow()
+        let point = NSPoint(x: window.frame.midX, y: window.frame.midY)
+        #expect(StatusItemContextMenu.statusAnchor(at: point, source: nil, windows: [window]) === window.contentView)
+
+        window.reportedVisible = false
+        #expect(StatusItemContextMenu.statusAnchor(at: point, source: nil, windows: [window]) == nil)
+        window.reportedVisible = true
+        window.styleMask = .titled
+        let titledPoint = NSPoint(x: window.frame.midX, y: window.frame.midY)
+        #expect(StatusItemContextMenu.statusAnchor(at: titledPoint, source: nil, windows: [window]) == nil)
+        window.styleMask = .borderless
+        window.level = .normal
+        let normalPoint = NSPoint(x: window.frame.midX, y: window.frame.midY)
+        #expect(StatusItemContextMenu.statusAnchor(at: normalPoint, source: nil, windows: [window]) == nil)
+    }
+
     @Test func refreshBecomesAvailableDuringMenuTracking() async throws {
         let work = RefreshWork()
         let anchor = NSView()
@@ -123,10 +165,27 @@ struct StatusItemContextMenuTests {
 
     private func mouseDown(_ type: NSEvent.EventType, x: CGFloat = 1,
                            modifiers: NSEvent.ModifierFlags = []) throws -> NSEvent {
-        try #require(NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: 1), modifierFlags: modifiers,
+        try mouseDown(type, location: NSPoint(x: x, y: 1), modifiers: modifiers)
+    }
+
+    private func mouseDown(_ type: NSEvent.EventType, location: NSPoint,
+                           modifiers: NSEvent.ModifierFlags = []) throws -> NSEvent {
+        try #require(NSEvent.mouseEvent(with: type, location: location, modifierFlags: modifiers,
                                         timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0,
                                         clickCount: 1, pressure: 1))
     }
+
+    private func statusWindow(x: CGFloat = 100) -> TestStatusWindow {
+        let frame = NSRect(x: x, y: 500, width: 60, height: 24)
+        let window = TestStatusWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.level = .statusBar
+        return window
+    }
+}
+
+private final class TestStatusWindow: NSWindow {
+    var reportedVisible = true
+    override var isVisible: Bool { reportedVisible }
 }
 
 private final class TestPopoverWindow: NSWindow {

@@ -1,7 +1,7 @@
 import AppKit
 import Observation
 
-/// SwiftUI owns primary clicks. Discover the button under each contextual click so
+/// SwiftUI owns primary clicks. Discover the anchor under each contextual click so
 /// replicas and replacement windows need no new attachment. On macOS 27 the remote
 /// menu bar must deliver the click through NSApp.sendEvent for a local monitor to see
 /// it. If it delivers no context events, the monitor leaves the existing UI in place.
@@ -25,9 +25,9 @@ final class StatusItemContextMenu: NSObject, NSMenuItemValidation {
     private var monitor: Any?
     private var pendingPresentation: Task<Void, Never>?
     private var trackingMenu: NSMenu?
-    private var watchingAvailability = false
+    private var watchingAvailability: UUID?
 
-    init(findAnchor: @escaping @MainActor (NSEvent) -> NSView? = StatusItemContextMenu.statusButton,
+    init(findAnchor: @escaping @MainActor (NSEvent) -> NSView? = { statusAnchor(for: $0, windows: NSApp.windows) },
          present: @escaping @MainActor (NSMenu, NSView) -> Void = StatusItemContextMenu.show,
          cancelTracking: @escaping @MainActor (NSMenu) -> Void = { $0.cancelTrackingWithoutAnimation() }) {
         self.findAnchor = findAnchor
@@ -50,6 +50,7 @@ final class StatusItemContextMenu: NSObject, NSMenuItemValidation {
         monitor = nil
         pendingPresentation?.cancel()
         pendingPresentation = nil
+        watchingAvailability = nil
         if let trackingMenu { cancelTracking(trackingMenu) }
         actions = nil
     }
@@ -81,17 +82,28 @@ final class StatusItemContextMenu: NSObject, NSMenuItemValidation {
         return type == .rightMouseDown || (type == .leftMouseDown && modifiers.contains(.control))
     }
 
-    private static func statusButton(_ event: NSEvent) -> NSView? {
-        let source = event.window
+    static func statusAnchor(for event: NSEvent, windows: [NSWindow]) -> NSView? {
+        statusAnchor(at: event.locationInWindow, source: event.window, windows: windows)
+    }
+
+    // The live candidates are this application's windows. AppKit's secondary-display
+    // replicas can render our item directly in the content view without a status button.
+    static func statusAnchor(at location: NSPoint, source: NSWindow?, windows: [NSWindow]) -> NSView? {
         if let source, !MenuBarPlacement.isStatusWindowCandidate(source) { return nil }
-        let point = source?.convertPoint(toScreen: event.locationInWindow) ?? event.locationInWindow
-        func buttonHit(_ window: NSWindow) -> NSStatusBarButton? {
-            guard window.isVisible, window.frame.contains(point),
-                  let button = MenuBarPlacement.statusButton(in: window), !button.isHiddenOrHasHiddenAncestor,
-                  window.convertToScreen(button.convert(button.bounds, to: nil)).contains(point) else { return nil }
-            return button
+        let point = source?.convertPoint(toScreen: location) ?? location
+        func contains(_ frame: NSRect) -> Bool {
+            // Cocoa's maxY is the top edge of the menu bar, where clicks still land.
+            !frame.isEmpty && frame.minX <= point.x && point.x < frame.maxX
+                && frame.minY <= point.y && point.y <= frame.maxY
         }
-        return source.flatMap(buttonHit) ?? NSApp.windows.lazy.compactMap(buttonHit).first
+        func hit(_ window: NSWindow) -> NSView? {
+            guard MenuBarPlacement.isStatusWindowCandidate(window), window.isVisible, contains(window.frame),
+                  let anchor = MenuBarPlacement.statusButton(in: window) as NSView? ?? window.contentView,
+                  !anchor.isHiddenOrHasHiddenAncestor,
+                  contains(window.convertToScreen(anchor.convert(anchor.bounds, to: nil))) else { return nil }
+            return anchor
+        }
+        return source.flatMap(hit) ?? windows.lazy.compactMap(hit).first
     }
 
     private func showMenu(at anchor: NSView) {
@@ -114,8 +126,9 @@ final class StatusItemContextMenu: NSObject, NSMenuItemValidation {
     }
 
     private func observeAvailability() {
-        guard !watchingAvailability, let actions else { return }
-        watchingAvailability = true
+        guard watchingAvailability == nil, let actions else { return }
+        let observation = UUID()
+        watchingAvailability = observation
         withObservationTracking {
             _ = actions.canRefresh()
             _ = actions.canCheckForUpdates()
@@ -124,8 +137,8 @@ final class StatusItemContextMenu: NSObject, NSMenuItemValidation {
             // the update, so schedule it in event-tracking as well as common modes.
             RunLoop.main.perform(inModes: [.common, .eventTracking]) { [weak self] in
                 MainActor.assumeIsolated {
-                    guard let self else { return }
-                    self.watchingAvailability = false
+                    guard let self, self.watchingAvailability == observation else { return }
+                    self.watchingAvailability = nil
                     guard let menu = self.trackingMenu else { return }
                     self.observeAvailability()
                     menu.update()
@@ -139,6 +152,7 @@ final class StatusItemContextMenu: NSObject, NSMenuItemValidation {
         func add(_ title: String, action: Selector, key: String = "") {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
             item.target = self
+            // macOS 26 may add a gear to Settings. AppKit's image opt-out starts in 27.
             if #available(macOS 27, *) { item.preferredImageVisibility = .hidden }
             menu.addItem(item)
         }
