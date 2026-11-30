@@ -687,9 +687,9 @@ struct PacemarkApp: App {
         self.demoController = demoController
         _store = State(initialValue: store)
         let hasNativeMenuBar = !AppComposition.isTestHost() && Bundle.main.bundleURL.pathExtension == "app"
-        let startsCompact: Bool
-        if #available(macOS 27, *) { startsCompact = hasNativeMenuBar } else { startsCompact = false }
-        let overflowMonitor = MenuBarOverflowMonitor(startingCompact: startsCompact)
+        let usesRemoteMenuBar: Bool
+        if #available(macOS 27, *) { usesRemoteMenuBar = hasNativeMenuBar } else { usesRemoteMenuBar = false }
+        let overflowMonitor = MenuBarOverflowMonitor(usesRemoteMenuBar: usesRemoteMenuBar)
         _menuBarOverflow = State(initialValue: overflowMonitor)
         AppDelegate.startUsageStore = {
             if demoController?.loading == true { demoController?.start() }

@@ -14,6 +14,7 @@ final class MenuBarOverflowMonitor {
     private(set) var presentation: MenuBarOverflowPolicy.Presentation
     private(set) var reportedPresentation: MenuBarOverflowPolicy.Presentation = .full
 
+    private let usesRemoteMenuBar: Bool
     @ObservationIgnored private var policy: MenuBarOverflowPolicy
     @ObservationIgnored private var fullWidth: CGFloat?
     @ObservationIgnored private var displayedWidth: CGFloat = 0
@@ -24,10 +25,11 @@ final class MenuBarOverflowMonitor {
     @ObservationIgnored private var placedFrames: [UInt32: MenuBarPlacement.Frame] = [:]
     @ObservationIgnored private var placementReadyAt: TimeInterval = 0
 
-    init(startingCompact: Bool = false) {
+    init(usesRemoteMenuBar: Bool = false) {
+        self.usesRemoteMenuBar = usesRemoteMenuBar
         // The remote menu bar can retain an old anchor when a wide first image is refused.
         // Ask for the small image first so we have a placed anchor before expanding.
-        policy = MenuBarOverflowPolicy(startingCompact: startingCompact)
+        policy = MenuBarOverflowPolicy(startingCompact: usesRemoteMenuBar)
         presentation = policy.presentation
     }
 
@@ -78,7 +80,7 @@ final class MenuBarOverflowMonitor {
 
     func recoverOnReopen() {
         guard !notifications.isEmpty else { return }
-        if #available(macOS 27, *), !AXIsProcessTrusted(), fullWidth != nil {
+        if usesRemoteMenuBar, !AXIsProcessTrusted(), fullWidth != nil {
             policy.recheck(.reopen, at: ProcessInfo.processInfo.systemUptime)
             publishPresentation()
         }
@@ -129,7 +131,7 @@ final class MenuBarOverflowMonitor {
         let frames = MenuBarPlacement.frames(displays: displays)
         var recheck: MenuBarOverflowPolicy.Recheck?
         var hosted: [UInt32: MenuBarPlacement.Hosted]?
-        if #available(macOS 27, *) {
+        if usesRemoteMenuBar {
             if AXIsProcessTrusted() {
                 if let agent = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.MenuBarAgent").first {
                     let pid = agent.processIdentifier
