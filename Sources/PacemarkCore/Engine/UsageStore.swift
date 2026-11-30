@@ -74,6 +74,9 @@ public final class UsageStore {
     /// R6: one recent-rate hover hint per displayed window, computed at merge from the row's
     /// own history (engine key → window id → text). Reassigned only when a hint changes.
     public internal(set) var recentRateHints: [AccountKey: [String: String]] = [:]
+    /// H4 (fix round 2): the owner each row's hints were computed for; a hint is shown only
+    /// while the row still records under that owner.
+    @ObservationIgnored var recentRateHintOwners: [AccountKey: HistoryOwner] = [:]
     public private(set) var enabledSurfaces: Set<UsageSurface>
     public private(set) var providerCapabilities: [ProviderID: ProviderCapabilityStatus]
     public internal(set) var accountRemovalStates: [AccountKey: AccountRemovalState] = [:]
@@ -350,6 +353,7 @@ public final class UsageStore {
         prepareDefaultLogin(cached: cachedSnapshots)
         // R1 launch repair: series no slot, parked or remembered account references go.
         reconcileHistoryOwners()
+        migratePaceExclusions()
         notificationCoordinator?.paceCoach.liveState = { [weak self] in
             self?.paceCoachLiveState() ?? PaceCoachCoordinator.LiveState(
                 settings: PaceCoachSettings(warningsEnabled: false, praiseEnabled: false, scope: []), rows: [:]
@@ -997,6 +1001,8 @@ public final class UsageStore {
         // records its own live readings, a merged-away built-in included; history never moves
         // between rows.
         let recorded = next.freshness == .live ? recordHistory(next, for: key) : nil
+        // H4: a row whose owner changed (also a hidden one) drops hints computed for the old one.
+        if next.freshness == .live { invalidateRecentRateHintsIfOwnerChanged(for: key) }
         // KTD11: a merged built-in's reading is E's account, so E alone reminds and
         // acknowledges banked resets; the pair fires one reminder, not two. The pace coach
         // follows the same rule: a merged-away row records but is never evaluated.

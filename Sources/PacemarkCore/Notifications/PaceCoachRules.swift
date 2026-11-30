@@ -55,17 +55,18 @@ public enum PaceCoachRules {
     public static let outOfQuotaLatestElapsed = 0.90
 
     /// Advances `record` by one live reading: new-cycle bookkeeping (R3, A4), the tier machine
-    /// (R4), then what is owed (R2, R5). `historyCycle` is the identity of the history cycle the
-    /// reading was recorded in (`HistoryCycle.firstObserved`) and how it began; a change since
-    /// the record last saw it begins a new cycle exactly once, also when the recorder reported
-    /// it to a reading the coach never evaluated. Returns the tier machine's decisions.
+    /// (R4), then what is owed (R2, R5). Returns the tier machine's decisions.
+    ///
+    /// Fix round 2 (H2): the coach's cycle is keyed on the window's deadline and refill
+    /// evidence, never on the history series it was recorded in (a series recreated by Forget
+    /// History is not a new quota cycle). The recorder's refill is honoured; otherwise only a
+    /// deadline that moved on by about a window or more begins a cycle.
     @discardableResult
     public static func advance(
         _ record: inout PaceCoachLimitRecord,
         with reading: PaceCoachReading,
         tolerance: PaceTolerance,
-        evaluationGap: TimeInterval,
-        historyCycle: (identity: Int64, start: HistoryCycleStart)? = nil
+        evaluationGap: TimeInterval
     ) -> [PaceCoachDecision] {
         var reading = reading
         // A limit the coach did not evaluate for a while (a merged-away row, a hidden window)
@@ -73,42 +74,74 @@ public enum PaceCoachRules {
         if let last = record.tier?.lastObservedAt, reading.observedAt.timeIntervalSince(last) > evaluationGap {
             reading = reading.with(breaksContinuity: true)
         }
-        if let historyCycle {
-            if let known = record.historyCycle, known != historyCycle.identity {
-                // A4: a cycle this record has not applied yet, whether or not this reading began it.
-                if reading.newCycle == nil { reading = reading.with(newCycle: historyCycle.start) }
-            } else if record.historyCycle != nil {
-                // The same cycle: never begin it twice.
-                reading = reading.with(newCycle: nil)
-            }
-            record.historyCycle = historyCycle.identity
-        }
-        if let start = reading.newCycle {
+        let start = cycleChange(record, deadline: reading.deadline, duration: reading.duration,
+                                precision: reading.resetPrecision, recorder: reading.newCycle, deadlineRefills: false)
+        reading = reading.with(newCycle: start)
+        if let start {
             beginCycle(&record, start: start)
+            record.cycleDeadline = reading.deadline
+        } else if let deadline = reading.deadline {
+            // A correction or jitter stays in the cycle and adopts the new deadline.
+            record.cycleDeadline = deadline
         }
-        record.cycleDeadline = reading.deadline ?? record.cycleDeadline
         record.duration = reading.duration
         record.lastEvaluatedAt = reading.observedAt
 
         var tier = record.tier
         let decisions = PaceTierMachine.advance(&tier, with: reading, tolerance: tolerance)
+        // M3 (fix round 2): "exhausted at some point this cycle" survives a silent rebaseline.
+        if record.exhaustedThisCycle, tier?.exhaustionObserved == false { tier?.exhaustionObserved = true }
         record.tier = tier
+        if reading.isLimited || reading.remainingTenths == 0, reading.pace(tolerance) != nil {
+            record.exhaustedThisCycle = true
+        }
         updateOwed(&record, decisions: decisions, reading: reading, tolerance: tolerance)
         return decisions
     }
 
-    /// A4: applies a history cycle the record missed (a row that was merged away), without a
-    /// reading: per-cycle state resets once, a refill lifts the mute, and the tier state is
-    /// dropped so the next reading baselines silently.
-    public static func reconcile(_ record: inout PaceCoachLimitRecord, historyCycle: (identity: Int64, start: HistoryCycleStart)) {
-        defer { record.historyCycle = historyCycle.identity }
-        guard let known = record.historyCycle, known != historyCycle.identity else { return }
-        beginCycle(&record, start: historyCycle.start)
+    /// H2: whether a reading's deadline begins a new coach cycle, and how. The recorder's
+    /// refill (value fell, deadline moved on) always does. Otherwise a deadline within the
+    /// cycle tolerance, or one that moved by less than a window (a correction), stays in the
+    /// cycle; one that moved on by about a window counts as a refill only when
+    /// `deadlineRefills` (a hidden row's history, reconciled), else as an unknown cycle, as
+    /// does a skip of several windows.
+    static func cycleChange(
+        _ record: PaceCoachLimitRecord, deadline: Date?, duration: TimeInterval, precision: ResetPrecision,
+        recorder: HistoryCycleStart?, deadlineRefills: Bool
+    ) -> HistoryCycleStart? {
+        if recorder == .refill { return .refill }
+        guard let old = record.cycleDeadline, let new = deadline, duration > 0 else { return nil }
+        let delta = new.timeIntervalSince(old)
+        let sameCycle = UseItUpLedger.cycleTolerance + precision.slack
+        let refill = TimeInterval(HistoryLimits.refillTolerance(duration: Int64(duration), precision: precision))
+        guard delta > sameCycle, !(delta < duration - refill) else { return nil }
+        if deadlineRefills, !(abs(delta - duration) > refill) { return .refill }
+        return .unknown
+    }
+
+    /// A4 / H2: applies the cycle a hidden row's own history reached while the coach did not
+    /// evaluate it (merged away), without a reading: a deadline that moved on by about a window
+    /// is a refill (a later correction does not hide it), the mute lifts on refill, and the tier
+    /// state is dropped so the next reading baselines silently. M3: whether the window ran out
+    /// in the current cycle is kept, from the record or the history summary.
+    public static func reconcile(
+        _ record: inout PaceCoachLimitRecord, deadline: Date?, duration: TimeInterval, precision: ResetPrecision,
+        sawExhaustion: Bool
+    ) {
+        if let start = cycleChange(record, deadline: deadline, duration: duration, precision: precision,
+                                   recorder: nil, deadlineRefills: true) {
+            beginCycle(&record, start: start)
+        }
+        if let deadline { record.cycleDeadline = deadline }
+        if sawExhaustion { record.exhaustedThisCycle = true }
         record.tier = nil
+        record.owed = []
     }
 
     /// R3: a new cycle resets the per-cycle state. Fix round 1 (M2): a mute lifts only on
-    /// confirmed refill evidence; a correction or a skipped cycle carries it forward.
+    /// confirmed refill evidence; a correction or a skipped cycle carries it forward. Fix round 2
+    /// (P1): the previous cycle's end is cleared too; the tier machine records it again only
+    /// when it had state to end.
     static func beginCycle(_ record: inout PaceCoachLimitRecord, start: HistoryCycleStart) {
         if let mute = record.mute, mute.cycleIndex == record.cycleIndex {
             record.mute = start == .refill
@@ -119,9 +152,12 @@ public enum PaceCoachRules {
         }
         record.cycleIndex += 1
         record.cycleDeliveries = [:]
+        record.unknownDeliveries = [:]
         record.deliveredInStint = [:]
         record.owed = []
         record.exhaustionArmed = false
+        record.exhaustedThisCycle = false
+        record.previousCycle = nil
     }
 
     /// R2: owed moments whose evidence the current reading no longer supports expire; new
@@ -230,6 +266,28 @@ public enum PaceCoachRules {
         }
     }
 
+    /// Fix round 2 (H1): whether `moment` is still true of the CURRENT reading at `now`, the
+    /// flush's clock: W3 needs the window still empty, at most 90% through and before its
+    /// reset; W1 needs it still very fast (with the confirmed side's hysteresis) and not empty;
+    /// P2 needs it on pace and not empty. Never after the reset.
+    public static func holds(_ moment: PaceCoachMoment, current: PaceCoachReading, at now: Date, tolerance: PaceTolerance) -> Bool {
+        let reading = current.at(now)
+        guard let deadline = reading.deadline, deadline > now, let elapsed = reading.elapsed else { return false }
+        let exhausted = reading.isLimited || reading.remainingTenths == 0
+        switch moment {
+        case .outOfQuotaEarly:
+            return exhausted && !(elapsed > outOfQuotaLatestElapsed)
+        case .usingVeryFast:
+            guard !exhausted, !(elapsed < 0.10), let deviation = reading.pace(tolerance)?.deviationTenths else { return false }
+            return PaceTierMachine.effectiveTier(deviationTenths: deviation, tolerance: tolerance, confirmed: .red(.fast)) == .red(.fast)
+        case .backOnPace:
+            guard !exhausted, let deviation = reading.pace(tolerance)?.deviationTenths else { return false }
+            return PaceTierMachine.effectiveTier(deviationTenths: deviation, tolerance: tolerance, confirmed: .green) == .green
+        case .usingVerySlowly:
+            return false
+        }
+    }
+
     /// §3.2 precedence: the one moment a limit may propose in this evaluation.
     public static func strongest(_ owed: [PaceCoachOwed]) -> PaceCoachOwed? {
         owed.min { $0.moment.precedence < $1.moment.precedence }
@@ -254,6 +312,15 @@ extension PaceCoachReading {
     func with(breaksContinuity: Bool) -> PaceCoachReading {
         PaceCoachReading(
             observedAt: observedAt, remainingTenths: remainingTenths, deadline: deadline, duration: duration,
+            behavior: behavior, resetPrecision: resetPrecision, isLimited: isLimited, breaksContinuity: breaksContinuity,
+            newCycle: newCycle
+        )
+    }
+
+    /// The same values, observed at `date` (H1: the flush's clock decides elapsed and pace).
+    func at(_ date: Date) -> PaceCoachReading {
+        PaceCoachReading(
+            observedAt: date, remainingTenths: remainingTenths, deadline: deadline, duration: duration,
             behavior: behavior, resetPrecision: resetPrecision, isLimited: isLimited, breaksContinuity: breaksContinuity,
             newCycle: newCycle
         )

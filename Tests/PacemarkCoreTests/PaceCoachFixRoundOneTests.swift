@@ -140,14 +140,17 @@ struct PaceCoachFixRoundOneTests {
     }
 
     @Test func reconcilingTheSameCycleTwiceChangesNothing() {
+        let week: TimeInterval = 7 * 86_400
+        let deadline = Date(timeIntervalSince1970: 1_000_000)
         var record = PaceCoachLimitRecord(key: HistorySeriesKey(owner: HistoryOwner(raw: "t:x"), windowID: "weekly"),
-                                          duration: 7 * 86_400, now: Date(timeIntervalSince1970: 0))
-        record.historyCycle = 100
-        record.mute = PaceCoachMute(cycleIndex: 0, deadline: nil, mutedAt: .distantPast)
-        PaceCoachRules.reconcile(&record, historyCycle: (100, .refill))
+                                          duration: week, now: Date(timeIntervalSince1970: 0))
+        record.cycleDeadline = deadline
+        record.mute = PaceCoachMute(cycleIndex: 0, deadline: deadline, mutedAt: .distantPast)
+        PaceCoachRules.reconcile(&record, deadline: deadline, duration: week, precision: .exact, sawExhaustion: false)
         #expect(record.cycleIndex == 0 && record.isMuted)
-        PaceCoachRules.reconcile(&record, historyCycle: (200, .refill))
-        PaceCoachRules.reconcile(&record, historyCycle: (200, .refill))
+        let next = deadline.addingTimeInterval(week)
+        PaceCoachRules.reconcile(&record, deadline: next, duration: week, precision: .exact, sawExhaustion: false)
+        PaceCoachRules.reconcile(&record, deadline: next, duration: week, precision: .exact, sawExhaustion: false)
         #expect(record.cycleIndex == 1 && !record.isMuted)
     }
 
@@ -197,8 +200,12 @@ struct PaceCoachFixRoundOneTests {
         #expect(veryFast() == 1, "the in-flight W1 reserves the limit's cooldown")
         harness.poster.gate.release()
         await harness.coordinator.waitForPendingPosts()
+        await harness.read(at: 41.5) { $0.reading(weeklyUsed: 60) }
+        #expect(veryFast() == 1, "still inside the cooldown from hour 18")
+        // H3 (fix round 2): the cooldown runs from the first W1's submission at hour 18, not from
+        // when the slow poster answered, so the second stint's W1 goes at hour 42.
         await harness.read(at: 42) { $0.reading(weeklyUsed: 60) }
-        #expect(veryFast() == 1)
+        #expect(veryFast() == 2)
     }
 
     // MARK: M1 W3 re-arming

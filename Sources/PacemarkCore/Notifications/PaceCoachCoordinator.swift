@@ -78,11 +78,15 @@ public final class PaceCoachCoordinator {
         public let deadline: Date?
         public let isLive: Bool
         public let precision: ResetPrecision
+        /// H1 (fix round 2): the window's current reading, as the meter shows it, so the flush
+        /// recomputes the moment against it and the flush's clock.
+        public let current: PaceCoachReading?
 
-        public init(deadline: Date?, isLive: Bool, precision: ResetPrecision = .exact) {
+        public init(deadline: Date?, isLive: Bool, precision: ResetPrecision = .exact, current: PaceCoachReading? = nil) {
             self.deadline = deadline
             self.isLive = isLive
             self.precision = precision
+            self.current = current
         }
     }
 
@@ -130,10 +134,11 @@ public final class PaceCoachCoordinator {
     /// A6: W1 banners in flight per limit, counted against its cooldown and allowance.
     private var reservedVeryFast: [HistorySeriesKey: [Date]] = [:]
     private var inFlight: Set<String> = []
-    /// M6: the members of banners accepted in this launch, by request identifier, so one
-    /// member can be withdrawn and the rest rebuilt under the same identifier.
-    private var deliveredMembers: [String: [PaceCoachMember]] = [:]
     private var pendingPosts: [UUID: Task<Void, Never>] = [:]
+    /// H3: the last evaluation of each limit, so a settled submission can re-propose what it
+    /// held back without waiting for another poll.
+    private var lastContext: [HistorySeriesKey: (ref: PaceLimitRef, kind: WindowKind, reading: PaceCoachReading,
+                                                 context: AccountContext)] = [:]
 
     public init(
         poster: any NotificationPosting,
@@ -163,10 +168,9 @@ public final class PaceCoachCoordinator {
             var record = ledger.record(for: ref.seriesKey)
                 ?? PaceCoachLimitRecord(key: ref.seriesKey, duration: reading.duration, now: reading.observedAt)
             let gap = TimeInterval(HistoryLimits.gapThreshold(effectiveInterval: input.observation.effectiveInterval))
-            let decisions = PaceCoachRules.advance(
-                &record, with: reading, tolerance: context.settings.tolerance, evaluationGap: gap,
-                historyCycle: input.historyCycle.map { ($0.firstObserved, $0.start) }
-            )
+            let decisions = PaceCoachRules.advance(&record, with: reading, tolerance: context.settings.tolerance,
+                                                   evaluationGap: gap)
+            lastContext[ref.seriesKey] = (ref, input.kind, reading, context)
             ledger.update(record)
             didEvaluate?(ref, reading, decisions)
             if decisions.contains(where: { if case .baselined = $0 { true } else if case .rebaselined = $0 { true } else { false } }) {
@@ -217,10 +221,13 @@ public final class PaceCoachCoordinator {
         pending = [:]
         guard let live = liveState?() else { return }
         let date = now()
-        // A3: relabelled from the display immediately before submission.
+        // A3: relabelled from the display immediately before submission. H1: the copy is
+        // written from the current reading at the flush's clock.
         let valid = waiting.compactMap { member -> PaceCoachMember? in
-            guard isStillValid(member, live: live, now: date), let row = live.rows[member.ref.slot] else { return nil }
-            return member.relabelled(row.accountLabel)
+            guard isStillValid(member, live: live, now: date), let row = live.rows[member.ref.slot],
+                  let current = row.windows[member.ref.windowID]?.current
+            else { return nil }
+            return member.relabelled(row.accountLabel).withReading(current.at(date))
         }
         var warningSubmitted = false
         for category in PaceCoachCategory.allCases {
@@ -240,6 +247,8 @@ public final class PaceCoachCoordinator {
         guard let row = live.rows[member.ref.slot], row.owner == member.ref.owner,
               let window = row.windows[member.ref.windowID], window.isLive,
               Self.sameCycle(member.reading.deadline, window.deadline, precision: window.precision),
+              let current = window.current,
+              PaceCoachRules.holds(member.moment, current: current, at: now, tolerance: live.settings.tolerance),
               member.revision == live.settings.revision,
               live.settings.allows(member.moment, kind: member.kind, slot: member.ref.slot),
               !inFlight.contains(member.id),
@@ -291,22 +300,46 @@ public final class PaceCoachCoordinator {
             }
         }
         if accepted {
-            let date = now()
-            // Against the original owner and record lifetime (R2, A5), in one update (N1).
+            // Against the original owner and record lifetime (R2, A5), in one update (N1). H3:
+            // a delivery dates from its submission, the same origin as its reservation, so the
+            // cooldown never restarts when a slow poster finally answers.
             ledger.commitAcceptance(
                 PaceCoachAcceptedBanner(identifier: content.identifier, category: category,
-                                        memberIDs: members.map(\.id).sorted(), acceptedAt: date),
+                                        memberIDs: members.map(\.id).sorted(), acceptedAt: now(), members: members),
                 calendar: calendar,
                 deliveries: members.map { member in
                     (member.ref.seriesKey, member.lifetime, { record in
                         guard record.cycleIndex == member.cycleIndex else { return }
-                        PaceCoachRules.commitDelivery(&record, moment: member.moment, stint: member.stintStartedAt, at: date)
+                        PaceCoachRules.commitDelivery(&record, moment: member.moment, stint: member.stintStartedAt,
+                                                      at: submittedAt)
                     })
                 }
             )
-            deliveredMembers[content.identifier] = members
         }
         didComplete?(content, accepted)
+        recheck(Set(members.map(\.ref.seriesKey)), excluding: ids)
+    }
+
+    /// H3: once a submission settles, the limits it held back are proposed again from their
+    /// last evaluation (a rejected W1 frees its reservation for a later stint's W1).
+    /// The members the settled banner carried are not proposed again here: a rejected one
+    /// waits for the next live reading, as before.
+    private func recheck(_ keys: Set<HistorySeriesKey>, excluding settled: Set<String>) {
+        let date = now()
+        var tracked = 1
+        for key in keys {
+            guard let last = lastContext[key], let record = ledger.record(for: key), pending[key] == nil else { continue }
+            propose(record: record, ref: last.ref, kind: last.kind, reading: last.reading, context: last.context, now: date)
+            if let member = pending[key], settled.contains(member.id) { pending.removeValue(forKey: key) }
+            tracked = max(tracked, last.context.trackedAccounts)
+        }
+        guard !pending.isEmpty, !flushScheduled else { return }
+        if tracked > 1 {
+            flushScheduled = true
+            scheduler.schedule(after: Self.coalescingDelay) { [weak self] in self?.flush() }
+        } else {
+            flush()
+        }
     }
 
     /// Awaits every banner submitted so far and its commit. Tests use it to settle.
@@ -320,31 +353,35 @@ public final class PaceCoachCoordinator {
 
     /// Removes members from the banners that carry them. A banner left empty is withdrawn; one
     /// with members left is rebuilt under the same request identifier, silently and without
-    /// spending a cap. A banner accepted before this launch, whose members are unknown, is
-    /// only withdrawn when every one of its members is removed.
+    /// spending a cap, from the members' persisted copy (fix round 2: also after a relaunch).
+    /// The stored membership changes only once the poster took the replacement.
     public func withdraw(memberIDs: Set<String>) {
         guard !memberIDs.isEmpty else { return }
         let date = now()
         for banner in ledger.acceptedBanners where !Set(banner.memberIDs).isDisjoint(with: memberIDs) {
             let remaining = banner.memberIDs.filter { !memberIDs.contains($0) }
             let poster = poster
+            let identifier = banner.identifier
             if remaining.isEmpty {
-                ledger.replaceAcceptedBanner(banner.identifier, memberIDs: [])
-                deliveredMembers[banner.identifier] = nil
-                let identifier = banner.identifier
-                track { await poster.withdraw(identifiers: [identifier]) }
-            } else if let members = deliveredMembers[banner.identifier] {
-                let kept = members.filter { remaining.contains($0.id) }
-                guard let rebuilt = PaceCoachContent.banner(kept, now: date, timeZone: calendar.timeZone,
-                                                            locale: calendar.locale ?? .current, identifier: banner.identifier)
-                else { continue }
-                let quiet = NotificationContent(
-                    identifier: rebuilt.identifier, threadIdentifier: rebuilt.threadIdentifier, title: rebuilt.title,
-                    body: rebuilt.body, level: .passive, categoryIdentifier: rebuilt.categoryIdentifier, payload: rebuilt.payload
-                )
-                ledger.replaceAcceptedBanner(banner.identifier, memberIDs: remaining)
-                deliveredMembers[banner.identifier] = kept
-                track { _ = await poster.post(quiet) }
+                track { [weak self] in
+                    await poster.withdraw(identifiers: [identifier])
+                    await MainActor.run { self?.ledger.replaceAcceptedBanner(identifier, memberIDs: []) }
+                }
+                continue
+            }
+            let kept = banner.members.filter { remaining.contains($0.id) }
+            guard kept.count == remaining.count,
+                  let rebuilt = PaceCoachContent.banner(kept, now: date, timeZone: calendar.timeZone,
+                                                        locale: calendar.locale ?? .current, identifier: identifier)
+            else { continue }
+            let quiet = NotificationContent(
+                identifier: rebuilt.identifier, threadIdentifier: rebuilt.threadIdentifier, title: rebuilt.title,
+                body: rebuilt.body, level: .passive, categoryIdentifier: rebuilt.categoryIdentifier, payload: rebuilt.payload
+            )
+            track { [weak self] in
+                let accepted = await poster.post(quiet)
+                guard accepted else { return }
+                await MainActor.run { self?.ledger.replaceAcceptedBanner(identifier, memberIDs: remaining) }
             }
         }
     }
@@ -386,7 +423,9 @@ public final class PaceCoachCoordinator {
             muted.append(limit)
             pending.removeValue(forKey: record.key)
             for banner in ledger.acceptedBanners {
-                withdrawn.formUnion(banner.memberIDs.filter { $0.contains(".\(limit.owner).\(limit.windowID).\(limit.cycleIndex).") })
+                withdrawn.formUnion(banner.memberIDs.filter {
+                    $0.contains(".\(limit.owner).\(limit.windowID).\(limit.lifetime).\(limit.cycleIndex).")
+                })
             }
         }
         // A grouped banner keeps the limits that were not muted.
@@ -400,14 +439,15 @@ public final class PaceCoachCoordinator {
         return limits.filter { actionableRecord($0, owners: owners).map { !$0.isMuted } ?? false }
     }
 
-    /// A4: applies a history cycle a record missed while its row was not evaluated.
+    /// A4 / H2: applies the cycle a hidden row's own history reached while it was not evaluated.
     public func reconcile(owner: HistoryOwner, cycles: [String: HistoryCycle]) {
         for record in ledger.records.values where record.key.owner == owner {
             guard let cycle = cycles[record.key.windowID] else { continue }
             ledger.modify(record.key, lifetime: record.lifetime) { record in
-                PaceCoachRules.reconcile(&record, historyCycle: (cycle.firstObserved, cycle.start))
-                record.tier = nil
-                record.owed = []
+                PaceCoachRules.reconcile(
+                    &record, deadline: cycle.deadline.map(Date.init(historySeconds:)), duration: TimeInterval(cycle.duration),
+                    precision: cycle.precision, sawExhaustion: cycle.sawExhaustion
+                )
             }
             pending.removeValue(forKey: record.key)
         }

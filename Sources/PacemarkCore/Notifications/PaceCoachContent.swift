@@ -47,9 +47,18 @@ public struct PaceCoachMember: Sendable, Equatable {
     }
 
     /// Deterministic and opaque (R2, R12): the owner token is random or a digest, never a path.
+    /// Fix round 2 (M1): carries the record lifetime, so a mute or withdrawal for one lifetime
+    /// never matches a member of another.
     public var id: String {
         let stint = stintStartedAt.map { String(Int64($0.timeIntervalSince1970)) } ?? "cycle"
-        return "\(moment.rawValue).\(ref.owner.raw).\(ref.windowID).\(cycleIndex).\(stint)"
+        return "\(moment.rawValue).\(ref.owner.raw).\(ref.windowID).\(lifetime).\(cycleIndex).\(stint)"
+    }
+
+    /// H1: the same member with the current reading, for copy written at flush.
+    public func withReading(_ current: PaceCoachReading) -> PaceCoachMember {
+        PaceCoachMember(ref: ref, moment: moment, lifetime: lifetime, cycleIndex: cycleIndex, stintStartedAt: stintStartedAt,
+                        evidenceAt: evidenceAt, kind: kind, providerName: providerName, accountLabel: accountLabel,
+                        reading: current, direction: direction, revision: revision)
     }
 
     /// "Claude Weekly", the popover's spoken name with the provider.
@@ -251,17 +260,34 @@ public enum PaceCoachContent {
         }
     }
 
-    /// The reset as an item names it, by precision: "Thursday at 9:00 AM", "on Thursday".
+    /// The reset as an item names it, by precision (M5): an exact or minute deadline keeps its
+    /// clock time ("today at 4:00 PM", "Friday at 9:00 AM", "Jan 10 at 9:00 AM"); a day-only one
+    /// names the day. Never a comma, so items list cleanly.
     static func resetPhrase(_ reading: PaceCoachReading, now: Date, timeZone: TimeZone, locale: Locale) -> String? {
         guard let deadline = reading.deadline else { return nil }
         if reading.resetPrecision == .day { return dayPhrase(deadline, now: now, timeZone: timeZone, locale: locale) }
-        return ResetClockFormatter.phrase(for: deadline, now: now, timeZone: timeZone, locale: locale)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        calendar.locale = locale
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: deadline)).day ?? .max
+        guard days > 6 else {
+            return ResetClockFormatter.phrase(for: deadline, now: now, timeZone: timeZone, locale: locale, calendar: calendar)
+        }
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.timeZone = timeZone
+        formatter.locale = locale
+        formatter.setLocalizedDateFormatFromTemplate("MMMd")
+        let day = formatter.string(from: deadline)
+        formatter.setLocalizedDateFormatFromTemplate("jmm")
+        return "\(day) at \(formatter.string(from: deadline))"
     }
 
     // MARK: Grouped
 
-    /// §3.5, R2 and M5: one banner for several limits, in account order, each item with its own
-    /// fact, at most three, then "and N more".
+    /// §3.5, R2, M5: one banner for several limits. Limits are grouped per account (the account
+    /// is named once, then each limit with its own fact), at most three limits in all, then
+    /// "and N more"; "and" goes before the last item of every list (L5).
     static func grouped(_ members: [PaceCoachMember], now: Date, timeZone: TimeZone, locale: Locale) -> (title: String, body: String) {
         let moments = Set(members.map(\.moment))
         let count = members.count
@@ -283,27 +309,48 @@ public enum PaceCoachContent {
             case .info: title = "\(count) window updates"
             }
         }
-        let shown = members.prefix(listedNames).map { item($0, now: now, timeZone: timeZone, locale: locale) }
-        let extra = count - shown.count
-        return (title, list(shown, more: extra) + ".")
+        var order: [AccountKey] = []
+        var byAccount: [AccountKey: [PaceCoachMember]] = [:]
+        for member in members {
+            if byAccount[member.ref.slot] == nil { order.append(member.ref.slot) }
+            byAccount[member.ref.slot, default: []].append(member)
+        }
+        var listed = 0
+        var segments: [String] = []
+        for account in order {
+            let shown = (byAccount[account] ?? []).prefix(max(0, listedNames - listed))
+            guard let first = shown.first else { break }
+            listed += shown.count
+            if shown.count == 1 {
+                segments.append(item(first, name: first.subject, now: now, timeZone: timeZone, locale: locale))
+            } else {
+                let accountName = first.accountLabel.map { "\(first.providerName) (\($0))" } ?? first.providerName
+                let items = shown.map { item($0, name: $0.kind.spokenName, now: now, timeZone: timeZone, locale: locale) }
+                segments.append("\(accountName): \(list(items, more: 0))")
+            }
+        }
+        let extra = count - listed
+        // Accounts are separated by semicolons, the last with "and" (L5).
+        let parts = segments + (extra > 0 ? ["\(extra) more"] : [])
+        let body = parts.count > 1 ? parts.dropLast().joined(separator: "; ") + "; and " + (parts.last ?? "") : parts.first ?? ""
+        return (title, body + ".")
     }
 
-    /// One grouped item: the limit and the fact its moment supports.
-    static func item(_ member: PaceCoachMember, now: Date, timeZone: TimeZone, locale: Locale) -> String {
+    /// One grouped item: the limit, named as given, and the fact its moment supports.
+    static func item(_ member: PaceCoachMember, name: String, now: Date, timeZone: TimeZone, locale: Locale) -> String {
         let reading = member.reading
         switch member.moment {
         case .usingVeryFast:
-            return runOut(reading).map { "\(member.subject) runs out in about \(estimate($0.empty))" }
-                ?? "\(member.subject) is using very fast"
+            return runOut(reading).map { "\(name) runs out in about \(estimate($0.empty))" } ?? "\(name) is using very fast"
         case .outOfQuotaEarly:
             let state = reading.isLimited ? "is at its limit" : "reports 0% left"
             return resetPhrase(reading, now: now, timeZone: timeZone, locale: locale).map {
-                reading.resetPrecision == .day ? "\(member.subject) \(state) until it resets \($0)" : "\(member.subject) \(state) until \($0)"
-            } ?? "\(member.subject) \(state)"
+                reading.resetPrecision == .day ? "\(name) \(state) until it resets \($0)" : "\(name) \(state) until \($0)"
+            } ?? "\(name) \(state)"
         case .backOnPace:
-            return "\(member.subject) has \(percent(reading.remainingTenths)) left"
+            return "\(name) has \(percent(reading.remainingTenths)) left"
         case .usingVerySlowly:
-            return "\(member.subject) is using very slowly"
+            return "\(name) is using very slowly"
         }
     }
 
@@ -321,15 +368,14 @@ public enum PaceCoachContent {
     }
 
     /// V9: under an hour, minutes to the nearest 5; under 6 hours, hours and minutes to the
-    /// nearest 5; under a day, the nearest hour; then days and hours.
+    /// nearest 5; under a day, the nearest hour; then days and hours. Fix round 2 (L2, P2): each
+    /// band rounds once, from seconds, and the band is chosen after rounding (59 min → "1h").
     static func estimate(_ interval: TimeInterval) -> String {
-        let minutes = Int((max(0, interval) / 60).rounded())
-        if minutes < 60 { return "\(max(5, Int((Double(minutes) / 5).rounded()) * 5))m" }
-        if minutes < 6 * 60 {
-            let rounded = Int((Double(minutes) / 5).rounded()) * 5
-            return rounded % 60 == 0 ? "\(rounded / 60)h" : "\(rounded / 60)h \(rounded % 60)m"
-        }
-        let hours = Int((Double(minutes) / 60).rounded())
+        let seconds = max(0, interval)
+        let fives = max(1, Int((seconds / 300).rounded())) * 5
+        if fives < 60 { return "\(fives)m" }
+        if fives < 6 * 60 { return fives % 60 == 0 ? "\(fives / 60)h" : "\(fives / 60)h \(fives % 60)m" }
+        let hours = Int((seconds / 3_600).rounded())
         if hours < 24 { return "\(hours)h" }
         return hours % 24 == 0 ? "\(hours / 24)d" : "\(hours / 24)d \(hours % 24)h"
     }

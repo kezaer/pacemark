@@ -184,7 +184,7 @@ struct PaceCoachDeliveryTests {
         let banner = try #require(harness.paceBanners.first)
         #expect(harness.paceBanners.count == 1)
         #expect(banner.title == "2 limits are using very fast")
-        #expect(banner.body == "Codex Weekly (Main) runs out in about 2d and Codex Weekly (Work) runs out in about 2d.")
+        #expect(banner.body == "Codex Weekly (Main) runs out in about 2d; and Codex Weekly (Work) runs out in about 2d.")
         #expect(banner.categoryIdentifier == PaceBannerCategory.grouped)
         #expect(banner.payload?.limits.count == 2)
     }
@@ -206,7 +206,7 @@ struct PaceCoachDeliveryTests {
         #expect(harness.paceBanners.count == 1)
         #expect(banner.title == "2 limits are at their limit")
         #expect(banner.body.replacingOccurrences(of: "\u{202F}", with: " ")
-            == "Codex 5-hour is at its limit until today at 5:00 AM and Codex Weekly is at its limit until Jan 10.")
+            == "Codex: 5-hour is at its limit until today at 5:00 AM and Weekly is at its limit until Jan 10 at 12:00 AM.")
     }
 
     @Test func aLoginChangeDuringSubmissionCommitsToTheOriginalOwner() async throws {
@@ -266,11 +266,11 @@ struct PaceCoachDeliveryTests {
     }
 
     @Test func anExcludedAccountGetsNoPaceBannersAndNoReminders() async throws {
-        let harness = PaceCoachHarness { preferences in
-            preferences.useItUpRemindersEnabled = true
-            preferences.paceExcludedAccounts = ["key:codex/primary"]
-        }
-        await driveToVeryFast(harness, through: 40)
+        let harness = PaceCoachHarness { $0.useItUpRemindersEnabled = true }
+        // Excluded once the row is bound to its login (fix round 2, M4: by the login's token).
+        await harness.read(at: 0) { $0.reading(weeklyUsed: 0) }
+        harness.store.setPaceAccount(harness.keys[0], included: false)
+        await harness.readSteadily(usedPerDay: 30, from: 1, to: 40)
         await harness.read(at: 160) { $0.reading(weeklyUsed: 20) }
         #expect(harness.posted.isEmpty)
     }

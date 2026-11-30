@@ -76,11 +76,14 @@ public struct NotificationContent: Sendable, Equatable {
     }
 
     /// A sample of the first rule at its lead time, using the tightest reading the rule can cover.
+    /// Fix round 2 (L3, VM2): rolling windows never sample a reminder, and `namesAccount: false`
+    /// names the limit the way the pace previews do ("50% of Claude Weekly is still unused").
     public static func reminderPreview(
         rule: ReminderRule, scope: Set<ReminderScope>, candidates: [PopoverSummaryRecipe.Candidate], now: Date,
-        paceTolerance: PaceTolerance = .default
+        paceTolerance: PaceTolerance = .default, namesAccount: Bool = true
     ) -> NotificationContent? {
         let eligible = candidates.filter { candidate in
+            guard candidate.window.behavior == .scheduled else { return false }
             let kind = candidate.window.kind
             guard let family = UseItUpEvaluator.scope(for: kind, providerID: candidate.key.providerID),
                   scope.contains(family) else { return false }
@@ -98,7 +101,8 @@ public struct NotificationContent: Sendable, Equatable {
         let proposal = UseItUpProposal(
             account: candidate.key, kind: kind, deadline: deadline, percentLeft: percent, dueRules: [rule], ledgerEntry: entry
         )
-        return useItUp(proposal, providerName: candidate.key.providerID.displayName, accountLabel: candidate.title, now: now)
+        return useItUp(proposal, providerName: candidate.key.providerID.displayName,
+                       accountLabel: namesAccount ? candidate.title : nil, now: now)
     }
 
     /// R16: "Codex banked a reset" / "{Account} now has N banked resets." With one Codex

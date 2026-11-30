@@ -94,7 +94,8 @@ struct PaceReplayTests {
     @Test func correctionVsRefill() async {
         let timeline = await PaceReplay.run(.correctionVsRefill)
         let ends = decisions(timeline).compactMap { if case .cycleEnded(let start, _, _) = $0 { start } else { nil } }
-        #expect(ends == [.unknown, .refill, .unknown])
+        // Fix round 2 (H2): the correction (deadline +3 h, no drop) stays in the coach's cycle.
+        #expect(ends == [.refill, .unknown])
     }
 
     // MARK: Fix round 1 scenarios (S5)

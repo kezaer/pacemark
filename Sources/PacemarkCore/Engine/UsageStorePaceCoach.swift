@@ -62,10 +62,15 @@ extension UsageStore {
                 else { continue }
                 let snapshot = snapshot(for: key)
                 let windows = Dictionary(paceVisibleWindows(snapshot).map { window in
-                    (window.kind.persistentID, PaceCoachCoordinator.LiveWindow(
+                    // H1: the current reading as the meter shows it, for the flush's recheck.
+                    let current = HistoryObservation(window: window, capturedAt: snapshot.capturedAt, fallback: date,
+                                                     effectiveInterval: 0)
+                        .map { PaceCoachReading(observation: $0, outcome: .ignored) }
+                    return (window.kind.persistentID, PaceCoachCoordinator.LiveWindow(
                         deadline: PaceEligibility.effectiveDeadline(for: window, now: date),
                         isLive: snapshot.freshness == .live && window.freshness.isLive,
-                        precision: window.resetPrecision
+                        precision: window.resetPrecision,
+                        current: current
                     ))
                 }, uniquingKeysWith: { first, _ in first })
                 rows[key] = PaceCoachCoordinator.LiveRow(
@@ -118,14 +123,34 @@ extension UsageStore {
     /// N4: the tokens an exclusion of `key` may be stored under: the bound login's identity
     /// (so it follows the account across default-login changes and covers a merged pair),
     /// then the row's key (providers without identity, a row not bound yet).
+    ///
+    /// Fix round 2: a row bound to a login uses only the login's token, so an exclusion made
+    /// while a row was unbound never reaches a later login through the row's key (M4); a
+    /// detached slot's binding is not its login any more (P3).
     func paceAccountTokens(for key: AccountKey) -> [String] {
-        var tokens: [String] = []
         if providers.first(where: { $0.accountKey == key })?.reportsAccountIdentity != false,
-           let binding = defaultLoginState?.slot(for: key)?.binding {
-            tokens.append("id:\(binding.providerID.raw):\(binding.digest)")
+           let slot = defaultLoginState?.slot(for: key), slot.phase != .detached, let binding = slot.binding {
+            return ["id:\(binding.providerID.raw):\(binding.digest)"]
         }
-        tokens.append("key:\(key.description)")
-        return tokens
+        return ["key:\(key.description)"]
+    }
+
+    /// M4: exclusions saved by the first package build were row keys; a bound row's key
+    /// exclusion moves to its login, an unbound row keeps its key.
+    func migratePaceExclusions() {
+        guard !paceExcludedAccounts.isEmpty else { return }
+        var next = paceExcludedAccounts
+        for provider in providers {
+            let keyToken = "key:\(provider.accountKey.description)"
+            guard next.contains(keyToken), let token = paceAccountTokens(for: provider.accountKey).first,
+                  token != keyToken else { continue }
+            next.remove(keyToken)
+            next.insert(token)
+        }
+        if next != paceExcludedAccounts {
+            preferences.paceExcludedAccounts = next
+            paceExcludedAccounts = next
+        }
     }
 
     public func isPaceAccountIncluded(_ key: AccountKey) -> Bool {
@@ -240,14 +265,32 @@ extension UsageStore {
             else { continue }
             hints[observation.windowID] = hint.text
         }
+        recentRateHintOwners[key] = recorded.ref.owner
         let current = recentRateHints[key] ?? [:]
         guard current != hints else { return }
         recentRateHints[key] = hints.isEmpty ? nil : hints
     }
 
-    /// The hint for a displayed window, or nil (rolling, too little evidence, no history).
+    func invalidateRecentRateHintsIfOwnerChanged(for key: AccountKey) {
+        guard recentRateHints[key] != nil, recentRateHintOwners[key] != historyOwner(for: key) else { return }
+        recentRateHints[key] = nil
+        recentRateHintOwners[key] = nil
+    }
+
+    /// H4: the hints the display may show: only rows whose current owner is the one the hints
+    /// were computed for.
+    public var validRecentRateHints: [AccountKey: [String: String]] {
+        recentRateHints.filter { key, _ in
+            recentRateHintOwners[key].map { $0 == historyOwner(for: key) } ?? false
+        }
+    }
+
+    /// The hint for a displayed window, or nil (rolling, too little evidence, no history, or a
+    /// hint computed for another owner).
     public func recentRateHint(for key: AccountKey, window: UsageWindow) -> String? {
-        guard window.behavior == .scheduled, window.freshness.isLive else { return nil }
+        guard window.behavior == .scheduled, window.freshness.isLive,
+              let owner = recentRateHintOwners[key], owner == historyOwner(for: key)
+        else { return nil }
         return recentRateHints[key]?[window.kind.persistentID]
     }
 }

@@ -302,7 +302,7 @@ struct PaceCoachContentTests {
         ]
         let content = banner(members)
         #expect(content.title == "5 limits are using very fast")
-        #expect(content.body == "Claude 5-hour (Work) runs out in about 2d, Claude Weekly (Work) runs out in about 2d, Claude Weekly (Home) runs out in about 2d and 2 more.")
+        #expect(content.body == "Claude (Work): 5-hour runs out in about 2d and Weekly runs out in about 2d; Claude Weekly (Home) runs out in about 2d; and 2 more.")
         #expect(content.categoryIdentifier == PaceBannerCategory.grouped)
         #expect(content.payload?.limits.count == 5)
     }
@@ -313,7 +313,7 @@ struct PaceCoachContentTests {
             member(.outOfQuotaEarly, used: 100, kind: .fiveHour, account: "b", owner: "t:2"),
         ])
         #expect(content.title == "2 limits need attention")
-        #expect(plain(content.body) == "Claude Weekly runs out in about 2d and Claude 5-hour reports 0% left until Sunday at 12:00 AM.")
+        #expect(plain(content.body) == "Claude Weekly runs out in about 2d; and Claude 5-hour reports 0% left until Sunday at 12:00 AM.")
         let praise = banner([
             member(.backOnPace, used: 20, account: "a", owner: "t:1"),
             member(.backOnPace, used: 20, account: "b", owner: "t:2"),
