@@ -14,8 +14,8 @@ struct SoftwareUpdateControllerTests {
         try PersistentDefaultsFixture.update.run { _, identifier in
             let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             let contents = root.appendingPathComponent("Fixture.app/Contents")
-            try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: root) }
+            try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
             let info: [String: Any] = [
                 "CFBundleIdentifier": identifier, "CFBundleName": "Updater Fixture",
                 "CFBundleVersion": "1", "CFBundlePackageType": "APPL",

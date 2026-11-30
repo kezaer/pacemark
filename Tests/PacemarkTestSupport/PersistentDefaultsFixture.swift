@@ -41,7 +41,8 @@ public enum PersistentDefaultsFixture: String {
         }
         func waitForPlist(_ matches: ([String: Any]?) -> Bool) throws {
             let clock = ContinuousClock()
-            let deadline = clock.now + .seconds(8)
+            // The macOS preference daemon can batch disk writes about 10 seconds apart.
+            let deadline = clock.now + .seconds(20)
             repeat {
                 do {
                     let data = try Data(contentsOf: plist)
