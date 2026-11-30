@@ -51,7 +51,7 @@ struct LedgerAccountRow: View {
         VStack(spacing: .zero) {
             HStack(spacing: LedgerMetrics.rowGap) {
                 if let message {
-                    identityColumn(dimmed: recipe.isDimmed && recovery.message == nil, badge: badge == .connected ? badge : nil,
+                    identityColumn(dimmed: recipe.isDimmed && recovery.message == nil, badge: badge?.isConnected == true ? badge : nil,
                                    showsStatus: true, count: entry.isRemembered ? collapsedBankedCount : nil)
                     HStack(spacing: PDS.Space.xs) {
                         status(message, waitingStart: recovery.waitingStart)
@@ -126,8 +126,11 @@ struct LedgerAccountRow: View {
 
     private func identityColumn(dimmed: Bool, badge: LedgerIdentityBadge?, showsStatus: Bool, count: Int?) -> some View {
         let alignsRememberedStatus = showsStatus && entry.isRemembered
-        let column = count != nil || alignsRememberedStatus ? bankedColumn : nil
-        let identityWidth = count == nil ? column?.widthBeforeStatus : column?.identityWidth
+        let chipWidth = count.map(LedgerSectionView.bankedWidth)
+        let column = chipWidth != nil || alignsRememberedStatus ? bankedColumn : nil
+        let identityWidth = column.map { column in
+            chipWidth.map { column.identityWidth(chipWidth: $0) } ?? column.trailing
+        }
         return HStack(spacing: LedgerMetrics.rowGap) {
             accountName(dimmed: dimmed, badge: badge)
                 .ledgerHoverTip(staleTip)
@@ -137,7 +140,7 @@ struct LedgerAccountRow: View {
                 bankedChip(count)
                     .pdsHoverTip(BankedCreditDetails.tip(count: count, details: snapshot.bankedCreditDetails, now: now),
                                  pinned: pinsCreditTip)
-                    .frame(width: alignsRememberedStatus ? column?.width : nil, alignment: .leading)
+                    .frame(width: chipWidth, alignment: .trailing)
             }
         }
     }
@@ -184,21 +187,12 @@ struct LedgerAccountRow: View {
             Text(identity.title)
                 .font(PopoverLedgerType.name).kerning(-0.1)
                 .foregroundStyle(nameInk(dimmed: dimmed))
-                .truncationMode(identity.isEmailTitle && collapsedBankedCount == nil ? .middle : .tail)
+                .truncationMode(identity.isEmailTitle && collapsedBankedCount == nil && badge?.isConnected != true ? .middle : .tail)
                 .lineLimit(1)
                 .layoutPriority(identity.isEmailTitle ? 0 : 1)
             if let badge {
-                Group {
-                    if badge == .connected {
-                        ViewThatFits(in: .horizontal) {
-                            LedgerChip(text: badge.title, icon: "checkmark", outlined: true).fixedSize()
-                            LedgerChip(text: badge.title, outlined: true).fixedSize()
-                        }
-                    } else {
-                        LedgerChip(text: badge.title).fixedSize()
-                    }
-                }
-                .layoutPriority(3)
+                LedgerChip(text: badge.title, icon: badge.icon, outlined: badge.isConnected)
+                    .fixedSize().layoutPriority(3)
             }
             if showsPlan, let plan = PlanLabelPresentation.displayName(snapshot.planLabel, provider: account.providerID) {
                 LedgerChip(text: plan).fixedSize().layoutPriority(2)
@@ -278,8 +272,10 @@ struct LedgerAccountRow: View {
     }
 
     private func detailRow(_ window: LedgerRowRecipe.Window) -> some View {
-        let identityWidth = window.bankedResets == nil ? nil
-            : bankedColumn.map { max(0, $0.identityWidth - PDS.Space.l) }
+        let chipWidth = window.bankedResets.map(LedgerSectionView.bankedWidth)
+        let identityWidth = chipWidth.flatMap { width in
+            bankedColumn.map { max(0, $0.identityWidth(chipWidth: width) - PDS.Space.l) }
+        }
         return HStack(spacing: LedgerMetrics.rowGap) {
             HStack(spacing: LedgerMetrics.rowGap) {
                 Text(window.detailLabel.uppercased())
@@ -288,7 +284,9 @@ struct LedgerAccountRow: View {
                     .lineLimit(1).minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .frame(width: identityWidth, alignment: .leading)
-                if let count = window.bankedResets { bankedChip(count) }
+                if let count = window.bankedResets {
+                    bankedChip(count).frame(width: chipWidth, alignment: .trailing)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let passedReset = window.passedReset {

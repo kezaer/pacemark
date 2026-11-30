@@ -28,57 +28,74 @@ struct PopoverColumnsSizingTests {
         try? await Task.sleep(for: .milliseconds(5))
     }
 
-    @Test func bankedColumnFollowsTheWidestChipBearingIdentity() throws {
-        let first = LedgerBankedColumnLayout.Identity(title: "100", plan: "Pro Lite", hasCollapsedChip: true,
-                                                      hasChip: true, showsStatus: false)
-        let second = LedgerBankedColumnLayout.Identity(title: "200", plan: "Pro", hasCollapsedChip: true,
-                                                       hasChip: true, showsStatus: false)
-        let withoutChip = LedgerBankedColumnLayout.Identity(title: "Customer Ops", plan: "Pro", hasCollapsedChip: false,
-                                                            hasChip: false, showsStatus: false)
-        let layout = LedgerBankedColumnLayout(identities: [first, second, withoutChip], paceLeading: 156, chipWidth: 36)
+    @Test func differentBankedChipWidthsShareTheSameGapToTheMeter() throws {
+        let first = LedgerBankedColumnLayout.Identity(title: "100", plan: "Pro Lite", collapsedChipWidth: 30, showsStatus: false)
+        let second = LedgerBankedColumnLayout.Identity(title: "200", plan: "Pro", collapsedChipWidth: 36, showsStatus: false)
+        let withoutChip = LedgerBankedColumnLayout.Identity(title: "Customer Ops", plan: "Pro", collapsedChipWidth: nil, showsStatus: false)
+        let layout = LedgerBankedColumnLayout(identities: [first, second, withoutChip], paceLeading: 156, hasBankedChips: true)
         #expect(layout.showsPlans == [true, true, true])
-        let widest = try #require(first.planWidth) + first.nameWidth
-        #expect(layout.column?.leading == widest + 8)
+        let column = try #require(layout.column)
+        for width in [CGFloat(30), 36] {
+            let chipEnd = column.identityWidth(chipWidth: width) + LedgerMetrics.rowGap + width
+            #expect(156 - chipEnd == LedgerMetrics.rowGap)
+        }
     }
 
     @Test func bankedColumnDropsThePlanBeforeTruncatingAFullName() throws {
         let long = LedgerBankedColumnLayout.Identity(title: "platform-operations@example.com", plan: "Pro Lite",
-                                                     hasCollapsedChip: true, hasChip: true, showsStatus: false)
-        let short = LedgerBankedColumnLayout.Identity(title: "QA", plan: "Pro Lite", hasCollapsedChip: true,
-                                                      hasChip: true, showsStatus: false)
-        let layout = LedgerBankedColumnLayout(identities: [long, short], paceLeading: 156, chipWidth: 36)
+                                                     collapsedChipWidth: 36, showsStatus: false)
+        let short = LedgerBankedColumnLayout.Identity(title: "QA", plan: "Pro Lite", collapsedChipWidth: 30, showsStatus: false)
+        let layout = LedgerBankedColumnLayout(identities: [long, short], paceLeading: 156, hasBankedChips: true)
         #expect(layout.showsPlans == [false, true])
-        let leading = try #require(layout.column?.leading)
-        #expect(leading == 108)
-        #expect(long.nameWidth > leading - 8)
+        let column = try #require(layout.column)
+        #expect(long.nameWidth > column.identityWidth(chipWidth: 36))
     }
 
-    @Test(arguments: [LedgerIdentityBadge.stale, .connected])
-    func accountBadgeIsBudgetedBeforeTheBankedIdentityPlan(badge: LedgerIdentityBadge) throws {
-        let identity = LedgerBankedColumnLayout.Identity(title: "100", plan: "Pro Lite", hasCollapsedChip: true,
-                                                         hasChip: true, showsStatus: false, badge: badge)
-        let layout = LedgerBankedColumnLayout(identities: [identity], paceLeading: 156, chipWidth: 30)
+    @Test func staleIsBudgetedBeforeTheBankedIdentityPlan() throws {
+        let badge = try #require(LedgerIdentityBadge.resolve(showsStale: true, connected: true))
+        let identity = LedgerBankedColumnLayout.Identity(title: "100", plan: "Pro Lite", collapsedChipWidth: 30,
+                                                         showsStatus: false, badge: badge)
+        let layout = LedgerBankedColumnLayout(identities: [identity], paceLeading: 156, hasBankedChips: true)
         let column = try #require(layout.column)
+        #expect(layout.badges == [.stale])
         #expect(layout.showsPlans == [false])
-        #expect(column.leading == min(114, identity.nameWidth + badge.widthWithGap + 8))
-        if badge == .stale {
-            #expect(column.identityWidth >= identity.nameWidth + badge.widthWithGap)
-            #expect(LedgerIdentityBadge.resolve(showsStale: true, connected: true) == .stale)
-        }
+        #expect(column.identityWidth(chipWidth: 30) >= identity.nameWidth + badge.widthWithGap)
+    }
+
+    @Test(arguments: ["100", "QA"])
+    func connectedWithoutCheckmarkLeavesRoomForTheFullNameAndBankedChip(title: String) throws {
+        let chipWidth = LedgerSectionView.bankedWidth(4)
+        let identity = LedgerBankedColumnLayout.Identity(title: title, plan: "Pro Lite", collapsedChipWidth: chipWidth,
+                                                         showsStatus: false, badge: .connected)
+        let paceLeading = 359 - 2 * PDS.Space.m - LedgerMetrics.readingWidth
+        let layout = LedgerBankedColumnLayout(identities: [identity], paceLeading: paceLeading,
+                                              hasBankedChips: true)
+        let column = try #require(layout.column)
+        #expect(layout.badges == [.connectedTextOnly])
+        #expect(layout.showsPlans == [false])
+        let availableWidth = column.identityWidth(chipWidth: chipWidth)
+        #expect(availableWidth >= identity.nameWidth + LedgerIdentityBadge.connectedTextOnly.widthWithGap)
+        #expect(availableWidth < identity.nameWidth + LedgerIdentityBadge.connected.widthWithGap)
+    }
+
+    @Test func connectedKeepsTheCheckmarkWhenTheFullNameFits() {
+        let identity = LedgerBankedColumnLayout.Identity(title: "QA", plan: nil, collapsedChipWidth: nil,
+                                                         showsStatus: false, badge: .connected)
+        let layout = LedgerBankedColumnLayout(identities: [identity], paceLeading: 155, hasBankedChips: false)
+        #expect(layout.badges == [.connected])
     }
 
     @Test func rememberedRowsShareTheStatusEdgeWhileRowsWithoutCreditsKeepTheirPlan() throws {
-        let credit = LedgerBankedColumnLayout.Identity(title: "Work", plan: "Pro", hasCollapsedChip: true,
-                                                        hasChip: true, showsStatus: true, alignsRememberedStatus: true)
-        let noCredit = LedgerBankedColumnLayout.Identity(title: "Studio", plan: "Plus", hasCollapsedChip: false,
-                                                          hasChip: false, showsStatus: true, alignsRememberedStatus: true)
-        let layout = LedgerBankedColumnLayout(identities: [credit, noCredit], paceLeading: 156, chipWidth: 37)
+        let credit = LedgerBankedColumnLayout.Identity(title: "Work", plan: "Pro", collapsedChipWidth: 37,
+                                                        showsStatus: true, alignsRememberedStatus: true)
+        let noCredit = LedgerBankedColumnLayout.Identity(title: "Customer Ops", plan: "Plus", collapsedChipWidth: nil,
+                                                          showsStatus: true, alignsRememberedStatus: true)
+        let layout = LedgerBankedColumnLayout(identities: [credit, noCredit], paceLeading: 156, hasBankedChips: true)
         let column = try #require(layout.column)
-        let studioWidth = try #require(noCredit.planWidth) + noCredit.nameWidth
+        let noCreditWidth = try #require(noCredit.planWidth) + noCredit.nameWidth
         #expect(layout.showsPlans == [true, true])
-        #expect(studioWidth > column.identityWidth)
-        #expect(studioWidth <= column.widthBeforeStatus)
-        #expect(column.widthBeforeStatus == column.identityWidth + 8 + column.width)
+        #expect(noCreditWidth > column.identityWidth(chipWidth: 37))
+        #expect(noCreditWidth <= column.trailing)
     }
 
     @Test(arguments: [nil, 0, 4, 12, 100] as [Int?])

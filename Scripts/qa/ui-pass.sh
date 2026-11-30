@@ -6,11 +6,11 @@ if [[ ${1:-} != --run-pass ]]; then
     exit
 fi
 shift
-usage='Usage: ui-pass.sh output-directory [--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-header|--pace-notifications]'
+usage='Usage: ui-pass.sh output-directory [--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-header|--pace-notifications|--banked-connected]'
 out=${1:?$usage}
 mode=${2:-}
 case "$mode" in
-    ''|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-header|--pace-notifications) ;;
+    ''|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-header|--pace-notifications|--banked-connected) ;;
     *) echo "$usage" >&2; exit 64 ;;
 esac
 mkdir -p "$out"
@@ -66,13 +66,13 @@ shot() {
         if [[ $can_ax == 1 ]]; then
             local status=0
             local report="$out/${name%.png}.check.json"
-            if [[ "$mode" == --popover-header ]]; then
+            if [[ "$mode" == --popover-header || "$mode" == --banked-connected ]]; then
                 "$qa" check --window "$window" > "$report" || status=$?
             else
                 "$qa" check --image "$out/$name" --window "$window" > "$report" || status=$?
             fi
             if [[ $status != 0 && $status != 2 ]]; then return "$status"; fi
-            if [[ "$mode" == --popover-header ]]; then
+            if [[ "$mode" == --popover-header || "$mode" == --banked-connected ]]; then
                 python3 Scripts/qa/popover-header.py "$report"
             fi
             python3 Scripts/qa/report-capture.py "$out/$name" || checks_pass=0
@@ -397,6 +397,13 @@ pace_notifications() {
     forbid 'Pace notifications need macOS permission.' "$out/popover-pace-authorized-$look.ax.txt"
 }
 for look in light dark; do
+    if [[ "$mode" == --banked-connected ]]; then
+        for scene in banked-connected banked-resets banked-names banked-columns remembered; do
+            launch_fixture --scenario "$scene" --appearance "$look" --popover
+            shot "header-$scene" popover
+        done
+        continue
+    fi
     if [[ "$mode" == --popover-header ]]; then
         popover_header
         continue

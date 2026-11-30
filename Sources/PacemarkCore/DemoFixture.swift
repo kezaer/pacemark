@@ -509,6 +509,7 @@ extension DemoFixture {
         /// Codex banked resets alongside short names, a reported zero and an absent count.
         case bankedResets = "banked-resets"
         case bankedNames = "banked-names"
+        case bankedConnected = "banked-connected"
         /// A split Codex card with different credit layouts in each column and a retained reading.
         case bankedColumns = "banked-columns"
         /// Copilot plan U7: every registered provider, one built-in account each. `multi-5`
@@ -1074,6 +1075,13 @@ extension DemoFixture {
                     fiveHour: 22, weekly: 48, bankedResets: 0
                 ),
             ]
+        case .bankedConnected:
+            pairs = [
+                demoAccount(provider: .codex, id: "codex-main", label: "100", plan: "Prolite",
+                            fiveHour: 9, weekly: 36, bankedResets: 4, builtIn: true),
+                demoAccount(provider: .codex, id: "codex-qa", label: "QA", plan: "Prolite",
+                            fiveHour: 28, weekly: 52, bankedResets: 4),
+            ] + Array(generatedAccounts(provider: .codex, count: 18).dropFirst())
         case .bankedNames:
             pairs = [
                 demoAccount(provider: .codex, id: "billing-team", label: "billing-team", plan: "Pro",

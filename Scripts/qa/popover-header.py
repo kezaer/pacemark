@@ -63,7 +63,7 @@ def check_banked_rows(expected, label_widths=None, fragment=0, remembered=False)
             check(f"{title} identity-to-chip gap (pt)", min(chip["x"] - right(names[0]), 8), 8, 0.5)
         reading = next((n for n in children if " percent " in n["title"]), None)
         if reading is not None:
-            check(f"{title} chip-to-pace gap (pt)", min(reading["x"] - right(chip), 12), 12, 0.25)
+            check(f"{title} chip-to-pace gap (pt)", reading["x"] - right(chip), 8, 0.5)
         elif remembered and status:
             check(f"{title} chip-to-status gap (pt)", min(status[0]["x"] - right(chip), 8), 8, 0.5)
         else:
@@ -71,9 +71,9 @@ def check_banked_rows(expected, label_widths=None, fragment=0, remembered=False)
     if status_starts:
         check("Difference between Last read leading edges (pt)", max(status_starts) - min(status_starts), 0, 0.5)
     if named_chips:
-        edges = [chip["x"] for chip in named_chips]
-        check(f"Difference between fragment {fragment} chip leading edges (pt)", max(edges) - min(edges), 0, 0.5)
-        return edges[0] - card["x"]
+        edges = [right(chip) for chip in named_chips]
+        check(f"Difference between fragment {fragment} chip trailing edges (pt)", max(edges) - min(edges), 0, 0.5)
+        return card["x"] + card["w"] - edges[0]
 
 
 legacy = path.name.startswith(("header-standard-", "header-compact-"))
@@ -84,7 +84,8 @@ check("Number of accessible headings with title and live count", sum(
 check("Header count", len(headings), 1)
 cards = with_id("popover.cards")
 settings = with_id("gearshape")
-check("Window width (pt)", nodes[0]["w"], 750 if "-columns-" in path.name else 384)
+two_columns = "-columns-" in path.name or path.name.startswith("header-banked-connected-")
+check("Window width (pt)", nodes[0]["w"], 750 if two_columns else 384)
 check("Card viewport top (pt)", cards["y"], 62 if legacy else 50, 0.5)
 check("Settings hit area top (pt)", settings["y"], 11 if legacy else 6, 0.5)
 check("Settings hit area trailing inset (pt)", nodes[0]["w"] - settings["x"] - settings["w"], 11 if legacy else 4, 0.5)
@@ -110,6 +111,10 @@ if legacy and "-scroll-" in path.name:
 if path.name.startswith("header-banked-resets-"):
     check_banked_rows([("100", "100, Pro Lite", "4"), ("200", "200, Pro", "4"),
                        ("Quiet", "Quiet, Plus", "12"), ("No credits", "No credits, Plus", None)])
+elif path.name.startswith("header-banked-connected-"):
+    check("Connected Codex card width (pt)", with_id("popover.card.codex#0")["w"], 359)
+    check_banked_rows([("100", "100, Connected", "4"), ("QA", "QA, Connected", "4")],
+                      label_widths={"100": 109, "QA": 104})
 elif path.name.startswith("header-banked-names-"):
     email = "platform-operations@example.com"
     check_banked_rows(
@@ -124,6 +129,6 @@ elif path.name.startswith("header-banked-columns-"):
     left = check_banked_rows([("100", "100, Stale", "4"), ("200", "200, Pro", "4")])
     right_offset = check_banked_rows([("QA", "QA, Pro Lite", "6"), ("billing-team", "billing-team", "12")], fragment=1)
     if left is not None and right_offset is not None:
-        check("Distinct chip offsets in split Codex cards", int(right_offset > left + 0.5), 1)
+        check("Shared trailing chip inset in split Codex cards (pt)", right_offset - left, 0, 0.5)
 
 path.write_text(json.dumps(report, indent=2) + "\n")

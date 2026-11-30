@@ -27,6 +27,10 @@ struct LedgerSectionView: View {
     @State private var width = CGFloat(LedgerMetrics.columns.columnWidth)
     @State private var connectedAccounts: Set<AccountKey> = []
 
+    // Hold the four-second payoff for reproducible screenshots in the isolated QA process.
+    private static let pinsConnected = Bundle.main.bundleIdentifier == "org.pacemark.qa.fixture"
+        && DemoFixture.scenarioRequest() == .multiAccount(.bankedConnected)
+
     static func bankedLabel(_ count: Int) -> String {
         count < 100 ? count.formatted() : "99+"
     }
@@ -36,10 +40,13 @@ struct LedgerSectionView: View {
         return recipe.primary?.bankedResets
     }
 
-    private static func bankedWidth(_ count: Int) -> CGFloat {
+    private static let bankedIconWidth = NSImage(systemSymbolName: "arrow.counterclockwise", accessibilityDescription: nil)?
+        .withSymbolConfiguration(.init(pointSize: 10, weight: .semibold))?.size.width ?? PDS.Metrics.rowMark
+
+    static func bankedWidth(_ count: Int) -> CGFloat {
         let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
         let label = bankedLabel(count) as NSString
-        return ceil(label.size(withAttributes: [.font: font]).width) + PDS.Metrics.rowMark + 3 * PDS.Space.xs
+        return ceil(label.size(withAttributes: [.font: font]).width + bankedIconWidth + 3 * PDS.Space.xs)
     }
 
     var body: some View {
@@ -64,13 +71,14 @@ struct LedgerSectionView: View {
         let showsPrimaryLabel = hasExpandedRows || kinds.count > 1
         let identities = rows.map { Self.identity(for: $0, usesEmailAsName: usesEmailAsName) }
         let badges = accounts.map { entry, recipe in
-            LedgerIdentityBadge.resolve(showsStale: recipe.isDimmed && recipe.message == nil,
-                                        connected: connectedAccounts.contains(entry.account.key))
+            let pinsPayoff = Self.pinsConnected && recipe.primary?.bankedResets != nil
+            return LedgerIdentityBadge.resolve(showsStale: recipe.isDimmed && recipe.message == nil,
+                                               connected: pinsPayoff || connectedAccounts.contains(entry.account.key))
         }
         let banked = accounts.map { entry, recipe in
             let showsDetails = recipe.canExpand && expanded.contains(entry.account.key)
             let collapsed = Self.collapsedBankedCount(for: recipe, isRemembered: entry.isRemembered, isExpanded: showsDetails)
-            return (collapsed: collapsed, widest: showsDetails ? recipe.windows.compactMap(\.bankedResets).max() : collapsed)
+            return (collapsed: collapsed, visible: collapsed != nil || (showsDetails && recipe.windows.contains { $0.bankedResets != nil }))
         }
         let paceLeading = width - 2 * PDS.Space.m - LedgerMetrics.readingWidth
         let columnLayout = LedgerBankedColumnLayout(
@@ -78,11 +86,11 @@ struct LedgerSectionView: View {
                 LedgerBankedColumnLayout.Identity(
                     title: identities[index].title,
                     plan: PlanLabelPresentation.displayName(pair.0.snapshot.planLabel, provider: provider),
-                    hasCollapsedChip: banked[index].collapsed != nil, hasChip: banked[index].widest != nil,
+                    collapsedChipWidth: banked[index].collapsed.map(Self.bankedWidth),
                     showsStatus: pair.1.message != nil, badge: badges[index],
                     alignsRememberedStatus: pair.0.isRemembered
                 )
-            }, paceLeading: paceLeading, chipWidth: banked.compactMap(\.widest).max().map(Self.bankedWidth)
+            }, paceLeading: paceLeading, hasBankedChips: banked.contains { $0.visible }
         )
         PDSCard(name, count: entries.count, mark: { ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark) },
                 accessory: { header(paceHeading: paceHeading) }) {
@@ -90,7 +98,7 @@ struct LedgerSectionView: View {
                 LedgerAccountRow(
                     entry: entry, identity: identities[index],
                     recipe: recipes[index], showsPlan: columnLayout.showsPlans[index],
-                    badge: badges[index], bankedColumn: columnLayout.column, collapsedBankedCount: banked[index].collapsed,
+                    badge: columnLayout.badges[index], bankedColumn: columnLayout.column, collapsedBankedCount: banked[index].collapsed,
                     showsPrimaryLabel: showsPrimaryLabel,
                     percentageMode: percentageMode, now: now, actions: actions, capabilityMessage: capabilityMessage,
                     pollInterval: pollInterval,
@@ -191,7 +199,7 @@ struct LedgerSectionView: View {
 }
 
 enum LedgerIdentityBadge: Equatable {
-    case stale, connected
+    case stale, connected, connectedTextOnly
 
     static func resolve(showsStale: Bool, connected: Bool) -> Self? {
         if showsStale { return .stale }
@@ -201,32 +209,34 @@ enum LedgerIdentityBadge: Equatable {
     var title: String {
         switch self {
         case .stale: "Stale"
-        case .connected: "Connected"
+        case .connected, .connectedTextOnly: "Connected"
         }
     }
+
+    var isConnected: Bool { self != .stale }
+    var icon: String? { self == .connected ? "checkmark" : nil }
 
     var widthWithGap: CGFloat {
         let font = NSFont.systemFont(ofSize: 10, weight: .semibold)
         let label = ceil((title as NSString).size(withAttributes: [.font: font]).width)
-        let icon = self == .connected ? PDS.Metrics.rowMark + PDS.Space.xs : 0
-        return label + icon + 2 * PDS.Space.xs + LedgerMetrics.nameGap
+        let iconWidth = icon == nil ? 0 : PDS.Metrics.rowMark + PDS.Space.xs
+        return label + iconWidth + 2 * PDS.Space.xs + LedgerMetrics.nameGap
     }
 }
 
 struct LedgerBankedColumnLayout {
     struct Column {
-        let leading: CGFloat
-        let width: CGFloat
+        let trailing: CGFloat
 
-        var identityWidth: CGFloat { max(0, leading - LedgerMetrics.rowGap) }
-        var widthBeforeStatus: CGFloat { leading + width }
+        func identityWidth(chipWidth: CGFloat) -> CGFloat {
+            max(0, trailing - chipWidth - LedgerMetrics.rowGap)
+        }
     }
 
     struct Identity {
         let title: String
         let plan: String?
-        let hasCollapsedChip: Bool
-        let hasChip: Bool
+        let collapsedChipWidth: CGFloat?
         let showsStatus: Bool
         var badge: LedgerIdentityBadge? = nil
         var alignsRememberedStatus = false
@@ -247,35 +257,32 @@ struct LedgerBankedColumnLayout {
     }
 
     let column: Column?
+    let badges: [LedgerIdentityBadge?]
     let showsPlans: [Bool]
 
-    init(identities: [Identity], paceLeading: CGFloat, chipWidth: CGFloat?) {
-        let widestColumn = chipWidth.map { Column(leading: paceLeading - PDS.Space.m - $0, width: $0) }
-        let widths = identities.map { identity in
-            (nameAndBadge: identity.nameWidth + (identity.badge?.widthWithGap ?? 0), plan: identity.planWidth)
-        }
-        func available(for identity: Identity, column: Column?) -> CGFloat {
-            if let column {
-                if identity.hasCollapsedChip { return column.identityWidth }
-                if identity.alignsRememberedStatus { return column.widthBeforeStatus }
+    init(identities: [Identity], paceLeading: CGFloat, hasBankedChips: Bool) {
+        let chipColumn = hasBankedChips ? Column(trailing: paceLeading - LedgerMetrics.rowGap) : nil
+        func available(for identity: Identity) -> CGFloat {
+            if let chipColumn {
+                if let width = identity.collapsedChipWidth { return chipColumn.identityWidth(chipWidth: width) }
+                if identity.alignsRememberedStatus { return chipColumn.trailing }
             }
             return identity.showsStatus ? LedgerMetrics.statusIdentityWidth : paceLeading - LedgerMetrics.rowGap
         }
 
-        let widestBankedIdentity = zip(identities, widths).compactMap { identity, width -> CGFloat? in
-            guard identity.hasChip else { return nil }
-            if let plan = width.plan, width.nameAndBadge + plan <= available(for: identity, column: widestColumn) {
-                return width.nameAndBadge + plan
-            }
-            return width.nameAndBadge
-        }.max() ?? 0
-        let resolvedColumn = widestColumn.map {
-            Column(leading: min($0.leading, widestBankedIdentity + LedgerMetrics.rowGap), width: $0.width)
+        let nameWidths = identities.map(\.nameWidth)
+        let fittedBadges = zip(identities, nameWidths).map { identity, nameWidth -> LedgerIdentityBadge? in
+            guard let badge = identity.badge, badge == .connected else { return identity.badge }
+            return nameWidth + badge.widthWithGap <= available(for: identity)
+                ? badge : .connectedTextOnly
         }
-        column = resolvedColumn
-        showsPlans = zip(identities, widths).map { identity, width in
-            guard let plan = width.plan else { return false }
-            return width.nameAndBadge + plan <= available(for: identity, column: resolvedColumn)
+        badges = fittedBadges
+        column = chipColumn
+        showsPlans = identities.indices.map { index in
+            let identity = identities[index]
+            guard let plan = identity.planWidth else { return false }
+            let nameAndBadge = nameWidths[index] + (fittedBadges[index]?.widthWithGap ?? 0)
+            return nameAndBadge + plan <= available(for: identity)
         }
     }
 }
