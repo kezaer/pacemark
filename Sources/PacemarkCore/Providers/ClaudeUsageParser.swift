@@ -71,9 +71,23 @@ public enum ClaudeUsageParser {
     /// when the header advertises no tier. Keyed on the stable "Claude <Tier>" shape and
     /// fails safe — a miss just leaves the pill hidden, exactly as before.
     public static func plan(in text: String) -> String? {
-        guard let m = text.firstMatch(
-            of: /Claude\s+(Max|Pro|Free|Team|Enterprise)(?:\s+(\d+x))?/.ignoresCase()
-        ) else { return nil }
+        plan(in: text[...], atStart: false)
+    }
+
+    /// The startup screen also contains paths and tips. Read the tier only from the
+    /// model line, which can have box-drawing or block logo glyphs in front of it.
+    static func planInStartupBanner(_ text: String) -> String? {
+        let modelHeader = /[\s\u{2500}-\u{259F}]*(?:Opus|Sonnet|Haiku|Fable|Mythos)(?:\s+\d+(?:\.\d+)*)?(?:\s+with\s+[a-z-]+\s+effort)?\s+·\s+/.ignoresCase()
+        for line in text.split(whereSeparator: \.isNewline) {
+            guard let header = line.prefixMatch(of: modelHeader) else { continue }
+            if let tier = plan(in: line[header.range.upperBound...], atStart: true) { return tier }
+        }
+        return nil
+    }
+
+    private static func plan(in text: Substring, atStart: Bool) -> String? {
+        let pattern = /\bClaude\s+(Max|Pro|Free|Team|Enterprise)\b(?:\s+(\d+x)\b)?/.ignoresCase()
+        guard let m = atStart ? text.prefixMatch(of: pattern) : text.firstMatch(of: pattern) else { return nil }
         let tier = String(m.1).capitalized
         if let mult = m.2 { return "\(tier) \(String(mult).lowercased())" }
         return tier

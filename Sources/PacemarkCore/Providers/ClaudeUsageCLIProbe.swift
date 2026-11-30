@@ -27,8 +27,7 @@ public extension ClaudeUsageSource {
 /// transient read failure so it can show the right degrade message.
 public enum ClaudePanelResult: Sendable, Equatable {
     /// `text` is the captured usage report (interactive panel or print-mode report).
-    /// `planHint` is optional metadata supplied by a source. Routine CLI captures
-    /// omit it rather than launching an additional auth command for a plan label.
+    /// `planHint` can carry a tier from the interactive startup banner.
     case panel(text: String, planHint: String?)
     /// The CLI booted into a first-run screen (theme picker / login-method selector) —
     /// this config home has no signed-in account. Typed here, at the layer that saw
@@ -656,7 +655,7 @@ public struct ClaudeUsageCLIProbe: ClaudeUsageSource {
         // a transient capture); the stage only lets the trace name the failure.
         let panelStage: ClaudePTYPanelStage = ClaudeUsageParser.parse(captured).isEmpty ? .unparseable : .parsed
         return (
-            .result(.panel(text: captured, planHint: nil)),
+            .result(.panel(text: captured, planHint: ClaudeUsageParser.planInStartupBanner(bootText))),
             BootOutcome(stage: .ready, panel: panelStage)
         )
     }

@@ -127,8 +127,7 @@ public struct ClaudeProvider: UsageProvider {
             return accountResult(UsageSnapshot(
                 providerID: id,
                 windows: windows,
-                // Panel-text tier first ("Max 20x" fidelity); the auth-status hint
-                // covers the print-mode report, which omits the tier header.
+                // Prefer the tier in the report, then use the PTY startup banner.
                 planLabel: ClaudeUsageParser.plan(in: text) ?? planHint,
                 capturedAt: capturedAt,
                 freshness: .live
