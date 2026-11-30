@@ -35,7 +35,7 @@ public final class UsageStore {
     public let accountTitleInk: AccountTitleInk = .neutral
     /// The normal app uses Ledger. An explicit override is available to fixture launches.
     public let accountLayout: AccountLayout
-    var popoverHiddenWindows: [AccountKey: Set<String>] {
+    var popoverHiddenWindows: [AccountKey: [String]] {
         didSet {
             if popoverHiddenWindows != oldValue { preferences.popoverHiddenWindows = popoverHiddenWindows }
         }
@@ -357,6 +357,7 @@ public final class UsageStore {
         for provider in providers { scheduler.register(provider) }
         prepareDefaultLogin(cached: cachedSnapshots)
         migratePopoverWindowPreferences()
+        boundStoredPopoverWindowPreferences()
         // R1 launch repair: series no slot, parked or remembered account references go.
         reconcileHistoryOwners()
         migratePaceExclusions()
@@ -373,7 +374,6 @@ public final class UsageStore {
         let migratedSelection = preferences.migrateLegacyMenuBarSelection(
             projections: menuBarProjections, tracked: menuBarTrackedAccounts, enabled: Set(providerOrder))
         var selection = migratedSelection
-        reconcileDisplayPreferences(&selection)
         if selection.explicitLabels != true {
             let known = accountIndex.values.flatMap { $0 } + menuBarProjections.flatMap { $0.rows.map(\.account) }
             let names = Dictionary(grouping: known, by: \.key)
@@ -984,9 +984,6 @@ public final class UsageStore {
         // provider that stays logged-out) doesn't invalidate observers every cycle.
         if snapshots[key] != next { snapshots[key] = next }
         refreshDisplayMerge(for: key.providerID)
-        if fresh.freshness == .live, !isMergedAway(key) {
-            pruneRetiredPopoverWindows(for: key, windows: next.windows)
-        }
         // R13.1: recorded after the default-login transition (in `defaultLoginPrior`), so
         // the owner is the account this reading belongs to. Fix round 7: every engine row
         // records its own live readings, a merged-away built-in included; history never moves

@@ -16,9 +16,13 @@ struct ParkedReminders: Codable, Equatable, Sendable {
     /// Optional, so records written before it decode (`decodeIfPresent`, synthesized).
     var historyOwner: HistoryOwner?
     /// Display choices parked with the login while the active slot is used by another account.
-    var hiddenPopoverWindows: Set<String>?
+    var hiddenPopoverWindows: [String]?
 
     static let none = ParkedReminders()
+
+    mutating func boundPopoverWindowChoices() {
+        hiddenPopoverWindows = hiddenPopoverWindows.map(PopoverWindowVisibility.bounded)
+    }
 }
 
 /// An account's state while it is out of its slot.
@@ -112,7 +116,7 @@ public struct RememberedAccountSummary: Identifiable, Equatable, Sendable {
     public let lastReadAt: Date?
     /// Removed by the user (R11): kept, not shown, until the account is the default login.
     public let isHidden: Bool
-    var hiddenPopoverWindows: Set<String> = []
+    var hiddenPopoverWindows: [String] = []
 
     public var key: AccountKey { AccountKey(providerID: providerID, accountID: id) }
 }
@@ -297,7 +301,7 @@ enum DefaultLoginTransition {
             known(identity, reading: reading, slot: &slot, context: context, state: &state, effects: &effects)
             if wasDetached, slot.phase == .attached, let hidden = context.reminders.hiddenPopoverWindows {
                 var incoming = effects.reminders ?? .none
-                incoming.hiddenPopoverWindows = (incoming.hiddenPopoverWindows ?? []).union(hidden)
+                incoming.hiddenPopoverWindows = PopoverWindowVisibility.bounded((incoming.hiddenPopoverWindows ?? []) + hidden)
                 effects.reminders = incoming
             }
         case .absent:
@@ -487,15 +491,14 @@ enum DefaultLoginTransition {
         context: DefaultLoginSlotContext,
         effects: inout DefaultLoginEffects
     ) {
-        guard context.isBuiltIn else { return }
-        if let previous = slot.parked?.identity, previous == identity {
+        if slot.parked?.identity == identity {
             if let hidden = slot.parked?.reminders.hiddenPopoverWindows {
                 effects.reminders = ParkedReminders(
-                    hiddenPopoverWindows: hidden.union(context.reminders.hiddenPopoverWindows ?? [])
+                    hiddenPopoverWindows: PopoverWindowVisibility.bounded(hidden + (context.reminders.hiddenPopoverWindows ?? []))
                 )
             }
-            if let label = slot.parked?.label, label != context.label { effects.label = label }
-        } else if slot.parked?.identity != nil, context.label != context.defaultLabel {
+            if context.isBuiltIn, let label = slot.parked?.label, label != context.label { effects.label = label }
+        } else if context.isBuiltIn, slot.parked?.identity != nil, context.label != context.defaultLabel {
             effects.label = context.defaultLabel
         }
     }

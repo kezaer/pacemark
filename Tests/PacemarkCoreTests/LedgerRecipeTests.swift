@@ -470,19 +470,53 @@ struct PopoverWindowVisibilityTests {
         #expect(rig.store.hiddenPopoverWindowIDs(for: rig.key).isEmpty)
     }
 
-    @Test func aSuccessfulReadDropsRetiredWindowIDsButAFailedReadKeepsThem() async {
-        let rig = DefaultLoginRig()
+    @Test func aPartialClaudeReadKeepsTheHiddenSessionChoice() async {
+        let rig = DefaultLoginRig(provider: .claude)
         await rig.read(rig.reading("a"))
         rig.store.setPopoverWindowShown(false, for: rig.key, windowID: "fiveHour")
-        await rig.read(rig.blip)
-        #expect(rig.store.hiddenPopoverWindowIDs(for: rig.key) == ["fiveHour"])
 
         rig.advance(60)
-        let snapshot = rig.reading("a")
-        await rig.read(snapshot.replacingWindows(snapshot.windows.filter { $0.kind == .weekly }))
-        #expect(Preferences(defaults: rig.defaults).popoverHiddenWindows.isEmpty)
-        await rig.read(snapshot)
-        #expect(rig.store.hiddenPopoverWindowIDs(for: rig.key).isEmpty)
+        let reading = rig.reading("a")
+        await rig.read(reading.replacingWindows(reading.windows.filter { $0.kind == .weekly }))
+        #expect(rig.snapshot.windows.map(\.kind) == [.weekly])
+        rig.launch()
+        #expect(rig.store.hiddenPopoverWindowIDs(for: rig.key) == ["fiveHour"])
+        await rig.read(reading)
+        #expect(rig.store.hiddenPopoverWindowIDs(for: rig.key) == ["fiveHour"])
+    }
+
+    @Test func anOpenCodeReadWithoutAnActivePlanKeepsHiddenWindows() async {
+        let provider = ScriptedAccountProvider(id: .opencode)
+        let prefs = Preferences(defaults: DemoMemoryDefaults())
+        prefs.setSurfaceEnabled(true, for: .opencodeSubscription)
+        let store = UsageStore(providers: [provider], preferences: prefs)
+        provider.set(DemoFixture.opencodeSnapshot)
+        await store.refreshAll()
+        store.setPopoverWindowShown(false, for: provider.accountKey, windowID: "weekly")
+
+        provider.set(DemoFixture.opencodeNoGoSnapshot)
+        await store.refreshAll()
+        #expect(store.snapshot(for: provider.accountKey).planStatus == .noActivePlan)
+        #expect(store.hiddenPopoverWindowIDs(for: provider.accountKey) == ["weekly"])
+        provider.set(DemoFixture.opencodeSnapshot)
+        await store.refreshAll()
+        #expect(store.hiddenPopoverWindowIDs(for: provider.accountKey) == ["weekly"])
+    }
+
+    @Test func anExtraSlotRestoresChoicesWhenTheSameLoginReturnsAfterReset() async throws {
+        let rig = DefaultLoginRig(extraLabels: ["Work"])
+        let extra = try #require(rig.extras.first)
+        extra.set(rig.reading("a"))
+        await rig.store.refreshAccount(extra.accountKey, origin: .fullRefresh)
+        rig.store.setPopoverWindowShown(false, for: extra.accountKey, windowID: "weekly")
+        rig.store.invalidateUsageForAccountReset(extra.accountKey)
+        #expect(rig.store.hiddenPopoverWindowIDs(for: extra.accountKey).isEmpty)
+        #expect(rig.state.slot(for: extra.accountKey)?.parked?.reminders.hiddenPopoverWindows == ["weekly"])
+
+        rig.launch()
+        await rig.store.refreshAccount(extra.accountKey, origin: .fullRefresh)
+        #expect(rig.store.hiddenPopoverWindowIDs(for: extra.accountKey) == ["weekly"])
+        #expect(rig.store.accounts(for: .codex).first { $0.key == extra.accountKey }?.label == "Work")
     }
 
     @Test func removingAnOwnedAccountClearsBothDisplayPreferences() async throws {
@@ -500,44 +534,70 @@ struct PopoverWindowVisibilityTests {
         #expect(prefs.menuBarMeterSelection?.seenAccounts?.contains(extra.accountKey) == false)
     }
 
-    @Test func launchKeepsConfiguredAccountsAndBoundsAbsentHomesForBothSurfaces() {
+    @Test func launchPreservesBothSettingsForTemporarilyAbsentAccounts() {
         let prefs = Preferences(defaults: DemoMemoryDefaults())
         let registry = AccountRegistry(defaults: prefs.defaults)
         registry.seed([main, work])
-        let deleted = AccountKey(providerID: .claude, accountID: AccountID(UUID().uuidString))
+        // A resume or rediscovery can restore a row that is absent from this launch's catalog.
         let absent = (0...AccountRegistry.testedEnvelope).map { index in
             AccountKey(providerID: .codex, accountID: AccountID(String(format: "home-%016x", index)))
         }
-        let keys = [main.key, work.key, deleted] + absent
-        prefs.popoverHiddenWindows = Dictionary(uniqueKeysWithValues: keys.map { ($0, ["weekly"]) })
-        var selection = MenuBarMeterSelection(items: keys.map { .init(account: $0) })
+        let absentExtra = AccountKey(providerID: .claude, accountID: AccountID(UUID().uuidString))
+        let keys = [main.key, work.key, absentExtra] + absent
+        let chosen = keys.prefix(4).map { MenuBarMeterSelection.Item(account: $0, label: "Saved") }
+        let hidden = keys.dropFirst(4).map { MenuBarMeterSelection.Item(account: $0, window: .limit("weekly")) }
+        let choices = Dictionary(uniqueKeysWithValues: keys.map { ($0, ["weekly"]) })
+        prefs.popoverHiddenWindows = choices
+        var selection = MenuBarMeterSelection(items: chosen, hidden: hidden)
         selection.seenAccounts = Set(keys)
         prefs.menuBarMeterSelection = selection
 
         let reopened = makeStore([main], prefs: prefs, registry: registry)
-        let retained = Set([main.key, work.key] + Array(absent.dropLast()))
-        #expect(Set(prefs.popoverHiddenWindows.keys) == retained)
-        #expect(Set(reopened.menuBarMeterSelection.items.map(\.account)) == retained)
-        #expect(reopened.menuBarMeterSelection.seenAccounts == retained)
+        #expect(prefs.popoverHiddenWindows == choices)
+        #expect(reopened.menuBarMeterSelection == selection)
+        #expect(prefs.menuBarMeterSelection == selection)
     }
 
-    @Test func launchDropsParkedDisplayChoicesForAnOwnedSlotMissingFromTheRegistry() throws {
+    @Test func aStoppedSourceKeepsItsHiddenMeterAndPopoverWindowOnResume() async throws {
         let prefs = Preferences(defaults: DemoMemoryDefaults())
         let registry = AccountRegistry(defaults: prefs.defaults)
-        registry.seed([main])
-        let deleted = AccountKey(providerID: .claude, accountID: AccountID(UUID().uuidString))
-        var slot = SlotRecord(key: deleted)
-        slot.phase = .detached
-        slot.binding = AccountIdentity(providerID: .claude, strength: .strong, digest: "former-account", digestVersion: 1)
-        slot.parked = ParkedAccount(identity: slot.binding, label: "Former",
-                                   reminders: ParkedReminders(hiddenPopoverWindows: ["weekly"]))
-        let records = DemoDefaultLoginRecordStore(seed: try #require(DefaultLoginRecordsCodec.encode(.init(slots: [slot]))))
-        let store = UsageStore(providers: [ScriptedAccountProvider(id: .claude)], preferences: prefs,
-                               accountRegistry: registry, defaultLoginRecords: records)
-        #expect(store.defaultLoginState?.slot(for: deleted)?.parked?.label == "Former")
-        #expect(store.defaultLoginState?.slot(for: deleted)?.parked?.reminders.hiddenPopoverWindows == nil)
-        let reloaded = DefaultLoginRecordsCodec.decode(try #require(records.read()))
-        #expect(reloaded?.slot(for: deleted)?.parked?.reminders.hiddenPopoverWindows == nil)
+        let provider = ScriptedAccountProvider(id: .claude)
+        let key = provider.accountKey
+        func launch(_ providers: [ScriptedAccountProvider]) -> UsageStore {
+            UsageStore(providers: providers, preferences: prefs, accountRegistry: registry,
+                       accountStorage: DemoAccountStorage(), providerFactory: { _ in provider })
+        }
+        let store = launch([provider])
+        let row = try #require(store.menuBarMeterRows.first { $0.key == key })
+        store.setMenuBarShown(false, for: row)
+        store.setPopoverWindowShown(false, for: key, windowID: fable)
+        let selection = store.menuBarMeterSelection
+        #expect(selection.hidden.map(\.account) == [key])
+        #expect(selection.seenAccounts == [key])
+        #expect(await store.stopTrackingBuiltInAccount(for: .claude, allowingEmpty: true) == .removed)
+
+        let stopped = launch([])
+        #expect(stopped.accountSettingsProviderOrder == [.claude])
+        #expect(stopped.registeredProviderOrder.isEmpty)
+        #expect(stopped.menuBarMeterSelection == selection)
+        #expect(stopped.hiddenPopoverWindowIDs(for: key) == [fable])
+        #expect(stopped.resumeTrackingBuiltInAccount(for: .claude)?.key == key)
+        #expect(stopped.menuBarMeterRows.first { $0.key == key }?.isShown == false)
+        #expect(stopped.hiddenPopoverWindowIDs(for: key) == [fable])
+    }
+
+    @Test func hiddenWindowCapKeepsTheNewestChoicesAcrossRelaunch() {
+        let prefs = Preferences(defaults: DemoMemoryDefaults())
+        let store = makeStore([main], prefs: prefs)
+        let ids = (0..<35).map { "other:fixture-\($0)" }
+        for id in ids { store.setPopoverWindowShown(false, for: main.key, windowID: id) }
+        #expect(prefs.popoverHiddenWindows[main.key] == Array(ids.dropFirst(3)))
+
+        let reopened = makeStore([main], prefs: prefs)
+        reopened.setPopoverWindowShown(true, for: main.key, windowID: ids[3])
+        reopened.setPopoverWindowShown(false, for: main.key, windowID: ids[3])
+        reopened.setPopoverWindowShown(false, for: main.key, windowID: "other:new")
+        #expect(prefs.popoverHiddenWindows[main.key] == Array(ids.dropFirst(5)) + [ids[3], "other:new"])
     }
 
     @Test func evictionDropsTheRememberedLoginsWindowChoices() async throws {
@@ -573,7 +633,7 @@ struct PopoverWindowVisibilityTests {
 
         let prefs = Preferences(defaults: rig.defaults)
         #expect(rig.store.hiddenPopoverWindowIDs(for: rig.key) == ["weekly", "fiveHour"])
-        #expect(prefs.popoverHiddenWindows == [rig.key: ["weekly", "fiveHour"]])
+        #expect(prefs.popoverHiddenWindows == [rig.key: ["fiveHour", "weekly"]])
         #expect(prefs.legacyPopoverHiddenWindows == nil)
     }
 

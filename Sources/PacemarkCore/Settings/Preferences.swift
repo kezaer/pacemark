@@ -126,10 +126,10 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         nonmutating set { defaults.set(newValue.rawValue, forKey: PopoverSummarySlot.firstKey) }
     }
 
-    var popoverHiddenWindows: [AccountKey: Set<String>] {
+    var popoverHiddenWindows: [AccountKey: [String]] {
         get {
             guard let data = defaults.data(forKey: Key.popoverHiddenWindows) else { return [:] }
-            return (try? JSONDecoder().decode([AccountKey: Set<String>].self, from: data)) ?? [:]
+            return (try? JSONDecoder().decode([AccountKey: [String]].self, from: data)) ?? [:]
         }
         nonmutating set {
             defaults.set(try? JSONEncoder().encode(newValue), forKey: Key.popoverHiddenWindows)
@@ -558,5 +558,20 @@ public enum AppearancePreference: String, CaseIterable, Identifiable, Sendable {
         case .light: "Light"
         case .dark: "Dark"
         }
+    }
+}
+
+/// A persisted list is oldest first. Re-showing and hiding a window again adds a new choice.
+enum PopoverWindowVisibility {
+    static let limit = 32
+
+    static func bounded(_ windows: [String]) -> [String] {
+        var seen: Set<String> = []
+        var newest: [String] = []
+        for window in windows.reversed() where seen.insert(window).inserted {
+            newest.append(window)
+            if newest.count == limit { break }
+        }
+        return newest.reversed()
     }
 }

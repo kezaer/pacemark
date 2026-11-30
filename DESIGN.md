@@ -73,6 +73,9 @@ Add a token when an existing role cannot express a need shared by multiple views
 - Beside percentages use a font size equal to half the rendered ring diameter. Label size controls only the label band. Reserve at least 2 pt above and below labeled status-item artwork.
 - Center pane specimens in a full-width Preview card. Summary tiles and their pickers share equal columns.
 
+Popover window choices stay saved through partial readings and temporary account absences.
+Each account keeps its 32 most recent hidden window choices.
+
 A menu-bar strip reserves one shared label band whenever any meter has a label. Unlabelled gauges in that strip share the labelled gauge’s baseline.
 
 Fresh Settings windows open on General unless the action specifies a pane. A standard

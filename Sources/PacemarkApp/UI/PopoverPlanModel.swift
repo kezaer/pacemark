@@ -95,7 +95,7 @@ final class PopoverPlanModel {
 
     private func hasVisibilityChange(in newSlots: [PopoverColumnSlot]) -> Bool {
         guard slots != newSlots else { return false }
-        let previous = Dictionary(uniqueKeysWithValues: slots.map { ($0.id, $0.hiddenWindowIDs) })
+        let previous = Dictionary(slots.map { ($0.id, $0.hiddenWindowIDs) }, uniquingKeysWith: { first, _ in first })
         return newSlots.contains { slot in
             previous[slot.id].map { $0 != slot.hiddenWindowIDs } ?? false
         }

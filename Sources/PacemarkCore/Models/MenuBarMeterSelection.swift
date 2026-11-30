@@ -72,12 +72,6 @@ public struct MenuBarMeterSelection: Codable, Equatable, Sendable {
         self.hidden = hidden
     }
 
-    mutating func retainAccounts(_ keys: Set<AccountKey>) {
-        items.removeAll { !keys.contains($0.account) }
-        hidden.removeAll { !keys.contains($0.account) }
-        seenAccounts?.formIntersection(keys)
-    }
-
     mutating func removeAccount(_ key: AccountKey) {
         items.removeAll { $0.account == key }
         hidden.removeAll { $0.account == key }

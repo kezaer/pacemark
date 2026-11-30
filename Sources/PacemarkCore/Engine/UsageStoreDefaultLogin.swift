@@ -146,10 +146,13 @@ extension UsageStore {
             let outgoing = state.slot(for: key)
             DefaultLoginTransition.clear(key, label: label, in: &state)
             if var cleared = state.slot(for: key) {
-                let hidden = outgoing?.phase == .detached
+                let wasParked = outgoing?.phase == .detached || outgoing?.phase == .cleared
+                let hidden = wasParked
                     ? outgoing?.parked?.reminders.hiddenPopoverWindows : popoverHiddenWindows[key]
                 cleared.parked?.reminders.hiddenPopoverWindows = hidden
-                if popoverHiddenWindows[key] != nil { cleared.pendingMirror = PendingMirror(reminders: ParkedReminders.none) }
+                if !wasParked, popoverHiddenWindows[key] != nil {
+                    cleared.pendingMirror = PendingMirror(reminders: ParkedReminders.none)
+                }
                 state.upsert(cleared)
             }
         }
@@ -309,64 +312,41 @@ extension UsageStore {
 
 @MainActor
 extension UsageStore {
-    func reconcileDisplayPreferences(_ meterSelection: inout MenuBarMeterSelection) {
-        let parkedKeys = defaultLoginState?.slots.compactMap { slot in
-            slot.parked?.reminders.hiddenPopoverWindows != nil
-                || slot.pendingMirror?.reminders?.hiddenPopoverWindows != nil ? slot.key : nil
-        } ?? []
-        let candidates = Set((meterSelection.items + meterSelection.hidden).map(\.account))
-            .union(meterSelection.seenAccounts ?? []).union(popoverHiddenWindows.keys).union(parkedKeys)
-        let retained = retainedDisplayPreferenceKeys(candidates)
-        meterSelection.retainAccounts(retained)
-        popoverHiddenWindows = popoverHiddenWindows.filter { retained.contains($0.key) }
-        guard var state = defaultLoginState, parkedKeys.contains(where: { !retained.contains($0) }) else { return }
-        for index in state.slots.indices where !retained.contains(state.slots[index].key) {
-            state.slots[index].parked?.reminders.hiddenPopoverWindows = nil
-            state.slots[index].pendingMirror?.reminders?.hiddenPopoverWindows = nil
+    /// Absence from the known roster does not retire a choice. Reconciliation only
+    /// bounds each list, including the copies parked by the default-login transaction.
+    func boundStoredPopoverWindowPreferences() {
+        popoverHiddenWindows = popoverHiddenWindows.mapValues(PopoverWindowVisibility.bounded)
+        guard var state = defaultLoginState else { return }
+        for index in state.slots.indices {
+            state.slots[index].parked?.reminders.boundPopoverWindowChoices()
+            state.slots[index].pendingMirror?.reminders?.boundPopoverWindowChoices()
         }
-        commitDefaultLogin(state)
-    }
-
-    /// Menu-bar meters and popover windows use the same stable account keys and configured roster.
-    private func retainedDisplayPreferenceKeys(_ candidates: Set<AccountKey>) -> Set<AccountKey> {
-        var known = Set(menuBarTrackedAccounts)
-        known.formUnion(registeredProviderOrder.map { AccountKey(providerID: $0, accountID: .primary) })
-        known.formUnion(accountRegistry?.configuredAccountKeys ?? [])
-        known.formUnion(defaultLoginState?.remembered.filter { !$0.isHidden }.map(\.key) ?? [])
-        if accountRegistry == nil {
-            known.formUnion(defaultLoginState?.slots.map(\.key) ?? [])
+        for index in state.remembered.indices {
+            state.remembered[index].reminders.boundPopoverWindowChoices()
         }
-        // Discovered Codex homes can disappear between scans. Retain a bounded set of their
-        // deterministic keys, which can still reappear. Owned UUIDs cannot be reattached.
-        let absentHomes = candidates.subtracting(known).filter { key in
-            let id = key.accountID.raw
-            let digits = id.dropFirst("home-".count)
-            return key.providerID == .codex && id.hasPrefix("home-") && digits.count == 16
-                && digits.allSatisfy(\.isHexDigit)
-        }.sorted { $0.accountID.raw < $1.accountID.raw }
-        known.formUnion(absentHomes.prefix(AccountRegistry.testedEnvelope))
-        return known
+        if state != defaultLoginState { commitDefaultLogin(state) }
     }
 
     public func hiddenPopoverWindowIDs(for key: AccountKey) -> Set<String> {
+        Set(hiddenPopoverWindowOrder(for: key))
+    }
+
+    private func hiddenPopoverWindowOrder(for key: AccountKey) -> [String] {
         if let remembered = rememberedAccountRows[key.providerID]?.first(where: { $0.key == key }) {
             return remembered.hiddenPopoverWindows
         }
         let remembered = rememberedPreferenceRecord(for: key)?.reminders.hiddenPopoverWindows ?? []
-        return displayPreferenceKeys(for: key).reduce(into: remembered) { hidden, member in
-            hidden.formUnion(popoverHiddenWindows[member] ?? [])
-        }
+        // Stored choices for the displayed slot come last when combining a merged pair.
+        let others = displayPreferenceKeys(for: key).subtracting([key]).sorted { $0.description < $1.description }
+        let combined = remembered + (others + [key]).flatMap { popoverHiddenWindows[$0] ?? [] }
+        return PopoverWindowVisibility.bounded(combined)
     }
 
     public func setPopoverWindowShown(_ shown: Bool, for key: AccountKey, windowID: String) {
-        let previous = hiddenPopoverWindowIDs(for: key)
-        var hidden = previous
-        if shown { hidden.remove(windowID) } else { hidden.insert(windowID) }
-        guard hidden != previous else { return }
-        updatePopoverWindowIDs(hidden, for: key)
-    }
-
-    private func updatePopoverWindowIDs(_ hidden: Set<String>, for key: AccountKey) {
+        let previous = hiddenPopoverWindowOrder(for: key)
+        let wasShown = !previous.contains(windowID)
+        guard shown != wasShown else { return }
+        let hidden = shown ? previous.filter { $0 != windowID } : PopoverWindowVisibility.bounded(previous + [windowID])
         if let remembered = rememberedPreferenceRecord(for: key), var state = defaultLoginState,
            let index = state.remembered.firstIndex(where: { $0.key == remembered.key }) {
             state.remembered[index].reminders.hiddenPopoverWindows = hidden.isEmpty ? nil : hidden
@@ -376,7 +356,8 @@ extension UsageStore {
         writePopoverWindowIDs(hidden, for: displayPreferenceKeys(for: key))
     }
 
-    func writePopoverWindowIDs(_ hidden: Set<String>, for keys: Set<AccountKey>) {
+    func writePopoverWindowIDs(_ windows: [String], for keys: Set<AccountKey>) {
+        let hidden = PopoverWindowVisibility.bounded(windows)
         var updated = popoverHiddenWindows
         for key in keys { updated[key] = hidden.isEmpty ? nil : hidden }
         if updated != popoverHiddenWindows { popoverHiddenWindows = updated }
@@ -389,26 +370,32 @@ extension UsageStore {
         }
     }
 
-    func pruneRetiredPopoverWindows(for key: AccountKey, windows: [UsageWindow]) {
-        let hidden = hiddenPopoverWindowIDs(for: key)
-        guard !hidden.isEmpty else { return }
-        let reported = Set(windows.map(\.kind.persistentID))
-        let retained = hidden.intersection(reported)
-        if retained != hidden { updatePopoverWindowIDs(retained, for: key) }
+    /// The configured catalog includes stopped providers and suppressed built-ins.
+    /// Persisted keys outside it may still be rediscovered and are retained as well.
+    private var displayPreferenceAccountKeys: Set<AccountKey> {
+        let primaries = accountSettingsProviderOrder.map { AccountKey(providerID: $0, accountID: .primary) }
+        return Set(primaries).union(menuBarTrackedAccounts).union(accountRegistry?.configuredAccountKeys ?? [])
     }
 
     /// Migrate the draft's string tokens. Resolved logins continue through the existing
     /// default-login records; unknown digest tokens have no catalog entry to adopt them.
     func migratePopoverWindowPreferences() {
         guard let legacy = preferences.legacyPopoverHiddenWindows else { return }
-        func ids(_ token: String) -> Set<String> { Set(legacy[token] ?? []) }
-        func boundIDs(for key: AccountKey, identity: AccountIdentity) -> Set<String> {
+        func ids(_ token: String) -> [String] { legacy[token] ?? [] }
+        func boundIDs(for key: AccountKey, identity: AccountIdentity) -> [String] {
             let prefix = identity.strength == .strong ? "id:\(key.providerID.raw)" : "slot:\(key.description)"
             return ids("\(prefix):\(identity.digestVersion):\(identity.digest)")
         }
-        var active: [AccountKey: Set<String>] = [:]
+        var active: [AccountKey: [String]] = [:]
+        let known = Dictionary(displayPreferenceAccountKeys.map { ($0.description, $0) },
+                               uniquingKeysWith: { first, _ in first })
         for token in legacy.keys where token.hasPrefix("key:") {
-            let parts = token.dropFirst(4).split(separator: "/", maxSplits: 1)
+            let description = token.dropFirst(4)
+            if let key = known[String(description)] {
+                active[key] = ids(token)
+                continue
+            }
+            let parts = description.split(separator: "/", maxSplits: 1)
             guard parts.count == 2 else { continue }
             let key = AccountKey(providerID: ProviderID(String(parts[0])), accountID: AccountID(String(parts[1])))
             active[key] = ids(token)
@@ -420,13 +407,13 @@ extension UsageStore {
                     let parkedIDs = boundIDs(for: slot.key, identity: parked)
                     if !parkedIDs.isEmpty { state.slots[index].parked?.reminders.hiddenPopoverWindows = parkedIDs }
                 } else if let binding = slot.binding {
-                    active[slot.key, default: []].formUnion(boundIDs(for: slot.key, identity: binding))
+                    active[slot.key, default: []] += boundIDs(for: slot.key, identity: binding)
                 }
             }
             for index in state.remembered.indices where !state.remembered[index].isHidden {
                 let row = state.remembered[index]
                 var hidden = active.removeValue(forKey: row.key) ?? []
-                if let identity = row.identity { hidden.formUnion(boundIDs(for: row.key, identity: identity)) }
+                if let identity = row.identity { hidden += boundIDs(for: row.key, identity: identity) }
                 if !hidden.isEmpty { state.remembered[index].reminders.hiddenPopoverWindows = hidden }
             }
             if state != defaultLoginState { commitDefaultLogin(state) }
