@@ -84,19 +84,20 @@ struct NotificationBannerPreview: View {
     private func content(fixture: SettingsPreviewFixtures) -> NotificationContent? {
         let candidates = store.summaryCandidates(at: fixture.now)
         let sampleCandidates = candidates.isEmpty ? fixture.candidates(paceTolerance: store.paceTolerance) : candidates
+        // L3/VM2: one limit for every moment, named the same way: a scheduled weekly limit of
+        // the first account the user tracks (never a rolling window), else the fixture's.
+        let scheduled = sampleCandidates.filter { $0.window.behavior == .scheduled }
+        let candidate = scheduled.first { $0.window.kind == .weekly } ?? scheduled.first
         guard let paceMoment = moment.paceMoment else {
             guard let rule = store.reminderRules.first else { return nil }
             return NotificationContent.reminderPreview(
-                rule: rule, scope: store.reminderScope, candidates: candidates, now: fixture.now, paceTolerance: store.paceTolerance
+                rule: rule, scope: store.reminderScope, candidates: candidate.map { [$0] } ?? [], now: fixture.now,
+                paceTolerance: store.paceTolerance, namesAccount: false
             ) ?? NotificationContent.reminderPreview(
-                rule: rule, scope: store.reminderScope, candidates: fixture.candidates(paceTolerance: store.paceTolerance),
-                now: fixture.now, paceTolerance: store.paceTolerance
+                rule: rule, scope: store.reminderScope, candidates: scheduled, now: fixture.now,
+                paceTolerance: store.paceTolerance, namesAccount: false
             )
         }
-        // L3: one limit for every moment: a scheduled weekly limit of the first account the user
-        // tracks (never a rolling window, which has no pace), else the fixture's.
-        let scheduled = sampleCandidates.filter { $0.window.behavior == .scheduled }
-        let candidate = scheduled.first { $0.window.kind == .weekly } ?? scheduled.first
         let key = candidate?.key ?? AccountKey(providerID: .claude, accountID: .primary)
         let member = PaceCoachContent.sampleMember(
             paceMoment, kind: candidate?.window.kind ?? .weekly, providerName: key.providerID.displayName,

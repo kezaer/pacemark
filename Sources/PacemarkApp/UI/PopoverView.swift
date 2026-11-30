@@ -455,7 +455,7 @@ struct PopoverView: View {
             retryProvider: { store.refreshProviderNow(provider) },
             readings: readings, expanded: expanded,
             toggleExpansion: { store.togglePopoverAccountExpansion($0) },
-            recentRateHints: store.recentRateHints
+            recentRateHints: store.validRecentRateHints
         )
     }
 

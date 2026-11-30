@@ -31,38 +31,50 @@ struct SettingsPopUpMenu: NSViewRepresentable {
 
     func makeNSView(context: Context) -> Button {
         let button = Button(frame: .zero, pullsDown: false)
-        button.controlSize = .small
-        button.font = .systemFont(ofSize: NSFont.systemFontSize(for: .small))
+        // VL2 (fix round 2): regular size, the 24 pt of the numeric fields and steppers beside it.
+        button.controlSize = .regular
+        button.font = .systemFont(ofSize: NSFont.systemFontSize(for: .regular))
         button.target = button
         button.action = #selector(Button.didChoose)
         return button
     }
 
     func updateNSView(_ button: Button, context: Context) {
-        button.removeAllItems()
-        if let summary {
-            // The hidden first item carries the title the closed button shows.
-            button.addItem(withTitle: summary)
-            button.lastItem?.isHidden = true
-        }
-        for item in items {
-            button.addItem(withTitle: item.title)
-            button.lastItem?.representedObject = item.id
-            if summary != nil { button.lastItem?.state = item.isOn ? .on : .off }
-        }
+        button.menu = Self.makeMenu(items: items, summary: summary)
         if summary != nil {
             button.selectItem(at: 0)
         } else if let index = items.firstIndex(where: { $0.id == selected }) {
             button.selectItem(at: index)
         }
-        button.choose = { id in
+        let isChecklist = summary != nil
+        // L4: no strong reference from the button's own closure back to it.
+        button.choose = { [weak button] id in
             onChoose(id)
-            if summary != nil { button.selectItem(at: 0) }
+            if isChecklist { button?.selectItem(at: 0) }
         }
         button.setAccessibilityLabel(accessibilityLabel)
         if let identifier { button.setAccessibilityIdentifier(identifier) }
         button.isEnabled = context.environment.isEnabled
         button.sizeToFit()
+    }
+
+    /// M7 (fix round 2): menu items built directly, so equal titles stay separate items
+    /// (`addItem(withTitle:)` collapses duplicates).
+    static func makeMenu(items: [Item], summary: String?) -> NSMenu {
+        let menu = NSMenu()
+        if let summary {
+            // The hidden first item carries the title the closed button shows.
+            let title = NSMenuItem(title: summary, action: nil, keyEquivalent: "")
+            title.isHidden = true
+            menu.addItem(title)
+        }
+        for item in items {
+            let entry = NSMenuItem(title: item.title, action: nil, keyEquivalent: "")
+            entry.representedObject = item.id
+            if summary != nil { entry.state = item.isOn ? .on : .off }
+            menu.addItem(entry)
+        }
+        return menu
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: Button, context: Context) -> CGSize? {

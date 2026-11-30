@@ -176,7 +176,7 @@ struct ReminderRuleRow: View {
             )
             .labelsHidden()
             ReminderUnitPicker(unit: unitBinding, singular: rule.amount == 1, label: labels.unit)
-                .frame(width: Self.unitWidth, height: 20)
+                .frame(width: Self.unitWidth, height: PDS.Metrics.control)
             connective("before reset, if")
         }
     }
@@ -280,7 +280,8 @@ private struct ReminderUnitPicker: NSViewRepresentable {
     let label: String
 
     final class Button: NSPopUpButton {
-        override var intrinsicContentSize: NSSize { NSSize(width: 68, height: 20) }
+        // VL2 (fix round 2): 24 pt, the height of the numeric field and stepper beside it.
+        override var intrinsicContentSize: NSSize { NSSize(width: 76, height: PDS.Metrics.control) }
 
         var selectUnit: ((ReminderLeadUnit) -> Void)?
 
@@ -298,8 +299,8 @@ private struct ReminderUnitPicker: NSViewRepresentable {
 
     func makeNSView(context: Context) -> Button {
         let button = Button(frame: .zero, pullsDown: false)
-        button.controlSize = .small
-        button.font = .systemFont(ofSize: NSFont.systemFontSize(for: .small))
+        button.controlSize = .regular
+        button.font = .systemFont(ofSize: NSFont.systemFontSize(for: .regular))
         for unit in ReminderLeadUnit.allCases {
             button.addItem(withTitle: unit.rawValue)
             button.lastItem?.representedObject = unit.rawValue

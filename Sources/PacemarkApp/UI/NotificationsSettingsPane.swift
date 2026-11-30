@@ -300,6 +300,8 @@ struct NotificationsSettingsPane: View {
                 SettingsLedgerHelp(NotificationsPanePresentation.capsHelp)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, PDS.Space.s)
+                    // VL1: the footer dims with the card's disabled rows.
+                    .disabled(!presentation.switchesEnabled)
             }
             SettingsLedgerTile("Codex") {
                 SettingsLedgerSwitch(
@@ -377,7 +379,8 @@ struct NotificationsSettingsPane: View {
             Text(presentation.reminderSummary).font(PDS.Typography.body)
         }
         .accessibilityIdentifier("notifications.reminders")
-        .padding(.vertical, PDS.Space.s)
+        // VL3: the card's own row padding sets the gap above; only the foot is added.
+        .padding(.bottom, PDS.Space.s)
     }
 
     /// KTD15: the rules in a recessed well with hairline separators, "Add reminder" at its foot.

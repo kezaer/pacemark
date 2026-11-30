@@ -267,4 +267,30 @@ struct PaceNotificationsAppTests {
         #expect(variants.contains { $0.content.body.hasPrefix("It resets on ") })
         #expect(variants.allSatisfy { !$0.content.title.contains("!") && !$0.content.body.contains("!") })
     }
+
+    // MARK: Fix round 2
+
+    /// L1: the bundled app's factory keeps the coach's decision state in the launch defaults.
+    @Test func theAppFactoryPersistsTheCoachLedger() {
+        let defaults = DemoMemoryDefaults()
+        let coordinator = AppComposition.makeNotificationCoordinator(poster: InertNotificationPoster(), defaults: defaults)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        coordinator.paceCoach.ledger.noteAccepted(.warning, at: now, calendar: calendar)
+        #expect(defaults.data(forKey: DefaultsPaceCoachLedgerStorage.key) != nil)
+        let reopened = AppComposition.makeNotificationCoordinator(poster: InertNotificationPoster(), defaults: defaults)
+        #expect(reopened.paceCoach.ledger.acceptedToday(.warning, now: now, calendar: calendar) == 1)
+    }
+
+    /// M7: two accounts with the same title stay two items in the shared pop-up.
+    @Test func equalTitledAccountsStaySeparateItems() {
+        let menu = SettingsPopUpMenu.makeMenu(items: [
+            .init(id: "codex/a", title: "Codex (Work)", isOn: true),
+            .init(id: "codex/b", title: "Codex (Work)", isOn: false),
+        ], summary: "1 of 2 accounts")
+        let entries = menu.items.filter { !$0.isHidden }
+        #expect(entries.count == 2)
+        #expect(entries.map { $0.representedObject as? String } == ["codex/a", "codex/b"])
+        #expect(entries.map(\.state) == [.on, .off])
+    }
 }
