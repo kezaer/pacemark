@@ -183,3 +183,30 @@ struct DemoLaunchTokenTests {
         #expect(AppComposition.demoAccountTitleInk(arguments: arguments) == .brand)
     }
 }
+
+@MainActor
+@Suite(.sharedAppState)
+struct SettingsNavigationTests {
+    @Test func freshOpenStartsOnGeneralAfterVisitingAnotherPane() {
+        let navigation = SettingsNavigation()
+        #expect(navigation.pane == .general)
+        navigation.select(.accounts, instantly: false)
+        navigation.open(pane: nil, windowIsOpen: false)
+        #expect(navigation.pane == .general)
+        #expect(navigation.paneSwitchIsInstant)
+    }
+
+    @Test(arguments: [false, true])
+    func deepLinkSelectsItsPane(windowIsOpen: Bool) {
+        let navigation = SettingsNavigation()
+        navigation.open(pane: .notifications, windowIsOpen: windowIsOpen)
+        #expect(navigation.pane == .notifications)
+    }
+
+    @Test func reopeningVisibleSettingsKeepsTheSidebarSelection() {
+        let navigation = SettingsNavigation()
+        navigation.select(.appearance, instantly: false)
+        navigation.open(pane: nil, windowIsOpen: true)
+        #expect(navigation.pane == .appearance)
+    }
+}

@@ -376,48 +376,17 @@ struct PreferencesTests {
         #expect(Preferences(defaults: defaults).isSurfaceEnabled(.opencodeSubscription))
     }
 
-    @Test func settingsPaneDefaultsPersistsAndIgnoresUnknownValues() {
-        let defaults = freshDefaults()
-        let prefs = Preferences(defaults: defaults)
-        #expect(prefs.settingsPane == .general)
-
-        prefs.settingsPane = .accounts
-        // A second reader over the same suite sees the persisted pane (R4: reopening
-        // Settings lands on the last-visited pane, across launches).
-        #expect(Preferences(defaults: defaults).settingsPane == .accounts)
-
-        defaults.set("billing", forKey: "settingsPane")
-        #expect(prefs.settingsPane == .general)
-    }
-
-    @Test func storedAboutDestinationReopensAbout() {
+    @Test func removesTheLegacySettingsPaneWithoutChangingIconSize() {
         let defaults = freshDefaults()
         defaults.set("about", forKey: "settingsPane")
+        defaults.set(120, forKey: "t3.menuBar.iconSize")
         let prefs = Preferences(defaults: defaults)
-        #expect(prefs.settingsPane == .about)
-        #expect(prefs.initialSettingsPane(hasSignedInAccount: false) == .about)
-        #expect(prefs.initialSettingsPane(hasSignedInAccount: true) == .about)
-    }
 
-    @Test func firstOpenDefaultsToAccountsOnlyWhileNothingIsSignedIn() {
-        // R2B1: the first open is the only one with a decision to make — and General is the
-        // wrong answer on a Mac with nothing signed in, where all the work is in Accounts.
-        let defaults = freshDefaults()
-        let prefs = Preferences(defaults: defaults)
-        #expect(prefs.initialSettingsPane(hasSignedInAccount: false) == .accounts)
-        #expect(prefs.initialSettingsPane(hasSignedInAccount: true) == .general)
-        // The plain accessor is unchanged: nothing stored still reads General (R4).
-        #expect(prefs.settingsPane == .general)
+        prefs.removeLegacySettingsPane()
+        prefs.removeLegacySettingsPane()
 
-        // Once a pane has been visited the stored choice wins in both states — the first-run
-        // rule must never override "reopen where I left off".
-        prefs.settingsPane = .appearance
-        #expect(prefs.initialSettingsPane(hasSignedInAccount: false) == .appearance)
-        #expect(prefs.initialSettingsPane(hasSignedInAccount: true) == .appearance)
-
-        // Including when the user deliberately parked on General.
-        prefs.settingsPane = .general
-        #expect(prefs.initialSettingsPane(hasSignedInAccount: false) == .general)
+        #expect(defaults.object(forKey: "settingsPane") == nil)
+        #expect(defaults.integer(forKey: "t3.menuBar.iconSize") == 120)
     }
 
     @Test func settingsPaneOrderAndGroupsMatchTheSidebar() {

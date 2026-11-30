@@ -683,6 +683,7 @@ enum Entry {
 struct PacemarkApp: App {
     @State private var store: UsageStore
     @State private var menuBarOverflow: MenuBarOverflowMonitor
+    @State private var settingsNavigation = SettingsNavigation()
     // A signed demo or XCTest host must not download/install into its own app bundle.
     @StateObject private var softwareUpdates = SoftwareUpdateController(
         enabled: !DemoFixture.isEnabled && !AppComposition.isTestHost()
@@ -697,6 +698,7 @@ struct PacemarkApp: App {
         FirstLaunchImport.run()
         if AppComposition.capturedDemo == nil { PopoverTuningModel.startAgent() }
         let preferences = AppComposition.launchPreferences
+        preferences.removeLegacySettingsPane()
         // Hosted tests supply their own setup boundaries. A launch-time demo controller
         // would install inert cleanup over tests that stage real handoff fixture scripts.
         let demoController = DemoFixture.isEnabled && !AppComposition.isTestHost()
@@ -819,7 +821,7 @@ struct PacemarkApp: App {
                     AppDelegate.reopenSettings = {
                         let overflow = menuBarOverflow.reportedPresentation.usesCompactStrip
                         menuBarOverflow.recoverOnReopen()
-                        openSettings(pane: overflow ? .menuBar : nil, rememberPane: !overflow)
+                        openSettings(pane: overflow ? .menuBar : nil)
                     }
                     MenuBarAppearanceMonitor.shared.start()
                     if !AppComposition.isTestHost(), Bundle.main.bundleURL.pathExtension == "app" {
@@ -854,6 +856,7 @@ struct PacemarkApp: App {
         Window("Pacemark Settings", id: "settings") {
             SettingsView(
                 store: store,
+                navigation: settingsNavigation,
                 softwareUpdates: softwareUpdates,
                 preferences: preferences,
                 credentialStore: AppComposition.settingsCredentialStore,
@@ -893,8 +896,7 @@ struct PacemarkApp: App {
     /// like a no-op because the already-open window stays buried. Activating brings it
     /// forward and makes it key on both first open and re-open. (`Done`/⌘W close it via
     /// the view's `dismiss`; this method reopens cleanly afterward.)
-    private func openSettings(pane: SettingsPane? = nil, rememberPane: Bool = true) {
-        if let pane, rememberPane { preferences.settingsPane = pane }
+    private func openSettings(pane: SettingsPane? = nil) {
         // SW1: a window that is already showing is only brought forward. One that is arriving
         // is shown at zero opacity, placed, then revealed, so the placement never shows.
         // `openWindow` orders the window front synchronously (measured, macOS 26), but nothing
@@ -904,7 +906,7 @@ struct PacemarkApp: App {
         // only a click fades.
         let existing = Self.settingsWindow
         let isArriving = existing?.isVisible != true
-        if isArriving { AppDelegate.transientSettingsPane = rememberPane ? nil : pane }
+        settingsNavigation.open(pane: pane, windowIsOpen: !isArriving)
         let fades = isArriving && !PacemarkMotion.isKeyboardInitiated
         if isArriving, let existing {
             existing.animationBehavior = .none
@@ -914,10 +916,6 @@ struct PacemarkApp: App {
         openWindow(id: "settings")
         Self.settingsWindow?.hidesOnDeactivate = false
         NSApp.activate(ignoringOtherApps: true)
-        if let pane, !isArriving {
-            NotificationCenter.default.post(name: .openSettingsPane,
-                                            object: SettingsPaneRequest(pane: pane, remember: rememberPane))
-        }
         if isArriving { Self.settingsWindow?.alphaValue = 0 }
         // `.defaultPosition(.center)` (and SwiftUI's persisted frame) can land the window on
         // whichever display it was last on — often the wrong one on a multi-monitor setup.
@@ -1037,7 +1035,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     static var reopenSettings: (@MainActor () -> Void)?
-    static var transientSettingsPane: SettingsPane?
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         guard let reopen = Self.reopenSettings else { return true }
@@ -2064,9 +2061,13 @@ private enum QALaunch {
                                                   qaIncreasedContrast: increasedContrast)
             panel.title = "QA Popover"
         } else {
-            guard let pane = SettingsPane(rawValue: argument("--pane") ?? "general") else { exit(64) }
-            preferences.settingsPane = pane
-            let view = SettingsView(store: store, softwareUpdates: SoftwareUpdateController(enabled: false),
+            let navigation = SettingsNavigation()
+            if let rawPane = argument("--pane") {
+                guard let pane = SettingsPane(rawValue: rawPane) else { exit(64) }
+                navigation.open(pane: pane, windowIsOpen: false)
+            }
+            let view = SettingsView(store: store, navigation: navigation,
+                softwareUpdates: SoftwareUpdateController(enabled: false),
                 preferences: preferences, credentialStore: AppComposition.settingsCredentialStore,
                 launchControl: AppComposition.settingsLaunchControl, duplicateDetector: AppComposition.settingsDuplicateDetector,
                 notificationClient: AppComposition.qaNotificationClient().map { _ in AppComposition.pacePermission }

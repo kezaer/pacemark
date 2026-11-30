@@ -11,6 +11,32 @@ import PacemarkCore
 @MainActor
 @Suite(.sharedAppState)
 struct MenuBarPaneSizingTests {
+    @Test(arguments: [nil, MenuBarMeterTuning.IconSize.plus20])
+    func iconSizeResolvesFromTheDefaultsDomain(savedSize: MenuBarMeterTuning.IconSize?) {
+        let defaults = DemoMemoryDefaults()
+        let key = "t3.menuBar.iconSize"
+        if let savedSize { defaults.set(savedSize.rawValue, forKey: key) }
+        let host = NSHostingController(rootView: IconSizeProbe().defaultAppStorage(defaults))
+        let size = host.sizeThatFits(in: CGSize(width: 200, height: 100))
+
+        #expect(size.width == CGFloat((savedSize ?? .base).rawValue))
+        #expect(defaults.object(forKey: key) as? Int == savedSize?.rawValue)
+    }
+
+    @Test func menuBarDemoSeedsBaseIconSize() {
+        let defaults = DemoMemoryDefaults()
+        MenuBarMeterControls.seedMenuBarDemo(defaults: defaults)
+        #expect(defaults.integer(forKey: "t3.menuBar.iconSize") == MenuBarMeterTuning.IconSize.base.rawValue)
+    }
+
+    private struct IconSizeProbe: View {
+        private var controls = MenuBarMeterControls()
+
+        var body: some View {
+            Color.clear.frame(width: CGFloat(controls.tuning.iconSize.rawValue), height: 1)
+        }
+    }
+
     @Test func preferredIconSizeReturnsWhenTheMenuBarGrows() {
         var tuning = MenuBarMeterTuning.defaults
         tuning.iconSize = .plus30
@@ -157,17 +183,17 @@ struct MenuBarPaneSizingTests {
         }
     }
 
-    @Test func miniatureTableRingKeepsThePreviewStrokeProportion() {
+    @Test func miniatureTableRingKeepsTheConfiguredStrokeProportion() {
         var tuning = MenuBarMeterTuning.defaults
         tuning.ringLineWidth = 1
         let meter = MenuBarMeter(summary: .neutral, fill: 0.64)
-        let renderer = MenuBarGaugeRenderer(palette: .init(isDarkMenuBar: false), tuning: tuning, heightLimit: 39)
-        let preview = renderer.uniformRingLayout(meters: [meter]).geometry
         let table = MenuBarMeterGlyph(meter: meter, tuning: tuning, reservesMinimumLogoSize: false).ring
 
         #expect(table.artworkWidth <= MenuBarMeterGlyph.defaultSize)
         #expect(table.height <= MenuBarMeterGlyph.defaultSize)
-        #expect(abs(table.stroke / table.diameter - preview.stroke / preview.diameter) < 0.001)
+        // The status preview can thin the stroke to make room for its logo.
+        let configuredProportion = tuning.ringLineWidth / MenuBarRingLayout.baseDiameter
+        #expect(abs(table.stroke / table.diameter - configuredProportion) < 0.001)
     }
 
     @Test func numberAndLabelBandUseTheRenderedMeters() {

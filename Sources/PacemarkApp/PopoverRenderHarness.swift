@@ -720,9 +720,6 @@ enum PopoverRenderHarness {
         let height = heightOverride ?? SettingsView.windowHeight
         NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         let preferences = renderPreferences(mode: percentageMode)
-        // The window opens on the persisted pane (R4), so selecting it here is how the
-        // harness chooses which detail column to capture without a view-side hook.
-        preferences.settingsPane = pane
         if notifications == .custom {
             // The mockup's "Customised" state: both switches on, three rules, 5-hour ticked.
             preferences.useItUpRemindersEnabled = true
@@ -785,7 +782,6 @@ enum PopoverRenderHarness {
         let controls = DemoMemoryDefaults()
         MenuBarMeterControls.seedMenuBarDemo(defaults: controls)
         if pose != nil, pane == .menuBar {
-            controls.set(MenuBarMeterTuning.IconSize.base.rawValue, forKey: "t3.menuBar.iconSize")
             controls.set(true, forKey: "t3.menuBar.showNumber")
             if pose == "empty" {
                 for row in store.menuBarMeterRows { store.setMeterLabel("", for: row) }
@@ -793,6 +789,7 @@ enum PopoverRenderHarness {
         }
         let root = SettingsView(
             store: store,
+            navigation: SettingsNavigation(pane: pane),
             softwareUpdates: softwareUpdates,
             preferences: preferences,
             // The unsigned debug binary's Keychain reads raise a SecurityAgent prompt that
