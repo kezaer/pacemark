@@ -48,7 +48,12 @@ public struct AntigravityProvider: UsageProvider {
         case .failed(let failure):
             .stale(for: id, reason: failure.failureReason)
         }
-        return UsageProviderFetchResult(snapshot: snapshot, cliVersion: capture.version)
+        let result = UsageProviderFetchResult(snapshot: snapshot, cliVersion: capture.version)
+        switch capture.result {
+        case .failed(.formatChanged(let stage)): return result.withFailureStage(.antigravityFormat(stage))
+        case .failed(.transient(let cause)): return result.withFailureStage(.antigravityTransient(cause))
+        default: return result
+        }
     }
 
     /// The row a bucket becomes. These labels are stored window IDs and must never change.

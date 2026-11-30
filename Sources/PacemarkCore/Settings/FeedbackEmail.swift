@@ -114,6 +114,7 @@ public struct FeedbackDiagnostics: Sendable, Equatable {
     public let cliVersions: [CLI]
     public let providersOff: [ProviderID]
     public let accounts: [Account]
+    var probeFailureCounts: [ProbeFailureRecord.StageCount] = []
 
     public init(
         appVersion: String?,
@@ -145,6 +146,7 @@ public struct FeedbackDiagnostics: Sendable, Equatable {
             lines.append("Off: " + providersOff.map(\.displayName).joined(separator: ", "))
         }
         lines += accounts.map { "\($0.providerID.displayName) #\($0.position): \($0.status.text)" }
+        lines += probeFailureCounts.map { "Probe failures \($0.stage.label) ×\($0.count)" }
         return lines
     }
 }

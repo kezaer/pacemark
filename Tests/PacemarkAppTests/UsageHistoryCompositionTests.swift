@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import Network
 import PacemarkCore
 import Testing
 @testable import Pacemark
@@ -17,6 +18,27 @@ struct UsageHistoryCompositionTests {
         #expect(AppComposition.usesIsolatedServices(arguments: arguments, environment: [:]))
         #expect(AppComposition.usesInertNotificationClient(arguments: arguments, environment: [:], bundle: bundle))
         #expect(AppComposition.makeNotificationClient(arguments: arguments, environment: [:], bundle: bundle) is InertNotificationClient)
+    }
+
+    @Test func dumpFailuresIsAnInertIsolatedLaunch() {
+        let arguments = ["Pacemark", "--dump-failures"]
+        let bundle = NotificationBundleDescriptor(identifier: "com.kezaer.pacemark", url: URL(fileURLWithPath: "/Applications/Pacemark.app"))
+        #expect(AppComposition.usesIsolatedServices(arguments: arguments, environment: [:]))
+        #expect(AppComposition.usesInertNotificationClient(arguments: arguments, environment: [:], bundle: bundle))
+    }
+
+    @Test func dumpFailuresReadsOnlyTheRecordAndSkipsDemoAndTestLaunches() throws {
+        let defaults = DemoMemoryDefaults()
+        let data = Data(#"[{"timestamp":42,"provider":"claude","account":"extra","stage":{"capture":{}}}]"#.utf8)
+        defaults.set(data, forKey: "probeFailures.v1")
+        let arguments = ["Pacemark", "--dump-failures"]
+
+        #expect(Entry.failureDiagnosticLines(arguments: arguments, environment: [:], defaults: defaults) == [
+            "timestamp=2001-01-01T00:00:42Z provider=claude account=extra stage=capture",
+        ])
+        #expect(Entry.failureDiagnosticLines(arguments: arguments + ["--demo"], environment: [:], defaults: defaults).isEmpty)
+        #expect(Entry.failureDiagnosticLines(arguments: arguments, environment: hosted, defaults: defaults).isEmpty)
+        #expect(defaults.data(forKey: "probeFailures.v1") == data)
     }
 
     @Test func onlyARealLaunchKeepsAUsageHistory() {
@@ -60,12 +82,25 @@ struct UsageHistoryCompositionTests {
         #expect(events == ["sleep", "wake"])
     }
 
-    @Test func aStoreWithoutHistoryIsNotAttached() {
+    @Test func networkMonitorRefreshesOnlyAfterAnOfflineToOnlineTransition() async {
         let center = NotificationCenter()
         let observer = SystemWakeObserver(center: center)
-        let store = UsageStore(providers: [], preferences: Preferences(defaults: DemoMemoryDefaults()))
-        observer.attach(to: store)
-        center.post(name: NSWorkspace.didWakeNotification, object: nil)
-        #expect(!store.keepsUsageHistory)
+        let (statuses, continuation) = AsyncStream.makeStream(of: NWPath.Status.self)
+        let provider = DemoUsageProvider(id: .claude, displayName: "Claude", snapshot: DemoFixture.claudeSnapshot)
+        let store = UsageStore(providers: [provider], preferences: Preferences(defaults: DemoMemoryDefaults()))
+        observer.attach(to: store, networkStatuses: { statuses })
+        defer { observer.stop() }
+
+        continuation.yield(.satisfied)
+        continuation.yield(.satisfied)
+        continuation.yield(.unsatisfied)
+        for _ in 0..<100 { await Task.yield() }
+        #expect(store.snapshot(for: provider.accountKey).freshness == .pending)
+
+        continuation.yield(.satisfied)
+        for _ in 0..<400 where store.snapshot(for: provider.accountKey).freshness == .pending {
+            await Task.yield()
+        }
+        #expect(store.snapshot(for: provider.accountKey).freshness == .live)
     }
 }

@@ -15,6 +15,7 @@ struct LedgerSectionView: View {
     let paceTolerance: PaceTolerance
     var usesEmailAsName = false
     var capabilityMessage: String?
+    var pollInterval = LaneSchedule.chosenInterval(minutes: Preferences.defaultIntervalMinutes)
     var actions: LedgerAccountActions?
     var retryProvider: () -> Void = {}
     var readings: [AccountKey: LedgerRowRecipe] = [:]
@@ -72,6 +73,7 @@ struct LedgerSectionView: View {
                     entry: entry, identity: Self.identity(for: entry, usesEmailAsName: usesEmailAsName),
                     recipe: recipes[index], showsPlan: showsPlans, showsPrimaryLabel: showsPrimaryLabel,
                     percentageMode: percentageMode, now: now, actions: actions, capabilityMessage: capabilityMessage,
+                    pollInterval: pollInterval,
                     isExpanded: expanded.contains(entry.account.key), toggleExpansion: toggleExpansion
                 )
                 .id(entry.account.key)

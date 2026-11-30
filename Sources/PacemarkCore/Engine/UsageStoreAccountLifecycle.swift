@@ -163,6 +163,7 @@ extension UsageStore {
     /// so the next accepted result cannot merge windows from the previous login.
     public func invalidateUsageForAccountReset(_ key: AccountKey) {
         attachmentGenerations[key, default: 0] &+= 1
+        scheduler.resetAccount(key)
         warmUp.turnOff(for: key)
         // KTD8 (OpenCode plan): the next read after the reset must not join one in flight.
         providers.first { $0.accountKey == key }?.invalidateInFlightUsage()

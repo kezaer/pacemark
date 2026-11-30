@@ -7,7 +7,15 @@ import PacemarkCore
 
 @main
 enum Entry {
+    static let dumpFailuresFlag = "--dump-failures"
+
     static func main() {
+        if CommandLine.arguments.contains(dumpFailuresFlag) {
+            MainActor.assumeIsolated {
+                failureDiagnosticLines(arguments: CommandLine.arguments).forEach { print($0) }
+            }
+            return
+        }
         if CommandLine.arguments.contains("--qa-display") {
             MainActor.assumeIsolated { QALaunch.run() }
             return
@@ -168,6 +176,19 @@ enum Entry {
             exit(0)
         }
         PacemarkApp.main()
+    }
+
+    @MainActor
+    static func failureDiagnosticLines(
+        arguments: [String],
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        defaults: UserDefaults = .standard
+    ) -> [String] {
+        let otherArguments = arguments.filter { $0 != dumpFailuresFlag }
+        guard !otherArguments.contains("--qa-display"),
+              !AppComposition.usesIsolatedServices(arguments: otherArguments, environment: environment)
+        else { return [] }
+        return ProbeFailureRecord(defaults: defaults).diagnosticLines()
     }
 
     private static func runClaudeProbe() {
@@ -672,8 +693,9 @@ struct PacemarkApp: App {
             ? LoadingDemoController(loading: DemoFixture.scenarioRequest() == .multiAccount(.loading)) : nil
         let store = AppComposition.store(preferences: preferences, demoController: demoController)
         demoController?.configure(store: store)
-        // P3/P4 SystemWake seam: only a store that keeps a usage history listens.
-        AppComposition.systemWakeObserver.attach(to: store)
+        if !AppComposition.usesIsolatedServices() {
+            AppComposition.systemWakeObserver.attach(to: store)
+        }
         if store.keepsUsageHistory {
             AppDelegate.flushUsageHistory = { @MainActor in await store.flushUsageHistory() }
         }
@@ -768,10 +790,6 @@ struct PacemarkApp: App {
 
                 .task {
                     await store.start()
-                    // R2M2: `start()` is idempotent and early-returns once the loop
-                    // exists, so this is the only place the popover can freshen on open.
-                    // The store decides whether it's worth a poll (oldest live capture
-                    // older than one interval) and re-phases the cadence if it is.
                     store.refreshOnPopoverOpen()
                 }
         } label: {
@@ -1242,6 +1260,7 @@ enum AppComposition {
             defaultLoginRecords: makeDefaultLoginRecordStore(isDemo: DemoFixture.isEnabled),
             signOutRecord: signOutRecord,
             sessionReliabilityRecord: capturingDemo ? nil : makeSessionReliabilityRecord(),
+            probeFailureRecord: capturingDemo || usesIsolatedServices() ? nil : ProbeFailureRecord(defaults: launchDefaults),
             bankedResetAcknowledgements: bankedResetAcknowledgements,
             notificationCoordinator: capturingDemo ? nil : NotificationCoordinator(
                 poster: notificationClient,
@@ -1655,6 +1674,7 @@ enum AppComposition {
             || arguments.contains("--render-loading-preview")
             || arguments.contains("--bench-ui")
             || arguments.contains(PaceReplayCommand.flag)
+            || arguments.contains(Entry.dumpFailuresFlag)
             || isTestHost(environment: environment)
             || !bundle.supportsUserNotifications
     }
@@ -1680,6 +1700,7 @@ enum AppComposition {
             || arguments.contains("--render-loading-preview")
             || arguments.contains("--bench-ui")
             || arguments.contains(PaceReplayCommand.flag)
+            || arguments.contains(Entry.dumpFailuresFlag)
             || isTestHost(environment: environment)
     }
 

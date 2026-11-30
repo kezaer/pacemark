@@ -144,7 +144,7 @@ enum CodexAppServerFailure: Sendable, Equatable {
     case cliMissing, homeMissing, signedOut, nonSubscriptionLogin, unsupportedServer
     case transient(Cause)
 
-    enum Cause: Sendable, Equatable { case spawnFailed, deadline, unexpectedExit, overflow, serverError }
+    enum Cause: String, Codable, Sendable, Equatable { case spawnFailed, deadline, unexpectedExit, overflow, serverError }
 
     func outcome(for source: BorrowedHomeSource) -> ProviderSetupOutcome {
         switch self {
@@ -406,6 +406,10 @@ public struct CodexAppServerProvider: UsageProvider {
     }
 
     private func stale(_ failure: CodexAppServerFailure) -> UsageProviderFetchResult {
-        UsageProviderFetchResult(snapshot: .stale(for: id, reason: .providerSetup(failure.outcome(for: home.source))))
+        let result = UsageProviderFetchResult(
+            snapshot: .stale(for: id, reason: .providerSetup(failure.outcome(for: home.source)))
+        )
+        if case .transient(let cause) = failure { return result.withFailureStage(.codexAppServer(cause)) }
+        return result
     }
 }

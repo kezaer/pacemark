@@ -58,6 +58,24 @@ struct LaneScheduleTests {
         #expect(next == work)
     }
 
+    @Test func aReservedTimerTurnStillYieldsToExplicitPriority() {
+        var freshness = record(work, lastAttempt: -9 * 60)
+        freshness.freshnessRequestOrder = 1
+        let primary = record(claude, primary: true, lastAttempt: -6 * 60)
+        let oldestTimer = record(lab, lastAttempt: -8 * 60)
+        let records = [primary, freshness, oldestTimer]
+
+        #expect(LaneSchedule.nextAccount(
+            records: records, priority: [], now: now, chosen: chosen, effective: chosen, reserveTimerTurn: true
+        ) == lab)
+        #expect(LaneSchedule.nextAccount(
+            records: records, priority: [work], now: now, chosen: chosen, effective: chosen, reserveTimerTurn: true
+        ) == work)
+        #expect(LaneSchedule.nextAccount(
+            records: [freshness], priority: [], now: now, chosen: chosen, effective: chosen, reserveTimerTurn: true
+        ) == work)
+    }
+
     @Test func mostOverdueExtraIsServedWhenNoPrimaryIsDue() {
         let records = [
             record(claude, primary: true, lastAttempt: -60),
@@ -177,29 +195,33 @@ struct LaneScheduleTests {
 
     // MARK: Backoff (AE5, KTD5)
 
-    @Test func transientFailuresDoubleFromTheChosenIntervalAndCap() {
+    @Test func transientFailureRetriesQuicklyOnceThenDoublesFromTheChosenIntervalAndCaps() {
         let one = record(work, lastAttempt: 0, failures: 1)
         let two = record(work, lastAttempt: 0, failures: 2)
         let three = record(work, lastAttempt: 0, failures: 3)
-        #expect(LaneSchedule.nextDue(for: one, chosen: chosen, effective: chosen) == now.addingTimeInterval(10 * 60))
-        #expect(LaneSchedule.nextDue(for: two, chosen: chosen, effective: chosen) == now.addingTimeInterval(20 * 60))
-        #expect(LaneSchedule.nextDue(for: three, chosen: chosen, effective: chosen) == now.addingTimeInterval(30 * 60))
+        let four = record(work, lastAttempt: 0, failures: 4)
+        #expect(LaneSchedule.nextDue(for: one, chosen: chosen, effective: chosen) == now.addingTimeInterval(30))
+        #expect(LaneSchedule.nextDue(for: two, chosen: chosen, effective: chosen) == now.addingTimeInterval(10 * 60))
+        #expect(LaneSchedule.nextDue(for: three, chosen: chosen, effective: chosen) == now.addingTimeInterval(20 * 60))
+        #expect(LaneSchedule.nextDue(for: four, chosen: chosen, effective: chosen) == now.addingTimeInterval(30 * 60))
     }
 
-    @Test func aFailingAccountIsNeverDueSoonerThanAHealthyOneInAStretchedLane() {
-        // KTD5 / AE5: at a 53 minute effective interval one failure is due 53 minutes after
+    @Test func growingBackoffRespectsTheEffectiveIntervalInAStretchedLane() {
+        // KTD5 / AE5: at a 53 minute effective interval backoff is due 53 minutes after
         // the attempt, never 10 and never 30 — otherwise the failing account would take the
         // lane's budget from the healthy ones it is already delaying.
         let one = record(work, lastAttempt: 0, failures: 1)
+        let two = record(work, lastAttempt: 0, failures: 2)
         let stretched: TimeInterval = 53 * 60
         let healthy = record(claude, primary: true, lastAttempt: 0)
-        #expect(LaneSchedule.nextDue(for: one, chosen: chosen, effective: stretched) == now.addingTimeInterval(stretched))
-        #expect(LaneSchedule.nextDue(for: one, chosen: chosen, effective: stretched)
-            >= LaneSchedule.nextDue(for: healthy, chosen: chosen, effective: stretched))
+        #expect(LaneSchedule.nextDue(for: one, chosen: chosen, effective: stretched) == now.addingTimeInterval(30))
+        #expect(LaneSchedule.nextDue(for: two, chosen: chosen, effective: stretched) == now.addingTimeInterval(stretched))
+        #expect(!(LaneSchedule.nextDue(for: two, chosen: chosen, effective: stretched)
+            < LaneSchedule.nextDue(for: healthy, chosen: chosen, effective: stretched)))
         let four = record(work, lastAttempt: 0, failures: 4)
         #expect(LaneSchedule.nextDue(for: four, chosen: chosen, effective: stretched) == now.addingTimeInterval(stretched))
         // In a healthy lane the doubling stands: 10 minutes, then the 30 minute cap.
-        #expect(LaneSchedule.nextDue(for: one, chosen: chosen, effective: chosen) == now.addingTimeInterval(10 * 60))
+        #expect(LaneSchedule.nextDue(for: two, chosen: chosen, effective: chosen) == now.addingTimeInterval(10 * 60))
         #expect(LaneSchedule.nextDue(for: four, chosen: chosen, effective: chosen) == now.addingTimeInterval(30 * 60))
     }
 

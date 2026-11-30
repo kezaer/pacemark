@@ -143,7 +143,8 @@ returning `.unknown` (the `auth status` preflight that also produced it was remo
   an "@" or a path, which can carry a name, email or home folder;
 - `failed-stage=` naming the stage that kept usage from being read. It is decided from the
   trace, so an unparseable PTY panel is named even though the result still reaches the
-  provider as panel text (and becomes its transient stale state there).
+  provider as panel text (and becomes its transient stale state there). The ready prompt
+  stays in the boot capture. A silent `/usage` response is `pty-panel-empty`.
 
 **Timeouts keep what was already printed.** Some CLIs print the whole report and then hang
 on shutdown (hooks, MCP servers, the exit limitation above). On a deadline the probe kills

@@ -28,6 +28,8 @@ Follow the [provider guide](docs/adding-a-provider.md) and the [provider read pa
 
 Wire providers in AppComposition. PacemarkCore owns account storage, polling, parsers and scheduling. PollingEngine wakes for the earliest due account. AccountProbeScheduler serializes each CLI lane, taking the most overdue account first. Due HTTP reads can run concurrently. UsageStore merges results on the main actor. Preserve per-window observation times across partial and failed reads.
 
+Use the measured lane budget for retries and refreshes triggered by popover open, system wake or network return. These reads keep Copilot’s status cache and Antigravity’s sign-out and unsupported-client guards.
+
 Use the engine account list for scheduling and setup. Use the display list for the popover, settings, menu bar and notification labels. Only strong identity matches may merge rows for display. Remembered accounts keep their last reading and never poll or fire reminders. On a login change, commit the slot record with its pending mirror before updating labels, reminders and continuity. Preserve crash recovery and park any new per-account state with its identity.
 
 The default account uses the official CLI home. For added accounts preserve the provider's config-home environment on every read and handoff. Claude, Codex, Grok and OpenCode support multiple accounts, tested to 20 per provider. Cursor and Antigravity lack verified isolated sign-ins. Copilot needs the default CLI's session logs. Remove only owned homes. Detach borrowed homes without deleting them. Hiding the default account leaves its login intact.

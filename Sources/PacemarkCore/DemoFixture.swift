@@ -583,6 +583,7 @@ extension DemoFixture {
         bankedResets: Int? = nil,
         expiryDays: [Int] = [],
         freshness: Freshness = .live,
+        capturedSecondsAgo: TimeInterval = 135,
         builtIn: Bool = false,
         capability: ProviderCapabilityState? = nil,
         probeDuration: TimeInterval? = nil,
@@ -614,7 +615,7 @@ extension DemoFixture {
             bankedCreditDetails: expiryDays.isEmpty ? nil : .init(credits: expiryDays.map {
                 .init(expiresAt: DemoFixture.now.addingTimeInterval(Double($0) * 86400), grantedAt: nil)
             }, observedAt: DemoFixture.now),
-            capturedAt: DemoFixture.now.addingTimeInterval(-135),
+            capturedAt: DemoFixture.now.addingTimeInterval(-capturedSecondsAgo),
             freshness: freshness
         )
         return (
@@ -914,7 +915,8 @@ extension DemoFixture {
                             freshness: .stale(.providerSetup(.claudeLoginRequired))),
                 demoAccount(provider: .codex, id: "codex-main", label: "Personal", plan: "Prolite", fiveHour: 9, weekly: 36, builtIn: true),
                 demoAccount(provider: .codex, id: "codex-work", label: "Work", plan: "Pro", fiveHour: 54, weekly: 79,
-                            freshness: .stale(.transient("Couldn’t reach Codex — will retry"))),
+                            freshness: .stale(.transient("Couldn’t reach Codex — will retry")),
+                            capturedSecondsAgo: 11 * 60),
             ]
         case .capabilityFailure:
             pairs = [

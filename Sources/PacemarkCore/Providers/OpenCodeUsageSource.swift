@@ -30,7 +30,7 @@ public struct OpenCodeGoUsage: Sendable, Equatable {
 }
 
 /// Where a format-changed result came from. Logged by stage only (KTD4): never the output.
-public enum OpenCodeFormatStage: String, Sendable, Equatable {
+public enum OpenCodeFormatStage: String, Codable, Sendable, Equatable {
     /// Non-empty stdout that is not the expected JSON, or exit 0 JSON of another shape.
     case usageOutput
     /// The client's own schema check failed ("Decode error" / "Missing key").
@@ -44,7 +44,7 @@ public enum OpenCodeFormatStage: String, Sendable, Equatable {
 }
 
 /// Why a reading is transient. Typed so diagnostics can count causes without any output.
-public enum OpenCodeTransientCause: String, Sendable, Equatable {
+public enum OpenCodeTransientCause: String, Codable, Sendable, Equatable {
     case spawnFailed
     /// `--version` failed, timed out or printed no recognisable version (KTD3).
     case unreadableVersion

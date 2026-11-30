@@ -379,6 +379,33 @@ struct ClaudeUsageCLIProbeTests {
         #expect(trace.ptyPanel == .unparseable)
         #expect(trace.failedStage == "pty-panel-unparseable")
     }
+
+    @Test func silentPTYAfterTheUsageCommandIsAnEmptyPanel() async throws {
+        let fixture = try FakeClaude(script: """
+        #!/bin/zsh
+        if [[ "$1" == "--version" ]]; then
+          print '2.1.216 (Claude Code)'
+          exit 0
+        fi
+        /bin/stty -echo || exit 1
+        print 'Claude Code v2.1.216'
+        print '❯ Try "fix lint errors"'
+        if read -r -t 8 captured; then
+          print -r -- "input:$captured" >> "$PACEMARK_FIXTURE_TRACE"
+          read -r -t 8 second_enter
+        fi
+        """)
+        defer { fixture.remove() }
+
+        let (result, trace) = await fixture.probe().captureWithTrace()
+
+        #expect(try fixture.traceLines() == ["input:/usage"])
+        #expect(result == .transientCapture)
+        #expect(trace.ptyBoot == .ready)
+        #expect(trace.ptyPanel == .empty)
+        #expect(trace.failedStage == "pty-panel-empty")
+        #expect(trace.probeFailureStage?.label == "claude.ptyPanel.empty.afterPrint.versionBelowFloor")
+    }
 }
 
 /// A fake `claude` executable plus a trace file it appends to.
