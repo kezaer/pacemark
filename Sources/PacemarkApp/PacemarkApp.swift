@@ -822,8 +822,17 @@ struct PacemarkApp: App {
                         openSettings(pane: overflow ? .menuBar : nil)
                     }
                     MenuBarAppearanceMonitor.shared.start()
-                    if !AppComposition.isTestHost(), Bundle.main.bundleURL.pathExtension == "app" {
-                        menuBarOverflow.start()
+                    if !AppComposition.isTestHost() {
+                        appDelegate.statusItemMenu.actions = .init(
+                            canRefresh: { !store.isRefreshing }, refresh: { store.refreshNow() },
+                            openSettings: { openSettings() },
+                            canCheckForUpdates: { softwareUpdates.presentation.canCheckForUpdates },
+                            checkForUpdates: { softwareUpdates.checkForUpdates() },
+                            openAbout: { openSettings(pane: .about) },
+                            quit: { NSApp.terminate(nil) }
+                        )
+                        appDelegate.statusItemMenu.install()
+                        if Bundle.main.bundleURL.pathExtension == "app" { menuBarOverflow.start() }
                     }
                     // §3.9 / R8: banner actions land here, on the main actor.
                     let openPane: @MainActor (SettingsPane, String?) -> Void = { pane, anchor in
@@ -1025,6 +1034,7 @@ enum SingleInstance {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let settingsNavigation = SettingsNavigation()
+    let statusItemMenu = StatusItemContextMenu()
     static var startUsageStore: (() -> Void)?
     static var stopDemo: (@MainActor () async -> Void)?
     /// P3/P4 §1: unsaved usage history is written before the process exits.
