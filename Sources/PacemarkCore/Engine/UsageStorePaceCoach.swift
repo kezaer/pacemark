@@ -246,6 +246,11 @@ extension UsageStore {
         }
     }
 
+    /// M6 (fix round 4): sweeps Notification Center for pace banners listing a muted limit.
+    public func reconcilePaceBanners() {
+        notificationCoordinator?.paceCoach.reconcileDeliveredPaceBanners()
+    }
+
     /// Mute until reset, revalidated against the current owner, record and cycle. Returns how
     /// many limits were muted.
     @discardableResult

@@ -382,19 +382,44 @@ final class RecordingNotificationPoster: NotificationPosting, @unchecked Sendabl
     func post(_ content: NotificationContent) async -> Bool {
         lock.withLock { _posted.append(content) }
         await gate.enter()
-        return lock.withLock { _accepts }
+        return lock.withLock {
+            if _accepts {
+                _delivered.removeAll { $0.identifier == content.identifier }
+                _delivered.append(content)
+            }
+            return _accepts
+        }
     }
 
-    private var _withdrawn: [String] = []
-    var withdrawn: [String] { lock.withLock { _withdrawn } }
+    // MARK: Notification Center (fix round 4)
 
-    /// A withdrawal goes through the same gate and answer as a post; only an accepted one is
-    /// recorded.
-    func withdraw(identifiers: [String]) async -> Bool {
-        await gate.enter()
-        return lock.withLock {
-            if _accepts { _withdrawn += identifiers }
-            return _accepts
+    private var _delivered: [NotificationContent] = []
+    private var _withdrawn: [String] = []
+    private var _removalTakes = true
+    private var _reads = 0
+
+    /// Banners Notification Center shows: every accepted post, until removed.
+    var delivered: [NotificationContent] { lock.withLock { _delivered } }
+    /// Removals that took, in order.
+    var withdrawn: [String] { lock.withLock { _withdrawn } }
+    var deliveredReads: Int { lock.withLock { _reads } }
+
+    /// False models a removal macOS has not applied yet (or dropped): the banner stays listed.
+    func setRemovalTakes(_ takes: Bool) { lock.withLock { _removalTakes = takes } }
+
+    func deliveredBanners() async -> [DeliveredBanner] {
+        lock.withLock {
+            _reads += 1
+            return _delivered.map { DeliveredBanner(identifier: $0.identifier, payload: $0.payload) }
+        }
+    }
+
+    func remove(identifiers: [String]) async {
+        lock.withLock {
+            guard _removalTakes else { return }
+            let present = _delivered.filter { identifiers.contains($0.identifier) }.map(\.identifier)
+            _delivered.removeAll { identifiers.contains($0.identifier) }
+            _withdrawn += present
         }
     }
 }

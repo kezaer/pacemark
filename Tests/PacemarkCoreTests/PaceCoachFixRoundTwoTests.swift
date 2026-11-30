@@ -148,26 +148,22 @@ struct PaceCoachFixRoundTwoTests {
 
     // MARK: M1 lifetimes in member ids
 
-    @Test func mutingANewLifetimeLeavesTheOldLifetimesBannerAlone() {
-        let coach = PaceCoachCoordinator(poster: RecordingNotificationPoster())
+    /// M1, revised in fix round 4: member ids carry the record lifetime, and a delivered banner
+    /// from an earlier lifetime of the same owner and window is stale (its record no longer
+    /// exists), so the sweep removes it.
+    @Test func aBannerFromAnEarlierLifetimeIsSweptAsStale() async throws {
+        let poster = RecordingNotificationPoster()
+        let coach = PaceCoachCoordinator(poster: poster)
         let owner = HistoryOwner(raw: "key:abc")
-        let key = HistorySeriesKey(owner: owner, windowID: "weekly")
-        let record = PaceCoachLimitRecord(key: key, duration: week, now: start, lifetime: "new")
-        coach.ledger.update(record)
+        coach.ledger.update(PaceCoachLimitRecord(key: HistorySeriesKey(owner: owner, windowID: "weekly"),
+                                                 duration: week, now: start, lifetime: "new"))
         let old = PaceCoachContent.sampleMember(.usingVeryFast, now: start, owner: owner.raw)
         #expect(old.id.contains(".sample."), "the id carries the lifetime")
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC")!
-        coach.ledger.commitAcceptance(PaceCoachAcceptedBanner(identifier: "pace.warning.x", category: .warning,
-                                                              memberIDs: [old.id], acceptedAt: start),
-                                      calendar: calendar, deliveries: [])
-        coach.liveState = {
-            .init(settings: PaceCoachSettings(warningsEnabled: true, praiseEnabled: true, scope: [.weekly]),
-                  rows: [AccountKey(providerID: .opencode, accountID: .primary): .init(owner: owner, accountLabel: nil, windows: [:])])
-        }
-        let muted = coach.mute([.init(owner: owner.raw, windowID: "weekly", cycleIndex: 0, lifetime: "new")], now: start)
-        #expect(muted.count == 1)
-        #expect(coach.ledger.acceptedBanners.first?.memberIDs == [old.id])
+        let content = try #require(PaceCoachContent.banner([old], now: start))
+        #expect(await poster.post(content))
+        coach.reconcileDeliveredPaceBanners()
+        await coach.waitForPendingPosts()
+        #expect(poster.withdrawn == [content.identifier])
     }
 
     // MARK: M2 forward compatibility on save
@@ -266,7 +262,7 @@ struct PaceCoachFixRoundTwoTests {
 
     // MARK: M6 durable withdrawal
 
-    func groupedBanner(_ harness: PaceCoachHarness) async throws -> PaceCoachAcceptedBanner {
+    func groupedBanner(_ harness: PaceCoachHarness) async throws -> NotificationContent {
         for hours in stride(from: 0.0, through: 32, by: 1) {
             for index in 0..<2 {
                 await harness.read(index, at: hours) { $0.reading(index == 0 ? "a" : "w", weeklyUsed: hours / 24 * 30) }
@@ -274,16 +270,18 @@ struct PaceCoachFixRoundTwoTests {
         }
         harness.scheduler.runAll()
         await harness.coordinator.waitForPendingPosts()
-        return try #require(harness.coach.ledger.acceptedBanners.first)
+        let banner = try #require(harness.paceBanners.first)
+        #expect(banner.payload?.limits.count == 2)
+        return banner
     }
 
-    /// Fix round 3 (M6 decision): muting one member after a relaunch withdraws the delivered
-    /// banner whole; nothing is reposted.
+    /// Fix round 3/4 (M6): muting one member after a relaunch withdraws the delivered banner
+    /// whole; nothing is reposted.
     @Test func mutingOneMemberAfterARelaunchWithdrawsTheWholeBanner() async throws {
         let storage = InMemoryPaceCoachLedgerStorage()
         let harness = PaceCoachHarness(extraLabels: ["Work"], ledgerStorage: storage)
         let banner = try await groupedBanner(harness)
-        let payload = try #require(harness.paceBanners.first?.payload)
+        let payload = try #require(banner.payload)
         let posted = harness.posted.count
         harness.launch()
         await harness.read(0, at: 33) { $0.reading("a", weeklyUsed: 41.25) }
@@ -291,19 +289,21 @@ struct PaceCoachFixRoundTwoTests {
         #expect(harness.store.mutePaceLimits([payload.limits[0]]) == 1)
         await harness.coordinator.waitForPendingPosts()
         #expect(harness.poster.withdrawn == [banner.identifier])
-        #expect(harness.coach.ledger.acceptedBanners.isEmpty)
+        #expect(harness.poster.delivered.isEmpty)
         #expect(harness.posted.count == posted, "no replacement banner")
     }
 
-    @Test func aRejectedWithdrawalKeepsTheBannerForTheNextMute() async throws {
+    @Test func aRemovalThatDidNotTakeIsRetriedByTheNextSweep() async throws {
         let harness = PaceCoachHarness(extraLabels: ["Work"])
         let banner = try await groupedBanner(harness)
-        harness.poster.setAccepts(false)
-        harness.coach.withdraw(memberIDs: [banner.memberIDs[0]])
+        let payload = try #require(banner.payload)
+        harness.poster.setRemovalTakes(false)
+        #expect(harness.store.mutePaceLimits([payload.limits[0]]) == 1)
         await harness.coordinator.waitForPendingPosts()
-        #expect(harness.coach.ledger.acceptedBanners.first?.memberIDs == banner.memberIDs)
-        harness.poster.setAccepts(true)
-        harness.coach.withdraw(memberIDs: [banner.memberIDs[1]])
+        #expect(harness.poster.delivered.map(\.identifier) == [banner.identifier])
+        harness.poster.setRemovalTakes(true)
+        // Any evaluation pass sweeps again.
+        await harness.read(0, at: 33) { $0.reading("a", weeklyUsed: 41.25) }
         await harness.coordinator.waitForPendingPosts()
         #expect(harness.poster.withdrawn == [banner.identifier])
     }

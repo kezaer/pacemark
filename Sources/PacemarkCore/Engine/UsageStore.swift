@@ -354,6 +354,10 @@ public final class UsageStore {
         // R1 launch repair: series no slot, parked or remembered account references go.
         reconcileHistoryOwners()
         migratePaceExclusions()
+        defer {
+            // M6 (fix round 4): a launch sweep removes banners for limits muted before it.
+            notificationCoordinator?.paceCoach.reconcileDeliveredPaceBanners()
+        }
         notificationCoordinator?.paceCoach.liveState = { [weak self] in
             self?.paceCoachLiveState() ?? PaceCoachCoordinator.LiveState(
                 settings: PaceCoachSettings(warningsEnabled: false, praiseEnabled: false, scope: []), rows: [:]

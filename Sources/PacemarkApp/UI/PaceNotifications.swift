@@ -144,6 +144,9 @@ struct PaceBannerActionRouter {
 
     @discardableResult
     func handle(_ request: PaceBannerActionRequest) -> PaceBannerActionOutcome {
+        // M6 (fix round 4): every banner action ends with a sweep of delivered banners, so the
+        // clicked one (by macOS's request identifier) and any other listing a muted limit go.
+        defer { store.reconcilePaceBanners() }
         switch request.actionIdentifier {
         case PaceBannerCategory.Action.mute:
             guard let payload = request.payload else { return .ignored }

@@ -156,22 +156,6 @@ public struct PaceCoachCaps: Sendable, Equatable {
     }
 }
 
-/// An accepted banner (M6): its request identifier and the members it carries, so a muted
-/// member's banner can be withdrawn by identifier (fix round 3: whole, never rebuilt).
-public struct PaceCoachAcceptedBanner: Sendable, Equatable {
-    public let identifier: String
-    public let category: PaceCoachCategory
-    public let memberIDs: [String]
-    public let acceptedAt: Date
-
-    public init(identifier: String, category: PaceCoachCategory, memberIDs: [String], acceptedAt: Date) {
-        self.identifier = identifier
-        self.category = category
-        self.memberIDs = memberIDs
-        self.acceptedAt = acceptedAt
-    }
-}
-
 /// Where the ledger keeps its bytes. UserDefaults in the app, memory in tests and harnesses.
 public protocol PaceCoachLedgerStoring: AnyObject, Sendable {
     func read() -> Data?
@@ -204,12 +188,9 @@ public final class PaceCoachLedger {
     public static let maximumRecords = HistoryLimits.maximumSeries
     /// A record not evaluated for two window lengths (at least two days) says nothing current.
     public static let minimumRetention: TimeInterval = 2 * 86_400
-    /// Accepted banners kept for withdrawal (M6); older ones are left to Notification Center.
-    public static let maximumAcceptedBanners = 64
 
     public private(set) var records: [HistorySeriesKey: PaceCoachLimitRecord]
     public private(set) var caps: PaceCoachCaps
-    public private(set) var acceptedBanners: [PaceCoachAcceptedBanner]
     /// N1: the stored envelope has a version this build does not know. It is never overwritten;
     /// the coach runs on empty in-memory state for this launch.
     public private(set) var isReadOnly: Bool
@@ -223,7 +204,6 @@ public final class PaceCoachLedger {
             isReadOnly = true
             records = [:]
             caps = PaceCoachCaps(day: "", counts: [:])
-            acceptedBanners = []
             return
         }
         isReadOnly = false
@@ -232,7 +212,6 @@ public final class PaceCoachLedger {
             uniquingKeysWith: { first, _ in first }
         )
         caps = decoded?.caps?.value?.value ?? PaceCoachCaps(day: "", counts: [:])
-        acceptedBanners = (decoded?.accepted ?? []).compactMap(\.value?.value)
     }
 
     public func record(for key: HistorySeriesKey) -> PaceCoachLimitRecord? { records[key] }
@@ -256,33 +235,20 @@ public final class PaceCoachLedger {
         return true
     }
 
-    /// N1 / Astra medium: an accepted banner commits its cap, every member's delivery and its
-    /// membership in one persisted update.
+    /// N1: an accepted banner commits its cap and every member's delivery in one persisted
+    /// update. Fix round 4: no banner membership is kept; withdrawal reads Notification Center.
     public func commitAcceptance(
-        _ banner: PaceCoachAcceptedBanner, calendar: Calendar,
+        _ category: PaceCoachCategory, at date: Date, calendar: Calendar,
         deliveries: [(key: HistorySeriesKey, lifetime: String, change: (inout PaceCoachLimitRecord) -> Void)]
     ) {
-        let day = PaceCoachCaps.dayKey(for: banner.acceptedAt, calendar: calendar)
+        let day = PaceCoachCaps.dayKey(for: date, calendar: calendar)
         if caps.day != day { caps = PaceCoachCaps(day: day, counts: [:]) }
-        caps.counts[banner.category, default: 0] += 1
+        caps.counts[category, default: 0] += 1
         for delivery in deliveries {
             guard var record = records[delivery.key], record.lifetime == delivery.lifetime else { continue }
             delivery.change(&record)
             records[delivery.key] = record
         }
-        acceptedBanners.removeAll { $0.identifier == banner.identifier }
-        acceptedBanners.append(banner)
-        if acceptedBanners.count > Self.maximumAcceptedBanners {
-            acceptedBanners.removeFirst(acceptedBanners.count - Self.maximumAcceptedBanners)
-        }
-        save()
-    }
-
-    /// M6: a banner the system confirmed withdrawn.
-    public func forgetAcceptedBanner(_ identifier: String) {
-        let kept = acceptedBanners.filter { $0.identifier != identifier }
-        guard kept.count != acceptedBanners.count else { return }
-        acceptedBanners = kept
         save()
     }
 
@@ -332,8 +298,7 @@ public final class PaceCoachLedger {
             version: Self.version,
             records: records.values.sorted { ($0.key.owner.raw, $0.key.windowID) < ($1.key.owner.raw, $1.key.windowID) }
                 .map { Lossy(value: StoredRecord($0)) },
-            caps: Lossy(value: StoredCaps(caps)),
-            accepted: acceptedBanners.map { Lossy(value: StoredBanner($0)) }
+            caps: Lossy(value: StoredCaps(caps))
         )
         guard let data = try? JSONEncoder().encode(stored) else { return }
         storage.write(data)
@@ -366,7 +331,6 @@ private struct StoredLedger: Codable {
     var records: [Lossy<StoredRecord>]
     /// M2: a malformed caps field reads as empty, never failing the ledger.
     var caps: Lossy<StoredCaps>?
-    var accepted: [Lossy<StoredBanner>]?
 }
 
 private struct StoredCaps: Codable {
@@ -390,26 +354,6 @@ private struct StoredCaps: Codable {
             ),
             unknownCounts: counts.filter { PaceCoachCategory(rawValue: $0.key) == nil }
         )
-    }
-}
-
-private struct StoredBanner: Codable {
-    var identifier: String
-    var category: String
-    var memberIDs: [String]
-    var acceptedAt: Date
-
-    init(_ banner: PaceCoachAcceptedBanner) {
-        identifier = banner.identifier
-        category = banner.category.rawValue
-        memberIDs = banner.memberIDs
-        acceptedAt = banner.acceptedAt
-    }
-
-    var value: PaceCoachAcceptedBanner? {
-        PaceCoachCategory(rawValue: category).map {
-            PaceCoachAcceptedBanner(identifier: identifier, category: $0, memberIDs: memberIDs, acceptedAt: acceptedAt)
-        }
     }
 }
 

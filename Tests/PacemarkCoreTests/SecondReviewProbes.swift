@@ -107,33 +107,32 @@ struct SecondReviewProbes {
         #expect(current.isMuted == !drop)
     }
 
+    /// Revised for fix round 4: the first removal does not take; the second mute's sweep
+    /// removes the banner, once, with no repost.
     @Test func rejectedReplacementThenSecondMute() async throws {
         let h = PaceCoachHarness(extraLabels: ["Work"])
         let banner = try await PaceCoachFixRoundTwoTests().groupedBanner(h)
-        let payload = try #require(h.paceBanners.first?.payload)
-        h.poster.setAccepts(false)
+        let payload = try #require(banner.payload)
+        h.poster.setRemovalTakes(false)
         #expect(h.store.mutePaceLimits([payload.limits[0]]) == 1)
         await h.coordinator.waitForPendingPosts()
-        #expect(h.coach.ledger.acceptedBanners.first?.memberIDs == banner.memberIDs)
-        h.poster.setAccepts(true)
+        #expect(h.poster.delivered.map(\.identifier) == [banner.identifier])
+        h.poster.setRemovalTakes(true)
         #expect(h.store.mutePaceLimits([payload.limits[1]]) == 1)
         await h.coordinator.waitForPendingPosts()
         #expect(h.poster.withdrawn == [banner.identifier])
-        #expect(h.coach.ledger.acceptedBanners.isEmpty)
+        #expect(h.poster.delivered.isEmpty)
     }
 
     @Test func twoPendingMutes() async throws {
         let h = PaceCoachHarness(extraLabels: ["Work"])
         let banner = try await PaceCoachFixRoundTwoTests().groupedBanner(h)
-        let payload = try #require(h.paceBanners.first?.payload)
-        h.poster.gate.suspendNextFetch()
+        let payload = try #require(banner.payload)
         #expect(h.store.mutePaceLimits([payload.limits[0]]) == 1)
-        await h.poster.gate.waitUntilStarted()
         #expect(h.store.mutePaceLimits([payload.limits[1]]) == 1)
-        h.poster.gate.release()
         await h.coordinator.waitForPendingPosts()
         #expect(h.poster.withdrawn == [banner.identifier])
-        #expect(h.coach.ledger.acceptedBanners.isEmpty)
+        #expect(h.poster.delivered.isEmpty)
     }
 }
 
@@ -206,23 +205,20 @@ struct FollowOnReviewProbes {
 @MainActor
 @Suite(.serialized)
 struct LifetimeReviewProbes {
-    @Test func oldGroupSurvivesNewOpenCodeLifetimeMute() async throws {
+    /// Revised for fix round 4 (dev-lead rule): a banner whose member's record no longer exists
+    /// (the account was purged and came back under a new lifetime) is stale and is removed.
+    @Test func oldGroupIsRemovedOnceItsRecordsAreGone() async throws {
         let h = PaceCoachHarness(extraLabels: ["Work"], providerID: .opencode)
         let group = try await PaceCoachFixRoundTwoTests().groupedBanner(h)
-        #expect(group.memberIDs.count == 2)
         let key = h.keys[0]
         let owner = try #require(h.owner())
         let old = try #require(h.record())
         h.coach.purge(owner: owner)
         await h.read(at: 33) { $0.reading(weeklyUsed: 42) }
+        await h.coordinator.waitForPendingPosts()
         let new = try #require(h.record())
         #expect(new.lifetime != old.lifetime)
-        #expect(new.cycleIndex == old.cycleIndex)
-        let limit = PaceBannerPayload.Limit(owner: owner.raw, windowID: "weekly", cycleIndex: new.cycleIndex, lifetime: new.lifetime)
-        #expect(h.store.mutePaceLimits([limit]) == 1)
-        await h.coordinator.waitForPendingPosts()
-        #expect(h.coach.ledger.acceptedBanners.first?.memberIDs == group.memberIDs)
-        #expect(h.poster.withdrawn.isEmpty)
+        #expect(h.poster.withdrawn == [group.identifier])
         #expect(owner == HistoryOwner.accountKey(key))
     }
 
@@ -265,19 +261,20 @@ struct ExactWaitReviewProbes {
     @Test func relaunchThenRejectedPartialMuteThenLastMute() async throws {
         let h = PaceCoachHarness(extraLabels: ["Work"])
         let banner = try await PaceCoachFixRoundTwoTests().groupedBanner(h)
-        let payload = try #require(h.paceBanners.first?.payload)
+        let payload = try #require(banner.payload)
         h.launch()
         await h.read(0, at: 33) { $0.reading("a", weeklyUsed: 41.25) }
         await h.read(1, at: 33) { $0.reading("w", weeklyUsed: 41.25) }
-        h.poster.setAccepts(false)
+        await h.coordinator.waitForPendingPosts()
+        h.poster.setRemovalTakes(false)
         #expect(h.store.mutePaceLimits([payload.limits[0]]) == 1)
         await h.coordinator.waitForPendingPosts()
-        #expect(h.coach.ledger.acceptedBanners.first?.memberIDs == banner.memberIDs)
-        h.poster.setAccepts(true)
+        #expect(h.poster.delivered.map(\.identifier) == [banner.identifier])
+        h.poster.setRemovalTakes(true)
         #expect(h.store.mutePaceLimits([payload.limits[1]]) == 1)
         await h.coordinator.waitForPendingPosts()
         #expect(h.poster.withdrawn == [banner.identifier])
-        #expect(h.coach.ledger.acceptedBanners.isEmpty)
+        #expect(h.poster.delivered.isEmpty)
     }
 }
 
@@ -329,5 +326,77 @@ struct RoundThreeTests {
         #expect(!PaceCoachContent.estimate(46 * 3_600).contains(" "))
         #expect(!PaceCoachContent.list(["A", "B"], more: 2).hasSuffix("2 more"))
         #expect(PaceCoachContent.countdown(to: start.addingTimeInterval(2 * 86_400 + 5 * 3_600), now: start) == "2d\u{00A0}5h")
+    }
+}
+
+/// Astra's re-check 3 probes (WithdrawalProbe.swift), as tests of the single sweep (fix round 4).
+@MainActor
+@Suite(.serialized)
+struct WithdrawalSweepProbes {
+    /// (a) macOS removes asynchronously: a removal that has not taken is caught by the next read.
+    @Test func anAsynchronousRemovalIsVerifiedByTheNextRead() async throws {
+        let h = PaceCoachHarness()
+        await h.readSteadily(usedPerDay: 30, from: 0, to: 33)
+        let banner = try #require(h.paceBanners.first)
+        h.poster.setRemovalTakes(false)
+        #expect(h.store.mutePaceLimits(try #require(banner.payload).limits) == 1)
+        await h.coordinator.waitForPendingPosts()
+        #expect(h.poster.delivered.map(\.identifier) == [banner.identifier])
+        h.poster.setRemovalTakes(true)
+        h.store.reconcilePaceBanners()
+        await h.coordinator.waitForPendingPosts()
+        #expect(h.poster.delivered.isEmpty)
+    }
+
+    /// (b) overlapping mutes after a failed first removal still end with the banner removed,
+    /// once, and nothing reposted.
+    @Test func overlappingMutesAfterAFailedRemovalStillWithdraw() async throws {
+        let h = PaceCoachHarness(extraLabels: ["Work"])
+        let banner = try await PaceCoachFixRoundTwoTests().groupedBanner(h)
+        let payload = try #require(banner.payload)
+        let posted = h.posted.count
+        h.poster.setRemovalTakes(false)
+        let mutedA = h.store.mutePaceLimits([payload.limits[0]])
+        let mutedB = h.store.mutePaceLimits([payload.limits[1]])
+        await h.coordinator.waitForPendingPosts()
+        #expect(mutedA == 1 && mutedB == 1)
+        h.poster.setRemovalTakes(true)
+        #expect(h.store.mutePaceLimits(payload.limits) == 0, "already muted")
+        await h.coordinator.waitForPendingPosts()
+        #expect(h.poster.withdrawn == [banner.identifier])
+        #expect(h.posted.count == posted)
+    }
+
+    /// (c) a banner accepted while its limit was being muted is removed right after acceptance.
+    @Test func aBannerAcceptedDuringAMuteIsRemoved() async throws {
+        let h = PaceCoachHarness()
+        await h.readSteadily(usedPerDay: 30, from: 0, to: 33)
+        let first = try #require(h.paceBanners.first)
+        h.poster.gate.suspendNextFetch()
+        await h.readWithoutSettling(at: 34) { $0.reading(weeklyUsed: 100, limited: true) }
+        await h.poster.gate.waitUntilStarted()
+        let second = try #require(h.paceBanners.last)
+        #expect(first.identifier != second.identifier)
+        #expect(h.store.mutePaceLimits(try #require(first.payload).limits) == 1)
+        h.poster.gate.release()
+        await h.coordinator.waitForPendingPosts()
+        #expect(Set(h.poster.withdrawn) == [first.identifier, second.identifier])
+        #expect(h.poster.delivered.isEmpty)
+    }
+
+    /// (d) withdrawal never depends on remembered banners: after many newer banners, a still-valid
+    /// mute removes the old one.
+    @Test func manyNewerBannersDoNotStopAWithdrawal() async throws {
+        let h = PaceCoachHarness()
+        await h.readSteadily(usedPerDay: 30, from: 0, to: 33)
+        let old = try #require(h.paceBanners.first)
+        for index in 0..<80 {
+            let other = NotificationContent(identifier: "other-\(index)", threadIdentifier: "pace", title: "t", body: "b")
+            #expect(await h.poster.post(other))
+        }
+        #expect(h.store.mutePaceLimits(try #require(old.payload).limits) == 1)
+        await h.coordinator.waitForPendingPosts()
+        #expect(h.poster.withdrawn == [old.identifier])
+        #expect(h.poster.delivered.count == 80, "banners without a pace payload are never touched")
     }
 }

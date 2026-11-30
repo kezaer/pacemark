@@ -135,8 +135,9 @@ public final class PaceCoachCoordinator {
     private var reservedVeryFast: [HistorySeriesKey: [Date]] = [:]
     private var inFlight: Set<String> = []
     private var pendingPosts: [UUID: Task<Void, Never>] = [:]
-    /// M6: request identifiers with a withdrawal in flight.
-    private var withdrawing: Set<String> = []
+    /// Fix round 4 (M6): the sweep in flight, and whether another was asked for meanwhile.
+    private var sweeping = false
+    private var sweepAgain = false
     /// H3: the last evaluation of each limit, so a settled submission can re-propose what it
     /// held back without waiting for another poll.
     private var lastContext: [HistorySeriesKey: (ref: PaceLimitRef, kind: WindowKind, reading: PaceCoachReading,
@@ -186,6 +187,8 @@ public final class PaceCoachCoordinator {
         ledger.prune(now: now)
         // L2 (fix round 3): contexts live only as long as their records.
         lastContext = lastContext.filter { ledger.records[$0.key] != nil }
+        // M6 (fix round 4): every evaluation pass also sweeps delivered banners.
+        reconcileDeliveredPaceBanners()
         guard !pending.isEmpty, !flushScheduled else { return }
         if context.trackedAccounts > 1 {
             flushScheduled = true
@@ -310,9 +313,7 @@ public final class PaceCoachCoordinator {
             // a delivery dates from its submission, the same origin as its reservation, so the
             // cooldown never restarts when a slow poster finally answers.
             ledger.commitAcceptance(
-                PaceCoachAcceptedBanner(identifier: content.identifier, category: category,
-                                        memberIDs: members.map(\.id).sorted(), acceptedAt: now()),
-                calendar: calendar,
+                category, at: now(), calendar: calendar,
                 deliveries: members.map { member in
                     (member.ref.seriesKey, member.lifetime, { record in
                         guard record.cycleIndex == member.cycleIndex else { return }
@@ -323,6 +324,8 @@ public final class PaceCoachCoordinator {
             )
         }
         didComplete?(content, accepted)
+        // M6: a banner accepted while one of its limits was being muted goes right away.
+        if accepted { reconcileDeliveredPaceBanners() }
         recheck(Set(members.map(\.ref.seriesKey)), excluding: ids)
     }
 
@@ -355,26 +358,49 @@ public final class PaceCoachCoordinator {
         }
     }
 
-    // MARK: Withdrawal (M6)
+    // MARK: Withdrawal (M6, fix round 4)
 
-    /// Fix round 3 (dev-lead decision): a delivered banner is withdrawn WHOLE as soon as any of
-    /// its members is muted; nothing is reposted. One withdrawal per request identifier at a
-    /// time; the banner is forgotten only when the poster confirms, so a failed withdrawal is
-    /// tried again by the next mute.
-    public func withdraw(memberIDs: Set<String>) {
-        guard !memberIDs.isEmpty else { return }
-        for banner in ledger.acceptedBanners where !Set(banner.memberIDs).isDisjoint(with: memberIDs) {
-            let identifier = banner.identifier
-            guard !withdrawing.contains(identifier) else { continue }
-            withdrawing.insert(identifier)
-            let poster = poster
-            track { [weak self] in
-                let removed = await poster.withdraw(identifiers: [identifier])
-                await MainActor.run {
-                    self?.withdrawing.remove(identifier)
-                    if removed { self?.ledger.forgetAcceptedBanner(identifier) }
+    /// The only withdrawal path: read the banners Notification Center shows and remove every
+    /// pace banner one of whose members is muted now, or whose member record no longer exists
+    /// (another lifetime, or purged). Idempotent and driven by the system's own list, so a
+    /// removal that did not take is retried by the next sweep, an asynchronous removal is
+    /// verified by the next read, and nothing depends on remembered membership. Runs after every
+    /// mute, after every accepted post, on every evaluation pass and at launch; one at a time,
+    /// with a request made during a sweep running once more after it.
+    public func reconcileDeliveredPaceBanners() {
+        guard !sweeping else {
+            sweepAgain = true
+            return
+        }
+        sweeping = true
+        let poster = poster
+        track { [weak self] in
+            let delivered = await poster.deliveredBanners()
+            let stale = await MainActor.run { self?.staleBanners(delivered) ?? [] }
+            if !stale.isEmpty { await poster.remove(identifiers: stale) }
+            await MainActor.run {
+                guard let self else { return }
+                self.sweeping = false
+                if self.sweepAgain {
+                    self.sweepAgain = false
+                    self.reconcileDeliveredPaceBanners()
                 }
             }
+        }
+    }
+
+    /// The pace banners to remove from `delivered`: any member muted, or its record gone.
+    func staleBanners(_ delivered: [DeliveredBanner]) -> [String] {
+        delivered.compactMap { banner in
+            guard let limits = banner.payload?.limits, !limits.isEmpty else { return nil }
+            let stale = limits.contains { limit in
+                guard let record = ledger.record(for: HistorySeriesKey(owner: HistoryOwner(raw: limit.owner),
+                                                                       windowID: limit.windowID)),
+                      record.lifetime == limit.lifetime
+                else { return true }
+                return record.isMuted
+            }
+            return stale ? banner.identifier : nil
         }
     }
 
@@ -406,7 +432,6 @@ public final class PaceCoachCoordinator {
     public func mute(_ limits: [PaceBannerPayload.Limit], now: Date) -> [PaceBannerPayload.Limit] {
         let owners = Set(liveState?().owners.values.map { $0 } ?? [])
         var muted: [PaceBannerPayload.Limit] = []
-        var withdrawn: Set<String> = []
         for limit in limits {
             guard let record = actionableRecord(limit, owners: owners), !record.isMuted else { continue }
             ledger.modify(record.key, lifetime: record.lifetime) { record in
@@ -414,15 +439,10 @@ public final class PaceCoachCoordinator {
             }
             muted.append(limit)
             pending.removeValue(forKey: record.key)
-            for banner in ledger.acceptedBanners {
-                withdrawn.formUnion(banner.memberIDs.filter {
-                    $0.contains(".\(limit.owner).\(limit.windowID).\(limit.lifetime).\(limit.cycleIndex).")
-                })
-            }
         }
-        // M6: the banner that listed a muted limit is withdrawn whole; the mute only affects
-        // future banners.
-        withdraw(memberIDs: withdrawn)
+        // M6: every delivered banner listing a muted limit is withdrawn whole; the mute itself
+        // only affects future banners.
+        reconcileDeliveredPaceBanners()
         return muted
     }
 

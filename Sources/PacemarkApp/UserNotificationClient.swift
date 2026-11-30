@@ -51,15 +51,19 @@ extension NotificationClient {
 struct PaceBannerActionRequest: Sendable, Equatable {
     let actionIdentifier: String
     let payload: PaceBannerPayload?
+    /// Fix round 4 (M6): macOS's request identifier for the banner that was clicked.
+    let requestIdentifier: String?
 
-    init(actionIdentifier: String, payload: PaceBannerPayload?) {
+    init(actionIdentifier: String, payload: PaceBannerPayload?, requestIdentifier: String? = nil) {
         self.actionIdentifier = actionIdentifier
         self.payload = payload
+        self.requestIdentifier = requestIdentifier
     }
 
-    init(actionIdentifier: String, userInfo: [AnyHashable: Any]) {
+    init(actionIdentifier: String, userInfo: [AnyHashable: Any], requestIdentifier: String? = nil) {
         self.actionIdentifier = actionIdentifier
         payload = (userInfo[PaceBannerPayload.userInfoKey] as? String).flatMap(PaceBannerPayload.init(userInfoValue:))
+        self.requestIdentifier = requestIdentifier
     }
 }
 
@@ -118,6 +122,9 @@ protocol UserNotificationCenterClient: Sendable {
     @MainActor func setNotificationCategories(_ categories: Set<UNNotificationCategory>)
     /// M6: removes delivered banners.
     func removeDeliveredNotifications(withIdentifiers identifiers: [String])
+    /// M6 (fix round 4): the delivered banners' identifiers and pace payloads, extracted from
+    /// the non-Sendable notifications inside the center.
+    func deliveredBanners() async -> [DeliveredBanner]
 }
 
 /// The real center. Built only behind the KTD9 guard.
@@ -146,6 +153,15 @@ private struct SystemUserNotificationCenter: UserNotificationCenterClient, @unch
 
     func removeDeliveredNotifications(withIdentifiers identifiers: [String]) {
         center.removeDeliveredNotifications(withIdentifiers: identifiers)
+    }
+
+    func deliveredBanners() async -> [DeliveredBanner] {
+        await center.deliveredNotifications().map { notification in
+            let request = notification.request
+            let payload = (request.content.userInfo[PaceBannerPayload.userInfoKey] as? String)
+                .flatMap(PaceBannerPayload.init(userInfoValue:))
+            return DeliveredBanner(identifier: request.identifier, payload: payload)
+        }
     }
 }
 
@@ -179,14 +195,16 @@ final class NotificationPresentationDelegate: NSObject, UNUserNotificationCenter
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping @Sendable () -> Void
     ) {
-        receive(actionIdentifier: response.actionIdentifier, userInfo: response.notification.request.content.userInfo)
+        receive(actionIdentifier: response.actionIdentifier, userInfo: response.notification.request.content.userInfo,
+                requestIdentifier: response.notification.request.identifier)
         completionHandler()
     }
 
     /// The testable half of `didReceive`: only pace actions reach the handler.
-    func receive(actionIdentifier: String, userInfo: [AnyHashable: Any]) {
+    func receive(actionIdentifier: String, userInfo: [AnyHashable: Any], requestIdentifier: String? = nil) {
         guard Self.routedActions.contains(actionIdentifier) else { return }
-        relay.deliver(PaceBannerActionRequest(actionIdentifier: actionIdentifier, userInfo: userInfo))
+        relay.deliver(PaceBannerActionRequest(actionIdentifier: actionIdentifier, userInfo: userInfo,
+                                              requestIdentifier: requestIdentifier))
     }
 
     static let routedActions: Set<String> = [
@@ -295,11 +313,15 @@ struct UserNotificationClient: NotificationClient {
         }
     }
 
-    /// M6: a muted limit's banner leaves Notification Center whole.
-    func withdraw(identifiers: [String]) async -> Bool {
-        guard !identifiers.isEmpty else { return true }
+    /// M6 (fix round 4): the withdrawal sweep reads Notification Center through the client.
+    func deliveredBanners() async -> [DeliveredBanner] {
+        await center.deliveredBanners()
+    }
+
+    /// Fire and forget; the next sweep's read confirms it.
+    func remove(identifiers: [String]) async {
+        guard !identifiers.isEmpty else { return }
         center.removeDeliveredNotifications(withIdentifiers: identifiers)
-        return true
     }
 
     @MainActor func openSystemSettings() {

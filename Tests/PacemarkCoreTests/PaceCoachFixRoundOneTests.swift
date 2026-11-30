@@ -312,9 +312,9 @@ struct PaceCoachFixRoundOneTests {
 
     // MARK: M6 withdraw and rebuild
 
-    /// Fix round 3 (M6 decision): withdrawing any member withdraws the banner whole, with no
-    /// replacement and no cap spent.
-    @Test func withdrawingOneMemberWithdrawsTheWholeBanner() async throws {
+    /// Fix round 3/4 (M6): muting any member withdraws the banner whole, with no replacement and
+    /// no cap spent.
+    @Test func mutingOneMemberWithdrawsTheWholeBanner() async throws {
         let harness = PaceCoachHarness(extraLabels: ["Work"])
         for hours in stride(from: 0.0, through: 32, by: 1) {
             for index in 0..<2 {
@@ -324,14 +324,12 @@ struct PaceCoachFixRoundOneTests {
         harness.scheduler.runAll()
         await harness.coordinator.waitForPendingPosts()
         let banner = try #require(harness.paceBanners.first)
-        let accepted = try #require(harness.coach.ledger.acceptedBanners.first)
-        #expect(accepted.identifier == banner.identifier && accepted.memberIDs.count == 2)
+        let payload = try #require(banner.payload)
         let caps = harness.coach.ledger.caps
-        harness.coach.withdraw(memberIDs: [accepted.memberIDs[0]])
+        #expect(harness.store.mutePaceLimits([payload.limits[0]]) == 1)
         await harness.coordinator.waitForPendingPosts()
         #expect(harness.paceBanners.count == 1, "nothing is reposted")
         #expect(harness.poster.withdrawn == [banner.identifier])
-        #expect(harness.coach.ledger.acceptedBanners.isEmpty)
         #expect(harness.coach.ledger.caps == caps)
     }
 
@@ -379,14 +377,12 @@ struct PaceCoachFixRoundOneTests {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
         ledger.commitAcceptance(
-            PaceCoachAcceptedBanner(identifier: "pace.warning.1", category: .warning, memberIDs: ["m"], acceptedAt: start),
-            calendar: calendar,
+            .warning, at: start, calendar: calendar,
             deliveries: [(key, record.lifetime, { PaceCoachRules.commitDelivery(&$0, moment: .usingVeryFast, stint: nil, at: self.start) })]
         )
         #expect(storage.writes == before + 1)
         #expect(ledger.record(for: key)?.veryFastDeliveries == [start])
         #expect(ledger.caps.counts[.warning] == 1)
-        #expect(PaceCoachLedger(storage: storage).acceptedBanners.map(\.memberIDs) == [["m"]])
     }
 
     // MARK: N2, N3

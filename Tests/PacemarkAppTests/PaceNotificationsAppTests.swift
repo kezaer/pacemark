@@ -78,6 +78,34 @@ struct PaceNotificationsAppTests {
         #expect(received == [PaceBannerActionRequest(actionIdentifier: PaceBannerCategory.Action.mute, payload: payload)])
     }
 
+    /// M6 (fix round 4): an action carries macOS's request identifier for the clicked banner.
+    @Test func anActionCarriesTheClickedBannersRequestIdentifier() async {
+        let delegate = NotificationPresentationDelegate()
+        var received: [PaceBannerActionRequest] = []
+        delegate.relay.setHandler { received.append($0) }
+        delegate.receive(actionIdentifier: PaceBannerCategory.Action.adjustLimits, userInfo: [:],
+                         requestIdentifier: "pace.warning.abc")
+        for _ in 0..<50 where received.isEmpty { await Task.yield() }
+        #expect(received.map(\.requestIdentifier) == ["pace.warning.abc"])
+    }
+
+    /// M6 (fix round 4): every banner action, whatever it does, ends with a sweep of the
+    /// delivered banners.
+    @Test func everyBannerActionSweepsTheDeliveredBanners() async {
+        let poster = SweepCountingPoster()
+        let coordinator = NotificationCoordinator(poster: poster)
+        let store = UsageStore(providers: [], preferences: Preferences(defaults: DemoMemoryDefaults()),
+                               notificationCoordinator: coordinator)
+        await coordinator.waitForPendingPosts()
+        let atLaunch = poster.reads
+        #expect(atLaunch == 1, "the launch sweep")
+        let router = PaceBannerActionRouter(store: store, openSettings: { _, _ in }, chooseLimits: { _ in nil })
+        router.handle(.init(actionIdentifier: PaceBannerCategory.Action.notificationSettings, payload: nil,
+                            requestIdentifier: "pace.warning.abc"))
+        await coordinator.waitForPendingPosts()
+        #expect(poster.reads == atLaunch + 1)
+    }
+
     // MARK: Action routing (§3.9)
 
     func store() -> UsageStore {
@@ -311,5 +339,17 @@ struct PaceNotificationsAppTests {
         #expect(lines <= 4, "\(lines) lines: \(variant.content.body)")
         let ranOut = try #require(NotificationRenderHarness.variants().first { $0.id == "W3-grouped-one-account" })
         #expect(ranOut.content.title == "2 limits ran out")
+    }
+}
+
+/// Counts the sweep's reads of the delivered banners.
+private final class SweepCountingPoster: NotificationPosting, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _reads = 0
+    var reads: Int { lock.withLock { _reads } }
+    func post(_ content: NotificationContent) async -> Bool { false }
+    func deliveredBanners() async -> [DeliveredBanner] {
+        lock.withLock { _reads += 1 }
+        return []
     }
 }
