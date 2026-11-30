@@ -20,7 +20,7 @@ struct UsageHistoryRoundTwoCoachTests {
         let available = PaceTierMachine.advance(&state, with: .init(observedAt: start.addingTimeInterval(20_000), usedPercent: 0,
                                                                      deadline: nil, duration: 18_000, newCycle: .refill),
                                                 tolerance: .default)
-        #expect(available.contains { if case .cycleEnded(.refill, _) = $0 { true } else { false } })
+        #expect(available.contains { if case .cycleEnded(.refill, _, _) = $0 { true } else { false } })
         let decisions = PaceTierMachine.advance(&state, with: .init(observedAt: start.addingTimeInterval(21_000), usedPercent: 1,
                                                                      deadline: start.addingTimeInterval(39_000), duration: 18_000),
                                                 tolerance: .default)

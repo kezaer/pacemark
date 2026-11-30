@@ -3,19 +3,24 @@ import Foundation
 // P3/P4 package 2: pace banner copy (§3.6 as amended by R3) and the banner's action payload
 // (§3.9, R8, R12). Plain facts, no exclamation marks; fast bodies give the projected run-out;
 // W3 says "reports 0% left" unless the source says the limit is reached; a clock time only
-// when the deadline's precision supports one.
+// when the deadline's precision supports one. Fix round 1: every grouped item carries its own
+// fact (M5), durations round by size with one hedge word (V9), mixed groups get a category
+// title (V10) and every list puts "and" before its last item (L5).
 
 /// One limit inside a proposed or submitted banner (R2). Everything the copy, the flush
 /// recheck and the commit need, captured at the live merge that proposed it.
 public struct PaceCoachMember: Sendable, Equatable {
     public let ref: PaceLimitRef
     public let moment: PaceCoachMoment
+    /// A5: the coach record's lifetime token; a member from an earlier lifetime never commits.
+    public let lifetime: String
     public let cycleIndex: Int
     public let stintStartedAt: Date?
     public let evidenceAt: Date
     public let kind: WindowKind
     public let providerName: String
-    /// Nil unless the provider shows more than one account (KTD8).
+    /// Nil unless the provider shows more than one account (KTD8). A3: refreshed from the
+    /// display immediately before submission.
     public let accountLabel: String?
     public let reading: PaceCoachReading
     /// The stint's direction for P2 copy ("slowed" or "caught up").
@@ -23,12 +28,13 @@ public struct PaceCoachMember: Sendable, Equatable {
     public let revision: UInt64
 
     public init(
-        ref: PaceLimitRef, moment: PaceCoachMoment, cycleIndex: Int, stintStartedAt: Date?, evidenceAt: Date,
-        kind: WindowKind, providerName: String, accountLabel: String?, reading: PaceCoachReading,
+        ref: PaceLimitRef, moment: PaceCoachMoment, lifetime: String = "", cycleIndex: Int, stintStartedAt: Date?,
+        evidenceAt: Date, kind: WindowKind, providerName: String, accountLabel: String?, reading: PaceCoachReading,
         direction: MenuBarPace.Direction?, revision: UInt64
     ) {
         self.ref = ref
         self.moment = moment
+        self.lifetime = lifetime
         self.cycleIndex = cycleIndex
         self.stintStartedAt = stintStartedAt
         self.evidenceAt = evidenceAt
@@ -46,26 +52,45 @@ public struct PaceCoachMember: Sendable, Equatable {
         return "\(moment.rawValue).\(ref.owner.raw).\(ref.windowID).\(cycleIndex).\(stint)"
     }
 
-    /// "Claude weekly", the popover's spoken name with the provider.
+    /// "Claude Weekly", the popover's spoken name with the provider.
     public var limitName: String { UseItUpEvaluator.limitName(for: kind, providerName: providerName) }
 
-    /// "Claude weekly (Work)", as the use-it-up reminders name a limit.
+    /// "Claude Weekly (Work)", as the use-it-up reminders name a limit.
     public var subject: String { accountLabel.map { "\(limitName) (\($0))" } ?? limitName }
+
+    /// A3: the same member named as the display names its row now.
+    public func relabelled(_ label: String?) -> PaceCoachMember {
+        PaceCoachMember(ref: ref, moment: moment, lifetime: lifetime, cycleIndex: cycleIndex, stintStartedAt: stintStartedAt,
+                        evidenceAt: evidenceAt, kind: kind, providerName: providerName, accountLabel: label,
+                        reading: reading, direction: direction, revision: revision)
+    }
 }
 
 /// What a banner action carries (§3.9, R8): the limits it covers, by opaque owner token, window
-/// id and cycle, so a click can be revalidated against the current owner and cycle. No label,
-/// email or path. Serialized into the request's userInfo as one string.
+/// id, record lifetime and cycle, so a click can be revalidated against the current owner,
+/// record and cycle. No label, email or path. Serialized into the request's userInfo as one
+/// string.
 public struct PaceBannerPayload: Sendable, Equatable, Codable {
     public struct Limit: Sendable, Equatable, Codable, Hashable {
         public let owner: String
         public let windowID: String
         public let cycleIndex: Int
+        /// A5: the record lifetime the banner was about.
+        public let lifetime: String
 
-        public init(owner: String, windowID: String, cycleIndex: Int) {
+        public init(owner: String, windowID: String, cycleIndex: Int, lifetime: String = "") {
             self.owner = owner
             self.windowID = windowID
             self.cycleIndex = cycleIndex
+            self.lifetime = lifetime
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            owner = try c.decode(String.self, forKey: .owner)
+            windowID = try c.decode(String.self, forKey: .windowID)
+            cycleIndex = try c.decode(Int.self, forKey: .cycleIndex)
+            lifetime = try c.decodeIfPresent(String.self, forKey: .lifetime) ?? ""
         }
     }
 
@@ -112,29 +137,36 @@ public enum PaceCoachContent {
     /// §3.5: list at most three limits, then "and N more".
     public static let listedNames = 3
 
-    /// One banner for `members` (all one category), with a deterministic identifier (R2).
+    /// The identifier a banner for `members` is posted under (R2): deterministic, opaque.
+    public static func identifier(for members: [PaceCoachMember]) -> String? {
+        guard let first = members.first else { return nil }
+        let ids = members.map(\.id).sorted()
+        return "pace.\(first.moment.category.rawValue).\(stableHash(ids.joined(separator: "|")))"
+    }
+
+    /// One banner for `members` (all one category). N2: active if any member is.
+    /// `identifier` keeps a rebuilt banner (M6) under the request it replaces.
     public static func banner(
-        _ members: [PaceCoachMember], now: Date, timeZone: TimeZone = .current, locale: Locale = .current
+        _ members: [PaceCoachMember], now: Date, timeZone: TimeZone = .current, locale: Locale = .current,
+        identifier: String? = nil
     ) -> NotificationContent? {
-        // Identifiers sort by member id (stable for the same members); copy follows the
-        // engine's account order, so it never depends on the random owner tokens.
-        let sorted = members.sorted { $0.id < $1.id }
+        // Copy follows the engine's account order, so it never depends on random owner tokens.
         let presented = members.sorted { ($0.ref.slot.description, $0.ref.windowID) < ($1.ref.slot.description, $1.ref.windowID) }
-        guard let first = presented.first else { return nil }
-        let category = first.moment.category
+        guard let first = presented.first, let id = identifier ?? Self.identifier(for: members) else { return nil }
         let text = presented.count == 1
             ? single(first, now: now, timeZone: timeZone, locale: locale)
-            : grouped(presented)
+            : grouped(presented, now: now, timeZone: timeZone, locale: locale)
         let payload = PaceBannerPayload(limits: presented.map {
-            PaceBannerPayload.Limit(owner: $0.ref.owner.raw, windowID: $0.ref.windowID, cycleIndex: $0.cycleIndex)
+            PaceBannerPayload.Limit(owner: $0.ref.owner.raw, windowID: $0.ref.windowID, cycleIndex: $0.cycleIndex,
+                                    lifetime: $0.lifetime)
         })
         return NotificationContent(
-            identifier: "pace.\(category.rawValue).\(stableHash(sorted.map(\.id).joined(separator: "|")))",
+            identifier: id,
             threadIdentifier: threadIdentifier,
             title: text.title,
             body: text.body,
-            level: category.level,
-            categoryIdentifier: sorted.count == 1 ? PaceBannerCategory.single : PaceBannerCategory.grouped,
+            level: presented.contains { $0.moment.level == .active } ? .active : .passive,
+            categoryIdentifier: presented.count == 1 ? PaceBannerCategory.single : PaceBannerCategory.grouped,
             payload: payload
         )
     }
@@ -157,21 +189,26 @@ public enum PaceCoachContent {
         }
     }
 
-    /// "At this rate it runs out in ~1d 4h, about 2d before it resets." The cycle-average
-    /// projection the Ledger uses (PaceProjection's formula), so the banner matches the popover.
-    static func veryFastBody(_ reading: PaceCoachReading) -> String {
+    /// The cycle-average projection the Ledger uses (PaceProjection's formula), so the banner
+    /// matches the popover. Nil when it does not run out before the reset.
+    static func runOut(_ reading: PaceCoachReading) -> (empty: TimeInterval, beforeReset: TimeInterval)? {
         let remaining = Double(reading.remainingTenths) / 1_000
         guard let deadline = reading.deadline, let elapsed = reading.elapsed, elapsed > 0, remaining > 0, remaining < 1 else {
-            return "\(percent(reading.remainingTenths)) left."
+            return nil
         }
-        let used = 1 - remaining
-        let timeToEmpty = reading.duration * elapsed * remaining / used
+        let timeToEmpty = reading.duration * elapsed * remaining / (1 - remaining)
         let left = deadline.timeIntervalSince(reading.observedAt)
-        guard timeToEmpty < left else { return "\(percent(reading.remainingTenths)) left." }
-        return "At this rate it runs out in \(approximate(timeToEmpty)), about \(approximate(left - timeToEmpty, prefix: "")) before it resets."
+        guard timeToEmpty < left else { return nil }
+        return (timeToEmpty, left - timeToEmpty)
     }
 
-    /// "It resets Thursday at 09:00, in 2d 5h." A day-only deadline names the day (R3).
+    /// "At this rate it runs out in about 1d 22h, about 2d 23h before it resets."
+    static func veryFastBody(_ reading: PaceCoachReading) -> String {
+        guard let runOut = runOut(reading) else { return "\(percent(reading.remainingTenths)) left." }
+        return "At this rate it runs out in about \(estimate(runOut.empty)), about \(estimate(runOut.beforeReset)) before it resets."
+    }
+
+    /// "It resets Thursday at 9:00 AM, in 2d 5h." A day-only deadline names the day (R3).
     static func resetSentence(_ reading: PaceCoachReading, now: Date, timeZone: TimeZone, locale: Locale) -> String {
         guard let deadline = reading.deadline else { return "It resets later." }
         if reading.resetPrecision == .day {
@@ -214,59 +251,67 @@ public enum PaceCoachContent {
         }
     }
 
+    /// The reset as an item names it, by precision: "Thursday at 9:00 AM", "on Thursday".
+    static func resetPhrase(_ reading: PaceCoachReading, now: Date, timeZone: TimeZone, locale: Locale) -> String? {
+        guard let deadline = reading.deadline else { return nil }
+        if reading.resetPrecision == .day { return dayPhrase(deadline, now: now, timeZone: timeZone, locale: locale) }
+        return ResetClockFormatter.phrase(for: deadline, now: now, timeZone: timeZone, locale: locale)
+    }
+
     // MARK: Grouped
 
-    /// §3.5 and R2: one banner for several limits, merged per account first ("Claude weekly and
-    /// Opus weekly (Work)"), at most three names, then "and N more".
-    static func grouped(_ members: [PaceCoachMember]) -> (title: String, body: String) {
+    /// §3.5, R2 and M5: one banner for several limits, in account order, each item with its own
+    /// fact, at most three, then "and N more".
+    static func grouped(_ members: [PaceCoachMember], now: Date, timeZone: TimeZone, locale: Locale) -> (title: String, body: String) {
         let moments = Set(members.map(\.moment))
         let count = members.count
         let title: String
         if moments == [.usingVeryFast] {
             title = "\(count) limits are using very fast"
         } else if moments == [.outOfQuotaEarly] {
-            title = members.allSatisfy(\.reading.isLimited) ? "\(count) limits reached" : "\(count) limits report 0% left"
+            let limited = members.filter(\.reading.isLimited).count
+            // M5: a group whose sources disagree never claims every member reports zero.
+            title = limited == count ? "\(count) limits are at their limit"
+                : limited == 0 ? "\(count) limits report 0% left" : "\(count) limits ran out early"
         } else if moments == [.backOnPace] {
             title = "\(count) limits are back on pace"
         } else {
-            title = "\(count) limits need attention"
-        }
-        let mixed = moments.count > 1
-        // Per account, in the order the account first appears.
-        var order: [AccountKey] = []
-        var byAccount: [AccountKey: [PaceCoachMember]] = [:]
-        for member in members {
-            if byAccount[member.ref.slot] == nil { order.append(member.ref.slot) }
-            byAccount[member.ref.slot, default: []].append(member)
-        }
-        var listed = 0
-        var segments: [String] = []
-        for account in order {
-            let accountMembers = byAccount[account] ?? []
-            let shown = accountMembers.prefix(max(0, listedNames - listed))
-            guard !shown.isEmpty else { break }
-            listed += shown.count
-            let names = shown.enumerated().map { index, member in
-                let name = index == 0 ? member.limitName : member.kind.spokenName
-                return mixed ? "\(name) (\(shortReason(member)))" : name
+            // V10: a mixed group is titled by its category.
+            switch members[0].moment.category {
+            case .warning: title = "\(count) limits need attention"
+            case .praise: title = "\(count) limits are on track"
+            case .info: title = "\(count) window updates"
             }
-            let joined = names.count > 1
-                ? names.dropLast().joined(separator: ", ") + " and " + (names.last ?? "")
-                : names.first ?? ""
-            segments.append(shown.first?.accountLabel.map { "\(joined) (\($0))" } ?? joined)
         }
-        let extra = count - listed
-        let list = segments.joined(separator: ", ") + (extra > 0 ? " and \(extra) more" : "")
-        return (title, "\(list).")
+        let shown = members.prefix(listedNames).map { item($0, now: now, timeZone: timeZone, locale: locale) }
+        let extra = count - shown.count
+        return (title, list(shown, more: extra) + ".")
     }
 
-    static func shortReason(_ member: PaceCoachMember) -> String {
+    /// One grouped item: the limit and the fact its moment supports.
+    static func item(_ member: PaceCoachMember, now: Date, timeZone: TimeZone, locale: Locale) -> String {
+        let reading = member.reading
         switch member.moment {
-        case .usingVeryFast: "very fast"
-        case .outOfQuotaEarly: member.reading.isLimited ? "limit reached" : "0% left"
-        case .backOnPace: "on pace"
-        case .usingVerySlowly: "very slowly"
+        case .usingVeryFast:
+            return runOut(reading).map { "\(member.subject) runs out in about \(estimate($0.empty))" }
+                ?? "\(member.subject) is using very fast"
+        case .outOfQuotaEarly:
+            let state = reading.isLimited ? "is at its limit" : "reports 0% left"
+            return resetPhrase(reading, now: now, timeZone: timeZone, locale: locale).map {
+                reading.resetPrecision == .day ? "\(member.subject) \(state) until it resets \($0)" : "\(member.subject) \(state) until \($0)"
+            } ?? "\(member.subject) \(state)"
+        case .backOnPace:
+            return "\(member.subject) has \(percent(reading.remainingTenths)) left"
+        case .usingVerySlowly:
+            return "\(member.subject) is using very slowly"
         }
+    }
+
+    /// L5: "A and B", "A, B and C", "A, B, C and 2 more".
+    static func list(_ items: [String], more: Int) -> String {
+        let all = more > 0 ? items + ["\(more) more"] : items
+        guard all.count > 1 else { return all.first ?? "" }
+        return all.dropLast().joined(separator: ", ") + " and " + (all.last ?? "")
     }
 
     // MARK: Formatting
@@ -275,12 +320,18 @@ public enum PaceCoachContent {
         remainingTenths % 10 == 0 ? "\(remainingTenths / 10)%" : String(format: "%.1f%%", Double(remainingTenths) / 10)
     }
 
-    static func approximate(_ interval: TimeInterval, prefix: String = "~") -> String {
-        let minutes = max(1, Int((interval / 60).rounded()))
-        if minutes < 60 { return "\(prefix)\(minutes)m" }
-        let hours = minutes / 60
-        if hours < 24 { return "\(prefix)\(hours)h" }
-        return hours % 24 == 0 ? "\(prefix)\(hours / 24)d" : "\(prefix)\(hours / 24)d \(hours % 24)h"
+    /// V9: under an hour, minutes to the nearest 5; under 6 hours, hours and minutes to the
+    /// nearest 5; under a day, the nearest hour; then days and hours.
+    static func estimate(_ interval: TimeInterval) -> String {
+        let minutes = Int((max(0, interval) / 60).rounded())
+        if minutes < 60 { return "\(max(5, Int((Double(minutes) / 5).rounded()) * 5))m" }
+        if minutes < 6 * 60 {
+            let rounded = Int((Double(minutes) / 5).rounded()) * 5
+            return rounded % 60 == 0 ? "\(rounded / 60)h" : "\(rounded / 60)h \(rounded % 60)m"
+        }
+        let hours = Int((Double(minutes) / 60).rounded())
+        if hours < 24 { return "\(hours)h" }
+        return hours % 24 == 0 ? "\(hours / 24)d" : "\(hours / 24)d \(hours % 24)h"
     }
 
     /// FNV-1a, 64-bit: stable across launches and platforms, unlike `Hasher`.
@@ -297,12 +348,13 @@ public enum PaceCoachContent {
 // MARK: - Samples (Settings banner preview, `--render-notifications`)
 
 extension PaceCoachContent {
-    /// A representative member for `moment` on a `kind` limit, `elapsed` into the window that
-    /// ends at `deadline`. Never a real reading: the preview and the renderer only show copy.
+    /// A representative member for `moment` on a `kind` limit. Never a real reading: the
+    /// preview and the renderer only show copy.
     public static func sampleMember(
         _ moment: PaceCoachMoment, kind: WindowKind = .weekly, providerName: String = "Claude", accountLabel: String? = nil,
         account: AccountKey = AccountKey(providerID: .claude, accountID: .primary), now: Date,
-        duration: TimeInterval = 7 * 86_400, precision: ResetPrecision = .exact, limited: Bool = true, owner: String = "t:sample"
+        duration: TimeInterval = 7 * 86_400, precision: ResetPrecision = .exact, limited: Bool = true, owner: String = "t:sample",
+        direction: MenuBarPace.Direction = .fast
     ) -> PaceCoachMember {
         let (elapsed, used): (Double, Double) = switch moment {
         case .usingVeryFast: (0.30, 52)
@@ -310,14 +362,15 @@ extension PaceCoachContent {
         case .backOnPace: (0.42, 40)
         case .usingVerySlowly: (0.60, 20)
         }
-        let deadline = now.addingTimeInterval(duration * (1 - elapsed))
+        // Whole minutes and a deadline on the hour, so sample copy reads like a real reset.
+        let deadline = Date(timeIntervalSince1970: ((now.timeIntervalSince1970 + duration * (1 - elapsed)) / 3_600).rounded() * 3_600)
         let reading = PaceCoachReading(observedAt: now, usedPercent: used, deadline: deadline, duration: duration,
                                        resetPrecision: precision, isLimited: moment == .outOfQuotaEarly && limited)
         return PaceCoachMember(
             ref: PaceLimitRef(slot: account, owner: HistoryOwner(raw: owner), windowID: kind.persistentID),
-            moment: moment, cycleIndex: 0, stintStartedAt: moment == .outOfQuotaEarly ? nil : now, evidenceAt: now,
-            kind: kind, providerName: providerName, accountLabel: accountLabel, reading: reading,
-            direction: moment == .backOnPace ? .fast : nil, revision: 0
+            moment: moment, lifetime: "sample", cycleIndex: 0, stintStartedAt: moment == .outOfQuotaEarly ? nil : now,
+            evidenceAt: now, kind: kind, providerName: providerName, accountLabel: accountLabel, reading: reading,
+            direction: moment == .backOnPace ? direction : nil, revision: 0
         )
     }
 }

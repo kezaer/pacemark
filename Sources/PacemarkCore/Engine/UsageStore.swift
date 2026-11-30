@@ -67,7 +67,7 @@ public final class UsageStore {
     /// P3/P4 package 2 (§3.7): the Pace section's switches and account filter.
     public internal(set) var paceWarningsEnabled: Bool
     public internal(set) var pacePraiseEnabled: Bool
-    public internal(set) var paceExcludedAccounts: Set<AccountKey>
+    public internal(set) var paceExcludedAccounts: Set<String>
     /// R2: bumps on every change the pace coach reads (switches, scope, accounts, tolerance),
     /// so a proposal made before the change is dropped at flush.
     @ObservationIgnored public internal(set) var pacePreferenceRevision: UInt64 = 0
@@ -352,7 +352,7 @@ public final class UsageStore {
         reconcileHistoryOwners()
         notificationCoordinator?.paceCoach.liveState = { [weak self] in
             self?.paceCoachLiveState() ?? PaceCoachCoordinator.LiveState(
-                settings: PaceCoachSettings(warningsEnabled: false, praiseEnabled: false, scope: []), owners: [:]
+                settings: PaceCoachSettings(warningsEnabled: false, praiseEnabled: false, scope: []), rows: [:]
             )
         }
         if !popoverExpandedAccounts.isEmpty {
@@ -1012,7 +1012,7 @@ public final class UsageStore {
             accountLabel: visible.count > 1 ? visible.first { $0.key == key }?.label : nil,
             useItUp: UseItUpSettings(
                 // §3.7: Settings › Notifications › Accounts covers the reminders too.
-                isEnabled: useItUpRemindersEnabled && !paceExcludedAccounts.contains(key),
+                isEnabled: useItUpRemindersEnabled && isPaceAccountIncluded(key),
                 rules: reminderRules,
                 scope: reminderScope,
                 showCodexSparkCounters: false

@@ -4,8 +4,15 @@ import Foundation
 /// imports UserNotifications; the app supplies the adapter, tests a recording fake.
 public protocol NotificationPosting: Sendable {
     /// Hands one request to the system. True only when it was accepted: a denied,
-    /// unavailable, or failed post returns false, so nothing is marked fired (KTD6).
+    /// unavailable, or failed post returns false, so nothing is marked fired (KTD6). Posting
+    /// an identifier that is already delivered replaces that banner (R2 rebuild).
     func post(_ content: NotificationContent) async -> Bool
+    /// Fix round 1 (M6): removes delivered banners by request identifier.
+    func withdraw(identifiers: [String]) async
+}
+
+extension NotificationPosting {
+    public func withdraw(identifiers: [String]) async {}
 }
 
 /// KTD9: the poster for every process that must never touch the notification center —

@@ -79,24 +79,30 @@ public enum PaceCoachMoment: String, Sendable, Equatable, Hashable, Codable, Cas
     }
 }
 
-/// §3.5: the banner families, each with its own daily cap and sound.
+/// §3.5: the banner families, each with its own daily cap. Fix round 1 (N2): the sound belongs
+/// to the moment, not the family.
 public enum PaceCoachCategory: String, Sendable, Equatable, Hashable, Codable, CaseIterable {
-    /// W1–W3: at most 3 accepted banners a day, with sound.
+    /// W1–W3 (and later stall, X1): at most 3 accepted banners a day.
     case warning
-    /// P1–P4: at most 2 accepted banners a day, silent end to end.
+    /// P1–P4: at most 2 accepted banners a day.
     case praise
+    /// F1, X2, X3 (later packages): at most 2 accepted banners a day.
+    case info
 
     public var dailyCap: Int {
         switch self {
         case .warning: 3
-        case .praise: 2
+        case .praise, .info: 2
         }
     }
+}
 
+extension PaceCoachMoment {
+    /// §3.5: warnings with sound; praise silent. A banner is active if any member is.
     public var level: NotificationLevel {
         switch self {
-        case .warning: .active
-        case .praise: .passive
+        case .usingVeryFast, .usingVerySlowly, .outOfQuotaEarly: .active
+        case .backOnPace: .passive
         }
     }
 }
@@ -230,8 +236,9 @@ public enum PaceCoachDecision: Sendable, Equatable {
     /// S3: a confirmed off-pace stint ended (recovery, or a turn to the other side), with what
     /// it reached, for package 2's praise rules.
     case stintClosed(PaceTierState.Stint)
-    /// A new cycle closed the previous one's state (R3: refill evidence or unknown).
-    case cycleEnded(start: HistoryCycleStart, lastTier: PaceCoachTier)
+    /// A new cycle closed the previous one's state (R3: refill evidence or unknown), with
+    /// whether the closed cycle ran out (N3, for F1 later).
+    case cycleEnded(start: HistoryCycleStart, lastTier: PaceCoachTier, exhaustionObserved: Bool)
     /// A time gate of the current stint opened on this reading. Eligibility only.
     case gateOpened(PaceCoachMoment, elapsed: Double)
     case exhaustionObserved
@@ -297,7 +304,7 @@ public enum PaceTierMachine {
         // eligibility is checked, so an ineligible first reading of the cycle (Antigravity's
         // Available pool, no deadline) still closes it and the next prompt baselines afresh.
         if let current = state, let start = reading.newCycle {
-            decisions.append(.cycleEnded(start: start, lastTier: current.confirmed))
+            decisions.append(.cycleEnded(start: start, lastTier: current.confirmed, exhaustionObserved: current.exhaustionObserved))
             state = nil
         }
         guard let pace = reading.pace(tolerance), let deviation = pace.deviationTenths, let elapsed = reading.elapsed else {

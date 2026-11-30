@@ -27,16 +27,17 @@ public struct PaceCoachSettings: Sendable, Equatable {
         self.revision = revision
     }
 
-    public func isEnabled(_ category: PaceCoachCategory) -> Bool {
-        switch category {
-        case .warning: warningsEnabled
-        case .praise: praiseEnabled
+    /// N2: each moment has its own switch. Package 2 ships the warnings and praise switches.
+    public func isEnabled(_ moment: PaceCoachMoment) -> Bool {
+        switch moment {
+        case .usingVeryFast, .outOfQuotaEarly, .usingVerySlowly: warningsEnabled
+        case .backOnPace: praiseEnabled
         }
     }
 
     /// Switch, Applies to and Accounts together.
     public func allows(_ moment: PaceCoachMoment, kind: WindowKind, slot: AccountKey) -> Bool {
-        guard PaceCoachMoment.shipped.contains(moment), isEnabled(moment.category),
+        guard PaceCoachMoment.shipped.contains(moment), isEnabled(moment),
               !excludedAccounts.contains(slot),
               let family = UseItUpEvaluator.scope(for: kind, providerID: slot.providerID)
         else { return false }
@@ -53,23 +54,37 @@ public enum PaceCoachRules {
     /// §3.2: W1 opens at e ≥ 0.10 (the tier machine's gate); W3 needs e ≤ 0.90.
     public static let outOfQuotaLatestElapsed = 0.90
 
-    /// Advances `record` by one live reading: new-cycle bookkeeping (R3), the tier machine
-    /// (R4), then what is owed (R2, R5). Returns the tier machine's decisions.
+    /// Advances `record` by one live reading: new-cycle bookkeeping (R3, A4), the tier machine
+    /// (R4), then what is owed (R2, R5). `historyCycle` is the identity of the history cycle the
+    /// reading was recorded in (`HistoryCycle.firstObserved`) and how it began; a change since
+    /// the record last saw it begins a new cycle exactly once, also when the recorder reported
+    /// it to a reading the coach never evaluated. Returns the tier machine's decisions.
     @discardableResult
     public static func advance(
         _ record: inout PaceCoachLimitRecord,
         with reading: PaceCoachReading,
         tolerance: PaceTolerance,
-        evaluationGap: TimeInterval
+        evaluationGap: TimeInterval,
+        historyCycle: (identity: Int64, start: HistoryCycleStart)? = nil
     ) -> [PaceCoachDecision] {
+        var reading = reading
         // A limit the coach did not evaluate for a while (a merged-away row, a hidden window)
         // gets the same continuity break as a recorder gap: its candidate needs a fresh span.
-        var reading = reading
         if let last = record.tier?.lastObservedAt, reading.observedAt.timeIntervalSince(last) > evaluationGap {
-            reading = reading.breakingContinuity()
+            reading = reading.with(breaksContinuity: true)
+        }
+        if let historyCycle {
+            if let known = record.historyCycle, known != historyCycle.identity {
+                // A4: a cycle this record has not applied yet, whether or not this reading began it.
+                if reading.newCycle == nil { reading = reading.with(newCycle: historyCycle.start) }
+            } else if record.historyCycle != nil {
+                // The same cycle: never begin it twice.
+                reading = reading.with(newCycle: nil)
+            }
+            record.historyCycle = historyCycle.identity
         }
         if let start = reading.newCycle {
-            beginCycle(&record, start: start, at: reading.observedAt)
+            beginCycle(&record, start: start)
         }
         record.cycleDeadline = reading.deadline ?? record.cycleDeadline
         record.duration = reading.duration
@@ -78,32 +93,48 @@ public enum PaceCoachRules {
         var tier = record.tier
         let decisions = PaceTierMachine.advance(&tier, with: reading, tolerance: tolerance)
         record.tier = tier
-        updateOwed(&record, decisions: decisions, reading: reading)
+        updateOwed(&record, decisions: decisions, reading: reading, tolerance: tolerance)
         return decisions
     }
 
-    /// R3: a new cycle resets the per-cycle state. A mute lifts on refill evidence, or once the
-    /// muted cycle's deadline has passed; a correction ("unknown" before that deadline) keeps it.
-    static func beginCycle(_ record: inout PaceCoachLimitRecord, start: HistoryCycleStart, at date: Date) {
+    /// A4: applies a history cycle the record missed (a row that was merged away), without a
+    /// reading: per-cycle state resets once, a refill lifts the mute, and the tier state is
+    /// dropped so the next reading baselines silently.
+    public static func reconcile(_ record: inout PaceCoachLimitRecord, historyCycle: (identity: Int64, start: HistoryCycleStart)) {
+        defer { record.historyCycle = historyCycle.identity }
+        guard let known = record.historyCycle, known != historyCycle.identity else { return }
+        beginCycle(&record, start: historyCycle.start)
+        record.tier = nil
+    }
+
+    /// R3: a new cycle resets the per-cycle state. Fix round 1 (M2): a mute lifts only on
+    /// confirmed refill evidence; a correction or a skipped cycle carries it forward.
+    static func beginCycle(_ record: inout PaceCoachLimitRecord, start: HistoryCycleStart) {
         if let mute = record.mute, mute.cycleIndex == record.cycleIndex {
-            let deadlinePassed = mute.deadline.map { date > $0.addingTimeInterval(UseItUpLedger.cycleTolerance) } ?? false
-            if start == .refill || deadlinePassed {
-                record.mute = nil
-            } else {
-                record.mute = PaceCoachMute(cycleIndex: record.cycleIndex + 1, deadline: mute.deadline, mutedAt: mute.mutedAt)
-            }
+            record.mute = start == .refill
+                ? nil
+                : PaceCoachMute(cycleIndex: record.cycleIndex + 1, deadline: mute.deadline, mutedAt: mute.mutedAt)
+        } else {
+            record.mute = nil
         }
         record.cycleIndex += 1
-        record.veryFastDeliveries = []
-        record.outOfQuotaDelivered = false
+        record.cycleDeliveries = [:]
         record.deliveredInStint = [:]
         record.owed = []
+        record.exhaustionArmed = false
     }
 
     /// R2: owed moments whose evidence the current reading no longer supports expire; new
     /// evidence adds owed moments. A baseline (first reading, new cycle, tolerance change) is
-    /// adopted silently (R9): nothing it shows becomes owed.
-    static func updateOwed(_ record: inout PaceCoachLimitRecord, decisions: [PaceCoachDecision], reading: PaceCoachReading) {
+    /// adopted silently (R9): it clears what was owed before and nothing it shows becomes owed.
+    static func updateOwed(
+        _ record: inout PaceCoachLimitRecord, decisions: [PaceCoachDecision], reading: PaceCoachReading,
+        tolerance: PaceTolerance
+    ) {
+        // N3: a cycle end is recorded before any early return.
+        for case .cycleEnded(let start, let lastTier, let exhausted) in decisions {
+            record.previousCycle = PaceCoachCycleEnd(start: start, lastTier: lastTier, exhaustionObserved: exhausted)
+        }
         let ineligible = decisions.contains(.ineligible)
         let baseline = decisions.contains { decision in
             switch decision {
@@ -115,15 +146,24 @@ public enum PaceCoachRules {
         let elapsed = reading.elapsed ?? 1
         let confirmed = record.tier?.confirmed
         let stint = record.tier?.stint
+        let deviation = reading.pace(tolerance)?.deviationTenths
 
+        if baseline {
+            // M1: an exhaustion that already existed at the baseline stays silent; quota seen
+            // left since then re-arms W3.
+            record.owed = []
+            record.exhaustionArmed = !exhausted
+            return
+        }
+        let quotaDelivered = record.outOfQuotaDelivered
         record.owed.removeAll { owed in
             if ineligible { return true }
             switch owed.moment {
             case .usingVeryFast:
                 return reading.breaksContinuity || confirmed != .red(.fast) || stint?.startedAt != owed.stintStartedAt
-                    || exhausted || record.outOfQuotaDelivered
+                    || exhausted || quotaDelivered
             case .outOfQuotaEarly:
-                return !exhausted || elapsed > outOfQuotaLatestElapsed || record.outOfQuotaDelivered
+                return !exhausted || elapsed > outOfQuotaLatestElapsed || quotaDelivered
             case .backOnPace:
                 return confirmed != .green || exhausted
                     || !(reading.observedAt < owed.evidenceAt.addingTimeInterval(praiseLifetime))
@@ -131,7 +171,17 @@ public enum PaceCoachRules {
                 return true
             }
         }
-        guard !ineligible, !baseline else { return }
+        guard !ineligible else { return }
+        if !exhausted { record.exhaustionArmed = true }
+
+        // M1: W3 follows the current reading, so a rejected W3 followed by 100 → 99 → 100
+        // is owed again on the fresh exhaustion.
+        if exhausted, record.exhaustionArmed, !(elapsed > outOfQuotaLatestElapsed), !record.outOfQuotaDelivered,
+           !record.owes(.outOfQuotaEarly, stint: nil) {
+            // W3 outranks W1: an exhausted limit is past "using very fast".
+            record.owed.removeAll { $0.moment == .usingVeryFast }
+            record.owed.append(PaceCoachOwed(moment: .outOfQuotaEarly, stintStartedAt: nil, evidenceAt: reading.observedAt))
+        }
 
         for decision in decisions {
             switch decision {
@@ -140,16 +190,11 @@ public enum PaceCoachRules {
                       !exhausted, !record.outOfQuotaDelivered, !record.owes(.usingVeryFast, stint: started)
                 else { continue }
                 record.owed.append(PaceCoachOwed(moment: .usingVeryFast, stintStartedAt: started, evidenceAt: reading.observedAt))
-            case .exhaustionObserved:
-                guard !(elapsed > outOfQuotaLatestElapsed), !record.outOfQuotaDelivered,
-                      !record.owes(.outOfQuotaEarly, stint: nil) else { continue }
-                // W3 outranks W1: an exhausted limit is past "using very fast".
-                record.owed.removeAll { $0.moment == .usingVeryFast }
-                record.owed.append(PaceCoachOwed(moment: .outOfQuotaEarly, stintStartedAt: nil, evidenceAt: reading.observedAt))
             case .stintClosed(let closed):
-                // R5: only a red stint earns praise, only on recovery into the green band (a
-                // turn to the other side is not "back on pace"), and never while exhausted.
-                guard closed.reachedRed, confirmed == .green, !exhausted,
+                // R5 / M3: only a red stint earns praise, only on recovery into the green band
+                // from the stint's own side (zero allowed), and never while exhausted.
+                let sameSide = deviation.map { closed.direction == .fast ? !($0 > 0) : !($0 < 0) } ?? false
+                guard closed.reachedRed, confirmed == .green, sameSide, !exhausted,
                       record.deliveredInStint[.backOnPace] != closed.startedAt,
                       !record.owes(.backOnPace, stint: closed.startedAt)
                 else { continue }
@@ -163,14 +208,19 @@ public enum PaceCoachRules {
 
     /// Whether an owed moment may be proposed now: §3.2 limits (W1 cooldown D/7 and two per
     /// cycle, W3 once per cycle, P2 once per stint and within its 6-hour life) and the mute.
+    /// `reservedVeryFast` are W1 banners for this limit still in flight (A6): they count against
+    /// the cooldown and the per-cycle allowance until they are accepted or rejected.
     /// The switches and scope are the caller's (`PaceCoachSettings.allows`).
-    public static func isProposable(_ owed: PaceCoachOwed, in record: PaceCoachLimitRecord, now: Date) -> Bool {
+    public static func isProposable(
+        _ owed: PaceCoachOwed, in record: PaceCoachLimitRecord, now: Date, reservedVeryFast: [Date] = []
+    ) -> Bool {
         guard !record.isMuted, record.owes(owed.moment, stint: owed.stintStartedAt) else { return false }
         switch owed.moment {
         case .usingVeryFast:
-            guard record.veryFastDeliveries.count < veryFastPerCycle, !record.outOfQuotaDelivered else { return false }
+            let deliveries = (record.veryFastDeliveries + reservedVeryFast).sorted { $0 < $1 }
+            guard deliveries.count < veryFastPerCycle, !record.outOfQuotaDelivered else { return false }
             let cooldown = record.duration * veryFastCooldownShare
-            return !(record.veryFastDeliveries.last.map { now < $0.addingTimeInterval(cooldown) } ?? false)
+            return !(deliveries.last.map { now < $0.addingTimeInterval(cooldown) } ?? false)
         case .outOfQuotaEarly:
             return !record.outOfQuotaDelivered
         case .backOnPace:
@@ -188,15 +238,12 @@ public enum PaceCoachRules {
     /// KTD6/R2: what an accepted banner commits for one of its members.
     static func commitDelivery(_ record: inout PaceCoachLimitRecord, moment: PaceCoachMoment, stint: Date?, at date: Date) {
         record.owed.removeAll { $0.moment == moment && $0.stintStartedAt == stint }
+        record.cycleDeliveries[moment, default: []].append(date)
         switch moment {
-        case .usingVeryFast:
-            record.veryFastDeliveries.append(date)
-            if let stint { record.deliveredInStint[.usingVeryFast] = stint }
+        case .usingVeryFast, .backOnPace:
+            if let stint { record.deliveredInStint[moment] = stint }
         case .outOfQuotaEarly:
-            record.outOfQuotaDelivered = true
             record.owed.removeAll { $0.moment == .usingVeryFast }
-        case .backOnPace:
-            if let stint { record.deliveredInStint[.backOnPace] = stint }
         case .usingVerySlowly:
             break
         }
@@ -204,10 +251,18 @@ public enum PaceCoachRules {
 }
 
 extension PaceCoachReading {
-    func breakingContinuity() -> PaceCoachReading {
+    func with(breaksContinuity: Bool) -> PaceCoachReading {
         PaceCoachReading(
             observedAt: observedAt, remainingTenths: remainingTenths, deadline: deadline, duration: duration,
-            behavior: behavior, resetPrecision: resetPrecision, isLimited: isLimited, breaksContinuity: true,
+            behavior: behavior, resetPrecision: resetPrecision, isLimited: isLimited, breaksContinuity: breaksContinuity,
+            newCycle: newCycle
+        )
+    }
+
+    func with(newCycle: HistoryCycleStart?) -> PaceCoachReading {
+        PaceCoachReading(
+            observedAt: observedAt, remainingTenths: remainingTenths, deadline: deadline, duration: duration,
+            behavior: behavior, resetPrecision: resetPrecision, isLimited: isLimited, breaksContinuity: breaksContinuity,
             newCycle: newCycle
         )
     }

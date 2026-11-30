@@ -172,7 +172,7 @@ struct PaceCoachRulesTests {
         var skipped = record
         PaceCoachRules.advance(&skipped, with: reading(3 * 168, used: 1, newCycle: .unknown, deadline: 4 * week),
                                tolerance: .default, evaluationGap: 3 * 3_600)
-        #expect(!skipped.isMuted, "a later cycle after the muted deadline passed")
+        #expect(skipped.isMuted, "M2: a skipped cycle is not refill evidence")
     }
 
     @Test func aNewCycleClearsDeliveriesAndOwed() {
@@ -261,7 +261,7 @@ struct PaceCoachContentTests {
         let content = banner([member(.usingVeryFast, used: 40)])
         #expect(content.title == "Claude Weekly: using very fast")
         // 40% used at e = 0.19: 60% left lasts 1.5 × 32 h = 48 h, 88 h before the reset.
-        #expect(content.body == "At this rate it runs out in ~2d, about 3d 16h before it resets.")
+        #expect(content.body == "At this rate it runs out in about 2d, about 3d 16h before it resets.")
         #expect(content.level == .active)
         #expect(content.categoryIdentifier == PaceBannerCategory.single)
     }
@@ -302,7 +302,7 @@ struct PaceCoachContentTests {
         ]
         let content = banner(members)
         #expect(content.title == "5 limits are using very fast")
-        #expect(content.body == "Claude 5-hour and Weekly (Work), Claude Weekly (Home) and 2 more.")
+        #expect(content.body == "Claude 5-hour (Work) runs out in about 2d, Claude Weekly (Work) runs out in about 2d, Claude Weekly (Home) runs out in about 2d and 2 more.")
         #expect(content.categoryIdentifier == PaceBannerCategory.grouped)
         #expect(content.payload?.limits.count == 5)
     }
@@ -313,7 +313,7 @@ struct PaceCoachContentTests {
             member(.outOfQuotaEarly, used: 100, kind: .fiveHour, account: "b", owner: "t:2"),
         ])
         #expect(content.title == "2 limits need attention")
-        #expect(content.body == "Claude Weekly (very fast), Claude 5-hour (0% left).")
+        #expect(plain(content.body) == "Claude Weekly runs out in about 2d and Claude 5-hour reports 0% left until Sunday at 12:00 AM.")
         let praise = banner([
             member(.backOnPace, used: 20, account: "a", owner: "t:1"),
             member(.backOnPace, used: 20, account: "b", owner: "t:2"),

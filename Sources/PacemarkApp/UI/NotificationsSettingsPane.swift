@@ -65,7 +65,7 @@ struct NotificationsPanePresentation: Equatable {
         self.latenessMinutes = latenessMinutes
         let accounts = NotificationsPanePresentation.paceAccounts(store)
         self.accountCount = accounts.count
-        self.excludedCount = accounts.filter { store.paceExcludedAccounts.contains($0.key) }.count
+        self.excludedCount = accounts.filter { !store.isPaceAccountIncluded($0.key) }.count
     }
 
     /// R18: the notice tile at the top of the pane.
@@ -108,15 +108,14 @@ struct NotificationsPanePresentation: Equatable {
             + "your refresh interval, so a reminder can land up to \(latenessMinutes)\u{00A0}min late."
     }
 
-    /// The engine rows the Accounts menu lists, in provider order.
+    /// N4: the display list's accounts (no merged-away or remembered rows), in provider order.
     @MainActor
     static func paceAccounts(_ store: UsageStore) -> [(key: AccountKey, title: String)] {
-        store.providerOrder.flatMap { providerID -> [(key: AccountKey, title: String)] in
-            let accounts = store.accounts(for: providerID)
-            return accounts.map { account in
-                let name = providerID.displayName
-                return (account.key, accounts.count > 1 ? "\(name) (\(store.desktopAccountName(for: account)))" : name)
-            }
+        let rows = store.paceSelectableAccounts
+        return rows.map { row in
+            let name = row.key.providerID.displayName
+            let several = rows.filter { $0.key.providerID == row.key.providerID }.count > 1
+            return (row.key, several ? "\(name) (\(store.desktopAccountName(for: row.account)))" : name)
         }
     }
 }
@@ -396,7 +395,7 @@ struct NotificationsSettingsPane: View {
         Menu {
             ForEach(NotificationsPanePresentation.paceAccounts(store), id: \.key) { account in
                 Toggle(account.title, isOn: Binding(
-                    get: { !store.paceExcludedAccounts.contains(account.key) },
+                    get: { store.isPaceAccountIncluded(account.key) },
                     set: { store.setPaceAccount(account.key, included: $0) }
                 ))
             }

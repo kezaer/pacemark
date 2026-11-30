@@ -34,7 +34,10 @@ final class PaceCoachHarness {
     let poster: RecordingNotificationPoster
     let scheduler = ManualPaceScheduler()
     let ledgerStorage: InMemoryPaceCoachLedgerStorage
-    let providers: [ScriptedAccountProvider]
+    let providers: [HarnessProvider]
+    let providerID: ProviderID
+    /// A1: compose through the production initializer, ledgers in the harness defaults.
+    let production: Bool
     let registry: AccountRegistry
     private(set) var store: UsageStore!
     private(set) var coordinator: NotificationCoordinator!
@@ -49,28 +52,38 @@ final class PaceCoachHarness {
     }
 
     init(extraLabels: [String] = [], accepts: Bool = true, ledgerStorage: InMemoryPaceCoachLedgerStorage = .init(),
-         configure: (Preferences) -> Void = { _ in }) {
+         providerID: ProviderID = .codex, production: Bool = false, configure: (Preferences) -> Void = { _ in }) {
         poster = RecordingNotificationPoster(accepts: accepts)
         self.ledgerStorage = ledgerStorage
+        self.providerID = providerID
+        self.production = production
         registry = AccountRegistry(defaults: defaults)
-        let extras = extraLabels.map { ProviderAccount(id: AccountID($0.lowercased()), providerID: .codex, label: $0) }
-        if !extras.isEmpty { registry.seed([.builtIn(for: .codex)] + extras) }
-        providers = [ScriptedAccountProvider(id: .codex)] + extras.map { ScriptedAccountProvider(id: .codex, accountID: $0.id) }
+        let extras = extraLabels.map { ProviderAccount(id: AccountID($0.lowercased()), providerID: providerID, label: $0) }
+        if !extras.isEmpty { registry.seed([.builtIn(for: providerID)] + extras) }
+        let keyOwned = providerID == .opencode || providerID == .antigravity
+        providers = [HarnessProvider(id: providerID, reportsIdentity: !keyOwned)]
+            + extras.map { HarnessProvider(id: providerID, accountID: $0.id, reportsIdentity: !keyOwned) }
         let preferences = Preferences(defaults: defaults)
         preferences.pollIntervalMinutes = 60
+        if let surface = UsageSurface.subscription(for: providerID) { preferences.setSurfaceEnabled(true, for: surface) }
         configure(preferences)
         launch()
     }
 
     func launch() {
-        let coach = PaceCoachCoordinator(
-            poster: poster, ledger: PaceCoachLedger(storage: ledgerStorage), scheduler: scheduler,
-            calendar: utc, now: clock.now
-        )
-        coordinator = NotificationCoordinator(
-            poster: poster, useItUpLedger: UseItUpLedger(defaults: defaults),
-            bankedResetBaseline: BankedResetNotificationBaseline(defaults: defaults), paceCoach: coach
-        )
+        if production {
+            coordinator = NotificationCoordinator(poster: poster, defaults: defaults, scheduler: scheduler, calendar: utc,
+                                                  now: clock.now)
+        } else {
+            let coach = PaceCoachCoordinator(
+                poster: poster, ledger: PaceCoachLedger(storage: ledgerStorage), scheduler: scheduler,
+                calendar: utc, now: clock.now
+            )
+            coordinator = NotificationCoordinator(
+                poster: poster, useItUpLedger: UseItUpLedger(defaults: defaults),
+                bankedResetBaseline: BankedResetNotificationBaseline(defaults: defaults), paceCoach: coach
+            )
+        }
         history = UsageHistoryStore(persistence: InMemoryUsageHistoryPersistence(), now: clock.now,
                                     sleep: { _ in try? await Task.sleep(for: .seconds(3_600)) })
         store = UsageStore(
@@ -93,7 +106,7 @@ final class PaceCoachHarness {
     /// A live Codex reading of one weekly window (and optionally a 5-hour one).
     func reading(
         _ account: String = "a", weeklyUsed: Double, limited: Bool = false, deadline: TimeInterval = PaceCoachHarness.week,
-        fiveHourUsed: Double? = nil, precision: ResetPrecision = .exact
+        fiveHourUsed: Double? = nil, precision: ResetPrecision = .exact, identity: AccountIdentityOutcome?? = nil
     ) -> UsageSnapshot {
         let now = clock.now()
         var windows = [UsageWindow(kind: .weekly, utilization: weeklyUsed,
@@ -104,9 +117,10 @@ final class PaceCoachHarness {
             windows.insert(UsageWindow(kind: .fiveHour, utilization: fiveHourUsed, resetSchedule: .scheduled(Self.start.addingTimeInterval(5 * 3_600)),
                                        isLimited: limited), at: 0)
         }
+        let known: AccountIdentityOutcome? = providerID == .codex ? .known(AccountIdentity.codex(accountID: account)!) : nil
         return UsageSnapshot(
-            providerID: .codex, windows: windows, planLabel: "plus", capturedAt: now, freshness: .live,
-            identity: .known(AccountIdentity.codex(accountID: account)!)
+            providerID: providerID, windows: windows, planLabel: "plus", capturedAt: now, freshness: .live,
+            identity: identity ?? known
         )
     }
 
@@ -147,4 +161,25 @@ final class PaceCoachHarness {
 struct PaceCoachTestStorage: AccountStorageManaging {
     func ensureDirectories(for account: PacemarkOwnedHome) -> Result<Void, AccountStorageFailure> { .success(()) }
     func removeDirectories(for account: PacemarkOwnedHome) async -> Result<Void, AccountStorageFailure> { .success(()) }
+}
+
+/// A scripted provider that can say it cannot report identity (OpenCode, Antigravity).
+final class HarnessProvider: UsageProvider, @unchecked Sendable { // guarded by `lock`
+    let id: ProviderID
+    let accountID: AccountID
+    let displayName: String
+    let reportsAccountIdentity: Bool
+    private let lock = NSLock()
+    private var snapshot: UsageSnapshot
+
+    init(id: ProviderID, accountID: AccountID = .primary, reportsIdentity: Bool = true) {
+        self.id = id
+        self.accountID = accountID
+        displayName = id.displayName
+        reportsAccountIdentity = reportsIdentity
+        snapshot = .pending(for: id)
+    }
+
+    func set(_ snapshot: UsageSnapshot) { lock.withLock { self.snapshot = snapshot } }
+    func fetchSnapshot() async -> UsageSnapshot { lock.withLock { snapshot } }
 }

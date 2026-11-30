@@ -384,4 +384,11 @@ final class RecordingNotificationPoster: NotificationPosting, @unchecked Sendabl
         await gate.enter()
         return lock.withLock { _accepts }
     }
+
+    private var _withdrawn: [String] = []
+    var withdrawn: [String] { lock.withLock { _withdrawn } }
+
+    func withdraw(identifiers: [String]) async {
+        lock.withLock { _withdrawn += identifiers }
+    }
 }

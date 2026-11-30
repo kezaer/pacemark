@@ -47,7 +47,7 @@ struct PaceReplayTests {
         let timeline = await PaceReplay.run(.idleAccount)
         #expect(confirmations(timeline) == [.yellow(.slow), .red(.slow)])
         #expect(gates(timeline).isEmpty)
-        #expect(decisions(timeline).contains(.cycleEnded(start: .unknown, lastTier: .red(.slow))))
+        #expect(decisions(timeline).contains(.cycleEnded(start: .unknown, lastTier: .red(.slow), exhaustionObserved: false)))
     }
 
     @Test func gapOverSleep() async {
@@ -63,7 +63,7 @@ struct PaceReplayTests {
         let timeline = await PaceReplay.run(.fiveHourWindow)
         #expect(gates(timeline) == [.usingVeryFast])
         #expect(decisions(timeline).contains(.exhaustionObserved))
-        #expect(decisions(timeline).contains(.cycleEnded(start: .refill, lastTier: .green)))
+        #expect(decisions(timeline).contains(.cycleEnded(start: .refill, lastTier: .green, exhaustionObserved: true)))
         #expect(timeline.lines.contains { $0.contains("previous cycle adjacent") })
     }
 
@@ -93,7 +93,7 @@ struct PaceReplayTests {
 
     @Test func correctionVsRefill() async {
         let timeline = await PaceReplay.run(.correctionVsRefill)
-        let ends = decisions(timeline).compactMap { if case .cycleEnded(let start, _) = $0 { start } else { nil } }
+        let ends = decisions(timeline).compactMap { if case .cycleEnded(let start, _, _) = $0 { start } else { nil } }
         #expect(ends == [.unknown, .refill, .unknown])
     }
 
@@ -120,7 +120,7 @@ struct PaceReplayTests {
         #expect(confirmations(timeline).contains(.red(.fast)))
         #expect(decisions(timeline).contains(.exhaustionObserved))
         let at = { (offset: TimeInterval) in timeline.decisions.filter { $0.offset == offset }.map(\.decision) }
-        #expect(at(6 * 3_600).contains { if case .cycleEnded(.refill, _) = $0 { true } else { false } })
+        #expect(at(6 * 3_600).contains { if case .cycleEnded(.refill, _, _) = $0 { true } else { false } })
         #expect(at(6 * 3_600 + 50 * 60) == [.baselined(.green)])
     }
 
@@ -158,7 +158,7 @@ struct PaceReplayTests {
 
     @Test func monthlyDayPrecisionKeepsASameDayShiftInTheCycle() async {
         let timeline = await PaceReplay.run(.monthlyDayPrecision)
-        let ends = decisions(timeline).compactMap { if case .cycleEnded(let start, _) = $0 { start } else { nil } }
+        let ends = decisions(timeline).compactMap { if case .cycleEnded(let start, _, _) = $0 { start } else { nil } }
         #expect(ends == [.refill])
         #expect(timeline.lines.contains { $0.contains("deadline precision day") })
     }

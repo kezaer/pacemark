@@ -434,7 +434,9 @@ public enum PaceReplay {
             self.script = script
             tolerance = script.tolerance
             provider = ReplayProvider(id: script.provider)
-            let preferences = Preferences(defaults: DemoMemoryDefaults())
+            // A2: one memory suite for everything the replay stores, never the caller's defaults.
+            let defaults = DemoMemoryDefaults()
+            let preferences = Preferences(defaults: defaults)
             preferences.pollIntervalMinutes = script.intervalMinutes
             // OpenCode's surface is off by default; a replay always reads its provider.
             if let surface = UsageSurface.subscription(for: script.provider) {
@@ -449,7 +451,10 @@ public enum PaceReplay {
             utc.locale = Locale(identifier: "en_US_POSIX")
             scheduler = ReplayScheduler(clock: clock)
             let coach = PaceCoachCoordinator(poster: poster, scheduler: scheduler, calendar: utc, now: { clock.now() })
-            coordinator = NotificationCoordinator(poster: poster, paceCoach: coach)
+            coordinator = NotificationCoordinator(
+                poster: poster, useItUpLedger: UseItUpLedger(defaults: defaults),
+                bankedResetBaseline: BankedResetNotificationBaseline(defaults: defaults), paceCoach: coach
+            )
             store = UsageStore(
                 providers: [provider],
                 preferences: preferences,
@@ -662,7 +667,8 @@ public enum PaceReplay {
             case .candidateDropped(let tier, let reason): "candidate \(tier) dropped (\(reason.rawValue))"
             case .confirmed(let from, let to): "CONFIRMED \(from) → \(to)"
             case .heldByHysteresis(let raw, let confirmed): "meter reads \(raw), \(confirmed) holds (recovery needs h past the limit)"
-            case .cycleEnded(let start, let last): "cycle ended (\(start == .refill ? "refill" : "unknown")), last tier \(last)"
+            case .cycleEnded(let start, let last, let exhausted):
+                "cycle ended (\(start == .refill ? "refill" : "unknown")), last tier \(last)\(exhausted ? ", ran out" : "")"
             case .gateOpened(let moment, let elapsed):
                 PaceCoachMoment.shipped.contains(moment)
                     ? "\(moment.rawValue) gate open at e \(String(format: "%.2f", elapsed))"

@@ -13,13 +13,13 @@ extension UsageStore {
         _ snapshot: UsageSnapshot, for key: AccountKey, recorded: RecordedHistory, accountLabel: String?,
         coach: PaceCoachCoordinator
     ) {
-        let visible = visibleAntigravitySnapshot(snapshot).windows.filter { window in
-            !(snapshot.providerID == .codex && window.kind.isCodexSparkCounter)
-        }
-        let kinds = Dictionary(visible.map { ($0.kind.persistentID, $0.kind) }, uniquingKeysWith: { first, _ in first })
+        let kinds = Dictionary(paceVisibleWindows(snapshot).map { ($0.kind.persistentID, $0.kind) },
+                               uniquingKeysWith: { first, _ in first })
         let inputs = recorded.entries.compactMap { observation, outcome -> PaceCoachCoordinator.Input? in
             guard let kind = kinds[observation.windowID] else { return nil }
-            return PaceCoachCoordinator.Input(ref: recorded.ref, observation: observation, outcome: outcome, kind: kind)
+            let series = usageHistory?.series(owner: recorded.ref.owner, windowID: observation.windowID)
+            return PaceCoachCoordinator.Input(ref: recorded.ref, observation: observation, outcome: outcome, kind: kind,
+                                              historyCycle: series?.cycle, previousCycle: series?.previous)
         }
         guard !inputs.isEmpty else { return }
         let context = PaceCoachCoordinator.AccountContext(
@@ -31,25 +31,49 @@ extension UsageStore {
         coach.receive(account: key, inputs: inputs, context: context, now: now())
     }
 
+    /// The windows the display shows for a snapshot, the ones the coach evaluates.
+    func paceVisibleWindows(_ snapshot: UsageSnapshot) -> [UsageWindow] {
+        visibleAntigravitySnapshot(snapshot).windows.filter { window in
+            !(snapshot.providerID == .codex && window.kind.isCodexSparkCounter)
+        }
+    }
+
     var paceCoachSettings: PaceCoachSettings {
         PaceCoachSettings(
             warningsEnabled: paceWarningsEnabled, praiseEnabled: pacePraiseEnabled, scope: reminderScope,
-            excludedAccounts: paceExcludedAccounts, tolerance: paceTolerance, revision: pacePreferenceRevision
+            excludedAccounts: Set(providers.map(\.accountKey).filter { !isPaceAccountIncluded($0) }),
+            tolerance: paceTolerance, revision: pacePreferenceRevision
         )
     }
 
-    /// R2's flush recheck and R8's click revalidation read this: every engine row the coach may
-    /// evaluate right now, with the owner its readings are recorded under.
+    /// R2's flush recheck and R8's click revalidation read this (A3): every engine row the
+    /// display shows (not merged away, not remembered, not being removed) whose surface is
+    /// enabled and whose login is attached, with its current label and live windows.
     func paceCoachLiveState() -> PaceCoachCoordinator.LiveState {
-        var owners: [AccountKey: HistoryOwner] = [:]
-        for provider in providers {
-            let key = provider.accountKey
-            guard accounts(for: key.providerID).contains(where: { $0.key == key }), !removingAccounts.contains(key),
-                  !isMergedAway(key), let owner = evaluableHistoryOwner(for: key)
-            else { continue }
-            owners[key] = owner
+        var rows: [AccountKey: PaceCoachCoordinator.LiveRow] = [:]
+        let date = now()
+        for providerID in Set(providers.map(\.id)) {
+            if let surface = UsageSurface.subscription(for: providerID), !enabledSurfaces.contains(surface) { continue }
+            let displayed = displayAccounts(for: providerID)
+            for row in displayed where !row.isRemembered {
+                let key = row.key
+                guard providers.contains(where: { $0.accountKey == key }), !removingAccounts.contains(key),
+                      !isMergedAway(key), let owner = evaluableHistoryOwner(for: key)
+                else { continue }
+                let snapshot = snapshot(for: key)
+                let windows = Dictionary(paceVisibleWindows(snapshot).map { window in
+                    (window.kind.persistentID, PaceCoachCoordinator.LiveWindow(
+                        deadline: PaceEligibility.effectiveDeadline(for: window, now: date),
+                        isLive: snapshot.freshness == .live && window.freshness.isLive,
+                        precision: window.resetPrecision
+                    ))
+                }, uniquingKeysWith: { first, _ in first })
+                rows[key] = PaceCoachCoordinator.LiveRow(
+                    owner: owner, accountLabel: displayed.count > 1 ? row.label : nil, windows: windows
+                )
+            }
         }
-        return PaceCoachCoordinator.LiveState(settings: paceCoachSettings, owners: owners)
+        return PaceCoachCoordinator.LiveState(settings: paceCoachSettings, rows: rows)
     }
 
     /// The owner a fresh reading of `key` would be recorded under, without minting one: the key
@@ -61,17 +85,18 @@ extension UsageStore {
         return slot.historyOwner
     }
 
-    /// KTD11 / fix round 7: a built-in that was merged away was never evaluated, so when the
-    /// merge ends its coach state is stale. It starts again from a silent baseline instead of
-    /// announcing what the shown row may already have announced.
+    /// KTD11 / fix round 7 / A4: a built-in that was merged away was never evaluated, so when
+    /// the merge ends its coach state is reconciled with its own history: a cycle recorded while
+    /// it was hidden is applied once (a refill lifts its mute and re-arms W3; same-cycle
+    /// deliveries and mutes stay), and its tier state starts again from a silent baseline, so it
+    /// never announces what the shown row may already have announced.
     func rebaselinePaceCoach(for key: AccountKey) {
         guard let coach = notificationCoordinator?.paceCoach, let owner = historyOwner(for: key) else { return }
-        for record in coach.ledger.records.values where record.key.owner == owner {
-            coach.ledger.modify(record.key) { record in
-                record.tier = nil
-                record.owed = []
-            }
-        }
+        let cycles = Dictionary(
+            (usageHistory?.series(owner: owner) ?? []).map { ($0.windowID, $0.cycle) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        coach.reconcile(owner: owner, cycles: cycles)
     }
 
     // MARK: Settings (§3.7)
@@ -90,19 +115,43 @@ extension UsageStore {
         pacePreferenceRevision &+= 1
     }
 
+    /// N4: the tokens an exclusion of `key` may be stored under: the bound login's identity
+    /// (so it follows the account across default-login changes and covers a merged pair),
+    /// then the row's key (providers without identity, a row not bound yet).
+    func paceAccountTokens(for key: AccountKey) -> [String] {
+        var tokens: [String] = []
+        if providers.first(where: { $0.accountKey == key })?.reportsAccountIdentity != false,
+           let binding = defaultLoginState?.slot(for: key)?.binding {
+            tokens.append("id:\(binding.providerID.raw):\(binding.digest)")
+        }
+        tokens.append("key:\(key.description)")
+        return tokens
+    }
+
+    public func isPaceAccountIncluded(_ key: AccountKey) -> Bool {
+        paceAccountTokens(for: key).allSatisfy { !paceExcludedAccounts.contains($0) }
+    }
+
     /// Settings › Notifications › Accounts. Applies to every moment in the Pace section,
     /// the reminders included.
     public func setPaceAccount(_ key: AccountKey, included: Bool) {
         var next = paceExcludedAccounts
-        if included { next.remove(key) } else { next.insert(key) }
+        let tokens = paceAccountTokens(for: key)
+        if included { next.subtract(tokens) } else if let token = tokens.first { next.insert(token) }
         setPaceExcludedAccounts(next)
     }
 
-    public func setPaceExcludedAccounts(_ excluded: Set<AccountKey>) {
+    public func setPaceExcludedAccounts(_ excluded: Set<String>) {
         guard paceExcludedAccounts != excluded else { return }
         preferences.paceExcludedAccounts = excluded
         paceExcludedAccounts = excluded
         pacePreferenceRevision &+= 1
+    }
+
+    /// N4: the accounts the Settings picker lists: the display list, without remembered rows
+    /// (a merged-away row is not in the display list).
+    public var paceSelectableAccounts: [DisplayAccount] {
+        providerOrder.flatMap { displayAccounts(for: $0).filter { !$0.isRemembered } }
     }
 
     // MARK: Permission (R9)
@@ -146,38 +195,43 @@ extension UsageStore {
         public var id: String { "\(limit.owner).\(limit.windowID)" }
     }
 
-    /// The payload's limits that can still be muted (owner evaluable, same cycle, not muted),
-    /// named from the current display.
+    /// The payload's limits that can still be muted (owner displayed, same record lifetime and
+    /// cycle, not muted), named from the current display.
     public func paceMuteChoices(for payload: PaceBannerPayload) -> [PaceMuteChoice] {
         guard let coach = notificationCoordinator?.paceCoach else { return [] }
         let live = paceCoachLiveState()
-        let slots = Dictionary(live.owners.map { ($0.value, $0.key) }, uniquingKeysWith: { first, _ in first })
+        let slots = Dictionary(live.rows.map { ($0.value.owner, $0.key) }, uniquingKeysWith: { first, _ in first })
         return coach.actionableLimits(payload.limits).compactMap { limit in
             guard let slot = slots[HistoryOwner(raw: limit.owner)] else { return nil }
-            return PaceMuteChoice(limit: limit, title: paceLimitTitle(slot: slot, windowID: limit.windowID))
+            return PaceMuteChoice(limit: limit, title: paceLimitTitle(slot: slot, windowID: limit.windowID,
+                                                                       label: live.rows[slot]?.accountLabel))
         }
     }
 
-    /// Mute until reset, revalidated against the current owner and cycle. Returns how many
-    /// limits were muted.
+    /// Mute until reset, revalidated against the current owner, record and cycle. Returns how
+    /// many limits were muted.
     @discardableResult
     public func mutePaceLimits(_ limits: [PaceBannerPayload.Limit]) -> Int {
         notificationCoordinator?.paceCoach.mute(limits, now: now()).count ?? 0
     }
 
-    func paceLimitTitle(slot: AccountKey, windowID: String) -> String {
+    func paceLimitTitle(slot: AccountKey, windowID: String, label: String?) -> String {
         let kind = snapshot(for: slot).windows.first { $0.kind.persistentID == windowID }?.kind
         let providerName = slot.providerID.displayName
         let name = kind.map { UseItUpEvaluator.limitName(for: $0, providerName: providerName) } ?? providerName
-        let visible = displayAccounts(for: slot.providerID).map(\.account)
-        guard visible.count > 1, let label = visible.first(where: { $0.key == slot })?.label else { return name }
-        return "\(name) (\(label))"
+        return label.map { "\(name) (\($0))" } ?? name
     }
 
     // MARK: Recent-rate hint (R6)
 
+    /// M4: a reading the history could not attribute to this row's login clears its hints, so
+    /// a hint is never shown from another owner's evidence.
     func updateRecentRateHints(for key: AccountKey, recorded: RecordedHistory?) {
-        guard let usageHistory, let recorded else { return }
+        guard let usageHistory else { return }
+        guard let recorded else {
+            if recentRateHints[key] != nil { recentRateHints[key] = nil }
+            return
+        }
         let date = now()
         var hints: [String: String] = [:]
         for (observation, _) in recorded.entries {

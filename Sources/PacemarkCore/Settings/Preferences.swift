@@ -465,20 +465,18 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         nonmutating set { defaults.set(newValue, forKey: Key.pacePraiseEnabled) }
     }
 
-    /// Settings › Notifications › Accounts: the rows the Pace section leaves out. Empty means
-    /// all accounts. Stored as account-key strings; an entry a newer build wrote that this one
-    /// cannot parse is dropped.
-    public var paceExcludedAccounts: Set<AccountKey> {
-        get {
-            guard let data = defaults.data(forKey: Key.paceExcludedAccounts),
-                  let keys = try? JSONDecoder().decode([AccountKey].self, from: data)
-            else { return [] }
-            return Set(keys)
-        }
+    /// Settings › Notifications › Accounts: the accounts the Pace section leaves out, as
+    /// identity tokens (fix round 1, N4): a login's identity digest where the provider reports
+    /// one, else the row's key, so an exclusion follows the account across default-login
+    /// changes and a merged pair. Empty means all accounts.
+    public var paceExcludedAccounts: Set<String> {
+        get { Set(defaults.stringArray(forKey: Key.paceExcludedAccounts) ?? []) }
         nonmutating set {
-            let sorted = newValue.sorted { $0.description < $1.description }
-            guard let data = try? JSONEncoder().encode(sorted) else { return }
-            defaults.set(data, forKey: Key.paceExcludedAccounts)
+            if newValue.isEmpty {
+                defaults.removeObject(forKey: Key.paceExcludedAccounts)
+            } else {
+                defaults.set(newValue.sorted(), forKey: Key.paceExcludedAccounts)
+            }
         }
     }
 

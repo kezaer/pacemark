@@ -415,7 +415,12 @@ extension UsageStore {
         sessionReliabilityRecord?.endObservation(for: key)
         bankedResetAcknowledgements?.purge(for: key)
         notificationCoordinator?.purge(for: key)
-        if let historyOwnerToPurge { usageHistory?.purge(owner: historyOwnerToPurge) }
+        if let historyOwnerToPurge {
+            usageHistory?.purge(owner: historyOwnerToPurge)
+            // A5: the coach's records go with the captured owner, the hints with the row.
+            notificationCoordinator?.paceCoach.purge(owner: historyOwnerToPurge)
+        }
+        recentRateHints[key] = nil
         continuityCache?.remove(for: key)
         if let account = accounts(for: key.providerID).first(where: { $0.key == key }),
            account.borrowedHome == nil, !account.isBuiltIn {

@@ -2,13 +2,20 @@ import Foundation
 
 // P3/P4 package 2: the pace coach's decision state (§0.2, R2). Observation lives in the usage
 // history; everything the coach decides lives here: each limit's tier machine, what is owed,
-// what was delivered, mutes, and the global daily caps. Written only by the main-actor
-// coordinator; deliveries and caps only after the poster accepts (KTD6, R2).
+// what was delivered, mutes, the global daily caps and which accepted banner carried which
+// moments. Written only by the main-actor coordinator; deliveries and caps only after the
+// poster accepts (KTD6, R2), in one persisted update.
 //
 // Keyed by history owner and window id, never by `AccountKey`: the owner token already parks
 // and restores with its login across default-login changes (R1), so the coach's state follows
 // the account with no extra parking, and a delivery accepted after the row changed login lands
 // on the original owner. Global daily caps are never parked (R1).
+//
+// Fix round 1 (N1): the stored format is forward-compatible before `paceCoach.v1` ships. Caps
+// and per-cycle deliveries are tables keyed by raw values, so later categories and moments add
+// rows rather than fields; the envelope's version is checked and an unknown one is never
+// overwritten; records decode one by one, so a record this build cannot read is skipped
+// instead of wiping the ledger.
 
 /// One limit as the coach addresses it: the engine row that read it, the owner its reading
 /// was recorded under and the window.
@@ -45,48 +52,78 @@ public struct PaceCoachOwed: Sendable, Equatable {
     }
 }
 
-/// Mute until reset (§3.9): the limit stays quiet until its cycle ends with refill evidence
-/// (R3), or until a later cycle is observed after the muted deadline has passed.
+/// Mute until reset (§3.9): the limit stays quiet until a new cycle begins with refill evidence
+/// (R3, fix round 1 M2). A correction or a skipped cycle carries the mute forward.
 public struct PaceCoachMute: Sendable, Equatable {
     public let cycleIndex: Int
     public let deadline: Date?
     public let mutedAt: Date
 }
 
+/// What the previous cycle ended with (N3), for package 3's P4 and F1.
+public struct PaceCoachCycleEnd: Sendable, Equatable {
+    public let start: HistoryCycleStart
+    public let lastTier: PaceCoachTier
+    public let exhaustionObserved: Bool
+}
+
 /// One limit's decision state.
 public struct PaceCoachLimitRecord: Sendable, Equatable {
     public let key: HistorySeriesKey
+    /// A5: minted when the record is created and never reused, so a member, a delivery or a
+    /// banner action from an earlier lifetime of the same owner and window (a key-owned
+    /// account removed and added again) can never touch this one.
+    public let lifetime: String
     public var tier: PaceTierState?
     /// Counts the cycles this record has seen; a member and an action payload carry it, so a
     /// late flush or click from an earlier cycle is refused.
     public var cycleIndex: Int
+    /// A4: the history cycle this record's state belongs to (`HistoryCycle.firstObserved`), so
+    /// a cycle recorded while the row was not evaluated (merged away) is applied exactly once.
+    public var historyCycle: Int64?
     public var cycleDeadline: Date?
     public var duration: TimeInterval
-    /// W1 deliveries accepted in this cycle (cooldown D/7, at most 2 per cycle).
-    public var veryFastDeliveries: [Date]
-    /// W3 accepted in this cycle.
-    public var outOfQuotaDelivered: Bool
+    /// N1: accepted deliveries in this cycle, per moment.
+    public var cycleDeliveries: [PaceCoachMoment: [Date]]
     /// Stints whose W1 or P2 was already accepted (once per red stint).
     public var deliveredInStint: [PaceCoachMoment: Date]
     public var owed: [PaceCoachOwed]
     public var mute: PaceCoachMute?
+    /// M1: W3 may fire only after the limit was seen with quota left since the last baseline,
+    /// so an exhaustion adopted at a baseline stays silent and a fresh one re-arms it.
+    public var exhaustionArmed: Bool
+    /// N3: how the previous cycle ended.
+    public var previousCycle: PaceCoachCycleEnd?
     public var lastEvaluatedAt: Date
 
-    public init(key: HistorySeriesKey, duration: TimeInterval, now: Date) {
+    public init(key: HistorySeriesKey, duration: TimeInterval, now: Date, lifetime: String = UUID().uuidString.lowercased()) {
         self.key = key
+        self.lifetime = lifetime
         tier = nil
         cycleIndex = 0
+        historyCycle = nil
         cycleDeadline = nil
         self.duration = duration
-        veryFastDeliveries = []
-        outOfQuotaDelivered = false
+        cycleDeliveries = [:]
         deliveredInStint = [:]
         owed = []
         mute = nil
+        exhaustionArmed = false
+        previousCycle = nil
         lastEvaluatedAt = now
     }
 
     public var isMuted: Bool { mute.map { $0.cycleIndex == cycleIndex } ?? false }
+
+    public var veryFastDeliveries: [Date] {
+        get { cycleDeliveries[.usingVeryFast] ?? [] }
+        set { cycleDeliveries[.usingVeryFast] = newValue.isEmpty ? nil : newValue }
+    }
+
+    public var outOfQuotaDelivered: Bool {
+        get { !(cycleDeliveries[.outOfQuotaEarly] ?? []).isEmpty }
+        set { cycleDeliveries[.outOfQuotaEarly] = newValue ? [lastEvaluatedAt] : nil }
+    }
 
     public func owes(_ moment: PaceCoachMoment, stint: Date?) -> Bool {
         owed.contains { $0.moment == moment && $0.stintStartedAt == stint }
@@ -108,6 +145,15 @@ public struct PaceCoachCaps: Sendable, Equatable {
     }
 }
 
+/// An accepted banner (M6): its request identifier and the members it carries, so one member
+/// can be withdrawn without spending another cap.
+public struct PaceCoachAcceptedBanner: Sendable, Equatable {
+    public let identifier: String
+    public let category: PaceCoachCategory
+    public let memberIDs: [String]
+    public let acceptedAt: Date
+}
+
 /// Where the ledger keeps its bytes. UserDefaults in the app, memory in tests and harnesses.
 public protocol PaceCoachLedgerStoring: AnyObject, Sendable {
     func read() -> Data?
@@ -122,6 +168,7 @@ public final class InMemoryPaceCoachLedgerStorage: PaceCoachLedgerStoring, @unch
     public func write(_ data: Data) { lock.withLock { self.data = data } }
 }
 
+/// A1: the bundled app's ledger, in its launch defaults.
 public final class DefaultsPaceCoachLedgerStorage: PaceCoachLedgerStoring, @unchecked Sendable { // UserDefaults is thread-safe
     public static let key = "paceCoach.v1"
     private let defaults: UserDefaults
@@ -133,23 +180,41 @@ public final class DefaultsPaceCoachLedgerStorage: PaceCoachLedgerStoring, @unch
 /// The persisted decision state. Main actor: only the coordinator and the store touch it.
 @MainActor
 public final class PaceCoachLedger {
+    /// The envelope version this build reads and writes.
+    public static let version = 1
     /// Same bound as the history's series limit (140 accounts × 6 windows).
     public static let maximumRecords = HistoryLimits.maximumSeries
     /// A record not evaluated for two window lengths (at least two days) says nothing current.
     public static let minimumRetention: TimeInterval = 2 * 86_400
+    /// Accepted banners kept for withdrawal (M6); older ones are left to Notification Center.
+    public static let maximumAcceptedBanners = 64
 
     public private(set) var records: [HistorySeriesKey: PaceCoachLimitRecord]
     public private(set) var caps: PaceCoachCaps
+    public private(set) var acceptedBanners: [PaceCoachAcceptedBanner]
+    /// N1: the stored envelope has a version this build does not know. It is never overwritten;
+    /// the coach runs on empty in-memory state for this launch.
+    public private(set) var isReadOnly: Bool
     private let storage: any PaceCoachLedgerStoring
 
     public init(storage: any PaceCoachLedgerStoring = InMemoryPaceCoachLedgerStorage()) {
         self.storage = storage
-        let decoded = storage.read().flatMap { try? JSONDecoder().decode(StoredLedger.self, from: $0) }
+        let data = storage.read()
+        let decoded = data.flatMap { try? JSONDecoder().decode(StoredLedger.self, from: $0) }
+        if data != nil, decoded?.version != Self.version {
+            isReadOnly = true
+            records = [:]
+            caps = PaceCoachCaps(day: "", counts: [:])
+            acceptedBanners = []
+            return
+        }
+        isReadOnly = false
         records = Dictionary(
-            (decoded?.records ?? []).compactMap(\.record).map { ($0.key, $0) },
+            (decoded?.records ?? []).compactMap(\.value?.record).map { ($0.key, $0) },
             uniquingKeysWith: { first, _ in first }
         )
-        caps = decoded?.caps.value ?? PaceCoachCaps(day: "", counts: [:])
+        caps = decoded?.caps?.value ?? PaceCoachCaps(day: "", counts: [:])
+        acceptedBanners = (decoded?.accepted ?? []).compactMap(\.value?.value)
     }
 
     public func record(for key: HistorySeriesKey) -> PaceCoachLimitRecord? { records[key] }
@@ -162,16 +227,53 @@ public final class PaceCoachLedger {
         save()
     }
 
-    /// Applies `change` to an existing record only: a delivery accepted after the owner was
-    /// purged must not recreate it (KTD6).
+    /// Applies `change` to an existing record of the given lifetime only: a delivery accepted
+    /// after the owner was purged must not recreate it (KTD6), and a record minted since must
+    /// not take it (A5).
     @discardableResult
-    public func modify(_ key: HistorySeriesKey, _ change: (inout PaceCoachLimitRecord) -> Void) -> Bool {
-        guard var record = records[key] else { return false }
+    public func modify(_ key: HistorySeriesKey, lifetime: String? = nil, _ change: (inout PaceCoachLimitRecord) -> Void) -> Bool {
+        guard var record = records[key], lifetime.map({ $0 == record.lifetime }) ?? true else { return false }
         change(&record)
         update(record)
         return true
     }
 
+    /// N1 / Astra medium: an accepted banner commits its cap, every member's delivery and its
+    /// membership in one persisted update.
+    public func commitAcceptance(
+        _ banner: PaceCoachAcceptedBanner, calendar: Calendar,
+        deliveries: [(key: HistorySeriesKey, lifetime: String, change: (inout PaceCoachLimitRecord) -> Void)]
+    ) {
+        let day = PaceCoachCaps.dayKey(for: banner.acceptedAt, calendar: calendar)
+        if caps.day != day { caps = PaceCoachCaps(day: day, counts: [:]) }
+        caps.counts[banner.category, default: 0] += 1
+        for delivery in deliveries {
+            guard var record = records[delivery.key], record.lifetime == delivery.lifetime else { continue }
+            delivery.change(&record)
+            records[delivery.key] = record
+        }
+        acceptedBanners.removeAll { $0.identifier == banner.identifier }
+        acceptedBanners.append(banner)
+        if acceptedBanners.count > Self.maximumAcceptedBanners {
+            acceptedBanners.removeFirst(acceptedBanners.count - Self.maximumAcceptedBanners)
+        }
+        save()
+    }
+
+    /// M6: a banner's membership after one or more members were withdrawn. Empty forgets it.
+    public func replaceAcceptedBanner(_ identifier: String, memberIDs: [String]) {
+        guard let index = acceptedBanners.firstIndex(where: { $0.identifier == identifier }) else { return }
+        let banner = acceptedBanners[index]
+        if memberIDs.isEmpty {
+            acceptedBanners.remove(at: index)
+        } else {
+            acceptedBanners[index] = PaceCoachAcceptedBanner(identifier: banner.identifier, category: banner.category,
+                                                             memberIDs: memberIDs, acceptedAt: banner.acceptedAt)
+        }
+        save()
+    }
+
+    /// Test and harness seam: count an accepted banner without members.
     public func noteAccepted(_ category: PaceCoachCategory, at date: Date, calendar: Calendar) {
         let day = PaceCoachCaps.dayKey(for: date, calendar: calendar)
         if caps.day != day { caps = PaceCoachCaps(day: day, counts: [:]) }
@@ -212,8 +314,14 @@ public final class PaceCoachLedger {
     }
 
     private func save() {
-        let stored = StoredLedger(records: records.values.sorted { ($0.key.owner.raw, $0.key.windowID) < ($1.key.owner.raw, $1.key.windowID) }
-            .map(StoredRecord.init), caps: StoredCaps(caps))
+        guard !isReadOnly else { return }
+        let stored = StoredLedger(
+            version: Self.version,
+            records: records.values.sorted { ($0.key.owner.raw, $0.key.windowID) < ($1.key.owner.raw, $1.key.windowID) }
+                .map { Lossy(value: StoredRecord($0)) },
+            caps: StoredCaps(caps),
+            accepted: acceptedBanners.map { Lossy(value: StoredBanner($0)) }
+        )
         guard let data = try? JSONEncoder().encode(stored) else { return }
         storage.write(data)
     }
@@ -221,28 +329,67 @@ public final class PaceCoachLedger {
 
 // MARK: - Stored format (`paceCoach.v1`)
 //
-// Plain Codable mirrors, so the decision types stay free of persistence concerns and an older
-// or damaged entry is dropped instead of failing the whole ledger.
+// Plain Codable mirrors, so the decision types stay free of persistence concerns. Every field
+// that may be added later decodes with a default; an element this build cannot read decodes as
+// nil and is skipped (N1).
+
+/// Decodes one element of an array without failing the array.
+private struct Lossy<Value: Codable>: Codable {
+    var value: Value?
+
+    init(value: Value?) { self.value = value }
+
+    init(from decoder: Decoder) throws {
+        value = try? Value(from: decoder)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        try value.encode(to: encoder)
+    }
+}
 
 private struct StoredLedger: Codable {
-    var version = 1
-    var records: [StoredRecord]
-    var caps: StoredCaps
+    var version: Int
+    var records: [Lossy<StoredRecord>]
+    var caps: StoredCaps?
+    var accepted: [Lossy<StoredBanner>]?
 }
 
 private struct StoredCaps: Codable {
     var day: String
-    var warnings: Int
-    var praise: Int
+    /// Category raw value → accepted banners that day.
+    var counts: [String: Int]
 
     init(_ caps: PaceCoachCaps) {
         day = caps.day
-        warnings = caps.counts[.warning, default: 0]
-        praise = caps.counts[.praise, default: 0]
+        counts = Dictionary(uniqueKeysWithValues: caps.counts.filter { $0.value > 0 }.map { ($0.key.rawValue, $0.value) })
     }
 
     var value: PaceCoachCaps {
-        PaceCoachCaps(day: day, counts: [.warning: warnings, .praise: praise].filter { $0.value > 0 })
+        PaceCoachCaps(day: day, counts: Dictionary(
+            counts.compactMap { raw, count in PaceCoachCategory(rawValue: raw).map { ($0, count) } }.filter { $0.1 > 0 },
+            uniquingKeysWith: { first, _ in first }
+        ))
+    }
+}
+
+private struct StoredBanner: Codable {
+    var identifier: String
+    var category: String
+    var memberIDs: [String]
+    var acceptedAt: Date
+
+    init(_ banner: PaceCoachAcceptedBanner) {
+        identifier = banner.identifier
+        category = banner.category.rawValue
+        memberIDs = banner.memberIDs
+        acceptedAt = banner.acceptedAt
+    }
+
+    var value: PaceCoachAcceptedBanner? {
+        PaceCoachCategory(rawValue: category).map {
+            PaceCoachAcceptedBanner(identifier: identifier, category: $0, memberIDs: memberIDs, acceptedAt: acceptedAt)
+        }
     }
 }
 
@@ -348,28 +495,39 @@ private struct StoredRecord: Codable {
         var stintStartedAt: Date
     }
 
+    struct CycleEnd: Codable {
+        var start: UInt8
+        var lastTier: StoredTier
+        var exhaustionObserved: Bool
+    }
+
     var owner: HistoryOwner
     var windowID: String
+    var lifetime: String
     var tier: StoredTierState?
     var cycleIndex: Int
+    var historyCycle: Int64?
     var cycleDeadline: Date?
     var duration: TimeInterval
-    var veryFastDeliveries: [Date]
-    var outOfQuotaDelivered: Bool
+    /// Moment raw value → accepted deliveries this cycle.
+    var deliveries: [String: [Date]]
     var deliveredInStint: [StintDelivery]
     var owed: [Owed]
     var mute: Mute?
+    var exhaustionArmed: Bool
+    var previousCycle: CycleEnd?
     var lastEvaluatedAt: Date
 
     init(_ record: PaceCoachLimitRecord) {
         owner = record.key.owner
         windowID = record.key.windowID
+        lifetime = record.lifetime
         tier = record.tier.map(StoredTierState.init)
         cycleIndex = record.cycleIndex
+        historyCycle = record.historyCycle
         cycleDeadline = record.cycleDeadline
         duration = record.duration
-        veryFastDeliveries = record.veryFastDeliveries
-        outOfQuotaDelivered = record.outOfQuotaDelivered
+        deliveries = Dictionary(uniqueKeysWithValues: record.cycleDeliveries.map { ($0.key.rawValue, $0.value) })
         deliveredInStint = record.deliveredInStint
             .map { StintDelivery(moment: $0.key.rawValue, stintStartedAt: $0.value) }
             .sorted { $0.moment < $1.moment }
@@ -378,18 +536,44 @@ private struct StoredRecord: Codable {
                  fast: $0.direction.map { $0 == .fast })
         }
         mute = record.mute.map { Mute(cycleIndex: $0.cycleIndex, deadline: $0.deadline, mutedAt: $0.mutedAt) }
+        exhaustionArmed = record.exhaustionArmed
+        previousCycle = record.previousCycle.map {
+            CycleEnd(start: $0.start.rawValue, lastTier: StoredTier($0.lastTier), exhaustionObserved: $0.exhaustionObserved)
+        }
         lastEvaluatedAt = record.lastEvaluatedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        owner = try c.decode(HistoryOwner.self, forKey: .owner)
+        windowID = try c.decode(String.self, forKey: .windowID)
+        lifetime = try c.decodeIfPresent(String.self, forKey: .lifetime) ?? UUID().uuidString.lowercased()
+        tier = try? c.decodeIfPresent(StoredTierState.self, forKey: .tier)
+        cycleIndex = try c.decodeIfPresent(Int.self, forKey: .cycleIndex) ?? 0
+        historyCycle = try c.decodeIfPresent(Int64.self, forKey: .historyCycle)
+        cycleDeadline = try c.decodeIfPresent(Date.self, forKey: .cycleDeadline)
+        duration = try c.decode(TimeInterval.self, forKey: .duration)
+        deliveries = (try? c.decodeIfPresent([String: [Date]].self, forKey: .deliveries)) ?? [:]
+        deliveredInStint = (try? c.decodeIfPresent([StintDelivery].self, forKey: .deliveredInStint)) ?? []
+        owed = (try? c.decodeIfPresent([Owed].self, forKey: .owed)) ?? []
+        mute = try? c.decodeIfPresent(Mute.self, forKey: .mute)
+        exhaustionArmed = try c.decodeIfPresent(Bool.self, forKey: .exhaustionArmed) ?? false
+        previousCycle = try? c.decodeIfPresent(CycleEnd.self, forKey: .previousCycle)
+        lastEvaluatedAt = try c.decode(Date.self, forKey: .lastEvaluatedAt)
     }
 
     var record: PaceCoachLimitRecord? {
         guard duration.isFinite, duration > 0 else { return nil }
         var record = PaceCoachLimitRecord(key: HistorySeriesKey(owner: owner, windowID: windowID), duration: duration,
-                                          now: lastEvaluatedAt)
+                                          now: lastEvaluatedAt, lifetime: lifetime)
         record.tier = tier?.value
         record.cycleIndex = cycleIndex
+        record.historyCycle = historyCycle
         record.cycleDeadline = cycleDeadline
-        record.veryFastDeliveries = veryFastDeliveries
-        record.outOfQuotaDelivered = outOfQuotaDelivered
+        record.cycleDeliveries = Dictionary(
+            deliveries.compactMap { raw, dates in PaceCoachMoment(rawValue: raw).map { ($0, dates) } },
+            uniquingKeysWith: { first, _ in first }
+        )
         record.deliveredInStint = Dictionary(
             deliveredInStint.compactMap { entry in PaceCoachMoment(rawValue: entry.moment).map { ($0, entry.stintStartedAt) } },
             uniquingKeysWith: { first, _ in first }
@@ -401,6 +585,11 @@ private struct StoredRecord: Codable {
             }
         }
         record.mute = mute.map { PaceCoachMute(cycleIndex: $0.cycleIndex, deadline: $0.deadline, mutedAt: $0.mutedAt) }
+        record.exhaustionArmed = exhaustionArmed
+        record.previousCycle = previousCycle.flatMap { end in
+            guard let start = HistoryCycleStart(rawValue: end.start), let tier = end.lastTier.value else { return nil }
+            return PaceCoachCycleEnd(start: start, lastTier: tier, exhaustionObserved: end.exhaustionObserved)
+        }
         return record
     }
 }

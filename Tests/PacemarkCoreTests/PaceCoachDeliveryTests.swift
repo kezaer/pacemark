@@ -19,7 +19,7 @@ struct PaceCoachDeliveryTests {
         #expect(banners.count == 1)
         let banner = try #require(banners.first)
         #expect(banner.title == "Codex Weekly: using very fast")
-        #expect(banner.body.hasPrefix("At this rate it runs out in ~"))
+        #expect(banner.body.hasPrefix("At this rate it runs out in about "))
         #expect(banner.level == .active)
         #expect(banner.categoryIdentifier == PaceBannerCategory.single)
         #expect(banner.threadIdentifier == "pace")
@@ -184,7 +184,7 @@ struct PaceCoachDeliveryTests {
         let banner = try #require(harness.paceBanners.first)
         #expect(harness.paceBanners.count == 1)
         #expect(banner.title == "2 limits are using very fast")
-        #expect(banner.body == "Codex Weekly (Main), Codex Weekly (Work).")
+        #expect(banner.body == "Codex Weekly (Main) runs out in about 2d and Codex Weekly (Work) runs out in about 2d.")
         #expect(banner.categoryIdentifier == PaceBannerCategory.grouped)
         #expect(banner.payload?.limits.count == 2)
     }
@@ -204,8 +204,9 @@ struct PaceCoachDeliveryTests {
         await harness.read(at: 1) { $0.reading(weeklyUsed: 100, limited: true, fiveHourUsed: 100) }
         let banner = try #require(harness.paceBanners.first)
         #expect(harness.paceBanners.count == 1)
-        #expect(banner.title == "2 limits reached")
-        #expect(banner.body == "Codex 5-hour and Weekly.")
+        #expect(banner.title == "2 limits are at their limit")
+        #expect(banner.body.replacingOccurrences(of: "\u{202F}", with: " ")
+            == "Codex 5-hour is at its limit until today at 5:00 AM and Codex Weekly is at its limit until Jan 10.")
     }
 
     @Test func aLoginChangeDuringSubmissionCommitsToTheOriginalOwner() async throws {
@@ -267,7 +268,7 @@ struct PaceCoachDeliveryTests {
     @Test func anExcludedAccountGetsNoPaceBannersAndNoReminders() async throws {
         let harness = PaceCoachHarness { preferences in
             preferences.useItUpRemindersEnabled = true
-            preferences.paceExcludedAccounts = [AccountKey(providerID: .codex, accountID: .primary)]
+            preferences.paceExcludedAccounts = ["key:codex/primary"]
         }
         await driveToVeryFast(harness, through: 40)
         await harness.read(at: 160) { $0.reading(weeklyUsed: 20) }

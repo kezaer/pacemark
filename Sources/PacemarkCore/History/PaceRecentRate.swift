@@ -56,7 +56,8 @@ public enum PaceRecentRate {
         let cycle = series.cycle
         let start = now - span
         guard !cycle.nonMonotone, !(now - cycle.anchor < span),
-              series.livePolls(from: start - tolerance, to: now) >= minimumPolls,
+              // M4: polls are counted strictly inside the span; the tolerance only locates its ends.
+              series.livePolls(from: start, to: now) >= minimumPolls,
               let end = series.tail.last
         else { return nil }
         // The observation nearest the span's start, within tolerance on either side.
