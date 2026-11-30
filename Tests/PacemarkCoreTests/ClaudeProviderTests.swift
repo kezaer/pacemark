@@ -157,6 +157,7 @@ struct ClaudeUsageParserTests {
     @Test func extractsPlanTierFromHeader() {
         // The tier appears in the panel header line, e.g. "… · Claude Max".
         #expect(ClaudeUsageParser.plan(in: "Fable 5 with high effort · Claude Max  ~/dir") == "Max")
+        #expect(ClaudeUsageParser.planInStartupBanner(" ▝▜ █████ ▛▘  Fable 5 with high effort · Claude Max\r  ~/dir") == "Max")
         #expect(ClaudeUsageParser.plan(in: "Sonnet 5 · Claude Pro") == "Pro")
         #expect(ClaudeUsageParser.plan(in: "Opus 4.8 · Claude Max 20x") == "Max 20x")
     }
@@ -164,6 +165,7 @@ struct ClaudeUsageParserTests {
     @Test func planTierDoesNotMatchClaudeCodeOrPromoText() {
         // "Claude Code" (the product name) and promo copy must not be read as a tier.
         #expect(ClaudeUsageParser.plan(in: "Claude Code v2.1.199") == nil)
+        #expect(ClaudeUsageParser.plan(in: "Sonnet 5 · Claude Projects") == nil)
         #expect(ClaudeUsageParser.plan(in: "up to 50% of your plan's weekly usage limit") == nil)
         #expect(ClaudeUsageParser.plan(in: "") == nil)
     }

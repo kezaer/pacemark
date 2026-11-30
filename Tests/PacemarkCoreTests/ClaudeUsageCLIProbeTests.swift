@@ -380,7 +380,12 @@ struct ClaudeUsageCLIProbeTests {
         #expect(trace.failedStage == "pty-panel-unparseable")
     }
 
-    @Test func successfulPTYReadKeepsThePlanFromItsStartupBanner() async throws {
+    @Test(arguments: [
+        ("▝▜ █████ ▛▘  Opus 4.8 · Claude Max 20x", "Max 20x"),
+        ("~/work/Claude Projects", Optional<String>.none),
+        ("Upgrade to Claude Max\nOpus 4.8 · Claude Pro", "Pro"),
+    ])
+    func successfulPTYReadGetsThePlanOnlyFromTheStartupHeader(banner: String, expectedPlan: String?) async throws {
         let fixture = try FakeClaude(script: """
         #!/bin/zsh
         if [[ "$1" == "--version" ]]; then
@@ -388,7 +393,7 @@ struct ClaudeUsageCLIProbeTests {
           exit 0
         fi
         print 'Claude Code v2.1.216'
-        print 'Opus 4.8 · Claude Max 20x'
+        print -r -- '\(banner)'
         print '❯ Try "fix lint errors"'
         if read -r -t 8 captured; then
           print 'Current session'
@@ -401,7 +406,7 @@ struct ClaudeUsageCLIProbeTests {
 
         #expect(snapshot.freshness == .live)
         #expect(snapshot.windows.first?.utilization == 12)
-        #expect(snapshot.planLabel == "Max 20x")
+        #expect(snapshot.planLabel == expectedPlan)
     }
 
     @Test func silentPTYAfterTheUsageCommandIsAnEmptyPanel() async throws {

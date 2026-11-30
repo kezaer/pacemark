@@ -655,7 +655,7 @@ public struct ClaudeUsageCLIProbe: ClaudeUsageSource {
         // a transient capture); the stage only lets the trace name the failure.
         let panelStage: ClaudePTYPanelStage = ClaudeUsageParser.parse(captured).isEmpty ? .unparseable : .parsed
         return (
-            .result(.panel(text: captured, planHint: ClaudeUsageParser.plan(in: bootText))),
+            .result(.panel(text: captured, planHint: ClaudeUsageParser.planInStartupBanner(bootText))),
             BootOutcome(stage: .ready, panel: panelStage)
         )
     }
