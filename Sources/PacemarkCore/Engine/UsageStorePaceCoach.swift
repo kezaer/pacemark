@@ -51,7 +51,8 @@ extension UsageStore {
 
     var paceCoachSettings: PaceCoachSettings {
         PaceCoachSettings(
-            warningsEnabled: paceWarningsEnabled, praiseEnabled: pacePraiseEnabled, scope: reminderScope,
+            warningsEnabled: notificationsEnabled && paceWarningsEnabled,
+            praiseEnabled: notificationsEnabled && pacePraiseEnabled, scope: reminderScope,
             excludedAccounts: Set(providers.map(\.accountKey).filter { !isPaceAccountIncluded($0) }),
             tolerance: paceTolerance, revision: pacePreferenceRevision
         )

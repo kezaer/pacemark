@@ -27,6 +27,7 @@ public enum SetupHandoffCompletion: Sendable, Equatable {
 
 public enum SetupSessionFailure: Error, Sendable, Equatable {
     case executableMissing
+    case antigravityManagedHomeUnavailable
     /// R6/KTD1 (2026-09-19 sign-in plan): the installed CLI is too old for the handoff to
     /// finish, so staging refuses instead of opening a Terminal window that cannot be
     /// confirmed. Distinct from `executableMissing`, which points at installation.
@@ -142,16 +143,20 @@ public struct PreparedSetupHandoff: Sendable, Equatable {
     /// version that can change while the original Terminal is still open. Nil for providers
     /// that stage one script kind.
     public let claudeScriptKind: ClaudeSetupScriptKind?
+    public let antigravityTarget: AntigravitySignInTarget?
+
     public init(
         accountKey: AccountKey,
         mode: SetupHandoffMode = .standard,
         purpose: SetupHandoffPurpose = .setup,
-        claudeScriptKind: ClaudeSetupScriptKind? = nil
+        claudeScriptKind: ClaudeSetupScriptKind? = nil,
+        antigravityTarget: AntigravitySignInTarget? = nil
     ) {
         self.accountKey = accountKey
         self.mode = mode
         self.purpose = purpose
         self.claudeScriptKind = claudeScriptKind
+        self.antigravityTarget = antigravityTarget
     }
 }
 
@@ -210,16 +215,23 @@ public final class SetupSessionCoordinator {
     private struct StartIntent {
         let purpose: SetupHandoffPurpose
         let allowsBlocked: Bool
+        let antigravityTarget: AntigravitySignInTarget?
 
-        static func begin(_ purpose: SetupHandoffPurpose) -> Self {
-            Self(purpose: purpose, allowsBlocked: false)
+        static func begin(_ purpose: SetupHandoffPurpose, antigravityTarget: AntigravitySignInTarget? = nil) -> Self {
+            Self(purpose: purpose, allowsBlocked: false, antigravityTarget: antigravityTarget)
         }
 
-        static func continueBlocked(_ purpose: SetupHandoffPurpose) -> Self {
-            Self(purpose: purpose, allowsBlocked: true)
+        static func continueBlocked(_ intent: Self?) -> Self {
+            Self(purpose: intent?.purpose ?? .setup, allowsBlocked: true, antigravityTarget: intent?.antigravityTarget)
         }
     }
 
+    public typealias TargetedPrepare = @MainActor @Sendable (
+        ProviderAccount,
+        SetupHandoffMode,
+        SetupHandoffPurpose,
+        AntigravitySignInTarget?
+    ) async -> SetupPreparationResult
     public typealias Prepare = @MainActor @Sendable (
         ProviderAccount,
         SetupHandoffMode,
@@ -260,14 +272,15 @@ public final class SetupSessionCoordinator {
     @ObservationIgnored private var verificationCapabilityFailures: [AccountKey: ProviderCapabilityState] = [:]
     @ObservationIgnored private var sessionModes: [AccountKey: SetupHandoffMode] = [:]
     @ObservationIgnored private var sessionPurposes: [AccountKey: SetupHandoffPurpose] = [:]
-    @ObservationIgnored private var blockedSessionPurposes: [AccountKey: SetupHandoffPurpose] = [:]
+    @ObservationIgnored private var antigravityHandoffSelections: [AccountKey: AntigravityProbeSelection] = [:]
+    @ObservationIgnored private var blockedIntents: [AccountKey: StartIntent] = [:]
 
     @ObservationIgnored private let scheduler: any SetupRetryScheduling
     @ObservationIgnored private let retryDelays: [Duration]
     @ObservationIgnored private let verificationStopLoss: Duration
     @ObservationIgnored private let waitingTimeout: Duration
     @ObservationIgnored private let polledCheckDelay: Duration
-    @ObservationIgnored private let prepare: Prepare
+    @ObservationIgnored private let prepare: TargetedPrepare
     @ObservationIgnored private let open: Open
     @ObservationIgnored private let discard: Discard
     @ObservationIgnored private let accountExists: AccountExists
@@ -291,7 +304,7 @@ public final class SetupSessionCoordinator {
         // path and holds the store's global refresh flag, so the gap is comfortably longer
         // than the probe rather than a tight interval.
         polledCheckDelay: Duration = .seconds(10),
-        prepare: @escaping Prepare,
+        prepare: @escaping TargetedPrepare,
         open: @escaping Open,
         discard: @escaping Discard = { _ in },
         accountExists: @escaping AccountExists,
@@ -311,6 +324,30 @@ public final class SetupSessionCoordinator {
         self.requestRefresh = requestRefresh
         self.resetBoundary = resetBoundary
         self.handoffBoundary = handoffBoundary
+    }
+
+    /// Most handoffs need only the account, mode and purpose.
+    public convenience init(
+        scheduler: any SetupRetryScheduling = TaskSetupRetryScheduler(),
+        retryDelays: [Duration] = [.seconds(3), .seconds(7), .seconds(15), .seconds(30)],
+        verificationStopLoss: Duration = .seconds(240),
+        waitingTimeout: Duration = .seconds(300),
+        polledCheckDelay: Duration = .seconds(10),
+        prepare: @escaping Prepare,
+        open: @escaping Open,
+        discard: @escaping Discard = { _ in },
+        accountExists: @escaping AccountExists,
+        requestRefresh: @escaping RequestRefresh,
+        resetBoundary: @escaping ResetBoundary = { _ in },
+        handoffBoundary: @escaping HandoffBoundary = { _ in }
+    ) {
+        self.init(
+            scheduler: scheduler, retryDelays: retryDelays, verificationStopLoss: verificationStopLoss,
+            waitingTimeout: waitingTimeout, polledCheckDelay: polledCheckDelay,
+            prepare: { account, mode, purpose, _ in await prepare(account, mode, purpose) },
+            open: open, discard: discard, accountExists: accountExists, requestRefresh: requestRefresh,
+            resetBoundary: resetBoundary, handoffBoundary: handoffBoundary
+        )
     }
 
     /// Source compatibility for test and preview harnesses that do not need to inspect
@@ -377,7 +414,8 @@ public final class SetupSessionCoordinator {
     /// app state for the new session (the Claude interactive-launch reason) never writes
     /// over the session that is still running.
     public func acceptsNewStart(for key: AccountKey, purpose: SetupHandoffPurpose) -> Bool {
-        !activeHandoffs.contains(key)
+        (purpose != .reset || Self.supportsReset(for: key.providerID))
+            && !activeHandoffs.contains(key)
             && Self.stateAcceptsStart(state(for: key), intent: .begin(purpose))
     }
 
@@ -409,8 +447,11 @@ public final class SetupSessionCoordinator {
         handoffsAwaitingFinalRefresh[key]
     }
 
-    public func begin(for account: ProviderAccount, mode: SetupHandoffMode = .standard) {
-        start(account, mode: mode, intent: .begin(.setup))
+    public func begin(
+        for account: ProviderAccount, mode: SetupHandoffMode = .standard,
+        antigravityTarget: AntigravitySignInTarget? = nil
+    ) {
+        start(account, mode: mode, intent: .begin(.setup, antigravityTarget: antigravityTarget))
     }
 
     public func beginWorkspaceTrust(for account: ProviderAccount) {
@@ -421,9 +462,14 @@ public final class SetupSessionCoordinator {
         start(account, mode: .standard, intent: .begin(.approval))
     }
 
-    /// Reset differs from ordinary setup only in settlement: existing live usage is
-    /// ignored until the external handoff ends and a post-handoff capture arrives.
+    public static func supportsReset(for providerID: ProviderID) -> Bool {
+        // Antigravity's handoff runs the CLI's sign-in command only.
+        providerID != .antigravity
+    }
+
+    /// A staged reset drops the old reading and settles only after the handoff exits.
     public func beginReset(for account: ProviderAccount) {
+        guard Self.supportsReset(for: account.providerID) else { return }
         start(account, mode: .standard, intent: .begin(.reset))
     }
 
@@ -433,8 +479,34 @@ public final class SetupSessionCoordinator {
         start(
             account,
             mode: mode ?? sessionModes[account.key] ?? .standard,
-            intent: .continueBlocked(blockedSessionPurposes[account.key] ?? .setup)
+            intent: .continueBlocked(blockedIntents[account.key])
         )
+    }
+
+    public func antigravitySignInTarget(
+        for key: AccountKey, fallback: AntigravitySignInTarget? = nil
+    ) -> AntigravitySignInTarget? {
+        guard case .setup(let target) = antigravityHandoffSelections[key] else { return fallback }
+        return target
+    }
+
+    func antigravityProbeSelection(for key: AccountKey) -> AntigravityProbeSelection {
+        guard key.providerID == .antigravity else { return .configured }
+        let selection = antigravityHandoffSelections[key] ?? .setup(nil)
+        if activeHandoffs.contains(key) { return selection }
+        switch state(for: key) {
+        case .preparing, .waiting, .verifying:
+            return selection
+        default:
+            return .configured
+        }
+    }
+
+    func clearInactiveAntigravityFailure(for key: AccountKey) {
+        guard key.providerID == .antigravity, !hasActiveHandoff(for: key),
+              case .failed = state(for: key) else { return }
+        antigravityHandoffSelections.removeValue(forKey: key)
+        states[key] = .idle
     }
 
     private func start(
@@ -460,18 +532,22 @@ public final class SetupSessionCoordinator {
                 active: activeLogin
             )
             sessionModes[key] = mode
-            blockedSessionPurposes[key] = intent.purpose
+            blockedIntents[key] = intent
             return
         }
         if Self.requiresExclusiveLoginSlot(account.providerID) {
             activeLogins[account.providerID] = key
         }
 
-        blockedSessionPurposes.removeValue(forKey: key)
-        sessionPurposes[key] = intent.purpose
-        if intent.purpose == .reset {
-            resetBoundary(key)
+        blockedIntents.removeValue(forKey: key)
+        if key.providerID == .antigravity {
+            antigravityHandoffSelections[key] = .setup(intent.antigravityTarget)
         }
+        if key.providerID == .antigravity || intent.purpose == .reset {
+            // Reject pre-start probes while preserving the reading during staging.
+            handoffBoundary(key)
+        }
+        sessionPurposes[key] = intent.purpose
         invalidateWork(for: key, finalState: nil, releaseLoginSlot: false)
         sessionModes[key] = mode
         let generation = generations[key] ?? 0
@@ -483,7 +559,7 @@ public final class SetupSessionCoordinator {
                     self.preparationTasks[key] = nil
                 }
             }
-            let result = await self.prepare(account, mode, intent.purpose)
+            let result = await self.prepare(account, mode, intent.purpose, intent.antigravityTarget)
             guard self.isCurrent(key, generation: generation), self.accountExists(key) else {
                 if case .success(let handoff) = result {
                     await self.discard(handoff)
@@ -495,6 +571,9 @@ public final class SetupSessionCoordinator {
             case .failure(let failure):
                 self.fail(key, failure: failure, generation: generation)
             case .success(let handoff):
+                // Staging can refuse a reset. Keep the current reading until a reset script is ready.
+                if intent.purpose == .reset { self.resetBoundary(key) }
+                if let target = handoff.antigravityTarget { self.antigravityHandoffSelections[key] = .setup(target) }
                 // Reserve the external-process lifetime before crossing the opener's
                 // async boundary. Cancellation during that boundary must not free the
                 // provider-scoped callback slot while Terminal may still be opening.
@@ -628,12 +707,14 @@ public final class SetupSessionCoordinator {
         purpose: SetupHandoffPurpose = .setup,
         policy: SetupWaitingPolicy? = nil,
         startedAt: Date? = nil,
-        now: Date = .now
+        now: Date = .now,
+        antigravityTarget: AntigravitySignInTarget? = nil
     ) {
+        if key.providerID == .antigravity { antigravityHandoffSelections[key] = .setup(antigravityTarget) }
         activeHandoffs.insert(key)
         sessionModes[key] = mode
         sessionPurposes[key] = purpose
-        blockedSessionPurposes.removeValue(forKey: key)
+        blockedIntents.removeValue(forKey: key)
         if purpose == .reset { resetBoundary(key) }
         if Self.requiresExclusiveLoginSlot(key.providerID) {
             activeLogins[key.providerID] = key
@@ -668,11 +749,15 @@ public final class SetupSessionCoordinator {
     public func handoffDidEnd(
         _ key: AccountKey,
         completion: SetupHandoffCompletion = .unknown,
-        purpose: SetupHandoffPurpose? = nil
+        purpose: SetupHandoffPurpose? = nil,
+        antigravityTarget: AntigravitySignInTarget? = nil
     ) {
+        if key.providerID == .antigravity, antigravityTarget != nil || antigravityHandoffSelections[key] == nil {
+            antigravityHandoffSelections[key] = .setup(antigravityTarget)
+        }
         if let purpose {
             sessionPurposes[key] = purpose
-            blockedSessionPurposes.removeValue(forKey: key)
+            blockedIntents.removeValue(forKey: key)
         }
         activeHandoffs.remove(key)
         if activeLogins[key.providerID] == key { activeLogins.removeValue(forKey: key.providerID) }
@@ -724,8 +809,23 @@ public final class SetupSessionCoordinator {
 
     public func receive(_ snapshot: UsageSnapshot, for key: AccountKey) {
         guard state(for: key) != .removed, state(for: key) != .cancelled else { return }
+        if key.providerID == .antigravity {
+            // Only a post-exit check gets the Connected payoff. A settled read can
+            // replace an old unknown-target failure with recovery for the configured source.
+            let replacesUnknownTarget: Bool = switch snapshot.freshness {
+            case .pending, .stale(.providerSetup(.antigravitySignInTargetUnknown)): false
+            default: antigravityHandoffSelections[key] == .setup(nil)
+            }
+            if handoffsAwaitingFinalRefresh[key] == nil {
+                if snapshot.freshness == .live || replacesUnknownTarget {
+                    clearInactiveAntigravityFailure(for: key)
+                }
+                return
+            }
+            if replacesUnknownTarget { antigravityHandoffSelections.removeValue(forKey: key) }
+        }
         if snapshot.freshness == .live {
-            if (sessionPurposes[key] == .reset || blockedSessionPurposes[key] == .reset),
+            if (sessionPurposes[key] == .reset || blockedIntents[key]?.purpose == .reset),
                handoffsAwaitingFinalRefresh[key] == nil {
                 return
             }
@@ -749,11 +849,12 @@ public final class SetupSessionCoordinator {
             let failure: SetupSessionFailure
             if let outcome = reason.providerSetupOutcome {
                 if outcome == .claudeLoginRequired || outcome == .opencodeSignedOut
-                    || outcome == .opencodeConsoleSignInRequired || outcome == .antigravitySignedOut {
+                    || outcome == .opencodeConsoleSignInRequired || outcome == .antigravitySignedOut
+                    || outcome == .antigravitySignedOutInT3 {
                     // KTD10: whatever status the wrapper recorded, the account is still
                     // signed out, so the window closed before sign-in finished (R11).
                     failure = .closedBeforeSignIn
-                } else if outcome == .codexAuthAbsent {
+                } else if outcome == .codexAuthAbsent || outcome == .codexSignedOutInFolder {
                     failure = .provider(
                         completion == .succeeded
                             ? .codexStorageMismatch
@@ -924,9 +1025,10 @@ public final class SetupSessionCoordinator {
         if let finalState {
             switch finalState {
             case .connected, .cancelled, .removing, .removed:
+                antigravityHandoffSelections.removeValue(forKey: key)
                 sessionModes.removeValue(forKey: key)
                 sessionPurposes.removeValue(forKey: key)
-                blockedSessionPurposes.removeValue(forKey: key)
+                blockedIntents.removeValue(forKey: key)
                 waitingPolicies.removeValue(forKey: key)
             case .failed where !activeHandoffs.contains(key):
                 // A wrapper that is still open can rescue a retry failure later. Once
@@ -934,7 +1036,7 @@ public final class SetupSessionCoordinator {
                 // ordinary future polling can recover instead of being suppressed.
                 // KTD8: the policy goes with it — resume has nothing left to resume.
                 sessionPurposes.removeValue(forKey: key)
-                blockedSessionPurposes.removeValue(forKey: key)
+                blockedIntents.removeValue(forKey: key)
                 waitingPolicies.removeValue(forKey: key)
             default:
                 break

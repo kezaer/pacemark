@@ -200,7 +200,7 @@ final class NotificationPresentationDelegate: NSObject, UNUserNotificationCenter
         completionHandler()
     }
 
-    /// The testable half of `didReceive`: only pace actions reach the handler.
+    /// The testable half of `didReceive`. Only registered banner actions reach the handler.
     func receive(actionIdentifier: String, userInfo: [AnyHashable: Any], requestIdentifier: String? = nil) {
         guard Self.routedActions.contains(actionIdentifier) else { return }
         relay.deliver(PaceBannerActionRequest(actionIdentifier: actionIdentifier, userInfo: userInfo,
@@ -209,12 +209,12 @@ final class NotificationPresentationDelegate: NSObject, UNUserNotificationCenter
 
     static let routedActions: Set<String> = [
         PaceBannerCategory.Action.mute, PaceBannerCategory.Action.chooseMute,
-        PaceBannerCategory.Action.adjustLimits, PaceBannerCategory.Action.notificationSettings,
+        PaceBannerCategory.Action.adjustLimits, PaceBannerCategory.Action.notificationSettings, SignOutBanner.action,
     ]
 
     /// §3.9: a single-limit banner mutes directly; a grouped one opens the limit chooser. The
     /// two Settings actions bring Pacemark forward.
-    static var paceCategories: Set<UNNotificationCategory> {
+    static var categories: Set<UNNotificationCategory> {
         let mute = UNNotificationAction(identifier: PaceBannerCategory.Action.mute, title: PaceBannerCategory.muteTitle, options: [])
         let choose = UNNotificationAction(identifier: PaceBannerCategory.Action.chooseMute,
                                           title: PaceBannerCategory.chooseMuteTitle, options: [.foreground])
@@ -222,7 +222,10 @@ final class NotificationPresentationDelegate: NSObject, UNUserNotificationCenter
                                           title: PaceBannerCategory.adjustLimitsTitle, options: [.foreground])
         let settings = UNNotificationAction(identifier: PaceBannerCategory.Action.notificationSettings,
                                             title: PaceBannerCategory.notificationSettingsTitle, options: [.foreground])
+        let signIn = UNNotificationAction(identifier: SignOutBanner.action,
+                                          title: ProviderSignInCopy.button, options: [.foreground])
         return [
+            UNNotificationCategory(identifier: SignOutBanner.category, actions: [signIn], intentIdentifiers: []),
             UNNotificationCategory(identifier: PaceBannerCategory.single, actions: [mute, adjust, settings], intentIdentifiers: []),
             UNNotificationCategory(identifier: PaceBannerCategory.grouped, actions: [choose, adjust, settings], intentIdentifiers: []),
         ]
@@ -332,7 +335,7 @@ struct UserNotificationClient: NotificationClient {
 
     @MainActor func installPresentationDelegate() {
         center.setDelegate(presentationDelegate)
-        center.setNotificationCategories(NotificationPresentationDelegate.paceCategories)
+        center.setNotificationCategories(NotificationPresentationDelegate.categories)
     }
 
     @MainActor func setActionHandler(_ handler: @escaping @MainActor @Sendable (PaceBannerActionRequest) -> Void) {

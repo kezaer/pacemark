@@ -8,6 +8,8 @@ import PacemarkCore
 
 /// The switches the pane owns (R3, R14, §3.7). All share one permission (R17, R9).
 enum NotificationSwitch: Equatable, Sendable, CaseIterable {
+    case master
+    case signOut
     case paceWarnings
     case pacePraise
     case useItUp
@@ -35,7 +37,7 @@ struct NotificationsPanePresentation: Equatable {
     static let billingPeriodProviders: [ProviderID] = [.grok, .cursor, .copilot, .opencode]
     /// L4: the chip says "Billing periods"; the providers are named here.
     static var appliesToHelp: String {
-        "Applies to every notification above. Billing periods are "
+        "Applies to pace alerts and reminders. Billing periods are "
             + "\(billingPeriodProviders.map(\.displayName).formatted(.list(type: .and)))’s monthly limits. "
             + "5-hour windows reset too often to be worth a notification for most people. A reminder only "
             + "applies to windows longer than its lead time."
@@ -77,6 +79,8 @@ struct NotificationsPanePresentation: Equatable {
     let paceWarningsEnabled: Bool
     let pacePraiseEnabled: Bool
     let useItUpEnabled: Bool
+    let masterEnabled: Bool
+    let signOutEnabled: Bool
     let bankedResetsEnabled: Bool
     let ruleCount: Int
     let settingsAreDefault: Bool
@@ -91,6 +95,8 @@ struct NotificationsPanePresentation: Equatable {
         self.paceWarningsEnabled = store.paceWarningsEnabled
         self.pacePraiseEnabled = store.pacePraiseEnabled
         self.useItUpEnabled = store.useItUpRemindersEnabled
+        self.masterEnabled = store.notificationsEnabled
+        self.signOutEnabled = store.signOutNotificationsEnabled
         self.bankedResetsEnabled = store.bankedResetNotificationsEnabled
         self.ruleCount = store.reminderRules.count
         self.settingsAreDefault = store.reminderRulesAreDefault
@@ -117,16 +123,20 @@ struct NotificationsPanePresentation: Equatable {
     func displayed(_ isOn: Bool) -> Bool { switchesEnabled && isOn }
 
     /// R18 / KTD11: denied and unavailable both leave the switches unreachable.
-    var switchesEnabled: Bool { authorization != .denied && authorization != .unavailable }
+    var permissionAllowsSwitches: Bool { authorization != .denied && authorization != .unavailable }
+    var switchesEnabled: Bool { permissionAllowsSwitches && masterEnabled }
 
     /// KTD9: an unbundled process can never post, so it says why instead of prompting.
     var showsInstalledAppHelp: Bool { authorization == .unavailable }
 
     var showsReminderControls: Bool { switchesEnabled && useItUpEnabled }
 
-    /// §3.7: Applies to and Accounts govern the pace moments and the reminders, so they show
-    /// while any of those switches is on.
+    /// DESIGN.md §3.7: dependent controls follow the effective master switch.
+    var showsDependentRows: Bool { switchesEnabled }
+
     var showsScopeControls: Bool { switchesEnabled && (paceWarningsEnabled || pacePraiseEnabled || useItUpEnabled) }
+
+    var showsAccountControls: Bool { showsScopeControls || (switchesEnabled && signOutEnabled) }
 
     /// V8: only when the reminder rules differ from the defaults (Applies to is shared).
     var showsResetToDefaults: Bool { !settingsAreDefault }
@@ -220,6 +230,8 @@ enum NotificationsSettingsInteractions {
 
     private static func set(_ which: NotificationSwitch, _ isOn: Bool, _ store: UsageStore) {
         switch which {
+        case .master: store.setNotificationsEnabled(isOn)
+        case .signOut: store.setSignOutNotificationsEnabled(isOn)
         case .paceWarnings: store.setPaceWarningsEnabled(isOn)
         case .pacePraise: store.setPacePraiseEnabled(isOn)
         case .useItUp: store.setUseItUpRemindersEnabled(isOn)
@@ -263,54 +275,75 @@ struct NotificationsSettingsPane: View {
         let _ = BenchCounters.hit("NotificationsSettingsPane")
         let presentation = presentation
         SettingsPaneScaffold(SettingsPane.notifications.label,
-                             subtitle: "Pace warnings, reminders about unused limits and banked resets.") {
+                             subtitle: "Account sign-outs, pace warnings, reminders and banked resets.") {
             if let callout = presentation.callout {
                 calloutView(callout)
                     .transition(.settingsReveal(reduceMotion: reduceMotion))
             }
             NotificationBannerPreview(store: store)
-            SettingsLedgerTile("Pace") {
-                // Each setting is its own card row, so the card draws a divider between them (V5).
-                PDSToggleRow(title: NotificationsPanePresentation.paceWarningsTitle,
-                             help: NotificationsPanePresentation.paceWarningsHelp,
-                             isOn: switchBinding(.paceWarnings, isOn: presentation.displayed(presentation.paceWarningsEnabled)))
-                    .accessibilityIdentifier("notifications.paceWarnings")
-                    .disabled(!presentation.switchesEnabled)
-                PDSToggleRow(title: NotificationsPanePresentation.pacePraiseTitle,
-                             help: NotificationsPanePresentation.pacePraiseHelp,
-                             isOn: switchBinding(.pacePraise, isOn: presentation.displayed(presentation.pacePraiseEnabled)))
-                    .accessibilityIdentifier("notifications.pacePraise")
-                    .disabled(!presentation.switchesEnabled)
-                PDSToggleRow(title: NotificationsPanePresentation.remindersTitle,
-                             help: NotificationsPanePresentation.remindersHelp,
-                             isOn: switchBinding(.useItUp, isOn: presentation.displayed(presentation.useItUpEnabled)))
-                    .accessibilityIdentifier("notifications.unusedReset")
-                    .disabled(!presentation.switchesEnabled)
-                if presentation.showsReminderControls {
-                    reminderDisclosure(presentation)
+            SettingsLedgerTile("Delivery") {
+                PDSToggleRow(title: "Allow notifications",
+                             help: "Control whether Pacemark sends macOS notifications.",
+                             isOn: switchBinding(.master, isOn: presentation.permissionAllowsSwitches && presentation.masterEnabled))
+                    .accessibilityIdentifier("notifications.master")
+                    .disabled(!presentation.permissionAllowsSwitches)
+                if presentation.showsDependentRows {
+                    PDSToggleRow(title: "Account sign-outs",
+                                 help: "Get a notification when a tracked account signs out.",
+                                 isOn: switchBinding(.signOut, isOn: presentation.displayed(presentation.signOutEnabled)))
+                        .accessibilityIdentifier("notifications.signOut")
+                        .disabled(!presentation.switchesEnabled)
                         .transition(.settingsReveal(reduceMotion: reduceMotion))
+                    if presentation.showsAccountControls {
+                        PDSPickerRow("Accounts") { accountsMenu(presentation) }
+                            .transition(.settingsReveal(reduceMotion: reduceMotion))
+                    }
                 }
-                if presentation.showsScopeControls {
-                    appliesTo
-                        .transition(.settingsReveal(reduceMotion: reduceMotion))
-                    PDSPickerRow("Accounts") { accountsMenu(presentation) }
-                        .transition(.settingsReveal(reduceMotion: reduceMotion))
-                }
-                // V3: the caps note is the card's full-width footer.
-                SettingsLedgerHelp(NotificationsPanePresentation.capsHelp)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, PDS.Space.s)
-                    // VL1: the footer dims with the card's disabled rows.
-                    .disabled(!presentation.switchesEnabled)
             }
-            SettingsLedgerTile("Codex") {
-                SettingsLedgerSwitch(
-                    title: "Tell me when Codex banks a new reset",
-                    help: "Codex can bank spare limit resets for later. Pacemark reads the count on each refresh and never spends one.",
-                    isOn: switchBinding(.bankedResets, isOn: presentation.displayed(presentation.bankedResetsEnabled))
-                )
-                .accessibilityIdentifier("notifications.bankedResets")
-                .disabled(!presentation.switchesEnabled)
+            if presentation.showsDependentRows {
+                SettingsLedgerTile("Pace") {
+                    // Each setting is its own card row, so the card draws a divider between them (V5).
+                    PDSToggleRow(title: NotificationsPanePresentation.paceWarningsTitle,
+                                 help: NotificationsPanePresentation.paceWarningsHelp,
+                                 isOn: switchBinding(.paceWarnings, isOn: presentation.displayed(presentation.paceWarningsEnabled)))
+                        .accessibilityIdentifier("notifications.paceWarnings")
+                        .disabled(!presentation.switchesEnabled)
+                    PDSToggleRow(title: NotificationsPanePresentation.pacePraiseTitle,
+                                 help: NotificationsPanePresentation.pacePraiseHelp,
+                                 isOn: switchBinding(.pacePraise, isOn: presentation.displayed(presentation.pacePraiseEnabled)))
+                        .accessibilityIdentifier("notifications.pacePraise")
+                        .disabled(!presentation.switchesEnabled)
+                    PDSToggleRow(title: NotificationsPanePresentation.remindersTitle,
+                                 help: NotificationsPanePresentation.remindersHelp,
+                                 isOn: switchBinding(.useItUp, isOn: presentation.displayed(presentation.useItUpEnabled)))
+                        .accessibilityIdentifier("notifications.unusedReset")
+                        .disabled(!presentation.switchesEnabled)
+                    if presentation.showsReminderControls {
+                        reminderDisclosure(presentation)
+                            .transition(.settingsReveal(reduceMotion: reduceMotion))
+                    }
+                    if presentation.showsScopeControls {
+                        appliesTo
+                            .transition(.settingsReveal(reduceMotion: reduceMotion))
+                    }
+                    // V3: the caps note is the card's full-width footer.
+                    SettingsLedgerHelp(NotificationsPanePresentation.capsHelp)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, PDS.Space.s)
+                        // VL1: the footer dims with the card's disabled rows.
+                        .disabled(!presentation.switchesEnabled)
+                }
+                .transition(.settingsReveal(reduceMotion: reduceMotion))
+                SettingsLedgerTile("Codex") {
+                    SettingsLedgerSwitch(
+                        title: "Tell me when Codex banks a new reset",
+                        help: "Codex can bank spare limit resets for later. Pacemark reads the count on each refresh and never spends one.",
+                        isOn: switchBinding(.bankedResets, isOn: presentation.displayed(presentation.bankedResetsEnabled))
+                    )
+                    .accessibilityIdentifier("notifications.bankedResets")
+                    .disabled(!presentation.switchesEnabled)
+                }
+                .transition(.settingsReveal(reduceMotion: reduceMotion))
             }
         }
         // RM1: `.movement`, so under Reduce Motion the callout's height snaps; its fade rides
@@ -319,7 +352,9 @@ struct NotificationsSettingsPane: View {
             PacemarkMotion.resolved(PacemarkMotion.settle, .movement, reduceMotion: reduceMotion),
             value: presentation.callout
         )
+        .animation(rowAnimation, value: presentation.showsDependentRows)
         .animation(rowAnimation, value: presentation.showsScopeControls)
+        .animation(rowAnimation, value: presentation.showsAccountControls)
         .animation(rowAnimation, value: presentation.showsReminderControls)
         .animation(rowAnimation, value: presentation.showsResetToDefaults)
         .animation(rowAnimation, value: remindersExpanded)

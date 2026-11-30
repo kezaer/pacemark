@@ -21,7 +21,8 @@ public struct SetupCapableAccount: Sendable, Hashable {
     }
 
     public init?(_ account: ProviderAccount) {
-        guard account.isBuiltIn || PacemarkOwnedHome(account) != nil else { return nil }
+        let manualCodexHome = account.providerID == .codex && account.borrowedHome?.source == .manual
+        guard account.isBuiltIn || PacemarkOwnedHome(account) != nil || manualCodexHome else { return nil }
         self.account = account
     }
 }
@@ -181,7 +182,7 @@ public enum AccountStorage {
         builtInClaudeWorkspace: URL = ClaudeUsageWorkspace.defaultDirectoryURL
     ) -> SetupCompletionMarker {
         let account = setup.account
-        guard account.isBuiltIn else {
+        if setup.ownedHome != nil {
             let directory = accountDirectoryURL(for: account)
             return SetupCompletionMarker(
                 pendingPath: directory.appendingPathComponent(".pacemark-setup-pending").path,
@@ -191,7 +192,8 @@ public enum AccountStorage {
         let directory = builtInClaudeWorkspace
             .deletingLastPathComponent()
             .appendingPathComponent("Setup", isDirectory: true)
-        let stem = ".pacemark-\(safePathComponent(account.providerID.raw))-setup"
+        let key = account.borrowedHome == nil ? account.providerID.raw : "\(account.providerID.raw)-\(account.id.raw)"
+        let stem = ".pacemark-\(safePathComponent(key))-setup"
         return SetupCompletionMarker(
             pendingPath: directory.appendingPathComponent("\(stem)-pending").path,
             completedPath: directory.appendingPathComponent("\(stem)-complete").path
@@ -419,8 +421,9 @@ public enum AccountStorage {
         // — R15 asks a restored handoff to state its phase, and the CLI version the reason
         // was read from can change while the original Terminal is still open.
         let reason = record.claudeInteractiveReason?.rawValue ?? ""
+        let target = record.antigravityTarget.map { ":\($0.recordValue)" } ?? ""
         try writeOwnerOnly(
-            "record:\(record.waitingPolicy.rawValue):\(identifier):\(reason)\n",
+            "record:\(record.waitingPolicy.rawValue):\(identifier):\(reason)\(target)\n",
             to: URL(fileURLWithPath: setupHandoffRecordPath(marker, generation: generation))
         )
     }
@@ -438,16 +441,17 @@ public enum AccountStorage {
         let parts = value.split(separator: ":", omittingEmptySubsequences: false)
         // A three-field record was written by a build before KTD11's reason field; it reads
         // back with no reason, which is the safe default (the plain sign-in copy).
-        guard parts.count == 3 || parts.count == 4,
+        guard (3...5).contains(parts.count),
               parts[0] == "record",
               let policy = SetupWaitingPolicy(rawValue: String(parts[1]))
         else { return nil }
         return SetupHandoffRecord(
             waitingPolicy: policy,
             terminalBundleIdentifier: bundleIdentifier(String(parts[2])),
-            claudeInteractiveReason: parts.count == 4
+            claudeInteractiveReason: parts.count >= 4
                 ? ClaudeInteractiveLaunchReason(rawValue: String(parts[3]))
-                : nil
+                : nil,
+            antigravityTarget: parts.count == 5 ? AntigravitySignInTarget(recordValue: String(parts[4])) : nil
         )
     }
 
@@ -816,15 +820,18 @@ public struct SetupHandoffRecord: Sendable, Equatable {
     /// waiting copy tells the user to type `/login`. Nil for a sign-in script, for a
     /// non-Claude handoff, and for a record written before this field existed.
     public let claudeInteractiveReason: ClaudeInteractiveLaunchReason?
+    public let antigravityTarget: AntigravitySignInTarget?
 
     public init(
         waitingPolicy: SetupWaitingPolicy,
         terminalBundleIdentifier: String?,
-        claudeInteractiveReason: ClaudeInteractiveLaunchReason? = nil
+        claudeInteractiveReason: ClaudeInteractiveLaunchReason? = nil,
+        antigravityTarget: AntigravitySignInTarget? = nil
     ) {
         self.waitingPolicy = waitingPolicy
         self.terminalBundleIdentifier = terminalBundleIdentifier
         self.claudeInteractiveReason = claudeInteractiveReason
+        self.antigravityTarget = antigravityTarget
     }
 }
 

@@ -11,6 +11,7 @@ enum NotificationPreviewMoment: String, CaseIterable, Identifiable {
     case outOfQuotaEarly
     case backOnPace
     case beforeReset
+    case signedOut
 
     var id: String { rawValue }
 
@@ -20,6 +21,7 @@ enum NotificationPreviewMoment: String, CaseIterable, Identifiable {
         case .outOfQuotaEarly: "Out of quota early"
         case .backOnPace: "Back on pace"
         case .beforeReset: "Before reset"
+        case .signedOut: "Signed out"
         }
     }
 
@@ -28,7 +30,7 @@ enum NotificationPreviewMoment: String, CaseIterable, Identifiable {
         case .usingVeryFast: .usingVeryFast
         case .outOfQuotaEarly: .outOfQuotaEarly
         case .backOnPace: .backOnPace
-        case .beforeReset: nil
+        case .beforeReset, .signedOut: nil
         }
     }
 
@@ -41,6 +43,8 @@ enum NotificationPreviewMoment: String, CaseIterable, Identifiable {
             "Silent. Options: \(PaceBannerCategory.muteTitle), \(PaceBannerCategory.adjustLimitsTitle), \(PaceBannerCategory.notificationSettingsTitle)"
         case .beforeReset:
             "With sound. Fires once per reset for each reminder."
+        case .signedOut:
+            "With sound. Options: \(ProviderSignInCopy.button)"
         }
     }
 
@@ -67,7 +71,7 @@ struct NotificationBannerPreview: View {
                 }
                 .fixedSize()
             }
-            if let content = content(fixture: fixture) {
+            if let content = content(for: moment, fixture: fixture) {
                 NotificationBannerView(content: content)
                 SettingsLedgerHelp(moment.deliveryNote)
                     .padding(.bottom, PDS.Space.xs)
@@ -81,7 +85,14 @@ struct NotificationBannerPreview: View {
         }
     }
 
-    private func content(fixture: SettingsPreviewFixtures) -> NotificationContent? {
+    func content(for moment: NotificationPreviewMoment, fixture: SettingsPreviewFixtures = .init()) -> NotificationContent? {
+        if moment == .signedOut {
+            return SignOutBanner.content(
+                for: AccountKey(providerID: .antigravity, accountID: .primary),
+                accountLabel: ProviderAccount.builtInDefaultLabel, outcome: .antigravitySignedOut,
+                episode: UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+            )
+        }
         let candidates = store.summaryCandidates(at: fixture.now)
         let sampleCandidates = candidates.isEmpty ? fixture.candidates(paceTolerance: store.paceTolerance) : candidates
         // L3/VM2: one limit for every moment, named the same way: a scheduled weekly limit of

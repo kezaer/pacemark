@@ -73,8 +73,10 @@ public enum AntigravityTransientCause: String, Codable, Sendable, Equatable {
     case clientError
 }
 
-public enum AntigravityCaptureFailure: Sendable, Equatable {
+public enum AntigravityCaptureFailure: Error, Sendable, Equatable {
     case cliMissing
+    case managedSourceUnavailable
+    case signInTargetUnknown
     /// Older than `AntigravityCLIUsageSource.minimumVersion`.
     case updateRequired
     /// The client answered a read with a model turn or spent tokens, answered without the
@@ -97,6 +99,8 @@ public enum AntigravityCaptureFailure: Sendable, Equatable {
     public var outcome: ProviderSetupOutcome {
         switch self {
         case .cliMissing: .antigravityCLIMissing
+        case .managedSourceUnavailable: .antigravityManagedSourceUnavailable
+        case .signInTargetUnknown: .antigravitySignInTargetUnknown
         case .updateRequired: .antigravityUpdateRequired
         case .unsupportedClient: .antigravityUnsupportedClient
         case .signedOut: .antigravitySignedOut
@@ -373,6 +377,8 @@ public struct AntigravityProbeMemory: Sendable {
     let saveStoppedClients: @Sendable ([AntigravityStoppedClient]) -> Void
     let loadSignedOutHomes: @Sendable () -> Set<String>
     let saveSignedOutHomes: @Sendable (Set<String>) -> Void
+    let loadPreviouslyLiveHomes: @Sendable () -> Set<String>
+    let savePreviouslyLiveHomes: @Sendable (Set<String>) -> Void
 
     public init(
         loadStoppedClient: @escaping @Sendable () -> AntigravityStoppedClient?,
@@ -392,12 +398,16 @@ public struct AntigravityProbeMemory: Sendable {
         loadStoppedClients: @escaping @Sendable () -> [AntigravityStoppedClient],
         saveStoppedClients: @escaping @Sendable ([AntigravityStoppedClient]) -> Void,
         loadSignedOutHomes: @escaping @Sendable () -> Set<String>,
-        saveSignedOutHomes: @escaping @Sendable (Set<String>) -> Void
+        saveSignedOutHomes: @escaping @Sendable (Set<String>) -> Void,
+        loadPreviouslyLiveHomes: @escaping @Sendable () -> Set<String> = { [] },
+        savePreviouslyLiveHomes: @escaping @Sendable (Set<String>) -> Void = { _ in }
     ) {
         self.loadStoppedClients = loadStoppedClients
         self.saveStoppedClients = saveStoppedClients
         self.loadSignedOutHomes = loadSignedOutHomes
         self.saveSignedOutHomes = saveSignedOutHomes
+        self.loadPreviouslyLiveHomes = loadPreviouslyLiveHomes
+        self.savePreviouslyLiveHomes = savePreviouslyLiveHomes
     }
 
     /// Nothing outlives the source: tests and the one-shot `--probe-antigravity` run.
@@ -425,7 +435,9 @@ public struct AntigravityProbeMemory: Sendable {
                 }
                 return homes
             },
-            saveSignedOutHomes: { preferences.antigravitySignedOutHomes = $0 }
+            saveSignedOutHomes: { preferences.antigravitySignedOutHomes = $0 },
+            loadPreviouslyLiveHomes: { preferences.antigravityPreviouslyLiveHomes },
+            savePreviouslyLiveHomes: { preferences.antigravityPreviouslyLiveHomes = $0 }
         )
     }
 }
@@ -479,7 +491,7 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
     static let nonInteractiveBrowser = "/usr/bin/false"
     static let disableAutoUpdateValue = "true"
 
-    private let resolveLaunch: @Sendable () -> AntigravityLaunchPlan?
+    private let resolveProbe: @Sendable (AntigravityProbeSelection) -> Result<AntigravityLaunchPlan, AntigravityCaptureFailure>
     private let rechecksLaunch: Bool
     private let resolveLoginPath: @Sendable () -> String
     private let inheritedEnvironment: @Sendable () -> [String: String]
@@ -496,10 +508,17 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
     private var stoppedClients: [String: Stop] {
         didSet { memory.saveStoppedClients(stoppedClients.values.map(\.stored)) }
     }
-    /// Set by a sign-in prompt. Only `clearsSignedOut` origins clear it.
+    /// Set when a sign-in prompt is confirmed. Only `clearsSignedOut` origins clear it.
     private var signedOutHomes: Set<String> {
         didSet { if signedOutHomes != oldValue { memory.saveSignedOutHomes(signedOutHomes) } }
     }
+
+    private var previouslyLiveHomes: Set<String> {
+        didSet {
+            if previouslyLiveHomes != oldValue { memory.savePreviouslyLiveHomes(previouslyLiveHomes) }
+        }
+    }
+    private var unconfirmedSignInPrompts: Set<String> = []
 
     public init(
         resolveExecutable: @escaping @Sendable () -> String? = { AntigravityCLI.resolveExecutable() },
@@ -545,11 +564,22 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
     }
 
     public init(
-        resolveLaunch: @escaping @Sendable () -> AntigravityLaunchPlan?,
+        launchResolver: AntigravityLaunchResolver,
+        preference: @escaping @Sendable () -> AntigravitySourcePreference,
         memory: AntigravityProbeMemory = .none
     ) {
         self.init(
-            resolveLaunch: resolveLaunch, rechecksLaunch: true,
+            resolveProbe: { launchResolver.resolveProbe(selection: $0, preference: preference()) },
+            memory: memory
+        )
+    }
+
+    private init(
+        resolveProbe: @escaping @Sendable (AntigravityProbeSelection) -> Result<AntigravityLaunchPlan, AntigravityCaptureFailure>,
+        memory: AntigravityProbeMemory
+    ) {
+        self.init(
+            resolveProbe: resolveProbe, rechecksLaunch: true,
             resolveLoginPath: {
                 CLIExecutableResolver.resolveLoginPath(
                     fallback: "\(NSHomeDirectory())/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
@@ -570,7 +600,27 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
         workingDirectory: String, deadline: TimeInterval, versionDeadline: TimeInterval,
         interpreter: String?, memory: AntigravityProbeMemory
     ) {
-        self.resolveLaunch = resolveLaunch
+        self.init(
+            resolveProbe: { selection in
+                guard case .configured = selection else { return .failure(.signInTargetUnknown) }
+                guard let plan = resolveLaunch() else { return .failure(.cliMissing) }
+                return .success(plan)
+            },
+            rechecksLaunch: rechecksLaunch, resolveLoginPath: resolveLoginPath, inheritedEnvironment: inheritedEnvironment,
+            workingDirectory: workingDirectory, deadline: deadline, versionDeadline: versionDeadline,
+            interpreter: interpreter, memory: memory
+        )
+    }
+
+    init(
+        resolveProbe: @escaping @Sendable (AntigravityProbeSelection) -> Result<AntigravityLaunchPlan, AntigravityCaptureFailure>,
+        rechecksLaunch: Bool,
+        resolveLoginPath: @escaping @Sendable () -> String,
+        inheritedEnvironment: @escaping @Sendable () -> [String: String],
+        workingDirectory: String, deadline: TimeInterval, versionDeadline: TimeInterval,
+        interpreter: String?, memory: AntigravityProbeMemory
+    ) {
+        self.resolveProbe = resolveProbe
         self.rechecksLaunch = rechecksLaunch
         self.resolveLoginPath = resolveLoginPath
         self.inheritedEnvironment = inheritedEnvironment
@@ -584,6 +634,7 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
             uniquingKeysWith: { _, latest in latest }
         )
         self.signedOutHomes = memory.loadSignedOutHomes()
+        self.previouslyLiveHomes = memory.loadPreviouslyLiveHomes()
     }
 
     public func capture() async -> AntigravityCapture {
@@ -597,7 +648,11 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
     }
 
     private func capture(observedVersion: inout AntigravityVersion?) async -> AntigravityCapture {
-        guard let resolved = await resolvedLaunch() else { return .failed(.cliMissing) }
+        let resolved: ResolvedLaunch
+        switch await resolvedLaunch() {
+        case .success(let launch): resolved = launch
+        case .failure(let failure): return .failed(failure)
+        }
         let executable = resolved.plan.executable
         let home = resolved.plan.signInHome
         let signInKey = home.memoryKey
@@ -661,28 +716,45 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
         let usageCapture = AntigravityUsageClassifier.classifyUsage(usageOutput)
         guard case .usage(let usage) = usageCapture else {
             if usageCapture == .failed(.unsupportedClient) { stoppedClients[stoppedKey] = Stop(key: key, version: version) }
-            if usageCapture == .failed(.signedOut) {
-                signedOutHomes.insert(signInKey)
-                return .failed(home.signedOutFailure)
-            }
+            if usageCapture == .failed(.signedOut) { return handleSignInPrompt(for: home) }
             return usageCapture
         }
 
         let creditsOutput = await spawn(.credits, executable: executable, environment: environment, prepared: &preparedWorkingDirectory)
         switch AntigravityUsageClassifier.classifyCredits(creditsOutput) {
         case .balance(let credits):
+            noteLiveReading(for: signInKey)
             verifiedLaunch = key.map { (resolved.plan, $0) }
             return .usage(AntigravityUsage(buckets: usage.buckets, credits: credits))
         case .unavailable:
+            noteLiveReading(for: signInKey)
             verifiedLaunch = key.map { (resolved.plan, $0) }
             return usageCapture
         case .unsupportedClient:
             stoppedClients[stoppedKey] = Stop(key: key, version: version)
             return .failed(.unsupportedClient)
         case .signedOut:
-            signedOutHomes.insert(signInKey)
-            return .failed(home.signedOutFailure)
+            return handleSignInPrompt(for: home)
         }
+    }
+
+    private func noteLiveReading(for home: String) {
+        previouslyLiveHomes.insert(home)
+        unconfirmedSignInPrompts.remove(home)
+    }
+
+    /// agy can show the same sign-in prompt after a Keychain auth timeout with a valid login.
+    /// Preserve the 1.8.2 confirmation rule per source, including after a relaunch.
+    private func handleSignInPrompt(for home: AntigravitySignInHome) -> AntigravityCapture {
+        let key = home.memoryKey
+        if !Self.clearsSignedOut(UserRequestedProbeContext.origins), previouslyLiveHomes.contains(key),
+           unconfirmedSignInPrompts.insert(key).inserted {
+            return .failed(.transient(.authenticationFailed))
+        }
+        signedOutHomes.insert(key)
+        previouslyLiveHomes.remove(key)
+        unconfirmedSignInPrompts.remove(key)
+        return .failed(home.signedOutFailure)
     }
 
     /// Resolution runs a login shell, so a routine poll reuses the last path. A user request
@@ -699,22 +771,25 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
         "CLOUDSDK_CONFIG",
     ]
 
-    private func resolvedLaunch() async -> ResolvedLaunch? {
+    private func resolvedLaunch() async -> Result<ResolvedLaunch, AntigravityCaptureFailure> {
         let isUserRequested = UserRequestedProbeContext.isUserRequested
-        if !rechecksLaunch, let resolved, !isUserRequested,
+        let selection = UserRequestedProbeContext.antigravitySelection
+        if selection == .configured, !rechecksLaunch, let resolved, !isUserRequested,
            FileManager.default.isExecutableFile(atPath: resolved.plan.executable) {
-            return resolved
+            return .success(resolved)
         }
-        let resolveLaunch = resolveLaunch
+        let resolveProbe = resolveProbe
         let resolveLoginPath = resolveLoginPath
         let cachedLoginPath = isUserRequested ? nil : resolved?.loginPath
-        let found: ResolvedLaunch? = await CLIProcessThread.run {
-            guard let plan = resolveLaunch(), FileManager.default.isExecutableFile(atPath: plan.executable) else {
-                return nil
+        let found: Result<ResolvedLaunch, AntigravityCaptureFailure> = await CLIProcessThread.run {
+            resolveProbe(selection).flatMap { plan in
+                guard FileManager.default.isExecutableFile(atPath: plan.executable) else {
+                    return .failure(plan.signInHome == .system ? .cliMissing : .managedSourceUnavailable)
+                }
+                return .success(ResolvedLaunch(plan: plan, loginPath: cachedLoginPath ?? resolveLoginPath()))
             }
-            return ResolvedLaunch(plan: plan, loginPath: cachedLoginPath ?? resolveLoginPath())
         }
-        resolved = found
+        if selection == .configured { resolved = try? found.get() }
         return found
     }
 
@@ -732,7 +807,7 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
     enum PreparationError: Error { case shimUnavailable }
 
     func warmUpLaunch() async throws -> WarmUpLaunch? {
-        guard let resolved = await resolvedLaunch(), let verifiedLaunch,
+        guard case .success(let resolved) = await resolvedLaunch(), let verifiedLaunch,
               resolved.plan == verifiedLaunch.plan,
               Self.executableKey(for: resolved.plan.executable) == verifiedLaunch.key,
               stoppedClients[verifiedLaunch.key.path] == nil else { return nil }
@@ -740,7 +815,7 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
     }
 
     func diagnosticLaunch() async throws -> WarmUpLaunch? {
-        guard let resolved = await resolvedLaunch() else { return nil }
+        guard case .success(let resolved) = await resolvedLaunch() else { return nil }
         return try prepareWarmUp(resolved)
     }
 
@@ -758,6 +833,8 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
 
     func markWarmUpSignedOut(_ home: AntigravitySignInHome) {
         signedOutHomes.insert(home.memoryKey)
+        previouslyLiveHomes.remove(home.memoryKey)
+        unconfirmedSignInPrompts.remove(home.memoryKey)
     }
 
     private struct ResolvedLaunch: Sendable {

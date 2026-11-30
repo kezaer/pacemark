@@ -468,6 +468,8 @@ extension DemoFixture {
         case menubar
         case popoverWindows = "popover-windows"
         case paceStates = "pace-states"
+        case signIn = "sign-in"
+        case signInT3 = "sign-in-t3"
         case multiFive = "multi-5"
         /// Popover account layout plan: the reported case, 7 Claude + 1 Codex, which needs a
         /// second column (Standard) or the Compact rows to fit without scrolling.
@@ -837,6 +839,16 @@ extension DemoFixture {
                 (work, DemoUsageProvider(id: .claude, displayName: "Claude", snapshot: loadingSnapshot(for: .claude, at: DemoFixture.now), accountID: work.id)),
                 (pending, DemoUsageProvider(id: .claude, displayName: "Claude", snapshot: .pending(for: .claude), accountID: pending.id)),
             ]
+        case .signIn, .signInT3:
+            let outcomes: [(ProviderID, ProviderSetupOutcome)] = [
+                (.claude, .claudeLoginRequired), (.codex, .codexAuthAbsent), (.grok, .grokAuthAbsent),
+                (.cursor, .cursorAuthAbsent),
+                (.antigravity, scenario == .signInT3 ? .antigravitySignedOutInT3 : .antigravitySignedOut),
+                (.copilot, .copilotSignedOut), (.opencode, .opencodeSignedOut),
+            ]
+            pairs = outcomes.map { id, outcome in
+                builtInProviderPair(provider: id, snapshot: .stale(for: id, reason: .providerSetup(outcome)))
+            }
         case .multiTwo:
             pairs = [
                 demoAccount(provider: .claude, id: "personal", label: "Personal", plan: "Max", fiveHour: 28, weekly: 62, builtIn: true),

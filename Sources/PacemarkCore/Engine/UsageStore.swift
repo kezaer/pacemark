@@ -28,6 +28,11 @@ public final class UsageStore {
     }
     public private(set) var apiSpendSnapshots: [ProviderID: APISpendSnapshot]
     public private(set) var antigravitySourcePreference: AntigravitySourcePreference
+    private var lastAntigravitySignOutTarget: AntigravitySignInTarget?
+
+    public var antigravitySignInTarget: AntigravitySignInTarget? {
+        lastAntigravitySignOutTarget ?? antigravitySourcePreference.signInTarget
+    }
     internal var menuBarBadgeOverrides: [AccountKey: String]
     public internal(set) var borrowedHomeScanSummary: BorrowedHomeScanSummary?
     public internal(set) var tracksCLIDefaultAlongsideT3: Bool
@@ -65,6 +70,8 @@ public final class UsageStore {
     /// KTD14: notification preferences, mirrored so the Notifications pane edits through
     /// the store the way `meterStyle` does.
     public private(set) var useItUpRemindersEnabled: Bool
+    public private(set) var notificationsEnabled: Bool
+    public private(set) var signOutNotificationsEnabled: Bool
     public private(set) var bankedResetNotificationsEnabled: Bool
     public private(set) var reminderRules: [ReminderRule]
     public private(set) var reminderScope: Set<ReminderScope>
@@ -225,8 +232,8 @@ public final class UsageStore {
         for providerID: ProviderID, hasT3Claude: Bool, hasT3Antigravity: Bool
     ) -> AccountSourceKind {
         let sharesClaude = providerID == .claude && tracksT3Claude && hasT3Claude
-        let sharesAntigravity = providerID == .antigravity && hasT3Antigravity
-            && antigravitySourcePreference == .autoPreferT3
+        let sharesAntigravity = providerID == .antigravity
+            && (antigravitySourcePreference == .t3Managed || (hasT3Antigravity && antigravitySourcePreference == .autoPreferT3))
         return sharesClaude || sharesAntigravity ? .t3Code : .existingCLI
     }
 
@@ -343,6 +350,8 @@ public final class UsageStore {
         self.composedProviderOrder = configuredProviders.map(\.id).uniqued()
         self.showsAntigravityOtherModels = preferences.showsAntigravityOtherModels
         self.useItUpRemindersEnabled = preferences.useItUpRemindersEnabled
+        self.notificationsEnabled = preferences.notificationsEnabled
+        self.signOutNotificationsEnabled = preferences.signOutNotificationsEnabled
         self.bankedResetNotificationsEnabled = preferences.bankedResetNotificationsEnabled
         self.reminderRules = preferences.reminderRules
         self.reminderScope = preferences.reminderScope
@@ -515,23 +524,27 @@ public final class UsageStore {
         requestFreshness(.popoverOpen)
     }
 
-    /// KTD7 (OpenCode plan): after **See Go Plans**, arm one re-check of that account for the
-    /// next popover open. Arming again before that open is still one re-check.
+    /// After See Go Plans or Open T3 Code, check the same account on the next popover open.
+    /// Arming again before that open still queues one check.
     public func armRecheckOnNextPopoverOpen(_ key: AccountKey) {
         popoverOpenRechecks.insert(key)
     }
 
     /// Spends every armed re-check, whatever happens to it: one open, one probe per account.
     /// It is a front-of-queue request like Check Now, so the duty-cycle gate does not hold it
-    /// and the account's own row shows the work. An account that has since left the no-plan
-    /// state, been removed or switched off has nothing to re-check.
+    /// and the account's own row shows the work. Skip a removed, disabled or recovered account.
     private func runPopoverOpenRechecks() {
         guard !popoverOpenRechecks.isEmpty else { return }
         let armed = popoverOpenRechecks
         popoverOpenRechecks.removeAll()
-        for key in armed.sorted(by: { $0.description < $1.description })
-        where snapshots[key]?.planStatus != nil && schedulerIsEligible(key) {
-            refreshAccountNow(key)
+        for key in armed.sorted(by: { $0.description < $1.description }) where schedulerIsEligible(key) {
+            let snapshot = snapshot(for: key)
+            let isT3Source = accounts(for: key.providerID).contains {
+                $0.key == key && $0.borrowedHome?.source.isT3 == true
+            } || snapshot.freshness == .stale(.providerSetup(.antigravityManagedSourceUnavailable))
+            if snapshot.planStatus != nil || (isT3Source && snapshot.freshness != .live) {
+                refreshAccountNow(key)
+            }
         }
     }
 
@@ -631,6 +644,19 @@ public final class UsageStore {
         guard useItUpRemindersEnabled != enabled else { return }
         preferences.useItUpRemindersEnabled = enabled
         useItUpRemindersEnabled = enabled
+    }
+
+    public func setNotificationsEnabled(_ enabled: Bool) {
+        guard notificationsEnabled != enabled else { return }
+        preferences.notificationsEnabled = enabled
+        notificationsEnabled = enabled
+        pacePreferenceRevision &+= 1
+        reconcilePaceBanners()
+    }
+
+    public func setSignOutNotificationsEnabled(_ enabled: Bool) {
+        preferences.signOutNotificationsEnabled = enabled
+        signOutNotificationsEnabled = enabled
     }
 
     public func setBankedResetNotificationsEnabled(_ enabled: Bool) {
@@ -979,11 +1005,20 @@ public final class UsageStore {
             with: prior,
             at: now()
         )
+        if key.providerID == .antigravity {
+            if fresh.freshness == .live {
+                lastAntigravitySignOutTarget = nil
+            } else if case .stale(.providerSetup(let outcome)) = fresh.freshness,
+                      let target = outcome.antigravitySignInTarget {
+                lastAntigravitySignOutTarget = target
+            }
+        }
         recordSignOutEdge(next, for: key)
         // Skip the assignment when nothing changed so an unchanging state (e.g. a
         // provider that stays logged-out) doesn't invalidate observers every cycle.
         if snapshots[key] != next { snapshots[key] = next }
         refreshDisplayMerge(for: key.providerID)
+        evaluateSignOutNotification(fresh.freshness, for: key)
         // R13.1: recorded after the default-login transition (in `defaultLoginPrior`), so
         // the owner is the account this reading belongs to. Fix round 7: every engine row
         // records its own live readings, a merged-away built-in included; history never moves
@@ -1010,6 +1045,35 @@ public final class UsageStore {
         return true
     }
 
+    private func evaluateSignOutNotification(_ freshness: Freshness, for key: AccountKey) {
+        guard let notificationCoordinator, !isMergedAway(key) else { return }
+        let account = signOutNotificationAccount(for: key)
+        let generation = attachmentGenerations[key, default: 0]
+        notificationCoordinator.receiveSignInObservation(
+            freshness, for: key, accountLabel: account.map { desktopAccountName(for: $0) }
+        ) { [weak self] in
+            guard let self, self.acceptsResult(for: key, attachmentGeneration: generation) else { return false }
+            return self.signOutNotificationAccount(for: key) != nil
+        }
+    }
+
+    private func signOutNotificationAccount(for key: AccountKey) -> ProviderAccount? {
+        guard notificationsEnabled, signOutNotificationsEnabled, providerOrder.contains(key.providerID),
+              !removingAccounts.contains(key), isPaceAccountIncluded(key)
+        else { return nil }
+        return displayAccounts(for: key.providerID).first { $0.key == key && !$0.isRemembered }?.account
+    }
+
+    public func signOutNotificationRecovery(
+        for identifier: String
+    ) -> (account: ProviderAccount, action: SetupRecoveryAction)? {
+        guard let (key, outcome) = notificationCoordinator?.signOutRecovery(for: identifier),
+              let account = signOutNotificationAccount(for: key),
+              snapshots[key]?.freshness != .live
+        else { return nil }
+        return (account, outcome.recoveryPresentation(for: account).primaryAction)
+    }
+
     /// KTD2: only a fresh live merge reaches here, so a launch restore, a failed poll's
     /// retained windows, and a capability failure never notify. The completion re-checks
     /// this attachment, so a post that races a removal or reset writes no ledger (KTD6).
@@ -1022,12 +1086,12 @@ public final class UsageStore {
             accountLabel: visible.count > 1 ? visible.first { $0.key == key }?.label : nil,
             useItUp: UseItUpSettings(
                 // §3.7: Settings › Notifications › Accounts covers the reminders too.
-                isEnabled: useItUpRemindersEnabled && isPaceAccountIncluded(key),
+                isEnabled: notificationsEnabled && useItUpRemindersEnabled && isPaceAccountIncluded(key),
                 rules: reminderRules,
                 scope: reminderScope,
                 showCodexSparkCounters: false
             ),
-            bankedResetsEnabled: bankedResetNotificationsEnabled
+            bankedResetsEnabled: notificationsEnabled && bankedResetNotificationsEnabled
         )
         let generation = attachmentGenerations[key, default: 0]
         notificationCoordinator.receive(visibleAntigravitySnapshot(snapshot), for: key, context: context, now: now()) { [weak self] in
@@ -1193,9 +1257,12 @@ public final class UsageStore {
 
     public func setAntigravitySourcePreference(_ preference: AntigravitySourcePreference) {
         guard preference != antigravitySourcePreference else { return }
-        observedCLIVersions[AccountKey(providerID: .antigravity, accountID: .primary)] = nil
+        let builtInKey = AccountKey(providerID: .antigravity, accountID: .primary)
+        observedCLIVersions[builtInKey] = nil
         preferences.antigravitySourcePreference = preference
         antigravitySourcePreference = preference
+        lastAntigravitySignOutTarget = nil
+        setupCoordinator?.clearInactiveAntigravityFailure(for: builtInKey)
         guard let key = displayPrimaryKey(for: .antigravity) else { return }
         invalidateUsageForAccountReset(key)
         // Selecting a source does not clear that home's sticky sign-out.
@@ -1221,6 +1288,10 @@ extension UsageStore: AccountProbeSchedulerHost {
 
     var schedulerChosenInterval: TimeInterval {
         LaneSchedule.chosenInterval(minutes: preferences.pollIntervalMinutes)
+    }
+
+    func schedulerAntigravitySelection(for key: AccountKey) -> AntigravityProbeSelection {
+        setupCoordinator?.antigravityProbeSelection(for: key) ?? .configured
     }
 
     func schedulerProvider(for key: AccountKey) -> (any UsageProvider)? {

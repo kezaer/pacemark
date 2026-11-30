@@ -42,14 +42,17 @@ struct MenuBarPreviewStrip: View {
                 bar(specimen, apple: true, menus: false)
                 bar(specimen, apple: false, menus: false)
                 GeometryReader { proxy in
-                    let prefix = fittingPrefix(meters: meters, renderer: renderer, width: proxy.size.width)
+                    let prefix = fittingPrefix(meters: meters, renderer: renderer, width: proxy.size.width,
+                                               needsSignIn: artwork.needsSignIn)
                     HStack(spacing: PDS.Space.s) {
                         Spacer(minLength: 0)
                         if specimen != nil {
-                            if prefix.count > 0 { Image(nsImage: prefix.image).fixedSize() }
-                            Text("+\(meters.count - prefix.count)").font(PDS.Typography.caps)
-                                .fixedSize(horizontal: true, vertical: false)
-                                .padding(.horizontal, PDS.Space.xs).background(.quaternary, in: Capsule())
+                            if prefix.count > 0 || artwork.needsSignIn { Image(nsImage: prefix.image).fixedSize() }
+                            if prefix.count < meters.count {
+                                Text("+\(meters.count - prefix.count)").font(PDS.Typography.caps)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .padding(.horizontal, PDS.Space.xs).background(.quaternary, in: Capsule())
+                            }
                         }
                         if proxy.size.width >= Self.statusReserve {
                             Image(systemName: "wifi")
@@ -95,11 +98,13 @@ struct MenuBarPreviewStrip: View {
 
     private static let statusReserve: CGFloat = 172
 
-    private func fittingPrefix(meters: [MenuBarMeter], renderer: MenuBarGaugeRenderer, width: CGFloat) -> (count: Int, image: NSImage) {
+    func fittingPrefix(
+        meters: [MenuBarMeter], renderer: MenuBarGaugeRenderer, width: CGFloat, needsSignIn: Bool
+    ) -> (count: Int, image: NSImage) {
         // Reserve space for the overflow count and the status icons at the trailing edge.
         var low = 0, high = max(0, meters.count - 1)
         func image(_ count: Int) -> NSImage {
-            renderer.image(meters: Array(meters.prefix(count)), highlighting: highlightedAccount)
+            renderer.image(meters: Array(meters.prefix(count)), highlighting: highlightedAccount, needsSignIn: needsSignIn)
         }
         while low < high {
             let mid = (low + high + 1) / 2

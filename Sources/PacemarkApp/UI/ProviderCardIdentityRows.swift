@@ -20,7 +20,7 @@ import PacemarkCore
 /// rows read the same sentence and offer the same pair of actions. Anything Core already
 /// typed passes through untouched, and an untyped failure that is *not* the add-account
 /// preset still gets no invented recovery.
-func presentedSetupOutcome(
+nonisolated func presentedSetupOutcome(
     for reason: FailureReason,
     providerID: ProviderID
 ) -> ProviderSetupOutcome? {
@@ -33,7 +33,7 @@ func presentedSetupOutcome(
 /// `ProviderSetupOutcome.isNeverSignedIn` reports true for. Provider-scoped rather than
 /// hard-wired to Claude's, because `UsageStore.addAccount` hands the preset to every
 /// provider that can carry an extra account.
-func neverSignedInOutcome(for providerID: ProviderID) -> ProviderSetupOutcome? {
+nonisolated func neverSignedInOutcome(for providerID: ProviderID) -> ProviderSetupOutcome? {
     switch providerID {
     case .claude: .claudeLoginRequired
     case .codex: .codexAuthAbsent
@@ -491,7 +491,7 @@ struct AccountSectionView: View {
         // PA12: the add-account preset borrows its provider's typed never-signed-in outcome,
         // so an untyped row stops being its own third dialect of "sign in".
         let outcome = presentedSetupOutcome(for: reason, providerID: account.providerID)
-        let recoveryPresentation = outcome?.recoveryPresentation
+        let recoveryPresentation = outcome?.recoveryPresentation(for: account)
         let failureMessage = SetupSessions.failureMessage(for: account)
         VStack(alignment: .leading, spacing: PDS.Space.xs) {
             // R2M1: the four branches here are all session states, and swapping one for

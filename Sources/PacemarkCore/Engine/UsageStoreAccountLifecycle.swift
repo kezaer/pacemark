@@ -51,6 +51,7 @@ extension UsageStore {
         }
         // Before `merge` evaluates the shown row in this turn (KTD11).
         for (hidden, shown) in map where previous[hidden] != shown {
+            notificationCoordinator?.restoreSignOutState(nil, for: hidden)
             handOverMergedReminders(hidden: hidden, shown: shown, entering: true)
         }
         if map.isEmpty {
@@ -311,6 +312,7 @@ extension UsageStore {
               let account = accounts(for: key.providerID).first(where: { $0.key == key }),
               !account.isBuiltIn
         else { return .notAllowed }
+        if let blocked = await setupHandoffBlock(for: account) { return blocked }
         if account.borrowedHome != nil {
             // A2 (KTD11): as on the owned path, a row being removed holds no merge, so a
             // built-in merged into it takes its state before the row's history is purged.
@@ -322,7 +324,6 @@ extension UsageStore {
             return .removed
         }
         guard let home = PacemarkOwnedHome(account) else { return .notAllowed }
-        if let blocked = await setupHandoffBlock(for: account) { return blocked }
         removingAccounts.insert(key)
         accountRemovalStates[key] = .removing
         // U10 (KTD11): a row being removed holds no merge, so a built-in merged into it
@@ -359,7 +360,8 @@ extension UsageStore {
     }
 
     public func canResetBuiltInAccount(for providerID: ProviderID) -> Bool {
-        providerFactory != nil && accounts(for: providerID).contains(where: { $0.isBuiltIn })
+        SetupSessionCoordinator.supportsReset(for: providerID)
+            && providerFactory != nil && accounts(for: providerID).contains(where: { $0.isBuiltIn })
     }
 
     @discardableResult
@@ -367,9 +369,9 @@ extension UsageStore {
         for providerID: ProviderID, allowingEmpty: Bool = false
     ) async -> AccountRemovalResult {
         let key = AccountKey(providerID: providerID, accountID: .primary)
-        guard allowingEmpty ? canResetBuiltInAccount(for: providerID) : canStopTrackingBuiltInAccount(for: providerID),
+        guard providerFactory != nil, allowingEmpty || canStopTrackingBuiltInAccount(for: providerID),
               let accountRegistry,
-              let account = accounts(for: providerID).first(where: { $0.key == key })
+              let account = accounts(for: providerID).first(where: { $0.key == key && $0.isBuiltIn })
         else { return .notAllowed }
         if let blocked = await setupHandoffBlock(for: account) { return blocked }
         let stopped = allowingEmpty

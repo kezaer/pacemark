@@ -6,6 +6,7 @@ import Foundation
 public enum UserRequestedProbeContext {
     @TaskLocal public static var isUserRequested = false
     @TaskLocal public static var origins: Set<UserRefreshOrigin> = []
+    @TaskLocal static var antigravitySelection: AntigravityProbeSelection = .configured
 }
 
 /// What the scheduler needs from the store. Kept as a protocol so the scheduler holds no
@@ -17,6 +18,7 @@ protocol AccountProbeSchedulerHost: AnyObject {
     func schedulerStartsNewUserRun(origin: UserRefreshOrigin) -> Bool
     func schedulerUserRunDidChange(_ run: UserRefreshRun)
     func schedulerProvider(for key: AccountKey) -> (any UsageProvider)?
+    func schedulerAntigravitySelection(for key: AccountKey) -> AntigravityProbeSelection
     /// Attached, not being removed, and its subscription surface is on.
     func schedulerIsEligible(_ key: AccountKey) -> Bool
     func schedulerIsPrimary(_ key: AccountKey) -> Bool
@@ -40,6 +42,11 @@ protocol AccountProbeSchedulerHost: AnyObject {
     /// User-requested work moved on: `completed` of the `total` accounts requested since it
     /// began, and the account that just finished, if any (Oct 2026, round-4 W4 receipt).
     func schedulerUserProgressDidChange(total: Int, completed: Int, landed: AccountKey?)
+}
+
+@MainActor
+extension AccountProbeSchedulerHost {
+    func schedulerAntigravitySelection(for key: AccountKey) -> AntigravityProbeSelection { .configured }
 }
 
 /// Per-lane due-queue engine (2026-09-19 polling plan, KTD1, KTD2, KTD6–KTD9, KTD11).
@@ -506,10 +513,13 @@ final class AccountProbeScheduler {
         let isUserRequested = userPending.contains(key)
         if isUserRequested { inFlightUserRequested.insert(key) }
         let origins = isUserRequested ? (pendingOrigins.removeValue(forKey: key) ?? []) : []
+        let antigravitySelection = host.schedulerAntigravitySelection(for: key)
         let fetched = await CLIExecutableRefreshContext.$generation.withValue(locatorGeneration) {
             await UserRequestedProbeContext.$isUserRequested.withValue(isUserRequested) {
                 await UserRequestedProbeContext.$origins.withValue(origins) {
-                    await provider.fetchResult()
+                    await UserRequestedProbeContext.$antigravitySelection.withValue(antigravitySelection) {
+                        await provider.fetchResult()
+                    }
                 }
             }
         }

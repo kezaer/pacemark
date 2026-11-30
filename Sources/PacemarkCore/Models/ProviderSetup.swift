@@ -200,6 +200,8 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
     /// `agy` printed its sign-in prompt instead of answering.
     case antigravitySignedOut
     case antigravitySignedOutInT3
+    case antigravityManagedSourceUnavailable
+    case antigravitySignInTargetUnknown
     /// The usage answer no longer matches the contract; only a Pacemark update fixes it.
     case antigravityFormatChanged
     case antigravityTransientCapture
@@ -225,7 +227,7 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
         case .claudeStartupQuestion: "Claude Code is waiting on a one-time question"
         case .claudeTransientCapture: "Couldn’t read Claude usage\u{00A0}—\u{00A0}will retry"
         case .codexCLIMissing: ProviderSignInCopy.cliMissing(for: .codex)
-        case .codexSignedOutInT3: "Sign in to this Codex account in T3 Code"
+        case .codexSignedOutInT3: "Sign in to this Codex provider in T3 Code"
         case .codexSignedOutInFolder: "Sign in to Codex using this folder as CODEX_HOME"
         case .codexAppServerUnsupported: "Update the Codex CLI for this account to read usage"
         case .codexAPIKeyHome: "Sign in with a ChatGPT subscription to see Codex usage"
@@ -270,11 +272,38 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
         case .antigravityCLIMissing: ProviderSignInCopy.cliMissing(for: .antigravity)
         case .antigravityUpdateRequired: "Antigravity usage needs agy\u{00A0}1.5.9 or newer"
         case .antigravityUnsupportedClient: "Pacemark paused Antigravity reads after an agy change. Contact support"
-        case .antigravitySignedOutInT3: "Sign in to Antigravity in T3 Code"
-        case .antigravitySignedOut: ProviderSignInCopy.status(for: .antigravity)
+        case .antigravitySignedOut, .antigravitySignedOutInT3: ProviderSignInCopy.status(for: .antigravity)
+        case .antigravityManagedSourceUnavailable: "Set up the Antigravity source in T3 Code"
+        case .antigravitySignInTargetUnknown: "Check Now to identify which Antigravity source needs sign-in"
         case .antigravityFormatChanged: "Pacemark can’t read Antigravity usage after an agy change. Contact support"
         case .antigravityTransientCapture: "Couldn’t read Antigravity usage\u{00A0}—\u{00A0}will retry"
         }
+    }
+
+    /// Only outcomes that positively identify a missing or rejected subscription login.
+    public var confirmsSignOut: Bool {
+        switch self {
+        case .claudeLoginRequired, .codexAuthAbsent, .codexRejectedAuth, .codexSignedOutInT3,
+             .codexSignedOutInFolder, .grokAuthAbsent, .grokRejectedAuth, .cursorAuthAbsent,
+             .copilotSignedOut, .opencodeSignedOut, .opencodeSignInExpired,
+             .antigravitySignedOut, .antigravitySignedOutInT3:
+            true
+        default:
+            false
+        }
+    }
+
+    var antigravitySignInTarget: AntigravitySignInTarget? {
+        switch self {
+        case .antigravitySignedOut: .system
+        case .antigravitySignedOutInT3, .antigravityManagedSourceUnavailable: .t3Managed
+        default: nil
+        }
+    }
+
+    public var requiresSignIn: Bool {
+        confirmsSignOut || isNeverSignedIn || self == .codexUnsafePermissions || self == .codexMalformedAuth
+            || self == .grokUnsafePermissions || self == .grokMalformedAuth
     }
 
     public var isPermanent: Bool {
@@ -283,7 +312,7 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
              .grokCredentialIO, .grokTransientCapture, .cursorUnknownUI,
              .cursorTransientCapture, .copilotLogsUnreadable,
              .opencodeFormatChanged, .opencodeTransientCapture,
-             .antigravityFormatChanged, .antigravityTransientCapture:
+             .antigravityFormatChanged, .antigravityTransientCapture, .antigravitySignInTargetUnknown:
             false
         default:
             true
@@ -316,6 +345,15 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
     /// **Sign In** the first time and **Sign In Again** on a re-auth, on every provider and
     /// every surface. "Connect Codex", "Connect Grok", "Connect Cursor", "Reconnect …" and
     /// "Open Claude Setup" were five names for those two acts.
+    public func recoveryPresentation(for account: ProviderAccount) -> ProviderRecoveryPresentation {
+        if self == .codexAPIKeyHome, account.borrowedHome?.source.isT3 == true {
+            return .init(status: "Sign in with a ChatGPT subscription in T3 Code",
+                         primaryLabel: "Open T3 Code", primaryAction: .openT3Code,
+                         secondaryLabel: "Check Now", secondaryAction: .checkNow)
+        }
+        return recoveryPresentation
+    }
+
     public var recoveryPresentation: ProviderRecoveryPresentation {
         switch self {
         case .claudeCLIMissing:
@@ -352,8 +390,14 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
                   secondaryLabel: "Open Guided Setup", secondaryAction: .openClaudeSetup)
         case .codexCLIMissing:
             .init(status: message, primaryLabel: "Install Codex CLI", primaryAction: .installCodexCLI)
-        case .codexSignedOutInT3, .codexSignedOutInFolder, .codexAppServerUnsupported,
-             .codexAPIKeyHome, .codexHomeMissing, .codexAppServerUnavailable, .antigravitySignedOutInT3:
+        case .codexSignedOutInT3:
+            .init(status: message, primaryLabel: "Open T3 Code", primaryAction: .openT3Code,
+                  secondaryLabel: "Check Now", secondaryAction: .checkNow)
+        case .codexSignedOutInFolder, .codexAPIKeyHome:
+            .init(status: message, primaryLabel: ProviderSignInCopy.button, primaryAction: .connectCodex,
+                  secondaryLabel: "Check Now", secondaryAction: .checkNow,
+                  automaticPolicy: .boundedChecksAfterHandoff)
+        case .codexAppServerUnsupported, .codexHomeMissing, .codexAppServerUnavailable:
             .init(status: message, primaryLabel: "Check Now", primaryAction: .checkNow)
         case .codexAuthAbsent:
             .init(status: message, primaryLabel: ProviderSignInCopy.button, primaryAction: .connectCodex,
@@ -454,11 +498,15 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
         case .antigravityUnsupportedClient, .antigravityFormatChanged:
             .init(status: message, primaryLabel: "Contact Support", primaryAction: .contactSupport,
                   secondaryLabel: "Check Now", secondaryAction: .checkNow)
-        case .antigravitySignedOut:
-            .init(status: message, primaryLabel: ProviderSignInCopy.button, primaryAction: .connectAntigravity,
+        case .antigravitySignedOut, .antigravitySignedOutInT3:
+            .init(status: message, primaryLabel: ProviderSignInCopy.button,
+                  primaryAction: self == .antigravitySignedOutInT3 ? .connectAntigravityInT3 : .connectAntigravity,
                   secondaryLabel: "Check Now", secondaryAction: .checkNow,
                   automaticPolicy: .boundedChecksAfterHandoff)
-        case .antigravityTransientCapture:
+        case .antigravityManagedSourceUnavailable:
+            .init(status: message, primaryLabel: "Open T3 Code", primaryAction: .openT3Code,
+                  secondaryLabel: "Check Now", secondaryAction: .checkNow)
+        case .antigravityTransientCapture, .antigravitySignInTargetUnknown:
             .init(status: message, primaryLabel: "Check Now", primaryAction: .checkNow)
         }
     }
@@ -468,6 +516,7 @@ public enum SetupRecoveryAction: Sendable, Equatable, Hashable {
     case installClaudeCLI
     case openClaudeSetup
     case installCodexCLI
+    case openT3Code
     case connectCodex
     case connectCodexDeviceCode
     case reconnectCodex
@@ -490,6 +539,7 @@ public enum SetupRecoveryAction: Sendable, Equatable, Hashable {
     case installAntigravityCLI
     /// Runs the CLI's own interactive Google sign-in in Terminal.
     case connectAntigravity
+    case connectAntigravityInT3
     /// Opens the same pre-filled feedback email as Settings › About › Send Feedback
     /// (KTD21), so Pacemark still sends nothing itself.
     case contactSupport

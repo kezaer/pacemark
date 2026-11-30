@@ -415,10 +415,44 @@ import Testing
 
         #expect(coordinator.state(for: account.key) == .preparing)
         #expect(harness.openCalls.isEmpty)
+        #expect(harness.handoffBoundaryCalls == [account.key])
+        #expect(harness.resetBoundaryCalls.isEmpty)
         harness.resumePreparation()
         await settleTasks()
         #expect(coordinator.state(for: account.key) == .waiting(attempt: 0))
         #expect(harness.openCalls == [account.key])
+        #expect(harness.resetBoundaryCalls == [account.key])
+    }
+
+    @Test func refusedResetPreparationLeavesTheReadingInPlace() async {
+        let harness = SetupCoordinatorHarness()
+        harness.suspendPreparation = true
+        let coordinator = harness.makeCoordinator()
+        let account = ProviderAccount.builtIn(for: .claude)
+
+        coordinator.beginReset(for: account)
+        await settleTasks()
+        harness.resumePreparation(refusingWith: .executableMissing)
+        await settleTasks()
+
+        #expect(coordinator.state(for: account.key) == .failed(.executableMissing))
+        #expect(harness.resetBoundaryCalls.isEmpty)
+        #expect(harness.openCalls.isEmpty)
+    }
+
+    @Test func antigravityCannotStartAReset() async {
+        let harness = SetupCoordinatorHarness()
+        let coordinator = harness.makeCoordinator()
+        let account = ProviderAccount.builtIn(for: .antigravity)
+
+        #expect(!coordinator.acceptsNewStart(for: account.key, purpose: .reset))
+        coordinator.beginReset(for: account)
+        await settleTasks()
+
+        #expect(coordinator.state(for: account.key) == .idle)
+        #expect(harness.prepareCalls.isEmpty)
+        #expect(harness.openCalls.isEmpty)
+        #expect(harness.resetBoundaryCalls.isEmpty)
     }
 
     @Test func resetSettlesOnlyFromLiveResultAfterHandoffEnds() async {
@@ -810,6 +844,26 @@ import Testing
         )
 
         #expect(coordinator.state(for: account.key) == .failed(.provider(.codexCallbackIncomplete)))
+    }
+
+    @Test(arguments: [SetupHandoffCompletion.succeeded, .failed, .unknown])
+    func managedAntigravityAndManualCodexUseTheFinalSignInFailure(_ completion: SetupHandoffCompletion) throws {
+        let harness = SetupCoordinatorHarness()
+        let coordinator = harness.makeCoordinator()
+        let antigravity = ProviderAccount.builtIn(for: .antigravity).key
+        let folder = try #require(CanonicalHomePath(trustedCanonical: "/fixture/codex"))
+        let codex = AccountKey(providerID: .codex, accountID: .borrowedHome(folder))
+        let cases: [(AccountKey, ProviderSetupOutcome, SetupSessionFailure)] = [
+            (antigravity, .antigravitySignedOutInT3, .closedBeforeSignIn),
+            (codex, .codexSignedOutInFolder,
+             .provider(completion == .succeeded ? .codexStorageMismatch : .codexCallbackIncomplete)),
+        ]
+        for (key, outcome, expected) in cases {
+            harness.existingAccounts.insert(key)
+            coordinator.handoffDidEnd(key, completion: completion)
+            coordinator.receive(.stale(for: key.providerID, reason: .providerSetup(outcome)), for: key)
+            #expect(coordinator.state(for: key) == .failed(expected))
+        }
     }
 
     @Test func completedHandoffRestoredAfterRelaunchStillRunsFinalClassification() {
@@ -1451,7 +1505,7 @@ import Testing
         await settleTasks()
         coordinator.handoffDidEnd(codex.key, completion: .failed)
 
-        #expect(harness.handoffBoundaryCalls == [claude.key, codex.key])
+        #expect(harness.handoffBoundaryCalls == [claude.key, claude.key, codex.key])
         #expect(harness.resetBoundaryCalls == [claude.key, claude.key])
     }
 
@@ -1740,13 +1794,18 @@ private final class SetupCoordinatorHarness {
         )
     }
 
-    func resumePreparation() {
-        preparationContinuation?.resume(returning: .success(PreparedSetupHandoff(
-            accountKey: prepareCalls.last?.key ?? AccountKey(providerID: .claude, accountID: .primary),
-            mode: prepareCalls.last?.mode ?? .standard,
-            purpose: prepareCalls.last?.purpose ?? .setup,
-            claudeScriptKind: claudeScriptKind
-        )))
+    func resumePreparation(refusingWith failure: SetupSessionFailure? = nil) {
+        let result: SetupPreparationResult = if let failure {
+            .failure(failure)
+        } else {
+            .success(PreparedSetupHandoff(
+                accountKey: prepareCalls.last?.key ?? AccountKey(providerID: .claude, accountID: .primary),
+                mode: prepareCalls.last?.mode ?? .standard,
+                purpose: prepareCalls.last?.purpose ?? .setup,
+                claudeScriptKind: claudeScriptKind
+            ))
+        }
+        preparationContinuation?.resume(returning: result)
         preparationContinuation = nil
     }
 }

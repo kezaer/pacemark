@@ -498,6 +498,16 @@ public enum FailureReason: Sendable, Equatable, Error {
 /// successful fetch — distinct from `.stale`, so the UI never fabricates a
 /// nonsensical "updated 0 min ago" on launch (design review P0).
 public enum Freshness: Sendable, Equatable {
+    public var needsSignIn: Bool {
+        if case .stale(.notLoggedIn) = self { return true }
+        return signInOutcome != nil
+    }
+
+    public var signInOutcome: ProviderSetupOutcome? {
+        guard case .stale(.providerSetup(let outcome)) = self, outcome.requiresSignIn else { return nil }
+        return outcome
+    }
+
     case pending
     case live
     case stale(FailureReason)

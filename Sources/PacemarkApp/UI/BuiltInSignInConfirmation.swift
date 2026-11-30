@@ -39,27 +39,43 @@ final class BuiltInSignInConfirmation {
     private(set) var pending: Request?
     @ObservationIgnored private var presenters: [(id: UUID, view: WeakView)] = []
 
-    func request(account: ProviderAccount, purpose: SetupHandoffPurpose, onRetry: @escaping () -> Void) {
+    func request(
+        account: ProviderAccount, purpose: SetupHandoffPurpose, onRetry: @escaping () -> Void,
+        prefersStandalone: Bool = false, presentStandalone: ((SetupHandoffPurpose) -> Bool)? = nil
+    ) {
         let candidates = presenters.compactMap { entry -> PresenterCandidate? in
             guard let window = entry.view.value?.window else { return nil }
             return PresenterCandidate(id: entry.id, isKey: window.isKeyWindow, isVisible: window.isVisible)
         }
-        pending = Request(
+        let request = Request(
             id: UUID(),
             account: account,
             purpose: purpose,
             presenter: Self.choosePresenter(from: candidates),
             onRetry: onRetry
         )
+        if (prefersStandalone || request.presenter == nil), let presentStandalone {
+            pending = nil
+            if presentStandalone(purpose) { confirm(request) }
+        } else {
+            pending = request
+        }
     }
 
-    /// The surface the user just clicked owns the key window. Failing that, a visible one,
-    /// then the most recently mounted, so the request is never parked out of sight while a
-    /// window is up.
+    static func runAlert(for purpose: SetupHandoffPurpose) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = title(for: purpose)
+        alert.informativeText = message(for: purpose)
+        alert.addButton(withTitle: confirmLabel(for: purpose))
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        NSApp.activate(ignoringOtherApps: true)
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    /// Give the dialog to the visible key window, or another visible surface.
     nonisolated static func choosePresenter(from candidates: [PresenterCandidate]) -> UUID? {
-        candidates.last(where: \.isKey)?.id
+        candidates.last { $0.isKey && $0.isVisible }?.id
             ?? candidates.last(where: \.isVisible)?.id
-            ?? candidates.last?.id
     }
 
     /// Runs the parked start for real. Uses the request it is handed, not `pending`, so the

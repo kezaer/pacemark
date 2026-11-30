@@ -1,5 +1,22 @@
 import Foundation
 
+public enum SignOutBanner {
+    public static let category = "account-sign-out"
+    public static let action = "account-sign-out.sign-in"
+
+    public static func content(
+        for account: AccountKey, accountLabel: String, outcome: ProviderSetupOutcome, episode: UUID
+    ) -> NotificationContent {
+        NotificationContent(
+            identifier: "\(category).\(episode.uuidString)",
+            threadIdentifier: NotificationContent.threadIdentifier(for: account),
+            title: "\(account.providerID.displayName) · \(accountLabel) signed out",
+            body: outcome.message,
+            categoryIdentifier: category
+        )
+    }
+}
+
 /// How a banner interrupts (P3/P4 §3.5, revising KTD10 for pace levels only). The app maps
 /// it to `UNNotificationInterruptionLevel` and to the sound, and the foreground delegate
 /// reads it back, so a silent level stays silent end to end (R2).

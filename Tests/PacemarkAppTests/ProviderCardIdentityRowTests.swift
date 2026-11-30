@@ -185,6 +185,13 @@ struct SetupRowChipTests {
         #expect(rejected.map(\.label) == ["Sign In Again", "Check Now"])
     }
 
+    @MainActor @Test func aFailedUnknownAntigravityTargetOffersOneCheckNowChip() {
+        let outcome = ProviderSetupOutcome.antigravitySignInTargetUnknown
+        let chips = setupRowChips(state: .failed(.provider(outcome)),
+                                  presentation: outcome.recoveryPresentation, hasFailureMessage: true)
+        #expect(chips == [.recovery(.checkNow, label: "Check Now")])
+    }
+
     /// An untyped failure keeps the fallback the row has always rendered.
     @MainActor @Test func anUntypedRowKeepsItsSignInFallback() {
         #expect(setupRowChips(state: .idle, presentation: nil, hasFailureMessage: false)

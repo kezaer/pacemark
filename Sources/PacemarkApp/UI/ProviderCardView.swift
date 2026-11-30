@@ -195,7 +195,7 @@ func setupRowChips(
         if let secondaryAction = presentation.secondaryAction,
            let secondaryLabel = presentation.secondaryLabel {
             chips.append(.recovery(secondaryAction, label: secondaryLabel))
-        } else if hasFailureMessage {
+        } else if hasFailureMessage, presentation.primaryAction != .checkNow {
             chips.append(.checkNow)
         }
         return chips
@@ -671,7 +671,7 @@ struct ProviderCardView: View {
                 )
             }
         } else if let action = snapshot.codexConnectionAction {
-            let presentation = providerSetupOutcome?.recoveryPresentation
+            let presentation = providerSetupOutcome?.recoveryPresentation(for: primaryAccount)
             VStack(alignment: .leading, spacing: PDS.Space.m) {
                 if SetupSessions.isWaiting(for: primaryAccount) {
                     CodexWaitingCard(
@@ -747,7 +747,7 @@ struct ProviderCardView: View {
             // V13b (Kyle, 2026-10-03): the compact recovery card is now the same identity row
             // and action row a signed-out account shows in a multi-account card, so one account
             // and several read alike. It was a provider mark beside the status with chips below.
-            let presentation = outcome.recoveryPresentation
+            let presentation = outcome.recoveryPresentation(for: primaryAccount)
             VStack(alignment: .leading, spacing: IdentityRowMetrics.identityToSentenceGap) {
                 accountIdentityRow(for: primaryEntry)
                 if SetupSessions.isWaiting(for: primaryAccount) {
@@ -1897,10 +1897,11 @@ extension SetupSessions.RecoveryRoute {
     var systemImage: String {
         switch self {
         case .documentation, .privacyGuidance: "globe"
+        case .openT3Code: "arrow.up.forward.app"
         // The device-code flow also runs in Terminal, but it sits beside a Terminal sign-in
         // as the alternative, so it needs a glyph of its own: the code is what you type.
         case .setup(.deviceCode): "number"
-        case .setup, .workspaceTrust, .cursorTools: "apple.terminal"
+        case .setup, .antigravitySignIn, .workspaceTrust, .cursorTools: "apple.terminal"
         case .feedbackIssue: "globe"
         case .checkNow: "arrow.clockwise"
         }

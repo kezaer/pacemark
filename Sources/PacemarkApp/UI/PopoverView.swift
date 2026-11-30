@@ -459,11 +459,7 @@ struct PopoverView: View {
             if case .stale(let reason) = freshness { return reason.isPermanent }
             return false
         }
-        let needsSignIn = faults.count {
-            guard case .stale(let reason) = $0.snapshot.freshness else { return false }
-            if case .notLoggedIn = reason { return true }
-            return reason.providerSetupOutcome?.isNeverSignedIn == true
-        }
+        let needsSignIn = faults.count { $0.snapshot.freshness.needsSignIn }
         let providersWithFaults = Set(faults.map(\.account.providerID))
         let extraCapabilityFaults = store.providerOrder.count { id in
             !providersWithFaults.contains(id) && store.providerCapabilities[id]?.state.recoveryPresentation != nil

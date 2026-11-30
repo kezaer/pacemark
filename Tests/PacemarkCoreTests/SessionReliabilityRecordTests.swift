@@ -30,6 +30,20 @@ struct SessionReliabilityRecordTests {
         #expect(restarted.days.first { $0.provider == .codex }?.rejectedAuthTransitions == 1)
     }
 
+    @Test(arguments: [
+        (ProviderID.antigravity, ProviderSetupOutcome.antigravitySignedOutInT3),
+        (.codex, .codexSignedOutInT3),
+        (.codex, .codexSignedOutInFolder),
+    ])
+    func attachedSourcesCountConfirmedSignOuts(provider: ProviderID, outcome: ProviderSetupOutcome) {
+        let record = SessionReliabilityRecord(defaults: defaults())
+        let key = AccountKey(providerID: provider, accountID: .primary)
+        record.note(live(provider), for: key, expectedInterval: 300)
+        record.note(.stale(for: provider, reason: .providerSetup(outcome)), for: key, expectedInterval: 300)
+        #expect(record.days.first?.signOutTransitions == 1)
+        #expect(record.days.first?.rejectedAuthTransitions == 0)
+    }
+
     @Test func openCodeSignOutsAndExpiredSignInsAreCountedApart() {
         let opencode = AccountKey(providerID: .opencode, accountID: .primary)
         for outcome in [ProviderSetupOutcome.opencodeSignedOut, .opencodeConsoleSignInRequired] {

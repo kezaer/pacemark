@@ -64,9 +64,11 @@ final class PacePermissionModel: NotificationAuthorizing {
     /// V7: "Not now" hides the row until the next launch and never asks by itself.
     private(set) var dismissedThisLaunch = false
 
-    /// R9: the one-time popover row, while permission is undecided and a pace switch is on.
+    /// Show the one-time prompt when there is an enabled reason to request permission.
     func showsPopoverRow(store: UsageStore) -> Bool {
-        status == .notDetermined && store.paceNotificationsWanted && !store.pacePermissionRowHandled && !dismissedThisLaunch
+        status == .notDetermined && store.notificationsEnabled
+            && (store.paceNotificationsWanted || store.signOutNotificationsEnabled)
+            && !store.pacePermissionRowHandled && !dismissedThisLaunch
     }
 
     func dismissForThisLaunch() {
@@ -80,14 +82,14 @@ final class PacePermissionModel: NotificationAuthorizing {
     }
 }
 
-/// R9 / V7: "Pace notifications need macOS permission." with Allow and Not now. One footer
+/// R9 / V7: permission prompt with Allow and Not now. One footer
 /// line above the footer, set off from the card list by a hairline.
 struct PacePermissionRow: View {
     let store: UsageStore
     let model: PacePermissionModel
     @Environment(\.colorScheme) private var scheme
 
-    static let text = "Pace notifications need macOS permission."
+    static let text = "Notifications need macOS permission."
     static let action = "Allow"
     static let dismiss = "Not now"
 
@@ -127,6 +129,7 @@ struct PacePermissionRow: View {
 /// What a banner action did, for tests and the QA log.
 enum PaceBannerActionOutcome: Equatable {
     case ignored
+    case startedSignIn(AccountKey)
     case muted(Int)
     case chooserCancelled
     case openedSettings(SettingsPane, anchor: String?)
@@ -141,6 +144,8 @@ struct PaceBannerActionRouter {
     let store: UsageStore
     let openSettings: @MainActor (SettingsPane, String?) -> Void
     let chooseLimits: @MainActor ([UsageStore.PaceMuteChoice]) -> [PaceBannerPayload.Limit]?
+    var recoverSignIn: (@MainActor (SetupRecoveryAction, ProviderAccount, @escaping () -> Void) -> Void)?
+    var presentStandaloneSignInConfirmation: ((SetupHandoffPurpose) -> Bool)?
 
     @discardableResult
     func handle(_ request: PaceBannerActionRequest) -> PaceBannerActionOutcome {
@@ -148,6 +153,19 @@ struct PaceBannerActionRouter {
         // clicked one (by macOS's request identifier) and any other listing a muted limit go.
         defer { store.reconcilePaceBanners() }
         switch request.actionIdentifier {
+        case SignOutBanner.action:
+            guard let id = request.requestIdentifier,
+                  let recovery = store.signOutNotificationRecovery(for: id) else { return .ignored }
+            let refresh = { store.refreshAccountNow(recovery.account.key) }
+            if let recoverSignIn {
+                recoverSignIn(recovery.action, recovery.account, refresh)
+            } else {
+                SetupSessions.performRecovery(
+                    recovery.action, for: recovery.account, fromNotification: true,
+                    presentStandaloneConfirmation: presentStandaloneSignInConfirmation, onRetry: refresh
+                )
+            }
+            return .startedSignIn(recovery.account.key)
         case PaceBannerCategory.Action.mute:
             guard let payload = request.payload else { return .ignored }
             return .muted(store.mutePaceLimits(payload.limits))

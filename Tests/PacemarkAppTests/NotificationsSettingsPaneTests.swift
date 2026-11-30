@@ -59,6 +59,55 @@ struct NotificationsSettingsPaneTests {
         #expect(!state.showsInstalledAppHelp)
     }
 
+    @Test func theMasterHidesDependentRowsAndPreservesTheSignOutPreference() async {
+        let fixture = makeFixture()
+        let store = fixture.store
+        let client = ScriptedNotificationClient(status: .authorized)
+        #expect(presentation(store, .authorized).signOutEnabled)
+        #expect(presentation(store, .authorized).showsDependentRows)
+
+        _ = await NotificationsSettingsInteractions.setSwitch(.signOut, isOn: false, store: store,
+                                                               client: client, known: .authorized)
+        _ = await NotificationsSettingsInteractions.setSwitch(.master, isOn: false, store: store,
+                                                               client: client, known: .authorized)
+        let disabled = presentation(store, .authorized)
+        #expect(!disabled.showsDependentRows)
+        #expect(!disabled.showsAccountControls)
+        #expect(disabled.permissionAllowsSwitches)
+        #expect(!Preferences(defaults: fixture.defaults).signOutNotificationsEnabled)
+
+        _ = await NotificationsSettingsInteractions.setSwitch(.master, isOn: true, store: store,
+                                                               client: client, known: .authorized)
+        #expect(presentation(store, .authorized).showsDependentRows)
+        #expect(!presentation(store, .authorized).signOutEnabled)
+        _ = await NotificationsSettingsInteractions.setSwitch(.signOut, isOn: true, store: store,
+                                                               client: client, known: .authorized)
+        #expect(presentation(store, .authorized).signOutEnabled)
+        #expect(Preferences(defaults: fixture.defaults).signOutNotificationsEnabled)
+    }
+
+    @Test(arguments: [NotificationAuthorization.denied, .unavailable])
+    func systemPermissionHidesDependentRowsWhileTheStoredMasterIsOn(status: NotificationAuthorization) {
+        let store = makeFixture().store
+        #expect(store.notificationsEnabled)
+        #expect(store.signOutNotificationsEnabled)
+        #expect(presentation(store, .authorized).showsDependentRows)
+        #expect(!presentation(store, status).showsDependentRows)
+        #expect(store.signOutNotificationsEnabled)
+    }
+
+    @Test func signedOutPreviewUsesTheRecoveryBannerAndItsAction() {
+        let preview = NotificationBannerPreview(store: makeFixture().store)
+        let moment = NotificationPreviewMoment.initial(arguments: ["Pacemark", "--qa-preview-moment", "signedOut"])
+
+        #expect(moment.title == "Signed out")
+        #expect(moment.deliveryNote.contains("Sign In"))
+        let content = preview.content(for: moment)
+        #expect(content?.title == "Antigravity · Main signed out")
+        #expect(content?.body == ProviderSignInCopy.status(for: .antigravity))
+        #expect(content?.categoryIdentifier == SignOutBanner.category)
+    }
+
     @Test func addingARuleShowsResetAndResettingRestoresTheDefaultsAndHidesIt() {
         let fixture = makeFixture()
         fixture.store.addReminderRule()

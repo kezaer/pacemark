@@ -235,7 +235,7 @@ enum AccountsSettingsInteractions {
         account: ProviderAccount
     ) -> RecoveryRowActions? {
         guard case .stale(let reason) = snapshot.freshness,
-              let presentation = reason.providerSetupOutcome?.recoveryPresentation
+              let presentation = presentedSetupOutcome(for: reason, providerID: account.providerID)?.recoveryPresentation(for: account)
         else { return nil }
         return RecoveryRowActions(presentation: presentation, accountLabel: account.label)
     }
@@ -394,11 +394,6 @@ enum AccountsSettingsInteractions {
         guard account.isBuiltIn,
               store.canResetBuiltInAccount(for: account.providerID)
         else { return .unavailable }
-        if account.providerID == .antigravity,
-           store.antigravitySourcePreference == .autoPreferT3,
-           AppComposition.isT3AntigravityAvailable() {
-            return .unavailable
-        }
         return store.canStopTrackingBuiltInAccount(for: account.providerID)
             ? .resetAndStopTracking
             : .resetOnly

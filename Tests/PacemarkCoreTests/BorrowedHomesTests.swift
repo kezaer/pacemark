@@ -19,7 +19,17 @@ struct BorrowedHomesTests {
         #expect(SetupCapableAccount(cli)?.ownedHome == nil)
         #expect(SetupCapableAccount(cli)?.account == cli)
         #expect(SetupCapableAccount(owned)?.ownedHome?.account == owned)
-        #expect(SetupCapableAccount(borrowed) == nil)
+        let borrowedSetup = try #require(SetupCapableAccount(borrowed))
+        #expect(borrowedSetup.ownedHome == nil)
+        let workspace = URL(fileURLWithPath: "/fixture/support/Claude")
+        let marker = AccountStorage.setupCompletionMarker(for: borrowedSetup, builtInClaudeWorkspace: workspace)
+        #expect(marker.pendingPath.hasPrefix("/fixture/support/Setup/"))
+        #expect(!marker.pendingPath.hasPrefix(path.rawPath))
+        let managed = ProviderAccount(
+            borrowing: .init(path: path, source: .t3Instance(instanceID: "fixture", displayName: nil)),
+            providerID: .codex, label: "Managed"
+        )
+        #expect(SetupCapableAccount(managed) == nil)
         #expect(PersistedAccount(borrowed) == nil)
 
         let defaults = try makeDefaults()
@@ -93,6 +103,49 @@ struct BorrowedHomesTests {
         #expect(relaunched.resumeTrackingBuiltInAccount(for: .cursor) == account)
         #expect(relaunched.accounts(for: .cursor) == [account])
         #expect(defaults.data(forKey: "providerAccounts.v1") == bytes)
+    }
+
+    @Test @MainActor func aManualCodexFolderCannotDetachDuringItsLoginHandoff() async throws {
+        let defaults = try makeDefaults()
+        let registry = AccountRegistry(defaults: defaults)
+        let storage = DemoAccountStorage()
+        let path = try #require(CanonicalHomePath(trustedCanonical: "/fixture/manual-codex"))
+        let store = UsageStore(
+            providers: [demoProvider(.builtIn(for: .codex))], preferences: Preferences(defaults: defaults),
+            accountRegistry: registry, accountStorage: storage,
+            borrowedHomes: BorrowedHomeEnvironment(scanT3: { .notInstalled }, canonicalize: { _ in .success(path) }),
+            providerFactory: demoProvider
+        )
+        let attached = store.addExternalCodexHome(at: path.url, label: "Work")
+        let account = try #require(try? attached.get())
+        storage.beginHandoff(account.key)
+
+        #expect(await store.removeAccount(account.key) == .setupActive)
+        #expect(store.accounts(for: .codex).contains(account))
+        #expect(store.accountRemovalStates[account.key] == .setupActive)
+        storage.endHandoff(account.key)
+        #expect(await store.removeAccount(account.key) == .removed)
+        #expect(!store.accounts(for: .codex).contains(account))
+    }
+
+    @Test @MainActor func anArmedT3CodexSourceRechecksOnTheNextPopoverOpen() async throws {
+        let path = try #require(CanonicalHomePath(trustedCanonical: "/fixture/t3-codex"))
+        let account = ProviderAccount(
+            borrowing: .init(path: path, source: .t3Instance(instanceID: "fixture", displayName: nil)),
+            providerID: .codex, label: "T3"
+        )
+        let provider = DemoUsageProvider(id: .codex, displayName: "Codex", snapshot: DemoFixture.codexSnapshot,
+                                         accountID: account.id)
+        let store = UsageStore(providers: [provider], preferences: Preferences(defaults: DemoMemoryDefaults()),
+                               accounts: [account], accountStorage: DemoAccountStorage())
+        await store.refreshAccount(account.key)
+        let signedOut = UsageSnapshot.stale(for: .codex, reason: .providerSetup(.codexSignedOutInT3))
+        store.snapshots[account.key] = signedOut
+        store.armRecheckOnNextPopoverOpen(account.key)
+        store.refreshOnPopoverOpen()
+        #expect(store.popoverOpenRechecks.isEmpty)
+        await store.waitForAccountProbesToFinish()
+        #expect(store.snapshot(for: account.key).freshness == .live)
     }
 
     @Test @MainActor func stoppingLastT3HomeKeepsSuppressedCodexCLIStopped() async throws {
@@ -410,7 +463,7 @@ private struct FailIfTouchedStorage: AccountStorageManaging {
     }
 
     func setupHandoffIsActive(for setup: SetupCapableAccount) async -> Bool {
-        Issue.record("Unexpected setup check")
+        #expect(setup.account.borrowedHome?.source == .manual, "Only a manual borrowed home can own a login handoff")
         return false
     }
 
