@@ -16,7 +16,9 @@ fixtures=(
     "org.pacemark.tests.pace-number-probe.$uuid.plist"
     "org.pacemark.diagnostics.p6.fixture.12345.plist"
     "pacemark.review.readonly.$uuid.plist"
+    "org.pacemark.review.${uuid//-/}.plist"
     "org.pacemark.qa.${uuid//-/}.plist"
+    "org.pacemark.qa.$uuid.plist"
     "org.pacemark.tests.pace-tolerance.plist"
     "org.pacemark.tests.update.plist"
     "org.pacemark.tests.host.plist"
@@ -27,11 +29,16 @@ preserved=(
     com.kylezantos.headroom.plist
     org.pacemark.tests.release.plist
     org.pacemark.diagnostics.p6.fixture.release.plist
+    org.pacemark.diagnostics.release.plist
+    org.pacemark.review.release.plist
 )
 touch "${fixtures[@]}" "${preserved[@]}"
 ln -s Pacemark.plist "org.pacemark.tests.symlink.$uuid.plist"
 
 clean="$scripts/clean-test-preferences.sh"
+printf '%s\n' "${fixtures[@]}" | LC_ALL=C sort > "$scratch/expected"
+"$clean" | sed '$d' | LC_ALL=C sort > "$scratch/matched"
+diff -u "$scratch/expected" "$scratch/matched"
 [[ $("$clean" --count) == "Matched ${#fixtures[@]} files" ]]
 "$clean" --delete > "$scratch/deleted"
 for file in "${fixtures[@]}"; do [[ ! -e "$file" ]]; done
@@ -68,12 +75,23 @@ export HOME="$scratch/attribution-home"
 preferences="$HOME/Library/Preferences"
 mkdir -p "$preferences"
 legacy="org.pacemark.tests.pace-tolerance.$uuid.plist"
-expect_guard_status 0 env CI=false "$guard" --scope swift touch "$preferences/$legacy"
+mkdir "$scratch/bin"
+cat > "$scratch/bin/swift" <<'SH'
+#!/bin/sh
+touch "$LEGACY_PLIST"
+SH
+cp "$scratch/bin/swift" "$scratch/bin/xcodebuild"
+chmod +x "$scratch/bin/swift" "$scratch/bin/xcodebuild"
+export PATH="$scratch/bin:$PATH"
+expect_guard_status 1 env CI=false LEGACY_PLIST="$preferences/$legacy" "$guard" swift test
 grep -Fxq "  + $legacy" "$scratch/guard" || { cat "$scratch/guard" >&2; exit 1; }
+expect_guard_status 1 env CI=false LEGACY_PLIST="$preferences/org.pacemark.update-test.$uuid.plist" "$scripts/test-mac-app.sh"
+legacy="org.pacemark.tests.pace-tolerance.${uuid/12345678/11223344}.plist"
+expect_guard_status 0 env CI=false LEGACY_PLIST="$preferences/$legacy" PACEMARK_LEAK_GUARD_ATTRIBUTE=1 "$guard" swift test
 grep -Fxq 'Attributed to swift: 0 new preference files and 0 new QA display profiles' "$scratch/guard"
 
-expect_guard_status 1 env CI=false "$guard" --scope swift touch "$preferences/org.pacemark.tests.pace-tolerance.plist"
-expect_guard_status 1 env CI=false "$guard" --scope mac touch "$preferences/org.pacemark.tests.update.plist"
-expect_guard_status 1 env CI=false "$guard" --scope qa touch "$preferences/org.pacemark.qa.fixture.plist"
-expect_guard_status 1 env CI=true "$guard" --scope mac touch "$preferences/pacemark.concurrent-legacy.plist"
+expect_guard_status 1 env CI=false "$guard" --attribute swift touch "$preferences/org.pacemark.tests.pace-tolerance.plist"
+expect_guard_status 1 env CI=false "$guard" --attribute mac touch "$preferences/org.pacemark.tests.update.plist"
+expect_guard_status 1 env CI=false "$guard" --attribute qa touch "$preferences/org.pacemark.qa.fixture.plist"
+expect_guard_status 1 env CI=true "$guard" --attribute mac touch "$preferences/pacemark.concurrent-legacy.plist"
 echo 'Local attribution and global CI enforcement passed.'

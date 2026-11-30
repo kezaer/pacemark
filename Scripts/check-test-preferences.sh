@@ -2,17 +2,18 @@
 # Inventory both locations without removing any preferences or profiles.
 set -euo pipefail
 allow_qa_profile=0
-scope=auto
+scope=global
 usage() {
-    echo 'Usage: check-test-preferences.sh [--scope global|swift|mac|qa] [--allow-qa-profile] command [args...]' >&2
+    echo 'Usage: check-test-preferences.sh [--attribute swift|mac|qa] [--allow-qa-profile] command [args...]' >&2
     exit 2
 }
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --allow-qa-profile) allow_qa_profile=1; shift ;;
-        --scope)
+        --attribute)
             [[ $# -ge 2 ]] || usage
             scope="$2"
+            case "$scope" in swift|mac|qa) ;; *) usage ;; esac
             shift 2
             ;;
         --) shift; break ;;
@@ -20,13 +21,13 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 [[ $# -gt 0 ]] || usage
-if [[ "$scope" == auto ]]; then
-    scope=global
-    if [[ ${1##*/} == swift && ${2:-} == test ]]; then
-        scope=swift
-    fi
+if [[ "$scope" == global && ${PACEMARK_LEAK_GUARD_ATTRIBUTE:-0} == 1 ]]; then
+    case "${1##*/}" in
+        swift) if [[ ${2:-} == test ]]; then scope=swift; fi ;;
+        xcodebuild) scope=mac ;;
+        ui-pass.sh) scope=qa ;;
+    esac
 fi
-case "$scope" in global|swift|mac|qa) ;; *) usage ;; esac
 if [[ ${CI:-} == true || ${CI:-} == 1 ]]; then
     scope=global
 fi

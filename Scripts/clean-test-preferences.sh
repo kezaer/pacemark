@@ -128,6 +128,9 @@ org.pacemark.signout.
 org.pacemark.signout.tests.
 org.pacemark.tests.
 org.pacemark.tests.default-login-records.
+org.pacemark.tests.pace-number-probe.
+org.pacemark.tests.pace-tolerance.
+org.pacemark.tests.probeFailures.
 org.pacemark.tests.settings-drain.
 org.pacemark.update-test.
 org.pacemark.use-it-up.
@@ -138,13 +141,14 @@ hex_digit = "[0-9A-Fa-f]"
 uuid = rf"{hex_digit}{{8}}(?:-{hex_digit}{{4}}){{3}}-{hex_digit}{{12}}"
 known = "(?:" + "|".join(map(re.escape, prefixes)) + ")"
 qa = re.escape("org.pacemark.qa.")
+review = re.escape("org.pacemark.review.") + rf"{hex_digit}{{32}}"
 diagnostics = re.escape("org.pacemark.diagnostics.p6.fixture.") + r"[0-9]+"
 fixed = "(?:" + "|".join(map(re.escape, (
     "org.pacemark.tests.pace-tolerance",
     "org.pacemark.tests.update",
     "org.pacemark.tests.host",
 ))) + ")"
-pattern = re.compile(rf"(?:{known}{uuid}|{qa}(?:{uuid}|{hex_digit}{{32}})|{diagnostics}|{fixed})\.plist")
+pattern = re.compile(rf"(?:{known}{uuid}|{qa}(?:{uuid}|{hex_digit}{{32}})|{review}|{diagnostics}|{fixed})\.plist")
 protected = {"com.kezaer.pacemark.plist", "Pacemark.plist", "com.kylezantos.headroom.plist"}
 directory = Path.home() / "Library/Preferences"
 paths = sorted(
