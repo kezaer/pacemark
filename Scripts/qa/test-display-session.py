@@ -28,7 +28,9 @@ name = os.environ['FAKE_RUN']
 def mark(event):
     (root / (name + '-' + event)).touch()
 
-if sys.argv[1] == 'display':
+if sys.argv[1] in ('display', 'display-smoke'):
+    if name == 'no-placement' and sys.argv[1] == 'display':
+        sys.exit('This host cannot position a virtual display')
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     mark('started')
     print(42, flush=True)
@@ -104,6 +106,12 @@ class DisplaySessionTests(unittest.TestCase):
                     self.fail('Acquired a held display lock')
         with display_lock(lock_path, timeout=.04):
             pass
+
+    def test_profile_smoke_does_not_need_display_placement(self):
+        process = self.cycle('no-placement')
+        output, error = process.communicate(timeout=8)
+        self.assertEqual(process.returncode, 0, output + error)
+        self.assertTrue((self.root / 'no-placement-verified').exists())
 
 
 if __name__ == '__main__':

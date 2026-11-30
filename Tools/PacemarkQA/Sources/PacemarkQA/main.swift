@@ -141,6 +141,22 @@ func verifyDisplayDisconnected(_ id: CGDirectDisplayID) async throws {
     throw Failure("Virtual display did not disconnect")
 }
 
+func placeDisplay(_ id: CGDirectDisplayID, at right: CGFloat) throws {
+    var config: CGDisplayConfigRef?
+    guard CGBeginDisplayConfiguration(&config) == .success else { throw Failure("No display configuration") }
+    guard CGConfigureDisplayOrigin(config, id, Int32(right), 0) == .success else {
+        CGCancelDisplayConfiguration(config)
+        throw Failure("Cannot place virtual display")
+    }
+    let placement = CGCompleteDisplayConfiguration(config, .forSession)
+    let bounds = CGDisplayBounds(id)
+    let pixelWidth = CGDisplayCopyDisplayMode(id)?.pixelWidth ?? 0
+    guard placement == .success, bounds.minX == right,
+          bounds.size == CGSize(width: 1512, height: 982), pixelWidth == 3024 else {
+        throw Failure("Virtual display placement failed (status \(placement.rawValue), expected x \(right), got \(bounds) at \(pixelWidth) pixels wide)")
+    }
+}
+
 func run() async throws {
     var args = Array(CommandLine.arguments.dropFirst())
     if args.count == 2, ["words", "words-fast"].contains(args[0]) {
@@ -152,7 +168,7 @@ func run() async throws {
         return
     }
     let session = CGSessionCopyCurrentDictionary() as? [String: Any]
-    if args == ["display"] {
+    if args == ["display"] || args == ["display-smoke"] {
         guard let session, session["CGSSessionScreenIsLocked"] as? Bool != true else {
             throw DisplayUnavailable(reason: "Live window QA requires an unlocked graphical session")
         }
@@ -176,18 +192,8 @@ func run() async throws {
         guard id != 0, isQADisplay(id), id != main, CGMainDisplayID() == main, CGDisplayIsInMirrorSet(id) == 0 else {
             throw Failure("Separate virtual display unavailable")
         }
-        var config: CGDisplayConfigRef?
-        guard CGBeginDisplayConfiguration(&config) == .success else { throw Failure("No display configuration") }
-        guard CGConfigureDisplayOrigin(config, id, Int32(right), 0) == .success else {
-            CGCancelDisplayConfiguration(config)
-            throw Failure("Cannot place virtual display")
-        }
-        let placement = CGCompleteDisplayConfiguration(config, .forSession)
-        let bounds = CGDisplayBounds(id)
-        let pixelWidth = CGDisplayCopyDisplayMode(id)?.pixelWidth ?? 0
-        guard placement == .success, bounds.minX == right,
-              bounds.size == CGSize(width: 1512, height: 982), pixelWidth == 3024 else {
-            throw Failure("Virtual display placement failed (status \(placement.rawValue), expected x \(right), got \(bounds) at \(pixelWidth) pixels wide)")
+        if args == ["display"] {
+            try placeDisplay(id, at: right)
         }
         print(id)
         fflush(nil)

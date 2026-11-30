@@ -60,10 +60,11 @@ def ready_line(child):
 
 
 @contextmanager
-def virtual_display(helper):
+def virtual_display(helper, *, place=True):
     with display_lock() as lock:
         # Keep the lock alive in the display owner too if its controller dies.
-        with subprocess.Popen([helper, 'display'], stdout=subprocess.PIPE, text=True,
+        command = [helper, 'display' if place else 'display-smoke']
+        with subprocess.Popen(command, stdout=subprocess.PIPE, text=True,
                               pass_fds=(lock.fileno(),)) as child:
             display_id = None
             try:
@@ -84,7 +85,7 @@ def virtual_display(helper):
 
 if __name__ == '__main__':
     try:
-        with virtual_display(Path(sys.argv[1])) as (_, display_id):
+        with virtual_display(Path(sys.argv[1]), place=False) as (_, display_id):
             print(f'QA display {display_id} connected', flush=True)
         print(f'QA display {display_id} disconnected', flush=True)
     except DisplayUnavailable as error:

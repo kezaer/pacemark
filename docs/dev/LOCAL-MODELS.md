@@ -37,8 +37,9 @@ was found, and the QA scripts leave system-owned files alone. The pass keeps its
 in the chosen output directory. Concurrent checkouts wait up to five minutes on a per-user
 cache lock that the controller holds through disconnect verification.
 
-`Scripts/qa/display-smoke.sh` connects and disconnects the fixed display twice. The first
-cycle permits initialization and the second requires zero additions. CI runs the same check.
+`Scripts/qa/display-smoke.sh` connects and disconnects the fixed display twice. WindowServer
+chooses its position for this profile check. The first cycle permits initialization and the
+second requires zero additions. CI runs the same check.
 When its macOS runner cannot create a virtual display, the job reports the smoke test as
 skipped and profile reuse must be verified on a logged-in Mac.
 
