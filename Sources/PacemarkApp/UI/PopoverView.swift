@@ -17,9 +17,8 @@ import PacemarkSharedUI
 struct PopoverView: View {
     @ObservedObject private var tuning = PopoverTuningModel.shared
     var store: UsageStore
-    var onOpenSettings: () -> Void
+    var onOpenSettings: (SettingsPane?) -> Void
     var onOpenAPISpend: (() -> Void)? = nil
-    var onOpenMenuBarSettings: (() -> Void)? = nil
     var onResolvePopoverWindow: ((NSWindow) -> Void)? = nil
     /// Render-harness only: `ImageRenderer` can't rasterize the Liquid Glass shell, so the
     /// marketing export forces the solid surface branch (a flat dark shell that also
@@ -340,8 +339,8 @@ struct PopoverView: View {
                         store: store, anchors: anchors, now: now,
                         setup: isLedger ? ledgerSetupStatus(entries) : compatibilitySetupStatus,
                         ledgerStaleCount: isLedger ? snapshots.count { providerCardHasTransientStaleState($0) } : nil,
-                        openMenuBarSettings: { openSettingsDismissingPopover(action: onOpenMenuBarSettings) },
-                        openSettings: openSettingsDismissingPopover
+                        openGeneralSettings: { Self.openGeneralSettings(from: popoverWindow, using: onOpenSettings) },
+                        settingsShortcut: openSettingsDismissingPopover
                     )
                 }
                 .anchorPreference(key: PopoverFooterAnchorKey.self, value: .bounds) { $0 }
@@ -612,7 +611,12 @@ struct PopoverView: View {
 
     private func openSettingsDismissingPopover(action: (() -> Void)?) {
         PopoverWindowDismissal.dismiss(popoverWindow)
-        (action ?? onOpenSettings)()
+        (action ?? { onOpenSettings(nil) })()
+    }
+
+    static func openGeneralSettings(from window: NSWindow?, using openSettings: (SettingsPane?) -> Void) {
+        PopoverWindowDismissal.dismiss(window, immediately: true)
+        openSettings(.general)
     }
 
     private func planVerticalCardsHeight(under window: NSWindow) {

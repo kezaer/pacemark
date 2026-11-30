@@ -371,7 +371,7 @@ enum UIBenchHarness {
     }
 
     private static func popoverRoot(_ store: UsageStore) -> some View {
-        PopoverView(store: store, onOpenSettings: {})
+        PopoverView(store: store, onOpenSettings: { _ in })
             .environment(\.colorScheme, .light)
     }
 

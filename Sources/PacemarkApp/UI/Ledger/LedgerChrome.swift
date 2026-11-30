@@ -12,8 +12,8 @@ struct PopoverFooterActions: View {
 
     let isRefreshing: Bool
     let refresh: () -> Void
-    let openSettings: () -> Void
-    let openMenuBarSettings: () -> Void
+    let openGeneralSettings: () -> Void
+    let settingsShortcut: () -> Void
 
     var body: some View {
         HStack(spacing: PDS.Space.xs) {
@@ -28,19 +28,13 @@ struct PopoverFooterActions: View {
             .accessibilityIdentifier("popover.footer.refresh")
             .padding(PDS.Space.s)
 
-            Menu {
-                Button("Settings…", action: openSettings)
-                    .keyboardShortcut(",", modifiers: .command)
-                Button("Menu Bar Settings…", action: openMenuBarSettings)
-            } label: {
+            Button(action: openGeneralSettings) {
                 PopoverFooterGlyph(symbol: "slider.horizontal.3")
             }
-            .menuStyle(.button)
-            .menuIndicator(.hidden)
             .buttonStyle(HoverButtonStyle(horizontalPadding: 0, verticalPadding: 0))
-            .pdsHoverTip("Options")
-            .accessibilityLabel("Options")
-            .accessibilityIdentifier("popover.footer.options")
+            .pdsHoverTip("Settings")
+            .accessibilityLabel("Settings")
+            .accessibilityIdentifier("popover.footer.settings")
             .padding(PDS.Space.s)
 
             Button {
@@ -56,8 +50,8 @@ struct PopoverFooterActions: View {
         }
         .fixedSize()
         .background {
-            // AppKit only routes the menu item’s shortcut while its menu is open.
-            Button("Settings", action: openSettings)
+            // Route ⌘, through the standard Settings action, preserving the pane of an open window.
+            Button("Settings", action: settingsShortcut)
                 .buttonStyle(.plain)
                 .focusable(false)
                 .focusEffectDisabled()
@@ -96,8 +90,8 @@ struct PopoverFooter: View {
     /// Ledger adds the freshness prefix, stale count, and divider. The other layouts use
     /// the same status slot and controls with their original compact receipts.
     let ledgerStaleCount: Int?
-    let openMenuBarSettings: () -> Void
-    let openSettings: () -> Void
+    let openGeneralSettings: () -> Void
+    let settingsShortcut: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -140,7 +134,7 @@ struct PopoverFooter: View {
             Spacer(minLength: 0)
             PopoverFooterActions(
                 isRefreshing: work.isInFlight, refresh: { store.refreshNow() },
-                openSettings: openSettings, openMenuBarSettings: openMenuBarSettings
+                openGeneralSettings: openGeneralSettings, settingsShortcut: settingsShortcut
             )
         }
         .frame(height: PopoverFooterActions.hitSize)

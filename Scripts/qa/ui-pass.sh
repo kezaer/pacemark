@@ -281,7 +281,7 @@ assert 16 <= meters["y"] <= 24.5, meters["y"]
 PYQA
 }
 popover_footer() {
-    local layout layout_mode scenario lists
+    local layout layout_mode scenario lists status
     for layout in ledger standard compact; do
         for layout_mode in single columns scroll; do
             scenario=multi-20
@@ -290,6 +290,17 @@ popover_footer() {
             if [[ "$layout_mode" == scroll ]]; then lists=scroll; fi
             launch_fixture --scenario "$scenario" --appearance "$look" --popover --account-layout "$layout" --long-lists "$lists"
             shot "footer-$layout-$layout_mode" popover
+            if [[ "$layout-$layout_mode" == ledger-single ]]; then
+                "$qa" ax press popover.footer.settings --window popover
+                if status=$("$qa" ax tree --window popover 2>&1); then
+                    echo 'The popover stayed open after pressing Settings' >&2
+                    return 1
+                fi
+                if [[ "$status" != 'QA window unavailable' ]]; then
+                    echo "$status" >&2
+                    return 1
+                fi
+            fi
             if [[ "$layout_mode" == columns ]]; then
                 "$qa" ax press popover.footer.refresh --window popover
                 # Give the phase transition time to paint before ScreenCaptureKit reads it.

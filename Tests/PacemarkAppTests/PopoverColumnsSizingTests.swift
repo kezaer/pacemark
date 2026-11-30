@@ -502,7 +502,7 @@ struct PopoverColumnsSizingTests {
 
     private func host(_ store: UsageStore, visibleScreenHeight: CGFloat? = nil) async -> Hosted {
         let hosting = NSHostingView(rootView: AnyView(PopoverView(
-            store: store, onOpenSettings: {}, visibleScreenHeightOverride: visibleScreenHeight
+            store: store, onOpenSettings: { _ in }, visibleScreenHeightOverride: visibleScreenHeight
         )))
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 800, height: 1100),

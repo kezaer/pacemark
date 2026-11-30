@@ -781,9 +781,8 @@ struct PacemarkApp: App {
     var body: some Scene {
         let paceDate = DemoFixture.scenarioRequest() == .multiAccount(.paceStates) ? DemoFixture.paceStatesDate : nil
         MenuBarExtra {
-            PopoverView(store: store, onOpenSettings: { openSettings() },
+            PopoverView(store: store, onOpenSettings: openSettings(pane:),
                         onOpenAPISpend: { openSettings(pane: .apiSpend) },
-                        onOpenMenuBarSettings: { openSettings(pane: .menuBar) },
                         onResolvePopoverWindow: { appDelegate.statusItemMenu.popoverWindow = $0 },
                         fitsMenuBarWindowHeight: true)
                 .defaultAppStorage(AppComposition.menuBarControlDefaults)
