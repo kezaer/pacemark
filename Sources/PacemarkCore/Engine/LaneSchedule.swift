@@ -46,7 +46,7 @@ public enum LaneSchedule {
         /// failure streak for that trigger. The floor still begins at the last completion.
         var expeditedDue: Date?
         var expeditedBy: Set<PollFreshnessTrigger> = []
-        var freshnessRequested = false
+        var freshnessRequestOrder: UInt64?
 
         public init(
             key: AccountKey,
@@ -194,8 +194,8 @@ public enum LaneSchedule {
         let keys = Set(records.map(\.key))
         if let requested = priority.first(where: keys.contains) { return requested }
         let due = records.filter { isDue($0, now: now, chosen: chosen, effective: effective) }
-        if let requested = due.first(where: \.freshnessRequested) { return requested.key }
         let dueDate = { (record: AccountRecord) in nextDue(for: record, chosen: chosen, effective: effective) }
+        if let requested = orderedFreshnessRequests(due, dueDate: dueDate).first { return requested.key }
         if let primary = due.filter(\.isPrimary).min(by: { dueDate($0) < dueDate($1) }) {
             return primary.key
         }
@@ -215,7 +215,19 @@ public enum LaneSchedule {
         let requestedSet = Set(requested)
         let due = records
             .filter { !requestedSet.contains($0.key) && isDue($0, now: now, chosen: chosen, effective: effective) }
-        return requested + due.filter(\.freshnessRequested).map(\.key) + due.filter { !$0.freshnessRequested }.map(\.key)
+        let freshness = orderedFreshnessRequests(due) { nextDue(for: $0, chosen: chosen, effective: effective) }
+        return requested + freshness.map(\.key) + due.filter { $0.freshnessRequestOrder == nil }.map(\.key)
+    }
+
+    private static func orderedFreshnessRequests(
+        _ due: [AccountRecord], dueDate: (AccountRecord) -> Date
+    ) -> [AccountRecord] {
+        due.compactMap { record in
+            record.freshnessRequestOrder.map { (order: $0, record: record) }
+        }.sorted {
+            if $0.order != $1.order { return $0.order < $1.order }
+            return dueDate($0.record) < dueDate($1.record)
+        }.map(\.record)
     }
 
     // MARK: Duty cycle (KTD4)

@@ -198,8 +198,8 @@ struct LaneScheduleTests {
         let healthy = record(claude, primary: true, lastAttempt: 0)
         #expect(LaneSchedule.nextDue(for: one, chosen: chosen, effective: stretched) == now.addingTimeInterval(30))
         #expect(LaneSchedule.nextDue(for: two, chosen: chosen, effective: stretched) == now.addingTimeInterval(stretched))
-        #expect(LaneSchedule.nextDue(for: two, chosen: chosen, effective: stretched)
-            >= LaneSchedule.nextDue(for: healthy, chosen: chosen, effective: stretched))
+        #expect(!(LaneSchedule.nextDue(for: two, chosen: chosen, effective: stretched)
+            < LaneSchedule.nextDue(for: healthy, chosen: chosen, effective: stretched)))
         let four = record(work, lastAttempt: 0, failures: 4)
         #expect(LaneSchedule.nextDue(for: four, chosen: chosen, effective: stretched) == now.addingTimeInterval(stretched))
         // In a healthy lane the doubling stands: 10 minutes, then the 30 minute cap.

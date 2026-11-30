@@ -73,6 +73,9 @@ final class AccountProbeScheduler {
     /// Registration order (registry display order, primary first): the tie-break among
     /// equally overdue accounts, so a launch pass fills rows in the order the user sees.
     private var order: [AccountKey] = []
+    /// All accounts requested by the same event enter together. Subsequent events
+    /// leave each waiting account's place intact even if the wall clock changes.
+    private var freshnessRequestOrder: UInt64 = 0
     /// The attachment generation each in-flight probe started under. A request that
     /// arrives after a reset or handoff boundary cannot be answered by that probe.
     private var inFlightAttachment: [AccountKey: UInt64] = [:]
@@ -144,10 +147,25 @@ final class AccountProbeScheduler {
             record.lastAttempt = nil
             record.previousAttempt = nil
             record.forcedDue = true
-            record.freshnessRequested = false
+            record.freshnessRequestOrder = nil
             record.expeditedDue = nil
             records[key] = record
         }
+    }
+
+    /// A reset keeps the lane's measured log and the slot's normal spacing, but ends
+    /// the previous login's retry streak and pending automatic recovery.
+    func resetAccount(_ key: AccountKey) {
+        guard var record = records[key] else { return }
+        record.consecutiveFailures = 0
+        record.lastFailureEnd = nil
+        record.expeditedDue = nil
+        record.expeditedBy.removeAll()
+        record.freshnessRequestOrder = nil
+        records[key] = record
+        recoveryAfterInFlight.removeValue(forKey: key)
+        identityRefusals.removeValue(forKey: key)
+        identityRequeued.remove(key)
     }
 
     // MARK: Requests
@@ -196,6 +214,7 @@ final class AccountProbeScheduler {
     /// still uses ordinary probe semantics and the measured lane budget.
     func prioritizeFreshness(_ keys: Set<AccountKey>, trigger: PollFreshnessTrigger) -> Bool {
         guard !keys.isEmpty, let host else { return false }
+        freshnessRequestOrder += 1
         let now = host.schedulerNow
         let chosen = host.schedulerChosenInterval
         var deadlineMoved = false
@@ -210,7 +229,9 @@ final class AccountProbeScheduler {
                     }
                     continue
                 }
-                record.freshnessRequested = true
+                if record.freshnessRequestOrder == nil {
+                    record.freshnessRequestOrder = freshnessRequestOrder
+                }
                 if record.consecutiveFailures > 1,
                    let lastFailureEnd = record.lastFailureEnd,
                    !record.expeditedBy.contains(trigger) {
@@ -233,7 +254,7 @@ final class AccountProbeScheduler {
     func withdraw(_ keys: [AccountKey]) {
         for key in keys {
             if let lane = laneOf[key] { lanes[lane]?.priority.removeAll { $0 == key } }
-            records[key]?.freshnessRequested = false
+            records[key]?.freshnessRequestOrder = nil
             records[key]?.expeditedDue = nil
             recoveryAfterInFlight.removeValue(forKey: key)
             priorityLocatorGeneration.removeValue(forKey: key)
@@ -462,7 +483,7 @@ final class AccountProbeScheduler {
             record.previousAttempt = record.lastAttempt
             record.lastAttempt = start
             record.forcedDue = false
-            record.freshnessRequested = false
+            record.freshnessRequestOrder = nil
             record.expeditedDue = nil
             records[key] = record
         }
@@ -492,8 +513,9 @@ final class AccountProbeScheduler {
         let end = liveHost.schedulerNow
         lanes[lane]?.inFlight.remove(key)
         appendToLog(LaneSchedule.ProbeSpan(start: start, end: end), lane: lane, now: end, chosen: liveHost.schedulerChosenInterval)
-        let result = boundingIdentityRefusal(fetched, for: key)
-        if result.discard != nil {
+        let sameAttachment = liveHost.schedulerAttachmentGeneration(for: key) == attachment
+        let result = sameAttachment ? boundingIdentityRefusal(fetched, for: key) : fetched
+        if sameAttachment, result.discard != nil {
             // The store refuses it, so `accepted` is false below: no backoff, no dimmed
             // row. The account is due again at the lane's next turn (R3).
             requeueAfterIdentityRefusal(key)
