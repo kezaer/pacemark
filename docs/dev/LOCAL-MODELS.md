@@ -23,8 +23,12 @@ From the checkout, run the light and dark fixture pass into a fresh directory.
 Scripts/qa/ui-pass.sh .build/qa-run-1
 ```
 
-The pass checks for added Pacemark preference plists and QA display profiles, including when
-capture fails. On first use, macOS can register one root-owned
+The guard reports all new Pacemark preference plists and QA display profiles, including when
+capture fails. On a shared Mac, the SwiftPM, Xcode and QA commands fail on additions matching
+their own fixture domains. QA also checks for its fixed profile name. Attribution is by filename,
+so guard results can identify legacy files written by concurrent checkouts. CI enforces the
+global inventory, and `Scripts/check-test-preferences.sh --scope global <command>` does the same
+locally. On first use, macOS can register one root-owned
 `Pacemark QA Fixture-<display UUID>.icc` in `/Library/ColorSync/Profiles/Displays`.
 The display has a fixed name and serial, so later runs reuse that profile. The helper
 disconnects the display on exit. No supported opt-out for automatic profile registration

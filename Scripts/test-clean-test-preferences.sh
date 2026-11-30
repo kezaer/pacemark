@@ -53,3 +53,27 @@ grep -Fxq '  + org.pacemark.unknown-fixture.plist' "$scratch/guard"
 grep -Fxq '  + pacemark.unknown-fixture.plist' "$scratch/guard"
 grep -Fxq '  + Pacemark Unknown Fixture.plist' "$scratch/guard"
 echo 'Preference guard passed.'
+
+expect_guard_status() {
+    local expected="$1" status=0
+    shift
+    "$@" > "$scratch/guard" 2>&1 || status=$?
+    if [[ $status != "$expected" ]]; then
+        cat "$scratch/guard" >&2
+        return 1
+    fi
+}
+
+export HOME="$scratch/attribution-home"
+preferences="$HOME/Library/Preferences"
+mkdir -p "$preferences"
+legacy="org.pacemark.tests.pace-tolerance.$uuid.plist"
+expect_guard_status 0 env CI=false "$guard" --scope swift touch "$preferences/$legacy"
+grep -Fxq "  + $legacy" "$scratch/guard" || { cat "$scratch/guard" >&2; exit 1; }
+grep -Fxq 'Attributed to swift: 0 new preference files and 0 new QA display profiles' "$scratch/guard"
+
+expect_guard_status 1 env CI=false "$guard" --scope swift touch "$preferences/org.pacemark.tests.pace-tolerance.plist"
+expect_guard_status 1 env CI=false "$guard" --scope mac touch "$preferences/org.pacemark.tests.update.plist"
+expect_guard_status 1 env CI=false "$guard" --scope qa touch "$preferences/org.pacemark.qa.fixture.plist"
+expect_guard_status 1 env CI=true "$guard" --scope mac touch "$preferences/pacemark.concurrent-legacy.plist"
+echo 'Local attribution and global CI enforcement passed.'

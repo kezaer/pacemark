@@ -2,19 +2,39 @@
 # Inventory both locations without removing any preferences or profiles.
 set -euo pipefail
 allow_qa_profile=0
-if [[ ${1:-} == --allow-qa-profile ]]; then
-    allow_qa_profile=1
-    shift
-fi
-[[ $# -gt 0 ]] || {
-    echo 'Usage: check-test-preferences.sh [--allow-qa-profile] command [args...]' >&2
+scope=auto
+usage() {
+    echo 'Usage: check-test-preferences.sh [--scope global|swift|mac|qa] [--allow-qa-profile] command [args...]' >&2
     exit 2
 }
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --allow-qa-profile) allow_qa_profile=1; shift ;;
+        --scope)
+            [[ $# -ge 2 ]] || usage
+            scope="$2"
+            shift 2
+            ;;
+        --) shift; break ;;
+        *) break ;;
+    esac
+done
+[[ $# -gt 0 ]] || usage
+if [[ "$scope" == auto ]]; then
+    scope=global
+    if [[ ${1##*/} == swift && ${2:-} == test ]]; then
+        scope=swift
+    fi
+fi
+case "$scope" in global|swift|mac|qa) ;; *) usage ;; esac
+if [[ ${CI:-} == true || ${CI:-} == 1 ]]; then
+    scope=global
+fi
 
 clean="$(dirname "$0")/clean-test-preferences.sh"
 preferences="$HOME/Library/Preferences"
 profiles=/Library/ColorSync/Profiles/Displays
-fixed_profile='Pacemark QA Fixture-*.icc'
+fixed_profile='^Pacemark QA Fixture-.*[.]icc$'
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 export LC_ALL=C
@@ -41,13 +61,26 @@ snapshot() {
 
 count() { awk 'END {print NR}' "$1"; }
 count_fixed_profiles() {
-    awk '/^Pacemark QA Fixture-.*[.]icc$/ {n++} END {print n+0}' "$1"
+    awk -v pattern="$fixed_profile" '$0 ~ pattern {n++} END {print n+0}' "$1"
 }
 report() {
     local label="$1" kind="$2"
     comm -13 "$scratch/$kind.before" "$scratch/$kind.after" > "$scratch/$kind.new"
     echo "$label before $(count "$scratch/$kind.before"), after $(count "$scratch/$kind.after"), new $(count "$scratch/$kind.new")"
     sed 's/^/  + /' "$scratch/$kind.new"
+}
+
+attribute_preferences() {
+    local name
+    while IFS= read -r name; do
+        case "$scope:$name" in
+            *:Pacemark.plist|swift:org.pacemark.tests.pace-tolerance.plist|swift:PacemarkPackageTests*.plist|\
+            mac:org.pacemark.tests.update.plist|mac:org.pacemark.tests.host.plist|\
+            qa:org.pacemark.qa.fixture.plist|qa:PacemarkQA*.plist)
+                printf '%s\n' "$name"
+                ;;
+        esac
+    done
 }
 
 snapshot before
@@ -59,7 +92,22 @@ snapshot after
 report "Preference files" preferences
 report "QA display profiles" profiles
 
-if [[ -s "$scratch/preferences.new" ]]; then
+new_preferences="$scratch/preferences.new"
+new_profiles="$scratch/profiles.new"
+if [[ "$scope" != global ]]; then
+    # These are the fixed domains used by the test runners and QA fixture. Keep
+    # reporting global additions so races or older checkouts are visible.
+    new_preferences="$scratch/preferences.attributed"
+    new_profiles="$scratch/profiles.attributed"
+    attribute_preferences < "$scratch/preferences.new" > "$new_preferences"
+    : > "$new_profiles"
+    if [[ "$scope" == qa ]]; then
+        awk -v pattern="$fixed_profile" '$0 ~ pattern' "$scratch/profiles.new" > "$new_profiles"
+    fi
+    echo "Attributed to $scope: $(count "$new_preferences") new preference files and $(count "$new_profiles") new QA display profiles"
+fi
+
+if [[ -s "$new_preferences" ]]; then
     echo 'Test or QA command left new preference files.' >&2
     exit 1
 fi
@@ -73,14 +121,14 @@ if [[ "$allow_qa_profile" == 1 ]]; then
         echo 'QA has more than one profile for its fixed display.' >&2
         exit 1
     fi
-    if [[ "$fixed_before" == 0 && $(count "$scratch/profiles.new") == 1 &&
-          $(cat "$scratch/profiles.new") == $fixed_profile ]]; then
+    if [[ "$fixed_before" == 0 && $(count "$new_profiles") == 1 &&
+          $(count_fixed_profiles "$new_profiles") == 1 ]]; then
         echo 'Allowed first registration of the fixed QA display profile.'
         exit "$status"
     fi
 fi
 
-if [[ -s "$scratch/profiles.new" ]]; then
+if [[ -s "$new_profiles" ]]; then
     echo 'Test or QA command left new display profiles.' >&2
     exit 1
 fi

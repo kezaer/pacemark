@@ -1,7 +1,7 @@
 #!/bin/bash
 set -eu
 if [[ ${1:-} != --run-pass ]]; then
-    exec "$(dirname "$0")/../check-test-preferences.sh" --allow-qa-profile "$0" --run-pass "$@"
+    exec "$(dirname "$0")/../check-test-preferences.sh" --scope qa --allow-qa-profile "$0" --run-pass "$@"
 fi
 shift
 out=${1:?Usage: ui-pass.sh output-directory [--pace-states|--pace-tolerance|--menu-bar-overflow]}

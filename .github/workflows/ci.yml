@@ -28,6 +28,7 @@ jobs:
       - run: ./Scripts/check-pacemark-copy.sh
       - run: ./Scripts/check-design-system.sh
       - run: ./Scripts/test-clean-test-preferences.sh
+      # The guard enforces the global inventory when CI=true.
       - run: swift build
       # These suites launch real programs and time them against deadlines of a few seconds.
       # On this 3-core runner the other ~2,400 tests running at once starved them: a 0.5 s
