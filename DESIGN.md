@@ -69,7 +69,7 @@ Add a token when an existing role cannot express a need shared by multiple views
 - A form row includes its title, optional help and trailing control. Center the control on the entire row and use 8 pt of padding above and below its content. Place dividers between complete rows.
 - Use a bordered native pop-up for form choices. Reserve the borderless menu and chevron for dense table cells. Use the PDS scheme-specific link ink on translucent cards.
 - Align account headers with names. Provider marks and disclosure arrows occupy the same leading slot. Align numeric headings with the trailing edge of their values. Leave 12 pt between adjacent reading headers and truncate long headings at the tail.
-- The Settings header mark is 32 pt and begins at the destination icon column. Separate the title from the mark by 8 pt and the list from the header by 12 pt.
+- The Settings header mark fits the navigation glyph column. The title and version share the navigation labels' leading edge. Leave 12 pt between the header and list.
 - Beside percentages use a font size equal to half the rendered ring diameter. Label size controls only the label band. Reserve at least 2 pt above and below labeled status-item artwork.
 - Center pane specimens in a full-width Preview card. Summary tiles and their pickers share equal columns.
 

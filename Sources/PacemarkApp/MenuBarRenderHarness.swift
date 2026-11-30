@@ -77,10 +77,48 @@ enum MenuBarRenderHarness {
         try png.write(to: url)
     }
 
+    static func rasterize(_ image: NSImage, scale: Int) throws -> NSBitmapImageRep {
+        let size = image.size
+        guard let bitmap = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: Int(size.width) * scale, pixelsHigh: Int(size.height) * scale,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ), let context = NSGraphicsContext(bitmapImageRep: bitmap) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        bitmap.size = size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        context.cgContext.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+        image.draw(in: NSRect(origin: .zero, size: size))
+        NSGraphicsContext.restoreGraphicsState()
+        return bitmap
+    }
+
+    private static func writeEmptyMarks(to directory: URL) throws {
+        for dark in [false, true] {
+            let palette = MenuBarPalette(isDarkMenuBar: dark)
+            let renderer = MenuBarGaugeRenderer(palette: palette, tuning: .defaults)
+            for scale in [1, 2] {
+                let bitmap = try rasterize(renderer.image(meters: []), scale: scale)
+                guard let png = bitmap.representation(using: .png, properties: [:]) else {
+                    throw CocoaError(.fileWriteUnknown)
+                }
+                let appearance = dark ? "dark" : "light"
+                try png.write(to: directory.appendingPathComponent("empty-meters-\(appearance)-\(scale)x.png"))
+            }
+        }
+    }
+
     static func run(outputDirectory: String) throws {
         let dir = URL(fileURLWithPath: outputDirectory, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let arguments = CommandLine.arguments
+        if arguments.contains("--render-empty-meters") {
+            try writeEmptyMarks(to: dir)
+            return
+        }
         let paceStates = DemoFixture.scenarioRequest(arguments: arguments) == .multiAccount(.paceStates)
             || arguments.firstIndex(of: "--render-scenario").map {
                 arguments.dropFirst($0 + 1).first == DemoFixture.MultiAccountScenario.paceStates.rawValue

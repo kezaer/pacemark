@@ -235,6 +235,49 @@ def check(path, report):
                 and node["y"] <= (word["y"] + word["h"] / 2) * height <= bottom(node)]
 
     pose = Path(path).stem
+    if pose.startswith("menuBar-top-"):
+        general = {n["role"]: n for n in nodes if n["id"] == "pane.general"}
+        glyph, label = general.get("AXImage"), general.get("AXStaticText")
+        if not (brand and glyph and label):
+            violations.append("Sidebar alignment: missing identity or General row")
+        else:
+            def ink_columns(left, top, right_edge, bottom_edge, is_ink):
+                columns = []
+                for y in range(round(top * scale), round(bottom_edge * scale)):
+                    row = y * pw * 3
+                    for x in range(round(left * scale), round(right_edge * scale)):
+                        offset = row + x * 3
+                        if is_ink(pixels[offset:offset + 3], y / scale):
+                            columns.append(x)
+                return columns
+
+            # The tile is hidden from AX. Its navy fill gives the painted center.
+            def is_tile(rgb, _):
+                return max(abs(channel - navy) for channel, navy in zip(rgb, (12, 26, 46))) <= 6
+
+            tile = ink_columns(brand["x"], brand["y"], right(brand), bottom(brand), is_tile)
+            if not tile:
+                violations.append("Sidebar alignment: app icon tile missing")
+            else:
+                delta = (min(tile) + max(tile) + 1) / (2 * scale) - (glyph["x"] + glyph["w"] / 2)
+                record("B13", "App icon to navigation glyph center (pt)", delta, abs(delta) <= 0.5)
+                # AX combines the header text. Measure both painted leading edges
+                # against General, whose row is unselected in this fixture.
+                background_x = max(right(brand), right(label)) + 8
+
+                def is_text(rgb, y):
+                    return abs(sum(rgb) - sum(color(background_x, y))) >= 3 * 25
+
+                middle = brand["y"] + brand["h"] / 2
+                row_text = ink_columns(label["x"] - 2, label["y"], right(label), bottom(label), is_text)
+                for name, top, lower in (("Title", brand["y"], middle), ("Version", middle, bottom(brand))):
+                    header_text = ink_columns((max(tile) + 1) / scale, top, right(brand), lower, is_text)
+                    if not (header_text and row_text):
+                        violations.append(f"Sidebar alignment: {name} or General text missing")
+                        continue
+                    delta = (min(header_text) - min(row_text)) / scale
+                    record("B13", f"{name} to navigation label leading edge (pt)", delta, abs(delta) <= 0.5)
+
     for n in nodes:
         if not visible(n):
             continue

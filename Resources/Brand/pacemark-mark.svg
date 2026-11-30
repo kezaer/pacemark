@@ -1,6 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <!-- Pacemark single-ink mark, "Bolder arc + 78%" (chosen 2026-11-26): same geometry as the app icon, no tile. -->
-  <path d="M24.02 75.75 A30 30 0 1 1 75.98 75.75" stroke="#000" stroke-opacity=".28" stroke-width="11" fill="none" stroke-linecap="round"/>
-  <path d="M24.02 75.75 A30 30 0 1 1 77.66 49.12" stroke="#000" stroke-width="11" fill="none" stroke-linecap="round"/>
-  <path d="M53.95 42.17 L58.73 19.67" stroke="#000" stroke-width="4" stroke-linecap="round"/>
+  <defs>
+    <mask id="pace-gap" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+      <rect width="100" height="100" fill="#fff"/>
+      <line x1="39.25" y1="38.88045" x2="30.75" y2="24.15802" stroke="#000" stroke-width="11" stroke-linecap="butt"/>
+    </mask>
+  </defs>
+  <g mask="url(#pace-gap)">
+    <path d="M65.00 31.52 A30 30 0 0 1 75.98 72.50" fill="none" stroke="#000" stroke-opacity=".28" stroke-width="11" stroke-linecap="butt"/>
+    <path d="M24.02 72.50 A30 30 0 0 1 65.00 31.52" fill="none" stroke="#000" stroke-width="11" stroke-linecap="butt"/>
+  </g>
+  <line x1="39.25" y1="38.88045" x2="30.75" y2="24.15802" stroke="#000" stroke-width="3" stroke-linecap="butt"/>
 </svg>
