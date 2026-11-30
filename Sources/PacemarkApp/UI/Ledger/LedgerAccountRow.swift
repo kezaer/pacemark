@@ -22,6 +22,7 @@ struct LedgerAccountRow: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.accountTitleInk) private var titleInk
     @Environment(\.loadingDate) private var pinnedDate
     @State private var hovering = false
@@ -88,10 +89,11 @@ struct LedgerAccountRow: View {
             }
             .frame(height: LedgerMetrics.accountContentHeight)
             .overlay(alignment: .bottom) {
-                if presentation.variant?.alignsNamesWithMark == true,
-                   presentation.inlineWindow == nil, !presentation.detailWindows.isEmpty {
-                    // The account boundary uses the card's full-strength, padded separator.
-                    PDSDivider().opacity(0.55)
+                if presentation.variant?.drawsNameRule == true,
+                   presentation.inlineWindow == nil, !presentation.detailWindows.isEmpty,
+                   presentation.variant != .joinedLimitRule || presentation.detailWindows.count > 1 {
+                    PDSDivider().opacity(LedgerMetrics.accountRuleOpacity)
+                        .padding(.leading, presentation.variant == .joinedLimitRule ? nameInset : 0)
                         .accessibilityIdentifier("ledger.account.hairline")
                 }
             }
@@ -101,6 +103,12 @@ struct LedgerAccountRow: View {
                 ForEach(presentation.detailWindows, id: \.value.window.kind) { window in
                     detailRow(window)
                 }
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if presentation.variant?.drawsVerticalRule == true,
+               presentation.inlineWindow == nil, presentation.detailWindows.count > 1 {
+                limitGroupRule
             }
         }
         .contentShape(Rectangle())
@@ -143,6 +151,22 @@ struct LedgerAccountRow: View {
                     .accessibilityHidden(true)
             }
         }
+    }
+
+    private var limitGroupRule: some View {
+        // Leave breathing room under the name in the vertical-only version. The joined rule
+        // touches the underside of the horizontal hairline without painting its corner twice.
+        let gap = presentation.variant == .joinedLimitRule ? 0 : PDS.Space.xs / 2
+        let height = presentation.detailHeight - presentation.detailRowHeight / 2 - gap
+        return Rectangle()
+            .fill(PDS.Ink.separator.opacity(LedgerMetrics.accountRuleOpacity))
+            .frame(width: 1 / displayScale, height: height)
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Limit group rule")
+            .accessibilityIdentifier("ledger.account.limitRule")
+            .accessibilityHidden(!CommandLine.arguments.contains("--qa-display"))
+            .offset(x: nameInset, y: LedgerMetrics.accountContentHeight + gap)
     }
 
     private func identityColumn(dimmed: Bool, showsStatus: Bool, count: Int?, limitLabel: String? = nil) -> some View {

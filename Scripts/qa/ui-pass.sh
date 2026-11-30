@@ -6,11 +6,11 @@ if [[ ${1:-} != --run-pass ]]; then
     exit
 fi
 shift
-usage='Usage: ui-pass.sh output-directory [--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--ledger-layout-variants|--ledger-name-alignment]'
+usage='Usage: ui-pass.sh output-directory [--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--ledger-layout-variants|--ledger-name-alignment|--ledger-limit-rules]'
 out=${1:?$usage}
 mode=${2:-}
 case "$mode" in
-    ''|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--ledger-layout-variants|--ledger-name-alignment) ;;
+    ''|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--ledger-layout-variants|--ledger-name-alignment|--ledger-limit-rules) ;;
     *) echo "$usage" >&2; exit 64 ;;
 esac
 mkdir -p "$out"
@@ -75,7 +75,7 @@ shot() {
             if [[ "$mode" == --popover-footer || "$mode" == --banked-connected ]]; then
                 python3 Scripts/qa/popover-footer.py "$report"
             fi
-            if [[ "$mode" == --ledger-name-alignment ]]; then
+            if [[ "$mode" == --ledger-name-alignment || "$mode" == --ledger-limit-rules ]]; then
                 python3 Scripts/qa/ledger-name-alignment.py "$report"
             fi
             python3 Scripts/qa/report-capture.py "$out/$name" || checks_pass=0
@@ -479,8 +479,10 @@ PYTHON
     shot always-open-settings-fable-hidden settings
 }
 for look in light dark; do
-    if [[ "$mode" == --ledger-name-alignment ]]; then
-        for variant in C1 C2; do
+    if [[ "$mode" == --ledger-name-alignment || "$mode" == --ledger-limit-rules ]]; then
+        variants=(C1 C2)
+        if [[ "$mode" == --ledger-limit-rules ]]; then variants=(C1v-a C1v-b); fi
+        for variant in "${variants[@]}"; do
             launch_fixture --scenario layout-variants-two-claude --appearance "$look" --popover --ledger-variant "$variant"
             shot "$variant" popover
         done

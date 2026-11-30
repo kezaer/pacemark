@@ -7,8 +7,11 @@ import PacemarkCore
 enum LedgerLayoutVariant: String, Sendable {
     case inline = "A", repeated = "B", polished = "C", tiles = "D"
     case indentedLimits = "C1", flushLimits = "C2"
+    case verticalLimitRule = "C1v-a", joinedLimitRule = "C1v-b"
 
-    var alignsNamesWithMark: Bool { self == .indentedLimits || self == .flushLimits }
+    var alignsNamesWithMark: Bool { drawsNameRule || drawsVerticalRule }
+    var drawsNameRule: Bool { self == .indentedLimits || self == .flushLimits || self == .joinedLimitRule }
+    var drawsVerticalRule: Bool { self == .verticalLimitRule || self == .joinedLimitRule }
 
     static let demo: Self? = {
         switch DemoFixture.scenarioRequest() {
@@ -42,6 +45,8 @@ enum LedgerMetrics {
     static let accountContentHeight = rowHeight - PDS.Space.s
     static let paddedRowHeight = accountContentHeight + 2 * PDS.Space.s
     static let detailRowHeight: CGFloat = 22
+    // Grouping rules sit below the full-strength account separator in the visual hierarchy.
+    static let accountRuleOpacity = 0.55
     static let paceWidth: CGFloat = 70
     static let percentageWidth: CGFloat = 42
     static let resetWidth: CGFloat = 52
