@@ -604,9 +604,9 @@ public struct ClaudeUsageCLIProbe: ClaudeUsageSource {
             close(master)
         }
 
-        var buffer = Data()
-        drain(master: master, maxSeconds: boot, quiet: 2.5, into: &buffer) // boot + prompt
-        let bootText = ANSI.strip(String(decoding: buffer, as: UTF8.self))
+        var bootBuffer = Data()
+        drain(master: master, maxSeconds: boot, quiet: 2.5, into: &bootBuffer)
+        let bootText = ANSI.strip(String(decoding: bootBuffer, as: UTF8.self))
         switch classifyBootText(bootText) {
         case .ready:
             break
@@ -621,7 +621,7 @@ public struct ClaudeUsageCLIProbe: ClaudeUsageSource {
             return (.result(.startupQuestion), BootOutcome(stage: .startupQuestion))
         case .unknown:
             teardown()
-            let fingerprint = ClaudeBootFingerprint(rawByteCount: buffer.count, strippedText: bootText)
+            let fingerprint = ClaudeBootFingerprint(rawByteCount: bootBuffer.count, strippedText: bootText)
             return (.result(.unknownUI), BootOutcome(stage: .unrecognized, fingerprint: fingerprint))
         case .noOutput:
             teardown()
@@ -641,14 +641,15 @@ public struct ClaudeUsageCLIProbe: ClaudeUsageSource {
         // update) that pause can exceed a short quiet window, so a 2.5s drain concluded
         // before the sub-limit line rendered — the parser needs the clean line, so Fable
         // went missing until the next poll. 4s bridges that settle pause.
-        drain(master: master, maxSeconds: panel, quiet: 4.0, into: &buffer) // the panel
+        var panelBuffer = Data()
+        drain(master: master, maxSeconds: panel, quiet: 4.0, into: &panelBuffer)
         teardown()
 
-        let captured = ANSI.strip(String(decoding: buffer, as: UTF8.self))
+        let captured = ANSI.strip(String(decoding: panelBuffer, as: UTF8.self))
         if isSignedOutOutput(captured) {
             return (.result(.loginRequired), BootOutcome(stage: .ready, panel: .signedOut))
         }
-        guard !captured.isEmpty else {
+        guard !captured.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return (.result(.transientCapture), BootOutcome(stage: .ready, panel: .empty))
         }
         // The result is unchanged either way (the provider types an unparseable panel as
