@@ -213,8 +213,10 @@ and 2×, run `Scripts/check-test-preferences.sh swift run Pacemark --demo single
 
 Run `Scripts/qa/ui-pass.sh <directory> --always-open` for the Ledger and its window visibility settings.
 The `popover-windows` fixture contains Claude's three windows, two Codex accounts and Antigravity's
-two Gemini windows. Pass `--minimum-popover-height` with `launch --popover` to constrain the fixture
-to 300 pt and verify that the list scrolls beneath the pinned chrome.
+two Gemini windows. The pass captures Fable hidden, all Claude windows hidden, and the only
+window on the first Codex account hidden. Reproduce those states with `--popover-hidden-windows fable`,
+`claude`, or `codex-main`. Pass `--minimum-popover-height` with `launch --popover` to constrain the
+fixture to 300 pt and verify that the list scrolls beneath the pinned chrome.
 
 Each capture has a JSON layout report linked by its image stem (`.check.json`).
 For the stale reading tooltip, launch the `multi-mixed` scenario with `--popover

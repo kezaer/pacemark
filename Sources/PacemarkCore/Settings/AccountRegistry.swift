@@ -185,6 +185,12 @@ public struct AccountRegistry: @unchecked Sendable { // UserDefaults is thread-s
         return true
     }
 
+    /// Includes suppressed built-ins, accounts over the current capacity and hidden discovered homes.
+    var configuredAccountKeys: Set<AccountKey> {
+        let roster = borrowedRoster()
+        return Set((load() + roster.visible + roster.hidden).map(\.key))
+    }
+
     /// Replace the stored catalog wholesale. Fixture/test seeding only — production
     /// mutations go through `addAccount`/`renameAccount`/`removeAccount`, which keep
     /// the invariants.

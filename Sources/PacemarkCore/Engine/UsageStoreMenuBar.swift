@@ -84,7 +84,7 @@ extension UsageStore {
 
     public func setMenuBarWindow(_ window: MenuBarMeterWindow, for row: MenuBarMeterResolver.ResolvedMeter) {
         guard let current = menuBarMeterRows.first(where: { $0.key == row.key }), !current.account.isRemembered else { return }
-        let keys = menuBarMergeGroup(for: current.key)
+        let keys = displayPreferenceKeys(for: current.key)
         var selection = menuBarMeterSelection
         let shown = selection.items.indices.filter { keys.contains(selection.items[$0].account) }
         let hidden = selection.hidden.indices.filter { keys.contains(selection.hidden[$0].account) }
@@ -98,7 +98,7 @@ extension UsageStore {
 
     public func setMeterLabel(_ label: String, for row: MenuBarMeterResolver.ResolvedMeter) {
         guard let row = menuBarMeterRows.first(where: { $0.key == row.key }), !row.account.isRemembered else { return }
-        let keys = menuBarMergeGroup(for: row.key)
+        let keys = displayPreferenceKeys(for: row.key)
         var selection = menuBarMeterSelection
         let value = MenuBarMeterSelection.Item.trimmedLabel(label)
         if !(selection.items + selection.hidden).contains(where: { keys.contains($0.account) }) {
@@ -113,7 +113,7 @@ extension UsageStore {
         guard let row = menuBarMeterRows.first(where: { $0.key == row.key }),
               !row.account.isRemembered, shown != row.isShown else { return }
         var selection = menuBarMeterSelection
-        let keys = menuBarMergeGroup(for: row.key)
+        let keys = displayPreferenceKeys(for: row.key)
         let group = (selection.items + selection.hidden).filter { keys.contains($0.account) }
         var seen = Set<AccountKey>()
         let items = ([row.item] + group).filter { seen.insert($0.account).inserted }
@@ -127,9 +127,15 @@ extension UsageStore {
         menuBarMeterSelection = selection
     }
 
-    private func menuBarMergeGroup(for key: AccountKey) -> Set<AccountKey> {
-        let merges = displayProjection(for: key.providerID).mergeMap
-        return Set([key] + merges.keys.filter { merges[$0] == key })
+    func removeDisplayPreferences(for key: AccountKey) {
+        menuBarMeterSelection.removeAccount(key)
+        writePopoverWindowIDs([], for: [key])
+    }
+
+    func displayPreferenceKeys(for key: AccountKey) -> Set<AccountKey> {
+        let merges = displayMergeMaps[key.providerID] ?? [:]
+        let shown = merges[key] ?? key
+        return Set([shown] + merges.keys.filter { merges[$0] == shown })
     }
 
     public func menuBarLabelOverride(for key: AccountKey) -> String? {
@@ -157,7 +163,7 @@ extension UsageStore {
         let visible = menuBarMeterRows.filter(\.isShown)
         guard let origin = visible.firstIndex(where: { $0.key == key }), offset != 0,
               offset >= -origin, offset < visible.count - origin else { return }
-        let keys = menuBarMergeGroup(for: visible[origin].key)
+        let keys = displayPreferenceKeys(for: visible[origin].key)
         let target = visible[origin + offset].item.account
         var items = menuBarMeterSelection.items
         let moved = items.filter { keys.contains($0.account) }

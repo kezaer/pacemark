@@ -62,8 +62,8 @@ struct LedgerAccountRow: View {
                     readingColumn {
                         if let window = presentation.inlineWindow {
                             reading(window, showsLabel: showsPrimaryLabel, showsInlineReset: false)
-                        } else if presentation.hidesAllWindows {
-                            statusText("Windows hidden")
+                        } else if let message = presentation.hiddenWindowsMessage {
+                            statusText(message)
                                 .frame(width: LedgerMetrics.readingWidth)
                         }
                     }
@@ -404,13 +404,20 @@ struct LedgerAccountPresentation {
     let inlineWindow: LedgerRowRecipe.Window?
     let detailWindows: [LedgerRowRecipe.Window]
     let hidesAllWindows: Bool
+    let hiddenWindowIDs: Set<String>
     let bankedCount: Int?
 
     var message: String? { recovery.message ?? recipe.message }
 
+    var hiddenWindowsMessage: String? {
+        guard hidesAllWindows else { return nil }
+        return recipe.windows.count == 1 ? "Window hidden" : "Windows hidden"
+    }
+
     init(recipe: LedgerRowRecipe, hidden: Set<String> = [], recovery: LedgerAccountRow.Recovery = .init()) {
         self.recipe = recipe
         self.recovery = recovery
+        hiddenWindowIDs = hidden
         let windows = recipe.windows.filter { !hidden.contains($0.value.window.kind.persistentID) }
         hidesAllWindows = !recipe.windows.isEmpty && windows.isEmpty
         // Credits belong to the account. Keep their chip on the identity line when a

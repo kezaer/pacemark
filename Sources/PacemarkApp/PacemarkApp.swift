@@ -2041,6 +2041,17 @@ private enum QALaunch {
             }
             store.showMenuBarLabels = pose != "off"
         }
+        if let pose = argument("--qa-popover-hidden-windows"),
+           DemoFixture.scenarioRequest() == .multiAccount(.popoverWindows) {
+            let key = AccountKey(providerID: pose == "codex-main" ? .codex : .claude, accountID: .primary)
+            let hidden: [WindowKind] = switch pose {
+            case "fable": [.other("Weekly (Fable)")]
+            case "claude": [.fiveHour, .weekly, .other("Weekly (Fable)")]
+            case "codex-main": [.weekly]
+            default: []
+            }
+            for kind in hidden { store.setPopoverWindowShown(false, for: key, windowID: kind.persistentID) }
+        }
         controller.configure(store: store)
         let dark = argument("--appearance") == "dark"
         let increasedContrast = CommandLine.arguments.contains("--qa-increase-contrast")

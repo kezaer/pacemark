@@ -92,6 +92,17 @@ struct NotificationCoordinatorTests {
         #expect(harness.poster.posted.count == 1)
     }
 
+    @Test func aHiddenPopoverWindowStillPostsItsUseItUpReminder() async {
+        let harness = makeHarness(providers: [StubProvider(id: .codex, displayName: "Codex", snapshot: dueWeekly(.codex))])
+        harness.store.setPopoverWindowShown(false, for: codexBuiltIn, windowID: "weekly")
+        await harness.store.refreshAll()
+        await settle(harness)
+
+        #expect(harness.store.hiddenPopoverWindowIDs(for: codexBuiltIn) == ["weekly"])
+        #expect(harness.poster.posted.count == 1)
+        #expect(harness.ledger.entry(for: codexBuiltIn, windowID: "weekly") != nil)
+    }
+
     @Test func failedPollWithRetainedWindowsPostsNothing() async {
         let provider = MutableStubProvider(id: .codex, displayName: "Codex", snapshot: dueWeekly(.codex))
         let harness = makeHarness(providers: [provider], useItUp: false)

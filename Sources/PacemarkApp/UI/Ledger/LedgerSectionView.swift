@@ -172,10 +172,12 @@ struct LedgerSectionView: View {
     ) -> [PopoverColumnSlot] {
         entries.map { entry in
             let key = entry.account.key
-            let details = readings[key]?.detailWindows.count ?? 0
+            let reading = readings[key]
+            let details = reading?.detailWindows.count ?? 0
             return PopoverColumnSlot(id: "ledger:\(key.description)", providerID: provider,
                                      fragmentHeader: Double(LedgerMetrics.sectionHeaderHeight),
-                                     fixedHeight: Double(LedgerMetrics.paddedRowHeight + CGFloat(details) * LedgerMetrics.detailRowHeight))
+                                     fixedHeight: Double(LedgerMetrics.paddedRowHeight + CGFloat(details) * LedgerMetrics.detailRowHeight),
+                                     hiddenWindowIDs: reading?.hiddenWindowIDs ?? [])
         }
     }
 }

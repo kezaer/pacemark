@@ -126,9 +126,18 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         nonmutating set { defaults.set(newValue.rawValue, forKey: PopoverSummarySlot.firstKey) }
     }
 
-    var popoverHiddenWindows: [String: Set<String>] {
-        get { (defaults.dictionary(forKey: Key.popoverHiddenWindows) as? [String: [String]] ?? [:]).mapValues(Set.init) }
-        nonmutating set { defaults.set(newValue.mapValues { $0.sorted() }, forKey: Key.popoverHiddenWindows) }
+    var popoverHiddenWindows: [AccountKey: Set<String>] {
+        get {
+            guard let data = defaults.data(forKey: Key.popoverHiddenWindows) else { return [:] }
+            return (try? JSONDecoder().decode([AccountKey: Set<String>].self, from: data)) ?? [:]
+        }
+        nonmutating set {
+            defaults.set(try? JSONEncoder().encode(newValue), forKey: Key.popoverHiddenWindows)
+        }
+    }
+
+    var legacyPopoverHiddenWindows: [String: [String]]? {
+        defaults.dictionary(forKey: Key.popoverHiddenWindows) as? [String: [String]]
     }
 
     func removeLegacyPopoverExpansion() {

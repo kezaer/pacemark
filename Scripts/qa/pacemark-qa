@@ -54,6 +54,7 @@ def launch(arguments, display):
     parser.add_argument('--gallery', action='store_true')
     parser.add_argument('--popover', action='store_true')
     parser.add_argument('--minimum-popover-height', action='store_true')
+    parser.add_argument('--popover-hidden-windows', choices=['fable', 'claude', 'codex-main'])
     parser.add_argument('--long-lists', choices=['columns', 'scroll'], default='columns')
     parser.add_argument('--account-layout', choices=['ledger', 'standard', 'compact'])
     parser.add_argument('--meter-style')
@@ -111,6 +112,8 @@ def launch(arguments, display):
         args.append('--popover')
     if options.minimum_popover_height:
         args.append('--qa-minimum-popover-height')
+    if options.popover_hidden_windows:
+        args.extend(['--qa-popover-hidden-windows', options.popover_hidden_windows])
     if options.pane:
         args.extend(['--pane', options.pane])
     if options.minimum_settings_size:

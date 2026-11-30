@@ -87,6 +87,11 @@ extension UsageStore {
     /// `target`. Callers have checked that both rows read the same login. Usage history never
     /// moves (fix round 7): each row records its own.
     func transferMergedState(from source: AccountKey, to target: AccountKey, entering: Bool) {
+        // Resolve the pair's hidden-window choices before either slot changes identity.
+        if entering {
+            let hidden = (popoverHiddenWindows[source] ?? []).union(popoverHiddenWindows[target] ?? [])
+            writePopoverWindowIDs(hidden, for: [source, target])
+        }
         notificationCoordinator?.handOver(from: source, to: target, now: now(), raisesBankedBaselineOnly: entering)
         guard let acknowledgements = bankedResetAcknowledgements,
               let acknowledged = acknowledgements.acknowledgedCount(for: source)
@@ -270,6 +275,7 @@ extension UsageStore {
     @discardableResult
     public func removeRememberedAccount(_ key: AccountKey) -> Bool {
         guard defaultLoginHideRemembered(key) else { return false }
+        removeDisplayPreferences(for: key)
         return true
     }
 
@@ -423,11 +429,7 @@ extension UsageStore {
         if let account = accounts(for: key.providerID).first(where: { $0.key == key }),
            account.borrowedHome == nil, !account.isBuiltIn {
             setMenuBarBadge(nil, for: key)
-            var selection = menuBarMeterSelection
-            selection.items.removeAll { $0.account == key }
-            selection.hidden.removeAll { $0.account == key }
-            selection.seenAccounts?.remove(key)
-            menuBarMeterSelection = selection
+            removeDisplayPreferences(for: key)
         }
         menuBarBadgeOverrides.removeValue(forKey: key)
         defaultLoginDidClear(key, removed: key.accountID != .primary)

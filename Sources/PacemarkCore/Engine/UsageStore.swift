@@ -35,7 +35,11 @@ public final class UsageStore {
     public let accountTitleInk: AccountTitleInk = .neutral
     /// The normal app uses Ledger. An explicit override is available to fixture launches.
     public let accountLayout: AccountLayout
-    private var popoverHiddenWindows: [String: Set<String>]
+    var popoverHiddenWindows: [AccountKey: Set<String>] {
+        didSet {
+            if popoverHiddenWindows != oldValue { preferences.popoverHiddenWindows = popoverHiddenWindows }
+        }
+    }
     public var popoverSummarySlot1: PopoverSummarySlot {
         didSet { preferences.popoverSummarySlot1 = popoverSummarySlot1 }
     }
@@ -352,6 +356,7 @@ public final class UsageStore {
         scheduler.host = self
         for provider in providers { scheduler.register(provider) }
         prepareDefaultLogin(cached: cachedSnapshots)
+        migratePopoverWindowPreferences()
         // R1 launch repair: series no slot, parked or remembered account references go.
         reconcileHistoryOwners()
         migratePaceExclusions()
@@ -368,6 +373,7 @@ public final class UsageStore {
         let migratedSelection = preferences.migrateLegacyMenuBarSelection(
             projections: menuBarProjections, tracked: menuBarTrackedAccounts, enabled: Set(providerOrder))
         var selection = migratedSelection
+        reconcileDisplayPreferences(&selection)
         if selection.explicitLabels != true {
             let known = accountIndex.values.flatMap { $0 } + menuBarProjections.flatMap { $0.rows.map(\.account) }
             let names = Dictionary(grouping: known, by: \.key)
@@ -575,37 +581,10 @@ public final class UsageStore {
         usagePercentageMode = mode
     }
 
-    public func hiddenPopoverWindowIDs(for key: AccountKey) -> Set<String> {
-        popoverHiddenWindows[popoverWindowAccountToken(for: key)] ?? []
-    }
-
-    public func setPopoverWindowShown(_ shown: Bool, for key: AccountKey, windowID: String) {
-        let token = popoverWindowAccountToken(for: key)
-        let previous = popoverHiddenWindows[token] ?? []
-        var hidden = previous
-        if shown { hidden.remove(windowID) } else { hidden.insert(windowID) }
-        guard hidden != previous else { return }
-        // Keep preferences for absent accounts and windows so a returning reading restores the choice.
-        popoverHiddenWindows[token] = hidden.isEmpty ? nil : hidden
-        preferences.popoverHiddenWindows = popoverHiddenWindows
-    }
-
     func boundIdentityForAccountPreferences(for key: AccountKey) -> AccountIdentity? {
         guard providers.first(where: { $0.accountKey == key })?.reportsAccountIdentity != false,
               let slot = defaultLoginState?.slot(for: key), slot.phase != .detached else { return nil }
         return slot.binding
-    }
-
-    private func popoverWindowAccountToken(for key: AccountKey) -> String {
-        let remembered = defaultLoginState?.remembered.first(where: { $0.key == key })?.identity
-        guard let identity = remembered ?? boundIdentityForAccountPreferences(for: key) else {
-            return "key:\(key.description)"
-        }
-        let digest = "\(identity.digestVersion):\(identity.digest)"
-        // Only a strong identity can share a preference across different account slots.
-        return identity.strength == .strong
-            ? "id:\(key.providerID.raw):\(digest)"
-            : "slot:\(key.description):\(digest)"
     }
 
     public func setUseEmailAsAccountName(_ enabled: Bool) {
@@ -1005,6 +984,9 @@ public final class UsageStore {
         // provider that stays logged-out) doesn't invalidate observers every cycle.
         if snapshots[key] != next { snapshots[key] = next }
         refreshDisplayMerge(for: key.providerID)
+        if fresh.freshness == .live, !isMergedAway(key) {
+            pruneRetiredPopoverWindows(for: key, windows: next.windows)
+        }
         // R13.1: recorded after the default-login transition (in `defaultLoginPrior`), so
         // the owner is the account this reading belongs to. Fix round 7: every engine row
         // records its own live readings, a merged-away built-in included; history never moves

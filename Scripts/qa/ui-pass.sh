@@ -429,11 +429,35 @@ assert height > 300, (look, height)
 assert size("minimum") == size("minimum-bottom") == (width, 300)
 PYTHON
 
+    launch_fixture --scenario popover-windows --appearance "$look" --popover --popover-hidden-windows fable
+    tree="$out/always-open-fable-hidden-$look.ax.txt"
+    "$qa" ax tree --window popover > "$tree"
+    forbid 'FABLE' "$tree"
+    [[ $(grep -c 'AXStaticText    5H$' "$tree") == 2 ]]
+    shot always-open-fable-hidden popover
+
+    launch_fixture --scenario popover-windows --appearance "$look" --popover --popover-hidden-windows claude
+    tree="$out/always-open-claude-hidden-$look.ax.txt"
+    "$qa" ax tree --window popover > "$tree"
+    forbid 'FABLE' "$tree"
+    grep -Fq 'Windows hidden' "$tree"
+    [[ $(grep -c 'AXStaticText    5H$' "$tree") == 1 ]]
+    shot always-open-claude-hidden popover
+
+    launch_fixture --scenario popover-windows --appearance "$look" --popover --popover-hidden-windows codex-main
+    tree="$out/always-open-codex-main-hidden-$look.ax.txt"
+    "$qa" ax tree --window popover > "$tree"
+    grep -Fq '100 account' "$tree"
+    grep -Fq 'Window hidden' "$tree"
+    shot always-open-codex-main-hidden popover
+
     launch_fixture --scenario popover-windows --appearance "$look" --pane appearance
     bottom settings.scroll always-open-settings settings
     tree="$out/always-open-settings-$look.ax.txt"
     "$qa" ax tree --window settings > "$tree"
     [[ $(grep -c 'AXCheckBox popoverSettings.show.* 1$' "$tree") == 7 ]]
+    grep -Fq 'pds.cell.text.account  Claude, Main' "$tree"
+    grep -Fq 'pds.cell.text.account  Antigravity, Main' "$tree"
     grep -F "$fable" "$tree" | grep -Eq ' 1$'
     "$qa" ax press "$fable" --window settings
     "$qa" ax tree --window settings > "$tree"

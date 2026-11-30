@@ -170,11 +170,46 @@ struct PopoverColumnsSizingTests {
             #expect(reading.inlineWindow == nil)
             #expect(reading.detailWindows.count == details)
             #expect(reading.hidesAllWindows == (details == 0))
+            #expect(reading.hiddenWindowsMessage == (details == 0 ? "Windows hidden" : nil))
             #expect(reading.message == nil)
             let slot = try #require(LedgerSectionView.slots(provider: .claude, entries: [entry],
                                                             readings: [account.key: reading]).first)
             #expect(slot.fixedHeight == Double(LedgerMetrics.paddedRowHeight + CGFloat(details) * LedgerMetrics.detailRowHeight))
         }
+    }
+
+    @Test func hidingTheOnlyWindowKeepsTheAccountAndUsesSingularCopy() {
+        let snapshot = DemoFixture.codexSnapshot
+        let recipe = LedgerRowRecipe(snapshot: snapshot, percentageMode: .remaining, now: DemoFixture.now)
+        let shown = LedgerAccountPresentation(recipe: recipe)
+        #expect(shown.inlineWindow?.value.window.kind == .weekly)
+
+        let hidden = LedgerAccountPresentation(recipe: recipe, hidden: ["weekly"])
+        #expect(hidden.inlineWindow == nil)
+        #expect(hidden.detailWindows.isEmpty)
+        #expect(hidden.hiddenWindowsMessage == "Window hidden")
+    }
+
+    @Test func hidingWindowsWhileClosedReplansWithTheSameAccountIDs() {
+        let model = PopoverPlanModel(cap: 640)
+        model.setLayout(.ledger)
+        let full = (0..<8).map {
+            PopoverColumnSlot(id: "ledger:claude/\($0)", providerID: .claude, fixedHeight: 102)
+        }
+        model.update(slots: full)
+        #expect(model.plan?.columnCount == 2)
+        model.popoverDidClose()
+
+        let shortened = full.map { slot in
+            var slot = slot
+            slot.fixedHeight = 58
+            slot.hiddenWindowIDs = ["weekly", "other:Weekly (Fable)"]
+            return slot
+        }
+        #expect(model.drawnPlan(for: shortened).columnCount == 1)
+        model.update(slots: shortened)
+        #expect(model.plan?.columnCount == 1)
+        #expect(model.plan?.itemIDs == full.map(\.id))
     }
 
     @Test func thePlanWaitsForEveryHeightThenSplitsPastTheCap() async {
