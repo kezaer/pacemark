@@ -28,6 +28,7 @@ struct SettingsSidebar: View {
     private static let navigationGap: CGFloat = PDS.Space.m
 
     private static let rowContentPadding = PDS.Space.s
+    private static let glyphInkInset: CGFloat = 1
 
     var body: some View {
         let _ = BenchCounters.hit("SettingsSidebar")
@@ -77,11 +78,10 @@ struct SettingsSidebar: View {
             : Color(nsColor: .unemphasizedSelectedContentBackgroundColor)
     }
 
-    /// Identity block replacing the removed window title and Done footer (KD3).
+    /// Identity block replacing the removed window title and Done footer (KD3). Text only:
+    /// its leading edge is the navigation glyphs' edge, so it reads as the list's heading.
     private var header: some View {
-        HStack(spacing: PDS.Metrics.sidebarLabelGap) {
-            SettingsAppIcon(size: PDS.Metrics.sidebarHeaderIcon)
-                .frame(width: PDS.Metrics.sidebarIcon)
+        HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: PDS.Space.xs) {
                 Text("Pacemark")
                     .font(PDS.Typography.rowTitle)
@@ -98,6 +98,9 @@ struct SettingsSidebar: View {
             }
             Spacer(minLength: 0)
         }
+        // SF Symbols paint about 1 pt inside their frame; nudge the text so its ink starts
+        // where the navigation glyphs' ink starts (measured by the B13 QA rule).
+        .padding(.leading, Self.glyphInkInset)
         .accessibilityElement(children: .combine)
     }
 
