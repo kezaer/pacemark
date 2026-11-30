@@ -3,41 +3,56 @@ import Testing
 @testable import PacemarkCore
 
 struct T3AntigravityLaunchTests {
-    @Test func autoRequiresBinaryAndStatOnlyTokenAndSystemIsExplicit() throws {
+    private struct ManagedFixture {
+        let executable: URL
+        let instanceHash = "ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32"
+        let activeManifest: URL
+        let dataDirectory: URL
+
+        init(root: URL) throws {
+            let userdata = root.appendingPathComponent(".t3/userdata")
+            let settings = userdata.appendingPathComponent("settings.json")
+            let tools = root.appendingPathComponent(".t3/tools/antigravity-acp/darwin-arm64")
+            activeManifest = tools.appendingPathComponent("active.json")
+            executable = tools.appendingPathComponent("versions/fixture/antigravity")
+            dataDirectory = userdata.appendingPathComponent("providers/antigravity/\(instanceHash)/antigravity-acp")
+            for location in [executable.deletingLastPathComponent(), dataDirectory] {
+                try FileManager.default.createDirectory(at: location, withIntermediateDirectories: true)
+            }
+            try Data(#"{"providerInstances":{"antigravity":{"driver":"antigravity","enabled":true}}}"#.utf8)
+                .write(to: settings)
+            try Data(#"{"releaseId":"fixture"}"#.utf8).write(to: activeManifest)
+            try Data().write(to: executable)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        }
+    }
+
+    @Test func aMissingSignInFileKeepsTheConfiguredT3SourceSelected() throws {
         let root = try fixtureDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
         let files = FileManager.default
-        let settings = root.appendingPathComponent(".t3/userdata/settings.json")
-        let tools = root.appendingPathComponent(".t3/tools/antigravity-acp/darwin-arm64")
-        let executable = tools.appendingPathComponent("versions/fixture/antigravity")
-        let expectedHash = "ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32"
-        let directory = root.appendingPathComponent(".t3/userdata/providers/antigravity/\(expectedHash)/antigravity-acp")
-        let token = directory.appendingPathComponent("antigravity-oauth-token")
+        let managed = try ManagedFixture(root: root)
+        let token = managed.dataDirectory.appendingPathComponent("antigravity-oauth-token")
         let probeHomes = root.appendingPathComponent("Pacemark/AntigravityHomes")
-        for location in [settings.deletingLastPathComponent(), executable.deletingLastPathComponent(), directory] {
-            try files.createDirectory(at: location, withIntermediateDirectories: true)
-        }
-        try Data(#"{"providerInstances":{"antigravity":{"driver":"antigravity","enabled":true}}}"#.utf8).write(to: settings)
-        try Data(#"{"releaseId":"fixture"}"#.utf8).write(to: tools.appendingPathComponent("active.json"))
-        try Data().write(to: executable)
-        try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
         let t3 = T3Installation(userHome: root, architecture: .arm64)
         let resolver = AntigravityLaunchResolver(
             t3: t3, probeHomesRoot: probeHomes, resolveSystemExecutable: { "/fixture/bin/agy" }
         )
-        #expect(t3.antigravity() == nil)
-        #expect(resolver.resolve()?.signInHome == .system)
+        #expect(t3.antigravity()?.dataDirectory.path == managed.dataDirectory.path)
+        #expect(resolver.resolveProbe(selection: .configured, preference: .autoPreferT3) == .failure(.signedOutInT3))
+        #expect(resolver.resolveProbe(selection: .configured, preference: .t3Managed) == .failure(.signedOutInT3))
         #expect(!files.fileExists(atPath: probeHomes.path))
         let signedOutLaunch = try #require(resolver.resolveSignIn(target: .t3Managed))
-        #expect(signedOutLaunch.executable == executable.path)
+        #expect(signedOutLaunch.executable == managed.executable.path)
         #expect(signedOutLaunch.signInHome.memoryKey == "t3:antigravity")
+        #expect(signedOutLaunch.signInHome.signInTarget == .t3Instance(managed.instanceHash))
         #expect(!files.fileExists(atPath: token.path))
+
         // An unreadable, empty fixture still qualifies by existence. It contains no token bytes.
         try Data().write(to: token)
         try files.setAttributes([.posixPermissions: 0o000], ofItemAtPath: token.path)
-        let result = try #require(resolver.resolve())
-        #expect(result.executable == executable.path)
-        #expect(t3.antigravity()?.dataDirectory.path == directory.path)
+        let result = try resolver.resolveProbe(selection: .configured, preference: .autoPreferT3).get()
+        #expect(result.executable == managed.executable.path)
         guard case .t3Managed(let instance, let home) = result.signInHome else {
             Issue.record("Expected T3 launch")
             return
@@ -48,14 +63,91 @@ struct T3AntigravityLaunchTests {
         ])
         #expect(AntigravitySignInHome.system.environmentOverrides.isEmpty)
         let link = home.appendingPathComponent(".gemini/antigravity-cli")
-        #expect(try files.destinationOfSymbolicLink(atPath: link.path) == directory.path)
-        #expect(resolver.resolve(preference: .systemCLI) == .init(executable: "/fixture/bin/agy", signInHome: .system))
+        #expect(try files.destinationOfSymbolicLink(atPath: link.path) == managed.dataDirectory.path)
+        let system = AntigravityLaunchPlan(executable: "/fixture/bin/agy", signInHome: .system)
+        #expect(resolver.resolveProbe(selection: .configured, preference: .systemCLI) == .success(system))
 
-        try Data(#"{"releaseId":"../fixture"}"#.utf8).write(to: tools.appendingPathComponent("active.json"))
+        let otherInstance = String(repeating: "b", count: 64)
+        #expect(resolver.resolveSignIn(target: .t3Instance(otherInstance)) == nil)
+        #expect(resolver.resolveProbe(selection: .setup(.t3Instance(otherInstance)), preference: .systemCLI)
+            == .failure(.managedSourceUnavailable))
+
+        try Data(#"{"releaseId":"../fixture"}"#.utf8).write(to: managed.activeManifest)
         #expect(t3.antigravity() == nil)
-        #expect(resolver.resolve()?.signInHome == .system)
+        #expect(resolver.resolveProbe(selection: .configured, preference: .autoPreferT3) == .success(system))
+        #expect(resolver.resolveProbe(selection: .configured, preference: .t3Managed) == .failure(.managedSourceUnavailable))
         #expect(resolver.resolveSignIn(target: .t3Managed) == nil)
-        #expect(resolver.resolveSignIn(target: .system)?.signInHome == .system)
+        #expect(resolver.resolveSignIn(target: .system) == system)
+    }
+
+    @MainActor
+    @Test(arguments: [false, true])
+    func finishedT3HandoffChecksTheManagedHomeEvenWhenTheSystemSignInDiffers(systemSignedIn: Bool) async throws {
+        let root = try fixtureDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let managed = try ManagedFixture(root: root)
+        let usage = try #require(Bundle.module.url(forResource: "antigravity-usage-live", withExtension: "stdout"))
+        let credits = try #require(Bundle.module.url(forResource: "antigravity-credits-live", withExtension: "stdout"))
+        let executable = root.appendingPathComponent("fake-system-agy")
+        let log = root.appendingPathComponent("system-probes")
+        let script = #"""
+        printf '%s\n' "$*" >> "$CALL_LOG"
+        if [ "$1" = --version ]; then
+          printf '%s\n' '1.5.13'
+        elif [ "$SYSTEM_SIGNED_IN" = 0 ]; then
+          printf '%s\n' 'Authentication required. Please visit the URL to log in:' >&2
+          exit 1
+        else
+          case "$*" in
+            */usage*) /bin/cat "$USAGE_FIXTURE" ;;
+            *) /bin/cat "$CREDITS_FIXTURE" ;;
+          esac
+        fi
+        """#
+        try Data(script.utf8).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        let resolver = AntigravityLaunchResolver(
+            t3: T3Installation(userHome: root, architecture: .arm64),
+            probeHomesRoot: root.appendingPathComponent("probe-homes"),
+            resolveSystemExecutable: { executable.path }
+        )
+        let source = AntigravityCLIUsageSource(
+            resolveProbe: { resolver.resolveProbe(selection: $0, preference: .systemCLI) },
+            rechecksLaunch: true, resolveLoginPath: { "/usr/bin:/bin" },
+            inheritedEnvironment: {
+                ["HOME": root.path, "CALL_LOG": log.path, "USAGE_FIXTURE": usage.path,
+                 "CREDITS_FIXTURE": credits.path, "SYSTEM_SIGNED_IN": systemSignedIn ? "1" : "0"]
+            },
+            workingDirectory: root.appendingPathComponent("workspace").path, deadline: 5, versionDeadline: 5,
+            interpreter: "/bin/sh", memory: .none
+        )
+        let account = ProviderAccount.builtIn(for: .antigravity)
+        let preferences = Preferences(defaults: DemoMemoryDefaults())
+        preferences.setSurfaceEnabled(true, for: .antigravitySubscription)
+        let store = UsageStore(providers: [AntigravityProvider(source: source)], preferences: preferences)
+        let coordinator = SetupSessionCoordinator(
+            prepare: { _, _, _, _ in .failure(.stagingFailed) },
+            open: { _ in .failure(.terminalRejected) },
+            accountExists: { $0 == account.key },
+            requestRefresh: { store.refreshAccountNow($0, origin: .setupCheck) },
+            handoffBoundary: { store.invalidateUsageForHandoffBoundary($0) }
+        )
+        store.attachSetupCoordinator(coordinator)
+        defer { store.attachSetupCoordinator(nil) }
+        await store.refreshAccount(account.key)
+        let systemFreshness: Freshness = systemSignedIn ? .live : .stale(.providerSetup(.antigravitySignedOut))
+        #expect(store.snapshot(for: account.key).freshness == systemFreshness)
+        let previousCalls = try String(contentsOf: log, encoding: .utf8)
+
+        let target = AntigravitySignInTarget.t3Instance(managed.instanceHash)
+        coordinator.restoreActiveHandoff(account.key, antigravityTarget: target)
+        coordinator.handoffDidEnd(account.key, completion: .succeeded)
+        await store.refreshAccount(account.key, origin: .setupCheck)
+
+        #expect(store.snapshot(for: account.key).freshness == .stale(.providerSetup(.antigravitySignedOutInT3)))
+        #expect(coordinator.state(for: account.key) == .failed(.closedBeforeSignIn))
+        #expect(coordinator.antigravitySignInTarget(for: account.key) == target)
+        #expect(try String(contentsOf: log, encoding: .utf8) == previousCalls)
     }
 
     @Test func probeLinkReplacementAndParentChecksFailClosed() throws {

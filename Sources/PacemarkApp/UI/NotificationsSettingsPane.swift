@@ -131,9 +131,8 @@ struct NotificationsPanePresentation: Equatable {
 
     var showsReminderControls: Bool { switchesEnabled && useItUpEnabled }
 
-    /// §3.7: Applies to and Accounts govern the pace moments and the reminders, so they show
-    /// while any of those switches is on.
-    var showsDependentRows: Bool { masterEnabled }
+    /// DESIGN.md §3.7: dependent controls follow the effective master switch.
+    var showsDependentRows: Bool { switchesEnabled }
 
     var showsScopeControls: Bool { switchesEnabled && (paceWarningsEnabled || pacePraiseEnabled || useItUpEnabled) }
 

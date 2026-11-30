@@ -200,6 +200,8 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
     /// `agy` printed its sign-in prompt instead of answering.
     case antigravitySignedOut
     case antigravitySignedOutInT3
+    case antigravityManagedSourceUnavailable
+    case antigravitySignInTargetUnknown
     /// The usage answer no longer matches the contract; only a Pacemark update fixes it.
     case antigravityFormatChanged
     case antigravityTransientCapture
@@ -271,6 +273,8 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
         case .antigravityUpdateRequired: "Antigravity usage needs agy\u{00A0}1.5.9 or newer"
         case .antigravityUnsupportedClient: "Pacemark paused Antigravity reads after an agy change. Contact support"
         case .antigravitySignedOut, .antigravitySignedOutInT3: ProviderSignInCopy.status(for: .antigravity)
+        case .antigravityManagedSourceUnavailable: "Set up the Antigravity source in T3 Code"
+        case .antigravitySignInTargetUnknown: "Check Now to identify which Antigravity source needs sign-in"
         case .antigravityFormatChanged: "Pacemark can’t read Antigravity usage after an agy change. Contact support"
         case .antigravityTransientCapture: "Couldn’t read Antigravity usage\u{00A0}—\u{00A0}will retry"
         }
@@ -289,6 +293,14 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
         }
     }
 
+    var antigravitySignInTarget: AntigravitySignInTarget? {
+        switch self {
+        case .antigravitySignedOut: .system
+        case .antigravitySignedOutInT3, .antigravityManagedSourceUnavailable: .t3Managed
+        default: nil
+        }
+    }
+
     public var requiresSignIn: Bool {
         confirmsSignOut || isNeverSignedIn || self == .codexUnsafePermissions || self == .codexMalformedAuth
             || self == .grokUnsafePermissions || self == .grokMalformedAuth
@@ -300,7 +312,7 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
              .grokCredentialIO, .grokTransientCapture, .cursorUnknownUI,
              .cursorTransientCapture, .copilotLogsUnreadable,
              .opencodeFormatChanged, .opencodeTransientCapture,
-             .antigravityFormatChanged, .antigravityTransientCapture:
+             .antigravityFormatChanged, .antigravityTransientCapture, .antigravitySignInTargetUnknown:
             false
         default:
             true
@@ -491,7 +503,10 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
                   primaryAction: self == .antigravitySignedOutInT3 ? .connectAntigravityInT3 : .connectAntigravity,
                   secondaryLabel: "Check Now", secondaryAction: .checkNow,
                   automaticPolicy: .boundedChecksAfterHandoff)
-        case .antigravityTransientCapture:
+        case .antigravityManagedSourceUnavailable:
+            .init(status: message, primaryLabel: "Open T3 Code", primaryAction: .openT3Code,
+                  secondaryLabel: "Check Now", secondaryAction: .checkNow)
+        case .antigravityTransientCapture, .antigravitySignInTargetUnknown:
             .init(status: message, primaryLabel: "Check Now", primaryAction: .checkNow)
         }
     }

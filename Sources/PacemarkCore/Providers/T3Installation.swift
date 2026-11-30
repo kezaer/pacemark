@@ -70,16 +70,10 @@ public struct T3Installation: Sendable {
         return instance.map { $0.displayName ?? "Claude (T3)" }
     }
 
-    public func antigravity() -> T3AntigravityInstall? {
-        antigravity(requiresSignInFile: true)
-    }
+    /// A configured install exists independently of the CLI's sign-in file.
+    public func antigravity() -> T3AntigravityInstall? { antigravity(instanceHash: nil) }
 
-    /// An explicit login may need to recreate the CLI's own sign-in file.
-    func antigravityForSignIn() -> T3AntigravityInstall? {
-        antigravity(requiresSignInFile: false)
-    }
-
-    private func antigravity(requiresSignInFile: Bool) -> T3AntigravityInstall? {
+    func antigravity(instanceHash: String?) -> T3AntigravityInstall? {
         let tools = root.appendingPathComponent("tools/antigravity-acp/darwin-\(architecture.rawValue)")
         guard let settings = try? Data(contentsOf: settingsFile),
               let instances = T3SettingsParser.parse(settings),
@@ -97,17 +91,14 @@ public struct T3Installation: Sendable {
         let eligible = instances.filter { $0.enabled && $0.driver == "antigravity" }
             .sorted { ($0.id != "antigravity" ? 1 : 0, $0.id) < ($1.id != "antigravity" ? 1 : 0, $1.id) }
         for instance in eligible {
+            let hash = Self.instanceHash(instance.id)
+            guard instanceHash == nil || hash == instanceHash else { continue }
             let directory = root.appendingPathComponent(
-                "userdata/providers/antigravity/\(Self.instanceHash(instance.id))/antigravity-acp",
+                "userdata/providers/antigravity/\(hash)/antigravity-acp",
                 isDirectory: true
             )
             guard files.fileExists(atPath: directory.path, isDirectory: &isDirectory), isDirectory.boolValue
             else { continue }
-            if requiresSignInFile {
-                let token = directory.appendingPathComponent("antigravity-oauth-token")
-                guard files.fileExists(atPath: token.path, isDirectory: &isDirectory), !isDirectory.boolValue
-                else { continue }
-            }
             return T3AntigravityInstall(instanceID: instance.id, executable: executable, dataDirectory: directory)
         }
         return nil
@@ -129,6 +120,12 @@ public struct T3AntigravityInstall: Sendable, Equatable {
     public let instanceID: String
     public let executable: URL
     public let dataDirectory: URL
+
+    var hasSignInFile: Bool {
+        let file = dataDirectory.appendingPathComponent("antigravity-oauth-token")
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: file.path, isDirectory: &isDirectory) && !isDirectory.boolValue
+    }
 }
 
 enum T3SettingsParser {

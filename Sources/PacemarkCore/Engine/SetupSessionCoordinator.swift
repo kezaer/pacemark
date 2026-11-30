@@ -143,16 +143,20 @@ public struct PreparedSetupHandoff: Sendable, Equatable {
     /// version that can change while the original Terminal is still open. Nil for providers
     /// that stage one script kind.
     public let claudeScriptKind: ClaudeSetupScriptKind?
+    public let antigravityTarget: AntigravitySignInTarget?
+
     public init(
         accountKey: AccountKey,
         mode: SetupHandoffMode = .standard,
         purpose: SetupHandoffPurpose = .setup,
-        claudeScriptKind: ClaudeSetupScriptKind? = nil
+        claudeScriptKind: ClaudeSetupScriptKind? = nil,
+        antigravityTarget: AntigravitySignInTarget? = nil
     ) {
         self.accountKey = accountKey
         self.mode = mode
         self.purpose = purpose
         self.claudeScriptKind = claudeScriptKind
+        self.antigravityTarget = antigravityTarget
     }
 }
 
@@ -268,6 +272,7 @@ public final class SetupSessionCoordinator {
     @ObservationIgnored private var verificationCapabilityFailures: [AccountKey: ProviderCapabilityState] = [:]
     @ObservationIgnored private var sessionModes: [AccountKey: SetupHandoffMode] = [:]
     @ObservationIgnored private var sessionPurposes: [AccountKey: SetupHandoffPurpose] = [:]
+    @ObservationIgnored private var antigravityHandoffSelections: [AccountKey: AntigravityProbeSelection] = [:]
     @ObservationIgnored private var blockedIntents: [AccountKey: StartIntent] = [:]
 
     @ObservationIgnored private let scheduler: any SetupRetryScheduling
@@ -472,6 +477,25 @@ public final class SetupSessionCoordinator {
         )
     }
 
+    public func antigravitySignInTarget(
+        for key: AccountKey, fallback: AntigravitySignInTarget? = nil
+    ) -> AntigravitySignInTarget? {
+        guard case .setup(let target) = antigravityHandoffSelections[key] else { return fallback }
+        return target
+    }
+
+    func antigravityProbeSelection(for key: AccountKey) -> AntigravityProbeSelection {
+        guard key.providerID == .antigravity else { return .configured }
+        let selection = antigravityHandoffSelections[key] ?? .setup(nil)
+        if activeHandoffs.contains(key) { return selection }
+        switch state(for: key) {
+        case .preparing, .waiting, .verifying:
+            return selection
+        default:
+            return .configured
+        }
+    }
+
     private func start(
         _ account: ProviderAccount,
         mode: SetupHandoffMode,
@@ -503,6 +527,10 @@ public final class SetupSessionCoordinator {
         }
 
         blockedIntents.removeValue(forKey: key)
+        if key.providerID == .antigravity {
+            antigravityHandoffSelections[key] = .setup(intent.antigravityTarget)
+            handoffBoundary(key)
+        }
         sessionPurposes[key] = intent.purpose
         if intent.purpose == .reset {
             resetBoundary(key)
@@ -530,6 +558,7 @@ public final class SetupSessionCoordinator {
             case .failure(let failure):
                 self.fail(key, failure: failure, generation: generation)
             case .success(let handoff):
+                if let target = handoff.antigravityTarget { self.antigravityHandoffSelections[key] = .setup(target) }
                 // Reserve the external-process lifetime before crossing the opener's
                 // async boundary. Cancellation during that boundary must not free the
                 // provider-scoped callback slot while Terminal may still be opening.
@@ -663,8 +692,10 @@ public final class SetupSessionCoordinator {
         purpose: SetupHandoffPurpose = .setup,
         policy: SetupWaitingPolicy? = nil,
         startedAt: Date? = nil,
-        now: Date = .now
+        now: Date = .now,
+        antigravityTarget: AntigravitySignInTarget? = nil
     ) {
+        if key.providerID == .antigravity { antigravityHandoffSelections[key] = .setup(antigravityTarget) }
         activeHandoffs.insert(key)
         sessionModes[key] = mode
         sessionPurposes[key] = purpose
@@ -703,8 +734,12 @@ public final class SetupSessionCoordinator {
     public func handoffDidEnd(
         _ key: AccountKey,
         completion: SetupHandoffCompletion = .unknown,
-        purpose: SetupHandoffPurpose? = nil
+        purpose: SetupHandoffPurpose? = nil,
+        antigravityTarget: AntigravitySignInTarget? = nil
     ) {
+        if key.providerID == .antigravity, antigravityTarget != nil || antigravityHandoffSelections[key] == nil {
+            antigravityHandoffSelections[key] = .setup(antigravityTarget)
+        }
         if let purpose {
             sessionPurposes[key] = purpose
             blockedIntents.removeValue(forKey: key)
@@ -759,6 +794,21 @@ public final class SetupSessionCoordinator {
 
     public func receive(_ snapshot: UsageSnapshot, for key: AccountKey) {
         guard state(for: key) != .removed, state(for: key) != .cancelled else { return }
+        if key.providerID == .antigravity, handoffsAwaitingFinalRefresh[key] == nil {
+            // Only a post-exit check gets the Connected payoff. Later polling can clear a
+            // failed attempt, even if the user has since chosen a different source.
+            if case .failed = state(for: key), !hasActiveHandoff(for: key) {
+                if snapshot.freshness == .live {
+                    antigravityHandoffSelections.removeValue(forKey: key)
+                    states[key] = .idle
+                } else if antigravityHandoffSelections[key] == .setup(nil), snapshot.freshness.signInOutcome != nil {
+                    // Check Now identified the source of an account that previously lacked a target.
+                    antigravityHandoffSelections.removeValue(forKey: key)
+                    states[key] = .idle
+                }
+            }
+            return
+        }
         if snapshot.freshness == .live {
             if (sessionPurposes[key] == .reset || blockedIntents[key]?.purpose == .reset),
                handoffsAwaitingFinalRefresh[key] == nil {
@@ -960,6 +1010,7 @@ public final class SetupSessionCoordinator {
         if let finalState {
             switch finalState {
             case .connected, .cancelled, .removing, .removed:
+                antigravityHandoffSelections.removeValue(forKey: key)
                 sessionModes.removeValue(forKey: key)
                 sessionPurposes.removeValue(forKey: key)
                 blockedIntents.removeValue(forKey: key)

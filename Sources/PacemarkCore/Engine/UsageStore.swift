@@ -28,6 +28,11 @@ public final class UsageStore {
     }
     public private(set) var apiSpendSnapshots: [ProviderID: APISpendSnapshot]
     public private(set) var antigravitySourcePreference: AntigravitySourcePreference
+    private var lastAntigravitySignOutTarget: AntigravitySignInTarget?
+
+    public var antigravitySignInTarget: AntigravitySignInTarget? {
+        lastAntigravitySignOutTarget ?? antigravitySourcePreference.signInTarget
+    }
     internal var menuBarBadgeOverrides: [AccountKey: String]
     public internal(set) var borrowedHomeScanSummary: BorrowedHomeScanSummary?
     public internal(set) var tracksCLIDefaultAlongsideT3: Bool
@@ -227,8 +232,8 @@ public final class UsageStore {
         for providerID: ProviderID, hasT3Claude: Bool, hasT3Antigravity: Bool
     ) -> AccountSourceKind {
         let sharesClaude = providerID == .claude && tracksT3Claude && hasT3Claude
-        let sharesAntigravity = providerID == .antigravity && hasT3Antigravity
-            && antigravitySourcePreference == .autoPreferT3
+        let sharesAntigravity = providerID == .antigravity
+            && (antigravitySourcePreference == .t3Managed || (hasT3Antigravity && antigravitySourcePreference == .autoPreferT3))
         return sharesClaude || sharesAntigravity ? .t3Code : .existingCLI
     }
 
@@ -536,7 +541,7 @@ public final class UsageStore {
             let snapshot = snapshot(for: key)
             let isT3Source = accounts(for: key.providerID).contains {
                 $0.key == key && $0.borrowedHome?.source.isT3 == true
-            }
+            } || snapshot.freshness == .stale(.providerSetup(.antigravityManagedSourceUnavailable))
             if snapshot.planStatus != nil || (isT3Source && snapshot.freshness != .live) {
                 refreshAccountNow(key)
             }
@@ -1000,6 +1005,14 @@ public final class UsageStore {
             with: prior,
             at: now()
         )
+        if key.providerID == .antigravity {
+            if fresh.freshness == .live {
+                lastAntigravitySignOutTarget = nil
+            } else if case .stale(.providerSetup(let outcome)) = fresh.freshness,
+                      let target = outcome.antigravitySignInTarget {
+                lastAntigravitySignOutTarget = target
+            }
+        }
         recordSignOutEdge(next, for: key)
         // Skip the assignment when nothing changed so an unchanging state (e.g. a
         // provider that stays logged-out) doesn't invalidate observers every cycle.
@@ -1247,6 +1260,7 @@ public final class UsageStore {
         observedCLIVersions[AccountKey(providerID: .antigravity, accountID: .primary)] = nil
         preferences.antigravitySourcePreference = preference
         antigravitySourcePreference = preference
+        lastAntigravitySignOutTarget = nil
         guard let key = displayPrimaryKey(for: .antigravity) else { return }
         invalidateUsageForAccountReset(key)
         // Selecting a source does not clear that home's sticky sign-out.
@@ -1272,6 +1286,10 @@ extension UsageStore: AccountProbeSchedulerHost {
 
     var schedulerChosenInterval: TimeInterval {
         LaneSchedule.chosenInterval(minutes: preferences.pollIntervalMinutes)
+    }
+
+    func schedulerAntigravitySelection(for key: AccountKey) -> AntigravityProbeSelection {
+        setupCoordinator?.antigravityProbeSelection(for: key) ?? .configured
     }
 
     func schedulerProvider(for key: AccountKey) -> (any UsageProvider)? {

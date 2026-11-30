@@ -4,7 +4,16 @@ import Foundation
 public enum AntigravitySourcePreference: String, Sendable, CaseIterable, Identifiable, Codable {
     case autoPreferT3
     case systemCLI
+    case t3Managed
     public var id: String { rawValue }
+
+    var signInTarget: AntigravitySignInTarget? {
+        switch self {
+        case .autoPreferT3: nil
+        case .systemCLI: .system
+        case .t3Managed: .t3Managed
+        }
+    }
 }
 
 /// UserDefaults-backed preferences (U8). Renewal dates and poll interval are

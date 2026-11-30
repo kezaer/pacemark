@@ -86,6 +86,16 @@ struct NotificationsSettingsPaneTests {
         #expect(Preferences(defaults: fixture.defaults).signOutNotificationsEnabled)
     }
 
+    @Test(arguments: [NotificationAuthorization.denied, .unavailable])
+    func systemPermissionHidesDependentRowsWhileTheStoredMasterIsOn(status: NotificationAuthorization) {
+        let store = makeFixture().store
+        #expect(store.notificationsEnabled)
+        #expect(store.signOutNotificationsEnabled)
+        #expect(presentation(store, .authorized).showsDependentRows)
+        #expect(!presentation(store, status).showsDependentRows)
+        #expect(store.signOutNotificationsEnabled)
+    }
+
     @Test func signedOutPreviewUsesTheRecoveryBannerAndItsAction() {
         let preview = NotificationBannerPreview(store: makeFixture().store)
         let moment = NotificationPreviewMoment.initial(arguments: ["Pacemark", "--qa-preview-moment", "signedOut"])

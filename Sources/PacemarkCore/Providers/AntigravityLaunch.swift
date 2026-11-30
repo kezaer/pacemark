@@ -4,6 +4,35 @@ import Foundation
 public enum AntigravitySignInTarget: Sendable, Equatable {
     case system
     case t3Managed
+    /// SHA-256 of the selected T3 instance ID. No account identity or home path in the record.
+    case t3Instance(String)
+
+    var recordValue: String {
+        switch self {
+        case .system: "system"
+        case .t3Managed: "t3"
+        case .t3Instance(let hash): "t3-\(hash)"
+        }
+    }
+
+    init?(recordValue: String) {
+        switch recordValue {
+        case "system": self = .system
+        case "t3": self = .t3Managed
+        default:
+            guard recordValue.hasPrefix("t3-") else { return nil }
+            let hash = recordValue.dropFirst(3)
+            guard hash.utf8.count == 64, hash.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) })
+            else { return nil }
+            self = .t3Instance(String(hash))
+        }
+    }
+}
+
+enum AntigravityProbeSelection: Sendable, Equatable {
+    case configured
+    /// A legacy handoff can lack a recorded target. Do not verify it against either home.
+    case setup(AntigravitySignInTarget?)
 }
 
 public enum AntigravitySignInHome: Sendable, Equatable {
@@ -28,6 +57,13 @@ public enum AntigravitySignInHome: Sendable, Equatable {
     }
 
     static let fileStorageSSHConnection = "127.0.0.1 0 127.0.0.1 0"
+
+    public var signInTarget: AntigravitySignInTarget {
+        switch self {
+        case .system: .system
+        case .t3Managed(let id, _): .t3Instance(T3Installation.instanceHash(id))
+        }
+    }
 
     var signedOutFailure: AntigravityCaptureFailure {
         self == .system ? .signedOut : .signedOutInT3
@@ -97,19 +133,55 @@ public struct AntigravityLaunchResolver: Sendable {
         self.resolveSystemExecutable = resolveSystemExecutable
     }
 
-    public func resolve(preference: AntigravitySourcePreference = .autoPreferT3) -> AntigravityLaunchPlan? {
-        if preference == .autoPreferT3, let install = t3.antigravity(), let launch = managedLaunch(install) {
-            return launch
+    public func resolveSignIn(target: AntigravitySignInTarget) -> AntigravityLaunchPlan? {
+        if target == .system {
+            return resolveSystemExecutable().map { .init(executable: $0, signInHome: .system) }
         }
-        return resolveSignIn(target: .system)
+        return managedInstall(for: target).flatMap(managedLaunch)
     }
 
-    public func resolveSignIn(target: AntigravitySignInTarget) -> AntigravityLaunchPlan? {
+    public func configuredTarget(for preference: AntigravitySourcePreference) -> AntigravitySignInTarget {
+        if let explicit = preference.signInTarget { return explicit }
+        guard let install = t3.antigravity() else { return .system }
+        return .t3Instance(T3Installation.instanceHash(install.instanceID))
+    }
+
+    func resolveProbe(
+        selection: AntigravityProbeSelection, preference: AntigravitySourcePreference
+    ) -> Result<AntigravityLaunchPlan, AntigravityCaptureFailure> {
+        let target: AntigravitySignInTarget
+        switch selection {
+        case .configured:
+            if let explicit = preference.signInTarget {
+                target = explicit
+            } else if let discovered = t3.antigravity() {
+                return managedProbe(discovered)
+            } else {
+                target = .system
+            }
+        case .setup(let pinned):
+            guard let pinned else { return .failure(.signInTargetUnknown) }
+            target = pinned
+        }
+        if target == .system {
+            guard let launch = resolveSignIn(target: target) else { return .failure(.cliMissing) }
+            return .success(launch)
+        }
+        return managedProbe(managedInstall(for: target))
+    }
+
+    private func managedProbe(_ install: T3AntigravityInstall?) -> Result<AntigravityLaunchPlan, AntigravityCaptureFailure> {
+        guard let install else { return .failure(.managedSourceUnavailable) }
+        guard install.hasSignInFile else { return .failure(.signedOutInT3) }
+        guard let launch = managedLaunch(install) else { return .failure(.managedSourceUnavailable) }
+        return .success(launch)
+    }
+
+    private func managedInstall(for target: AntigravitySignInTarget) -> T3AntigravityInstall? {
         switch target {
-        case .system:
-            return resolveSystemExecutable().map { .init(executable: $0, signInHome: .system) }
-        case .t3Managed:
-            return t3.antigravityForSignIn().flatMap(managedLaunch)
+        case .system: nil
+        case .t3Managed: t3.antigravity()
+        case .t3Instance(let hash): t3.antigravity(instanceHash: hash)
         }
     }
 

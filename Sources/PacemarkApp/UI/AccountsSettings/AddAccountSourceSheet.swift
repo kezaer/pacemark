@@ -331,7 +331,7 @@ struct AddAccountSourceSheet: View {
         guard canChangeBuiltIn else { return }
         if sharesBuiltIn {
             if providerID == .claude { store.setTracksT3Claude(useT3) }
-            else { store.setAntigravitySourcePreference(useT3 ? .autoPreferT3 : .systemCLI) }
+            else { store.setAntigravitySourcePreference(useT3 ? .t3Managed : .systemCLI) }
         }
         if providerID == .codex {
             store.setTracksCLIDefaultAlongsideT3(true)

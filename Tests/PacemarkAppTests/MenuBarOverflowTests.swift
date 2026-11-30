@@ -120,6 +120,29 @@ struct MenuBarOverflowTests {
     }
 
     @Test(arguments: [false, true])
+    func previewFittingReservesSpaceForTheSignInGlyph(dark: Bool) {
+        let tuning = MenuBarMeterTuning.defaults
+        let renderer = MenuBarGaugeRenderer(palette: .init(isDarkMenuBar: dark), tuning: tuning)
+        let store = UsageStore(providers: [], preferences: Preferences(defaults: DemoMemoryDefaults()))
+        let preview = MenuBarPreviewStrip(store: store, date: .now, tuning: tuning, highlightedAccount: nil)
+        let meter = MenuBarMeter(summary: .init(text: "50%", providerID: .claude, detail: nil, isNeutral: false),
+                                 fill: 0.5, badge: "Work")
+        let meters = [meter, meter]
+        let width = 172 + renderer.image(meters: [meter]).size.width
+
+        let ordinary = preview.fittingPrefix(meters: meters, renderer: renderer, width: width, needsSignIn: false)
+        let warning = preview.fittingPrefix(meters: meters, renderer: renderer, width: width, needsSignIn: true)
+        let roomy = preview.fittingPrefix(meters: meters, renderer: renderer, width: width + 100, needsSignIn: true)
+
+        #expect(ordinary.count == 1)
+        #expect(warning.count == 0)
+        #expect(warning.image.size == renderer.image(meters: [], needsSignIn: true).size)
+        #expect(warning.image.size.width > renderer.image(meters: []).size.width)
+        #expect(roomy.count == 1)
+        #expect(roomy.image.size.width > ordinary.image.size.width)
+    }
+
+    @Test(arguments: [false, true])
     func signInArtworkSurvivesBaseSizeCompactAndAnEmptySelection(dark: Bool) async throws {
         let prefs = Preferences(defaults: DemoMemoryDefaults())
         prefs.setSurfaceEnabled(true, for: .antigravitySubscription)

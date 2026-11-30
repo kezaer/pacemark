@@ -124,6 +124,7 @@ enum SetupSessions {
         var claudeScriptKind: ClaudeSetupScriptKind?
         /// KTD11: why that kind is `interactive`, which is what the waiting copy turns on.
         var claudeInteractiveReason: ClaudeInteractiveLaunchReason?
+        var antigravityTarget: AntigravitySignInTarget?
     }
 
     private static var coordinator: SetupSessionCoordinator?
@@ -139,8 +140,6 @@ enum SetupSessions {
     /// waiting surface can tell the `/login` case (R6) from a never-onboarded extra config
     /// (AE7) without re-reading the CLI version from a view.
     private static var handoffInteractiveReasons: [AccountKey: ClaudeInteractiveLaunchReason] = [:]
-    // Antigravity has one setup slot. Keep its explicit destination through Try Again.
-    private static var requestedAntigravityTargets: [AccountKey: AntigravitySignInTarget] = [:]
     private static var requestedTrustReasons: [AccountKey: ClaudeInteractiveLaunchReason] = [:]
     /// Review #1 (2026-09-19 sign-in review): the purpose of a staging that was *refused*
     /// before any handoff opened. `SetupSessionCoordinator.invalidateWork` clears
@@ -184,7 +183,6 @@ enum SetupSessions {
             activeScripts.removeValue(forKey: key)
             handoffTerminalApps.removeValue(forKey: key)
             handoffInteractiveReasons.removeValue(forKey: key)
-            requestedAntigravityTargets.removeValue(forKey: key)
             requestedTrustReasons.removeValue(forKey: key)
             refusedHandoffPurposes.removeValue(forKey: key)
             SetupSessionActivity.shared.set(nil, for: key)
@@ -348,18 +346,7 @@ enum SetupSessions {
                     builtInClaudeWorkspace: builtInClaudeWorkspace
                 )
                 if AccountStorage.setupHandoffIsActive(marker: marker) {
-                    // KTD8: the policy and the terminal app come from the record this
-                    // handoff saved when it opened, never from the CLI version now
-                    // installed — that can change while the original window is open.
-                    let record = AccountStorage.setupHandoffRecord(marker: marker)
-                    let startedAt = AccountStorage.setupHandoffStartedAt(marker: marker)
-                    coordinator.restoreActiveHandoff(
-                        account.key,
-                        mode: AccountStorage.setupHandoffMode(marker: marker) ?? .standard,
-                        purpose: AccountStorage.setupHandoffPurpose(marker: marker) ?? .setup,
-                        policy: record?.waitingPolicy,
-                        startedAt: startedAt
-                    )
+                    let record = restoreActiveHandoff(marker, for: account.key, coordinator: coordinator)
                     noteHandoffTerminalApp(record?.terminalBundleIdentifier, for: account.key)
                     noteHandoffInteractiveReason(record?.claudeInteractiveReason, for: account.key)
                     restoreTrustReason(from: marker, for: account.key)
@@ -372,21 +359,42 @@ enum SetupSessions {
         }
     }
 
-    /// A handoff whose Terminal closed while Pacemark was quit. Its startup-question reason
-    /// is read from the record before the markers (record included) are consumed, so the
-    /// verifying card keeps its own confirming copy instead of the approval's.
+    /// Restore the policy and target saved when the handoff opened. They can differ from
+    /// the policy and source Pacemark would select for a new session now.
+    @discardableResult
+    static func restoreActiveHandoff(
+        _ marker: SetupCompletionMarker,
+        for key: AccountKey,
+        coordinator: SetupSessionCoordinator
+    ) -> SetupHandoffRecord? {
+        let record = AccountStorage.setupHandoffRecord(marker: marker)
+        coordinator.restoreActiveHandoff(
+            key,
+            mode: AccountStorage.setupHandoffMode(marker: marker) ?? .standard,
+            purpose: AccountStorage.setupHandoffPurpose(marker: marker) ?? .setup,
+            policy: record?.waitingPolicy,
+            startedAt: AccountStorage.setupHandoffStartedAt(marker: marker),
+            antigravityTarget: record?.antigravityTarget
+        )
+        return record
+    }
+
+    /// Restore the target and confirming copy before consuming a handoff whose Terminal
+    /// closed while Pacemark was quit.
     static func settleFinishedHandoff(
         _ marker: SetupCompletionMarker,
         for key: AccountKey,
         coordinator: SetupSessionCoordinator
     ) {
         let completion = AccountStorage.setupHandoffCompletion(marker: marker)
-        if completion != .unknown {
+        let record = AccountStorage.setupHandoffRecord(marker: marker)
+        if completion != .unknown || (key.providerID == .antigravity && record != nil) {
             restoreTrustReason(from: marker, for: key)
             coordinator.handoffDidEnd(
                 key,
                 completion: completion,
-                purpose: AccountStorage.setupHandoffPurpose(marker: marker) ?? .setup
+                purpose: AccountStorage.setupHandoffPurpose(marker: marker) ?? .setup,
+                antigravityTarget: record?.antigravityTarget
             )
         }
         AccountStorage.clearFinishedSetupCompletionMarkers(marker)
@@ -430,13 +438,12 @@ enum SetupSessions {
                 presentStandalone: presentStandaloneConfirmation
               )
         else { return }
-        if account.providerID == .antigravity, let antigravityTarget,
-           coordinator?.acceptsNewStart(for: account.key, purpose: .setup) == true {
-            requestedAntigravityTargets[account.key] = antigravityTarget
-        }
         noteHandoffBegan(for: account)
         if let coordinator {
-            coordinator.begin(for: account, antigravityTarget: requestedAntigravityTargets[account.key])
+            let target = account.providerID == .antigravity
+                ? antigravityTarget ?? coordinator.antigravitySignInTarget(for: account.key, fallback: store?.antigravitySignInTarget)
+                : nil
+            coordinator.begin(for: account, antigravityTarget: target)
             return
         }
         // Render harnesses do not construct the app composition root. Preserve their
@@ -956,7 +963,6 @@ enum SetupSessions {
             guard let token = claim.coordinatorToken,
                   coordinator.settleConnected(account.key, token: token) else { return }
             SetupSessionActivity.shared.endWaiting(for: account.key)
-            requestedAntigravityTargets.removeValue(forKey: account.key)
             refusedHandoffPurposes.removeValue(forKey: account.key)
             return
         }
@@ -970,7 +976,6 @@ enum SetupSessions {
         SetupSessionActivity.shared.endWaiting(for: account.key)
         SetupSessionActivity.shared.releaseConnectedPayoff(for: account.key)
         // A connected account has nothing left to resume.
-        requestedAntigravityTargets.removeValue(forKey: account.key)
         refusedHandoffPurposes.removeValue(forKey: account.key)
         if let coordinator {
             if let token = coordinator.connectedPayoffToken(for: account.key) {
@@ -999,7 +1004,6 @@ enum SetupSessions {
         completionTasks.removeValue(forKey: account.key)?.cancel()
         handoffTerminalApps.removeValue(forKey: account.key)
         handoffInteractiveReasons.removeValue(forKey: account.key)
-        requestedAntigravityTargets.removeValue(forKey: account.key)
         requestedTrustReasons.removeValue(forKey: account.key)
         // Review #1: the user abandoned this attempt, so its refusal describes nothing.
         refusedHandoffPurposes.removeValue(forKey: account.key)
@@ -1062,7 +1066,9 @@ enum SetupSessions {
         borrowedCodexExecutableResolver: @escaping @Sendable (BorrowedHome) -> String? = CodexAppServerProvider.defaultExecutable
     ) async -> SetupPreparationResult {
         guard let setup = SetupCapableAccount(account) else { return .failure(.stagingFailed) }
-        let antigravityPreference = store?.antigravitySourcePreference ?? .autoPreferT3
+        if account.providerID == .antigravity, antigravityTarget == nil {
+            return .failure(.provider(.antigravitySignInTargetUnknown))
+        }
         let accountCompletionMarker = completionMarker(
             for: setup,
             builtInClaudeWorkspace: builtInClaudeWorkspace
@@ -1094,6 +1100,7 @@ enum SetupSessions {
                 let manualCommand: String
                 var stagedScriptKind: ClaudeSetupScriptKind?
                 var stagedInteractiveReason: ClaudeInteractiveLaunchReason?
+                var stagedAntigravityTarget: AntigravitySignInTarget?
                 switch account.providerID {
                 case .claude:
                     let location = await claudeExecutableLocator.locate(forceRefresh: true)
@@ -1266,14 +1273,11 @@ enum SetupSessions {
                         purpose: purpose
                     )
                 case .antigravity:
-                    let launch = if let antigravityTarget {
-                        antigravityLaunchResolver.resolveSignIn(target: antigravityTarget)
-                    } else {
-                        antigravityLaunchResolver.resolve(preference: antigravityPreference)
+                    guard let antigravityTarget else { return .failure(.provider(.antigravitySignInTargetUnknown)) }
+                    guard let launch = antigravityLaunchResolver.resolveSignIn(target: antigravityTarget) else {
+                        return .failure(antigravityTarget == .system ? .executableMissing : .antigravityManagedHomeUnavailable)
                     }
-                    guard let launch else {
-                        return .failure(antigravityTarget == .t3Managed ? .antigravityManagedHomeUnavailable : .executableMissing)
-                    }
+                    stagedAntigravityTarget = launch.signInHome.signInTarget
                     script = AntigravityCLI.loginScript(
                         executablePath: launch.executable,
                         home: launch.signInHome,
@@ -1292,7 +1296,8 @@ enum SetupSessions {
                     completionMarker: completionMarker,
                     manualCommand: manualCommand,
                     claudeScriptKind: stagedScriptKind,
-                    claudeInteractiveReason: stagedInteractiveReason
+                    claudeInteractiveReason: stagedInteractiveReason,
+                    antigravityTarget: stagedAntigravityTarget
                 ))
             } catch {
                 return .failure(.stagingFailed)
@@ -1306,7 +1311,8 @@ enum SetupSessions {
                 accountKey: account.key,
                 mode: mode,
                 purpose: purpose,
-                claudeScriptKind: preparedScript.claudeScriptKind
+                claudeScriptKind: preparedScript.claudeScriptKind,
+                antigravityTarget: preparedScript.antigravityTarget
             ))
         case .failure(let failure):
             // Review #1: the refusal is the one place this purpose still exists — the
@@ -1458,22 +1464,29 @@ enum SetupSessions {
                 ? .failure(.terminalRejected)
                 : .failure(.pasteboardFailed)
         }
-        // KTD8: save the decisions a relaunch cannot re-derive, beside the generation and
-        // outside the marker lines the wrapper pins. A record that cannot be written is
-        // not worth refusing the handoff over — restore falls back by purpose.
-        try? AccountStorage.writeSetupHandoffRecord(
-            SetupHandoffRecord(
-                waitingPolicy: .staged(
-                    providerID: handoff.accountKey.providerID,
-                    purpose: handoff.purpose,
-                    claudeScriptKind: handoff.claudeScriptKind
+        // An Antigravity handoff must remain tied to this source after relaunch.
+        do {
+            try AccountStorage.writeSetupHandoffRecord(
+                SetupHandoffRecord(
+                    waitingPolicy: .staged(
+                        providerID: handoff.accountKey.providerID,
+                        purpose: handoff.purpose,
+                        claudeScriptKind: handoff.claudeScriptKind
+                    ),
+                    terminalBundleIdentifier: handoffTerminalBundleIdentifier,
+                    claudeInteractiveReason: prepared.claudeInteractiveReason,
+                    antigravityTarget: prepared.antigravityTarget
                 ),
-                terminalBundleIdentifier: handoffTerminalBundleIdentifier,
-                claudeInteractiveReason: prepared.claudeInteractiveReason
-            ),
-            marker: prepared.completionMarker,
-            generation: generation
-        )
+                marker: prepared.completionMarker,
+                generation: generation
+            )
+        } catch {
+            if prepared.antigravityTarget != nil {
+                AccountStorage.clearPreparedSetupCompletionMarker(prepared.completionMarker)
+                try? FileManager.default.removeItem(at: prepared.scriptURL)
+                return .failure(.stagingFailed)
+            }
+        }
         // QA2: the opener suspends. Transfer ownership before crossing that boundary so Stop
         // Waiting can always find and remove the script while Terminal is still launching.
         activeScripts[handoff.accountKey] = prepared
@@ -1530,7 +1543,8 @@ enum SetupSessions {
             coordinator?.handoffDidEnd(
                 key,
                 completion: AccountStorage.setupHandoffCompletion(marker: marker),
-                purpose: AccountStorage.setupHandoffPurpose(marker: marker)
+                purpose: AccountStorage.setupHandoffPurpose(marker: marker),
+                antigravityTarget: AccountStorage.setupHandoffRecord(marker: marker)?.antigravityTarget
             )
             AccountStorage.clearFinishedSetupCompletionMarkers(marker)
             activeScripts.removeValue(forKey: key)

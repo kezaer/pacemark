@@ -98,7 +98,7 @@ struct MenuBarPreviewStrip: View {
 
     private static let statusReserve: CGFloat = 172
 
-    private func fittingPrefix(
+    func fittingPrefix(
         meters: [MenuBarMeter], renderer: MenuBarGaugeRenderer, width: CGFloat, needsSignIn: Bool
     ) -> (count: Int, image: NSImage) {
         // Reserve space for the overflow count and the status icons at the trailing edge.

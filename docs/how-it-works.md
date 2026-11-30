@@ -33,8 +33,11 @@ and polling never sends a model prompt or spends your allowance.
   applies across the popover, menu bar and reminders. A signed-out read opens no
   sign-in page. After a healthy read, the first background sign-in prompt is treated as a
   transient failure. A second prompt confirms sign-out. **Sign In** opens the official CLI in
-  Terminal for the source that reported sign-out, including a T3-managed home when selected.
-  Pacemark checks for usage when the CLI exits. The CLI starts configured MCP servers and writes
+  Terminal for the source that reported sign-out. Pacemark checks that same home when the CLI
+  exits, including after a restart. A missing sign-in file in a T3-managed home shows that the
+  T3 account is signed out. Automatic source selection uses the system CLI only when Pacemark
+  cannot discover a T3 source. Choosing T3 Code explicitly keeps using that source until you
+  change the setting. The CLI starts configured MCP servers and writes
   its own local logs during checks.
   Pacemark reads no Antigravity credential or Keychain item. These are Antigravity allowances,
   not Gemini app, Gemini CLI or Gemini API usage.

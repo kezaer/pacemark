@@ -468,12 +468,13 @@ enum Entry {
     private static func runAntigravityProbe() {
         let semaphore = DispatchSemaphore(value: 0)
         Task {
-            let plan = AntigravityLaunchResolver(t3: T3Installation())
-                .resolve(preference: Preferences().antigravitySourcePreference)
-            let source = plan.map { $0.signInHome == .system ? "System agy CLI" : "T3 Code" }
-            print("Antigravity source: \(source ?? "missing")")
+            let preferences = Preferences()
+            let resolver = AntigravityLaunchResolver(t3: T3Installation())
+            let target = resolver.configuredTarget(for: preferences.antigravitySourcePreference)
+            print("Antigravity source: \(target == .system ? "System agy CLI" : "T3 Code")")
             let capture = await AntigravityCLIUsageSource(
-                resolveLaunch: { plan }, memory: .preferences(Preferences())
+                launchResolver: resolver, preference: { preferences.antigravitySourcePreference },
+                memory: .preferences(preferences)
             ).capture()
             switch capture {
             case .usage:
@@ -1196,7 +1197,7 @@ enum AppComposition {
         let preferences = Preferences(defaults: launchDefaults)
         let resolver = AntigravityLaunchResolver(t3: t3Installation)
         return AntigravityCLIUsageSource(
-            resolveLaunch: { resolver.resolve(preference: preferences.antigravitySourcePreference) },
+            launchResolver: resolver, preference: { preferences.antigravitySourcePreference },
             memory: .preferences(preferences)
         )
     }

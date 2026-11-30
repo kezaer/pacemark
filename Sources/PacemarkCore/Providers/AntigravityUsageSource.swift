@@ -73,8 +73,10 @@ public enum AntigravityTransientCause: String, Codable, Sendable, Equatable {
     case clientError
 }
 
-public enum AntigravityCaptureFailure: Sendable, Equatable {
+public enum AntigravityCaptureFailure: Error, Sendable, Equatable {
     case cliMissing
+    case managedSourceUnavailable
+    case signInTargetUnknown
     /// Older than `AntigravityCLIUsageSource.minimumVersion`.
     case updateRequired
     /// The client answered a read with a model turn or spent tokens, answered without the
@@ -97,6 +99,8 @@ public enum AntigravityCaptureFailure: Sendable, Equatable {
     public var outcome: ProviderSetupOutcome {
         switch self {
         case .cliMissing: .antigravityCLIMissing
+        case .managedSourceUnavailable: .antigravityManagedSourceUnavailable
+        case .signInTargetUnknown: .antigravitySignInTargetUnknown
         case .updateRequired: .antigravityUpdateRequired
         case .unsupportedClient: .antigravityUnsupportedClient
         case .signedOut: .antigravitySignedOut
@@ -487,7 +491,7 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
     static let nonInteractiveBrowser = "/usr/bin/false"
     static let disableAutoUpdateValue = "true"
 
-    private let resolveLaunch: @Sendable () -> AntigravityLaunchPlan?
+    private let resolveProbe: @Sendable (AntigravityProbeSelection) -> Result<AntigravityLaunchPlan, AntigravityCaptureFailure>
     private let rechecksLaunch: Bool
     private let resolveLoginPath: @Sendable () -> String
     private let inheritedEnvironment: @Sendable () -> [String: String]
@@ -560,11 +564,22 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
     }
 
     public init(
-        resolveLaunch: @escaping @Sendable () -> AntigravityLaunchPlan?,
+        launchResolver: AntigravityLaunchResolver,
+        preference: @escaping @Sendable () -> AntigravitySourcePreference,
         memory: AntigravityProbeMemory = .none
     ) {
         self.init(
-            resolveLaunch: resolveLaunch, rechecksLaunch: true,
+            resolveProbe: { launchResolver.resolveProbe(selection: $0, preference: preference()) },
+            memory: memory
+        )
+    }
+
+    private init(
+        resolveProbe: @escaping @Sendable (AntigravityProbeSelection) -> Result<AntigravityLaunchPlan, AntigravityCaptureFailure>,
+        memory: AntigravityProbeMemory
+    ) {
+        self.init(
+            resolveProbe: resolveProbe, rechecksLaunch: true,
             resolveLoginPath: {
                 CLIExecutableResolver.resolveLoginPath(
                     fallback: "\(NSHomeDirectory())/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
@@ -585,7 +600,27 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
         workingDirectory: String, deadline: TimeInterval, versionDeadline: TimeInterval,
         interpreter: String?, memory: AntigravityProbeMemory
     ) {
-        self.resolveLaunch = resolveLaunch
+        self.init(
+            resolveProbe: { selection in
+                guard case .configured = selection else { return .failure(.signInTargetUnknown) }
+                guard let plan = resolveLaunch() else { return .failure(.cliMissing) }
+                return .success(plan)
+            },
+            rechecksLaunch: rechecksLaunch, resolveLoginPath: resolveLoginPath, inheritedEnvironment: inheritedEnvironment,
+            workingDirectory: workingDirectory, deadline: deadline, versionDeadline: versionDeadline,
+            interpreter: interpreter, memory: memory
+        )
+    }
+
+    init(
+        resolveProbe: @escaping @Sendable (AntigravityProbeSelection) -> Result<AntigravityLaunchPlan, AntigravityCaptureFailure>,
+        rechecksLaunch: Bool,
+        resolveLoginPath: @escaping @Sendable () -> String,
+        inheritedEnvironment: @escaping @Sendable () -> [String: String],
+        workingDirectory: String, deadline: TimeInterval, versionDeadline: TimeInterval,
+        interpreter: String?, memory: AntigravityProbeMemory
+    ) {
+        self.resolveProbe = resolveProbe
         self.rechecksLaunch = rechecksLaunch
         self.resolveLoginPath = resolveLoginPath
         self.inheritedEnvironment = inheritedEnvironment
@@ -613,7 +648,11 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
     }
 
     private func capture(observedVersion: inout AntigravityVersion?) async -> AntigravityCapture {
-        guard let resolved = await resolvedLaunch() else { return .failed(.cliMissing) }
+        let resolved: ResolvedLaunch
+        switch await resolvedLaunch() {
+        case .success(let launch): resolved = launch
+        case .failure(let failure): return .failed(failure)
+        }
         let executable = resolved.plan.executable
         let home = resolved.plan.signInHome
         let signInKey = home.memoryKey
@@ -732,22 +771,25 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
         "CLOUDSDK_CONFIG",
     ]
 
-    private func resolvedLaunch() async -> ResolvedLaunch? {
+    private func resolvedLaunch() async -> Result<ResolvedLaunch, AntigravityCaptureFailure> {
         let isUserRequested = UserRequestedProbeContext.isUserRequested
-        if !rechecksLaunch, let resolved, !isUserRequested,
+        let selection = UserRequestedProbeContext.antigravitySelection
+        if selection == .configured, !rechecksLaunch, let resolved, !isUserRequested,
            FileManager.default.isExecutableFile(atPath: resolved.plan.executable) {
-            return resolved
+            return .success(resolved)
         }
-        let resolveLaunch = resolveLaunch
+        let resolveProbe = resolveProbe
         let resolveLoginPath = resolveLoginPath
         let cachedLoginPath = isUserRequested ? nil : resolved?.loginPath
-        let found: ResolvedLaunch? = await CLIProcessThread.run {
-            guard let plan = resolveLaunch(), FileManager.default.isExecutableFile(atPath: plan.executable) else {
-                return nil
+        let found: Result<ResolvedLaunch, AntigravityCaptureFailure> = await CLIProcessThread.run {
+            resolveProbe(selection).flatMap { plan in
+                guard FileManager.default.isExecutableFile(atPath: plan.executable) else {
+                    return .failure(plan.signInHome == .system ? .cliMissing : .managedSourceUnavailable)
+                }
+                return .success(ResolvedLaunch(plan: plan, loginPath: cachedLoginPath ?? resolveLoginPath()))
             }
-            return ResolvedLaunch(plan: plan, loginPath: cachedLoginPath ?? resolveLoginPath())
         }
-        resolved = found
+        if selection == .configured { resolved = try? found.get() }
         return found
     }
 
@@ -765,7 +807,7 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
     enum PreparationError: Error { case shimUnavailable }
 
     func warmUpLaunch() async throws -> WarmUpLaunch? {
-        guard let resolved = await resolvedLaunch(), let verifiedLaunch,
+        guard case .success(let resolved) = await resolvedLaunch(), let verifiedLaunch,
               resolved.plan == verifiedLaunch.plan,
               Self.executableKey(for: resolved.plan.executable) == verifiedLaunch.key,
               stoppedClients[verifiedLaunch.key.path] == nil else { return nil }
@@ -773,7 +815,7 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
     }
 
     func diagnosticLaunch() async throws -> WarmUpLaunch? {
-        guard let resolved = await resolvedLaunch() else { return nil }
+        guard case .success(let resolved) = await resolvedLaunch() else { return nil }
         return try prepareWarmUp(resolved)
     }
 
