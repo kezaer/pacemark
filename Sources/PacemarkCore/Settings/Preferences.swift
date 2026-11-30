@@ -21,7 +21,7 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         static let usagePercentageMode = "usagePercentageMode"
         static let accountTitleInk = "accountTitleInk"
         static let accountLayout = "accountLayout"
-        static let popoverExpandedAccounts = "t3.popover.expandedAccounts"
+        static let popoverHiddenWindows = "t3.popover.hiddenWindows"
         static let expandAccountsHorizontally = "expandAccountsHorizontally"
         static let useEmailAsAccountName = "useEmailAsAccountName"
         static let meterFormat = "meterFormat"
@@ -126,17 +126,13 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         nonmutating set { defaults.set(newValue.rawValue, forKey: PopoverSummarySlot.firstKey) }
     }
 
-    public var popoverExpandedAccounts: Set<AccountKey> {
-        get {
-            guard let data = defaults.data(forKey: Key.popoverExpandedAccounts),
-                  let keys = try? JSONDecoder().decode([AccountKey].self, from: data)
-            else { return [] }
-            return Set(keys)
-        }
-        nonmutating set {
-            let keys = newValue.sorted { $0.description < $1.description }
-            defaults.set(try? JSONEncoder().encode(keys), forKey: Key.popoverExpandedAccounts)
-        }
+    var popoverHiddenWindows: [String: Set<String>] {
+        get { (defaults.dictionary(forKey: Key.popoverHiddenWindows) as? [String: [String]] ?? [:]).mapValues(Set.init) }
+        nonmutating set { defaults.set(newValue.mapValues { $0.sorted() }, forKey: Key.popoverHiddenWindows) }
+    }
+
+    func removeLegacyPopoverExpansion() {
+        defaults.removeObject(forKey: "t3.popover.expandedAccounts")
     }
 
     public var popoverSummarySlot2: PopoverSummarySlot {

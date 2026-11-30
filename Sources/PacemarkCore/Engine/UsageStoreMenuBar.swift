@@ -167,7 +167,7 @@ extension UsageStore {
         menuBarMeterSelection.items = items
     }
 
-    /// The legacy provider setting still controls the Ledger. Per-meter overrides never change it.
+    /// The saved provider default is used for legacy menu-bar selections.
     public func menuBarWindowChoice(for id: ProviderID) -> MenuBarWindowChoice {
         preferences.menuBarWindowChoice(for: id)
     }
@@ -191,8 +191,10 @@ extension UsageStore {
                       accountRemovalStates[row.key] == nil,
                       setupCoordinator?.state(for: row.key).holdsDisplayMerge != true else { return [] }
                 let reading = menuBarReading(for: row.key, choice: .auto, at: date)
+                let hidden = hiddenPopoverWindowIDs(for: row.key)
                 return PopoverSummaryRecipe.Candidate.readings(
-                    key: row.key, title: desktopAccountName(for: row.account), row: reading.ledger)
+                    key: row.key, title: desktopAccountName(for: row.account), row: reading.ledger
+                ).filter { !hidden.contains($0.window.kind.persistentID) }
             }
         }
     }

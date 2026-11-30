@@ -92,7 +92,6 @@ public struct LedgerRowRecipe: Sendable, Equatable {
     public let message: String?
     public let accessibilityHint: String?
     public let isDimmed: Bool
-    public var canExpand: Bool { windows.count > 1 }
 
     public init(
         snapshot: UsageSnapshot, percentageMode: UsagePercentageMode, now: Date,
@@ -122,7 +121,7 @@ public struct LedgerRowRecipe: Sendable, Equatable {
                           now: now, paceTolerance: paceTolerance)
         }
         windows = cells
-        primary = Self.collapsedWindow(in: cells, providerID: snapshot.providerID, choice: windowChoice)
+        primary = Self.preferredWindow(in: cells, providerID: snapshot.providerID, choice: windowChoice)
         let lastRead = isRemembered ? Countdown.lastReadLabel(capturedAt: lastReadAt ?? snapshot.capturedAt, now: now) : nil
         message = Self.status(snapshot: snapshot, attention: attention, remembered: isRemembered,
                               lastRead: lastRead, hasReading: cells.contains { $0.value.displayedPercentage != nil })
@@ -133,7 +132,7 @@ public struct LedgerRowRecipe: Sendable, Equatable {
         accessibilityHint = hints.isEmpty ? nil : hints.joined(separator: ". ")
     }
 
-    private static func collapsedWindow(in windows: [Window], providerID: ProviderID, choice: MenuBarWindowChoice) -> Window? {
+    private static func preferredWindow(in windows: [Window], providerID: ProviderID, choice: MenuBarWindowChoice) -> Window? {
         if choice != .weekly {
             let available = windows.filter { $0.value.displayedPercentage != nil }
             if let chosen = available.first(where: { choice.matches($0.value.window.kind) })

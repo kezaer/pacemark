@@ -147,14 +147,15 @@ struct PopoverView: View {
             let ledgerSpend = isLedger
                 ? store.apiSpendProviderOrder.map { store.apiSpendSnapshot(for: $0) } : []
             let summarySlots = isLedger ? [store.popoverSummarySlot1, store.popoverSummarySlot2] : []
-            let expanded = isLedger ? store.popoverExpandedAccounts : []
-            let ledgerReadings: [AccountKey: LedgerRowRecipe] = isLedger ? Dictionary(
+            let ledgerReadings: [AccountKey: LedgerAccountPresentation] = isLedger ? Dictionary(
                 uniqueKeysWithValues: entriesByProvider.flatMap { provider, entries in
-                    let choice = store.menuBarWindowChoice(for: provider)
+                    let capabilityMessage = ledgerCapabilityMessage(for: provider)
                     return entries.map { entry in
-                        (entry.account.key, LedgerSectionView.recipe(
-                            for: entry, percentageMode: store.usagePercentageMode, now: now,
-                            paceTolerance: paceTolerance, windowChoice: choice
+                        let recipe = LedgerSectionView.recipe(for: entry, percentageMode: store.usagePercentageMode,
+                                                              now: now, paceTolerance: paceTolerance)
+                        return (entry.account.key, LedgerAccountPresentation(
+                            recipe: recipe, hidden: store.hiddenPopoverWindowIDs(for: entry.account.key),
+                            recovery: LedgerAccountRow.recovery(for: entry, capabilityMessage: capabilityMessage)
                         ))
                     }
                 }
@@ -169,7 +170,7 @@ struct PopoverView: View {
             let columnSlots = store.providerOrder.flatMap { id in
                 if isLedger {
                     return LedgerSectionView.slots(provider: id, entries: entriesByProvider[id] ?? [],
-                                                   readings: ledgerReadings, expanded: expanded)
+                                                   readings: ledgerReadings)
                 }
                 return ProviderCardView.columnSlots(
                     providerID: id,
@@ -239,7 +240,7 @@ struct PopoverView: View {
                             Group {
                                 if let id = fragment.providerID, isLedger {
                                     ledgerSection(fragment, provider: id, entries: entriesByProvider[id] ?? [],
-                                                  now: now, readings: ledgerReadings, expanded: expanded)
+                                                  now: now, readings: ledgerReadings)
                                 } else if let id = fragment.providerID {
                                     cardFragment(
                                         fragment,
@@ -426,7 +427,7 @@ struct PopoverView: View {
 
     private func ledgerSection(
         _ fragment: PopoverCardFragment, provider: ProviderID, entries: [ProviderAccountEntry], now: Date,
-        readings: [AccountKey: LedgerRowRecipe], expanded: Set<AccountKey>
+        readings: [AccountKey: LedgerAccountPresentation]
     ) -> some View {
         let capabilityState = store.providerCapabilities[provider]?.state
         let capability = capabilityState.flatMap { state in
@@ -436,27 +437,29 @@ struct PopoverView: View {
                 hasRetainedReading: providerCardHasRetainedReading(entries: entries)
             )
         }
-        let capabilityMessage: String? = switch capabilityState {
-        case .confirmedAbsent: "CLI unavailable"
-        case .inconclusive: "CLI discovery will retry"
-        default: nil
-        }
         return LedgerSectionView(
             provider: provider, name: store.displayNames[provider] ?? provider.displayName,
             entries: entries, fragment: fragment.accountRange, capability: fragment.isFirstFragment ? capability : nil,
             percentageMode: store.usagePercentageMode, now: now, paceTolerance: store.paceTolerance,
             usesEmailAsName: store.useEmailAsAccountName,
-            capabilityMessage: capabilityMessage,
+            capabilityMessage: ledgerCapabilityMessage(for: provider),
             pollInterval: (store.pollCadences[provider] ?? store.pollCadence(for: provider)).chosenInterval,
             actions: LedgerAccountActions(
                 retry: { store.refreshAccountNow($0) }, canMakeMain: { store.canPromoteAccount($0) },
                 makeMain: { _ = store.promoteAccount($0) }, settings: openSettingsDismissingPopover
             ),
             retryProvider: { store.refreshProviderNow(provider) },
-            readings: readings, expanded: expanded,
-            toggleExpansion: { store.togglePopoverAccountExpansion($0) },
+            readings: readings,
             recentRateHints: store.validRecentRateHints
         )
+    }
+
+    private func ledgerCapabilityMessage(for provider: ProviderID) -> String? {
+        switch store.providerCapabilities[provider]?.state {
+        case .confirmedAbsent: "CLI unavailable"
+        case .inconclusive: "CLI discovery will retry"
+        default: nil
+        }
     }
 
     private func ledgerTop(

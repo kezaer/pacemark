@@ -78,7 +78,6 @@ struct LedgerRecipeTests {
         #expect(recipe.windows.first { $0.detailLabel == "Fable" }?.pace?.expectedRemaining == 0.5)
         #expect(recipe.windows.first { $0.detailLabel == "Fable" }?.pace?.tier == .onPace)
         #expect(row([short, model]).primary?.value.window.kind == .fiveHour)
-        #expect(recipe.canExpand)
         let unavailable = window(.weekly, used: 65, resetsIn: 9_000, freshness: .unavailable(since: now))
         #expect(row([short, unavailable]).primary?.value.window.kind == .weekly)
     }
@@ -109,7 +108,6 @@ struct LedgerRecipeTests {
         #expect(row([fiveHour, monthly, window(pool, used: 95, resetsIn: 20_000)]).primary?.value.window.kind == month)
         #expect(row([window(.other("Fable"), used: 10, resetsIn: 500)]).primary?.detailLabel == "Fable")
         #expect(row([fiveHour]).primary?.value.window.kind == .fiveHour)
-        #expect(!row([fiveHour]).canExpand)
         let billingWeek = window(.billingPeriod(label: "Weekly", duration: 604_800), used: 45, resetsIn: 300_000)
         #expect(row([monthly, billingWeek]).primary?.value.window.kind == billingWeek.kind)
     }
@@ -356,33 +354,79 @@ struct LedgerRecipeTests {
         #expect(reloaded.popoverSummarySlot2 == .nextReset)
     }
 
-    @MainActor @Test func accountExpansionPersistsAndPrunesRemovedKeys() {
-        let defaults = DemoMemoryDefaults()
-        let preferences = Preferences(defaults: defaults)
-        let fixture = DemoFixture.multiFixture(for: .menubar)
-        let tracked = fixture.accounts[0].key
-        let removed = AccountKey(providerID: tracked.providerID, accountID: AccountID("removed"))
-        let store = UsageStore(providers: fixture.providers, preferences: preferences, accounts: fixture.accounts)
-        #expect(store.popoverExpandedAccounts.isEmpty)
-        store.togglePopoverAccountExpansion(tracked)
-        #expect(Preferences(defaults: defaults).popoverExpandedAccounts == [tracked])
+}
 
-        preferences.popoverExpandedAccounts = [tracked, removed]
-        let reopened = UsageStore(providers: fixture.providers, preferences: preferences, accounts: fixture.accounts)
-        #expect(reopened.popoverExpandedAccounts == [tracked])
-        #expect(preferences.popoverExpandedAccounts == [tracked])
-        reopened.togglePopoverAccountExpansion(tracked)
-        #expect(preferences.popoverExpandedAccounts.isEmpty)
+@MainActor
+struct PopoverWindowVisibilityTests {
+    private let main = ProviderAccount.builtIn(for: .claude)
+    private let work = ProviderAccount(id: AccountID("work"), providerID: .claude, label: "Work")
+    private let fable = WindowKind.other("Weekly (Fable)").persistentID
+
+    @Test func hiddenWindowsSurviveReloadRenameAndAbsenceAndDoNotAffectOtherReadings() async throws {
+        let defaults = DemoMemoryDefaults()
+        let prefs = Preferences(defaults: defaults)
+        let registry = AccountRegistry(defaults: defaults)
+        registry.seed([main, work])
+        defaults.set(Data(), forKey: "t3.popover.expandedAccounts")
+        let store = makeStore([main, work], prefs: prefs, registry: registry)
+        await store.refreshAll()
+        #expect(defaults.object(forKey: "t3.popover.expandedAccounts") == nil)
+        #expect(store.hiddenPopoverWindowIDs(for: main.key).isEmpty)
+        #expect(store.summaryCandidates(at: DemoFixture.now).contains { $0.key == main.key && $0.window.kind.persistentID == fable })
+
+        store.setPopoverWindowShown(false, for: main.key, windowID: fable)
+        store.renameAccount(main.key, to: "Personal")
+        #expect(store.hiddenPopoverWindowIDs(for: main.key) == [fable])
+        #expect(store.hiddenPopoverWindowIDs(for: work.key).isEmpty)
+        #expect(store.summaryCandidates(at: DemoFixture.now).filter { $0.window.kind.persistentID == fable }.map(\.key) == [work.key])
+        let meter = try #require(store.menuBarMeterRows.first { $0.key == main.key })
+        #expect(store.menuBarReading(for: meter, at: DemoFixture.now).ledger.windows
+            .contains { $0.value.window.kind.persistentID == fable })
+        #expect(store.snapshot(for: main.key).windows.contains { $0.kind.persistentID == fable })
+
+        _ = makeStore([work], prefs: prefs)
+        let reopened = makeStore([main, work], prefs: prefs, registry: registry)
+        #expect(reopened.accounts(for: .claude).contains { $0.key == main.key && $0.label == "Personal" })
+        #expect(reopened.hiddenPopoverWindowIDs(for: main.key) == [fable])
+        #expect(!reopened.hiddenPopoverWindowIDs(for: main.key).contains(WindowKind.weekly.persistentID))
+        reopened.setPopoverWindowShown(true, for: main.key, windowID: fable)
+        #expect(makeStore([main], prefs: prefs).hiddenPopoverWindowIDs(for: main.key).isEmpty)
     }
 
-    @MainActor @Test func removingRememberedAccountClearsItsSavedExpansion() throws {
-        let preferences = Preferences(defaults: DemoMemoryDefaults())
-        let fixture = DemoFixture.multiFixture(for: .remembered)
-        let store = UsageStore(providers: fixture.providers, preferences: preferences, accounts: fixture.accounts,
-                               defaultLoginRecords: fixture.makeDefaultLoginRecordStore())
-        let key = try #require(store.rememberedAccounts(for: .claude).first?.key)
-        store.togglePopoverAccountExpansion(key)
-        #expect(store.removeRememberedAccount(key))
-        #expect(preferences.popoverExpandedAccounts.isEmpty)
+    @Test func visibilityFollowsAKnownLoginIntoARememberedRowAndBackInAnotherSlot() {
+        let prefs = Preferences(defaults: DemoMemoryDefaults())
+        func identity(_ token: String) -> AccountIdentity {
+            AccountIdentity(providerID: .claude, strength: .strong, digest: token,
+                            digestVersion: AccountIdentity.currentDigestVersion)
+        }
+        let original = identity("fixture-original")
+        let replacement = identity("fixture-replacement")
+        var mainSlot = SlotRecord(key: main.key)
+        mainSlot.binding = original
+        let store = makeStore([main, work], prefs: prefs)
+        store.defaultLoginState = DefaultLoginRecordsState(slots: [mainSlot])
+        store.setPopoverWindowShown(false, for: main.key, windowID: fable)
+
+        mainSlot.binding = replacement
+        let remembered = RememberedAccount(id: AccountID("remembered"), providerID: .claude, identity: original,
+                                           label: "Original", snapshot: nil)
+        store.defaultLoginState = DefaultLoginRecordsState(slots: [mainSlot], remembered: [remembered])
+        #expect(store.hiddenPopoverWindowIDs(for: remembered.key) == [fable])
+        #expect(store.hiddenPopoverWindowIDs(for: main.key).isEmpty)
+
+        var workSlot = SlotRecord(key: work.key)
+        workSlot.binding = original
+        store.defaultLoginState = DefaultLoginRecordsState(slots: [mainSlot, workSlot])
+        #expect(store.hiddenPopoverWindowIDs(for: work.key) == [fable])
+    }
+
+    private func makeStore(
+        _ accounts: [ProviderAccount], prefs: Preferences, registry: AccountRegistry? = nil
+    ) -> UsageStore {
+        let providers = accounts.map { account in
+            DemoUsageProvider(id: .claude, displayName: "Claude", snapshot: DemoFixture.claudeSnapshot, accountID: account.id)
+        }
+        return UsageStore(providers: providers, preferences: prefs, accounts: registry == nil ? accounts : nil,
+                          accountRegistry: registry, now: { DemoFixture.now })
     }
 }

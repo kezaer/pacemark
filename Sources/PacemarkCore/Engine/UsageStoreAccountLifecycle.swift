@@ -270,7 +270,6 @@ extension UsageStore {
     @discardableResult
     public func removeRememberedAccount(_ key: AccountKey) -> Bool {
         guard defaultLoginHideRemembered(key) else { return false }
-        removePopoverAccountExpansion(key)
         return true
     }
 
@@ -408,7 +407,6 @@ extension UsageStore {
         // is captured before the provider is unregistered below.
         let historyOwnerToPurge = historyOwner(for: key)
         warmUp.turnOff(for: key)
-        removePopoverAccountExpansion(key)
         removeProvider(for: key)
         // KTD14: deliberate detaches clear sign-in observations and retained usage.
         signOutRecord?.clearLastKnownSignedIn(for: key)

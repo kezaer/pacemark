@@ -209,18 +209,38 @@ final class PopoverTuningModel: ObservableObject {
     static func startAgent() {}
     func showPinnedPopover(store: UsageStore) {}
     #endif
-    static func pinnedPanel(store: UsageStore, fixtureDate: Date? = nil, qaIncreasedContrast: Bool = false) -> NSPanel {
+    static func pinnedPanel(
+        store: UsageStore, fixtureDate: Date? = nil, qaIncreasedContrast: Bool = false, qaHeight: CGFloat? = nil
+    ) -> NSPanel {
         // The pinned copy has no MenuBarExtra host, so it always draws the Pacemark shell;
         // judge "System glass" in the real menu-bar popover.
-        let host = NSHostingController(rootView: PopoverView(store: store, onOpenSettings: {}, isPinnedTuningCopy: true, fitsMenuBarWindowHeight: true)
+        let root = PopoverView(store: store, onOpenSettings: {}, isPinnedTuningCopy: true,
+                               fitsMenuBarWindowHeight: qaHeight == nil)
             .environment(\.loadingDate, fixtureDate)
             .qaIncreasedContrast(qaIncreasedContrast)
-            .defaultAppStorage(AppComposition.launchDefaults))
-        host.safeAreaRegions = []
-        host.sizingOptions = [.preferredContentSize]
-        host.view.wantsLayer = true
-        host.view.layer?.backgroundColor = .clear
-        let panel = NSPanel(contentViewController: host)
+            .defaultAppStorage(AppComposition.launchDefaults)
+        let panel: NSPanel
+        if let qaHeight {
+            // A plain container keeps AppKit from resizing the short SQ1 fixture to the ideal height.
+            let hosting = NSHostingView(rootView: root)
+            hosting.safeAreaRegions = []
+            let rect = NSRect(origin: .zero, size: NSSize(width: hosting.fittingSize.width, height: qaHeight))
+            hosting.sizingOptions = []
+            hosting.frame = rect
+            hosting.autoresizingMask = [.width, .height]
+            let container = NSView(frame: rect)
+            container.addSubview(hosting)
+            panel = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel],
+                            backing: .buffered, defer: false)
+            panel.contentView = container
+        } else {
+            let host = NSHostingController(rootView: root)
+            host.safeAreaRegions = []
+            host.sizingOptions = [.preferredContentSize]
+            host.view.wantsLayer = true
+            host.view.layer?.backgroundColor = .clear
+            panel = NSPanel(contentViewController: host)
+        }
         panel.styleMask = [.borderless, .nonactivatingPanel]
         panel.isFloatingPanel = true
         panel.level = .floating

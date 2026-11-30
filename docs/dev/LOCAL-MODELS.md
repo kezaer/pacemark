@@ -211,6 +211,11 @@ The short pass and the default matrix both check the painted icon center and tex
 against the General row to within 0.5 pt in each appearance. For the empty menu-bar mark at 1×
 and 2×, run `Scripts/check-test-preferences.sh swift run Pacemark --demo single-account --render-menubar .build/qa-logo-sidebar --render-empty-meters`.
 
+Run `Scripts/qa/ui-pass.sh <directory> --always-open` for the Ledger and its window visibility settings.
+The `popover-windows` fixture contains Claude's three windows, two Codex accounts and Antigravity's
+two Gemini windows. Pass `--minimum-popover-height` with `launch --popover` to constrain the fixture
+to 300 pt and verify that the list scrolls beneath the pinned chrome.
+
 Each capture has a JSON layout report linked by its image stem (`.check.json`).
 For the stale reading tooltip, launch the `multi-mixed` scenario with `--popover
 --tip-prefix 'Stale reading'`. The fixture pins the tooltip on the older Codex Work row.

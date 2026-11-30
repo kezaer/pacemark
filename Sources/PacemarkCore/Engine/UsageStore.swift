@@ -35,7 +35,7 @@ public final class UsageStore {
     public let accountTitleInk: AccountTitleInk = .neutral
     /// The normal app uses Ledger. An explicit override is available to fixture launches.
     public let accountLayout: AccountLayout
-    public private(set) var popoverExpandedAccounts: Set<AccountKey>
+    private var popoverHiddenWindows: [String: Set<String>]
     public var popoverSummarySlot1: PopoverSummarySlot {
         didSet { preferences.popoverSummarySlot1 = popoverSummarySlot1 }
     }
@@ -328,7 +328,8 @@ public final class UsageStore {
         self.menuBarBadgeOverrides = badges
         self.usagePercentageMode = preferences.usagePercentageMode
         self.accountLayout = previewAccountLayout ?? preferences.effectiveAccountLayout
-        self.popoverExpandedAccounts = preferences.popoverExpandedAccounts
+        self.popoverHiddenWindows = preferences.popoverHiddenWindows
+        preferences.removeLegacyPopoverExpansion()
         self.popoverSummarySlot1 = preferences.popoverSummarySlot1
         self.popoverSummarySlot2 = preferences.popoverSummarySlot2 == preferences.popoverSummarySlot1 ? .off : preferences.popoverSummarySlot2
         self.expandAccountsHorizontally = preferences.expandAccountsHorizontally
@@ -362,21 +363,6 @@ public final class UsageStore {
             self?.paceCoachLiveState() ?? PaceCoachCoordinator.LiveState(
                 settings: PaceCoachSettings(warningsEnabled: false, praiseEnabled: false, scope: []), rows: [:]
             )
-        }
-        if !popoverExpandedAccounts.isEmpty {
-            var tracked = Set(accountsByProvider.values.flatMap { $0.map(\.key) })
-            if let accountRegistry {
-                for id in composedProviderOrder {
-                    tracked.formUnion(accountRegistry.accounts(for: id, capacity: .max).map(\.key))
-                    // T3 discovery can suppress the CLI row without removing it from tracking.
-                    if !accountRegistry.isBuiltInHidden(for: id) {
-                        tracked.insert(AccountKey(providerID: id, accountID: .primary))
-                    }
-                }
-            }
-            let remembered = (defaultLoginState?.remembered ?? []).filter { !$0.isHidden }.map(\.key)
-            tracked.formUnion(remembered)
-            setPopoverExpandedAccounts(popoverExpandedAccounts.intersection(tracked))
         }
         for id in registeredProviderOrder { refreshDisplayMerge(for: id) }
         let migratedSelection = preferences.migrateLegacyMenuBarSelection(
@@ -589,18 +575,37 @@ public final class UsageStore {
         usagePercentageMode = mode
     }
 
-    public func togglePopoverAccountExpansion(_ key: AccountKey) {
-        setPopoverExpandedAccounts(popoverExpandedAccounts.symmetricDifference([key]))
+    public func hiddenPopoverWindowIDs(for key: AccountKey) -> Set<String> {
+        popoverHiddenWindows[popoverWindowAccountToken(for: key)] ?? []
     }
 
-    func removePopoverAccountExpansion(_ key: AccountKey) {
-        setPopoverExpandedAccounts(popoverExpandedAccounts.subtracting([key]))
+    public func setPopoverWindowShown(_ shown: Bool, for key: AccountKey, windowID: String) {
+        let token = popoverWindowAccountToken(for: key)
+        let previous = popoverHiddenWindows[token] ?? []
+        var hidden = previous
+        if shown { hidden.remove(windowID) } else { hidden.insert(windowID) }
+        guard hidden != previous else { return }
+        // Keep preferences for absent accounts and windows so a returning reading restores the choice.
+        popoverHiddenWindows[token] = hidden.isEmpty ? nil : hidden
+        preferences.popoverHiddenWindows = popoverHiddenWindows
     }
 
-    private func setPopoverExpandedAccounts(_ keys: Set<AccountKey>) {
-        guard keys != popoverExpandedAccounts else { return }
-        preferences.popoverExpandedAccounts = keys
-        popoverExpandedAccounts = keys
+    func boundIdentityForAccountPreferences(for key: AccountKey) -> AccountIdentity? {
+        guard providers.first(where: { $0.accountKey == key })?.reportsAccountIdentity != false,
+              let slot = defaultLoginState?.slot(for: key), slot.phase != .detached else { return nil }
+        return slot.binding
+    }
+
+    private func popoverWindowAccountToken(for key: AccountKey) -> String {
+        let remembered = defaultLoginState?.remembered.first(where: { $0.key == key })?.identity
+        guard let identity = remembered ?? boundIdentityForAccountPreferences(for: key) else {
+            return "key:\(key.description)"
+        }
+        let digest = "\(identity.digestVersion):\(identity.digest)"
+        // Only a strong identity can share a preference across different account slots.
+        return identity.strength == .strong
+            ? "id:\(key.providerID.raw):\(digest)"
+            : "slot:\(key.description):\(digest)"
     }
 
     public func setUseEmailAsAccountName(_ enabled: Bool) {
