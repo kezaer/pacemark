@@ -48,7 +48,7 @@ import Testing
     let prefixes = ["companionSync.", "SU", "NS", "Apple", "com.apple.", "WebKit", "AK",
                     "pacemark.import.", "co.zantos.headroom.bench."]
     let excluded = prefixes.map { $0 + "example" } + ["launchAtLogin", "sessionReliability.v1", "claudeSignOutRecord.v1"]
-    for keys in [[], excluded] {
+    for keys in [[], ["settingsPane"], excluded] {
         let domain = UUID().uuidString
         let defaults = DemoMemoryDefaults()
 

@@ -46,7 +46,7 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         static let showAllProviderAccountsInMenuBar = "showAllProviderAccountsInMenuBar"
         static let menuBarAccountBadges = "menuBarAccountBadges.v1"
         static let apiSpendPeriod = "apiSpendPeriod"
-        static let settingsPane = "settingsPane"
+        static let legacySettingsPane = "settingsPane"
         static let useItUpRemindersEnabled = "useItUpRemindersEnabled"
         static let bankedResetNotificationsEnabled = "bankedResetNotificationsEnabled"
         static let reminderRules = "reminderRules.v1"
@@ -387,26 +387,11 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         nonmutating set { defaults.set(newValue.rawValue, forKey: Key.apiSpendPeriod) }
     }
 
-    /// Last-visited Settings destination (R4/KTD7). A plain preference rather than
-    /// `@SceneStorage` so the choice survives quitting the app, not just closing the
-    /// window; an unrecognized stored pane falls back to General.
-    public var settingsPane: SettingsPane {
-        get {
-            guard let raw = defaults.string(forKey: Key.settingsPane),
-                  let pane = SettingsPane(rawValue: raw)
-            else { return .general }
-            return pane
+    /// Settings navigation now lives in memory for the lifetime of the window.
+    public func removeLegacySettingsPane() {
+        if defaults.object(forKey: Key.legacySettingsPane) != nil {
+            defaults.removeObject(forKey: Key.legacySettingsPane)
         }
-        nonmutating set { defaults.set(newValue.rawValue, forKey: Key.settingsPane) }
-    }
-
-    /// R2B1: the destination Settings opens on. Once the user has visited a pane the stored
-    /// choice always wins (R4). Only the *first* open has a decision to make, and General is
-    /// the wrong answer there — it holds two controls and several hundred points of empty
-    /// pane, while a Mac with nothing signed in has all of its work in Accounts.
-    public func initialSettingsPane(hasSignedInAccount: Bool) -> SettingsPane {
-        guard defaults.object(forKey: Key.settingsPane) == nil else { return settingsPane }
-        return hasSignedInAccount ? .general : .accounts
     }
 
     /// R3: off by default.

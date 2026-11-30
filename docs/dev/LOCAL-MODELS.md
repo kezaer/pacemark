@@ -62,6 +62,11 @@ For just the General pane at 10/20, 3/8, and 30/50 in both appearances, run
 `Scripts/qa/ui-pass.sh .build/qa-pace-tolerance --pace-tolerance`. Accessibility drives one-point
 adjustment, both slider crossovers, and Reset.
 
+Omit `--pane` from a fixture launch to capture the General opening pane. Use
+`--pane menuBar` to verify that a deep link opens Menu bar directly and that Style shows
+Base selected for Icon size in a fresh defaults domain. Use `--status-item` to capture
+the production status artwork at that size.
+
 The pace-tolerance pass also finds the usage-history row through Accessibility, presses Forget
 history and captures it before and after, then relaunches the fixture with
 `--history-erase-fails` (an in-memory history whose writes fail) and captures the failed state

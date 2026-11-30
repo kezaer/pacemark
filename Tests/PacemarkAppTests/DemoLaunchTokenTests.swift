@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 import Testing
 import PacemarkCore
 @testable import Pacemark
@@ -37,13 +38,23 @@ struct DemoLaunchTokenTests {
         }
     }
 
-    /// Non-demo behavior stays byte-identical: the shipping app still reads and writes
-    /// `.standard`, even though the hosted unit suite itself launches isolated fixtures.
-    @Test func aNormalLaunchKeepsTheStandardDomain() {
-        #expect(AppComposition.resolveLaunchDefaults(arguments: ["Pacemark"], environment: [:]) === UserDefaults.standard)
+    @Test func aNormalLaunchRemovesTheLegacyPaneFromItsDefaultsDomain() {
+        let defaults = DemoMemoryDefaults()
+        defaults.set("accounts", forKey: "settingsPane")
+        defaults.set(120, forKey: "t3.menuBar.iconSize")
+        let launchDefaults = AppComposition.resolveLaunchDefaults(
+            arguments: ["Pacemark"], environment: [:], standardDefaults: { defaults }
+        )
+        #expect(launchDefaults === defaults)
+        #expect(defaults.object(forKey: "settingsPane") == nil)
+        #expect(defaults.integer(forKey: "t3.menuBar.iconSize") == 120)
+    }
+
+    @Test func renderLaunchDoesNotLoadStandardDefaults() {
+        let defaults = DemoMemoryDefaults()
         #expect(AppComposition.resolveLaunchDefaults(
-            arguments: ["Pacemark", "--render-popover", "shots"], environment: [:]
-        ) !== UserDefaults.standard)
+            arguments: ["Pacemark", "--render-popover", "shots"], environment: [:], standardDefaults: { defaults }
+        ) !== defaults)
     }
 
     @Test func hostedLaunchWithoutDemoArgumentUsesIsolatedDefaults() {
@@ -181,5 +192,104 @@ struct DemoLaunchTokenTests {
             fill: .ghost
         ))
         #expect(AppComposition.demoAccountTitleInk(arguments: arguments) == .brand)
+    }
+}
+
+@MainActor
+@Suite(.sharedAppState)
+struct SettingsNavigationTests {
+    @Test func freshOpenStartsOnGeneralAfterVisitingAnotherPane() {
+        let navigation = SettingsNavigation()
+        #expect(navigation.pane == .general)
+        navigation.select(.accounts, instantly: false)
+        _ = navigation.open(pane: nil, windowIsOpen: false)
+        #expect(navigation.pane == .general)
+        #expect(navigation.paneSwitchIsInstant)
+    }
+
+    @Test(arguments: [false, true])
+    func deepLinkSelectsItsPane(windowIsOpen: Bool) {
+        let navigation = SettingsNavigation()
+        _ = navigation.open(pane: .notifications, windowIsOpen: windowIsOpen)
+        #expect(navigation.pane == .notifications)
+        #expect(navigation.paneSwitchIsInstant == !windowIsOpen)
+    }
+
+    @Test func reopeningVisibleSettingsKeepsTheSidebarSelection() {
+        let navigation = SettingsNavigation()
+        navigation.select(.appearance, instantly: false)
+        #expect(navigation.open(pane: nil, windowIsOpen: true) == .focus)
+        #expect(navigation.pane == .appearance)
+    }
+
+    @Test func closingTheNativeWindowResetsThePaneForAWindowMenuOpen() async {
+        let delegate = AppDelegate()
+        let navigation = delegate.settingsNavigation
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 100, height: 100),
+            styleMask: [.titled, .closable], backing: .buffered, defer: false
+        )
+        window.identifier = NSUserInterfaceItemIdentifier("settings")
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .utilityWindow
+        let center = NotificationCenter.default
+        center.addObserver(delegate, selector: #selector(AppDelegate.settingsClosing(_:)),
+                           name: NSWindow.willCloseNotification, object: window)
+        defer { center.removeObserver(delegate) }
+        window.orderFront(nil)
+        navigation.select(.accounts, instantly: false)
+
+        window.close()
+        #expect(navigation.pane == .accounts)
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+
+        // The Window menu orders in the scene without issuing a navigation request.
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        #expect(navigation.pane == .general)
+        #expect(navigation.paneSwitchIsInstant)
+    }
+
+    @Test func aDeepLinkWinsDuringOrderInAndTheEntranceFade() {
+        let navigation = SettingsNavigation()
+        guard case .start(let opening) = navigation.open(pane: nil, windowIsOpen: false) else {
+            Issue.record("Expected a new window to start opening")
+            return
+        }
+        #expect(navigation.open(pane: .accounts, windowIsOpen: false) == .coalesce)
+        #expect(navigation.open(pane: nil, windowIsOpen: false) == .coalesce)
+        #expect(navigation.pane == .accounts)
+        #expect(navigation.paneSwitchIsInstant)
+
+        #expect(navigation.open(pane: .notifications, windowIsOpen: true) == .coalesce)
+        #expect(navigation.pane == .notifications)
+        #expect(navigation.paneSwitchIsInstant)
+
+        navigation.finishOpening(opening)
+        #expect(navigation.open(pane: .menuBar, windowIsOpen: true) == .focus)
+        #expect(navigation.pane == .menuBar)
+        #expect(!navigation.paneSwitchIsInstant)
+    }
+
+    @Test func aDelayedCloseCannotOverrideAnImmediateDeepLink() {
+        let navigation = SettingsNavigation(pane: .accounts)
+        let closing = navigation.beginClosing()
+        _ = navigation.open(pane: .notifications, windowIsOpen: false)
+
+        #expect(!navigation.finishClosing(closing, windowIsVisible: false))
+
+        #expect(navigation.pane == .notifications)
+        #expect(navigation.paneSwitchIsInstant)
+    }
+
+    @Test func closeDoesNotResetAWindowThatIsStillVisible() {
+        let navigation = SettingsNavigation(pane: .accounts)
+        let closing = navigation.beginClosing()
+
+        #expect(!navigation.finishClosing(closing, windowIsVisible: true))
+
+        #expect(navigation.pane == .accounts)
     }
 }

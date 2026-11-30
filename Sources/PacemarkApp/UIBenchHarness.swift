@@ -378,10 +378,12 @@ enum UIBenchHarness {
     private static func settingsRoot(
         _ store: UsageStore,
         _ preferences: Preferences,
+        pane: SettingsPane,
         keyStore: any APIKeyStoring = DemoAPIKeyStore()
     ) -> some View {
         SettingsView(
             store: store,
+            navigation: SettingsNavigation(pane: pane),
             preferences: preferences,
             credentialStore: CredentialStore(apiKeyStore: keyStore),
             // Never read the user's real `.claude.json` from the bench.
@@ -744,7 +746,7 @@ enum UIBenchHarness {
         var counts: [String: Int] = [:]
     }
 
-    /// Opens Settings on `pane` (stored, as a returning user would have it) in a titled window
+    /// Opens Settings on `pane` in a titled window
     /// at the shipping size, then turns the runloop until the pane is built and SwiftUI is
     /// quiet. The caller tears the host down.
     private static func openSettings(
@@ -755,7 +757,6 @@ enum UIBenchHarness {
         keyStore: any APIKeyStoring = DemoAPIKeyStore(),
         printSequence: Bool = false
     ) async -> (SettingsOpen, Host) {
-        preferences.settingsPane = pane
         BenchCounters.reset()
         BenchCounters.recordSequence = printSequence
         defer { BenchCounters.recordSequence = false }
@@ -764,7 +765,7 @@ enum UIBenchHarness {
         let cpu0 = cpuNow()
         let t0 = clock.now
         let host = makeHost(
-            settingsRoot(store, preferences, keyStore: keyStore),
+            settingsRoot(store, preferences, pane: pane, keyStore: keyStore),
             size: NSSize(width: SettingsView.windowWidth, height: SettingsView.windowHeight),
             titled: true
         )
@@ -1199,7 +1200,6 @@ enum UIBenchHarness {
         let claudeKey = store.accounts(for: .claude)[0].key
         let codexKey = store.accounts(for: .codex)[0].key
         for standIn in [false, true] {
-            preferences.settingsPane = .accounts
             BenchCounters.reset()
             let size = NSSize(width: SettingsView.windowWidth, height: SettingsView.windowHeight)
             let host: Host = standIn
@@ -1213,7 +1213,7 @@ enum UIBenchHarness {
                     size: size,
                     titled: true
                 )
-                : makeHost(settingsRoot(store, preferences), size: size, titled: true)
+                : makeHost(settingsRoot(store, preferences, pane: .accounts), size: size, titled: true)
             _ = await host.settle(minTurns: 3)
             try? await Task.sleep(for: .milliseconds(300))
             host.renderPass()
@@ -1264,11 +1264,13 @@ private struct BenchSceneStandIn: View {
     let notificationClient: any NotificationAuthorizing
     private let launchControl: any LaunchAtLoginControlling = DemoLaunchAtLogin()
     @State private var menuBarOverflow = MenuBarOverflowMonitor()
+    @State private var settingsNavigation = SettingsNavigation(pane: .accounts)
 
     var body: some View {
         let _ = BenchCounters.hit("SceneStandIn")
         SettingsView(
             store: store,
+            navigation: settingsNavigation,
             preferences: preferences,
             credentialStore: credentialStore,
             launchControl: launchControl,

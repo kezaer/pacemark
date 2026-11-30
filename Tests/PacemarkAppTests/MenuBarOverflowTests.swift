@@ -140,6 +140,13 @@ struct MenuBarOverflowTests {
         let full = artwork()
         #expect(full.meters.count > 1)
         #expect(full.meters.contains { $0.badge != nil })
+        var previousTuning = renderer.tuning
+        previousTuning.iconSize = .plus20
+        let previousRenderer = MenuBarGaugeRenderer(
+            palette: .init(isDarkMenuBar: dark), tuning: previousTuning, heightLimit: 39
+        )
+        let previousWidth = previousRenderer.image(meters: full.meters).size.width
+        #expect(full.fullWidth + 20 < previousWidth)
         monitor.updateWidths(full: full.fullWidth, displayed: full.image.size.width)
         monitor.updatePlacement(.init(.hidden), at: 0)
         monitor.updatePlacement(.init(.hidden), at: 0.4)

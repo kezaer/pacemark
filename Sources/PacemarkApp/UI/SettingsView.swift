@@ -16,6 +16,7 @@ import PacemarkCore
 /// result messages, and the pending removal dialog (R13).
 struct SettingsView: View {
     let store: UsageStore
+    let navigation: SettingsNavigation
     var softwareUpdates: SoftwareUpdateControlling = DisabledSoftwareUpdateController()
     // The launch domain, not `.standard`: production passes this in, but a fallback on
     // `.standard` would put a `--demo` Settings session back in the user's real defaults.
@@ -31,15 +32,6 @@ struct SettingsView: View {
     let notificationClient: any NotificationAuthorizing
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// LP1 (2026-10-03 perf bench): nil until `loadPreferences` picks the room. Seeded with
-    /// `.general`, every open built General — twice — before switching to the stored pane,
-    /// and that switch played the pane transition inside the window's own fade-in. Not seeded
-    /// in `init` either: the `Window` content is built in `App.body`, which rarely re-runs, so
-    /// an init-time seed could reopen on a stale pane (see the App.body solution doc).
-    @State private var sidebarSelection: SettingsPane?
-    @State private var transientPane: SettingsPane?
-    /// KB1: whether the latest pane switch came from the keyboard.
-    @State private var paneSwitchIsInstant = false
     @State private var hasVisitedAccounts = false
     @State private var intervalMinutes: Int = Preferences.defaultIntervalMinutes
     @State private var launchAtLogin = false
@@ -128,13 +120,10 @@ struct SettingsView: View {
         )
         .onAppear { loadPreferences() }
         #if PACEMARK_BENCH
-        // `--bench-ui`'s pane seam: the same two writes a sidebar click makes, in one update
-        // (KB1). Compiled only into bench builds; LP1's first selection still comes from
-        // `loadPreferences`.
+        // The bench uses the same selection update as the sidebar.
         .onReceive(NotificationCenter.default.publisher(for: BenchSettingsSeam.selectPane)) { note in
             guard let request = note.object as? BenchSettingsSeam.Request else { return }
-            paneSwitchIsInstant = request.instant
-            sidebarSelection = request.pane
+            navigation.select(request.pane, instantly: request.instant)
         }
         #endif
         // R18: re-check permission every time Settings opens, and again whenever Pacemark
@@ -156,16 +145,7 @@ struct SettingsView: View {
                 )
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .openSettingsPane)) { note in
-            guard let request = note.object as? SettingsPaneRequest else { return }
-            transientPane = request.remember ? nil : request.pane
-            sidebarSelection = request.pane
-        }
-        .onChange(of: selectedPane) { _, newValue in
-            if newValue != transientPane {
-                transientPane = nil
-                preferences.settingsPane = newValue
-            }
+        .onChange(of: navigation.pane, initial: true) { _, newValue in
             if newValue == .accounts { hasVisitedAccounts = true }
         }
         .confirmationDialog(
@@ -184,24 +164,17 @@ struct SettingsView: View {
         .builtInSignInConfirmation()
     }
 
-    /// The pane on screen. `sidebarSelection` is optional because `List(selection:)` demands
-    /// it, and it is nil only before `loadPreferences` runs (LP1); the binding below never
-    /// stores nil after that.
-    private var selectedPane: SettingsPane { sidebarSelection ?? .general }
-
-
     /// macOS can hand a sidebar `List` a nil selection (⌘-click deselect, or a rebuild
     /// mid-transition). Dropping to no pane would blank the detail column, so a nil is
     /// ignored and the last real destination stays selected.
     private var sidebarBinding: Binding<SettingsPane?> {
         Binding(
-            get: { sidebarSelection },
+            get: { navigation.pane },
             set: { newValue in
                 guard let newValue else { return }
                 // KB1: arrowing through the sidebar swaps panes instantly. Set in the same
                 // update as the selection, because the transition is read for both panes then.
-                paneSwitchIsInstant = PacemarkMotion.isKeyboardInitiated
-                sidebarSelection = newValue
+                navigation.select(newValue, instantly: PacemarkMotion.isKeyboardInitiated)
             }
         )
     }
@@ -219,29 +192,23 @@ struct SettingsView: View {
     /// sees one pane resolve instead of two crossing. Still nothing travels (M6B).
     private var detailColumn: some View {
         ZStack(alignment: .topLeading) {
-            // LP1: no pane until the stored one is known, so the first one built is the one
-            // shown. `loadPreferences` runs in the first layout pass, before the window is
-            // revealed, so this empty column never reaches the screen.
-            if sidebarSelection != nil {
-                detail
-                    .id(selectedPane)
-                    // KB1: `.identity`, not a nil-animation transaction — measured, a transition's
-                    // attached animation plays even inside `disablesAnimations`.
-                    .transition(paneSwitchIsInstant ? .identity : .settingsPane(reduceMotion: reduceMotion))
-            }
+            detail
+                .id(navigation.pane)
+                // KB1: a transition's attached animation plays even inside `disablesAnimations`.
+                .transition(navigation.paneSwitchIsInstant ? .identity : .settingsPane(reduceMotion: reduceMotion))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
 
         .animation(
-            paneSwitchIsInstant
+            navigation.paneSwitchIsInstant
                 ? nil
                 : PacemarkMotion.resolved(PacemarkMotion.paneIn, .crossfade, reduceMotion: reduceMotion),
-            value: selectedPane
+            value: navigation.pane
         )
     }
 
     @ViewBuilder private var detail: some View {
-        switch selectedPane {
+        switch navigation.pane {
         case .general:
             GeneralSettingsPane(
                 intervalMinutes: $intervalMinutes,
@@ -260,8 +227,7 @@ struct SettingsView: View {
             PopoverSettingsPane(store: store)
         case .menuBar:
             MenuBarSettingsPane(store: store, onOpenAccounts: {
-                paneSwitchIsInstant = false
-                sidebarSelection = .accounts
+                navigation.select(.accounts, instantly: false)
             })
         case .warmUp:
             WarmUpSettingsTile(store: store)
@@ -378,35 +344,8 @@ struct SettingsView: View {
 
     // MARK: - State
 
-    /// R2B1: "signed in" for the first-open default means at least one configured account has
-    /// produced a reading. A never-signed-in stale reason — or nothing fetched at all — is the
-    /// case Accounts exists to answer, so that is the room the window opens in.
-    private var hasSignedInAccount: Bool {
-        store.registeredProviderOrder.contains { providerID in
-            store.accounts(for: providerID).contains { account in
-                let snapshot = store.snapshot(for: account.key)
-                if case .stale(let reason) = snapshot.freshness,
-                   reason.providerSetupOutcome?.isNeverSignedIn == true {
-                    return false
-                }
-                return snapshot.freshness == .live || !snapshot.windows.isEmpty
-            }
-        }
-    }
-
     private func loadPreferences() {
         intervalMinutes = preferences.pollIntervalMinutes
-        // R4: reopen on the last-visited destination; an unknown stored value already
-        // decodes to General in `Preferences`. R2B1: on the *first* open — nothing stored —
-        // a Mac with no account signed in opens on Accounts instead, where all of its work is.
-        let override = AppDelegate.transientSettingsPane
-        AppDelegate.transientSettingsPane = nil
-        transientPane = override
-        let storedPane = override ?? preferences.initialSettingsPane(hasSignedInAccount: hasSignedInAccount)
-        // LP1: the opening pane arrives with the window, not as a pane switch.
-        paneSwitchIsInstant = true
-        sidebarSelection = storedPane
-        if storedPane == .accounts { hasVisitedAccounts = true }
         apiSpendPeriod = store.apiSpendPeriod
         launchAtLogin = launchControl.isEnabled
     }
@@ -534,11 +473,73 @@ private struct ClaudeDuplicateLoginScan: View {
 // (RenewalDateField removed — plan-renewal dates were cut from all UI in the
 // Jul 2026 density audit; `Preferences.renewalDate` remains for stored data.)
 
-struct SettingsPaneRequest {
-    let pane: SettingsPane
-    let remember: Bool
-}
+/// The scene and sidebar share a selection so a deep link can set the pane before the
+/// Settings window lays out its first frame.
+@MainActor
+@Observable
+final class SettingsNavigation {
+    enum OpenAction: Equatable {
+        case start(UUID)
+        case focus
+        case coalesce
+    }
 
-extension Notification.Name {
-    static let openSettingsPane = Self("Pacemark.openSettingsPane")
+    private enum WindowPhase: Equatable {
+        case idle
+        case opening(UUID)
+        case closing(UUID)
+    }
+
+    private(set) var pane: SettingsPane
+    private(set) var paneSwitchIsInstant = true
+    @ObservationIgnored private var windowPhase = WindowPhase.idle
+
+    init(pane: SettingsPane = .general) {
+        self.pane = pane
+    }
+
+    func open(pane requestedPane: SettingsPane?, windowIsOpen: Bool) -> OpenAction {
+        switch windowPhase {
+        case .opening:
+            if let requestedPane { select(requestedPane, instantly: true) }
+            return .coalesce
+        case .idle where windowIsOpen:
+            if let requestedPane { select(requestedPane, instantly: false) }
+            return .focus
+        case .idle, .closing:
+            let request = UUID()
+            windowPhase = .opening(request)
+            select(requestedPane ?? .general, instantly: true)
+            return .start(request)
+        }
+    }
+
+    func isOpening(_ request: UUID) -> Bool {
+        windowPhase == .opening(request)
+    }
+
+    func finishOpening(_ request: UUID) {
+        if isOpening(request) { windowPhase = .idle }
+    }
+
+    func beginClosing() -> UUID {
+        let request = UUID()
+        windowPhase = .closing(request)
+        return request
+    }
+
+    func finishClosing(_ request: UUID, windowIsVisible: Bool) -> Bool {
+        guard windowPhase == .closing(request) else { return false }
+        windowPhase = .idle
+        // The Window menu opens the scene directly. Reset its selection once the old
+        // window is hidden so that opening through the menu starts on General too.
+        guard !windowIsVisible else { return false }
+        select(.general, instantly: true)
+        return true
+    }
+
+    func select(_ pane: SettingsPane, instantly: Bool) {
+        paneSwitchIsInstant = instantly
+        self.pane = pane
+    }
 }

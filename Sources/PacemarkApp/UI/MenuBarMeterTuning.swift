@@ -56,7 +56,7 @@ struct MenuBarMeterTuning {
     var showPaceTick = true
     var ringLineWidth: Double = 1.25
     var markScale = 0.70
-    var iconSize = IconSize.plus20
+    var iconSize = IconSize.base
     var textSize = TextSize.medium
 }
 
@@ -73,7 +73,7 @@ struct MenuBarMeterControls: DynamicProperty {
         defaults.set(MenuBarMeterTuning.LabelWeight.regular.rawValue, forKey: labelWeightKey)
         defaults.set(1.0, forKey: ringLineWidthKey)
         defaults.set(MenuBarMeterTuning.defaults.markScale, forKey: markScaleKey)
-        defaults.set(MenuBarMeterTuning.IconSize.plus20.rawValue, forKey: iconSizeKey)
+        defaults.set(MenuBarMeterTuning.defaults.iconSize.rawValue, forKey: iconSizeKey)
         defaults.set(MenuBarMeterTuning.TextSize.medium.rawValue, forKey: textSizeKey)
     }
 
