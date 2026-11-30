@@ -122,10 +122,28 @@ func displayShutdown() -> AsyncStream<Void> {
     }
 }
 
+func verifyDisplayDisconnected(_ id: CGDirectDisplayID) async throws {
+    // Query from a fresh process after the display owner has disconnected.
+    var displays = [CGDirectDisplayID](repeating: 0, count: 64)
+    var count: UInt32 = 0
+    for _ in 0..<20 {
+        guard CGGetOnlineDisplayList(UInt32(displays.count), &displays, &count) == .success else {
+            throw Failure("No online display list")
+        }
+        if !displays.prefix(Int(count)).contains(id) { return }
+        try await Task.sleep(for: .milliseconds(100))
+    }
+    throw Failure("Virtual display did not disconnect")
+}
+
 func run() async throws {
     var args = Array(CommandLine.arguments.dropFirst())
     if args.count == 2, ["words", "words-fast"].contains(args[0]) {
         try captureWords(at: args[1], fastOnly: args[0] == "words-fast")
+        return
+    }
+    if args.count == 2, args[0] == "display-disconnected", let id = UInt32(args[1]) {
+        try await verifyDisplayDisconnected(id)
         return
     }
     let session = CGSessionCopyCurrentDictionary() as? [String: Any]
@@ -138,7 +156,7 @@ func run() async throws {
         guard CGGetActiveDisplayList(64, &screens, &count) == .success else { throw Failure("No display list") }
         guard count > 0, count < screens.count else { throw Failure("Active desktop unavailable") }
         guard !screens.prefix(Int(count)).contains(where: isQADisplay) else {
-            throw Failure("The fixed QA display is already in use")
+            throw Failure("A Pacemark QA display is already in use")
         }
         let right = screens.prefix(Int(count)).map { CGDisplayBounds($0).maxX }.max() ?? 0
         let shutdown = displayShutdown()
@@ -153,19 +171,17 @@ func run() async throws {
             CGCancelDisplayConfiguration(config)
             throw Failure("Cannot place virtual display")
         }
-        guard CGCompleteDisplayConfiguration(config, .forSession) == .success,
-              CGDisplayBounds(id).minX == right,
-              CGDisplayBounds(id).size == CGSize(width: 1512, height: 982),
-              CGDisplayCopyDisplayMode(id)?.pixelWidth == 3024 else { throw Failure("Virtual display placement failed") }
+        let placement = CGCompleteDisplayConfiguration(config, .forSession)
+        let bounds = CGDisplayBounds(id)
+        let pixelWidth = CGDisplayCopyDisplayMode(id)?.pixelWidth ?? 0
+        guard placement == .success, bounds.minX == right,
+              bounds.size == CGSize(width: 1512, height: 982), pixelWidth == 3024 else {
+            throw Failure("Virtual display placement failed (status \(placement.rawValue), expected x \(right), got \(bounds) at \(pixelWidth) pixels wide)")
+        }
         print(id)
         fflush(nil)
         for await _ in shutdown {}
-        destroyQADisplay()
-        for _ in 0..<20 {
-            if CGDisplayIsOnline(id) == 0 { return }
-            try await Task.sleep(for: .milliseconds(100))
-        }
-        throw Failure("Virtual display did not disconnect")
+        return
     }
     guard args.count >= 3, let pid = Int32(args.removeFirst()), let id = UInt32(args.removeFirst()),
           id != CGMainDisplayID(), isQADisplay(id), CGDisplayIsInMirrorSet(id) == 0

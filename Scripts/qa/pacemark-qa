@@ -149,6 +149,9 @@ def serve(server):
                     if args == ['display', 'down']:
                         stop(app)
                         status = stop(display)
+                        if status == 0:
+                            result = subprocess.run([HELPER, 'display-disconnected', display_id], timeout=4)
+                            status = result.returncode
                         response = [0, ''] if status == 0 else [1, f'QA display teardown failed; see {LOG}']
                         client.sendall(json.dumps(response).encode() + b'\n')
                         break

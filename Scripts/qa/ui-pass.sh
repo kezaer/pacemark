@@ -12,7 +12,7 @@ if [[ -n "$mode" && "$mode" != --pace-states && "$mode" != --pace-tolerance && "
 fi
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
-if [[ -e "$out/index.html" ]]; then
+if [[ -e "$out/index.html" || -e "$out/session.log" ]]; then
     echo "Choose a fresh output directory for this pass" >&2
     exit 1
 fi

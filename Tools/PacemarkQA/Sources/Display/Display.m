@@ -19,8 +19,7 @@ static const uint32_t qaVendor = 0xf0f0;
 static id retainedDisplay;
 bool isQADisplay(CGDirectDisplayID display) {
     return CGDisplayVendorNumber(display) == qaVendor &&
-           CGDisplayModelNumber(display) == qaProduct &&
-           CGDisplaySerialNumber(display) == qaSerial;
+           CGDisplayModelNumber(display) == qaProduct;
 }
 
 void destroyQADisplay(void) {
