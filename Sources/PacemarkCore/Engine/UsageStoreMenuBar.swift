@@ -191,11 +191,15 @@ extension UsageStore {
                       accountRemovalStates[row.key] == nil,
                       setupCoordinator?.state(for: row.key).holdsDisplayMerge != true else { return [] }
                 let reading = menuBarReading(for: row.key, choice: .auto, at: date)
-                let hidden = hiddenPopoverWindowIDs(for: row.key)
                 return PopoverSummaryRecipe.Candidate.readings(
-                    key: row.key, title: desktopAccountName(for: row.account), row: reading.ledger
-                ).filter { !hidden.contains($0.window.kind.persistentID) }
+                    key: row.key, title: desktopAccountName(for: row.account), row: reading.ledger)
             }
+        }
+    }
+
+    public func popoverSummaryCandidates(at date: Date) -> [PopoverSummaryRecipe.Candidate] {
+        summaryCandidates(at: date).filter {
+            !hiddenPopoverWindowIDs(for: $0.key).contains($0.window.kind.persistentID)
         }
     }
 

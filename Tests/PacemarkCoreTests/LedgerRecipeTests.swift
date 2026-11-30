@@ -372,13 +372,13 @@ struct PopoverWindowVisibilityTests {
         await store.refreshAll()
         #expect(defaults.object(forKey: "t3.popover.expandedAccounts") == nil)
         #expect(store.hiddenPopoverWindowIDs(for: main.key).isEmpty)
-        #expect(store.summaryCandidates(at: DemoFixture.now).contains { $0.key == main.key && $0.window.kind.persistentID == fable })
+        #expect(store.popoverSummaryCandidates(at: DemoFixture.now).contains { $0.key == main.key && $0.window.kind.persistentID == fable })
 
         store.setPopoverWindowShown(false, for: main.key, windowID: fable)
         store.renameAccount(main.key, to: "Personal")
         #expect(store.hiddenPopoverWindowIDs(for: main.key) == [fable])
         #expect(store.hiddenPopoverWindowIDs(for: work.key).isEmpty)
-        #expect(store.summaryCandidates(at: DemoFixture.now).filter { $0.window.kind.persistentID == fable }.map(\.key) == [work.key])
+        #expect(store.popoverSummaryCandidates(at: DemoFixture.now).filter { $0.window.kind.persistentID == fable }.map(\.key) == [work.key])
         let meter = try #require(store.menuBarMeterRows.first { $0.key == main.key })
         #expect(store.menuBarReading(for: meter, at: DemoFixture.now).ledger.windows
             .contains { $0.value.window.kind.persistentID == fable })
@@ -391,6 +391,22 @@ struct PopoverWindowVisibilityTests {
         #expect(!reopened.hiddenPopoverWindowIDs(for: main.key).contains(WindowKind.weekly.persistentID))
         reopened.setPopoverWindowShown(true, for: main.key, windowID: fable)
         #expect(makeStore([main], prefs: prefs).hiddenPopoverWindowIDs(for: main.key).isEmpty)
+    }
+
+    @Test func hidingEveryPopoverWindowLeavesTheTightestMenuBarMeterIntact() async throws {
+        let store = makeStore([main], prefs: Preferences(defaults: DemoMemoryDefaults()))
+        await store.refreshAll()
+        store.setMenuBarMode(.tightest)
+        let date = DemoFixture.now
+        let before = try #require(store.menuBarMeters(at: date).first)
+        #expect(before.summary.detail != nil)
+
+        for window in store.snapshot(for: main.key).windows {
+            store.setPopoverWindowShown(false, for: main.key, windowID: window.kind.persistentID)
+        }
+
+        #expect(store.popoverSummaryCandidates(at: date).isEmpty)
+        #expect(store.menuBarMeters(at: date) == [before])
     }
 
     @Test func visibilityFollowsAKnownLoginIntoARememberedRowAndBackInAnotherSlot() {

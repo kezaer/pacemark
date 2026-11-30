@@ -236,7 +236,7 @@ struct PopoverSettingsPane: View {
     private var summaryPreview: some View {
         let slots = [summarySlot1, summarySlot2].filter { $0 != .off }
         let now = pinnedDate ?? .now
-        let recipe = PopoverSummaryRecipe(slots: slots, candidates: store.summaryCandidates(at: now),
+        let recipe = PopoverSummaryRecipe(slots: slots, candidates: store.popoverSummaryCandidates(at: now),
                                           spend: store.apiSpendProviderOrder.map { store.apiSpendSnapshot(for: $0) },
                                           now: now, paceTolerance: store.paceTolerance)
         return Group {

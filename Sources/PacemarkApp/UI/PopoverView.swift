@@ -493,7 +493,7 @@ struct PopoverView: View {
             else { "\(attentionCount) \(attentionCount == 1 ? "needs" : "need") attention" }
         let status = PopoverHeaderStatusResolver.setup(.init(setupText: setupText, now: now))
         let wantsReading = slots.contains(.tightest) || slots.contains(.nextReset)
-        let summary = PopoverSummaryRecipe(slots: slots, candidates: wantsReading ? store.summaryCandidates(at: now) : [],
+        let summary = PopoverSummaryRecipe(slots: slots, candidates: wantsReading ? store.popoverSummaryCandidates(at: now) : [],
                                            spend: spend, now: now, paceTolerance: store.paceTolerance)
         return VStack(spacing: .zero) {
             LedgerHeader(
