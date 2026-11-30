@@ -199,6 +199,13 @@ struct AntigravityCompositionTests {
         )
         #expect(unidentified == .failure(.provider(.antigravitySignInTargetUnknown)))
         #expect(SetupSessions.stagedHandoff(for: account.key) == nil)
+
+        let reset = await SetupSessions.prepareHandoff(
+            for: account, mode: .standard, purpose: .reset, builtInClaudeWorkspace: workspace,
+            antigravityTarget: .system, antigravityLaunchResolver: resolver
+        )
+        #expect(reset == .failure(.stagingFailed))
+        #expect(SetupSessions.stagedHandoff(for: account.key) == nil)
     }
 
     enum TerminalAtRelaunch: CaseIterable, Sendable {

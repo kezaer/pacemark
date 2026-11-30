@@ -360,7 +360,8 @@ extension UsageStore {
     }
 
     public func canResetBuiltInAccount(for providerID: ProviderID) -> Bool {
-        providerFactory != nil && accounts(for: providerID).contains(where: { $0.isBuiltIn })
+        SetupSessionCoordinator.supportsReset(for: providerID)
+            && providerFactory != nil && accounts(for: providerID).contains(where: { $0.isBuiltIn })
     }
 
     @discardableResult
@@ -368,9 +369,9 @@ extension UsageStore {
         for providerID: ProviderID, allowingEmpty: Bool = false
     ) async -> AccountRemovalResult {
         let key = AccountKey(providerID: providerID, accountID: .primary)
-        guard allowingEmpty ? canResetBuiltInAccount(for: providerID) : canStopTrackingBuiltInAccount(for: providerID),
+        guard providerFactory != nil, allowingEmpty || canStopTrackingBuiltInAccount(for: providerID),
               let accountRegistry,
-              let account = accounts(for: providerID).first(where: { $0.key == key })
+              let account = accounts(for: providerID).first(where: { $0.key == key && $0.isBuiltIn })
         else { return .notAllowed }
         if let blocked = await setupHandoffBlock(for: account) { return blocked }
         let stopped = allowingEmpty

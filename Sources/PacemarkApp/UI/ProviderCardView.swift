@@ -195,7 +195,7 @@ func setupRowChips(
         if let secondaryAction = presentation.secondaryAction,
            let secondaryLabel = presentation.secondaryLabel {
             chips.append(.recovery(secondaryAction, label: secondaryLabel))
-        } else if hasFailureMessage {
+        } else if hasFailureMessage, presentation.primaryAction != .checkNow {
             chips.append(.checkNow)
         }
         return chips

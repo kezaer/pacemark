@@ -897,6 +897,29 @@ struct AccountsSettingsInteractionTests {
         ) == .unavailable)
     }
 
+    @Test(arguments: [AntigravitySourcePreference.systemCLI, .t3Managed])
+    func antigravityOffersStopTrackingWithoutAReset(source: AntigravitySourcePreference) async {
+        let defaults = DemoMemoryDefaults()
+        let preferences = Preferences(defaults: defaults)
+        preferences.setSurfaceEnabled(true, for: .antigravitySubscription)
+        preferences.antigravitySourcePreference = source
+        let provider = DemoUsageProvider(id: .antigravity, displayName: "Antigravity", snapshot: .pending(for: .antigravity))
+        let store = UsageStore(providers: [provider], preferences: preferences, accountRegistry: AccountRegistry(defaults: defaults),
+                               accountStorage: InteractionStorage(), providerFactory: { _ in provider })
+        let account = ProviderAccount.builtIn(for: .antigravity)
+        let row = DisplayAccount(account: account, kind: .engine)
+
+        #expect(store.accounts(for: .antigravity).contains(account))
+        #expect(!store.canResetBuiltInAccount(for: .antigravity))
+        #expect(AccountsSettingsInteractions.builtInRowActions(for: account, in: store) == .unavailable)
+        let resetStarted = AccountsSettingsInteractions.resetBuiltIn(account, in: store, beginReset: { _ in
+            Issue.record("Antigravity should not open a reset handoff")
+        })
+        #expect(!resetStarted)
+        #expect(await AccountsSettingsInteractions.stopTrackingSource(row, in: store) == .removed)
+        #expect(store.isBuiltInTrackingStopped(for: .antigravity))
+    }
+
     @Test func builtInResetRoutesOnlyConfiguredBuiltInAccountToCoordinatorEntryPoint() {
         let fixture = makeFixture()
         let builtIn = ProviderAccount.builtIn(for: .codex)

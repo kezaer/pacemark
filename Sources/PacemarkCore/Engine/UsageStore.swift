@@ -1257,10 +1257,12 @@ public final class UsageStore {
 
     public func setAntigravitySourcePreference(_ preference: AntigravitySourcePreference) {
         guard preference != antigravitySourcePreference else { return }
-        observedCLIVersions[AccountKey(providerID: .antigravity, accountID: .primary)] = nil
+        let builtInKey = AccountKey(providerID: .antigravity, accountID: .primary)
+        observedCLIVersions[builtInKey] = nil
         preferences.antigravitySourcePreference = preference
         antigravitySourcePreference = preference
         lastAntigravitySignOutTarget = nil
+        setupCoordinator?.clearInactiveAntigravityFailure(for: builtInKey)
         guard let key = displayPrimaryKey(for: .antigravity) else { return }
         invalidateUsageForAccountReset(key)
         // Selecting a source does not clear that home's sticky sign-out.

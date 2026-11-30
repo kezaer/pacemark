@@ -150,6 +150,65 @@ struct T3AntigravityLaunchTests {
         #expect(try String(contentsOf: log, encoding: .utf8) == previousCalls)
     }
 
+    @MainActor
+    @Test(arguments: [false, true])
+    func changingTheSourceClearsFailedRecoveryAndKeepsAnActiveHandoffPinned(active: Bool) async {
+        let account = ProviderAccount.builtIn(for: .antigravity)
+        let key = account.key
+        let preferences = Preferences(defaults: DemoMemoryDefaults())
+        preferences.setSurfaceEnabled(true, for: .antigravitySubscription)
+        preferences.antigravitySourcePreference = .t3Managed
+        let store = UsageStore(providers: [DemoUsageProvider(id: .antigravity, displayName: "Antigravity",
+                                                             snapshot: .pending(for: .antigravity))],
+                               preferences: preferences)
+        let coordinator = SetupSessionCoordinator(
+            prepare: { _, _, _, _ in .failure(.stagingFailed) },
+            open: { _ in .failure(.terminalRejected) }, accountExists: { $0 == key }, requestRefresh: { _ in }
+        )
+        store.attachSetupCoordinator(coordinator)
+        defer { coordinator.forceCancel(key) }
+        let target = AntigravitySignInTarget.t3Instance(String(repeating: "a", count: 64))
+        coordinator.restoreActiveHandoff(key, antigravityTarget: target)
+        if !active {
+            coordinator.handoffDidEnd(key)
+            coordinator.receive(.stale(for: .antigravity, reason: .providerSetup(.antigravitySignedOutInT3)), for: key)
+            #expect(coordinator.state(for: key) == .failed(.closedBeforeSignIn))
+        }
+
+        store.setAntigravitySourcePreference(.systemCLI)
+
+        #expect(coordinator.hasActiveHandoff(for: key) == active)
+        #expect(coordinator.antigravitySignInTarget(for: key, fallback: store.antigravitySignInTarget)
+            == (active ? target : .system))
+        #expect(coordinator.antigravityProbeSelection(for: key) == (active ? .setup(target) : .configured))
+        if !active { #expect(coordinator.state(for: key) == .idle) }
+        await store.waitForAccountProbesToFinish()
+    }
+
+    @MainActor
+    @Test(arguments: [ProviderSetupOutcome.antigravityCLIMissing, .antigravityManagedSourceUnavailable,
+                      .antigravityTransientCapture, .antigravitySignedOutInT3])
+    func anUnknownTargetFailureYieldsToTheNextSettledOutcome(outcome: ProviderSetupOutcome) {
+        let key = ProviderAccount.builtIn(for: .antigravity).key
+        let coordinator = SetupSessionCoordinator(
+            prepare: { _, _, _, _ in .failure(.stagingFailed) },
+            open: { _ in .failure(.terminalRejected) }, accountExists: { $0 == key }, requestRefresh: { _ in }
+        )
+        let unknown = UsageSnapshot.stale(for: .antigravity, reason: .providerSetup(.antigravitySignInTargetUnknown))
+        coordinator.restoreActiveHandoff(key)
+        coordinator.handoffDidEnd(key)
+        coordinator.receive(unknown, for: key)
+        coordinator.receive(.pending(for: .antigravity), for: key)
+        coordinator.receive(unknown, for: key)
+        #expect(coordinator.state(for: key) == .failed(.provider(.antigravitySignInTargetUnknown)))
+        #expect(coordinator.antigravitySignInTarget(for: key, fallback: .t3Managed) == nil)
+
+        coordinator.receive(.stale(for: .antigravity, reason: .providerSetup(outcome)), for: key)
+
+        #expect(coordinator.state(for: key) == .idle)
+        #expect(coordinator.antigravitySignInTarget(for: key, fallback: .t3Managed) == .t3Managed)
+    }
+
     @Test func probeLinkReplacementAndParentChecksFailClosed() throws {
         let root = try fixtureDirectory()
         defer { try? FileManager.default.removeItem(at: root) }

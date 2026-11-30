@@ -37,7 +37,8 @@ and polling never sends a model prompt or spends your allowance.
   exits, including after a restart. A missing sign-in file in a T3-managed home shows that the
   T3 account is signed out. Automatic source selection uses the system CLI only when Pacemark
   cannot discover a T3 source. Choosing T3 Code explicitly keeps using that source until you
-  change the setting. The CLI starts configured MCP servers and writes
+  change the setting. Antigravity's setup handoff only signs in, so its Accounts menu offers
+  Stop Tracking for the source. The CLI starts configured MCP servers and writes
   its own local logs during checks.
   Pacemark reads no Antigravity credential or Keychain item. These are Antigravity allowances,
   not Gemini app, Gemini CLI or Gemini API usage.

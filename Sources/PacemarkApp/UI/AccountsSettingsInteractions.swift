@@ -394,13 +394,6 @@ enum AccountsSettingsInteractions {
         guard account.isBuiltIn,
               store.canResetBuiltInAccount(for: account.providerID)
         else { return .unavailable }
-        if account.providerID == .antigravity,
-           store.builtInAccountSource(
-               for: .antigravity, hasT3Claude: false,
-               hasT3Antigravity: AppComposition.isT3AntigravityAvailable()
-           ) == .t3Code {
-            return .unavailable
-        }
         return store.canStopTrackingBuiltInAccount(for: account.providerID)
             ? .resetAndStopTracking
             : .resetOnly

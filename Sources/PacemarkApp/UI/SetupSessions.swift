@@ -460,7 +460,8 @@ enum SetupSessions {
     }
 
     static func resetSetup(for account: ProviderAccount, confirmed: Bool = false) {
-        guard confirmed || !requestsBuiltInSignInConfirmation(for: account, purpose: .reset, onRetry: {})
+        guard SetupSessionCoordinator.supportsReset(for: account.providerID),
+              confirmed || !requestsBuiltInSignInConfirmation(for: account, purpose: .reset, onRetry: {})
         else { return }
         noteHandoffBegan(for: account)
         // QA1: the Connected chip's delayed callback belongs to the session reset replaces.
@@ -1066,6 +1067,8 @@ enum SetupSessions {
         borrowedCodexExecutableResolver: @escaping @Sendable (BorrowedHome) -> String? = CodexAppServerProvider.defaultExecutable
     ) async -> SetupPreparationResult {
         guard let setup = SetupCapableAccount(account) else { return .failure(.stagingFailed) }
+        guard purpose != .reset || SetupSessionCoordinator.supportsReset(for: account.providerID)
+        else { return .failure(.stagingFailed) }
         if account.providerID == .antigravity, antigravityTarget == nil {
             return .failure(.provider(.antigravitySignInTargetUnknown))
         }

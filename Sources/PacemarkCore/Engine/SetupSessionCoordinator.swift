@@ -414,7 +414,8 @@ public final class SetupSessionCoordinator {
     /// app state for the new session (the Claude interactive-launch reason) never writes
     /// over the session that is still running.
     public func acceptsNewStart(for key: AccountKey, purpose: SetupHandoffPurpose) -> Bool {
-        !activeHandoffs.contains(key)
+        (purpose != .reset || Self.supportsReset(for: key.providerID))
+            && !activeHandoffs.contains(key)
             && Self.stateAcceptsStart(state(for: key), intent: .begin(purpose))
     }
 
@@ -461,9 +462,14 @@ public final class SetupSessionCoordinator {
         start(account, mode: .standard, intent: .begin(.approval))
     }
 
-    /// Reset differs from ordinary setup only in settlement: existing live usage is
-    /// ignored until the external handoff ends and a post-handoff capture arrives.
+    public static func supportsReset(for providerID: ProviderID) -> Bool {
+        // Antigravity's handoff runs the CLI's sign-in command only.
+        providerID != .antigravity
+    }
+
+    /// A staged reset drops the old reading and settles only after the handoff exits.
     public func beginReset(for account: ProviderAccount) {
+        guard Self.supportsReset(for: account.providerID) else { return }
         start(account, mode: .standard, intent: .begin(.reset))
     }
 
@@ -494,6 +500,13 @@ public final class SetupSessionCoordinator {
         default:
             return .configured
         }
+    }
+
+    func clearInactiveAntigravityFailure(for key: AccountKey) {
+        guard key.providerID == .antigravity, !hasActiveHandoff(for: key),
+              case .failed = state(for: key) else { return }
+        antigravityHandoffSelections.removeValue(forKey: key)
+        states[key] = .idle
     }
 
     private func start(
@@ -529,12 +542,12 @@ public final class SetupSessionCoordinator {
         blockedIntents.removeValue(forKey: key)
         if key.providerID == .antigravity {
             antigravityHandoffSelections[key] = .setup(intent.antigravityTarget)
+        }
+        if key.providerID == .antigravity || intent.purpose == .reset {
+            // Reject pre-start probes while preserving the reading during staging.
             handoffBoundary(key)
         }
         sessionPurposes[key] = intent.purpose
-        if intent.purpose == .reset {
-            resetBoundary(key)
-        }
         invalidateWork(for: key, finalState: nil, releaseLoginSlot: false)
         sessionModes[key] = mode
         let generation = generations[key] ?? 0
@@ -558,6 +571,8 @@ public final class SetupSessionCoordinator {
             case .failure(let failure):
                 self.fail(key, failure: failure, generation: generation)
             case .success(let handoff):
+                // Staging can refuse a reset. Keep the current reading until a reset script is ready.
+                if intent.purpose == .reset { self.resetBoundary(key) }
                 if let target = handoff.antigravityTarget { self.antigravityHandoffSelections[key] = .setup(target) }
                 // Reserve the external-process lifetime before crossing the opener's
                 // async boundary. Cancellation during that boundary must not free the
@@ -794,20 +809,20 @@ public final class SetupSessionCoordinator {
 
     public func receive(_ snapshot: UsageSnapshot, for key: AccountKey) {
         guard state(for: key) != .removed, state(for: key) != .cancelled else { return }
-        if key.providerID == .antigravity, handoffsAwaitingFinalRefresh[key] == nil {
-            // Only a post-exit check gets the Connected payoff. Later polling can clear a
-            // failed attempt, even if the user has since chosen a different source.
-            if case .failed = state(for: key), !hasActiveHandoff(for: key) {
-                if snapshot.freshness == .live {
-                    antigravityHandoffSelections.removeValue(forKey: key)
-                    states[key] = .idle
-                } else if antigravityHandoffSelections[key] == .setup(nil), snapshot.freshness.signInOutcome != nil {
-                    // Check Now identified the source of an account that previously lacked a target.
-                    antigravityHandoffSelections.removeValue(forKey: key)
-                    states[key] = .idle
-                }
+        if key.providerID == .antigravity {
+            // Only a post-exit check gets the Connected payoff. A settled read can
+            // replace an old unknown-target failure with recovery for the configured source.
+            let replacesUnknownTarget: Bool = switch snapshot.freshness {
+            case .pending, .stale(.providerSetup(.antigravitySignInTargetUnknown)): false
+            default: antigravityHandoffSelections[key] == .setup(nil)
             }
-            return
+            if handoffsAwaitingFinalRefresh[key] == nil {
+                if snapshot.freshness == .live || replacesUnknownTarget {
+                    clearInactiveAntigravityFailure(for: key)
+                }
+                return
+            }
+            if replacesUnknownTarget { antigravityHandoffSelections.removeValue(forKey: key) }
         }
         if snapshot.freshness == .live {
             if (sessionPurposes[key] == .reset || blockedIntents[key]?.purpose == .reset),
