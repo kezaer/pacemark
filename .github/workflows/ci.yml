@@ -59,3 +59,23 @@ jobs:
           Scripts/test-mac-app.sh -only-testing:PacemarkAppTests/ClaudeExecutableDiscoveryInteractionTests
       - name: PacemarkAppTests
         run: Scripts/test-mac-app.sh
+
+  qa-display-smoke:
+    name: QA display smoke
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: PYTHONDONTWRITEBYTECODE=1 python3 Scripts/qa/test-display-session.py
+      - run: Scripts/qa/test-display-smoke.sh
+      - run: Scripts/qa/test-ui-pass.sh
+      - name: Connect and disconnect the fixed display twice
+        run: |
+          status=0
+          Scripts/qa/display-smoke.sh || status=$?
+          if [[ "$status" == 77 ]]; then
+            echo '::notice title=QA display smoke skipped::The runner cannot create a Pacemark virtual display. Profile reuse is local-only on this runner.'
+            echo '**QA display smoke skipped.** The runner cannot create a Pacemark virtual display. Profile reuse is local-only on this runner.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            exit "$status"
+          fi

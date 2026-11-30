@@ -26,9 +26,14 @@ void destroyQADisplay(void) {
     retainedDisplay = nil;
 }
 
-CGDirectDisplayID createQADisplay(void) {
+CGDirectDisplayID createQADisplay(bool *unavailable) {
+    *unavailable = false;
     @try {
         id descriptor = [NSClassFromString(@"CGVirtualDisplayDescriptor") new];
+        if (!descriptor) {
+            *unavailable = true;
+            return 0;
+        }
         [descriptor setValue:@"Pacemark QA Fixture" forKey:@"name"];
         [descriptor setValue:@3024 forKey:@"maxPixelsWide"];
         [descriptor setValue:@1964 forKey:@"maxPixelsHigh"];
@@ -39,6 +44,10 @@ CGDirectDisplayID createQADisplay(void) {
         [descriptor setValue:[NSValue valueWithSize:NSMakeSize(345, 224)] forKey:@"sizeInMillimeters"];
         [descriptor setValue:dispatch_get_main_queue() forKey:@"queue"];
         retainedDisplay = [[NSClassFromString(@"CGVirtualDisplay") alloc] initWithDescriptor:descriptor];
+        if (!retainedDisplay) {
+            *unavailable = true;
+            return 0;
+        }
         id mode = [[NSClassFromString(@"CGVirtualDisplayMode") alloc] initWithWidth:1512 height:982 refreshRate:60];
         id settings = [NSClassFromString(@"CGVirtualDisplaySettings") new];
         [settings setValue:@1 forKey:@"hiDPI"];

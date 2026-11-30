@@ -9,6 +9,11 @@ struct Failure: LocalizedError {
     init(_ message: String) { self.message = message }
 }
 
+struct DisplayUnavailable: LocalizedError {
+    let reason: String
+    var errorDescription: String? { reason }
+}
+
 func permission(_ name: String) -> Failure {
     let pid = qaResponsiblePID()
     let owner = NSRunningApplication(processIdentifier: pid)
@@ -147,21 +152,27 @@ func run() async throws {
         return
     }
     let session = CGSessionCopyCurrentDictionary() as? [String: Any]
-    guard session?["CGSSessionScreenIsLocked"] as? Bool != true else {
-        throw Failure("macOS session locked. Live window QA requires an unlocked desktop.")
-    }
     if args == ["display"] {
+        guard let session, session["CGSSessionScreenIsLocked"] as? Bool != true else {
+            throw DisplayUnavailable(reason: "Live window QA requires an unlocked graphical session")
+        }
         let main = CGMainDisplayID()
         var screens = [CGDirectDisplayID](repeating: 0, count: 64), count: UInt32 = 0
-        guard CGGetActiveDisplayList(64, &screens, &count) == .success else { throw Failure("No display list") }
-        guard count > 0, count < screens.count else { throw Failure("Active desktop unavailable") }
+        guard CGGetActiveDisplayList(64, &screens, &count) == .success, count > 0, main != 0 else {
+            throw DisplayUnavailable(reason: "No active desktop is available to this process")
+        }
+        guard count < screens.count else { throw Failure("Display list is too large") }
         guard !screens.prefix(Int(count)).contains(where: isQADisplay) else {
             throw Failure("A Pacemark QA display is already in use")
         }
         let right = screens.prefix(Int(count)).map { CGDisplayBounds($0).maxX }.max() ?? 0
         let shutdown = displayShutdown()
-        let id = createQADisplay()
+        var unavailable = false
+        let id = createQADisplay(&unavailable)
         defer { destroyQADisplay() }
+        if unavailable {
+            throw DisplayUnavailable(reason: "CoreGraphics could not create a virtual display in this session")
+        }
         guard id != 0, isQADisplay(id), id != main, CGMainDisplayID() == main, CGDisplayIsInMirrorSet(id) == 0 else {
             throw Failure("Separate virtual display unavailable")
         }
@@ -182,6 +193,9 @@ func run() async throws {
         fflush(nil)
         for await _ in shutdown {}
         return
+    }
+    guard session?["CGSSessionScreenIsLocked"] as? Bool != true else {
+        throw Failure("macOS session locked. Live window QA requires an unlocked desktop.")
     }
     guard args.count >= 3, let pid = Int32(args.removeFirst()), let id = UInt32(args.removeFirst()),
           id != CGMainDisplayID(), isQADisplay(id), CGDisplayIsInMirrorSet(id) == 0
@@ -224,6 +238,10 @@ func run() async throws {
 }
 
 do { try await run() }
+catch let error as DisplayUnavailable {
+    FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
+    exit(77)
+}
 catch {
     FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
     exit(1)

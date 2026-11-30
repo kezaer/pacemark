@@ -18,7 +18,7 @@ Scripts/test-mac-app.sh
 
 Inject `DemoMemoryDefaults` into unit tests. For integration coverage that needs real preferences, declare a fixed suite in `PersistentDefaultsFixture`. It resets the domain before each test and clears the domain and plist during teardown.
 
-Run test and ad-hoc probe commands through `Scripts/check-test-preferences.sh`. The Mac app test wrapper and `Scripts/qa/ui-pass.sh` apply the guard automatically. On a shared Mac, the test and QA wrappers report global additions and fail on new files matching their fixture domains or fixed display name. CI enforces the global inventory. Live QA allows the first registration of its one fixed ColorSync profile.
+Run test and ad-hoc probe commands through `Scripts/check-test-preferences.sh`. The Mac app test wrapper and `Scripts/qa/ui-pass.sh` apply the guard automatically. The default and CI enforce the full inventory. For diagnostics on a shared Mac, opt into filename attribution with `PACEMARK_LEAK_GUARD_ATTRIBUTE=1`. Live QA allows the first registration of its one fixed ColorSync profile. Run `Scripts/qa/display-smoke.sh` to verify reuse across two connections.
 
 ## Provider boundaries
 

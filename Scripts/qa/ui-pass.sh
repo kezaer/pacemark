@@ -1,7 +1,9 @@
 #!/bin/bash
 set -eu
 if [[ ${1:-} != --run-pass ]]; then
-    exec "$(dirname "$0")/../check-test-preferences.sh" --scope qa --allow-qa-profile "$0" --run-pass "$@"
+    "$(dirname "$0")/../check-test-preferences.sh" --allow-qa-profile "$0" --run-pass "$@"
+    touch "$1/complete"
+    exit
 fi
 shift
 out=${1:?Usage: ui-pass.sh output-directory [--pace-states|--pace-tolerance|--menu-bar-overflow]}
@@ -28,8 +30,6 @@ finish() {
     fi
     if [[ $status != 0 ]]; then
         echo '<p>Partial pass. Only completed captures are listed.</p>' >> "$out/index.html"
-    else
-        touch "$out/complete"
     fi
     echo '</main>' >> "$out/index.html"
     exit "$status"

@@ -24,16 +24,23 @@ Scripts/qa/ui-pass.sh .build/qa-run-1
 ```
 
 The guard reports all new Pacemark preference plists and QA display profiles, including when
-capture fails. On a shared Mac, the SwiftPM, Xcode and QA commands fail on additions matching
-their own fixture domains. QA also checks for its fixed profile name. Attribution is by filename,
-so guard results can identify legacy files written by concurrent checkouts. CI enforces the
-global inventory, and `Scripts/check-test-preferences.sh --scope global <command>` does the same
-locally. On first use, macOS can register one root-owned
+capture fails. By default it fails on any new matching file in either directory. The `complete`
+marker is written after capture, display teardown and the outer guard succeed.
+For diagnostics on a shared Mac, set `PACEMARK_LEAK_GUARD_ATTRIBUTE=1` for SwiftPM, the
+hosted app wrapper or the live pass, or use `--attribute swift|mac|qa` with the guard.
+This mode reports every addition and fails on additions matching that run's known fixture
+names. CI always enforces the full inventory. On first use, macOS can register one root-owned
 `Pacemark QA Fixture-<display UUID>.icc` in `/Library/ColorSync/Profiles/Displays`.
 The display has a fixed name and serial, so later runs reuse that profile. The helper
 disconnects the display on exit. No supported opt-out for automatic profile registration
-was found, and the QA scripts leave system-owned files alone. The pass keeps its session
-log in the chosen output directory. Run one live pass at a time.
+was found, and the QA scripts leave system-owned files alone. The pass keeps its session log
+in the chosen output directory. Concurrent checkouts wait up to five minutes on a per-user
+cache lock that the controller holds through disconnect verification.
+
+`Scripts/qa/display-smoke.sh` connects and disconnects the fixed display twice. The first
+cycle permits initialization and the second requires zero additions. CI runs the same check.
+When its macOS runner cannot create a virtual display, the job reports the smoke test as
+skipped and profile reuse must be verified on a logged-in Mac.
 
 Wrap ad-hoc probes with `Scripts/check-test-preferences.sh <command>` and use in-memory
 defaults for synthetic settings. `Scripts/clean-test-preferences.sh --count` inventories
