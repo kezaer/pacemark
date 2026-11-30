@@ -27,8 +27,13 @@ public struct MenuBarOverflowPolicy: Sendable {
         }
     }
 
+    public enum Recheck: Equatable, Sendable {
+        case periodic, layoutChange, reopen
+    }
+
     public private(set) var presentation: Presentation = .full
-    public var isSettling: Bool { pending != nil }
+    public var reportedPresentation: Presentation { observedRefusal ? presentation : .full }
+    public var isSettling: Bool { pending != nil || (presentation == .compact && !observedRefusal) }
 
     private var pending: (target: Presentation, since: TimeInterval)?
     private var compactSince: TimeInterval = 0
@@ -36,6 +41,10 @@ public struct MenuBarOverflowPolicy: Sendable {
     private var retryDelay: TimeInterval = 2
     private var fullVisibleSince: TimeInterval?
     private var expansionCapacity: CGFloat?
+    private var observedRefusal = false
+    private var overCapacitySince: TimeInterval?
+    private var compactCheckUntil: TimeInterval?
+    private var lastCheckAt: TimeInterval?
 
     // Give layout time to settle after a Space change or an image resize.
     private static let settleTime: TimeInterval = 0.35
@@ -43,6 +52,9 @@ public struct MenuBarOverflowPolicy: Sendable {
     private static let restoreMargin: CGFloat = 8
     private static let compactDwell: TimeInterval = 2
     private static let maximumRetryDelay: TimeInterval = 60
+    private static let compactCheckDuration: TimeInterval = 3
+    private static let periodicCheckInterval: TimeInterval = 60
+    private static let layoutCheckInterval: TimeInterval = 20
 
     public init(startingCompact: Bool = false) {
         presentation = startingCompact ? .compact : .full
@@ -51,12 +63,47 @@ public struct MenuBarOverflowPolicy: Sendable {
     /// A new layout invalidates an unsettled sample. It does not erase refused expansions.
     public mutating func layoutChanged() {
         pending = nil
+        overCapacitySince = nil
     }
 
-    /// Call with a monotonic timestamp. Unknown samples leave the current presentation alone.
+    /// A remote proxy can look unchanged after losing placement. Temporarily request the
+    /// smaller image to get a new placement anchor, without reporting a refusal yet.
+    public mutating func recheck(_ reason: Recheck, at now: TimeInterval) {
+        guard presentation == .full else { return }
+        let elapsed = now - (lastCheckAt ?? now)
+        let interval = reason == .layoutChange ? Self.layoutCheckInterval : Self.periodicCheckInterval
+        guard reason == .reopen || elapsed >= interval else { return }
+        presentation = .compact
+        lastCheckAt = now
+        compactCheckUntil = now + Self.compactCheckDuration
+        fullVisibleSince = nil
+        layoutChanged()
+    }
+
+    /// Call with a monotonic timestamp. Unknown samples cannot confirm a refusal.
     public mutating func update(
         _ sample: Sample, fullWidth: CGFloat, displayedWidth: CGFloat? = nil, at now: TimeInterval
     ) {
+        if lastCheckAt == nil { lastCheckAt = now }
+        if presentation == .compact, !observedRefusal {
+            if compactCheckUntil == nil { compactCheckUntil = now + Self.compactCheckDuration }
+            if sample.placement == .visible, let capacity = sample.availableWidth, capacity < fullWidth {
+                let since = overCapacitySince ?? now
+                overCapacitySince = since
+                if now >= since + Self.settleTime { observedRefusal = true }
+            } else {
+                overCapacitySince = nil
+            }
+            // A missing or delayed sample does not justify keeping the short strip indefinitely.
+            if !observedRefusal, let deadline = compactCheckUntil, now >= deadline,
+               sample.placement != .hidden, overCapacitySince == nil {
+                presentation = .full
+                compactCheckUntil = nil
+                layoutChanged()
+                return
+            }
+        }
+
         if presentation == .full, sample.placement == .visible {
             let since = fullVisibleSince ?? now
             fullVisibleSince = since
@@ -84,6 +131,9 @@ public struct MenuBarOverflowPolicy: Sendable {
         self.pending = nil
         switch target {
         case .full:
+            lastCheckAt = now
+            observedRefusal = false
+            compactCheckUntil = nil
             if displayedWidth.map({ fullWidth > $0 }) ?? true {
                 // If the compositor refuses this expansion, back off before trying again.
                 retryDelay = min(retryDelay * 2, Self.maximumRetryDelay)
@@ -91,11 +141,12 @@ public struct MenuBarOverflowPolicy: Sendable {
             }
         case .compact:
             if previous == .full {
+                observedRefusal = true
                 compactSince = now
                 retryAt = now + retryDelay
             }
         case .compactHidden:
-            break
+            observedRefusal = true
         }
     }
 
@@ -109,7 +160,8 @@ public struct MenuBarOverflowPolicy: Sendable {
             if sample.placement == .hidden { return .compactHidden }
             // A strip no wider than the visible compact meter has already proved it fits.
             let needsMoreWidth = displayedWidth.map { fullWidth > $0 } ?? true
-            let hasSpareRoom = sample.availableWidth.map { $0 >= fullWidth + Self.restoreMargin } ?? true
+            let margin = observedRefusal ? Self.restoreMargin : 0
+            let hasSpareRoom = sample.availableWidth.map { $0 >= fullWidth + margin } ?? true
             let capacityImproved = sample.availableWidth.map { width in
                 expansionCapacity.map { width >= $0 + Self.restoreMargin } ?? false
             } ?? false

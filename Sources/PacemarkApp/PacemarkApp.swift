@@ -689,7 +689,8 @@ struct PacemarkApp: App {
         let hasNativeMenuBar = !AppComposition.isTestHost() && Bundle.main.bundleURL.pathExtension == "app"
         let startsCompact: Bool
         if #available(macOS 27, *) { startsCompact = hasNativeMenuBar } else { startsCompact = false }
-        _menuBarOverflow = State(initialValue: MenuBarOverflowMonitor(startingCompact: startsCompact))
+        let overflowMonitor = MenuBarOverflowMonitor(startingCompact: startsCompact)
+        _menuBarOverflow = State(initialValue: overflowMonitor)
         AppDelegate.startUsageStore = {
             if demoController?.loading == true { demoController?.start() }
             else {
@@ -699,7 +700,7 @@ struct PacemarkApp: App {
         #if DEBUG
         if DemoFixture.isEnabled, CommandLine.arguments.contains("--qa-menu-bar-overflow") {
             AppDelegate.startUsageStore = {
-                Task { await Self.exerciseNativeMenuBarOverflow(store) }
+                Task { await Self.exerciseNativeMenuBarOverflow(store, monitor: overflowMonitor) }
             }
         }
         #endif
@@ -720,7 +721,7 @@ struct PacemarkApp: App {
     #if DEBUG
     /// The real-bar counterpart to the virtual-display pass. It changes only demo preferences,
     /// so the full strip can come back while the frontmost application and display stay fixed.
-    private static func exerciseNativeMenuBarOverflow(_ store: UsageStore) async {
+    private static func exerciseNativeMenuBarOverflow(_ store: UsageStore, monitor: MenuBarOverflowMonitor) async {
         let rows = store.menuBarMeterRows.filter { !$0.account.isRemembered }
         func choose(_ count: Int) {
             for (index, row) in rows.enumerated() {
@@ -735,6 +736,10 @@ struct PacemarkApp: App {
         choose(26)
         try? await Task.sleep(for: .seconds(15))
         choose(4)
+        try? await Task.sleep(for: .seconds(8))
+        print("Native overflow demo: rechecking four unchanged meters (AX trusted: \(AXIsProcessTrusted()))")
+        fflush(nil)
+        monitor.recoverOnReopen()
     }
     #endif
 
@@ -782,7 +787,8 @@ struct PacemarkApp: App {
                 // dark pin got right by accident and a system-appearance check would get wrong.
                 .task {
                     AppDelegate.reopenSettings = {
-                        let overflow = menuBarOverflow.presentation.usesCompactStrip
+                        let overflow = menuBarOverflow.reportedPresentation.usesCompactStrip
+                        menuBarOverflow.recoverOnReopen()
                         openSettings(pane: overflow ? .menuBar : nil, rememberPane: !overflow)
                     }
                     MenuBarAppearanceMonitor.shared.start()

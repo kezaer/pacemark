@@ -16,17 +16,20 @@ struct MenuBarStatusLabel: View {
                 isDarkMenuBar: appearanceOverride ?? MenuBarAppearanceMonitor.shared.isDarkMenuBar,
                 increasedContrast: contrast == .increased
             ), tuning: controls.tuning)
-        let artwork = MenuBarStatusArtwork(store: store, renderer: renderer, presentation: overflow?.presentation ?? .full)
+        let presentation = overflow?.presentation ?? .full
+        let artwork = MenuBarStatusArtwork(store: store, renderer: renderer, presentation: presentation)
         Image(nsImage: artwork.image)
             .accessibilityLabel(artwork.accessibilityLabel)
-            .onChange(of: Widths(full: artwork.fullWidth, displayed: artwork.image.size.width), initial: true) { _, widths in
-                overflow?.updateWidths(full: widths.full, displayed: widths.displayed)
+            .onChange(of: Widths(full: artwork.fullWidth, displayed: artwork.image.size.width,
+                                 isCompact: presentation.usesCompactStrip), initial: true) { _, widths in
+                overflow?.updateWidths(full: widths.full, displayed: widths.displayed, isCompact: widths.isCompact)
             }
     }
 
     private struct Widths: Equatable {
         let full: CGFloat
         let displayed: CGFloat
+        let isCompact: Bool
     }
 }
 

@@ -32,7 +32,7 @@ struct MenuBarMeterTable: View {
         let rows = store.menuBarMeterRows
         let shown = rows.filter(\.isShown)
         let hidden = rows.filter { !$0.isShown }
-        let isCompact = overflow?.presentation.usesCompactStrip == true
+        let isCompact = overflow?.reportedPresentation.usesCompactStrip == true
         SettingsLedgerTile(title: "Meters") {
             SettingsCapsLabel(isCompact ? "Selected \(shown.count)" : "In menu bar \(shown.count)")
         } content: {

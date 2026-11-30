@@ -58,24 +58,34 @@ For a packaged app, SwiftUI does not expose its `NSStatusItem`. Pacemark finds b
 status-level windows through AppKit and tests each one against the trailing menu-bar region
 on its own display. A visible copy keeps the shared strip reachable, and the placed copy with
 the most room governs expansion. Missing frames are unknown, and display and Space changes
-allow time for windows to settle. The controller leaves eight points of spare room for
-expansion and preserves its retry deadline across app activations.
+allow time for windows to settle. The controller leaves eight points of spare room after a confirmed refusal and preserves its retry deadline across
+app activations.
 
 On macOS 27.2.1, a standalone native probe first placed a 56-point window at x = 1017 on the
 right side of the notch. A refused expansion reported a 516-point window at the same x,
 fully inside the 1800-point display, while the system menu bar host stopped exposing the
 button. AppKit continued to report an ordered window and the same occlusion state. Pacemark
-starts with the compact artwork on macOS 27 to measure a placed anchor, and detects larger
-frames that grow from a frozen leading edge. When Accessibility access is already enabled,
-it also checks placement in MenuBarAgent. The app makes no permission request. The untrusted
-probe could read its own application menu but could not read its own status extras or the
-agent. Core Graphics reported no local status-window entries on this OS.
+starts with the compact artwork on macOS 27 to measure a placed anchor and detects larger
+frames that grow from a frozen leading edge. Without Accessibility access, the monitor tries
+the compact artwork again after 60 seconds, or following an app activation once 20 seconds
+have elapsed since the previous check. Reopening Pacemark requests an immediate check.
+A check with inconclusive geometry releases the compact artwork after about three seconds.
+Startup and these brief checks keep the normal Settings preview and reopen route until a
+refusal is observed.
+
+When Accessibility access is already enabled, the monitor uses MenuBarAgent’s hosted button
+bounds, including when the AppKit proxy is parked. Incomplete host reads are unknown. Pacemark
+makes no permission request. The untrusted probe could read its own application menu but could
+not read its own status extras or the agent. Core Graphics reported no local status-window
+entries on this OS.
 [Apple documents that `NSStatusItem.isVisible` stays true when the item runs out of
 space](https://developer.apple.com/documentation/appkit/nsstatusitem/isvisible).
 
 On the signed debug build, this command exercises the native bar with in-memory demo
 selections. It starts with 26 labeled meters and reduces the selection to four after
 15 seconds, so the chosen strip can be restored without switching foreground applications.
+Eight seconds later it invokes the same placement recheck as reopen while keeping all four
+meters selected and leaving Settings closed.
 
 ```bash
 Scripts/pacemark.sh quit
@@ -86,8 +96,8 @@ With T3 Code frontmost on the built-in display, MenuBarAgent reported a 51 × 30
 status extra and then the restored 153 × 41 pt strip. The six zero-size elements returned by
 System Events’ first menu bar are the inactive application menus. Pacemark’s status extra
 is in the separate `AXExtrasMenuBar` attribute. On macOS 15, native placement and restoration
-still need physical verification. The AppKit-only signal can also miss an unchanged stale
-frame where the system host cannot be inspected. If the system hides even the compact
+still need physical verification. Regression tests inject an unchanged stale AppKit frame and
+verify that the compact recheck discovers the newly limited room. If the system hides even the compact
 meter, reopen Pacemark from Spotlight or Finder to reach Menu Bar settings temporarily.
 
 ### Usage history and `--replay-pace`

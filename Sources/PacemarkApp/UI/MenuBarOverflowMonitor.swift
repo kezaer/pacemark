@@ -12,10 +12,13 @@ extension EnvironmentValues {
 @Observable
 final class MenuBarOverflowMonitor {
     private(set) var presentation: MenuBarOverflowPolicy.Presentation
+    private(set) var reportedPresentation: MenuBarOverflowPolicy.Presentation = .full
 
     @ObservationIgnored private var policy: MenuBarOverflowPolicy
     @ObservationIgnored private var fullWidth: CGFloat?
     @ObservationIgnored private var displayedWidth: CGFloat = 0
+    @ObservationIgnored private var displayedCompact: Bool?
+    @ObservationIgnored private var layoutNeedsRecheck = false
     @ObservationIgnored private var check: Task<Void, Never>?
     @ObservationIgnored private var notifications: [AnyCancellable] = []
     @ObservationIgnored private var placedFrames: [UInt32: MenuBarPlacement.Frame] = [:]
@@ -56,22 +59,41 @@ final class MenuBarOverflowMonitor {
         check = nil
     }
 
-    func updateWidths(full: CGFloat, displayed: CGFloat) {
+    func updateWidths(full: CGFloat, displayed: CGFloat, isCompact: Bool? = nil) {
         if fullWidth != full || displayedWidth != displayed { policy.layoutChanged() }
         fullWidth = full
         displayedWidth = displayed
+        displayedCompact = isCompact
         if !notifications.isEmpty { scheduleCheck(after: .milliseconds(350)) }
     }
 
-    func updatePlacement(_ sample: MenuBarOverflowPolicy.Sample, at now: TimeInterval) {
+    func updatePlacement(_ sample: MenuBarOverflowPolicy.Sample, at now: TimeInterval,
+                         recheck: MenuBarOverflowPolicy.Recheck? = nil) {
         guard let fullWidth else { return }
+        let wasFull = policy.presentation == .full
         policy.update(sample, fullWidth: fullWidth, displayedWidth: displayedWidth, at: now)
+        if wasFull, let recheck { policy.recheck(recheck, at: now) }
+        publishPresentation()
+    }
+
+    func recoverOnReopen() {
+        guard !notifications.isEmpty else { return }
+        if #available(macOS 27, *), !AXIsProcessTrusted(), fullWidth != nil {
+            policy.recheck(.reopen, at: ProcessInfo.processInfo.systemUptime)
+            publishPresentation()
+        }
+        scheduleCheck(after: .milliseconds(350))
+    }
+
+    private func publishPresentation() {
         if presentation != policy.presentation { presentation = policy.presentation }
+        if reportedPresentation != policy.reportedPresentation { reportedPresentation = policy.reportedPresentation }
     }
 
     var isSettling: Bool { policy.isSettling }
 
     private func layoutChanged(clearAnchors: Bool) {
+        layoutNeedsRecheck = true
         if clearAnchors {
             placedFrames.removeAll()
             placementReadyAt = ProcessInfo.processInfo.systemUptime + 0.9
@@ -96,37 +118,79 @@ final class MenuBarOverflowMonitor {
 
     private func readPlacement() async {
         BenchCounters.hit("MenuBarOverflowMonitor.readPlacement")
+        // Do not measure the old image as the new one during a SwiftUI update.
         let now = ProcessInfo.processInfo.systemUptime
-        guard NSMenu.menuBarVisible() else { updatePlacement(.init(.unknown), at: now); return }
-        let frames = MenuBarPlacement.frames()
-        let hosted: [UInt32: Bool]
-        if #available(macOS 27, *), !frames.isEmpty, AXIsProcessTrusted(),
-           let agent = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.MenuBarAgent").first {
-            let pid = agent.processIdentifier
-            let displays = Set(frames.map(\.display))
-            hosted = await Task.detached(priority: .utility) {
-                MenuBarHostAccessibility.presence(process: pid, displays: displays)
-            }.value
-        } else {
-            hosted = [:]
+        guard displayedCompact == nil || displayedCompact == presentation.usesCompactStrip else {
+            updatePlacement(.init(.unknown), at: now)
+            return
         }
-        guard !Task.isCancelled else { return }
-        var samples = [MenuBarOverflowPolicy.Sample]()
-        var accepted = [UInt32: MenuBarPlacement.Frame]()
-        for frame in frames {
-            let sample = frame.measure(displayedWidth: displayedWidth, previous: placedFrames[frame.display],
-                                       hosted: hosted[frame.display])
-            samples.append(sample)
-            if sample.placement == .visible, frame.item.width >= (accepted[frame.display]?.item.width ?? 0) {
-                accepted[frame.display] = frame
+        guard NSMenu.menuBarVisible() else { updatePlacement(.init(.unknown), at: now); return }
+        let displays = MenuBarPlacement.displays()
+        let frames = MenuBarPlacement.frames(displays: displays)
+        var recheck: MenuBarOverflowPolicy.Recheck?
+        var hosted: [UInt32: MenuBarPlacement.Hosted]?
+        if #available(macOS 27, *) {
+            if AXIsProcessTrusted() {
+                if let agent = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.MenuBarAgent").first {
+                    let pid = agent.processIdentifier
+                    hosted = await Task.detached(priority: .utility) {
+                        MenuBarHostAccessibility.placements(process: pid, displays: displays)
+                    }.value
+                } else {
+                    hosted = [:]
+                }
+            } else {
+                recheck = layoutNeedsRecheck ? .layoutChange : .periodic
             }
         }
-        placedFrames.merge(accepted) { _, newest in newest }
-        updatePlacement(MenuBarPlacement.sharedSample(samples), at: now)
+        guard !Task.isCancelled else { return }
+        layoutNeedsRecheck = false
+        let sample: MenuBarOverflowPolicy.Sample
+        if let hosted {
+            // The host agrees with what the user can reach even if every AppKit proxy
+            // is parked. Treat failures as unknown, including displays absent from the scan.
+            sample = MenuBarPlacement.sharedSample(displays.map { display in
+                MenuBarPlacement.hostedSample(hosted[display.id] ?? .unknown, on: display, displayedWidth: displayedWidth)
+            })
+        } else {
+            var samples = [MenuBarOverflowPolicy.Sample]()
+            var accepted = [UInt32: MenuBarPlacement.Frame]()
+            for frame in frames {
+                let result = frame.measure(displayedWidth: displayedWidth, previous: placedFrames[frame.display])
+                samples.append(result)
+                if result.placement == .visible, frame.item.width >= (accepted[frame.display]?.item.width ?? 0) {
+                    accepted[frame.display] = frame
+                }
+            }
+            placedFrames.merge(accepted) { _, newest in newest }
+            sample = MenuBarPlacement.sharedSample(samples)
+        }
+        updatePlacement(sample, at: now, recheck: recheck)
     }
 }
 
 enum MenuBarPlacement {
+    struct Display: Sendable {
+        let id: UInt32
+        let frame: CGRect
+        let span: CGRect
+        let expandsLeft: Bool
+    }
+
+    enum Hosted: Equatable, Sendable {
+        case absent, unknown, placed(CGRect)
+
+        func merging(_ other: Self) -> Self {
+            switch (self, other) {
+            case (.placed(let first), .placed(let second)): return .placed(first.width >= second.width ? first : second)
+            case (.placed, _): return self
+            case (_, .placed): return other
+            case (.unknown, _), (_, .unknown): return .unknown
+            case (.absent, .absent): return .absent
+            }
+        }
+    }
+
     struct Frame {
         let display: UInt32
         let item: CGRect
@@ -134,18 +198,18 @@ enum MenuBarPlacement {
         let isOrdered: Bool
         let expandsLeft: Bool
 
-        func measure(
-            displayedWidth: CGFloat, previous: Self? = nil, hosted: Bool? = nil
-        ) -> MenuBarOverflowPolicy.Sample {
-            guard hosted != false else { return .init(.hidden) }
-            guard isOrdered, !item.isEmpty, item.width >= displayedWidth - 1,
+        func measure(displayedWidth: CGFloat, previous: Self? = nil) -> MenuBarOverflowPolicy.Sample {
+            guard isOrdered, !item.isEmpty else { return .init(.hidden) }
+            // An old wide proxy is not evidence that the narrower artwork was placed.
+            // The native button and its AX focus outline add less than 32 pt.
+            guard item.width <= displayedWidth + 32 else { return .init(.unknown) }
+            guard item.width >= displayedWidth - 1,
                   item.minY >= span.minY - 2, item.maxY <= span.maxY + 2,
-                  item.minX >= span.minX - 1, item.maxX <= span.maxX + 1 else { return .init(.hidden) }
+                  item.minX >= span.minX - 2, item.maxX <= span.maxX + 2 else { return .init(.hidden) }
 
-            if hosted == nil, let previous, item.width > previous.item.width + 2 {
+            if let previous, item.width > previous.item.width + 2 {
                 // An accepted resize moves the leading edge. On macOS 27 a refused resize
-                // can retain its leading edge and still grow the reported window inward
-                // from that frozen coordinate, even when the new frame fits inside the screen.
+                // can retain its leading edge and grow inward from a frozen coordinate.
                 let leading = expandsLeft ? item.minX : item.maxX
                 let previousLeading = expandsLeft ? previous.item.minX : previous.item.maxX
                 if abs(leading - previousLeading) <= 1 { return .init(.hidden) }
@@ -156,38 +220,52 @@ enum MenuBarPlacement {
         }
     }
 
-    /// One visible copy keeps the shared item reachable. Let the placed copy with the
-    /// most room guide expansion. Missing candidates, including parked replicas, are unknown.
+    static func hostedSample(_ hosted: Hosted, on display: Display, displayedWidth: CGFloat) -> MenuBarOverflowPolicy.Sample {
+        switch hosted {
+        case .absent: return .init(.hidden)
+        case .unknown: return .init(.unknown)
+        case .placed(let bounds):
+            return Frame(display: display.id, item: bounds, span: display.span, isOrdered: true,
+                         expandsLeft: display.expandsLeft).measure(displayedWidth: displayedWidth)
+        }
+    }
+
+    /// One visible copy keeps the shared item reachable. Let the placed copy with the most
+    /// room guide expansion. Incomplete placement on another display prevents a hidden verdict.
     static func sharedSample(_ samples: [MenuBarOverflowPolicy.Sample]) -> MenuBarOverflowPolicy.Sample {
         let visible = samples.filter { $0.placement == .visible }
         if !visible.isEmpty { return .init(.visible, availableWidth: visible.compactMap(\.availableWidth).max()) }
-        return .init(samples.contains { $0.placement == .hidden } ? .hidden : .unknown)
+        return .init(!samples.isEmpty && samples.allSatisfy { $0.placement == .hidden } ? .hidden : .unknown)
     }
 
-    @MainActor static func frames() -> [Frame] {
+    @MainActor static func displays() -> [Display] {
         let expandsLeft = NSApp.userInterfaceLayoutDirection == .leftToRight
-        let screens = NSScreen.screens
-        let candidates = NSApp.windows.filter { $0.level == .statusBar && !$0.styleMask.contains(.titled) }
-        return candidates.compactMap { window in
-            let frame = window.frame
-            let assigned = window.screen
-            let screen = assigned.flatMap { intersectsMenuBar(frame, screen: $0.frame) ? $0 : nil }
-                ?? screens.first { intersectsMenuBar(frame, screen: $0.frame) }
-            guard let screen, let id = screen.deviceDescription[.init("NSScreenNumber")] as? UInt32 else {
-                // A zero-size original may still have a screen while its replicas are placed.
-                guard let assigned,
-                      frame.isEmpty || window.contentView.map(containsStatusButton) == true,
-                      let id = assigned.deviceDescription[.init("NSScreenNumber")] as? UInt32 else { return nil }
-                return Frame(display: id, item: frame, span: .zero, isOrdered: false, expandsLeft: expandsLeft)
-            }
+        return NSScreen.screens.compactMap { screen in
+            guard let id = screen.deviceDescription[.init("NSScreenNumber")] as? UInt32 else { return nil }
             let safeSide = expandsLeft ? screen.auxiliaryTopRightArea : screen.auxiliaryTopLeftArea
             let menuBarHeight = max(NSStatusBar.system.thickness, screen.frame.maxY - screen.visibleFrame.maxY)
             let menuBar = CGRect(x: screen.frame.minX, y: screen.frame.maxY - menuBarHeight,
                                  width: screen.frame.width, height: menuBarHeight)
-            // A status extra belongs to the trailing side. The app-menu side of a notch
-            // cannot establish room, even if a stale frame ends up wholly in that area.
-            let span = safeSide ?? menuBar
-            return Frame(display: id, item: frame, span: span, isOrdered: window.isVisible, expandsLeft: expandsLeft)
+            return Display(id: id, frame: screen.frame, span: safeSide ?? menuBar, expandsLeft: expandsLeft)
+        }
+    }
+
+    @MainActor static func frames(displays: [Display]) -> [Frame] {
+        let candidates = NSApp.windows.filter { $0.level == .statusBar && !$0.styleMask.contains(.titled) }
+        return candidates.compactMap { window in
+            let frame = window.frame
+            let assignedID = window.screen?.deviceDescription[.init("NSScreenNumber")] as? UInt32
+            let assigned = displays.first { $0.id == assignedID }
+            let display = assigned.flatMap { intersectsMenuBar(frame, screen: $0.frame) ? $0 : nil }
+                ?? displays.first { intersectsMenuBar(frame, screen: $0.frame) }
+            if let display {
+                return Frame(display: display.id, item: frame, span: display.span, isOrdered: window.isVisible,
+                             expandsLeft: display.expandsLeft)
+            }
+            // A zero-size original may still have a screen while its replicas are placed.
+            guard let assigned, frame.isEmpty || window.contentView.map(containsStatusButton) == true else { return nil }
+            return Frame(display: assigned.id, item: frame, span: assigned.span, isOrdered: false,
+                         expandsLeft: assigned.expandsLeft)
         }
     }
 
@@ -200,35 +278,59 @@ enum MenuBarPlacement {
     }
 }
 
-/// On macOS 27 the host, rather than the app's proxy window, owns actual placement.
-/// Use this extra evidence only when the user already granted Accessibility access.
+/// The macOS 27 host owns actual placement. Read its geometry only with existing AX trust.
 private enum MenuBarHostAccessibility {
-    static func presence(process: pid_t, displays: Set<UInt32>) -> [UInt32: Bool] {
+    static func placements(process: pid_t, displays: [MenuBarPlacement.Display]) -> [UInt32: MenuBarPlacement.Hosted] {
         let host = AXUIElementCreateApplication(process)
         AXUIElementSetMessagingTimeout(host, 0.12)
         guard let windows = attribute(host, kAXWindowsAttribute) as? [AXUIElement] else { return [:] }
-        var found = [UInt32: Bool]()
+        var found = [UInt32: MenuBarPlacement.Hosted]()
+        var hasUnreadableWindow = false
         for window in windows {
-            guard let bounds = frame(window), let display = displays.first(where: {
-                let screen = CGDisplayBounds($0)
+            guard let bounds = frame(window) else {
+                hasUnreadableWindow = true
+                continue
+            }
+            guard let display = displays.first(where: {
+                let screen = CGDisplayBounds($0.id)
                 return abs(bounds.minY - screen.minY) <= 2 && abs(bounds.minX - screen.minX) <= 2
                     && abs(bounds.width - screen.width) <= 2 && bounds.height > 0 && bounds.height <= 80
-            }), let children = attribute(window, kAXChildrenAttribute) as? [AXUIElement], !children.isEmpty else { continue }
-            let placed = children.contains { containsOwnItem($0, in: bounds, hostPID: process, depth: 3) }
-            found[display] = placed || found[display] == true
+            }) else { continue }
+            let result: MenuBarPlacement.Hosted
+            if let children = attribute(window, kAXChildrenAttribute) as? [AXUIElement], !children.isEmpty {
+                let cocoaFrame = display.frame
+                let screenBounds = CGDisplayBounds(display.id)
+                result = children.reduce(MenuBarPlacement.Hosted.absent) { current, child in
+                    current.merging(placement(child, in: bounds, hostPID: process, depth: 3))
+                }.convertingToAppKit(screen: cocoaFrame, globalScreen: screenBounds)
+            } else {
+                result = .unknown
+            }
+            found[display.id] = found[display.id].map { $0.merging(result) } ?? result
+        }
+        if hasUnreadableWindow {
+            return found.mapValues { $0.merging(.unknown) }
         }
         return found
     }
 
-    private static func containsOwnItem(_ element: AXUIElement, in bar: CGRect, hostPID: pid_t, depth: Int) -> Bool {
+    private static func placement(_ element: AXUIElement, in bar: CGRect, hostPID: pid_t,
+                                  depth: Int) -> MenuBarPlacement.Hosted {
         var pid: pid_t = 0
-        AXUIElementGetPid(element, &pid)
+        guard AXUIElementGetPid(element, &pid) == .success else { return .unknown }
         if pid == getpid() {
-            return frame(element).map { !$0.isEmpty && bar.intersects($0) } ?? false
+            guard let bounds = frame(element) else { return .unknown }
+            return !bounds.isEmpty && bar.intersects(bounds) ? .placed(bounds) : .absent
         }
-        guard pid == hostPID, depth > 0,
-              let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] else { return false }
-        return children.contains { containsOwnItem($0, in: bar, hostPID: hostPID, depth: depth - 1) }
+        guard pid == hostPID else { return .absent }
+        guard depth > 0 else { return .unknown }
+        if let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] {
+            return children.reduce(.absent) { current, child in
+                current.merging(placement(child, in: bar, hostPID: hostPID, depth: depth - 1))
+            }
+        }
+        let role = attribute(element, kAXRoleAttribute) as? String
+        return [kAXButtonRole, kAXMenuBarItemRole, kAXStaticTextRole].contains(role ?? "") ? .absent : .unknown
     }
 
     private static func frame(_ element: AXUIElement) -> CGRect? {
@@ -246,5 +348,14 @@ private enum MenuBarHostAccessibility {
     private static func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
         var value: CFTypeRef?
         return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+    }
+}
+
+private extension MenuBarPlacement.Hosted {
+    func convertingToAppKit(screen: CGRect, globalScreen: CGRect) -> Self {
+        guard case .placed(let bounds) = self else { return self }
+        return .placed(CGRect(x: screen.minX + bounds.minX - globalScreen.minX,
+                              y: screen.maxY - (bounds.maxY - globalScreen.minY),
+                              width: bounds.width, height: bounds.height))
     }
 }

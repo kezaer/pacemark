@@ -2,6 +2,39 @@ import Testing
 @testable import PacemarkCore
 
 struct MenuBarOverflowPolicyTests {
+    @Test func startupArtworkDoesNotReportOverflowWhenTheFullStripFits() {
+        var policy = MenuBarOverflowPolicy(startingCompact: true)
+        #expect(policy.presentation == .compact)
+        #expect(policy.reportedPresentation == .full)
+        let exactFit = MenuBarOverflowPolicy.Sample(.visible, availableWidth: 200)
+        policy.update(exactFit, fullWidth: 200, displayedWidth: 30, at: 0)
+        #expect(policy.reportedPresentation == .full)
+        policy.update(exactFit, fullWidth: 200, displayedWidth: 30, at: 0.4)
+        #expect(policy.presentation == .full)
+        #expect(policy.reportedPresentation == .full)
+    }
+
+    @Test func reopeningCanRequestABoundedCheckWithoutClaimingARefusal() {
+        var policy = MenuBarOverflowPolicy()
+        policy.update(.init(.visible), fullWidth: 200, displayedWidth: 200, at: 0)
+        policy.recheck(.layoutChange, at: 10)
+        #expect(policy.presentation == .full)
+
+        policy.recheck(.reopen, at: 10)
+        #expect(policy.presentation == .compact)
+        #expect(policy.reportedPresentation == .full)
+        policy.update(.init(.unknown), fullWidth: 200, displayedWidth: 30, at: 12.9)
+        #expect(policy.presentation == .compact)
+        policy.update(.init(.unknown), fullWidth: 200, displayedWidth: 30, at: 13.1)
+        #expect(policy.presentation == .full)
+        #expect(policy.reportedPresentation == .full)
+
+        policy.recheck(.layoutChange, at: 19)
+        #expect(policy.presentation == .full)
+        policy.recheck(.layoutChange, at: 30)
+        #expect(policy.presentation == .compact)
+    }
+
     @Test func compactNeedsStableEvidenceAndRestoresWithSpareRoom() {
         var policy = MenuBarOverflowPolicy()
         policy.update(.init(.visible, availableWidth: 199), fullWidth: 200, at: 0)

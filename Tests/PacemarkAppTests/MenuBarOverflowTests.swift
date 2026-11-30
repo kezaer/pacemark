@@ -19,7 +19,6 @@ struct MenuBarOverflowTests {
 
         #expect(compact.measure(displayedWidth: 40).availableWidth == 47)
         #expect(stale.measure(displayedWidth: 500, previous: compact).placement == .hidden)
-        #expect(stale.measure(displayedWidth: 500, hosted: false).placement == .hidden)
         #expect(clipped.measure(displayedWidth: 540).placement == .hidden)
         #expect(frame(x: 3200, width: 36, y: 1010).measure(displayedWidth: 20).placement == .hidden)
         #expect(placed.measure(displayedWidth: 20).availableWidth == 451)
@@ -34,6 +33,62 @@ struct MenuBarOverflowTests {
         #expect(MenuBarPlacement.sharedSample([narrower, placed, missing, zero]) == placed)
         #expect(MenuBarPlacement.sharedSample([missing]) == missing)
         #expect(MenuBarPlacement.sharedSample([]) == missing)
+    }
+
+    @Test func trustedHostedBoundsWorkWithoutAPlacedProxyAndIncompleteReadsStayUnknown() {
+        let screen = MenuBarPlacement.Display(id: 1, frame: CGRect(x: 0, y: 0, width: 1800, height: 1169),
+                                              span: CGRect(x: 1010, y: 1131, width: 790, height: 38), expandsLeft: true)
+        let parked = MenuBarPlacement.Frame(display: 1, item: .zero, span: screen.span,
+                                             isOrdered: false, expandsLeft: true)
+        let placed = MenuBarPlacement.Hosted.placed(CGRect(x: 1285, y: 1134, width: 180, height: 30))
+        let partial = MenuBarPlacement.Hosted.absent.merging(.unknown)
+
+        #expect(parked.measure(displayedWidth: 164).placement == .hidden)
+        #expect(MenuBarPlacement.hostedSample(placed, on: screen, displayedWidth: 164) ==
+                .init(.visible, availableWidth: 439))
+        #expect(MenuBarPlacement.hostedSample(partial, on: screen, displayedWidth: 164).placement == .unknown)
+        #expect(MenuBarPlacement.hostedSample(.absent, on: screen, displayedWidth: 164).placement == .hidden)
+        #expect(MenuBarPlacement.Hosted.unknown.merging(placed) == placed)
+        #expect(MenuBarPlacement.sharedSample([.init(.hidden), .init(.unknown)]).placement == .unknown)
+    }
+
+    @Test func unchangedUntrustedProxyGetsRecheckedAndRevealsDisplacement() {
+        let monitor = MenuBarOverflowMonitor()
+        let span = CGRect(x: 1010, y: 1131, width: 790, height: 38)
+        func frame(x: CGFloat, width: CGFloat) -> MenuBarPlacement.Frame {
+            .init(display: 1, item: CGRect(x: x, y: 1130, width: width, height: 39),
+                  span: span, isOrdered: true, expandsLeft: true)
+        }
+        let stale = frame(x: 1250, width: 216)
+        let staleSample = stale.measure(displayedWidth: 200, previous: stale)
+        #expect(staleSample.placement == .visible)
+
+        monitor.updateWidths(full: 200, displayed: 200)
+        for second in stride(from: 0.0, through: 55.0, by: 5) {
+            monitor.updatePlacement(staleSample, at: second, recheck: .periodic)
+            #expect(monitor.presentation == .full)
+        }
+        monitor.updatePlacement(staleSample, at: 60, recheck: .periodic)
+        #expect(monitor.presentation == .compact)
+        #expect(monitor.reportedPresentation == .full)
+
+        monitor.updateWidths(full: 200, displayed: 30)
+        let unacknowledged = stale.measure(displayedWidth: 30, previous: stale)
+        #expect(unacknowledged.placement == .unknown)
+        monitor.updatePlacement(unacknowledged, at: 60.35)
+
+        let displaced = frame(x: 1040, width: 46).measure(displayedWidth: 30)
+        monitor.updatePlacement(displaced, at: 60.8)
+        #expect(monitor.reportedPresentation == .full)
+        monitor.updatePlacement(displaced, at: 61.2)
+        #expect(monitor.presentation == .compact)
+        #expect(monitor.reportedPresentation == .compact)
+
+        let roomReturns = frame(x: 1420, width: 46).measure(displayedWidth: 30)
+        monitor.updatePlacement(roomReturns, at: 65)
+        monitor.updatePlacement(roomReturns, at: 65.4)
+        #expect(monitor.presentation == .full)
+        #expect(monitor.reportedPresentation == .full)
     }
 
     @Test func compactMeterKeepsTheDiameterStrokeAndClearanceOfTheFullStrip() {

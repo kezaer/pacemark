@@ -19,7 +19,7 @@ struct MenuBarSettingsPane: View {
         let _ = BenchCounters.hit("MenuBarSettingsPane")
         let tuning = controls.tuning
         let date = pinnedDate ?? Date()
-        let presentation = overflow?.presentation ?? .full
+        let presentation = overflow?.reportedPresentation ?? .full
         ScrollViewReader { scroll in
             SettingsPaneScaffold(SettingsPane.menuBar.label, subtitle: "Which accounts the menu bar shows, and how each meter looks.") {
                 VStack(alignment: .leading, spacing: 0) {
