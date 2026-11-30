@@ -689,6 +689,17 @@ public final class UsageStore {
         ReminderRules.isDefault(rules: reminderRules, scope: reminderScope)
     }
 
+    /// Fix round 1 (V8): whether the reminder rules alone are the defaults.
+    public var reminderRulesAreDefault: Bool {
+        ReminderRules.isDefault(rules: reminderRules, scope: ReminderScope.defaults)
+    }
+
+    /// V8: "Reset to defaults" in the reminders disclosure restores the rules only; Applies to
+    /// is shared with the pace moments and stays.
+    public func resetReminderRulesToDefaults() {
+        setReminderRules(ReminderRules.defaults)
+    }
+
     /// R8: restores both the rules and the Applies-to choices.
     public func resetReminderSettingsToDefaults() {
         setReminderRules(ReminderRules.defaults)

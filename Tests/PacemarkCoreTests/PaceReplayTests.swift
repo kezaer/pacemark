@@ -211,11 +211,31 @@ struct PaceReplayBannerTests {
         #expect(await titles(.fiveHourWindow) == ["Claude 5-hour: using very fast", "Claude 5-hour reports 0% left"])
     }
 
+    /// L7: a second W1 in one cycle waits for the D/7 cooldown; a third red stint gets none.
+    @Test func aSecondVeryFastWaitsForItsCooldownAndAThirdNeverFires() async {
+        let timeline = await PaceReplay.run(.secondVeryFast)
+        let veryFast = timeline.banners.filter { $0.content.title.hasSuffix("using very fast") }
+        #expect(veryFast.map(\.offset) == [18 * 3_600, 42 * 3_600])
+        #expect(timeline.banners.filter { $0.content.level == .passive }.count == 2, "one P2 per red stint")
+    }
+
+    /// L7: the sides of green are not the same recovery (M3).
+    @Test func aSideFlipEarnsNoPraise() async {
+        #expect(await titles(.sideFlip) == ["Codex Weekly: using very fast"])
+    }
+
+    /// L7: a refill into week two ends the cycle with adjacent evidence, silently.
+    @Test func weekTwoRefillEndsTheCycleAsARefill() async {
+        let timeline = await PaceReplay.run(.weekTwoRefill)
+        #expect(timeline.banners.isEmpty)
+        #expect(timeline.decisions.map(\.decision).contains(.cycleEnded(start: .refill, lastTier: .green, exhaustionObserved: false)))
+    }
+
     @Test func noBannerOnHoverIdleGapRollingOrStaleEvidence() async {
         for scenario: PaceReplayScenario in [
             .boundaryHover, .idleAccount, .gapOverSleep, .openCodeRolling, .steadyOnPaceWeek, .slowBurnW2,
             .copilotStaleEvidence, .busyThenStall, .accountSwitch, .correctionVsRefill, .monthlyDayPrecision,
-            .nonMonotoneMidCycle, .grokBillingResolution,
+            .nonMonotoneMidCycle, .grokBillingResolution, .lateExhaustion, .yellowOnlyDip, .weekTwoRefill,
         ] {
             #expect(await titles(scenario).isEmpty, "\(scenario.rawValue)")
         }

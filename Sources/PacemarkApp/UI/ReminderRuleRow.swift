@@ -182,19 +182,16 @@ struct ReminderRuleRow: View {
     }
 
     private var thresholdClause: some View {
+        // V6: the stepper sits against its field, as in the lead clause: [50][^v] % or more is left.
         HStack(spacing: Self.spacing) {
-            HStack(spacing: PDS.Space.xs) {
-                numberField($thresholdText, field: .threshold, width: Self.thresholdFieldWidth, label: labels.threshold)
-                Text("%").foregroundStyle(PDS.Ink.inkSecondary)
-                    .accessibilityHidden(true)
-            }
+            numberField($thresholdText, field: .threshold, width: Self.thresholdFieldWidth, label: labels.threshold)
             Stepper(
                 labels.thresholdStepper,
                 onIncrement: { stepThreshold(up: true) },
                 onDecrement: { stepThreshold(up: false) }
             )
             .labelsHidden()
-            connective("or more is left")
+            connective("% or more is left")
         }
     }
 
@@ -204,7 +201,8 @@ struct ReminderRuleRow: View {
                 .font(SettingsType.help)
                 .frame(width: 22, height: 22, alignment: .trailing)
         }
-        .buttonStyle(HoverButtonStyle(horizontalPadding: 2, verticalPadding: 2))
+        // V6: no horizontal inset, so the glyph ends on the card's trailing control edge.
+        .buttonStyle(HoverButtonStyle(horizontalPadding: 0, verticalPadding: 2))
         .foregroundStyle(PDS.Ink.inkSecondary)
         .help("Remove this reminder")
         .accessibilityLabel(labels.remove)

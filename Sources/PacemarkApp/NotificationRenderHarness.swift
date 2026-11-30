@@ -27,11 +27,12 @@ enum NotificationRenderHarness {
                          locale: Locale = Locale(identifier: "en_US")) -> [Variant] {
         func member(_ moment: PaceCoachMoment, kind: WindowKind = .weekly, provider: ProviderID = .claude,
                     label: String? = nil, account: String = "primary", precision: ResetPrecision = .exact,
-                    limited: Bool = true, duration: TimeInterval = 7 * 86_400) -> PaceCoachMember {
+                    limited: Bool = true, duration: TimeInterval = 7 * 86_400,
+                    direction: MenuBarPace.Direction = .fast) -> PaceCoachMember {
             PaceCoachContent.sampleMember(
                 moment, kind: kind, providerName: provider.displayName, accountLabel: label,
                 account: AccountKey(providerID: provider, accountID: AccountID(account)), now: now, duration: duration,
-                precision: precision, limited: limited, owner: "t:\(provider.raw).\(account)"
+                precision: precision, limited: limited, owner: "t:\(provider.raw).\(account)", direction: direction
             )
         }
         func banner(_ members: [PaceCoachMember]) -> NotificationContent {
@@ -60,7 +61,16 @@ enum NotificationRenderHarness {
                 member(.usingVeryFast, provider: .codex),
                 member(.outOfQuotaEarly, kind: .fiveHour, limited: false, duration: 5 * 3_600),
             ])),
+            Variant(id: "warnings-mixed-labelled", content: banner([
+                member(.usingVeryFast, label: "Work", account: "work"),
+                member(.outOfQuotaEarly, kind: .fiveHour, label: "Personal", account: "personal", duration: 5 * 3_600),
+            ])),
+            Variant(id: "W3-mixed-authority", content: banner([
+                member(.outOfQuotaEarly),
+                member(.outOfQuotaEarly, provider: .codex, limited: false),
+            ])),
             Variant(id: "P2-single", content: banner([member(.backOnPace)])),
+            Variant(id: "P2-from-slow", content: banner([member(.backOnPace, direction: .slow)])),
             Variant(id: "P2-grouped-many", content: banner([
                 member(.backOnPace, label: "Work", account: "work"),
                 member(.backOnPace, label: "Personal", account: "personal"),

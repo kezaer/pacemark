@@ -303,6 +303,17 @@ popover_header() {
 }
 # P3/P4 package 2: Settings › Notifications › Pace in every permission state, the reminder
 # disclosure, each banner preview moment, and the popover's one-time permission row.
+# L1 (PR #11 fix round 1): `! grep` does not fail a script under `set -e`, so a forbidden
+# match fails explicitly.
+forbid() {
+    if grep -Fq "$1" "$2"; then
+        echo "Forbidden text '$1' found in $2" >&2
+        exit 1
+    fi
+}
+# P3/P4 package 2: Settings › Notifications › Pace in every permission state (one pane-level
+# callout above the cards), the reminder table, each banner preview moment, and the popover's
+# one-time permission row with Allow and Not now.
 pace_notifications() {
     local status tree moment
     for status in authorized notDetermined denied unavailable; do
@@ -315,18 +326,31 @@ pace_notifications() {
         grep -Fq 'Celebrate good pace' "$tree"
         grep -Fq 'Remind me before unused usage resets' "$tree"
         grep -Fq 'Tell me when Codex banks a new reset' "$tree"
+        grep -Fq 'At most 3 warnings and 2 notes of praise a day.' "$tree"
         # Only shipped moments: no window updates, no stall switch yet.
-        ! grep -Fq 'Window updates' "$tree"
-        ! grep -Fq 'steady usage stops' "$tree"
+        forbid 'Window updates' "$tree"
+        forbid 'steady usage stops' "$tree"
         case "$status" in
-            denied) grep -Fq 'Notifications are turned off for Pacemark in System Settings' "$tree" ;;
-            unavailable) grep -Fq 'Notifications need the installed Pacemark app.' "$tree" ;;
-            *) grep -Fq 'Billing periods · Grok, Cursor, Copilot, and OpenCode' "$tree"
-               grep -Fq 'At most 3 warnings and 2 notes of praise a day.' "$tree" ;;
+            denied) grep -Fq 'Notifications are off for Pacemark in System Settings' "$tree"
+                    grep -Fq 'Open System Settings' "$tree" ;;
+            unavailable) grep -Fq 'Notifications need the installed Pacemark app, so nothing here can be sent.' "$tree" ;;
+            notDetermined) grep -Fq 'macOS needs your permission' "$tree"
+                           grep -Fq 'Allow in macOS' "$tree" ;;
+            authorized) forbid 'notifications.permissionCallout' "$tree"
+                        grep -Fq 'Billing periods' "$tree"
+                        grep -Fq 'Grok, Cursor, Copilot, and OpenCode' "$tree" ;;
         esac
         shot "notifications-$status" settings
         bottom settings.scroll "notifications-$status" settings
     done
+    launch_fixture --scenario multi-20 --appearance "$look" --pane notifications --notification-status notDetermined
+    "$qa" ax select-pane notifications --window settings
+    "$qa" ax press notifications.permissionAction --window settings
+    sleep 1
+    tree="$out/notifications-allowed-$look.ax.txt"
+    "$qa" ax tree --window settings > "$tree"
+    forbid 'macOS needs your permission' "$tree"
+    shot notifications-allowed settings
     launch_fixture --scenario multi-20 --appearance "$look" --pane notifications --notification-status authorized \
         --reminders-expanded
     "$qa" ax select-pane notifications --window settings
@@ -336,6 +360,7 @@ pace_notifications() {
     "$qa" ax tree --window settings > "$tree"
     grep -Fq '2 reminders' "$tree"
     grep -Fq 'Add reminder' "$tree"
+    grep -Fq '% or more is left' "$tree"
     bottom settings.scroll notifications-reminders settings
     for moment in usingVeryFast outOfQuotaEarly backOnPace beforeReset; do
         launch_fixture --scenario multi-20 --appearance "$look" --pane notifications --notification-status authorized \
@@ -351,18 +376,25 @@ pace_notifications() {
     sleep 1
     tree="$out/popover-pace-permission-$look.ax.txt"
     "$qa" ax tree --window popover > "$tree"
-    grep -Fq 'Pace notifications are on.' "$tree"
-    grep -Fq 'Allow them in macOS' "$tree"
+    grep -Fq 'Pace notifications need macOS permission.' "$tree"
+    grep -Fq 'Not now' "$tree"
     shot popover-pace-permission popover
+    "$qa" ax press popover.pacePermissionDismiss --window popover
+    sleep 1
+    "$qa" ax tree --window popover > "$tree.dismissed"
+    forbid 'Pace notifications need macOS permission.' "$tree.dismissed"
+    shot popover-pace-permission-dismissed popover
+    launch_fixture --scenario multi-20 --appearance "$look" --popover --notification-status notDetermined
+    sleep 1
     "$qa" ax press popover.pacePermission --window popover
     sleep 1
-    "$qa" ax tree --window popover > "$tree.after"
-    ! grep -Fq 'Allow them in macOS' "$tree.after"
+    "$qa" ax tree --window popover > "$tree.allowed"
+    forbid 'Pace notifications need macOS permission.' "$tree.allowed"
     shot popover-pace-permission-allowed popover
     launch_fixture --scenario multi-20 --appearance "$look" --popover --notification-status authorized
     sleep 1
     "$qa" ax tree --window popover > "$out/popover-pace-authorized-$look.ax.txt"
-    ! grep -Fq 'Allow them in macOS' "$out/popover-pace-authorized-$look.ax.txt"
+    forbid 'Pace notifications need macOS permission.' "$out/popover-pace-authorized-$look.ax.txt"
 }
 for look in light dark; do
     if [[ "$mode" == --popover-header ]]; then

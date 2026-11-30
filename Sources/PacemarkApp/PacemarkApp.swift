@@ -1285,11 +1285,8 @@ enum AppComposition {
             sessionReliabilityRecord: capturingDemo ? nil : makeSessionReliabilityRecord(),
             probeFailureRecord: capturingDemo || usesIsolatedServices() ? nil : ProbeFailureRecord(defaults: launchDefaults),
             bankedResetAcknowledgements: bankedResetAcknowledgements,
-            notificationCoordinator: capturingDemo ? nil : NotificationCoordinator(
-                poster: notificationClient,
-                useItUpLedger: UseItUpLedger(defaults: launchDefaults),
-                bankedResetBaseline: BankedResetNotificationBaseline(defaults: launchDefaults)
-            ),
+            notificationCoordinator: capturingDemo ? nil
+                : makeNotificationCoordinator(poster: notificationClient, defaults: launchDefaults),
             // P3/P4 R13.1: never in a capture (DemoCapture must not see it) or an isolated launch.
             usageHistory: capturingDemo ? nil : makeUsageHistoryStore(),
             warmUp: capturingDemo || usesInertWarmUp() ? WarmUpAutomation() : WarmUpAutomation(
@@ -1686,6 +1683,13 @@ enum AppComposition {
     /// U5: the one notification client per launch. The store's coordinator posts through
     /// it and `SettingsView` reads and requests permission through it (U6).
     @MainActor static let notificationClient: any NotificationClient = makeNotificationClient()
+
+    /// Fix round 1 (A1): the production notification coordinator. Every ledger, the pace
+    /// coach's decision state included, persists in the launch defaults.
+    @MainActor
+    static func makeNotificationCoordinator(poster: any NotificationPosting, defaults: UserDefaults) -> NotificationCoordinator {
+        NotificationCoordinator(poster: poster, defaults: defaults)
+    }
 
     /// R9: the permission state and the one serialized authorization request, shared by the
     /// popover row and Settings. QA: a demo launch may script the status

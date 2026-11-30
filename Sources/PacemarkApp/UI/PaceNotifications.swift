@@ -61,9 +61,16 @@ final class PacePermissionModel: NotificationAuthorizing {
         }
     }
 
+    /// V7: "Not now" hides the row until the next launch and never asks by itself.
+    private(set) var dismissedThisLaunch = false
+
     /// R9: the one-time popover row, while permission is undecided and a pace switch is on.
     func showsPopoverRow(store: UsageStore) -> Bool {
-        status == .notDetermined && store.paceNotificationsWanted && !store.pacePermissionRowHandled
+        status == .notDetermined && store.paceNotificationsWanted && !store.pacePermissionRowHandled && !dismissedThisLaunch
+    }
+
+    func dismissForThisLaunch() {
+        dismissedThisLaunch = true
     }
 
     /// The row's click: it is used up whatever macOS answers, so relaunch never asks again.
@@ -73,14 +80,16 @@ final class PacePermissionModel: NotificationAuthorizing {
     }
 }
 
-/// R9: "Pace notifications are on. Allow them in macOS". One footer line, shown once.
+/// R9 / V7: "Pace notifications need macOS permission." with Allow and Not now. One footer
+/// line above the footer, set off from the card list by a hairline.
 struct PacePermissionRow: View {
     let store: UsageStore
     let model: PacePermissionModel
     @Environment(\.colorScheme) private var scheme
 
-    static let text = "Pace notifications are on."
-    static let action = "Allow them in macOS"
+    static let text = "Pace notifications need macOS permission."
+    static let action = "Allow"
+    static let dismiss = "Not now"
 
     var body: some View {
         HStack(spacing: PDS.Space.s) {
@@ -92,7 +101,11 @@ struct PacePermissionRow: View {
                 .font(PopoverLedgerType.sentence)
                 .foregroundStyle(ProviderStyle.secondaryText(scheme: scheme))
                 .lineLimit(1)
+                .minimumScaleFactor(0.85)
             Spacer(minLength: PDS.Space.xs)
+            Button(Self.dismiss) { model.dismissForThisLaunch() }
+                .buttonStyle(SetupChipButtonStyle(size: .small))
+                .accessibilityIdentifier("popover.pacePermissionDismiss")
             Button(Self.action) {
                 Task { await model.allowFromPopover(store: store) }
             }
@@ -100,6 +113,11 @@ struct PacePermissionRow: View {
             .accessibilityIdentifier("popover.pacePermission")
         }
         .frame(height: LedgerMetrics.footerHeight)
+        .overlay(alignment: .top) {
+            // The footer's own hairline, so the row reads as part of the footer, not a card.
+            Rectangle().fill(PDS.Ink.separator).frame(height: PDS.Metrics.dividerSlot / 2)
+                .padding(.horizontal, -LedgerMetrics.margin)
+        }
         .accessibilityElement(children: .contain)
     }
 }
@@ -154,6 +172,9 @@ struct PaceBannerActionRouter {
 enum PaceMuteChooser {
     static let title = "Mute until reset"
     static let message = "Choose the limits to keep quiet until they reset."
+    /// The alert's accessory column: never narrower than its message, never wider than the alert.
+    static let minWidth: CGFloat = 240
+    static let maxWidth: CGFloat = 420
 
     static func run(_ choices: [UsageStore.PaceMuteChoice]) -> [PaceBannerPayload.Limit]? {
         let alert = NSAlert()
@@ -168,7 +189,9 @@ enum PaceMuteChooser {
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = PDS.Space.xs
-        stack.frame = NSRect(x: 0, y: 0, width: 280, height: CGFloat(boxes.count) * 22)
+        // L2: sized from the checkboxes' own fitting size, within the alert's text column.
+        let fitting = stack.fittingSize
+        stack.frame = NSRect(x: 0, y: 0, width: min(maxWidth, max(minWidth, fitting.width)), height: fitting.height)
         alert.accessoryView = stack
         alert.addButton(withTitle: "Mute")
         alert.addButton(withTitle: "Cancel")

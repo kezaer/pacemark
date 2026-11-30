@@ -251,6 +251,12 @@ private final class RecordingNotificationCenter: UserNotificationCenterClient, @
     }
 
     var categories: Set<UNNotificationCategory> { lock.withLock { _categories } }
+    private var _removed: [String] = []
+    var removed: [String] { lock.withLock { _removed } }
+
+    func removeDeliveredNotifications(withIdentifiers identifiers: [String]) {
+        lock.withLock { _removed += identifiers }
+    }
     private var _categories: Set<UNNotificationCategory> = []
 
     @MainActor func setDelegate(_ delegate: NotificationPresentationDelegate) {

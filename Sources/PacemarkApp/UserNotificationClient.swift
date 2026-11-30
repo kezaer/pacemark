@@ -116,6 +116,8 @@ protocol UserNotificationCenterClient: Sendable {
     @MainActor func setDelegate(_ delegate: NotificationPresentationDelegate)
     /// §3.9: the pace banners' action sets.
     @MainActor func setNotificationCategories(_ categories: Set<UNNotificationCategory>)
+    /// M6: removes delivered banners.
+    func removeDeliveredNotifications(withIdentifiers identifiers: [String])
 }
 
 /// The real center. Built only behind the KTD9 guard.
@@ -140,6 +142,10 @@ private struct SystemUserNotificationCenter: UserNotificationCenterClient, @unch
 
     @MainActor func setNotificationCategories(_ categories: Set<UNNotificationCategory>) {
         center.setNotificationCategories(categories)
+    }
+
+    func removeDeliveredNotifications(withIdentifiers identifiers: [String]) {
+        center.removeDeliveredNotifications(withIdentifiers: identifiers)
     }
 }
 
@@ -287,6 +293,12 @@ struct UserNotificationClient: NotificationClient {
         } catch {
             return false
         }
+    }
+
+    /// M6: a withdrawn member's banner leaves Notification Center.
+    func withdraw(identifiers: [String]) async {
+        guard !identifiers.isEmpty else { return }
+        center.removeDeliveredNotifications(withIdentifiers: identifiers)
     }
 
     @MainActor func openSystemSettings() {

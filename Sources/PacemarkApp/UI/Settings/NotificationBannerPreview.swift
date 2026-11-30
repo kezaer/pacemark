@@ -59,13 +59,13 @@ struct NotificationBannerPreview: View {
         let fixture = SettingsPreviewFixtures()
         SettingsLedgerTile("Banner preview") {
             PDSPickerRow("Moment") {
-                Picker("Moment", selection: $moment) {
-                    ForEach(NotificationPreviewMoment.allCases) { Text($0.title).tag($0) }
+                SettingsPopUpMenu(
+                    items: NotificationPreviewMoment.allCases.map { .init(id: $0.rawValue, title: $0.title) },
+                    selected: moment.rawValue, accessibilityLabel: "Moment", identifier: "notifications.previewMoment"
+                ) { id in
+                    if let chosen = NotificationPreviewMoment(rawValue: id) { moment = chosen }
                 }
-                .labelsHidden()
-                .pdsFormPicker()
                 .fixedSize()
-                .accessibilityIdentifier("notifications.previewMoment")
             }
             if let content = content(fixture: fixture) {
                 NotificationBannerView(content: content)
@@ -93,8 +93,10 @@ struct NotificationBannerPreview: View {
                 now: fixture.now, paceTolerance: store.paceTolerance
             )
         }
-        // A weekly limit of the first account the user tracks, else the fixture's.
-        let candidate = sampleCandidates.first { $0.window.kind == .weekly } ?? sampleCandidates.first
+        // L3: one limit for every moment: a scheduled weekly limit of the first account the user
+        // tracks (never a rolling window, which has no pace), else the fixture's.
+        let scheduled = sampleCandidates.filter { $0.window.behavior == .scheduled }
+        let candidate = scheduled.first { $0.window.kind == .weekly } ?? scheduled.first
         let key = candidate?.key ?? AccountKey(providerID: .claude, accountID: .primary)
         let member = PaceCoachContent.sampleMember(
             paceMoment, kind: candidate?.window.kind ?? .weekly, providerName: key.providerID.displayName,
@@ -109,7 +111,8 @@ struct NotificationBannerView: View {
     let content: NotificationContent
 
     var body: some View {
-        HStack(alignment: .top, spacing: PDS.Space.s) {
+        // L3: the icon centres on the text block, as macOS draws a banner.
+        HStack(alignment: .center, spacing: PDS.Space.s) {
             SettingsAppIcon(size: 28)
             VStack(alignment: .leading, spacing: PDS.Space.xs) {
                 HStack {

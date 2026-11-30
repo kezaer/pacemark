@@ -273,8 +273,10 @@ public struct PDSMenuValue<Label: View>: View {
   }
 }
 
-/// A setting with one trailing switch.
+/// A setting with one trailing switch. Disabled, its title takes the disabled ink like its
+/// help, so a row that cannot act reads as one (fix round 1, V1).
 public struct PDSToggleRow: View {
+  @Environment(\.isEnabled) private var enabled
   let title: String
   let help: String?
   @Binding var isOn: Bool
@@ -286,7 +288,7 @@ public struct PDSToggleRow: View {
   public var body: some View {
     PDSRow {
       VStack(alignment: .leading, spacing: PDS.Space.xs) {
-        Text(title).font(PDS.Typography.body)
+        Text(title).font(PDS.Typography.body).foregroundStyle(enabled ? PDS.Ink.ink : PDS.Ink.disabledText)
         if let help { PDSHelpText(help) }
       }
     } trailing: {

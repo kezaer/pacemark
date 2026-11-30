@@ -26,6 +26,11 @@ public enum PaceReplayScenario: String, CaseIterable, Sendable {
     case grokBillingResolution = "grok-billing-resolution"
     case outOfQuotaWeek = "out-of-quota-week"
     case slowThenBackOnPace = "slow-then-back-on-pace"
+    case secondVeryFast = "second-very-fast"
+    case lateExhaustion = "late-exhaustion"
+    case yellowOnlyDip = "yellow-only-dip"
+    case sideFlip = "side-flip"
+    case weekTwoRefill = "week-two-refill"
 
     public var summary: String {
         switch self {
@@ -47,6 +52,11 @@ public enum PaceReplayScenario: String, CaseIterable, Sendable {
         case .grokBillingResolution: "Grok's billing month: an omitted zero proves nothing (whole %), used ÷ limit is fractional."
         case .outOfQuotaWeek: "A weekly limit used very fast until the source reports it limited on day 4: W1, then W3 once."
         case .slowThenBackOnPace: "A weekly limit barely used for three days, then caught up: red slow, then P2 once (W2 ships later)."
+        case .secondVeryFast: "Three red stints in one week: W1, a second W1 held by the D/7 cooldown, then none (two per cycle)."
+        case .lateExhaustion: "On pace all week, then 100% with less than a tenth of the window left: no W3 (e > 0.90)."
+        case .yellowOnlyDip: "A day a little fast (yellow), then back on pace: no warning and no praise."
+        case .sideFlip: "Very fast for two days, then unread until it lands on the slow side of green: no P2 (same-side rule)."
+        case .weekTwoRefill: "An on-pace week that refills into week two: the cycle ends with adjacent refill evidence (for P4/F1)."
         }
     }
 }
@@ -327,6 +337,53 @@ public enum PaceReplay {
                 let days = hours / 24
                 let used = days < 3 ? days * 2 : (days < 5 ? 6 + (days - 3) * 30 : 66 + (days - 5) * 100 / 7)
                 return .read(at: hours * hour, account: "work", windows: [Window(kind: .weekly, value: .used(used), deadline: week)])
+            }
+            return Script(provider: .codex, intervalMinutes: 60, steps: steps)
+        case .secondVeryFast:
+            let read = { (hours: Double, used: Double) -> Step in
+                .read(at: hours * hour, account: "work", windows: [Window(kind: .weekly, value: .used(used), deadline: week)])
+            }
+            var steps: [Step] = [read(0, 0), read(17, 30.3)]
+            steps += stride(from: 18.0, through: 40, by: 1).map { read($0, 30.9) }
+            steps.append(.note("A second red stint 23 hours after the first W1: held by the 24-hour cooldown"))
+            steps.append(read(40.5, 60))
+            steps += stride(from: 41.0, through: 89, by: 1).map { read($0, 60) }
+            steps.append(.note("A third red stint: the cycle's two W1s are spent"))
+            steps += stride(from: 90.0, through: 92, by: 1).map { read($0, 95) }
+            return Script(provider: .codex, intervalMinutes: 60, steps: steps)
+        case .lateExhaustion:
+            var steps = stride(from: 0.0, through: 154, by: 1).map { hours -> Step in
+                .read(at: hours * hour, account: "work", windows: [Window(kind: .weekly, value: .used(hours / 168 * 100), deadline: week)])
+            }
+            steps.append(.note("100% at e = 0.92: too late to be early"))
+            steps += [155.0, 156].map {
+                .read(at: $0 * hour, account: "work", windows: [Window(kind: .weekly, value: .used(100), deadline: week)])
+            }
+            return Script(provider: .codex, intervalMinutes: 60, steps: steps)
+        case .yellowOnlyDip:
+            let steps = stride(from: 0.0, through: 96, by: 1).map { hours -> Step in
+                let even = hours / 168 * 100
+                let used = hours < 24 ? even : (hours < 48 ? even + 14 : max(even, 48.0 / 168 * 100 + 14))
+                return .read(at: hours * hour, account: "work", windows: [Window(kind: .weekly, value: .used(used), deadline: week)])
+            }
+            return Script(provider: .codex, intervalMinutes: 60, steps: steps)
+        case .sideFlip:
+            var steps = stride(from: 0.0, through: 40, by: 1).map { hours -> Step in
+                .read(at: hours * hour, account: "work", windows: [Window(kind: .weekly, value: .used(hours / 24 * 30), deadline: week)])
+            }
+            steps.append(.note("Unread for 60 hours; it comes back green on the slow side (+4.5)"))
+            steps += [(100.0, 55.0), (101, 55.6)].map { hours, used in
+                .read(at: hours * hour, account: "work", windows: [Window(kind: .weekly, value: .used(used), deadline: week)])
+            }
+            return Script(provider: .codex, intervalMinutes: 60, steps: steps)
+        case .weekTwoRefill:
+            var steps = stride(from: 0.0, through: 167, by: 1).map { hours -> Step in
+                .read(at: hours * hour, account: "work", windows: [Window(kind: .weekly, value: .used(hours / 168 * 100 - 1), deadline: week)])
+            }
+            steps.append(.note("The week refills: deadline +1 week, value drops"))
+            steps += stride(from: 168.5, through: 171.5, by: 1).map { hours in
+                .read(at: hours * hour, account: "work",
+                      windows: [Window(kind: .weekly, value: .used(max(0, (hours - 168) / 168 * 100)), deadline: 2 * week)])
             }
             return Script(provider: .codex, intervalMinutes: 60, steps: steps)
         case .nonMonotoneMidCycle:

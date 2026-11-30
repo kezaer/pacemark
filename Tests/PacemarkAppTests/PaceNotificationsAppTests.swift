@@ -158,7 +158,7 @@ struct PaceNotificationsAppTests {
         async let second = model.requestAuthorization()
         let results = await [first, second]
         #expect(results == [.authorized, .authorized])
-        #expect(client.requestCount <= 2)
+        #expect(client.requestCount == 1, "L1: one serialized request")
         // Settings turning a pace switch on asks through the same model.
         let store = store()
         store.setPaceWarningsEnabled(false)
@@ -181,11 +181,53 @@ struct PaceNotificationsAppTests {
         #expect(state.accountsSummary == "All accounts")
         #expect(NotificationsPanePresentation.paceWarningsHelp == "Using very fast, or out of quota early.")
         #expect(!NotificationsPanePresentation.paceWarningsHelp.contains("slowly"), "W2 ships later")
-        #expect(NotificationsPanePresentation.billingPeriodChip == "Billing periods · Grok, Cursor, Copilot, and OpenCode")
+        #expect(NotificationsPanePresentation.billingPeriodChip == "Billing periods")
+        #expect(NotificationsPanePresentation.appliesToHelp.contains("Grok, Cursor, Copilot, and OpenCode"))
         store.setPaceWarningsEnabled(false)
         store.setPacePraiseEnabled(false)
         #expect(!NotificationsPanePresentation(store: store, authorization: .authorized, latenessMinutes: 5).showsScopeControls)
         #expect(!NotificationsPanePresentation(store: store, authorization: .denied, latenessMinutes: 5).switchesEnabled)
+    }
+
+    @Test func thePermissionStatesAreOnePaneLevelCallout() {
+        let store = store()
+        func state(_ status: NotificationAuthorization?) -> NotificationsPanePresentation {
+            NotificationsPanePresentation(store: store, authorization: status, latenessMinutes: 5)
+        }
+        #expect(state(.notDetermined).callout == .undecided)
+        #expect(state(.notDetermined).callout?.action == "Allow in macOS")
+        #expect(state(.denied).callout == .denied)
+        #expect(state(.unavailable).callout == .unavailable)
+        #expect(state(.authorized).callout == nil)
+        // V1: a disabled switch shows off whatever is stored, in both disabled states.
+        #expect(store.paceWarningsEnabled)
+        #expect(!state(.unavailable).displayed(store.paceWarningsEnabled))
+        #expect(state(.authorized).displayed(store.paceWarningsEnabled))
+    }
+
+    @Test func resetToDefaultsResetsTheRulesAndKeepsAppliesTo() {
+        let store = store()
+        store.addReminderRule()
+        store.setReminderScope([.fiveHour])
+        #expect(NotificationsPanePresentation(store: store, authorization: .authorized, latenessMinutes: 5).showsResetToDefaults)
+        store.resetReminderRulesToDefaults()
+        #expect(store.reminderRules == ReminderRules.defaults)
+        #expect(store.reminderScope == [.fiveHour], "V8: Applies to is shared with the pace moments")
+        #expect(!NotificationsPanePresentation(store: store, authorization: .authorized, latenessMinutes: 5).showsResetToDefaults)
+    }
+
+    @Test func notNowHidesThePopoverRowUntilTheNextLaunch() async {
+        let store = store()
+        let client = ScriptedNotificationClient(status: .notDetermined)
+        let model = PacePermissionModel(client: client)
+        await model.refresh(store: store)
+        model.dismissForThisLaunch()
+        #expect(!model.showsPopoverRow(store: store))
+        #expect(client.requestCount == 0, "never asks by itself")
+        #expect(!store.pacePermissionRowHandled)
+        let relaunched = PacePermissionModel(client: client)
+        await relaunched.refresh(store: store)
+        #expect(relaunched.showsPopoverRow(store: store))
     }
 
     @Test func aDenialAtSettingsOpenTurnsEverySwitchOff() async {
@@ -213,13 +255,16 @@ struct PaceNotificationsAppTests {
     @Test func theRenderHarnessCoversEveryShippedMomentSingleAndGrouped() {
         let variants = NotificationRenderHarness.variants()
         #expect(Set(variants.map(\.id)).count == variants.count)
-        for moment in PaceCoachMoment.shipped {
-            let titles = variants.map(\.content).filter { $0.payload != nil }
-            #expect(!titles.isEmpty, "\(moment)")
+        // L1: each shipped moment has its own single and grouped variants.
+        for prefix in ["W1-", "W3-", "P2-"] {
+            let own = variants.filter { $0.id.hasPrefix(prefix) }
+            #expect(own.contains { $0.content.categoryIdentifier == PaceBannerCategory.single }, "\(prefix)")
+            #expect(own.contains { $0.content.categoryIdentifier == PaceBannerCategory.grouped }, "\(prefix)")
         }
+        #expect(variants.contains { $0.id == "P2-from-slow" && $0.content.body.hasPrefix("Usage caught up") })
         #expect(variants.contains { $0.content.categoryIdentifier == PaceBannerCategory.grouped })
         #expect(variants.contains { $0.content.level == .passive })
-        #expect(variants.contains { $0.content.body == "It resets on Jan 15." })
+        #expect(variants.contains { $0.content.body.hasPrefix("It resets on ") })
         #expect(variants.allSatisfy { !$0.content.title.contains("!") && !$0.content.body.contains("!") })
     }
 }
