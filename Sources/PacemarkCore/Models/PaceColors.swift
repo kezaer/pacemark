@@ -54,7 +54,7 @@ public struct PaceColors: Equatable, Sendable {
             }
             let color = rgb
             let luminance = 0.2126 * linear(color.red) + 0.7152 * linear(color.green) + 0.0722 * linear(color.blue)
-            // Allow headroom around the measured Ledger and menu-bar fixture substrates.
+            // Allow a margin around the measured Ledger and menu-bar fixture backgrounds.
             let backdrop = linear(dark ? 60.0 / 255 : 225.0 / 255)
             let contrast = dark ? (luminance + 0.05) / (backdrop + 0.05) : (backdrop + 0.05) / (luminance + 0.05)
             return contrast >= 4.5

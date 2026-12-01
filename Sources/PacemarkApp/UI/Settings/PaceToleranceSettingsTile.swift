@@ -30,7 +30,7 @@ struct PaceToleranceSettingsTile: View {
             PDSRow {
                 PDSCapsHeader("Colors")
             } trailing: {
-                Button("Restore Defaults") { colors = .default }
+                Button("Reset Colors") { colors = .default }
                     .buttonStyle(SetupChipButtonStyle(size: .small))
                     .disabled(colors == .default)
                     .accessibilityIdentifier("general.restorePaceColors")
