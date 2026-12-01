@@ -73,16 +73,21 @@ struct ManualResetTests {
         #expect(UsageStore.manualResetMessage(reply) == message)
     }
 
-    @Test(arguments: [Outcome.reset, .alreadyRedeemed, .nothingToReset, .noCredit])
-    private func refreshAndCalloutFollowTheReturnedOutcome(outcome: Outcome) async throws {
+    @Test(arguments: [
+        Reply.success(.reset), .success(.alreadyRedeemed), .success(.nothingToReset), .success(.noCredit),
+        .failure(.transient("Fixture reply lost")), .failure(.providerSetup(.codexAppServerUnsupported)),
+    ])
+    private func replyEndsTheSpinnerAndShowsFeedbackWhileUsageIsStillRefreshing(reply: Reply) async throws {
         let account = ProviderAccount(id: .primary, providerID: .codex, label: "Main", isBuiltIn: true)
-        let consumer = Consumer([.success(outcome)])
+        let consumer = Consumer([reply])
+        consumer.gate.suspendNextFetch()
         let defaults = DemoMemoryDefaults()
         let poster = RecordingNotificationPoster()
         let notifications = NotificationCoordinator(poster: poster, defaults: defaults)
         let checkedAt = Date.now
         let reading = Self.reading(capturedAt: checkedAt)
         let provider = RefreshFixture(reading: Self.reading(capturedAt: checkedAt.addingTimeInterval(1)))
+        provider.gate.suspendNextFetch()
         let store = makeStore(accounts: [account], consumer: consumer, providers: [provider],
                               notificationCoordinator: notifications, reading: reading)
         guard case .available(let offer) = store.manualResetStatus(for: account.key) else {
@@ -90,13 +95,29 @@ struct ManualResetTests {
             return
         }
         // The full suite can delay the main actor. The scheduler timeout has its own test.
-        await store.useManualReset(offer, refreshBudget: .seconds(90))
+        var actionReturned = false
+        let action = Task {
+            let refresh = await store.useManualReset(offer, refreshBudget: .seconds(90))
+            actionReturned = true
+            return refresh
+        }
+        await consumer.gate.waitUntilStarted()
+        #expect(store.manualResetStatus(for: account.key) == .using)
+        consumer.gate.release()
+        await provider.gate.waitUntilStarted()
+        #expect(actionReturned)
+        #expect(store.manualResetStatus(for: account.key) == .available(offer))
+        #expect(store.manualResetFeedback(for: account.key) == UsageStore.manualResetMessage(reply))
+        #expect(store.snapshot(for: account.key).capturedAt == reading.capturedAt)
         await notifications.waitForPendingPosts()
-        let usedReset = outcome == .reset || outcome == .alreadyRedeemed
-        #expect(await provider.fetches == (usedReset ? 2 : 1))
-        #expect((store.snapshot(for: account.key).capturedAt != reading.capturedAt) == usedReset)
+        let usedReset = reply == .success(.reset) || reply == .success(.alreadyRedeemed)
         let calls = poster.posted.filter { $0.calloutText == "Used a reset" }
         #expect(calls.map { $0.target?.account } == (usedReset ? [account.key] : []))
+        provider.gate.release()
+        let refresh = try #require(await action.value)
+        await refresh.value
+        #expect(await provider.fetches == (usedReset ? 2 : 1))
+        #expect((store.snapshot(for: account.key).capturedAt != reading.capturedAt) == usedReset)
     }
 
     @Test func aFreshZeroBalanceRemovesTheChipAndItsFeedback() async {
@@ -107,7 +128,8 @@ struct ManualResetTests {
             Issue.record("Missing reset offer")
             return
         }
-        await store.useManualReset(offer, refreshBudget: .seconds(90))
+        let refresh = await store.useManualReset(offer, refreshBudget: .seconds(90))
+        await refresh?.value
         #expect(await provider.fetches == 1)
         #expect(store.snapshot(for: account.key).bankedResets == 0)
         #expect(store.manualResetStatus(for: account.key) == nil)
@@ -230,6 +252,35 @@ struct ManualResetTests {
         #expect(reason == "timeout" || ContinuousClock.now < deadline)
         provider.gate.release()
         await scheduler.waitUntilLanesIdle()
+    }
+
+    @Test func overlappingResetRefreshesWaitForTheProbeAfterTheNewestAction() async {
+        let account = ProviderAccount.builtIn(for: .codex)
+        let provider = RefreshFixture(reading: Self.reading(), failsFirst: false)
+        provider.gate.suspendNextFetch()
+        let store = makeStore(accounts: [account], consumer: Consumer([]), providers: [provider])
+        var completions: [Bool] = []
+        store.scheduler.requestPostAccountAction(account.key) { completions.append($0) }
+        await provider.gate.waitUntilStarted()
+        store.scheduler.requestPostAccountAction(account.key) { completions.append($0) }
+        #expect(completions.isEmpty)
+        provider.gate.release()
+        await store.waitForAccountProbesToFinish()
+        #expect(await provider.fetches == 2)
+        #expect(completions == [true, true])
+    }
+
+    @Test func diagnosticsUseFixedNamesForFailuresThatCarryPrivateText() {
+        let fixture = "Fixture Name fixture@example.com credit-fixture 1F0D6DBC-2177-42B4-BDB2-A5CA62BE323C"
+        let failures: [(FailureReason, String)] = [
+            (.transient(fixture), "transient"), (.needsReauth(fixture), "needsReauth"),
+            (.scopeDenied(fixture), "scopeDenied"), (.decode(fixture), "decode"), (.notLoggedIn(fixture), "notLoggedIn"),
+        ]
+        for (failure, label) in failures {
+            #expect(CodexResetLog.outcomeLabel(Reply.failure(failure)) == label)
+            #expect(CodexResetLog.outcomeLabel(ExpiringResetResult.retry(failure)) == "retry.\(label)")
+            #expect(CodexResetLog.outcomeLabel(ExpiringResetResult.unconfirmed(failure)) == "unconfirmed.\(label)")
+        }
     }
 
     private func makeStore(

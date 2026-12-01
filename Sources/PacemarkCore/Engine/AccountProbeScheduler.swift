@@ -127,10 +127,10 @@ final class AccountProbeScheduler {
     private var userWaiters: [CheckedContinuation<Void, Never>] = []
     private var completionWaiters: [AccountKey: [CheckedContinuation<Void, Never>]] = [:]
     private struct PostActionWaiter {
-        let continuation: CheckedContinuation<Bool, Never>
-        let timeout: Task<Void, Never>
+        let complete: (Bool) -> Void
+        let timeout: Task<Void, Never>?
     }
-    private var postActionWaiters: [AccountKey: PostActionWaiter] = [:]
+    private var postActionWaiters: [AccountKey: [UUID: PostActionWaiter]] = [:]
     private var idleWaiters: [CheckedContinuation<Void, Never>] = []
 
     // MARK: Membership
@@ -228,24 +228,37 @@ final class AccountProbeScheduler {
     }
 
     func refreshAfterAccountAction(_ key: AccountKey, until deadline: ContinuousClock.Instant) async -> Bool {
-        guard laneOf[key] != nil, host?.schedulerIsEligible(key) == true,
-              postActionWaiters[key] == nil, ContinuousClock.now < deadline, !Task.isCancelled else { return false }
-        return await withCheckedContinuation { continuation in
-            let timeout = Task { @MainActor [weak self] in
-                do { try await Task.sleep(until: deadline, clock: .continuous) }
-                catch { return }
-                guard !Task.isCancelled else { return }
-                self?.finishPostActionWait(key, completed: false)
-            }
-            postActionWaiters[key] = PostActionWaiter(continuation: continuation, timeout: timeout)
-            requestPostAccountAction(key)
+        await withCheckedContinuation { continuation in
+            requestPostAccountAction(key, until: deadline) { continuation.resume(returning: $0) }
         }
     }
 
+    func requestPostAccountAction(
+        _ key: AccountKey, until deadline: ContinuousClock.Instant? = nil, complete: @escaping (Bool) -> Void
+    ) {
+        guard laneOf[key] != nil, host?.schedulerIsEligible(key) == true else { complete(false); return }
+        if let deadline, !(ContinuousClock.now < deadline) || Task.isCancelled { complete(false); return }
+        let id = UUID()
+        let timeout = deadline.map { deadline in
+            Task { @MainActor [weak self] in
+                do { try await Task.sleep(until: deadline, clock: .continuous) }
+                catch { return }
+                guard let self, let waiter = postActionWaiters[key]?.removeValue(forKey: id) else { return }
+                if postActionWaiters[key]?.isEmpty == true { postActionWaiters[key] = nil }
+                waiter.complete(false)
+            }
+        }
+        // A newer action can queue a follow-up while an older action is still waiting.
+        postActionWaiters[key, default: [:]][id] = PostActionWaiter(complete: complete, timeout: timeout)
+        requestPostAccountAction(key)
+    }
+
     private func finishPostActionWait(_ key: AccountKey, completed: Bool) {
-        guard let waiter = postActionWaiters.removeValue(forKey: key) else { return }
-        waiter.timeout.cancel()
-        waiter.continuation.resume(returning: completed)
+        guard let waiters = postActionWaiters.removeValue(forKey: key) else { return }
+        for waiter in waiters.values {
+            waiter.timeout?.cancel()
+            waiter.complete(completed)
+        }
     }
 
     func hostDidDeallocate() {

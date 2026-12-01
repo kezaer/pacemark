@@ -416,7 +416,10 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
             }
             return decision
         }
+        let log = CodexResetLog.automatic
+        let started = log.attemptStarted()
         let result = await attempt(operation, target.account)
+        log.attemptEnded(result, since: started)
         return .init(target: target, result: result, sentAt: sentAt)
     }
 
