@@ -47,6 +47,7 @@ struct ExpiringResetRecord: Codable, Equatable, Sendable {
 
     var isPending: Bool { completedAt == nil }
     var isPinned: Bool { creditDigest != nil }
+    var wasAttempted: Bool { lastAttempt != nil || preflightRetryAt != nil }
 
     var canReportExpiryAt: Date {
         max(event.expiry, lastAttempt?.addingTimeInterval(CodexExpiringResetTransport.expiryGrace) ?? event.expiry)
@@ -103,25 +104,39 @@ final class ExpiringResetLedger: Sendable {
     }
 
     let file: URL
+    let disableMarker: ExpiringResetDisableMarker
     private let queue = DispatchQueue(label: "Pacemark.ExpiringResetJournal", qos: .utility)
     private let sequence = Mutex<UInt64>(0)
     private let persistence: any UsageHistoryPersisting
 
-    init(file: URL, persistence: (any UsageHistoryPersisting)? = nil) {
+    init(file: URL, persistence: (any UsageHistoryPersisting)? = nil, disableMarker: URL? = nil) {
         self.file = file
+        self.disableMarker = ExpiringResetDisableMarker(file: disableMarker ?? file.appendingPathExtension("disable"))
         self.persistence = persistence ?? FileUsageHistoryPersistence(url: file, temporaryPrefix: ".expiring-resets.v1.")
+    }
+
+    func pendingDisableToken(republish: Bool = false) async throws -> Data? {
+        try await withCheckedThrowingContinuation { continuation in
+            queue.async {
+                continuation.resume(with: Result {
+                    let token = try self.disableMarker.token()
+                    guard token == nil, republish else { return token }
+                    return try? self.disableMarker.request(keepExisting: true)
+                })
+            }
+        }
     }
 
     /// The separate lock inode survives atomic replacement. Nothing runs on the UI actor
     /// except the final consent check. A failed journal write cannot submit a consume call.
     func transaction<Result: Sendable>(
-        _ update: @escaping @Sendable (inout State) -> Result,
-        afterSave: @escaping @Sendable (inout State, inout Result) -> Void = { _, _ in }
+        _ update: @escaping @Sendable (inout State) throws -> Result,
+        afterSave: @escaping @Sendable (inout State, inout Result) throws -> Void = { _, _ in }
     ) async throws -> (State, Result, UInt64) {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
                 continuation.resume(with: Swift.Result {
-                    let (state, result) = try self.withLock(update, afterSave: afterSave)
+                    let (state, result) = try self.updateLocked(update, afterSave: afterSave)
                     let revision = self.sequence.withLock { $0 &+= 1; return $0 }
                     return (state, result, revision)
                 })
@@ -129,9 +144,22 @@ final class ExpiringResetLedger: Sendable {
         }
     }
 
-    private func withLock<Result>(
-        _ update: (inout State) -> Result, afterSave: (inout State, inout Result) -> Void
+    private func updateLocked<Result>(
+        _ update: (inout State) throws -> Result, afterSave: (inout State, inout Result) throws -> Void
     ) throws -> (State, Result) {
+        try Self.withLock(file) {
+            var state = try persistence.read().map { try JSONDecoder().decode(State.self, from: $0) } ?? State()
+            let prior = state
+            var result = try update(&state)
+            if state != prior { try persistence.replace(with: JSONEncoder().encode(state)) }
+            let saved = state
+            try afterSave(&state, &result)
+            if state != saved { try persistence.replace(with: JSONEncoder().encode(state)) }
+            return (state, result)
+        }
+    }
+
+    fileprivate static func withLock<Result>(_ file: URL, _ body: () throws -> Result) throws -> Result {
         let folder = file.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         var lock: Int32
@@ -143,13 +171,41 @@ final class ExpiringResetLedger: Sendable {
         var status: Int32
         repeat { status = flock(lock, LOCK_EX) } while status < 0 && errno == EINTR
         guard status == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-        var state = try persistence.read().map { try JSONDecoder().decode(State.self, from: $0) } ?? State()
-        let prior = state
-        var result = update(&state)
-        if state != prior { try persistence.replace(with: JSONEncoder().encode(state)) }
-        let saved = state
-        afterSave(&state, &result)
-        if state != saved { try persistence.replace(with: JSONEncoder().encode(state)) }
-        return (state, result)
+        return try body()
+    }
+}
+
+/// Lives in Preferences in the app, so an unwritable journal can't hide a revocation.
+/// Its lock spans only marker operations and the atomic pipe write, never a MainActor hop.
+struct ExpiringResetDisableMarker: Sendable {
+    let file: URL
+
+    private var persistence: FileUsageHistoryPersistence {
+        .init(url: file, temporaryPrefix: ".\(file.lastPathComponent)-")
+    }
+
+    @discardableResult
+    func request(keepExisting: Bool = false) throws -> Data {
+        try ExpiringResetLedger.withLock(file) {
+            if keepExisting, let token = try persistence.read() { return token }
+            let token = Data(UUID().uuidString.utf8)
+            try persistence.replace(with: token)
+            return token
+        }
+    }
+
+    func token() throws -> Data? { try ExpiringResetLedger.withLock(file) { try persistence.read() } }
+
+    func clear(_ token: Data) throws {
+        try ExpiringResetLedger.withLock(file) {
+            if try persistence.read() == token { try persistence.remove() }
+        }
+    }
+
+    func whileEnabled<Result>(_ body: () throws -> Result) throws -> Result? {
+        try ExpiringResetLedger.withLock(file) {
+            guard try persistence.read() == nil else { return nil }
+            return try body()
+        }
     }
 }

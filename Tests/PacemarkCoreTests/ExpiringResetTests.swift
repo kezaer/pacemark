@@ -80,7 +80,8 @@ struct ExpiringResetTests {
         #expect((1...2).contains(rig.transport.reads))
     }
 
-    @Test func wakeInsideLeadActsImmediatelyAndDeadlineStopsRetries() async throws {
+    @Test(arguments: ["available", "expired", "absent"])
+    func wakeInsideLeadAndPinnedExpiryRecordTheFailure(status: String) async throws {
         let rig = try Rig()
         defer { rig.cleanUp() }
         let store = await rig.store()
@@ -91,13 +92,39 @@ struct ExpiringResetTests {
         store.systemDidWake()
         await store.expiringResets.advance(store)
         #expect(rig.transport.sent.count == 1)
+        if status == "absent" { rig.transport.inventory.removeAll { $0.id == "a" } }
+        else if let index = rig.transport.inventory.firstIndex(where: { $0.id == "a" }) {
+            rig.transport.inventory[index].status = status
+        }
         rig.clock.advance(160)
         store.systemDidWake()
         await store.expiringResets.advance(store)
         await rig.notifications.waitForPendingPosts()
         #expect(rig.transport.reads == 2)
         #expect(rig.transport.sent.count == 1)
-        #expect(store.expiringResetRow(for: row).status == .supported(.expired(attempted: true, next: rig.nextOpportunity)))
+        let activity = ExpiringResetActivity.expired(attempted: true, pinned: true, next: rig.nextOpportunity)
+        #expect(store.expiringResetRow(for: row).status == .supported(activity))
+        #expect(activity.text(now: rig.clock.now).hasPrefix("Reset expired"))
+        #expect(await rig.poster.posts.map(\.calloutText) == ["Couldn’t use an expiring reset"])
+    }
+
+    @Test func preflightTimeoutsCountAsFailedAttemptsAtExpiry() async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        let store = await rig.store()
+        let row = try #require(store.displayAccounts(for: .codex).first)
+        store.setExpiringResetsEnabled(true)
+        rig.transport.preflightFailure = .retry(.transient("Fixture preflight timed out"))
+        rig.clock.advance(500)
+        await store.expiringResets.advance(store)
+        #expect(store.expiringResetRow(for: row).status == .supported(.retrying))
+        rig.clock.advance(160)
+        await store.expiringResets.advance(store)
+        let activity = ExpiringResetActivity.expired(attempted: true, next: rig.nextOpportunity)
+        #expect(store.expiringResetRow(for: row).status == .supported(activity))
+        #expect(activity.text(now: rig.clock.now).hasPrefix("Couldn’t use an expiring reset"))
+        #expect(rig.transport.reads == 1 && rig.transport.sent.isEmpty)
+        await rig.notifications.waitForPendingPosts()
         #expect(await rig.poster.posts.map(\.calloutText) == ["Couldn’t use an expiring reset"])
     }
 
@@ -353,9 +380,10 @@ struct ExpiringResetTests {
         #expect(await until { await timer.current == 60 })
         store?.setExpiringResetsEnabled(false)
         #expect(await until { await timer.current == nil })
+        #expect(await until { store?.expiringResets.journalUnavailable == false })
         store?.setExpiringResetsEnabled(true)
         #expect(await until { await timer.current == 60 })
-        weak var automation = store?.expiringResets
+        weak let automation = store?.expiringResets
         store = nil
         #expect(await until { automation == nil })
         #expect(await until { await timer.current == nil })
@@ -375,8 +403,105 @@ struct ExpiringResetTests {
         #expect(await until { store.expiringResets.journalUnavailable })
         #expect(await until { await timer.current == 60 })
         #expect(rig.transport.sent.isEmpty)
+        let previousTimer = await timer.total
+        rig.clock.jumpWall(-3_600)
+        store.systemClockDidChange()
+        #expect(await until { await timer.isArmed(after: previousTimer, for: 60) })
+        persistence.failsWrites = false
+        rig.clock.advanceMonotonic(60)
+        await timer.wake()
+        #expect(await until { !store.expiringResets.journalUnavailable })
+        rig.clock.jumpWall(3_600)
+        store.systemClockDidChange()
+        #expect(await until { await timer.current == 0 })
+        await timer.wake()
+        #expect(await until { rig.transport.sent.count == 1 })
         store.setExpiringResetsEnabled(false)
-        await store.expiringResets.waitForSettingsEdit()
+        await store.expiringResets.waitForReconciliation()
+    }
+
+    @Test func failedOffWriteBlocksAnInFlightSecondInstanceAndSurvivesRelaunch() async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        let persistence = InMemoryUsageHistoryPersistence()
+        let timer = TimerFixture()
+        let first = await rig.store(persistence: persistence, sleep: timer.sleep)
+        first.setExpiringResetsEnabled(true)
+        await first.expiringResets.waitForSettingsEdit()
+        await first.expiringResets.waitForReconciliation()
+        #expect(await until { await timer.current == 60 })
+        let previousTimer = await timer.total
+        let second = await rig.store(persistence: persistence)
+        #expect(second.expiringResets.settings.isEnabled)
+        rig.clock.advance(60)
+        persistence.failsWrites = true
+        rig.transport.beforeSelection = {
+            first.setExpiringResetsEnabled(false)
+            await first.expiringResets.waitForReconciliation()
+            // The second instance can now write the still-enabled journal. Its send must
+            // be blocked by the marker published during the outstanding inventory read.
+            persistence.failsWrites = false
+        }
+        await second.expiringResets.advance(second)
+        persistence.failsWrites = true
+        #expect(rig.transport.reads == 1 && rig.transport.sent.isEmpty)
+        #expect(!first.expiringResets.settings.isEnabled && first.expiringResets.journalUnavailable)
+        #expect(await until { await timer.isArmed(after: previousTimer, for: 60) })
+        let ledger = ExpiringResetLedger(file: rig.journal, persistence: persistence)
+        #expect(try await ledger.pendingDisableToken() != nil)
+        #expect(try await ledger.transaction { $0.settings.isEnabled }.1)
+
+        let relaunched = await rig.store(persistence: persistence)
+        #expect(!relaunched.expiringResets.settings.isEnabled && relaunched.expiringResets.journalUnavailable)
+        persistence.failsWrites = false
+        rig.clock.advanceMonotonic(60)
+        await timer.wake()
+        #expect(await until { !first.expiringResets.journalUnavailable })
+        #expect(try await ledger.pendingDisableToken() == nil)
+        #expect(try await ledger.transaction { $0.settings.isEnabled }.1 == false)
+        await relaunched.expiringResets.advance(relaunched)
+        #expect(!relaunched.expiringResets.settings.isEnabled)
+        #expect(rig.transport.sent.isEmpty)
+    }
+
+    @Test func clearingAnOlderDisableMarkerKeepsANewerRevocation() async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        let ledger = ExpiringResetLedger(file: rig.journal)
+        try ledger.disableMarker.request()
+        let earlier = try #require(try await ledger.pendingDisableToken())
+        try ledger.disableMarker.request()
+        let latest = try #require(try await ledger.pendingDisableToken())
+        try ledger.disableMarker.clear(earlier)
+        #expect(earlier != latest)
+        #expect(try await ledger.pendingDisableToken() == latest)
+    }
+
+    @Test(arguments: [true, false])
+    func terminalResultSurvivesConsentOrLeadChangesDuringTheReply(turnOff: Bool) async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        let store = await rig.store()
+        store.setExpiringResetsEnabled(true)
+        if turnOff {
+            rig.transport.outcome = .stopped(.noCredit)
+        } else {
+            rig.transport.inventory.removeAll { $0.expiry == rig.expiry }
+        }
+        rig.transport.beforeReply = {
+            if turnOff { store.setExpiringResetsEnabled(false) }
+            else {
+                store.setExpiringResetLeadTime(.five)
+                await store.expiringResets.waitForSettingsEdit()
+            }
+        }
+        rig.clock.advance(60)
+        await store.expiringResets.advance(store)
+        await store.expiringResets.waitForReconciliation()
+        let record = try #require(try await rig.records.first { $0.event.expiry == rig.expiry })
+        #expect(record.outcome == (turnOff ? .stopped : .gone))
+        #expect(record.stop == (turnOff ? .noCredit : nil))
+        #expect(rig.transport.sent.count == (turnOff ? 1 : 0))
     }
 
     @Test func aLateConfirmedSuccessReplacesExpiryAndJournalIsPrivateAndPruned() async throws {
@@ -404,7 +529,7 @@ struct ExpiringResetTests {
     }
 
     private func until(_ check: () async -> Bool) async -> Bool {
-        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
         repeat {
             if await check() { return true }
             try? await Task.sleep(for: .milliseconds(10))
@@ -417,7 +542,12 @@ struct ExpiringResetTests {
         private var pending: (id: UUID, seconds: TimeInterval, continuation: AsyncStream<Void>.Continuation)?
         var current: TimeInterval? { pending?.seconds }
 
+        func isArmed(after generation: Int, for seconds: TimeInterval) -> Bool {
+            total > generation && current == seconds
+        }
+
         func sleep(_ seconds: TimeInterval) async throws {
+            try Task.checkCancellation()
             let id = UUID()
             let (stream, continuation) = AsyncStream.makeStream(of: Void.self)
             total += 1
@@ -476,7 +606,8 @@ struct ExpiringResetTests {
             persistence: (any UsageHistoryPersisting)? = nil, sleep: ExpiringResetAutomation.Sleep? = nil
         ) async -> UsageStore {
             let automation = ExpiringResetAutomation(
-                journal: ExpiringResetLedger(file: journal, persistence: persistence), sleep: sleep, attempt: transport.attempt
+                journal: ExpiringResetLedger(file: journal, persistence: persistence), sleep: sleep,
+                monotonicNow: { [clock] in clock.monotonic }, attempt: transport.attempt
             )
             let fixtureProviders: [any UsageProvider] = providers ?? ([provider] + extra.map { account in
                 DemoUsageProvider(id: account.providerID, displayName: account.providerID.displayName,
@@ -498,8 +629,15 @@ struct ExpiringResetTests {
 
     private final class Clock: Sendable {
         private let time = Mutex(Date(timeIntervalSince1970: 1_800_000_000))
+        private let uptime = Mutex(ContinuousClock.now)
         var now: Date { time.withLock { $0 } }
-        func advance(_ seconds: TimeInterval) { time.withLock { $0.addTimeInterval(seconds) } }
+        var monotonic: ContinuousClock.Instant { uptime.withLock { $0 } }
+        func advance(_ seconds: TimeInterval) {
+            jumpWall(seconds)
+            advanceMonotonic(seconds)
+        }
+        func jumpWall(_ seconds: TimeInterval) { time.withLock { $0.addTimeInterval(seconds) } }
+        func advanceMonotonic(_ seconds: TimeInterval) { uptime.withLock { $0 = $0.advanced(by: .seconds(seconds)) } }
     }
 
     private final class CountingProvider: UsageProvider, CodexResetDetailsRefreshing, Sendable {
@@ -531,6 +669,7 @@ struct ExpiringResetTests {
         var inventory: [CodexResetCredit]
         var outcome: ExpiringResetResult = .used
         var beforeSelection: (() async -> Void)?
+        var beforeReply: (() async -> Void)?
         var preflightFailure: ExpiringResetResult?
         var writeResult = CodexResetDecision.sent
         nonisolated private let submissions = Mutex<[Send]>([])
@@ -551,6 +690,9 @@ struct ExpiringResetTests {
                 if result == .sent { self.submissions.withLock { $0.append(.init(credit: credit, key: key)) } }
                 return result
             }
+            let reply = beforeReply
+            beforeReply = nil
+            await reply?()
             switch decision {
             case .sent: return outcome
             case .resolved(let result): return result

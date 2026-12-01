@@ -29,4 +29,6 @@ If a reply is lost, a fresh inventory can confirm redemption. A missing pinned c
 
 The app rechecks deadlines on wake and when the system clock changes. At expiry, it gives any submitted request time to settle and performs a final read-only check for an unconfirmed pinned credit. A completed credit record is retained for 30 days in the local journal, which is readable only by the current user.
 
+Turning automation off publishes a local revocation in Preferences before updating the journal. Every instance checks it before sending. If the journal is temporarily unwritable, the app continues retrying the off write on a monotonic timer and clears the revocation only after the journal records the setting.
+
 Capture the Settings pane in both appearances with `Scripts/qa/ui-pass.sh .build/qa-expiring-resets --expiring-resets`. The pass opens the banked-resets fixture and checks the default-off pane, default lead time, and mixed account support without spending credits.

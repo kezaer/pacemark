@@ -31,7 +31,7 @@ enum ExpiringResetStop: String, Codable, Sendable {
 }
 
 enum ExpiringResetResult: Sendable, Equatable, Error {
-    case used, gone, declined
+    case used, gone, expired, declined
     case retry(FailureReason)
     case stopped(ExpiringResetStop)
 }
@@ -49,6 +49,7 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
     @ObservationIgnored private let ledger: ExpiringResetLedger?
     @ObservationIgnored private let attempt: Attempt?
     @ObservationIgnored private let sleep: Sleep?
+    @ObservationIgnored private let monotonicNow: @Sendable () -> ContinuousClock.Instant
     @ObservationIgnored private var timer: Task<Void, Never>?
     @ObservationIgnored private var reload: Task<Void, Never>?
     @ObservationIgnored private var edit: Task<Void, Never>?
@@ -57,8 +58,10 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
     @ObservationIgnored private var consentRevision = 0
     @ObservationIgnored private var leadRevision = 0
     @ObservationIgnored private var localConsentBlocked = false
+    @ObservationIgnored private var disablePending = false
+    @ObservationIgnored private var disableMarkerWriteFailed = false
     @ObservationIgnored private var settingsWriteFailed = false
-    @ObservationIgnored private var journalRetryAt: Date?
+    @ObservationIgnored private var journalRetryAt: ContinuousClock.Instant?
     @ObservationIgnored private var appliedRevision: UInt64 = 0
     @ObservationIgnored private var confirmed: [ExpiringResetEvent: Target] = [:]
     private static let logger = Logger(subsystem: "com.kezaer.pacemark", category: "ExpiringResets")
@@ -67,37 +70,65 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
         ledger = nil
         attempt = nil
         sleep = nil
+        monotonicNow = { ContinuousClock.now }
     }
 
     public convenience init(transport: CodexExpiringResetTransport) {
-        self.init(journal: ExpiringResetLedger(file: AccountStorage.baseDirectoryURL.deletingLastPathComponent()
-            .appendingPathComponent("expiring-resets.v1.json")), attempt: transport.attempt)
+        let file = AccountStorage.baseDirectoryURL.deletingLastPathComponent().appendingPathComponent("expiring-resets.v1.json")
+        let marker = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Preferences/com.kezaer.pacemark.expiring-resets/pending-disable")
+        self.init(journal: ExpiringResetLedger(file: file, disableMarker: marker), attempt: transport.attempt)
     }
 
     init(
         journal: ExpiringResetLedger,
         sleep: Sleep? = { try await Task.sleep(for: .seconds($0)) },
+        monotonicNow: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now },
         attempt: @escaping Attempt
     ) {
         ledger = journal
         self.attempt = attempt
         self.sleep = sleep
+        self.monotonicNow = monotonicNow
     }
 
     deinit { timer?.cancel() }
 
     func setEnabled(_ enabled: Bool, store: UsageStore) {
         consentRevision += 1
-        guard ledger != nil else {
+        guard let ledger else {
             settings.isEnabled = enabled
             return
         }
         localConsentBlocked = true
-        if !enabled { settings.isEnabled = false }
         timer?.cancel()
         timer = nil
+        if !enabled {
+            disablePending = true
+            settings.isEnabled = false
+            journalUnavailable = true
+            // Publish revocation before the asynchronous journal write or another send.
+            do {
+                try ledger.disableMarker.request()
+                disableMarkerWriteFailed = false
+            } catch {
+                disableMarkerWriteFailed = true
+                Self.logger.error("Couldn’t write the automatic reset revocation marker.")
+            }
+            journalRetryAt = nil
+            reconcile(store)
+            return
+        }
+        guard !disablePending else {
+            reconcile(store)
+            return
+        }
         let revision = consentRevision
-        changeSettings(store) { $0.isEnabled = enabled } saved: { [weak self] saved in
+        changeSettings(store) { settings in
+            guard try ledger.disableMarker.token() == nil else { return false }
+            settings.isEnabled = true
+            return true
+        } saved: { [weak self] saved in
             guard let self, revision == consentRevision else { return }
             localConsentBlocked = !saved
         }
@@ -109,11 +140,11 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
             settings.leadTime = lead
             return
         }
-        changeSettings(store) { $0.leadTime = lead }
+        changeSettings(store) { $0.leadTime = lead; return true }
     }
 
     private func changeSettings(
-        _ store: UsageStore, change: @escaping @Sendable (inout ExpiringResetSettings) -> Void,
+        _ store: UsageStore, change: @escaping @Sendable (inout ExpiringResetSettings) throws -> Bool,
         saved: @escaping @MainActor (Bool) -> Void = { _ in }
     ) {
         let previous = edit
@@ -121,17 +152,17 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
             await previous?.value
             guard let self, let store, let ledger else { return }
             do {
-                let (state, _, revision) = try await ledger.transaction { change(&$0.settings) }
+                let (state, changed, revision) = try await ledger.transaction { try change(&$0.settings) }
                 settingsWriteFailed = false
                 journalRetryAt = nil
-                saved(true)
+                saved(changed)
                 apply(state, revision: revision)
                 reconcile(store)
             } catch {
                 saved(false)
                 settingsWriteFailed = !settings.isEnabled
                 journalUnavailable = true
-                backOffJournal(at: store.now())
+                backOffJournal()
                 schedule(store)
             }
         }
@@ -161,7 +192,32 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
 
     private func reloadState(_ store: UsageStore) async {
         let date = store.now()
-        if let journalRetryAt, date < journalRetryAt { return }
+        guard let ledger, journalBackoffRemaining == nil else { return }
+        let revision = consentRevision
+        let token: Data?
+        do { token = try await ledger.pendingDisableToken(republish: disableMarkerWriteFailed) }
+        catch {
+            if disablePending { await persistDisable(ledger, force: true) }
+            else {
+                journalUnavailable = true
+                backOffJournal()
+            }
+            return
+        }
+        guard consentRevision == revision else { return }
+        if token != nil || disableMarkerWriteFailed {
+            if token != nil { disableMarkerWriteFailed = false }
+            disablePending = true
+            await persistDisable(ledger, force: disableMarkerWriteFailed)
+            await store.updateExpiringResetCacheLead(nil)
+            return
+        }
+        if disablePending {
+            // Another instance durably consumed the marker while this one was backing off.
+            disablePending = false
+            localConsentBlocked = false
+            settingsWriteFailed = false
+        }
         let observations = store.expiringResetTargets().flatMap { target in
             store.expiringResetDates(for: target.account.key, after: date).map {
                 ExpiringResetEvent(owner: target.owner, expiry: $0)
@@ -171,8 +227,32 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
             state.prune(now: date)
             if state.settings.isEnabled { state.observe(observations) }
         }
-        if journalUnavailable { backOffJournal(at: date) }
+        if journalUnavailable { backOffJournal() }
         await store.updateExpiringResetCacheLead(settings.isEnabled ? settings.leadTime : nil)
+    }
+
+    private func persistDisable(_ ledger: ExpiringResetLedger, force: Bool) async {
+        settings.isEnabled = false
+        journalUnavailable = true
+        let revision = consentRevision
+        let persisted = await transact({ state -> Data? in
+            // Re-read under the journal lock so a stale retry can't undo a newer enable
+            // after another instance already persisted and cleared this revocation.
+            let token = force ? try? ledger.disableMarker.token() : try ledger.disableMarker.token()
+            if token != nil || force { state.settings.isEnabled = false }
+            return token
+        }, afterSave: { _, token in
+            if let token { try ledger.disableMarker.clear(token) }
+        })
+        if persisted != nil, consentRevision == revision {
+            disablePending = false
+            disableMarkerWriteFailed = false
+            localConsentBlocked = false
+            settingsWriteFailed = false
+            journalUnavailable = false
+        } else if persisted == nil {
+            backOffJournal()
+        }
     }
 
     private func schedule(_ store: UsageStore) {
@@ -181,12 +261,12 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
         guard let sleep, !running, reload == nil else { return }
         let now = store.now()
         let interval: TimeInterval
-        if let journalRetryAt, now < journalRetryAt {
-            guard settings.isEnabled || !confirmed.isEmpty else { return }
-            interval = journalRetryAt.timeIntervalSince(now)
+        if let remaining = journalBackoffRemaining {
+            guard needsJournalRetry else { return }
+            interval = remaining
         } else if journalUnavailable {
-            guard settings.isEnabled || !confirmed.isEmpty else { return }
-            interval = 60
+            guard needsJournalRetry else { return }
+            interval = journalRetryAt == nil ? 60 : 0
         } else if settings.isEnabled, let next = nextEvent(targets: store.expiringResetTargets(), now: now) {
             let soon = next.record.event.expiry.addingTimeInterval(-settings.leadTime.interval).timeIntervalSince(now)
             let untilWake = wake(for: next.record, now: now).timeIntervalSince(now)
@@ -230,12 +310,12 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
         defer {
             activeEvent = nil
             running = false
-            if journalUnavailable { backOffJournal(at: store.now()) }
+            if journalUnavailable { backOffJournal() }
             if needsReload { reconcile(store) } else { schedule(store) }
         }
         await edit?.value
         await reload?.value
-        if let journalRetryAt, store.now() < journalRetryAt { return }
+        guard journalBackoffRemaining == nil else { return }
         await reloadState(store)
         await persistConfirmations(store)
         let date = store.now()
@@ -256,7 +336,7 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
         activeEvent = event
         let maySend: @MainActor @Sendable () -> Bool = { [weak self, weak store] in
             guard let self, let store, revision == consentRevision, lead == leadRevision, !localConsentBlocked,
-                  !journalUnavailable, store.isCurrentExpiringResetTarget(target)
+                  !disablePending, !journalUnavailable, store.isCurrentExpiringResetTarget(target)
             else { return false }
             return true
         }
@@ -270,7 +350,6 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
             await persistConfirmations(store)
             return
         }
-        guard maySend() else { return }
         switch result {
         case .used: break
         case .gone:
@@ -281,10 +360,14 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
             if let finished = await transact({ $0.finish(event, outcome: .stopped, stop: reason, now: date) }) ?? nil {
                 store.notifyExpiringReset(target: target, eventID: finished.idempotencyKey, used: false, failure: reason.message)
             }
-        case .declined, .retry:
+        case .expired:
+            await expire(record, target: target, store: store, inventoryConfirmed: true)
+        case .declined:
+            if expired, maySend() { await expire(record, target: target, store: store) }
+        case .retry:
             if expired {
                 await expire(record, target: target, store: store)
-            } else if case .retry = result {
+            } else {
                 let retryAt = store.now().addingTimeInterval(60)
                 await transact { state in
                     guard let index = state.records.firstIndex(where: { $0.event == event && $0.isPending }),
@@ -300,8 +383,10 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
         _ record: ExpiringResetRecord, inventory: CodexResetInventory, now: @escaping @Sendable () -> Date,
         maySend: @escaping @MainActor @Sendable () -> Bool, send: @escaping CodexResetOperation.Send
     ) async -> CodexResetDecision {
+        guard let ledger else { return .resolved(.declined) }
         let decision = await transact({ state -> CodexResetDecision in
-            guard DispatchQueue.main.sync(execute: { maySend() }) else { return .resolved(.declined) }
+            guard DispatchQueue.main.sync(execute: { maySend() }), try ledger.disableMarker.token() == nil
+            else { return .resolved(.declined) }
             let date = now()
             let event = record.event
             guard state.settings.isEnabled,
@@ -321,6 +406,7 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
             if current.isPinned {
                 let pinned = inventory.rows.first(where: { current.matchesPin($0.id) })
                 if pinned?.status == "redeemed" { return .resolved(.used) }
+                if pinned?.status == "expired" || !(date < event.expiry) { return .resolved(.expired) }
                 if pinned?.status == "redeeming" { return .resolved(.retry(.transient("Codex is still processing the reset"))) }
                 if pinned == nil, inventory.isComplete,
                    date < event.expiry, let previousCount = current.availableCountAtSend, inventory.count < previousCount {
@@ -350,7 +436,8 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
         }, afterSave: { state, decision in
             guard case let .reserved(previous, creditID) = decision else { return }
             if DispatchQueue.main.sync(execute: { maySend() }), now() < record.event.expiry {
-                decision = send(creditID, previous.idempotencyKey)
+                decision = (try? ledger.disableMarker.whileEnabled { send(creditID, previous.idempotencyKey) })
+                    ?? .resolved(.declined)
                 if decision == .sent { return }
             } else {
                 decision = .resolved(.declined)
@@ -361,17 +448,22 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
         return decision ?? .resolved(.declined)
     }
 
-    private func expire(_ record: ExpiringResetRecord, target: Target, store: UsageStore) async {
+    private func expire(
+        _ record: ExpiringResetRecord, target: Target, store: UsageStore, inventoryConfirmed: Bool = false
+    ) async {
         let date = store.now()
         let finished = await transact { state -> ExpiringResetRecord? in
             guard state.settings.isEnabled,
-                  let current = state.records.first(where: { $0.event == record.event }),
-                  !(date < current.canReportExpiryAt) else { return nil }
+                  let current = state.records.first(where: { $0.event == record.event }) else { return nil }
+            let reportAt = inventoryConfirmed && current.lastAttempt == record.lastAttempt
+                ? current.lastAttempt?.addingTimeInterval(CodexExpiringResetTransport.expiryGrace) ?? date
+                : current.canReportExpiryAt
+            guard !(date < reportAt) else { return nil }
             return state.finish(record.event, outcome: .expired, now: date)
         } ?? nil
         if let finished {
             Self.logger.info("An expiring reset reached its deadline.")
-            if finished.lastAttempt != nil {
+            if finished.wasAttempted {
                 store.notifyExpiringReset(target: target, eventID: finished.idempotencyKey, used: false)
             }
         }
@@ -398,7 +490,7 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
         if let last {
             if let stop = last.stop { return .stopped(stop.message, next: next) }
             if last.outcome == .used, let time = last.completedAt { return .used(time, next: next) }
-            return .expired(attempted: last.lastAttempt != nil, next: next)
+            return .expired(attempted: last.wasAttempted, pinned: last.isPinned, next: next)
         }
         if let next { return .next(next) }
         let fallback = fallbackDates.first { expiry in
@@ -410,30 +502,40 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
         return .noExpiry
     }
 
-    private func backOffJournal(at date: Date) {
-        guard settings.isEnabled || !confirmed.isEmpty else { return }
-        if let journalRetryAt, date < journalRetryAt { return }
-        journalRetryAt = date.addingTimeInterval(60)
+    private var needsJournalRetry: Bool { settings.isEnabled || disablePending || !confirmed.isEmpty }
+
+    private var journalBackoffRemaining: TimeInterval? {
+        guard let journalRetryAt else { return nil }
+        let now = monotonicNow()
+        guard now < journalRetryAt else { return nil }
+        let parts = now.duration(to: journalRetryAt).components
+        return Double(parts.seconds) + Double(parts.attoseconds) / 1e18
+    }
+
+    private func backOffJournal() {
+        guard needsJournalRetry, journalBackoffRemaining == nil else { return }
+        journalRetryAt = monotonicNow().advanced(by: .seconds(60))
     }
 
     private func apply(_ state: ExpiringResetLedger.State, revision: UInt64) {
         guard appliedRevision < revision else { return }
         appliedRevision = revision
         var updated = state.settings
-        if localConsentBlocked { updated.isEnabled = false }
+        if localConsentBlocked || disablePending { updated.isEnabled = false }
         if settings != updated { settings = updated }
         if records != state.records { records = state.records }
-        if journalUnavailable != settingsWriteFailed { journalUnavailable = settingsWriteFailed }
+        journalUnavailable = settingsWriteFailed || disablePending
     }
 
     @discardableResult
     private func transact<Result: Sendable>(
-        _ change: @escaping @Sendable (inout ExpiringResetLedger.State) -> Result,
-        afterSave: @escaping @Sendable (inout ExpiringResetLedger.State, inout Result) -> Void = { _, _ in }
+        _ change: @escaping @Sendable (inout ExpiringResetLedger.State) throws -> Result,
+        afterSave: @escaping @Sendable (inout ExpiringResetLedger.State, inout Result) throws -> Void = { _, _ in }
     ) async -> Result? {
         guard let ledger else { return nil }
         do {
             let (state, result, revision) = try await ledger.transaction(change, afterSave: afterSave)
+            journalRetryAt = nil
             apply(state, revision: revision)
             return result
         } catch {
@@ -443,7 +545,8 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
     }
 }
 public enum ExpiringResetActivity: Equatable, Sendable {
-    case next(Date), used(Date, next: Date? = nil), using, retrying, expired(attempted: Bool, next: Date? = nil), noExpiry
+    case next(Date), used(Date, next: Date? = nil), using, retrying
+    case expired(attempted: Bool, pinned: Bool = false, next: Date? = nil), noExpiry
     case stopped(String, next: Date? = nil)
 
     public func text(now: Date) -> String {
@@ -462,8 +565,8 @@ public enum ExpiringResetActivity: Equatable, Sendable {
         case .using: return "Checking expiring resets…"
         case .retrying: return "Failed, retrying"
         case .stopped(let reason, let next): return "Stopped: \(reason)" + following(next)
-        case .expired(let attempted, let next):
-            return (attempted ? "Couldn’t use an expiring reset" : "Reset expired") + following(next)
+        case .expired(let attempted, let pinned, let next):
+            return (attempted && !pinned ? "Couldn’t use an expiring reset" : "Reset expired") + following(next)
         case .noExpiry: return "No reset with a known expiry"
         }
     }

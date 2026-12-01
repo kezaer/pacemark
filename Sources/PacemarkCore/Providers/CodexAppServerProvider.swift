@@ -82,15 +82,17 @@ extension CodexAppServerConversing {
 }
 
 struct CodexAppServerProcessConversation: CodexAppServerConversing {
+    var monotonicNow: @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }
+
     func converse(_ launch: CodexAppServerLaunch) async -> CodexAppServerTranscript {
-        await CLIProcessThread.run { Self.run(launch) }
+        await CLIProcessThread.run { run(launch) }
     }
 
     func converse(_ launch: CodexAppServerLaunch, redeeming operation: CodexResetOperation) async -> CodexAppServerTranscript {
-        await CLIProcessThread.run { Self.run(launch, redemption: operation) }
+        await CLIProcessThread.run { run(launch, redemption: operation) }
     }
 
-    private static func run(_ launch: CodexAppServerLaunch, redemption: CodexResetOperation? = nil) -> CodexAppServerTranscript {
+    private func run(_ launch: CodexAppServerLaunch, redemption: CodexResetOperation? = nil) -> CodexAppServerTranscript {
         guard (try? FileManager.default.createDirectory(
             atPath: launch.workingDirectory, withIntermediateDirectories: true
         )) != nil,
@@ -104,9 +106,9 @@ struct CodexAppServerProcessConversation: CodexAppServerConversing {
         var transcript = CodexAppServerTranscript()
         var buffer = Data()
         var bytesRead = 0
-        let end = ContinuousClock.now.advanced(by: .seconds(launch.deadline))
+        let end = monotonicNow().advanced(by: .seconds(launch.deadline))
         func readReply(id: Int, until deadline: ContinuousClock.Instant) -> Data? {
-            while ContinuousClock.now < deadline {
+            while monotonicNow() < deadline {
                 if let newline = buffer.firstIndex(of: 0x0A) {
                     let line = Data(buffer.prefix(upTo: newline))
                     buffer.removeSubrange(...newline)
@@ -149,11 +151,11 @@ struct CodexAppServerProcessConversation: CodexAppServerConversing {
                 return transcript
             }
         }
-        transcript.timedOut = transcript.replies[.accountAfter] == nil && !(ContinuousClock.now < end)
+        transcript.timedOut = transcript.replies[.accountAfter] == nil && !(monotonicNow() < end)
         if let redemption, case .success(let inventory) = redemption.inventory(from: transcript) {
             let decision = redemption.authorizeOnWorker(inventory) { creditID, key in
-                guard ContinuousClock.now < end else { return .resolved(.retry(.transient("Codex reset check timed out"))) }
                 guard Date() < redemption.event.expiry else { return .resolved(.declined) }
+                guard monotonicNow() < end else { return .resolved(.retry(.transient("Codex reset check timed out"))) }
                 let request = CodexAppServerMessage.line([
                     "id": CodexAppServerStep.consumeReplyID, "method": "account/rateLimitResetCredit/consume",
                     "params": ["creditId": creditID, "idempotencyKey": key.uuidString],
@@ -167,9 +169,9 @@ struct CodexAppServerProcessConversation: CodexAppServerConversing {
             case .sent:
                 // Once submitted, give the consume response its own time budget. A late
                 // successful reply still counts even after the credit's expiry.
-                let deadline = ContinuousClock.now.advanced(by: .seconds(CodexExpiringResetTransport.consumeDeadline))
+                let deadline = monotonicNow().advanced(by: .seconds(CodexExpiringResetTransport.consumeDeadline))
                 transcript.consumeReply = readReply(id: CodexAppServerStep.consumeReplyID, until: deadline)
-                transcript.timedOut = transcript.consumeReply == nil && !(ContinuousClock.now < deadline)
+                transcript.timedOut = transcript.consumeReply == nil && !(monotonicNow() < deadline)
             case .resolved(let result): transcript.redemptionResult = result
             case .reserved: transcript.redemptionResult = .stopped(.unexpectedReply)
             }

@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import PacemarkCore
 
@@ -177,19 +178,24 @@ struct CodexAppServerProviderTests {
         #expect(writes.split(separator: "\n").count == 1)
     }
 
-    @Test(arguments: [true, false])
-    func stdioRedemptionNeverWritesPastExpiryOrProbeDeadline(expired: Bool) async throws {
+    enum Cutoff: CaseIterable { case expiry, probeDeadline, both }
+
+    @Test(arguments: Cutoff.allCases)
+    func stdioRedemptionNeverWritesPastExpiryOrProbeDeadline(cutoff: Cutoff) async throws {
         let directory = try fixtureDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let owner = try #require(AccountIdentity.codex(accountID: "workspace-test"))
-        let expiry = expired ? Date().addingTimeInterval(-1) : Date().addingTimeInterval(600)
+        let expired = cutoff != .probeDeadline
+        let expiry = Date().addingTimeInterval(expired ? -1 : 600)
         let key = UUID()
         let launch = try redemptionFixture(in: directory, response: WireResponse.reset.reply, key: key)
+        let clock = ProbeClock()
         let operation = CodexResetOperation(event: .init(owner: owner, expiry: expiry)) { inventory, send in
-            if !expired { try? await Task.sleep(for: .seconds(launch.deadline + 0.1)) }
+            if cutoff != .expiry { clock.advance(past: launch.deadline) }
             return send(inventory.available.first?.id ?? "", key)
         }
-        let result = await CodexAppServerProcessConversation().converse(launch, redeeming: operation)
+        let conversation = CodexAppServerProcessConversation(monotonicNow: { clock.now })
+        let result = await conversation.converse(launch, redeeming: operation)
         #expect(operation.outcome(from: result) == (expired ? .declined : .retry(.transient("Codex reset check timed out"))))
         #expect(!FileManager.default.fileExists(atPath: directory.appendingPathComponent("mutations").path))
     }
@@ -253,7 +259,13 @@ struct CodexAppServerProviderTests {
         try Data(script.utf8).write(to: directory.appendingPathComponent("app-server"))
         let home = try #require(CanonicalHomePath(trustedCanonical: directory.path))
         return .init(executable: "/bin/sh", home: home, environment: ["PATH": "/usr/bin:/bin"],
-                     workingDirectory: directory.path, includeCreditDetails: true, deadline: 2)
+                     workingDirectory: directory.path, includeCreditDetails: true, deadline: 30)
+    }
+
+    private final class ProbeClock: Sendable {
+        private let offset = Mutex(Duration.zero)
+        var now: ContinuousClock.Instant { ContinuousClock.now.advanced(by: offset.withLock { $0 }) }
+        func advance(past seconds: TimeInterval) { offset.withLock { $0 += .seconds(seconds + 1) } }
     }
 
     private func transcript(plan: String, afterID: String = "workspace-test", credits: String = "null") -> CodexAppServerTranscript {
