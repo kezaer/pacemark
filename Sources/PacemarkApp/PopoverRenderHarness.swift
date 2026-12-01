@@ -788,7 +788,7 @@ enum PopoverRenderHarness {
                                              apiKeyStore: SettingsRenderKeyStore(hasSavedKey: pane == .apiSpend)),
             launchControl: DemoLaunchAtLogin(),
             duplicateDetector: AppComposition.makeSettingsDuplicateDetector(isDemo: true),
-            notificationClient: notifications.client,
+            notificationPermission: PacePermissionModel(client: notifications.client),
             frameHeightOverride: height
         )
             .defaultAppStorage(controls)

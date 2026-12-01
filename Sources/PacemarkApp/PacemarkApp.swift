@@ -870,7 +870,7 @@ struct PacemarkApp: App {
                 duplicateDetector: AppComposition.settingsDuplicateDetector,
                 // U6: the one client per launch; inert under `--demo` and unbundled runs (KTD9).
                 // R9: through the shared model, so Settings and the popover row ask only once.
-                notificationClient: AppComposition.pacePermission
+                notificationPermission: AppComposition.pacePermission
             )
             .environment(\.menuBarOverflow, menuBarOverflow)
             .defaultAppStorage(AppComposition.menuBarControlDefaults)
@@ -2074,6 +2074,9 @@ private enum QALaunch {
             }
             for kind in hidden { store.setPopoverWindowShown(false, for: key, windowID: kind.persistentID) }
         }
+        if CommandLine.arguments.contains("--qa-reminders-enabled") {
+            store.setUseItUpRemindersEnabled(true)
+        }
         controller.configure(store: store)
         let dark = argument("--appearance") == "dark"
         let increasedContrast = CommandLine.arguments.contains("--qa-increase-contrast")
@@ -2136,8 +2139,9 @@ private enum QALaunch {
                 softwareUpdates: SoftwareUpdateController(enabled: false),
                 preferences: preferences, credentialStore: AppComposition.settingsCredentialStore,
                 launchControl: AppComposition.settingsLaunchControl, duplicateDetector: AppComposition.settingsDuplicateDetector,
-                notificationClient: AppComposition.qaNotificationClient().map { _ in AppComposition.pacePermission }
-                    ?? ScriptedNotificationClient(status: .authorized))
+                notificationPermission: AppComposition.qaNotificationClient() == nil
+                    ? PacePermissionModel(client: ScriptedNotificationClient(status: .authorized))
+                    : AppComposition.pacePermission)
                 .environment(\.menuBarOverflow, overflow)
                 .defaultAppStorage(AppComposition.launchDefaults)
                 .environment(\.loadingDate, fixtureDate)

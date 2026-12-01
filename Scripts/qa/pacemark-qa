@@ -70,6 +70,7 @@ def launch(arguments, display):
     parser.add_argument('--notification-status', choices=['notDetermined', 'denied', 'authorized', 'unavailable'])
     parser.add_argument('--preview-moment', choices=['usingVeryFast', 'outOfQuotaEarly', 'backOnPace', 'beforeReset', 'signedOut'])
     parser.add_argument('--reminders-expanded', action='store_true')
+    parser.add_argument('--reminders-enabled', action='store_true')
     options = parser.parse_args(arguments)
     if options.short_popover and not options.popover:
         parser.error('--short-popover requires --popover')
@@ -97,6 +98,8 @@ def launch(arguments, display):
         args.extend(['--qa-notification-status', options.notification_status])
     if options.preview_moment:
         args.extend(['--qa-preview-moment', options.preview_moment])
+    if options.reminders_enabled:
+        args.append('--qa-reminders-enabled')
     if options.reminders_expanded:
         args.append('--qa-reminders-expanded')
     if options.bank_tip:

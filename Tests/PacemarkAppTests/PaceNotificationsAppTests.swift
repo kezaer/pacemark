@@ -241,19 +241,19 @@ struct PaceNotificationsAppTests {
         #expect(store.pacePermissionRowHandled)
     }
 
-    @Test func aDeniedRowTurnsThePaceSwitchesOffAndARegrantRestoresThem() async {
+    @Test func aDeniedRowSuspendsDeliveryChoicesAndARegrantRestoresThem() async {
         let store = store()
         store.setUseItUpRemindersEnabled(true)
         let client = ScriptedNotificationClient(status: .notDetermined, requestOutcome: .denied)
         let model = PacePermissionModel(client: client)
         await model.refresh(store: store)
         await model.allowFromPopover(store: store)
-        #expect(!store.paceWarningsEnabled && !store.pacePraiseEnabled && !store.useItUpRemindersEnabled)
+        #expect(UsageStore.NotificationPreference.allCases.allSatisfy { !store.isNotificationEnabled($0) })
         #expect(!model.showsPopoverRow(store: store))
         client.status = .authorized
         await model.refresh(store: store)
         #expect(store.paceWarningsEnabled && store.pacePraiseEnabled)
-        #expect(!store.useItUpRemindersEnabled, "reminders stay for the user to turn back on (KTD11)")
+        #expect(store.useItUpRemindersEnabled && store.signOutNotificationsEnabled)
     }
 
     @Test func popoverPermissionIncludesSignOutsAndObeysTheMasterSwitch() async {
@@ -268,27 +268,52 @@ struct PaceNotificationsAppTests {
         store.setNotificationsEnabled(true)
         store.setSignOutNotificationsEnabled(false)
         #expect(!model.showsPopoverRow(store: store))
+        store.setUseItUpRemindersEnabled(true)
+        #expect(model.showsPopoverRow(store: store), "Unused-reset reminders alone need permission")
+        store.setUseItUpRemindersEnabled(false)
+        store.setBankedResetNotificationsEnabled(true)
+        #expect(model.showsPopoverRow(store: store), "Banked resets alone need permission")
         let decided = PacePermissionModel(client: ScriptedNotificationClient(status: .authorized))
         await decided.refresh(store: self.store())
         #expect(!decided.showsPopoverRow(store: self.store()))
     }
 
     @Test func thePopoverAndSettingsShareOneSerializedRequest() async {
-        let client = ScriptedNotificationClient(status: .notDetermined, requestOutcome: .authorized)
+        let client = GatedPermissionClient(hold: .request)
         let model = PacePermissionModel(client: client)
-        async let first = model.requestAuthorization()
-        async let second = model.requestAuthorization()
-        let results = await [first, second]
-        #expect(results == [.authorized, .authorized])
-        #expect(client.requestCount == 1, "L1: one serialized request")
-        // Settings turning a pace switch on asks through the same model.
         let store = store()
-        store.setPaceWarningsEnabled(false)
-        let status = await NotificationsSettingsInteractions.setSwitch(
-            .paceWarnings, isOn: true, store: store, client: model, known: .authorized
-        )
-        #expect(status == .authorized)
-        #expect(store.paceWarningsEnabled)
+        store.setNotificationsEnabled(false)
+
+        let enable = Task {
+            await NotificationsSettingsInteractions.setSwitch(.master, isOn: true, store: store, permission: model)
+        }
+        await client.waitUntilHeld()
+        let allow = Task { await model.allowFromPopover(store: store) }
+        // The popover marks the row and enters the request before yielding the main actor.
+        while !store.pacePermissionRowHandled { await Task.yield() }
+        client.release()
+        await enable.value
+        await allow.value
+
+        #expect(store.notificationsEnabled)
+        #expect(model.status == .authorized)
+        #expect(client.requestCount == 1)
+    }
+
+    @Test func aReadStartedBeforeARequestCannotOverwriteTheGrant() async {
+        let client = GatedPermissionClient(hold: .status)
+        let model = PacePermissionModel(client: client)
+        let store = store()
+        let refresh = Task { await model.refresh(store: store) }
+        await client.waitUntilHeld()
+
+        await model.allowFromSettings(store: store)
+        #expect(model.status == .authorized)
+        client.release()
+        await refresh.value
+
+        #expect(model.status == .authorized)
+        #expect(client.requestCount == 1)
     }
 
     // MARK: Settings › Notifications › Pace (§3.7)
@@ -311,20 +336,19 @@ struct PaceNotificationsAppTests {
         #expect(!NotificationsPanePresentation(store: store, authorization: .denied, latenessMinutes: 5).switchesEnabled)
     }
 
-    @Test func thePermissionStatesAreOnePaneLevelCallout() {
+    @Test func theMasterCardShowsThePermissionActionForEachState() {
         let store = store()
         func state(_ status: NotificationAuthorization?) -> NotificationsPanePresentation {
             NotificationsPanePresentation(store: store, authorization: status, latenessMinutes: 5)
         }
         #expect(state(.notDetermined).callout == .undecided)
-        #expect(state(.notDetermined).callout?.action == "Allow in macOS")
+        #expect(state(.notDetermined).callout?.action == "Allow")
         #expect(state(.denied).callout == .denied)
         #expect(state(.unavailable).callout == .unavailable)
         #expect(state(.authorized).callout == nil)
-        // V1: a disabled switch shows off whatever is stored, in both disabled states.
-        #expect(store.paceWarningsEnabled)
-        #expect(!state(.unavailable).displayed(store.paceWarningsEnabled))
-        #expect(state(.authorized).displayed(store.paceWarningsEnabled))
+        #expect(state(.denied).callout?.action == "Open System Settings…")
+        #expect(state(.unavailable).callout?.action == nil)
+        #expect(state(nil).callout == nil)
     }
 
     @Test func resetToDefaultsResetsTheRulesAndKeepsAppliesTo() {
@@ -352,13 +376,12 @@ struct PaceNotificationsAppTests {
         #expect(relaunched.showsPopoverRow(store: store))
     }
 
-    @Test func aDenialAtSettingsOpenTurnsEverySwitchOff() async {
+    @Test func aDenialAtSettingsOpenDisablesPaceAndResetNotifications() async {
         let store = store()
         store.setBankedResetNotificationsEnabled(true)
-        let status = await NotificationsSettingsInteractions.refreshAuthorization(
-            store: store, client: ScriptedNotificationClient(status: .denied)
-        )
-        #expect(status == .denied)
+        let model = PacePermissionModel(client: ScriptedNotificationClient(status: .denied))
+        await model.refresh(store: store)
+        #expect(model.status == .denied)
         #expect(!store.paceWarningsEnabled && !store.pacePraiseEnabled && !store.bankedResetNotificationsEnabled)
     }
 
@@ -464,4 +487,52 @@ private actor SignOutActionProvider: UsageProvider {
     }
 
     func fetchSnapshot() async -> UsageSnapshot { snapshot }
+}
+
+
+/// Hold the first call at the selected seam. Status reads keep returning the old value
+/// so a second underlying request is detectable even if it runs just after the release.
+@MainActor
+private final class GatedPermissionClient: NotificationAuthorizing {
+    enum Call { case status, request }
+
+    private let heldCall: Call
+    private var held: CheckedContinuation<Void, Never>?
+    private var arrival: CheckedContinuation<Void, Never>?
+    private var statusReadCount = 0
+    private(set) var requestCount = 0
+
+    init(hold: Call) { heldCall = hold }
+
+    func authorizationStatus() async -> NotificationAuthorization {
+        statusReadCount += 1
+        if heldCall == .status && statusReadCount == 1 { await pause() }
+        return .notDetermined
+    }
+
+    func requestAuthorization() async -> NotificationAuthorization {
+        requestCount += 1
+        if heldCall == .request && requestCount == 1 { await pause() }
+        return .authorized
+    }
+
+    func openSystemSettings() {}
+
+    func waitUntilHeld() async {
+        if held != nil { return }
+        await withCheckedContinuation { arrival = $0 }
+    }
+
+    func release() {
+        held?.resume()
+        held = nil
+    }
+
+    private func pause() async {
+        await withCheckedContinuation { continuation in
+            held = continuation
+            arrival?.resume()
+            arrival = nil
+        }
+    }
 }

@@ -14,7 +14,6 @@ struct NotificationsSettingsPaneTests {
     private struct Fixture {
         let store: UsageStore
         let defaults: UserDefaults
-
     }
 
     private func makeFixture() -> Fixture {
@@ -38,10 +37,6 @@ struct NotificationsSettingsPaneTests {
         NotificationsPanePresentation(store: store, authorization: authorization, latenessMinutes: lateness)
     }
 
-    // MARK: R1
-
-
-
     // MARK: R3, R6, R8, R9 default state
 
     @Test func defaultStateHasBothSwitchesOffDimmedRulesTwoDefaultsAndNoReset() {
@@ -55,45 +50,36 @@ struct NotificationsSettingsPaneTests {
         #expect(fixture.store.reminderRules.count == 2)
         #expect(fixture.store.reminderRules == ReminderRules.defaults)
         #expect(!state.showsResetToDefaults)
-        #expect(!state.showsPermissionNotice)
-        #expect(!state.showsInstalledAppHelp)
     }
 
-    @Test func theMasterHidesDependentRowsAndPreservesTheSignOutPreference() async {
+    @Test(arguments: [NotificationAuthorization.notDetermined, .authorized, .denied, .unavailable])
+    func theMasterCardComesBeforeThePreviewAndGatesEveryOtherCard(status: NotificationAuthorization) async {
         let fixture = makeFixture()
         let store = fixture.store
-        let client = ScriptedNotificationClient(status: .authorized)
-        #expect(presentation(store, .authorized).signOutEnabled)
-        #expect(presentation(store, .authorized).showsDependentRows)
+        store.setUseItUpRemindersEnabled(true)
+        store.setBankedResetNotificationsEnabled(true)
+        let permission = PacePermissionModel(client: ScriptedNotificationClient(status: status))
+        let enabled = presentation(store, status)
+        #expect(enabled.cards == [.master, .preview, .accountActivity, .pace, .codex])
+        #expect(enabled.showsReminderControls)
+        #expect(enabled.showsScopeControls)
+        #expect(enabled.showsAccountControls)
 
-        _ = await NotificationsSettingsInteractions.setSwitch(.signOut, isOn: false, store: store,
-                                                               client: client, known: .authorized)
-        _ = await NotificationsSettingsInteractions.setSwitch(.master, isOn: false, store: store,
-                                                               client: client, known: .authorized)
-        let disabled = presentation(store, .authorized)
-        #expect(!disabled.showsDependentRows)
+        await NotificationsSettingsInteractions.setSwitch(.master, isOn: false, store: store, permission: permission)
+        await permission.refresh(store: store)
+        let disabled = presentation(store, permission.status)
+        #expect(disabled.cards == [.master])
+        #expect(disabled.callout == nil)
+        #expect(!disabled.showsReminderControls)
+        #expect(!disabled.showsScopeControls)
         #expect(!disabled.showsAccountControls)
-        #expect(disabled.permissionAllowsSwitches)
-        #expect(!Preferences(defaults: fixture.defaults).signOutNotificationsEnabled)
-
-        _ = await NotificationsSettingsInteractions.setSwitch(.master, isOn: true, store: store,
-                                                               client: client, known: .authorized)
-        #expect(presentation(store, .authorized).showsDependentRows)
-        #expect(!presentation(store, .authorized).signOutEnabled)
-        _ = await NotificationsSettingsInteractions.setSwitch(.signOut, isOn: true, store: store,
-                                                               client: client, known: .authorized)
-        #expect(presentation(store, .authorized).signOutEnabled)
-        #expect(Preferences(defaults: fixture.defaults).signOutNotificationsEnabled)
-    }
-
-    @Test(arguments: [NotificationAuthorization.denied, .unavailable])
-    func systemPermissionHidesDependentRowsWhileTheStoredMasterIsOn(status: NotificationAuthorization) {
-        let store = makeFixture().store
-        #expect(store.notificationsEnabled)
-        #expect(store.signOutNotificationsEnabled)
-        #expect(presentation(store, .authorized).showsDependentRows)
-        #expect(!presentation(store, status).showsDependentRows)
-        #expect(store.signOutNotificationsEnabled)
+        let stored = Preferences(defaults: fixture.defaults)
+        #expect(!stored.notificationsEnabled)
+        #expect(stored.signOutNotificationsEnabled)
+        #expect(stored.paceWarningsEnabled)
+        #expect(stored.pacePraiseEnabled)
+        #expect(stored.useItUpRemindersEnabled)
+        #expect(stored.bankedResetNotificationsEnabled)
     }
 
     @Test func signedOutPreviewUsesTheRecoveryBannerAndItsAction() {
@@ -123,9 +109,9 @@ struct NotificationsSettingsPaneTests {
 
     @Test func removingEveryRuleShowsTheEmptyHelpLineAndTheSwitchStaysOn() async {
         let fixture = makeFixture()
-        let client = ScriptedNotificationClient(status: .authorized)
-        _ = await NotificationsSettingsInteractions.setSwitch(
-            .useItUp, isOn: true, store: fixture.store, client: client, known: .authorized
+        let permission = PacePermissionModel(client: ScriptedNotificationClient(status: .authorized))
+        await NotificationsSettingsInteractions.setSwitch(
+            .delivery(.useItUp), isOn: true, store: fixture.store, permission: permission
         )
         for rule in fixture.store.reminderRules {
             fixture.store.removeReminderRule(id: rule.id)
@@ -147,111 +133,128 @@ struct NotificationsSettingsPaneTests {
 
     // MARK: R17, R18, KTD11 permission
 
-    @Test func turningOnWithUndecidedPermissionThatIsDeniedRevertsAndShowsTheNotice() async {
-        // AE7.
+    @Test(arguments: [NotificationAuthorization.authorized, .denied, .notDetermined])
+    func turningOnTheMasterRequestsUndecidedPermissionAndKeepsTheCardOn(outcome: NotificationAuthorization) async {
         let fixture = makeFixture()
-        let client = ScriptedNotificationClient(status: .notDetermined, requestOutcome: .denied)
+        fixture.store.setNotificationsEnabled(false)
+        let client = ScriptedNotificationClient(status: .notDetermined, requestOutcome: outcome)
+        let permission = PacePermissionModel(client: client)
+        // Exercise the actual status lookup even if Settings has not finished its first read.
+        #expect(permission.status == nil)
 
-        let status = await NotificationsSettingsInteractions.setSwitch(
-            .useItUp, isOn: true, store: fixture.store, client: client, known: .notDetermined
-        )
+        await NotificationsSettingsInteractions.setSwitch(.master, isOn: true, store: fixture.store, permission: permission)
 
         #expect(client.requestCount == 1)
-        #expect(status == .denied)
-        #expect(!fixture.store.useItUpRemindersEnabled)
-        #expect(!fixture.store.bankedResetNotificationsEnabled)
-        let state = presentation(fixture.store, status)
-        #expect(state.showsPermissionNotice)
-        #expect(!state.switchesEnabled)
+        #expect(permission.status == outcome)
+        #expect(fixture.store.notificationsEnabled)
+        #expect(Preferences(defaults: fixture.defaults).notificationsEnabled)
+        #expect(presentation(fixture.store, outcome).cards.first == .master)
+        if outcome == .notDetermined {
+            #expect(presentation(fixture.store, outcome).callout?.action == "Allow")
+        }
     }
 
-    @Test func turningOnWithUndecidedPermissionThatIsAllowedKeepsTheSwitchOn() async {
-        let fixture = makeFixture()
+    @Test(arguments: [NotificationAuthorization.authorized, .denied, .unavailable])
+    func turningTheMasterOnOrOffWithDecidedPermissionDoesNotPrompt(status: NotificationAuthorization) async {
+        let store = makeFixture().store
+        let client = ScriptedNotificationClient(status: status)
+        let permission = PacePermissionModel(client: client)
+
+        await NotificationsSettingsInteractions.setSwitch(.master, isOn: false, store: store, permission: permission)
+        await NotificationsSettingsInteractions.setSwitch(.master, isOn: true, store: store, permission: permission)
+        #expect(store.notificationsEnabled)
+        #expect(permission.status == status)
+        await NotificationsSettingsInteractions.setSwitch(.master, isOn: false, store: store, permission: permission)
+        #expect(!store.notificationsEnabled)
+        #expect(client.requestCount == 0)
+    }
+
+    @Test func anAlreadyEnabledMasterOffersAnExplicitPermissionRequest() async {
+        let store = makeFixture().store
         let client = ScriptedNotificationClient(status: .notDetermined, requestOutcome: .authorized)
+        let permission = PacePermissionModel(client: client)
+        await permission.refresh(store: store)
 
-        let status = await NotificationsSettingsInteractions.setSwitch(
-            .bankedResets, isOn: true, store: fixture.store, client: client, known: .notDetermined
-        )
-
+        #expect(client.requestCount == 0)
+        #expect(presentation(store, permission.status).callout?.action == "Allow")
+        await permission.allowFromSettings(store: store)
         #expect(client.requestCount == 1)
-        #expect(status == .authorized)
-        #expect(fixture.store.bankedResetNotificationsEnabled)
-        #expect(!fixture.store.useItUpRemindersEnabled)
-        #expect(!presentation(fixture.store, status).showsPermissionNotice)
+        #expect(permission.status == .authorized)
+        #expect(presentation(store, permission.status).callout == nil)
     }
 
-    @Test func alreadyAuthorizedTurnsOnWithoutAskingAgainAndOffNeverAsks() async {
+    @Test func revokingAuthorizationSuspendsDeliveryChoicesAndOffersSystemSettings() async {
         let fixture = makeFixture()
+        let store = fixture.store
         let client = ScriptedNotificationClient(status: .authorized)
+        let permission = PacePermissionModel(client: client)
+        store.setUseItUpRemindersEnabled(true)
+        store.setBankedResetNotificationsEnabled(true)
+        await permission.refresh(store: store)
+        #expect(permission.status == .authorized)
 
-        _ = await NotificationsSettingsInteractions.setSwitch(
-            .useItUp, isOn: true, store: fixture.store, client: client, known: .authorized
-        )
-        #expect(fixture.store.useItUpRemindersEnabled)
-        _ = await NotificationsSettingsInteractions.setSwitch(
-            .useItUp, isOn: false, store: fixture.store, client: client, known: .authorized
-        )
-        #expect(!fixture.store.useItUpRemindersEnabled)
+        client.status = .denied
+        await permission.refresh(store: store)
+        let denied = presentation(store, permission.status)
+        #expect(denied.masterEnabled)
+        #expect(!denied.switchesEnabled)
+        #expect(!denied.signOutEnabled && !denied.useItUpEnabled && !denied.bankedResetsEnabled)
+        let defaults = Preferences(defaults: fixture.defaults)
+        #expect(!defaults.signOutNotificationsEnabled && !defaults.useItUpRemindersEnabled && !defaults.bankedResetNotificationsEnabled)
+        #expect(denied.callout?.action == "Open System Settings…")
+        permission.openSystemSettings()
+        #expect(client.openSettingsCount == 1)
         #expect(client.requestCount == 0)
-    }
 
-    @Test func deniedAtSettingsOpenPersistsBothOffAndAReGrantClearsOnlyTheNotice() async {
-        let fixture = makeFixture()
-        fixture.store.setUseItUpRemindersEnabled(true)
-        fixture.store.setBankedResetNotificationsEnabled(true)
-        let client = ScriptedNotificationClient(status: .denied)
-
-        let denied = await NotificationsSettingsInteractions.refreshAuthorization(
-            store: fixture.store, client: client
-        )
-        #expect(denied == .denied)
-        #expect(!fixture.store.useItUpRemindersEnabled)
-        #expect(!fixture.store.bankedResetNotificationsEnabled)
-        // Persisted, not just mirrored: a fresh Preferences on the suite reads off.
-        let reread = Preferences(defaults: fixture.defaults)
-        #expect(!reread.useItUpRemindersEnabled)
-        #expect(!reread.bankedResetNotificationsEnabled)
-        #expect(presentation(fixture.store, denied).showsPermissionNotice)
-
-        // KTD11: re-granted in System Settings, then Settings reopens.
         client.status = .authorized
-        let granted = await NotificationsSettingsInteractions.refreshAuthorization(
-            store: fixture.store, client: client
-        )
-        let state = presentation(fixture.store, granted)
-        #expect(!state.showsPermissionNotice)
-        #expect(state.switchesEnabled)
-        #expect(!fixture.store.useItUpRemindersEnabled)
-        #expect(!fixture.store.bankedResetNotificationsEnabled)
-        #expect(client.requestCount == 0)
+        await permission.refresh(store: store)
+        let granted = presentation(store, permission.status)
+        #expect(granted.callout == nil)
+        #expect(granted.switchesEnabled)
+        #expect(granted.signOutEnabled && granted.useItUpEnabled && granted.bankedResetsEnabled)
     }
 
-    @Test func unavailableDisablesBothSwitchesShowsTheInstalledAppLineAndNeverAsks() async {
+    @Test func enablingSignOutsWhileUndecidedRevertsIfThePromptIsDenied() async {
         let fixture = makeFixture()
-        let client = ScriptedNotificationClient(status: .unavailable)
+        let store = fixture.store
+        store.setSignOutNotificationsEnabled(false)
+        let client = ScriptedNotificationClient(status: .notDetermined, requestOutcome: .denied)
+        let permission = PacePermissionModel(client: client)
 
-        let status = await NotificationsSettingsInteractions.refreshAuthorization(
-            store: fixture.store, client: client
-        )
-        let state = presentation(fixture.store, status)
+        await NotificationsSettingsInteractions.setSwitch(.delivery(.signOut), isOn: true, store: store, permission: permission)
+
+        #expect(permission.status == .denied)
+        #expect(client.requestCount == 1)
+        #expect(!store.signOutNotificationsEnabled)
+        #expect(!Preferences(defaults: fixture.defaults).signOutNotificationsEnabled)
+        client.status = .authorized
+        await permission.refresh(store: store)
+        #expect(!store.signOutNotificationsEnabled)
+    }
+
+    @Test func masterOffThenOnRevealsThePreviousDeliveryChoices() async {
+        let store = makeFixture().store
+        store.setPacePraiseEnabled(false)
+        store.setUseItUpRemindersEnabled(true)
+        store.setBankedResetNotificationsEnabled(true)
+        let permission = PacePermissionModel(client: ScriptedNotificationClient(status: .authorized))
+        let before = presentation(store, .authorized)
+
+        await NotificationsSettingsInteractions.setSwitch(.master, isOn: false, store: store, permission: permission)
+        #expect(presentation(store, permission.status).cards == [.master])
+        await NotificationsSettingsInteractions.setSwitch(.master, isOn: true, store: store, permission: permission)
+        #expect(presentation(store, permission.status) == before)
+    }
+
+    @Test func theInertClientShowsAnInstalledAppExplanationWithoutAnAction() async {
+        let store = makeFixture().store
+        let permission = PacePermissionModel(client: InertNotificationClient())
+        await permission.refresh(store: store)
+        let state = presentation(store, permission.status)
+        #expect(state.callout == .unavailable)
+        #expect(state.callout?.text == "Notifications need the installed Pacemark app.")
+        #expect(state.callout?.action == nil)
         #expect(!state.switchesEnabled)
-        #expect(!state.showsReminderControls)
-        #expect(state.showsInstalledAppHelp)
-        #expect(!state.showsPermissionNotice)
-
-        _ = await NotificationsSettingsInteractions.setSwitch(
-            .useItUp, isOn: true, store: fixture.store, client: client, known: status
-        )
-        #expect(!fixture.store.useItUpRemindersEnabled)
-        #expect(client.requestCount == 0)
-    }
-
-    @Test func theInertClientReadsAsUnavailable() async {
-        let fixture = makeFixture()
-        let status = await NotificationsSettingsInteractions.refreshAuthorization(
-            store: fixture.store, client: InertNotificationClient()
-        )
-        #expect(presentation(fixture.store, status).showsInstalledAppHelp)
     }
 
     // MARK: R4, R6, KTD15 rule editing

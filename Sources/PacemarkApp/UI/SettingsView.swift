@@ -26,10 +26,8 @@ struct SettingsView: View {
     /// Injection seam (unused in production wiring); the default reads each account's
     /// `.claude.json`.
     var duplicateDetector = ClaudeDuplicateLoginDetector()
-    /// U6: permission reads and requests for the Notifications pane. Required, so every
-    /// caller chooses — production passes `AppComposition.notificationClient`, the render
-    /// harness a scripted fake — and none can reach the real center by default (KTD9).
-    let notificationClient: any NotificationAuthorizing
+    /// Shared with the popover in production. Fixture callers inject a scripted model.
+    let notificationPermission: PacePermissionModel
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hasVisitedAccounts = false
@@ -45,9 +43,6 @@ struct SettingsView: View {
     /// KTD3: hoisted off `AccountsSettingsTile` so leaving and re-entering Accounts
     /// neither blanks the "Same login as X" badges nor re-reads every `.claude.json`.
     @State private var duplicateLoginLabels: [AccountKey: String] = [:]
-    /// KTD11: the last permission read. Nil until the first check lands, so the pane never
-    /// flashes the denied notice on open.
-    @State private var notificationAuthorization: NotificationAuthorization?
 
     /// Fast, no-bounce settle shared by the credential-row reveals and result messages.
     /// The interaction is occasional settings work, so it gets just enough motion to
@@ -128,9 +123,9 @@ struct SettingsView: View {
         #endif
         // R18: re-check permission every time Settings opens, and again whenever Pacemark
         // comes back to the front — the way back from "Open System Settings…".
-        .task { await refreshNotificationAuthorization() }
+        .task { await notificationPermission.refresh(store: store) }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            Task { await refreshNotificationAuthorization() }
+            Task { await notificationPermission.refresh(store: store) }
         }
         .task { await refreshSavedKeyPresence() }
         // KTD3: the scan's result lives on the root so revisiting Accounts keeps its badges,
@@ -234,29 +229,18 @@ struct SettingsView: View {
         case .notifications:
             NotificationsSettingsPane(
                 store: store,
-                authorization: notificationAuthorization,
+                authorization: notificationPermission.status,
                 latenessMinutes: reminderLatenessMinutes,
                 onSetSwitch: { which, isOn in
                     Task {
-                        let status = await NotificationsSettingsInteractions.setSwitch(
-                            which,
-                            isOn: isOn,
-                            store: store,
-                            client: notificationClient,
-                            known: notificationAuthorization
+                        await NotificationsSettingsInteractions.setSwitch(
+                            which, isOn: isOn, store: store, permission: notificationPermission
                         )
-                        setNotificationAuthorization(status)
                     }
                 },
-                onOpenSystemSettings: { notificationClient.openSystemSettings() },
-                // V2: the same serialized request as the popover row (`PacePermissionModel`).
+                onOpenSystemSettings: { notificationPermission.openSystemSettings() },
                 onAllow: {
-                    Task {
-                        let status = await notificationClient.requestAuthorization()
-                        if status == .denied { NotificationsSettingsInteractions.turnAllOff(store) }
-                        if status == .authorized { store.restorePaceSwitchesAfterGrant() }
-                        setNotificationAuthorization(status)
-                    }
+                    Task { await notificationPermission.allowFromSettings(store: store) }
                 }
             )
         case .accounts:
@@ -288,23 +272,6 @@ struct SettingsView: View {
             store.registeredProviderOrder.compactMap { store.pollCadences[$0] },
             chosenInterval: LaneSchedule.chosenInterval(minutes: intervalMinutes)
         )
-    }
-
-    // MARK: - Notifications permission
-
-    private func refreshNotificationAuthorization() async {
-        let status = await NotificationsSettingsInteractions.refreshAuthorization(
-            store: store,
-            client: notificationClient
-        )
-        setNotificationAuthorization(status)
-    }
-
-    /// The notice tile's reveal rides the pane's own `.animation` scope; this only avoids
-    /// republishing an unchanged state.
-    private func setNotificationAuthorization(_ status: NotificationAuthorization?) {
-        guard notificationAuthorization != status else { return }
-        notificationAuthorization = status
     }
 
     // MARK: - Shared bindings
