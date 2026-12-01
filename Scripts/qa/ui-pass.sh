@@ -62,6 +62,7 @@ capture_window() {
 shot() {
     [[ $can_shoot == 1 ]] || return 0
     local name="$1-$look.png" window="$2" error
+    shift 2
     if error=$(capture_window "$out/$name" "$window" 2>&1); then
         if [[ $can_ax == 1 ]]; then
             local status=0
@@ -69,7 +70,7 @@ shot() {
             if [[ "$mode" == --popover-footer || "$mode" == --banked-connected ]]; then
                 "$qa" check --window "$window" > "$report" || status=$?
             else
-                "$qa" check --image "$out/$name" --window "$window" > "$report" || status=$?
+                "$qa" check --image "$out/$name" --window "$window" "$@" > "$report" || status=$?
             fi
             if [[ $status != 0 && $status != 2 ]]; then return "$status"; fi
             if [[ "$mode" == --popover-footer || "$mode" == --banked-connected ]]; then
@@ -597,14 +598,30 @@ for look in light dark; do
     fi
     if [[ "$mode" == --expiring-resets ]]; then
         launch_fixture --scenario banked-resets --appearance "$look" --pane expiringResets
+        tree="$out/expiring-resets-off-$look.ax.txt"
+        "$qa" ax tree --window settings > "$tree"
+        grep -F 'AXCheckBox' "$tree" | grep -Fq 'Use resets before they expire 0'
+        forbid 'expiringResets.leadTime' "$tree"
+        forbid 'AXHeading   CODEX' "$tree"
         shot expiring-resets-off settings
         "$qa" ax press 'Use resets before they expire' --window settings
         sleep 2
-        "$qa" ax tree --window settings > "$out/expiring-resets-$look.ax.txt"
-        grep -Fq '10 minutes before expiry' "$out/expiring-resets-$look.ax.txt"
-        grep -Fq 'Not supported' "$out/expiring-resets-$look.ax.txt"
-        grep -Fq 'Next in' "$out/expiring-resets-$look.ax.txt"
+        tree="$out/expiring-resets-on-$look.ax.txt"
+        "$qa" ax tree --window settings > "$tree"
+        grep -Fq '10 minutes before expiry' "$tree"
+        grep -Fq 'AXHeading   CODEX' "$tree"
+        grep -Fq 'Next in' "$tree"
+        forbid 'AXHeading   CLAUDE' "$tree"
+        forbid 'Not supported' "$tree"
         shot expiring-resets-on settings
+
+        launch_fixture --scenario copilot-no-reading --appearance "$look" --pane expiringResets
+        tree="$out/expiring-resets-no-codex-$look.ax.txt"
+        "$qa" ax tree --window settings > "$tree"
+        grep -Fq 'Add a Codex account to use expiring resets.' "$tree"
+        forbid 'AXGroup pds.card' "$tree"
+        forbid 'Use resets before they expire' "$tree"
+        shot expiring-resets-no-codex settings --expect-no-cards
         continue
     fi
     if [[ "$mode" == --always-open ]]; then

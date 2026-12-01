@@ -12,7 +12,7 @@ struct ExpiringResetTests {
         let row = try #require(store.displayAccounts(for: .codex).first)
         #expect(!store.expiringResets.settings.isEnabled)
         #expect(store.expiringResets.settings.leadTime == .ten)
-        #expect(store.expiringResetRow(for: row).status == .supported(.next(rig.expiry.addingTimeInterval(-600))))
+        #expect(store.expiringResetRow(for: row)?.status == .supported(.next(rig.expiry.addingTimeInterval(-600))))
         await store.expiringResets.advance(store)
         #expect(rig.transport.reads == 0)
 
@@ -24,7 +24,7 @@ struct ExpiringResetTests {
         await store.expiringResets.advance(store)
         await rig.notifications.waitForPendingPosts()
         #expect(rig.transport.sent.map(\.credit) == ["a"])
-        #expect(store.expiringResetRow(for: row).status == .supported(.used(rig.clock.now, next: rig.nextOpportunity)))
+        #expect(store.expiringResetRow(for: row)?.status == .supported(.used(rig.clock.now, next: rig.nextOpportunity)))
         let alert = try #require(await rig.poster.posts.first)
         #expect(alert.calloutText == "Used a reset before it expired")
         #expect(alert.target?.account == row.key)
@@ -48,7 +48,7 @@ struct ExpiringResetTests {
         let second = await rig.store()
         let row = try #require(second.displayAccounts(for: .codex).first)
         #expect(second.expiringResets.settings.isEnabled)
-        #expect(second.expiringResetRow(for: row).status == .supported(.retrying))
+        #expect(second.expiringResetRow(for: row)?.status == .supported(.retrying))
         rig.clock.advance(59)
         await second.expiringResets.advance(second)
         #expect(rig.transport.reads == 1)
@@ -103,7 +103,7 @@ struct ExpiringResetTests {
         #expect(rig.transport.reads == 2)
         #expect(rig.transport.sent.count == 1)
         let activity = ExpiringResetActivity.expired(attempted: true, pinned: true, next: rig.nextOpportunity)
-        #expect(store.expiringResetRow(for: row).status == .supported(activity))
+        #expect(store.expiringResetRow(for: row)?.status == .supported(activity))
         #expect(activity.text(now: rig.clock.now).hasPrefix("Reset expired"))
         #expect(await rig.poster.posts.map(\.calloutText) == ["Couldn’t use an expiring reset"])
     }
@@ -117,11 +117,11 @@ struct ExpiringResetTests {
         rig.transport.preflightFailure = .retry(.transient("Fixture preflight timed out"))
         rig.clock.advance(500)
         await store.expiringResets.advance(store)
-        #expect(store.expiringResetRow(for: row).status == .supported(.retrying))
+        #expect(store.expiringResetRow(for: row)?.status == .supported(.retrying))
         rig.clock.advance(160)
         await store.expiringResets.advance(store)
         let activity = ExpiringResetActivity.expired(attempted: true, next: rig.nextOpportunity)
-        #expect(store.expiringResetRow(for: row).status == .supported(activity))
+        #expect(store.expiringResetRow(for: row)?.status == .supported(activity))
         #expect(activity.text(now: rig.clock.now).hasPrefix("Couldn’t use an expiring reset"))
         #expect(rig.transport.reads == 1 && rig.transport.sent.isEmpty)
         await rig.notifications.waitForPendingPosts()
@@ -141,7 +141,7 @@ struct ExpiringResetTests {
         await second.expiringResets.advance(second)
         await rig.notifications.waitForPendingPosts()
         let row = try #require(second.displayAccounts(for: .codex).first)
-        #expect(second.expiringResetRow(for: row).status == .supported(.expired(attempted: false, next: rig.nextOpportunity)))
+        #expect(second.expiringResetRow(for: row)?.status == .supported(.expired(attempted: false, next: rig.nextOpportunity)))
         #expect(rig.transport.reads == 0)
         #expect(await rig.poster.posts.isEmpty)
     }
@@ -166,23 +166,33 @@ struct ExpiringResetTests {
         #expect(rig.transport.sent.isEmpty)
     }
 
-    @Test func settingsProjectionExplainsUnsupportedAndDisabledAccounts() async throws {
+    @Test func settingsProjectionOmitsUnsupportedAccountsAndKeepsPausedCodex() async throws {
         let rig = try Rig()
         defer { rig.cleanUp() }
         let homePath = try #require(CanonicalHomePath(trustedCanonical: rig.directory.path))
         let borrowed = ProviderAccount(borrowing: .init(path: homePath, source: .manual), providerID: .codex, label: "Attached")
         let store = await rig.store(extra: [borrowed, .builtIn(for: .claude)])
-        let claude = try #require(store.displayAccounts(for: .claude).first)
-        let attached = try #require(store.displayAccounts(for: .codex).first(where: { $0.key == borrowed.key }))
-        #expect(store.expiringResetRow(for: claude).status == .unsupported("Claude Code’s usage report doesn’t show when banked resets expire."))
-        #expect(store.expiringResetRow(for: attached).status == .unsupported("Attached Codex homes are read-only."))
+        #expect(!store.displayAccounts(for: .claude).isEmpty)
+        #expect(store.displayAccounts(for: .codex).contains { $0.key == borrowed.key })
+        #expect(store.expiringResetRows.map(\.id) == [rig.account.key])
         store.setExpiringResetsEnabled(true)
         store.setSurfaceEnabled(false, for: .codexSubscription)
         let main = try #require(store.displayAccounts(for: .codex).first(where: { $0.key != borrowed.key }))
-        #expect(store.expiringResetRow(for: main).status == .paused("Turned off in Accounts"))
+        #expect(store.expiringResetRow(for: main)?.status == .paused("Turned off in Accounts"))
         rig.clock.advance(360)
         await store.expiringResets.advance(store)
         #expect(rig.transport.reads == 0)
+    }
+
+    @Test func settingsProjectionIsEmptyWithoutACodexAccount() {
+        let fixture = DemoFixture.multiFixture(for: .copilotNoReading)
+        let store = UsageStore(
+            providers: fixture.providers, preferences: Preferences(defaults: DemoMemoryDefaults()),
+            accounts: fixture.accounts, accountStorage: DemoAccountStorage()
+        )
+        #expect(!store.displayAccounts(for: .claude).isEmpty)
+        #expect(!store.displayAccounts(for: .copilot).isEmpty)
+        #expect(store.expiringResetRows.isEmpty)
     }
 
     @Test func corruptJournalFailsClosed() async throws {
@@ -270,7 +280,7 @@ struct ExpiringResetTests {
         rig.clock.advance(120)
         await store.expiringResets.advance(store)
         let row = try #require(store.displayAccounts(for: .codex).first)
-        #expect(store.expiringResetRow(for: row).status == .supported(.stopped(reason.message, next: rig.nextOpportunity)))
+        #expect(store.expiringResetRow(for: row)?.status == .supported(.stopped(reason.message, next: rig.nextOpportunity)))
         #expect(rig.transport.reads == 1)
         await rig.notifications.waitForPendingPosts()
         #expect(await rig.poster.posts.count == 1)
@@ -325,6 +335,7 @@ struct ExpiringResetTests {
         let store = await rig.store(extra: [extra], providers: [rig.provider, visible])
         store.snapshots[extra.key] = rig.provider.snapshot
         store.displayMergeMaps[.codex] = [rig.account.key: extra.key]
+        #expect(store.expiringResetRows.map(\.id) == [extra.key])
         store.setExpiringResetsEnabled(true)
         rig.clock.advance(60)
         await store.expiringResets.advance(store)

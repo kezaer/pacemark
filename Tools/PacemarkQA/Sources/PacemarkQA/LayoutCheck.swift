@@ -34,7 +34,7 @@ private func fixturePID(_ root: AXUIElement) throws -> pid_t {
     return pid
 }
 
-func checkLayout(_ root: AXUIElement, statusItem: Bool) throws {
+func checkLayout(_ root: AXUIElement, statusItem: Bool, expectNoCards: Bool) throws {
     var violations: [String] = []
     let windowActive = NSRunningApplication(processIdentifier: try fixturePID(root))?.isActive == true
     if windowActive {
@@ -160,7 +160,11 @@ func checkLayout(_ root: AXUIElement, statusItem: Bool) throws {
             let id = string(node, kAXIdentifierAttribute)
             if (id == "pds.card" || id.hasPrefix("popover.card.")), let card = element(node) { inspect(node, card) }
         }
-        if cards == 0 { violations.append("No measurable cards") }
+        if expectNoCards {
+            if cards != 0 { violations.append("Expected no cards, found \(cards)") }
+        } else if cards == 0 {
+            violations.append("No measurable cards")
+        }
     }
     var geometry: [[String: Any]] = []
     if let window = element(root)?.frame {

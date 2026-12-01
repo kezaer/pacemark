@@ -31,4 +31,4 @@ The app rechecks deadlines on wake and when the system clock changes. At expiry,
 
 Turning automation off publishes a local revocation in Preferences before updating the journal. Every instance checks it before sending. If the journal is temporarily unwritable, the app continues retrying the off write on a monotonic timer and clears the revocation only after the journal records the setting.
 
-Capture the Settings pane in both appearances with `Scripts/qa/ui-pass.sh .build/qa-expiring-resets --expiring-resets`. The pass opens the banked-resets fixture and checks the default-off pane, default lead time, and mixed account support without spending credits.
+Capture the Settings pane in both appearances with `Scripts/qa/ui-pass.sh .build/qa-expiring-resets --expiring-resets`. The pass checks the default-off pane, the enabled pane with only eligible Codex accounts, and the empty state in a fixture without Codex. It uses demo data without spending credits.

@@ -13,36 +13,30 @@ extension UsageStore {
         expiringResets.setLeadTime(lead, store: self)
     }
 
-    public struct ExpiringResetRow: Equatable, Sendable {
+    public struct ExpiringResetRow: Identifiable, Equatable, Sendable {
         public enum Status: Equatable, Sendable {
             case supported(ExpiringResetActivity)
             case paused(String)
-            case unsupported(String)
         }
 
+        public let id: AccountKey
         public let label: String
         public let status: Status
     }
 
-    public func expiringResetRow(for row: DisplayAccount) -> ExpiringResetRow {
-        let account = row.account
-        let title = desktopAccountName(for: account)
-        let reason: String?
-        let source = expiringResetAccount(for: row)
-        switch account.providerID {
-        case .codex:
-            if row.isRemembered { reason = "This account is no longer connected." }
-            else { reason = source == nil ? "Attached Codex homes are read-only." : nil }
-        case .claude: reason = "Claude Code’s usage report doesn’t show when banked resets expire."
-        default: reason = "Pacemark has no official way to use a banked reset here."
+    public var expiringResetRows: [ExpiringResetRow] {
+        displayAccounts(for: .codex).compactMap(expiringResetRow)
+    }
+
+    func expiringResetRow(for row: DisplayAccount) -> ExpiringResetRow? {
+        guard let source = expiringResetAccount(for: row) else { return nil }
+        let title = desktopAccountName(for: row.account)
+        guard providerOrder.contains(.codex) else {
+            return .init(id: row.key, label: title, status: .paused("Turned off in Accounts"))
         }
-        if let reason { return .init(label: title, status: .unsupported(reason)) }
-        guard providerOrder.contains(account.providerID) else {
-            return .init(label: title, status: .paused("Turned off in Accounts"))
-        }
-        let key = source?.key ?? account.key
+        let key = source.key
         let date = now()
-        return .init(label: title, status: .supported(expiringResets.activity(
+        return .init(id: row.key, label: title, status: .supported(expiringResets.activity(
             owner: warmUpAccountIdentity(for: key),
             fallbackDates: expiringResetDates(for: key, after: date), now: date
         )))

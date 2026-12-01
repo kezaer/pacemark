@@ -12,23 +12,23 @@ struct ExpiringResetsSettingsPane: View {
     var body: some View {
         let _ = BenchCounters.hit("ExpiringResetsSettingsPane")
         let enabled = store.expiringResets.settings.isEnabled
-        SettingsPaneScaffold(SettingsPane.expiringResets.label, subtitle: "Use banked resets before their deadline.") {
-            SettingsLedgerTile {
-                PDSToggleRow(
-                    title: "Use resets before they expire",
-                    help: "Pacemark uses one banked reset per expiry on each supported account. If an attempt fails, it retries every minute until the reset expires.",
-                    isOn: Binding(get: { enabled }, set: store.setExpiringResetsEnabled)
-                )
-                if enabled { leadTimePicker }
-                if store.expiringResets.journalUnavailable {
-                    PDSHelpText("Automatic resets are paused while Pacemark can’t read or save their history.")
+        let rows = store.expiringResetRows
+        SettingsPaneScaffold(SettingsPane.expiringResets.label, subtitle: "Use Codex banked resets before they expire.") {
+            if rows.isEmpty {
+                PDSHelpText("Add a Codex account to use expiring resets.")
+            } else {
+                SettingsLedgerTile {
+                    PDSToggleRow(
+                        title: "Use resets before they expire",
+                        help: "Pacemark uses one banked reset per expiry on eligible Codex accounts. If a temporary error occurs, it retries every minute until the reset expires.",
+                        isOn: Binding(get: { enabled }, set: store.setExpiringResetsEnabled)
+                    )
+                    if enabled { leadTimePicker }
+                    if store.expiringResets.journalUnavailable {
+                        PDSHelpText("Automatic resets are paused while Pacemark can’t read or save their history.")
+                    }
                 }
-            }
-            if enabled {
-                ForEach(store.accountSettingsProviderOrder, id: \.self) { provider in
-                    let accounts = store.displayAccounts(for: provider)
-                    if !accounts.isEmpty { accountCard(provider, accounts: accounts) }
-                }
+                if enabled { accountCard(rows) }
             }
         }
         .animation(PacemarkMotion.resolved(PacemarkMotion.settle, .movement, reduceMotion: reduceMotion), value: enabled)
@@ -52,17 +52,13 @@ struct ExpiringResetsSettingsPane: View {
         }
     }
 
-    private func accountCard(_ provider: ProviderID, accounts: [DisplayAccount]) -> some View {
-        PDSCard(provider.displayName, count: accounts.count, mark: {
-            ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark)
+    private func accountCard(_ rows: [UsageStore.ExpiringResetRow]) -> some View {
+        PDSCard(ProviderID.codex.displayName, count: rows.count, mark: {
+            ProviderLogoView(providerID: .codex, size: PDS.Metrics.providerMark)
         }, accessory: { EmptyView() }) {
-            ForEach(accounts, id: \.key) { account in
-                let row = store.expiringResetRow(for: account)
+            ForEach(rows) { row in
                 PDSRow {
-                    VStack(alignment: .leading, spacing: PDS.Space.xs) {
-                        PDSRowTitle(row.label)
-                        if case .unsupported(let reason) = row.status { PDSHelpText(reason) }
-                    }
+                    PDSRowTitle(row.label)
                 } trailing: {
                     switch row.status {
                     case .supported(let activity):
@@ -74,8 +70,6 @@ struct ExpiringResetsSettingsPane: View {
                         }
                     case .paused(let message):
                         Text(message).font(PDS.Typography.secondary).foregroundStyle(PDS.Ink.inkSecondary)
-                    case .unsupported:
-                        Text("Not supported").font(PDS.Typography.secondary).foregroundStyle(PDS.Ink.inkSecondary)
                     }
                 }
             }
