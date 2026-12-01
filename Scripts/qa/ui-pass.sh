@@ -6,11 +6,11 @@ if [[ ${1:-} != --run-pass ]]; then
     exit
 fi
 shift
-usage='Usage: ui-pass.sh output-directory [--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open]'
+usage='Usage: ui-pass.sh output-directory [--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts]'
 out=${1:?$usage}
 mode=${2:-}
 case "$mode" in
-    ''|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open) ;;
+    ''|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts) ;;
     *) echo "$usage" >&2; exit 64 ;;
 esac
 mkdir -p "$out"
@@ -563,6 +563,27 @@ PYTHON
     shot always-open-settings-fable-hidden settings
 }
 for look in light dark; do
+    if [[ "$mode" == --callouts ]]; then
+        poses=(weekly)
+        if [[ "$look" == light ]]; then poses+=(merged hover fallback); fi
+        for pose in "${poses[@]}"; do
+            launch_fixture --scenario menubar --appearance "$look" --callout "$pose"
+            name="callout-$pose-$look"
+            capture_window "$out/$name.png" callout
+            printf '<figure><img src="%s.png" alt=""><figcaption>%s</figcaption></figure>\n' "$name" "$name" >> "$out/index.html"
+            "$qa" ax tree --window callout > "$out/$name.ax.txt"
+            if [[ "$pose" == merged ]]; then
+                grep -Fq '3 limits are running out fast' "$out/$name.ax.txt"
+            else
+                grep -Fq 'Claude Weekly is running out fast' "$out/$name.ax.txt"
+            fi
+            if [[ "$pose" == hover ]]; then
+                grep -Fq 'Mute Until Reset' "$out/$name.ax.txt"
+                "$qa" ax press 'Mute Until Reset' --window callout
+            fi
+        done
+        continue
+    fi
     if [[ "$mode" == --always-open ]]; then
         always_open
         continue
@@ -668,4 +689,8 @@ if [[ $can_ax != 1 || $can_shoot != 1 || $checks_pass != 1 ]]; then
     echo "The capture matrix has missing evidence or failed measurements." >&2
     exit 2
 fi
-python3 Scripts/qa/validate-run.py "$out"
+if [[ "$mode" == --callouts ]]; then
+    echo "Five callout captures and accessibility trees passed"
+else
+    python3 Scripts/qa/validate-run.py "$out"
+fi

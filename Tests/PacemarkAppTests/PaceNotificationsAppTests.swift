@@ -109,8 +109,10 @@ struct PaceNotificationsAppTests {
     // MARK: Action routing (§3.9)
 
     func store() -> UsageStore {
-        UsageStore(providers: [], preferences: Preferences(defaults: DemoMemoryDefaults()),
-                   notificationCoordinator: NotificationCoordinator(poster: InertNotificationPoster()))
+        let preferences = Preferences(defaults: DemoMemoryDefaults())
+        preferences.alertStyle = .macOS
+        return UsageStore(providers: [], preferences: preferences,
+                          notificationCoordinator: NotificationCoordinator(poster: InertNotificationPoster()))
     }
 
     @Test func signOutActionRoutesToTheRightAccountAndSetupHandoff() async throws {

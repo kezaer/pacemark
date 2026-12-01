@@ -18,13 +18,15 @@ struct NotificationsSettingsPaneTests {
 
     private func makeFixture() -> Fixture {
         let defaults = DemoMemoryDefaults()
+        let preferences = Preferences(defaults: defaults)
+        preferences.alertStyle = .macOS
 
         let store = UsageStore(
             providers: [
                 DemoUsageProvider(id: .claude, displayName: "Claude", snapshot: DemoFixture.claudeSnapshot),
                 DemoUsageProvider(id: .codex, displayName: "Codex", snapshot: DemoFixture.codexSnapshot),
             ],
-            preferences: Preferences(defaults: defaults)
+            preferences: preferences
         )
         return Fixture(store: store, defaults: defaults)
     }

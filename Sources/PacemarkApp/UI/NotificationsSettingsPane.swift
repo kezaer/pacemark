@@ -84,6 +84,7 @@ struct NotificationsPanePresentation: Equatable {
 
     @MainActor
     init(store: UsageStore, authorization: NotificationAuthorization?, latenessMinutes: Int) {
+        let authorization = store.alertStyle == .macOS ? authorization : nil
         self.authorization = authorization
         self.paceWarningsEnabled = store.paceWarningsEnabled
         self.pacePraiseEnabled = store.pacePraiseEnabled
@@ -182,8 +183,13 @@ enum NotificationsSettingsInteractions {
             return
         }
 
-        guard store.notificationsEnabled, permission.status != .denied, permission.status != .unavailable else { return }
+        guard store.notificationsEnabled else { return }
         guard case let .delivery(preference) = which else { return }
+        if store.alertStyle == .menuBar {
+            store.setNotificationEnabled(preference, isOn)
+            return
+        }
+        guard permission.status != .denied, permission.status != .unavailable else { return }
         if isOn {
             await permission.allowFromSettings(store: store)
             guard store.notificationsEnabled, permission.status == .authorized else { return }
@@ -202,6 +208,7 @@ struct NotificationsSettingsPane: View {
     let onSetSwitch: (NotificationSwitch, Bool) -> Void
     let onOpenSystemSettings: () -> Void
     var onAllow: () -> Void = {}
+    var onSetAlertStyle: (AlertStyle) -> Void = { _ in }
 
     @State private var remindersExpanded = ProcessInfo.processInfo.arguments.contains("--qa-reminders-expanded")
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -252,6 +259,18 @@ struct NotificationsSettingsPane: View {
                          help: "Send account sign-outs, pace alerts, and reset reminders.",
                          isOn: switchBinding(.master, isOn: presentation.masterEnabled))
                 .accessibilityIdentifier("notifications.master")
+            if presentation.masterEnabled {
+                PDSPickerRow("Alert style") {
+                    SettingsPopUpMenu(
+                        items: AlertStyle.allCases.map { .init(id: $0.rawValue, title: $0.title) },
+                        selected: store.alertStyle.rawValue, accessibilityLabel: "Alert style",
+                        identifier: "notifications.alertStyle"
+                    ) { id in
+                        if let style = AlertStyle(rawValue: id) { onSetAlertStyle(style) }
+                    }
+                    .fixedSize()
+                }
+            }
             if let callout = presentation.callout {
                 PDSRow {
                     SettingsLedgerHelp(callout.text)

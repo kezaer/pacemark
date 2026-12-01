@@ -218,7 +218,8 @@ func run() async throws {
           owner.bundleURL?.lastPathComponent == "QA Fixture.app" else { throw Failure("PID is not a QA fixture") }
     var window: String?
     if let i = args.firstIndex(of: "--window") {
-        guard i + 1 < args.count, ["settings","popover","gallery","status"].contains(args[i+1]) else { throw Failure("Invalid window") }
+        guard i + 1 < args.count, ["settings", "popover", "gallery", "status", "callout"].contains(args[i + 1])
+        else { throw Failure("Invalid window") }
         window = args[i+1]
         args.removeSubrange(i...i+1)
     }
@@ -237,8 +238,15 @@ func run() async throws {
         }.unwrap("QA window missing or outside display")
         // A desktop-independent capture loses the backdrop sampled by Liquid Glass
         // and includes the shadow child outside the panel. Capture the composited panel.
-        config.sourceRect = target.frame.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
-        size = target.frame.size
+        var bounds = target.frame
+        if window == "callout" {
+            let status = try content.windows.first {
+                $0.owningApplication?.processID == pid && $0.title == "QA Status" && display.frame.contains($0.frame)
+            }.unwrap("QA status fixture missing or outside display")
+            bounds = bounds.union(status.frame).insetBy(dx: -12, dy: -12).intersection(display.frame)
+        }
+        config.sourceRect = bounds.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
+        size = bounds.size
     } else {
         size = filter.contentRect.size
     }

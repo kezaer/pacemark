@@ -15,7 +15,8 @@ public enum SignOutBanner {
             threadIdentifier: NotificationContent.threadIdentifier(for: account),
             title: "\(accountLabel.map { "\(name) (\($0))" } ?? name) signed out",
             body: outcome.message,
-            categoryIdentifier: category
+            categoryIdentifier: category,
+            target: .init(account: account)
         )
     }
 }
@@ -35,6 +36,20 @@ public enum NotificationLevel: String, Sendable, Equatable {
 /// A notification request, free of UserNotifications types so Core can build and test
 /// it (KTD1). Payloads carry display names only (KTD12).
 public struct NotificationContent: Sendable, Equatable {
+    public struct Target: Sendable, Equatable {
+        public let account: AccountKey
+        public let windowID: String?
+
+        public init(account: AccountKey, windowID: String? = nil) {
+            self.account = account
+            self.windowID = windowID
+        }
+
+        public func matches(_ meter: MenuBarMeter) -> Bool {
+            meter.sourceAccountKey == account && (windowID == nil || meter.sourceWindowID == windowID)
+        }
+    }
+
     /// KTD12: deterministic, so a repost replaces its banner instead of stacking.
     public let identifier: String
     /// KTD12: `<provider>.<account>`, so Notification Center groups per account.
@@ -46,10 +61,15 @@ public struct NotificationContent: Sendable, Equatable {
     public let categoryIdentifier: String?
     /// R8/R12: what a banner action needs, opaque (account keys, window ids and numbers only).
     public let payload: PaceBannerPayload?
+    public let target: Target?
+    /// Shorter detail for the one-line menu bar callout.
+    public let calloutDetail: String
+    public let offersCalloutMute: Bool
 
     public init(
         identifier: String, threadIdentifier: String, title: String, body: String,
-        level: NotificationLevel = .active, categoryIdentifier: String? = nil, payload: PaceBannerPayload? = nil
+        level: NotificationLevel = .active, categoryIdentifier: String? = nil, payload: PaceBannerPayload? = nil,
+        target: Target? = nil, calloutDetail: String? = nil, offersCalloutMute: Bool = false
     ) {
         self.identifier = identifier
         self.threadIdentifier = threadIdentifier
@@ -58,6 +78,9 @@ public struct NotificationContent: Sendable, Equatable {
         self.level = level
         self.categoryIdentifier = categoryIdentifier
         self.payload = payload
+        self.target = target
+        self.calloutDetail = calloutDetail ?? body
+        self.offersCalloutMute = offersCalloutMute
     }
 
     public static func threadIdentifier(for account: AccountKey) -> String {
@@ -91,7 +114,8 @@ public struct NotificationContent: Sendable, Equatable {
             identifier: "use-it-up.\(account.providerID.raw).\(account.accountID.raw).\(proposal.windowID).\(epochMinutes)",
             threadIdentifier: threadIdentifier(for: account),
             title: "\(proposal.percentLeft)% of \(subject) is still unused",
-            body: "Resets in \(Countdown.spelledDuration(Countdown.string(to: proposal.deadline, now: now))), \(clock)."
+            body: "Resets in \(Countdown.spelledDuration(Countdown.string(to: proposal.deadline, now: now))), \(clock).",
+            target: .init(account: proposal.account, windowID: proposal.windowID)
         )
     }
 
@@ -145,7 +169,8 @@ public struct NotificationContent: Sendable, Equatable {
             identifier: "codex-banked.\(proposal.account.accountID.raw).\(proposal.count)",
             threadIdentifier: threadIdentifier(for: proposal.account),
             title: "Codex banked a reset",
-            body: body
+            body: body,
+            target: .init(account: proposal.account)
         )
     }
 }

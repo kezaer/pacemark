@@ -724,6 +724,19 @@ struct PacemarkApp: App {
         if #available(macOS 27, *) { usesRemoteMenuBar = hasNativeMenuBar } else { usesRemoteMenuBar = false }
         let overflowMonitor = MenuBarOverflowMonitor(usesRemoteMenuBar: usesRemoteMenuBar)
         _menuBarOverflow = State(initialValue: overflowMonitor)
+        if !AppComposition.usesInertNotificationClient() {
+            let callouts = AppComposition.menuBarCallouts
+            callouts.configure(
+                placement: { [weak callouts] in
+                    guard let width = callouts?.artwork?.width else { return [] }
+                    return await overflowMonitor.calloutItems(width: width)
+                },
+                resolveTarget: { store.displayTarget(for: $0) },
+                mayDeliver: { store.notificationsEnabled && store.alertStyle == .menuBar },
+                openPopover: { MenuBarPlacement.pressStatusItem(on: $0) },
+                mute: { store.mutePaceLimits($0.limits) }
+            )
+        }
         AppDelegate.startUsageStore = {
             if demoController?.loading == true { demoController?.start() }
             else {
@@ -805,7 +818,7 @@ struct PacemarkApp: App {
                     store.refreshOnPopoverOpen()
                 }
         } label: {
-            MenuBarStatusLabel(store: store)
+            MenuBarStatusLabel(store: store, callouts: AppComposition.menuBarCallouts)
                 .environment(\.menuBarOverflow, menuBarOverflow)
                 .defaultAppStorage(AppComposition.menuBarControlDefaults)
 
@@ -841,10 +854,15 @@ struct PacemarkApp: App {
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { SettingsScrollRequest.request(anchor) }
                         }
                     }
-                    AppComposition.notificationClient.setActionHandler { [store] request in
+                    AppComposition.systemNotificationAction = { [store] request in
                         PaceBannerActionRouter(store: store, openSettings: openPane, chooseLimits: PaceMuteChooser.run)
                             .handle(request)
                     }
+                    AppComposition.installSystemNotificationsIfSelected()
+                }
+                .onChange(of: store.alertStyle) { _, _ in AppComposition.menuBarCallouts.clear() }
+                .onChange(of: store.notificationsEnabled) { _, enabled in
+                    if !enabled { AppComposition.menuBarCallouts.clear() }
                 }
                 // Track OS light/dark flips so `.system` content re-resolves live (chrome
                 // follows the OS on its own via `NSApp.appearance == nil`). Attached to the
@@ -1042,7 +1060,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// KTD10: the presentation delegate must be in place before launch completes, so a
     /// banner posted during the first refresh already presents while Settings is frontmost.
     func applicationWillFinishLaunching(_ notification: Notification) {
-        AppComposition.notificationClient.installPresentationDelegate()
+        AppComposition.installSystemNotificationsIfSelected()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -1328,7 +1346,7 @@ enum AppComposition {
             probeFailureRecord: capturingDemo || usesIsolatedServices() ? nil : ProbeFailureRecord(defaults: launchDefaults),
             bankedResetAcknowledgements: bankedResetAcknowledgements,
             notificationCoordinator: capturingDemo ? nil
-                : makeNotificationCoordinator(poster: notificationClient, defaults: launchDefaults),
+                : makeNotificationCoordinator(poster: alertPoster(preferences: preferences), defaults: launchDefaults),
             // P3/P4 R13.1: never in a capture (DemoCapture must not see it) or an isolated launch.
             usageHistory: capturingDemo ? nil : makeUsageHistoryStore(),
             warmUp: capturingDemo || usesInertWarmUp() ? WarmUpAutomation() : WarmUpAutomation(
@@ -1726,6 +1744,24 @@ enum AppComposition {
     /// U5: the one notification client per launch. The store's coordinator posts through
     /// it and `SettingsView` reads and requests permission through it (U6).
     @MainActor static let notificationClient: any NotificationClient = makeNotificationClient()
+    @MainActor static let menuBarCallouts = MenuBarCalloutController()
+    @MainActor private static var systemNotificationsInstalled = false
+    @MainActor static var systemNotificationAction: (@MainActor @Sendable (PaceBannerActionRequest) -> Void)?
+
+    @MainActor static func installSystemNotificationsIfSelected() {
+        guard launchPreferences.alertStyle == .macOS, !usesInertNotificationClient() else { return }
+        if !systemNotificationsInstalled {
+            notificationClient.installPresentationDelegate()
+            systemNotificationsInstalled = true
+        }
+        if let systemNotificationAction { notificationClient.setActionHandler(systemNotificationAction) }
+    }
+
+    @MainActor private static func alertPoster(preferences: Preferences) -> any NotificationPosting {
+        guard !usesInertNotificationClient() else { return InertNotificationPoster() }
+        return AlertPoster(preferences: preferences, callouts: menuBarCallouts,
+                           system: { systemNotificationsInstalled ? notificationClient : nil })
+    }
 
     /// Fix round 1 (A1): the production notification coordinator. Every ledger, the pace
     /// coach's decision state included, persists in the launch defaults.
@@ -2098,6 +2134,12 @@ private enum QALaunch {
         }
         let appearance = NSAppearance(named: appearanceName)
         if increasedContrast { app.appearance = appearance }
+        if let pose = argument("--qa-callout") {
+            runCallout(pose, store: store, screen: screen, displayID: id,
+                       date: fixtureDate, appearance: appearance, dark: dark)
+            return
+        }
+        if AppComposition.qaNotificationClient() != nil { store.setAlertStyle(.macOS) }
 
         let panel: NSPanel
         if CommandLine.arguments.contains("--qa-pace-status-comparison") {
@@ -2218,5 +2260,75 @@ private enum QALaunch {
             fflush(nil)
         }
         withExtendedLifetime((backdrop, panel, overflowPanel, controller)) { app.run() }
+    }
+
+    @MainActor
+    private static func runCallout(
+        _ pose: String, store: UsageStore, screen: NSScreen, displayID: UInt32, date: Date,
+        appearance: NSAppearance?, dark: Bool
+    ) {
+        let callouts = MenuBarCalloutController()
+        callouts.prepareFixture(appearance: appearance, hovered: pose == "hover")
+        store.setMenuBarMode(.chosen)
+        for row in store.menuBarMeterRows where row.key.accountID == .primary {
+            if row.key.providerID == .claude {
+                store.setMenuBarWindow(.limit((pose == "fallback" ? WindowKind.fiveHour : .weekly).persistentID), for: row)
+            }
+        }
+        let status = CapturePanel(contentViewController: NSHostingController(rootView:
+            MenuBarStatusLabel(store: store, appearanceOverride: dark, callouts: callouts)
+                .defaultAppStorage(AppComposition.launchDefaults)
+                .fixedSize()
+                .padding(.horizontal, PDS.Space.s)
+        ))
+        status.title = "QA Status"
+        status.styleMask = [.borderless, .nonactivatingPanel]
+        status.appearance = appearance
+        status.hidesOnDeactivate = false
+        status.ignoresMouseEvents = true
+
+        let backdrop = NSPanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel],
+                               backing: .buffered, defer: false)
+        backdrop.backgroundColor = dark ? NSColor(white: 0.13, alpha: 1) : NSColor(white: 0.91, alpha: 1)
+        backdrop.hidesOnDeactivate = false
+        backdrop.ignoresMouseEvents = true
+        backdrop.orderFrontRegardless()
+
+        var popover: NSPanel?
+        callouts.configure(
+            placement: { [.init(display: displayID, screen: screen.frame, span: status.frame, frame: status.frame)] },
+            resolveTarget: { store.displayTarget(for: $0) },
+            mayDeliver: { true },
+            openPopover: { _ in
+                let detail = PopoverTuningModel.pinnedPanel(store: store, fixtureDate: date)
+                detail.title = "QA Popover"
+                detail.appearance = appearance
+                detail.ignoresMouseEvents = true
+                detail.setFrameTopLeftPoint(NSPoint(x: screen.frame.minX + 24, y: screen.frame.maxY - 24))
+                detail.orderFrontRegardless()
+                popover = detail
+            },
+            mute: { store.mutePaceLimits($0.limits) }
+        )
+        Task {
+            await store.start()
+            status.setFrameTopLeftPoint(NSPoint(x: screen.frame.maxX - status.frame.width - 28, y: screen.frame.maxY - 16))
+            status.orderFrontRegardless()
+            let moments = [PaceCoachContent.sampleMember(.usingVeryFast, now: date, owner: "sample-claude")]
+            let extra = [ProviderID.codex, .grok].map { provider in
+                PaceCoachContent.sampleMember(
+                    .usingVeryFast, providerName: provider.displayName,
+                    account: .init(providerID: provider, accountID: .primary), now: date, owner: "sample-\(provider.raw)"
+                )
+            }
+            guard let content = PaceCoachContent.banner(pose == "merged" ? moments + extra : moments, now: date),
+                  await callouts.post(content) else { exit(65) }
+            try? await Task.sleep(for: .milliseconds(500))
+            guard callouts.display == displayID else { exit(65) }
+            print("QA ready \(displayID)")
+            fflush(nil)
+        }
+        NSApplication.shared.run()
+        withExtendedLifetime((backdrop, status, popover, callouts)) {}
     }
 }

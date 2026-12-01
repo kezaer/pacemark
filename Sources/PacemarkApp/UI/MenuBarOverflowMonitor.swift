@@ -110,6 +110,42 @@ final class MenuBarOverflowMonitor {
         updateStatusItemPresentation()
     }
 
+    /// While an alert is pending, get a fresh placement even when overflow is idle.
+    func calloutItems(width: CGFloat) async -> [MenuBarCalloutAnchor.Item] {
+        guard !popoverOpen, NSMenu.menuBarVisible() else { return [] }
+        let displays = MenuBarPlacement.displays()
+        let hosted = await hostedPlacements(displays)
+        guard !popoverOpen, NSMenu.menuBarVisible(), !Task.isCancelled else { return [] }
+        let frames = MenuBarPlacement.frames(displays: displays, visibleOnly: true)
+        return displays.compactMap { display in
+            let frame: CGRect?
+            switch hosted?[display.id] {
+            case .placed(let bounds):
+                frame = MenuBarPlacement.hostedSample(.placed(bounds), on: display, displayedWidth: width)
+                    .placement == .visible ? bounds : nil
+            case .absent:
+                frame = nil
+            case .unknown, nil:
+                frame = frames.first {
+                    $0.display == display.id && $0.measure(displayedWidth: width, previous: placedFrames[display.id])
+                        .placement == .visible
+                }?.item
+            }
+            guard let frame else { return nil }
+            return .init(display: display.id, screen: display.frame, span: display.span, frame: frame)
+        }
+    }
+
+    private func hostedPlacements(_ displays: [MenuBarPlacement.Display]) async -> [UInt32: MenuBarPlacement.Hosted]? {
+        guard usesRemoteMenuBar, AXIsProcessTrusted() else { return nil }
+        guard let agent = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.MenuBarAgent").first
+        else { return [:] }
+        let pid = agent.processIdentifier
+        return await Task.detached(priority: .utility) {
+            MenuBarHostAccessibility.placements(process: pid, displays: displays)
+        }.value
+    }
+
     private func updateStatusItemPresentation() {
         let presented = popoverOpen || !trackingMenus.isEmpty
         policy.setStatusItemPresented(presented, at: ProcessInfo.processInfo.systemUptime)
@@ -165,20 +201,8 @@ final class MenuBarOverflowMonitor {
         let frames = MenuBarPlacement.frames(displays: displays)
         var recheck: MenuBarOverflowPolicy.Recheck?
         var hosted: [UInt32: MenuBarPlacement.Hosted]?
-        if usesRemoteMenuBar {
-            if AXIsProcessTrusted() {
-                if let agent = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.MenuBarAgent").first {
-                    let pid = agent.processIdentifier
-                    hosted = await Task.detached(priority: .utility) {
-                        MenuBarHostAccessibility.placements(process: pid, displays: displays)
-                    }.value
-                } else {
-                    hosted = [:]
-                }
-            } else if allowsSpeculation {
-                recheck = .speculative
-            }
-        }
+        hosted = await hostedPlacements(displays)
+        if usesRemoteMenuBar, hosted == nil, allowsSpeculation { recheck = .speculative }
         guard !Task.isCancelled else { return }
         let sample: MenuBarOverflowPolicy.Sample
         if let hosted {
@@ -290,9 +314,11 @@ enum MenuBarPlacement {
         }
     }
 
-    @MainActor static func frames(displays: [Display]) -> [Frame] {
+    @MainActor static func frames(displays: [Display], visibleOnly: Bool = false) -> [Frame] {
         let candidates = NSApp.windows.filter(isStatusWindowCandidate)
         return candidates.compactMap { window in
+            // Exclude our callout and obscured replicas from native fallback placement.
+            if visibleOnly, !window.occlusionState.contains(.visible) { return nil }
             let frame = window.frame
             let assignedID = window.screen?.deviceDescription[.init("NSScreenNumber")] as? UInt32
             let assigned = displays.first { $0.id == assignedID }
@@ -316,6 +342,14 @@ enum MenuBarPlacement {
     @MainActor static func statusButton(in window: NSWindow) -> NSStatusBarButton? {
         guard isStatusWindowCandidate(window), let view = window.contentView else { return nil }
         return statusButton(in: view)
+    }
+
+    @MainActor static func pressStatusItem(on display: UInt32) {
+        let buttons = NSApp.windows.compactMap { statusButton(in: $0) }
+        let button = buttons.first {
+            $0.window?.screen?.deviceDescription[.init("NSScreenNumber")] as? UInt32 == display
+        } ?? buttons.first
+        button?.performClick(nil)
     }
 
     @MainActor private static func statusButton(in view: NSView) -> NSStatusBarButton? {

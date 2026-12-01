@@ -39,8 +39,16 @@ struct MenuBarGaugeRenderer {
 
     func image(meters: [MenuBarMeter], highlighting key: AccountKey? = nil,
                layout suppliedLayout: UniformRingLayout? = nil) -> NSImage {
+        strip(meters: meters, highlighting: key, layout: suppliedLayout).image
+    }
+
+    func strip(meters: [MenuBarMeter], highlighting key: AccountKey? = nil,
+               target: NotificationContent.Target? = nil,
+               layout suppliedLayout: UniformRingLayout? = nil) -> (image: NSImage, ranges: [Range<CGFloat>]) {
         let layout = suppliedLayout ?? uniformRingLayout(meters: meters)
         let height = layout.geometry.height
+        let sideInset = meters.isEmpty ? 0 : Self.meterGap / 2
+        var ranges: [Range<CGFloat>] = []
         let content: Piece
         if meters.isEmpty {
             let mark = AppIconGlyph.image ?? VesselGlyph.image(palette: palette)
@@ -52,9 +60,12 @@ struct MenuBarGaugeRenderer {
                 rect.fill(using: .sourceAtop)
             }
         } else {
+            var cursor = sideInset
             content = row(meters.map { meter in
                 let cell = gauge(meter, layout: layout)
-                guard let key, key == meter.sourceAccountKey else { return cell }
+                ranges.append(cursor ..< cursor + cell.width)
+                cursor += cell.width + Self.meterGap
+                guard (key != nil && key == meter.sourceAccountKey) || target?.matches(meter) == true else { return cell }
                 return Piece(width: cell.width) { x in
                     cell.draw(x)
                     // Outline only. An underlay lightens the dark plate beneath the red arc.
@@ -66,13 +77,12 @@ struct MenuBarGaugeRenderer {
                 }
             }, gap: Self.meterGap)
         }
-        let sideInset = meters.isEmpty ? 0 : Self.meterGap / 2
         let image = NSImage(size: NSSize(width: ceil(content.width + 2 * sideInset), height: height), flipped: false) { bounds in
             content.draw(bounds.minX + sideInset)
             return true
         }
         image.isTemplate = false
-        return image
+        return (image, ranges)
     }
 
     private func gauge(_ meter: MenuBarMeter, layout: UniformRingLayout) -> Piece {

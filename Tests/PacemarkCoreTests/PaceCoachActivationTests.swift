@@ -25,6 +25,7 @@ struct PaceCoachActivationTests {
     @Test func anUpgraderKeepsExplicitOffsAndItsReminderSettings() {
         let defaults = DemoMemoryDefaults()
         let preferences = Preferences(defaults: defaults)
+        preferences.alertStyle = .macOS
         preferences.pacePraiseEnabled = false
         preferences.useItUpRemindersEnabled = false
         preferences.bankedResetNotificationsEnabled = false

@@ -146,6 +146,7 @@ public struct MenuBarMeter: Sendable, Equatable {
     public let isLiveReading: Bool
     /// Identifies the row for Settings preview highlighting and refresh receipts.
     public let sourceAccountKey: AccountKey?
+    public let sourceWindowID: String?
     public let glyph: MenuBarGlyphKind
     public let badge: String?
     public let pace: MenuBarPace?
@@ -166,7 +167,7 @@ public struct MenuBarMeter: Sendable, Equatable {
     }
 
     public init(summary: MenuBarSummary, fill: Double?, awaitingFirstReading: Bool = false,
-                isLiveReading: Bool = false, sourceAccountKey: AccountKey? = nil,
+                isLiveReading: Bool = false, sourceAccountKey: AccountKey? = nil, sourceWindowID: String? = nil,
                 glyph: MenuBarGlyphKind = .capsule, badge: String? = nil, pace: MenuBarPace? = nil,
                 countdown: String? = nil) {
         self.summary = summary
@@ -174,6 +175,7 @@ public struct MenuBarMeter: Sendable, Equatable {
         self.awaitingFirstReading = awaitingFirstReading
         self.isLiveReading = isLiveReading
         self.sourceAccountKey = sourceAccountKey
+        self.sourceWindowID = sourceWindowID
         self.glyph = glyph
         self.badge = badge
         self.pace = pace

@@ -38,12 +38,16 @@ final class PacePermissionModel: NotificationAuthorizing {
 
     /// Share the status check and any prompt across Settings and the popover.
     func requestAuthorization() async -> NotificationAuthorization {
+        await requestAuthorization(while: { true })
+    }
+
+    private func requestAuthorization(while shouldAsk: @escaping @MainActor () -> Bool) async -> NotificationAuthorization {
         if let inFlight { return await inFlight.value }
         requestRevision &+= 1
         let client = client
         let task = Task {
             let status = await client.authorizationStatus()
-            return status == .notDetermined ? await client.requestAuthorization() : status
+            return status == .notDetermined && shouldAsk() ? await client.requestAuthorization() : status
         }
         inFlight = task
         let result = await task.value
@@ -58,12 +62,13 @@ final class PacePermissionModel: NotificationAuthorizing {
 
     /// Read the permission and suspend or restore delivery choices as it changes.
     func refresh(store: UsageStore) async {
+        guard store.alertStyle == .macOS else { return }
         apply(await authorizationStatus(), to: store)
     }
 
     private func apply(_ status: NotificationAuthorization, to store: UsageStore) {
         self.status = status
-        guard store.notificationsEnabled else { return }
+        guard store.alertStyle == .macOS, store.notificationsEnabled else { return }
         switch status {
         case .denied: store.suspendNotificationsForDenial()
         case .authorized: store.restoreNotificationsAfterGrant()
@@ -72,8 +77,8 @@ final class PacePermissionModel: NotificationAuthorizing {
     }
 
     func allowFromSettings(store: UsageStore) async {
-        guard store.notificationsEnabled else { return }
-        apply(await requestAuthorization(), to: store)
+        guard store.alertStyle == .macOS, store.notificationsEnabled else { return }
+        apply(await requestAuthorization(while: { store.alertStyle == .macOS }), to: store)
     }
 
     /// V7: "Not Now" hides the row until the next launch and never asks by itself.
@@ -81,7 +86,7 @@ final class PacePermissionModel: NotificationAuthorizing {
 
     /// Show the one-time prompt when there is an enabled reason to request permission.
     func showsPopoverRow(store: UsageStore) -> Bool {
-        status == .notDetermined && store.notificationsEnabled
+        store.alertStyle == .macOS && status == .notDetermined && store.notificationsEnabled
             && UsageStore.NotificationPreference.allCases.contains(where: store.isNotificationEnabled)
             && !store.pacePermissionRowHandled && !dismissedThisLaunch
     }
@@ -92,8 +97,9 @@ final class PacePermissionModel: NotificationAuthorizing {
 
     /// The row's click: it is used up whatever macOS answers, so relaunch never asks again.
     func allowFromPopover(store: UsageStore) async {
+        guard store.alertStyle == .macOS else { return }
         store.markPacePermissionRowHandled()
-        apply(await requestAuthorization(), to: store)
+        apply(await requestAuthorization(while: { store.alertStyle == .macOS }), to: store)
     }
 }
 

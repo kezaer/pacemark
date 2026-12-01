@@ -242,6 +242,15 @@ struct SettingsView: View {
                 onOpenSystemSettings: { notificationPermission.openSystemSettings() },
                 onAllow: {
                     Task { await notificationPermission.allowFromSettings(store: store) }
+                },
+                onSetAlertStyle: { style in
+                    store.setAlertStyle(style)
+                    if style == .macOS {
+                        AppComposition.installSystemNotificationsIfSelected()
+                        Task { await notificationPermission.refresh(store: store) }
+                    } else {
+                        store.reconcilePaceBanners()
+                    }
                 }
             )
         case .accounts:

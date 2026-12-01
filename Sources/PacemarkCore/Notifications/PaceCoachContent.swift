@@ -174,8 +174,22 @@ public enum PaceCoachContent {
             body: text.body,
             level: presented.contains { $0.moment.level == .active } ? .active : .passive,
             categoryIdentifier: presented.count == 1 ? PaceBannerCategory.single : PaceBannerCategory.grouped,
-            payload: payload
+            payload: payload,
+            target: .init(account: first.ref.slot, windowID: first.ref.windowID),
+            calloutDetail: calloutDetail(first, count: presented.count, body: text.body),
+            offersCalloutMute: first.moment.category == .warning
         )
+    }
+
+    private static func calloutDetail(_ first: PaceCoachMember, count: Int, body: String) -> String {
+        if count > 1 {
+            let others = count - 1
+            return "\(first.subject) and \(others) \(others == 1 ? "other limit" : "other limits")"
+        }
+        if first.moment == .usingVeryFast, let projection = runOut(first.reading) {
+            return "Runs out in about \(estimate(projection.empty))"
+        }
+        return body
     }
 
     // MARK: Single limit

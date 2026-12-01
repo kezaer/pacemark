@@ -1,5 +1,17 @@
 import Foundation
 
+public enum AlertStyle: String, CaseIterable, Sendable {
+    case menuBar
+    case macOS
+
+    public var title: String {
+        switch self {
+        case .menuBar: "In the Menu Bar"
+        case .macOS: "macOS Notifications"
+        }
+    }
+}
+
 /// Whether a reminder's lead time counts hours or days (R4).
 public enum ReminderLeadUnit: String, Codable, CaseIterable, Sendable {
     case hours
