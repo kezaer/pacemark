@@ -239,7 +239,7 @@ extension OpenCodeCLI {
 
         guard let executablePath else {
             return introduction + "\n" + """
-            echo "OpenCode CLI was not found. Install OpenCode 2.2 or newer from \(installationURL.absoluteString)"
+            echo "OpenCode CLI was not found. Install OpenCode 2.2 or later from \(installationURL.absoluteString)"
             echo "then reopen Pacemark and sign in again."
             echo
             echo "Press any key to close this window."

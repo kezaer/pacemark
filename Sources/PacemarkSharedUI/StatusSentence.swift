@@ -93,8 +93,6 @@ public struct StatusSentence: View {
     public var body: some View {
         Text(text)
             .font(.system(size: Self.size * scale, weight: .medium))
-            // Reset clocks and counts in a status keep tabular figures, like the readings beside it.
-            .monospacedDigit()
             .foregroundStyle(severity.ink(scheme: scheme))
             // PB11: this sentence routinely runs to three lines in a 299pt card, and at
             // SF's default it was setting at ~1.22 leading while Settings' help text gets

@@ -640,8 +640,7 @@ struct RememberedRowRecipeTests {
 
     @Test func theResetLineIsTheSharedWordingAndCarriesNoValue() {
         let line = resetLine(-3 * hour)
-        #expect(line.hasPrefix("Reset "))
-        #expect(line.hasSuffix(" · not read since"))
+        #expect(line.hasPrefix("Not read since reset "))
         #expect(!line.contains("%"))
     }
 

@@ -463,7 +463,7 @@ public enum IdentityRowText {
         if let planDisplayName { parts.append("\(planDisplayName) plan") }
         if isMenuBarAccount { parts.append("Main account, shown in the menu bar") }
         if let lastReadLabel {
-            parts.append(lastReadLabel)
+            parts.append(Countdown.spokenAge(lastReadLabel))
         } else if isStale {
             parts.append("Stale")
         }

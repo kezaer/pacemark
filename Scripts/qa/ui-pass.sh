@@ -444,7 +444,7 @@ pace_notifications() {
         "$qa" ax tree --window settings > "$out/notifications-preview-$moment-$look.ax.txt"
         shot "notifications-preview-$moment" settings
     done
-    grep -Fq 'using very fast' "$out/notifications-preview-usingVeryFast-$look.ax.txt"
+    grep -Fq 'running out fast' "$out/notifications-preview-usingVeryFast-$look.ax.txt"
     grep -Fq 'Silent. Options: Mute Until Reset' "$out/notifications-preview-backOnPace-$look.ax.txt"
     launch_fixture --scenario multi-20 --appearance "$look" --popover --notification-status notDetermined
     sleep 1

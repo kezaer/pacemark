@@ -228,7 +228,7 @@ struct PaceCoachFixRoundOneTests {
         await harness.readWithoutSettling(at: 40.5) { $0.reading(weeklyUsed: 60) }
         await harness.readWithoutSettling(at: 41) { $0.reading(weeklyUsed: 60) }
         #expect(harness.record()?.owed.map(\.moment) == [.usingVeryFast], "the second stint's W1 is owed")
-        let veryFast = { harness.poster.posted.filter { $0.title.hasSuffix("using very fast") }.count }
+        let veryFast = { harness.poster.posted.filter { $0.title.hasSuffix("running out fast") }.count }
         #expect(veryFast() == 1, "the in-flight W1 reserves the limit's cooldown")
         harness.poster.gate.release()
         await harness.coordinator.waitForPendingPosts()

@@ -145,8 +145,20 @@ struct PopoverWaitingClockTests {
     }
 
     @Test func anAbandonedHandoffDegradesToHoursAndMinutes() {
-        #expect(PopoverSetupStatusText.waiting(elapsed: 3_600) == "Waiting · 1h 00m")
+        #expect(PopoverSetupStatusText.waiting(elapsed: 3_600) == "Waiting · 1h")
+        #expect(PopoverSetupStatusText.waiting(elapsed: 3_900) == "Waiting · 1h 5m")
         #expect(PopoverSetupStatusText.waiting(elapsed: 7_980) == "Waiting · 2h 13m")
+        #expect(PopoverSetupStatusText.waiting(elapsed: 30 * 3_600) == "Waiting · 1d 6h")
+    }
+
+    /// VoiceOver hears the clock in words while the row keeps the compact stopwatch.
+    @Test func theClockIsSpokenInWords() {
+        #expect(PopoverSetupStatusText.spokenWaiting(elapsed: 125) == "Waiting, 2 minutes 5 seconds")
+        #expect(PopoverSetupStatusText.spokenWaiting(elapsed: 45) == "Waiting, 45 seconds")
+        #expect(PopoverSetupStatusText.spokenWaiting(elapsed: 60) == "Waiting, 1 minute")
+        #expect(PopoverSetupStatusText.spokenWaiting(elapsed: 0) == "Waiting, 0 seconds")
+        #expect(PopoverSetupStatusText.spokenWaiting(elapsed: 3_900) == "Waiting, 1 hour 5 minutes")
+        #expect(PopoverSetupStatusText.spokenClock(30 * 3_600) == "1 day 6 hours")
     }
 
     /// A clock is never negative, whatever the clock does behind it.

@@ -45,15 +45,39 @@ public enum Countdown {
         case "resets now", "Available": return countdown.lowercased()
         case "<1m": return "resets in less than a minute"
         default:
-            let units: [Character: String] = ["d": "day", "h": "hour", "m": "minute"]
-            let parts = countdown.split(separator: " ").compactMap { part -> String? in
-                guard let suffix = part.last, let unit = units[suffix],
-                      let count = Int(part.dropLast()) else { return nil }
-                return "\(count) \(unit)\(count == 1 ? "" : "s")"
-            }
-            guard !parts.isEmpty else { return countdown }
+            guard let parts = spokenUnits(countdown) else { return countdown }
             return "resets in \(parts.joined(separator: " and "))"
         }
+    }
+
+    private static let spokenUnitNames: [Character: String] = ["d": "day", "h": "hour", "m": "minute", "s": "second"]
+
+    /// "2d 5h" → ["2 days", "5 hours"]; nil unless every part is a compact unit.
+    private static func spokenUnits(_ compact: some StringProtocol) -> [String]? {
+        let parts = compact.split(separator: " ").compactMap { part -> String? in
+            guard let suffix = part.last, let unit = spokenUnitNames[suffix],
+                  let count = Int(part.dropLast()) else { return nil }
+            return "\(count) \(unit)\(count == 1 ? "" : "s")"
+        }
+        return parts.isEmpty || parts.count != compact.split(separator: " ").count ? nil : parts
+    }
+
+    /// A compact duration in words for VoiceOver: "1h 5m" → "1 hour 5 minutes".
+    public static func spokenDuration(_ compact: String) -> String {
+        spokenUnits(compact)?.joined(separator: " ") ?? compact
+    }
+
+    /// Expand every compact age in a line for VoiceOver, so "Last read 2m ago" is spoken
+    /// "Last read 2 minutes ago" and "Updated 1h ago · Grok stale" keeps its other words.
+    public static func spokenAge(_ text: String) -> String {
+        guard let pattern = try? NSRegularExpression(pattern: #"\b(\d+[dhm](?: \d+[dhm])*) ago\b"#) else { return text }
+        var result = text
+        for match in pattern.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+            guard let whole = Range(match.range, in: text), let age = Range(match.range(at: 1), in: text),
+                  let words = spokenUnits(text[age]) else { continue }
+            result.replaceSubrange(whole, with: words.joined(separator: " ") + " ago")
+        }
+        return result
     }
 
     /// The coarsest single-unit countdown — "22h 54m" → "22h", "1d 23h" → "1d". A tight Micro
@@ -171,9 +195,9 @@ public enum Countdown {
         compact: Bool = false
     ) -> String {
         // `compact` is what a row draws, since the sentence does not fit one:
-        // "Reset Wed 10:00 AM · not read since". Tooltips and VoiceOver keep the sentence.
+        // "Not read since reset Wed 10:00 AM". Tooltips and VoiceOver keep the sentence.
         let when = ResetClockFormatter.pastPhrase(
             for: resetAt, now: now, timeZone: timeZone, locale: locale, compact: compact)
-        return "Reset \(when) · not read since"
+        return "Not read since reset \(when)"
     }
 }

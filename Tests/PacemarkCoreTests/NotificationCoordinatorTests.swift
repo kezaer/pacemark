@@ -72,6 +72,15 @@ struct NotificationCoordinatorTests {
         await harness.coordinator.waitForPendingPosts()
     }
 
+    /// DESIGN.md: a banner names the account only when the provider shows several.
+    @Test func signOutTitleNamesTheAccountOnlyWhenGiven() {
+        let key = AccountKey(providerID: .claude, accountID: .primary)
+        let one = SignOutBanner.content(for: key, accountLabel: nil, outcome: .antigravitySignedOut, episode: UUID())
+        let several = SignOutBanner.content(for: key, accountLabel: "Work", outcome: .antigravitySignedOut, episode: UUID())
+        #expect(one.title == "Claude signed out")
+        #expect(several.title == "Claude (Work) signed out")
+    }
+
     @Test func freshCodexMergePostsOneUseItUpNotification() async throws {
         let harness = makeHarness(providers: [StubProvider(id: .codex, displayName: "Codex", snapshot: dueWeekly(.codex))])
         await harness.store.refreshAll()
@@ -130,7 +139,7 @@ struct NotificationCoordinatorTests {
         await settle(harness)
         let banner = try #require(harness.poster.posted.first)
         #expect(harness.poster.posted.count == 1)
-        #expect(banner.title == "Antigravity (Main) signed out")
+        #expect(banner.title == "Antigravity signed out")
         #expect(banner.categoryIdentifier == SignOutBanner.category)
         #expect(harness.store.signOutNotificationRecovery(for: banner.identifier)?.account.key == key)
         #expect(harness.store.signOutNotificationRecovery(for: banner.identifier)?.action == .connectAntigravityInT3)

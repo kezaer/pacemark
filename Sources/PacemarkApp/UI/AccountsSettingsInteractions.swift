@@ -352,7 +352,7 @@ enum AccountsSettingsInteractions {
     }
 
     /// U8 (R7): the status a remembered row prints in Settings, the popover's own tag
-    /// ("Last read 2 min ago"). Nil only when nothing records when it was read.
+    /// ("Last read 2m ago"). Nil only when nothing records when it was read.
     nonisolated static func rememberedStatus(lastReadAt: Date?, snapshot: UsageSnapshot, now: Date) -> String? {
         Countdown.lastReadLabel(capturedAt: lastReadAt ?? snapshot.capturedAt, now: now)
     }

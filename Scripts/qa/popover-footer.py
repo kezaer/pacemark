@@ -161,7 +161,7 @@ check("Settings immediately precedes Quit (pt)", quit_button["x"] - right(settin
 check("Accessible Settings button", int(settings["title"] == "Settings" and settings["role"] == "AXButton"), 1)
 check("Accessible Quit label", int(quit_button["title"] == "Quit Pacemark"), 1)
 refreshing = "-refreshing-" in path.name
-expected_label = "Refreshing usage" if refreshing else "Refresh"
+expected_label = "Refreshing" if refreshing else "Refresh"
 check("Accessible Refresh label", int(refresh["title"] == expected_label), 1)
 check("Refresh is enabled only while idle", int(refresh["enabled"]), int(not refreshing))
 check("Settings remains enabled", int(settings["enabled"]), 1)

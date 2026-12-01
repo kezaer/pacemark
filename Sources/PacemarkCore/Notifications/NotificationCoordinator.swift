@@ -111,7 +111,7 @@ public final class NotificationCoordinator {
     }
 
     func receiveSignInObservation(
-        _ freshness: Freshness, for account: AccountKey, accountLabel: String?,
+        _ freshness: Freshness, for account: AccountKey, accountLabel: String?, namesAccount: Bool = true,
         canDeliver: @escaping @MainActor () -> Bool
     ) {
         if freshness == .live {
@@ -129,7 +129,8 @@ public final class NotificationCoordinator {
         let episode = UUID()
         let state = SignOutNotificationState.signedOut(outcome: outcome, episode: episode)
         signOutStates[account] = state
-        let content = SignOutBanner.content(for: account, accountLabel: accountLabel, outcome: outcome, episode: episode)
+        let content = SignOutBanner.content(for: account, accountLabel: namesAccount ? accountLabel : nil,
+                                            outcome: outcome, episode: episode)
         post(content, canDeliver: { self.signOutStates[account] == state && canDeliver() }) { accepted in
             guard !accepted, self.signOutStates[account] == state else { return }
             self.signOutStates[account] = nil

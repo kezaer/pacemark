@@ -193,13 +193,13 @@ struct PaceReplayBannerTests {
 
     @Test func veryFastThenBackOnPaceEachFireOnce() async {
         let timeline = await PaceReplay.run(.fastThenRecoverWeek)
-        #expect(timeline.banners.map(\.content.title) == ["Codex Weekly: using very fast", "Codex Weekly is back on pace"])
+        #expect(timeline.banners.map(\.content.title) == ["Codex Weekly is running out fast", "Codex Weekly is back on pace"])
         #expect(timeline.banners.map(\.content.level) == [.active, .passive])
         #expect(timeline.lines.last == "banners posted: 2")
     }
 
     @Test func outOfQuotaFiresOnceAfterVeryFast() async {
-        #expect(await titles(.outOfQuotaWeek) == ["Codex Weekly: using very fast", "Codex Weekly: limit reached"])
+        #expect(await titles(.outOfQuotaWeek) == ["Codex Weekly is running out fast", "Codex Weekly: limit reached"])
     }
 
     @Test func backOnPaceFromSlowFiresOnce() async {
@@ -209,20 +209,20 @@ struct PaceReplayBannerTests {
     }
 
     @Test func fiveHourWindowsWarnThenReportZero() async {
-        #expect(await titles(.fiveHourWindow) == ["Claude 5-hour: using very fast", "Claude 5-hour reports 0% left"])
+        #expect(await titles(.fiveHourWindow) == ["Claude 5h is running out fast", "Claude 5h reports 0% left"])
     }
 
     /// L7: a second W1 in one cycle waits for the D/7 cooldown; a third red stint gets none.
     @Test func aSecondVeryFastWaitsForItsCooldownAndAThirdNeverFires() async {
         let timeline = await PaceReplay.run(.secondVeryFast)
-        let veryFast = timeline.banners.filter { $0.content.title.hasSuffix("using very fast") }
+        let veryFast = timeline.banners.filter { $0.content.title.hasSuffix("running out fast") }
         #expect(veryFast.map(\.offset) == [18 * 3_600, 42 * 3_600])
         #expect(timeline.banners.filter { $0.content.level == .passive }.count == 2, "one P2 per red stint")
     }
 
     /// L7: the sides of green are not the same recovery (M3).
     @Test func aSideFlipEarnsNoPraise() async {
-        #expect(await titles(.sideFlip) == ["Codex Weekly: using very fast"])
+        #expect(await titles(.sideFlip) == ["Codex Weekly is running out fast"])
     }
 
     /// L7: a refill into week two ends the cycle with adjacent evidence, silently.

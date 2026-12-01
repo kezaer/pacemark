@@ -99,7 +99,7 @@ struct LedgerAccountRow: View {
                         if let window = presentation.inlineWindow {
                             reading(window, showsLabel: showsPrimaryLabel, showsInlineReset: false)
                         } else if let message = presentation.hiddenWindowsMessage {
-                            statusText(message)
+                            statusText(Text(message), spoken: message)
                                 .frame(width: LedgerMetrics.readingWidth)
                         }
                     }
@@ -233,20 +233,24 @@ struct LedgerAccountRow: View {
         if let start = waitingStart {
             TimelineView(.periodic(from: start, by: 1)) { tick in
                 let elapsed = max(0, (pinnedDate ?? tick.date).timeIntervalSince(start))
-                statusText("\(message) · \(LedgerStatusClock.text(elapsed))")
+                // Only the clock run takes tabular figures; the sentence stays proportional.
+                let clock = Text(LedgerStatusClock.text(elapsed)).font(PopoverLedgerType.status)
+                statusText(Text("\(message) · \(clock)"),
+                           spoken: "\(message), \(PopoverSetupStatusText.spokenClock(elapsed))")
             }
         } else {
-            statusText(message, wraps: wraps)
+            statusText(Text(message), spoken: Countdown.spokenAge(message), wraps: wraps)
         }
     }
 
-    private func statusText(_ text: String, wraps: Bool = false) -> some View {
-        Text(text)
-            .font(PopoverLedgerType.status)
+    private func statusText(_ text: Text, spoken: String, wraps: Bool = false) -> some View {
+        text
+            .font(PopoverLedgerType.sentence)
             .foregroundStyle(PDS.Ink.inkTertiary)
             .lineLimit(wraps ? 2 : 1)
             .minimumScaleFactor(0.82)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityLabel(spoken)
     }
 
     private func recoveryActions(_ recovery: Recovery) -> some View {
@@ -302,7 +306,7 @@ struct LedgerAccountRow: View {
             if let passedReset = window.passedReset {
                 readingColumn {
                     Text(passedReset)
-                        .font(PopoverLedgerType.status)
+                        .font(PopoverLedgerType.sentence)
                         .foregroundStyle(PDS.Ink.inkSecondary)
                         .lineLimit(1)
                 }
@@ -380,7 +384,7 @@ struct LedgerAccountRow: View {
     private func readAt(_ window: LedgerRowRecipe.Window) -> Date? { Self.readAt(window, entry: entry) }
 
     private func staleAge(_ window: LedgerRowRecipe.Window) -> String? {
-        Countdown.lastReadLabel(capturedAt: readAt(window), now: now)?.lowercased()
+        Countdown.lastReadLabel(capturedAt: readAt(window), now: now).map { Countdown.spokenAge($0.lowercased()) }
     }
 
     /// A stale reading shows its age in place of the reset countdown it can no longer vouch for.

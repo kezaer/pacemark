@@ -216,7 +216,8 @@ enum LedgerIdentityBadge: Equatable {
     var icon: String? { self == .connected ? "checkmark" : nil }
 
     var widthWithGap: CGFloat {
-        let font = NSFont.systemFont(ofSize: 10, weight: .semibold)
+        // Measured in the chip's own face (`PDS.Typography.capsNumber`).
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
         let label = ceil((title as NSString).size(withAttributes: [.font: font]).width)
         let iconWidth = icon == nil ? 0 : PDS.Metrics.rowMark + PDS.Space.xs
         return label + iconWidth + 2 * PDS.Space.xs + LedgerMetrics.nameGap
@@ -275,7 +276,7 @@ struct LedgerBankedColumnLayout {
         }
 
         static func planWidth(for plan: String) -> CGFloat {
-            let font = NSFont.systemFont(ofSize: 10, weight: .semibold)
+            let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
             return ceil((plan as NSString).size(withAttributes: [.font: font]).width)
                 + 2 * PDS.Space.xs + LedgerMetrics.nameGap
         }

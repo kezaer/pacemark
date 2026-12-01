@@ -513,7 +513,7 @@ enum SetupSessions {
     /// directly instead of going through `noteHandoffBegan`'s already-waiting guard. The
     /// start is only ever the one Pacemark persisted beside the marker's generation; when
     /// that is missing, cancelled, or in the future the account keeps today's behaviour and
-    /// the header falls back to the card-derived line rather than inventing "Waiting 3s".
+    /// the header falls back to the card-derived line rather than inventing "Waiting · 0:03".
     static func restoreWaitingStart(
         for key: AccountKey,
         marker: SetupCompletionMarker,
