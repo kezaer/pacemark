@@ -73,11 +73,12 @@ struct MenuBarGaugeRenderer {
                 ranges.append(cursor ..< cursor + (cell.gaugeWidth ?? cell.width))
                 cursor += cell.width + Self.meterGap
                 if let selection, selection.target.matches(meter) {
+                    let tint = meter.isLiveReading && meter.pace?.tier != nil ? gaugeFill(for: meter) : ink
                     return Piece(width: cell.width) { x in
-                        // Match the menu bar's soft selection plate across the full gauge height.
+                        // The soft plate follows the same pace swatch as the gauge fill.
                         let rect = NSRect(x: x - sideInset, y: 0, width: cell.width + 2 * sideInset, height: height)
                         let opacity = self.palette.isDarkMenuBar ? 0.22 : 0.14
-                        self.ink.withAlphaComponent(opacity * selection.opacity).setFill()
+                        tint.withAlphaComponent(opacity * selection.opacity).setFill()
                         let radius: CGFloat = 4
                         NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
                         cell.draw(x)
@@ -103,18 +104,23 @@ struct MenuBarGaugeRenderer {
         return (image, ranges)
     }
 
+    private func gaugeFill(for meter: MenuBarMeter) -> NSColor {
+        let tier = meter.pace?.tier
+        return meter.isLiveReading
+            ? palette.liquid(for: tier?.severity ?? meter.summary.severity, paceBand: tier?.band).menuBarColor
+            : PacemarkColorValues.staleNeutralFill(dark: palette.isDarkMenuBar).menuBarColor
+    }
+
     private func gauge(_ meter: MenuBarMeter, layout: UniformRingLayout) -> Piece {
         let tier = meter.pace?.tier
         let severity = tier?.severity ?? meter.summary.severity
-        let color = meter.isLiveReading ? palette.liquid(for: severity, paceBand: tier?.band).menuBarColor
-            : PacemarkColorValues.staleNeutralFill(dark: palette.isDarkMenuBar).menuBarColor
         let kind = meter.summary.providerID.map(MenuBarGlyphKind.providerMark) ?? meter.glyph
         let fill = min(1, max(0, meter.fill ?? 0))
         let number = tuning.showNumber && !meter.summary.isNeutral ? meter.summary.text : nil
         let dotted = meter.awaitingFirstReading || meter.summary.needsAttention
         let isCritical = meter.isLiveReading && !dotted && severity == .critical
         let numeralInk = isCritical ? palette.severityInk(for: severity, paceBand: tier?.band).menuBarColor : ink
-        return gaugeArtwork(meter, layout: layout, kind: kind, fill: fill, color: color,
+        return gaugeArtwork(meter, layout: layout, kind: kind, fill: fill, color: gaugeFill(for: meter),
                             number: number, numeralInk: numeralInk, dotted: dotted)
     }
 

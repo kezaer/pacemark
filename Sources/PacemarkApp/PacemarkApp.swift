@@ -2358,6 +2358,7 @@ private enum QALaunch {
     ) {
         let callouts = MenuBarCalloutController(environment: .init(date: { date }))
         callouts.prepareFixture(appearance: appearance)
+        if pose == "weekly" { store.setPaceColors(DemoFixture.customPaceColors) }
         let claudeKey = AccountKey(providerID: .claude, accountID: .primary)
         let codexKey = AccountKey(providerID: .codex, accountID: .primary)
         store.setMenuBarMode(.chosen)

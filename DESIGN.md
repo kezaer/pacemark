@@ -67,8 +67,7 @@ Add a token when an existing role cannot express a need shared by multiple views
    and spend alerts retain their separate critical status ink.
 5. **Things that look the same behave the same.** A filled, outlined chip is *state*; a flat
    pill is a *metadata label* (`IdentityCapsuleStyle`). Text buttons have a resting container.
-   The alert callout’s inline mute action uses the link style. Bare glyph buttons belong in
-   toolbar and title rows.
+   Bare glyph buttons belong in toolbar and title rows.
 6. **Motion only from `PacemarkMotion`**. Never declare
    your own curve, duration, or spring in a view. No pulsing, breathing, or looping
    attention animations. The footer’s Refresh symbol rotates only during active work and respects Reduce Motion. The loading drip also reflects live state: one falling
@@ -187,6 +186,8 @@ Rows in a form card share the same trailing control edge. Use one divider below 
 Allow notifications is the first card in Settings › Notifications. With the switch off, the card shows only the switch and its help. Turning it on reveals Alert style, the preview, and the notification settings below it. Keep dependent choices stored while they are hidden.
 
 In the Menu Bar is the default and needs no macOS notification permission. The callout uses native popover material, a hairline border, and a soft shadow. Its single line uses 12 pt regular type with 6 pt vertical and 10 pt horizontal padding. The panel fits the text up to 300 pt and stays at least 8 pt from the display edges. The small caret points to the gauge centre, the leading edge of the strip when the limit is hidden, or the Pacemark mark when the strip is empty. The selected gauge uses a soft filled plate and fades with the callout. With Reduce Motion both appear and dismiss immediately. Simultaneous warnings take turns, with a short gap between callouts. A hidden alert keeps its remaining reading time until the menu bar is available or the alert expires or is withdrawn. Hover pauses the eight-second dismissal. Clicking the callout dismisses it. VoiceOver announces the reading once with units spoken in full and offers Dismiss Alert.
+
+The selected gauge’s plate uses a low-opacity tint of the same pace colour as its fill. Gauges without a current pace tier use a neutral plate.
 
 Callout copy is one short reading with no provider or account name. Use the popover’s short limit label and compact duration, as in “Weekly runs out in about 1d 22h” or “5h runs out in about 2h 10m”. Use “Weekly is barely used” for under-use, “Banked a reset, 2 now” for a banked reset and “Signed out, sign in again” for sign-out.
 

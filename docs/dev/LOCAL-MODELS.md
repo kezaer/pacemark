@@ -166,9 +166,9 @@ usingVeryFast|outOfQuotaEarly|backOnPace|beforeReset` selects the banner preview
 all switches on and shows three reminders in order. They are 3 days at 50% remaining,
 1 day at 25%, and 6 hours at 25%.
 
-Run `Scripts/qa/ui-pass.sh .build/qa-callouts --callouts` to capture a Claude Weekly warning in
-light and dark, a Codex banked reset, and a Claude sign-out. The fixture places production meter
-artwork and the real nonactivating callout on the virtual display. The pass checks the caret
+Run `Scripts/qa/ui-pass.sh .build/qa-callouts --callouts` to capture a Claude Weekly warning with
+custom pace colours in light and dark, a Codex banked reset, and a Claude sign-out. The fixture
+places production meter artwork and the real nonactivating callout on the virtual display. The pass checks the caret
 target, the spoken reading and dismissal through accessibility. The `--callout` launch option
 also offers `queued`, `fallback` and `reference` for manual comparison. The native MenuBarExtra,
 notch, Spaces and screen lock need a live desktop to verify the system integration.
