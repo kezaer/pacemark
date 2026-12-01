@@ -118,6 +118,19 @@ struct StdioChildProcess: Sendable {
         return write(data)
     }
 
+    /// A short pipe write is all-or-nothing. A false result means the caller can safely
+    /// roll back a journal reservation without losing track of a partially sent request.
+    func writeAtomicallyWithoutBlocking(_ data: Data) -> Bool {
+        guard stdin >= 0, !data.isEmpty, data.count <= Int(PIPE_BUF),
+              fcntl(stdin, F_SETFL, O_NONBLOCK) != -1 else { return false }
+        return data.withUnsafeBytes { buffer in
+            var written: Int
+            repeat { written = Darwin.write(stdin, buffer.baseAddress, buffer.count) }
+            while written < 0 && errno == EINTR
+            return written == buffer.count
+        }
+    }
+
     func write(_ data: Data) -> Bool {
         guard stdin >= 0 else { return false }
         return data.withUnsafeBytes { rawBuffer in
@@ -222,12 +235,14 @@ struct StdioChildProcess: Sendable {
     /// The group is signalled even when the leader has already exited, because a worker it
     /// started can outlive it. Signalling before reaping keeps the group ID from being
     /// reused, since an unreaped leader still holds its pid.
+    static let terminationWait: TimeInterval = 0.5
+
     private static func terminateProcessGroup(_ pid: pid_t) {
         guard pid > 0 else { return }
         kill(-pid, SIGTERM)
-        if reapLeader(pid, within: 0.5), kill(-pid, 0) != 0 { return }
+        if reapLeader(pid, within: terminationWait), kill(-pid, 0) != 0 { return }
         kill(-pid, SIGKILL)
-        _ = reapLeader(pid, within: 0.5)
+        _ = reapLeader(pid, within: terminationWait)
     }
 
     /// True once the leader is reaped, or was already reaped elsewhere.

@@ -1,6 +1,7 @@
 import CryptoKit
 import Darwin
 import Foundation
+import Synchronization
 
 public enum ExpiringResetLeadTime: Int, CaseIterable, Codable, Sendable {
     case five = 5, ten = 10, fifteen = 15, thirty = 30
@@ -12,7 +13,7 @@ public struct ExpiringResetSettings: Codable, Equatable, Sendable {
     public var leadTime = ExpiringResetLeadTime.ten
 }
 
-struct ExpiringResetEvent: Codable, Equatable, Sendable {
+struct ExpiringResetEvent: Codable, Hashable, Sendable {
     let owner: AccountIdentity
     let expiry: Date
 
@@ -23,105 +24,132 @@ struct ExpiringResetEvent: Codable, Equatable, Sendable {
 }
 
 struct ExpiringResetRecord: Codable, Equatable, Sendable {
-    enum Outcome: String, Codable, Sendable { case scheduled, retrying, used, expired }
+    enum Outcome: String, Codable, Sendable { case scheduled, retrying, used, expired, gone, stopped }
     let event: ExpiringResetEvent
     let idempotencyKey: UUID
     var outcome = Outcome.scheduled
     var lastAttempt: Date?
+    var preflightRetryAt: Date?
     var completedAt: Date?
+    var stop: ExpiringResetStop?
+    private(set) var availableCountAtSend: Int?
     private var creditDigest: Data?
+
+    // Existing journals already have a retry key. Decode it instead of generating a new one.
+    private enum CodingKeys: String, CodingKey {
+        case event, idempotencyKey, outcome, lastAttempt, preflightRetryAt, completedAt, stop, availableCountAtSend, creditDigest
+    }
 
     init(event: ExpiringResetEvent) {
         self.event = event
-        self.idempotencyKey = UUID()
+        idempotencyKey = UUID()
     }
 
     var isPending: Bool { completedAt == nil }
+    var isPinned: Bool { creditDigest != nil }
 
     var canReportExpiryAt: Date {
-        // A second instance gives an in-flight app-server reply time to reach the journal.
-        max(event.expiry, lastAttempt?.addingTimeInterval(15) ?? event.expiry)
+        max(event.expiry, lastAttempt?.addingTimeInterval(CodexExpiringResetTransport.expiryGrace) ?? event.expiry)
     }
 
     func nextWake(lead: ExpiringResetLeadTime) -> Date {
         let start = event.expiry.addingTimeInterval(-lead.interval)
         let retry = lastAttempt?.addingTimeInterval(60) ?? start
-        return min(event.expiry, max(start, retry))
-    }
-
-    mutating func pin(_ creditID: String) -> Bool {
-        let digest = Data(SHA256.hash(data: Data(creditID.utf8)))
-        guard creditDigest == nil || creditDigest == digest else { return false }
-        creditDigest = digest
-        return true
+        return min(event.expiry, max(start, retry, preflightRetryAt ?? start))
     }
 
     func matchesPin(_ creditID: String) -> Bool {
-        creditDigest.map { $0 == Data(SHA256.hash(data: Data(creditID.utf8))) } ?? true
+        creditDigest == Data(SHA256.hash(data: Data(creditID.utf8)))
+    }
+
+    mutating func reserve(creditID: String, count: Int, now: Date) {
+        creditDigest = Data(SHA256.hash(data: Data(creditID.utf8)))
+        availableCountAtSend = count
+        outcome = .retrying
+        lastAttempt = now
+        preflightRetryAt = nil
     }
 }
 
-struct ExpiringResetLedger: Sendable {
+final class ExpiringResetLedger: Sendable {
     struct State: Codable, Equatable, Sendable {
         var settings = ExpiringResetSettings()
         var records: [ExpiringResetRecord] = []
 
         mutating func observe(_ events: [ExpiringResetEvent]) {
-            for event in events where !records.contains(where: { $0.event == event }) {
+            var known = Set(records.map(\.event))
+            for event in events where known.insert(event).inserted {
                 records.append(.init(event: event))
             }
         }
 
-        mutating func reserve(_ event: ExpiringResetEvent, now: Date) -> ExpiringResetRecord? {
-            guard settings.isEnabled, now < event.expiry,
-                  let index = records.firstIndex(where: { $0.event == event }),
-                  records[index].isPending, !(now < records[index].nextWake(lead: settings.leadTime))
-            else { return nil }
-            records[index].outcome = .retrying
-            records[index].lastAttempt = now
+        mutating func finish(
+            _ event: ExpiringResetEvent, outcome: ExpiringResetRecord.Outcome, stop: ExpiringResetStop? = nil, now: Date
+        ) -> ExpiringResetRecord? {
+            guard let index = records.firstIndex(where: { $0.event == event }) else { return nil }
+            let prior = records[index]
+            // Positive upstream evidence supersedes a competing expiry sweep.
+            guard prior.isPending || (outcome == .used && prior.outcome != .used) else { return nil }
+            records[index].outcome = outcome
+            records[index].completedAt = now
+            records[index].stop = stop
             return records[index]
         }
 
-        mutating func authorize(_ attempt: ExpiringResetRecord, creditID: String, now: Date) -> Bool {
-            guard settings.isEnabled, now < attempt.event.expiry,
-                  !(now < attempt.event.expiry.addingTimeInterval(-settings.leadTime.interval)),
-                  let index = records.firstIndex(where: { $0.event == attempt.event }),
-                  records[index].isPending, records[index].lastAttempt == attempt.lastAttempt
-            else { return false }
-            return records[index].pin(creditID)
-        }
-
-        mutating func finish(_ event: ExpiringResetEvent, outcome: ExpiringResetRecord.Outcome, now: Date) -> Bool {
-            guard let index = records.firstIndex(where: { $0.event == event }), records[index].isPending else {
-                return false
-            }
-            records[index].outcome = outcome
-            records[index].completedAt = now
-            return true
+        mutating func prune(now: Date) {
+            let cutoff = now.addingTimeInterval(-30 * 24 * 60 * 60)
+            records.removeAll { record in record.completedAt.map { $0 < cutoff } == true }
         }
     }
 
     let file: URL
+    private let queue = DispatchQueue(label: "Pacemark.ExpiringResetJournal", qos: .utility)
+    private let sequence = Mutex<UInt64>(0)
+    private let persistence: any UsageHistoryPersisting
 
-    /// The separate lock inode survives atomic replacement of the journal. A failed read or
-    /// write aborts the transaction, so an unreadable journal can never authorize redemption.
-    func transaction<Result>(_ update: (inout State) -> Result) throws -> (State, Result) {
-        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let lock = open(file.appendingPathExtension("lock").path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0o600)
-        guard lock >= 0 else { throw POSIXError(.EIO) }
+    init(file: URL, persistence: (any UsageHistoryPersisting)? = nil) {
+        self.file = file
+        self.persistence = persistence ?? FileUsageHistoryPersistence(url: file, temporaryPrefix: ".expiring-resets.v1.")
+    }
+
+    /// The separate lock inode survives atomic replacement. Nothing runs on the UI actor
+    /// except the final consent check. A failed journal write cannot submit a consume call.
+    func transaction<Result: Sendable>(
+        _ update: @escaping @Sendable (inout State) -> Result,
+        afterSave: @escaping @Sendable (inout State, inout Result) -> Void = { _, _ in }
+    ) async throws -> (State, Result, UInt64) {
+        try await withCheckedThrowingContinuation { continuation in
+            queue.async {
+                continuation.resume(with: Swift.Result {
+                    let (state, result) = try self.withLock(update, afterSave: afterSave)
+                    let revision = self.sequence.withLock { $0 &+= 1; return $0 }
+                    return (state, result, revision)
+                })
+            }
+        }
+    }
+
+    private func withLock<Result>(
+        _ update: (inout State) -> Result, afterSave: (inout State, inout Result) -> Void
+    ) throws -> (State, Result) {
+        let folder = file.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        var lock: Int32
+        repeat {
+            lock = open(file.appendingPathExtension("lock").path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        } while lock < 0 && errno == EINTR
+        guard lock >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         defer { close(lock) }
-        guard flock(lock, LOCK_EX) == 0 else { throw POSIXError(.EIO) }
-        var state: State
-        do {
-            state = try JSONDecoder().decode(State.self, from: Data(contentsOf: file))
-        } catch CocoaError.fileReadNoSuchFile {
-            state = State()
-        }
+        var status: Int32
+        repeat { status = flock(lock, LOCK_EX) } while status < 0 && errno == EINTR
+        guard status == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        var state = try persistence.read().map { try JSONDecoder().decode(State.self, from: $0) } ?? State()
         let prior = state
-        let result = update(&state)
-        if state != prior {
-            try JSONEncoder().encode(state).write(to: file, options: .atomic)
-        }
+        var result = update(&state)
+        if state != prior { try persistence.replace(with: JSONEncoder().encode(state)) }
+        let saved = state
+        afterSave(&state, &result)
+        if state != saved { try persistence.replace(with: JSONEncoder().encode(state)) }
         return (state, result)
     }
 }

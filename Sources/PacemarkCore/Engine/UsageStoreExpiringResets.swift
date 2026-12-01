@@ -3,6 +3,8 @@ import Foundation
 extension UsageStore {
     public var expiringResetsDisplayDate: Date { now() }
 
+    public func systemClockDidChange() { expiringResets.reconcile(self) }
+
     public func setExpiringResetsEnabled(_ enabled: Bool) {
         expiringResets.setEnabled(enabled, store: self)
     }
@@ -80,22 +82,36 @@ extension UsageStore {
     func confirmExpiringReset(target: ExpiringResetAutomation.Target, eventID: UUID) async {
         let key = target.account.key
         guard isCurrentExpiringResetTarget(target) else { return }
-        if let provider = schedulerProvider(for: key) as? CodexProvider {
-            await provider.invalidateResetCreditDetails()
+        let visible = displayMergeMaps[key.providerID]?[key] ?? key
+        await (schedulerProvider(for: key) as? any CodexResetDetailsRefreshing)?.invalidateResetCreditDetails()
+        if visible != key {
+            await (schedulerProvider(for: visible) as? any CodexResetDetailsRefreshing)?.invalidateResetCreditDetails()
         }
         guard isCurrentExpiringResetTarget(target) else { return }
-        scheduler.requestPostAccountAction(key)
+        let currentVisible = displayMergeMaps[key.providerID]?[key] ?? key
+        if currentVisible != visible, currentVisible != key {
+            await (schedulerProvider(for: currentVisible) as? any CodexResetDetailsRefreshing)?.invalidateResetCreditDetails()
+        }
+        guard isCurrentExpiringResetTarget(target) else { return }
+        scheduler.requestPostAccountAction(displayMergeMaps[key.providerID]?[key] ?? key)
         notifyExpiringReset(target: target, eventID: eventID, used: true)
     }
 
-    func notifyExpiringReset(target: ExpiringResetAutomation.Target, eventID: UUID, used: Bool) {
+    func updateExpiringResetCacheLead(_ lead: ExpiringResetLeadTime?) async {
+        for account in accounts(for: .codex) {
+            await (schedulerProvider(for: account.key) as? any CodexResetDetailsRefreshing)?.setResetCreditLead(lead)
+        }
+    }
+
+    func notifyExpiringReset(target: ExpiringResetAutomation.Target, eventID: UUID, used: Bool, failure: String? = nil) {
         let key = target.account.key
         let display = displayMergeMaps[key.providerID]?[key] ?? key
         let rows = displayAccounts(for: key.providerID)
         let title = used ? "Used a reset before it expired" : "Couldn’t use an expiring reset"
         let label = rows.count > 1 ? rows.first(where: { $0.key == display })?.label : nil
         let account = label.map { "Codex (\($0))" } ?? "Codex"
-        let body = used ? "Pacemark used one banked reset for \(account)." : "Pacemark couldn’t use the banked reset for \(account) before its deadline."
+        let body = used ? "Pacemark used one banked reset for \(account)." : failure.map { "\(account). \($0)." }
+            ?? "Pacemark couldn’t use the banked reset for \(account) before its deadline."
         let content = NotificationContent(
             identifier: "expiring-reset.\(eventID.uuidString)", threadIdentifier: NotificationContent.threadIdentifier(for: display),
             title: title, body: body, target: .init(account: display)

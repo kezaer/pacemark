@@ -4,7 +4,7 @@ import Foundation
 /// and calls the `wham/usage` endpoint. On 401, rereads a session the official client
 /// may have renewed while the request was in flight (session-reliability KTD4).
 /// Never rotates credentials itself. Never throws (KTD7 isolation).
-public struct CodexProvider: UsageProvider {
+public struct CodexProvider: UsageProvider, CodexResetDetailsRefreshing {
     public let id = ProviderID.codex
     public let accountID: AccountID
     public let displayName = "Codex"
@@ -34,6 +34,10 @@ public struct CodexProvider: UsageProvider {
 
     func invalidateResetCreditDetails() async {
         await creditCache.invalidate()
+    }
+
+    func setResetCreditLead(_ lead: ExpiringResetLeadTime?) async {
+        await creditCache.setLead(lead)
     }
 
     /// KTD2 (default-login plan): the token and `account_id` come from one file read, so
@@ -173,37 +177,46 @@ extension BankedCreditDetails {
     }
 }
 
+protocol CodexResetDetailsRefreshing: Sendable {
+    func invalidateResetCreditDetails() async
+    func setResetCreditLead(_ lead: ExpiringResetLeadTime?) async
+}
+
 actor ResetCreditCache {
     private var identity: AccountIdentity?
     private var count: Int?
-    private var attempted: Date?
+    private var lead: ExpiringResetLeadTime?
     private var details: BankedCreditDetails?
     private var generation = 0
 
     func invalidate() {
         details = nil
-        attempted = nil
         generation += 1
     }
 
+    func setLead(_ lead: ExpiringResetLeadTime?) { self.lead = lead }
+
     func read(count: Int?, identity: AccountIdentity?, now: Date,
               load: @Sendable () async -> [BankedCreditDetails.Credit]?) async -> BankedCreditDetails? {
-        if identity != self.identity || count == 0 {
-            details = nil
-            attempted = nil
-            generation += 1
-        }
+        if identity != self.identity || self.count != count { invalidate() }
         self.identity = identity
+        self.count = count
         guard let count, count > 0 else { return nil }
-        if self.count != count || attempted.map({ now.timeIntervalSince($0) >= 21600 }) != false {
-            self.count = count
-            attempted = now
-            generation += 1
-            let request = generation
-            let credits = await load()
-            guard request == generation else { return nil }
-            if let credits { details = .init(credits: credits, observedAt: now) }
-        }
+        if let details, now.timeIntervalSince(details.observedAt) < 21_600,
+           !needsFreshDetails(details, now: now) { return details }
+        generation += 1
+        let request = generation
+        let credits = await load()
+        guard request == generation else { return nil }
+        if let credits { details = .init(credits: credits, observedAt: now) }
         return details
+    }
+
+    private func needsFreshDetails(_ details: BankedCreditDetails, now: Date) -> Bool {
+        guard let earliest = details.credits.compactMap(\.expiresAt).min() else { return false }
+        if !(now < earliest) { return true }
+        guard let lead else { return false }
+        let entry = earliest.addingTimeInterval(-lead.interval)
+        return details.observedAt < entry && !(now < entry)
     }
 }

@@ -1447,14 +1447,24 @@ enum AppComposition {
     }
 
     @MainActor
-    private static func makeExpiringResetAutomation(capturingDemo: Bool) -> ExpiringResetAutomation {
-        #if !DEBUG
-        if !capturingDemo, !usesIsolatedServices(), !CommandLine.arguments.contains("--qa-display"),
-           Bundle.main.bundleIdentifier == "com.kezaer.pacemark", Bundle.main.bundleURL.pathExtension == "app" {
-            return ExpiringResetAutomation(transport: CodexExpiringResetTransport())
-        }
+    static func makeExpiringResetAutomation(
+        capturingDemo: Bool, arguments: [String] = CommandLine.arguments,
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        bundle: NotificationBundleDescriptor = .main, allowsLive: Bool = releaseAllowsExpiringResets,
+        live: () -> ExpiringResetAutomation = { ExpiringResetAutomation(transport: CodexExpiringResetTransport()) }
+    ) -> ExpiringResetAutomation {
+        guard allowsLive, !capturingDemo, !usesIsolatedServices(arguments: arguments, environment: environment),
+              !arguments.contains("--qa-display"), bundle.identifier == "com.kezaer.pacemark",
+              bundle.url.pathExtension == "app" else { return ExpiringResetAutomation() }
+        return live()
+    }
+
+    private static var releaseAllowsExpiringResets: Bool {
+        #if DEBUG
+        false
+        #else
+        true
         #endif
-        return ExpiringResetAutomation()
     }
 
     @MainActor

@@ -23,6 +23,10 @@ Pacemark keeps its Claude login and usage boundary at the official CLI. The OAut
 
 The release app starts with this setting off. Opt-in covers enabled Codex subscriptions using the built-in home or a Pacemark-owned home. Attached folders and T3 homes remain read-only. Demo and QA builds use in-memory settings and never start the redemption transport.
 
-The app records each observed expiry by strong account identity. The local journal reserves a single attempt across instances, retains the idempotency key, and pins the selected credit so retries cannot switch to another credit from the same expiry. A fresh app-server read checks the signed-in account and expiry before every send. Pacemark requests a new usage reading after a confirmed success. When a previously observed deadline passed during sleep, Pacemark records it and alerts only if an attempt already failed.
+The app schedules each observed expiry independently by strong account identity. Before each send, the official app-server reports the signed-in account and current credits. The local journal records the attempt and pins the credit immediately before a single pipe write. Retries keep the same credit and idempotency key. An earlier credit in backoff cannot hold up a later expiry.
+
+If a reply is lost, a fresh inventory can confirm redemption. A missing pinned credit and a lower available count before its deadline also count as confirmation when the full inventory was reported. Pacemark closes other confirmed disappearances quietly. After success, it clears cached details and requests usage for the visible account row. Authentication, unsupported clients and definitive refusals stop that expiry. Network failures, timeouts and server overload retry every minute while time remains.
+
+The app rechecks deadlines on wake and when the system clock changes. At expiry, it gives any submitted request time to settle and performs a final read-only check for an unconfirmed pinned credit. A completed credit record is retained for 30 days in the local journal, which is readable only by the current user.
 
 Capture the Settings pane in both appearances with `Scripts/qa/ui-pass.sh .build/qa-expiring-resets --expiring-resets`. The pass opens the banked-resets fixture and checks the default-off pane, default lead time, and mixed account support without spending credits.

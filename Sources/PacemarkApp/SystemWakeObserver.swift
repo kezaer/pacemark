@@ -7,14 +7,20 @@ import PacemarkCore
 @MainActor
 final class SystemWakeObserver {
     private let center: NotificationCenter
+    private let clockCenter: NotificationCenter
     private var tokens: [NSObjectProtocol] = []
+    private var clockToken: NSObjectProtocol?
     private var networkTask: Task<Void, Never>?
 
-    init(center: NotificationCenter = NSWorkspace.shared.notificationCenter) {
+    init(center: NotificationCenter = NSWorkspace.shared.notificationCenter, clockCenter: NotificationCenter = .default) {
         self.center = center
+        self.clockCenter = clockCenter
     }
 
-    func start(willSleep: @escaping @MainActor () -> Void, didWake: @escaping @MainActor () -> Void) {
+    func start(
+        willSleep: @escaping @MainActor () -> Void, didWake: @escaping @MainActor () -> Void,
+        clockDidChange: @escaping @MainActor () -> Void = {}
+    ) {
         stop()
         tokens = [
             center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in
@@ -24,6 +30,9 @@ final class SystemWakeObserver {
                 MainActor.assumeIsolated { didWake() }
             },
         ]
+        clockToken = clockCenter.addObserver(forName: .NSSystemClockDidChange, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { clockDidChange() }
+        }
     }
 
     func attach(
@@ -31,7 +40,8 @@ final class SystemWakeObserver {
         networkStatuses: () -> AsyncStream<NWPath.Status> = SystemWakeObserver.networkStatuses
     ) {
         start(willSleep: { [weak store] in store?.systemWillSleep() },
-              didWake: { [weak store] in store?.systemDidWake() })
+              didWake: { [weak store] in store?.systemDidWake() },
+              clockDidChange: { [weak store] in store?.systemClockDidChange() })
         let statuses = networkStatuses()
         networkTask = Task { [weak store] in
             var wasOnline: Bool?
@@ -55,6 +65,8 @@ final class SystemWakeObserver {
     func stop() {
         tokens.forEach(center.removeObserver)
         tokens = []
+        if let clockToken { clockCenter.removeObserver(clockToken) }
+        clockToken = nil
         networkTask?.cancel()
         networkTask = nil
     }

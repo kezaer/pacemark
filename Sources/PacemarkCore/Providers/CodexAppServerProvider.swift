@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 enum CodexAppServerMessage: CaseIterable, Sendable {
     case initialize, initialized, accountRead, rateLimitsRead
@@ -50,6 +51,7 @@ enum CodexAppServerStep: Int, CaseIterable, Sendable {
 struct CodexAppServerTranscript: Sendable, Equatable {
     var replies: [CodexAppServerStep: Data] = [:]
     var consumeReply: Data?
+    var redemptionResult: ExpiringResetResult?
     var spawnFailed = false
     var timedOut = false
     var overflowed = false
@@ -65,6 +67,7 @@ struct CodexAppServerLaunch: Sendable, Equatable {
 
     static let strippedEnvironment = ["OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL"]
     static let replySizeCap = 256 * 1_024
+    static let defaultDeadline: TimeInterval = 12
 }
 
 protocol CodexAppServerConversing: Sendable {
@@ -101,9 +104,9 @@ struct CodexAppServerProcessConversation: CodexAppServerConversing {
         var transcript = CodexAppServerTranscript()
         var buffer = Data()
         var bytesRead = 0
-        let end = Date().addingTimeInterval(launch.deadline)
-        func readReply(id: Int) -> Data? {
-            while Date() < end {
+        let end = ContinuousClock.now.advanced(by: .seconds(launch.deadline))
+        func readReply(id: Int, until deadline: ContinuousClock.Instant) -> Data? {
+            while ContinuousClock.now < deadline {
                 if let newline = buffer.firstIndex(of: 0x0A) {
                     let line = Data(buffer.prefix(upTo: newline))
                     buffer.removeSubrange(...newline)
@@ -121,7 +124,9 @@ struct CodexAppServerProcessConversation: CodexAppServerConversing {
                     }
                 } else {
                     let previous = buffer.count
-                    guard process.readOutput(into: &buffer, deadline: end) else { return nil }
+                    // The poll helper uses a wall timestamp for one bounded slice. The
+                    // conversation itself keeps a monotonic deadline across clock steps.
+                    guard process.readOutput(into: &buffer, deadline: Date().addingTimeInterval(0.25)) else { return nil }
                     bytesRead += buffer.count - previous
                     if bytesRead > CodexAppServerLaunch.replySizeCap {
                         transcript.overflowed = true
@@ -133,7 +138,7 @@ struct CodexAppServerProcessConversation: CodexAppServerConversing {
         }
         for step in CodexAppServerStep.allCases {
             guard process.writeWithoutBlocking(step.message.line(id: step.rawValue, includeCreditDetails: launch.includeCreditDetails)),
-                  let data = readReply(id: step.rawValue)
+                  let data = readReply(id: step.rawValue, until: end)
             else { break }
             transcript.replies[step] = data
             if let reply = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
@@ -144,14 +149,29 @@ struct CodexAppServerProcessConversation: CodexAppServerConversing {
                 return transcript
             }
         }
-        transcript.timedOut = transcript.replies[.accountAfter] == nil && !(Date() < end)
-        if let redemption, Date() < end, let request = redemption.request(from: transcript) {
-            // The transport has a fixed deadline. Consent is checked against the live store
-            // after the read and before sending the one mutating request on this same session.
-            let replyID = CodexAppServerStep.consumeReplyID
-            if Date() < end, Date() < redemption.attempt.event.expiry,
-               process.writeWithoutBlocking(request) {
-                transcript.consumeReply = readReply(id: replyID)
+        transcript.timedOut = transcript.replies[.accountAfter] == nil && !(ContinuousClock.now < end)
+        if let redemption, case .success(let inventory) = redemption.inventory(from: transcript) {
+            let decision = redemption.authorizeOnWorker(inventory) { creditID, key in
+                guard ContinuousClock.now < end else { return .resolved(.retry(.transient("Codex reset check timed out"))) }
+                guard Date() < redemption.event.expiry else { return .resolved(.declined) }
+                let request = CodexAppServerMessage.line([
+                    "id": CodexAppServerStep.consumeReplyID, "method": "account/rateLimitResetCredit/consume",
+                    "params": ["creditId": creditID, "idempotencyKey": key.uuidString],
+                ])
+                guard process.writeAtomicallyWithoutBlocking(request) else {
+                    return .resolved(.retry(.transient("Codex app-server disconnected")))
+                }
+                return .sent
+            }
+            switch decision {
+            case .sent:
+                // Once submitted, give the consume response its own time budget. A late
+                // successful reply still counts even after the credit's expiry.
+                let deadline = ContinuousClock.now.advanced(by: .seconds(CodexExpiringResetTransport.consumeDeadline))
+                transcript.consumeReply = readReply(id: CodexAppServerStep.consumeReplyID, until: deadline)
+                transcript.timedOut = transcript.consumeReply == nil && !(ContinuousClock.now < deadline)
+            case .resolved(let result): transcript.redemptionResult = result
+            case .reserved: transcript.redemptionResult = .stopped(.unexpectedReply)
             }
         }
         return transcript
@@ -205,7 +225,8 @@ enum CodexAppServerClassifier {
                 return .failed(.transient(transcript.timedOut ? .deadline : .unexpectedExit))
             }
             if let error = reply["error"] as? [String: Any] {
-                return .failed(error["code"] as? Int == -32601 ? .unsupportedServer : .transient(.serverError))
+                let code = error["code"] as? Int
+                return .failed(code == -32601 || code == -32602 ? .unsupportedServer : .transient(.serverError))
             }
         }
         guard let before, let after = decode(AccountResult.self, from: replies[.accountAfter]),
@@ -332,76 +353,180 @@ enum CodexAppServerClassifier {
 
 struct CodexResetCredit: Sendable {
     let id: String
-    let expiry: Date
+    let expiry: Date?
+    var status = "available"
+}
+
+struct CodexResetInventory: Sendable {
+    let count: Int
+    let rows: [CodexResetCredit]
+
+    var available: [CodexResetCredit] { rows.filter { $0.status == "available" } }
+    // App-server can cap the rows independently of the count.
+    var isComplete: Bool { Set(available.map(\.id)).count == count }
+}
+
+enum CodexResetDecision: Equatable, Sendable {
+    case reserved(previous: ExpiringResetRecord, creditID: String)
+    case sent
+    case resolved(ExpiringResetResult)
 }
 
 struct CodexResetOperation: Sendable {
-    let attempt: ExpiringResetRecord
-    let selectCredit: @MainActor @Sendable ([CodexResetCredit]) -> String?
+    typealias Send = @Sendable (String, UUID) -> CodexResetDecision
 
-    func request(from transcript: CodexAppServerTranscript) -> Data? {
-        guard case .reading(let reading) = CodexAppServerClassifier.classify(transcript),
-              AccountIdentityOutcome.bracketing(before: reading.identityBefore, after: reading.identityAfter)
-                  == .known(attempt.event.owner),
-              let data = transcript.replies[.rateLimits],
-              let envelope = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let result = envelope["result"] as? [String: Any],
-              let summary = result["rateLimitResetCredits"] as? [String: Any],
-              let count = summary["availableCount"] as? Int, count > 0,
-              let rows = summary["credits"] as? [[String: Any]]
-        else { return nil }
-        let credits = rows.compactMap { row -> CodexResetCredit? in
-            guard row["status"] as? String == "available", let id = row["id"] as? String, !id.isEmpty,
-                  let expiry = row["expiresAt"] as? Int64, expiry > 0
-            else { return nil }
-            return .init(id: id, expiry: Date(timeIntervalSince1970: Double(expiry)))
+    let event: ExpiringResetEvent
+    let authorize: @MainActor @Sendable (CodexResetInventory, @escaping Send) async -> CodexResetDecision
+
+    func inventory(from transcript: CodexAppServerTranscript) -> Result<CodexResetInventory, ExpiringResetResult> {
+        for step in CodexAppServerStep.allCases {
+            if let error = Self.envelope(transcript.replies[step])?["error"] as? [String: Any] {
+                return .failure(Self.rpcError(error))
+            }
+            if step == .accountBefore || step == .accountAfter {
+                switch CodexAppServerClassifier.accountFailure(from: Self.envelope(transcript.replies[step])) {
+                case .signedOut: return .failure(.stopped(.signIn))
+                case .nonSubscriptionLogin: return .failure(.stopped(.subscriptionRequired))
+                default: break
+                }
+            }
         }
-        // run() is always on CLIProcessThread. That thread owns the stdio child until
-        // the main actor finishes authorizing one exact credit or declines it.
-        guard let creditID = DispatchQueue.main.sync(execute: { selectCredit(credits) }) else { return nil }
-        return CodexAppServerMessage.line([
-            "id": CodexAppServerStep.consumeReplyID, "method": "account/rateLimitResetCredit/consume",
-            "params": ["creditId": creditID, "idempotencyKey": attempt.idempotencyKey.uuidString]
-        ])
+        switch CodexAppServerClassifier.classify(transcript) {
+        case .failed(.signedOut), .failed(.homeMissing): return .failure(.stopped(.signIn))
+        case .failed(.nonSubscriptionLogin): return .failure(.stopped(.subscriptionRequired))
+        case .failed(.cliMissing): return .failure(.stopped(.installCodex))
+        case .failed(.unsupportedServer): return .failure(.stopped(.updateCodex))
+        case .failed(.transient(.spawnFailed)), .failed(.transient(.unexpectedExit)):
+            return .failure(.stopped(.couldNotStart))
+        case .failed(.transient(.overflow)), .failed(.transient(.serverError)): return .failure(.stopped(.unexpectedReply))
+        case .failed(.transient(.deadline)):
+            return .failure(.retry(.transient("Couldn’t read Codex reset details")))
+        case .reading(let reading):
+            guard AccountIdentityOutcome.bracketing(before: reading.identityBefore, after: reading.identityAfter)
+                == .known(event.owner) else { return .failure(.stopped(.identityChanged)) }
+        }
+        guard let result = Self.envelope(transcript.replies[.rateLimits])?["result"] as? [String: Any],
+              let summary = result["rateLimitResetCredits"] as? [String: Any],
+              let count = summary["availableCount"] as? Int, count >= 0
+        else { return .failure(.stopped(.unexpectedReply)) }
+        let rows = (summary["credits"] as? [[String: Any]] ?? []).compactMap { row -> CodexResetCredit? in
+            guard let status = row["status"] as? String, let id = row["id"] as? String, !id.isEmpty else { return nil }
+            let expiry = (row["expiresAt"] as? Int64).flatMap { seconds in
+                seconds > 0 ? Date(timeIntervalSince1970: Double(seconds)) : nil
+            }
+            return .init(id: id, expiry: expiry, status: status)
+        }
+        return .success(.init(count: count, rows: rows))
     }
 
-    static func outcome(from transcript: CodexAppServerTranscript) -> ExpiringResetResult {
-        guard let data = transcript.consumeReply,
-              let envelope = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let result = envelope["result"] as? [String: Any]
-        else { return .failed(.transient("Couldn’t confirm a Codex reset")) }
-        switch result["outcome"] as? String {
-        case "reset", "alreadyRedeemed": return .used
-        case "nothingToReset", "noCredit": return .failed(.transient("Codex declined the reset"))
-        default: return .failed(.decode("Unknown Codex reset result"))
+    /// The stdio worker owns the child and its pipes until authorization finishes. The
+    /// main actor evaluates live Settings and account state, while the journal worker
+    /// persists the reservation and submits the bounded pipe write.
+    func authorizeOnWorker(_ inventory: CodexResetInventory, send: @escaping Send) -> CodexResetDecision {
+        let finished = DispatchSemaphore(value: 0)
+        let decision = Mutex<CodexResetDecision?>(nil)
+        Task {
+            let result = await authorize(inventory, send)
+            decision.withLock { $0 = result }
+            finished.signal()
         }
+        finished.wait()
+        return decision.withLock { $0 } ?? .resolved(.stopped(.unexpectedReply))
+    }
+
+    func outcome(from transcript: CodexAppServerTranscript) -> ExpiringResetResult {
+        if let resolved = transcript.redemptionResult { return resolved }
+        if let data = transcript.consumeReply {
+            guard let envelope = Self.envelope(data) else { return .stopped(.unexpectedReply) }
+            if let error = envelope["error"] as? [String: Any] { return Self.rpcError(error) }
+            let result = envelope["result"] as? [String: Any]
+            switch result?["outcome"] as? String {
+            case "reset", "alreadyRedeemed": return .used
+            case "nothingToReset": return .stopped(.noEligibleLimit)
+            case "noCredit": return .stopped(.noCredit)
+            default: return .stopped(.unexpectedReply)
+            }
+        }
+        if case .failure(let failure) = inventory(from: transcript) { return failure }
+        if transcript.overflowed { return .stopped(.unexpectedReply) }
+        return .retry(.transient("Codex reset reply was interrupted"))
+    }
+
+    private static func envelope(_ data: Data?) -> [String: Any]? {
+        guard let data else { return nil }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    }
+
+    private static func rpcError(_ error: [String: Any]) -> ExpiringResetResult {
+        let code = error["code"] as? Int
+        let data = error["data"] as? [String: Any]
+        if code == -32601 || code == -32602 { return .stopped(.updateCodex) }
+        if code == -32001 || data?["reason"] as? String == "serverShuttingDown" {
+            return .retry(.transient("Codex app-server is busy"))
+        }
+        let status = data?["httpStatusCode"] as? Int ?? data?["status"] as? Int ?? code
+        switch status ?? 0 {
+        case 401: return .stopped(.signIn)
+        case 403: return .stopped(.refused)
+        case 408, 429, 500...599: return .retry(.transient("Codex reset service is temporarily unavailable"))
+        default: break
+        }
+        // Older app-servers wrap upstream HTTP/transport failures in internal-error text.
+        // Recognize fixed status tokens and discard the rest of the message.
+        let message = (error["message"] as? String ?? "").lowercased()
+        if message.contains("rate_limit_reset_ineligible") { return .stopped(.noEligibleLimit) }
+        if message.contains("401 unauthorized") || message.contains("not logged in") { return .stopped(.signIn) }
+        if message.contains("403 forbidden") { return .stopped(.refused) }
+        if message.contains("error sending request") || message.contains("connection reset")
+            || message.contains("timed out") || message.contains("429 too many requests")
+            || message.contains("500 internal server error") || message.contains("502 bad gateway")
+            || message.contains("503 service unavailable") || message.contains("504 gateway timeout") {
+            return .retry(.transient("Codex reset service is temporarily unavailable"))
+        }
+        return .stopped(.unexpectedReply)
     }
 }
 
 public struct CodexExpiringResetTransport: Sendable {
+    static let consumeDeadline: TimeInterval = 12
+    static var expiryGrace: TimeInterval {
+        let launch = 2 * (CLIExecutableResolver.loginShellTimeout + CLIExecutableResolver.loginShellTerminationWait)
+        let exchange = CodexAppServerLaunch.defaultDeadline + consumeDeadline
+        return launch + exchange + 2 * StdioChildProcess.terminationWait + 5
+    }
+
     private let conversation: any CodexAppServerConversing
+    private let resolveExecutable: @Sendable (BorrowedHome) -> String?
 
     public init() { self.init(conversation: CodexAppServerProcessConversation()) }
 
-    init(conversation: any CodexAppServerConversing) { self.conversation = conversation }
+    init(
+        conversation: any CodexAppServerConversing,
+        resolveExecutable: @escaping @Sendable (BorrowedHome) -> String? = CodexAppServerProvider.defaultExecutable
+    ) {
+        self.conversation = conversation
+        self.resolveExecutable = resolveExecutable
+    }
 
     func attempt(_ operation: CodexResetOperation, account: ProviderAccount) async -> ExpiringResetResult {
         guard account.providerID == .codex, account.borrowedHome == nil,
-              case .authFile(let authFile) = ProviderAccountConfiguration.make(for: account).codexTransport,
-              let homePath = BorrowedHomePaths.existingDirectory(authFile.deletingLastPathComponent())
-        else { return .failed(.transient("Codex home unavailable")) }
+              case .authFile(let authFile) = ProviderAccountConfiguration.make(for: account).codexTransport
+        else { return .declined }
+        guard let homePath = BorrowedHomePaths.existingDirectory(authFile.deletingLastPathComponent()) else {
+            return .stopped(.signIn)
+        }
         let home = BorrowedHome(path: homePath, source: .manual)
         guard let launch = await CodexAppServerProvider.makeLaunch(
-            home: home, locate: CodexAppServerProvider.defaultExecutable,
+            home: home, locate: resolveExecutable,
             loginPath: { CLIExecutableResolver.resolveLoginPath(fallback: $0) }
-        ) else { return .failed(.transient("Codex app-server unavailable")) }
+        ) else { return .stopped(.installCodex) }
         var detailed = launch
         detailed.includeCreditDetails = true
-        return CodexResetOperation.outcome(from: await conversation.converse(detailed, redeeming: operation))
+        return operation.outcome(from: await conversation.converse(detailed, redeeming: operation))
     }
 }
 
-public struct CodexAppServerProvider: UsageProvider {
+public struct CodexAppServerProvider: UsageProvider, CodexResetDetailsRefreshing {
     private let creditCache = ResetCreditCache()
     public let id = ProviderID.codex
     public let accountID: AccountID
@@ -451,6 +576,10 @@ public struct CodexAppServerProvider: UsageProvider {
 
     public func fetchSnapshot() async -> UsageSnapshot { await fetchResult().snapshot }
 
+    func invalidateResetCreditDetails() async { await creditCache.invalidate() }
+
+    func setResetCreditLead(_ lead: ExpiringResetLeadTime?) async { await creditCache.setLead(lead) }
+
     static func makeLaunch(
         home: BorrowedHome, locate: @escaping @Sendable (BorrowedHome) -> String?,
         loginPath: @escaping @Sendable (String) -> String
@@ -471,7 +600,7 @@ public struct CodexAppServerProvider: UsageProvider {
         else { return nil }
         return CodexAppServerLaunch(
             executable: executable, home: home.path, environment: environment,
-            workingDirectory: cwd.path, deadline: 12
+            workingDirectory: cwd.path, deadline: CodexAppServerLaunch.defaultDeadline
         )
     }
 
