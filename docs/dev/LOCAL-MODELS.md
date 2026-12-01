@@ -81,9 +81,11 @@ Scripts/qa/ui-pass.sh .build/qa/menu-bar-overflow --menu-bar-overflow
 ```
 
 The virtual display has no system menu bar, so an inactive fixture panel runs the production
-label and overflow controller with 13 labeled demo meters. Accessibility actions inject a hidden
-full strip with room for the compact meter, then a hidden compact meter, then room for the full
-strip. The pass captures each appearance, checks that the restored artwork matches the original
+label and overflow controller with 13 labeled demo meters, including a dotted meter for a
+signed-out Grok account. The pass checks the sign-in announcement in the full and compact
+accessibility labels. Accessibility actions hide the full strip with room for the compact meter,
+then hide the compact meter, then restore room for the full strip. The pass captures each
+appearance, checks that the restored artwork matches the original
 width and accessibility reading, and measures that **Show fewer meters** scrolls to the table.
 The Settings copy and the shortcut clear when the full strip returns.
 
