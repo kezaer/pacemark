@@ -6,11 +6,11 @@ if [[ ${1:-} != --run-pass ]]; then
     exit
 fi
 shift
-usage='Usage: ui-pass.sh output-directory [--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets]'
+usage='Usage: ui-pass.sh output-directory [--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up]'
 out=${1:?$usage}
 mode=${2:-}
 case "$mode" in
-    ''|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets) ;;
+    ''|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up) ;;
     *) echo "$usage" >&2; exit 64 ;;
 esac
 mkdir -p "$out"
@@ -563,7 +563,36 @@ PYTHON
     grep -F "$fable" "$tree" | grep -Eq ' 0$'
     shot always-open-settings-fable-hidden settings
 }
+warm_up() {
+    local tree="$out/warmUp-selection-$look.ax.txt"
+    launch_fixture --scenario menubar --appearance "$look" --pane warmUp
+    shot warmUp-disabled settings
+    "$qa" ax press 'Warm up idle limits' --window settings
+    # The native switch continues its spring animation after AXPress returns.
+    sleep 2
+    "$qa" ax tree --window settings > "$tree"
+    grep -Eq 'AXRadioButton +Any time 1$' "$tree"
+    shot warmUp-enabled-any-time settings
+    "$qa" ax press 'Set hours' --window settings
+    sleep 0.4
+    shot warmUp-enabled-set-hours settings
+    "$qa" ax press 'Any time' --window settings
+    sleep 0.4
+    "$qa" ax tree --window settings >> "$tree"
+    forbid 'AXDateTimeArea' "$tree"
+
+    launch_fixture --scenario menubar --appearance "$look" --pane warmUp --twelve-hour --minimum-settings-size
+    "$qa" ax press 'Warm up idle limits' --window settings
+    sleep 2
+    "$qa" ax press 'Set hours' --window settings
+    sleep 0.4
+    shot warmUp-twelve-hour settings
+}
 for look in light dark; do
+    if [[ "$mode" == --warm-up ]]; then
+        warm_up
+        continue
+    fi
     if [[ "$mode" == --callouts ]]; then
         poses=(weekly)
         if [[ "$look" == light ]]; then poses+=(banked signed-out); fi
@@ -709,16 +738,7 @@ for look in light dark; do
         "$qa" ax press "Remind me before unused usage resets" --window settings
         sleep 2
         shot "notifications-disabled" settings
-        launch_fixture --scenario menubar --appearance "$look" --pane warmUp
-        shot "warmUp-disabled" settings
-        "$qa" ax press "Warm up idle limits" --window settings
-        # The native switch continues its spring animation after AXPress returns.
-        sleep 2
-        shot "warmUp-enabled" settings
-        launch_fixture --scenario menubar --appearance "$look" --pane warmUp --twelve-hour
-        "$qa" ax press "Warm up idle limits" --window settings
-        sleep 2
-        shot "warmUp-twelve-hour" settings
+        warm_up
     fi
     if [[ $look == dark ]]; then
         launch_fixture --scenario multi-20 --appearance dark --pane apiSpend --midgrey

@@ -21,6 +21,7 @@ fixtures=(
     "org.pacemark.qa.$uuid.plist"
     "org.pacemark.tests.pace-tolerance.plist"
     "org.pacemark.tests.update.plist"
+    "org.pacemark.tests.warm-up.plist"
     "org.pacemark.tests.host.plist"
 )
 preserved=(
@@ -91,6 +92,7 @@ expect_guard_status 0 env CI=false LEGACY_PLIST="$preferences/$legacy" PACEMARK_
 grep -Fxq 'Attributed to swift: 0 new preference files and 0 new QA display profiles' "$scratch/guard"
 
 expect_guard_status 1 env CI=false "$guard" --attribute swift touch "$preferences/org.pacemark.tests.pace-tolerance.plist"
+expect_guard_status 1 env CI=false "$guard" --attribute swift touch "$preferences/org.pacemark.tests.warm-up.plist"
 expect_guard_status 1 env CI=false "$guard" --attribute mac touch "$preferences/org.pacemark.tests.update.plist"
 expect_guard_status 1 env CI=false "$guard" --attribute qa touch "$preferences/org.pacemark.qa.fixture.plist"
 expect_guard_status 1 env CI=true "$guard" --attribute mac touch "$preferences/pacemark.concurrent-legacy.plist"

@@ -75,7 +75,7 @@ attribute_preferences() {
     local name
     while IFS= read -r name; do
         case "$scope:$name" in
-            *:Pacemark.plist|swift:org.pacemark.tests.pace-tolerance.plist|swift:PacemarkPackageTests*.plist|\
+            *:Pacemark.plist|swift:org.pacemark.tests.pace-tolerance.plist|swift:org.pacemark.tests.warm-up.plist|swift:PacemarkPackageTests*.plist|\
             mac:org.pacemark.tests.update.plist|mac:org.pacemark.tests.host.plist|\
             qa:org.pacemark.qa.fixture.plist|qa:PacemarkQA*.plist)
                 printf '%s\n' "$name"

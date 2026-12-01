@@ -258,10 +258,10 @@ struct CodexAccessRecoveryCard: View {
             // P4C/B3: the full-width primary keeps its own line, as in `CodexConnectCard`;
             // "Check Now" drops to the card's leading action row.
             VStack(alignment: .leading, spacing: .zero) {
-                Button(kind == .permission ? "Open Privacy & Security…" : "Fix Sign-In…", action: onPrimaryAction)
+                Button(kind == .permission ? "Open Privacy and Security…" : "Fix Sign-In…", action: onPrimaryAction)
                     .buttonStyle(CodexPrimaryButtonStyle())
                     .accessibilityLabel(kind == .permission
-                                        ? "Open Privacy & Security for Codex sign-in access"
+                                        ? "Open Privacy and Security for Codex sign-in access"
                                         : "Fix the Codex sign-in for this account")
                 // B3X: aligned with the card's prose, which starts at its own edge.
                 CardActionRow(labelInset: 0) {

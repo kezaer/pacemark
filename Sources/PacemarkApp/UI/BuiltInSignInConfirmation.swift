@@ -115,7 +115,7 @@ final class BuiltInSignInConfirmation {
     }
 
     static func confirmLabel(for purpose: SetupHandoffPurpose) -> String {
-        purpose == .reset ? "Sign Out & Set Up Again" : "Sign In"
+        purpose == .reset ? "Sign Out and Set Up Again" : "Sign In"
     }
 
     static func message(for purpose: SetupHandoffPurpose) -> String {

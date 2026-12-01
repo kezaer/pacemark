@@ -40,7 +40,7 @@ extension AccountsSettingsTile {
                 Button("Make Main") { makeMain(account) }
             }
             if canReset && needsReset {
-                Button("Sign Out & Set Up Again") { requestReset(account) }
+                Button("Sign Out and Set Up Again") { requestReset(account) }
             }
             if showsMerged, let merged {
                 Button("Stop Tracking Default CLI") {
