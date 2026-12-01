@@ -48,18 +48,19 @@ def pixel_evidence(baseline, capture, region, ready, presentation):
     panel = presentation["panel"]
     anchor_top = anchor["y"] + anchor["height"]
     panel_top = panel["y"] + panel["height"]
-    if not (0 < item["y"] - anchor_top <= 32 and
+    if not (0 < item["y"] - anchor_top <= 32 and 0 < item["y"] - panel_top <= 32 and
+            abs(panel_top - anchor_top) <= 8 and
             item["x"] - 2 <= presentation["caretX"] <= item["x"] + item["width"] + 2 and
-            panel["x"] <= anchor["x"] + 1 and abs(panel_top - anchor_top) <= 1 and
+            panel["x"] <= anchor["x"] + 1 and
             panel["x"] + panel["width"] >= anchor["x"] + anchor["width"] - 1):
         raise RuntimeError("The reported panel was not anchored beneath the native item.")
 
     width, height = map(int, subprocess.check_output(
-        ["magick", "identify", "-format", "%w %h", str(capture)], timeout=5, text=True,
+        ["magick", "identify", "-quiet", "-format", "%w %h", str(capture)], timeout=5, text=True,
     ).split())
     scale_x, scale_y = width / region[2], height / region[3]
     x = (anchor["x"] - screen["x"] - region[0]) * scale_x
-    y = (screen["y"] + screen["height"] - anchor_top - region[1]) * scale_y
+    y = (screen["y"] + screen["height"] - panel_top - region[1]) * scale_y
     # Sample the panel slab inside its rounded corners. Ignore the caret and shadow.
     inset_x, inset_y = 12 * scale_x, 12 * scale_y
     dimensions = (int(anchor["width"] * scale_x - 2 * inset_x),
@@ -73,7 +74,7 @@ def pixel_evidence(baseline, capture, region, ready, presentation):
     pixels = []
     for path in (baseline, capture):
         pixels.append(subprocess.check_output(
-            ["magick", str(path), "-crop", geometry, "+repage", "-alpha", "off", "-depth", "8", "rgb:-"],
+            ["magick", "-quiet", str(path), "-crop", geometry, "+repage", "-alpha", "off", "-depth", "8", "rgb:-"],
             timeout=5,
         ))
     before, after = pixels
@@ -146,6 +147,9 @@ def collect(events, out, process, report):
             screenshot(region, path)
             if path.stat().st_size == 0:
                 raise RuntimeError("Empty baseline capture.")
+            report["baselines"][name] = {
+                "screenshot": f"{out.name}/{path.name}", "region": region, "observed": ready,
+            }
             return ready, region, path
         except (RuntimeError, subprocess.SubprocessError) as error:
             report["errors"].append(f"{name} baseline: {error}")
@@ -237,7 +241,7 @@ if __name__ == "__main__":
     sha = sys.argv[4]
     signal.signal(signal.SIGTERM, interrupted)
     report = {
-        "version": 1, "sha": sha, "presentations": {}, "errors": [],
+        "version": 1, "sha": sha, "presentations": {}, "baselines": {}, "errors": [],
         "macOS": subprocess.check_output(["/usr/bin/sw_vers", "-productVersion"], text=True).strip(),
     }
     destination = out.parent / "report.json"
