@@ -161,7 +161,7 @@ struct PaceCoachFixRoundTwoTests {
         #expect(old.id.contains(".sample."), "the id carries the lifetime")
         let content = try #require(PaceCoachContent.banner([old], now: start))
         #expect(await poster.post(content))
-        coach.reconcileDeliveredPaceBanners()
+        coach.reconcileQueuedPaceCallouts()
         await coach.waitForPendingPosts()
         #expect(poster.withdrawn == [content.identifier])
     }
@@ -355,30 +355,12 @@ struct PaceCoachFixRoundTwoTests {
         #expect(record.previousCycle == nil)
     }
 
-    // MARK: L2, P2 rounding; L3 reminder preview
+    // MARK: Duration rounding
 
     @Test func durationsRoundOnceAndChooseTheirBandAfterRounding() {
         #expect(PaceCoachContent.compactEstimate(7 * 3_600 + 29 * 60 + 40) == "7h")
         #expect(PaceCoachContent.compactEstimate(58 * 60) == "1h")
         #expect(PaceCoachContent.compactEstimate(59 * 60 + 30) == "1h")
         #expect(PaceCoachContent.compactEstimate(5 * 3_600 + 58 * 60) == "6h")
-    }
-
-    @Test func theReminderPreviewSkipsRollingWindowsAndCanOmitTheAccount() throws {
-        let now = start
-        let rolling = PopoverSummaryRecipe.Candidate(
-            key: AccountKey(providerID: .opencode, accountID: .primary), title: "Account 12",
-            window: UsageWindow(kind: .fiveHour, utilization: 10, resetSchedule: .scheduled(now.addingTimeInterval(3_600)),
-                                behavior: .rolling)
-        )
-        let weekly = PopoverSummaryRecipe.Candidate(
-            key: AccountKey(providerID: .claude, accountID: .primary), title: "Account 12",
-            window: UsageWindow(kind: .weekly, utilization: 40, resetSchedule: .scheduled(now.addingTimeInterval(86_400)))
-        )
-        let rule = ReminderRule(amount: 6, unit: .hours, threshold: 25)
-        let content = try #require(NotificationContent.reminderPreview(
-            rule: rule, scope: [.weekly, .fiveHour], candidates: [rolling, weekly], now: now, namesAccount: false
-        ))
-        #expect(content.title == "60% of Claude Weekly is still unused")
     }
 }

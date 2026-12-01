@@ -152,23 +152,16 @@ replay and XCTest-host launches keep no history.
 synthetic scenario (`--replay-pace` alone lists them). Scenarios run through a real store merge,
 the default-login ownership, the history recorder and the pace coach with in-memory state; each
 banner the coach would post is printed as a `BANNER` line, and `banners posted: N` ends the run.
-They never read the real history file and never reach the notification center.
+The replay uses in-memory history.
 
-`swift run Pacemark --render-notifications <directory>` writes every pace banner variant (each
-shipped moment single, grouped and labelled, day-only precision) light and dark, plus
-`manifest.json` with title, body, level, sound, category and actions. Fixture copy only.
-
-QA flags for the live-window pass (demo launches only): `--qa-notification-status
-notDetermined|denied|authorized|unavailable` scripts the permission state shared by Settings and
-the popover's one-time "Pace notifications are on" row; `--qa-preview-moment
-usingVeryFast|outOfQuotaEarly|backOnPace|beforeReset` selects the banner preview;
-`--qa-reminders-expanded` opens the reminder disclosure. The authorized fixture starts with
-all switches on and shows three reminders in order. They are 3 days at 50% remaining,
-1 day at 25%, and 6 hours at 25%.
+Open Settings › Notifications and choose **Show Examples** to play every callout once. Open a
+bundled demo with `--demo <scenario> --demo-callouts` to loop the same sequence under its native
+menu-bar item. For the virtual-display QA fixture, `--reminders-expanded` opens the reminder
+disclosure. The default rules are 3 days at 50% remaining, 1 day at 25%, and 6 hours at 25%.
 
 Run `Scripts/qa/ui-pass.sh .build/qa-callouts --callouts` to capture a Claude Weekly warning with
-custom pace colours in light and dark, a Codex banked reset, and a Claude sign-out. The fixture
-places production meter artwork and the real nonactivating callout on the virtual display. The pass checks the caret
+custom pace colours in light and dark, a Codex banked reset, a Claude sign-out, and the
+Notifications pane and its first two examples. The fixture places production meter artwork and the real nonactivating callout on the virtual display. The pass checks the caret
 target, the spoken reading and dismissal through accessibility. The `--callout` launch option
 also offers `queued`, `fallback` and `reference` for manual comparison. The native MenuBarExtra,
 notch, Spaces and screen lock need a live desktop to verify the system integration.

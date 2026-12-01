@@ -260,31 +260,7 @@ struct MenuBarCalloutTests {
         #expect(queue.active?.content.target?.account.providerID == .codex)
     }
 
-    @MainActor
-    @Test func defaultStyleNeverRequestsPermissionAndRestoresSuspendedChoices() async {
-        let preferences = Preferences(defaults: DemoMemoryDefaults())
-        #expect(preferences.alertStyle == .menuBar)
-        let store = UsageStore(providers: [], preferences: preferences)
-        let client = ScriptedNotificationClient(status: .notDetermined, requestOutcome: .denied)
-        let permission = PacePermissionModel(client: client)
-        await permission.refresh(store: store)
-        await permission.allowFromSettings(store: store)
-        await permission.allowFromPopover(store: store)
-        await NotificationsSettingsInteractions.setSwitch(.delivery(.paceWarnings), isOn: false,
-                                                          store: store, permission: permission)
-        await NotificationsSettingsInteractions.setSwitch(.delivery(.paceWarnings), isOn: true,
-                                                          store: store, permission: permission)
-        #expect(client.requestCount == 0)
-        #expect(!permission.showsPopoverRow(store: store))
-        #expect(store.paceWarningsEnabled)
-        store.setAlertStyle(.macOS)
-        await permission.allowFromSettings(store: store)
-        #expect(client.requestCount == 1)
-        #expect(!store.paceWarningsEnabled)
-        store.setAlertStyle(.menuBar)
-        #expect(store.paceWarningsEnabled)
-        #expect(preferences.alertStyle == .menuBar)
-    }
+
 }
 
 @MainActor
@@ -296,6 +272,7 @@ struct MenuBarCalloutControllerTests {
         let display: UInt32 = 17
         var uptime: TimeInterval = 100
         var date = Date(timeIntervalSince1970: 2_000_000_000)
+        var notificationsEnabled = true
         var locked = false
         var saverRunning = false
         var hasAnchor = true
@@ -341,7 +318,7 @@ struct MenuBarCalloutControllerTests {
                     return await withCheckedContinuation { self.pendingPlacement = $0 }
                 }
                 return self.hasAnchor && !self.popoverOpen ? [self.item] : []
-            }, resolveTarget: { $0 }, mayDeliver: { true })
+            }, resolveTarget: { $0 }, mayDeliver: { [weak self] in self?.notificationsEnabled == true })
             return controller
         }
 
@@ -371,15 +348,15 @@ struct MenuBarCalloutControllerTests {
         rig.hasAnchor = false
         await controller.update()
         #expect(rig.panels.isEmpty)
-        #expect(await controller.deliveredBanners().map(\.identifier) == ["first", "second", "third"])
+        #expect(await controller.queuedCallouts().map(\.identifier) == ["first", "second", "third"])
         rig.hasAnchor = true
         await controller.update()
         #expect(rig.announcements == ["first, 2 hours left"])
         #expect(controller.meterSelection?.target.account == rig.account)
         await controller.remove(identifiers: ["third"])
-        #expect(await controller.deliveredBanners().map(\.identifier) == ["first", "second"])
+        #expect(await controller.queuedCallouts().map(\.identifier) == ["first", "second"])
         controller.clear()
-        #expect(await controller.deliveredBanners().isEmpty)
+        #expect(await controller.queuedCallouts().isEmpty)
         #expect(controller.meterSelection == nil)
     }
 
@@ -392,7 +369,7 @@ struct MenuBarCalloutControllerTests {
         ]))
         rig.date = rig.date.addingTimeInterval(10)
         await controller.update()
-        #expect(await controller.deliveredBanners().map(\.identifier) == ["still valid"])
+        #expect(await controller.queuedCallouts().map(\.identifier) == ["still valid"])
         rig.locked = false
         await controller.update()
         #expect(rig.announcements == ["still valid, 2 hours left"])
@@ -434,11 +411,11 @@ struct MenuBarCalloutControllerTests {
         rig.uptime += 1
         await controller.update()
         controller.dismiss("first")
-        #expect(await controller.deliveredBanners().map(\.identifier) == ["second"])
+        #expect(await controller.queuedCallouts().map(\.identifier) == ["second"])
         #expect(rig.announcements == ["first, 2 hours left", "second, 2 hours left"])
         controller.dismiss("second")
         #expect(controller.meterSelection == nil)
-        #expect(await controller.deliveredBanners().isEmpty)
+        #expect(await controller.queuedCallouts().isEmpty)
     }
 
     @Test func withdrawalDuringAnAwaitedPlacementDoesNotInterruptTheFade() async {
@@ -479,57 +456,99 @@ struct MenuBarCalloutControllerTests {
         #expect(panel?.contentView != nil)
     }
 
-    @MainActor
-    private final class SystemClient: NotificationClient {
-        var posts: [NotificationContent] = []
-        var removals: [[String]] = []
-        var reads = 0
-
-        func post(_ content: NotificationContent) async -> Bool { posts.append(content); return true }
-        func deliveredBanners() async -> [DeliveredBanner] {
-            reads += 1
-            return posts.map { .init(identifier: $0.identifier, payload: $0.payload) }
-        }
-        func remove(identifiers: [String]) async { removals.append(identifiers) }
-        func authorizationStatus() async -> NotificationAuthorization { .authorized }
-        func requestAuthorization() async -> NotificationAuthorization { .authorized }
-        func openSystemSettings() {}
-    }
-
-    @Test func alertPosterRoutesEachStyleAndLeavesAnUninstalledSystemClientUntouched() async {
+    @Test func pacePostingUsesTheIndividualCalloutsAndRespectsTheMasterSwitch() async {
         let rig = Rig()
         let controller = rig.makeController()
-        let preferences = Preferences(defaults: DemoMemoryDefaults())
-        let system = SystemClient()
-        var installed = false
-        let poster = AlertPoster(preferences: preferences, callouts: controller, system: { installed ? system : nil })
         let first = rig.warning("first")
         let second = rig.warning("second")
-        let group = rig.warning("system group")
-        #expect(await poster.post(first))
-        #expect(await poster.postPace(group, individual: [first, second]))
-        #expect(await poster.deliveredBanners().map(\.identifier) == ["first", "second"])
-        await poster.remove(identifiers: ["first"])
-        #expect(system.posts.isEmpty && system.removals.isEmpty && system.reads == 0)
-        preferences.alertStyle = .macOS
-        #expect(!(await poster.post(first)))
-        #expect(!(await poster.postPace(group, individual: [first, second])))
-        installed = true
-        #expect(await poster.post(first))
-        #expect(await poster.postPace(group, individual: [first, second]))
-        #expect(system.posts == [first, group])
-        #expect(await poster.deliveredBanners().map(\.identifier) == ["second", "first", "system group"])
-        await poster.removeCallouts(identifiers: ["second"])
-        #expect(system.removals.isEmpty)
-        await poster.remove(identifiers: ["first"])
-        #expect(system.removals == [["first"]])
-        preferences.notificationsEnabled = false
-        for style in AlertStyle.allCases {
-            preferences.alertStyle = style
-            #expect(!(await poster.post(first)))
-            #expect(!(await poster.postPace(group, individual: [first, second])))
+        #expect(await controller.post(first))
+        #expect(await controller.postPace(rig.warning("batch"), individual: [first, second]))
+        #expect(await controller.queuedCallouts().map(\.identifier) == ["first", "second"])
+        rig.notificationsEnabled = false
+        controller.suspendLivePresentation()
+        #expect(!(await controller.post(rig.warning("third"))))
+        await controller.update()
+        #expect(rig.announcements.isEmpty)
+        #expect(await controller.queuedCallouts().map(\.identifier) == ["first", "second"])
+    }
+
+    @Test func everyExampleAnnouncesOnceAndTheSequenceStopsWithoutChangingPersistentState() async {
+        let rig = Rig()
+        let controller = rig.makeController()
+        let defaults = DemoMemoryDefaults()
+        let coordinator = NotificationCoordinator(poster: controller, defaults: defaults)
+        let store = UsageStore(providers: [], preferences: Preferences(defaults: defaults), notificationCoordinator: coordinator)
+        store.setNotificationsEnabled(false)
+        for choice in UsageStore.NotificationPreference.allCases { store.setNotificationEnabled(choice, false) }
+        rig.notificationsEnabled = store.notificationsEnabled
+        let before = defaults.dictionaryRepresentation() as NSDictionary
+        let examples = MenuBarCalloutExample.allCases
+        #expect(Set(examples.compactMap { $0.content.calloutPaceMoment }) == Set(PaceCoachMoment.allCases))
+        #expect(examples.filter { $0.content.calloutPaceMoment == nil } == [
+            .unusedReset, .bankedReset, .signOut, .expiringResetUsed, .expiringResetFailed, .manualResetUsed
+        ])
+
+        #expect(Set(NotificationContent.ResetOutcome.allCases.map(\.text)).isSubset(of: Set(examples.map { $0.content.calloutText })))
+
+        controller.startExamples()
+        for (index, example) in examples.enumerated() {
+            await controller.update()
+            #expect(controller.isShowingExamples)
+            #expect(rig.announcements.last == example.content.calloutAnnouncement)
+            rig.uptime += 2.9
+            await controller.update()
+            #expect(rig.announcements.count == index + 1)
+            rig.uptime += 0.2
+            await controller.update()
+            rig.uptime += MenuBarCalloutQueue.gap + 0.1
         }
-        #expect(system.posts == [first, group])
-        #expect(await controller.deliveredBanners().isEmpty)
+
+        #expect(!controller.isShowingExamples)
+        #expect(rig.announcements == examples.map { $0.content.calloutAnnouncement })
+        #expect(await controller.queuedCallouts().isEmpty)
+        #expect(NSDictionary(dictionary: defaults.dictionaryRepresentation()).isEqual(before))
+    }
+
+    @Test func skippingAndStoppingExamplesPreservesTheQueuedLiveCallout() async {
+        let rig = Rig()
+        let controller = rig.makeController()
+        let live = rig.warning("live")
+        #expect(await controller.post(live))
+        controller.startExamples()
+        await controller.update()
+        #expect(rig.announcements == ["Weekly runs out in about 1 day 22 hours"])
+        #expect(controller.meterSelection?.target.account == rig.account)
+        let first = MenuBarCalloutExample.weeklyFast.content.identifier
+        controller.dismiss(first)
+        rig.uptime += 1
+        await controller.update()
+        controller.dismiss(first)
+        #expect(rig.announcements.last == "5 hours runs out in about 2 hours 10 minutes")
+        #expect(controller.meterSelection == nil, "the fixture lacks a matching 5h meter")
+        #expect(await controller.queuedCallouts().map(\.identifier) == [live.identifier])
+
+        controller.stopExamples()
+        await controller.update()
+        #expect(!controller.isShowingExamples)
+        #expect(rig.announcements.last == live.calloutAnnouncement)
+    }
+
+    @Test func loopingExamplesRestartAndStillAllowStop() async {
+        let rig = Rig()
+        let controller = rig.makeController()
+        controller.startExamples(loop: true)
+        for example in MenuBarCalloutExample.allCases {
+            await controller.update()
+            controller.dismiss(example.content.identifier)
+            rig.uptime += 1
+        }
+        await controller.update()
+        #expect(controller.isShowingExamples)
+        #expect(rig.announcements.count == MenuBarCalloutExample.allCases.count + 1)
+        #expect(rig.announcements.last == rig.announcements.first)
+        controller.stopExamples()
+        await controller.update()
+        #expect(!controller.isShowingExamples)
+        #expect(controller.meterSelection == nil)
     }
 }

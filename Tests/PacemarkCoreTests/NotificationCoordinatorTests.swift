@@ -75,8 +75,8 @@ struct NotificationCoordinatorTests {
     /// DESIGN.md: a banner names the account only when the provider shows several.
     @Test func signOutTitleNamesTheAccountOnlyWhenGiven() {
         let key = AccountKey(providerID: .claude, accountID: .primary)
-        let one = SignOutBanner.content(for: key, accountLabel: nil, outcome: .antigravitySignedOut, episode: UUID())
-        let several = SignOutBanner.content(for: key, accountLabel: "Work", outcome: .antigravitySignedOut, episode: UUID())
+        let one = SignOutCallout.content(for: key, accountLabel: nil, outcome: .antigravitySignedOut, episode: UUID())
+        let several = SignOutCallout.content(for: key, accountLabel: "Work", outcome: .antigravitySignedOut, episode: UUID())
         #expect(one.title == "Claude signed out")
         #expect(several.title == "Claude (Work) signed out")
     }
@@ -140,15 +140,14 @@ struct NotificationCoordinatorTests {
         let banner = try #require(harness.poster.posted.first)
         #expect(harness.poster.posted.count == 1)
         #expect(banner.title == "Antigravity signed out")
-        #expect(banner.categoryIdentifier == SignOutBanner.category)
-        #expect(harness.store.signOutNotificationRecovery(for: banner.identifier)?.account.key == key)
-        #expect(harness.store.signOutNotificationRecovery(for: banner.identifier)?.action == .connectAntigravityInT3)
+        #expect(banner.identifier.hasPrefix(SignOutCallout.prefix))
+        #expect(banner.target?.account == key)
+        #expect(banner.calloutText == "Signed out, sign in again")
 
         provider.set(live)
         await harness.store.refreshAll()
         await settle(harness)
-        #expect(harness.store.signOutNotificationRecovery(for: banner.identifier) == nil)
-        #expect(harness.poster.localWithdrawals == [banner.identifier])
+        #expect(harness.poster.withdrawn == [banner.identifier])
         provider.set(signedOut)
         await harness.store.refreshAll()
         await settle(harness)
@@ -185,7 +184,7 @@ struct NotificationCoordinatorTests {
         }
     }
 
-    @Test func aDeliveredSignOutRoutesAfterRelaunchAndDoesNotPostAgain() async throws {
+    @Test func aSignOutEpisodeSurvivesRelaunchWithoutPostingAgain() async throws {
         let defaults = DemoMemoryDefaults()
         let poster = RecordingNotificationPoster()
         let key = codexBuiltIn
@@ -200,13 +199,15 @@ struct NotificationCoordinatorTests {
         after.receiveSignInObservation(stale, for: key, accountLabel: "Main", canDeliver: { true })
         await after.waitForPendingPosts()
         #expect(poster.posted.count == 1)
-        #expect(after.signOutRecovery(for: identifier)?.0 == key)
-        after.paceCoach.reconcileDeliveredPaceBanners()
+        #expect(after.signOutState(for: key) == before.signOutState(for: key))
+        after.paceCoach.reconcileQueuedPaceCallouts()
         await after.waitForPendingPosts()
         #expect(poster.delivered.map(\.identifier) == [identifier])
         #expect(poster.withdrawn.isEmpty)
         after.purge(for: key)
-        #expect(after.signOutRecovery(for: identifier) == nil)
+        await after.waitForPendingPosts()
+        #expect(after.signOutState(for: key) == nil)
+        #expect(poster.delivered.isEmpty)
     }
 
     @Test func failedPollWithRetainedWindowsPostsNothing() async {

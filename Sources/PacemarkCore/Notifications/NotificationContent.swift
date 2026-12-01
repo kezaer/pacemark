@@ -1,10 +1,10 @@
 import Foundation
 
-public enum SignOutBanner {
-    public static let category = "account-sign-out"
-    public static let action = "account-sign-out.sign-in"
+public enum SignOutCallout {
+    static let prefix = "account-sign-out."
+    public static let calloutText = "Signed out, sign in again"
 
-    static func identifier(for episode: UUID) -> String { "\(category).\(episode.uuidString)" }
+    static func identifier(for episode: UUID) -> String { prefix + episode.uuidString }
 
     /// "Claude signed out", or "Claude (Work) signed out" when the provider shows several
     /// accounts; the caller passes a label only then.
@@ -17,28 +17,33 @@ public enum SignOutBanner {
             threadIdentifier: NotificationContent.threadIdentifier(for: account),
             title: "\(accountLabel.map { "\(name) (\($0))" } ?? name) signed out",
             body: outcome.message,
-            categoryIdentifier: category,
             target: .init(account: account),
-            calloutText: "Signed out, sign in again"
+            calloutText: calloutText
         )
     }
 }
 
-/// How a banner interrupts (P3/P4 §3.5, revising KTD10 for pace levels only). The app maps
-/// it to `UNNotificationInterruptionLevel` and to the sound, and the foreground delegate
-/// reads it back, so a silent level stays silent end to end (R2).
+/// Distinguishes warnings from praise in replay output.
 public enum NotificationLevel: String, Sendable, Equatable {
-    /// With sound: reminders, banked resets and pace warnings.
     case active
-    /// Silent: pace praise.
     case passive
 
-    public var playsSound: Bool { self == .active }
 }
 
-/// A notification request, free of UserNotifications types so Core can build and test
-/// it (KTD1). Payloads carry display names only (KTD12).
+/// The text and target of a menu-bar callout and its live validation data.
 public struct NotificationContent: Sendable, Equatable {
+    public enum ResetOutcome: CaseIterable, Sendable {
+        case expiringUsed, expiringFailed, manualUsed
+
+        public var text: String {
+            switch self {
+            case .expiringUsed: "Used a reset before it expired"
+            case .expiringFailed: "Couldn’t use an expiring reset"
+            case .manualUsed: "Used a reset"
+            }
+        }
+    }
+
     public struct Target: Sendable, Equatable {
         public let account: AccountKey
         public let windowID: String?
@@ -55,14 +60,12 @@ public struct NotificationContent: Sendable, Equatable {
 
     /// KTD12: deterministic, so a repost replaces its banner instead of stacking.
     public let identifier: String
-    /// KTD12: `<provider>.<account>`, so Notification Center groups per account.
+    /// Groups callouts by account in replay output.
     public let threadIdentifier: String
     public let title: String
     public let body: String
     public let level: NotificationLevel
-    /// The banner's action set (`PaceBannerCategory`), nil for none.
-    public let categoryIdentifier: String?
-    /// R8/R12: what a banner action needs, opaque (account keys, window ids and numbers only).
+    /// The identity and reset cycle used to withdraw stale pace callouts.
     public let payload: PaceBannerPayload?
     public let target: Target?
     public let calloutText: String
@@ -74,7 +77,7 @@ public struct NotificationContent: Sendable, Equatable {
 
     public init(
         identifier: String, threadIdentifier: String, title: String, body: String,
-        level: NotificationLevel = .active, categoryIdentifier: String? = nil, payload: PaceBannerPayload? = nil,
+        level: NotificationLevel = .active, payload: PaceBannerPayload? = nil,
         target: Target? = nil, calloutText: String? = nil,
         calloutExpiresAt: Date? = nil, calloutPaceMoment: PaceCoachMoment? = nil
     ) {
@@ -83,7 +86,6 @@ public struct NotificationContent: Sendable, Equatable {
         self.title = title
         self.body = body
         self.level = level
-        self.categoryIdentifier = categoryIdentifier
         self.payload = payload
         self.target = target
         self.calloutText = calloutText ?? title
@@ -124,39 +126,13 @@ public struct NotificationContent: Sendable, Equatable {
             title: "\(proposal.percentLeft)% of \(subject) is still unused",
             body: "Resets in \(Countdown.spelledDuration(Countdown.string(to: proposal.deadline, now: now))), \(clock).",
             target: .init(account: proposal.account, windowID: proposal.windowID),
-            calloutText: "\(proposal.percentLeft)% of \(proposal.kind.compactName) is still unused",
+            calloutText: unusedResetText(percent: proposal.percentLeft, kind: proposal.kind),
             calloutExpiresAt: proposal.deadline
         )
     }
 
-    /// A sample of the first rule at its lead time, using the tightest reading the rule can cover.
-    /// Fix round 2 (L3, VM2): rolling windows never sample a reminder, and `namesAccount: false`
-    /// names the limit the way the pace previews do ("50% of Claude Weekly is still unused").
-    public static func reminderPreview(
-        rule: ReminderRule, scope: Set<ReminderScope>, candidates: [PopoverSummaryRecipe.Candidate], now: Date,
-        paceTolerance: PaceTolerance = .default, namesAccount: Bool = true
-    ) -> NotificationContent? {
-        let eligible = candidates.filter { candidate in
-            guard candidate.window.behavior == .scheduled else { return false }
-            let kind = candidate.window.kind
-            guard let family = UseItUpEvaluator.scope(for: kind, providerID: candidate.key.providerID),
-                  scope.contains(family) else { return false }
-            return UseItUpEvaluator.length(of: kind).map { $0 > rule.leadInterval } ?? true
-        }
-        guard let reading = PopoverSummaryRecipe.tightest(candidates: eligible, now: now, paceTolerance: paceTolerance)
-        else { return nil }
-        let candidate = reading.candidate
-        let kind = candidate.window.kind
-        let deadline = now.addingTimeInterval(rule.leadInterval)
-        let percent = max(rule.threshold, Int(candidate.window.percentRemaining.rounded()))
-        let entry = UseItUpLedgerEntry(
-            account: candidate.key, windowID: kind.persistentID, deadline: deadline, firedKeys: [rule.firingKey]
-        )
-        let proposal = UseItUpProposal(
-            account: candidate.key, kind: kind, deadline: deadline, percentLeft: percent, dueRules: [rule], ledgerEntry: entry
-        )
-        return useItUp(proposal, providerName: candidate.key.providerID.displayName,
-                       accountLabel: namesAccount ? candidate.title : nil, now: now)
+    public static func unusedResetText(percent: Int, kind: WindowKind) -> String {
+        "\(percent)% of \(kind.compactName) is still unused"
     }
 
     /// Fix round 3 (L1): a reminder sample at exactly the rule's threshold and lead time, named
@@ -181,7 +157,9 @@ public struct NotificationContent: Sendable, Equatable {
             title: "Codex banked a reset",
             body: body,
             target: .init(account: proposal.account),
-            calloutText: "Banked a reset, \(proposal.count) now"
+            calloutText: bankedResetText(count: proposal.count)
         )
     }
+
+    public static func bankedResetText(count: Int) -> String { "Banked a reset, \(count) now" }
 }

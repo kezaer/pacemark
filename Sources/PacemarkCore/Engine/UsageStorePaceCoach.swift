@@ -192,30 +192,12 @@ extension UsageStore {
         providerOrder.flatMap { displayAccounts(for: $0).filter { !$0.isRemembered } }
     }
 
-    // MARK: Permission (R9)
-
-    public var pacePermissionRowHandled: Bool { preferences.pacePermissionRowHandled }
-
-    public func markPacePermissionRowHandled() {
-        preferences.pacePermissionRowHandled = true
-    }
-
-    public enum NotificationPreference: String, CaseIterable, Sendable {
-        case paceWarnings = "warnings"
-        case pacePraise = "praise"
+    public enum NotificationPreference: CaseIterable, Sendable {
+        case paceWarnings
+        case pacePraise
         case signOut
         case useItUp
         case bankedResets
-    }
-
-    public func isNotificationEnabled(_ preference: NotificationPreference) -> Bool {
-        switch preference {
-        case .paceWarnings: paceWarningsEnabled
-        case .pacePraise: pacePraiseEnabled
-        case .signOut: signOutNotificationsEnabled
-        case .useItUp: useItUpRemindersEnabled
-        case .bankedResets: bankedResetNotificationsEnabled
-        }
     }
 
     public func setNotificationEnabled(_ preference: NotificationPreference, _ enabled: Bool) {
@@ -228,53 +210,9 @@ extension UsageStore {
         }
     }
 
-    public func isNotificationSuspended(_ preference: NotificationPreference) -> Bool {
-        preferences.notificationSwitchesSuspendedByDenial.contains(preference.rawValue)
-    }
-
-    /// Remember the active delivery choices before turning them off. A repeated denial
-    /// keeps earlier suspensions, including those kept across an app restart.
-    public func suspendNotificationsForDenial() {
-        let enabled = NotificationPreference.allCases.filter { isNotificationEnabled($0) }
-        guard !enabled.isEmpty else { return }
-        preferences.notificationSwitchesSuspendedByDenial.formUnion(enabled.map(\.rawValue))
-        for preference in enabled { setNotificationEnabled(preference, false) }
-    }
-
-    @discardableResult
-    public func restoreNotificationsAfterGrant() -> Bool {
-        let suspended = NotificationPreference.allCases.filter { isNotificationSuspended($0) }
-        guard !suspended.isEmpty else { return false }
-        for preference in suspended { setNotificationEnabled(preference, true) }
-        preferences.notificationSwitchesSuspendedByDenial.subtract(suspended.map(\.rawValue))
-        return true
-    }
-
-    // MARK: Banner actions (§3.9, R8)
-
-    /// One limit a banner covers, as the grouped banner's chooser names it.
-    public struct PaceMuteChoice: Sendable, Equatable, Identifiable {
-        public let limit: PaceBannerPayload.Limit
-        public let title: String
-        public var id: String { "\(limit.owner).\(limit.windowID)" }
-    }
-
-    /// The payload's limits that can still be muted (owner displayed, same record lifetime and
-    /// cycle, not muted), named from the current display.
-    public func paceMuteChoices(for payload: PaceBannerPayload) -> [PaceMuteChoice] {
-        guard let coach = notificationCoordinator?.paceCoach else { return [] }
-        let live = paceCoachLiveState()
-        let slots = Dictionary(live.rows.map { ($0.value.owner, $0.key) }, uniquingKeysWith: { first, _ in first })
-        return coach.actionableLimits(payload.limits).compactMap { limit in
-            guard let slot = slots[HistoryOwner(raw: limit.owner)] else { return nil }
-            return PaceMuteChoice(limit: limit, title: paceLimitTitle(slot: slot, windowID: limit.windowID,
-                                                                       label: live.rows[slot]?.accountLabel))
-        }
-    }
-
-    /// M6 (fix round 4): sweeps Notification Center for pace banners listing a muted limit.
-    public func reconcilePaceBanners() {
-        notificationCoordinator?.paceCoach.reconcileDeliveredPaceBanners()
+    /// Withdraws pace callouts that no longer apply.
+    public func reconcilePaceCallouts() {
+        notificationCoordinator?.paceCoach.reconcileQueuedPaceCallouts()
     }
 
     /// Mute until reset, revalidated against the current owner, record and cycle. Returns how
@@ -282,13 +220,6 @@ extension UsageStore {
     @discardableResult
     public func mutePaceLimits(_ limits: [PaceBannerPayload.Limit]) -> Int {
         notificationCoordinator?.paceCoach.mute(limits, now: now()).count ?? 0
-    }
-
-    func paceLimitTitle(slot: AccountKey, windowID: String, label: String?) -> String {
-        let kind = snapshot(for: slot).windows.first { $0.kind.persistentID == windowID }?.kind
-        let providerName = slot.providerID.displayName
-        let name = kind.map { UseItUpEvaluator.limitName(for: $0, providerName: providerName) } ?? providerName
-        return label.map { "\(name) (\($0))" } ?? name
     }
 
     // MARK: Recent-rate hint (R6)

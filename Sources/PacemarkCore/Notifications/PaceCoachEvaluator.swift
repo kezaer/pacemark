@@ -79,8 +79,7 @@ public enum PaceCoachMoment: String, Sendable, Equatable, Hashable, Codable, Cas
     }
 }
 
-/// §3.5: the banner families, each with its own daily cap. Fix round 1 (N2): the sound belongs
-/// to the moment, not the family.
+/// Pace alert categories and their daily caps.
 public enum PaceCoachCategory: String, Sendable, Equatable, Hashable, Codable, CaseIterable {
     /// W1–W3 (and later stall, X1): at most 3 accepted banners a day.
     case warning
@@ -98,7 +97,7 @@ public enum PaceCoachCategory: String, Sendable, Equatable, Hashable, Codable, C
 }
 
 extension PaceCoachMoment {
-    /// §3.5: warnings with sound; praise silent. A banner is active if any member is.
+    /// The warning or praise level reported by pace replay.
     public var level: NotificationLevel {
         switch self {
         case .usingVeryFast, .usingVerySlowly, .outOfQuotaEarly: .active

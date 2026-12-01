@@ -264,7 +264,6 @@ struct PaceCoachContentTests {
         // 40% used at e = 0.19: 60% left lasts 1.5 × 32 h = 48 h, 88 h before the reset.
         #expect(content.body.spaced == "At this rate it runs out in about 2 days, about 3 days 16 hours before it resets.")
         #expect(content.level == .active)
-        #expect(content.categoryIdentifier == PaceBannerCategory.single)
     }
 
     @Test func calloutsUsePopoverLimitNamesAndReadCompactTimesAloud() {
@@ -286,7 +285,7 @@ struct PaceCoachContentTests {
     @Test func accountAlertsAndRemindersUseStandaloneCalloutReadings() {
         let claude = AccountKey(providerID: .claude, accountID: .primary)
         let codex = AccountKey(providerID: .codex, accountID: .primary)
-        let signOut = SignOutBanner.content(for: claude, accountLabel: "Work", outcome: .claudeLoginRequired, episode: UUID())
+        let signOut = SignOutCallout.content(for: claude, accountLabel: "Work", outcome: .claudeLoginRequired, episode: UUID())
         let banked = NotificationContent.bankedReset(.init(account: codex, count: 2, previousCount: 1), accountLabel: "Work")
         let reminder = NotificationContent.reminderSample(rule: .init(amount: 1, unit: .hours, threshold: 25),
                                                           kind: .fiveHour, account: claude, now: now)
@@ -333,7 +332,6 @@ struct PaceCoachContentTests {
         let content = banner(members)
         #expect(content.title == "5 limits are running out fast")
         #expect(content.body.spaced == "Claude (Work): 5h runs out in about 2 days and Weekly runs out in about 2 days; Claude Weekly (Home) runs out in about 2 days; and 2 more.")
-        #expect(content.categoryIdentifier == PaceBannerCategory.grouped)
         #expect(content.payload?.limits.count == 5)
     }
 
@@ -352,15 +350,4 @@ struct PaceCoachContentTests {
         #expect(praise.level == .passive)
     }
 
-    @Test func identifiersAreDeterministicAndOpaque() {
-        let a = banner([member(.usingVeryFast, used: 40, owner: "t:1"), member(.usingVeryFast, used: 40, account: "b", owner: "t:2")])
-        let b = banner([member(.usingVeryFast, used: 40, account: "b", owner: "t:2"), member(.usingVeryFast, used: 40, owner: "t:1")])
-        #expect(a.identifier == b.identifier)
-        #expect(a.identifier.hasPrefix("pace.warning."))
-        #expect(!a.identifier.contains("primary"))
-        let payload = try! #require(a.payload)
-        #expect(PaceBannerPayload(userInfoValue: payload.userInfoValue) == payload)
-        #expect(!payload.userInfoValue.contains("Claude"))
-        #expect(PaceBannerPayload(userInfoValue: "{}") == nil)
-    }
 }

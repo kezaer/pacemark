@@ -101,14 +101,14 @@ extension UsageStore {
         let key = target.account.key
         let display = displayMergeMaps[key.providerID]?[key] ?? key
         let rows = displayAccounts(for: key.providerID)
-        let title = used ? "Used a reset before it expired" : "Couldn’t use an expiring reset"
+        let outcome: NotificationContent.ResetOutcome = used ? .expiringUsed : .expiringFailed
         let label = rows.count > 1 ? rows.first(where: { $0.key == display })?.label : nil
         let account = label.map { "Codex (\($0))" } ?? "Codex"
         let body = used ? "Pacemark used one banked reset for \(account)." : failure.map { "\(account). \($0)." }
             ?? "Pacemark couldn’t use the banked reset for \(account) before its deadline."
         let content = NotificationContent(
             identifier: "expiring-reset.\(eventID.uuidString)", threadIdentifier: NotificationContent.threadIdentifier(for: display),
-            title: title, body: body, target: .init(account: display)
+            title: outcome.text, body: body, target: .init(account: display)
         )
         notificationCoordinator?.postExpiringReset(content) { [weak self] in
             guard let self else { return false }

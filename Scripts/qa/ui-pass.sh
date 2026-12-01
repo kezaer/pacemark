@@ -360,140 +360,85 @@ forbid() {
     fi
 }
 notifications_master() {
-    local tree
-    launch_fixture --scenario multi-20 --appearance "$look" --pane notifications --notification-status notDetermined
-    "$qa" ax select-pane notifications --window settings
-    tree="$out/notifications-notDetermined-$look.ax.txt"
+    local tree="$out/notifications-$look.ax.txt"
+    launch_fixture --scenario menubar --appearance "$look" --pane notifications
     "$qa" ax tree --window settings > "$tree"
-    grep -Fq 'macOS needs your permission to show Pacemark notifications.' "$tree"
-    grep -F 'notifications.permissionAction' "$tree" | grep -Eq 'Allow[[:space:]]*$'
-    notifications_visible "$tree"
-    shot notifications-notDetermined settings
-    if [[ "$mode" == --pace-notifications ]]; then
-        bottom settings.scroll notifications-notDetermined settings
-        "$qa" ax scroll settings.scroll top
-    fi
+    grep -Eq 'AXCheckBox +Allow notifications 1$' "$tree"
+    grep -F 'notifications.examples' "$tree" | grep -Fq 'Show Examples'
+    grep -Fq 'Plays each alert under your menu bar.' "$tree"
+    grep -Fq 'Account sign-outs' "$tree"
+    grep -Fq 'Warn when clearly off pace' "$tree"
+    grep -Fq 'Celebrate good pace' "$tree"
+    grep -Fq 'Remind me before unused usage resets' "$tree"
+    grep -Fq 'Tell me when Codex banks a new reset' "$tree"
+    grep -Fq 'Billing periods' "$tree"
+    forbid 'Alert style' "$tree"
+    shot notifications settings
 
     "$qa" ax press 'Allow notifications' --window settings
     sleep 1
     tree="$out/notifications-master-off-$look.ax.txt"
     "$qa" ax tree --window settings > "$tree"
     grep -Eq 'AXCheckBox +Allow notifications 0$' "$tree"
-    [[ $(grep -c 'AXGroup pds.card ' "$tree") == 1 ]]
+    grep -F 'notifications.examples' "$tree" | grep -Fq 'Show Examples'
     local hidden
-    for hidden in notifications.previewMoment notifications.signOut notifications.paceWarnings \
-        notifications.pacePraise notifications.unusedReset notifications.bankedResets \
-        notifications.permissionAction 'Banner preview' 'Account activity' 'Applies to' 'All accounts'; do
+    for hidden in notifications.signOut notifications.paceWarnings notifications.pacePraise \
+        notifications.unusedReset notifications.bankedResets 'Account activity' 'Applies to'; do
         forbid "$hidden" "$tree"
     done
     shot notifications-master-off settings
 
-    # The fixture grants permission only when the master switch triggers the request.
     "$qa" ax press 'Allow notifications' --window settings
     sleep 1
-    tree="$out/notifications-authorized-$look.ax.txt"
-    "$qa" ax tree --window settings > "$tree"
-    notifications_visible "$tree"
-    forbid 'notifications.permissionCallout' "$tree"
-    grep -Fq 'Billing periods' "$tree"
-    grep -Fq 'Grok, Cursor, Copilot, and OpenCode' "$tree"
-    shot notifications-authorized settings
-    if [[ "$mode" == --pace-notifications ]]; then bottom settings.scroll notifications-authorized settings; fi
-
-    notifications_disabled denied
-    notifications_disabled unavailable
+    "$qa" ax tree --window settings > "$tree.reenabled"
+    grep -Eq 'AXCheckBox +Allow notifications 1$' "$tree.reenabled"
+    grep -Fq 'Account sign-outs' "$tree.reenabled"
 }
 
-notifications_visible() {
-    local tree="$1" master preview
-    master=$(grep -nEm1 'AXCheckBox +Allow notifications 1$' "$tree" | cut -d: -f1)
-    preview=$(grep -nm1 'notifications.previewMoment' "$tree" | cut -d: -f1)
-    [[ -n "$master" && -n "$preview" && "$master" -lt "$preview" ]]
-    grep -Fq 'Account sign-outs' "$tree"
-    grep -Fq 'Warn when clearly off pace' "$tree"
-    grep -Fq 'Celebrate good pace' "$tree"
-    grep -Fq 'Remind me before unused usage resets' "$tree"
-    grep -Fq 'Tell me when Codex banks a new reset' "$tree"
-    grep -Fq 'At most 3 warnings and 2 notes of praise a day.' "$tree"
-    forbid 'Window updates' "$tree"
-    forbid 'steady usage stops' "$tree"
-}
-
-notifications_disabled() {
-    local status="$1" tree="$out/notifications-$1-$look.ax.txt"
-    launch_fixture --scenario multi-20 --appearance "$look" --pane notifications --notification-status "$status"
-    "$qa" ax select-pane notifications --window settings
-    "$qa" ax tree --window settings > "$tree"
-    notifications_visible "$tree"
-    grep -Fq '3 reminders' "$tree"
-    grep -Fq 'Billing periods' "$tree"
-    if [[ "$status" == denied ]]; then
-        grep -Fq 'Notifications are off for Pacemark in System Settings.' "$tree"
-        grep -Fq 'Open System Settings' "$tree"
-        grep -Eq 'AXCheckBox +Account sign-outs 0$' "$tree"
-    else
-        grep -Fq 'Notifications need the installed Pacemark app.' "$tree"
-        forbid 'notifications.permissionAction' "$tree"
-    fi
-    shot "notifications-$status" settings
-    bottom settings.scroll "notifications-$status" settings
-}
-
-# The master matrix, reminder table, banner preview moments and popover permission row.
 pace_notifications() {
-    local tree moment
     notifications_master
-    launch_fixture --scenario multi-20 --appearance "$look" --pane notifications --notification-status notDetermined
-    "$qa" ax select-pane notifications --window settings
-    "$qa" ax press notifications.permissionAction --window settings
-    sleep 1
-    tree="$out/notifications-allowed-$look.ax.txt"
-    "$qa" ax tree --window settings > "$tree"
-    forbid 'notifications.permissionCallout' "$tree"
-    shot notifications-allowed settings
-    launch_fixture --scenario multi-20 --appearance "$look" --pane notifications --notification-status authorized \
-        --reminders-expanded
-    "$qa" ax select-pane notifications --window settings
-    sleep 2
-    tree="$out/notifications-reminders-$look.ax.txt"
+    launch_fixture --scenario multi-20 --appearance "$look" --pane notifications --reminders-expanded
+    local tree="$out/notifications-reminders-$look.ax.txt"
     "$qa" ax tree --window settings > "$tree"
     grep -Fq '3 reminders' "$tree"
     grep -Fq 'Add Reminder' "$tree"
     grep -Fq '% or more is left' "$tree"
     bottom settings.scroll notifications-reminders settings
-    for moment in usingVeryFast outOfQuotaEarly backOnPace beforeReset; do
-        launch_fixture --scenario multi-20 --appearance "$look" --pane notifications --notification-status authorized \
-            --preview-moment "$moment"
-        "$qa" ax select-pane notifications --window settings
-        sleep 0.5
-        "$qa" ax tree --window settings > "$out/notifications-preview-$moment-$look.ax.txt"
-        shot "notifications-preview-$moment" settings
+}
+
+callout_examples() {
+    # Start from Settings with the master off. Drive the real callout's AX action.
+    "$qa" ax press 'Allow notifications' --window settings
+    "$qa" ax press notifications.examples --window settings
+    local example tree spoken attempt
+    for example in weekly five-hour; do
+        tree="$out/example-$example-$look.ax.txt"
+        if [[ "$example" == weekly ]]; then spoken='Weekly runs out in about 1 day 22 hours'
+        else spoken='5 hours runs out in about 2 hours 10 minutes'; fi
+        for attempt in 1 2 3 4 5; do
+            if "$qa" ax tree --window callout > "$tree" 2>/dev/null \
+                && grep -F 'callout.content' "$tree" | grep -Fq "$spoken"; then break; fi
+            sleep 0.2
+        done
+        grep -F 'callout.content' "$tree" | grep -Fq "$spoken"
+        capture_window "$out/example-$example-$look.png" callout
+        printf '<figure><img src="example-%s-%s.png" alt=""><figcaption>%s example</figcaption></figure>\n' \
+            "$example" "$look" "$example" >> "$out/index.html"
+        if [[ "$example" == weekly ]]; then
+            "$qa" ax action callout.content 'Skip Example' --window callout
+        fi
     done
-    grep -Fq 'running out fast' "$out/notifications-preview-usingVeryFast-$look.ax.txt"
-    grep -Fq 'Silent. Options: Mute Until Reset' "$out/notifications-preview-backOnPace-$look.ax.txt"
-    launch_fixture --scenario multi-20 --appearance "$look" --popover --notification-status notDetermined
-    sleep 1
-    tree="$out/popover-pace-permission-$look.ax.txt"
-    "$qa" ax tree --window popover > "$tree"
-    grep -Fq 'Notifications need macOS permission.' "$tree"
-    grep -Fq 'Not Now' "$tree"
-    shot popover-pace-permission popover
-    "$qa" ax press popover.pacePermissionDismiss --window popover
-    sleep 1
-    "$qa" ax tree --window popover > "$tree.dismissed"
-    forbid 'Notifications need macOS permission.' "$tree.dismissed"
-    shot popover-pace-permission-dismissed popover
-    launch_fixture --scenario multi-20 --appearance "$look" --popover --notification-status notDetermined
-    sleep 1
-    "$qa" ax press popover.pacePermission --window popover
-    sleep 1
-    "$qa" ax tree --window popover > "$tree.allowed"
-    forbid 'Notifications need macOS permission.' "$tree.allowed"
-    shot popover-pace-permission-allowed popover
-    launch_fixture --scenario multi-20 --appearance "$look" --popover --notification-status authorized
-    sleep 1
-    "$qa" ax tree --window popover > "$out/popover-pace-authorized-$look.ax.txt"
-    forbid 'Notifications need macOS permission.' "$out/popover-pace-authorized-$look.ax.txt"
+    "$qa" ax tree --window settings > "$out/example-running-$look.ax.txt"
+    grep -F 'notifications.examples' "$out/example-running-$look.ax.txt" | grep -Fq 'Stop Examples'
+    "$qa" ax press notifications.examples --window settings
+    "$qa" ax tree --window settings > "$out/example-stopped-$look.ax.txt"
+    grep -F 'notifications.examples' "$out/example-stopped-$look.ax.txt" | grep -Fq 'Show Examples'
+    local status
+    if status=$("$qa" ax tree --window callout 2>&1); then
+        echo "An example stayed visible after stopping playback" >&2
+        exit 1
+    fi
+    [[ "$status" == 'QA window unavailable' ]]
 }
 always_open() {
     local fable='popoverSettings.show.claude/primary.other:Weekly (Fable)'
@@ -620,9 +565,8 @@ for look in light dark; do
             fi
             [[ "$status" == 'QA window unavailable' ]]
         done
-        launch_fixture --scenario menubar --appearance "$look" --pane notifications
-        "$qa" ax tree --window settings > "$out/alert-style-$look.ax.txt"
-        grep -F 'notifications.alertStyle' "$out/alert-style-$look.ax.txt" | grep -Fq 'In the Menu Bar'
+        notifications_master
+        callout_examples
         continue
     fi
     if [[ "$mode" == --expiring-resets ]]; then
@@ -750,7 +694,7 @@ if [[ $can_ax != 1 || $can_shoot != 1 || $checks_pass != 1 ]]; then
     exit 2
 fi
 if [[ "$mode" == --callouts ]]; then
-    echo "Four callout captures, spoken copy and accessibility dismissal passed"
+    echo "Callout placement, spoken copy, example playback and accessibility actions passed"
 else
     python3 Scripts/qa/validate-run.py "$out"
 fi

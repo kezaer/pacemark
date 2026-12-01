@@ -29,6 +29,16 @@ struct MenuBarCalloutGeometry: Equatable {
             $0.account == target.account && (target.windowID == nil || target.windowID == $0.windowID)
         }?.range
     }
+
+    func exampleTarget(matching target: NotificationContent.Target?) -> NotificationContent.Target? {
+        guard let target else { return nil }
+        let matching = meters.filter { target.windowID == nil || $0.windowID == target.windowID }
+        let sameProvider = matching.first { $0.account?.providerID == target.account.providerID }
+        // Pace and reminder examples can point to any provider with the named limit.
+        let meter = sameProvider ?? (target.windowID == nil ? nil : matching.first)
+        guard let meter, let account = meter.account else { return nil }
+        return .init(account: account, windowID: meter.windowID)
+    }
 }
 
 struct MenuBarCalloutSelection: Equatable {
@@ -97,12 +107,18 @@ struct MenuBarCalloutQueue {
 
     private(set) var pending: [Entry] = []
     private(set) var active: Entry?
-    private var remaining: TimeInterval = 8
+    private let readingTime: TimeInterval
+    private var remaining: TimeInterval
     private var lastTick: TimeInterval?
     private var wasHovered = false
     private var nextPresentationAt: TimeInterval = 0
 
     static let gap: TimeInterval = 0.28
+
+    init(readingTime: TimeInterval = 8) {
+        self.readingTime = readingTime
+        remaining = readingTime
+    }
 
     var next: NotificationContent? { active?.content ?? pending.first?.content }
     var contents: [NotificationContent] { [active?.content].compactMap { $0 } + pending.map(\.content) }
@@ -148,7 +164,7 @@ struct MenuBarCalloutQueue {
     mutating func dismiss(at now: TimeInterval) {
         if active != nil { nextPresentationAt = now + Self.gap }
         active = nil
-        remaining = 8
+        remaining = readingTime
         lastTick = nil
         wasHovered = false
     }
@@ -156,6 +172,45 @@ struct MenuBarCalloutQueue {
     mutating func remove(_ identifiers: Set<String>, at now: TimeInterval) {
         pending.removeAll { identifiers.contains($0.content.identifier) }
         if let active, identifiers.contains(active.content.identifier) { dismiss(at: now) }
+    }
+}
+
+enum MenuBarCalloutExample: String, CaseIterable {
+    case weeklyFast, fiveHourFast, weeklySlow, limitReached, reportedZero, backOnPace
+    case unusedReset, bankedReset, signOut, expiringResetUsed, expiringResetFailed, manualResetUsed
+
+    var content: NotificationContent {
+        let claude = AccountKey(providerID: .claude, accountID: .primary)
+        let codex = AccountKey(providerID: .codex, accountID: .primary)
+        let identifier = "example.\(rawValue)"
+
+        func example(_ text: String, account: AccountKey, kind: WindowKind? = nil,
+                     moment: PaceCoachMoment? = nil) -> NotificationContent {
+            .init(identifier: identifier, threadIdentifier: "examples", title: text, body: "",
+                  target: .init(account: account, windowID: kind?.persistentID), calloutPaceMoment: moment)
+        }
+
+        func pace(_ moment: PaceCoachMoment, _ kind: WindowKind = .weekly, limited: Bool = false,
+                  runOut: TimeInterval? = nil) -> NotificationContent {
+            let text = PaceCoachContent.calloutText(for: moment, kind: kind, isLimited: limited, projectedTime: runOut)
+            return example(text, account: claude, kind: kind, moment: moment)
+        }
+
+        return switch self {
+        case .weeklyFast: pace(.usingVeryFast, runOut: 46 * 3_600)
+        case .fiveHourFast: pace(.usingVeryFast, .fiveHour, runOut: 2 * 3_600 + 10 * 60)
+        case .weeklySlow: pace(.usingVerySlowly)
+        case .limitReached: pace(.outOfQuotaEarly, limited: true)
+        case .reportedZero: pace(.outOfQuotaEarly)
+        case .backOnPace: pace(.backOnPace)
+        case .unusedReset: example(NotificationContent.unusedResetText(percent: 50, kind: .weekly),
+                                   account: claude, kind: .weekly)
+        case .bankedReset: example(NotificationContent.bankedResetText(count: 2), account: codex)
+        case .signOut: example(SignOutCallout.calloutText, account: claude)
+        case .expiringResetUsed: example(NotificationContent.ResetOutcome.expiringUsed.text, account: codex)
+        case .expiringResetFailed: example(NotificationContent.ResetOutcome.expiringFailed.text, account: codex)
+        case .manualResetUsed: example(NotificationContent.ResetOutcome.manualUsed.text, account: codex)
+        }
     }
 }
 
@@ -177,10 +232,13 @@ final class MenuBarCalloutController: NotificationPosting {
     }
 
     private(set) var meterSelection: MenuBarCalloutSelection?
+    private(set) var isShowingExamples = false
     var artwork: MenuBarCalloutGeometry?
     private(set) var caretX: CGFloat = 0
 
     @ObservationIgnored private var queue = MenuBarCalloutQueue()
+    @ObservationIgnored private var examples = MenuBarCalloutQueue(readingTime: 3)
+    @ObservationIgnored private var loopExamples = false
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var selectionFade: Task<Void, Never>?
     @ObservationIgnored private let environment: Environment
@@ -214,6 +272,10 @@ final class MenuBarCalloutController: NotificationPosting {
         postBatch([content])
     }
 
+    func postPace(_ batch: NotificationContent, individual: [NotificationContent]) async -> Bool {
+        postBatch(individual)
+    }
+
     func postBatch(_ contents: [NotificationContent]) -> Bool {
         guard placement != nil, mayDeliver(), !contents.isEmpty else { return false }
         for content in contents { queue.enqueue(content) }
@@ -221,9 +283,9 @@ final class MenuBarCalloutController: NotificationPosting {
         return true
     }
 
-    func deliveredBanners() async -> [DeliveredBanner] {
+    func queuedCallouts() async -> [QueuedCallout] {
         // Pending alerts can be withdrawn by the same stale/muted sweep as visible alerts.
-        queue.contents.map { DeliveredBanner(identifier: $0.identifier, payload: $0.payload, calloutMoment: $0.calloutPaceMoment) }
+        queue.contents.map { QueuedCallout(identifier: $0.identifier, payload: $0.payload, calloutMoment: $0.calloutPaceMoment) }
     }
 
     func remove(identifiers: [String]) async {
@@ -233,15 +295,50 @@ final class MenuBarCalloutController: NotificationPosting {
 
     func clear() {
         queue = MenuBarCalloutQueue()
+        examples = MenuBarCalloutQueue(readingTime: 3)
+        isShowingExamples = false
         hide()
         work?.cancel()
         work = nil
     }
 
+    func suspendLivePresentation() {
+        if !isShowingExamples { suspendPresentation() }
+    }
+
+    func startExamples(loop: Bool = false) {
+        guard placement != nil, !isShowingExamples else { return }
+        queue.update(at: environment.uptime(), visible: false, hovered: false)
+        hide()
+        loopExamples = loop
+        enqueueExamples()
+        isShowingExamples = true
+        start()
+    }
+
+    func stopExamples() {
+        guard isShowingExamples else { return }
+        examples = MenuBarCalloutQueue(readingTime: 3)
+        isShowingExamples = false
+        hide()
+    }
+
+    private func enqueueExamples() {
+        for example in MenuBarCalloutExample.allCases { examples.enqueue(example.content) }
+    }
+
+    private func completeExamplesIfNeeded() {
+        guard examples.next == nil else { return }
+        if loopExamples { enqueueExamples() }
+        else { stopExamples() }
+    }
+
+    private var nextContent: NotificationContent? { isShowingExamples ? examples.next : queue.next }
+
     private func start() {
         guard environment.automaticUpdates, work == nil else { return }
         work = Task { [weak self] in
-            while !Task.isCancelled, self?.queue.next != nil {
+            while !Task.isCancelled, self?.nextContent != nil {
                 await self?.update()
                 let delay: Duration = self?.presented == nil ? .milliseconds(500) : .milliseconds(200)
                 try? await Task.sleep(for: delay)
@@ -253,43 +350,55 @@ final class MenuBarCalloutController: NotificationPosting {
     }
 
     func update() async {
-        guard queue.next != nil else { return }
+        guard nextContent != nil else { return }
         var items: [MenuBarCalloutAnchor.Item] = []
-        if mayDeliver(), environment.sessionAllowsCallouts() { items = await placement?() ?? [] }
+        if isShowingExamples || mayDeliver(), environment.sessionAllowsCallouts() { items = await placement?() ?? [] }
         guard !Task.isCancelled else { return }
         // A close or withdrawal during placement may already be fading the old panel.
-        guard queue.next != nil else { return }
-        if !mayDeliver() || !environment.sessionAllowsCallouts() { items = [] }
+        guard nextContent != nil else { return }
+        if (!isShowingExamples && !mayDeliver()) || !environment.sessionAllowsCallouts() { items = [] }
         let mouse = NSEvent.mouseLocation
         let preferred = display ?? items.first(where: { $0.screen.contains(mouse) })?.display
+        func target(for content: NotificationContent) -> NotificationContent.Target? {
+            if isShowingExamples { return artwork?.exampleTarget(matching: content.target) }
+            return content.target.map(resolveTarget)
+        }
         func anchor(for content: NotificationContent?) -> MenuBarCalloutAnchor? {
             guard let artwork, let content else { return nil }
             return .resolve(items: items, preferredDisplay: preferred, artworkWidth: artwork.width,
-                            meter: artwork.range(for: content.target.map(resolveTarget)),
+                            meter: artwork.range(for: target(for: content)),
                             size: CalloutLayout.size(for: content.calloutText),
-                            fallbackAtLeadingEdge: !artwork.meters.isEmpty)
+                            fallbackAtLeadingEdge: !isShowingExamples && !artwork.meters.isEmpty)
         }
         let pointerInside = panel?.isVisible == true && lastAnchor?.frame.contains(mouse) == true
-        let visible = anchor(for: queue.next) != nil
+        let visible = anchor(for: nextContent) != nil
         let uptime = environment.uptime()
-        queue.expire(at: environment.date(), uptime: uptime)
-        queue.update(at: uptime, visible: visible, hovered: pointerInside)
-        guard let content = queue.active?.content else {
+        let content: NotificationContent?
+        if isShowingExamples {
+            examples.update(at: uptime, visible: visible, hovered: false)
+            completeExamplesIfNeeded()
+            content = examples.active?.content
+        } else {
+            queue.expire(at: environment.date(), uptime: uptime)
+            queue.update(at: uptime, visible: visible, hovered: pointerInside)
+            content = queue.active?.content
+        }
+        guard let content else {
             if panel != nil { hide(animated: visible) }
             return
         }
         guard let resolved = anchor(for: content) else { suspendPresentation(); return }
         caretX = resolved.caretX
         if presented != content.identifier {
-            let firstPresentation = queue.markPresented(content.identifier)
+            let firstPresentation = isShowingExamples
+                ? examples.markPresented(content.identifier) : queue.markPresented(content.identifier)
             show(content, anchor: resolved, firstPresentation: firstPresentation)
         } else if lastAnchor != resolved {
             panel?.setFrame(resolved.windowFrame, display: true)
             lastAnchor = resolved
             display = resolved.display
         }
-        let selection = resolved.pointsToMeter
-            ? content.target.map { MenuBarCalloutSelection(target: resolveTarget($0)) } : nil
+        let selection = resolved.pointsToMeter ? target(for: content).map { MenuBarCalloutSelection(target: $0) } : nil
         if selection != meterSelection { meterSelection = selection }
     }
 
@@ -335,6 +444,7 @@ final class MenuBarCalloutController: NotificationPosting {
 
     func suspendPresentation() {
         queue.update(at: environment.uptime(), visible: false, hovered: false)
+        examples.update(at: environment.uptime(), visible: false, hovered: false)
         hide()
     }
 
@@ -345,7 +455,7 @@ final class MenuBarCalloutController: NotificationPosting {
         selectionFade?.cancel()
         selectionFade = nil
         let newPanel = CalloutPanel()
-        let view = CalloutView(content: content, controller: self)
+        let view = CalloutView(content: content, isExample: isShowingExamples, controller: self)
         newPanel.contentView = CalloutHostingView(rootView: view)
         newPanel.setFrame(anchor.windowFrame, display: true)
         if let fixtureAppearance {
@@ -374,8 +484,13 @@ final class MenuBarCalloutController: NotificationPosting {
     }
 
     func dismiss(_ identifier: String) {
-        guard presented == identifier, queue.active?.content.identifier == identifier else { return }
-        queue.dismiss(at: environment.uptime())
+        guard presented == identifier else { return }
+        if isShowingExamples {
+            examples.dismiss(at: environment.uptime())
+            completeExamplesIfNeeded()
+        } else {
+            queue.dismiss(at: environment.uptime())
+        }
         hide(animated: true)
     }
 
@@ -484,6 +599,7 @@ struct CalloutReading: View {
 
 private struct CalloutView: View {
     let content: NotificationContent
+    let isExample: Bool
     weak var controller: MenuBarCalloutController?
 
     @Environment(\.colorScheme) private var scheme
@@ -513,7 +629,7 @@ private struct CalloutView: View {
                 .accessibilityHidden(true)
             CalloutReading(content: content)
                 .accessibilityIdentifier("callout.content")
-                .accessibilityAction(named: "Dismiss Alert", dismiss)
+                .accessibilityAction(named: isExample ? "Skip Example" : "Dismiss Alert", dismiss)
                 .padding(.horizontal, CalloutLayout.horizontalPadding + MenuBarCalloutAnchor.horizontalMargin)
                 .padding(.vertical, CalloutLayout.verticalPadding)
                 .padding(.top, CalloutOutline.caretHeight)

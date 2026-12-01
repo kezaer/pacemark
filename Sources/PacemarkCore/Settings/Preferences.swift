@@ -60,7 +60,6 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         static let legacySettingsPane = "settingsPane"
         static let useItUpRemindersEnabled = "useItUpRemindersEnabled"
         static let notificationsEnabled = "notificationsEnabled"
-        static let alertStyle = "alertStyle"
         static let signOutNotificationsEnabled = "signOutNotificationsEnabled"
         static let bankedResetNotificationsEnabled = "bankedResetNotificationsEnabled"
         static let reminderRules = "reminderRules.v1"
@@ -70,9 +69,6 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         static let paceExcludedAccounts = "paceExcludedAccounts.v2"
         static let legacyPaceExcludedAccounts = "paceExcludedAccounts.v1"
         static let paceCoachMigration = "paceCoachMigration.v1"
-        static let pacePermissionRow = "pacePermissionRow.v1"
-        // Keep the existing defaults key and its warnings/praise values for upgrades.
-        static let notificationSwitchesSuspendedByDenial = "paceSwitchesSuspendedByDenial.v1"
         static func menuBarWindowSource(_ id: ProviderID) -> String { "menuBarWindowSource.\(id.raw)" }
         static func renewal(_ id: ProviderID) -> String { "renewalDate.\(id.raw)" }
         static func surfaceEnabled(_ surface: UsageSurface) -> String { "surfaceEnabled.\(surface.rawValue)" }
@@ -450,11 +446,6 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         nonmutating set { defaults.set(newValue, forKey: Key.notificationsEnabled) }
     }
 
-    public var alertStyle: AlertStyle {
-        get { defaults.string(forKey: Key.alertStyle).flatMap(AlertStyle.init(rawValue:)) ?? .menuBar }
-        nonmutating set { defaults.set(newValue.rawValue, forKey: Key.alertStyle) }
-    }
-
     public var signOutNotificationsEnabled: Bool {
         get { defaults.object(forKey: Key.signOutNotificationsEnabled) as? Bool ?? true }
         nonmutating set { defaults.set(newValue, forKey: Key.signOutNotificationsEnabled) }
@@ -554,22 +545,18 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
 
     public var isPaceCoachActivated: Bool { defaults.object(forKey: Key.paceCoachMigration) != nil }
 
-    /// R9: the one-time popover row that asks for notification permission. Once it has been
-    /// used (or permission was decided another way) it never returns, so relaunch does not ask.
-    public var pacePermissionRowHandled: Bool {
-        get { defaults.bool(forKey: Key.pacePermissionRow) }
-        nonmutating set { defaults.set(newValue, forKey: Key.pacePermissionRow) }
-    }
-
-    /// The delivery choices that a denial suspended.
-    var notificationSwitchesSuspendedByDenial: Set<String> {
-        get { Set(defaults.stringArray(forKey: Key.notificationSwitchesSuspendedByDenial) ?? []) }
-        nonmutating set {
-            if newValue.isEmpty {
-                defaults.removeObject(forKey: Key.notificationSwitchesSuspendedByDenial)
-            } else {
-                defaults.set(newValue.sorted(), forKey: Key.notificationSwitchesSuspendedByDenial)
-            }
+    /// Older releases temporarily turned off these switches after a system permission denial.
+    /// Restore exactly the saved choices before the store reads the preferences.
+    func migrateCalloutPreferences() {
+        let suspendedKey = "paceSwitchesSuspendedByDenial.v1"
+        let suspended = Set(defaults.stringArray(forKey: suspendedKey) ?? [])
+        if suspended.contains("warnings") { paceWarningsEnabled = true }
+        if suspended.contains("praise") { pacePraiseEnabled = true }
+        if suspended.contains("signOut") { signOutNotificationsEnabled = true }
+        if suspended.contains("useItUp") { useItUpRemindersEnabled = true }
+        if suspended.contains("bankedResets") { bankedResetNotificationsEnabled = true }
+        for key in [suspendedKey, "pacePermissionRow.v1", "alertStyle"] where defaults.object(forKey: key) != nil {
+            defaults.removeObject(forKey: key)
         }
     }
 

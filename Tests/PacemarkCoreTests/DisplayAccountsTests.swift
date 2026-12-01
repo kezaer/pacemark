@@ -514,7 +514,7 @@ struct DisplayAccountsTests {
         await rig.read(rig.dueReading("gmail"))
         #expect(rig.store.displayAccounts(for: .codex).first?.key == rig.key)
         #expect(rig.poster.posted.filter { $0.identifier.hasPrefix("use-it-up.") }.count == 1)
-        #expect(rig.poster.posted.filter { $0.categoryIdentifier == SignOutBanner.category }.map(\.threadIdentifier)
+        #expect(rig.poster.posted.filter { $0.identifier.hasPrefix(SignOutCallout.prefix) }.map(\.threadIdentifier)
             == [NotificationContent.threadIdentifier(for: extraKey)])
     }
 
@@ -556,7 +556,7 @@ struct DisplayAccountsTests {
         rig.advance(600)
         await rig.read(rig.dueReading("gmail"))
         #expect(rig.poster.posted.filter { $0.identifier.hasPrefix("use-it-up.") }.count == 1)
-        #expect(rig.poster.posted.filter { $0.categoryIdentifier == SignOutBanner.category }.map(\.threadIdentifier)
+        #expect(rig.poster.posted.filter { $0.identifier.hasPrefix(SignOutCallout.prefix) }.map(\.threadIdentifier)
             == [NotificationContent.threadIdentifier(for: extraKey)])
     }
 

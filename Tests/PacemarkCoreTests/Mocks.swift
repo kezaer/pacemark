@@ -373,7 +373,6 @@ final class RecordingNotificationPoster: NotificationPosting, @unchecked Sendabl
     private var _posted: [NotificationContent] = []
     private var _accepts: Bool
     private var _paceAsCallouts = false
-    private var _localWithdrawals: [String] = []
 
     init(accepts: Bool = true) { _accepts = accepts }
 
@@ -381,7 +380,6 @@ final class RecordingNotificationPoster: NotificationPosting, @unchecked Sendabl
 
     func setAccepts(_ accepts: Bool) { lock.withLock { _accepts = accepts } }
     func deliverPaceAsCallouts() { lock.withLock { _paceAsCallouts = true } }
-    var localWithdrawals: [String] { lock.withLock { _localWithdrawals } }
 
     func post(_ content: NotificationContent) async -> Bool {
         lock.withLock { _posted.append(content) }
@@ -408,27 +406,27 @@ final class RecordingNotificationPoster: NotificationPosting, @unchecked Sendabl
         }
     }
 
-    // MARK: Notification Center (fix round 4)
+    // MARK: Queued callouts
 
     private var _delivered: [NotificationContent] = []
     private var _withdrawn: [String] = []
     private var _removalTakes = true
     private var _reads = 0
 
-    /// Banners Notification Center shows: every accepted post, until removed.
+    /// Accepted callouts, until removed.
     var delivered: [NotificationContent] { lock.withLock { _delivered } }
     /// Removals that took, in order.
     var withdrawn: [String] { lock.withLock { _withdrawn } }
     var deliveredReads: Int { lock.withLock { _reads } }
 
-    /// False models a removal macOS has not applied yet (or dropped): the banner stays listed.
+    /// False leaves the callout queued so a subsequent recheck can retry withdrawal.
     func setRemovalTakes(_ takes: Bool) { lock.withLock { _removalTakes = takes } }
 
-    func deliveredBanners() async -> [DeliveredBanner] {
+    func queuedCallouts() async -> [QueuedCallout] {
         lock.withLock {
             _reads += 1
             return _delivered.map {
-                DeliveredBanner(identifier: $0.identifier, payload: $0.payload,
+                QueuedCallout(identifier: $0.identifier, payload: $0.payload,
                                 calloutMoment: _paceAsCallouts ? $0.calloutPaceMoment : nil)
             }
         }
@@ -443,7 +441,4 @@ final class RecordingNotificationPoster: NotificationPosting, @unchecked Sendabl
         }
     }
 
-    func removeCallouts(identifiers: [String]) async {
-        lock.withLock { _localWithdrawals.append(contentsOf: identifiers) }
-    }
 }
