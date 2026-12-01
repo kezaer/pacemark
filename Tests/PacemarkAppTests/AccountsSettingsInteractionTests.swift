@@ -1757,7 +1757,7 @@ private final class GrokDeviceCodeSetupHarness {
             removalState: nil
         )
 
-        #expect(setupHandoffRefusalMessage(for: setupState) == "Close setup, then retry")
+        #expect(setupHandoffRefusalMessage(for: setupState) == "Close setup, then try again")
         #expect(recoveryActions == nil)
         #expect(!status.needsRecovery)
         #expect(setupHandoffRefusalMessage(for: .verifying) == nil)
