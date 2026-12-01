@@ -157,7 +157,7 @@ def collect(events, out, process, report):
         finally:
             (events / f"{name}.captured").touch()
 
-    def presentation(file, identifier, base, settings=False, timeout=13):
+    def presentation(file, identifier, base, settings=False, timeout=15):
         record = {"passed": False, "identifier": identifier}
         report["presentations"][file] = record
         try:

@@ -115,16 +115,18 @@ enum LiveSmoke {
         }
 
         func capture(_ identifier: String, file: String, within seconds: Int = 10) async throws -> Bool {
+            let deadline = ContinuousClock.now + .seconds(seconds)
             var observed: Presentation?
-            _ = await wait(seconds: seconds) {
-                observed = callouts.liveSmokePresentation(identifier: identifier, settingsFrontmost: settingsReady())
-                return observed != nil
-            }
-            if observed != nil {
-                // Capture the settled panel. AppKit may round the native frame to the backing scale.
-                try await Task.sleep(for: .seconds(PacemarkMotion.windowInDuration))
-                observed = callouts.liveSmokePresentation(identifier: identifier, settingsFrontmost: settingsReady())
-            }
+            repeat {
+                if callouts.liveSmokePresentation(identifier: identifier, settingsFrontmost: settingsReady()) != nil {
+                    // Capture after order-in. A menu-bar placement change can withdraw the panel
+                    // during the animation, so keep waiting within this scenario's deadline.
+                    try await Task.sleep(for: .seconds(PacemarkMotion.windowInDuration))
+                    observed = callouts.liveSmokePresentation(identifier: identifier, settingsFrontmost: settingsReady())
+                    if observed != nil { break }
+                }
+                try await Task.sleep(for: .milliseconds(50))
+            } while ContinuousClock.now < deadline
             try write(observed, "\(file).presentation.json", in: directory)
             _ = await wait(seconds: 2) {
                 FileManager.default.fileExists(atPath: directory.appendingPathComponent("\(file).captured").path)
@@ -148,7 +150,7 @@ enum LiveSmoke {
 
         callouts.startExamples()
         for (index, identifier) in exampleIDs.enumerated() {
-            if try await !capture(identifier, file: "example-\(index)", within: index == 0 ? 10 : 6) { break }
+            if try await !capture(identifier, file: "example-\(index)", within: 12) { break }
         }
         callouts.clear()
 
