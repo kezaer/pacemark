@@ -32,7 +32,7 @@ struct MenuBarCalloutGeometry: Equatable {
 
     func exampleTarget(matching target: NotificationContent.Target?) -> NotificationContent.Target? {
         guard let target else { return nil }
-        let matching = meters.filter { target.windowID == nil || $0.windowID == target.windowID }
+        let matching = meters.filter { $0.account != nil && (target.windowID == nil || $0.windowID == target.windowID) }
         let sameProvider = matching.first { $0.account?.providerID == target.account.providerID }
         // Pace and reminder examples can point to any provider with the named limit.
         let meter = sameProvider ?? (target.windowID == nil ? nil : matching.first)
@@ -175,41 +175,53 @@ struct MenuBarCalloutQueue {
     }
 }
 
-enum MenuBarCalloutExample: String, CaseIterable {
-    case weeklyFast, fiveHourFast, weeklySlow, limitReached, reportedZero, backOnPace
-    case unusedReset, bankedReset, signOut, expiringResetUsed, expiringResetFailed, manualResetUsed
+enum MenuBarCalloutExample {
+    case pace(PaceCoachMoment, kind: WindowKind = .weekly, limited: Bool = false, runOut: TimeInterval? = nil)
+    case unusedReset, bankedReset, signOut
+    case resetOutcome(NotificationContent.ResetOutcome)
+
+    static let weeklyFast: Self = .pace(.usingVeryFast, runOut: TimeInterval(46 * 3_600))
+
+    static var all: [Self] {
+        let pace = PaceCoachMoment.shipped.flatMap { moment -> [Self] in
+            switch moment {
+            case .usingVeryFast:
+                let runOut = TimeInterval(2 * 3_600 + 10 * 60)
+                return [.weeklyFast, .pace(moment, kind: .fiveHour, runOut: runOut)]
+            case .outOfQuotaEarly:
+                return [.pace(moment, limited: true), .pace(moment)]
+            default:
+                return [.pace(moment)]
+            }
+        }
+        let resetOutcomes = NotificationContent.ResetOutcome.allCases.map(Self.resetOutcome)
+        return pace + [.unusedReset, .bankedReset, .signOut] + resetOutcomes
+    }
 
     var content: NotificationContent {
         let claude = AccountKey(providerID: .claude, accountID: .primary)
         let codex = AccountKey(providerID: .codex, accountID: .primary)
-        let identifier = "example.\(rawValue)"
 
-        func example(_ text: String, account: AccountKey, kind: WindowKind? = nil,
+        func example(_ id: String, _ text: String, account: AccountKey, kind: WindowKind? = nil,
                      moment: PaceCoachMoment? = nil) -> NotificationContent {
-            .init(identifier: identifier, threadIdentifier: "examples", title: text, body: "",
+            .init(identifier: "example.\(id)", threadIdentifier: "examples", title: text, body: "",
                   target: .init(account: account, windowID: kind?.persistentID), calloutPaceMoment: moment)
         }
 
-        func pace(_ moment: PaceCoachMoment, _ kind: WindowKind = .weekly, limited: Bool = false,
-                  runOut: TimeInterval? = nil) -> NotificationContent {
+        switch self {
+        case let .pace(moment, kind, limited, runOut):
             let text = PaceCoachContent.calloutText(for: moment, kind: kind, isLimited: limited, projectedTime: runOut)
-            return example(text, account: claude, kind: kind, moment: moment)
-        }
-
-        return switch self {
-        case .weeklyFast: pace(.usingVeryFast, runOut: 46 * 3_600)
-        case .fiveHourFast: pace(.usingVeryFast, .fiveHour, runOut: 2 * 3_600 + 10 * 60)
-        case .weeklySlow: pace(.usingVerySlowly)
-        case .limitReached: pace(.outOfQuotaEarly, limited: true)
-        case .reportedZero: pace(.outOfQuotaEarly)
-        case .backOnPace: pace(.backOnPace)
-        case .unusedReset: example(NotificationContent.unusedResetText(percent: 50, kind: .weekly),
-                                   account: claude, kind: .weekly)
-        case .bankedReset: example(NotificationContent.bankedResetText(count: 2), account: codex)
-        case .signOut: example(SignOutCallout.calloutText, account: claude)
-        case .expiringResetUsed: example(NotificationContent.ResetOutcome.expiringUsed.text, account: codex)
-        case .expiringResetFailed: example(NotificationContent.ResetOutcome.expiringFailed.text, account: codex)
-        case .manualResetUsed: example(NotificationContent.ResetOutcome.manualUsed.text, account: codex)
+            return example("\(moment.rawValue).\(kind.persistentID)\(limited ? ".limited" : "")",
+                           text, account: claude, kind: kind, moment: moment)
+        case .unusedReset:
+            return example("unusedReset", NotificationContent.unusedResetText(percent: 50, kind: .weekly),
+                           account: claude, kind: .weekly)
+        case .bankedReset:
+            return example("bankedReset", NotificationContent.bankedResetText(count: 2), account: codex)
+        case .signOut:
+            return example("signOut", SignOutCallout.calloutText, account: claude)
+        case let .resetOutcome(outcome):
+            return example(outcome.rawValue, outcome.text, account: codex)
         }
     }
 }
@@ -239,6 +251,7 @@ final class MenuBarCalloutController: NotificationPosting {
     @ObservationIgnored private var queue = MenuBarCalloutQueue()
     @ObservationIgnored private var examples = MenuBarCalloutQueue(readingTime: 3)
     @ObservationIgnored private var loopExamples = false
+    @ObservationIgnored private var exampleRevision = 0
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var selectionFade: Task<Void, Never>?
     @ObservationIgnored private let environment: Environment
@@ -295,8 +308,7 @@ final class MenuBarCalloutController: NotificationPosting {
 
     func clear() {
         queue = MenuBarCalloutQueue()
-        examples = MenuBarCalloutQueue(readingTime: 3)
-        isShowingExamples = false
+        resetExamples()
         hide()
         work?.cancel()
         work = nil
@@ -313,24 +325,30 @@ final class MenuBarCalloutController: NotificationPosting {
         loopExamples = loop
         enqueueExamples()
         isShowingExamples = true
+        exampleRevision += 1
         start()
     }
 
     func stopExamples() {
         guard isShowingExamples else { return }
-        examples = MenuBarCalloutQueue(readingTime: 3)
-        isShowingExamples = false
+        resetExamples()
         hide()
     }
 
+    private func resetExamples() {
+        examples = MenuBarCalloutQueue(readingTime: 3)
+        isShowingExamples = false
+        exampleRevision += 1
+    }
+
     private func enqueueExamples() {
-        for example in MenuBarCalloutExample.allCases { examples.enqueue(example.content) }
+        for example in MenuBarCalloutExample.all { examples.enqueue(example.content) }
     }
 
     private func completeExamplesIfNeeded() {
         guard examples.next == nil else { return }
         if loopExamples { enqueueExamples() }
-        else { stopExamples() }
+        else { resetExamples() }
     }
 
     private var nextContent: NotificationContent? { isShowingExamples ? examples.next : queue.next }
@@ -351,9 +369,11 @@ final class MenuBarCalloutController: NotificationPosting {
 
     func update() async {
         guard nextContent != nil else { return }
+        let revision = exampleRevision
         var items: [MenuBarCalloutAnchor.Item] = []
         if isShowingExamples || mayDeliver(), environment.sessionAllowsCallouts() { items = await placement?() ?? [] }
-        guard !Task.isCancelled else { return }
+        // A playback action may have changed which queue or example owns this placement.
+        guard !Task.isCancelled, exampleRevision == revision else { return }
         // A close or withdrawal during placement may already be fading the old panel.
         guard nextContent != nil else { return }
         if (!isShowingExamples && !mayDeliver()) || !environment.sessionAllowsCallouts() { items = [] }
@@ -487,6 +507,7 @@ final class MenuBarCalloutController: NotificationPosting {
         guard presented == identifier else { return }
         if isShowingExamples {
             examples.dismiss(at: environment.uptime())
+            exampleRevision += 1
             completeExamplesIfNeeded()
         } else {
             queue.dismiss(at: environment.uptime())

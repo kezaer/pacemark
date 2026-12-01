@@ -32,14 +32,13 @@ public enum NotificationLevel: String, Sendable, Equatable {
 
 /// The text and target of a menu-bar callout and its live validation data.
 public struct NotificationContent: Sendable, Equatable {
-    public enum ResetOutcome: CaseIterable, Sendable {
-        case expiringUsed, expiringFailed, manualUsed
+    public enum ResetOutcome: String, CaseIterable, Sendable {
+        case expiringUsed, expiringFailed
 
         public var text: String {
             switch self {
             case .expiringUsed: "Used a reset before it expired"
             case .expiringFailed: "Couldn’t use an expiring reset"
-            case .manualUsed: "Used a reset"
             }
         }
     }

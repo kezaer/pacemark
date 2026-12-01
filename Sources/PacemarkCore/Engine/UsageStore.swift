@@ -376,8 +376,6 @@ public final class UsageStore {
         // R1 launch repair: series no slot, parked or remembered account references go.
         reconcileHistoryOwners()
         migratePaceExclusions()
-        defer {
-        }
         notificationCoordinator?.paceCoach.liveState = { [weak self] in
             self?.paceCoachLiveState() ?? PaceCoachCoordinator.LiveState(
                 settings: PaceCoachSettings(warningsEnabled: false, praiseEnabled: false, scope: []), rows: [:]

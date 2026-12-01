@@ -141,6 +141,31 @@ struct MenuBarCalloutTests {
         #expect(artwork.range(for: .init(account: .init(providerID: .claude, accountID: AccountID("other")))) == nil)
     }
 
+    @Test func exampleTargetsPreferTheProviderAndOnlyLimitExamplesCanUseAnotherProvider() {
+        let claude = AccountKey(providerID: .claude, accountID: .primary)
+        let codex = AccountKey(providerID: .codex, accountID: .primary)
+        let codexWork = AccountKey(providerID: .codex, accountID: AccountID("work"))
+        let weekly = WindowKind.weekly.persistentID
+        let fiveHour = WindowKind.fiveHour.persistentID
+        let codexSummary = MenuBarSummary(text: "35%", providerID: .codex, detail: nil, isNeutral: false)
+        let claudeSummary = MenuBarSummary(text: "35%", providerID: .claude, detail: nil, isNeutral: false)
+        let claudeWeekly = MenuBarMeter(summary: claudeSummary, fill: 0.35, sourceAccountKey: claude, sourceWindowID: weekly)
+        let codexFiveHour = MenuBarMeter(summary: codexSummary, fill: 0.35, sourceAccountKey: codexWork, sourceWindowID: fiveHour)
+        let codexWeekly = MenuBarMeter(summary: codexSummary, fill: 0.35, sourceAccountKey: codexWork, sourceWindowID: weekly)
+        let artwork = MenuBarCalloutGeometry(width: 90, meters: [claudeWeekly, codexFiveHour, codexWeekly],
+                                             ranges: [0..<30, 30..<60, 60..<90])
+        #expect(artwork.exampleTarget(matching: .init(account: codex, windowID: weekly)) == .init(account: codexWork, windowID: weekly))
+        #expect(artwork.exampleTarget(matching: .init(account: codex)) == .init(account: codexWork, windowID: fiveHour))
+        #expect(artwork.exampleTarget(matching: .init(account: claude, windowID: fiveHour)) == .init(account: codexWork, windowID: fiveHour))
+        #expect(artwork.exampleTarget(matching: .init(account: codex, windowID: "missing")) == nil)
+        #expect(artwork.exampleTarget(matching: nil) == nil)
+
+        let unownedWeekly = MenuBarMeter(summary: codexSummary, fill: 0.35, sourceWindowID: weekly)
+        let claudeOnly = MenuBarCalloutGeometry(width: 60, meters: [unownedWeekly, claudeWeekly], ranges: [0..<30, 30..<60])
+        #expect(claudeOnly.exampleTarget(matching: .init(account: codex, windowID: weekly)) == .init(account: claude, windowID: weekly))
+        #expect(claudeOnly.exampleTarget(matching: .init(account: codex)) == nil)
+    }
+
     @MainActor
     @Test func aTrailingPercentageAndTheSelectionLeaveTheGaugeAnchorInPlace() {
         let account = AccountKey(providerID: .claude, accountID: .primary)
@@ -329,6 +354,19 @@ struct MenuBarCalloutControllerTests {
                          target: .init(account: account, windowID: windowID), calloutText: "\(id), 2h left",
                          calloutExpiresAt: expiresAt)
         }
+
+        func beginAwaitedPlacement(_ controller: MenuBarCalloutController) async -> Task<Void, Never> {
+            waitForPlacement = true
+            let updating = Task { await controller.update() }
+            while pendingPlacement == nil { await Task.yield() }
+            return updating
+        }
+
+        func resolvePlacement(_ items: [MenuBarCalloutAnchor.Item]) {
+            pendingPlacement?.resume(returning: items)
+            pendingPlacement = nil
+            waitForPlacement = false
+        }
     }
 
     @Test func acceptedCalloutsWaitThroughLockSaverAndMissingAnchorUntilTheyCanPresent() async {
@@ -424,13 +462,10 @@ struct MenuBarCalloutControllerTests {
         #expect(await controller.post(rig.warning("first")))
         await controller.update()
         rig.reducedMotion = false
-        rig.waitForPlacement = true
-        let updating = Task { await controller.update() }
-        while rig.pendingPlacement == nil { await Task.yield() }
+        let updating = await rig.beginAwaitedPlacement(controller)
         await controller.remove(identifiers: ["first"])
         #expect(controller.meterSelection != nil)
-        rig.pendingPlacement?.resume(returning: [])
-        rig.pendingPlacement = nil
+        rig.resolvePlacement([])
         await updating.value
         #expect(controller.meterSelection != nil)
         let deadline = ContinuousClock.now.advanced(by: .seconds(2))
@@ -472,6 +507,17 @@ struct MenuBarCalloutControllerTests {
         #expect(await controller.queuedCallouts().map(\.identifier) == ["first", "second"])
     }
 
+    @Test func examplesCoverShippedAlertsOncePerCopyVariant() {
+        let contents = MenuBarCalloutExample.all.map(\.content)
+        #expect(Set(contents.map(\.identifier)).count == contents.count)
+        #expect(Set(contents.compactMap(\.calloutPaceMoment)) == Set(PaceCoachMoment.shipped))
+        #expect(contents.filter { $0.calloutPaceMoment == nil }.map(\.calloutText) == [
+            NotificationContent.unusedResetText(percent: 50, kind: .weekly),
+            NotificationContent.bankedResetText(count: 2),
+            SignOutCallout.calloutText,
+        ] + NotificationContent.ResetOutcome.allCases.map(\.text))
+    }
+
     @Test func everyExampleAnnouncesOnceAndTheSequenceStopsWithoutChangingPersistentState() async {
         let rig = Rig()
         let controller = rig.makeController()
@@ -482,13 +528,7 @@ struct MenuBarCalloutControllerTests {
         for choice in UsageStore.NotificationPreference.allCases { store.setNotificationEnabled(choice, false) }
         rig.notificationsEnabled = store.notificationsEnabled
         let before = defaults.dictionaryRepresentation() as NSDictionary
-        let examples = MenuBarCalloutExample.allCases
-        #expect(Set(examples.compactMap { $0.content.calloutPaceMoment }) == Set(PaceCoachMoment.allCases))
-        #expect(examples.filter { $0.content.calloutPaceMoment == nil } == [
-            .unusedReset, .bankedReset, .signOut, .expiringResetUsed, .expiringResetFailed, .manualResetUsed
-        ])
-
-        #expect(Set(NotificationContent.ResetOutcome.allCases.map(\.text)).isSubset(of: Set(examples.map { $0.content.calloutText })))
+        let examples = MenuBarCalloutExample.all
 
         controller.startExamples()
         for (index, example) in examples.enumerated() {
@@ -533,18 +573,146 @@ struct MenuBarCalloutControllerTests {
         #expect(rig.announcements.last == live.calloutAnnouncement)
     }
 
+    @Test func aPresentedLiveCalloutResumesWithItsRemainingTimeAndDoesNotAnnounceAgain() async {
+        let rig = Rig()
+        let controller = rig.makeController()
+        let live = rig.warning("live")
+        #expect(await controller.post(live))
+        await controller.update()
+        rig.uptime += 3
+        await controller.update()
+
+        controller.startExamples()
+        await controller.update()
+        rig.uptime += 30
+        controller.stopExamples()
+        await controller.update()
+        #expect(rig.panels.count == 3, "live, example, resumed live")
+        #expect(rig.announcements == [live.calloutAnnouncement, MenuBarCalloutExample.weeklyFast.content.calloutAnnouncement])
+
+        rig.uptime += 4.9
+        await controller.update()
+        #expect(controller.meterSelection?.target == live.target)
+        #expect(await controller.queuedCallouts().map(\.identifier) == [live.identifier])
+        rig.uptime += 0.2
+        await controller.update()
+        #expect(controller.meterSelection == nil)
+        #expect(await controller.queuedCallouts().isEmpty)
+    }
+
+    @Test func aLiveCalloutPostedDuringExamplesPresentsAfterNaturalCompletion() async {
+        let rig = Rig()
+        let controller = rig.makeController()
+        let live = rig.warning("live")
+        controller.startExamples()
+        await controller.update()
+        #expect(await controller.post(live))
+        for _ in MenuBarCalloutExample.all {
+            rig.uptime += 3
+            await controller.update()
+            rig.uptime += MenuBarCalloutQueue.gap + 0.1
+            if controller.isShowingExamples { await controller.update() }
+        }
+
+        #expect(!controller.isShowingExamples)
+        #expect(rig.announcements == MenuBarCalloutExample.all.map { $0.content.calloutAnnouncement })
+        #expect(await controller.queuedCallouts().map(\.identifier) == [live.identifier])
+        await controller.update()
+        #expect(rig.announcements.last == live.calloutAnnouncement)
+    }
+
+    @Test(arguments: [true, false])
+    func stoppingExamplesInvalidatesAnInFlightPlacementForEitherMasterSetting(notificationsEnabled: Bool) async {
+        let rig = Rig()
+        let controller = rig.makeController()
+        let live = rig.warning("live")
+        #expect(await controller.post(live))
+        await controller.update()
+        controller.startExamples()
+        await controller.update()
+        rig.notificationsEnabled = notificationsEnabled
+        let updating = await rig.beginAwaitedPlacement(controller)
+        controller.stopExamples()
+        rig.resolvePlacement([rig.item])
+        await updating.value
+
+        #expect(!controller.isShowingExamples)
+        #expect(rig.panels.count == 2)
+        #expect(controller.meterSelection == nil)
+        #expect(await controller.queuedCallouts().map(\.identifier) == [live.identifier])
+        await controller.update()
+        #expect(rig.panels.count == (notificationsEnabled ? 3 : 2))
+        #expect(rig.announcements == [live.calloutAnnouncement, MenuBarCalloutExample.weeklyFast.content.calloutAnnouncement])
+    }
+
+    @Test func skippingAnExampleInvalidatesAnInFlightPlacementEvenAfterTheGap() async {
+        let rig = Rig()
+        let controller = rig.makeController()
+        controller.startExamples()
+        await controller.update()
+        let updating = await rig.beginAwaitedPlacement(controller)
+        controller.dismiss(MenuBarCalloutExample.weeklyFast.content.identifier)
+        rig.uptime += 1
+        rig.resolvePlacement([rig.item])
+        await updating.value
+
+        #expect(controller.isShowingExamples)
+        #expect(rig.panels.count == 1)
+        #expect(controller.meterSelection == nil)
+        await controller.update()
+        #expect(rig.announcements.last == "5 hours runs out in about 2 hours 10 minutes")
+    }
+
+    @Test(arguments: [true, false])
+    func theFinalExampleFadesOutWhenSkippedOrElapsed(skip: Bool) async throws {
+        let rig = Rig()
+        let controller = rig.makeController()
+        let codex = AccountKey(providerID: .codex, accountID: .primary)
+        controller.artwork = .init(width: 80, meters: [
+            .init(summary: .init(text: "40%", providerID: .codex, detail: nil, isNeutral: false),
+                  fill: 0.4, sourceAccountKey: codex, sourceWindowID: WindowKind.weekly.persistentID)
+        ], ranges: [3..<43])
+        controller.startExamples()
+        for example in MenuBarCalloutExample.all.dropLast() {
+            await controller.update()
+            controller.dismiss(example.content.identifier)
+            rig.uptime += 1
+        }
+        await controller.update()
+        let final = try #require(MenuBarCalloutExample.all.last?.content)
+        let finalPanel = try #require(rig.panels.last)
+        #expect(rig.announcements.last == final.calloutAnnouncement)
+        #expect(controller.meterSelection?.target.account == codex)
+
+        rig.reducedMotion = false
+        if skip {
+            controller.dismiss(final.identifier)
+        } else {
+            rig.uptime += 3
+            await controller.update()
+        }
+        #expect(!controller.isShowingExamples)
+        #expect(finalPanel.ignoresMouseEvents)
+        #expect(controller.meterSelection != nil)
+        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        while controller.meterSelection != nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(controller.meterSelection == nil)
+    }
+
     @Test func loopingExamplesRestartAndStillAllowStop() async {
         let rig = Rig()
         let controller = rig.makeController()
         controller.startExamples(loop: true)
-        for example in MenuBarCalloutExample.allCases {
+        for example in MenuBarCalloutExample.all {
             await controller.update()
             controller.dismiss(example.content.identifier)
             rig.uptime += 1
         }
         await controller.update()
         #expect(controller.isShowingExamples)
-        #expect(rig.announcements.count == MenuBarCalloutExample.allCases.count + 1)
+        #expect(rig.announcements.count == MenuBarCalloutExample.all.count + 1)
         #expect(rig.announcements.last == rig.announcements.first)
         controller.stopExamples()
         await controller.update()

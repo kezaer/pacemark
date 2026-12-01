@@ -174,12 +174,12 @@ Scripts/build-app.sh demo
 open -n -g "$PWD/Pacemark Demo.app" --args --demo menubar --demo-callouts
 ```
 
-After about three seconds, the demo queues Claude Weekly, Codex Weekly, and a Codex
-banked-reset alert through the regular menu-bar controller. The `menubar` fixture
-shows the two target meters. Other built-in demos can use the flag, with the usual
-item fallback when a gauge is absent. The bundle has its own identifier so it can sit
-beside an installed Pacemark. It requires explicit built-in demo arguments and uses
-in-memory preferences and accounts with fixture usage and spend providers.
+The demo loops through the same shipped alert examples as **Show Examples**. Each
+appears for three seconds and points to a matching meter when one is available, or
+to the center of the menu-bar item. Other built-in demos can use the flag too.
+The bundle has its own identifier so it can sit beside an installed Pacemark. It
+requires explicit built-in demo arguments and uses in-memory preferences and
+accounts with fixture usage and spend providers.
 
 To verify an erase on a real build, one time:
 
