@@ -258,12 +258,17 @@ fetch_public() {
 
 publish() {
   local draft remote asset
+  local notes_file="docs/release-notes/$tag.md"
+  local notes="Download $name for Apple silicon. [Corresponding source](https://github.com/$repo/tree/$tag)."
   remote=$(mktemp -d "$work/assets.XXXXXX")
   if ! draft=$(gh release view "$tag" -R "$repo" --json isDraft --jq .isDraft); then
     verify_pair "$out"
     check_build "$out"
+    if [[ -f $notes_file ]]; then
+      notes+=$'\n\n'"$(cat "$notes_file")"
+    fi
     gh release create "$tag" -R "$repo" --verify-tag --draft --title "Pacemark $version" \
-      --notes "Download $name for Apple silicon. [Corresponding source](https://github.com/$repo/tree/$tag)."
+      --notes "$notes"
     draft=true
   fi
   if [[ $draft == true ]]; then
