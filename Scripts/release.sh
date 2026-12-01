@@ -256,7 +256,23 @@ fetch_public() {
   verify_pair "$dir"
 }
 
+require_live_smoke() {
+  local sha report reason
+  sha=$(git rev-parse "refs/tags/$tag^{commit}")
+  report=".build/live-smoke/$sha/report.json"
+  if python3 -I Scripts/qa/live-smoke.py --verify "$report" "$sha"; then
+    printf 'Live smoke passed for %s\n' "$sha"
+    return
+  fi
+  reason=${PACEMARK_LIVE_SMOKE_OVERRIDE_REASON:-}
+  [[ $reason == *[![:space:]]* && $reason != *$'\n'* && $reason != *$'\r'* ]] ||
+    die "Publishing requires a passing $report. Run Scripts/qa/live-smoke.sh at the release SHA."
+  printf '%s %s %s live smoke override: %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$tag" "$sha" "$reason" |
+    tee -a "$work/live-smoke-override.log" >&2
+}
+
 publish() {
+  require_live_smoke
   local draft remote asset
   local notes_file="docs/release-notes/$tag.md"
   local notes="Download $name for Apple silicon. [Corresponding source](https://github.com/$repo/tree/$tag)."

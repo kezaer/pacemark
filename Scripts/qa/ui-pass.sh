@@ -6,11 +6,11 @@ if [[ ${1:-} != --run-pass ]]; then
     exit
 fi
 shift
-usage='Usage: ui-pass.sh output-directory [--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states|--use-reset|--t3-codex-homes]'
+usage='Usage: ui-pass.sh output-directory [--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states|--use-reset|--t3-codex-homes|--real-shape]'
 out=${1:?$usage}
 mode=${2:-}
 case "$mode" in
-    ''|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states|--use-reset|--t3-codex-homes) ;;
+    ''|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states|--use-reset|--t3-codex-homes|--real-shape) ;;
     *) echo "$usage" >&2; exit 64 ;;
 esac
 mkdir -p "$out"
@@ -665,6 +665,24 @@ if "Off in T3 Code" not in words:
     fi
     if [[ "$mode" == --always-open ]]; then
         always_open
+        continue
+    fi
+    if [[ "$mode" == --real-shape ]]; then
+        launch_fixture --scenario menubar --appearance "$look" --popover --real-shape
+        tree="$out/real-shape-popover-$look.ax.txt"
+        "$qa" ax tree --window popover > "$tree"
+        for label in 'Fixture Owned' 'Fixture Shadow' 'Fixture Folder'; do
+            grep -Fq "$label" "$tree"
+        done
+        [[ $(grep -c 'AXButton ledger.bankedResets .*Use a reset, 3 left' "$tree") -ge 3 ]]
+        shot real-shape-popover popover
+        launch_fixture --scenario menubar --appearance "$look" --pane accounts --real-shape
+        tree="$out/real-shape-accounts-$look.ax.txt"
+        "$qa" ax tree --window settings > "$tree"
+        for label in 'Fixture Shadow' 'Fixture Shadow Off' 'Fixture Folder'; do
+            grep -Fq "$label" "$tree"
+        done
+        shot real-shape-accounts settings
         continue
     fi
     if [[ "$mode" == --use-reset ]]; then

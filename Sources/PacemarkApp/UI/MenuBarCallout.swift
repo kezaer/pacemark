@@ -62,6 +62,7 @@ struct MenuBarCalloutAnchor: Equatable {
     let display: UInt32
     let frame: CGRect
     let caretX: CGFloat
+    let itemFrame: CGRect
     let pointsToMeter: Bool
 
     // Preserve the gap below the status item before the caret.
@@ -106,7 +107,7 @@ struct MenuBarCalloutAnchor: Equatable {
         let x = min(item.screen.maxX - horizontalMargin - width,
                     max(item.screen.minX + horizontalMargin, tipX - width / 2))
         return Self(display: item.display, frame: CGRect(x: x, y: y, width: width, height: size.height),
-                    caretX: tipX - x, pointsToMeter: meter != nil)
+                    caretX: tipX - x, itemFrame: item.frame, pointsToMeter: meter != nil)
     }
 }
 
@@ -550,6 +551,14 @@ final class MenuBarCalloutController: NotificationPosting {
             }
         }
         menuBarCalloutLog.info("Ordered panel: example=\(self.isShowingExamples, privacy: .public), meter anchored=\(anchor.pointsToMeter, privacy: .public), visible=\(newPanel.isVisible, privacy: .public), key=\(newPanel.isKeyWindow, privacy: .public), level=\(newPanel.level.rawValue, privacy: .public), collection behavior=\(newPanel.collectionBehavior.rawValue, privacy: .public)")
+    }
+
+    func liveSmokePresentation(identifier: String, settingsFrontmost: Bool) -> LiveSmoke.Presentation? {
+        guard presented == identifier, let anchor = lastAnchor, let panel, panel.isVisible,
+              panel.alphaValue >= 0.99, panel.frame == anchor.windowFrame else { return nil }
+        return .init(identifier: identifier, display: anchor.display, item: .init(anchor.itemFrame),
+                     anchor: .init(anchor.frame), panel: .init(panel.frame),
+                     caretX: anchor.frame.minX + anchor.caretX, settingsFrontmost: settingsFrontmost)
     }
 
     func dismiss(_ identifier: String) {

@@ -545,6 +545,7 @@ private final class IgnoringSetupScheduler: SetupRetryScheduling {
 
     @Test func sharedClaudeCapabilityUsesLatestSerialObservation() async {
         let work = AccountID("work")
+        let clock = MutableDateSource(Date(timeIntervalSince1970: 2_000_000_000))
         let store = UsageStore(
             providers: [
                 CapabilityStubProvider(
@@ -566,7 +567,8 @@ private final class IgnoringSetupScheduler: SetupRetryScheduling {
                     )
                 ),
             ],
-            preferences: Preferences(defaults: freshDefaults())
+            preferences: Preferences(defaults: freshDefaults()),
+            now: clock.now
         )
 
         await store.refreshAll()

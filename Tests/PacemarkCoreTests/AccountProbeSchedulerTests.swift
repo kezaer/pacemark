@@ -904,6 +904,7 @@ struct AccountProbeSchedulerTests {
     @Test func aTimerPassAppliesTheNewestCapabilityVerdictAtItsEnd() async {
         // KTD8: an earlier path miss in the pass is cleared by a later account that found the
         // CLI, and nothing is applied before the pass ends.
+        let clock = MutableDateSource(t0)
         let order = ProbeOrder()
         let lane = ProviderPollingLane.serial("claude-cli")
         let extraID = AccountID("work")
@@ -913,12 +914,13 @@ struct AccountProbeSchedulerTests {
                                                 capability: .inconclusive(.shellTimeout)) })
         let extra = LaneProbe(id: .claude, accountID: extraID, lane: lane, order: order,
                               reportsProviderCapability: true,
-                              result: { .init(snapshot: self.liveSnapshot(.claude), capability: .available) })
+                              result: { .init(snapshot: self.liveSnapshot(.claude, at: clock.now()), capability: .available) })
         extra.suspendNextFetch()
         let store = UsageStore(
             providers: [primary, extra],
             preferences: preferences(),
-            accounts: [.builtIn(for: .claude), ProviderAccount(id: extraID, providerID: .claude, label: "Work")]
+            accounts: [.builtIn(for: .claude), ProviderAccount(id: extraID, providerID: .claude, label: "Work")],
+            now: clock.now
         )
 
         store.dispatchDueNow()
@@ -926,7 +928,7 @@ struct AccountProbeSchedulerTests {
         #expect(store.providerCapabilities[.claude]?.state == .discovering)
 
         extra.release()
-        await settle { store.providerCapabilities[.claude]?.state == .available }
+        await store.waitForAccountProbesToFinish()
         #expect(store.providerCapabilities[.claude]?.state == .available)
     }
 

@@ -233,8 +233,7 @@ struct UsageHistoryStoreTests {
         for minute in 0..<10 { history.record([observation(at: Double(minute), used: Double(minute))], for: ref) }
         #expect(persistence.writeCount == 0)
         await gate.open()
-        await waitForCondition { persistence.writeCount == 1 }
-        await history.waitForPendingWrites()
+        await history.waitForScheduledFlush()
         #expect(persistence.writeCount == 1)
         #expect(!history.hasUnsavedChanges)
     }
@@ -268,8 +267,8 @@ struct UsageHistoryStoreTests {
         let writes = persistence.writeCount
         let later = UsageHistoryStore(persistence: persistence, now: { Self.start.addingTimeInterval(14 * 86_400) },
                                       sleep: { _ in })
-        await waitForCondition { persistence.writeCount > writes }
-        await later.waitForPendingWrites()
+        await later.waitForScheduledFlush()
+        #expect(persistence.writeCount == writes + 1)
         #expect(UsageHistoryCodec.decode(persistence.data!) == .state(UsageHistoryState()))
         // An unchanged load writes nothing.
         let unchanged = InMemoryUsageHistoryPersistence(data: persistence.data)
@@ -427,12 +426,5 @@ actor AsyncGate {
         isOpen = true
         waiters.forEach { $0.resume() }
         waiters = []
-    }
-}
-
-@MainActor
-func waitForCondition(_ condition: @MainActor () -> Bool) async {
-    for _ in 0..<1_000 where !condition() {
-        try? await Task.sleep(for: .milliseconds(2))
     }
 }

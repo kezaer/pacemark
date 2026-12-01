@@ -1,12 +1,18 @@
 name: Pacemark release
 on:
-  push:
-    tags: ['v*.*.*']
   workflow_dispatch:
     inputs:
+      release_tag:
+        description: Release tag to package and publish
+        type: string
+      live_smoke_report:
+        description: Compact JSON from the exact release commit's live smoke
+        type: string
+      live_smoke_override_reason:
+        description: Reason for publishing without a passing live smoke (emergency only)
+        type: string
       promote_tag:
         description: Published tag to promote
-        required: true
         type: string
 
 permissions:
@@ -15,30 +21,53 @@ concurrency:
   group: pacemark-production-release
   cancel-in-progress: false
 env:
-  TAG: ${{ inputs.promote_tag || github.ref_name }}
+  TAG: ${{ inputs.release_tag || inputs.promote_tag }}
 
 jobs:
   check:
-    if: github.repository == 'kezaer/pacemark'
+    if: github.repository == 'kezaer/pacemark' && github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: refs/tags/${{ env.TAG }}
           fetch-depth: 0
       - env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          PROMOTE_TAG: ${{ inputs.promote_tag }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
+          [[ -n "$RELEASE_TAG" && -z "$PROMOTE_TAG" || -z "$RELEASE_TAG" && -n "$PROMOTE_TAG" ]]
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           git merge-base --is-ancestor "refs/tags/$TAG^{commit}" "origin/$DEFAULT_BRANCH"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        if: inputs.release_tag != ''
+        with:
+          ref: ${{ github.sha }}
+          path: release-tools
+          persist-credentials: false
+      - name: Require release evidence before packaging
+        if: inputs.release_tag != ''
+        env:
+          LIVE_SMOKE_REPORT: ${{ inputs.live_smoke_report }}
+          OVERRIDE_REASON: ${{ inputs.live_smoke_override_reason }}
+        run: |
+          sha=$(git rev-parse "refs/tags/$TAG^{commit}")
+          report="$RUNNER_TEMP/live-smoke.json"
+          printf '%s\n' "$LIVE_SMOKE_REPORT" > "$report"
+          if ! python3 -I release-tools/Scripts/qa/live-smoke.py --verify "$report" "$sha"; then
+            [[ "$OVERRIDE_REASON" == *[![:space:]]* && "$OVERRIDE_REASON" != *$'\n'* && "$OVERRIDE_REASON" != *$'\r'* ]]
+          fi
 
   package:
     needs: check
-    if: github.event_name == 'push' && github.ref_name != vars.LOCAL_RELEASE_TAG
+    if: inputs.release_tag != ''
     runs-on: ${{ vars.RELEASE_MACOS_RUNNER || 'xcode-27' }}
     environment: release
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: refs/tags/${{ env.TAG }}
           fetch-depth: 0
           persist-credentials: false
       - run: |
@@ -94,18 +123,26 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: refs/tags/${{ env.TAG }}
           fetch-depth: 0
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: signed-release
           path: dist/${{ env.TAG }}
-      - run: OPENSSL="$(brew --prefix openssl@3)/bin/openssl" Scripts/release.sh publish "$TAG"
+      - name: Verify live smoke and publish
+        run: |
+          sha=$(git rev-parse HEAD)
+          mkdir -p ".build/live-smoke/$sha"
+          printf '%s\n' "$LIVE_SMOKE_REPORT" > ".build/live-smoke/$sha/report.json"
+          OPENSSL="$(brew --prefix openssl@3)/bin/openssl" Scripts/release.sh publish "$TAG"
         env:
+          LIVE_SMOKE_REPORT: ${{ inputs.live_smoke_report }}
+          PACEMARK_LIVE_SMOKE_OVERRIDE_REASON: ${{ inputs.live_smoke_override_reason }}
           GH_TOKEN: ${{ github.token }}
 
   promote:
     needs: [check, publish]
-    if: always() && needs.check.result == 'success' && (needs.publish.result == 'success' || github.event_name == 'workflow_dispatch')
+    if: always() && needs.check.result == 'success' && (needs.publish.result == 'success' || inputs.promote_tag != '')
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262

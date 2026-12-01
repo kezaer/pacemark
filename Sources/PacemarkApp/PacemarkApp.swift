@@ -10,6 +10,14 @@ enum Entry {
     static let dumpFailuresFlag = "--dump-failures"
 
     static func main() {
+        if LiveSmoke.requested {
+            guard LiveSmoke.directory != nil else {
+                FileHandle.standardError.write(Data("Live smoke needs its isolated bundle and runner directory.\n".utf8))
+                exit(EX_USAGE)
+            }
+            PacemarkApp.main()
+            return
+        }
         switch DemoCallouts.request(arguments: CommandLine.arguments, bundle: Bundle.main) {
         case .none:
             break
@@ -708,7 +716,18 @@ struct PacemarkApp: App {
         // would install inert cleanup over tests that stage real handoff fixture scripts.
         let demoController = DemoFixture.isEnabled && !AppComposition.isTestHost()
             ? LoadingDemoController(loading: DemoFixture.scenarioRequest() == .multiAccount(.loading)) : nil
-        let store = AppComposition.store(preferences: preferences, demoController: demoController)
+        let store: UsageStore
+        if let directory = LiveSmoke.directory {
+            do {
+                store = try RealShapeFixture(home: directory.appendingPathComponent("fixture-home"))
+                    .store(preferences: preferences)
+            } catch {
+                FileHandle.standardError.write(Data("Live smoke could not set up synthetic accounts.\n".utf8))
+                exit(EX_IOERR)
+            }
+        } else {
+            store = AppComposition.store(preferences: preferences, demoController: demoController)
+        }
         demoController?.configure(store: store)
         if !AppComposition.usesIsolatedServices() {
             AppComposition.systemWakeObserver.attach(to: store)
@@ -867,6 +886,26 @@ struct PacemarkApp: App {
                                 catch { return }
                             }
                             openSettings(pane: .notifications)
+                        }
+                    }
+                    if let directory = LiveSmoke.directory {
+                        let callouts = AppComposition.menuBarCallouts
+                        do {
+                            try await LiveSmoke.run(
+                                in: directory, store: store, callouts: callouts,
+                                openSettings: { openSettings(pane: .accounts) },
+                                settingsReady: {
+                                    NSApp.isActive && Self.settingsWindow?.isKeyWindow == true
+                                        && Self.settingsWindow?.alphaValue == 1
+                                },
+                                nativeItems: {
+                                    guard let width = callouts.artwork?.width else { return [] }
+                                    return await menuBarOverflow.calloutItems(width: width)
+                                }
+                            )
+                        } catch {
+                            FileHandle.standardError.write(Data("Live smoke could not write its report.\n".utf8))
+                            exit(EX_IOERR)
                         }
                     }
                 }
@@ -2098,7 +2137,14 @@ private enum QALaunch {
         let preferences = AppComposition.launchPreferences
         let overflow = CommandLine.arguments.contains("--qa-menu-bar-overflow") ? MenuBarOverflowMonitor() : nil
         let store: UsageStore
-        if overflow != nil {
+        if CommandLine.arguments.contains("--qa-real-shape") {
+            let home = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("real-shape-home")
+            do {
+                store = try RealShapeFixture(home: home).store(preferences: preferences, now: fixtureDate)
+            } catch {
+                exit(EX_IOERR)
+            }
+        } else if overflow != nil {
             let all = DemoFixture.settledEnvelopePairs()
             let pairs = [ProviderID.claude, .codex, .grok, .cursor].flatMap { provider in
                 all.filter { $0.account.providerID == provider }.prefix(provider == .cursor ? 1 : 4)

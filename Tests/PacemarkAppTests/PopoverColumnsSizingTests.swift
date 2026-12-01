@@ -28,7 +28,9 @@ struct PopoverColumnsSizingTests {
 
     /// Heights arrive during layout, so the replan they complete runs on the next main turn.
     private func afterLayout() async {
-        try? await Task.sleep(for: .milliseconds(5))
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
     }
 
     @Test func differentBankedChipWidthsShareTheSameGapToTheMeter() throws {
