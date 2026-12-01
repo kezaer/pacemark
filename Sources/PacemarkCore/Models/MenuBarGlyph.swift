@@ -107,7 +107,7 @@ public enum MenuBarAccountBadge {
 public struct MenuBarSummary: Sendable, Equatable {
     public let text: String            // e.g. "12%"
     public let providerID: ProviderID? // which provider the number is about
-    public let detail: String?         // e.g. "Claude 5h"
+    public let detail: String?         // e.g. "Claude 5-hour", spoken by VoiceOver
     public let percentageMode: UsagePercentageMode?
     public let isNeutral: Bool         // true when no live data yet
     /// Health of the shown window — tints the glyph by urgency, not brand (UI-03).

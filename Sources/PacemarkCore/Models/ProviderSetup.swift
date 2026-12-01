@@ -228,7 +228,7 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
         case .claudeTransientCapture: "Couldn’t read Claude usage\u{00A0}—\u{00A0}will retry"
         case .codexCLIMissing: ProviderSignInCopy.cliMissing(for: .codex)
         case .codexSignedOutInT3: "Sign in to this Codex provider in T3 Code"
-        case .codexSignedOutInFolder: "Sign in to Codex using this folder as CODEX_HOME"
+        case .codexSignedOutInFolder: "Sign in to Codex for this folder"
         case .codexAppServerUnsupported: "Update the Codex CLI for this account to read usage"
         case .codexAPIKeyHome: "Sign in with a ChatGPT subscription to see Codex usage"
         case .codexHomeMissing: "Pacemark can’t find this Codex folder"
@@ -242,7 +242,7 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
         // the two diagnostic siblings above keep their cause and take only the new tail.
         case .codexRejectedAuth: ProviderSignInCopy.status(for: .codex, again: true)
         case .codexSessionUnverified: "Couldn’t verify the Codex session"
-        case .codexStorageMismatch: "Codex saved this login where Pacemark can’t\u{00A0}read\u{00A0}it"
+        case .codexStorageMismatch: "Codex saved its sign-in where Pacemark can’t\u{00A0}read\u{00A0}it"
         case .codexCallbackIncomplete: "Codex sign-in didn’t finish"
         case .grokCLIMissing: ProviderSignInCopy.cliMissing(for: .grok)
         case .grokAuthAbsent: ProviderSignInCopy.status(for: .grok)
@@ -274,7 +274,7 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
         case .antigravityUnsupportedClient: "Pacemark paused Antigravity after an agy change\u{00A0}—\u{00A0}contact support"
         case .antigravitySignedOut, .antigravitySignedOutInT3: ProviderSignInCopy.status(for: .antigravity)
         case .antigravityManagedSourceUnavailable: "Set up the Antigravity source in T3 Code"
-        case .antigravitySignInTargetUnknown: "Check Now to identify which Antigravity source needs sign-in"
+        case .antigravitySignInTargetUnknown: "Choose Check Now to find which Antigravity source needs sign-in"
         case .antigravityFormatChanged: "Pacemark can’t read Antigravity usage after an agy change\u{00A0}—\u{00A0}contact support"
         case .antigravityTransientCapture: "Couldn’t read Antigravity usage\u{00A0}—\u{00A0}will retry"
         }

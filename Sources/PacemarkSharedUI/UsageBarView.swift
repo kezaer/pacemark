@@ -122,7 +122,7 @@ public struct UsageBarView: View {
     /// x ("5-hour" and "Weekly" are not the same width). Empty, the default, sizes the label
     /// to itself.
     public var resetLabelPeers: [String] = []
-    /// `resetNotReadLine` in its compact form ("Reset Wed 10:00 AM · not read since"), which
+    /// `resetNotReadLine` in its compact form ("Not read since reset Wed 10:00 AM"), which
     /// is what the row draws; the sentence form stays in the tooltip and for VoiceOver. Nil
     /// draws the sentence.
     public var resetNotReadCompactLine: String? = nil

@@ -494,7 +494,7 @@ struct UseItUpEvaluatorTests {
 
     @Test func limitNamesArePrefixedWithTheProviderOnce() {
         #expect(UseItUpEvaluator.limitName(for: .weekly, providerName: "Claude") == "Claude Weekly")
-        #expect(UseItUpEvaluator.limitName(for: .fiveHour, providerName: "Codex") == "Codex 5-hour")
+        #expect(UseItUpEvaluator.limitName(for: .fiveHour, providerName: "Codex") == "Codex 5h")
         #expect(UseItUpEvaluator.limitName(for: .other("Weekly (Fable)"), providerName: "Claude") == "Claude Fable weekly")
         #expect(UseItUpEvaluator.limitName(for: .other("GPT-5 weekly"), providerName: "Codex") == "Codex GPT-5 weekly")
         #expect(UseItUpEvaluator.limitName(for: .billingPeriod(label: "Monthly", duration: 30 * day), providerName: "Grok") == "Grok Monthly")

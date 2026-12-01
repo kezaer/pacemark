@@ -76,7 +76,7 @@ final class PacePermissionModel: NotificationAuthorizing {
         apply(await requestAuthorization(), to: store)
     }
 
-    /// V7: "Not now" hides the row until the next launch and never asks by itself.
+    /// V7: "Not Now" hides the row until the next launch and never asks by itself.
     private(set) var dismissedThisLaunch = false
 
     /// Show the one-time prompt when there is an enabled reason to request permission.

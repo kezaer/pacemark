@@ -259,7 +259,7 @@ struct PaceCoachContentTests {
 
     @Test func veryFastGivesTheProjectedRunOut() {
         let content = banner([member(.usingVeryFast, used: 40)])
-        #expect(content.title == "Claude Weekly: using very fast")
+        #expect(content.title == "Claude Weekly is running out fast")
         // 40% used at e = 0.19: 60% left lasts 1.5 × 32 h = 48 h, 88 h before the reset.
         #expect(content.body.spaced == "At this rate it runs out in about 2d, about 3d 16h before it resets.")
         #expect(content.level == .active)
@@ -289,7 +289,7 @@ struct PaceCoachContentTests {
     }
 
     @Test func aLabelNamesTheAccount() {
-        #expect(banner([member(.usingVeryFast, used: 40, label: "Work")]).title == "Claude Weekly (Work): using very fast")
+        #expect(banner([member(.usingVeryFast, used: 40, label: "Work")]).title == "Claude Weekly (Work) is running out fast")
     }
 
     @Test func groupedBannersMergePerAccountThenListThree() {
@@ -301,8 +301,8 @@ struct PaceCoachContentTests {
             member(.usingVeryFast, used: 40, kind: .weekly, account: "d", label: "Ops", owner: "t:4"),
         ]
         let content = banner(members)
-        #expect(content.title == "5 limits: using very fast")
-        #expect(content.body.spaced == "Claude (Work): 5-hour runs out in about 2d and Weekly runs out in about 2d; Claude Weekly (Home) runs out in about 2d; and 2 more.")
+        #expect(content.title == "5 limits are running out fast")
+        #expect(content.body.spaced == "Claude (Work): 5h runs out in about 2d and Weekly runs out in about 2d; Claude Weekly (Home) runs out in about 2d; and 2 more.")
         #expect(content.categoryIdentifier == PaceBannerCategory.grouped)
         #expect(content.payload?.limits.count == 5)
     }
@@ -313,7 +313,7 @@ struct PaceCoachContentTests {
             member(.outOfQuotaEarly, used: 100, kind: .fiveHour, account: "b", owner: "t:2"),
         ])
         #expect(content.title == "2 limits need attention")
-        #expect(plain(content.body) == "Claude Weekly runs out in about 2d and Claude 5-hour reports 0% left until Sunday at 12:00 AM.")
+        #expect(plain(content.body) == "Claude Weekly runs out in about 2d and Claude 5h reports 0% left until Sunday at 12:00 AM.")
         let praise = banner([
             member(.backOnPace, used: 20, account: "a", owner: "t:1"),
             member(.backOnPace, used: 20, account: "b", owner: "t:2"),

@@ -12,7 +12,7 @@ import PacemarkSharedUI
 /// The native popover (U7). Composes one card per provider on a system surface, footer
 /// actions for Refresh and Settings, and a Quit control (required — the app has no Dock presence,
 /// KTD9). Tahoe uses Liquid Glass; Sequoia falls back to native material. A
-/// `TimelineView` drives a per-minute `now` so countdowns and "updated N min ago" tick
+/// `TimelineView` drives a per-minute `now` so countdowns and "Updated 2m ago" tick
 /// without a data poll.
 struct PopoverView: View {
     @ObservedObject private var tuning = PopoverTuningModel.shared
@@ -447,7 +447,7 @@ struct PopoverView: View {
     private func ledgerCapabilityMessage(for provider: ProviderID) -> String? {
         switch store.providerCapabilities[provider]?.state {
         case .confirmedAbsent: "CLI not found"
-        case .inconclusive: "CLI not found yet"
+        case .inconclusive: "Still looking for the CLI"
         default: nil
         }
     }
@@ -770,12 +770,26 @@ enum PopoverSetupStatusText {
         "Waiting · \(clock(elapsed))"
     }
 
+    /// VoiceOver's form of `waiting(elapsed:)`: "Waiting, 2 minutes 5 seconds".
+    static func spokenWaiting(elapsed: TimeInterval) -> String {
+        "Waiting, \(spokenClock(elapsed))"
+    }
+
     /// A stopwatch for time spent waiting: "0:45", "2:05". An abandoned handoff stops
-    /// ticking seconds after an hour and reads "1h 05m". Padded, so tabular digits roll in place.
+    /// ticking seconds after an hour and takes the countdowns' compact style ("1h 5m", "1d 6h").
     static func clock(_ elapsed: TimeInterval) -> String {
         let seconds = max(0, Int(elapsed))
         guard seconds >= 3600 else { return "\(seconds / 60):" + String(format: "%02d", seconds % 60) }
-        return "\(seconds / 3600)h " + String(format: "%02d", (seconds % 3600) / 60) + "m"
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        return Countdown.string(to: start.addingTimeInterval(TimeInterval(seconds)), now: start)
+    }
+
+    /// The clock in words: "45 seconds", "2 minutes 5 seconds", "1 hour 5 minutes".
+    static func spokenClock(_ elapsed: TimeInterval) -> String {
+        let seconds = max(0, Int(elapsed))
+        guard seconds < 3600 else { return Countdown.spokenDuration(clock(elapsed)) }
+        let parts = [(seconds / 60, "m"), (seconds % 60, "s")].filter { $0.0 > 0 }.map { "\($0.0)\($0.1)" }
+        return Countdown.spokenDuration(parts.isEmpty ? "0s" : parts.joined(separator: " "))
     }
 }
 

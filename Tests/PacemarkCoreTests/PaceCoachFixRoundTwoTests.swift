@@ -117,7 +117,7 @@ struct PaceCoachFixRoundTwoTests {
         }
         await harness.readWithoutSettling(at: 40.5) { $0.reading(weeklyUsed: 60) }
         await harness.readWithoutSettling(at: 41) { $0.reading(weeklyUsed: 60) }
-        let veryFast = { harness.poster.posted.filter { $0.title.hasSuffix("using very fast") }.count }
+        let veryFast = { harness.poster.posted.filter { $0.title.hasSuffix("running out fast") }.count }
         #expect(veryFast() == 1)
         harness.poster.setAccepts(false)
         harness.poster.gate.release()

@@ -24,7 +24,7 @@ struct PopoverFooterActions: View {
             .disabled(isRefreshing)
             .keyboardShortcut("r", modifiers: .command)
             .pdsHoverTip(isRefreshing ? "Refreshing…" : "Refresh")
-            .accessibilityLabel(isRefreshing ? "Refreshing usage" : "Refresh")
+            .accessibilityLabel(isRefreshing ? "Refreshing" : "Refresh")
             .accessibilityIdentifier("popover.footer.refresh")
             .padding(PDS.Space.s)
 
@@ -119,7 +119,10 @@ struct PopoverFooter: View {
                             case .refreshing:
                                 receiptLine(receipt ?? .init(checked: false, text: "Refreshing…", count: nil))
                             case .setup, .idle:
-                                freshnessLine(status)
+                                freshnessLine(status, spokenWaiting: status.kind == .waiting
+                                    ? setup.waitingStart.map {
+                                        PopoverSetupStatusText.spokenWaiting(elapsed: clock.timeIntervalSince($0))
+                                    } : nil)
                             }
                         }
                         // Account names and counts can change every probe. Only a new
@@ -164,16 +167,16 @@ struct PopoverFooter: View {
     }
 
     /// Names the stale accounts when they fit beside the freshness stamp, else counts them.
-    @ViewBuilder private func freshnessLine(_ status: PopoverFooterStatus) -> some View {
+    @ViewBuilder private func freshnessLine(_ status: PopoverFooterStatus, spokenWaiting: String?) -> some View {
         let lines = Self.freshnessLines(status, staleNames: ledgerStaleNames)
         if lines.count > 1 {
             // Two fixed slots keep each Text's identity across minute ticks, so digits roll.
             ViewThatFits(in: .horizontal) {
-                statusLine(lines[0], rollValue: status.rollValue)
-                statusLine(lines[1], rollValue: status.rollValue)
+                statusLine(lines[0], rollValue: status.rollValue, spoken: spokenWaiting)
+                statusLine(lines[1], rollValue: status.rollValue, spoken: spokenWaiting)
             }
         } else {
-            statusLine(lines[0], rollValue: status.rollValue)
+            statusLine(lines[0], rollValue: status.rollValue, spoken: spokenWaiting)
         }
     }
 
@@ -205,8 +208,10 @@ struct PopoverFooter: View {
         }
     }
 
-    private func statusLine(_ text: String, rollValue: Double? = nil) -> some View {
+    /// VoiceOver hears compact ages and the waiting clock in words ("Updated 2 minutes ago").
+    private func statusLine(_ text: String, rollValue: Double? = nil, spoken: String? = nil) -> some View {
         Text(text)
+            .accessibilityLabel(spoken ?? Countdown.spokenAge(text))
             .contentTransition(rollValue.map {
                 PacemarkMotion.numericText(value: $0, reduceMotion: reduceMotion)
             } ?? .identity)
@@ -288,7 +293,7 @@ struct LedgerEmptyTile: View {
 
     var body: some View {
         VStack(spacing: PDS.Space.s) {
-            Text("No accounts to show").font(PopoverLedgerType.name)
+            Text("No Accounts").font(PopoverLedgerType.name)
             Button("Open Settings…", action: settings).buttonStyle(SetupChipButtonStyle(size: .small))
         }
         .frame(maxWidth: .infinity)

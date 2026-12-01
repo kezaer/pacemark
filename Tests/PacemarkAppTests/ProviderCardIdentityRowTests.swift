@@ -645,7 +645,7 @@ struct RememberedRowPresentationTests {
             bankedPhrase: nil,
             lastReadLabel: shown.lastReadLabel
         )
-        #expect(label == "Work, Team plan, Last read 2d ago")
+        #expect(label == "Work, Team plan, Last read 2 days ago")
         #expect(!label.contains("Stale"))
         // An engine stale row's phrase is unchanged.
         #expect(IdentityRowText.accessibilityParts(

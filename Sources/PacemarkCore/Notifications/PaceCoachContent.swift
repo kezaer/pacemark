@@ -184,7 +184,7 @@ public enum PaceCoachContent {
         let reading = member.reading
         switch member.moment {
         case .usingVeryFast:
-            return ("\(member.subject): using very fast", veryFastBody(reading))
+            return ("\(member.subject) is running out fast", veryFastBody(reading))
         case .outOfQuotaEarly:
             let title = reading.isLimited ? "\(member.subject): limit reached" : "\(member.subject) reports 0% left"
             return (title, resetSentence(reading, now: now, timeZone: timeZone, locale: locale))
@@ -192,7 +192,7 @@ public enum PaceCoachContent {
             let lead = member.direction == .slow ? "Usage caught up with an even rate." : "Usage slowed to an even rate."
             return ("\(member.subject) is back on pace", "\(lead) \(leftSentence(reading, now: now, timeZone: timeZone, locale: locale))")
         case .usingVerySlowly:
-            return ("\(member.subject): using very slowly", leftSentence(reading, now: now, timeZone: timeZone, locale: locale))
+            return ("\(member.subject) is barely used", leftSentence(reading, now: now, timeZone: timeZone, locale: locale))
         }
     }
 
@@ -291,7 +291,7 @@ public enum PaceCoachContent {
         let count = members.count
         let title: String
         if moments == [.usingVeryFast] {
-            title = "\(count) limits: using very fast"
+            title = "\(count) limits are running out fast"
         } else if moments == [.outOfQuotaEarly] {
             let limited = members.filter(\.reading.isLimited).count
             // M5: a group whose sources disagree never claims every member reports zero.
@@ -324,7 +324,8 @@ public enum PaceCoachContent {
                 segments.append(item(first, name: first.subject, now: now, timeZone: timeZone, locale: locale))
             } else {
                 let accountName = first.accountLabel.map { "\(first.providerName) (\($0))" } ?? first.providerName
-                let items = shown.map { item($0, name: $0.kind.spokenName, now: now, timeZone: timeZone, locale: locale) }
+                // Names as the popover rows show them ("5h", "Weekly"), so one sentence never mixes styles.
+                let items = shown.map { item($0, name: $0.kind.bannerName, now: now, timeZone: timeZone, locale: locale) }
                 segments.append("\(accountName): \(list(items, more: 0))")
             }
         }
@@ -346,7 +347,7 @@ public enum PaceCoachContent {
         let reading = member.reading
         switch member.moment {
         case .usingVeryFast:
-            return runOut(reading).map { "\(name) runs out in about \(estimate($0.empty))" } ?? "\(name) is using very fast"
+            return runOut(reading).map { "\(name) runs out in about \(estimate($0.empty))" } ?? "\(name) is running out fast"
         case .outOfQuotaEarly:
             let state = reading.isLimited ? "is at its limit" : "reports 0% left"
             return resetPhrase(reading, now: now, timeZone: timeZone, locale: locale).map {
@@ -355,7 +356,7 @@ public enum PaceCoachContent {
         case .backOnPace:
             return "\(name) has \(percent(reading.remainingTenths)) left"
         case .usingVerySlowly:
-            return "\(name) is using very slowly"
+            return "\(name) is barely used"
         }
     }
 

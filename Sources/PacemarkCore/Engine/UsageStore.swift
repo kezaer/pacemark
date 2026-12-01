@@ -1050,7 +1050,8 @@ public final class UsageStore {
         let account = signOutNotificationAccount(for: key)
         let generation = attachmentGenerations[key, default: 0]
         notificationCoordinator.receiveSignInObservation(
-            freshness, for: key, accountLabel: account.map { desktopAccountName(for: $0) }
+            freshness, for: key, accountLabel: account.map { desktopAccountName(for: $0) },
+            namesAccount: displayAccounts(for: key.providerID).count > 1
         ) { [weak self] in
             guard let self, self.acceptsResult(for: key, attachmentGeneration: generation) else { return false }
             return self.signOutNotificationAccount(for: key) != nil
