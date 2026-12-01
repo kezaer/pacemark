@@ -20,6 +20,9 @@ and polling never sends a model prompt or spends your allowance.
   **Connect/Reconnect Codex** action that opens Terminal and runs the official `codex login`.
   Sign-in stays in the Codex CLI and browser; Pacemark never receives passwords, browser
   callbacks or tokens from the flow, and never writes or refreshes the auth file itself.
+  With Codex CLI 0.141.0 or later, click the banked-reset count and confirm **Use reset** to
+  ask the CLI's app-server to refill eligible limits. This is available for the default Codex
+  home and Pacemark-owned Codex accounts. Attached Codex homes are read-only.
 - **Grok** asks the official `grok` CLI for billing-period usage, preferring its ACP billing
   method and falling back to the CLI's billing HTTP transport. Sign-in stays in `grok login`;
   Pacemark only reads the CLI-owned auth and the redacted usage result.

@@ -222,6 +222,14 @@ final class AccountProbeScheduler {
         if !isInFlight(key) { dispatchUserWork(in: lane) }
     }
 
+    func refreshAfterAccountAction(_ key: AccountKey) async {
+        guard laneOf[key] != nil, host?.schedulerIsEligible(key) == true else { return }
+        await withCheckedContinuation { continuation in
+            completionWaiters[key, default: []].append(continuation)
+            requestPostAccountAction(key)
+        }
+    }
+
     /// Put stale or aged readings ahead of timer work. A foreground or recovery event
     /// still uses ordinary probe semantics and the measured lane budget.
     func prioritizeFreshness(_ keys: Set<AccountKey>, trigger: PollFreshnessTrigger) -> Bool {

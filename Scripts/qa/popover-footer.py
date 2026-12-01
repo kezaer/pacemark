@@ -115,7 +115,7 @@ def check_banked_rows(expected, name_widths=None, fragment=0, remembered=False, 
             check(f"{title} identity-to-chip gap (pt)", min(chip["x"] - right(names[0]), 8), 8, 0.5)
         reading = next((n for n in children if " percent " in n["title"]), None)
         if reading is not None:
-            check(f"{title} chip-to-pace gap (pt)", reading["x"] - right(chip), 8, 0.5)
+            check(f"{title} chip-to-pace gap (pt)", reading["x"] - right(chip), 12, 0.5)
         elif remembered and status:
             check(f"{title} chip-to-status gap (pt)", min(status[0]["x"] - right(chip), 8), 8, 0.5)
         else:

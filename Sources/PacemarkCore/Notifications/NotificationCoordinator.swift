@@ -323,6 +323,16 @@ public final class NotificationCoordinator {
         post(content, canDeliver: canDeliver) { _ in }
     }
 
+    func postResetOutcome(
+        _ outcome: NotificationContent.ResetOutcome, account: AccountKey, id: UUID,
+        canDeliver: @escaping @MainActor () -> Bool
+    ) {
+        let content = NotificationContent(identifier: "\(outcome.rawValue).\(id.uuidString)",
+                                          threadIdentifier: NotificationContent.threadIdentifier(for: account),
+                                          title: outcome.text, body: "", target: .init(account: account))
+        post(content, canDeliver: canDeliver) { _ in }
+    }
+
     private func post(
         _ content: NotificationContent,
         canDeliver: @escaping @MainActor () -> Bool = { true },

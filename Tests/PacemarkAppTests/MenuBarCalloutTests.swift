@@ -516,6 +516,7 @@ struct MenuBarCalloutControllerTests {
             NotificationContent.bankedResetText(count: 2),
             SignOutCallout.calloutText,
         ] + NotificationContent.ResetOutcome.allCases.map(\.text))
+        #expect(contents.contains { $0.calloutText == "Used a reset" && $0.target?.account.providerID == .codex })
     }
 
     @Test func everyExampleAnnouncesOnceAndTheSequenceStopsWithoutChangingPersistentState() async {

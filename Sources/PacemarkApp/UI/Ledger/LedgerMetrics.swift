@@ -30,6 +30,7 @@ enum LedgerMetrics {
     static let percentageWidth: CGFloat = 42
     static let resetWidth: CGFloat = 52
     static let rowGap: CGFloat = PDS.Space.s
+    static let bankedChipPaceGap: CGFloat = PDS.Space.m
     /// Limit labels sit past the provider mark slot, where account names sat before they
     /// moved to the mark's leading edge. Settings' window table shares this indent.
     static let accountNameInset = PDS.Metrics.providerMark + nameGap

@@ -157,9 +157,12 @@ struct PopoverView: View {
             // R5: accounts in provider order, then Make Main order, then the spend card.
             let columnSlots = store.providerOrder.flatMap { id in
                 if isLedger {
-                    return LedgerSectionView.slots(provider: id, entries: entriesByProvider[id] ?? [],
-                                                   readings: ledgerReadings,
-                                                   hasCapabilityRecovery: store.providerCapabilities[id]?.state.recoveryPresentation != nil)
+                    let entries = entriesByProvider[id] ?? []
+                    let feedback = Set(entries.map(\.account.key).filter { store.manualResetFeedback(for: $0) != nil })
+                    let hasRecovery = store.providerCapabilities[id]?.state.recoveryPresentation != nil
+                    return LedgerSectionView.slots(provider: id, entries: entries, readings: ledgerReadings,
+                                                   hasCapabilityRecovery: hasRecovery,
+                                                   accountsWithResetFeedback: feedback)
                 }
                 return ProviderCardView.columnSlots(
                     providerID: id,
@@ -432,7 +435,10 @@ struct PopoverView: View {
             pollInterval: (store.pollCadences[provider] ?? store.pollCadence(for: provider)).chosenInterval,
             actions: LedgerAccountActions(
                 retry: { store.refreshAccountNow($0) }, canMakeMain: { store.canPromoteAccount($0) },
-                makeMain: { _ = store.promoteAccount($0) }, settings: openSettingsDismissingPopover
+                makeMain: { _ = store.promoteAccount($0) }, settings: openSettingsDismissingPopover,
+                resetStatus: store.manualResetStatus,
+                resetFeedback: store.manualResetFeedback,
+                useReset: store.useManualReset
             ),
             retryProvider: { store.refreshProviderNow(provider) },
             readings: readings,

@@ -19,6 +19,8 @@ struct LedgerAccountRow: View {
     @Binding var connected: Bool
     /// R6: this row's recent-rate hints by window id, from its own history.
     var recentRateHints: [String: String] = [:]
+    var resetStatus: UsageStore.ManualResetStatus?
+    var resetFeedback: String?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
@@ -27,6 +29,7 @@ struct LedgerAccountRow: View {
     @Environment(\.accountTitleInk) private var titleInk
     @Environment(\.loadingDate) private var pinnedDate
     @State private var hovering = false
+    @State private var resetConfirmation: UsageStore.ManualResetOffer?
 
     private var account: ProviderAccount { entry.account }
     private var snapshot: UsageSnapshot { entry.snapshot }
@@ -111,6 +114,13 @@ struct LedgerAccountRow: View {
             ForEach(presentation.detailWindows, id: \.value.window.kind) { window in
                 detailRow(window)
             }
+            if let resetFeedback {
+                PDSHelpText(resetFeedback)
+                    .padding(.leading, nameInset)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(height: LedgerMetrics.detailRowHeight)
+                    .accessibilityIdentifier("ledger.resetError")
+            }
         }
         .overlay(alignment: .topLeading) {
             if presentation.groupsLimits { limitRule }
@@ -179,8 +189,9 @@ struct LedgerAccountRow: View {
         let alignsRememberedStatus = showsStatus && entry.isRemembered
         let chipWidth = count.map(LedgerSectionView.bankedWidth)
         let column = chipWidth != nil || alignsRememberedStatus ? bankedColumn : nil
+        let chipPaceSpacing = chipWidth == nil ? 0 : LedgerMetrics.bankedChipPaceGap - LedgerMetrics.rowGap
         let identityWidth = column.map { column in
-            chipWidth.map { column.identityWidth(chipWidth: $0) } ?? column.trailing
+            chipWidth.map { column.identityWidth(chipWidth: $0) } ?? column.rememberedIdentityWidth
         }
         return HStack(spacing: LedgerMetrics.rowGap) {
             accountName(dimmed: dimmed)
@@ -189,11 +200,10 @@ struct LedgerAccountRow: View {
                 .frame(width: identityWidth, alignment: .leading)
             if let count {
                 bankedChip(count)
-                    .pdsHoverTip(BankedCreditDetails.tip(count: count, details: snapshot.bankedCreditDetails, now: now),
-                                 pinned: pinsCreditTip)
                     .frame(width: chipWidth, alignment: .trailing)
             }
         }
+        .padding(.trailing, chipPaceSpacing)
     }
 
     private func accountName(dimmed: Bool) -> some View {
@@ -319,12 +329,41 @@ struct LedgerAccountRow: View {
         .frame(height: LedgerMetrics.detailRowHeight)
     }
 
-    private func bankedChip(_ count: Int) -> some View {
-        LedgerChip(text: LedgerSectionView.bankedLabel(count), icon: "arrow.counterclockwise",
-                   outlined: true, compact: true)
-            .fixedSize()
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("ledger.bankedResets")
+    @ViewBuilder private func bankedChip(_ count: Int) -> some View {
+        let tip = BankedCreditDetails.tip(count: count, details: snapshot.bankedCreditDetails, now: now)
+        let isUsing = resetStatus == .using
+        let chip = LedgerChip(text: LedgerSectionView.bankedLabel(count), icon: "arrow.counterclockwise",
+                              outlined: true, compact: true, isLoading: isUsing).fixedSize()
+        if let resetStatus, let actions, !entry.isRemembered {
+            let offer: UsageStore.ManualResetOffer? = if case .available(let offer) = resetStatus { offer } else { nil }
+            let help = switch resetStatus {
+            case .available: tip
+            case .using: "Using a reset…"
+            case .automatic: "Pacemark is using a reset"
+            }
+            Button { resetConfirmation = offer } label: { chip }
+                .buttonStyle(LedgerResetChipStyle())
+                .disabled(offer == nil)
+                .accessibilityLabel(offer == nil ? "Banked resets, \(count)." : "Use a reset, \(count) left")
+                .accessibilityValue(isUsing ? help : "")
+                .accessibilityIdentifier("ledger.bankedResets")
+                .pdsHoverTip(help, pinned: pinsCreditTip)
+                .popover(isPresented: Binding(
+                    get: { resetConfirmation != nil },
+                    set: { if !$0 { resetConfirmation = nil } }
+                ), attachmentAnchor: .point(.bottom), arrowEdge: .top) {
+                    if let confirmation = resetConfirmation {
+                        LedgerResetConfirmation(cancel: { resetConfirmation = nil }, confirm: {
+                            resetConfirmation = nil
+                            Task { await actions.useReset(confirmation) }
+                        })
+                    }
+                }
+        } else {
+            chip.accessibilityElement(children: .combine)
+                .accessibilityIdentifier("ledger.bankedResets")
+                .pdsHoverTip(entry.account.borrowedHome == nil ? tip : "\(tip)\nRead-only account.", pinned: pinsCreditTip)
+        }
     }
 
     private func readingColumn<Content: View>(@ViewBuilder content: () -> Content) -> some View {
@@ -556,6 +595,59 @@ struct LedgerAccountActions {
     let canMakeMain: (AccountKey) -> Bool
     let makeMain: (AccountKey) -> Void
     let settings: () -> Void
+    var resetStatus: (AccountKey) -> UsageStore.ManualResetStatus? = { _ in nil }
+    var resetFeedback: (AccountKey) -> String? = { _ in nil }
+    var useReset: (UsageStore.ManualResetOffer) async -> Void = { _ in }
+}
+
+struct LedgerResetConfirmation: View {
+    let cancel: () -> Void
+    let confirm: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PDS.Space.s) {
+            Text("Use a reset?").font(PDS.Typography.body.weight(.semibold))
+            PDSHelpText("Refill eligible limits with one banked reset.")
+                .fixedSize()
+            HStack(spacing: PDS.Space.s) {
+                Spacer()
+                Button("Cancel", action: cancel)
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("ledger.resetCancel")
+                Button("Use reset", action: confirm)
+                    .accessibilityIdentifier("ledger.resetConfirm")
+            }
+        }
+        .padding(PDS.Space.m)
+        .fixedSize()
+        .background {
+            // SwiftUI registers one keyboard shortcut per button. Keep Escape on the same action.
+            Button(action: cancel) { EmptyView() }
+                .keyboardShortcut(.cancelAction)
+                .frame(width: 0, height: 0)
+                .opacity(0)
+                .accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("ledger.resetConfirmation")
+    }
+}
+
+private struct LedgerResetChipStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .contentShape(Capsule())
+            .overlay {
+                if enabled && (configuration.isPressed || hovering) {
+                    Capsule().fill(configuration.isPressed ? PDS.Ink.cardStroke : PDS.Ink.cardFill)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
+            .onHover { hovering = $0 }
+    }
 }
 
 enum LedgerStatusClock {

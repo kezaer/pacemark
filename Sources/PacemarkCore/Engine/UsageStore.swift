@@ -193,6 +193,8 @@ public final class UsageStore {
     public internal(set) var isUsageHistoryErasePending = false
     public let warmUp: WarmUpAutomation
     public let expiringResets: ExpiringResetAutomation
+    let consumeManualReset: ManualResetConsumer?
+    var manualResetAttempts: [AccountKey: ManualResetAttempt] = [:]
     let now: @Sendable () -> Date
     /// Builds the concrete provider for a newly added account. Lives in the composition
     /// root (R13) and is injected so the store never names concrete provider types.
@@ -264,6 +266,7 @@ public final class UsageStore {
         usageHistory: UsageHistoryStore? = nil,
         warmUp: WarmUpAutomation? = nil,
         expiringResets: ExpiringResetAutomation? = nil,
+        consumeManualReset: ManualResetConsumer? = nil,
         now: @escaping @Sendable () -> Date = { Date() },
         capturesAllAccounts: Bool = false,
         previewAccountLayout: AccountLayout? = nil
@@ -291,6 +294,7 @@ public final class UsageStore {
         self.usageHistory = usageHistory
         self.warmUp = warmUp ?? WarmUpAutomation()
         self.expiringResets = expiringResets ?? ExpiringResetAutomation()
+        self.consumeManualReset = consumeManualReset
         self.now = now
         var configuredProviders = providers
         if let accountRegistry, let providerFactory {

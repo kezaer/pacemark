@@ -1375,8 +1375,18 @@ enum AppComposition {
                 defaults: launchDefaults, sender: WarmUpCLISender(claudeLocator: claudeExecutableLocator, antigravity: antigravityUsageSource as? AntigravityCLIUsageSource)
             ),
             expiringResets: makeExpiringResetAutomation(capturingDemo: capturingDemo),
+            consumeManualReset: capturingDemo || usesIsolatedServices() ? nil : liveManualReset,
             capturesAllAccounts: capturingDemo
         )
+    }
+
+    private static let liveManualReset: UsageStore.ManualResetConsumer = { account, key in
+        await CodexManualResetTransport().consume(account: account, key: key)
+    }
+
+    private static let fixtureManualReset: UsageStore.ManualResetConsumer = { _, _ in
+        try? await Task.sleep(for: .seconds(4))
+        return .failure(.transient("Fixture reset failure"))
     }
 
     @MainActor
@@ -1500,6 +1510,8 @@ enum AppComposition {
         let providers: [any UsageProvider]
         if scenario == .loading, let controller { providers = fixture.accounts.map { controller.provider(for: $0) } }
         else { providers = fixture.providers }
+        let resetFixture = Bundle.main.bundleIdentifier == "org.pacemark.qa.fixture"
+            && CommandLine.arguments.contains("--qa-use-reset")
         return UsageStore(
             providers: providers,
             apiSpendProviders: spendProviders,
@@ -1514,6 +1526,7 @@ enum AppComposition {
             defaultLoginRecords: fixture.makeDefaultLoginRecordStore(),
             bankedResetAcknowledgements: BankedResetAcknowledgements(defaults: prefsDefaults),
             usageHistory: demoUsageHistoryStore(),
+            consumeManualReset: resetFixture ? fixtureManualReset : nil,
             now: { [clock = controller?.clock] in paceDate ?? clock?.now() ?? Date() },
             previewAccountLayout: prefs.accountLayout
         )

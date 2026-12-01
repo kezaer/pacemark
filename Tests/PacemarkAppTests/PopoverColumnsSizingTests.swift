@@ -40,7 +40,7 @@ struct PopoverColumnsSizingTests {
         let column = try #require(layout.column)
         for width in [CGFloat(30), 36] {
             let chipEnd = column.identityWidth(chipWidth: width) + LedgerMetrics.rowGap + width
-            #expect(156 - chipEnd == LedgerMetrics.rowGap)
+            #expect(156 - chipEnd == 12)
         }
     }
 
@@ -70,13 +70,13 @@ struct PopoverColumnsSizingTests {
         let chipWidth = LedgerSectionView.bankedWidth(4)
         let identity = LedgerBankedColumnLayout.Identity(title: title, plan: "Pro Lite", bankedChipWidth: chipWidth,
                                                          showsStatus: false, badge: .connected)
-        // In the 359 pt card a short name now has room for the full badge beside the chip.
+        // With the 12 pt clearance, the shorter name still fits beside the full badge.
         let card = LedgerBankedColumnLayout(identities: [identity], paceLeading: 359 - 2 * PDS.Space.m - LedgerMetrics.readingWidth,
                                             hasBankedChips: true, nameInset: inset)
-        #expect(card.presentations.map(\.badge) == [.connected])
+        #expect(card.presentations.map(\.badge) == [title == "100" ? .connectedTextOnly : .connected])
         // One point short of the checkmark, the badge drops to text.
         let paceLeading = identity.nameWidth(inset: inset) + LedgerIdentityBadge.connected.widthWithGap - 1
-            + chipWidth + 2 * LedgerMetrics.rowGap
+            + chipWidth + LedgerMetrics.rowGap + LedgerMetrics.bankedChipPaceGap
         let layout = LedgerBankedColumnLayout(identities: [identity], paceLeading: paceLeading,
                                               hasBankedChips: true, nameInset: inset)
         let column = try #require(layout.column)
@@ -166,7 +166,7 @@ struct PopoverColumnsSizingTests {
         let noCreditWidth = try #require(noCredit.planWidth) + noCredit.nameWidth(inset: inset)
         #expect(layout.presentations.map(\.showsPlan) == [true, true])
         #expect(noCreditWidth > column.identityWidth(chipWidth: 37))
-        #expect(noCreditWidth <= column.trailing)
+        #expect(noCreditWidth <= column.rememberedIdentityWidth)
     }
 
     /// Only an account with two or more limit rows under its name draws the grouping rule,

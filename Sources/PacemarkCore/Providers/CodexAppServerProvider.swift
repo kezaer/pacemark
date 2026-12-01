@@ -67,6 +67,7 @@ struct CodexAppServerLaunch: Sendable, Equatable {
     let workingDirectory: String
     var includeCreditDetails = false
     let deadline: TimeInterval
+    var absoluteDeadline: ContinuousClock.Instant? = nil
 
     static let strippedEnvironment = ["OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL"]
     static let replySizeCap = 256 * 1_024
@@ -78,13 +79,17 @@ protocol CodexAppServerConversing: Sendable {
     func converse(_ launch: CodexAppServerLaunch, redeeming operation: CodexResetOperation) async -> CodexAppServerTranscript
 }
 
+protocol CodexResetConsuming: Sendable {
+    func consume(_ launch: CodexAppServerLaunch, idempotencyKey: UUID) async -> CodexAppServerTranscript
+}
+
 extension CodexAppServerConversing {
     func converse(_ launch: CodexAppServerLaunch, redeeming operation: CodexResetOperation) async -> CodexAppServerTranscript {
         await converse(launch)
     }
 }
 
-struct CodexAppServerProcessConversation: CodexAppServerConversing {
+struct CodexAppServerProcessConversation: CodexAppServerConversing, CodexResetConsuming {
     var monotonicNow: @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }
 
     func converse(_ launch: CodexAppServerLaunch) async -> CodexAppServerTranscript {
@@ -95,7 +100,13 @@ struct CodexAppServerProcessConversation: CodexAppServerConversing {
         await CLIProcessThread.run { run(launch, redemption: operation) }
     }
 
-    private func run(_ launch: CodexAppServerLaunch, redemption: CodexResetOperation? = nil) -> CodexAppServerTranscript {
+    func consume(_ launch: CodexAppServerLaunch, idempotencyKey: UUID) async -> CodexAppServerTranscript {
+        await CLIProcessThread.run { run(launch, manualResetKey: idempotencyKey) }
+    }
+
+    private func run(
+        _ launch: CodexAppServerLaunch, redemption: CodexResetOperation? = nil, manualResetKey: UUID? = nil
+    ) -> CodexAppServerTranscript {
         guard (try? FileManager.default.createDirectory(
             atPath: launch.workingDirectory, withIntermediateDirectories: true
         )) != nil,
@@ -109,7 +120,7 @@ struct CodexAppServerProcessConversation: CodexAppServerConversing {
         var transcript = CodexAppServerTranscript()
         var buffer = Data()
         var bytesRead = 0
-        let end = monotonicNow().advanced(by: .seconds(launch.deadline))
+        let end = launch.absoluteDeadline ?? monotonicNow().advanced(by: .seconds(launch.deadline))
         func readReply(id: Int, until deadline: ContinuousClock.Instant) -> Data? {
             while monotonicNow() < deadline {
                 if let newline = buffer.firstIndex(of: 0x0A) {
@@ -153,6 +164,18 @@ struct CodexAppServerProcessConversation: CodexAppServerConversing {
                 return transcript
             }
             if step == .initialize, !process.writeWithoutBlocking(CodexAppServerMessage.initialized.line()) {
+                return transcript
+            }
+            if step == .initialize, let manualResetKey {
+                guard CodexAppServerClassifier.cliVersion(from: transcript)?.supportsManualReset == true,
+                      monotonicNow() < end else { return transcript }
+                let request = CodexAppServerMessage.line([
+                    "id": CodexAppServerStep.consumeReplyID, "method": "account/rateLimitResetCredit/consume",
+                    "params": ["idempotencyKey": manualResetKey.uuidString],
+                ])
+                guard process.writeAtomicallyWithoutBlocking(request) else { return transcript }
+                transcript.consumeSent = true
+                transcript.consumeReply = readReply(id: CodexAppServerStep.consumeReplyID, until: end)
                 return transcript
             }
         }
@@ -236,6 +259,7 @@ struct CodexAppServerVersion: Sendable {
     }
 
     var label: String { "v\(numbers.0).\(numbers.1).\(numbers.2)" }
+    var supportsManualReset: Bool { meetsRelease(0, 141, 0) }
     var supportsTargetedReset: Bool { meetsRelease(0, 143, 0) }
     var supportsCreditDetailExclusion: Bool { meetsRelease(0, 154, 0) }
 
@@ -530,6 +554,71 @@ struct CodexResetOperation: Sendable {
     }
 }
 
+public struct CodexManualResetTransport: Sendable {
+    public enum Outcome: String, Sendable {
+        case reset, alreadyRedeemed, nothingToReset, noCredit
+    }
+
+    private let conversation: any CodexResetConsuming
+    private let resolveExecutable: @Sendable (BorrowedHome) -> String?
+
+    public init() { self.init(conversation: CodexAppServerProcessConversation()) }
+
+    init(
+        conversation: any CodexResetConsuming,
+        resolveExecutable: @escaping @Sendable (BorrowedHome) -> String? = CodexAppServerProvider.defaultExecutable
+    ) {
+        self.conversation = conversation
+        self.resolveExecutable = resolveExecutable
+    }
+
+    public func consume(account: ProviderAccount, key: UUID) async -> Result<Outcome, FailureReason> {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(20))
+        guard account.providerID == .codex, account.borrowedHome == nil,
+              case .authFile(let authFile) = ProviderAccountConfiguration.make(for: account).codexTransport,
+              let path = BorrowedHomePaths.existingDirectory(authFile.deletingLastPathComponent())
+        else { return .failure(.notLoggedIn("Codex login is unavailable")) }
+        let home = BorrowedHome(path: path, source: .manual)
+        guard let launch = await CodexAppServerProvider.makeLaunch(
+            home: home, locate: resolveExecutable,
+            loginPath: { CLIExecutableResolver.resolveLoginPath(fallback: $0) }, deadline: deadline
+        ), ContinuousClock.now < deadline, !Task.isCancelled
+        else { return .failure(.transient("Codex app-server is unavailable")) }
+        return Self.result(from: await conversation.consume(launch, idempotencyKey: key))
+    }
+
+    static func result(from transcript: CodexAppServerTranscript) -> Result<Outcome, FailureReason> {
+        let unavailable = FailureReason.transient("Codex reset service is unavailable")
+        let unsupported = FailureReason.providerSetup(.codexAppServerUnsupported)
+        guard let data = transcript.consumeReply ?? transcript.replies[.initialize],
+              let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return .failure(unavailable) }
+        if let error = reply["error"] as? [String: Any] {
+            let code = error["code"] as? Int
+            if code == -32601 || code == -32602 { return .failure(unsupported) }
+            let data = error["data"] as? [String: Any]
+            let status = data?["httpStatusCode"] as? Int ?? data?["status"] as? Int ?? code
+            let message = (error["message"] as? String ?? "").lowercased()
+            if status == 401 || message.contains("401 unauthorized") || message.contains("not logged in")
+                || message.contains("authentication required for rate limit reset credits") {
+                return .failure(.needsReauth("Sign in to Codex"))
+            }
+            if status == 403 || message.contains("403 forbidden") {
+                return .failure(.scopeDenied("Codex refused the reset"))
+            }
+            return .failure(unavailable)
+        }
+        if transcript.consumeReply == nil {
+            return .failure(CodexAppServerClassifier.cliVersion(from: transcript)?.supportsManualReset == true
+                            ? unavailable : unsupported)
+        }
+        guard let result = reply["result"] as? [String: Any], let raw = result["outcome"] as? String,
+              let outcome = Outcome(rawValue: raw)
+        else { return .failure(.decode("Codex reset response was unreadable")) }
+        return .success(outcome)
+    }
+}
+
 public struct CodexExpiringResetTransport: Sendable {
     static let consumeDeadline: TimeInterval = 12
     static var expiryGrace: TimeInterval {
@@ -625,7 +714,8 @@ public struct CodexAppServerProvider: UsageProvider, CodexResetDetailsRefreshing
 
     static func makeLaunch(
         home: BorrowedHome, locate: @escaping @Sendable (BorrowedHome) -> String?,
-        loginPath: @escaping @Sendable (String) -> String
+        loginPath: @escaping @Sendable (String) -> String,
+        deadline: ContinuousClock.Instant? = nil
     ) async -> CodexAppServerLaunch? {
         guard BorrowedHomePaths.existingDirectory(home.path.url) == home.path,
               let executable = await CLIProcessThread.run({ locate(home) })
@@ -643,7 +733,7 @@ public struct CodexAppServerProvider: UsageProvider, CodexResetDetailsRefreshing
         else { return nil }
         return CodexAppServerLaunch(
             executable: executable, home: home.path, environment: environment,
-            workingDirectory: cwd.path, deadline: CodexAppServerLaunch.defaultDeadline
+            workingDirectory: cwd.path, deadline: CodexAppServerLaunch.defaultDeadline, absoluteDeadline: deadline
         )
     }
 

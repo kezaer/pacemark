@@ -46,6 +46,7 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
     public private(set) var journalUnavailable = false
     private var records: [ExpiringResetRecord] = []
     private var activeEvent: ExpiringResetEvent?
+    private(set) var sendingAccount: AccountKey?
 
     @ObservationIgnored private let ledger: ExpiringResetLedger?
     @ObservationIgnored private let attempt: Attempt?
@@ -345,10 +346,14 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
         let operation = CodexResetOperation(event: event) { [weak self, weak store] inventory, send in
             guard let self, let store, maySend() else { return .resolved(.declined) }
             let decision = await authorize(record, inventory: inventory, now: store.now, maySend: maySend, send: send)
-            if decision == .sent { sentAt = records.first { $0.event == event }?.lastAttempt }
+            if decision == .sent {
+                sendingAccount = target.account.key
+                sentAt = records.first { $0.event == event }?.lastAttempt
+            }
             return decision
         }
         let result = await attempt(operation, target.account)
+        sendingAccount = nil
         if result == .used {
             confirmed[event] = (target, sentAt)
             await persistConfirmations(store)

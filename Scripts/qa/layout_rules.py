@@ -307,7 +307,8 @@ def check(path, report):
             account = f"{label} {row['title']}"
             record("L1", f"{account} name to header mark leading edge (pt)", name["x"] - mark["x"],
                    abs(name["x"] - mark["x"]) <= 0.5)
-            limits = [n for n in texts[1:] if n["y"] >= bottom(name) - 1 and n["x"] < card["x"] + card["w"] / 2]
+            limits = [n for n in texts[1:] if n["id"] != "ledger.resetError"
+                      and n["y"] >= bottom(name) - 1 and n["x"] < card["x"] + card["w"] / 2]
             rules = [n for n in leaves if n["id"] == "ledger.account.limitRule"]
             record("L2", f"{account} limit rules for {len(limits)} limits", len(rules), len(rules) == int(len(limits) > 1))
             if limits:
