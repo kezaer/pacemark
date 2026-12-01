@@ -707,6 +707,51 @@ for before, during, after in zip(idle, loading, failed):
     assert all(before[key] == during[key] == after[key] for key in ("x", "w", "h")), "Reset chip column changed"
     assert before["y"] == during["y"], "The spinner moved the chip"
 PY
+        for source in t3 folder; do
+            case "$source" in
+                t3) account='100 (T3 Code)' ;;
+                folder) account='billing-team@example.com (CLI folder)' ;;
+            esac
+            launch_fixture --scenario "$source-banked-resets" --appearance "$look" --popover --use-reset
+            "$qa" ax tree --window popover > "$out/$source-reset-chip-$look.ax.txt"
+            grep -F 'AXButton ledger.bankedResets' "$out/$source-reset-chip-$look.ax.txt" | grep -Fq 'Use a reset, 4 left'
+            shot "$source-reset-chip" popover
+            "$qa" ax press ledger.bankedResets --window popover
+            sleep 0.5
+            confirmation="$out/$source-reset-confirmation-$look"
+            message="Refill eligible limits for $account with one banked reset."
+            "$qa" ax tree --window popover > "$confirmation.ax.txt"
+            grep -Fq "$message" "$confirmation.ax.txt"
+            grep -F 'ledger.resetConfirm ' "$confirmation.ax.txt" | grep -Fq 'Use reset'
+            capture_window "$confirmation.png" reset-confirmation
+            printf '<figure><img src="%s" alt="Attached Codex reset confirmation"><figcaption>%s confirmation (%s)</figcaption></figure>\n' \
+                "${confirmation##*/}.png" "$account" "$look" >> "$out/index.html"
+            if [[ "$source" == folder ]]; then
+                "$qa" check --window reset-confirmation > "$confirmation.check.json"
+                python3 - "$confirmation.check.json" "$message" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1]) as report:
+    geometry = json.load(report)["geometry"]
+
+dialog = next(item for item in geometry if item["id"] == "ledger.resetConfirmation")
+title = next(item for item in geometry if item["title"] == "Use a reset?")
+message = next(item for item in geometry if item["title"] == sys.argv[2])
+assert message["h"] > title["h"], "Expected the long confirmation to wrap"
+buttons = [next(item for item in geometry if item["id"] == key)
+           for key in ("ledger.resetCancel", "ledger.resetConfirm")]
+assert all(button["enabled"] for button in buttons), "Expected both confirmation buttons to be enabled"
+for item in [title, message, *buttons]:
+    for origin, extent in [("x", "w"), ("y", "h")]:
+        assert dialog[origin] <= item[origin], f"{item['title']} starts outside the confirmation"
+        assert item[origin] + item[extent] <= dialog[origin] + dialog[extent], f"{item['title']} ends outside the confirmation"
+PY
+            fi
+            "$qa" ax press ledger.resetCancel --window popover
+            "$qa" ax tree --window popover > "$out/$source-reset-cancelled-$look.ax.txt"
+            forbid 'Use a reset?' "$out/$source-reset-cancelled-$look.ax.txt"
+        done
         continue
     fi
     if [[ "$mode" == --banked-connected ]]; then

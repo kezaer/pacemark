@@ -517,6 +517,8 @@ extension DemoFixture {
         case spendRetained = "spend-retained"
         /// Codex banked resets alongside short names, a reported zero and an absent count.
         case bankedResets = "banked-resets"
+        case t3BankedResets = "t3-banked-resets"
+        case folderBankedResets = "folder-banked-resets"
         case bankedNames = "banked-names"
         case bankedConnected = "banked-connected"
         /// A split Codex card with different credit layouts in each column and a retained reading.
@@ -606,12 +608,14 @@ extension DemoFixture {
         freshness: Freshness = .live,
         capturedSecondsAgo: TimeInterval = 135,
         builtIn: Bool = false,
+        borrowedHome: BorrowedHome? = nil,
         capability: ProviderCapabilityState? = nil,
         probeDuration: TimeInterval? = nil,
         cliVersion: String? = nil
     ) -> (account: ProviderAccount, provider: any UsageProvider) {
         let accountID: AccountID = builtIn ? .primary : AccountID(id)
-        let account = ProviderAccount(id: accountID, providerID: providerID, label: label, isBuiltIn: builtIn)
+        let account = borrowedHome.map { ProviderAccount(borrowing: $0, providerID: providerID, label: label) }
+            ?? ProviderAccount(id: accountID, providerID: providerID, label: label, isBuiltIn: builtIn)
         let windows: [UsageWindow]
         // Placeholder identity derived from the label ("Work" → work@example.com) — demo
         // fixtures ship in the repo, so they never carry a real address. An account still
@@ -645,7 +649,7 @@ extension DemoFixture {
                 id: providerID,
                 displayName: providerID.displayName,
                 snapshot: snapshot,
-                accountID: accountID,
+                accountID: account.id,
                 capability: capability,
                 probeDuration: probeDuration
             )
@@ -1173,6 +1177,20 @@ extension DemoFixture {
                 demoAccount(provider: .codex, id: "codex-build", label: "Build", plan: "Prolite",
                             fiveHour: 0, weekly: 0, freshness: .pending),
             ] + Array(generatedAccounts(provider: .codex, count: 16).dropFirst())
+        case .t3BankedResets:
+            guard let path = CanonicalHomePath(trustedCanonical: "/fixture/t3/pro100") else {
+                preconditionFailure("Invalid demo Codex home path")
+            }
+            let home = BorrowedHome(path: path, source: .t3Instance(instanceID: "demo-100", displayName: "100"))
+            pairs = [demoAccount(provider: .codex, id: "demo-100", label: "100", plan: "Prolite",
+                                 fiveHour: 9, weekly: 36, bankedResets: 4, expiryDays: [6, 12, 18, 24], borrowedHome: home)]
+        case .folderBankedResets:
+            guard let path = CanonicalHomePath(trustedCanonical: "/fixture/codex/billing-team") else {
+                preconditionFailure("Invalid demo Codex home path")
+            }
+            let home = BorrowedHome(path: path, source: .manual)
+            pairs = [demoAccount(provider: .codex, id: "billing-team", label: "billing-team@example.com", plan: "Pro",
+                                 fiveHour: 9, weekly: 36, email: "billing-team@example.com", bankedResets: 4, borrowedHome: home)]
         case .bankedNames:
             pairs = [
                 demoAccount(provider: .codex, id: "billing-team", label: "billing-team", plan: "Pro",

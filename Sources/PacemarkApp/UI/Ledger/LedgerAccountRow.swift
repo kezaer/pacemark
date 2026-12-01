@@ -353,17 +353,15 @@ struct LedgerAccountRow: View {
                     set: { if !$0 { resetConfirmation = nil } }
                 ), attachmentAnchor: .point(.bottom), arrowEdge: .top) {
                     if let confirmation = resetConfirmation {
-                        LedgerResetConfirmation(cancel: { resetConfirmation = nil }, confirm: {
+                        LedgerResetConfirmation(
+                            accountName: LedgerResetConfirmation.accountName(for: account, title: identity.title),
+                            cancel: { resetConfirmation = nil }
+                        ) {
                             resetConfirmation = nil
                             Task { await actions.useReset(confirmation) }
-                        })
+                        }
                     }
                 }
-        } else if entry.account.borrowedHome != nil {
-            chip.accessibilityElement(children: .ignore)
-                .accessibilityLabel("Banked resets, \(count). Read-only account.")
-                .accessibilityIdentifier("ledger.bankedResets")
-                .pdsHoverTip("\(tip)\nRead-only account.", pinned: pinsCreditTip)
         } else {
             chip.accessibilityElement(children: .combine)
                 .accessibilityIdentifier("ledger.bankedResets")
@@ -609,14 +607,25 @@ struct LedgerAccountActions {
 }
 
 struct LedgerResetConfirmation: View {
+    var accountName: String? = nil
     let cancel: () -> Void
     let confirm: () -> Void
+
+    static func accountName(for account: ProviderAccount, title: String) -> String? {
+        guard let home = account.borrowedHome else { return nil }
+        let source = home.source.isT3 ? "T3 Code" : "CLI folder"
+        return "\(title) (\(source))"
+    }
+
+    var message: String {
+        if let accountName { return "Refill eligible limits for \(accountName) with one banked reset." }
+        return "Refill eligible limits with one banked reset."
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: PDS.Space.s) {
             Text("Use a reset?").font(PDS.Typography.body.weight(.semibold))
-            PDSHelpText("Refill eligible limits with one banked reset.")
-                .fixedSize()
+            PDSHelpText(message)
             HStack(spacing: PDS.Space.s) {
                 Spacer()
                 Button("Cancel", action: cancel)
@@ -627,7 +636,8 @@ struct LedgerResetConfirmation: View {
             }
         }
         .padding(PDS.Space.m)
-        .fixedSize()
+        .frame(width: PopoverCardMetrics.cardWidth, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
         .background {
             // SwiftUI registers one keyboard shortcut per button. Keep Escape on the same action.
             Button(action: cancel) { EmptyView() }

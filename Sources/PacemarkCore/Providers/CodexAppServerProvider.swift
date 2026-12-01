@@ -110,6 +110,7 @@ struct CodexAppServerProcessConversation: CodexAppServerConversing, CodexResetCo
         guard (try? FileManager.default.createDirectory(
             atPath: launch.workingDirectory, withIntermediateDirectories: true
         )) != nil,
+              manualResetKey == nil || BorrowedHomePaths.existingDirectory(launch.home.url) == launch.home,
               let process = StdioChildProcess.spawn(
                   path: launch.executable, arguments: [launch.executable, "app-server"],
                   environment: launch.environment, workingDirectory: launch.workingDirectory
@@ -560,29 +561,40 @@ public struct CodexManualResetTransport: Sendable {
     }
 
     private let conversation: any CodexResetConsuming
+    private let loginPath: @Sendable (String) -> String
     private let resolveExecutable: @Sendable (BorrowedHome) -> String?
 
     public init() { self.init(conversation: CodexAppServerProcessConversation()) }
 
     init(
         conversation: any CodexResetConsuming,
+        loginPath: @escaping @Sendable (String) -> String = { CLIExecutableResolver.resolveLoginPath(fallback: $0) },
         resolveExecutable: @escaping @Sendable (BorrowedHome) -> String? = CodexAppServerProvider.defaultExecutable
     ) {
         self.conversation = conversation
+        self.loginPath = loginPath
         self.resolveExecutable = resolveExecutable
     }
 
     public func consume(account: ProviderAccount, key: UUID) async -> Result<Outcome, FailureReason> {
         let deadline = ContinuousClock.now.advanced(by: .seconds(20))
-        guard account.providerID == .codex, account.borrowedHome == nil,
-              case .authFile(let authFile) = ProviderAccountConfiguration.make(for: account).codexTransport,
-              let path = BorrowedHomePaths.existingDirectory(authFile.deletingLastPathComponent())
+        guard account.providerID == .codex,
+              let transport = ProviderAccountConfiguration.make(for: account).codexTransport
         else { return .failure(.notLoggedIn("Codex login is unavailable")) }
-        let home = BorrowedHome(path: path, source: .manual)
+
+        let home: BorrowedHome
+        switch transport {
+        case .appServer(let attachedHome):
+            home = attachedHome
+        case .authFile(let authFile):
+            guard let path = BorrowedHomePaths.existingDirectory(authFile.deletingLastPathComponent())
+            else { return .failure(.notLoggedIn("Codex login is unavailable")) }
+            home = BorrowedHome(path: path, source: .manual)
+        }
         guard let launch = await CodexAppServerProvider.makeLaunch(
-            home: home, locate: resolveExecutable,
-            loginPath: { CLIExecutableResolver.resolveLoginPath(fallback: $0) }, deadline: deadline
-        ), ContinuousClock.now < deadline, !Task.isCancelled
+            home: home, locate: resolveExecutable, loginPath: loginPath, deadline: deadline
+        ), ContinuousClock.now < deadline, !Task.isCancelled,
+           BorrowedHomePaths.existingDirectory(home.path.url) == home.path
         else { return .failure(.transient("Codex app-server is unavailable")) }
         return Self.result(from: await conversation.consume(launch, idempotencyKey: key))
     }

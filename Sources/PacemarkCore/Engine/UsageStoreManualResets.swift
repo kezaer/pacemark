@@ -124,7 +124,7 @@ extension UsageStore {
     private func manualResetAccount(for key: AccountKey) -> ProviderAccount? {
         guard key.providerID == .codex, schedulerIsEligible(key),
               setupCoordinator?.state(for: key).holdsDisplayMerge != true else { return nil }
-        return accounts(for: .codex).first { $0.key == key && $0.borrowedHome == nil }
+        return accounts(for: .codex).first { $0.key == key }
     }
 
     private func isCurrentManualReset(_ offer: ManualResetOffer) -> Bool {

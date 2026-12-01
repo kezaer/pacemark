@@ -61,14 +61,25 @@ func drive(_ pid: pid_t, _ args: [String], _ window: String?) throws {
     guard AXIsProcessTrusted() else { throw permission("Accessibility") }
     let app = AXUIElementCreateApplication(pid)
     let windows = value(app, kAXWindowsAttribute) as? [AXUIElement] ?? []
-    guard let root = windows.first(where: {
+    let windowTitle = window == "reset-confirmation" ? "QA Popover" : "QA \(window?.capitalized ?? "Settings")"
+    guard let fixture = windows.first(where: {
         let title = string($0, kAXTitleAttribute)
-        return title == "QA \(window?.capitalized ?? "Settings")" || (window == nil && title == "QA Popover")
+        return title == windowTitle || (window == nil && title == "QA Popover")
     }) else { throw Failure("QA window unavailable") }
+    let root: AXUIElement
+    if window == "reset-confirmation" {
+        var confirmation: AXUIElement?
+        walk(fixture) { node, _ in
+            if string(node, kAXIdentifierAttribute) == "ledger.resetConfirmation" { confirmation = node }
+        }
+        root = try confirmation.unwrap("Reset confirmation unavailable")
+    } else {
+        root = fixture
+    }
     if args.first == "check" {
         let expectNoCards = args == ["check", "--expect-no-cards"]
         guard args == ["check"] || expectNoCards else { throw Failure("Invalid check arguments") }
-        try checkLayout(root, statusItem: window == "status", expectNoCards: expectNoCards)
+        try checkLayout(root, statusItem: window == "status", expectNoCards: expectNoCards || window == "reset-confirmation")
         return
     }
     let target = args.first == "select-pane" ? "pane." + (args.dropFirst().first ?? "") : args.dropFirst().first

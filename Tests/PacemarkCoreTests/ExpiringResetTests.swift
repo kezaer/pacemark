@@ -5,17 +5,28 @@ import Testing
 
 @MainActor
 struct ExpiringResetTests {
-    @Test(arguments: [false, true])
-    func manualResetIsBlockedWhileAutomationSends(merged: Bool) async throws {
+    enum ManualResetRow: CaseIterable {
+        case builtIn, owned, folder, t3
+    }
+
+    @Test(arguments: ManualResetRow.allCases)
+    func manualResetIsBlockedWhileAutomationSends(row: ManualResetRow) async throws {
         let rig = try Rig()
         defer { rig.cleanUp() }
-        let extra = ProviderAccount(id: AccountID("owned"), providerID: .codex, label: "Work")
-        let store = await rig.store(extra: merged ? [extra] : [], consumeManualReset: { _, _ in
+        let path = try #require(BorrowedHomePaths.existingDirectory(rig.directory))
+        let extra: ProviderAccount? = switch row {
+        case .builtIn: nil
+        case .owned: ProviderAccount(id: AccountID("owned"), providerID: .codex, label: "Work")
+        case .folder: ProviderAccount(borrowing: .init(path: path, source: .manual), providerID: .codex, label: "Folder")
+        case .t3: ProviderAccount(borrowing: .init(path: path, source: .t3Instance(instanceID: "100", displayName: "100")),
+                                  providerID: .codex, label: "100")
+        }
+        let store = await rig.store(extra: extra.map { [$0] } ?? [], consumeManualReset: { _, _ in
             Issue.record("Manual reset reached the transport during an automatic send")
             return .success(.noCredit)
         })
-        let key = merged ? extra.key : rig.account.key
-        if merged {
+        let key = extra?.key ?? rig.account.key
+        if let extra {
             store.snapshots[extra.key] = rig.provider.snapshot
             store.displayMergeMaps[.codex] = [rig.account.key: extra.key]
             #expect(store.displayAccounts(for: .codex).map(\.key) == [extra.key])
