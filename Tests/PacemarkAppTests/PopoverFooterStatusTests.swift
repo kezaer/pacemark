@@ -304,6 +304,20 @@ struct PopoverFooterShortcutTests {
         }
     }
 
+    @Test(arguments: [false, true])
+    func emptyPopoverSetupActionOpensAccounts(windowIsOpen: Bool) {
+        let navigation = SettingsNavigation(pane: .menuBar)
+        var actions: [SettingsNavigation.OpenAction] = []
+        let tile = LedgerEmptyTile { pane in
+            actions.append(navigation.open(pane: pane, windowIsOpen: windowIsOpen))
+        }
+
+        tile.openAccounts()
+        #expect(actions.count == 1)
+        #expect(navigation.pane == .accounts)
+        #expect(navigation.paneSwitchIsInstant == !windowIsOpen)
+    }
+
     @Test(arguments: AccountLayout.allCases)
     func popoverAllowsSettingsAndRefreshShortcuts(layout: AccountLayout) async throws {
         let probe = SpendProbe(fails: false)

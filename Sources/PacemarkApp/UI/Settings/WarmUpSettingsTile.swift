@@ -40,7 +40,8 @@ struct WarmUpSettingsTile: View {
             if settings.isEnabled {
                 ForEach(store.accountSettingsProviderOrder.filter { WarmUpCapability.forProvider($0) == .supported }, id: \.self) { provider in
                     let accounts = store.displayAccounts(for: provider).filter { !$0.isRemembered }.map(\.account)
-                    PDSCard(provider.displayName, mark: {
+                    let name = provider.displayName
+                    PDSCard(name, titleAccessibilityLabel: PDSSectionHeader.accountLabel(name, count: accounts.count), mark: {
                         ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark)
                     }, accessory: { EmptyView() }) {
                         accountTable(provider, accounts)
@@ -175,7 +176,9 @@ struct WarmUpSettingsTile: View {
                         .accessibilityLabel("\(account.providerID.displayName), \(title), \(label)")
                         .accessibilityIdentifier("warmUp.\(account.providerID.displayName).\(title).\(kind.spokenName)")
                     } else {
-                        Color.clear.frame(height: 0)
+                        Color.clear.frame(height: PDS.Metrics.control)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("\(account.providerID.displayName), \(title), \(label), unavailable")
                     }
                 }.frame(width: limitWidth)
             }

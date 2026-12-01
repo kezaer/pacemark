@@ -261,16 +261,29 @@ struct MenuBarMeterTable: View {
         let tooltip = [tier?.label, cell?.countdown.map(Countdown.spokenReset)]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         return HStack(spacing: PDS.Space.m) {
-            Text(percentage.map { "\($0)%" } ?? "")
-                .font(PopoverLedgerType.value).fixedSize()
-                .foregroundStyle(ink)
-                .pdsColumnGuide("pds.cell.number.left")
-            Text(cell?.countdown ?? "")
-                .font(PopoverLedgerType.countdown)
-                .pdsColumnGuide("pds.cell.number.resets")
-                .foregroundStyle(PDS.Ink.inkTertiary)
-                .lineLimit(1)
-                .frame(width: LedgerMetrics.resetWidth, alignment: .trailing)
+            if let percentage {
+                Text("\(percentage)%")
+                    .font(PopoverLedgerType.value).fixedSize()
+                    .foregroundStyle(ink)
+                    .pdsColumnGuide("pds.cell.number.left")
+            }
+            Group {
+                if let countdown = cell?.countdown {
+                    Text(countdown)
+                        .font(PopoverLedgerType.countdown)
+                        .pdsColumnGuide("pds.cell.number.resets")
+                        .foregroundStyle(PDS.Ink.inkTertiary)
+                        .lineLimit(1)
+                        .accessibilityLabel(
+                            (percentage == nil ? "No reading, " : "") + Countdown.spokenReset(countdown)
+                        )
+                } else {
+                    Color.clear.frame(height: PDS.Space.s)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(percentage == nil ? "No reading, reset time unavailable" : "Reset time unavailable")
+                }
+            }
+            .frame(width: LedgerMetrics.resetWidth, alignment: .trailing)
         }
         .help(tooltip.isEmpty ? "No reset countdown" : tooltip.prefix(1).uppercased() + tooltip.dropFirst())
     }

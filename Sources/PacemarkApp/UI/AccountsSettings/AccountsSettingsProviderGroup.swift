@@ -20,6 +20,7 @@ extension AccountsSettingsTile {
             )
             : [:]
         let capacity = store.accountCapacity(for: providerID)
+        let atCapacity = accounts.count >= capacity
         let capabilityState = store.providerCapabilities[providerID]?.state
         let displayName = providerName(providerID)
         let surface = UsageSurface.subscription(for: providerID)
@@ -40,7 +41,9 @@ extension AccountsSettingsTile {
         let announcedCapability = presentation.hidesCapabilityBanner ? nil : capabilityState
         let enabled = !presentation.dimsAccountRows
         let expanded = enabled || expandedOffProviders.contains(providerID)
-        SettingsLedgerTile(accountsProvider: displayName, provider: providerID) {
+        SettingsLedgerTile(accountsProvider: displayName, provider: providerID, titleAccessibilityLabel:
+            PDSSectionHeader.accountLabel(displayName, count: accounts.count, capacity: capacity)
+        ) {
             if !enabled {
                 Button {
                     expandedOffProviders.formSymmetricDifference([providerID])
@@ -60,7 +63,8 @@ extension AccountsSettingsTile {
                 }
                 .buttonStyle(SetupChipButtonStyle(size: .small))
                 .accessibilityLabel("Add \(displayName) source")
-                .disabled(accounts.count >= capacity)
+                .help(atCapacity ? "All \(capacity) \(displayName) account slots are in use." : "Add a \(displayName) source")
+                .disabled(atCapacity)
             }
             if let surface {
                 subscriptionSwitch(surface, displayName: displayName, presentation: presentation.subscriptionSwitch)

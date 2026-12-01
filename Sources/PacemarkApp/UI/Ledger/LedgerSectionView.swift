@@ -82,7 +82,7 @@ struct LedgerSectionView: View {
             }, paceLeading: paceLeading, hasBankedChips: banked.contains { $0 != nil },
             nameInset: LedgerMetrics.nameInset(for: provider)
         )
-        PDSCard(name, mark: {
+        PDSCard(name, titleAccessibilityLabel: PDSSectionHeader.accountLabel(name, count: entries.count), mark: {
             ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark,
                              measuresLeadingEdge: CommandLine.arguments.contains("--qa-display"))
         }, accessory: {

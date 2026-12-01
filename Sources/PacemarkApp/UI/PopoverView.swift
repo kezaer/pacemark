@@ -219,8 +219,8 @@ struct PopoverView: View {
                             fixedFragments: isLedger ? fragments : nil
                         ) {
                             if isLedger && fragments.isEmpty {
-                                LedgerEmptyTile {
-                                    openSettingsDismissingPopover { onOpenSettings(.accounts) }
+                                LedgerEmptyTile { pane in
+                                    openSettingsDismissingPopover { onOpenSettings(pane) }
                                 }
                             }
                             ForEach(Array(fragments.enumerated()), id: \.element.id) { index, fragment in

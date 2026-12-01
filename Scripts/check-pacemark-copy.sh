@@ -2,8 +2,14 @@
 set -eu
 cd "$(dirname "$0")/.."
 python3 - <<'PY'
+import sys
 from pathlib import Path
 import re
+
+sys.path.insert(0, "Scripts")
+from swift_copy import check_scanner, em_dash_offsets
+
+check_scanner()
 
 # Alert delivery stays inside the app, including in the hosted tests.
 for root in ('Sources', 'Tests', 'Pacemark.xcodeproj'):
@@ -18,6 +24,11 @@ tokens = re.compile(r'//[^\n]*|/\*.*?\*/|"""(.*?)"""|"((?:\\.|[^"\\\n])*)"', re.
 popover_shell_files = {'PopoverView.swift', 'LedgerChrome.swift'}
 live_count_copy = re.compile(r'(?:Pacemark, )?(?:\\\([^)]*\)|\d+) live')
 shell_command_files = {'ClaudeSetupCommand.swift', 'CLIExecutableResolver.swift', 'CursorConnection.swift', 'SetupCompletionCommand.swift'}
+# Developer diagnostics are outside the app and setup handoffs.
+diagnostic_files = {'UIBenchHarness.swift', 'PaceReplay.swift'}
+diagnostic_prints = (
+    'print("bundle id:', 'print("RESULT: login required', 'print("key source: file', 'print("RESULT: stale',
+)
 for target in ('PacemarkApp', 'PacemarkCore', 'PacemarkSharedUI'):
     for path in (Path('Sources') / target).rglob('*.swift'):
         source = path.read_text()
@@ -25,6 +36,13 @@ for target in ('PacemarkApp', 'PacemarkCore', 'PacemarkSharedUI'):
         for match in re.finditer(r'"(?:sk-|xai-|Add [Ss]ource)[^"\n]*\.\.\.[^"\n]*"', source):
             number = source.count('\n', 0, match.start()) + 1
             raise SystemExit(f'{path}:{number}: use an ellipsis in the placeholder or action label')
+        if path.name not in diagnostic_files:
+            for offset in em_dash_offsets(source):
+                line_start = source.rfind('\n', 0, offset) + 1
+                if path.name == 'PacemarkApp.swift' and source[line_start:].lstrip().startswith(diagnostic_prints):
+                    continue
+                number = source.count('\n', 0, offset) + 1
+                raise SystemExit(f'{path}:{number}: use sentence punctuation or leave an empty cell blank')
         for match in tokens.finditer(source):
             literal = match.group(1) or match.group(2)
             if literal and '&' in literal and path.name not in shell_command_files:

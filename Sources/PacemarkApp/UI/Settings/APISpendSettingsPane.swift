@@ -111,11 +111,15 @@ struct APISpendSettingsPane: View {
             displayName: snapshot.displayName, kind: snapshot.kind
         )
         let amount = APISpendPresentation.amountText(amount: snapshot.amount, currency: snapshot.currency)
+        let context = snapshot.kind == .balance ? "Credit balance" : snapshot.periodLabel
         return HStack(alignment: .firstTextBaseline, spacing: PDS.Space.xs) {
-            Text(amount ?? "")
-                .font(PopoverLedgerType.hero)
-                .foregroundStyle(snapshot.freshness == .live ? PDS.Ink.ink : PDS.Ink.inkSecondary)
-            SettingsLedgerHelp(snapshot.kind == .balance ? "Credit balance" : snapshot.periodLabel)
+            if let amount {
+                Text(amount)
+                    .font(PopoverLedgerType.hero)
+                    .foregroundStyle(snapshot.freshness == .live ? PDS.Ink.ink : PDS.Ink.inkSecondary)
+            }
+            SettingsLedgerHelp(context)
+                .accessibilityLabel(amount == nil ? "\(context), unavailable" : context)
             if let badge = status.shortBadge {
                 LedgerChip(text: badge, outlined: true)
             }

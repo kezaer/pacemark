@@ -347,7 +347,8 @@ def check(path, report):
                     and any(c["id"] == "popover.card.cursor#0" and c["y"] <= n["y"] < bottom(c) for c in nodes)}
         record("L5", f"Cursor without a reading omits column headings: {sorted(headings)}", len(headings), not headings)
         cursor = next((j for j, n in enumerate(nodes) if n["id"] == "popover.card.cursor#0"), None)
-        rows = [nodes[j] for j in groups.get(cursor, []) if nodes[j]["title"].endswith(" account")]
+        rows = [nodes[j] for j in groups.get(cursor, [])
+                if nodes[j]["role"] == "AXGroup" and nodes[j]["title"].endswith(" account")]
         record("L5", "Cursor row present", len(rows), len(rows) == 1)
     if rule_offsets:
         reference = rule_offsets[0][1]

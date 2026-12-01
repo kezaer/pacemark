@@ -53,7 +53,8 @@ struct ExpiringResetsSettingsPane: View {
     }
 
     private func accountCard(_ rows: [UsageStore.ExpiringResetRow]) -> some View {
-        PDSCard(ProviderID.codex.displayName, mark: {
+        let name = ProviderID.codex.displayName
+        return PDSCard(name, titleAccessibilityLabel: PDSSectionHeader.accountLabel(name, count: rows.count), mark: {
             ProviderLogoView(providerID: .codex, size: PDS.Metrics.providerMark)
         }, accessory: { EmptyView() }) {
             ForEach(rows) { row in

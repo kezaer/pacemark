@@ -533,14 +533,18 @@ warm_up() {
     sleep 0.4
     shot warmUp-twelve-hour settings
 }
-ledger_states() {
-    local scene pane
+ledger_popovers() {
+    local scene
     for scene in multi-mixed sign-in capability-failure; do
         launch_fixture --scenario "$scene" --appearance "$look" --popover
         shot "$scene" popover
     done
     launch_fixture --scenario empty --appearance "$look" --popover
     shot empty popover --expect-no-cards
+}
+ledger_states() {
+    local pane
+    ledger_popovers
     for pane in general menuBar; do
         launch_fixture --scenario multi-20 --appearance "$look" --pane "$pane"
         shot "$pane-top" settings
@@ -592,16 +596,16 @@ for look in light dark; do
         "$qa" ax tree --window settings > "$tree"
         grep -F 'AXCheckBox' "$tree" | grep -Fq 'Use resets before they expire 0'
         forbid 'expiringResets.leadTime' "$tree"
-        forbid 'AXHeading   CODEX' "$tree"
+        forbid 'Codex, ' "$tree"
         shot expiring-resets-off settings
         "$qa" ax press 'Use resets before they expire' --window settings
         sleep 2
         tree="$out/expiring-resets-on-$look.ax.txt"
         "$qa" ax tree --window settings > "$tree"
         grep -Fq '10 minutes before expiry' "$tree"
-        grep -Fq 'AXHeading   CODEX' "$tree"
+        grep -Eq 'AXHeading +Codex, [0-9]+ accounts?$' "$tree"
         grep -Fq 'Next in' "$tree"
-        forbid 'AXHeading   CLAUDE' "$tree"
+        forbid 'Claude, ' "$tree"
         forbid 'Not supported' "$tree"
         shot expiring-resets-on settings
 
@@ -678,6 +682,7 @@ for look in light dark; do
         launch_fixture --scenario "$scene" --appearance "$look" --popover
         shot "$scene" popover
     done
+    ledger_popovers
     for pane in general appearance menuBar notifications warmUp expiringResets accounts apiSpend about; do
         launch_fixture --scenario multi-20 --appearance "$look" --pane "$pane"
         if [[ $can_ax == 1 ]]; then

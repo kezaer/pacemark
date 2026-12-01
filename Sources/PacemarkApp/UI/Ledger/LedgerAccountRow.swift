@@ -345,7 +345,7 @@ struct LedgerAccountRow: View {
         let rateHint = muted || liveWindow.behavior == .rolling ? nil : recentRateHints[liveWindow.kind.persistentID]
         let spokenReading = [
             window.spokenLabel, amount, tier?.label.lowercased(),
-            staleAge(window) ?? window.countdown.map(Countdown.spokenReset),
+            staleAge(window) ?? window.countdown.map(Countdown.spokenReset) ?? "reset time unavailable",
             window.bankedResets.map { BankedCreditDetails.tip(count: $0, details: snapshot.bankedCreditDetails, now: now) },
             rateHint
         ].compactMap { $0 }.joined(separator: ", ")
@@ -362,15 +362,21 @@ struct LedgerAccountRow: View {
                 } else {
                     paceBar(window, dimmed: muted)
                 }
-                Text(percentage.map { "\($0)%" } ?? "")
-                    .font(PopoverLedgerType.value)
-                    .foregroundStyle(muted ? PDS.Ink.inkTertiary :
-                        LedgerInk.usage(tier, fallback: UsageMeterReading(window: window.value.window).severity,
-                                        scheme: scheme, paceColors: paceColors))
-                    .contentTransition(PacemarkMotion.numericText(value: Double(percentage ?? 0), reduceMotion: reduceMotion))
-                    .animation(PacemarkMotion.resolved(PacemarkMotion.valueSpring, .movement, reduceMotion: reduceMotion),
-                               value: percentage)
-                    .frame(width: LedgerMetrics.percentageWidth, alignment: .trailing)
+                Group {
+                    if let percentage {
+                        Text("\(percentage)%")
+                            .font(PopoverLedgerType.value)
+                            .foregroundStyle(muted ? PDS.Ink.inkTertiary :
+                                LedgerInk.usage(tier, fallback: UsageMeterReading(window: window.value.window).severity,
+                                                scheme: scheme, paceColors: paceColors))
+                            .contentTransition(PacemarkMotion.numericText(value: Double(percentage), reduceMotion: reduceMotion))
+                            .animation(PacemarkMotion.resolved(PacemarkMotion.valueSpring, .movement, reduceMotion: reduceMotion),
+                                       value: percentage)
+                    } else {
+                        Color.clear.frame(height: 0)
+                    }
+                }
+                .frame(width: LedgerMetrics.percentageWidth, alignment: .trailing)
             }
             .ledgerHoverTip(window.rollingTip ?? rateHint)
             if showsInlineReset {
@@ -393,15 +399,21 @@ struct LedgerAccountRow: View {
     @ViewBuilder
     private func resetCell(_ window: LedgerRowRecipe.Window) -> some View {
         let age = Countdown.readAgeLabel(capturedAt: readAt(window), now: now)
-        let text = Text(age ?? (window.countdown == "resets now" ? "now" : window.countdown ?? ""))
-            .font(PopoverLedgerType.countdown).lineLimit(1).minimumScaleFactor(0.8)
-            .foregroundStyle(PDS.Ink.inkTertiary)
-            .frame(width: LedgerMetrics.resetWidth, alignment: .trailing)
-        if age != nil {
-            text.ledgerHoverTip(staleTip)
-        } else {
-            text.ledgerResetHelp(deadline: window.resetDeadline, window: window.value.window, now: now)
+        Group {
+            if let label = age ?? window.countdown {
+                let text = Text(label == "resets now" ? "now" : label)
+                    .font(PopoverLedgerType.countdown).lineLimit(1).minimumScaleFactor(0.8)
+                    .foregroundStyle(PDS.Ink.inkTertiary)
+                if age != nil {
+                    text.ledgerHoverTip(staleTip)
+                } else {
+                    text.ledgerResetHelp(deadline: window.resetDeadline, window: window.value.window, now: now)
+                }
+            } else {
+                Color.clear.frame(height: 0)
+            }
         }
+        .frame(width: LedgerMetrics.resetWidth, alignment: .trailing)
     }
 
     private func paceBar(_ window: LedgerRowRecipe.Window, dimmed: Bool) -> some View {

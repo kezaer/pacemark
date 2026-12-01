@@ -33,6 +33,7 @@ struct LedgerSpendTable: View {
             ProviderLogoView(providerID: snapshot.providerID, size: 14)
             Text(snapshot.displayName)
                 .font(PopoverLedgerType.name).lineLimit(1)
+                .accessibilityLabel(amount == nil ? "\(snapshot.displayName), amount unavailable" : snapshot.displayName)
             if let badge = status.shortBadge { LedgerChip(text: badge) }
             Spacer(minLength: 0)
             if let label = status.callToAction, status.showsCTA(hasAmount: amount != nil) {

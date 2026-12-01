@@ -70,6 +70,11 @@ public struct PDSSectionHeader: View {
       .foregroundStyle(enabled ? PDS.Ink.inkSecondary : PDS.Ink.disabledText).lineLimit(1)
       .accessibilityAddTraits(.isHeader)
   }
+
+  public static func accountLabel(_ title: String, count: Int, capacity: Int? = nil) -> String {
+    if let capacity { return "\(title), \(count) of \(capacity) account slots used" }
+    return "\(title), \(count) \(count == 1 ? "account" : "accounts")"
+  }
 }
 
 private extension ContainerValues {
@@ -88,14 +93,17 @@ public extension EnvironmentValues {
 public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
   private static var isQAFixture: Bool { ProcessInfo.processInfo.arguments.contains("--qa-display") }
   let title: String?
+  let titleAccessibilityLabel: String?
   let mark: Mark
   let accessory: Accessory
   let content: Content
   public init(
-    _ title: String? = nil, @ViewBuilder mark: () -> Mark = { EmptyView() }, @ViewBuilder accessory: () -> Accessory,
+    _ title: String? = nil, titleAccessibilityLabel: String? = nil,
+    @ViewBuilder mark: () -> Mark = { EmptyView() }, @ViewBuilder accessory: () -> Accessory,
     @ViewBuilder content: () -> Content
   ) {
     self.title = title
+    self.titleAccessibilityLabel = titleAccessibilityLabel
     self.mark = mark()
     self.accessory = accessory()
     self.content = content()
@@ -107,6 +115,7 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
         HStack(spacing: PDS.Space.xs) {
           mark
           PDSSectionHeader(title)
+            .accessibilityLabel(titleAccessibilityLabel ?? title)
           Spacer(minLength: 0)
           accessory
         }
