@@ -34,7 +34,8 @@ struct MenuBarMeterTable: View {
         let hidden = rows.filter { !$0.isShown }
         let isCompact = overflow?.reportedPresentation.usesCompactStrip == true
         SettingsLedgerTile(title: "Meters") {
-            SettingsCapsLabel(isCompact ? "Selected \(shown.count)" : "In menu bar \(shown.count)")
+            // In sentence case a bare trailing count reads as part of the phrase, so it takes parentheses.
+            SettingsCapsLabel(isCompact ? "Selected (\(shown.count))" : "In menu bar (\(shown.count))")
         } content: {
             PDSPickerRow("Show", help: store.menuBarMeterSelection.mode == .chosen
                 ? "Shows the meters below, in this order." : "Shows only the account that will run out first.") {
@@ -63,7 +64,7 @@ struct MenuBarMeterTable: View {
                     shownRows(shown)
                 }
                 if !hidden.isEmpty {
-                    SettingsCapsLabel("Not shown \(hidden.count)")
+                    SettingsCapsLabel("Not shown (\(hidden.count))")
                         .frame(height: LedgerMetrics.sectionHeaderHeight, alignment: .leading)
                     PDSTableRows {
                         ForEach(hidden, id: \.key) { row in meterRow(row) }
@@ -241,7 +242,7 @@ struct MenuBarMeterTable: View {
         } label: {
             PDSMenuValue(width: windowWidth) {
                 if row.item.window == .auto, let cell = reading.selected {
-                    Text("Runs out first \(Text("· \(cell.column)").foregroundStyle(PDS.Ink.inkSecondary))")
+                    Text("Runs out first \(Text("(\(cell.column))").foregroundStyle(PDS.Ink.inkSecondary))")
                 } else { Text(title) }
             }.font(PopoverLedgerType.sentence)
         }
