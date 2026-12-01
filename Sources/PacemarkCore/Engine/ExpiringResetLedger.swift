@@ -25,10 +25,12 @@ struct ExpiringResetEvent: Codable, Hashable, Sendable {
 
 struct ExpiringResetRecord: Codable, Equatable, Sendable {
     enum Outcome: String, Codable, Sendable { case scheduled, retrying, used, expired, gone, stopped }
+    enum SendReply: String, Codable, Sendable { case unconfirmed, definitive }
     let event: ExpiringResetEvent
     let idempotencyKey: UUID
     var outcome = Outcome.scheduled
     var lastAttempt: Date?
+    var lastSendReply: SendReply?
     var preflightRetryAt: Date?
     var eligibilityRetryAt: Date?
     var completedAt: Date?
@@ -38,7 +40,7 @@ struct ExpiringResetRecord: Codable, Equatable, Sendable {
 
     // Existing journals already have a retry key. Decode it instead of generating a new one.
     private enum CodingKeys: String, CodingKey {
-        case event, idempotencyKey, outcome, lastAttempt, preflightRetryAt, eligibilityRetryAt, completedAt, stop
+        case event, idempotencyKey, outcome, lastAttempt, lastSendReply, preflightRetryAt, eligibilityRetryAt, completedAt, stop
         case availableCountAtSend, creditDigest
     }
 
@@ -70,6 +72,7 @@ struct ExpiringResetRecord: Codable, Equatable, Sendable {
         availableCountAtSend = count
         outcome = .retrying
         lastAttempt = now
+        lastSendReply = .unconfirmed
         preflightRetryAt = nil
         eligibilityRetryAt = nil
     }
@@ -85,6 +88,13 @@ final class ExpiringResetLedger: Sendable {
             for event in events where known.insert(event).inserted {
                 records.append(.init(event: event))
             }
+        }
+
+        mutating func recordDefinitiveReply(_ event: ExpiringResetEvent, sentAt: Date?, retryAt: Date? = nil) {
+            guard let sentAt, let index = records.firstIndex(where: { $0.event == event && $0.lastAttempt == sentAt })
+            else { return }
+            records[index].lastSendReply = .definitive
+            records[index].eligibilityRetryAt = retryAt
         }
 
         mutating func finish(

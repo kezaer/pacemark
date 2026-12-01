@@ -58,6 +58,23 @@ struct CodexAppServerProviderTests {
         #expect(result.snapshot.windows.isEmpty)
     }
 
+    @Test func legacyPollingUsesInlineCreditsWithoutAnotherLaunch() async throws {
+        let directory = try fixtureDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = try #require(CanonicalHomePath(trustedCanonical: directory.path))
+        var reading = transcript(plan: "pro", credits: #"[{"expiresAt":2000000000},{"expiresAt":2000000600}]"#)
+        reading.replies[.initialize] = reply(#"{"userAgent":"pacemark/0.153.0"}"#)
+        let fixture = CodexConversationFixture(reading)
+        let provider = CodexAppServerProvider(
+            accountID: .borrowedHome(path), home: .init(path: path, source: .manual),
+            resolveExecutable: { _ in "/fixture/bin/codex" }, conversation: fixture, now: { .distantPast }
+        )
+        let result = await provider.fetchResult()
+        #expect(result.cliVersion == "v0.153.0")
+        #expect(result.snapshot.bankedCreditDetails?.credits.map { $0.expiresAt?.timeIntervalSince1970 } == [2_000_000_000, 2_000_000_600])
+        #expect(await fixture.launches.map(\.includeCreditDetails) == [false])
+    }
+
     @Test func classifierDistinguishesSignedOutAPIKeyUnsupportedAndTransient() {
         var capture = transcript(plan: "pro")
         capture.replies[.accountBefore] = reply(#"{"account":null,"requiresOpenaiAuth":true}"#)
@@ -81,17 +98,25 @@ struct CodexAppServerProviderTests {
     }
 
     enum RateLimitsRead: CaseIterable {
-        case legacy, background, details, unknownVersion
+        case legacy, prerelease, background, buildMetadata, newerPrerelease, details, unknownVersion
 
         var initializeResult: String {
             switch self {
             case .legacy: #"{"userAgent":"pacemark/0.153.0"}"#
+            case .prerelease: #"{"userAgent":"pacemark/0.154.0-alpha.1"}"#
             case .background, .details: #"{"userAgent":"pacemark/0.154.0"}"#
+            case .buildMetadata: #"{"userAgent":"pacemark/0.154.0+build.01 (macOS)"}"#
+            case .newerPrerelease: #"{"userAgent":"pacemark/0.154.1-alpha.1"}"#
             case .unknownVersion: "{}"
             }
         }
 
-        var expectedParams: String { self == .background ? #""excludeResetCreditDetails":true"# : #""params":null"# }
+        var expectedParams: String {
+            switch self {
+            case .background, .buildMetadata, .newerPrerelease: #""excludeResetCreditDetails":true"#
+            default: #""params":null"#
+            }
+        }
     }
 
     @Test(arguments: RateLimitsRead.allCases)
@@ -148,7 +173,7 @@ struct CodexAppServerProviderTests {
     }
 
     enum WireResponse: String, CaseIterable {
-        case reset, alreadyRedeemed, nothingToReset, noCredit, unknown, methodMissing, invalidParams, busy, auth, lost
+        case reset, alreadyRedeemed, nothingToReset, noCredit, unknown, methodMissing, invalidParams, busy, auth, timeout, lost
 
         var reply: String {
             switch self {
@@ -156,6 +181,7 @@ struct CodexAppServerProviderTests {
             case .invalidParams: #"{"id":5,"error":{"code":-32602}}"#
             case .busy: #"{"id":5,"error":{"code":-32001}}"#
             case .auth: #"{"id":5,"error":{"code":-32603,"data":{"httpStatusCode":401}}}"#
+            case .timeout: #"{"id":5,"error":{"code":-32603,"data":{"httpStatusCode":408}}}"#
             case .lost: ""
             default: #"{"id":5,"result":{"outcome":"\#(rawValue)"}}"#
             }
@@ -170,19 +196,21 @@ struct CodexAppServerProviderTests {
             case .methodMissing, .invalidParams: .stopped(.updateCodex)
             case .busy: .retry(.transient("Codex app-server is busy"))
             case .auth: .stopped(.signIn)
-            case .lost: .retry(.transient("Codex reset reply was interrupted"))
+            case .timeout: .unconfirmed(.transient("Codex reset service is temporarily unavailable"))
+            case .lost: .unconfirmed(.transient("Codex reset reply was interrupted"))
             }
         }
     }
 
-    @Test(arguments: ["0.142.0", "0.143.0"])
-    func stdioRedemptionRequiresCompatibleCLI(version: String) async throws {
+    @Test(arguments: [nil, "pacemark/0.172.0+", "pacemark/0.142.0", "pacemark/0.143.0-alpha",
+                      "pacemark/0.143.0", "pacemark/0.143.0+fixture", "codex-cli 0.172.0"] as [String?])
+    func stdioRedemptionRequiresCompatibleCLI(banner: String?) async throws {
         let directory = try fixtureDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let owner = try #require(AccountIdentity.codex(accountID: "workspace-test"))
-        let supportsCreditID = version == "0.143.0"
+        let supportsCreditID = ["pacemark/0.143.0", "pacemark/0.143.0+fixture", "codex-cli 0.172.0"].contains(banner)
         let key = UUID()
-        let launch = try redemptionFixture(in: directory, response: WireResponse.reset.reply, key: key, version: version)
+        let launch = try redemptionFixture(in: directory, response: WireResponse.reset.reply, key: key, banner: banner)
         let operation = CodexResetOperation(event: .init(owner: owner, expiry: .distantFuture)) { inventory, send in
             #expect(supportsCreditID)
             return send(inventory.available.first?.id ?? "", key)
@@ -190,6 +218,18 @@ struct CodexAppServerProviderTests {
         let result = await CodexAppServerProcessConversation().converse(launch, redeeming: operation)
         #expect(operation.outcome(from: result) == (supportsCreditID ? .used : .stopped(.updateCodex)))
         #expect(FileManager.default.fileExists(atPath: directory.appendingPathComponent("mutations").path) == supportsCreditID)
+    }
+
+    @Test(arguments: ["{}", #"{"userAgent":"codex-cli unknown"}"#])
+    func missingOrOddVersionDoesNotHideAuthOrTimeout(initialize: String) throws {
+        let owner = try #require(AccountIdentity.codex(accountID: "workspace-test"))
+        let operation = CodexResetOperation(event: .init(owner: owner, expiry: .distantFuture)) { _, _ in .resolved(.declined) }
+        var reading = transcript(plan: "pro")
+        reading.replies[.initialize] = reply(initialize)
+        reading.replies[.accountBefore] = reply(#"{"account":null,"requiresOpenaiAuth":true}"#)
+        #expect(operation.outcome(from: reading) == .stopped(.signIn))
+        reading = .init(replies: [.initialize: reply(initialize)], timedOut: true)
+        #expect(operation.outcome(from: reading) == .retry(.transient("Couldn’t read Codex reset details")))
     }
 
     @Test(arguments: WireResponse.allCases)
@@ -264,12 +304,13 @@ struct CodexAppServerProviderTests {
     }
 
     private func redemptionFixture(
-        in directory: URL, response: String, key: UUID, version: String = "0.172.0"
+        in directory: URL, response: String, key: UUID, banner: String? = "pacemark/0.172.0"
     ) throws -> CodexAppServerLaunch {
+        let initialize = banner.map { #"{"userAgent":"\#($0)"}"# } ?? "{}"
         let script = #"""
         IFS= read -r request || exit 1
         case "$request" in *'"method":"initialize"'*) ;; *) exit 2 ;; esac
-        printf '%s\n' '{"id":1,"result":{"userAgent":"pacemark/\#(version)"}}'
+        printf '%s\n' '{"id":1,"result":\#(initialize)}'
         IFS= read -r notification || exit 3
         case "$notification" in *'"method":"initialized"'*) ;; *) exit 4 ;; esac
         account='{"account":{"type":"chatgpt"},"requiresOpenaiAuth":true,"userId":"user-test","workspaceRouting":{"chatgptAccountId":"workspace-test"}}'

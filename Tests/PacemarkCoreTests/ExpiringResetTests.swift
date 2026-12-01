@@ -38,7 +38,7 @@ struct ExpiringResetTests {
     @Test func retryReadsAgainAndKeepsTheExactCreditAndKeyAcrossRelaunch() async throws {
         let rig = try Rig()
         defer { rig.cleanUp() }
-        rig.transport.outcome = .retry(.transient("fixture reply lost"))
+        rig.transport.outcome = .unconfirmed(.transient("fixture reply lost"))
         let first = await rig.store()
         first.setExpiringResetsEnabled(true)
         rig.clock.advance(60)
@@ -71,7 +71,7 @@ struct ExpiringResetTests {
         defer { rig.cleanUp() }
         let store = await rig.store()
         store.setExpiringResetsEnabled(true)
-        rig.transport.outcome = .retry(.transient("Fixture reply lost"))
+        rig.transport.outcome = .unconfirmed(.transient("Fixture reply lost"))
         rig.clock.advance(60)
         await store.expiringResets.advance(store)
         let original = try #require(rig.transport.sent.first)
@@ -152,7 +152,7 @@ struct ExpiringResetTests {
         let store = await rig.store()
         let row = try #require(store.displayAccounts(for: .codex).first)
         store.setExpiringResetsEnabled(true)
-        rig.transport.outcome = .retry(.transient("fixture unavailable"))
+        rig.transport.outcome = .unconfirmed(.transient("fixture reply timed out"))
         rig.clock.advance(500)
         store.systemDidWake()
         await store.expiringResets.advance(store)
@@ -279,7 +279,7 @@ struct ExpiringResetTests {
         let first = await rig.store()
         first.setExpiringResetsEnabled(true)
         rig.clock.advance(60)
-        rig.transport.outcome = .retry(.transient("Fixture lost reply"))
+        rig.transport.outcome = .unconfirmed(.transient("Fixture lost reply"))
         await first.expiringResets.advance(first)
         if explicit {
             rig.transport.inventory[2].status = "redeemed"
@@ -287,6 +287,11 @@ struct ExpiringResetTests {
             rig.transport.inventory.removeAll { $0.id == "a" }
         }
         let restarted = await rig.store()
+        rig.transport.preflightFailure = .retry(.transient("Fixture preflight timed out"))
+        rig.clock.advance(60)
+        await restarted.expiringResets.advance(restarted)
+        #expect(try await rig.records.first { $0.event.expiry == rig.expiry }?.lastSendReply == .unconfirmed)
+        rig.transport.preflightFailure = nil
         rig.clock.advance(60)
         await restarted.expiringResets.advance(restarted)
         await rig.notifications.waitForPendingPosts()
@@ -296,12 +301,41 @@ struct ExpiringResetTests {
         #expect(await rig.poster.posts.map(\.calloutText) == ["Used a reset before it expired"])
     }
 
+    @Test(arguments: [true, false], [true, false])
+    func externalRedemptionAfterDefinitiveReplyClosesQuietly(explicit: Bool, noEligibleLimit: Bool) async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        let first = await rig.store()
+        first.setExpiringResetsEnabled(true)
+        rig.clock.advance(60)
+        rig.transport.outcome = noEligibleLimit ? .waitingForEligibleLimit : .retry(.transient("Fixture app-server is busy"))
+        await first.expiringResets.advance(first)
+
+        let restarted = await rig.store()
+        rig.transport.preflightFailure = .retry(.transient("Fixture preflight timed out"))
+        rig.clock.advance(noEligibleLimit ? 300 : 60)
+        await restarted.expiringResets.advance(restarted)
+        #expect(try await rig.records.first { $0.event.expiry == rig.expiry }?.lastSendReply == .definitive)
+
+        rig.transport.preflightFailure = nil
+        if explicit { rig.transport.inventory[2].status = "redeemed" }
+        else { rig.transport.inventory.removeAll { $0.id == "a" } }
+        // An explicitly redeemed credit also closes quietly on the final read at expiry.
+        rig.clock.advance(explicit ? rig.expiry.timeIntervalSince(rig.clock.now) : 60)
+        await restarted.expiringResets.advance(restarted)
+        await rig.notifications.waitForPendingPosts()
+        #expect(try await rig.records.first { $0.event.expiry == rig.expiry }?.outcome == .gone)
+        #expect(rig.transport.sent.map(\.credit) == ["a"])
+        #expect(rig.provider.invalidationCount == 0)
+        #expect(await rig.poster.posts.isEmpty)
+    }
+
     @Test func vanishedCreditClosesSilentlyAndUnblocksLaterCreditBeforeFirstExpires() async throws {
         let rig = try Rig(laterBy: 30)
         defer { rig.cleanUp() }
         let store = await rig.store()
         store.setExpiringResetsEnabled(true)
-        rig.transport.outcome = .retry(.transient("Fixture lost reply"))
+        rig.transport.outcome = .unconfirmed(.transient("Fixture lost reply"))
         rig.clock.advance(60)
         await store.expiringResets.advance(store)
         rig.transport.inventory[2] = .init(id: "replacement-unknown-expiry", expiry: nil)

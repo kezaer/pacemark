@@ -33,6 +33,7 @@ enum ExpiringResetStop: String, Codable, Sendable {
 enum ExpiringResetResult: Sendable, Equatable, Error {
     case used, gone, expired, declined, waitingForEligibleLimit
     case retry(FailureReason)
+    case unconfirmed(FailureReason)
     case stopped(ExpiringResetStop)
 }
 
@@ -63,7 +64,7 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
     @ObservationIgnored private var settingsWriteFailed = false
     @ObservationIgnored private var journalRetryAt: ContinuousClock.Instant?
     @ObservationIgnored private var appliedRevision: UInt64 = 0
-    @ObservationIgnored private var confirmed: [ExpiringResetEvent: Target] = [:]
+    @ObservationIgnored private var confirmed: [ExpiringResetEvent: (target: Target, sentAt: Date?)] = [:]
     private static let logger = Logger(subsystem: "com.kezaer.pacemark", category: "ExpiringResets")
 
     public init() {
@@ -349,7 +350,7 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
         }
         let result = await attempt(operation, target.account)
         if result == .used {
-            confirmed[event] = target
+            confirmed[event] = (target, sentAt)
             await persistConfirmations(store)
             return
         }
@@ -360,30 +361,32 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
             await transact { _ = $0.finish(event, outcome: .gone, now: date) }
         case .stopped(let reason):
             let date = store.now()
-            if let finished = await transact({ $0.finish(event, outcome: .stopped, stop: reason, now: date) }) ?? nil {
+            let lastSend = sentAt
+            if let finished = await transact({ state in
+                state.recordDefinitiveReply(event, sentAt: lastSend)
+                return state.finish(event, outcome: .stopped, stop: reason, now: date)
+            }) ?? nil {
                 store.notifyExpiringReset(target: target, eventID: finished.idempotencyKey, used: false, failure: reason.message)
             }
         case .expired:
             await expire(record, target: target, store: store, inventoryConfirmed: true)
         case .declined:
             if expired, maySend() { await expire(record, target: target, store: store) }
-        case .waitingForEligibleLimit:
-            guard let sentAt else { return }
-            let retryAt = store.now().addingTimeInterval(5 * 60)
-            await transact { state in
-                guard let index = state.records.firstIndex(where: { $0.event == event && $0.isPending }),
-                      state.records[index].lastAttempt == sentAt
-                else { return }
-                state.records[index].eligibilityRetryAt = retryAt
-            }
-        case .retry:
-            if expired {
+        case .unconfirmed:
+            // The journal already records this send as unconfirmed.
+            break
+        case .waitingForEligibleLimit, .retry:
+            if let sentAt {
+                let retryAt = result == .waitingForEligibleLimit ? store.now().addingTimeInterval(5 * 60) : nil
+                await transact { $0.recordDefinitiveReply(event, sentAt: sentAt, retryAt: retryAt) }
+            } else if expired {
                 await expire(record, target: target, store: store)
             } else {
                 let retryAt = store.now().addingTimeInterval(60)
                 await transact { state in
                     guard let index = state.records.firstIndex(where: { $0.event == event && $0.isPending }),
-                          state.records[index].lastAttempt == record.lastAttempt
+                          state.records[index].lastAttempt == record.lastAttempt,
+                          state.records[index].lastSendReply == record.lastSendReply
                     else { return }
                     state.records[index].preflightRetryAt = retryAt
                     state.records[index].eligibilityRetryAt = nil
@@ -405,7 +408,7 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
             guard state.settings.isEnabled,
                   let current = state.records.first(where: { $0.event == event && $0.isPending }),
                   current.lastAttempt == record.lastAttempt, current.preflightRetryAt == record.preflightRetryAt,
-                  current.eligibilityRetryAt == record.eligibilityRetryAt
+                  current.eligibilityRetryAt == record.eligibilityRetryAt, current.lastSendReply == record.lastSendReply
             else { return .resolved(.declined) }
 
             let available = inventory.available
@@ -419,11 +422,15 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
                 : candidates.min(by: { $0.id < $1.id })
             if current.isPinned {
                 let pinned = inventory.rows.first(where: { current.matchesPin($0.id) })
-                if pinned?.status == "redeemed" { return .resolved(.used) }
+                let unconfirmed = current.lastSendReply == .unconfirmed
+                if pinned?.status == "redeemed" { return .resolved(unconfirmed ? .used : .gone) }
+                if pinned == nil, inventory.isComplete, current.lastSendReply == .definitive {
+                    return .resolved(.gone)
+                }
                 if pinned?.status == "expired" || !(date < event.expiry) { return .resolved(.expired) }
                 if pinned?.status == "redeeming" { return .resolved(.retry(.transient("Codex is still processing the reset"))) }
-                if pinned == nil, inventory.isComplete,
-                   date < event.expiry, let previousCount = current.availableCountAtSend, inventory.count < previousCount {
+                if unconfirmed, pinned == nil, inventory.isComplete,
+                   let previousCount = current.availableCountAtSend, inventory.count < previousCount {
                     return .resolved(.used)
                 }
             }
@@ -484,11 +491,14 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
     }
 
     private func persistConfirmations(_ store: UsageStore) async {
-        for (event, target) in confirmed {
+        for (event, confirmation) in confirmed {
             let date = store.now()
-            guard let receipt = await transact({ $0.finish(event, outcome: .used, now: date) }) else { return }
+            guard let receipt = await transact({ state in
+                state.recordDefinitiveReply(event, sentAt: confirmation.sentAt)
+                return state.finish(event, outcome: .used, now: date)
+            }) else { return }
             confirmed.removeValue(forKey: event)
-            if let receipt { await store.confirmExpiringReset(target: target, eventID: receipt.idempotencyKey) }
+            if let receipt { await store.confirmExpiringReset(target: confirmation.target, eventID: receipt.idempotencyKey) }
         }
     }
 

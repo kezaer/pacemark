@@ -52,6 +52,7 @@ enum CodexAppServerStep: Int, CaseIterable, Sendable {
 
 struct CodexAppServerTranscript: Sendable, Equatable {
     var replies: [CodexAppServerStep: Data] = [:]
+    var consumeSent = false
     var consumeReply: Data?
     var redemptionResult: ExpiringResetResult?
     var spawnFailed = false
@@ -142,7 +143,7 @@ struct CodexAppServerProcessConversation: CodexAppServerConversing {
         }
         for step in CodexAppServerStep.allCases {
             let excludeDetails = step == .rateLimits && redemption == nil && !launch.includeCreditDetails
-                && CodexAppServerClassifier.canExcludeCreditDetails(CodexAppServerClassifier.cliVersion(from: transcript))
+                && CodexAppServerClassifier.cliVersion(from: transcript)?.supportsCreditDetailExclusion == true
             guard process.writeWithoutBlocking(step.message.line(id: step.rawValue, excludeCreditDetails: excludeDetails)),
                   let data = readReply(id: step.rawValue, until: end)
             else { break }
@@ -171,6 +172,7 @@ struct CodexAppServerProcessConversation: CodexAppServerConversing {
             }
             switch decision {
             case .sent:
+                transcript.consumeSent = true
                 // Once submitted, give the consume response its own time budget. A late
                 // successful reply still counts even after the credit's expiry.
                 let deadline = monotonicNow().advanced(by: .seconds(CodexExpiringResetTransport.consumeDeadline))
@@ -217,13 +219,33 @@ enum CodexAppServerCapture: Sendable, Equatable {
     case failed(CodexAppServerFailure)
 }
 
-enum CodexAppServerClassifier {
-    static let targetedResetVersion = (0, 143, 0)
+struct CodexAppServerVersion: Sendable {
+    private let numbers: (Int, Int, Int)
+    private let isPrerelease: Bool
 
-    static func canExcludeCreditDetails(_ version: (Int, Int, Int)?) -> Bool {
-        version.map { $0 >= (0, 154, 0) } ?? false
+    init?(banner: String) {
+        let pattern = /^(?:codex-cli[ \t]+|[^\s\/]+\/)(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*))?(?:\+[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?(?:\s|$)/
+        guard let match = banner.firstMatch(of: pattern),
+              let major = Int(match.1), let minor = Int(match.2), let patch = Int(match.3)
+        else { return nil }
+        if let prerelease = match.4, prerelease.split(separator: ".").contains(where: {
+            $0.count > 1 && $0.first == "0" && $0.allSatisfy(\.isNumber)
+        }) { return nil }
+        numbers = (major, minor, patch)
+        isPrerelease = match.4 != nil
     }
 
+    var label: String { "v\(numbers.0).\(numbers.1).\(numbers.2)" }
+    var supportsTargetedReset: Bool { meetsRelease(0, 143, 0) }
+    var supportsCreditDetailExclusion: Bool { meetsRelease(0, 154, 0) }
+
+    private func meetsRelease(_ major: Int, _ minor: Int, _ patch: Int) -> Bool {
+        let floor = (major, minor, patch)
+        return numbers > floor || (numbers == floor && !isPrerelease)
+    }
+}
+
+enum CodexAppServerClassifier {
     static func classify(_ transcript: CodexAppServerTranscript) -> CodexAppServerCapture {
         if transcript.spawnFailed { return .failed(.transient(.spawnFailed)) }
         if transcript.overflowed { return .failed(.transient(.overflow)) }
@@ -275,15 +297,13 @@ enum CodexAppServerClassifier {
     }
 
     /// The initialize reply already carries the server binary version in its user agent.
-    static func cliVersion(from transcript: CodexAppServerTranscript) -> (Int, Int, Int)? {
+    static func cliVersion(from transcript: CodexAppServerTranscript) -> CodexAppServerVersion? {
         guard let data = transcript.replies[.initialize],
               let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let result = reply["result"] as? [String: Any],
-              let userAgent = result["userAgent"] as? String,
-              let version = userAgent.firstMatch(of: /^[^\s\/]+\/([0-9]+)\.([0-9]+)\.([0-9]+)(?:\s|$|-)/),
-              let major = Int(version.1), let minor = Int(version.2), let patch = Int(version.3)
+              let userAgent = result["userAgent"] as? String
         else { return nil }
-        return (major, minor, patch)
+        return CodexAppServerVersion(banner: userAgent)
     }
 
     fileprivate static func accountFailure(from reply: [String: Any]?) -> CodexAppServerFailure? {
@@ -392,8 +412,6 @@ struct CodexResetOperation: Sendable {
     let authorize: @MainActor @Sendable (CodexResetInventory, @escaping Send) async -> CodexResetDecision
 
     func inventory(from transcript: CodexAppServerTranscript) -> Result<CodexResetInventory, ExpiringResetResult> {
-        let version = CodexAppServerClassifier.cliVersion(from: transcript)
-        if let version, version < CodexAppServerClassifier.targetedResetVersion { return .failure(.stopped(.updateCodex)) }
         for step in CodexAppServerStep.allCases {
             if let error = Self.envelope(transcript.replies[step])?["error"] as? [String: Any] {
                 return .failure(Self.rpcError(error))
@@ -417,7 +435,8 @@ struct CodexResetOperation: Sendable {
         case .failed(.transient(.deadline)):
             return .failure(.retry(.transient("Couldn’t read Codex reset details")))
         case .reading(let reading):
-            guard version != nil else { return .failure(.stopped(.updateCodex)) }
+            guard CodexAppServerClassifier.cliVersion(from: transcript)?.supportsTargetedReset == true
+            else { return .failure(.stopped(.updateCodex)) }
             guard AccountIdentityOutcome.bracketing(before: reading.identityBefore, after: reading.identityAfter)
                 == .known(event.owner) else { return .failure(.stopped(.identityChanged)) }
         }
@@ -457,7 +476,7 @@ struct CodexResetOperation: Sendable {
         if let resolved = transcript.redemptionResult { return resolved }
         if let data = transcript.consumeReply {
             guard let envelope = Self.envelope(data) else { return .stopped(.unexpectedReply) }
-            if let error = envelope["error"] as? [String: Any] { return Self.rpcError(error) }
+            if let error = envelope["error"] as? [String: Any] { return Self.rpcError(error, consume: true) }
             let result = envelope["result"] as? [String: Any]
             switch result?["outcome"] as? String {
             case "reset", "alreadyRedeemed": return .used
@@ -466,9 +485,9 @@ struct CodexResetOperation: Sendable {
             default: return .stopped(.unexpectedReply)
             }
         }
+        if transcript.consumeSent { return .unconfirmed(.transient("Codex reset reply was interrupted")) }
         if case .failure(let failure) = inventory(from: transcript) { return failure }
-        if transcript.overflowed { return .stopped(.unexpectedReply) }
-        return .retry(.transient("Codex reset reply was interrupted"))
+        return .stopped(.unexpectedReply)
     }
 
     private static func envelope(_ data: Data?) -> [String: Any]? {
@@ -476,7 +495,7 @@ struct CodexResetOperation: Sendable {
         return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     }
 
-    private static func rpcError(_ error: [String: Any]) -> ExpiringResetResult {
+    private static func rpcError(_ error: [String: Any], consume: Bool = false) -> ExpiringResetResult {
         let code = error["code"] as? Int
         let data = error["data"] as? [String: Any]
         if code == -32601 || code == -32602 { return .stopped(.updateCodex) }
@@ -484,10 +503,12 @@ struct CodexResetOperation: Sendable {
             return .retry(.transient("Codex app-server is busy"))
         }
         let status = data?["httpStatusCode"] as? Int ?? data?["status"] as? Int ?? code
+        let unavailable = FailureReason.transient("Codex reset service is temporarily unavailable")
         switch status ?? 0 {
         case 401: return .stopped(.signIn)
         case 403: return .stopped(.refused)
-        case 408, 429, 500...599: return .retry(.transient("Codex reset service is temporarily unavailable"))
+        case 408, 504: return consume ? .unconfirmed(unavailable) : .retry(unavailable)
+        case 429, 500...599: return .retry(unavailable)
         default: break
         }
         // Older app-servers wrap upstream HTTP/transport failures in internal-error text.
@@ -497,10 +518,13 @@ struct CodexResetOperation: Sendable {
         if message.contains("401 unauthorized") || message.contains("not logged in") { return .stopped(.signIn) }
         if message.contains("403 forbidden") { return .stopped(.refused) }
         if message.contains("error sending request") || message.contains("connection reset")
-            || message.contains("timed out") || message.contains("429 too many requests")
+            || message.contains("timed out") || message.contains("504 gateway timeout") {
+            return consume ? .unconfirmed(unavailable) : .retry(unavailable)
+        }
+        if message.contains("429 too many requests")
             || message.contains("500 internal server error") || message.contains("502 bad gateway")
-            || message.contains("503 service unavailable") || message.contains("504 gateway timeout") {
-            return .retry(.transient("Codex reset service is temporarily unavailable"))
+            || message.contains("503 service unavailable") {
+            return .retry(unavailable)
         }
         return .stopped(.unexpectedReply)
     }
@@ -630,7 +654,7 @@ public struct CodexAppServerProvider: UsageProvider, CodexResetDetailsRefreshing
 
         let transcript = await conversation.converse(launch)
         let version = CodexAppServerClassifier.cliVersion(from: transcript)
-        let versionLabel = version.map { "v\($0.0).\($0.1).\($0.2)" }
+        let versionLabel = version?.label
         switch CodexAppServerClassifier.classify(transcript) {
         case .failed(let failure):
             return stale(failure).withCLIVersion(versionLabel)
@@ -644,7 +668,7 @@ public struct CodexAppServerProvider: UsageProvider, CodexResetDetailsRefreshing
                 return UsageProviderFetchResult(snapshot: .stale(for: id, reason: .decode("No usage windows in Codex response")))
             }
             let details = await creditCache.read(count: reading.resetCredits.bankedResets, identity: identity.identity, now: now()) {
-                guard CodexAppServerClassifier.canExcludeCreditDetails(version) else { return reading.credits }
+                guard version?.supportsCreditDetailExclusion == true else { return reading.credits }
                 var detailLaunch = launch
                 detailLaunch.includeCreditDetails = true
                 let detailTranscript = await conversation.converse(detailLaunch)
