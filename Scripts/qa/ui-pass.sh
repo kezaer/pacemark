@@ -162,24 +162,28 @@ pace_tolerance() {
 # percent and reset only and draws no pace tick (fixed severity bands); the weekly and
 # monthly rows keep theirs.
 rolling_meter() {
-    # F7 (fix round 4): both OpenCode accounts' rolling 5-hour rows, with the hover tip pinned.
-    local account name tree
-    for account in Personal Work; do
-        name="opencode-rolling-$(echo "$account" | tr '[:upper:]' '[:lower:]')"
-        launch_fixture --scenario opencode-limited --appearance "$look" --popover --tip-prefix 'Rolling 5-hour window'
-        "$qa" ax press "$account" --window popover
-        sleep 1
-        tree="$out/$name-$look.ax.txt"
-        "$qa" ax tree --window popover > "$tree"
-        ! grep -Eq 'rolling window, [0-9]+ percent left, (on pace|using)' "$tree"
-        if [[ "$account" == Personal ]]; then
-            grep -Eq 'AXUnknown +5h, rolling window, 82 percent left, resets in' "$tree"
-            grep -Eq 'Weekly, 53 percent left, on pace' "$tree"
-        else
-            grep -Eq 'AXUnknown +5h, rolling window, 78 percent left, resets in' "$tree"
+    local tree="$out/opencode-rolling-$look.ax.txt" readings remaining
+    launch_fixture --scenario opencode-limited --appearance "$look" --popover
+    "$qa" ax tree --window popover > "$tree"
+
+    # Both accounts' quota windows are already visible in the OpenCode card.
+    readings=$(awk '
+        $2 == "popover.card.opencode#0" { card_indent = match($0, /[^ ]/); next }
+        card_indent && match($0, /[^ ]/) <= card_indent { exit }
+        card_indent { print }
+    ' "$tree")
+    for remaining in 82 78; do
+        if ! grep -Eq "rolling window, $remaining percent left, resets in [^,]+$" <<< "$readings"; then
+            echo "Expected OpenCode's $remaining% rolling reading with a reset and no pace tier in $tree" >&2
+            return 1
         fi
-        shot "$name" popover
     done
+    grep -Fq '53 percent left, on pace,' <<< "$readings"
+    shot opencode-rolling popover
+
+    launch_fixture --scenario opencode-limited --appearance "$look" --popover --tip-prefix 'Rolling 5-hour window'
+    sleep 1
+    shot opencode-rolling-tip popover
 }
 pace_states() {
     launch_fixture --scenario pace-states --appearance "$look" --popover --summary-slots tightest nextReset
