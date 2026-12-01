@@ -303,6 +303,7 @@ struct MenuBarCalloutControllerTests {
         var hasAnchor = true
         var popoverOpen = false
         var reducedMotion = true
+        var panelOnScreen = true
         var waitForPlacement = false
         var pendingPlacement: CheckedContinuation<[MenuBarCalloutAnchor.Item], Never>?
         var announcements: [String] = []
@@ -330,6 +331,7 @@ struct MenuBarCalloutControllerTests {
                     self?.panels.append(panel)
                     self?.entranceAlphas.append(panel.alphaValue)
                 },
+                panelIsOnScreen: { [weak self] _ in self?.panelOnScreen == true },
                 announce: { [weak self] in self?.announcements.append($0) },
                 automaticUpdates: false
             ))
@@ -454,6 +456,52 @@ struct MenuBarCalloutControllerTests {
         controller.dismiss("second")
         #expect(controller.meterSelection == nil)
         #expect(await controller.queuedCallouts().isEmpty)
+    }
+
+    @Test(arguments: [false, true])
+    func readingWaitsForThePanelAndPausesWhenItLeavesTheScreen(examples: Bool) async {
+        let rig = Rig()
+        let controller = rig.makeController()
+        rig.panelOnScreen = false
+        if examples {
+            controller.startExamples()
+        } else {
+            #expect(await controller.post(rig.warning("first")))
+        }
+        await controller.update()
+        #expect(!rig.panels.isEmpty)
+        rig.uptime += 60
+        await controller.update()
+        #expect(rig.announcements.isEmpty)
+        #expect(controller.meterSelection == nil)
+
+        rig.panelOnScreen = true
+        await controller.update()
+        #expect(rig.announcements.count == 1)
+        rig.uptime += 2
+        await controller.update()
+        rig.panelOnScreen = false
+        rig.uptime += 60
+        await controller.update()
+        rig.panelOnScreen = true
+        await controller.update()
+        #expect(rig.announcements.count == 1)
+        if examples {
+            #expect(controller.isShowingExamples)
+        } else {
+            #expect(await controller.queuedCallouts().map(\.identifier) == ["first"])
+        }
+
+        rig.uptime += 7
+        await controller.update()
+        if examples {
+            rig.uptime += 1
+            await controller.update()
+            #expect(rig.announcements.count == 2)
+        } else {
+            #expect(await controller.queuedCallouts().isEmpty)
+        }
+        controller.clear()
     }
 
     @Test func withdrawalDuringAnAwaitedPlacementDoesNotInterruptTheFade() async {

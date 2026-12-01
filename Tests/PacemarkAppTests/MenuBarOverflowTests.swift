@@ -54,9 +54,10 @@ struct MenuBarOverflowTests {
         span: CGRect(x: 1_800, y: 936, width: 1_920, height: 24), expandsLeft: true
     )
 
-    private func statusFrame(on display: MenuBarPlacement.Display, x: CGFloat? = nil,
+    private func statusFrame(on display: MenuBarPlacement.Display, x: CGFloat? = nil, height: CGFloat? = nil,
                              visibility: MenuBarPlacement.CalloutWindowVisibility = .proxy) -> MenuBarPlacement.Frame {
-        let frame = CGRect(x: x ?? display.span.minX + 100, y: display.span.minY, width: 44, height: display.span.height)
+        let height = height ?? display.span.height
+        let frame = CGRect(x: x ?? display.span.minX + 100, y: display.span.maxY - height, width: 44, height: height)
         return .init(display: display.id, item: frame, span: display.span, isOrdered: true,
                      expandsLeft: display.expandsLeft, calloutVisibility: visibility)
     }
@@ -130,7 +131,8 @@ struct MenuBarOverflowTests {
         let clippedFrame = hostedFrame.offsetBy(dx: -500, dy: 0)
         let staleFrame = hostedFrame.insetBy(dx: -50, dy: 0)
         let bar = systemBar(on: notched)
-        let cover = MenuBarPlacement.OnScreenWindow(bounds: notched.windowServerBounds, level: 0)
+        let cover = MenuBarPlacement.OnScreenWindow(bounds: notched.windowServerBounds,
+            level: Int(CGWindowLevelForKey(.mainMenuWindow)))
 
         func resolved(_ frames: [MenuBarPlacement.Frame], hosted: MenuBarPlacement.Hosted = .unknown,
                       windows: [MenuBarPlacement.OnScreenWindow]? = nil) -> CGRect? {
@@ -192,6 +194,67 @@ struct MenuBarOverflowTests {
         #expect(anchor?.display == external.id)
     }
 
+    @Test func displaysSharingSpacesUseTheMainIdentifierAndOnlyThePrimaryBar() {
+        var lookups: [String] = []
+        let revealed = RemoteMenuBarReveal.revealedDesktopDisplays([external.id, notched.id],
+            separateSpaces: false, mainDisplay: notched.id, uuid: { _ in "hardware-uuid" }, currentSpace: { identifier in
+                lookups.append(identifier)
+                return identifier == "Main" ? 1 : 0
+            }, spaceType: { _ in 0 }, reveal: { _ in 1 })
+        let items = MenuBarPlacement.calloutItems(displays: [external, notched],
+            frames: [statusFrame(on: external), statusFrame(on: notched)], displayedWidth: 28,
+            usesRemoteMenuBar: true, windows: [systemBar(on: external), systemBar(on: notched)], revealedDisplays: revealed)
+        #expect(lookups == ["Main"])
+        #expect(items.map(\.display) == [notched.id])
+    }
+
+    @Test(arguments: [nil, "hardware-uuid"] as [String?])
+    func aMissingOrUnmappedDisplayUUIDFallsBackToMain(uuid: String?) {
+        var lookups: [String] = []
+        let revealed = RemoteMenuBarReveal.revealedDesktopDisplays([external.id],
+            separateSpaces: true, mainDisplay: notched.id, uuid: { _ in uuid }, currentSpace: { identifier in
+                lookups.append(identifier)
+                return identifier == "Main" ? 1 : 0
+            }, spaceType: { _ in 0 }, reveal: { _ in 1 })
+        #expect(lookups == [uuid, "Main"].compactMap { $0 })
+        #expect(revealed == [external.id])
+    }
+
+    @Test func alwaysRevealedMenuBarDoesNotMakeANativeFullscreenSpaceAPlaceForCallouts() {
+        let revealed = RemoteMenuBarReveal.revealedDesktopDisplays([notched.id, external.id], separateSpaces: true,
+            mainDisplay: notched.id, uuid: { String($0) }, currentSpace: { UInt64($0) ?? 0 },
+            spaceType: { $0 == UInt64(notched.id) ? 4 : 0 }, reveal: { _ in 1 })
+        let items = MenuBarPlacement.calloutItems(displays: [notched, external],
+            frames: [statusFrame(on: notched), statusFrame(on: external)], displayedWidth: 28,
+            usesRemoteMenuBar: true, windows: [systemBar(on: notched), systemBar(on: external)], revealedDisplays: revealed)
+        #expect(items.map(\.display) == [external.id])
+    }
+
+    @Test func largeAndAutoHideRevealedBarsUseTheSystemHeightWithoutCrossingTheNotch() {
+        let large = statusFrame(on: notched, height: 48)
+        let revealed = statusFrame(on: external, height: 32)
+        let behindNotch = statusFrame(on: notched, x: 980, height: 48)
+        let windows = [systemBar(on: notched, height: 48), systemBar(on: external, height: 32)]
+        let items = MenuBarPlacement.calloutItems(displays: [notched, external],
+            frames: [behindNotch, large, revealed], displayedWidth: 28,
+            hosted: [external.id: .placed(revealed.item)], usesRemoteMenuBar: true,
+            windows: windows, revealedDisplays: [notched.id, external.id])
+        #expect(items.map(\.frame) == [large.item, revealed.item])
+        #expect(items.map(\.span.height) == [48, 32])
+        #expect(items.first?.span.minX == notched.span.minX)
+    }
+
+    @Test func floatingHalfScreenWindowBelowAConfirmedNotchedBarLeavesTheCalloutVisible() {
+        let bounds = notched.windowServerBounds
+        let halfScreen = CGRect(x: bounds.midX, y: bounds.minY + notched.topInset,
+                                width: bounds.width / 2, height: bounds.height - notched.topInset)
+        let floating = MenuBarPlacement.OnScreenWindow(bounds: halfScreen, level: Int(CGWindowLevelForKey(.floatingWindow)))
+        let proxy = statusFrame(on: notched)
+        let items = MenuBarPlacement.calloutItems(displays: [notched], frames: [proxy], displayedWidth: 28,
+            usesRemoteMenuBar: true, windows: [systemBar(on: notched), floating], revealedDisplays: [notched.id])
+        #expect(items.map(\.frame) == [proxy.item])
+    }
+
     @Test(arguments: [CGWindowLevelKey.normalWindow, .floatingWindow, .mainMenuWindow, .statusWindow, .popUpMenuWindow,
                       .overlayWindow])
     func fullscreenWindowsAtAppLevelsHoldProxyCallouts(level: CGWindowLevelKey) {
@@ -207,9 +270,10 @@ struct MenuBarOverflowTests {
             !MenuBarPlacement.calloutItems(displays: [notched], frames: [statusFrame(on: notched)], displayedWidth: 28,
                 usesRemoteMenuBar: true, windows: [systemBar(on: notched)] + extra, revealedDisplays: [notched.id]).isEmpty
         }
-        #expect(!resolves(extra: [cover]))
+        let belowBar = windowLevel < Int(CGWindowLevelForKey(.mainMenuWindow))
+        #expect(resolves(extra: [cover]) == belowBar)
         #expect(resolves(extra: [ownPanel, transparent]))
-        #expect(resolves(extra: [letterboxed]) == (level == .normalWindow))
+        #expect(resolves(extra: [letterboxed]) == belowBar)
     }
 
     @Test func rejectsClippingAndStaleInBoundsFrames() {

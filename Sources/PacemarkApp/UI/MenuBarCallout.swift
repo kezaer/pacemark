@@ -144,18 +144,22 @@ struct MenuBarCalloutQueue {
         }
     }
 
-    mutating func update(at now: TimeInterval, visible: Bool, hovered: Bool) {
+    mutating func update(at now: TimeInterval, visible: Bool, hovered: Bool, panelOnScreen: Bool = true) {
         guard visible else {
             // Hidden time never spends the reading budget or expires a notice.
             lastTick = nil
             return
         }
-        if active != nil {
+        if active != nil, panelOnScreen {
             if let lastTick, !wasHovered, !hovered { remaining -= now - lastTick }
             if remaining <= 0 { dismiss(at: now) }
         }
         if active == nil, !pending.isEmpty, now >= nextPresentationAt { active = pending.removeFirst() }
-        lastTick = now
+        recordReadingSample(at: now, panelOnScreen: panelOnScreen, hovered: hovered)
+    }
+
+    mutating func recordReadingSample(at now: TimeInterval, panelOnScreen: Bool, hovered: Bool) {
+        lastTick = panelOnScreen ? now : nil
         wasHovered = hovered
     }
 
@@ -247,6 +251,7 @@ final class MenuBarCalloutController: NotificationPosting {
         var sessionAllowsCallouts: @MainActor () -> Bool = { MenuBarCalloutController.sessionAllowsCallouts() }
         var reduceMotion: @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
         var orderPanel: @MainActor (CalloutPanel) -> Void = { $0.orderFrontRegardless() }
+        var panelIsOnScreen: @MainActor (CalloutPanel) -> Bool = { $0.isOnScreen }
         var announce: @MainActor (String) -> Void = { message in
             NSAccessibility.post(element: NSApplication.shared, notification: .announcementRequested, userInfo: [
                 .announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue,
@@ -412,36 +417,50 @@ final class MenuBarCalloutController: NotificationPosting {
                             size: CalloutLayout.size(for: content.calloutText),
                             fallbackAtLeadingEdge: !isShowingExamples && !artwork.meters.isEmpty)
         }
-        let pointerInside = panel?.isVisible == true && lastAnchor?.frame.contains(mouse) == true
+        let panelOnScreen = panel.map(environment.panelIsOnScreen) == true
+        let pointerInside = panelOnScreen && lastAnchor?.frame.contains(mouse) == true
         let visible = anchor(for: nextContent) != nil
         let uptime = environment.uptime()
         let content: NotificationContent?
         if isShowingExamples {
-            examples.update(at: uptime, visible: visible, hovered: false)
+            examples.update(at: uptime, visible: visible, hovered: false, panelOnScreen: panelOnScreen)
             completeExamplesIfNeeded()
             content = examples.active?.content
         } else {
             queue.expire(at: environment.date(), uptime: uptime)
-            queue.update(at: uptime, visible: visible, hovered: pointerInside)
+            queue.update(at: uptime, visible: visible, hovered: pointerInside, panelOnScreen: panelOnScreen)
             content = queue.active?.content
         }
-        menuBarCalloutLog.debug("Queue tick: examples=\(self.isShowingExamples, privacy: .public), anchor available=\(visible, privacy: .public), active entry=\(content != nil, privacy: .public)")
+        menuBarCalloutLog.debug("Queue tick: examples=\(self.isShowingExamples, privacy: .public), anchor available=\(visible, privacy: .public), panel on screen=\(panelOnScreen, privacy: .public), active entry=\(content != nil, privacy: .public)")
         guard let content else {
             if panel != nil { hide(animated: visible) }
             return
         }
         guard let resolved = anchor(for: content) else { suspendPresentation(); return }
         caretX = resolved.caretX
+        var onScreen = panelOnScreen
         if presented != content.identifier {
-            let firstPresentation = isShowingExamples
-                ? examples.markPresented(content.identifier) : queue.markPresented(content.identifier)
+            let entry = isShowingExamples ? examples.active : queue.active
+            let firstPresentation = entry?.hasPresented == false
             show(content, anchor: resolved, firstPresentation: firstPresentation)
+            onScreen = panel.map(environment.panelIsOnScreen) == true
         } else if lastAnchor != resolved {
             panel?.setFrame(resolved.windowFrame, display: true)
             lastAnchor = resolved
             display = resolved.display
+            onScreen = panel.map(environment.panelIsOnScreen) == true
+        } else if !panelOnScreen, let panel, !panel.isVisible {
+            environment.orderPanel(panel)
+            onScreen = environment.panelIsOnScreen(panel)
         }
-        let selection = resolved.pointsToMeter ? target(for: content).map { MenuBarCalloutSelection(target: $0) } : nil
+        if isShowingExamples {
+            examples.recordReadingSample(at: uptime, panelOnScreen: onScreen, hovered: false)
+            if onScreen, examples.markPresented(content.identifier) { environment.announce(content.calloutAnnouncement) }
+        } else {
+            queue.recordReadingSample(at: uptime, panelOnScreen: onScreen, hovered: resolved.frame.contains(mouse))
+            if onScreen, queue.markPresented(content.identifier) { environment.announce(content.calloutAnnouncement) }
+        }
+        let selection = onScreen && resolved.pointsToMeter ? target(for: content).map { MenuBarCalloutSelection(target: $0) } : nil
         if selection != meterSelection { meterSelection = selection }
     }
 
@@ -531,7 +550,6 @@ final class MenuBarCalloutController: NotificationPosting {
             }
         }
         menuBarCalloutLog.info("Ordered panel: example=\(self.isShowingExamples, privacy: .public), meter anchored=\(anchor.pointsToMeter, privacy: .public), visible=\(newPanel.isVisible, privacy: .public), key=\(newPanel.isKeyWindow, privacy: .public), level=\(newPanel.level.rawValue, privacy: .public), collection behavior=\(newPanel.collectionBehavior.rawValue, privacy: .public)")
-        if firstPresentation { environment.announce(content.calloutAnnouncement) }
     }
 
     func dismiss(_ identifier: String) {
@@ -616,6 +634,11 @@ final class CalloutPanel: NSPanel {
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+
+    var isOnScreen: Bool {
+        guard isVisible, alphaValue > 0, occlusionState.contains(.visible) else { return false }
+        return isOnActiveSpace || MenuBarPlacement.isOnScreen(windowNumber: windowNumber)
+    }
 }
 
 private final class CalloutHostingView<Content: View>: NSHostingView<Content> {
