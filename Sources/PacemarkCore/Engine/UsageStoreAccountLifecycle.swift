@@ -502,7 +502,10 @@ extension UsageStore {
     public func rescanBorrowedHomes() -> BorrowedHomeScanSummary {
         let scan = borrowedHomes?.scanT3() ?? .unreadable
         let cache = accountRegistry?.t3DiscoveryCache
-        if cache?.record(scan) == true { reconcileAccounts(for: .codex) }
+        if let cache, cache.record(scan) {
+            reconcileAccounts(for: .codex)
+            codexHomesDisabledInT3 = cache.disabledAccounts()
+        }
         let visible = accounts(for: .codex).filter { $0.borrowedHome?.source.isT3 == true }.count
         let hidden = hiddenBorrowedAccounts(for: .codex).count
         let installed = scan != .notInstalled && (scan != .unreadable || cache?.load().isEmpty == false)

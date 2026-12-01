@@ -5,6 +5,29 @@ public struct T3CodexHome: Sendable, Hashable, Codable {
     public let displayName: String?
     public let path: CanonicalHomePath
     public let binaryPath: String?
+    private enum Status: String, Codable { case disabled, unlisted }
+    // Older caches omit status, which represents an enabled, listed instance.
+    private var status: Status?
+
+    var isDisabledInT3: Bool { status == .disabled }
+    var isListedInT3: Bool { status != .unlisted }
+
+    init(
+        instanceID: String, displayName: String?, path: CanonicalHomePath, binaryPath: String?,
+        isEnabledInT3: Bool = true
+    ) {
+        self.instanceID = instanceID
+        self.displayName = displayName
+        self.path = path
+        self.binaryPath = binaryPath
+        status = isEnabledInT3 ? nil : .disabled
+    }
+
+    fileprivate var unlisted: Self {
+        var home = self
+        home.status = .unlisted
+        return home
+    }
 }
 
 public enum T3CodexScan: Sendable, Equatable {
@@ -13,7 +36,7 @@ public enum T3CodexScan: Sendable, Equatable {
     case unreadable
 }
 
-/// Discovery and user choices have separate writers so a rescan cannot erase a label or hide decision.
+/// Keep known homes through scan misses so a tracked folder can report its own availability.
 public struct T3DiscoveryCache: @unchecked Sendable {
     static let storageKey = "t3CodexDiscovery.v1"
     private let defaults: UserDefaults
@@ -25,6 +48,10 @@ public struct T3DiscoveryCache: @unchecked Sendable {
         return (try? JSONDecoder().decode([T3CodexHome].self, from: data)) ?? []
     }
 
+    func disabledAccounts() -> Set<AccountID> {
+        Set(load().filter(\.isDisabledInT3).map { .borrowedHome($0.path) })
+    }
+
     @discardableResult
     public func record(_ scan: T3CodexScan) -> Bool {
         let homes: [T3CodexHome]
@@ -33,9 +60,14 @@ public struct T3DiscoveryCache: @unchecked Sendable {
         case .notInstalled: homes = []
         case .found(let found): homes = found
         }
-        let unique = Set(homes)
-        guard unique != Set(load()),
-              let data = try? JSONEncoder().encode(unique.sorted(by: BorrowedHomeRoster.t3Order))
+        let previous = load()
+        // Prefer fresh metadata for the same folder, including when T3 renames its instance.
+        var paths: Set<CanonicalHomePath> = []
+        let updated = (homes.sorted(by: BorrowedHomeRoster.t3Order) + previous.map(\.unlisted))
+            .filter { paths.insert($0.path).inserted }
+            .sorted(by: BorrowedHomeRoster.t3Order)
+        guard updated != previous,
+              let data = try? JSONEncoder().encode(updated)
         else { return false }
         defaults.set(data, forKey: Self.storageKey)
         return true
@@ -70,10 +102,14 @@ public enum BorrowedHomeRoster {
     }
 
     public static func resolve(discovered: [T3CodexHome], decisions: BorrowedHomeDecisions) -> Resolved {
-        let t3 = discovered.sorted(by: t3Order).map {
-            BorrowedHome(
-                path: $0.path, source: .t3Instance(instanceID: $0.instanceID, displayName: $0.displayName),
-                preferredExecutable: $0.binaryPath
+        let manualPaths = Set(decisions.manualHomes.map(\.path))
+        let t3 = discovered.sorted(by: t3Order).compactMap { home -> BorrowedHome? in
+            // Keep tracking an unlisted home, but let a stopped home be attached manually.
+            guard home.isListedInT3 || (!decisions.hidden.contains(.borrowedHome(home.path))
+                && !manualPaths.contains(home.path)) else { return nil }
+            return BorrowedHome(
+                path: home.path, source: .t3Instance(instanceID: home.instanceID, displayName: home.displayName),
+                preferredExecutable: home.binaryPath
             )
         }
         let manual = decisions.manualHomes

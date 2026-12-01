@@ -100,6 +100,13 @@ managed home. For an attached folder, **Sign In** runs the official `codex login
 folder as `CODEX_HOME` and uses the CLI’s configured credential store. Detaching leaves the
 folder in place.
 
+Pacemark can keep reading T3 Code Codex homes when their provider instance is off in T3 Code.
+Rescans keep known homes and your tracking choices. If a folder disappears, Pacemark shows the
+missing-folder status and keeps any readings that are still valid. T3 Code’s shared default
+Claude login and managed Antigravity source also stay available when their instance is off.
+The Claude source in this menu represents the shared default CLI home. For another Claude
+login, use **Add Source → Separate login**.
+
 Add, rename or remove accounts in **Settings → Accounts**. Removing an additional account
 deletes only its Pacemark-owned home; it does not touch the subscription, the built-in CLI login
 or other accounts. Menu Bar settings let you choose which accounts and windows to display.

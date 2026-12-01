@@ -55,16 +55,20 @@ struct BorrowedHomesTests {
         #expect(try JSONDecoder().decode(ProviderAccount.self, from: encoded) == borrowed)
     }
 
-    @Test func claudeDiscoverySelectsTheEnabledDefaultHome() {
+    @Test func claudeDiscoveryRecognizesTheSharedLoginEvenWhenT3TurnsItOff() {
         let settings = Data(#"""
         {"providerInstances":{
           "a-codex":{"driver":"codex"},
           "b-isolated":{"driver":"claudeAgent","config":{"homePath":"/fixture/other-claude"}},
-          "c-disabled":{"driver":"claudeAgent","enabled":false},
+          "c-disabled":{"driver":"claudeAgent","displayName":"Disabled Claude","enabled":false},
           "d-default":{"driver":"claudeAgent","displayName":"Personal Claude","config":{"homePath":"~/.claude"}}
         }}
         """#.utf8)
         #expect(T3Installation.claudeInstanceName(in: settings, userHome: "/fixture") == "Personal Claude")
+        let disabled = Data(#"{"providerInstances":{"claudeAgent":{"driver":"claudeAgent","enabled":false}}}"#.utf8)
+        #expect(T3Installation.claudeInstanceName(in: disabled, userHome: "/fixture") == "Claude (T3)")
+        let isolated = Data(#"{"providerInstances":{"claudeAgent":{"driver":"claudeAgent","config":{"shadowHomePath":"/fixture/other-claude"}}}}"#.utf8)
+        #expect(T3Installation.claudeInstanceName(in: isolated, userHome: "/fixture") == nil)
         let bare = Data(#"{"providerInstances":{"claudeAgent":{"driver":"claudeAgent"}}}"#.utf8)
         #expect(T3Installation.claudeInstanceName(in: bare, userHome: "/fixture") == "Claude (T3)")
         #expect(T3Installation.claudeInstanceName(in: Data("{".utf8), userHome: "/fixture") == nil)
@@ -263,34 +267,48 @@ struct BorrowedHomesTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let settings = root.appendingPathComponent(".t3/userdata/settings.json")
         let folder = root.appendingPathComponent("shadow", isDirectory: true)
+        let off = root.appendingPathComponent("disabled", isDirectory: true)
+        let custom = root.appendingPathComponent("custom", isDirectory: true)
         let cli = root.appendingPathComponent(".codex", isDirectory: true)
         let alias = root.appendingPathComponent("alias", isDirectory: true)
         let owned = root.appendingPathComponent("Pacemark/Accounts", isDirectory: true)
         let install = T3Installation(userHome: root, accountsBase: owned)
         #expect(install.scanCodexHomes() == .notInstalled)
-        for directory in [settings.deletingLastPathComponent(), folder, cli, owned] {
+        for directory in [settings.deletingLastPathComponent(), folder, off, custom, cli, owned] {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         }
         try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: folder)
         let data = try JSONSerialization.data(withJSONObject: ["providerInstances": [
             "codex_pro100": ["driver": "codex", "displayName": "Pro100", "enabled": true,
                             "config": ["shadowHomePath": alias.path, "binaryPath": "/fixture/bin/codex"]],
-            "codex_pro200": ["driver": "codex", "enabled": false, "config": ["shadowHomePath": folder.path]],
+            "codex_pro200": ["driver": "codex", "displayName": "Pro200", "enabled": false,
+                            "config": ["shadowHomePath": off.path, "homePath": cli.path]],
+            "custom_home": ["driver": "codex", "config": ["homePath": custom.path]],
             "codex_managed": ["driver": "codex-managed", "config": ["shadowHomePath": folder.path]],
             "codex": ["driver": "codex", "config": ["shadowHomePath": cli.path]],
             "owned": ["driver": "codex", "config": ["shadowHomePath": owned.path]],
             "empty": ["driver": "codex", "config": ["shadowHomePath": ""]],
-            "remote": ["driver": "codex", "config": ["shadowHomePath": "/missing-pacemark-test-folder"]],
+            "relative": ["driver": "codex", "config": ["homePath": "custom"]],
+            "remote": ["driver": "codex", "config": ["shadowHomePath": root.appendingPathComponent("missing").path]],
         ]])
         let entries = try #require(T3SettingsParser.parse(data))
-        #expect(entries.count == 7)
+        #expect(entries.count == 9)
         #expect(entries.first { $0.id == "codex_managed" }?.enabled == true)
+        #expect(entries.first { $0.id == "codex_pro200" }?.enabled == false)
         try data.write(to: settings)
         let expected = T3CodexHome(
             instanceID: "codex_pro100", displayName: "Pro100",
             path: try #require(CanonicalHomePath(trustedCanonical: folder.path)), binaryPath: "/fixture/bin/codex"
         )
-        #expect(install.scanCodexHomes() == .found([expected]))
+        let disabled = T3CodexHome(
+            instanceID: "codex_pro200", displayName: "Pro200",
+            path: try #require(CanonicalHomePath(trustedCanonical: off.path)), binaryPath: nil, isEnabledInT3: false
+        )
+        let customHome = T3CodexHome(
+            instanceID: "custom_home", displayName: nil,
+            path: try #require(CanonicalHomePath(trustedCanonical: custom.path)), binaryPath: nil
+        )
+        #expect(install.scanCodexHomes() == .found([expected, disabled, customHome]))
         #expect(BorrowedHomePaths.canonicalize(cli, userHome: root, accountsBase: owned) == .failure(.isCLIDefault))
         #expect(BorrowedHomePaths.canonicalize(owned, userHome: root, accountsBase: owned) == .failure(.insidePacemarkStorage))
         try Data("{".utf8).write(to: settings)
@@ -318,7 +336,11 @@ struct BorrowedHomesTests {
         registry.renameAccount(pro100.key, to: "My plan")
         registry.setBorrowedMenuBarBadge("A", for: pro100.id)
         registry.removeAccount(pro100.key)
-        let updated = T3CodexHome(instanceID: "a", displayName: "New name", path: first.path, binaryPath: "/new/codex")
+        // Pacemark 1.3.0's cache omitted disabled homes while retaining the user choices.
+        defaults.set(try JSONEncoder().encode([second]), forKey: T3DiscoveryCache.storageKey)
+        let updated = T3CodexHome(
+            instanceID: "a", displayName: "New name", path: first.path, binaryPath: "/new/codex", isEnabledInT3: false
+        )
         #expect(cache.record(.found([updated, second])))
         #expect(registry.accounts(for: .codex).map(\.label) == ["Pro200"])
         #expect(registry.hiddenBorrowedAccounts(for: .codex).map(\.label) == ["My plan"])
@@ -328,8 +350,10 @@ struct BorrowedHomesTests {
         #expect(registry.accounts(for: .codex).contains { $0.isBuiltIn })
         #expect(registry.accounts(for: .codex).first { $0.key == pro100.key }?.label == "My plan")
         #expect(cache.record(.notInstalled))
-        #expect(!cache.record(.notInstalled))
-        #expect(registry.accounts(for: .codex) == [.builtIn(for: .codex)])
+        #expect(!cache.record(.found([])))
+        #expect(registry.accounts(for: .codex).map(\.label) == [
+            ProviderAccount.builtIn(for: .codex).label, "My plan", "Pro200",
+        ])
 
         var decisions = BorrowedHomeDecisions()
         decisions.manualHomes = [.init(path: first.path, addedAt: .distantPast)]
@@ -340,13 +364,16 @@ struct BorrowedHomesTests {
         #expect(!BorrowedHomeRoster.resolve(discovered: [], decisions: decisions).suppressesCLIDefault)
     }
 
-    @Test @MainActor func rescanDetachesWithoutPurgingAndExplicitHidePurges() async throws {
+    @Test @MainActor func rescansKeepTrackingDisabledAndMissingHomesUntilExplicitHide() async throws {
         let defaults = try makeDefaults()
         let registry = AccountRegistry(defaults: defaults)
         let cache = UsageContinuityCache(defaults: defaults)
         let ledger = UseItUpLedger(defaults: defaults)
         let baseline = BankedResetNotificationBaseline(defaults: defaults)
-        let t3 = try t3Home("a", name: "Pro100")
+        let folder = try fixtureDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let path = try #require(BorrowedHomePaths.existingDirectory(folder))
+        let t3 = T3CodexHome(instanceID: "a", displayName: "Pro200", path: path, binaryPath: nil)
         let settings = ScanBox(.found([t3]))
         let key = AccountKey(providerID: .codex, accountID: .borrowedHome(t3.path))
         let now = Date()
@@ -361,7 +388,13 @@ struct BorrowedHomesTests {
             providers: [demoProvider(.builtIn(for: .codex))], preferences: Preferences(defaults: defaults),
             accountRegistry: registry, accountStorage: FailIfTouchedStorage(),
             borrowedHomes: BorrowedHomeEnvironment(scanT3: { settings.scan }, canonicalize: { _ in .success(t3.path) }),
-            providerFactory: demoProvider, continuityCache: cache,
+            providerFactory: { account in
+                guard let home = account.borrowedHome else { return demoProvider(account) }
+                return CodexAppServerProvider(
+                    accountID: account.id, home: home, resolveExecutable: { _ in "/fixture/bin/codex" },
+                    conversation: UnavailableCodexAppServer(), now: { now }
+                )
+            }, continuityCache: cache,
             notificationCoordinator: NotificationCoordinator(
                 poster: InertNotificationPoster(), useItUpLedger: ledger, bankedResetBaseline: baseline
             ), now: { now }
@@ -369,17 +402,39 @@ struct BorrowedHomesTests {
         #expect(store.rescanBorrowedHomes().visibleT3Homes == 1)
         #expect(store.accounts(for: .codex).map(\.key) == [key])
         #expect(!store.snapshot(for: key).windows.isEmpty)
+        registry.renameAccount(key, to: "My plan")
+        registry.setBorrowedMenuBarBadge("P", for: key.accountID)
+        let decisions = defaults.data(forKey: BorrowedHomeDecisions.storageKey)
+        let disabled = T3CodexHome(
+            instanceID: t3.instanceID, displayName: t3.displayName, path: path, binaryPath: nil, isEnabledInT3: false
+        )
+        settings.scan = .found([disabled])
+        #expect(store.rescanBorrowedHomes().visibleT3Homes == 1)
+        #expect(store.accounts(for: .codex).map(\.key) == [key])
+        #expect(store.accounts(for: .codex).first?.label == "My plan")
+        #expect(store.codexHomesDisabledInT3 == [key.accountID])
+        #expect(defaults.data(forKey: BorrowedHomeDecisions.storageKey) == decisions)
+        await store.refreshAccount(key)
+        #expect(store.snapshot(for: key).freshness == .stale(.providerSetup(.codexAppServerUnavailable)))
+        #expect(!store.snapshot(for: key).windows.isEmpty)
         settings.scan = .unreadable
         #expect(!store.rescanBorrowedHomes().read)
         #expect(store.accounts(for: .codex).map(\.key) == [key])
+        try FileManager.default.removeItem(at: folder)
         settings.scan = .found([])
-        #expect(store.rescanBorrowedHomes().visibleT3Homes == 0)
-        #expect(store.accounts(for: .codex).map(\.id) == [.primary])
+        #expect(store.rescanBorrowedHomes().visibleT3Homes == 1)
+        #expect(store.accounts(for: .codex).map(\.key) == [key])
+        await store.refreshAccount(key)
+        #expect(store.snapshot(for: key).freshness == .stale(.providerSetup(.codexHomeMissing)))
+        #expect(!store.snapshot(for: key).windows.isEmpty)
+        #expect(defaults.data(forKey: BorrowedHomeDecisions.storageKey) == decisions)
         #expect(cache.load()[key] != nil)
         #expect(ledger.entry(for: key, windowID: "weekly") == entry)
         #expect(baseline.baselineCount(for: key) == 3)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         settings.scan = .found([t3])
         #expect(store.rescanBorrowedHomes().visibleT3Homes == 1)
+        #expect(store.codexHomesDisabledInT3.isEmpty)
         #expect(!store.snapshot(for: key).windows.isEmpty)
         #expect(await store.removeAccount(key) == .removed)
         #expect(cache.load()[key] == nil)
@@ -444,6 +499,10 @@ struct BorrowedHomesTests {
         await store.waitForAccountProbesToFinish()
     }
 
+}
+
+private struct UnavailableCodexAppServer: CodexAppServerConversing {
+    func converse(_ launch: CodexAppServerLaunch) async -> CodexAppServerTranscript { .init(spawnFailed: true) }
 }
 
 private final class ScanBox: @unchecked Sendable {

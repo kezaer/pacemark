@@ -37,15 +37,15 @@ public struct T3Installation: Sendable {
                 return .unreadable
             }
             let homes: [T3CodexHome] = instances.compactMap { instance in
-                guard instance.enabled, instance.driver == "codex",
-                      let rawPath = instance.shadowHomePath, rawPath.hasPrefix("/"),
+                guard instance.driver == "codex",
+                      let rawPath = instance.shadowHomePath ?? instance.homePath, rawPath.hasPrefix("/"),
                       case .success(let path) = BorrowedHomePaths.canonicalize(
                           URL(fileURLWithPath: rawPath), userHome: userHome, accountsBase: accountsBase
                       )
                 else { return nil }
                 return T3CodexHome(
                     instanceID: instance.id, displayName: instance.displayName, path: path,
-                    binaryPath: instance.binaryPath
+                    binaryPath: instance.binaryPath, isEnabledInT3: instance.enabled
                 )
             }
             return .found(homes.sorted(by: BorrowedHomeRoster.t3Order))
@@ -64,9 +64,11 @@ public struct T3Installation: Sendable {
 
     static func claudeInstanceName(in settings: Data, userHome: String) -> String? {
         let defaultHomes = ["", "~/.claude", userHome + "/.claude"]
-        let instance = T3SettingsParser.parse(settings)?.first {
-            $0.enabled && $0.driver == "claudeAgent" && defaultHomes.contains($0.homePath ?? "")
-        }
+        let shared = T3SettingsParser.parse(settings)?.filter {
+            $0.driver == "claudeAgent" && defaultHomes.contains($0.homePath ?? "")
+                && defaultHomes.contains($0.shadowHomePath ?? "")
+        } ?? []
+        let instance = shared.first(where: \.enabled) ?? shared.first
         return instance.map { $0.displayName ?? "Claude (T3)" }
     }
 
@@ -88,7 +90,7 @@ public struct T3Installation: Sendable {
               !isDirectory.boolValue, files.isExecutableFile(atPath: executable.path)
         else { return nil }
 
-        let eligible = instances.filter { $0.enabled && $0.driver == "antigravity" }
+        let eligible = instances.filter { $0.driver == "antigravity" }
             .sorted { ($0.id != "antigravity" ? 1 : 0, $0.id) < ($1.id != "antigravity" ? 1 : 0, $1.id) }
         for instance in eligible {
             let hash = Self.instanceHash(instance.id)

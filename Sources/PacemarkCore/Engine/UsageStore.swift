@@ -35,6 +35,7 @@ public final class UsageStore {
     }
     internal var menuBarBadgeOverrides: [AccountKey: String]
     public internal(set) var borrowedHomeScanSummary: BorrowedHomeScanSummary?
+    public internal(set) var codexHomesDisabledInT3: Set<AccountID>
     public internal(set) var tracksCLIDefaultAlongsideT3: Bool
     public private(set) var usagePercentageMode: UsagePercentageMode
     public let accountTitleInk: AccountTitleInk = .neutral
@@ -285,6 +286,7 @@ public final class UsageStore {
         preferences.defaults.set(showsLabels, forKey: "menuBarMeters.showLabels")
         self.preferences = preferences
         self.accountRegistry = accountRegistry
+        self.codexHomesDisabledInT3 = accountRegistry?.t3DiscoveryCache.disabledAccounts() ?? []
         self.accountStorage = accountStorage
         self.borrowedHomes = borrowedHomes
         self.providerFactory = providerFactory
@@ -1134,7 +1136,9 @@ public final class UsageStore {
 
     private func updateContinuityCache(_ snapshot: UsageSnapshot, for key: AccountKey) {
         let saves: Bool
-        if case .stale(let reason) = snapshot.freshness, reason.isPermanent {
+        // A missing attached folder can return, so keep any reading that has yet to expire.
+        if case .stale(let reason) = snapshot.freshness,
+           reason.isPermanent, reason.providerSetupOutcome != .codexHomeMissing {
             saves = false
         } else {
             saves = !snapshot.windows.isEmpty

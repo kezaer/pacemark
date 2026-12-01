@@ -20,6 +20,7 @@ HELPER = PACKAGE / '.build/debug/PacemarkQA'
 STATE = Path(tempfile.gettempdir()) / ('pmqa-' + hashlib.sha256(os.fsencode(ROOT) + os.getenv("PACEMARK_QA_SESSION", "").encode()).hexdigest()[:12])
 SOCKET = STATE / 'control'
 BUNDLE = STATE / 'QA Fixture.app'
+FIXTURE_HOME = STATE / 'fixture-home'
 QA_ID = 'org.pacemark.qa.fixture'
 PASS_LOG = os.getenv('PACEMARK_QA_PASS_LOG')
 LOG = Path(PASS_LOG) if PASS_LOG else STATE / 'session.log'
@@ -49,6 +50,7 @@ def launch(arguments, display):
     parser.add_argument('--scenario', required=True)
     parser.add_argument('--appearance', choices=['light', 'dark'], default='light')
     parser.add_argument('--pane')
+    parser.add_argument('--t3-codex-homes', action='store_true')
     parser.add_argument('--minimum-settings-size', action='store_true')
     parser.add_argument('--status-item', action='store_true')
     parser.add_argument('--callout', choices=['weekly', 'banked', 'signed-out', 'queued', 'fallback', 'reference'])
@@ -127,6 +129,19 @@ def launch(arguments, display):
         args.append('--qa-short-popover')
     if options.pane:
         args.extend(['--pane', options.pane])
+    if options.t3_codex_homes:
+        settings = FIXTURE_HOME / '.t3/userdata/settings.json'
+        settings.parent.mkdir(parents=True, exist_ok=True)
+        instances = {}
+        for name, enabled in [('100', True), ('200', False)]:
+            shadow = FIXTURE_HOME / '.codex-t3' / f'pro{name}'
+            shadow.mkdir(parents=True, exist_ok=True)
+            instances[f'codex_pro{name}'] = {
+                'driver': 'codex', 'displayName': name, 'enabled': enabled,
+                'config': {'shadowHomePath': str(shadow)},
+            }
+        settings.write_text(json.dumps({'providerInstances': instances}))
+        args.append('--qa-t3-codex-homes')
     if options.minimum_settings_size:
         args.append('--qa-minimum-settings-size')
     if options.long_lists == 'scroll':
@@ -198,6 +213,8 @@ def serve(server):
     finally:
         if BUNDLE.exists():
             shutil.rmtree(BUNDLE)
+        if FIXTURE_HOME.exists():
+            shutil.rmtree(FIXTURE_HOME)
         SOCKET.unlink(missing_ok=True)
         if PASS_LOG:
             STATE.rmdir()
