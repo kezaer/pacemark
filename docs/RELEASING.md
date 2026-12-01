@@ -22,8 +22,8 @@ PACEMARK_PROVISIONING_PROFILE="$HOME/Developer/Pacemark-profiles/Pacemark.provis
 ```
 
 In GitHub's protected `release` environment, set `PACEMARK_PROVISIONING_PROFILE_B64` to the
-base64-encoded production profile. Builds with no profile use the standard notification banner
-with a meter thumbnail.
+base64-encoded production profile. While communication presentation is paused on macOS, all
+builds use the standard notification banner with the original title and meter thumbnail.
 
 The QA controller accepts `PACEMARK_QA_PROVISIONING_PROFILE` on `display up`. Use a separate
 Developer ID profile with the same capability for `org.pacemark.qa.fixture`. Start a fresh QA

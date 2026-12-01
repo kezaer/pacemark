@@ -97,6 +97,21 @@ struct NotificationMeterTests {
         #expect(!FileManager.default.fileExists(atPath: attachment.url.path))
     }
 
+    @Test(arguments: ["W1-single", "signed-out"])
+    func bundledClientKeepsTheFullTitleWhileCommunicationPresentationIsPaused(variant: String) async throws {
+        let content = try #require(NotificationRenderHarness.variants().first { $0.id == variant }?.content)
+        let center = RecordingNotificationCenter()
+        let bundle = NotificationBundleDescriptor(identifier: "org.pacemark.qa.fixture",
+                                                  url: URL(fileURLWithPath: "/tmp/QA Fixture.app"))
+        let client = UserNotificationClient.make(bundle: bundle, renderMeter: { render($0) }, center: { center })
+        #expect(!CommunicationNotification.isEnabled)
+        #expect(await client.post(content))
+        let request = try #require(center.addedRequests.first)
+        #expect(request.content.title == content.title)
+        #expect(request.content.body == content.body)
+        #expect(request.content.attachments.count == 1)
+    }
+
     @Test func failedRenderStillPostsOnce() async throws {
         let content = try sample()
         let center = RecordingNotificationCenter()

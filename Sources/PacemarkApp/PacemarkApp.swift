@@ -2233,13 +2233,12 @@ private enum QALaunch {
 
     @MainActor private static func notificationProbe(_ mode: String, dark: Bool) async -> String {
         // QALaunch has already checked the fixture bundle ID, display, and demo scenario.
-        guard CommandLine.arguments.contains("--demo"), CommunicationNotification.isEnabled else {
+        guard CommandLine.arguments.contains("--demo"), CommunicationNotification.isProvisioned else {
             return "Notification probe requires a signed communication QA fixture."
         }
         let client = UserNotificationClient.make(renderMeter: { meter in
             NotificationMeterThumbnail.png(for: meter, percentageMode: .remaining, tuning: .defaults,
-                                           palette: MenuBarPalette(isDarkMenuBar: dark),
-                                           side: NotificationMeterThumbnail.senderSide)
+                                           palette: MenuBarPalette(isDarkMenuBar: dark))
         })
         let status = await client.authorizationStatus()
         guard mode == "post", status == .authorized else { return "Notification authorization: \(status)" }

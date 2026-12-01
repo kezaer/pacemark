@@ -37,7 +37,11 @@ final class CommunicationNotification: Sendable {
         self.delete = delete
     }
 
-    static let isEnabled: Bool = {
+    // The native macOS banner drops the meter image and replaces the quota title with the sender.
+    // Keep the standard banner until the communication presentation passes native QA.
+    static let isEnabled = false
+
+    static let isProvisioned: Bool = {
         guard let types = Bundle.main.object(forInfoDictionaryKey: "NSUserActivityTypes") as? [String],
               types.contains("INSendMessageIntent"), let task = SecTaskCreateFromSelf(nil) else { return false }
         return SecTaskCopyValueForEntitlement(
