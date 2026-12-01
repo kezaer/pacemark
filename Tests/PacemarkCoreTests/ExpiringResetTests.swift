@@ -131,6 +131,28 @@ struct ExpiringResetTests {
         #expect(await rig.poster.posts.map(\.calloutText) == [laterEligible ? "Used a reset before it expired" : "Couldn’t use an expiring reset"])
     }
 
+    @Test func missingCreditAfterDeadlineExpiresAfterDefinitiveNoEligibleLimitReply() async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        let store = await rig.store()
+        store.setExpiringResetsEnabled(true)
+        rig.transport.outcome = .waitingForEligibleLimit
+        rig.clock.advance(60)
+        await store.expiringResets.advance(store)
+        #expect(try await rig.records.first { $0.event.expiry == rig.expiry }?.lastSendReply == .definitive)
+
+        rig.transport.inventory.removeAll { $0.id == "a" }
+        rig.clock.advance(rig.expiry.timeIntervalSince(rig.clock.now) + 1)
+        await store.expiringResets.advance(store)
+        await rig.notifications.waitForPendingPosts()
+
+        #expect(try await rig.records.first { $0.event.expiry == rig.expiry }?.outcome == .expired)
+        #expect(store.expiringResetRows.first?.status == .supported(.expired(attempted: true, pinned: true, next: rig.nextOpportunity)))
+        #expect(rig.transport.reads == 2)
+        #expect(rig.transport.sent.map(\.credit) == ["a"])
+        #expect(await rig.poster.posts.map(\.calloutText) == ["Couldn’t use an expiring reset"])
+    }
+
     @Test func twoInstancesReserveOnlyOneAttempt() async throws {
         let rig = try Rig()
         defer { rig.cleanUp() }

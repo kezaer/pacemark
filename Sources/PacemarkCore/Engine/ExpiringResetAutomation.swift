@@ -424,9 +424,6 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
                 let pinned = inventory.rows.first(where: { current.matchesPin($0.id) })
                 let unconfirmed = current.lastSendReply == .unconfirmed
                 if pinned?.status == "redeemed" { return .resolved(unconfirmed ? .used : .gone) }
-                if pinned == nil, inventory.isComplete, current.lastSendReply == .definitive {
-                    return .resolved(.gone)
-                }
                 if pinned?.status == "expired" || !(date < event.expiry) { return .resolved(.expired) }
                 if pinned?.status == "redeeming" { return .resolved(.retry(.transient("Codex is still processing the reset"))) }
                 if unconfirmed, pinned == nil, inventory.isComplete,
