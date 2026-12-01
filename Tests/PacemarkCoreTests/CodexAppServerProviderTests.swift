@@ -172,14 +172,30 @@ struct CodexAppServerProviderTests {
         #expect(inventory.available.last?.expiry == expiry)
     }
 
+    @Test func aCountOnlyZeroBalanceIsNotACompleteInventory() throws {
+        let owner = try #require(AccountIdentity.codex(accountID: "workspace-test"))
+        let operation = CodexResetOperation(event: .init(owner: owner, expiry: .distantPast), selectsCreditOnServer: true) {
+            _, _ in .resolved(.declined)
+        }
+        var reading = transcript(plan: "pro")
+        reading.replies[.rateLimits] = reply(#"{"accountId":"workspace-test","rateLimits":{},"rateLimitResetCredits":{"availableCount":0,"credits":null}}"#)
+        let inventory = try operation.inventory(from: reading).get()
+        #expect(inventory.count == 0 && inventory.rows.isEmpty && !inventory.isComplete)
+    }
+
     enum WireResponse: String, CaseIterable {
-        case reset, alreadyRedeemed, nothingToReset, noCredit, unknown, methodMissing, invalidParams, busy, auth, timeout, lost
+        case reset, alreadyRedeemed, nothingToReset, noCredit, unknown, methodMissing, invalidParams
+        case busy, throttled, serverError, badGateway, unavailable, auth, timeout, lost
 
         var reply: String {
             switch self {
             case .methodMissing: #"{"id":5,"error":{"code":-32601}}"#
             case .invalidParams: #"{"id":5,"error":{"code":-32602}}"#
             case .busy: #"{"id":5,"error":{"code":-32001}}"#
+            case .throttled: #"{"id":5,"error":{"code":-32603,"data":{"httpStatusCode":429}}}"#
+            case .serverError: #"{"id":5,"error":{"code":-32603,"data":{"httpStatusCode":500}}}"#
+            case .badGateway: #"{"id":5,"error":{"code":-32603,"data":{"httpStatusCode":502}}}"#
+            case .unavailable: #"{"id":5,"error":{"code":-32603,"data":{"httpStatusCode":503}}}"#
             case .auth: #"{"id":5,"error":{"code":-32603,"data":{"httpStatusCode":401}}}"#
             case .timeout: #"{"id":5,"error":{"code":-32603,"data":{"httpStatusCode":408}}}"#
             case .lost: ""
@@ -192,9 +208,11 @@ struct CodexAppServerProviderTests {
             case .reset, .alreadyRedeemed: .used
             case .nothingToReset: .waitingForEligibleLimit
             case .noCredit: .stopped(.noCredit)
-            case .unknown: .stopped(.unexpectedReply)
+            case .unknown: .unconfirmed(.transient("Couldn’t use the reset. Try again."))
             case .methodMissing, .invalidParams: .stopped(.updateCodex)
             case .busy: .retry(.transient("Codex app-server is busy"))
+            case .throttled, .serverError, .badGateway, .unavailable:
+                .retry(.transient("Codex reset service is temporarily unavailable"))
             case .auth: .stopped(.signIn)
             case .timeout: .unconfirmed(.transient("Codex reset service is temporarily unavailable"))
             case .lost: .unconfirmed(.transient("Codex reset reply was interrupted"))
@@ -248,6 +266,34 @@ struct CodexAppServerProviderTests {
         #expect(operation.outcome(from: result) == response.expected)
         let writes = try String(contentsOf: directory.appendingPathComponent("mutations"), encoding: .utf8)
         #expect(writes.split(separator: "\n").count == 1)
+    }
+
+    @Test(arguments: [nil, "codex-cli unknown", "pacemark/0.140.9", "pacemark/0.141.0-rc.1",
+                      "pacemark/0.141.0", "pacemark/0.142.0", "pacemark/0.143.0"] as [String?])
+    func stdioManualRedemptionOmitsCreditIDWhenCodexOnlyReportsABalance(banner: String?) async throws {
+        let directory = try fixtureDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let owner = try #require(AccountIdentity.codex(accountID: "workspace-test"))
+        let key = UUID()
+        let supported = ["pacemark/0.141.0", "pacemark/0.142.0", "pacemark/0.143.0"].contains(banner)
+        let launch = try redemptionFixture(in: directory, response: WireResponse.reset.reply, key: key,
+                                           banner: banner, countOnly: true)
+        let operation = CodexResetOperation(event: .init(owner: owner, expiry: .distantPast), selectsCreditOnServer: true) {
+            inventory, send in
+            #expect(supported)
+            #expect(inventory.count == 1 && inventory.rows.isEmpty)
+            return send(nil, key)
+        }
+        let result = await CodexAppServerProcessConversation().converse(launch, redeeming: operation)
+        #expect(operation.outcome(from: result) == (supported ? .used : .stopped(.updateCodex)))
+        let mutations = directory.appendingPathComponent("mutations")
+        guard supported else {
+            #expect(!FileManager.default.fileExists(atPath: mutations.path))
+            return
+        }
+        let writes = try String(contentsOf: mutations, encoding: .utf8)
+        #expect(writes.split(separator: "\n").count == 1)
+        #expect(!writes.contains("creditId"))
     }
 
     enum Cutoff: CaseIterable { case expiry, probeDeadline, both }
@@ -304,9 +350,13 @@ struct CodexAppServerProviderTests {
     }
 
     private func redemptionFixture(
-        in directory: URL, response: String, key: UUID, banner: String? = "pacemark/0.172.0"
+        in directory: URL, response: String, key: UUID, banner: String? = "pacemark/0.172.0", countOnly: Bool = false
     ) throws -> CodexAppServerLaunch {
         let initialize = banner.map { #"{"userAgent":"\#($0)"}"# } ?? "{}"
+        let credits = countOnly ? "" : #","credits":[{"id":"fixture-credit","status":"available","expiresAt":2000000000}]"#
+        let creditCheck = countOnly
+            ? #"case "$consume" in *'"creditId"'*) exit 13 ;; esac"#
+            : #"case "$consume" in *'"creditId":"fixture-credit"'*) ;; *) exit 13 ;; esac"#
         let script = #"""
         IFS= read -r request || exit 1
         case "$request" in *'"method":"initialize"'*) ;; *) exit 2 ;; esac
@@ -319,14 +369,14 @@ struct CodexAppServerProviderTests {
         printf '{"id":2,"result":%s}\n' "$account"
         IFS= read -r limits || exit 7
         case "$limits" in *'"params":null'*) ;; *) exit 8 ;; esac
-        printf '%s\n' '{"id":3,"result":{"accountId":"workspace-test","rateLimits":{},"rateLimitResetCredits":{"availableCount":1,"credits":[{"id":"fixture-credit","status":"available","expiresAt":2000000000}]}}}'
+        printf '%s\n' '{"id":3,"result":{"accountId":"workspace-test","rateLimits":{},"rateLimitResetCredits":{"availableCount":1\#(credits)}}}'
         IFS= read -r after || exit 9
         case "$after" in *'"method":"account/read"'*) ;; *) exit 10 ;; esac
         printf '{"id":4,"result":%s}\n' "$account"
         IFS= read -r consume || exit 0
         case "$consume" in *'"method":"account/rateLimitResetCredit/consume"'*) ;; *) exit 11 ;; esac
         case "$consume" in *'"id":5'*) ;; *) exit 12 ;; esac
-        case "$consume" in *'"creditId":"fixture-credit"'*) ;; *) exit 13 ;; esac
+        \#(creditCheck)
         case "$consume" in *'"idempotencyKey":"\#(key.uuidString)"'*) ;; *) exit 14 ;; esac
         printf '%s\n' "$consume" >> mutations
         if [ -n '\#(response)' ]; then printf '%s\n' '\#(response)'; fi

@@ -31,24 +31,95 @@ struct PopoverColumnsSizingTests {
         try? await Task.sleep(for: .milliseconds(5))
     }
 
-    @Test func differentBankedChipWidthsShareTheSameGapToTheMeter() throws {
+    @Test func differentBankedChipWidthsEndTwelvePointsBeforeThePaceColumn() throws {
         let first = LedgerBankedColumnLayout.Identity(title: "100", plan: "Pro Lite", bankedChipWidth: 30, showsStatus: false)
         let second = LedgerBankedColumnLayout.Identity(title: "200", plan: "Pro", bankedChipWidth: 36, showsStatus: false)
         let withoutChip = LedgerBankedColumnLayout.Identity(title: "Customer Ops", plan: "Pro", bankedChipWidth: nil, showsStatus: false)
-        let layout = LedgerBankedColumnLayout(identities: [first, second, withoutChip], paceLeading: 156, hasBankedChips: true, nameInset: inset)
+        let paceLeading: CGFloat = 156
+        let expectedTrailing = paceLeading - 12
+        let layout = LedgerBankedColumnLayout(identities: [first, second, withoutChip], paceLeading: paceLeading, nameInset: inset)
         #expect(layout.presentations.map(\.showsPlan) == [true, true, true])
         let column = try #require(layout.column)
-        for width in [CGFloat(30), 36] {
-            let chipEnd = column.identityWidth(chipWidth: width) + LedgerMetrics.rowGap + width
-            #expect(156 - chipEnd == LedgerMetrics.rowGap)
+        #expect(column.trailing == expectedTrailing)
+        for identity in [first, second] {
+            let chipWidth = try #require(identity.bankedChipWidth)
+            let identityWidth = column.identityWidth(chipWidth: chipWidth)
+            #expect(identityWidth + LedgerMetrics.rowGap + chipWidth == expectedTrailing)
         }
+    }
+
+    @Test func bankedChipFrameIsStableAcrossRowsAndInteractionStates() throws {
+        let rows = [
+            ("100", "Pro Lite", 2),
+            ("Platform Ops", "Pro", 2),
+            ("Build", "Plus", 12),
+        ]
+        let accounts = rows.map { title, plan, count in
+            LedgerBankedColumnLayout.Identity(title: title, plan: plan, bankedChipWidth: LedgerSectionView.bankedWidth(count),
+                                              showsStatus: false)
+        }
+        let paceLeading: CGFloat = 156
+        let expectedTrailing = paceLeading - 12
+        let layout = LedgerBankedColumnLayout(identities: accounts, paceLeading: paceLeading, nameInset: inset)
+        let column = try #require(layout.column)
+        for (account, row) in zip(accounts, rows) {
+            let count = row.2
+            let chipWidth = try #require(account.bankedChipWidth)
+            let trailing = column.identityWidth(chipWidth: chipWidth) + LedgerMetrics.rowGap + chipWidth
+            func frame(_ size: CGSize) -> CGRect {
+                CGRect(x: trailing - size.width, y: (LedgerMetrics.accountContentHeight - size.height) / 2,
+                       width: size.width, height: size.height)
+            }
+            let idle = NSHostingView(rootView: LedgerResetChip(count: count)).fittingSize
+            #expect(idle.width > 0 && idle.height > 0)
+            let expected = frame(idle)
+            #expect(expected.maxX == expectedTrailing)
+            for feedback in LedgerResetChipStyle.Feedback.allCases {
+                let resting = LedgerResetChip(count: count)
+                let chip = NSHostingView(rootView: LedgerResetChipStyle.draw(resting, feedback: feedback)
+                    .disabled(feedback == .disabled))
+                #expect(frame(chip.fittingSize) == expected, "Frame changed for \(account.title) in \(feedback)")
+            }
+            let loading = NSHostingView(rootView: Button {} label: { LedgerResetChip(count: count, isUsing: true) }
+                .buttonStyle(LedgerResetChipStyle()).disabled(true)).fittingSize
+            #expect(frame(loading) == expected)
+        }
+    }
+
+    @Test func ledgerSlotsReserveTheHeightOfWrappedResetErrors() throws {
+        let account = ProviderAccount.builtIn(for: .codex)
+        let entry = ProviderAccountEntry(account: account, snapshot: DemoFixture.codexSnapshot, kind: .engine)
+        let message = String(repeating: "Couldn’t confirm a reset for this account. ", count: 8)
+        let error = LedgerResetFeedbackText(message: message, provider: .codex)
+        let base = try #require(LedgerSectionView.slots(provider: .codex, entries: [entry], readings: [:]).first)
+        let expanded = try #require(LedgerSectionView.slots(
+            provider: .codex, entries: [entry], readings: [:],
+            resetFeedbackByAccount: [account.key: .failure(.transient(message))]
+        ).first)
+        #expect(error.measuredHeight > 2 * PDS.Space.m)
+        #expect(expanded.fixedHeight == base.fixedHeight.map { $0 + Double(error.measuredHeight) })
+    }
+
+    @Test func mergedResetChipUsesTheOwnerCount() {
+        let account = ProviderAccount.builtIn(for: .codex)
+        let windows = DemoFixture.codexSnapshot.windows
+        func reading(_ count: Int) -> UsageSnapshot {
+            .init(providerID: .codex, windows: windows, planLabel: "Pro", bankedResets: count,
+                  capturedAt: DemoFixture.now, freshness: .live)
+        }
+        let entry = ProviderAccountEntry(account: account, snapshot: reading(1), kind: .engine)
+        let recipe = LedgerRowRecipe(snapshot: entry.snapshot, percentageMode: .remaining, now: DemoFixture.now)
+        let presentation = LedgerAccountPresentation(recipe: recipe)
+        #expect(LedgerSectionView.bankedCount(for: entry, presentation: presentation, resetSnapshot: nil) == 1)
+        #expect(LedgerSectionView.bankedCount(for: entry, presentation: presentation, resetSnapshot: reading(4)) == 4)
+        #expect(LedgerSectionView.bankedCount(for: entry, presentation: presentation, resetSnapshot: reading(0)) == nil)
     }
 
     @Test func bankedColumnDropsThePlanBeforeTruncatingAFullName() throws {
         let long = LedgerBankedColumnLayout.Identity(title: "platform-operations@example.com", plan: "Pro Lite",
                                                      bankedChipWidth: 36, showsStatus: false)
         let short = LedgerBankedColumnLayout.Identity(title: "QA", plan: "Pro Lite", bankedChipWidth: 30, showsStatus: false)
-        let layout = LedgerBankedColumnLayout(identities: [long, short], paceLeading: 156, hasBankedChips: true, nameInset: inset)
+        let layout = LedgerBankedColumnLayout(identities: [long, short], paceLeading: 156, nameInset: inset)
         #expect(layout.presentations.map(\.showsPlan) == [false, true])
         let column = try #require(layout.column)
         #expect(long.nameWidth(inset: inset) > column.identityWidth(chipWidth: 36))
@@ -58,7 +129,7 @@ struct PopoverColumnsSizingTests {
         let badge = try #require(LedgerIdentityBadge.resolve(showsStale: true, connected: true))
         let identity = LedgerBankedColumnLayout.Identity(title: "100", plan: "Pro Lite", bankedChipWidth: 30,
                                                          showsStatus: false, badge: badge)
-        let layout = LedgerBankedColumnLayout(identities: [identity], paceLeading: 156, hasBankedChips: true, nameInset: inset)
+        let layout = LedgerBankedColumnLayout(identities: [identity], paceLeading: 156, nameInset: inset)
         let column = try #require(layout.column)
         #expect(layout.presentations.map(\.badge) == [.stale])
         #expect(layout.presentations.map(\.showsPlan) == [false])
@@ -70,15 +141,15 @@ struct PopoverColumnsSizingTests {
         let chipWidth = LedgerSectionView.bankedWidth(4)
         let identity = LedgerBankedColumnLayout.Identity(title: title, plan: "Pro Lite", bankedChipWidth: chipWidth,
                                                          showsStatus: false, badge: .connected)
-        // In the 359 pt card a short name now has room for the full badge beside the chip.
+        // The 12 pt meter clearance leaves the shorter name enough room for the checkmark.
         let card = LedgerBankedColumnLayout(identities: [identity], paceLeading: 359 - 2 * PDS.Space.m - LedgerMetrics.readingWidth,
-                                            hasBankedChips: true, nameInset: inset)
-        #expect(card.presentations.map(\.badge) == [.connected])
+                                            nameInset: inset)
+        #expect(card.presentations.map(\.badge) == [title == "100" ? .connectedTextOnly : .connected])
         // One point short of the checkmark, the badge drops to text.
         let paceLeading = identity.nameWidth(inset: inset) + LedgerIdentityBadge.connected.widthWithGap - 1
-            + chipWidth + 2 * LedgerMetrics.rowGap
+            + chipWidth + LedgerMetrics.rowGap + LedgerMetrics.bankedChipPaceGap
         let layout = LedgerBankedColumnLayout(identities: [identity], paceLeading: paceLeading,
-                                              hasBankedChips: true, nameInset: inset)
+                                              nameInset: inset)
         let column = try #require(layout.column)
         #expect(layout.presentations.map(\.badge) == [.connectedTextOnly])
         #expect(layout.presentations.map(\.showsPlan) == [false])
@@ -90,7 +161,7 @@ struct PopoverColumnsSizingTests {
     @Test func connectedKeepsTheCheckmarkWhenTheFullNameFits() {
         let identity = LedgerBankedColumnLayout.Identity(title: "QA", plan: nil, bankedChipWidth: nil,
                                                          showsStatus: false, badge: .connected)
-        let layout = LedgerBankedColumnLayout(identities: [identity], paceLeading: 155, hasBankedChips: false, nameInset: inset)
+        let layout = LedgerBankedColumnLayout(identities: [identity], paceLeading: 155, nameInset: inset)
         #expect(layout.presentations.map(\.badge) == [.connected])
     }
 
@@ -118,7 +189,7 @@ struct PopoverColumnsSizingTests {
     @Test func connectedYieldsToTheWholeNameOnAStatusRow() {
         let identity = LedgerBankedColumnLayout.Identity(title: "Build", plan: "Pro Lite", bankedChipWidth: nil,
                                                          showsStatus: true, badge: .connected)
-        let layout = LedgerBankedColumnLayout(identities: [identity], paceLeading: 155, hasBankedChips: false, nameInset: inset)
+        let layout = LedgerBankedColumnLayout(identities: [identity], paceLeading: 155, nameInset: inset)
         let available = LedgerMetrics.statusIdentityWidth
         #expect(identity.nameWidth(inset: inset) <= available)
         #expect(identity.nameWidth(inset: inset) + LedgerIdentityBadge.connectedTextOnly.widthWithGap > available)
@@ -133,7 +204,7 @@ struct PopoverColumnsSizingTests {
         let identity = LedgerBankedColumnLayout.Identity(title: "Release", plan: "Pro Lite", bankedChipWidth: chipWidth,
                                                          showsStatus: false, badge: .connected)
         let paceLeading = 359 - 2 * PDS.Space.m - LedgerMetrics.readingWidth
-        let layout = LedgerBankedColumnLayout(identities: [identity], paceLeading: paceLeading, hasBankedChips: true, nameInset: inset)
+        let layout = LedgerBankedColumnLayout(identities: [identity], paceLeading: paceLeading, nameInset: inset)
         let available = try #require(layout.column).identityWidth(chipWidth: chipWidth)
         #expect(LedgerSectionView.bankedLabel(100) == "99+")
         #expect(identity.nameWidth(inset: inset) <= available)
@@ -148,9 +219,9 @@ struct PopoverColumnsSizingTests {
         let minimum = LedgerBankedColumnLayout.Presentation.nameWidth(for: "Long…", inset: inset)
         let budget = minimum + LedgerIdentityBadge.connectedTextOnly.widthWithGap
         let fits = LedgerBankedColumnLayout(identities: [identity], paceLeading: budget + LedgerMetrics.rowGap,
-                                             hasBankedChips: false, nameInset: inset)
+                                             nameInset: inset)
         let tooTight = LedgerBankedColumnLayout(identities: [identity], paceLeading: budget + LedgerMetrics.rowGap - 1,
-                                                 hasBankedChips: false, nameInset: inset)
+                                                 nameInset: inset)
         #expect(fits.presentations.map(\.badge) == [.connectedTextOnly])
         #expect(fits.presentations.map(\.showsPlan) == [false])
         #expect(tooTight.presentations.map(\.badge) == [nil])
@@ -161,12 +232,13 @@ struct PopoverColumnsSizingTests {
                                                         showsStatus: true, alignsRememberedStatus: true)
         let noCredit = LedgerBankedColumnLayout.Identity(title: "Customer Ops", plan: "Plus", bankedChipWidth: nil,
                                                           showsStatus: true, alignsRememberedStatus: true)
-        let layout = LedgerBankedColumnLayout(identities: [credit, noCredit], paceLeading: 156, hasBankedChips: true, nameInset: inset)
+        let layout = LedgerBankedColumnLayout(identities: [credit, noCredit], paceLeading: 156, nameInset: inset)
         let column = try #require(layout.column)
         let noCreditWidth = try #require(noCredit.planWidth) + noCredit.nameWidth(inset: inset)
         #expect(layout.presentations.map(\.showsPlan) == [true, true])
         #expect(noCreditWidth > column.identityWidth(chipWidth: 37))
-        #expect(noCreditWidth <= column.trailing)
+        #expect(noCreditWidth <= column.rememberedIdentityWidth)
+        #expect(column.rememberedIdentityWidth + LedgerMetrics.rowGap == 156)
     }
 
     /// Only an account with two or more limit rows under its name draws the grouping rule,

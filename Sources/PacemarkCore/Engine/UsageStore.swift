@@ -194,6 +194,9 @@ public final class UsageStore {
     public internal(set) var isUsageHistoryErasePending = false
     public let warmUp: WarmUpAutomation
     public let expiringResets: ExpiringResetAutomation
+    var manualResetFeedbackEntry: (ManualResetOffer, ManualResetFeedback)?
+    @ObservationIgnored var manualResetFeedbackGeneration = 0
+    @ObservationIgnored var manualResetFeedbackGenerations: [AccountKey: Int] = [:]
     let now: @Sendable () -> Date
     /// Builds the concrete provider for a newly added account. Lives in the composition
     /// root (R13) and is injected so the store never names concrete provider types.
@@ -848,6 +851,7 @@ public final class UsageStore {
     /// setup coordinator's checks (R4, KTD7). A front-of-queue request, so watching one
     /// sign-in never fans out into a full fleet poll.
     public func refreshAccountNow(_ key: AccountKey, origin: UserRefreshOrigin = .accountAction) {
+        clearManualResetFeedback(for: key)
         scheduler.requestPriority(key, origin: origin)
     }
 
@@ -1018,6 +1022,7 @@ public final class UsageStore {
         // resumed, reusing the key — while its fetch was in flight. A late result from
         // a detached instance must not resurrect or overwrite the row.
         guard acceptsResult(for: key, attachmentGeneration: attachmentGeneration) else { return false }
+        clearManualResetFeedback(for: key)
         let prior = defaultLoginPrior(for: key, fresh: fresh)
         sessionReliabilityRecord?.note(
             fresh, for: key, expectedInterval: schedulerChosenInterval,

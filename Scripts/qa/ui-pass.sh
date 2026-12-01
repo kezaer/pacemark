@@ -6,11 +6,11 @@ if [[ ${1:-} != --run-pass ]]; then
     exit
 fi
 shift
-usage='Usage: ui-pass.sh output-directory [--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets]'
+usage='Usage: ui-pass.sh output-directory [--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--use-reset]'
 out=${1:?$usage}
 mode=${2:-}
 case "$mode" in
-    ''|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets) ;;
+    ''|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--use-reset) ;;
     *) echo "$usage" >&2; exit 64 ;;
 esac
 mkdir -p "$out"
@@ -622,6 +622,67 @@ for look in light dark; do
         forbid 'AXGroup pds.card' "$tree"
         forbid 'Use resets before they expire' "$tree"
         shot expiring-resets-no-codex settings --expect-no-cards
+        continue
+    fi
+    if [[ "$mode" == --use-reset ]]; then
+        launch_fixture --scenario banked-resets --appearance "$look" --popover --use-reset
+        "$qa" ax tree --window popover > "$out/reset-chip-$look.ax.txt"
+        grep -F 'AXButton ledger.bankedResets' "$out/reset-chip-$look.ax.txt" | grep -Fq 'Use a reset, 2 left'
+        shot reset-chip popover
+        "$qa" ax press ledger.bankedResets --window popover
+        sleep 0.5
+        "$qa" ax tree --window popover > "$out/reset-confirmation-$look.ax.txt"
+        grep -Fq 'Use a reset?' "$out/reset-confirmation-$look.ax.txt"
+        grep -Fq 'eligible limits for 100' "$out/reset-confirmation-$look.ax.txt"
+        grep -F 'ledger.resetCancel' "$out/reset-confirmation-$look.ax.txt" | grep -Fq 'Cancel'
+        "$qa" ax check-reset-confirmation --window popover
+        # Capture the native confirmation together with its host window.
+        capture_window "$out/reset-confirmation-$look.png" reset-confirmation
+        printf '<figure><img src="reset-confirmation-%s.png" alt="Use a reset confirmation"><figcaption>Confirmation (%s)</figcaption></figure>\n' \
+            "$look" "$look" >> "$out/index.html"
+        "$qa" ax press ledger.resetCancel --window popover
+        sleep 0.3
+        "$qa" ax tree --window popover > "$out/reset-cancelled-$look.ax.txt"
+        forbid 'Use a reset?' "$out/reset-cancelled-$look.ax.txt"
+        forbid 'Using a reset…' "$out/reset-cancelled-$look.ax.txt"
+        "$qa" ax press ledger.bankedResets --window popover
+        sleep 0.5
+        "$qa" ax press 'Use Reset' --window popover
+        sleep 0.3
+        "$qa" ax tree --window popover > "$out/reset-in-progress-$look.ax.txt"
+        grep -F 'ledger.bankedResets' "$out/reset-in-progress-$look.ax.txt" | grep -Fq 'Using a reset…'
+        shot reset-in-progress popover
+        launch_fixture --scenario banked-resets --appearance "$look" --popover --use-reset-error
+        "$qa" ax press ledger.bankedResets --window popover
+        sleep 0.5
+        "$qa" ax press 'Use Reset' --window popover
+        sleep 0.5
+        "$qa" ax tree --window popover > "$out/reset-error-$look.ax.txt"
+        grep -F 'ledger.resetError' "$out/reset-error-$look.ax.txt" | grep -Fq 'Couldn’t use the reset. Try again.'
+        shot reset-error popover
+        python3 - "$out/reset-chip-$look.check.json" "$out/reset-in-progress-$look.check.json" "$out/reset-error-$look.check.json" <<'PY'
+import json
+import sys
+
+def chips(path):
+    with open(path) as report:
+        elements = json.load(report)["geometry"]
+    pace = next(item["x"] for item in elements if item["title"] == "PACE")
+    chips = sorted((item for item in elements if item["id"] == "ledger.bankedResets"), key=lambda item: item["y"])
+    for chip in chips:
+        gap = pace - (chip["x"] + chip["w"])
+        assert abs(gap - 12) <= 0.5, f"Expected 12 pt before the pace column, got {gap}"
+    return chips
+
+idle, loading, failed = map(chips, sys.argv[1:])
+assert len(idle) == len(loading) == len(failed) == 3, "Expected three Codex chip rows"
+assert [item["enabled"] for item in idle[:2]] == [True, True], "Dated and count-only balances should both be actionable"
+assert [item["enabled"] for item in loading[:2]] == [False, True], "Only the in-flight chip should be disabled"
+assert idle[2]["role"] != "AXButton" and idle[2]["title"] == "Banked resets, 12.", "The attached account should be read-only"
+assert (idle[0]["w"], idle[0]["h"]) == (idle[1]["w"], idle[1]["h"])
+for before, during in zip(idle, loading):
+    assert all(before[key] == during[key] for key in ("x", "y", "w", "h")), "Reset chip frame changed"
+PY
         continue
     fi
     if [[ "$mode" == --always-open ]]; then

@@ -2202,6 +2202,34 @@ private enum QALaunch {
             store = UsageStore(providers: providers, preferences: preferences, accounts: pairs.map(\.account),
                                now: { fixtureDate })
             store.showMenuBarLabels = true
+        } else if CommandLine.arguments.contains("--qa-use-reset") || CommandLine.arguments.contains("--qa-use-reset-error") {
+            guard let fixtureHome = CanonicalHomePath(trustedCanonical: "/private/tmp/pacemark-qa-codex-build") else { exit(64) }
+            let attached = ProviderAccount(borrowing: .init(path: fixtureHome, source: .manual), providerID: .codex, label: "Build")
+            let build = DemoFixture.demoAccount(
+                provider: .codex, id: attached.id.raw, label: attached.label, plan: "Plus",
+                fiveHour: 39, weekly: 19, bankedResets: 12, identity: .codex(accountID: "qa-build-reset")
+            )
+            let pairs = [
+                DemoFixture.demoAccount(
+                    provider: .codex, id: "codex", label: "100", plan: "Prolite",
+                    fiveHour: 78, weekly: 45, bankedResets: 2, expiryDays: [1, 2], builtIn: true,
+                    identity: .codex(accountID: "qa-codex-reset")
+                ),
+                DemoFixture.demoAccount(
+                    provider: .codex, id: "platform", label: "Platform Ops", plan: "Pro",
+                    fiveHour: 61, weekly: 32, bankedResets: 2,
+                    identity: .codex(accountID: "qa-platform-reset")
+                ),
+                (account: attached, provider: build.provider),
+            ]
+            preferences.setSurfaceEnabled(true, for: .codexSubscription)
+            store = UsageStore(
+                providers: pairs.map(\.provider), preferences: preferences, accounts: pairs.map(\.account),
+                accountStorage: DemoAccountStorage(),
+                expiringResets: .demo(expiry: fixtureDate.addingTimeInterval(86400), count: 2,
+                                      showsFailure: CommandLine.arguments.contains("--qa-use-reset-error")),
+                now: { fixtureDate }
+            )
         } else if argument("--pane") == SettingsPane.warmUp.rawValue && DemoFixture.scenarioRequest() == .multiAccount(.menubar) {
             store = MenuBarRenderHarness.fixtureStore(preferences: preferences, warmUpSample: true)
         } else {

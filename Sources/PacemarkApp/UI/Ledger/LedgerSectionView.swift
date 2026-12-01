@@ -21,6 +21,9 @@ struct LedgerSectionView: View {
     var readings: [AccountKey: LedgerAccountPresentation] = [:]
     /// R6: the store's recent-rate hints (engine key → window id → text).
     var recentRateHints: [AccountKey: [String: String]] = [:]
+    var resetStatuses: [AccountKey: UsageStore.ManualResetStatus] = [:]
+    var resetFeedbackByAccount: [AccountKey: UsageStore.ManualResetFeedback] = [:]
+    var resetSnapshots: [AccountKey: UsageSnapshot] = [:]
 
     @State private var width = CGFloat(LedgerMetrics.columns.columnWidth)
     @State private var connectedAccounts: Set<AccountKey> = []
@@ -44,23 +47,25 @@ struct LedgerSectionView: View {
 
     var body: some View {
         let _ = BenchCounters.hit("LedgerSectionView")
-        let rows = fragment.map { entries[$0] } ?? entries[...]
-        let presentations = rows.map { entry in
+        let visible = fragment ?? entries.indices
+        let rows = entries[visible]
+        let presentations = entries.map { entry in
             readings[entry.account.key] ?? LedgerAccountPresentation(recipe: Self.recipe(
                 for: entry, percentageMode: percentageMode, now: now, paceTolerance: paceTolerance
             ))
         }
-        let accounts = zip(rows, presentations)
-        let hasDetailRows = presentations.contains { !$0.detailWindows.isEmpty }
-        let shownWindows = presentations.compactMap(\.inlineWindow)
+        let accounts = zip(entries, presentations)
+        let visiblePresentations = presentations[visible]
+        let hasDetailRows = visiblePresentations.contains { !$0.detailWindows.isEmpty }
+        let shownWindows = visiblePresentations.compactMap(\.inlineWindow)
         let kinds = Set(shownWindows.map(\.value.window.kind.persistentID))
         let column = kinds.count == 1 ? shownWindows.first?.column : kinds.isEmpty && provider == .copilot ? "Month" : nil
         // A card with no single shown limit (only sign-in or setup rows) heads the column plainly.
         let paceHeading = hasDetailRows ? "PACE" : column.map { "PACE · \($0.uppercased())" } ?? "PACE"
         let showsPrimaryLabel = hasDetailRows || kinds.count > 1
-        let identities = rows.map { Self.identity(for: $0, usesEmailAsName: usesEmailAsName) }
+        let identities = entries.map { Self.identity(for: $0, usesEmailAsName: usesEmailAsName) }
         let banked = accounts.map { entry, presentation in
-            presentation.message == nil || entry.isRemembered ? presentation.bankedCount : nil
+            Self.bankedCount(for: entry, presentation: presentation, resetSnapshot: resetSnapshots[entry.account.key])
         }
         let badges = accounts.enumerated().map { index, pair in
             let (entry, presentation) = pair
@@ -69,7 +74,7 @@ struct LedgerSectionView: View {
                                                connected: pinsPayoff || connectedAccounts.contains(entry.account.key))
         }
         let paceLeading = width - 2 * PDS.Space.m - LedgerMetrics.readingWidth
-        let showsReadAge = Self.showsReadAge(Array(accounts))
+        let showsReadAge = Self.showsReadAge(Array(zip(rows, visiblePresentations)))
         let columnLayout = LedgerBankedColumnLayout(
             identities: accounts.enumerated().map { index, pair in
                 LedgerBankedColumnLayout.Identity(
@@ -79,14 +84,13 @@ struct LedgerSectionView: View {
                     showsStatus: pair.1.message != nil, badge: badges[index],
                     alignsRememberedStatus: pair.0.isRemembered
                 )
-            }, paceLeading: paceLeading, hasBankedChips: banked.contains { $0 != nil },
-            nameInset: LedgerMetrics.nameInset(for: provider)
+            }, paceLeading: paceLeading, nameInset: LedgerMetrics.nameInset(for: provider)
         )
         PDSCard(name, count: entries.count, mark: {
             ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark,
                              measuresLeadingEdge: CommandLine.arguments.contains("--qa-display"))
         }, accessory: { header(paceHeading: paceHeading, showsReadAge: showsReadAge) }) {
-            ForEach(Array(rows.enumerated()), id: \.element.id) { index, entry in
+            ForEach(visible.map { (index: $0, entry: entries[$0]) }, id: \.entry.id) { index, entry in
                 LedgerAccountRow(
                     entry: entry, identity: identities[index],
                     presentation: presentations[index], identityFit: columnLayout.presentations[index],
@@ -101,7 +105,9 @@ struct LedgerSectionView: View {
                             else { connectedAccounts.remove(entry.account.key) }
                         }
                     ),
-                    recentRateHints: recentRateHints[entry.account.key] ?? [:]
+                    recentRateHints: recentRateHints[entry.account.key] ?? [:],
+                    resetStatus: resetStatuses[entry.account.key], resetFeedback: resetFeedbackByAccount[entry.account.key],
+                    resetSnapshot: resetSnapshots[entry.account.key]
                 )
                 .id(entry.account.key)
             }
@@ -173,6 +179,15 @@ struct LedgerSectionView: View {
                                showsPersistentEmail: false, usesEmailAsName: usesEmailAsName)
     }
 
+    static func bankedCount(
+        for entry: ProviderAccountEntry, presentation: LedgerAccountPresentation, resetSnapshot: UsageSnapshot?
+    ) -> Int? {
+        guard presentation.message == nil || entry.isRemembered else { return nil }
+        guard let resetSnapshot else { return presentation.bankedCount }
+        guard !presentation.shownWindows.isEmpty, let count = resetSnapshot.bankedResets, count > 0 else { return nil }
+        return count
+    }
+
     nonisolated static func recipe(
         for entry: ProviderAccountEntry, percentageMode: UsagePercentageMode, now: Date, paceTolerance: PaceTolerance
     ) -> LedgerRowRecipe {
@@ -183,15 +198,20 @@ struct LedgerSectionView: View {
     }
 
     static func slots(
-        provider: ProviderID, entries: [ProviderAccountEntry], readings: [AccountKey: LedgerAccountPresentation]
+        provider: ProviderID, entries: [ProviderAccountEntry], readings: [AccountKey: LedgerAccountPresentation],
+        resetFeedbackByAccount: [AccountKey: UsageStore.ManualResetFeedback] = [:]
     ) -> [PopoverColumnSlot] {
         entries.map { entry in
             let key = entry.account.key
             let reading = readings[key]
             let details = reading?.detailWindows.count ?? 0
+            let feedbackHeight = resetFeedbackByAccount[key].map {
+                LedgerResetFeedbackText(message: $0.message, provider: provider).measuredHeight
+            } ?? 0
             return PopoverColumnSlot(id: "ledger:\(key.description)", providerID: provider,
                                      fragmentHeader: Double(LedgerMetrics.sectionHeaderHeight),
-                                     fixedHeight: Double(LedgerMetrics.paddedRowHeight + CGFloat(details) * LedgerMetrics.detailRowHeight),
+                                     fixedHeight: Double(LedgerMetrics.paddedRowHeight
+                                                         + CGFloat(details) * LedgerMetrics.detailRowHeight + feedbackHeight),
                                      hiddenWindowIDs: reading?.hiddenWindowIDs ?? [])
         }
     }
@@ -219,6 +239,7 @@ enum LedgerIdentityBadge: Equatable {
         // Measured in the chip's own face (`PDS.Typography.capsNumber`).
         let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
         let label = ceil((title as NSString).size(withAttributes: [.font: font]).width)
+        if self == .connectedTextOnly { return label + LedgerMetrics.nameGap }
         let iconWidth = icon == nil ? 0 : PDS.Metrics.rowMark + PDS.Space.xs
         return label + iconWidth + 2 * PDS.Space.xs + LedgerMetrics.nameGap
     }
@@ -227,6 +248,7 @@ enum LedgerIdentityBadge: Equatable {
 struct LedgerBankedColumnLayout {
     struct Column {
         let trailing: CGFloat
+        var rememberedIdentityWidth: CGFloat { trailing + LedgerMetrics.bankedChipPaceGap - LedgerMetrics.rowGap }
 
         func identityWidth(chipWidth: CGFloat) -> CGFloat {
             max(0, trailing - chipWidth - LedgerMetrics.rowGap)
@@ -285,12 +307,13 @@ struct LedgerBankedColumnLayout {
     let column: Column?
     let presentations: [Presentation]
 
-    init(identities: [Identity], paceLeading: CGFloat, hasBankedChips: Bool, nameInset: CGFloat) {
-        let chipColumn = hasBankedChips ? Column(trailing: paceLeading - LedgerMetrics.rowGap) : nil
+    init(identities: [Identity], paceLeading: CGFloat, nameInset: CGFloat) {
+        let chipColumn = identities.contains { $0.bankedChipWidth != nil }
+            ? Column(trailing: paceLeading - LedgerMetrics.bankedChipPaceGap) : nil
         func available(for identity: Identity) -> CGFloat {
             if let chipColumn {
                 if let width = identity.bankedChipWidth { return chipColumn.identityWidth(chipWidth: width) }
-                if identity.alignsRememberedStatus { return chipColumn.trailing }
+                if identity.alignsRememberedStatus { return chipColumn.rememberedIdentityWidth }
             }
             return identity.showsStatus ? LedgerMetrics.statusIdentityWidth : paceLeading - LedgerMetrics.rowGap
         }

@@ -71,6 +71,10 @@ func drive(_ pid: pid_t, _ args: [String], _ window: String?) throws {
         try checkLayout(root, statusItem: window == "status", expectNoCards: expectNoCards)
         return
     }
+    if args == ["check-reset-confirmation"] {
+        try checkResetConfirmation(root)
+        return
+    }
     let target = args.first == "select-pane" ? "pane." + (args.dropFirst().first ?? "") : args.dropFirst().first
     var match: AXUIElement?
     walk(root) { node, depth in
@@ -227,7 +231,8 @@ func run() async throws {
           owner.bundleURL?.lastPathComponent == "QA Fixture.app" else { throw Failure("PID is not a QA fixture") }
     var window: String?
     if let i = args.firstIndex(of: "--window") {
-        guard i + 1 < args.count, ["settings", "popover", "gallery", "status", "callout", "comparison"].contains(args[i + 1])
+        guard i + 1 < args.count,
+              ["settings", "popover", "gallery", "status", "callout", "comparison", "reset-confirmation"].contains(args[i + 1])
         else { throw Failure("Invalid window") }
         window = args[i+1]
         args.removeSubrange(i...i+1)
@@ -242,13 +247,26 @@ func run() async throws {
     let config = SCStreamConfiguration()
     let size: CGSize
     if let window {
-        let targetTitle = window == "comparison" ? "QA Callout" : "QA \(window.capitalized)"
+        let targetTitle = switch window {
+        case "comparison": "QA Callout"
+        case "reset-confirmation": "QA Popover"
+        default: "QA \(window.capitalized)"
+        }
         let target = try content.windows.first {
             $0.owningApplication?.processID == pid && $0.title == targetTitle && display.frame.contains($0.frame)
         }.unwrap("QA window missing or outside display")
         // A desktop-independent capture loses the backdrop sampled by Liquid Glass
         // and includes the shadow child outside the panel. Capture the composited panel.
         var bounds = target.frame
+        if window == "reset-confirmation" {
+            for child in content.windows where child.owningApplication?.processID == pid
+                && child.windowID != target.windowID && (child.title?.isEmpty ?? true)
+                && display.frame.contains(child.frame) && target.frame.intersects(child.frame) {
+                bounds = bounds.union(child.frame)
+            }
+            // Include the native confirmation's shadow in the capture.
+            bounds = bounds.insetBy(dx: -12, dy: 0).intersection(display.frame)
+        }
         if window == "callout" || window == "comparison" {
             let status = try content.windows.first {
                 $0.owningApplication?.processID == pid && $0.title == "QA Status" && display.frame.contains($0.frame)

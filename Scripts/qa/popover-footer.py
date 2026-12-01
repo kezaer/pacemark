@@ -115,7 +115,7 @@ def check_banked_rows(expected, name_widths=None, fragment=0, remembered=False, 
             check(f"{title} identity-to-chip gap (pt)", min(chip["x"] - right(names[0]), 8), 8, 0.5)
         reading = next((n for n in children if " percent " in n["title"]), None)
         if reading is not None:
-            check(f"{title} chip-to-pace gap (pt)", reading["x"] - right(chip), 8, 0.5)
+            check(f"{title} chip-to-pace gap (pt)", reading["x"] - right(chip), 12, 0.5)
         elif remembered and status:
             check(f"{title} chip-to-status gap (pt)", min(status[0]["x"] - right(chip), 8), 8, 0.5)
         else:
@@ -125,7 +125,7 @@ def check_banked_rows(expected, name_widths=None, fragment=0, remembered=False, 
     if named_chips:
         edges = [right(chip) for chip in named_chips]
         check(f"Difference between fragment {fragment} chip trailing edges (pt)", max(edges) - min(edges), 0, 0.5)
-        return card["x"] + card["w"] - edges[0]
+        return edges[0] - card["x"]
 
 
 legacy = path.name.startswith(("footer-standard-", "footer-compact-"))
@@ -217,6 +217,6 @@ elif path.name.startswith("footer-banked-columns-"):
     left = check_banked_rows([("100", "100, Stale", "4"), ("200", "200, Pro", "4")])
     right_offset = check_banked_rows([("QA", "QA, Pro Lite", "6"), ("billing-team", "billing-team", "12")], fragment=1)
     if left is not None and right_offset is not None:
-        check("Shared trailing chip inset in split Codex cards (pt)", right_offset - left, 0, 0.5)
+        check("Shared trailing chip position in split Codex cards (pt)", right_offset - left, 0, 0.5)
 
 path.write_text(json.dumps(report, indent=2) + "\n")

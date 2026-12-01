@@ -66,6 +66,8 @@ def launch(arguments, display):
     parser.add_argument('--summary-slots', nargs=2, choices=['tightest', 'nextReset', 'apiSpend', 'off'])
     parser.add_argument('--labels', choices=['empty', 'one', 'off', 'numbers'])
     parser.add_argument('--bank-tip', action='store_true')
+    parser.add_argument('--use-reset', action='store_true')
+    parser.add_argument('--use-reset-error', action='store_true')
     parser.add_argument('--tip-prefix')
     parser.add_argument('--twelve-hour', action='store_true')
     parser.add_argument('--key', action='store_true')
@@ -108,6 +110,10 @@ def launch(arguments, display):
         args.append('--qa-reminders-expanded')
     if options.bank_tip:
         args.append('--qa-bank-tip')
+    if options.use_reset:
+        args.append('--qa-use-reset')
+    if options.use_reset_error:
+        args.append('--qa-use-reset-error')
     if options.menu_bar_overflow:
         args.append('--qa-menu-bar-overflow')
     if options.status_item:

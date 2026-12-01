@@ -159,11 +159,15 @@ struct CodexAppServerProcessConversation: CodexAppServerConversing {
         transcript.timedOut = transcript.replies[.accountAfter] == nil && !(monotonicNow() < end)
         if let redemption, case .success(let inventory) = redemption.inventory(from: transcript) {
             let decision = redemption.authorizeOnWorker(inventory) { creditID, key in
-                guard Date() < redemption.event.expiry else { return .resolved(.declined) }
+                guard (creditID == nil) == redemption.selectsCreditOnServer,
+                      creditID == nil || Date() < redemption.event.expiry
+                else { return .resolved(.declined) }
                 guard monotonicNow() < end else { return .resolved(.retry(.transient("Codex reset check timed out"))) }
+                var params = ["idempotencyKey": key.uuidString]
+                params["creditId"] = creditID
                 let request = CodexAppServerMessage.line([
                     "id": CodexAppServerStep.consumeReplyID, "method": "account/rateLimitResetCredit/consume",
-                    "params": ["creditId": creditID, "idempotencyKey": key.uuidString],
+                    "params": params,
                 ])
                 guard process.writeAtomicallyWithoutBlocking(request) else {
                     return .resolved(.retry(.transient("Codex app-server disconnected")))
@@ -236,6 +240,7 @@ struct CodexAppServerVersion: Sendable {
     }
 
     var label: String { "v\(numbers.0).\(numbers.1).\(numbers.2)" }
+    var supportsServerSelectedReset: Bool { meetsRelease(0, 141, 0) }
     var supportsTargetedReset: Bool { meetsRelease(0, 143, 0) }
     var supportsCreditDetailExclusion: Bool { meetsRelease(0, 154, 0) }
 
@@ -393,23 +398,34 @@ struct CodexResetCredit: Sendable {
 struct CodexResetInventory: Sendable {
     let count: Int
     let rows: [CodexResetCredit]
+    var hasCreditDetails = true
 
     var available: [CodexResetCredit] { rows.filter { $0.status == "available" } }
-    // App-server can cap the rows independently of the count.
-    var isComplete: Bool { Set(available.map(\.id)).count == count }
+    // App-server can omit or cap the rows independently of the count.
+    var isComplete: Bool { hasCreditDetails && Set(available.map(\.id)).count == count }
 }
 
 enum CodexResetDecision: Equatable, Sendable {
-    case reserved(previous: ExpiringResetRecord, creditID: String)
+    case reserved(previous: ExpiringResetRecord, creditID: String?)
     case sent
     case resolved(ExpiringResetResult)
 }
 
 struct CodexResetOperation: Sendable {
-    typealias Send = @Sendable (String, UUID) -> CodexResetDecision
+    typealias Send = @Sendable (String?, UUID) -> CodexResetDecision
 
     let event: ExpiringResetEvent
+    let selectsCreditOnServer: Bool
     let authorize: @MainActor @Sendable (CodexResetInventory, @escaping Send) async -> CodexResetDecision
+
+    init(
+        event: ExpiringResetEvent, selectsCreditOnServer: Bool = false,
+        authorize: @escaping @MainActor @Sendable (CodexResetInventory, @escaping Send) async -> CodexResetDecision
+    ) {
+        self.event = event
+        self.selectsCreditOnServer = selectsCreditOnServer
+        self.authorize = authorize
+    }
 
     func inventory(from transcript: CodexAppServerTranscript) -> Result<CodexResetInventory, ExpiringResetResult> {
         for step in CodexAppServerStep.allCases {
@@ -435,7 +451,8 @@ struct CodexResetOperation: Sendable {
         case .failed(.transient(.deadline)):
             return .failure(.retry(.transient("Couldn’t read Codex reset details")))
         case .reading(let reading):
-            guard CodexAppServerClassifier.cliVersion(from: transcript)?.supportsTargetedReset == true
+            guard let version = CodexAppServerClassifier.cliVersion(from: transcript),
+                  selectsCreditOnServer ? version.supportsServerSelectedReset : version.supportsTargetedReset
             else { return .failure(.stopped(.updateCodex)) }
             guard AccountIdentityOutcome.bracketing(before: reading.identityBefore, after: reading.identityAfter)
                 == .known(event.owner) else { return .failure(.stopped(.identityChanged)) }
@@ -445,6 +462,9 @@ struct CodexResetOperation: Sendable {
               let count = summary["availableCount"] as? Int, count >= 0
         else { return .failure(.stopped(.unexpectedReply)) }
         guard let details = summary["credits"] as? [[String: Any]] else {
+            if selectsCreditOnServer, summary["credits"] == nil || summary["credits"] is NSNull {
+                return .success(.init(count: count, rows: [], hasCreditDetails: false))
+            }
             return .failure(.retry(.transient("Couldn’t read Codex reset details")))
         }
         let rows = details.compactMap { row -> CodexResetCredit? in
@@ -474,15 +494,19 @@ struct CodexResetOperation: Sendable {
 
     func outcome(from transcript: CodexAppServerTranscript) -> ExpiringResetResult {
         if let resolved = transcript.redemptionResult { return resolved }
+        let unconfirmed: ExpiringResetResult = .unconfirmed(.transient("Couldn’t use the reset. Try again."))
         if let data = transcript.consumeReply {
-            guard let envelope = Self.envelope(data) else { return .stopped(.unexpectedReply) }
-            if let error = envelope["error"] as? [String: Any] { return Self.rpcError(error, consume: true) }
+            guard let envelope = Self.envelope(data) else { return unconfirmed }
+            if let error = envelope["error"] as? [String: Any] {
+                let failure = Self.rpcError(error, consume: true)
+                return failure == .stopped(.unexpectedReply) ? unconfirmed : failure
+            }
             let result = envelope["result"] as? [String: Any]
             switch result?["outcome"] as? String {
             case "reset", "alreadyRedeemed": return .used
             case "nothingToReset": return .waitingForEligibleLimit
             case "noCredit": return .stopped(.noCredit)
-            default: return .stopped(.unexpectedReply)
+            default: return unconfirmed
             }
         }
         if transcript.consumeSent { return .unconfirmed(.transient("Codex reset reply was interrupted")) }

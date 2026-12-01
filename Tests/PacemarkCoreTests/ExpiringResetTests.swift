@@ -5,6 +5,531 @@ import Testing
 
 @MainActor
 struct ExpiringResetTests {
+    @Test func confirmedManualResetUsesEarliestCreditWithAutomationOffAndRefreshes() async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        rig.transport.reportedCount = 4
+        let store = await rig.store()
+        let offer = try #require(store.manualResetStatus(for: rig.account.key)?.offer)
+        #expect(offer.confirmationText == "Refills eligible limits. 3 of 4 resets left after this.")
+        #expect(!store.expiringResets.settings.isEnabled)
+        #expect(rig.transport.reads == 0)
+
+        #expect(await store.useBankedReset(offer) == nil)
+        await rig.notifications.waitForPendingPosts()
+        #expect(rig.transport.sent.map(\.credit) == ["a"])
+        #expect(store.manualResetStatus(for: rig.account.key) == .unavailable("Waiting for updated usage."))
+        let alert = try #require(await rig.poster.posts.first)
+        #expect(alert.calloutText == "Used a reset")
+        #expect(alert.target?.account == rig.account.key)
+        await store.waitForAccountProbesToFinish()
+        #expect(rig.provider.fetchCount > 0)
+    }
+
+    @Test(arguments: [false, true])
+    func balanceWithoutDatesUsesCodexSelectionAndKeepsOneKeyUntilAConfirmedReply(undatedRows: Bool) async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        let store = await rig.store()
+        let key = rig.account.key
+        store.snapshots[key] = rig.balance(count: 2)
+        let offer = try #require(store.manualResetStatus(for: key)?.offer)
+        #expect(offer.expiry == nil)
+        let details = undatedRows ? #"[{"id":"a","status":"available","expiresAt":null},{"id":"b","status":"available","expiresAt":null}]"# : "null"
+        rig.transport.inventoryReply = Data(#"{"result":{"rateLimits":{},"rateLimitResetCredits":{"availableCount":2,"credits":\#(details)}}}"#.utf8)
+        rig.transport.outcome = .unconfirmed(.transient("Reply interrupted."))
+        #expect(await store.useBankedReset(offer) != nil)
+        let pinned = try #require(try await rig.records.last)
+        #expect(pinned.outcome == .retrying && pinned.isPinned && pinned.sendGraceDeadline != nil)
+
+        rig.clock.advance(1)
+        store.snapshots[key] = rig.balance(count: 1)
+        rig.transport.inventoryReply = Data(#"{"result":{"rateLimits":{},"rateLimitResetCredits":{"availableCount":1}}}"#.utf8)
+        #expect(await store.useBankedReset(offer) != nil)
+        #expect(rig.transport.sent.count == 1)
+        let refreshedOffer = try #require(store.manualResetStatus(for: key)?.offer)
+        rig.transport.outcome = .retry(.transient("Codex app-server is busy"))
+        #expect(await store.useBankedReset(refreshedOffer) != nil)
+        await rig.notifications.waitForPendingPosts()
+        #expect(await rig.poster.posts.isEmpty)
+        #expect(rig.transport.sent.map(\.key) == [pinned.idempotencyKey, pinned.idempotencyKey])
+        #expect(try await rig.records.last?.lastSendReply == .unconfirmed)
+
+        rig.transport.outcome = .waitingForEligibleLimit
+        #expect(await store.useBankedReset(refreshedOffer) == nil)
+        #expect(store.manualResetFeedback(for: key) == .noEligibleLimit)
+        #expect(store.manualResetFeedback(for: key)?.message == "No limit to refill right now")
+        let stopped = try #require(try await rig.records.last)
+        #expect(stopped.outcome == .stopped && stopped.stop == .noEligibleLimit)
+        #expect(stopped.idempotencyKey == pinned.idempotencyKey)
+
+        rig.transport.outcome = .used
+        #expect(await store.useBankedReset(refreshedOffer) == nil)
+        await rig.notifications.waitForPendingPosts()
+        #expect(await rig.poster.posts.count == 1)
+        #expect(rig.transport.sent.count == 4)
+        #expect(rig.transport.sent.allSatisfy { $0.credit == nil })
+        #expect(rig.transport.sent.last?.key != pinned.idempotencyKey)
+    }
+
+    @Test func aChangedBalanceDropsOldExpiryDetailsAfterManualRedemption() async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        let store = await rig.store()
+        let key = rig.account.key
+        rig.transport.reportedCount = 4
+        let offer = try #require(store.manualResetStatus(for: key)?.offer)
+        #expect(offer.expiry == rig.expiry)
+        #expect(await store.useBankedReset(offer) == nil)
+        await store.waitForAccountProbesToFinish()
+        #expect(store.manualResetStatus(for: key) == .unavailable("Waiting for updated usage."))
+
+        rig.clock.advance(1)
+        rig.provider.snapshot = rig.balance(count: 3)
+        store.refreshDisplayedAccountNow(key)
+        await store.waitForAccountProbesToFinish()
+        let next = try #require(store.manualResetStatus(for: key)?.offer)
+        #expect(next.count == 3 && next.expiry == nil)
+    }
+
+    @Test func manualConfirmationWorksWhileAutomaticConsentIsRevoked() async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        rig.transport.reportedCount = 4
+        let store = await rig.store()
+        let offer = try #require(store.manualResetStatus(for: rig.account.key)?.offer)
+        try ExpiringResetLedger(file: rig.journal).disableMarker.request()
+        #expect(!store.expiringResets.settings.isEnabled)
+        #expect(await store.useBankedReset(offer) == nil)
+        #expect(rig.transport.sent.map(\.credit) == ["a"])
+    }
+
+    @Test(arguments: [false, true])
+    func inFlightManualResetGuardsBothThisStoreAndAnotherInstance(countOnly: Bool) async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        rig.transport.reportedCount = 4
+        let store = await rig.store()
+        let other = await rig.store()
+        if countOnly {
+            let reading = rig.balance(count: 4)
+            store.snapshots[rig.account.key] = reading
+            other.snapshots[rig.account.key] = reading
+            rig.transport.inventory.removeAll()
+        }
+        let offer = try #require(store.manualResetStatus(for: rig.account.key)?.offer)
+        let otherOffer = try #require(other.manualResetStatus(for: rig.account.key)?.offer)
+        let (ready, signal) = AsyncStream<Void>.makeStream()
+        let (release, finish) = AsyncStream<Void>.makeStream()
+        rig.transport.afterSend = {
+            signal.yield(())
+            signal.finish()
+            for await _ in release {}
+        }
+        let using = Task {
+            defer { signal.finish() }
+            return await store.useBankedReset(offer)
+        }
+        for await _ in ready { break }
+        #expect(store.manualResetStatus(for: rig.account.key) == .using)
+        #expect(await store.useBankedReset(offer) == nil)
+        #expect(await other.useBankedReset(otherOffer) != nil)
+        #expect(rig.transport.sent.count == 1)
+        finish.finish()
+        #expect(await using.value == nil)
+        #expect(rig.transport.sent.count == 1)
+        #expect(rig.transport.sent.first?.credit == (countOnly ? nil : "a"))
+    }
+
+    @Test(arguments: [ExpiringResetResult.waitingForEligibleLimit, .stopped(.noEligibleLimit)])
+    func manualEligibilityNoticeDoesNotPoisonTheAutomaticAttempt(outcome: ExpiringResetResult) async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        rig.transport.reportedCount = 4
+        let store = await rig.store()
+        let offer = try #require(store.manualResetStatus(for: rig.account.key)?.offer)
+        rig.transport.outcome = outcome
+        #expect(await store.useBankedReset(offer) == nil)
+        #expect(store.manualResetFeedback(for: rig.account.key) == .noEligibleLimit)
+        #expect(await rig.poster.posts.isEmpty)
+
+        store.setExpiringResetsEnabled(true)
+        rig.clock.advance(60)
+        rig.transport.outcome = .used
+        await store.expiringResets.advance(store)
+        #expect(rig.transport.sent.map(\.credit) == ["a", "a"])
+        #expect(Set(rig.transport.sent.map(\.key)).count == 2)
+        #expect(store.manualResetFeedback(for: rig.account.key) == nil)
+    }
+
+    @Test func manualConfirmationAfterAnAutomaticRefusalUsesAFreshKey() async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        let store = await rig.store()
+        let key = rig.account.key
+        rig.transport.reportedCount = 4
+        store.setExpiringResetsEnabled(true)
+        await store.expiringResets.waitForSettingsEdit()
+        rig.clock.advance(60)
+        rig.transport.outcome = .waitingForEligibleLimit
+        await store.expiringResets.advance(store)
+        let automatic = try #require(try await rig.records.first { $0.event.expiry == rig.expiry })
+        #expect(automatic.lastSendReply == .definitive)
+
+        let offer = try #require(store.manualResetStatus(for: key)?.offer)
+        rig.transport.outcome = .used
+        #expect(await store.useBankedReset(offer) == nil)
+        #expect(rig.transport.sent.map(\.credit) == ["a", "a"])
+        #expect(Set(rig.transport.sent.map(\.key)).count == 2)
+    }
+
+    @Test(arguments: [true, false])
+    func manualAndAutomaticAttemptsShareTheInFlightGuard(manualFirst: Bool) async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        rig.transport.reportedCount = 4
+        let manual = await rig.store()
+        let automatic = await rig.store()
+        let offer = try #require(manual.manualResetStatus(for: rig.account.key)?.offer)
+        automatic.setExpiringResetsEnabled(true)
+        await automatic.expiringResets.waitForSettingsEdit()
+        rig.clock.advance(60)
+        let (ready, started) = AsyncStream<Void>.makeStream()
+        let (release, finish) = AsyncStream<Void>.makeStream()
+        rig.transport.afterSend = {
+            started.yield(())
+            started.finish()
+            for await _ in release {}
+        }
+        let first = Task {
+            defer { started.finish() }
+            if manualFirst { _ = await manual.useBankedReset(offer) }
+            else { await automatic.expiringResets.advance(automatic) }
+        }
+        for await _ in ready { break }
+        if manualFirst { await automatic.expiringResets.advance(automatic) }
+        else { #expect(await manual.useBankedReset(offer) != nil) }
+        #expect(rig.transport.sent.count == 1)
+        finish.finish()
+        await first.value
+    }
+
+    @Test(arguments: ["available", "redeemed"])
+    func unconfirmedManualResetKeepsThePinUntilTheDetailedInventoryResolvesIt(finalStatus: String) async throws {
+        let rig = try Rig(laterBy: 30)
+        defer { rig.cleanUp() }
+        rig.transport.reportedCount = 4
+        let store = await rig.store()
+        let key = rig.account.key
+        let offer = try #require(store.manualResetStatus(for: key)?.offer)
+        store.setExpiringResetsEnabled(true)
+        await store.expiringResets.waitForSettingsEdit()
+        rig.transport.outcome = .unconfirmed(.transient("Reply interrupted."))
+        #expect(await store.useBankedReset(offer) != nil)
+        let pinned = try #require(try await rig.records.last)
+        #expect(pinned.isPending && pinned.isPinned && pinned.sendGraceDeadline != nil)
+        #expect(pinned.lastSendReply == .unconfirmed)
+
+        let credit = try #require(rig.transport.inventory.firstIndex { $0.id == "a" })
+        rig.transport.inventory[credit].status = "redeeming"
+        rig.clock.advance(90)
+        await store.expiringResets.advance(store)
+        #expect(await store.useBankedReset(offer)?.message == "Codex is still processing the reset")
+        #expect(rig.transport.sent.map(\.credit) == ["a"])
+        #expect(try await rig.records.last?.sendGraceDeadline == pinned.sendGraceDeadline)
+
+        rig.transport.inventory[credit].status = finalStatus
+        rig.transport.outcome = .used
+        #expect(await store.useBankedReset(offer) == nil)
+        #expect(rig.transport.sent.map(\.credit) == (finalStatus == "redeemed" ? ["a"] : ["a", "a"]))
+        #expect(Set(rig.transport.sent.map(\.key)) == [pinned.idempotencyKey])
+        await rig.notifications.waitForPendingPosts()
+        #expect(await rig.poster.posts.map(\.calloutText) == ["Used a reset"])
+    }
+
+    @Test func aRetryableFirstReplyKeepsTheManualKeyAcrossRelaunch() async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        rig.transport.reportedCount = 4
+        let key = rig.account.key
+        let first = await rig.store()
+        let offer = try #require(first.manualResetStatus(for: key)?.offer)
+        rig.transport.outcome = .retry(.transient("Codex reset service is temporarily unavailable"))
+        #expect(await first.useBankedReset(offer) != nil)
+        let pending = try #require(try await rig.records.last)
+        #expect(pending.isPending && pending.isPinned && pending.lastSendReply == .retryable)
+        let restarted = await rig.store()
+        let retry = try #require(restarted.manualResetStatus(for: key)?.offer)
+        rig.transport.outcome = .used
+        #expect(await restarted.useBankedReset(retry) == nil)
+        #expect(rig.transport.sent.map(\.credit) == ["a", "a"])
+        #expect(rig.transport.sent.map(\.key) == [pending.idempotencyKey, pending.idempotencyKey])
+    }
+
+    @Test(arguments: [ExpiringResetResult.waitingForEligibleLimit, .stopped(.noCredit)], [true, false])
+    func manualDefinitiveReplySettlesTheAutomaticRecordSharingItsKey(
+        refusal: ExpiringResetResult, explicit: Bool
+    ) async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        rig.transport.reportedCount = 4
+        let store = await rig.store()
+        store.setExpiringResetsEnabled(true)
+        await store.expiringResets.waitForSettingsEdit()
+        rig.clock.advance(60)
+        rig.transport.outcome = .unconfirmed(.transient("Reply interrupted."))
+        await store.expiringResets.advance(store)
+        let first = try #require(rig.transport.sent.first)
+
+        rig.clock.advance(60)
+        let offer = try #require(store.manualResetStatus(for: rig.account.key)?.offer)
+        rig.transport.outcome = refusal
+        await store.useBankedReset(offer)
+        #expect(rig.transport.sent == [first, first])
+        let shared = try await rig.records.filter { $0.idempotencyKey == first.key }
+        #expect(shared.count == 2 && shared.allSatisfy { $0.lastSendReply == .definitive && !$0.mayHaveRedeemed })
+
+        if explicit {
+            let credit = try #require(rig.transport.inventory.firstIndex { $0.id == "a" })
+            rig.transport.inventory[credit].status = "redeemed"
+        } else {
+            rig.transport.inventory.removeAll { $0.id == "a" }
+        }
+        rig.transport.reportedCount = rig.transport.inventory.filter { $0.status == "available" }.count
+        rig.clock.advance(300)
+        await store.expiringResets.advance(store)
+        await rig.notifications.waitForPendingPosts()
+        #expect(rig.transport.sent == [first, first])
+        #expect(await rig.poster.posts.isEmpty)
+        let automatic = try #require(try await rig.records.first { $0.event.sequence == nil })
+        #expect(automatic.outcome == (refusal == .waitingForEligibleLimit ? .gone : .stopped))
+    }
+
+    @Test func anAutomaticRefusalSettlesAKeyInheritedFromAManualRetry() async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        rig.transport.reportedCount = 4
+        let store = await rig.store()
+        let offer = try #require(store.manualResetStatus(for: rig.account.key)?.offer)
+        store.setExpiringResetsEnabled(true)
+        await store.expiringResets.waitForSettingsEdit()
+        await store.expiringResets.waitForReconciliation()
+        rig.transport.outcome = .unconfirmed(.transient("Reply interrupted."))
+        #expect(await store.useBankedReset(offer) != nil)
+        rig.clock.advance(60)
+        rig.transport.inventory.append(.init(id: "new-earlier-credit", expiry: rig.expiry.addingTimeInterval(-30)))
+        rig.transport.outcome = .stopped(.noEligibleLimit)
+        await store.expiringResets.advance(store)
+        let first = try #require(rig.transport.sent.first)
+        #expect(rig.transport.sent == [first, first])
+        rig.transport.inventory.removeAll { $0.id == "new-earlier-credit" }
+        rig.transport.outcome = .used
+        #expect(await store.useBankedReset(offer) == nil)
+        #expect(rig.transport.sent.map(\.credit) == ["a", "a", "a"])
+        #expect(rig.transport.sent.last?.key != first.key)
+    }
+
+    @Test func aRefusalFollowedByExternalRedemptionOrMissingCreditDoesNotPoisonTheExpiry() async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        rig.transport.reportedCount = 4
+        let store = await rig.store()
+        let key = rig.account.key
+        let offer = try #require(store.manualResetStatus(for: key)?.offer)
+        rig.transport.outcome = .stopped(.noEligibleLimit)
+        #expect(await store.useBankedReset(offer) == nil)
+        #expect(store.manualResetFeedback(for: key) == .noEligibleLimit)
+        #expect(try await rig.records.last?.outcome == .stopped)
+        for index in rig.transport.inventory.indices where rig.transport.inventory[index].expiry == rig.expiry {
+            rig.transport.inventory[index].status = "redeemed"
+        }
+        rig.transport.reportedCount = 1
+        #expect(await store.useBankedReset(offer) != nil)
+        #expect(try await rig.records.last?.outcome == .gone)
+        #expect(await rig.poster.posts.isEmpty)
+
+        rig.transport.inventory.append(.init(id: "new", expiry: rig.expiry))
+        rig.transport.reportedCount = 1
+        store.snapshots[key] = rig.reading(count: 1)
+        let replacement = try #require(store.manualResetStatus(for: key)?.offer)
+        #expect(replacement.confirmationText == "Refills eligible limits. This is your last reset.")
+        rig.transport.outcome = .used
+        #expect(await store.useBankedReset(replacement) == nil)
+        #expect(rig.transport.sent.map(\.credit) == ["a", "new"])
+        #expect(Set(rig.transport.sent.map(\.key)).count == 2)
+    }
+
+    @Test func aBrokenJournalCannotSendAndAConfirmedUseSurvivesAFailedWrite() async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        let persistence = InMemoryUsageHistoryPersistence()
+        let store = await rig.store(persistence: persistence)
+        let offer = try #require(store.manualResetStatus(for: rig.account.key)?.offer)
+        rig.transport.reportedCount = 4
+        persistence.failsWrites = true
+        #expect(await store.useBankedReset(offer)?.message == "Pacemark couldn’t open the reset history.")
+        #expect(rig.transport.reads == 0)
+        persistence.failsWrites = false
+        rig.transport.afterSend = { persistence.failsWrites = true }
+        #expect(await store.useBankedReset(offer)?.message == "Codex used the reset, but Pacemark couldn’t save it.")
+        #expect(await rig.poster.posts.isEmpty)
+        persistence.failsWrites = false
+        rig.clock.advance(61)
+        await store.expiringResets.advance(store)
+        await rig.notifications.waitForPendingPosts()
+        #expect(rig.transport.sent.count == 1)
+        #expect(await rig.poster.posts.map(\.calloutText) == ["Used a reset"])
+    }
+
+    @Test func manualResetFailsClosedWhenTheJournalIsCorrupt() async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        let store = await rig.store()
+        let offer = try #require(store.manualResetStatus(for: rig.account.key)?.offer)
+        try Data("corrupt fixture journal".utf8).write(to: rig.journal)
+        #expect(await store.useBankedReset(offer)?.message == "Pacemark couldn’t open the reset history.")
+        #expect(rig.transport.reads == 0)
+    }
+
+    @Test func mergedManualResetUsesTheOwnerBalanceAndRefreshesBothKeys() async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        let path = try #require(CanonicalHomePath(trustedCanonical: rig.directory.path))
+        let attached = ProviderAccount(borrowing: .init(path: path, source: .manual), providerID: .codex, label: "Attached")
+        let second = ProviderAccount(id: .init("owned-fixture"), providerID: .codex, label: "Other")
+        let visible = CountingProvider(snapshot: rig.reading(count: 1), accountID: attached.id)
+        let otherOwner = try #require(AccountIdentity.codex(accountID: "other-fixture"))
+        let other = CountingProvider(snapshot: rig.reading(count: 1).withIdentity(.known(otherOwner)), accountID: second.id)
+        let store = await rig.store(extra: [attached, second], providers: [rig.provider, visible, other],
+                                    loginRecords: DemoDefaultLoginRecordStore())
+        await store.refreshAll()
+        #expect(store.displayAccounts(for: .codex).map(\.key) == [attached.key, second.key])
+        #expect(store.bankedResetSnapshot(for: attached.key)?.bankedResets == 4)
+        let offer = try #require(store.manualResetStatus(for: attached.key)?.offer)
+        #expect(offer.count == 4 && offer.confirmationText.contains("for Attached"))
+        store.refreshDisplayedAccountNow(attached.key)
+        await store.waitForAccountProbesToFinish()
+        #expect(rig.provider.fetchCount == 2 && visible.fetchCount == 2)
+
+        rig.transport.reportedCount = 4
+        rig.transport.afterSend = {
+            rig.provider.snapshot = rig.reading(count: 3, observedAt: rig.clock.now.addingTimeInterval(1))
+        }
+        #expect(await store.useBankedReset(offer) == nil)
+        await store.waitForAccountProbesToFinish()
+        await rig.notifications.waitForPendingPosts()
+        #expect(rig.transport.attemptedAccounts == [rig.account.key])
+        #expect(rig.provider.fetchCount == 3 && visible.fetchCount == 3)
+        #expect(store.manualResetStatus(for: attached.key)?.offer?.count == 3)
+        #expect(await rig.poster.posts.map(\.calloutText) == ["Used a reset for Attached"])
+    }
+
+    @Test func manualErrorClearsOnRefreshAndClosingAndSuccessRespectsMutedNotifications() async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        rig.transport.reportedCount = 4
+        rig.transport.outcome = .stopped(.couldNotStart)
+        let store = await rig.store()
+        let key = rig.account.key
+        let offer = try #require(store.manualResetStatus(for: key)?.offer)
+        #expect(await store.useBankedReset(offer)?.message == "Couldn’t use the reset. Try again.")
+        #expect(store.manualResetFeedback(for: key) == .failure(.transient("Couldn’t use the reset. Try again.")))
+        store.refreshDisplayedAccountNow(key)
+        #expect(store.manualResetFeedback(for: key) == nil)
+        await store.waitForAccountProbesToFinish()
+        rig.transport.afterSend = { store.clearManualResetFeedback() }
+        #expect(await store.useBankedReset(offer) != nil)
+        #expect(store.manualResetFeedback(for: key) == nil)
+        rig.transport.outcome = .used
+        store.setNotificationsEnabled(false)
+        #expect(await store.useBankedReset(offer) == nil)
+        await rig.notifications.waitForPendingPosts()
+        #expect(await rig.poster.posts.isEmpty)
+    }
+
+    @Test func manualStatusRejectsUnavailableReadingsAndAChangedOwner() async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        let store = await rig.store()
+        let key = rig.account.key
+        let offer = try #require(store.manualResetStatus(for: key)?.offer)
+        store.snapshots[key] = rig.reading(count: 0)
+        #expect(store.manualResetStatus(for: key)?.offer == nil)
+        store.snapshots[key] = .init(
+            providerID: .codex, windows: [], planLabel: "Pro", bankedResets: 1,
+            bankedCreditDetails: .init(credits: [.init(expiresAt: nil, grantedAt: nil)], observedAt: rig.clock.now),
+            capturedAt: rig.clock.now, freshness: .live, identity: .known(rig.owner)
+        )
+        #expect(store.manualResetStatus(for: key)?.offer?.count == 1)
+        #expect(store.manualResetStatus(for: key)?.offer?.expiry == nil)
+        store.snapshots[key] = .init(
+            providerID: .codex, windows: [], planLabel: "Pro", bankedResets: 1, capturedAt: rig.clock.now,
+            freshness: .stale(.transient("Fixture offline")), identity: .known(rig.owner)
+        )
+        #expect(store.manualResetStatus(for: key)?.offer == nil)
+
+        let idle = UsageStore(providers: [rig.provider], preferences: Preferences(defaults: DemoMemoryDefaults()),
+                              accountStorage: DemoAccountStorage())
+        idle.snapshots[key] = rig.provider.snapshot
+        #expect(idle.manualResetStatus(for: key) == nil)
+
+        store.snapshots[key] = rig.provider.snapshot
+        let differentOwner = try #require(AccountIdentity.codex(accountID: "different-fixture-owner"))
+        rig.transport.beforeSelection = { store.snapshots[key] = rig.provider.snapshot.withIdentity(.known(differentOwner)) }
+        rig.transport.reportedCount = 4
+        await store.useBankedReset(offer)
+        #expect(rig.transport.sent.isEmpty)
+        #expect(store.manualResetFeedback(for: key) == nil)
+    }
+
+    @Test func rememberedCodexRowsHaveNoManualAction() async throws {
+        let fixture = DemoFixture.multiFixture(for: .remembered)
+        let store = UsageStore(
+            providers: fixture.providers, preferences: Preferences(defaults: DemoMemoryDefaults()),
+            accounts: fixture.accounts, accountStorage: DemoAccountStorage(),
+            defaultLoginRecords: fixture.makeDefaultLoginRecordStore(),
+            expiringResets: .demo(expiry: DemoFixture.now, count: 1)
+        )
+        await store.refreshAll()
+        let remembered = store.displayAccounts(for: .codex).first(where: \.isRemembered)
+        let row = try #require(remembered)
+        #expect(store.manualResetStatus(for: row.key) == nil)
+        #expect(store.bankedResetSnapshot(for: row.key) == nil)
+    }
+
+    @Test func changedInventoryRequiresAnotherConfirmationAndSuccessAllowsAnotherSameExpiryLater() async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        rig.transport.reportedCount = 4
+        let store = await rig.store()
+        let key = rig.account.key
+        let offer = try #require(store.manualResetStatus(for: key)?.offer)
+        rig.transport.reportedCount = 3
+        #expect(await store.useBankedReset(offer) != nil)
+        #expect(rig.transport.sent.isEmpty)
+
+        rig.clock.advance(60)
+        rig.transport.reportedCount = 4
+        #expect(await store.useBankedReset(offer) == nil)
+        let first = try #require(rig.transport.sent.first)
+        let stale = await rig.store()
+        #expect(stale.manualResetStatus(for: key)?.offer == nil)
+
+        rig.clock.advance(1)
+        rig.transport.reportedCount = 3
+        rig.transport.inventory.removeAll { $0.id == first.credit }
+        let newStore = await rig.store()
+        newStore.snapshots[key] = .init(
+            providerID: .codex, windows: [], planLabel: "Pro", bankedResets: 3,
+            bankedCreditDetails: .init(credits: [.init(expiresAt: rig.expiry, grantedAt: nil)], observedAt: rig.clock.now),
+            capturedAt: rig.clock.now, freshness: .live
+        ).withIdentity(.known(rig.owner))
+        let next = try #require(newStore.manualResetStatus(for: key)?.offer)
+        #expect(await newStore.useBankedReset(next) == nil)
+        #expect(rig.transport.sent.map(\.credit) == ["a", "b"])
+        #expect(Set(rig.transport.sent.map(\.key)).count == 2)
+    }
+
     @Test func defaultOffAndEarliestKnownExpiryUsesOneCreditThenReReads() async throws {
         let rig = try Rig()
         defer { rig.cleanUp() }
@@ -117,7 +642,8 @@ struct ExpiringResetTests {
         if laterEligible { rig.transport.outcome = .used }
         rig.clock.advance(1)
         await store.expiringResets.advance(store)
-        #expect(rig.transport.sent == [original, original])
+        #expect(rig.transport.sent.map(\.credit) == ["a", "a"])
+        #expect(rig.transport.sent.last?.key != original.key)
         if laterEligible {
             #expect(store.expiringResetRows.first?.status == .supported(.used(rig.clock.now, next: rig.nextOpportunity)))
         } else {
@@ -125,7 +651,7 @@ struct ExpiringResetTests {
             rig.clock.advance(300)
             await store.expiringResets.advance(store)
             #expect(store.expiringResetRows.first?.status == .supported(.expired(attempted: true, pinned: true, next: rig.nextOpportunity)))
-            #expect(rig.transport.sent == [original, original])
+            #expect(rig.transport.sent.count == 2)
         }
         await rig.notifications.waitForPendingPosts()
         #expect(await rig.poster.posts.map(\.calloutText) == [laterEligible ? "Used a reset before it expired" : "Couldn’t use an expiring reset"])
@@ -262,6 +788,11 @@ struct ExpiringResetTests {
         #expect(!store.displayAccounts(for: .claude).isEmpty)
         #expect(store.displayAccounts(for: .codex).contains { $0.key == borrowed.key })
         #expect(store.expiringResetRows.map(\.id) == [rig.account.key])
+
+        let claude = try #require(store.displayAccounts(for: .claude).first)
+        let attached = try #require(store.displayAccounts(for: .codex).first(where: { $0.key == borrowed.key }))
+        #expect(store.manualResetStatus(for: claude.key) == nil)
+        #expect(store.manualResetStatus(for: attached.key) == .readOnly)
         store.setExpiringResetsEnabled(true)
         store.setSurfaceEnabled(false, for: .codexSubscription)
         let main = try #require(store.displayAccounts(for: .codex).first(where: { $0.key != borrowed.key }))
@@ -337,7 +868,8 @@ struct ExpiringResetTests {
         rig.transport.preflightFailure = .retry(.transient("Fixture preflight timed out"))
         rig.clock.advance(noEligibleLimit ? 300 : 60)
         await restarted.expiringResets.advance(restarted)
-        #expect(try await rig.records.first { $0.event.expiry == rig.expiry }?.lastSendReply == .definitive)
+        #expect(try await rig.records.first { $0.event.expiry == rig.expiry }?.lastSendReply
+                == (noEligibleLimit ? .definitive : .retryable))
 
         rig.transport.preflightFailure = nil
         if explicit { rig.transport.inventory[2].status = "redeemed" }
@@ -449,7 +981,7 @@ struct ExpiringResetTests {
     }
 
     @Test(arguments: [true, false])
-    func mergedSuccessInvalidatesAndRefreshesTheVisibleProvider(attached: Bool) async throws {
+    func mergedSuccessInvalidatesAndRefreshesBothProviders(attached: Bool) async throws {
         let rig = try Rig()
         defer { rig.cleanUp() }
         let path = try #require(CanonicalHomePath(trustedCanonical: rig.directory.path))
@@ -468,7 +1000,7 @@ struct ExpiringResetTests {
         #expect(visible.invalidationCount == 1)
         await store.waitForAccountProbesToFinish()
         #expect(visible.fetchCount == 1)
-        #expect(rig.provider.fetchCount == 0)
+        #expect(rig.provider.fetchCount == 1)
     }
 
     @Test func journalWriteFailureDoesNotEnableLaterOrScheduleAnOffTimer() async throws {
@@ -739,7 +1271,8 @@ struct ExpiringResetTests {
 
         func store(
             extra: [ProviderAccount] = [], providers: [CountingProvider]? = nil,
-            persistence: (any UsageHistoryPersisting)? = nil, sleep: ExpiringResetAutomation.Sleep? = nil
+            persistence: (any UsageHistoryPersisting)? = nil, sleep: ExpiringResetAutomation.Sleep? = nil,
+            loginRecords: (any DefaultLoginRecordStoring)? = nil
         ) async -> UsageStore {
             let automation = ExpiringResetAutomation(
                 journal: ExpiringResetLedger(file: journal, persistence: persistence), sleep: sleep,
@@ -752,6 +1285,7 @@ struct ExpiringResetTests {
             let store = UsageStore(
                 providers: fixtureProviders, preferences: Preferences(defaults: DemoMemoryDefaults()),
                 accounts: [account] + extra, accountStorage: DemoAccountStorage(),
+                defaultLoginRecords: loginRecords,
                 notificationCoordinator: notifications, expiringResets: automation, now: { [clock] in clock.now }
             )
             store.snapshots[account.key] = provider.snapshot
@@ -761,6 +1295,18 @@ struct ExpiringResetTests {
         }
 
         func cleanUp() { try? FileManager.default.removeItem(at: directory) }
+
+        func reading(count: Int, observedAt: Date? = nil, expiresAt: Date? = nil) -> UsageSnapshot {
+            .init(providerID: .codex, windows: [], planLabel: "Pro", bankedResets: count,
+                  bankedCreditDetails: .init(credits: [.init(expiresAt: expiresAt ?? expiry, grantedAt: nil)],
+                                             observedAt: observedAt ?? clock.now),
+                  capturedAt: clock.now, freshness: .live, identity: .known(owner))
+        }
+
+        func balance(count: Int) -> UsageSnapshot {
+            .init(providerID: .codex, windows: [], planLabel: "Pro", bankedResets: count,
+                  capturedAt: clock.now, freshness: .live, identity: .known(owner))
+        }
     }
 
     private final class Clock: Sendable {
@@ -779,7 +1325,11 @@ struct ExpiringResetTests {
     private final class CountingProvider: UsageProvider, CodexResetDetailsRefreshing, Sendable {
         let id = ProviderID.codex
         let displayName = "Codex"
-        let snapshot: UsageSnapshot
+        private let reading: Mutex<UsageSnapshot>
+        var snapshot: UsageSnapshot {
+            get { reading.withLock { $0 } }
+            set { reading.withLock { $0 = newValue } }
+        }
         let accountID: AccountID
         private let fetches = Mutex(0)
         private let invalidations = Mutex(0)
@@ -787,7 +1337,7 @@ struct ExpiringResetTests {
         var fetchCount: Int { fetches.withLock { $0 } }
 
         init(snapshot: UsageSnapshot, accountID: AccountID = .primary) {
-            self.snapshot = snapshot
+            reading = Mutex(snapshot)
             self.accountID = accountID
         }
 
@@ -801,22 +1351,26 @@ struct ExpiringResetTests {
     }
 
     @MainActor private final class Transport {
-        struct Send: Equatable { let credit: String; let key: UUID }
+        struct Send: Equatable { let credit: String?; let key: UUID }
         var inventory: [CodexResetCredit]
+        var reportedCount: Int?
         var outcome: ExpiringResetResult = .used
         var beforeSelection: (() async -> Void)?
         var beforeReply: (() async -> Void)?
+        var afterSend: (() async -> Void)?
         var preflightFailure: ExpiringResetResult?
         var inventoryReply: Data?
         var writeResult = CodexResetDecision.sent
         nonisolated private let submissions = Mutex<[Send]>([])
         var sent: [Send] { submissions.withLock { $0 } }
         var reads = 0
+        var attemptedAccounts: [AccountKey] = []
 
         init(inventory: [CodexResetCredit]) { self.inventory = inventory }
 
         func attempt(_ operation: CodexResetOperation, account: ProviderAccount) async -> ExpiringResetResult {
             reads += 1
+            attemptedAccounts.append(account.key)
             let hook = beforeSelection
             beforeSelection = nil
             await hook?()
@@ -833,7 +1387,7 @@ struct ExpiringResetTests {
                 case .failure(let result): return result
                 }
             } else {
-                details = .init(count: inventory.filter { $0.status == "available" }.count, rows: inventory)
+                details = .init(count: reportedCount ?? inventory.filter { $0.status == "available" }.count, rows: inventory)
             }
             let result = writeResult
             let decision = await operation.authorize(details) { credit, key in
@@ -844,7 +1398,11 @@ struct ExpiringResetTests {
             beforeReply = nil
             await reply?()
             switch decision {
-            case .sent: return outcome
+            case .sent:
+                let hook = afterSend
+                afterSend = nil
+                await hook?()
+                return outcome
             case .resolved(let result): return result
             case .reserved: Issue.record("Uncommitted reservation"); return .stopped(.unexpectedReply)
             }

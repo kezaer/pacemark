@@ -377,16 +377,24 @@ public struct PDSChip: View {
   let icon: String?
   let outlined: Bool
   let compact: Bool
-  public init(text: String, icon: String? = nil, outlined: Bool = false, compact: Bool = false) {
+  let isLoading: Bool
+  public init(text: String, icon: String? = nil, outlined: Bool = false, compact: Bool = false, isLoading: Bool = false) {
     self.text = text
     self.icon = icon
     self.outlined = outlined
     self.compact = compact
+    self.isLoading = isLoading
   }
   public var body: some View {
     ViewThatFits(in: .horizontal) {
       HStack(spacing: PDS.Space.xs) {
-        if let icon { Image(systemName: icon) }
+        if let icon {
+          Image(systemName: icon).opacity(isLoading ? 0 : 1).overlay {
+            if isLoading {
+              ProgressView().controlSize(.mini).accessibilityHidden(true)
+            }
+          }
+        }
         Text(text)
       }.font(PDS.Typography.capsNumber)
         .foregroundStyle(enabled ? PDS.Ink.inkSecondary : PDS.Ink.disabledText).lineLimit(1)
@@ -611,10 +619,11 @@ private struct PDSTipAnchor: NSViewRepresentable {
 #endif
 
 public struct PDSTipLabel: View {
+  public static let defaultMaximumWidth: CGFloat = 260
   let text: String
   let maximumWidth: CGFloat
   @Environment(\.colorScheme) private var scheme
-  public init(_ text: String, maximumWidth: CGFloat = 260) {
+  public init(_ text: String, maximumWidth: CGFloat = Self.defaultMaximumWidth) {
     self.text = text
     self.maximumWidth = maximumWidth
   }
@@ -629,7 +638,7 @@ public struct PDSTipLabel: View {
     }
     .foregroundStyle(PDS.Ink.ink)
     .padding(PDS.Space.s)
-    .frame(maxWidth: min(260, maximumWidth), alignment: .leading)
+    .frame(maxWidth: min(Self.defaultMaximumWidth, maximumWidth), alignment: .leading)
     .fixedSize(horizontal: false, vertical: true)
     .background {
       shape.fill(scheme == .dark ? Color(white: 0.17) : .white)
@@ -642,15 +651,17 @@ public struct PDSTipLabel: View {
 public struct PDSHoverTip: ViewModifier {
   let text: String
   let pinned: Bool
-  public init(_ text: String, pinned: Bool = false) {
+  let accessibilityHint: String
+  public init(_ text: String, pinned: Bool = false, accessibilityHint: String? = nil) {
     self.text = text
     self.pinned = pinned
+    self.accessibilityHint = accessibilityHint ?? text
   }
   public func body(content: Content) -> some View {
     #if os(macOS)
-      content.background { PDSTipAnchor(text: text, pinned: pinned) }.accessibilityHint(text)
+      content.background { PDSTipAnchor(text: text, pinned: pinned) }.accessibilityHint(accessibilityHint)
     #else
-      content.accessibilityHint(text)
+      content.accessibilityHint(accessibilityHint)
     #endif
   }
 }
@@ -670,7 +681,9 @@ extension View {
   public func pdsSegmentedSize() -> some View {
     controlSize(.small).frame(height: PDS.Metrics.control)
   }
-  public func pdsHoverTip(_ text: String, pinned: Bool = false) -> some View { modifier(PDSHoverTip(text, pinned: pinned)) }
+  public func pdsHoverTip(_ text: String, pinned: Bool = false, accessibilityHint: String? = nil) -> some View {
+    modifier(PDSHoverTip(text, pinned: pinned, accessibilityHint: accessibilityHint))
+  }
 }
 
 public extension View {

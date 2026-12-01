@@ -445,6 +445,7 @@ enum UsageContinuityPolicy {
         }
         if fresh.providerID == .codex, fresh.freshness == .live, (fresh.bankedResets ?? 0) > 0,
            fresh.bankedCreditDetails == nil, let prior, let details = prior.bankedCreditDetails,
+           fresh.bankedResets == prior.bankedResets,
            let identity = fresh.identity?.identity, prior.identity?.identity == identity,
            mergeDate.timeIntervalSince(details.observedAt) < 86400 {
             var retained = fresh

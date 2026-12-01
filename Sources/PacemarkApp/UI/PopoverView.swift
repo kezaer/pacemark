@@ -148,6 +148,18 @@ struct PopoverView: View {
                     }
                 }
             ) : [:]
+            let codexEntries = isLedger ? entriesByProvider[.codex] ?? [] : []
+            let resetSnapshots = Dictionary(uniqueKeysWithValues: codexEntries.compactMap { entry in
+                let key = entry.account.key
+                return store.bankedResetSnapshot(for: key).map { (key, $0) }
+            })
+            let resetFeedbackByAccount = Dictionary(uniqueKeysWithValues: codexEntries.compactMap { entry in
+                let key = entry.account.key
+                guard let reading = ledgerReadings[key],
+                      LedgerSectionView.bankedCount(for: entry, presentation: reading, resetSnapshot: resetSnapshots[key]) != nil
+                else { return nil as (AccountKey, UsageStore.ManualResetFeedback)? }
+                return store.manualResetFeedback(for: key).map { (key, $0) }
+            })
             let spendSlots: [PopoverColumnSlot] = if isLedger {
                 ledgerSpend.isEmpty || summarySlots.contains(.apiSpend)
                     ? [] : [LedgerSpendTable.slot(sourceCount: ledgerSpend.count)]
@@ -158,7 +170,7 @@ struct PopoverView: View {
             let columnSlots = store.providerOrder.flatMap { id in
                 if isLedger {
                     return LedgerSectionView.slots(provider: id, entries: entriesByProvider[id] ?? [],
-                                                   readings: ledgerReadings)
+                                                   readings: ledgerReadings, resetFeedbackByAccount: resetFeedbackByAccount)
                 }
                 return ProviderCardView.columnSlots(
                     providerID: id,
@@ -224,7 +236,8 @@ struct PopoverView: View {
                                 Group {
                                     if let id = fragment.providerID, isLedger {
                                         ledgerSection(fragment, provider: id, entries: entriesByProvider[id] ?? [],
-                                                      now: now, readings: ledgerReadings)
+                                                      now: now, readings: ledgerReadings, resetFeedbackByAccount: resetFeedbackByAccount,
+                                                      resetSnapshots: resetSnapshots)
                                     } else if let id = fragment.providerID {
                                         cardFragment(
                                             fragment,
@@ -373,6 +386,7 @@ struct PopoverView: View {
             // shows the old one for a pass. So the next open's plan is made here, from the
             // heights just drawn, and the hidden window takes its width before it reappears.
             .onDisappear {
+                store.clearManualResetFeedback()
                 columns.update(slots: columnSlots)
                 columns.popoverDidClose()
                 if let popoverWindow { planVerticalCardsHeight(under: popoverWindow) }
@@ -418,7 +432,8 @@ struct PopoverView: View {
 
     private func ledgerSection(
         _ fragment: PopoverCardFragment, provider: ProviderID, entries: [ProviderAccountEntry], now: Date,
-        readings: [AccountKey: LedgerAccountPresentation]
+        readings: [AccountKey: LedgerAccountPresentation], resetFeedbackByAccount: [AccountKey: UsageStore.ManualResetFeedback],
+        resetSnapshots: [AccountKey: UsageSnapshot]
     ) -> some View {
         let capabilityState = store.providerCapabilities[provider]?.state
         let capability = capabilityState.flatMap { state in
@@ -428,6 +443,9 @@ struct PopoverView: View {
                 hasRetainedReading: providerCardHasRetainedReading(entries: entries)
             )
         }
+        let resetStatuses = Dictionary(uniqueKeysWithValues: entries.compactMap { entry in
+            store.manualResetStatus(for: entry.account.key).map { (entry.account.key, $0) }
+        })
         return LedgerSectionView(
             provider: provider, name: store.displayNames[provider] ?? provider.displayName,
             entries: entries, fragment: fragment.accountRange, capability: fragment.isFirstFragment ? capability : nil,
@@ -436,12 +454,15 @@ struct PopoverView: View {
             capabilityMessage: ledgerCapabilityMessage(for: provider),
             pollInterval: (store.pollCadences[provider] ?? store.pollCadence(for: provider)).chosenInterval,
             actions: LedgerAccountActions(
-                retry: { store.refreshAccountNow($0) }, canMakeMain: { store.canPromoteAccount($0) },
-                makeMain: { _ = store.promoteAccount($0) }, settings: openSettingsDismissingPopover
+                retry: { store.refreshDisplayedAccountNow($0) }, canMakeMain: { store.canPromoteAccount($0) },
+                makeMain: { _ = store.promoteAccount($0) }, settings: openSettingsDismissingPopover,
+                useReset: { await store.useBankedReset($0) },
+                clearResetFeedback: { store.clearManualResetFeedback(for: $0) }
             ),
             retryProvider: { store.refreshProviderNow(provider) },
             readings: readings,
-            recentRateHints: store.validRecentRateHints
+            recentRateHints: store.validRecentRateHints,
+            resetStatuses: resetStatuses, resetFeedbackByAccount: resetFeedbackByAccount, resetSnapshots: resetSnapshots
         )
     }
 

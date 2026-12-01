@@ -606,7 +606,8 @@ extension DemoFixture {
         builtIn: Bool = false,
         capability: ProviderCapabilityState? = nil,
         probeDuration: TimeInterval? = nil,
-        cliVersion: String? = nil
+        cliVersion: String? = nil,
+        identity: AccountIdentity? = nil
     ) -> (account: ProviderAccount, provider: any UsageProvider) {
         let accountID: AccountID = builtIn ? .primary : AccountID(id)
         let account = ProviderAccount(id: accountID, providerID: providerID, label: label, isBuiltIn: builtIn)
@@ -636,7 +637,7 @@ extension DemoFixture {
             }, observedAt: DemoFixture.now),
             capturedAt: DemoFixture.now.addingTimeInterval(-capturedSecondsAgo),
             freshness: freshness
-        )
+        ).withIdentity(identity.map(AccountIdentityOutcome.known))
         return (
             account,
             DemoUsageProvider(

@@ -34,6 +34,32 @@ private func fixturePID(_ root: AXUIElement) throws -> pid_t {
     return pid
 }
 
+func checkResetConfirmation(_ root: AXUIElement) throws {
+    let window = try element(root).unwrap("Cannot measure the QA popover")
+    var dialog: AXUIElement?
+    var anchor: Element?
+    walk(root) { node, _ in
+        switch string(node, kAXIdentifierAttribute) {
+        case "ledger.resetConfirmation": dialog = node
+        case "ledger.bankedResets" where anchor == nil:
+            if string(node, kAXRoleAttribute) == kAXButtonRole { anchor = element(node) }
+        default: break
+        }
+    }
+    let group = try dialog.unwrap("Missing reset confirmation")
+    let frame = try element(group).unwrap("Cannot measure the reset confirmation").frame
+    guard frame.minX >= window.frame.minX, frame.maxX <= window.frame.maxX, frame.width <= 261 else {
+        throw Failure("Reset confirmation extends beyond its horizontal bounds: \(frame) in \(window.frame)")
+    }
+    let chip = try anchor.unwrap("Cannot measure the reset confirmation chip").frame
+    guard abs(frame.midX - chip.midX) <= 2, frame.minY >= chip.maxY else {
+        throw Failure("Reset confirmation does not point to its chip: \(frame) below \(chip)")
+    }
+    var truncated = false
+    walk(group) { node, _ in truncated = truncated || element(node)?.truncated == true }
+    if truncated { throw Failure("Reset confirmation text is truncated") }
+}
+
 func checkLayout(_ root: AXUIElement, statusItem: Bool, expectNoCards: Bool) throws {
     var violations: [String] = []
     let windowActive = NSRunningApplication(processIdentifier: try fixturePID(root))?.isActive == true
