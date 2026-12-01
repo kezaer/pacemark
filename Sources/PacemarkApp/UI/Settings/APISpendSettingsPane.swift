@@ -112,7 +112,7 @@ struct APISpendSettingsPane: View {
         )
         let amount = APISpendPresentation.amountText(amount: snapshot.amount, currency: snapshot.currency)
         return HStack(alignment: .firstTextBaseline, spacing: PDS.Space.xs) {
-            Text(amount ?? "—")
+            Text(amount ?? "")
                 .font(PopoverLedgerType.hero)
                 .foregroundStyle(snapshot.freshness == .live ? PDS.Ink.ink : PDS.Ink.inkSecondary)
             SettingsLedgerHelp(snapshot.kind == .balance ? "Credit balance" : snapshot.periodLabel)

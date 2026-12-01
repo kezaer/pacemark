@@ -8,7 +8,7 @@ public struct AccountRowPolicy: Sendable, Equatable {
             switch self {
             case .cliLogin: "CLI login"
             case .pacemark: nil
-            case .t3(let name): "T3 Code · \(name)"
+            case .t3(let name): "T3 Code: \(name)"
             case .folder: "CLI folder"
             }
         }

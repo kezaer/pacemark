@@ -65,8 +65,8 @@ struct AddAccountSourceSheet: View {
     private var title: String {
         switch step {
         case .choose: "Add a \(displayName) source"
-        case .t3: "T3 Code · \(displayName)"
-        case .cli: "Existing CLI · \(displayName)"
+        case .t3: "T3 Code: \(displayName)"
+        case .cli: "Existing CLI: \(displayName)"
         case .separate: "Separate \(displayName) login"
         }
     }
@@ -152,7 +152,7 @@ struct AddAccountSourceSheet: View {
                             let tracked = store.accounts(for: .codex).contains { $0.key == account.key }
                             let path = account.borrowedHome?.path.abbreviated(userHome: NSHomeDirectory()) ?? ""
                             let plan = PlanLabelPresentation.displayName(store.snapshot(for: account.key).planLabel, provider: .codex)
-                            trackingChoice(plan.map { "\(account.label) · Codex \($0)" } ?? account.label,
+                            trackingChoice(plan.map { "\(account.label) (Codex \($0))" } ?? account.label,
                                            path: path, tracked: tracked) {
                                 toggleT3Codex(account, tracked: tracked)
                             }

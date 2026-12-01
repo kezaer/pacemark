@@ -12,8 +12,10 @@ public enum PDS {
   public enum Typography {
     public static let paneTitle = Font.system(size: 20, weight: .semibold)
     public static let paneSubtitle = Font.system(size: 12)
-    public static let caps = Font.system(size: 10, weight: .semibold)
-    public static let tracking: CGFloat = 0.6
+    // antislop R-06: section and column labels are sentence case at the macOS sidebar-header
+    // size (11 pt semibold), with no added tracking. Chips keep their 10 pt figures.
+    public static let caps = Font.system(size: 11, weight: .semibold)
+    public static let tracking: CGFloat = 0
     public static let rowTitleSize: CGFloat = 13
     public static let rowTitle = Font.system(size: rowTitleSize, weight: .semibold)
     public static let body = Font.system(size: 13)
@@ -25,7 +27,7 @@ public enum PDS {
     public static let numberLarge = Font.system(size: 18, weight: .semibold).monospacedDigit()
     public static let numberSmall = secondary.monospacedDigit()
     /// Chip and caps-header labels, whose counts ("3", "4 banked") update in place.
-    public static let capsNumber = caps.monospacedDigit()
+    public static let capsNumber = Font.system(size: 10, weight: .semibold).monospacedDigit()
   }
   public enum Ink {
     public static let ink = Color.primary, inkSecondary = Color.primary.opacity(0.89),
@@ -67,7 +69,7 @@ public struct PDSCapsHeader: View {
   }
   public var body: some View {
     HStack(spacing: PDS.Space.xs) {
-      Text(title.uppercased()).font(PDS.Typography.caps).tracking(PDS.Typography.tracking)
+      Text(title).font(PDS.Typography.caps)
         .foregroundStyle(enabled ? PDS.Ink.inkSecondary : PDS.Ink.disabledText).lineLimit(1)
       if let count { PDSChip(text: count.formatted()) }
     }.accessibilityAddTraits(.isHeader)

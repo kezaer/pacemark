@@ -337,7 +337,7 @@ enum AccountsSettingsInteractions {
     nonisolated static func removalDialogMessage(for row: DisplayAccount) -> String {
         switch removalPolicy(for: row) {
         case .stopTrackingCLIDefault:
-            "Pacemark stops showing it. Your CLI stays signed in — nothing on this Mac is deleted."
+            "Pacemark stops showing it. Your CLI stays signed in, and nothing on this Mac is deleted."
         case .deleteOwnedHome:
             "Its sign-in on this Mac is deleted with it. Your subscription is untouched."
         case .hideT3Home, .forgetFolder:

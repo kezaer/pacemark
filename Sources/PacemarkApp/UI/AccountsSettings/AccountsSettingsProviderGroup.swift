@@ -47,7 +47,7 @@ extension AccountsSettingsTile {
                 Button {
                     expandedOffProviders.formSymmetricDifference([providerID])
                 } label: {
-                    Label("Off · not read", systemImage: expanded ? "chevron.down" : "chevron.right")
+                    Label("Off, not read", systemImage: expanded ? "chevron.down" : "chevron.right")
                         .font(PopoverLedgerType.sentence)
                 }
                 .buttonStyle(.plain)

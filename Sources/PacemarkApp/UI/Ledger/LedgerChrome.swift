@@ -203,8 +203,8 @@ struct PopoverFooter: View {
         let freshness = status.kind == .updated ? "Updated " + status.text.lowercased() : status.text
         switch staleNames.count {
         case 0: return [freshness]
-        case 1, 2: return ["\(freshness) · \(staleNames.joined(separator: ", ")) stale", "\(freshness) · \(staleNames.count) stale"]
-        default: return ["\(freshness) · \(staleNames.count) stale"]
+        case 1, 2: return ["\(freshness), \(staleNames.joined(separator: " and ")) stale", "\(freshness), \(staleNames.count) stale"]
+        default: return ["\(freshness), \(staleNames.count) stale"]
         }
     }
 
@@ -220,7 +220,7 @@ struct PopoverFooter: View {
 
     @ViewBuilder private func receiptLine(_ line: RefreshReceiptPresentation.Line) -> some View {
         if ledgerStaleNames != nil {
-            statusLine(line.count.map { "Refreshing · \($0)" } ?? line.text)
+            statusLine(line.count.map { "Refreshing \($0)" } ?? line.text)
         } else {
             let summary = line.count.map { "\(line.text), \($0)" } ?? line.text
             HStack(spacing: PDS.Space.xs) {
@@ -270,31 +270,17 @@ extension VisibleRefreshWork {
     }
 }
 
-struct LedgerSurfaceGlow: View {
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    var body: some View {
-        if !reduceTransparency && !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast {
-            let tint = PacemarkColorValues.containerBackgroundGlow(dark: scheme == .dark)
-            GeometryReader { proxy in
-                RadialGradient(colors: [Color(nsColor: tint.menuBarColor), .clear],
-                               center: .top, startRadius: 0, endRadius: max(proxy.size.height * 0.60, 1))
-            }
-            .clipShape(RoundedRectangle(cornerRadius: LedgerMetrics.corner, style: .continuous))
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        }
-    }
-}
-
 struct LedgerEmptyTile: View {
     let settings: () -> Void
 
     var body: some View {
+        // antislop R-27/R-15: say why the list is empty and name the one action that fills it.
         VStack(spacing: PDS.Space.s) {
-            Text("No Accounts").font(PopoverLedgerType.name)
-            Button("Open Settings…", action: settings).buttonStyle(SetupChipButtonStyle(size: .small))
+            Text("No accounts to show").font(PopoverLedgerType.name)
+            Text("Turn on a provider or add a login, and its usage appears here.")
+                .font(PopoverLedgerType.sentence).foregroundStyle(PDS.Ink.inkSecondary)
+                .multilineTextAlignment(.center)
+            Button("Set Up Accounts…", action: settings).buttonStyle(SetupChipButtonStyle(size: .small))
         }
         .frame(maxWidth: .infinity)
         .padding(PDS.Space.m)

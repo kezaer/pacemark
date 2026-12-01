@@ -218,7 +218,7 @@ struct PopoverView: View {
                             fixedFragments: isLedger ? fragments : nil
                         ) {
                             if isLedger && fragments.isEmpty {
-                                LedgerEmptyTile(settings: openSettingsDismissingPopover)
+                                LedgerEmptyTile(settings: { openSettingsDismissingPopover(action: { onOpenSettings(.accounts) }) })
                             }
                             ForEach(Array(fragments.enumerated()), id: \.element.id) { index, fragment in
                                 Group {
@@ -396,7 +396,6 @@ struct PopoverView: View {
             }
             // One clean system surface: Liquid Glass on Tahoe, native material on Sequoia.
             // Both paths own their full background so no redundant material muddies the host.
-            .background { if isLedger { LedgerSurfaceGlow() } }
             .modifier(PopoverSurfaceModifier(
                 cornerRadius: shellCorner,
                 settings: surface,
@@ -767,7 +766,7 @@ enum PopoverSetupStatusText {
     /// R2M12: the card names the action while the footer shows elapsed time, with the same
     /// stopwatch the account row shows beside its status ("Waiting · 2:05").
     static func waiting(elapsed: TimeInterval) -> String {
-        "Waiting · \(clock(elapsed))"
+        "Waiting, \(clock(elapsed))"
     }
 
     /// VoiceOver's form of `waiting(elapsed:)`: "Waiting, 2 minutes 5 seconds".

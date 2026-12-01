@@ -383,7 +383,7 @@ public enum DemoFixture {
             currency: "usd",
             periodLabel: APISpendPeriod.currentMonth.label,
             capturedAt: DemoFixture.now.addingTimeInterval(-2 * 3_600),
-            freshness: .stale(.transient("Couldn’t reach OpenAI — will retry"))
+            freshness: .stale(.transient("Couldn’t reach OpenAI, retrying"))
         )
     }
 
@@ -986,7 +986,7 @@ extension DemoFixture {
                             freshness: .stale(.providerSetup(.claudeLoginRequired))),
                 demoAccount(provider: .codex, id: "codex-main", label: "Personal", plan: "Prolite", fiveHour: 9, weekly: 36, builtIn: true),
                 demoAccount(provider: .codex, id: "codex-work", label: "Work", plan: "Pro", fiveHour: 54, weekly: 79,
-                            freshness: .stale(.transient("Couldn’t reach Codex — will retry")),
+                            freshness: .stale(.transient("Couldn’t reach Codex, retrying")),
                             capturedSecondsAgo: 11 * 60),
             ]
         case .capabilityFailure:
@@ -1173,7 +1173,7 @@ extension DemoFixture {
             pairs = [
                 demoAccount(provider: .codex, id: "codex-main", label: "100", plan: "Prolite",
                             fiveHour: 9, weekly: 36, bankedResets: 4,
-                            freshness: .stale(.transient("Couldn’t reach Codex — will retry")),
+                            freshness: .stale(.transient("Couldn’t reach Codex, retrying")),
                             capturedSecondsAgo: 11 * 60, builtIn: true),
                 demoAccount(provider: .codex, id: "codex-200", label: "200", plan: "Pro",
                             fiveHour: 18, weekly: 30, bankedResets: 4),

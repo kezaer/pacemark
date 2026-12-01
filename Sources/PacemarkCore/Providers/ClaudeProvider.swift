@@ -137,7 +137,7 @@ public struct ClaudeProvider: UsageProvider {
 
     private func capabilityFailure(_ capability: ProviderCapabilityState) -> UsageProviderFetchResult {
         UsageProviderFetchResult(
-            snapshot: stale(.transient("Claude CLI capability unavailable — will retry")),
+            snapshot: stale(.transient("Claude CLI capability unavailable, retrying")),
             capability: capability
         )
     }

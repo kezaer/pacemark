@@ -377,6 +377,13 @@ public enum PaceCoachContent {
     /// nearest 5; under a day, the nearest hour; then days and hours. Fix round 2 (L2, P2): each
     /// band rounds once, from seconds, and the band is chosen after rounding (59 min → "1h").
     static func estimate(_ interval: TimeInterval) -> String {
+        // antislop R-02: banners are sentences, so durations read in words ("1 day 22 hours").
+        // VN2 still holds: the words never break apart ("1\u{00A0}day\u{00A0}22\u{00A0}hours").
+        Countdown.spokenDuration(compactEstimate(interval).replacingOccurrences(of: "\u{00A0}", with: " "))
+            .replacingOccurrences(of: " ", with: "\u{00A0}")
+    }
+
+    static func compactEstimate(_ interval: TimeInterval) -> String {
         let seconds = max(0, interval)
         let fives = max(1, Int((seconds / 300).rounded())) * 5
         if fives < 60 { return "\(fives)m" }
@@ -388,7 +395,7 @@ public enum PaceCoachContent {
 
     /// VN2: a countdown ("2d 16h") never breaks between its units.
     static func countdown(to deadline: Date, now: Date) -> String {
-        Countdown.string(to: deadline, now: now).replacingOccurrences(of: " ", with: "\u{00A0}")
+        Countdown.spokenDuration(Countdown.string(to: deadline, now: now)).replacingOccurrences(of: " ", with: "\u{00A0}")
     }
 
     /// FNV-1a, 64-bit: stable across launches and platforms, unlike `Hasher`.

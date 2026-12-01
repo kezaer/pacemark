@@ -141,7 +141,7 @@ struct WarmUpSettingsTile: View {
                         .accessibilityLabel("\(account.providerID.displayName), \(title), \(label)")
                         .accessibilityIdentifier("warmUp.\(account.providerID.displayName).\(title).\(kind.spokenName)")
                     } else {
-                        Text("—").foregroundStyle(PDS.Ink.inkTertiary)
+                        Text("").foregroundStyle(PDS.Ink.inkTertiary)
                     }
                 }.frame(width: limitWidth)
             }
@@ -170,7 +170,7 @@ struct WarmUpSettingsTile: View {
         if store.warmUp.activeAttemptID == attempt.id { return "Warming…" }
         return switch attempt.outcome {
         case .reserved: "Interrupted"
-        case .sent: "Started \(attempt.startedLimits ?? "limit") · \(attempt.startedAt.formatted(date: .omitted, time: .shortened))"
+        case .sent: "Started \(attempt.startedLimits ?? "limit") at \(attempt.startedAt.formatted(date: .omitted, time: .shortened))"
         case .failed(let reason): "Failed: \(reason.message)"
         case .skipped: "Skipped: no longer eligible"
         }

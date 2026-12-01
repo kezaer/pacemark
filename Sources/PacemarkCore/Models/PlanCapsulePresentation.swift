@@ -38,7 +38,7 @@ public struct PlanCapsulePresentation: Sendable, Equatable {
         let detail = open ? "\(count) \(count == 1 ? "reset" : "resets")" : nil
         let visibleLabel: String
         if let detail, !plan.isEmpty {
-            visibleLabel = "\(plan) · \(detail)"
+            visibleLabel = "\(plan), \(detail)"
         } else if let detail {
             visibleLabel = detail
         } else {
@@ -61,14 +61,14 @@ public struct PlanCapsulePresentation: Sendable, Equatable {
     public static func helpLine(count: Int?) -> String? {
         guard let count, count > 0 else { return nil }
         let noun = count == 1 ? "reset" : "resets"
-        return "\(count) banked \(noun) — a full reset refreshes the 5-hour and weekly windows."
+        return "\(count) banked \(noun). A full reset refreshes the 5-hour and weekly windows."
     }
 
     /// VoiceOver phrase. States the count and the same full-reset explanation (R12).
     public static func accessibilityPhrase(count: Int?) -> String? {
         guard let count, count > 0 else { return nil }
         let noun = count == 1 ? "reset" : "resets"
-        return "\(count) banked \(noun) available — a full reset refreshes the 5-hour and weekly windows."
+        return "\(count) banked \(noun) available. A full reset refreshes the 5-hour and weekly windows."
     }
 }
 

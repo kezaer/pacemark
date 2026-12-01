@@ -350,7 +350,7 @@ public struct UsageBarView: View {
         !isEffectivelyDimmed && displayedSeverity == .critical
     }
 
-    private var percentText: String { displayedValue.pct.map { "\($0)%" } ?? "—" }
+    private var percentText: String { displayedValue.pct.map { "\($0)%" } ?? "" }
 
     private var gaugeFreshness: UsageWindowFreshness {
         let freshness = displayedTone.freshness

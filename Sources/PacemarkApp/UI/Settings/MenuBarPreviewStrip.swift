@@ -27,8 +27,8 @@ struct MenuBarPreviewStrip: View {
         let mayHide = presentation == .full && strip.size.width > 180
         let caption: String = switch presentation {
         case .full:
-            "\(meters.count) \(meters.count == 1 ? "meter" : "meters") · \(Double(strip.size.width).formatted(.number.grouping(.never).precision(.fractionLength(0))))\u{00A0}pt\(mayHide ? " · may hide behind the notch" : "")"
-        case .compact: "Tightest meter · limited space"
+            "\(meters.count) \(meters.count == 1 ? "meter" : "meters"), \(Double(strip.size.width).formatted(.number.grouping(.never).precision(.fractionLength(0))))\u{00A0}pt\(mayHide ? ". May hide behind the notch." : "")"
+        case .compact: "Tightest meter only, to save space"
         case .compactHidden: "Meters hidden by macOS"
         }
         SettingsLedgerTile(title: "Preview") {

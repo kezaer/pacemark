@@ -58,7 +58,7 @@ struct SettingsPaneHeading: View {
                 .font(PDS.Typography.paneTitle)
                 .kerning(SettingsType.paneTitleKerning)
                 .accessibilityAddTraits(.isHeader)
-            Text(subtitle).font(PDS.Typography.paneSubtitle).foregroundStyle(PDS.Ink.inkSecondary)
+            // antislop C-3: the subtitle restated the sidebar label, so the pane opens on its title.
         }
     }
 }
@@ -84,9 +84,8 @@ struct SettingsTableHeading: View {
     init(_ title: String) { self.title = title }
 
     var body: some View {
-        Text(title.uppercased())
+        Text(title)
             .font(PopoverLedgerType.column)
-            .tracking(0.6)
             .foregroundStyle(enabled ? PDS.Ink.inkSecondary : PDS.Ink.disabledText)
             .lineLimit(1)
     }

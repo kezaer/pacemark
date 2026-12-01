@@ -201,7 +201,7 @@ struct CodexConnectCard: View {
             }
             step(1, "Terminal opens the official Codex login", dark: dark)
             step(2, "Finish signing in with ChatGPT in your browser", dark: dark)
-            step(3, "Come back — Pacemark reconnects automatically", dark: dark)
+            step(3, "Come back. Pacemark reconnects automatically.", dark: dark)
         }
     }
 
@@ -309,8 +309,8 @@ struct CodexWaitingCard: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, SetupCardMetrics.leadGap)
             Label(mode == .deviceCode
-                  ? "Official Codex CLI · device code · sign-in saved on this Mac"
-                  : "Official Codex CLI · sign-in saved on this Mac", systemImage: "lock.shield")
+                  ? "Official Codex CLI with a device code. Sign-in saved on this Mac."
+                  : "Official Codex CLI. Sign-in saved on this Mac.", systemImage: "lock.shield")
                 .font(PDS.Typography.secondary.weight(.medium))
                 .padding(.vertical, PDS.Space.xs)
                 .padding(.horizontal, PDS.Space.s)

@@ -77,7 +77,7 @@ struct PopoverSettingsPane: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("\(key.providerID.displayName), \(title)")
-            .pdsHoverTip("\(key.providerID.displayName) · \(title)"),
+            .pdsHoverTip("\(key.providerID.displayName) \(title)"),
             window: Text(window.detailLabel).font(PopoverLedgerType.sentence).lineLimit(1)
                 .pdsHoverTip(window.spokenLabel).pdsColumnGuide("pds.cell.text.window"),
             shown: Toggle("Show \(name) in popover", isOn: Binding(

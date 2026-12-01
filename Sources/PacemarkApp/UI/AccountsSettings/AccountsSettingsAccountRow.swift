@@ -201,7 +201,7 @@ extension AccountsSettingsTile {
         } else {
             TimelineView(.periodic(from: .now, by: 60)) { context in
                 let readAt = row.isRemembered ? lastReadAt : snapshot.capturedAt
-                Text(Countdown.updatedLabel(capturedAt: readAt, now: fixtureDate ?? context.date) ?? "—")
+                Text(Countdown.updatedLabel(capturedAt: readAt, now: fixtureDate ?? context.date) ?? "")
                     .font(PopoverLedgerType.countdown)
                     .foregroundStyle(PDS.Ink.inkSecondary)
                     .lineLimit(1)

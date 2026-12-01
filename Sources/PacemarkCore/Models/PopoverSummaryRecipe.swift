@@ -55,13 +55,13 @@ public struct PopoverSummaryRecipe {
         public var tightestCaption: String {
             let limit = candidate.window.displayLabel ?? LedgerRowRecipe.column(for: candidate.window.kind)
             let detail = projection?.emptyLine ?? countdown.map { "resets in \($0)" }
-            return [limit, detail].compactMap { $0 }.joined(separator: " · ")
+            return [limit, detail].compactMap { $0 }.joined(separator: ", ")
         }
 
         public var nextResetCaption: String {
             let limit = candidate.window.displayLabel ?? LedgerRowRecipe.column(for: candidate.window.kind)
             guard let left = UsageMeterReading(window: candidate.window).roundedPercentage(for: .remaining) else { return limit }
-            return "\(limit) · \(left)% left"
+            return "\(limit), \(left)% left"
         }
     }
 

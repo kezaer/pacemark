@@ -56,7 +56,7 @@ struct LedgerSectionView: View {
         let kinds = Set(shownWindows.map(\.value.window.kind.persistentID))
         let column = kinds.count == 1 ? shownWindows.first?.column : kinds.isEmpty && provider == .copilot ? "Month" : nil
         // A card with no single shown limit (only sign-in or setup rows) heads the column plainly.
-        let paceHeading = hasDetailRows ? "PACE" : column.map { "PACE · \($0.uppercased())" } ?? "PACE"
+        let paceHeading = hasDetailRows ? "Pace" : column.map { "\($0) pace" } ?? "Pace"
         let showsPrimaryLabel = hasDetailRows || kinds.count > 1
         let identities = rows.map { Self.identity(for: $0, usesEmailAsName: usesEmailAsName) }
         let banked = accounts.map { entry, presentation in
@@ -82,7 +82,8 @@ struct LedgerSectionView: View {
             }, paceLeading: paceLeading, hasBankedChips: banked.contains { $0 != nil },
             nameInset: LedgerMetrics.nameInset(for: provider)
         )
-        PDSCard(name, count: entries.count, mark: {
+        // antislop R-09: the rows below already show how many accounts there are, so no count chip.
+        PDSCard(name, mark: {
             ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark,
                              measuresLeadingEdge: CommandLine.arguments.contains("--qa-display"))
         }, accessory: { header(paceHeading: paceHeading, showsReadAge: showsReadAge) }) {
@@ -133,17 +134,17 @@ struct LedgerSectionView: View {
                         .lineLimit(1).allowsTightening(true).minimumScaleFactor(0.84)
                         .truncationMode(.tail)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(percentageMode == .used ? "USED" : "LEFT").fixedSize().padding(.leading, PDS.Space.m)
-                }.font(PopoverLedgerType.column).tracking(PDS.Typography.tracking)
+                    Text(percentageMode == .used ? "Used" : "Left").fixedSize().padding(.leading, PDS.Space.m)
+                }.font(PopoverLedgerType.column)
                     .foregroundStyle(PDS.Ink.inkSecondary)
                     .frame(width: LedgerMetrics.paceWidth + LedgerMetrics.rowGap + LedgerMetrics.percentageWidth, alignment: .trailing)
-                tableHeading(showsReadAge ? "READ" : "RESETS", width: LedgerMetrics.resetWidth)
+                tableHeading(showsReadAge ? "Read" : "Resets", width: LedgerMetrics.resetWidth)
             }
         }
     }
 
     private func tableHeading(_ title: String, width: CGFloat, alignment: Alignment = .trailing) -> some View {
-        Text(title).font(PopoverLedgerType.column).tracking(PDS.Typography.tracking)
+        Text(title).font(PopoverLedgerType.column)
             .foregroundStyle(PDS.Ink.inkSecondary)
             .lineLimit(1).truncationMode(.tail)
             .frame(width: width, alignment: alignment)

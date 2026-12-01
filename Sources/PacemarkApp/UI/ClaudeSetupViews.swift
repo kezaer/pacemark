@@ -114,7 +114,7 @@ enum ClaudeSetupSession {
             : """
             echo "Adding another Claude account to Pacemark."
             echo
-            echo "1. Log in when Claude asks — use the account you want to add."
+            echo "1. Log in when Claude asks, with the account you want to add."
             echo "   (This login is kept separate from your main Claude Code account.)"
             echo "2. If Claude asks about this folder, choose: Yes, I trust this folder"
             echo "3. Return to Pacemark. It will pick the account up automatically."
@@ -390,7 +390,7 @@ struct ClaudeConnectCard: View {
             step(2, outcome == .claudeLoginRequired
                  ? Text("Sign in, then approve the workspace if asked")
                  : Text("Choose \(Text("“Yes, I trust this folder”").fontWeight(.semibold).foregroundColor(.primary)) when asked"), dark: dark)
-            step(3, Text("Come back — usage appears here automatically"), dark: dark)
+            step(3, Text("Come back. Usage appears here automatically."), dark: dark)
         }
     }
 

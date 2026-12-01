@@ -111,9 +111,6 @@ struct LedgerAccountRow: View {
                 detailRow(window)
             }
         }
-        .overlay(alignment: .topLeading) {
-            if presentation.groupsLimits { limitRule }
-        }
         .contentShape(Rectangle())
         .background(.primary.opacity(hovering ? 0.055 : 0), in: RoundedRectangle(cornerRadius: 5))
         .onHover { entered in
@@ -154,24 +151,6 @@ struct LedgerAccountRow: View {
                     .accessibilityHidden(true)
             }
         }
-    }
-
-    /// Groups a multi-limit account's rows. Decorative: hidden from VoiceOver, which reads
-    /// the name and then each limit in order.
-    private var limitRule: some View {
-        let overhang = LedgerMetrics.limitRuleOverhang
-        let rows = CGFloat(presentation.detailWindows.count - 1) * LedgerMetrics.detailRowHeight
-        let width = LedgerMetrics.limitRuleWidth
-        return RoundedRectangle(cornerRadius: width / 2)
-            .fill(PDS.Ink.separator.opacity(LedgerMetrics.limitRuleOpacity))
-            .frame(width: width, height: rows + 2 * overhang)
-            .allowsHitTesting(false)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Limit group rule")
-            .accessibilityIdentifier("ledger.account.limitRule")
-            .accessibilityHidden(!CommandLine.arguments.contains("--qa-display"))
-            .offset(x: limitRuleLeading,
-                    y: LedgerMetrics.accountContentHeight + LedgerMetrics.detailRowHeight / 2 - overhang)
     }
 
     private func identityColumn(dimmed: Bool, showsStatus: Bool, count: Int?) -> some View {
@@ -235,7 +214,7 @@ struct LedgerAccountRow: View {
                 let elapsed = max(0, (pinnedDate ?? tick.date).timeIntervalSince(start))
                 // Only the clock run takes tabular figures; the sentence stays proportional.
                 let clock = Text(LedgerStatusClock.text(elapsed)).font(PopoverLedgerType.status)
-                statusText(Text("\(message) · \(clock)"),
+                statusText(Text("\(message), \(clock)"),
                            spoken: "\(message), \(PopoverSetupStatusText.spokenClock(elapsed))")
             }
         } else {
@@ -352,7 +331,7 @@ struct LedgerAccountRow: View {
             HStack(spacing: LedgerMetrics.rowGap) {
                 if showsLabel {
                     VStack(spacing: PDS.Space.xs) {
-                        Text(window.column.uppercased()).font(PopoverLedgerType.column)
+                        Text(window.column).font(PopoverLedgerType.column)
                             .foregroundStyle(PDS.Ink.inkTertiary)
                             .lineLimit(1).minimumScaleFactor(0.66)
                             .frame(width: LedgerMetrics.paceWidth, alignment: .leading)
@@ -361,7 +340,7 @@ struct LedgerAccountRow: View {
                 } else {
                     paceBar(window, dimmed: muted)
                 }
-                Text(percentage.map { "\($0)%" } ?? "—")
+                Text(percentage.map { "\($0)%" } ?? "")
                     .font(PopoverLedgerType.value)
                     .foregroundStyle(muted ? PDS.Ink.inkTertiary :
                         LedgerInk.usage(tier, fallback: UsageMeterReading(window: window.value.window).severity, scheme: scheme))
@@ -391,7 +370,7 @@ struct LedgerAccountRow: View {
     @ViewBuilder
     private func resetCell(_ window: LedgerRowRecipe.Window) -> some View {
         let age = Countdown.readAgeLabel(capturedAt: readAt(window), now: now)
-        let text = Text(age ?? (window.countdown == "resets now" ? "now" : window.countdown ?? "—"))
+        let text = Text(age ?? (window.countdown == "resets now" ? "now" : window.countdown ?? ""))
             .font(PopoverLedgerType.countdown).lineLimit(1).minimumScaleFactor(0.8)
             .foregroundStyle(PDS.Ink.inkTertiary)
             .frame(width: LedgerMetrics.resetWidth, alignment: .trailing)

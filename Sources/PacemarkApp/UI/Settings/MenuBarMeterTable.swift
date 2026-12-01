@@ -92,7 +92,7 @@ struct MenuBarMeterTable: View {
     }
 
     private func columnTitle(_ text: String) -> some View {
-        Text(text.uppercased()).font(PopoverLedgerType.column)
+        Text(text).font(PopoverLedgerType.column)
             .foregroundStyle(PDS.Ink.inkTertiary)
     }
 
@@ -174,9 +174,9 @@ struct MenuBarMeterTable: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.trailing, PDS.Space.xs)
-            .help("\(row.key.providerID.displayName) · \(accountName)")
+            .help("\(row.key.providerID.displayName) \(accountName)")
             if row.account.isRemembered {
-                SettingsLedgerHelp("Remembered · not shown in the menu bar")
+                SettingsLedgerHelp("Remembered, so not shown in the menu bar")
                     .lineLimit(1)
                     .help("Remembered accounts never appear in the menu bar.")
                     .frame(width: windowWidth + (store.showMenuBarLabels ? labelWidth + PDS.Space.xs : 0) + nowWidth + actionWidth + 2 * PDS.Space.xs,
@@ -213,7 +213,7 @@ struct MenuBarMeterTable: View {
     }
 
     private func windowMenu(for row: MenuBarMeterResolver.ResolvedMeter, reading: MenuBarWindowResolver) -> some View {
-        let automatic = reading.selected.map { "Runs out first · \($0.column)" } ?? "Runs out first"
+        let automatic = reading.selected.map { "Runs out first (\($0.column))" } ?? "Runs out first"
         let title = switch row.item.window {
         case .auto: automatic
         case .limit(let id):
@@ -246,7 +246,7 @@ struct MenuBarMeterTable: View {
             }.font(PopoverLedgerType.sentence)
         }
         .pdsCellMenu()
-        .help(row.item.window == .auto ? reading.selected.map { "Runs out first · \($0.detailLabel)" } ?? title : title)
+        .help(row.item.window == .auto ? reading.selected.map { "Runs out first (\($0.detailLabel))" } ?? title : title)
         .accessibilityLabel("Window for \(row.account.label), \(title)")
     }
 
@@ -258,13 +258,13 @@ struct MenuBarMeterTable: View {
         let isLive = !reading.ledger.isDimmed && cell?.value.window.freshness.isLive == true
         let ink = isLive ? LedgerInk.usage(tier, fallback: fallback, scheme: scheme) : PDS.Ink.inkTertiary
         let tooltip = [tier?.label, cell?.countdown.map(Countdown.spokenReset)]
-            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
         return HStack(spacing: PDS.Space.m) {
-            Text(percentage.map { "\($0)%" } ?? "—")
+            Text(percentage.map { "\($0)%" } ?? "")
                 .font(PopoverLedgerType.value).fixedSize()
                 .foregroundStyle(ink)
                 .pdsColumnGuide("pds.cell.number.left")
-            Text(cell?.countdown ?? "—")
+            Text(cell?.countdown ?? "")
                 .font(PopoverLedgerType.countdown)
                 .pdsColumnGuide("pds.cell.number.resets")
                 .foregroundStyle(PDS.Ink.inkTertiary)

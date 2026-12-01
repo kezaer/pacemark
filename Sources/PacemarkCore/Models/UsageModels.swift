@@ -65,7 +65,7 @@ public enum WindowKind: Sendable, Equatable, Hashable {
         case .billingPeriod(let label, _): return poolDisplayName() ?? label
         case .other(let raw):
             if let model = Self.weeklyModelName(in: raw) { return model }
-            if let (model, period) = Self.modelAndPeriod(in: raw) { return "\(model) · \(period.displayName)" }
+            if let (model, period) = Self.modelAndPeriod(in: raw) { return "\(model) \(period.displayName.lowercased())" }
             return raw
         }
     }
@@ -1079,7 +1079,7 @@ public struct BankedCreditDetails: Codable, Equatable, Sendable {
             if hours >= 24 { remaining = "\(hours / 24)d \(hours % 24)h" }
             else if hours > 0 { remaining = "\(hours)h \(minutes % 60)m" }
             else { remaining = "\(minutes)m" }
-            lines.append(ResetClockFormatter.creditDate(date, calendar: calendar) + " · " + remaining)
+            lines.append(ResetClockFormatter.creditDate(date, calendar: calendar) + ", in " + remaining)
         }
         if dates.count > 8 { lines.append("+\(dates.count - 8) more") }
         return lines.joined(separator: "\n")
