@@ -97,7 +97,7 @@ final class PacePermissionModel: NotificationAuthorizing {
     }
 }
 
-/// R9 / V7: permission prompt with Allow and Not now. One footer
+/// R9 / V7: permission prompt with Allow and Not Now. One footer
 /// line above the footer, set off from the card list by a hairline.
 struct PacePermissionRow: View {
     let store: UsageStore
@@ -106,7 +106,7 @@ struct PacePermissionRow: View {
 
     static let text = "Notifications need macOS permission."
     static let action = "Allow"
-    static let dismiss = "Not now"
+    static let dismiss = "Not Now"
 
     var body: some View {
         HStack(spacing: PDS.Space.s) {
@@ -206,7 +206,7 @@ struct PaceBannerActionRouter {
 /// §3.9 / R2: the grouped banner's limit chooser. A small alert with one checkbox per limit.
 @MainActor
 enum PaceMuteChooser {
-    static let title = "Mute until reset"
+    static let title = "Mute Until Reset"
     static let message = "Choose the limits to keep quiet until they reset."
     /// The alert's accessory column: never narrower than its message, never wider than the alert.
     static let minWidth: CGFloat = 240

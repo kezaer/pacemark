@@ -1172,7 +1172,7 @@ struct UsageStoreTests {
         #expect(store.menuBarWindowChoice(for: .codex) == .fiveHour)
         #expect(store.menuBarReading(for: store.menuBarMeterRows[0], at: .now).selected?.value.window.kind == .fiveHour)
         #expect(store.menuBarMeters.first?.summary.text == "80%")
-        #expect(store.menuBarMeters.first?.summary.detail == "Codex 5h")
+        #expect(store.menuBarMeters.first?.summary.detail == "Codex 5-hour")
     }
 
     @Test func threeProviderMenuBarSetUsesRegistryOrderAcrossReloads() async {
@@ -1365,7 +1365,7 @@ struct UsageStoreTests {
         #expect(store.menuBarWindowChoice(for: .claude) == .weekly)
         #expect(store.menuBarWindowChoice(for: .codex) == .fiveHour)
         #expect(store.menuBarMeters.map(\.summary.text) == ["40%", "75%"])
-        #expect(store.menuBarMeters.map(\.summary.detail) == ["Claude weekly", "Codex 5h"])
+        #expect(store.menuBarMeters.map(\.summary.detail) == ["Claude weekly", "Codex 5-hour"])
     }
 
     @Test func usedModeAppliesToBothProviderMenuBarMeters() async {
@@ -1667,7 +1667,7 @@ struct UsageStoreTests {
         await store.refreshAll()
         #expect(store.menuBarReading(for: store.menuBarMeterRows[0], at: .now).selected?.value.window.kind == .fiveHour)
         #expect(store.menuBarMeters.first?.summary.text == "12%")
-        #expect(store.menuBarMeters.first?.summary.detail == "Claude 5h")
+        #expect(store.menuBarMeters.first?.summary.detail == "Claude 5-hour")
     }
 
     @Test func menuBarHidesRetiredSparkOptionsAndFallsBackForSavedSelections() async {

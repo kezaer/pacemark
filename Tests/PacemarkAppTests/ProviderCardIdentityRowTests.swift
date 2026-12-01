@@ -528,7 +528,7 @@ struct RememberedRowPresentationTests {
 
     @Test func aRememberedRowCarriesLastReadInPlaceOfStale() {
         let shown = presentation(entry(.remembered))
-        #expect(shown.lastReadLabel == "Last read 2 min ago")
+        #expect(shown.lastReadLabel == "Last read 2m ago")
         #expect(shown.isStale == false)
         #expect(shown.showsWindowState == false)
     }
@@ -645,7 +645,7 @@ struct RememberedRowPresentationTests {
             bankedPhrase: nil,
             lastReadLabel: shown.lastReadLabel
         )
-        #expect(label == "Work, Team plan, Last read 2 days ago")
+        #expect(label == "Work, Team plan, Last read 2d ago")
         #expect(!label.contains("Stale"))
         // An engine stale row's phrase is unchanged.
         #expect(IdentityRowText.accessibilityParts(

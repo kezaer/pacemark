@@ -193,8 +193,8 @@ struct PopoverFooter: View {
         }
     }
 
-    /// The Ledger status line, longest first: "Updated 1 min ago · Grok, Cursor stale", then
-    /// "Updated 1 min ago · 2 stale". Setup and waiting statuses keep the slot to themselves.
+    /// The Ledger status line, longest first: "Updated 1m ago · Grok, Cursor stale", then
+    /// "Updated 1m ago · 2 stale". Setup and waiting statuses keep the slot to themselves.
     static func freshnessLines(_ status: PopoverFooterStatus, staleNames: [String]?) -> [String] {
         guard let staleNames, status.kind != .setup, status.kind != .waiting else { return [status.text] }
         let freshness = status.kind == .updated ? "Updated " + status.text.lowercased() : status.text
@@ -244,7 +244,7 @@ private struct PopoverFooterStatusLabel: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .font(PDS.Typography.secondary.monospacedDigit())
+            .font(PDS.Typography.numberSmall)
             .foregroundStyle(ProviderStyle.tertiaryText(scheme: scheme))
             .lineLimit(1)
             .accessibilityIdentifier("popover.footer.status")
@@ -288,8 +288,8 @@ struct LedgerEmptyTile: View {
 
     var body: some View {
         VStack(spacing: PDS.Space.s) {
-            Text("No subscriptions are being read").font(PopoverLedgerType.name)
-            Button("Open Settings", action: settings).buttonStyle(SetupChipButtonStyle(size: .small))
+            Text("No accounts to show").font(PopoverLedgerType.name)
+            Button("Open Settings…", action: settings).buttonStyle(SetupChipButtonStyle(size: .small))
         }
         .frame(maxWidth: .infinity)
         .padding(PDS.Space.m)

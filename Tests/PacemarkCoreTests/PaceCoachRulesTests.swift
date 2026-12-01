@@ -301,7 +301,7 @@ struct PaceCoachContentTests {
             member(.usingVeryFast, used: 40, kind: .weekly, account: "d", label: "Ops", owner: "t:4"),
         ]
         let content = banner(members)
-        #expect(content.title == "5 limits are using very fast")
+        #expect(content.title == "5 limits: using very fast")
         #expect(content.body.spaced == "Claude (Work): 5-hour runs out in about 2d and Weekly runs out in about 2d; Claude Weekly (Home) runs out in about 2d; and 2 more.")
         #expect(content.categoryIdentifier == PaceBannerCategory.grouped)
         #expect(content.payload?.limits.count == 5)

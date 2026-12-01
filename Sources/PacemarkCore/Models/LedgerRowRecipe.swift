@@ -125,8 +125,7 @@ public struct LedgerRowRecipe: Sendable, Equatable {
         let lastRead = isRemembered ? Countdown.lastReadLabel(capturedAt: lastReadAt ?? snapshot.capturedAt, now: now) : nil
         message = Self.status(snapshot: snapshot, attention: attention, remembered: isRemembered,
                               lastRead: lastRead, hasReading: cells.contains { $0.value.displayedPercentage != nil })
-        let age = dimmed && !isRemembered ? Countdown.updatedLabel(capturedAt: snapshot.capturedAt, now: now)
-            .map { "Last good read \($0)" } : nil
+        let age = dimmed && !isRemembered ? Countdown.lastReadLabel(capturedAt: snapshot.capturedAt, now: now) : nil
         let limited = UsageLimitSentence(snapshot: snapshot, now: now)?.text
         let hints = [limited, age].compactMap { $0 }
         accessibilityHint = hints.isEmpty ? nil : hints.joined(separator: ". ")
@@ -183,7 +182,7 @@ public struct LedgerRowRecipe: Sendable, Equatable {
         if let attention { return attention }
         if remembered { return lastRead ?? "No retained reading" }
         if let recovery = snapshot.planStatusRecovery { return recovery.status }
-        if snapshot.freshness == .pending { return "Reading for the first time…" }
+        if snapshot.freshness == .pending { return "Checking usage…" }
         if case .stale(let reason) = snapshot.freshness, !hasReading || reason.isPermanent {
             return reason.message
         }

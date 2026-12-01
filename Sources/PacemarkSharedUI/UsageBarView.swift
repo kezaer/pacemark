@@ -660,7 +660,7 @@ public struct UsageBarView: View {
     private var stateLabel: some View {
         if showsWindowState, let visibleStateText {
             Text("· \(visibleStateText)")
-                // PB11: "Last known 4 min ago" ticks a digit at a time beside a countdown
+                // PB11: "Last known 4m ago" ticks a digit at a time beside a countdown
                 // that already sets its digits monospaced, so it takes the same tabular
                 // figures — otherwise the whole label re-flows every minute.
                 .font(.system(size: resetSize, weight: .medium).monospacedDigit())

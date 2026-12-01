@@ -333,10 +333,10 @@ def check(path, report):
     if Path(path).stem.startswith("ledger-groups-"):
         footer = next((n["title"] for n in nodes if n["id"] == "popover.footer.status"), "")
         record("L5", f"footer names the stale accounts: {footer!r}", 0,
-               footer in ("Updated 1 min ago · Grok, Cursor stale", "Updated 1 min ago · 2 stale"))
+               footer in ("Updated 1m ago · Grok, Cursor stale", "Updated 1m ago · 2 stale"))
         grok = next((j for j, n in enumerate(nodes) if n["id"] == "popover.card.grok#0"), None)
         leaves = [n for j in groups.get(grok, []) for n in [nodes[j]] + [nodes[k] for k in groups[j]]]
-        kept = any("Stale" in n["title"] for n in leaves) and any("2 h ago" in n["title"] or "2 hr ago" in n["title"]
+        kept = any("Stale" in n["title"] for n in leaves) and any("2h ago" in n["title"]
                                                                for n in leaves)
         record("L5", "stale Grok keeps its badge, reading and age", 0, kept)
         multi = sum(n["id"] == "ledger.account.limitRule" for n in nodes)

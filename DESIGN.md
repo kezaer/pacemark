@@ -9,7 +9,12 @@ lives, which component does which job, and the rules for extending them.
 The shared SwiftUI components live in `Sources/PacemarkSharedUI/DesignSystem/PDS.swift`.
 Use `Space` (4, 8, 12, 16 and 24 pt), `Radius`, `Typography`, `Ink` and `Metrics`.
 Pane titles use 20 pt semibold, rows use 13 pt, help uses 11 pt and caps use
-10 pt semibold with 0.6 pt tracking. Account rows are 28 pt tall. Settings panes
+10 pt semibold with 0.6 pt tracking. Numbers that update in place or sit in a column
+(percentages, counts, countdowns, ages, money, clocks) use tabular figures through the
+`Typography.number`, `numberLarge`, `numberSmall` and `capsNumber` tokens; AppKit text uses
+`NSFont.monospacedDigitSystemFont`. Names and prose stay proportional. Durations and ages
+share one compact unit style everywhere: "4h 59m", "2d 5h", "11m ago", "2h ago", "just now";
+a waiting clock reads "2:05". Account rows are 28 pt tall. Settings panes
 start 24 pt from the top and separate tiles by 16 pt. Both surfaces share the
 glass and native material selection in `PDSSurface`. Card headers use a fixed height and centre marks, titles, chips and small controls between the top edge and divider. Centre row content between its boundaries. The Mac host supplies the existing tuning and accessibility overrides.
 
@@ -70,7 +75,7 @@ Add a token when an existing role cannot express a need shared by multiple views
 - Use a bordered native pop-up for form choices. Reserve the borderless menu and chevron for dense table cells. Use the PDS scheme-specific link ink on translucent cards.
 - In Settings tables, align account names with their provider heading text, inset past the provider mark. Align numeric headings with the trailing edge of their values. Leave 12 pt between adjacent reading headers and truncate long headings at the tail.
 - In the Ledger, account names start at the card header mark's painted leading edge, at one weight and full ink, stale accounts included. Limit rows sit under the name in sentence case ("5h", "Weekly", "Fable"), secondary ink, past the mark slot. An account with two or more limit rows groups them with a 1.5 pt rounded rule in the grouping-rule ink (separator at 55%). The rule is centred under a reference "M" of the name font, so every account shares one x, and overhangs the first and last label centres by 6.5 pt. It is decorative and hidden from VoiceOver, which reads the name and then each limit in order. Single-limit accounts keep their reading on the name line. Accounts in a card have no divider; the divider slot stays, so spacing is unchanged.
-- A transiently stale account keeps its last readings, dimmed, with a Stale badge. Its reset column shows the reading's age ("2 h ago"), and a card whose every account is stale heads that column READ. The footer names up to two stale accounts ("Updated 1 min ago · Grok stale", with the account name when the provider shows several) and falls back to a count ("3 stale") when more are stale or the names do not fit. Setup and sign-in status ("1 needs sign-in") replace the whole line.
+- A transiently stale account keeps its last readings, dimmed, with a Stale badge. Its reset column shows the reading's age ("2h ago"), and a card whose every account is stale heads that column READ. The footer names up to two stale accounts ("Updated 1m ago · Grok stale", with the account name when the provider shows several) and falls back to a count ("3 stale") when more are stale or the names do not fit. Setup and sign-in status ("1 needs sign-in") replace the whole line.
 - The Settings header mark fits the navigation glyph column. The title and version share the navigation labels' leading edge. Leave 12 pt between the header and list.
 - Beside percentages use a font size equal to half the rendered ring diameter. Label size controls only the label band. Reserve at least 2 pt above and below labeled status-item artwork.
 - Center pane specimens in a full-width Preview card. Summary tiles and their pickers share equal columns.

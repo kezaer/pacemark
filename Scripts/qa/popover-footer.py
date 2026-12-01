@@ -201,7 +201,7 @@ elif path.name.startswith("footer-banked-connected-"):
         [("100", "100, Connected", "4"), ("QA", "QA, Connected", "4"),
          ("Release", "Release", "99+"), ("Build", "Build, Pro Lite", None)],
         name_widths={"100": 21, "QA": 16, "Release": 40, "Build": 26},
-        status_titles={"Build": "Reading for the first time…"},
+        status_titles={"Build": "Checking usage…"},
     )
 elif path.name.startswith("footer-banked-names-"):
     email = "platform-operations@example.com"

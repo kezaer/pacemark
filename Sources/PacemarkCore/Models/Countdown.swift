@@ -136,31 +136,25 @@ public enum Countdown {
         return "\(windowName) \(verb) \(when)"
     }
 
-    /// Relative "updated" label for a captured snapshot, e.g. "just now",
-    /// "3 min ago". Returns nil when there is no capture time (`.pending`).
+    /// Relative "updated" label for a captured snapshot, e.g. "just now", "3m ago",
+    /// "2h ago", "4d ago". Ages use the countdowns' compact units ("4h 59m") so a reset
+    /// column, the footer and Settings speak one unit style. Returns nil when there is no
+    /// capture time (`.pending`).
     public static func updatedLabel(capturedAt: Date?, now: Date) -> String? {
-        guard let capturedAt else { return nil }
-        let seconds = max(0, now.timeIntervalSince(capturedAt))
-        let minutes = Int(seconds / 60)
-        if minutes <= 0 { return "just now" }
-        if minutes == 1 { return "1 min ago" }
-        if minutes < 60 { return "\(minutes) min ago" }
-        let hours = minutes / 60
-        if hours < 24 { return hours == 1 ? "1 hr ago" : "\(hours) hr ago" }
-        // A remembered account can go unread for days (default-login plan, R7).
-        let days = hours / 24
-        return days == 1 ? "1 day ago" : "\(days) days ago"
-    }
-
-    /// The Ledger reset column's age for a stale reading, short enough for the column:
-    /// "just now", "4 min ago", "2 h ago", "3 d ago".
-    public static func readAgeLabel(capturedAt: Date?, now: Date) -> String? {
         guard let capturedAt else { return nil }
         let minutes = Int(max(0, now.timeIntervalSince(capturedAt)) / 60)
         if minutes <= 0 { return "just now" }
-        if minutes < 60 { return "\(minutes) min ago" }
-        if minutes < 24 * 60 { return "\(minutes / 60) h ago" }
-        return "\(minutes / (24 * 60)) d ago"
+        if minutes < 60 { return "\(minutes)m ago" }
+        let hours = minutes / 60
+        if hours < 24 { return "\(hours)h ago" }
+        // A remembered account can go unread for days (default-login plan, R7).
+        return "\(hours / 24)d ago"
+    }
+
+    /// The Ledger reset column's age for a stale reading: the same compact age as
+    /// `updatedLabel`, which fits the column without scaling ("11m ago", "2h ago").
+    public static func readAgeLabel(capturedAt: Date?, now: Date) -> String? {
+        updatedLabel(capturedAt: capturedAt, now: now)
     }
 
     public static func lastReadLabel(capturedAt: Date?, now: Date) -> String? {

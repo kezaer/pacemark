@@ -192,7 +192,7 @@ struct PaceCoachDeliveryTests {
         await harness.coordinator.waitForPendingPosts()
         let banner = try #require(harness.paceBanners.first)
         #expect(harness.paceBanners.count == 1)
-        #expect(banner.title == "2 limits are using very fast")
+        #expect(banner.title == "2 limits: using very fast")
         #expect(banner.body == "Codex Weekly (Main) runs out in about 2d and Codex Weekly (Work) runs out in about 2d.")
         #expect(banner.categoryIdentifier == PaceBannerCategory.grouped)
         #expect(banner.payload?.limits.count == 2)

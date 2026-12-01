@@ -68,7 +68,7 @@ struct FetchingUsageLine: View {
         HStack(spacing: IdentityRowMetrics.spacing) {
             HalftoneVesselView(level: LoadingMotionConstants.decorativeLevel,
                               motion: loading.motion, sloshEndedAt: loading.endedAt)
-            Text("Fetching usage…")
+            Text("Checking usage…")
                 .font(PDS.Typography.secondary)
         }
         .foregroundStyle(.tertiary)

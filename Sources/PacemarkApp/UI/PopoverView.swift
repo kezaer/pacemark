@@ -446,8 +446,8 @@ struct PopoverView: View {
 
     private func ledgerCapabilityMessage(for provider: ProviderID) -> String? {
         switch store.providerCapabilities[provider]?.state {
-        case .confirmedAbsent: "CLI unavailable"
-        case .inconclusive: "CLI discovery will retry"
+        case .confirmedAbsent: "CLI not found"
+        case .inconclusive: "CLI not found yet"
         default: nil
         }
     }
@@ -760,22 +760,22 @@ enum PopoverSetupStatusText {
         case .connect: return ProviderSignInCopy.popoverSetup(for: .codex)
         case .reconnect: return ProviderSignInCopy.popoverSetup(for: .codex, again: true)
         case .showPrivacyGuidance: return "Codex needs file access"
-        case .resolveStorage: return "Codex sign-in needs relocating"
+        case .resolveStorage: return "Codex sign-in can’t be read"
         }
     }
 
-    /// R2M12: the card names the action while the footer shows elapsed time.
+    /// R2M12: the card names the action while the footer shows elapsed time, with the same
+    /// stopwatch the account row shows beside its status ("Waiting · 2:05").
     static func waiting(elapsed: TimeInterval) -> String {
-        let seconds = max(0, Int(elapsed))
-        if seconds < 60 { return "Waiting \(seconds)s" }
-        if seconds < 3600 {
-            return "Waiting \(seconds / 60)m \(padded(seconds % 60))s"
-        }
-        return "Waiting \(seconds / 3600)h \(padded((seconds % 3600) / 60))m"
+        "Waiting · \(clock(elapsed))"
     }
 
-    private static func padded(_ value: Int) -> String {
-        value < 10 ? "0\(value)" : "\(value)"
+    /// A stopwatch for time spent waiting: "0:45", "2:05". An abandoned handoff stops
+    /// ticking seconds after an hour and reads "1h 05m". Padded, so tabular digits roll in place.
+    static func clock(_ elapsed: TimeInterval) -> String {
+        let seconds = max(0, Int(elapsed))
+        guard seconds >= 3600 else { return "\(seconds / 60):" + String(format: "%02d", seconds % 60) }
+        return "\(seconds / 3600)h " + String(format: "%02d", (seconds % 3600) / 60) + "m"
     }
 }
 
