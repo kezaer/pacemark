@@ -68,6 +68,7 @@ struct LedgerSectionView: View {
                                                connected: pinsPayoff || connectedAccounts.contains(entry.account.key))
         }
         let paceLeading = width - 2 * PDS.Space.m - LedgerMetrics.readingWidth
+        let showsReadAge = Self.showsReadAge(Array(accounts))
         let columnLayout = LedgerBankedColumnLayout(
             identities: accounts.enumerated().map { index, pair in
                 LedgerBankedColumnLayout.Identity(
@@ -77,10 +78,13 @@ struct LedgerSectionView: View {
                     showsStatus: pair.1.message != nil, badge: badges[index],
                     alignsRememberedStatus: pair.0.isRemembered
                 )
-            }, paceLeading: paceLeading, hasBankedChips: banked.contains { $0 != nil }
+            }, paceLeading: paceLeading, hasBankedChips: banked.contains { $0 != nil },
+            nameInset: LedgerMetrics.nameInset(for: provider)
         )
-        PDSCard(name, count: entries.count, mark: { ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark) },
-                accessory: { header(paceHeading: paceHeading) }) {
+        PDSCard(name, count: entries.count, mark: {
+            ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark,
+                             measuresLeadingEdge: CommandLine.arguments.contains("--qa-display"))
+        }, accessory: { header(paceHeading: paceHeading, showsReadAge: showsReadAge) }) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, entry in
                 LedgerAccountRow(
                     entry: entry, identity: identities[index],
@@ -101,10 +105,12 @@ struct LedgerSectionView: View {
                 .id(entry.account.key)
             }
         }
+        // Names and limit rules group each account, so accounts need no divider between them.
+        .environment(\.pdsCardDrawsDividers, false)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 
-    private func header(paceHeading: String) -> some View {
+    private func header(paceHeading: String, showsReadAge: Bool) -> some View {
         HStack(spacing: LedgerMetrics.rowGap) {
             if let capability, let account = entries.first?.account {
                 let recovery = capability.recovery
@@ -130,7 +136,7 @@ struct LedgerSectionView: View {
                 }.font(PopoverLedgerType.column).tracking(PDS.Typography.tracking)
                     .foregroundStyle(PDS.Ink.inkSecondary)
                     .frame(width: LedgerMetrics.paceWidth + LedgerMetrics.rowGap + LedgerMetrics.percentageWidth, alignment: .trailing)
-                tableHeading("RESETS", width: LedgerMetrics.resetWidth)
+                tableHeading(showsReadAge ? "READ" : "RESETS", width: LedgerMetrics.resetWidth)
             }
         }
     }
@@ -151,6 +157,14 @@ struct LedgerSectionView: View {
             .buttonStyle(SetupChipButtonStyle(size: .small))
             .disabled(state != .enabled)
             .pdsHoverTip(state == .enabled ? recovery.recovery.status : "Close setup, then retry")
+    }
+
+    /// The reset column becomes READ only when every row shows at least one stale reading's age.
+    /// A stale row without a reading (first read failed, every window hidden) keeps RESETS.
+    static func showsReadAge(_ accounts: [(ProviderAccountEntry, LedgerAccountPresentation)]) -> Bool {
+        !accounts.isEmpty && accounts.allSatisfy { entry, presentation in
+            presentation.shownWindows.contains { LedgerAccountRow.readAt($0, entry: entry) != nil }
+        }
     }
 
     static func identity(for entry: ProviderAccountEntry, usesEmailAsName: Bool) -> DesktopAccountIdentity {
@@ -225,7 +239,7 @@ struct LedgerBankedColumnLayout {
         var badge: LedgerIdentityBadge? = nil
         var alignsRememberedStatus = false
 
-        var nameWidth: CGFloat { Presentation.nameWidth(for: title) }
+        func nameWidth(inset: CGFloat) -> CGFloat { Presentation.nameWidth(for: title, inset: inset) }
         var planWidth: CGFloat? { plan.map(Presentation.planWidth(for:)) }
     }
 
@@ -233,11 +247,11 @@ struct LedgerBankedColumnLayout {
         let badge: LedgerIdentityBadge?
         let showsPlan: Bool
 
-        init(title: String, plan: String?, badge: LedgerIdentityBadge?, available: CGFloat) {
-            let nameWidth = Self.nameWidth(for: title)
+        init(title: String, plan: String?, badge: LedgerIdentityBadge?, available: CGFloat, nameInset: CGFloat) {
+            let nameWidth = Self.nameWidth(for: title, inset: nameInset)
             if let badge, badge.isConnected, nameWidth + badge.widthWithGap > available {
                 // Leave room for a short name or four leading characters and the truncation mark.
-                let minimum = min(nameWidth, Self.nameWidth(for: String(title.prefix(4)) + "…"))
+                let minimum = min(nameWidth, Self.nameWidth(for: String(title.prefix(4)) + "…", inset: nameInset))
                 let compact = LedgerIdentityBadge.connectedTextOnly
                 self.badge = minimum + compact.widthWithGap <= available ? compact : nil
             } else {
@@ -251,10 +265,12 @@ struct LedgerBankedColumnLayout {
             isEmailTitle && !hasBankedChip && badge?.isConnected != true ? .middle : .tail
         }
 
-        static func nameWidth(for title: String) -> CGFloat {
-            let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
-            let width = (title as NSString).size(withAttributes: [.font: font, .kern: -0.1]).width
-            return LedgerMetrics.accountNameInset + ceil(width)
+        /// The name's width from the row's leading edge, including its inset to the provider mark.
+        static func nameWidth(for title: String, inset: CGFloat) -> CGFloat {
+            let width = (title as NSString).size(withAttributes: [
+                .font: PopoverLedgerType.nameFont, .kern: PopoverLedgerType.nameKerning,
+            ]).width
+            return inset + ceil(width)
         }
 
         static func planWidth(for plan: String) -> CGFloat {
@@ -267,7 +283,7 @@ struct LedgerBankedColumnLayout {
     let column: Column?
     let presentations: [Presentation]
 
-    init(identities: [Identity], paceLeading: CGFloat, hasBankedChips: Bool) {
+    init(identities: [Identity], paceLeading: CGFloat, hasBankedChips: Bool, nameInset: CGFloat) {
         let chipColumn = hasBankedChips ? Column(trailing: paceLeading - LedgerMetrics.rowGap) : nil
         func available(for identity: Identity) -> CGFloat {
             if let chipColumn {
@@ -279,7 +295,8 @@ struct LedgerBankedColumnLayout {
 
         column = chipColumn
         presentations = identities.map { identity in
-            Presentation(title: identity.title, plan: identity.plan, badge: identity.badge, available: available(for: identity))
+            Presentation(title: identity.title, plan: identity.plan, badge: identity.badge,
+                         available: available(for: identity), nameInset: nameInset)
         }
     }
 }

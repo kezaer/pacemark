@@ -87,9 +87,9 @@ struct PopoverFooter: View {
     let anchors: FreshnessStamp.Anchors
     let now: Date
     let setup: PopoverSetupStatus
-    /// Ledger adds the freshness prefix, stale count, and divider. The other layouts use
+    /// Ledger adds the freshness prefix, the stale accounts, and divider. The other layouts use
     /// the same status slot and controls with their original compact receipts.
-    let ledgerStaleCount: Int?
+    let ledgerStaleNames: [String]?
     let openGeneralSettings: () -> Void
     let settingsShortcut: () -> Void
 
@@ -119,7 +119,7 @@ struct PopoverFooter: View {
                             case .refreshing:
                                 receiptLine(receipt ?? .init(checked: false, text: "Refreshing…", count: nil))
                             case .setup, .idle:
-                                statusLine(freshnessText(status), rollValue: status.rollValue)
+                                freshnessLine(status)
                             }
                         }
                         // Account names and counts can change every probe. Only a new
@@ -141,12 +141,12 @@ struct PopoverFooter: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("popover.footer")
         .overlay(alignment: .top) {
-            if ledgerStaleCount != nil {
+            if ledgerStaleNames != nil {
                 Rectangle().fill(.primary.opacity(0.09)).frame(height: 0.5)
                     .padding(.horizontal, -LedgerMetrics.margin)
             }
         }
-        .padding(.top, ledgerStaleCount == nil ? 0 : PDS.Space.xs)
+        .padding(.top, ledgerStaleNames == nil ? 0 : PDS.Space.xs)
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -163,12 +163,46 @@ struct PopoverFooter: View {
                                               removal: .move(edge: .top).combined(with: .opacity))
     }
 
-    private func freshnessText(_ status: PopoverFooterStatus) -> String {
-        guard let staleCount = ledgerStaleCount, status.kind != .setup, status.kind != .waiting else {
-            return status.text
+    /// Names the stale accounts when they fit beside the freshness stamp, else counts them.
+    @ViewBuilder private func freshnessLine(_ status: PopoverFooterStatus) -> some View {
+        let lines = Self.freshnessLines(status, staleNames: ledgerStaleNames)
+        if lines.count > 1 {
+            // Two fixed slots keep each Text's identity across minute ticks, so digits roll.
+            ViewThatFits(in: .horizontal) {
+                statusLine(lines[0], rollValue: status.rollValue)
+                statusLine(lines[1], rollValue: status.rollValue)
+            }
+        } else {
+            statusLine(lines[0], rollValue: status.rollValue)
         }
+    }
+
+    /// The stale accounts the footer names: "Grok", or "Claude Work" when the provider's card
+    /// shows more than one row (remembered rows included), and never "Claude Claude".
+    static func staleNames(
+        shown: [ProviderAccountEntry], providerName: (ProviderID) -> String,
+        title: (ProviderAccountEntry) -> String
+    ) -> [String] {
+        shown.filter(LedgerAccountRow.showsStaleAge).map { entry in
+            let provider = entry.account.providerID
+            let name = providerName(provider)
+            let label = title(entry)
+            guard shown.count(where: { $0.account.providerID == provider }) > 1,
+                  label.caseInsensitiveCompare(name) != .orderedSame else { return name }
+            return "\(name) \(label)"
+        }
+    }
+
+    /// The Ledger status line, longest first: "Updated 1 min ago · Grok, Cursor stale", then
+    /// "Updated 1 min ago · 2 stale". Setup and waiting statuses keep the slot to themselves.
+    static func freshnessLines(_ status: PopoverFooterStatus, staleNames: [String]?) -> [String] {
+        guard let staleNames, status.kind != .setup, status.kind != .waiting else { return [status.text] }
         let freshness = status.kind == .updated ? "Updated " + status.text.lowercased() : status.text
-        return staleCount > 0 ? "\(freshness) · \(staleCount) stale" : freshness
+        switch staleNames.count {
+        case 0: return [freshness]
+        case 1, 2: return ["\(freshness) · \(staleNames.joined(separator: ", ")) stale", "\(freshness) · \(staleNames.count) stale"]
+        default: return ["\(freshness) · \(staleNames.count) stale"]
+        }
     }
 
     private func statusLine(_ text: String, rollValue: Double? = nil) -> some View {
@@ -180,7 +214,7 @@ struct PopoverFooter: View {
     }
 
     @ViewBuilder private func receiptLine(_ line: RefreshReceiptPresentation.Line) -> some View {
-        if ledgerStaleCount != nil {
+        if ledgerStaleNames != nil {
             statusLine(line.count.map { "Refreshing · \($0)" } ?? line.text)
         } else {
             let summary = line.count.map { "\(line.text), \($0)" } ?? line.text

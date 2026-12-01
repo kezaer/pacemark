@@ -49,6 +49,38 @@ struct LedgerRecipeTests {
                 == "No Go plan on this workspace")
     }
 
+    /// Limit rows under the name read in sentence case: the view never uppercases them.
+    @Test func limitLabelsAreSentenceCase() {
+        let windows = [
+            window(.fiveHour, used: 68, resetsIn: 11_700),
+            window(.weekly, used: 62, resetsIn: 345_600),
+            window(.other("Weekly (Fable)"), used: 46, resetsIn: 345_600),
+        ]
+        #expect(row(windows).windows.map(\.detailLabel) == ["5h", "Weekly", "Fable"])
+    }
+
+    /// A transiently stale account keeps every last reading for the dimmed rows and their age.
+    @Test func aTransientlyStaleAccountKeepsEveryLastReading() {
+        let windows = [window(.fiveHour, used: 30, resetsIn: 3_600), window(.weekly, used: 44, resetsIn: 86_400)]
+        let stale = row(windows, freshness: .stale(.transient("Offline")), capturedMinutesAgo: 120)
+        #expect(stale.message == nil)
+        #expect(stale.isDimmed)
+        #expect(stale.windows.map(\.value.displayedPercentage) == [70, 56])
+        #expect(stale.windows.allSatisfy { $0.pace == nil })
+    }
+
+    @Test func readAgeLabelsFitTheResetColumn() {
+        func age(_ minutes: Double) -> String? {
+            Countdown.readAgeLabel(capturedAt: now.addingTimeInterval(-minutes * 60), now: now)
+        }
+        #expect(age(0) == "just now")
+        #expect(age(4) == "4 min ago")
+        #expect(age(120) == "2 h ago")
+        #expect(age(23 * 60 + 59) == "23 h ago")
+        #expect(age(3 * 24 * 60) == "3 d ago")
+        #expect(Countdown.readAgeLabel(capturedAt: nil, now: now) == nil)
+    }
+
     @Test func staleReadingExposesItsTypedReasonOnlyAfterTwoIntervals() {
         let reason = FailureReason.providerSetup(.claudeTransientCapture)
         let stale = UsageSnapshot(

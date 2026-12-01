@@ -243,6 +243,116 @@ def check(path, report):
                 if node["x"] <= (word["x"] + word["w"] / 2) * width <= right(node)
                 and node["y"] <= (word["y"] + word["h"] / 2) * height <= bottom(node)]
 
+    def ink_delta(x, y, reference_x):
+        here, there = (y * pw + x) * 3, (y * pw + reference_x) * 3
+        return sum(abs(a - b) for a, b in zip(pixels[here:here + 3], pixels[there:there + 3]))
+
+    def painted_initial_center(title):
+        # Trace the leftmost connected shape in 2D: a sloping capital and the next
+        # letter can overlap in a column projection.
+        left = round(title["x"] * scale)
+        substrate = left - round(4 * scale)
+        ink = {(x, y) for x in range(left - 1, round(right(title) * scale))
+               for y in range(round(title["y"] * scale), round(bottom(title) * scale))
+               if ink_delta(x, y, substrate) >= 85}
+        if not ink:
+            return None
+        start = min(ink)
+        ink.remove(start)
+        pending, last = [start], start[0]
+        while pending:
+            x, y = pending.pop()
+            last = max(last, x)
+            for neighbor in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+                if neighbor in ink:
+                    ink.remove(neighbor)
+                    pending.append(neighbor)
+        return (start[0] + last + 1) / (2 * scale)
+
+    def painted_rule_center(rule):
+        y = round((rule["y"] + rule["h"] / 2) * scale)
+        left, right_edge = round((rule["x"] - 2) * scale), round((right(rule) + 2) * scale)
+        # Contrast-weight the straight midsection to read an antialiased fractional stroke.
+        weights = [max(0, ink_delta(x, y, left - 2) - 3) for x in range(left, right_edge)]
+        if not sum(weights):
+            return None
+        return sum((x + .5) * w for x, w in zip(range(left, right_edge), weights)) / (sum(weights) * scale)
+
+    # Ledger accounts: names start at the header mark's painted edge; a multi-limit account
+    # groups its sentence-case limit labels with one rounded rule; accounts need no divider.
+    rule_offsets = []
+    for i, card in enumerate(nodes):
+        # A card can run past the viewport (the bottom card of a scrolled list). Its
+        # visible account rows are still measured.
+        if not card["id"].startswith("popover.card."):
+            continue
+        children = [nodes[j] for j in groups[i]]
+        mark = next((n for n in children if n["id"] == "ledger.providerMark"), None)
+        if not mark:
+            continue
+        label = card["id"].removeprefix("popover.card.")
+        dividers = sum(n["id"] == "pds.divider" for n in children)
+        record("L4", f"{label} dividers between accounts", dividers, dividers == 0)
+        for j in groups[i]:
+            row = nodes[j]
+            if row["role"] != "AXGroup" or not row["title"].endswith(" account") or not visible(row):
+                continue
+            leaves = [nodes[k] for k in groups[j]]
+            texts = [n for n in leaves if n["role"] == "AXStaticText"]
+            if not texts:
+                continue
+            name = texts[0]
+            account = f"{label} {row['title']}"
+            record("L1", f"{account} name to header mark leading edge (pt)", name["x"] - mark["x"],
+                   abs(name["x"] - mark["x"]) <= 0.5)
+            limits = [n for n in texts[1:] if n["y"] >= bottom(name) - 1 and n["x"] < card["x"] + card["w"] / 2]
+            rules = [n for n in leaves if n["id"] == "ledger.account.limitRule"]
+            record("L2", f"{account} limit rules for {len(limits)} limits", len(rules), len(rules) == int(len(limits) > 1))
+            if limits:
+                edge = limits[0]["x"]
+                spread = max(abs(n["x"] - edge) for n in limits)
+                record("L2", f"{account} limit label leading edges spread (pt)", spread, spread <= 0.5)
+            if not rules or len(limits) < 2:
+                continue
+            rule, first, last = rules[0], limits[0], limits[-1]
+            top = first["y"] + first["h"] / 2 - rule["y"]
+            below = bottom(rule) - last["y"] - last["h"] / 2
+            record("L2", f"{account} rule width (pt)", rule["w"], abs(rule["w"] - 1.5) <= 0.25)
+            record("L2", f"{account} rule overhang above first limit (pt)", top, abs(top - 6.5) <= 0.5)
+            record("L2", f"{account} rule overhang below last limit (pt)", below, abs(below - 6.5) <= 0.5)
+            record("L2", f"{account} rule starts below the name", rule["y"] - bottom(name), rule["y"] > bottom(name))
+            gap = min(n["x"] for n in limits) - right(rule)
+            record("L2", f"{account} rule to limit labels (pt)", gap, gap >= 8)
+            rule_offsets.append((account, rule["x"] + rule["w"] / 2 - mark["x"]))
+            if name["title"].startswith("M") and visible(row, include_feather=False):
+                glyph, stroke = painted_initial_center(name), painted_rule_center(rule)
+                if glyph is None or stroke is None:
+                    violations.append(f"L3 {account}: painted M or rule not found")
+                else:
+                    record("L3", f"{account} painted rule to M centre (pt)", stroke - glyph, abs(stroke - glyph) <= 0.5)
+    if Path(path).stem.startswith("ledger-groups-"):
+        footer = next((n["title"] for n in nodes if n["id"] == "popover.footer.status"), "")
+        record("L5", f"footer names the stale accounts: {footer!r}", 0,
+               footer in ("Updated 1 min ago · Grok, Cursor stale", "Updated 1 min ago · 2 stale"))
+        grok = next((j for j, n in enumerate(nodes) if n["id"] == "popover.card.grok#0"), None)
+        leaves = [n for j in groups.get(grok, []) for n in [nodes[j]] + [nodes[k] for k in groups[j]]]
+        kept = any("Stale" in n["title"] for n in leaves) and any("2 h ago" in n["title"] or "2 hr ago" in n["title"]
+                                                               for n in leaves)
+        record("L5", "stale Grok keeps its badge, reading and age", 0, kept)
+        multi = sum(n["id"] == "ledger.account.limitRule" for n in nodes)
+        record("L5", "limit rules (Claude Main, Claude Work, Antigravity Main)", multi, multi == 3)
+        headings = {n["title"] for n in nodes if n["role"] == "AXStaticText" and n["title"] in ("READ", "RESETS")
+                    and any(c["id"] == "popover.card.cursor#0" and c["y"] <= n["y"] < bottom(c) for c in nodes)}
+        record("L5", f"Cursor without a reading keeps RESETS: {sorted(headings)}", 0, headings == {"RESETS"})
+        cursor = next((j for j, n in enumerate(nodes) if n["id"] == "popover.card.cursor#0"), None)
+        rows = [nodes[j] for j in groups.get(cursor, []) if nodes[j]["title"].endswith(" account")]
+        record("L5", "Cursor row present", len(rows), len(rows) == 1)
+    if rule_offsets:
+        reference = rule_offsets[0][1]
+        for account, offset in rule_offsets:
+            record("L3", f"{account} rule x from its mark vs {rule_offsets[0][0]} (pt)", offset - reference,
+                   abs(offset - reference) <= 0.5)
+
     pose = Path(path).stem
     if pose.startswith("menuBar-top-"):
         general = {n["role"]: n for n in nodes if n["id"] == "pane.general"}

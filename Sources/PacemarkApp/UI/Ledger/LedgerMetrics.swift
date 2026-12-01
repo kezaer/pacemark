@@ -16,11 +16,23 @@ enum LedgerMetrics {
     static let accountContentHeight = rowHeight - PDS.Space.s
     static let paddedRowHeight = accountContentHeight + 2 * PDS.Space.s
     static let detailRowHeight: CGFloat = 22
+    /// A multi-limit account groups its limit rows with a rounded vertical rule, quieter
+    /// than a hairline. It sits under a reference "M" of the name so every account shares
+    /// one x, and overhangs the first and last label centres by about half a line box.
+    static let limitRuleWidth: CGFloat = 1.5
+    static let limitRuleOverhang: CGFloat = 6.5
+    static let limitRuleOpacity = 0.55
+    static let limitRuleGlyphCenter = OpticalLeading.firstGlyphInkCenter(
+        in: "M", font: PopoverLedgerType.nameFont, kerning: PopoverLedgerType.nameKerning
+    ) ?? 0
     static let paceWidth: CGFloat = 70
     static let percentageWidth: CGFloat = 42
     static let resetWidth: CGFloat = 52
     static let rowGap: CGFloat = PDS.Space.s
+    /// Limit labels sit past the provider mark slot, where account names sat before they
+    /// moved to the mark's leading edge. Settings' window table shares this indent.
     static let accountNameInset = PDS.Metrics.providerMark + nameGap
+    static let limitLabelInset = accountNameInset
     static let nameGap: CGFloat = PDS.Space.xs
     static let statusIdentityWidth: CGFloat = 86
     static let readingWidth = paceWidth + percentageWidth + resetWidth + 2 * rowGap
@@ -32,6 +44,14 @@ enum LedgerMetrics {
     )
 
     static func width(for columns: Int) -> CGFloat { columns == 2 ? 750 : 384 }
+
+    /// Account names start at the provider mark's painted leading edge in the card header.
+    static func nameInset(for provider: ProviderID) -> CGFloat {
+        let slot = PDS.Metrics.providerMark
+        let mark = PacemarkBrandMark.markSize(for: provider.raw, slot: Double(slot))
+        // Some marks overhang their slots by less than half a point. Keep text inside the card inset.
+        return max(0, (slot - CGFloat(mark.width)) / 2)
+    }
 }
 
 enum PopoverLedgerType {
@@ -39,6 +59,8 @@ enum PopoverLedgerType {
     static let caps = PDS.Typography.caps
     static let column = PDS.Typography.caps
     static let name = PDS.Typography.rowTitle
+    static let nameKerning: CGFloat = -0.1
+    static var nameFont: NSFont { .systemFont(ofSize: PDS.Typography.rowTitleSize, weight: .semibold) }
     static let sentence = PDS.Typography.secondary
     static let value = PDS.Typography.number
     static let unit = PDS.Typography.secondary

@@ -338,7 +338,11 @@ struct PopoverView: View {
                     PopoverFooter(
                         store: store, anchors: anchors, now: now,
                         setup: isLedger ? ledgerSetupStatus(entries) : compatibilitySetupStatus,
-                        ledgerStaleCount: isLedger ? snapshots.count { providerCardHasTransientStaleState($0) } : nil,
+                        ledgerStaleNames: isLedger ? PopoverFooter.staleNames(
+                            shown: store.providerOrder.flatMap { entriesByProvider[$0] ?? [] },
+                            providerName: { store.displayNames[$0] ?? $0.displayName },
+                            title: { LedgerSectionView.identity(for: $0, usesEmailAsName: store.useEmailAsAccountName).title }
+                        ) : nil,
                         openGeneralSettings: { Self.openGeneralSettings(from: popoverWindow, using: onOpenSettings) },
                         settingsShortcut: openSettingsDismissingPopover
                     )

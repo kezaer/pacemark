@@ -104,6 +104,21 @@ struct PopoverFooterStatusTests {
         #expect(status(oldestLive: capture).kind == .updated)
     }
 
+    /// The Ledger footer names up to two stale accounts and keeps a count as the shorter fallback.
+    @MainActor @Test func theLedgerFooterNamesStaleAccounts() {
+        let updated = status(oldestLive: now.addingTimeInterval(-60))
+        #expect(PopoverFooter.freshnessLines(updated, staleNames: []) == ["Updated 1 min ago"])
+        #expect(PopoverFooter.freshnessLines(updated, staleNames: ["Grok"])
+            == ["Updated 1 min ago · Grok stale", "Updated 1 min ago · 1 stale"])
+        #expect(PopoverFooter.freshnessLines(updated, staleNames: ["Grok", "Cursor"])
+            == ["Updated 1 min ago · Grok, Cursor stale", "Updated 1 min ago · 2 stale"])
+        #expect(PopoverFooter.freshnessLines(updated, staleNames: ["Grok", "Cursor", "Claude Work"])
+            == ["Updated 1 min ago · 3 stale"])
+        #expect(PopoverFooter.freshnessLines(updated, staleNames: nil) == ["1 min ago"])
+        let setup = status(.init(text: "1 needs sign-in"), oldestLive: now)
+        #expect(PopoverFooter.freshnessLines(setup, staleNames: ["Grok"]) == ["1 needs sign-in"])
+    }
+
     @Test func anOpenHandoffWithAKnownStartShowsElapsedTime() {
         let waiting = PopoverSetupStatus(text: "Waiting for approval…", waitingStart: now.addingTimeInterval(-45))
         #expect(status(waiting, oldestLive: now)
