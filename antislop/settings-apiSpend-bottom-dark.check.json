@@ -1,0 +1,2581 @@
+{
+  "cards": 1,
+  "columnPairs": 0,
+  "disabledTextFrames": [],
+  "geometry": [
+    {
+      "enabled": true,
+      "h": 770,
+      "id": "",
+      "parent": -1,
+      "placeholder": "",
+      "role": "AXWindow",
+      "subrole": "AXSystemDialog",
+      "title": "QA Settings",
+      "value": "",
+      "w": 800,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "enabled": true,
+      "h": 770,
+      "id": "",
+      "parent": 0,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "AXHostingView",
+      "title": "",
+      "value": "",
+      "w": 800,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "enabled": true,
+      "h": 34,
+      "id": "",
+      "parent": 1,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Pacemark, v1.1.0 (5)",
+      "value": "Pacemark, v1.1.0 (5)",
+      "w": 61.5,
+      "x": 25,
+      "y": 40
+    },
+    {
+      "enabled": true,
+      "h": 694,
+      "id": "",
+      "parent": 1,
+      "placeholder": "",
+      "role": "AXScrollArea",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 216,
+      "x": 0,
+      "y": 76
+    },
+    {
+      "enabled": true,
+      "h": 694,
+      "id": "",
+      "parent": 3,
+      "placeholder": "",
+      "role": "AXOutline",
+      "subrole": "",
+      "title": "Sidebar",
+      "value": "",
+      "w": 216,
+      "x": 0,
+      "y": 76
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "",
+      "parent": 4,
+      "placeholder": "",
+      "role": "AXRow",
+      "subrole": "AXOutlineRow",
+      "title": "",
+      "value": "",
+      "w": 216,
+      "x": 0,
+      "y": 86
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "",
+      "parent": 5,
+      "placeholder": "",
+      "role": "AXCell",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 196,
+      "x": 10,
+      "y": 86
+    },
+    {
+      "enabled": true,
+      "h": 11,
+      "id": "pane.general",
+      "parent": 6,
+      "placeholder": "",
+      "role": "AXImage",
+      "subrole": "",
+      "title": "Edit",
+      "value": "",
+      "w": 13,
+      "x": 25.5,
+      "y": 98.5
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "pane.general",
+      "parent": 6,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "General",
+      "value": "General",
+      "w": 47.5,
+      "x": 48,
+      "y": 96
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "",
+      "parent": 4,
+      "placeholder": "",
+      "role": "AXRow",
+      "subrole": "AXOutlineRow",
+      "title": "",
+      "value": "",
+      "w": 216,
+      "x": 0,
+      "y": 122
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "",
+      "parent": 9,
+      "placeholder": "",
+      "role": "AXCell",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 196,
+      "x": 10,
+      "y": 122
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "pane.appearance",
+      "parent": 10,
+      "placeholder": "",
+      "role": "AXImage",
+      "subrole": "",
+      "title": "Portrait Rectangle With A Filled Top-Third Inset",
+      "value": "",
+      "w": 11,
+      "x": 26.5,
+      "y": 133
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "pane.appearance",
+      "parent": 10,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Popover",
+      "value": "Popover",
+      "w": 50,
+      "x": 48,
+      "y": 132
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "",
+      "parent": 4,
+      "placeholder": "",
+      "role": "AXRow",
+      "subrole": "AXOutlineRow",
+      "title": "",
+      "value": "",
+      "w": 216,
+      "x": 0,
+      "y": 158
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "",
+      "parent": 13,
+      "placeholder": "",
+      "role": "AXCell",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 196,
+      "x": 10,
+      "y": 158
+    },
+    {
+      "enabled": true,
+      "h": 12,
+      "id": "pane.menuBar",
+      "parent": 14,
+      "placeholder": "",
+      "role": "AXImage",
+      "subrole": "",
+      "title": "Menu Bar On A Rectangle",
+      "value": "",
+      "w": 15,
+      "x": 24.5,
+      "y": 170
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "pane.menuBar",
+      "parent": 14,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Menu Bar",
+      "value": "Menu Bar",
+      "w": 58,
+      "x": 48,
+      "y": 168
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "",
+      "parent": 4,
+      "placeholder": "",
+      "role": "AXRow",
+      "subrole": "AXOutlineRow",
+      "title": "",
+      "value": "",
+      "w": 216,
+      "x": 0,
+      "y": 194
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "",
+      "parent": 17,
+      "placeholder": "",
+      "role": "AXCell",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 196,
+      "x": 10,
+      "y": 194
+    },
+    {
+      "enabled": true,
+      "h": 13.5,
+      "id": "pane.notifications",
+      "parent": 18,
+      "placeholder": "",
+      "role": "AXImage",
+      "subrole": "",
+      "title": "Notifications",
+      "value": "",
+      "w": 12,
+      "x": 26,
+      "y": 205.5
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "pane.notifications",
+      "parent": 18,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Notifications",
+      "value": "Notifications",
+      "w": 77,
+      "x": 48,
+      "y": 204
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "",
+      "parent": 4,
+      "placeholder": "",
+      "role": "AXRow",
+      "subrole": "AXOutlineRow",
+      "title": "",
+      "value": "",
+      "w": 216,
+      "x": 0,
+      "y": 230
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "",
+      "parent": 21,
+      "placeholder": "",
+      "role": "AXCell",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 196,
+      "x": 10,
+      "y": 230
+    },
+    {
+      "enabled": true,
+      "h": 15,
+      "id": "pane.warmUp",
+      "parent": 22,
+      "placeholder": "",
+      "role": "AXImage",
+      "subrole": "",
+      "title": "Sunrise",
+      "value": "",
+      "w": 18.5,
+      "x": 23,
+      "y": 240.5
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "pane.warmUp",
+      "parent": 22,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Warm-up",
+      "value": "Warm-up",
+      "w": 57,
+      "x": 48,
+      "y": 240
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "",
+      "parent": 4,
+      "placeholder": "",
+      "role": "AXRow",
+      "subrole": "AXOutlineRow",
+      "title": "",
+      "value": "",
+      "w": 216,
+      "x": 0,
+      "y": 266
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "",
+      "parent": 25,
+      "placeholder": "",
+      "role": "AXCell",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 196,
+      "x": 10,
+      "y": 266
+    },
+    {
+      "enabled": true,
+      "h": 13,
+      "id": "pane.accounts",
+      "parent": 26,
+      "placeholder": "",
+      "role": "AXImage",
+      "subrole": "",
+      "title": "Two People",
+      "value": "",
+      "w": 19,
+      "x": 23,
+      "y": 277.5
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "pane.accounts",
+      "parent": 26,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Accounts",
+      "value": "Accounts",
+      "w": 57,
+      "x": 48,
+      "y": 276
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "",
+      "parent": 4,
+      "placeholder": "",
+      "role": "AXRow",
+      "subrole": "AXOutlineRow",
+      "title": "",
+      "value": "",
+      "w": 216,
+      "x": 0,
+      "y": 302
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "",
+      "parent": 29,
+      "placeholder": "",
+      "role": "AXCell",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 196,
+      "x": 10,
+      "y": 302
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "pane.apiSpend",
+      "parent": 30,
+      "placeholder": "",
+      "role": "AXImage",
+      "subrole": "",
+      "title": "Passwords",
+      "value": "",
+      "w": 8.5,
+      "x": 28,
+      "y": 312
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "pane.apiSpend",
+      "parent": 30,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "API Spend",
+      "value": "API Spend",
+      "w": 63,
+      "x": 48,
+      "y": 312
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "",
+      "parent": 4,
+      "placeholder": "",
+      "role": "AXRow",
+      "subrole": "AXOutlineRow",
+      "title": "",
+      "value": "",
+      "w": 216,
+      "x": 0,
+      "y": 338
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "",
+      "parent": 33,
+      "placeholder": "",
+      "role": "AXCell",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 196,
+      "x": 10,
+      "y": 338
+    },
+    {
+      "enabled": true,
+      "h": 13,
+      "id": "pane.about",
+      "parent": 34,
+      "placeholder": "",
+      "role": "AXImage",
+      "subrole": "",
+      "title": "Info",
+      "value": "",
+      "w": 13,
+      "x": 25.5,
+      "y": 349.5
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "pane.about",
+      "parent": 34,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "About",
+      "value": "About",
+      "w": 36.5,
+      "x": 48,
+      "y": 348
+    },
+    {
+      "enabled": true,
+      "h": 694,
+      "id": "ListColumn",
+      "parent": 4,
+      "placeholder": "",
+      "role": "AXColumn",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 196,
+      "x": 10,
+      "y": 76
+    },
+    {
+      "enabled": true,
+      "h": 770,
+      "id": "settings.scroll",
+      "parent": 1,
+      "placeholder": "",
+      "role": "AXScrollArea",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 583,
+      "x": 217,
+      "y": 0
+    },
+    {
+      "enabled": true,
+      "h": 24,
+      "id": "",
+      "parent": 38,
+      "placeholder": "",
+      "role": "AXHeading",
+      "subrole": "",
+      "title": "API Spend",
+      "value": "",
+      "w": 92.5,
+      "x": 241,
+      "y": 24
+    },
+    {
+      "enabled": true,
+      "h": 468,
+      "id": "pds.card",
+      "parent": 38,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 535,
+      "x": 241,
+      "y": 64
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 40,
+      "placeholder": "",
+      "role": "AXHeading",
+      "subrole": "",
+      "title": "Spending",
+      "value": "",
+      "w": 52,
+      "x": 253,
+      "y": 72
+    },
+    {
+      "enabled": true,
+      "h": 40,
+      "id": "pds.item",
+      "parent": 40,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Card item",
+      "value": "",
+      "w": 511,
+      "x": 253,
+      "y": 94
+    },
+    {
+      "enabled": true,
+      "h": 40,
+      "id": "pds.form.bounds",
+      "parent": 40,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Column guide",
+      "value": "",
+      "w": 511,
+      "x": 253,
+      "y": 94
+    },
+    {
+      "enabled": true,
+      "h": 24,
+      "id": "pds.row",
+      "parent": 40,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 511,
+      "x": 253,
+      "y": 102
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 44,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Period",
+      "value": "Period",
+      "w": 39,
+      "x": 253,
+      "y": 106
+    },
+    {
+      "enabled": true,
+      "h": 24,
+      "id": "apiSpend.period",
+      "parent": 44,
+      "placeholder": "",
+      "role": "AXRadioGroup",
+      "subrole": "",
+      "title": "Period",
+      "value": "",
+      "w": 193,
+      "x": 571,
+      "y": 102
+    },
+    {
+      "enabled": true,
+      "h": 20,
+      "id": "",
+      "parent": 46,
+      "placeholder": "",
+      "role": "AXRadioButton",
+      "subrole": "AXSegment",
+      "title": "Current month",
+      "value": "",
+      "w": 96.5,
+      "x": 571,
+      "y": 106
+    },
+    {
+      "enabled": true,
+      "h": 20,
+      "id": "",
+      "parent": 46,
+      "placeholder": "",
+      "role": "AXRadioButton",
+      "subrole": "AXSegment",
+      "title": "Last 30 days",
+      "value": "",
+      "w": 96.5,
+      "x": 667.5,
+      "y": 106
+    },
+    {
+      "enabled": true,
+      "h": 0.5,
+      "id": "pds.divider",
+      "parent": 40,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Separator",
+      "value": "",
+      "w": 511,
+      "x": 253,
+      "y": 134.5
+    },
+    {
+      "enabled": true,
+      "h": 196,
+      "id": "pds.item",
+      "parent": 40,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Card item",
+      "value": "",
+      "w": 511,
+      "x": 253,
+      "y": 135
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 40,
+      "placeholder": "",
+      "role": "AXHeading",
+      "subrole": "",
+      "title": "Anthropic",
+      "value": "",
+      "w": 54,
+      "x": 271,
+      "y": 151
+    },
+    {
+      "enabled": true,
+      "h": 40,
+      "id": "pds.form.bounds",
+      "parent": 40,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Column guide",
+      "value": "",
+      "w": 511,
+      "x": 253,
+      "y": 173
+    },
+    {
+      "enabled": true,
+      "h": 24,
+      "id": "pds.row",
+      "parent": 40,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 511,
+      "x": 253,
+      "y": 181
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 53,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Track spending",
+      "value": "Track spending",
+      "w": 93,
+      "x": 253,
+      "y": 185
+    },
+    {
+      "enabled": true,
+      "h": 24,
+      "id": "",
+      "parent": 53,
+      "placeholder": "",
+      "role": "AXCheckBox",
+      "subrole": "AXToggle",
+      "title": "Anthropic API spend",
+      "value": "",
+      "w": 54,
+      "x": 710,
+      "y": 181
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 40,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Anthropic admin key",
+      "value": "Anthropic admin key",
+      "w": 107.5,
+      "x": 253,
+      "y": 221
+    },
+    {
+      "enabled": true,
+      "h": 24,
+      "id": "",
+      "parent": 40,
+      "placeholder": "sk-ant-admin\u2026",
+      "role": "AXTextField",
+      "subrole": "AXSecureTextField",
+      "title": "sk-ant-admin\u2026",
+      "value": "",
+      "w": 460.5,
+      "x": 253,
+      "y": 239
+    },
+    {
+      "enabled": false,
+      "h": 22,
+      "id": "",
+      "parent": 40,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "",
+      "title": "Save",
+      "value": "",
+      "w": 42.5,
+      "x": 721.5,
+      "y": 240
+    },
+    {
+      "enabled": true,
+      "h": 30,
+      "id": "",
+      "parent": 40,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "A regular API key can\u2019t read organization spend. Create a dedicated admin key that you can revoke on its own.",
+      "value": "A regular API key can\u2019t read organization spend. Create a dedicated admin key that you can revoke on its own.",
+      "w": 460,
+      "x": 253,
+      "y": 267
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 40,
+      "placeholder": "",
+      "role": "AXLink",
+      "subrole": "",
+      "title": "Open Anthropic Console",
+      "value": "",
+      "w": 128.5,
+      "x": 253,
+      "y": 301
+    },
+    {
+      "enabled": true,
+      "h": 0.5,
+      "id": "pds.divider",
+      "parent": 40,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Separator",
+      "value": "",
+      "w": 511,
+      "x": 253,
+      "y": 331.5
+    },
+    {
+      "enabled": true,
+      "h": 196,
+      "id": "pds.item",
+      "parent": 40,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Card item",
+      "value": "",
+      "w": 511,
+      "x": 253,
+      "y": 332
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 40,
+      "placeholder": "",
+      "role": "AXHeading",
+      "subrole": "",
+      "title": "OpenAI",
+      "value": "",
+      "w": 40.5,
+      "x": 271,
+      "y": 348
+    },
+    {
+      "enabled": true,
+      "h": 40,
+      "id": "pds.form.bounds",
+      "parent": 40,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Column guide",
+      "value": "",
+      "w": 511,
+      "x": 253,
+      "y": 370
+    },
+    {
+      "enabled": true,
+      "h": 24,
+      "id": "pds.row",
+      "parent": 40,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 511,
+      "x": 253,
+      "y": 378
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 65,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Track spending",
+      "value": "Track spending",
+      "w": 93,
+      "x": 253,
+      "y": 382
+    },
+    {
+      "enabled": true,
+      "h": 24,
+      "id": "",
+      "parent": 65,
+      "placeholder": "",
+      "role": "AXCheckBox",
+      "subrole": "AXToggle",
+      "title": "OpenAI API spend",
+      "value": "",
+      "w": 54,
+      "x": 710,
+      "y": 378
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 40,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "OpenAI admin key",
+      "value": "OpenAI admin key",
+      "w": 95,
+      "x": 253,
+      "y": 418
+    },
+    {
+      "enabled": true,
+      "h": 24,
+      "id": "",
+      "parent": 40,
+      "placeholder": "sk-\u2026",
+      "role": "AXTextField",
+      "subrole": "AXSecureTextField",
+      "title": "sk-\u2026",
+      "value": "",
+      "w": 460.5,
+      "x": 253,
+      "y": 436
+    },
+    {
+      "enabled": false,
+      "h": 22,
+      "id": "",
+      "parent": 40,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "",
+      "title": "Save",
+      "value": "",
+      "w": 42.5,
+      "x": 721.5,
+      "y": 437
+    },
+    {
+      "enabled": true,
+      "h": 30,
+      "id": "",
+      "parent": 40,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "A regular API key can\u2019t read organization spend. Create a dedicated admin key with the narrowest access, so you can revoke it on its own.",
+      "value": "A regular API key can\u2019t read organization spend. Create a dedicated admin key with the narrowest access, so you can revoke it on its own.",
+      "w": 459.5,
+      "x": 253,
+      "y": 464
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 40,
+      "placeholder": "",
+      "role": "AXLink",
+      "subrole": "",
+      "title": "Open OpenAI Platform",
+      "value": "",
+      "w": 118,
+      "x": 253,
+      "y": 498
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 0,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "AXCloseButton",
+      "title": "",
+      "value": "",
+      "w": 16,
+      "x": 8,
+      "y": 8
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 0,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "AXZoomButton",
+      "title": "",
+      "value": "",
+      "w": 16,
+      "x": 54,
+      "y": 8
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 74,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 14,
+      "x": 55,
+      "y": 9
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 75,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 14,
+      "x": 55,
+      "y": 9
+    },
+    {
+      "enabled": false,
+      "h": 16,
+      "id": "",
+      "parent": 0,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "AXMinimizeButton",
+      "title": "",
+      "value": "",
+      "w": 16,
+      "x": 31,
+      "y": 8
+    }
+  ],
+  "violations": [],
+  "windowActive": false,
+  "disabledTextContrast": [],
+  "measurements": [
+    {
+      "rule": "B12",
+      "label": "Sidebar header to list (pt)",
+      "value": 12
+    },
+    {
+      "rule": "B9",
+      "label": "Spending header padding difference (pt)",
+      "value": 0
+    },
+    {
+      "rule": "B9",
+      "label": "Spending minimum header padding (pt)",
+      "value": 8
+    },
+    {
+      "rule": "B7",
+      "label": "Period trailing alignment (pt)",
+      "value": 0
+    },
+    {
+      "rule": "B7",
+      "label": "Anthropic API spend trailing alignment (pt)",
+      "value": 0
+    },
+    {
+      "rule": "B7",
+      "label": "OpenAI API spend trailing alignment (pt)",
+      "value": 0
+    },
+    {
+      "rule": "B10",
+      "label": "Period same-kind row height difference (pt)",
+      "value": 0
+    },
+    {
+      "rule": "B10",
+      "label": "Track spending same-kind row height difference (pt)",
+      "value": 0
+    },
+    {
+      "rule": "B10",
+      "label": "Track spending same-kind row height difference (pt)",
+      "value": 0
+    },
+    {
+      "rule": "B8",
+      "label": "Pacemark, v1.1.0 (5) (AXStaticText, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "General (AXStaticText, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "Popover (AXStaticText, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "Menu Bar (AXStaticText, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "Notifications (AXStaticText, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "Warm-up (AXStaticText, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "Accounts (AXStaticText, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "API Spend (AXStaticText, 4.5:1)",
+      "value": 9.439
+    },
+    {
+      "rule": "B8",
+      "label": "About (AXStaticText, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "API Spend (AXHeading, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "Spending (AXHeading, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "Period (AXStaticText, 4.5:1)",
+      "value": 9.302
+    },
+    {
+      "rule": "B8",
+      "label": "Current month (AXRadioButton, 4.5:1)",
+      "value": 6.349
+    },
+    {
+      "rule": "B8",
+      "label": "Last 30 days (AXRadioButton, 4.5:1)",
+      "value": 9.037
+    },
+    {
+      "rule": "B8",
+      "label": "Anthropic (AXHeading, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "Track spending (AXStaticText, 4.5:1)",
+      "value": 9.302
+    },
+    {
+      "rule": "B8",
+      "label": "Anthropic admin key (AXStaticText, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "sk-ant-admin\u2026 (AXTextField, 4.5:1)",
+      "value": 10.197
+    },
+    {
+      "rule": "B8",
+      "label": "Save (AXButton, 3:1)",
+      "value": 4.587
+    },
+    {
+      "rule": "B8",
+      "label": "A regular API key can\u2019t read organization spend. Create a dedicated admin key that you can revoke on its own. (AXStaticText, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "Open Anthropic Console (AXLink, 4.5:1)",
+      "value": 9.579
+    },
+    {
+      "rule": "B8",
+      "label": "OpenAI (AXHeading, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "Track spending (AXStaticText, 4.5:1)",
+      "value": 9.302
+    },
+    {
+      "rule": "B8",
+      "label": "OpenAI admin key (AXStaticText, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "sk-\u2026 (AXTextField, 4.5:1)",
+      "value": 10.189
+    },
+    {
+      "rule": "B8",
+      "label": "Save (AXButton, 3:1)",
+      "value": 4.587
+    },
+    {
+      "rule": "B8",
+      "label": "A regular API key can\u2019t read organization spend. Create a dedicated admin key with the narrowest access, so you can revoke it on its own. (AXStaticText, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "Open OpenAI Platform (AXLink, 4.5:1)",
+      "value": 9.579
+    },
+    {
+      "rule": "B8",
+      "label": "Pacemark (Glyph, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "v1.1.0 (Glyph, 4.5:1)",
+      "value": 7.831
+    },
+    {
+      "rule": "B8",
+      "label": "(5) (Glyph, 4.5:1)",
+      "value": 7.831
+    },
+    {
+      "rule": "B8",
+      "label": "API (Glyph, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "Spend (Glyph, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "Spending (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "General (Glyph, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "Period (Glyph, 4.5:1)",
+      "value": 9.302
+    },
+    {
+      "rule": "B8",
+      "label": "Current (Glyph, 4.5:1)",
+      "value": 6.349
+    },
+    {
+      "rule": "B8",
+      "label": "month (Glyph, 4.5:1)",
+      "value": 6.349
+    },
+    {
+      "rule": "B8",
+      "label": "Last (Glyph, 4.5:1)",
+      "value": 9.037
+    },
+    {
+      "rule": "B8",
+      "label": "30 (Glyph, 4.5:1)",
+      "value": 9.037
+    },
+    {
+      "rule": "B8",
+      "label": "days (Glyph, 4.5:1)",
+      "value": 9.037
+    },
+    {
+      "rule": "B8",
+      "label": "Popover (Glyph, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "Anthropic (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "Menu (Glyph, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "Bar (Glyph, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "Track (Glyph, 4.5:1)",
+      "value": 9.302
+    },
+    {
+      "rule": "B8",
+      "label": "spending (Glyph, 4.5:1)",
+      "value": 9.302
+    },
+    {
+      "rule": "B8",
+      "label": "Notif (Glyph, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "ications (Glyph, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "Anthropic (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "admin (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "key (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "Warm-up (Glyph, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "sk-ant-admin... (Glyph, 4.5:1)",
+      "value": 10.197
+    },
+    {
+      "rule": "B8",
+      "label": "Save (Glyph, 3:1)",
+      "value": 4.587
+    },
+    {
+      "rule": "B8",
+      "label": "regular (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "API (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "key (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "can't (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "read (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "organization (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "spend. (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "Create (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "dedicated (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "admin (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "key (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "that (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "you (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "can (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "revoke (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "on (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "its (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "own. (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "Accounts (Glyph, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "Open (Glyph, 4.5:1)",
+      "value": 9.579
+    },
+    {
+      "rule": "B8",
+      "label": "Anthropic (Glyph, 4.5:1)",
+      "value": 9.579
+    },
+    {
+      "rule": "B8",
+      "label": "Console (Glyph, 4.5:1)",
+      "value": 9.579
+    },
+    {
+      "rule": "B8",
+      "label": "API (Glyph, 4.5:1)",
+      "value": 9.439
+    },
+    {
+      "rule": "B8",
+      "label": "Spend (Glyph, 4.5:1)",
+      "value": 9.439
+    },
+    {
+      "rule": "B8",
+      "label": "About (Glyph, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "OpenAI (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "Track (Glyph, 4.5:1)",
+      "value": 9.302
+    },
+    {
+      "rule": "B8",
+      "label": "spending (Glyph, 4.5:1)",
+      "value": 9.302
+    },
+    {
+      "rule": "B8",
+      "label": "OpenAI (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "admin (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "key (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "sk-... (Glyph, 4.5:1)",
+      "value": 10.197
+    },
+    {
+      "rule": "B8",
+      "label": "Save (Glyph, 3:1)",
+      "value": 4.587
+    },
+    {
+      "rule": "B8",
+      "label": "regular (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "API (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "key (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "can't (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "read (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "organization (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "spend. (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "Create (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "dedicated (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "admin (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "key (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "with (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "the (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "narrowest (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "access, (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "so (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "you (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "can (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "revoke (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "it (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "on (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "its (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "own. (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "Open (Glyph, 4.5:1)",
+      "value": 9.579
+    },
+    {
+      "rule": "B8",
+      "label": "OpenAI (Glyph, 4.5:1)",
+      "value": 9.579
+    },
+    {
+      "rule": "B8",
+      "label": "Platform (Glyph, 4.5:1)",
+      "value": 9.579
+    }
+  ],
+  "paintedText": [
+    {
+      "x": 26.000000000000007,
+      "y": 42.99999999999997,
+      "w": 59.999999999999986,
+      "h": 10.000000000000004,
+      "role": "Glyph",
+      "title": "Pacemark",
+      "enabled": true,
+      "parent": 1
+    },
+    {
+      "x": 25.0,
+      "y": 62.50000000000004,
+      "w": 32.99999999999999,
+      "h": 8.49999999999994,
+      "role": "Glyph",
+      "title": "v1.1.0",
+      "enabled": true,
+      "parent": 1
+    },
+    {
+      "x": 63.0,
+      "y": 62.50000000000004,
+      "w": 13.0,
+      "h": 10.49999999999994,
+      "role": "Glyph",
+      "title": "(5)",
+      "enabled": true,
+      "parent": 1
+    },
+    {
+      "x": 241.49999999999997,
+      "y": 28.500000000000032,
+      "w": 29.00000000000005,
+      "h": 14.499999999999941,
+      "role": "Glyph",
+      "title": "API",
+      "enabled": true,
+      "parent": 38
+    },
+    {
+      "x": 276.5,
+      "y": 28.00000000000001,
+      "w": 56.49999999999999,
+      "h": 18.50000000000003,
+      "role": "Glyph",
+      "title": "Spend",
+      "enabled": true,
+      "parent": 38
+    },
+    {
+      "x": 253.5,
+      "y": 74.00000000000003,
+      "w": 50.499999999999986,
+      "h": 10.999999999999961,
+      "role": "Glyph",
+      "title": "Spending",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 48.5,
+      "y": 98.99999999999999,
+      "w": 45.49999999999999,
+      "h": 10.500000000000025,
+      "role": "Glyph",
+      "title": "General",
+      "enabled": true,
+      "parent": 6
+    },
+    {
+      "x": 254.0,
+      "y": 109.0,
+      "w": 37.000000000000014,
+      "h": 10.000000000000004,
+      "role": "Glyph",
+      "title": "Period",
+      "enabled": true,
+      "parent": 44
+    },
+    {
+      "x": 581.5,
+      "y": 109.50000000000001,
+      "w": 38.99999999999997,
+      "h": 8.999999999999961,
+      "role": "Glyph",
+      "title": "Current",
+      "enabled": true,
+      "parent": 46
+    },
+    {
+      "x": 624.5,
+      "y": 109.50000000000001,
+      "w": 32.00000000000003,
+      "h": 8.49999999999994,
+      "role": "Glyph",
+      "title": "month",
+      "enabled": true,
+      "parent": 46
+    },
+    {
+      "x": 683.0,
+      "y": 109.99999999999996,
+      "w": 20.999999999999996,
+      "h": 8.000000000000004,
+      "role": "Glyph",
+      "title": "Last",
+      "enabled": true,
+      "parent": 46
+    },
+    {
+      "x": 708.5,
+      "y": 109.50000000000001,
+      "w": 12.5,
+      "h": 8.49999999999994,
+      "role": "Glyph",
+      "title": "30",
+      "enabled": true,
+      "parent": 46
+    },
+    {
+      "x": 725.5,
+      "y": 109.50000000000001,
+      "w": 23.500000000000032,
+      "h": 10.500000000000025,
+      "role": "Glyph",
+      "title": "days",
+      "enabled": true,
+      "parent": 46
+    },
+    {
+      "x": 49.0,
+      "y": 135.50000000000003,
+      "w": 48.5,
+      "h": 12.000000000000004,
+      "role": "Glyph",
+      "title": "Popover",
+      "enabled": true,
+      "parent": 10
+    },
+    {
+      "x": 271.0,
+      "y": 153.0,
+      "w": 53.500000000000014,
+      "h": 10.999999999999961,
+      "role": "Glyph",
+      "title": "Anthropic",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 49.0,
+      "y": 171.49999999999994,
+      "w": 32.00000000000001,
+      "h": 9.500000000000068,
+      "role": "Glyph",
+      "title": "Menu",
+      "enabled": true,
+      "parent": 14
+    },
+    {
+      "x": 86.0,
+      "y": 171.49999999999994,
+      "w": 19.499999999999996,
+      "h": 9.500000000000068,
+      "role": "Glyph",
+      "title": "Bar",
+      "enabled": true,
+      "parent": 14
+    },
+    {
+      "x": 253.5,
+      "y": 187.99999999999997,
+      "w": 32.49999999999997,
+      "h": 10.000000000000004,
+      "role": "Glyph",
+      "title": "Track",
+      "enabled": true,
+      "parent": 53
+    },
+    {
+      "x": 290.5,
+      "y": 187.99999999999997,
+      "w": 54.500000000000036,
+      "h": 12.500000000000025,
+      "role": "Glyph",
+      "title": "spending",
+      "enabled": true,
+      "parent": 53
+    },
+    {
+      "x": 49.0,
+      "y": 207.00000000000003,
+      "w": 28.000000000000004,
+      "h": 9.999999999999918,
+      "role": "Glyph",
+      "title": "Notif",
+      "enabled": true,
+      "parent": 18
+    },
+    {
+      "x": 78.0,
+      "y": 207.00000000000003,
+      "w": 46.0,
+      "h": 9.999999999999918,
+      "role": "Glyph",
+      "title": "ications",
+      "enabled": true,
+      "parent": 18
+    },
+    {
+      "x": 252.99999999999997,
+      "y": 223.49999999999997,
+      "w": 50.500000000000036,
+      "h": 10.500000000000025,
+      "role": "Glyph",
+      "title": "Anthropic",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 307.5,
+      "y": 223.49999999999997,
+      "w": 30.99999999999996,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "admin",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 342.5,
+      "y": 223.49999999999997,
+      "w": 17.50000000000003,
+      "h": 10.500000000000025,
+      "role": "Glyph",
+      "title": "key",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 48.5,
+      "y": 243.49999999999997,
+      "w": 55.50000000000001,
+      "h": 12.000000000000004,
+      "role": "Glyph",
+      "title": "Warm-up",
+      "enabled": true,
+      "parent": 22
+    },
+    {
+      "x": 259.5,
+      "y": 246.0,
+      "w": 89.99999999999999,
+      "h": 10.000000000000004,
+      "role": "Glyph",
+      "title": "sk-ant-admin...",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 730.0,
+      "y": 246.50000000000003,
+      "w": 25.49999999999999,
+      "h": 8.999999999999961,
+      "role": "Glyph",
+      "title": "Save",
+      "enabled": false,
+      "parent": 40
+    },
+    {
+      "x": 264.0,
+      "y": 269.5,
+      "w": 36.49999999999998,
+      "h": 10.500000000000025,
+      "role": "Glyph",
+      "title": "regular",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 303.5,
+      "y": 270.0,
+      "w": 16.500000000000004,
+      "h": 8.000000000000004,
+      "role": "Glyph",
+      "title": "API",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 325.0,
+      "y": 269.5,
+      "w": 16.999999999999993,
+      "h": 10.500000000000025,
+      "role": "Glyph",
+      "title": "key",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 346.0,
+      "y": 270.0,
+      "w": 25.49999999999999,
+      "h": 8.000000000000004,
+      "role": "Glyph",
+      "title": "can't",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 375.5,
+      "y": 269.5,
+      "w": 22.00000000000002,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "read",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 401.99999999999994,
+      "y": 269.5,
+      "w": 63.50000000000007,
+      "h": 10.500000000000025,
+      "role": "Glyph",
+      "title": "organization",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 470.0,
+      "y": 269.5,
+      "w": 34.49999999999997,
+      "h": 10.500000000000025,
+      "role": "Glyph",
+      "title": "spend.",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 508.5,
+      "y": 269.5,
+      "w": 33.999999999999986,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "Create",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 556.0,
+      "y": 269.5,
+      "w": 51.00000000000007,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "dedicated",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 611.5,
+      "y": 269.5,
+      "w": 30.49999999999997,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "admin",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 646.5,
+      "y": 269.5,
+      "w": 17.499999999999982,
+      "h": 10.500000000000025,
+      "role": "Glyph",
+      "title": "key",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 667.0,
+      "y": 269.5,
+      "w": 20.500000000000007,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "that",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 691.0,
+      "y": 271.5,
+      "w": 18.49999999999996,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "you",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 253.5,
+      "y": 287.5,
+      "w": 17.499999999999982,
+      "h": 6.500000000000023,
+      "role": "Glyph",
+      "title": "can",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 275.5,
+      "y": 285.5,
+      "w": 33.5,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "revoke",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 313.0,
+      "y": 287.5,
+      "w": 12.5,
+      "h": 6.500000000000023,
+      "role": "Glyph",
+      "title": "on",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 329.5,
+      "y": 285.5,
+      "w": 11.500000000000021,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "its",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 345.0,
+      "y": 287.5,
+      "w": 23.99999999999998,
+      "h": 6.500000000000023,
+      "role": "Glyph",
+      "title": "own.",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 48.0,
+      "y": 279.5,
+      "w": 56.00000000000001,
+      "h": 9.499999999999982,
+      "role": "Glyph",
+      "title": "Accounts",
+      "enabled": true,
+      "parent": 26
+    },
+    {
+      "x": 253.5,
+      "y": 303.5,
+      "w": 27.0,
+      "h": 10.500000000000025,
+      "role": "Glyph",
+      "title": "Open",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 284.5,
+      "y": 303.5,
+      "w": 50.499999999999986,
+      "h": 10.500000000000025,
+      "role": "Glyph",
+      "title": "Anthropic",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 339.0,
+      "y": 303.5,
+      "w": 41.5,
+      "h": 9.000000000000046,
+      "role": "Glyph",
+      "title": "Console",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 48.0,
+      "y": 315.5,
+      "w": 19.500000000000007,
+      "h": 9.499999999999982,
+      "role": "Glyph",
+      "title": "API",
+      "enabled": true,
+      "parent": 30
+    },
+    {
+      "x": 72.5,
+      "y": 315.00000000000006,
+      "w": 37.500000000000014,
+      "h": 12.49999999999994,
+      "role": "Glyph",
+      "title": "Spend",
+      "enabled": true,
+      "parent": 30
+    },
+    {
+      "x": 48.5,
+      "y": 351.0,
+      "w": 35.5,
+      "h": 10.000000000000004,
+      "role": "Glyph",
+      "title": "About",
+      "enabled": true,
+      "parent": 34
+    },
+    {
+      "x": 271.5,
+      "y": 350.49999999999994,
+      "w": 39.000000000000014,
+      "h": 10.500000000000025,
+      "role": "Glyph",
+      "title": "OpenAI",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 253.5,
+      "y": 385.0,
+      "w": 32.49999999999997,
+      "h": 10.000000000000004,
+      "role": "Glyph",
+      "title": "Track",
+      "enabled": true,
+      "parent": 65
+    },
+    {
+      "x": 290.5,
+      "y": 385.0,
+      "w": 54.500000000000036,
+      "h": 12.500000000000025,
+      "role": "Glyph",
+      "title": "spending",
+      "enabled": true,
+      "parent": 65
+    },
+    {
+      "x": 253.5,
+      "y": 420.5,
+      "w": 36.999999999999964,
+      "h": 10.500000000000025,
+      "role": "Glyph",
+      "title": "OpenAI",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 295.0,
+      "y": 420.5,
+      "w": 30.99999999999996,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "admin",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 330.5,
+      "y": 420.5,
+      "w": 16.999999999999993,
+      "h": 10.500000000000025,
+      "role": "Glyph",
+      "title": "key",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 259.5,
+      "y": 443.0,
+      "w": 27.99999999999998,
+      "h": 10.000000000000004,
+      "role": "Glyph",
+      "title": "sk-...",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 730.0,
+      "y": 443.50000000000006,
+      "w": 25.49999999999999,
+      "h": 8.999999999999961,
+      "role": "Glyph",
+      "title": "Save",
+      "enabled": false,
+      "parent": 40
+    },
+    {
+      "x": 264.0,
+      "y": 466.5,
+      "w": 36.49999999999998,
+      "h": 10.500000000000025,
+      "role": "Glyph",
+      "title": "regular",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 303.5,
+      "y": 467.0,
+      "w": 16.500000000000004,
+      "h": 8.000000000000004,
+      "role": "Glyph",
+      "title": "API",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 325.0,
+      "y": 466.5,
+      "w": 16.999999999999993,
+      "h": 10.500000000000025,
+      "role": "Glyph",
+      "title": "key",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 346.0,
+      "y": 467.0,
+      "w": 25.49999999999999,
+      "h": 8.000000000000004,
+      "role": "Glyph",
+      "title": "can't",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 375.5,
+      "y": 466.5,
+      "w": 22.00000000000002,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "read",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 401.99999999999994,
+      "y": 466.5,
+      "w": 63.50000000000007,
+      "h": 10.500000000000025,
+      "role": "Glyph",
+      "title": "organization",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 470.0,
+      "y": 466.5,
+      "w": 34.49999999999997,
+      "h": 10.500000000000025,
+      "role": "Glyph",
+      "title": "spend.",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 508.5,
+      "y": 466.5,
+      "w": 33.999999999999986,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "Create",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 556.0,
+      "y": 466.5,
+      "w": 51.00000000000007,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "dedicated",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 611.5,
+      "y": 466.5,
+      "w": 30.49999999999997,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "admin",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 646.5,
+      "y": 466.5,
+      "w": 17.499999999999982,
+      "h": 10.500000000000025,
+      "role": "Glyph",
+      "title": "key",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 667.0,
+      "y": 466.5,
+      "w": 21.499999999999986,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "with",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 692.5,
+      "y": 466.5,
+      "w": 16.000000000000014,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "the",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 253.5,
+      "y": 483.49999999999994,
+      "w": 50.99999999999998,
+      "h": 7.500000000000067,
+      "role": "Glyph",
+      "title": "narrowest",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 308.5,
+      "y": 484.5,
+      "w": 38.50000000000002,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "access,",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 351.5,
+      "y": 484.5,
+      "w": 11.499999999999977,
+      "h": 6.500000000000023,
+      "role": "Glyph",
+      "title": "so",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 366.5,
+      "y": 484.5,
+      "w": 18.500000000000007,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "you",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 389.0,
+      "y": 484.5,
+      "w": 17.50000000000003,
+      "h": 6.500000000000023,
+      "role": "Glyph",
+      "title": "can",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 411.00000000000006,
+      "y": 482.5,
+      "w": 33.999999999999986,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "revoke",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 449.0,
+      "y": 482.5,
+      "w": 5.999999999999961,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "it",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 459.0,
+      "y": 484.5,
+      "w": 12.00000000000001,
+      "h": 6.500000000000023,
+      "role": "Glyph",
+      "title": "on",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 475.0,
+      "y": 482.5,
+      "w": 12.00000000000001,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "its",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 491.0,
+      "y": 484.5,
+      "w": 23.499999999999943,
+      "h": 6.500000000000023,
+      "role": "Glyph",
+      "title": "own.",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 253.5,
+      "y": 500.5,
+      "w": 27.0,
+      "h": 10.500000000000025,
+      "role": "Glyph",
+      "title": "Open",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 285.0,
+      "y": 500.5,
+      "w": 37.000000000000014,
+      "h": 10.500000000000025,
+      "role": "Glyph",
+      "title": "OpenAI",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 327.0,
+      "y": 500.5,
+      "w": 43.000000000000014,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "Platform",
+      "enabled": true,
+      "parent": 40
+    }
+  ]
+}

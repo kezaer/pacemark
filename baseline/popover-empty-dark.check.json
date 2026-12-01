@@ -1,0 +1,305 @@
+{
+  "cards": 0,
+  "columnPairs": 0,
+  "disabledTextFrames": [],
+  "geometry": [
+    {
+      "enabled": true,
+      "h": 126,
+      "id": "",
+      "parent": -1,
+      "placeholder": "",
+      "role": "AXWindow",
+      "subrole": "AXSystemDialog",
+      "title": "QA Popover",
+      "value": "",
+      "w": 384,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "enabled": true,
+      "h": 126,
+      "id": "",
+      "parent": 0,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "AXHostingView",
+      "title": "",
+      "value": "",
+      "w": 384,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "enabled": true,
+      "h": 70,
+      "id": "popover.cards",
+      "parent": 1,
+      "placeholder": "",
+      "role": "AXScrollArea",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 360,
+      "x": 12,
+      "y": 12
+    },
+    {
+      "enabled": true,
+      "h": 70,
+      "id": "",
+      "parent": 2,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 360,
+      "x": 12,
+      "y": 12
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 3,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "No Accounts",
+      "value": "No Accounts",
+      "w": 80.5,
+      "x": 151.75,
+      "y": 24
+    },
+    {
+      "enabled": true,
+      "h": 38,
+      "id": "",
+      "parent": 3,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "",
+      "title": "Open Settings\u2026",
+      "value": "",
+      "w": 120,
+      "x": 132,
+      "y": 40
+    },
+    {
+      "enabled": true,
+      "h": 40,
+      "id": "popover.footer",
+      "parent": 1,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 360,
+      "x": 12,
+      "y": 86
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "popover.footer.status",
+      "parent": 6,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Not checked yet",
+      "value": "Not checked yet",
+      "w": 86,
+      "x": 12,
+      "y": 99
+    },
+    {
+      "enabled": true,
+      "h": 40,
+      "id": "popover.footer.refresh",
+      "parent": 6,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "",
+      "title": "Refresh",
+      "value": "",
+      "w": 40,
+      "x": 244,
+      "y": 86
+    },
+    {
+      "enabled": true,
+      "h": 40,
+      "id": "popover.footer.settings",
+      "parent": 6,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "",
+      "title": "Settings",
+      "value": "",
+      "w": 40,
+      "x": 288,
+      "y": 86
+    },
+    {
+      "enabled": true,
+      "h": 40,
+      "id": "popover.footer.quit",
+      "parent": 6,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "",
+      "title": "Quit Pacemark",
+      "value": "",
+      "w": 40,
+      "x": 332,
+      "y": 86
+    }
+  ],
+  "violations": [
+    "No measurable cards"
+  ],
+  "windowActive": false,
+  "disabledTextContrast": [],
+  "measurements": [
+    {
+      "rule": "B8",
+      "label": "No Accounts (AXStaticText, 4.5:1)",
+      "value": 8.654
+    },
+    {
+      "rule": "B8",
+      "label": "Open Settings\u2026 (AXButton, 4.5:1)",
+      "value": 7.492
+    },
+    {
+      "rule": "B8",
+      "label": "Not checked yet (AXStaticText, 4.5:1)",
+      "value": 5.774
+    },
+    {
+      "rule": "B8",
+      "label": "Refresh (AXButton, 4.5:1)",
+      "value": 7.831
+    },
+    {
+      "rule": "B8",
+      "label": "Settings (AXButton, 4.5:1)",
+      "value": 7.831
+    },
+    {
+      "rule": "B8",
+      "label": "Quit Pacemark (AXButton, 4.5:1)",
+      "value": 7.831
+    },
+    {
+      "rule": "B8",
+      "label": "No (Glyph, 4.5:1)",
+      "value": 8.702
+    },
+    {
+      "rule": "B8",
+      "label": "Accounts (Glyph, 4.5:1)",
+      "value": 8.664
+    },
+    {
+      "rule": "B8",
+      "label": "Open (Glyph, 4.5:1)",
+      "value": 7.383
+    },
+    {
+      "rule": "B8",
+      "label": "Settings... (Glyph, 4.5:1)",
+      "value": 7.375
+    },
+    {
+      "rule": "B8",
+      "label": "Not (Glyph, 4.5:1)",
+      "value": 5.774
+    },
+    {
+      "rule": "B8",
+      "label": "checked (Glyph, 4.5:1)",
+      "value": 5.774
+    },
+    {
+      "rule": "B8",
+      "label": "yet (Glyph, 4.5:1)",
+      "value": 5.774
+    }
+  ],
+  "paintedText": [
+    {
+      "x": 153.0,
+      "y": 27.5,
+      "w": 16.5,
+      "h": 9.500000000000009,
+      "role": "Glyph",
+      "title": "No",
+      "enabled": true,
+      "parent": 3
+    },
+    {
+      "x": 173.5,
+      "y": 27.5,
+      "w": 58.49999999999998,
+      "h": 9.500000000000009,
+      "role": "Glyph",
+      "title": "Accounts",
+      "enabled": true,
+      "parent": 3
+    },
+    {
+      "x": 148.5,
+      "y": 54.5,
+      "w": 27.499999999999993,
+      "h": 10.500000000000005,
+      "role": "Glyph",
+      "title": "Open",
+      "enabled": true,
+      "parent": 3
+    },
+    {
+      "x": 180.5,
+      "y": 54.00000000000001,
+      "w": 54.00000000000002,
+      "h": 11.000000000000004,
+      "role": "Glyph",
+      "title": "Settings...",
+      "enabled": true,
+      "parent": 3
+    },
+    {
+      "x": 12.5,
+      "y": 102.0,
+      "w": 17.999999999999996,
+      "h": 8.0,
+      "role": "Glyph",
+      "title": "Not",
+      "enabled": true,
+      "parent": 6
+    },
+    {
+      "x": 34.5,
+      "y": 101.5,
+      "w": 43.0,
+      "h": 8.499999999999998,
+      "role": "Glyph",
+      "title": "checked",
+      "enabled": true,
+      "parent": 6
+    },
+    {
+      "x": 81.5,
+      "y": 102.5,
+      "w": 15.500000000000004,
+      "h": 9.499999999999995,
+      "role": "Glyph",
+      "title": "yet",
+      "enabled": true,
+      "parent": 6
+    }
+  ]
+}

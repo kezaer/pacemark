@@ -1,0 +1,534 @@
+{
+  "cards": 0,
+  "columnPairs": 0,
+  "disabledTextFrames": [],
+  "geometry": [
+    {
+      "enabled": true,
+      "h": 148,
+      "id": "",
+      "parent": -1,
+      "placeholder": "",
+      "role": "AXWindow",
+      "subrole": "AXSystemDialog",
+      "title": "QA Popover",
+      "value": "",
+      "w": 384,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "enabled": true,
+      "h": 148,
+      "id": "",
+      "parent": 0,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "AXHostingView",
+      "title": "",
+      "value": "",
+      "w": 384,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "enabled": true,
+      "h": 92,
+      "id": "popover.cards",
+      "parent": 1,
+      "placeholder": "",
+      "role": "AXScrollArea",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 360,
+      "x": 12,
+      "y": 12
+    },
+    {
+      "enabled": true,
+      "h": 92,
+      "id": "",
+      "parent": 2,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 360,
+      "x": 12,
+      "y": 12
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 3,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "No accounts to show",
+      "value": "No accounts to show",
+      "w": 132,
+      "x": 126,
+      "y": 24
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 3,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Turn on a provider or add a login, and its usage appears here.",
+      "value": "Turn on a provider or add a login, and its usage appears here.",
+      "w": 322,
+      "x": 31,
+      "y": 48
+    },
+    {
+      "enabled": true,
+      "h": 38,
+      "id": "",
+      "parent": 3,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "",
+      "title": "Set Up Accounts\u2026",
+      "value": "",
+      "w": 133,
+      "x": 125.5,
+      "y": 62
+    },
+    {
+      "enabled": true,
+      "h": 40,
+      "id": "popover.footer",
+      "parent": 1,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 360,
+      "x": 12,
+      "y": 108
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "popover.footer.status",
+      "parent": 7,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Not checked yet",
+      "value": "Not checked yet",
+      "w": 86,
+      "x": 12,
+      "y": 121
+    },
+    {
+      "enabled": true,
+      "h": 40,
+      "id": "popover.footer.refresh",
+      "parent": 7,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "",
+      "title": "Refresh",
+      "value": "",
+      "w": 40,
+      "x": 244,
+      "y": 108
+    },
+    {
+      "enabled": true,
+      "h": 40,
+      "id": "popover.footer.settings",
+      "parent": 7,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "",
+      "title": "Settings",
+      "value": "",
+      "w": 40,
+      "x": 288,
+      "y": 108
+    },
+    {
+      "enabled": true,
+      "h": 40,
+      "id": "popover.footer.quit",
+      "parent": 7,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "",
+      "title": "Quit Pacemark",
+      "value": "",
+      "w": 40,
+      "x": 332,
+      "y": 108
+    }
+  ],
+  "violations": [
+    "No measurable cards"
+  ],
+  "windowActive": false,
+  "disabledTextContrast": [],
+  "measurements": [
+    {
+      "rule": "B8",
+      "label": "No accounts to show (AXStaticText, 4.5:1)",
+      "value": 13.064
+    },
+    {
+      "rule": "B8",
+      "label": "Turn on a provider or add a login, and its usage appears here. (AXStaticText, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Set Up Accounts\u2026 (AXButton, 4.5:1)",
+      "value": 8.181
+    },
+    {
+      "rule": "B8",
+      "label": "Not checked yet (AXStaticText, 4.5:1)",
+      "value": 4.689
+    },
+    {
+      "rule": "B8",
+      "label": "Refresh (AXButton, 4.5:1)",
+      "value": 10.029
+    },
+    {
+      "rule": "B8",
+      "label": "Settings (AXButton, 4.5:1)",
+      "value": 10.029
+    },
+    {
+      "rule": "B8",
+      "label": "Quit Pacemark (AXButton, 4.5:1)",
+      "value": 10.029
+    },
+    {
+      "rule": "B8",
+      "label": "No (Glyph, 4.5:1)",
+      "value": 13.064
+    },
+    {
+      "rule": "B8",
+      "label": "accounts (Glyph, 4.5:1)",
+      "value": 13.064
+    },
+    {
+      "rule": "B8",
+      "label": "to (Glyph, 4.5:1)",
+      "value": 13.064
+    },
+    {
+      "rule": "B8",
+      "label": "show (Glyph, 4.5:1)",
+      "value": 13.064
+    },
+    {
+      "rule": "B8",
+      "label": "Turn (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "on (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "provider (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "or (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "add (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "login, (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "and (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "its (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "usage (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "appears (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "here. (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Set (Glyph, 4.5:1)",
+      "value": 8.181
+    },
+    {
+      "rule": "B8",
+      "label": "Up (Glyph, 4.5:1)",
+      "value": 8.181
+    },
+    {
+      "rule": "B8",
+      "label": "Accounts... (Glyph, 4.5:1)",
+      "value": 8.181
+    },
+    {
+      "rule": "B8",
+      "label": "Not (Glyph, 4.5:1)",
+      "value": 4.689
+    },
+    {
+      "rule": "B8",
+      "label": "checked (Glyph, 4.5:1)",
+      "value": 4.689
+    },
+    {
+      "rule": "B8",
+      "label": "yet (Glyph, 4.5:1)",
+      "value": 4.689
+    }
+  ],
+  "paintedText": [
+    {
+      "x": 127.0,
+      "y": 27.49999999999999,
+      "w": 15.999999999999986,
+      "h": 9.50000000000001,
+      "role": "Glyph",
+      "title": "No",
+      "enabled": true,
+      "parent": 3
+    },
+    {
+      "x": 147.5,
+      "y": 28.00000000000001,
+      "w": 57.00000000000002,
+      "h": 8.99999999999999,
+      "role": "Glyph",
+      "title": "accounts",
+      "enabled": true,
+      "parent": 3
+    },
+    {
+      "x": 208.5,
+      "y": 28.00000000000001,
+      "w": 12.0,
+      "h": 8.99999999999999,
+      "role": "Glyph",
+      "title": "to",
+      "enabled": true,
+      "parent": 3
+    },
+    {
+      "x": 225.0,
+      "y": 27.000000000000004,
+      "w": 32.499999999999986,
+      "h": 9.999999999999996,
+      "role": "Glyph",
+      "title": "show",
+      "enabled": true,
+      "parent": 3
+    },
+    {
+      "x": 31.5,
+      "y": 50.999999999999986,
+      "w": 22.5,
+      "h": 8.000000000000018,
+      "role": "Glyph",
+      "title": "Turn",
+      "enabled": true,
+      "parent": 3
+    },
+    {
+      "x": 58.0,
+      "y": 53.0,
+      "w": 12.0,
+      "h": 6.000000000000004,
+      "role": "Glyph",
+      "title": "on",
+      "enabled": true,
+      "parent": 3
+    },
+    {
+      "x": 83.5,
+      "y": 50.5,
+      "w": 43.0,
+      "h": 10.5,
+      "role": "Glyph",
+      "title": "provider",
+      "enabled": true,
+      "parent": 3
+    },
+    {
+      "x": 130.0,
+      "y": 53.0,
+      "w": 10.5,
+      "h": 6.000000000000004,
+      "role": "Glyph",
+      "title": "or",
+      "enabled": true,
+      "parent": 3
+    },
+    {
+      "x": 144.0,
+      "y": 50.5,
+      "w": 18.499999999999993,
+      "h": 8.500000000000004,
+      "role": "Glyph",
+      "title": "add",
+      "enabled": true,
+      "parent": 3
+    },
+    {
+      "x": 177.0,
+      "y": 50.5,
+      "w": 26.499999999999986,
+      "h": 10.5,
+      "role": "Glyph",
+      "title": "login,",
+      "enabled": true,
+      "parent": 3
+    },
+    {
+      "x": 208.0,
+      "y": 50.5,
+      "w": 18.500000000000014,
+      "h": 8.500000000000004,
+      "role": "Glyph",
+      "title": "and",
+      "enabled": true,
+      "parent": 3
+    },
+    {
+      "x": 231.0,
+      "y": 50.5,
+      "w": 11.499999999999986,
+      "h": 8.500000000000004,
+      "role": "Glyph",
+      "title": "its",
+      "enabled": true,
+      "parent": 3
+    },
+    {
+      "x": 247.0,
+      "y": 53.0,
+      "w": 30.500000000000014,
+      "h": 8.0,
+      "role": "Glyph",
+      "title": "usage",
+      "enabled": true,
+      "parent": 3
+    },
+    {
+      "x": 281.5,
+      "y": 53.0,
+      "w": 41.000000000000014,
+      "h": 8.0,
+      "role": "Glyph",
+      "title": "appears",
+      "enabled": true,
+      "parent": 3
+    },
+    {
+      "x": 327.0,
+      "y": 50.5,
+      "w": 24.999999999999986,
+      "h": 8.500000000000004,
+      "role": "Glyph",
+      "title": "here.",
+      "enabled": true,
+      "parent": 3
+    },
+    {
+      "x": 142.0,
+      "y": 77.0,
+      "w": 17.499999999999986,
+      "h": 8.500000000000004,
+      "role": "Glyph",
+      "title": "Set",
+      "enabled": true,
+      "parent": 3
+    },
+    {
+      "x": 163.5,
+      "y": 77.0,
+      "w": 13.999999999999993,
+      "h": 9.999999999999996,
+      "role": "Glyph",
+      "title": "Up",
+      "enabled": true,
+      "parent": 3
+    },
+    {
+      "x": 181.5,
+      "y": 77.0,
+      "w": 60.0,
+      "h": 8.0,
+      "role": "Glyph",
+      "title": "Accounts...",
+      "enabled": true,
+      "parent": 3
+    },
+    {
+      "x": 13.0,
+      "y": 124.0,
+      "w": 17.5,
+      "h": 8.0,
+      "role": "Glyph",
+      "title": "Not",
+      "enabled": true,
+      "parent": 7
+    },
+    {
+      "x": 34.5,
+      "y": 123.5,
+      "w": 43.0,
+      "h": 8.500000000000004,
+      "role": "Glyph",
+      "title": "checked",
+      "enabled": true,
+      "parent": 7
+    },
+    {
+      "x": 81.5,
+      "y": 124.5,
+      "w": 15.500000000000004,
+      "h": 9.499999999999993,
+      "role": "Glyph",
+      "title": "yet",
+      "enabled": true,
+      "parent": 7
+    }
+  ]
+}

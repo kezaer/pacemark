@@ -1,0 +1,2177 @@
+{
+  "cards": 3,
+  "columnPairs": 0,
+  "disabledTextFrames": [],
+  "geometry": [
+    {
+      "enabled": true,
+      "h": 647,
+      "id": "",
+      "parent": -1,
+      "placeholder": "",
+      "role": "AXWindow",
+      "subrole": "AXSystemDialog",
+      "title": "QA Popover",
+      "value": "",
+      "w": 384,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "enabled": true,
+      "h": 647,
+      "id": "",
+      "parent": 0,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "AXHostingView",
+      "title": "",
+      "value": "",
+      "w": 384,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "enabled": true,
+      "h": 591,
+      "id": "popover.cards",
+      "parent": 1,
+      "placeholder": "",
+      "role": "AXScrollArea",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 360,
+      "x": 12,
+      "y": 12
+    },
+    {
+      "enabled": true,
+      "h": 591,
+      "id": "",
+      "parent": 2,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 360,
+      "x": 12,
+      "y": 12
+    },
+    {
+      "enabled": true,
+      "h": 107,
+      "id": "",
+      "parent": 3,
+      "placeholder": "",
+      "role": "AXOpaqueProviderGroup",
+      "subrole": "AXOpaqueProviderGrid",
+      "title": "",
+      "value": "",
+      "w": 360,
+      "x": 12,
+      "y": 12
+    },
+    {
+      "enabled": true,
+      "h": 107,
+      "id": "",
+      "parent": 4,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "",
+      "title": "Tightest, Codex, Lab, 5h, 20 percent left, using very fast, resets in 2 hours and 30 minutes, empty in ~37m",
+      "value": "",
+      "w": 176,
+      "x": 12,
+      "y": 12
+    },
+    {
+      "enabled": true,
+      "h": 107,
+      "id": "",
+      "parent": 4,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "",
+      "title": "Next reset, Claude, Personal, 5h, 50 percent left, on pace, resets in 2 hours and 30 minutes",
+      "value": "",
+      "w": 176,
+      "x": 196,
+      "y": 12
+    },
+    {
+      "enabled": true,
+      "h": 195,
+      "id": "popover.card.claude#0",
+      "parent": 3,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 360,
+      "x": 12,
+      "y": 127
+    },
+    {
+      "enabled": true,
+      "h": 12,
+      "id": "ledger.providerMark",
+      "parent": 7,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Provider mark",
+      "value": "",
+      "w": 12,
+      "x": 25,
+      "y": 136
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 7,
+      "placeholder": "",
+      "role": "AXHeading",
+      "subrole": "",
+      "title": "Claude",
+      "value": "",
+      "w": 38.5,
+      "x": 42,
+      "y": 135
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 7,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Pace",
+      "value": "Pace",
+      "w": 26.5,
+      "x": 180,
+      "y": 135
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 7,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Left",
+      "value": "Left",
+      "w": 22,
+      "x": 278,
+      "y": 135
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 7,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Resets",
+      "value": "Resets",
+      "w": 37.5,
+      "x": 322.5,
+      "y": 135
+    },
+    {
+      "enabled": true,
+      "h": 80,
+      "id": "pds.item",
+      "parent": 7,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Card item",
+      "value": "",
+      "w": 336,
+      "x": 24,
+      "y": 157
+    },
+    {
+      "enabled": true,
+      "h": 64,
+      "id": "",
+      "parent": 7,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "Personal account",
+      "value": "",
+      "w": 336,
+      "x": 24,
+      "y": 165
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 14,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Personal",
+      "value": "Personal",
+      "w": 54.5,
+      "x": 24.933333333333394,
+      "y": 167
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 14,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "5h",
+      "value": "5h",
+      "w": 13.5,
+      "x": 42,
+      "y": 189
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 14,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "5h, 50 percent left, on pace, resets in 2 hours and 30 minutes",
+      "value": "",
+      "w": 180,
+      "x": 180,
+      "y": 188
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 14,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Weekly",
+      "value": "Weekly",
+      "w": 38,
+      "x": 42,
+      "y": 211
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 14,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Weekly, 52 percent left, on pace, resets in 3 days and 12 hours",
+      "value": "",
+      "w": 180,
+      "x": 180,
+      "y": 210
+    },
+    {
+      "enabled": true,
+      "h": 80,
+      "id": "pds.item",
+      "parent": 7,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Card item",
+      "value": "",
+      "w": 336,
+      "x": 24,
+      "y": 238
+    },
+    {
+      "enabled": true,
+      "h": 64,
+      "id": "",
+      "parent": 7,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "Work account",
+      "value": "",
+      "w": 336,
+      "x": 24,
+      "y": 246
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 21,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Work",
+      "value": "Work",
+      "w": 32.5,
+      "x": 24.933333333333394,
+      "y": 248
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 21,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "5h",
+      "value": "5h",
+      "w": 13.5,
+      "x": 42,
+      "y": 270
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 21,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "5h, 35 percent left, using fast, resets in 2 hours and 30 minutes",
+      "value": "",
+      "w": 180,
+      "x": 180,
+      "y": 269
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 21,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Weekly",
+      "value": "Weekly",
+      "w": 38,
+      "x": 42,
+      "y": 292
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 21,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Weekly, 35 percent left, using fast, resets in 3 days and 12 hours",
+      "value": "",
+      "w": 180,
+      "x": 180,
+      "y": 291
+    },
+    {
+      "enabled": true,
+      "h": 195,
+      "id": "popover.card.codex#0",
+      "parent": 3,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 360,
+      "x": 12,
+      "y": 330
+    },
+    {
+      "enabled": true,
+      "h": 13,
+      "id": "ledger.providerMark",
+      "parent": 27,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Provider mark",
+      "value": "",
+      "w": 13,
+      "x": 24.5,
+      "y": 338.5
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 27,
+      "placeholder": "",
+      "role": "AXHeading",
+      "subrole": "",
+      "title": "Codex",
+      "value": "",
+      "w": 35,
+      "x": 42,
+      "y": 338
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 27,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Pace",
+      "value": "Pace",
+      "w": 26.5,
+      "x": 180,
+      "y": 338
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 27,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Left",
+      "value": "Left",
+      "w": 22,
+      "x": 278,
+      "y": 338
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 27,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Resets",
+      "value": "Resets",
+      "w": 37.5,
+      "x": 322.5,
+      "y": 338
+    },
+    {
+      "enabled": true,
+      "h": 80,
+      "id": "pds.item",
+      "parent": 27,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Card item",
+      "value": "",
+      "w": 336,
+      "x": 24,
+      "y": 360
+    },
+    {
+      "enabled": true,
+      "h": 64,
+      "id": "",
+      "parent": 27,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "Studio account",
+      "value": "",
+      "w": 336,
+      "x": 24,
+      "y": 368
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 34,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Studio",
+      "value": "Studio",
+      "w": 40.50000000000001,
+      "x": 24.448000000000093,
+      "y": 370
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 34,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "5h",
+      "value": "5h",
+      "w": 13.5,
+      "x": 42,
+      "y": 392
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 34,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "5h, 65 percent left, using slowly, resets in 2 hours and 30 minutes",
+      "value": "",
+      "w": 180,
+      "x": 180,
+      "y": 391
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 34,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Weekly",
+      "value": "Weekly",
+      "w": 38,
+      "x": 42,
+      "y": 414
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 34,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Weekly, 65 percent left, using slowly, resets in 3 days and 12 hours",
+      "value": "",
+      "w": 180,
+      "x": 180,
+      "y": 413
+    },
+    {
+      "enabled": true,
+      "h": 80,
+      "id": "pds.item",
+      "parent": 27,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Card item",
+      "value": "",
+      "w": 336,
+      "x": 24,
+      "y": 441
+    },
+    {
+      "enabled": true,
+      "h": 64,
+      "id": "",
+      "parent": 27,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "Lab account",
+      "value": "",
+      "w": 336,
+      "x": 24,
+      "y": 449
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 41,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Lab",
+      "value": "Lab",
+      "w": 23,
+      "x": 24.448000000000093,
+      "y": 451
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 41,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "5h",
+      "value": "5h",
+      "w": 13.5,
+      "x": 42,
+      "y": 473
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 41,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "5h, 20 percent left, using very fast, resets in 2 hours and 30 minutes",
+      "value": "",
+      "w": 180,
+      "x": 180,
+      "y": 472
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 41,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Weekly",
+      "value": "Weekly",
+      "w": 38,
+      "x": 42,
+      "y": 495
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 41,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Weekly, 20 percent left, using very fast, resets in 3 days and 12 hours",
+      "value": "",
+      "w": 180,
+      "x": 180,
+      "y": 494
+    },
+    {
+      "enabled": true,
+      "h": 70,
+      "id": "popover.card.grok#0",
+      "parent": 3,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 360,
+      "x": 12,
+      "y": 533
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "ledger.providerMark",
+      "parent": 47,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Provider mark",
+      "value": "",
+      "w": 15,
+      "x": 23.5,
+      "y": 541
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 47,
+      "placeholder": "",
+      "role": "AXHeading",
+      "subrole": "",
+      "title": "Grok",
+      "value": "",
+      "w": 26.5,
+      "x": 42,
+      "y": 541
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 47,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Month pace",
+      "value": "Month pace",
+      "w": 64.5,
+      "x": 180,
+      "y": 541
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 47,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Left",
+      "value": "Left",
+      "w": 22,
+      "x": 278,
+      "y": 541
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 47,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Resets",
+      "value": "Resets",
+      "w": 37.5,
+      "x": 322.5,
+      "y": 541
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "pds.item",
+      "parent": 47,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Card item",
+      "value": "",
+      "w": 336,
+      "x": 24,
+      "y": 563
+    },
+    {
+      "enabled": true,
+      "h": 20,
+      "id": "",
+      "parent": 47,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "Billing account",
+      "value": "",
+      "w": 336,
+      "x": 24,
+      "y": 571
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 54,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Billing",
+      "value": "Billing",
+      "w": 38.5,
+      "x": 24,
+      "y": 573
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 54,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Monthly, 80 percent left, using very slowly, resets in 15 days",
+      "value": "",
+      "w": 120,
+      "x": 180,
+      "y": 573
+    },
+    {
+      "enabled": true,
+      "h": 40,
+      "id": "popover.footer",
+      "parent": 1,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 360,
+      "x": 12,
+      "y": 607
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "popover.footer.status",
+      "parent": 57,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Updated just now",
+      "value": "Updated just now",
+      "w": 92,
+      "x": 12,
+      "y": 620
+    },
+    {
+      "enabled": true,
+      "h": 40,
+      "id": "popover.footer.refresh",
+      "parent": 57,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "",
+      "title": "Refresh",
+      "value": "",
+      "w": 40,
+      "x": 244,
+      "y": 607
+    },
+    {
+      "enabled": true,
+      "h": 40,
+      "id": "popover.footer.settings",
+      "parent": 57,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "",
+      "title": "Settings",
+      "value": "",
+      "w": 40,
+      "x": 288,
+      "y": 607
+    },
+    {
+      "enabled": true,
+      "h": 40,
+      "id": "popover.footer.quit",
+      "parent": 57,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "",
+      "title": "Quit Pacemark",
+      "value": "",
+      "w": 40,
+      "x": 332,
+      "y": 607
+    }
+  ],
+  "violations": [
+    "L2 claude#0 Personal account limit rules for 2 limits: 0.00",
+    "L2 claude#0 Work account limit rules for 2 limits: 0.00",
+    "L2 codex#0 Studio account limit rules for 2 limits: 0.00",
+    "L2 codex#0 Lab account limit rules for 2 limits: 0.00"
+  ],
+  "windowActive": false,
+  "disabledTextContrast": [],
+  "measurements": [
+    {
+      "rule": "B9",
+      "label": "Claude header padding difference (pt)",
+      "value": 0
+    },
+    {
+      "rule": "B9",
+      "label": "Claude minimum header padding (pt)",
+      "value": 8
+    },
+    {
+      "rule": "B9",
+      "label": "Codex header padding difference (pt)",
+      "value": 0
+    },
+    {
+      "rule": "B9",
+      "label": "Codex minimum header padding (pt)",
+      "value": 8
+    },
+    {
+      "rule": "B9",
+      "label": "Grok header padding difference (pt)",
+      "value": 0
+    },
+    {
+      "rule": "B9",
+      "label": "Grok minimum header padding (pt)",
+      "value": 8
+    },
+    {
+      "rule": "L4",
+      "label": "claude#0 dividers between accounts",
+      "value": 0
+    },
+    {
+      "rule": "L1",
+      "label": "claude#0 Personal account name to header mark leading edge (pt)",
+      "value": -0.067
+    },
+    {
+      "rule": "L2",
+      "label": "claude#0 Personal account limit rules for 2 limits",
+      "value": 0
+    },
+    {
+      "rule": "L2",
+      "label": "claude#0 Personal account limit label leading edges spread (pt)",
+      "value": 0
+    },
+    {
+      "rule": "L1",
+      "label": "claude#0 Work account name to header mark leading edge (pt)",
+      "value": -0.067
+    },
+    {
+      "rule": "L2",
+      "label": "claude#0 Work account limit rules for 2 limits",
+      "value": 0
+    },
+    {
+      "rule": "L2",
+      "label": "claude#0 Work account limit label leading edges spread (pt)",
+      "value": 0
+    },
+    {
+      "rule": "L4",
+      "label": "codex#0 dividers between accounts",
+      "value": 0
+    },
+    {
+      "rule": "L1",
+      "label": "codex#0 Studio account name to header mark leading edge (pt)",
+      "value": -0.052
+    },
+    {
+      "rule": "L2",
+      "label": "codex#0 Studio account limit rules for 2 limits",
+      "value": 0
+    },
+    {
+      "rule": "L2",
+      "label": "codex#0 Studio account limit label leading edges spread (pt)",
+      "value": 0
+    },
+    {
+      "rule": "L1",
+      "label": "codex#0 Lab account name to header mark leading edge (pt)",
+      "value": -0.052
+    },
+    {
+      "rule": "L2",
+      "label": "codex#0 Lab account limit rules for 2 limits",
+      "value": 0
+    },
+    {
+      "rule": "L2",
+      "label": "codex#0 Lab account limit label leading edges spread (pt)",
+      "value": 0
+    },
+    {
+      "rule": "L4",
+      "label": "grok#0 dividers between accounts",
+      "value": 0
+    },
+    {
+      "rule": "L1",
+      "label": "grok#0 Billing account name to header mark leading edge (pt)",
+      "value": 0.5
+    },
+    {
+      "rule": "L2",
+      "label": "grok#0 Billing account limit rules for 0 limits",
+      "value": 0
+    },
+    {
+      "rule": "B8",
+      "label": "Tightest, Codex, Lab, 5h, 20 percent left, using very fast, resets in 2 hours and 30 minutes, empty in ~37m (AXButton, 4.5:1)",
+      "value": 17.433
+    },
+    {
+      "rule": "B8",
+      "label": "Next reset, Claude, Personal, 5h, 50 percent left, on pace, resets in 2 hours and 30 minutes (AXButton, 4.5:1)",
+      "value": 13.064
+    },
+    {
+      "rule": "B8",
+      "label": "Claude (AXHeading, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Pace (AXStaticText, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Left (AXStaticText, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Resets (AXStaticText, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Personal (AXStaticText, 4.5:1)",
+      "value": 13.064
+    },
+    {
+      "rule": "B8",
+      "label": "5h (AXStaticText, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Weekly (AXStaticText, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Work (AXStaticText, 4.5:1)",
+      "value": 13.064
+    },
+    {
+      "rule": "B8",
+      "label": "5h (AXStaticText, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Weekly (AXStaticText, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Codex (AXHeading, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Pace (AXStaticText, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Left (AXStaticText, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Resets (AXStaticText, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Studio (AXStaticText, 4.5:1)",
+      "value": 13.064
+    },
+    {
+      "rule": "B8",
+      "label": "5h (AXStaticText, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Weekly (AXStaticText, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Lab (AXStaticText, 4.5:1)",
+      "value": 13.064
+    },
+    {
+      "rule": "B8",
+      "label": "5h (AXStaticText, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Weekly (AXStaticText, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Grok (AXHeading, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Month pace (AXStaticText, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Left (AXStaticText, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Resets (AXStaticText, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Billing (AXStaticText, 4.5:1)",
+      "value": 13.064
+    },
+    {
+      "rule": "B8",
+      "label": "Updated just now (AXStaticText, 4.5:1)",
+      "value": 4.689
+    },
+    {
+      "rule": "B8",
+      "label": "Refresh (AXButton, 4.5:1)",
+      "value": 10.029
+    },
+    {
+      "rule": "B8",
+      "label": "Settings (AXButton, 4.5:1)",
+      "value": 10.029
+    },
+    {
+      "rule": "B8",
+      "label": "Quit Pacemark (AXButton, 4.5:1)",
+      "value": 10.029
+    },
+    {
+      "rule": "B8",
+      "label": "Tightest (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Lab (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Next (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "reset (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Personal (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "2h (Glyph, 4.5:1)",
+      "value": 13.064
+    },
+    {
+      "rule": "B8",
+      "label": "30m (Glyph, 4.5:1)",
+      "value": 13.064
+    },
+    {
+      "rule": "B8",
+      "label": "5h, (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "empty (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "in (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "-37m (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "5h, (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "50% (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "left (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Claude (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Pace (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Left (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Resets (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Personal (Glyph, 4.5:1)",
+      "value": 13.064
+    },
+    {
+      "rule": "B8",
+      "label": "5h (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "50% (Glyph, 4.5:1)",
+      "value": 13.064
+    },
+    {
+      "rule": "B8",
+      "label": "2h (Glyph, 4.5:1)",
+      "value": 8.485
+    },
+    {
+      "rule": "B8",
+      "label": "30m (Glyph, 4.5:1)",
+      "value": 8.485
+    },
+    {
+      "rule": "B8",
+      "label": "Weekly (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "52% (Glyph, 4.5:1)",
+      "value": 13.064
+    },
+    {
+      "rule": "B8",
+      "label": "3d (Glyph, 4.5:1)",
+      "value": 8.485
+    },
+    {
+      "rule": "B8",
+      "label": "12h (Glyph, 4.5:1)",
+      "value": 8.485
+    },
+    {
+      "rule": "B8",
+      "label": "Work (Glyph, 4.5:1)",
+      "value": 13.064
+    },
+    {
+      "rule": "B8",
+      "label": "5h (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "35% (Glyph, 4.5:1)",
+      "value": 6.816
+    },
+    {
+      "rule": "B8",
+      "label": "2h (Glyph, 4.5:1)",
+      "value": 8.485
+    },
+    {
+      "rule": "B8",
+      "label": "30m (Glyph, 4.5:1)",
+      "value": 8.485
+    },
+    {
+      "rule": "B8",
+      "label": "Weekly (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "35% (Glyph, 4.5:1)",
+      "value": 6.816
+    },
+    {
+      "rule": "B8",
+      "label": "3d (Glyph, 4.5:1)",
+      "value": 8.485
+    },
+    {
+      "rule": "B8",
+      "label": "12h (Glyph, 4.5:1)",
+      "value": 8.485
+    },
+    {
+      "rule": "B8",
+      "label": "Codex (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Pace (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Left (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Resets (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Studio (Glyph, 4.5:1)",
+      "value": 13.064
+    },
+    {
+      "rule": "B8",
+      "label": "5h (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "65% (Glyph, 4.5:1)",
+      "value": 6.816
+    },
+    {
+      "rule": "B8",
+      "label": "2h (Glyph, 4.5:1)",
+      "value": 8.485
+    },
+    {
+      "rule": "B8",
+      "label": "30m (Glyph, 4.5:1)",
+      "value": 8.485
+    },
+    {
+      "rule": "B8",
+      "label": "Weekly (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "65% (Glyph, 4.5:1)",
+      "value": 6.816
+    },
+    {
+      "rule": "B8",
+      "label": "3d (Glyph, 4.5:1)",
+      "value": 8.485
+    },
+    {
+      "rule": "B8",
+      "label": "12h (Glyph, 4.5:1)",
+      "value": 8.485
+    },
+    {
+      "rule": "B8",
+      "label": "Lab (Glyph, 4.5:1)",
+      "value": 13.064
+    },
+    {
+      "rule": "B8",
+      "label": "5h (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "20% (Glyph, 4.5:1)",
+      "value": 7.977
+    },
+    {
+      "rule": "B8",
+      "label": "2h (Glyph, 4.5:1)",
+      "value": 8.485
+    },
+    {
+      "rule": "B8",
+      "label": "30m (Glyph, 4.5:1)",
+      "value": 8.485
+    },
+    {
+      "rule": "B8",
+      "label": "Weekly (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "20% (Glyph, 4.5:1)",
+      "value": 7.977
+    },
+    {
+      "rule": "B8",
+      "label": "3d (Glyph, 4.5:1)",
+      "value": 8.485
+    },
+    {
+      "rule": "B8",
+      "label": "12h (Glyph, 4.5:1)",
+      "value": 8.485
+    },
+    {
+      "rule": "B8",
+      "label": "Month (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "pace (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Left (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Resets (Glyph, 4.5:1)",
+      "value": 9.455
+    },
+    {
+      "rule": "B8",
+      "label": "Billing (Glyph, 4.5:1)",
+      "value": 13.064
+    },
+    {
+      "rule": "B8",
+      "label": "80% (Glyph, 4.5:1)",
+      "value": 7.977
+    },
+    {
+      "rule": "B8",
+      "label": "15d (Glyph, 4.5:1)",
+      "value": 8.485
+    },
+    {
+      "rule": "B8",
+      "label": "Updated (Glyph, 4.5:1)",
+      "value": 4.689
+    },
+    {
+      "rule": "B8",
+      "label": "just (Glyph, 4.5:1)",
+      "value": 4.689
+    },
+    {
+      "rule": "B8",
+      "label": "now (Glyph, 4.5:1)",
+      "value": 4.689
+    }
+  ],
+  "paintedText": [
+    {
+      "x": 24.5,
+      "y": 34.50000000000002,
+      "w": 44.5,
+      "h": 10.499999999999957,
+      "role": "Glyph",
+      "title": "Tightest",
+      "enabled": true,
+      "parent": 4
+    },
+    {
+      "x": 157.0,
+      "y": 34.50000000000002,
+      "w": 18.499999999999993,
+      "h": 8.5,
+      "role": "Glyph",
+      "title": "Lab",
+      "enabled": true,
+      "parent": 4
+    },
+    {
+      "x": 209.0,
+      "y": 34.99999999999998,
+      "w": 23.499999999999986,
+      "h": 8.000000000000046,
+      "role": "Glyph",
+      "title": "Next",
+      "enabled": true,
+      "parent": 4
+    },
+    {
+      "x": 237.0,
+      "y": 35.5,
+      "w": 27.0,
+      "h": 7.50000000000002,
+      "role": "Glyph",
+      "title": "reset",
+      "enabled": true,
+      "parent": 4
+    },
+    {
+      "x": 313.5,
+      "y": 34.50000000000002,
+      "w": 45.500000000000014,
+      "h": 8.5,
+      "role": "Glyph",
+      "title": "Personal",
+      "enabled": true,
+      "parent": 4
+    },
+    {
+      "x": 209.5,
+      "y": 53.49999999999998,
+      "w": 19.5,
+      "h": 13.500000000000037,
+      "role": "Glyph",
+      "title": "2h",
+      "enabled": true,
+      "parent": 4
+    },
+    {
+      "x": 235.0,
+      "y": 54.00000000000001,
+      "w": 37.00000000000003,
+      "h": 13.499999999999964,
+      "role": "Glyph",
+      "title": "30m",
+      "enabled": true,
+      "parent": 4
+    },
+    {
+      "x": 25.0,
+      "y": 88.99999999999999,
+      "w": 15.0,
+      "h": 10.500000000000028,
+      "role": "Glyph",
+      "title": "5h,",
+      "enabled": true,
+      "parent": 4
+    },
+    {
+      "x": 44.5,
+      "y": 89.99999999999996,
+      "w": 32.0,
+      "h": 9.50000000000005,
+      "role": "Glyph",
+      "title": "empty",
+      "enabled": true,
+      "parent": 4
+    },
+    {
+      "x": 80.5,
+      "y": 88.99999999999999,
+      "w": 8.000000000000004,
+      "h": 8.5,
+      "role": "Glyph",
+      "title": "in",
+      "enabled": true,
+      "parent": 4
+    },
+    {
+      "x": 93.0,
+      "y": 89.5,
+      "w": 28.999999999999993,
+      "h": 7.999999999999974,
+      "role": "Glyph",
+      "title": "-37m",
+      "enabled": true,
+      "parent": 4
+    },
+    {
+      "x": 209.0,
+      "y": 88.99999999999999,
+      "w": 15.0,
+      "h": 10.500000000000028,
+      "role": "Glyph",
+      "title": "5h,",
+      "enabled": true,
+      "parent": 4
+    },
+    {
+      "x": 229.0,
+      "y": 89.5,
+      "w": 22.5,
+      "h": 8.5,
+      "role": "Glyph",
+      "title": "50%",
+      "enabled": true,
+      "parent": 4
+    },
+    {
+      "x": 256.0,
+      "y": 88.99999999999999,
+      "w": 16.00000000000003,
+      "h": 8.5,
+      "role": "Glyph",
+      "title": "left",
+      "enabled": true,
+      "parent": 4
+    },
+    {
+      "x": 42.5,
+      "y": 137.5,
+      "w": 37.0,
+      "h": 9.000000000000025,
+      "role": "Glyph",
+      "title": "Claude",
+      "enabled": true,
+      "parent": 7
+    },
+    {
+      "x": 181.0,
+      "y": 138.00000000000003,
+      "w": 25.000000000000007,
+      "h": 7.999999999999974,
+      "role": "Glyph",
+      "title": "Pace",
+      "enabled": true,
+      "parent": 7
+    },
+    {
+      "x": 279.0,
+      "y": 137.5,
+      "w": 20.000000000000014,
+      "h": 8.5,
+      "role": "Glyph",
+      "title": "Left",
+      "enabled": true,
+      "parent": 7
+    },
+    {
+      "x": 323.5,
+      "y": 138.00000000000003,
+      "w": 35.50000000000003,
+      "h": 7.999999999999974,
+      "role": "Glyph",
+      "title": "Resets",
+      "enabled": true,
+      "parent": 7
+    },
+    {
+      "x": 26.0,
+      "y": 170.0,
+      "w": 52.5,
+      "h": 10.000000000000004,
+      "role": "Glyph",
+      "title": "Personal",
+      "enabled": true,
+      "parent": 14
+    },
+    {
+      "x": 42.5,
+      "y": 191.5,
+      "w": 12.000000000000005,
+      "h": 8.999999999999952,
+      "role": "Glyph",
+      "title": "5h",
+      "enabled": true,
+      "parent": 14
+    },
+    {
+      "x": 271.0,
+      "y": 191.5,
+      "w": 28.00000000000003,
+      "h": 10.000000000000004,
+      "role": "Glyph",
+      "title": "50%",
+      "enabled": true,
+      "parent": 14
+    },
+    {
+      "x": 320.5,
+      "y": 191.5,
+      "w": 11.500000000000028,
+      "h": 8.5,
+      "role": "Glyph",
+      "title": "2h",
+      "enabled": true,
+      "parent": 7
+    },
+    {
+      "x": 337.0,
+      "y": 191.99999999999994,
+      "w": 22.00000000000003,
+      "h": 8.000000000000046,
+      "role": "Glyph",
+      "title": "30m",
+      "enabled": true,
+      "parent": 7
+    },
+    {
+      "x": 42.5,
+      "y": 213.50000000000003,
+      "w": 37.0,
+      "h": 10.499999999999957,
+      "role": "Glyph",
+      "title": "Weekly",
+      "enabled": true,
+      "parent": 14
+    },
+    {
+      "x": 271.0,
+      "y": 213.50000000000003,
+      "w": 28.00000000000003,
+      "h": 9.999999999999932,
+      "role": "Glyph",
+      "title": "52%",
+      "enabled": true,
+      "parent": 14
+    },
+    {
+      "x": 323.5,
+      "y": 213.50000000000003,
+      "w": 11.500000000000028,
+      "h": 8.5,
+      "role": "Glyph",
+      "title": "3d",
+      "enabled": true,
+      "parent": 7
+    },
+    {
+      "x": 340.5,
+      "y": 213.50000000000003,
+      "w": 18.500000000000014,
+      "h": 8.5,
+      "role": "Glyph",
+      "title": "12h",
+      "enabled": true,
+      "parent": 7
+    },
+    {
+      "x": 25.5,
+      "y": 251.0,
+      "w": 31.5,
+      "h": 10.000000000000004,
+      "role": "Glyph",
+      "title": "Work",
+      "enabled": true,
+      "parent": 21
+    },
+    {
+      "x": 42.5,
+      "y": 272.5,
+      "w": 12.000000000000005,
+      "h": 9.000000000000025,
+      "role": "Glyph",
+      "title": "5h",
+      "enabled": true,
+      "parent": 21
+    },
+    {
+      "x": 271.0,
+      "y": 272.5,
+      "w": 28.00000000000003,
+      "h": 10.000000000000004,
+      "role": "Glyph",
+      "title": "35%",
+      "enabled": true,
+      "parent": 21
+    },
+    {
+      "x": 320.5,
+      "y": 272.5,
+      "w": 11.500000000000028,
+      "h": 8.5,
+      "role": "Glyph",
+      "title": "2h",
+      "enabled": true,
+      "parent": 7
+    },
+    {
+      "x": 337.0,
+      "y": 273.00000000000006,
+      "w": 22.00000000000003,
+      "h": 7.999999999999974,
+      "role": "Glyph",
+      "title": "30m",
+      "enabled": true,
+      "parent": 7
+    },
+    {
+      "x": 42.5,
+      "y": 294.49999999999994,
+      "w": 37.0,
+      "h": 10.500000000000028,
+      "role": "Glyph",
+      "title": "Weekly",
+      "enabled": true,
+      "parent": 21
+    },
+    {
+      "x": 271.0,
+      "y": 294.49999999999994,
+      "w": 28.00000000000003,
+      "h": 10.000000000000075,
+      "role": "Glyph",
+      "title": "35%",
+      "enabled": true,
+      "parent": 21
+    },
+    {
+      "x": 323.5,
+      "y": 294.49999999999994,
+      "w": 11.500000000000028,
+      "h": 8.5,
+      "role": "Glyph",
+      "title": "3d",
+      "enabled": true,
+      "parent": 7
+    },
+    {
+      "x": 340.5,
+      "y": 294.49999999999994,
+      "w": 18.500000000000014,
+      "h": 8.5,
+      "role": "Glyph",
+      "title": "12h",
+      "enabled": true,
+      "parent": 7
+    },
+    {
+      "x": 42.5,
+      "y": 340.5,
+      "w": 33.5,
+      "h": 8.5,
+      "role": "Glyph",
+      "title": "Codex",
+      "enabled": true,
+      "parent": 27
+    },
+    {
+      "x": 181.0,
+      "y": 341.0,
+      "w": 25.000000000000007,
+      "h": 7.999999999999974,
+      "role": "Glyph",
+      "title": "Pace",
+      "enabled": true,
+      "parent": 27
+    },
+    {
+      "x": 279.0,
+      "y": 340.5,
+      "w": 20.000000000000014,
+      "h": 8.5,
+      "role": "Glyph",
+      "title": "Left",
+      "enabled": true,
+      "parent": 27
+    },
+    {
+      "x": 323.5,
+      "y": 341.0,
+      "w": 35.50000000000003,
+      "h": 7.999999999999974,
+      "role": "Glyph",
+      "title": "Resets",
+      "enabled": true,
+      "parent": 27
+    },
+    {
+      "x": 25.0,
+      "y": 373.0,
+      "w": 39.5,
+      "h": 10.500000000000028,
+      "role": "Glyph",
+      "title": "Studio",
+      "enabled": true,
+      "parent": 34
+    },
+    {
+      "x": 42.5,
+      "y": 394.5,
+      "w": 12.000000000000005,
+      "h": 9.000000000000025,
+      "role": "Glyph",
+      "title": "5h",
+      "enabled": true,
+      "parent": 34
+    },
+    {
+      "x": 270.5,
+      "y": 394.5,
+      "w": 28.5,
+      "h": 10.000000000000004,
+      "role": "Glyph",
+      "title": "65%",
+      "enabled": true,
+      "parent": 34
+    },
+    {
+      "x": 320.5,
+      "y": 394.5,
+      "w": 11.500000000000028,
+      "h": 8.5,
+      "role": "Glyph",
+      "title": "2h",
+      "enabled": true,
+      "parent": 27
+    },
+    {
+      "x": 337.0,
+      "y": 395.0,
+      "w": 22.00000000000003,
+      "h": 8.5,
+      "role": "Glyph",
+      "title": "30m",
+      "enabled": true,
+      "parent": 27
+    },
+    {
+      "x": 42.5,
+      "y": 416.49999999999994,
+      "w": 37.0,
+      "h": 10.500000000000028,
+      "role": "Glyph",
+      "title": "Weekly",
+      "enabled": true,
+      "parent": 34
+    },
+    {
+      "x": 270.5,
+      "y": 416.49999999999994,
+      "w": 28.5,
+      "h": 10.000000000000004,
+      "role": "Glyph",
+      "title": "65%",
+      "enabled": true,
+      "parent": 34
+    },
+    {
+      "x": 323.5,
+      "y": 416.49999999999994,
+      "w": 11.500000000000028,
+      "h": 8.5,
+      "role": "Glyph",
+      "title": "3d",
+      "enabled": true,
+      "parent": 27
+    },
+    {
+      "x": 340.5,
+      "y": 416.49999999999994,
+      "w": 18.500000000000014,
+      "h": 8.5,
+      "role": "Glyph",
+      "title": "12h",
+      "enabled": true,
+      "parent": 27
+    },
+    {
+      "x": 25.5,
+      "y": 454.0,
+      "w": 21.5,
+      "h": 10.000000000000004,
+      "role": "Glyph",
+      "title": "Lab",
+      "enabled": true,
+      "parent": 41
+    },
+    {
+      "x": 42.5,
+      "y": 475.5,
+      "w": 12.000000000000005,
+      "h": 9.000000000000025,
+      "role": "Glyph",
+      "title": "5h",
+      "enabled": true,
+      "parent": 41
+    },
+    {
+      "x": 271.0,
+      "y": 475.5,
+      "w": 28.00000000000003,
+      "h": 10.000000000000004,
+      "role": "Glyph",
+      "title": "20%",
+      "enabled": true,
+      "parent": 41
+    },
+    {
+      "x": 320.5,
+      "y": 475.5,
+      "w": 11.500000000000028,
+      "h": 8.5,
+      "role": "Glyph",
+      "title": "2h",
+      "enabled": true,
+      "parent": 27
+    },
+    {
+      "x": 337.0,
+      "y": 476.00000000000006,
+      "w": 22.00000000000003,
+      "h": 8.5,
+      "role": "Glyph",
+      "title": "30m",
+      "enabled": true,
+      "parent": 27
+    },
+    {
+      "x": 42.5,
+      "y": 497.5,
+      "w": 37.0,
+      "h": 10.500000000000028,
+      "role": "Glyph",
+      "title": "Weekly",
+      "enabled": true,
+      "parent": 41
+    },
+    {
+      "x": 271.0,
+      "y": 497.5,
+      "w": 28.00000000000003,
+      "h": 10.000000000000004,
+      "role": "Glyph",
+      "title": "20%",
+      "enabled": true,
+      "parent": 41
+    },
+    {
+      "x": 323.5,
+      "y": 497.5,
+      "w": 11.500000000000028,
+      "h": 8.5,
+      "role": "Glyph",
+      "title": "3d",
+      "enabled": true,
+      "parent": 27
+    },
+    {
+      "x": 340.5,
+      "y": 497.5,
+      "w": 18.500000000000014,
+      "h": 8.5,
+      "role": "Glyph",
+      "title": "12h",
+      "enabled": true,
+      "parent": 27
+    },
+    {
+      "x": 181.0,
+      "y": 543.5,
+      "w": 32.99999999999998,
+      "h": 8.5,
+      "role": "Glyph",
+      "title": "Month",
+      "enabled": true,
+      "parent": 47
+    },
+    {
+      "x": 218.0,
+      "y": 546.0,
+      "w": 25.5,
+      "h": 8.000000000000046,
+      "role": "Glyph",
+      "title": "pace",
+      "enabled": true,
+      "parent": 47
+    },
+    {
+      "x": 279.0,
+      "y": 543.5,
+      "w": 20.000000000000014,
+      "h": 8.5,
+      "role": "Glyph",
+      "title": "Left",
+      "enabled": true,
+      "parent": 47
+    },
+    {
+      "x": 323.5,
+      "y": 544.0,
+      "w": 35.50000000000003,
+      "h": 7.999999999999974,
+      "role": "Glyph",
+      "title": "Resets",
+      "enabled": true,
+      "parent": 47
+    },
+    {
+      "x": 25.0,
+      "y": 576.0,
+      "w": 36.5,
+      "h": 12.499999999999986,
+      "role": "Glyph",
+      "title": "Billing",
+      "enabled": true,
+      "parent": 54
+    },
+    {
+      "x": 270.5,
+      "y": 576.5,
+      "w": 28.5,
+      "h": 10.000000000000004,
+      "role": "Glyph",
+      "title": "80%",
+      "enabled": true,
+      "parent": 54
+    },
+    {
+      "x": 340.5,
+      "y": 576.5,
+      "w": 18.500000000000014,
+      "h": 8.999999999999952,
+      "role": "Glyph",
+      "title": "15d",
+      "enabled": true,
+      "parent": 47
+    },
+    {
+      "x": 13.0,
+      "y": 622.5,
+      "w": 43.00000000000001,
+      "h": 10.500000000000028,
+      "role": "Glyph",
+      "title": "Updated",
+      "enabled": true,
+      "parent": 57
+    },
+    {
+      "x": 59.5,
+      "y": 622.5,
+      "w": 19.000000000000007,
+      "h": 10.500000000000028,
+      "role": "Glyph",
+      "title": "just",
+      "enabled": true,
+      "parent": 57
+    },
+    {
+      "x": 83.0,
+      "y": 625.0,
+      "w": 20.499999999999996,
+      "h": 5.999999999999945,
+      "role": "Glyph",
+      "title": "now",
+      "enabled": true,
+      "parent": 57
+    }
+  ]
+}

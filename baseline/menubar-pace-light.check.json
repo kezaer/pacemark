@@ -1,0 +1,71 @@
+{
+  "cards": 0,
+  "columnPairs": 0,
+  "disabledTextFrames": [],
+  "geometry": [
+    {
+      "enabled": true,
+      "h": 46,
+      "id": "",
+      "parent": -1,
+      "placeholder": "",
+      "role": "AXWindow",
+      "subrole": "AXSystemDialog",
+      "title": "QA Status",
+      "value": "",
+      "w": 297,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "enabled": true,
+      "h": 46,
+      "id": "",
+      "parent": 0,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "AXHostingView",
+      "title": "",
+      "value": "",
+      "w": 297,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "enabled": true,
+      "h": 30,
+      "id": "",
+      "parent": 1,
+      "placeholder": "",
+      "role": "AXImage",
+      "subrole": "",
+      "title": "Claude Personal 5-hour, 50 percent left, on pace, resets in 2 hours and 30 minutes. Claude Work weekly, 35 percent left, using fast, resets in 3 days and 12 hours. Codex Studio weekly, 65 percent left, using slowly, resets in 3 days and 12 hours. Codex Lab 5-hour, 20 percent left, using very fast, resets in 2 hours and 30 minutes. Grok monthly, 80 percent left, using very slowly, resets in 15 days",
+      "value": "",
+      "w": 275,
+      "x": 11,
+      "y": 8
+    }
+  ],
+  "violations": [],
+  "windowActive": false,
+  "disabledTextContrast": [],
+  "measurements": [
+    {
+      "rule": "B8",
+      "label": "ON (Glyph, 4.5:1)",
+      "value": 12.951
+    }
+  ],
+  "paintedText": [
+    {
+      "x": 20.5,
+      "y": 30.499999999999996,
+      "w": 8.499999999999998,
+      "h": 4.500000000000004,
+      "role": "Glyph",
+      "title": "ON",
+      "enabled": true,
+      "parent": 1
+    }
+  ]
+}

@@ -1,0 +1,239 @@
+{
+ "meta": "Left: baseline (origin/main 774f8a2 + PR #32 + PR #33, plus a QA-only empty scenario), branch t3/antislop-ui-variant-flag. Right: experiment/antislop, the same code with the antislop audit applied in place. Live windows on the virtual QA display, demo fixtures, pinned clock, 2x. Audit: anti-slop/audit-001-2026-12-01.md on experiment/antislop. Verdicts are the design agent's own. Click-through via AX was skipped: the shared QA display stayed busy.",
+ "sections": [
+  {
+   "id": "popover",
+   "title": "Popover",
+   "items": [
+    {
+     "name": "popover-multi",
+     "title": "Multi-account (multi-4)",
+     "rule": "R-06, R-01/R-13, R-09, stripe (owner choice), audit #5 #6 #7 #9.",
+     "note": "Sentence-case card and column labels at the macOS sidebar-header size, no violet glow, no count chip, no vertical rule under each name. Limit labels keep their indent.",
+     "verdict": "Mixed. Sentence case reads calmer and more native; losing the glow makes the shell flatter but nobody will miss it. Without the rule, multi-limit accounts group a little less firmly, which is why the owner chose it."
+    },
+    {
+     "name": "popover-stale",
+     "title": "Stale and failed rows (ledger-groups)",
+     "rule": "R-02 soft clause, middle-dot joins (owner choice), audit #8.",
+     "note": "Footer reads 'Updated 1m ago, Grok and Cursor stale' instead of 'Updated 1m ago \u00b7 Grok, Cursor stale'. Stale Grok keeps its age in the Read column.",
+     "verdict": "Better, slightly. The footer is a sentence now; it costs about 12 pt of width, which this footer has."
+    },
+    {
+     "name": "popover-signin",
+     "title": "Sign-in required (all seven providers)",
+     "rule": "C-3, audit #13.",
+     "note": "Cards whose rows are all sign-in sentences drop the Pace / Left / Resets headings.",
+     "verdict": "Better. Seven empty column headings are gone. It also makes a pre-existing wrinkle obvious: the card title repeats the row name ('Claude' over 'Claude'), which DESIGN.md already forbids."
+    },
+    {
+     "name": "popover-empty",
+     "title": "Empty (no accounts, no API spend)",
+     "rule": "R-27 / R-15 / C-4, audit #10.",
+     "note": "'No Accounts' + 'Open Settings\u2026' becomes 'No accounts to show', one line on how to fill it, and 'Set Up Accounts\u2026', which opens Settings at Accounts.",
+     "verdict": "Better. The clearest improvement in the set."
+    },
+    {
+     "name": "popover-loading",
+     "title": "Loading (first reads in flight)",
+     "rule": "R-27, R-06, audit #6.",
+     "note": "Same states; label case and header chips change. 'Pace, month' becomes 'Month pace'.",
+     "verdict": "Neutral."
+    },
+    {
+     "name": "popover-error",
+     "title": "Error (Claude CLI missing, last reading kept)",
+     "rule": "R-27, C-4, audit #14.",
+     "note": "Recovery header unchanged. Both sides show the pre-existing bug: the Claude card runs under the API Spend card.",
+     "verdict": "Same. The skill's state matrix found a real bug the variant does not fix (planner height)."
+    },
+    {
+     "name": "popover-remembered",
+     "title": "Remembered accounts",
+     "rule": "R-06, R-09.",
+     "note": "Dimmed remembered rows; label case and chips change.",
+     "verdict": "Neutral."
+    },
+    {
+     "name": "popover-pace",
+     "title": "Pace states with summary tiles",
+     "rule": "R-06, R-02, audit #6 #8.",
+     "note": "Summary tile captions use commas ('5h, empty in ~27m') instead of middle dots; tile titles in sentence case.",
+     "verdict": "Neutral to slightly better."
+    },
+    {
+     "name": "popover-many",
+     "title": "Many accounts (multi-20, scrolling)",
+     "rule": "R-06, R-09, stripe.",
+     "note": "The long list without count chips or rules.",
+     "verdict": "Mixed. Less ink per account, but long Claude lists lose the vertical cue that tied the 5h, Weekly and Fable limit rows to their name."
+    }
+   ]
+  },
+  {
+   "id": "menubar",
+   "title": "Menu bar",
+   "items": [
+    {
+     "name": "menubar-pace",
+     "title": "Menu-bar meters (pace states)",
+     "rule": "No finding.",
+     "note": "The rasterized meters, labels and numbers are unchanged; the user types the labels.",
+     "verdict": "Same. The skill had nothing to say about the menu bar."
+    },
+    {
+     "name": "menubar-crowded",
+     "title": "Menu-bar meters (crowded bar)",
+     "rule": "No finding.",
+     "note": "Unchanged.",
+     "verdict": "Same."
+    }
+   ]
+  },
+  {
+   "id": "settings",
+   "title": "Settings",
+   "items": [
+    {
+     "name": "settings-general",
+     "title": "General (top)",
+     "rule": "R-01/R-13, R-06, C-3, audit #5 #6 #11.",
+     "note": "No pane subtitle, no glow behind the window, sentence-case card titles.",
+     "verdict": "Mixed. Less repetition and a quieter window; the pane loses one line that told a first-time user what General holds."
+    },
+    {
+     "name": "settings-general-bottom",
+     "title": "General (bottom)",
+     "rule": "R-06.",
+     "note": "Card titles only.",
+     "verdict": "Neutral."
+    },
+    {
+     "name": "settings-appearance",
+     "title": "Popover (top)",
+     "rule": "R-06, stripe, R-09.",
+     "note": "The pane's live preview follows the popover changes.",
+     "verdict": "Mixed, as for the popover."
+    },
+    {
+     "name": "settings-appearance-bottom",
+     "title": "Popover (bottom)",
+     "rule": "R-06.",
+     "note": "Window table headings in sentence case.",
+     "verdict": "Neutral."
+    },
+    {
+     "name": "settings-menuBar",
+     "title": "Menu Bar (top)",
+     "rule": "R-06, R-02, audit #8 #12.",
+     "note": "'2 meters, 56 pt'; the label field is proportional; headings in sentence case. These captures predate fe3d763: the limit picker still reads 'Runs out first \u00b7 Week' here (now 'Runs out first (Week)'), and 'Not shown 2' (now 'Not shown (2)').",
+     "verdict": "Mixed. Dropping the monospaced field is better. Sentence case hurts the count labels: 'In menu bar 2' and 'Not shown 2' read as one phrase until the count gets parentheses. The baseline's 'Window' column heading breaks the house term 'Limit' on both sides."
+    },
+    {
+     "name": "settings-menuBar-bottom",
+     "title": "Menu Bar (bottom)",
+     "rule": "R-06.",
+     "note": "Style card.",
+     "verdict": "Neutral."
+    },
+    {
+     "name": "settings-notifications",
+     "title": "Notifications (top)",
+     "rule": "R-06, C-3.",
+     "note": "Subtitle gone; 'Banner preview', 'Account activity', 'Pace', 'Applies to' in sentence case.",
+     "verdict": "Slightly better."
+    },
+    {
+     "name": "settings-notifications-bottom",
+     "title": "Notifications (bottom)",
+     "rule": "R-06.",
+     "note": "Reminder rules.",
+     "verdict": "Neutral."
+    },
+    {
+     "name": "settings-warmUp",
+     "title": "Warm-up",
+     "rule": "C-3, audit #11.",
+     "note": "Subtitle 'Choose which idle limits to start early.' removed.",
+     "verdict": "Slightly worse. On this pane the subtitle was the one plain-language definition of warm-up above the switch."
+    },
+    {
+     "name": "settings-warmUp-bottom",
+     "title": "Warm-up (bottom)",
+     "rule": "",
+     "note": "Same content.",
+     "verdict": "Neutral."
+    },
+    {
+     "name": "settings-accounts",
+     "title": "Accounts (top)",
+     "rule": "R-06.",
+     "note": "Provider headers and table headings in sentence case; the count chips stay here.",
+     "verdict": "Better. The ACCOUNT / SOURCE / PLAN / LAST READ caps row was the loudest text on the pane."
+    },
+    {
+     "name": "settings-accounts-bottom",
+     "title": "Accounts (bottom)",
+     "rule": "R-06.",
+     "note": "",
+     "verdict": "Neutral."
+    },
+    {
+     "name": "settings-apiSpend",
+     "title": "API Spend (top)",
+     "rule": "R-02, R-06, C-3.",
+     "note": "Empty amounts show nothing instead of an em dash; subtitle gone.",
+     "verdict": "Mixed. The subtitle carried 'with your own keys', which the pane now leaves to its rows."
+    },
+    {
+     "name": "settings-apiSpend-bottom",
+     "title": "API Spend (bottom)",
+     "rule": "R-06.",
+     "note": "",
+     "verdict": "Neutral."
+    },
+    {
+     "name": "settings-about",
+     "title": "About (top)",
+     "rule": "C-3.",
+     "note": "Subtitle gone.",
+     "verdict": "Neutral."
+    },
+    {
+     "name": "settings-about-bottom",
+     "title": "About (bottom)",
+     "rule": "",
+     "note": "",
+     "verdict": "Same."
+    }
+   ]
+  },
+  {
+   "id": "banners",
+   "title": "Notification banners (Settings preview)",
+   "items": [
+    {
+     "name": "banner-usingVeryFast",
+     "title": "Using very fast",
+     "rule": "R-02 soft clause, audit #4.",
+     "note": "'runs out in about 1d 22h, about 3d before it resets' becomes 'runs out in about 1 day 22 hours, about 3 days before it resets'.",
+     "verdict": "Better. A banner is read once, away from the popover's columns."
+    },
+    {
+     "name": "banner-backOnPace",
+     "title": "Back on pace",
+     "rule": "R-02 soft clause.",
+     "note": "'\u2026 with 5 days 16 hours to go.'",
+     "verdict": "Better."
+    },
+    {
+     "name": "banner-beforeReset",
+     "title": "Before reset (use-it-up reminder)",
+     "rule": "R-02.",
+     "note": "Reminder copy comes from the use-it-up evaluator, which this experiment did not touch.",
+     "verdict": "Same."
+    }
+   ]
+  }
+ ]
+}

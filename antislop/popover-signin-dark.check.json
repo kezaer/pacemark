@@ -1,0 +1,2647 @@
+{
+  "cards": 7,
+  "columnPairs": 0,
+  "disabledTextFrames": [],
+  "geometry": [
+    {
+      "enabled": true,
+      "h": 594,
+      "id": "",
+      "parent": -1,
+      "placeholder": "",
+      "role": "AXWindow",
+      "subrole": "AXSystemDialog",
+      "title": "QA Popover",
+      "value": "",
+      "w": 384,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "enabled": true,
+      "h": 594,
+      "id": "",
+      "parent": 0,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "AXHostingView",
+      "title": "",
+      "value": "",
+      "w": 384,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "enabled": true,
+      "h": 538,
+      "id": "popover.cards",
+      "parent": 1,
+      "placeholder": "",
+      "role": "AXScrollArea",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 360,
+      "x": 12,
+      "y": 12
+    },
+    {
+      "enabled": true,
+      "h": 538,
+      "id": "",
+      "parent": 2,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 360,
+      "x": 12,
+      "y": 12
+    },
+    {
+      "enabled": true,
+      "h": 70,
+      "id": "popover.card.claude#0",
+      "parent": 3,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 360,
+      "x": 12,
+      "y": 12
+    },
+    {
+      "enabled": true,
+      "h": 12,
+      "id": "ledger.providerMark",
+      "parent": 4,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Provider mark",
+      "value": "",
+      "w": 12,
+      "x": 25,
+      "y": 21
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 4,
+      "placeholder": "",
+      "role": "AXHeading",
+      "subrole": "",
+      "title": "Claude",
+      "value": "",
+      "w": 38.5,
+      "x": 42,
+      "y": 20
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "pds.item",
+      "parent": 4,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Card item",
+      "value": "",
+      "w": 336,
+      "x": 24,
+      "y": 42
+    },
+    {
+      "enabled": true,
+      "h": 20,
+      "id": "",
+      "parent": 4,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "Claude account",
+      "value": "",
+      "w": 336,
+      "x": 24,
+      "y": 50
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 8,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Claude",
+      "value": "Claude",
+      "w": 43.5,
+      "x": 24.933333333333394,
+      "y": 52
+    },
+    {
+      "enabled": true,
+      "h": 12,
+      "id": "",
+      "parent": 8,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Sign in with the official Claude CLI",
+      "value": "Sign in with the official Claude CLI",
+      "w": 158.5,
+      "x": 118,
+      "y": 54
+    },
+    {
+      "enabled": true,
+      "h": 22,
+      "id": "",
+      "parent": 8,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "",
+      "title": "Sign In",
+      "value": "",
+      "w": 53.5,
+      "x": 282.5,
+      "y": 49
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 8,
+      "placeholder": "",
+      "role": "AXMenuButton",
+      "subrole": "",
+      "title": "More actions for Claude",
+      "value": "",
+      "w": 20,
+      "x": 340,
+      "y": 53
+    },
+    {
+      "enabled": true,
+      "h": 70,
+      "id": "popover.card.codex#0",
+      "parent": 3,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 360,
+      "x": 12,
+      "y": 90
+    },
+    {
+      "enabled": true,
+      "h": 13,
+      "id": "ledger.providerMark",
+      "parent": 13,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Provider mark",
+      "value": "",
+      "w": 13,
+      "x": 24.5,
+      "y": 98.5
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 13,
+      "placeholder": "",
+      "role": "AXHeading",
+      "subrole": "",
+      "title": "Codex",
+      "value": "",
+      "w": 35,
+      "x": 42,
+      "y": 98
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "pds.item",
+      "parent": 13,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Card item",
+      "value": "",
+      "w": 336,
+      "x": 24,
+      "y": 120
+    },
+    {
+      "enabled": true,
+      "h": 20,
+      "id": "",
+      "parent": 13,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "Codex account",
+      "value": "",
+      "w": 336,
+      "x": 24,
+      "y": 128
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 17,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Codex",
+      "value": "Codex",
+      "w": 40.00000000000001,
+      "x": 24.448000000000093,
+      "y": 130
+    },
+    {
+      "enabled": true,
+      "h": 12,
+      "id": "",
+      "parent": 17,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Sign in with the official Codex CLI",
+      "value": "Sign in with the official Codex CLI",
+      "w": 159,
+      "x": 118,
+      "y": 132
+    },
+    {
+      "enabled": true,
+      "h": 22,
+      "id": "",
+      "parent": 17,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "",
+      "title": "Sign In",
+      "value": "",
+      "w": 53.5,
+      "x": 282.5,
+      "y": 127
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 17,
+      "placeholder": "",
+      "role": "AXMenuButton",
+      "subrole": "",
+      "title": "More actions for Codex",
+      "value": "",
+      "w": 20,
+      "x": 340,
+      "y": 131
+    },
+    {
+      "enabled": true,
+      "h": 70,
+      "id": "popover.card.grok#0",
+      "parent": 3,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 360,
+      "x": 12,
+      "y": 168
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "ledger.providerMark",
+      "parent": 22,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Provider mark",
+      "value": "",
+      "w": 15,
+      "x": 23.5,
+      "y": 176
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 22,
+      "placeholder": "",
+      "role": "AXHeading",
+      "subrole": "",
+      "title": "Grok",
+      "value": "",
+      "w": 26.5,
+      "x": 42,
+      "y": 176
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "pds.item",
+      "parent": 22,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Card item",
+      "value": "",
+      "w": 336,
+      "x": 24,
+      "y": 198
+    },
+    {
+      "enabled": true,
+      "h": 20,
+      "id": "",
+      "parent": 22,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "Grok account",
+      "value": "",
+      "w": 336,
+      "x": 24,
+      "y": 206
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 26,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Grok",
+      "value": "Grok",
+      "w": 30,
+      "x": 24,
+      "y": 208
+    },
+    {
+      "enabled": true,
+      "h": 22,
+      "id": "",
+      "parent": 26,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Sign in with the official Grok Build CLI",
+      "value": "Sign in with the official Grok Build CLI",
+      "w": 130,
+      "x": 118,
+      "y": 205
+    },
+    {
+      "enabled": true,
+      "h": 22,
+      "id": "",
+      "parent": 26,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "",
+      "title": "Sign In",
+      "value": "",
+      "w": 53.5,
+      "x": 282.5,
+      "y": 205
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 26,
+      "placeholder": "",
+      "role": "AXMenuButton",
+      "subrole": "",
+      "title": "More actions for Grok",
+      "value": "",
+      "w": 20,
+      "x": 340,
+      "y": 209
+    },
+    {
+      "enabled": true,
+      "h": 70,
+      "id": "popover.card.cursor#0",
+      "parent": 3,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 360,
+      "x": 12,
+      "y": 246
+    },
+    {
+      "enabled": true,
+      "h": 12,
+      "id": "ledger.providerMark",
+      "parent": 31,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Provider mark",
+      "value": "",
+      "w": 11,
+      "x": 25.5,
+      "y": 255
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 31,
+      "placeholder": "",
+      "role": "AXHeading",
+      "subrole": "",
+      "title": "Cursor",
+      "value": "",
+      "w": 37,
+      "x": 42,
+      "y": 254
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "pds.item",
+      "parent": 31,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Card item",
+      "value": "",
+      "w": 336,
+      "x": 24,
+      "y": 276
+    },
+    {
+      "enabled": true,
+      "h": 20,
+      "id": "",
+      "parent": 31,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "Cursor account",
+      "value": "",
+      "w": 336,
+      "x": 24,
+      "y": 284
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 35,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Cursor",
+      "value": "Cursor",
+      "w": 42.5,
+      "x": 25.517159505555583,
+      "y": 286
+    },
+    {
+      "enabled": true,
+      "h": 22,
+      "id": "",
+      "parent": 35,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Sign in with the official Cursor Agent CLI",
+      "value": "Sign in with the official Cursor Agent CLI",
+      "w": 139,
+      "x": 118,
+      "y": 283
+    },
+    {
+      "enabled": true,
+      "h": 22,
+      "id": "",
+      "parent": 35,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "",
+      "title": "Sign In",
+      "value": "",
+      "w": 53.5,
+      "x": 282.5,
+      "y": 283
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 35,
+      "placeholder": "",
+      "role": "AXMenuButton",
+      "subrole": "",
+      "title": "More actions for Cursor",
+      "value": "",
+      "w": 20,
+      "x": 340,
+      "y": 287
+    },
+    {
+      "enabled": true,
+      "h": 70,
+      "id": "popover.card.antigravity#0",
+      "parent": 3,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 360,
+      "x": 12,
+      "y": 324
+    },
+    {
+      "enabled": true,
+      "h": 11,
+      "id": "ledger.providerMark",
+      "parent": 40,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Provider mark",
+      "value": "",
+      "w": 12,
+      "x": 25,
+      "y": 333.5
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 40,
+      "placeholder": "",
+      "role": "AXHeading",
+      "subrole": "",
+      "title": "Antigravity",
+      "value": "",
+      "w": 60.5,
+      "x": 42,
+      "y": 332
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "pds.item",
+      "parent": 40,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Card item",
+      "value": "",
+      "w": 336,
+      "x": 24,
+      "y": 354
+    },
+    {
+      "enabled": true,
+      "h": 20,
+      "id": "",
+      "parent": 40,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "Antigravity account",
+      "value": "",
+      "w": 336,
+      "x": 24,
+      "y": 362
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 44,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Antigravity",
+      "value": "Antigravity",
+      "w": 68.5,
+      "x": 24.933333333333394,
+      "y": 364
+    },
+    {
+      "enabled": true,
+      "h": 22,
+      "id": "",
+      "parent": 44,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Sign in with the official Antigravity CLI",
+      "value": "Sign in with the official Antigravity CLI",
+      "w": 106,
+      "x": 118,
+      "y": 361
+    },
+    {
+      "enabled": true,
+      "h": 22,
+      "id": "",
+      "parent": 44,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "",
+      "title": "Sign In",
+      "value": "",
+      "w": 53.5,
+      "x": 282.5,
+      "y": 361
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 44,
+      "placeholder": "",
+      "role": "AXMenuButton",
+      "subrole": "",
+      "title": "More actions for Antigravity",
+      "value": "",
+      "w": 20,
+      "x": 340,
+      "y": 365
+    },
+    {
+      "enabled": true,
+      "h": 70,
+      "id": "popover.card.copilot#0",
+      "parent": 3,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 360,
+      "x": 12,
+      "y": 402
+    },
+    {
+      "enabled": true,
+      "h": 10,
+      "id": "ledger.providerMark",
+      "parent": 49,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Provider mark",
+      "value": "",
+      "w": 12,
+      "x": 25,
+      "y": 412
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 49,
+      "placeholder": "",
+      "role": "AXHeading",
+      "subrole": "",
+      "title": "Copilot",
+      "value": "",
+      "w": 39.5,
+      "x": 42,
+      "y": 410
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "pds.item",
+      "parent": 49,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Card item",
+      "value": "",
+      "w": 336,
+      "x": 24,
+      "y": 432
+    },
+    {
+      "enabled": true,
+      "h": 20,
+      "id": "",
+      "parent": 49,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "Copilot account",
+      "value": "",
+      "w": 336,
+      "x": 24,
+      "y": 440
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 53,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Copilot",
+      "value": "Copilot",
+      "w": 45,
+      "x": 24.933333333333394,
+      "y": 442
+    },
+    {
+      "enabled": true,
+      "h": 22,
+      "id": "",
+      "parent": 53,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Sign in with the official GitHub Copilot CLI",
+      "value": "Sign in with the official GitHub Copilot CLI",
+      "w": 140,
+      "x": 118,
+      "y": 439
+    },
+    {
+      "enabled": true,
+      "h": 22,
+      "id": "",
+      "parent": 53,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "",
+      "title": "Sign In",
+      "value": "",
+      "w": 53.5,
+      "x": 282.5,
+      "y": 439
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 53,
+      "placeholder": "",
+      "role": "AXMenuButton",
+      "subrole": "",
+      "title": "More actions for Copilot",
+      "value": "",
+      "w": 20,
+      "x": 340,
+      "y": 443
+    },
+    {
+      "enabled": true,
+      "h": 70,
+      "id": "popover.card.opencode#0",
+      "parent": 3,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 360,
+      "x": 12,
+      "y": 480
+    },
+    {
+      "enabled": true,
+      "h": 12,
+      "id": "ledger.providerMark",
+      "parent": 58,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Provider mark",
+      "value": "",
+      "w": 10,
+      "x": 26,
+      "y": 489
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 58,
+      "placeholder": "",
+      "role": "AXHeading",
+      "subrole": "",
+      "title": "OpenCode",
+      "value": "",
+      "w": 58,
+      "x": 42,
+      "y": 488
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "pds.item",
+      "parent": 58,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Card item",
+      "value": "",
+      "w": 336,
+      "x": 24,
+      "y": 510
+    },
+    {
+      "enabled": true,
+      "h": 20,
+      "id": "",
+      "parent": 58,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "OpenCode account",
+      "value": "",
+      "w": 336,
+      "x": 24,
+      "y": 518
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 62,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "OpenCode",
+      "value": "OpenCode",
+      "w": 66,
+      "x": 26.14666666666676,
+      "y": 520
+    },
+    {
+      "enabled": true,
+      "h": 22,
+      "id": "",
+      "parent": 62,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Sign in with the official OpenCode CLI",
+      "value": "Sign in with the official OpenCode CLI",
+      "w": 106,
+      "x": 118,
+      "y": 517
+    },
+    {
+      "enabled": true,
+      "h": 22,
+      "id": "",
+      "parent": 62,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "",
+      "title": "Sign In",
+      "value": "",
+      "w": 53.5,
+      "x": 282.5,
+      "y": 517
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 62,
+      "placeholder": "",
+      "role": "AXMenuButton",
+      "subrole": "",
+      "title": "More actions for OpenCode",
+      "value": "",
+      "w": 20,
+      "x": 340,
+      "y": 521
+    },
+    {
+      "enabled": true,
+      "h": 40,
+      "id": "popover.footer",
+      "parent": 1,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 360,
+      "x": 12,
+      "y": 554
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "popover.footer.status",
+      "parent": 67,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "7 need sign-in",
+      "value": "7 need sign-in",
+      "w": 76,
+      "x": 12,
+      "y": 567
+    },
+    {
+      "enabled": true,
+      "h": 40,
+      "id": "popover.footer.refresh",
+      "parent": 67,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "",
+      "title": "Refresh",
+      "value": "",
+      "w": 40,
+      "x": 244,
+      "y": 554
+    },
+    {
+      "enabled": true,
+      "h": 40,
+      "id": "popover.footer.settings",
+      "parent": 67,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "",
+      "title": "Settings",
+      "value": "",
+      "w": 40,
+      "x": 288,
+      "y": 554
+    },
+    {
+      "enabled": true,
+      "h": 40,
+      "id": "popover.footer.quit",
+      "parent": 67,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "",
+      "title": "Quit Pacemark",
+      "value": "",
+      "w": 40,
+      "x": 332,
+      "y": 554
+    }
+  ],
+  "violations": [],
+  "windowActive": false,
+  "disabledTextContrast": [],
+  "measurements": [
+    {
+      "rule": "B9",
+      "label": "Claude header padding difference (pt)",
+      "value": 0
+    },
+    {
+      "rule": "B9",
+      "label": "Claude minimum header padding (pt)",
+      "value": 8
+    },
+    {
+      "rule": "B9",
+      "label": "Codex header padding difference (pt)",
+      "value": 0
+    },
+    {
+      "rule": "B9",
+      "label": "Codex minimum header padding (pt)",
+      "value": 8
+    },
+    {
+      "rule": "B9",
+      "label": "Grok header padding difference (pt)",
+      "value": 0
+    },
+    {
+      "rule": "B9",
+      "label": "Grok minimum header padding (pt)",
+      "value": 8
+    },
+    {
+      "rule": "B9",
+      "label": "Cursor header padding difference (pt)",
+      "value": 0
+    },
+    {
+      "rule": "B9",
+      "label": "Cursor minimum header padding (pt)",
+      "value": 8
+    },
+    {
+      "rule": "B9",
+      "label": "Antigravity header padding difference (pt)",
+      "value": 0
+    },
+    {
+      "rule": "B9",
+      "label": "Antigravity minimum header padding (pt)",
+      "value": 8
+    },
+    {
+      "rule": "B9",
+      "label": "Copilot header padding difference (pt)",
+      "value": 0
+    },
+    {
+      "rule": "B9",
+      "label": "Copilot minimum header padding (pt)",
+      "value": 8
+    },
+    {
+      "rule": "B9",
+      "label": "OpenCode header padding difference (pt)",
+      "value": 0
+    },
+    {
+      "rule": "B9",
+      "label": "OpenCode minimum header padding (pt)",
+      "value": 8
+    },
+    {
+      "rule": "L4",
+      "label": "claude#0 dividers between accounts",
+      "value": 0
+    },
+    {
+      "rule": "L1",
+      "label": "claude#0 Claude account name to header mark leading edge (pt)",
+      "value": -0.067
+    },
+    {
+      "rule": "L2",
+      "label": "claude#0 Claude account limit rules for 0 limits",
+      "value": 0
+    },
+    {
+      "rule": "L4",
+      "label": "codex#0 dividers between accounts",
+      "value": 0
+    },
+    {
+      "rule": "L1",
+      "label": "codex#0 Codex account name to header mark leading edge (pt)",
+      "value": -0.052
+    },
+    {
+      "rule": "L2",
+      "label": "codex#0 Codex account limit rules for 0 limits",
+      "value": 0
+    },
+    {
+      "rule": "L4",
+      "label": "grok#0 dividers between accounts",
+      "value": 0
+    },
+    {
+      "rule": "L1",
+      "label": "grok#0 Grok account name to header mark leading edge (pt)",
+      "value": 0.5
+    },
+    {
+      "rule": "L2",
+      "label": "grok#0 Grok account limit rules for 0 limits",
+      "value": 0
+    },
+    {
+      "rule": "L4",
+      "label": "cursor#0 dividers between accounts",
+      "value": 0
+    },
+    {
+      "rule": "L1",
+      "label": "cursor#0 Cursor account name to header mark leading edge (pt)",
+      "value": 0.017
+    },
+    {
+      "rule": "L2",
+      "label": "cursor#0 Cursor account limit rules for 0 limits",
+      "value": 0
+    },
+    {
+      "rule": "L4",
+      "label": "antigravity#0 dividers between accounts",
+      "value": 0
+    },
+    {
+      "rule": "L1",
+      "label": "antigravity#0 Antigravity account name to header mark leading edge (pt)",
+      "value": -0.067
+    },
+    {
+      "rule": "L2",
+      "label": "antigravity#0 Antigravity account limit rules for 0 limits",
+      "value": 0
+    },
+    {
+      "rule": "L4",
+      "label": "copilot#0 dividers between accounts",
+      "value": 0
+    },
+    {
+      "rule": "L1",
+      "label": "copilot#0 Copilot account name to header mark leading edge (pt)",
+      "value": -0.067
+    },
+    {
+      "rule": "L2",
+      "label": "copilot#0 Copilot account limit rules for 0 limits",
+      "value": 0
+    },
+    {
+      "rule": "L4",
+      "label": "opencode#0 dividers between accounts",
+      "value": 0
+    },
+    {
+      "rule": "L1",
+      "label": "opencode#0 OpenCode account name to header mark leading edge (pt)",
+      "value": 0.147
+    },
+    {
+      "rule": "L2",
+      "label": "opencode#0 OpenCode account limit rules for 0 limits",
+      "value": 0
+    },
+    {
+      "rule": "B8",
+      "label": "Claude (AXHeading, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "Claude (AXStaticText, 4.5:1)",
+      "value": 9.302
+    },
+    {
+      "rule": "B8",
+      "label": "Sign in with the official Claude CLI (AXStaticText, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "Sign In (AXButton, 4.5:1)",
+      "value": 7.87
+    },
+    {
+      "rule": "B8",
+      "label": "Codex (AXHeading, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "Codex (AXStaticText, 4.5:1)",
+      "value": 9.302
+    },
+    {
+      "rule": "B8",
+      "label": "Sign in with the official Codex CLI (AXStaticText, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "Sign In (AXButton, 4.5:1)",
+      "value": 7.87
+    },
+    {
+      "rule": "B8",
+      "label": "Grok (AXHeading, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "Grok (AXStaticText, 4.5:1)",
+      "value": 9.302
+    },
+    {
+      "rule": "B8",
+      "label": "Sign in with the official Grok Build CLI (AXStaticText, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "Sign In (AXButton, 4.5:1)",
+      "value": 7.87
+    },
+    {
+      "rule": "B8",
+      "label": "Cursor (AXHeading, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "Cursor (AXStaticText, 4.5:1)",
+      "value": 9.302
+    },
+    {
+      "rule": "B8",
+      "label": "Sign in with the official Cursor Agent CLI (AXStaticText, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "Sign In (AXButton, 4.5:1)",
+      "value": 7.87
+    },
+    {
+      "rule": "B8",
+      "label": "Antigravity (AXHeading, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "Antigravity (AXStaticText, 4.5:1)",
+      "value": 9.302
+    },
+    {
+      "rule": "B8",
+      "label": "Sign in with the official Antigravity CLI (AXStaticText, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "Sign In (AXButton, 4.5:1)",
+      "value": 7.87
+    },
+    {
+      "rule": "B8",
+      "label": "Copilot (AXHeading, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "Copilot (AXStaticText, 4.5:1)",
+      "value": 9.302
+    },
+    {
+      "rule": "B8",
+      "label": "Sign in with the official GitHub Copilot CLI (AXStaticText, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "Sign In (AXButton, 4.5:1)",
+      "value": 7.87
+    },
+    {
+      "rule": "B8",
+      "label": "OpenCode (AXHeading, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "OpenCode (AXStaticText, 4.5:1)",
+      "value": 9.302
+    },
+    {
+      "rule": "B8",
+      "label": "Sign in with the official OpenCode CLI (AXStaticText, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "Sign In (AXButton, 4.5:1)",
+      "value": 7.87
+    },
+    {
+      "rule": "B8",
+      "label": "7 need sign-in (AXStaticText, 4.5:1)",
+      "value": 5.774
+    },
+    {
+      "rule": "B8",
+      "label": "Refresh (AXButton, 4.5:1)",
+      "value": 7.831
+    },
+    {
+      "rule": "B8",
+      "label": "Settings (AXButton, 4.5:1)",
+      "value": 7.831
+    },
+    {
+      "rule": "B8",
+      "label": "Quit Pacemark (AXButton, 4.5:1)",
+      "value": 7.831
+    },
+    {
+      "rule": "B8",
+      "label": "Claude (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "Claude (Glyph, 4.5:1)",
+      "value": 9.302
+    },
+    {
+      "rule": "B8",
+      "label": "Sign (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "in (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "with (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "the (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "off (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "icial (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "Claude (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "CLI (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "Sign (Glyph, 4.5:1)",
+      "value": 7.87
+    },
+    {
+      "rule": "B8",
+      "label": "In (Glyph, 4.5:1)",
+      "value": 7.87
+    },
+    {
+      "rule": "B8",
+      "label": "Codex (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "Codex (Glyph, 4.5:1)",
+      "value": 9.302
+    },
+    {
+      "rule": "B8",
+      "label": "Sign (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "in (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "with (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "the (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "official (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "Codex (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "CLI (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "Sign (Glyph, 4.5:1)",
+      "value": 7.87
+    },
+    {
+      "rule": "B8",
+      "label": "In (Glyph, 4.5:1)",
+      "value": 7.87
+    },
+    {
+      "rule": "B8",
+      "label": "Grok (Glyph, 4.5:1)",
+      "value": 9.302
+    },
+    {
+      "rule": "B8",
+      "label": "Sign (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "in (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "with (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "the (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "off (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "icial (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "Grok (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "Build (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "CLI (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "Sign (Glyph, 4.5:1)",
+      "value": 7.87
+    },
+    {
+      "rule": "B8",
+      "label": "In (Glyph, 4.5:1)",
+      "value": 7.87
+    },
+    {
+      "rule": "B8",
+      "label": "Cursor (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "Cursor (Glyph, 4.5:1)",
+      "value": 9.302
+    },
+    {
+      "rule": "B8",
+      "label": "Slgn (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "in (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "with (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "the (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "official (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "Cursor (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "Agent (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "CLI (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "Sign (Glyph, 4.5:1)",
+      "value": 7.87
+    },
+    {
+      "rule": "B8",
+      "label": "In (Glyph, 4.5:1)",
+      "value": 7.87
+    },
+    {
+      "rule": "B8",
+      "label": "Antigravity (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "Antigravity (Glyph, 4.5:1)",
+      "value": 9.302
+    },
+    {
+      "rule": "B8",
+      "label": "Sign (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "in (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "with (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "the (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "official (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "Antigravity (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "CLI (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "Sign (Glyph, 4.5:1)",
+      "value": 7.87
+    },
+    {
+      "rule": "B8",
+      "label": "In (Glyph, 4.5:1)",
+      "value": 7.87
+    },
+    {
+      "rule": "B8",
+      "label": "Copilot (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "Copilot (Glyph, 4.5:1)",
+      "value": 9.302
+    },
+    {
+      "rule": "B8",
+      "label": "Sign (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "in (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "with (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "the (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "off (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "icial (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "GitHub (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "Copilot (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "CLI (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "Sign (Glyph, 4.5:1)",
+      "value": 7.87
+    },
+    {
+      "rule": "B8",
+      "label": "In (Glyph, 4.5:1)",
+      "value": 7.87
+    },
+    {
+      "rule": "B8",
+      "label": "OpenCode (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "OpenCode (Glyph, 4.5:1)",
+      "value": 9.302
+    },
+    {
+      "rule": "B8",
+      "label": "Sign (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "in (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "with (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "the (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "off (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "icial (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "OpenCode (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "CLI (Glyph, 4.5:1)",
+      "value": 7.264
+    },
+    {
+      "rule": "B8",
+      "label": "Sign (Glyph, 4.5:1)",
+      "value": 7.87
+    },
+    {
+      "rule": "B8",
+      "label": "In (Glyph, 4.5:1)",
+      "value": 7.87
+    },
+    {
+      "rule": "B8",
+      "label": "7 (Glyph, 4.5:1)",
+      "value": 5.683
+    },
+    {
+      "rule": "B8",
+      "label": "need (Glyph, 4.5:1)",
+      "value": 5.774
+    },
+    {
+      "rule": "B8",
+      "label": "sign-in (Glyph, 4.5:1)",
+      "value": 5.774
+    }
+  ],
+  "paintedText": [
+    {
+      "x": 42.5,
+      "y": 22.49999999999998,
+      "w": 37.0,
+      "h": 8.999999999999993,
+      "role": "Glyph",
+      "title": "Claude",
+      "enabled": true,
+      "parent": 4
+    },
+    {
+      "x": 25.5,
+      "y": 54.99999999999998,
+      "w": 42.5,
+      "h": 10.500000000000036,
+      "role": "Glyph",
+      "title": "Claude",
+      "enabled": true,
+      "parent": 8
+    },
+    {
+      "x": 118.5,
+      "y": 55.49999999999999,
+      "w": 19.000000000000007,
+      "h": 9.500000000000007,
+      "role": "Glyph",
+      "title": "Sign",
+      "enabled": true,
+      "parent": 8
+    },
+    {
+      "x": 141.5,
+      "y": 55.49999999999999,
+      "w": 7.000000000000007,
+      "h": 7.500000000000015,
+      "role": "Glyph",
+      "title": "in",
+      "enabled": true,
+      "parent": 8
+    },
+    {
+      "x": 152.0,
+      "y": 55.49999999999999,
+      "w": 18.500000000000014,
+      "h": 7.500000000000015,
+      "role": "Glyph",
+      "title": "with",
+      "enabled": true,
+      "parent": 8
+    },
+    {
+      "x": 174.5,
+      "y": 55.49999999999999,
+      "w": 14.000000000000014,
+      "h": 7.500000000000015,
+      "role": "Glyph",
+      "title": "the",
+      "enabled": true,
+      "parent": 8
+    },
+    {
+      "x": 192.0,
+      "y": 55.49999999999999,
+      "w": 12.500000000000014,
+      "h": 7.500000000000015,
+      "role": "Glyph",
+      "title": "off",
+      "enabled": true,
+      "parent": 8
+    },
+    {
+      "x": 205.0,
+      "y": 55.49999999999999,
+      "w": 17.50000000000003,
+      "h": 7.500000000000015,
+      "role": "Glyph",
+      "title": "icial",
+      "enabled": true,
+      "parent": 8
+    },
+    {
+      "x": 226.5,
+      "y": 55.49999999999999,
+      "w": 30.999999999999986,
+      "h": 7.500000000000015,
+      "role": "Glyph",
+      "title": "Claude",
+      "enabled": true,
+      "parent": 8
+    },
+    {
+      "x": 261.5,
+      "y": 56.00000000000001,
+      "w": 13.5,
+      "h": 7.000000000000001,
+      "role": "Glyph",
+      "title": "CLI",
+      "enabled": true,
+      "parent": 8
+    },
+    {
+      "x": 291.0,
+      "y": 54.99999999999998,
+      "w": 23.000000000000014,
+      "h": 11.00000000000005,
+      "role": "Glyph",
+      "title": "Sign",
+      "enabled": true,
+      "parent": 8
+    },
+    {
+      "x": 318.0,
+      "y": 56.00000000000001,
+      "w": 9.0,
+      "h": 7.999999999999964,
+      "role": "Glyph",
+      "title": "In",
+      "enabled": true,
+      "parent": 8
+    },
+    {
+      "x": 42.5,
+      "y": 100.50000000000001,
+      "w": 33.5,
+      "h": 8.499999999999979,
+      "role": "Glyph",
+      "title": "Codex",
+      "enabled": true,
+      "parent": 13
+    },
+    {
+      "x": 25.0,
+      "y": 133.00000000000003,
+      "w": 38.99999999999999,
+      "h": 10.499999999999968,
+      "role": "Glyph",
+      "title": "Codex",
+      "enabled": true,
+      "parent": 17
+    },
+    {
+      "x": 118.5,
+      "y": 133.49999999999997,
+      "w": 19.5,
+      "h": 9.500000000000007,
+      "role": "Glyph",
+      "title": "Sign",
+      "enabled": true,
+      "parent": 17
+    },
+    {
+      "x": 142.0,
+      "y": 133.49999999999997,
+      "w": 6.999999999999986,
+      "h": 7.500000000000015,
+      "role": "Glyph",
+      "title": "in",
+      "enabled": true,
+      "parent": 17
+    },
+    {
+      "x": 153.0,
+      "y": 133.49999999999997,
+      "w": 19.000000000000007,
+      "h": 7.500000000000015,
+      "role": "Glyph",
+      "title": "with",
+      "enabled": true,
+      "parent": 17
+    },
+    {
+      "x": 175.5,
+      "y": 133.49999999999997,
+      "w": 15.0,
+      "h": 7.500000000000015,
+      "role": "Glyph",
+      "title": "the",
+      "enabled": true,
+      "parent": 17
+    },
+    {
+      "x": 194.0,
+      "y": 133.49999999999997,
+      "w": 30.49999999999997,
+      "h": 7.500000000000015,
+      "role": "Glyph",
+      "title": "official",
+      "enabled": true,
+      "parent": 17
+    },
+    {
+      "x": 228.5,
+      "y": 133.49999999999997,
+      "w": 29.499999999999986,
+      "h": 7.500000000000015,
+      "role": "Glyph",
+      "title": "Codex",
+      "enabled": true,
+      "parent": 17
+    },
+    {
+      "x": 261.5,
+      "y": 133.49999999999997,
+      "w": 13.999999999999972,
+      "h": 7.500000000000015,
+      "role": "Glyph",
+      "title": "CLI",
+      "enabled": true,
+      "parent": 17
+    },
+    {
+      "x": 291.0,
+      "y": 133.00000000000003,
+      "w": 23.000000000000014,
+      "h": 10.999999999999982,
+      "role": "Glyph",
+      "title": "Sign",
+      "enabled": true,
+      "parent": 17
+    },
+    {
+      "x": 318.0,
+      "y": 133.99999999999997,
+      "w": 9.0,
+      "h": 8.00000000000003,
+      "role": "Glyph",
+      "title": "In",
+      "enabled": true,
+      "parent": 17
+    },
+    {
+      "x": 24.5,
+      "y": 211.0,
+      "w": 29.0,
+      "h": 10.499999999999968,
+      "role": "Glyph",
+      "title": "Grok",
+      "enabled": true,
+      "parent": 26
+    },
+    {
+      "x": 118.5,
+      "y": 206.5,
+      "w": 18.499999999999993,
+      "h": 8.999999999999993,
+      "role": "Glyph",
+      "title": "Sign",
+      "enabled": true,
+      "parent": 26
+    },
+    {
+      "x": 141.0,
+      "y": 206.5,
+      "w": 7.000000000000007,
+      "h": 7.500000000000015,
+      "role": "Glyph",
+      "title": "in",
+      "enabled": true,
+      "parent": 26
+    },
+    {
+      "x": 151.5,
+      "y": 206.5,
+      "w": 18.0,
+      "h": 7.500000000000015,
+      "role": "Glyph",
+      "title": "with",
+      "enabled": true,
+      "parent": 26
+    },
+    {
+      "x": 173.0,
+      "y": 207.0,
+      "w": 14.000000000000014,
+      "h": 7.000000000000001,
+      "role": "Glyph",
+      "title": "the",
+      "enabled": true,
+      "parent": 26
+    },
+    {
+      "x": 190.5,
+      "y": 206.5,
+      "w": 12.0,
+      "h": 7.500000000000015,
+      "role": "Glyph",
+      "title": "off",
+      "enabled": true,
+      "parent": 26
+    },
+    {
+      "x": 203.0,
+      "y": 206.5,
+      "w": 16.99999999999997,
+      "h": 7.500000000000015,
+      "role": "Glyph",
+      "title": "icial",
+      "enabled": true,
+      "parent": 26
+    },
+    {
+      "x": 224.0,
+      "y": 207.0,
+      "w": 21.0,
+      "h": 7.000000000000001,
+      "role": "Glyph",
+      "title": "Grok",
+      "enabled": true,
+      "parent": 26
+    },
+    {
+      "x": 118.5,
+      "y": 218.0,
+      "w": 21.0,
+      "h": 7.000000000000001,
+      "role": "Glyph",
+      "title": "Build",
+      "enabled": true,
+      "parent": 26
+    },
+    {
+      "x": 143.5,
+      "y": 218.0,
+      "w": 13.5,
+      "h": 7.000000000000001,
+      "role": "Glyph",
+      "title": "CLI",
+      "enabled": true,
+      "parent": 26
+    },
+    {
+      "x": 291.0,
+      "y": 211.0,
+      "w": 23.000000000000014,
+      "h": 10.999999999999982,
+      "role": "Glyph",
+      "title": "Sign",
+      "enabled": true,
+      "parent": 26
+    },
+    {
+      "x": 318.0,
+      "y": 211.99999999999997,
+      "w": 9.0,
+      "h": 8.00000000000003,
+      "role": "Glyph",
+      "title": "In",
+      "enabled": true,
+      "parent": 26
+    },
+    {
+      "x": 42.5,
+      "y": 256.50000000000006,
+      "w": 36.5,
+      "h": 8.499999999999979,
+      "role": "Glyph",
+      "title": "Cursor",
+      "enabled": true,
+      "parent": 31
+    },
+    {
+      "x": 26.0,
+      "y": 289.00000000000006,
+      "w": 41.5,
+      "h": 10.499999999999968,
+      "role": "Glyph",
+      "title": "Cursor",
+      "enabled": true,
+      "parent": 35
+    },
+    {
+      "x": 118.5,
+      "y": 284.50000000000006,
+      "w": 18.499999999999993,
+      "h": 8.999999999999993,
+      "role": "Glyph",
+      "title": "Slgn",
+      "enabled": true,
+      "parent": 31
+    },
+    {
+      "x": 141.0,
+      "y": 284.50000000000006,
+      "w": 7.000000000000007,
+      "h": 7.499999999999949,
+      "role": "Glyph",
+      "title": "in",
+      "enabled": true,
+      "parent": 35
+    },
+    {
+      "x": 151.5,
+      "y": 284.50000000000006,
+      "w": 18.0,
+      "h": 7.499999999999949,
+      "role": "Glyph",
+      "title": "with",
+      "enabled": true,
+      "parent": 35
+    },
+    {
+      "x": 173.0,
+      "y": 285.0,
+      "w": 14.000000000000014,
+      "h": 7.000000000000001,
+      "role": "Glyph",
+      "title": "the",
+      "enabled": true,
+      "parent": 35
+    },
+    {
+      "x": 190.5,
+      "y": 284.50000000000006,
+      "w": 29.499999999999986,
+      "h": 7.499999999999949,
+      "role": "Glyph",
+      "title": "official",
+      "enabled": true,
+      "parent": 35
+    },
+    {
+      "x": 224.0,
+      "y": 285.0,
+      "w": 29.499999999999986,
+      "h": 7.000000000000001,
+      "role": "Glyph",
+      "title": "Cursor",
+      "enabled": true,
+      "parent": 35
+    },
+    {
+      "x": 118.0,
+      "y": 296.0,
+      "w": 25.999999999999993,
+      "h": 9.000000000000059,
+      "role": "Glyph",
+      "title": "Agent",
+      "enabled": true,
+      "parent": 35
+    },
+    {
+      "x": 147.5,
+      "y": 296.0,
+      "w": 13.5,
+      "h": 7.000000000000001,
+      "role": "Glyph",
+      "title": "CLI",
+      "enabled": true,
+      "parent": 35
+    },
+    {
+      "x": 291.0,
+      "y": 289.00000000000006,
+      "w": 23.000000000000014,
+      "h": 10.999999999999982,
+      "role": "Glyph",
+      "title": "Sign",
+      "enabled": true,
+      "parent": 35
+    },
+    {
+      "x": 318.0,
+      "y": 290.0,
+      "w": 9.0,
+      "h": 8.00000000000003,
+      "role": "Glyph",
+      "title": "In",
+      "enabled": true,
+      "parent": 35
+    },
+    {
+      "x": 42.0,
+      "y": 334.0,
+      "w": 59.50000000000001,
+      "h": 10.999999999999982,
+      "role": "Glyph",
+      "title": "Antigravity",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 25.5,
+      "y": 366.5,
+      "w": 67.5,
+      "h": 12.999999999999973,
+      "role": "Glyph",
+      "title": "Antigravity",
+      "enabled": true,
+      "parent": 44
+    },
+    {
+      "x": 118.5,
+      "y": 362.5,
+      "w": 18.499999999999993,
+      "h": 8.999999999999993,
+      "role": "Glyph",
+      "title": "Sign",
+      "enabled": true,
+      "parent": 44
+    },
+    {
+      "x": 141.0,
+      "y": 362.5,
+      "w": 7.000000000000007,
+      "h": 7.500000000000015,
+      "role": "Glyph",
+      "title": "in",
+      "enabled": true,
+      "parent": 44
+    },
+    {
+      "x": 151.5,
+      "y": 362.5,
+      "w": 18.0,
+      "h": 7.500000000000015,
+      "role": "Glyph",
+      "title": "with",
+      "enabled": true,
+      "parent": 44
+    },
+    {
+      "x": 173.0,
+      "y": 363.00000000000006,
+      "w": 14.000000000000014,
+      "h": 7.000000000000001,
+      "role": "Glyph",
+      "title": "the",
+      "enabled": true,
+      "parent": 44
+    },
+    {
+      "x": 190.5,
+      "y": 362.5,
+      "w": 29.499999999999986,
+      "h": 7.500000000000015,
+      "role": "Glyph",
+      "title": "official",
+      "enabled": true,
+      "parent": 44
+    },
+    {
+      "x": 118.0,
+      "y": 374.0,
+      "w": 48.49999999999999,
+      "h": 8.499999999999979,
+      "role": "Glyph",
+      "title": "Antigravity",
+      "enabled": true,
+      "parent": 44
+    },
+    {
+      "x": 169.5,
+      "y": 374.0,
+      "w": 13.999999999999993,
+      "h": 7.000000000000001,
+      "role": "Glyph",
+      "title": "CLI",
+      "enabled": true,
+      "parent": 44
+    },
+    {
+      "x": 291.0,
+      "y": 367.0,
+      "w": 23.000000000000014,
+      "h": 10.999999999999982,
+      "role": "Glyph",
+      "title": "Sign",
+      "enabled": true,
+      "parent": 44
+    },
+    {
+      "x": 318.0,
+      "y": 368.0,
+      "w": 9.0,
+      "h": 8.00000000000003,
+      "role": "Glyph",
+      "title": "In",
+      "enabled": true,
+      "parent": 44
+    },
+    {
+      "x": 42.5,
+      "y": 411.99999999999994,
+      "w": 38.5,
+      "h": 11.00000000000005,
+      "role": "Glyph",
+      "title": "Copilot",
+      "enabled": true,
+      "parent": 49
+    },
+    {
+      "x": 25.5,
+      "y": 444.5,
+      "w": 44.0,
+      "h": 13.000000000000039,
+      "role": "Glyph",
+      "title": "Copilot",
+      "enabled": true,
+      "parent": 53
+    },
+    {
+      "x": 118.5,
+      "y": 440.5,
+      "w": 18.499999999999993,
+      "h": 9.500000000000007,
+      "role": "Glyph",
+      "title": "Sign",
+      "enabled": true,
+      "parent": 53
+    },
+    {
+      "x": 141.0,
+      "y": 440.5,
+      "w": 7.000000000000007,
+      "h": 7.500000000000015,
+      "role": "Glyph",
+      "title": "in",
+      "enabled": true,
+      "parent": 53
+    },
+    {
+      "x": 151.5,
+      "y": 440.5,
+      "w": 18.0,
+      "h": 7.500000000000015,
+      "role": "Glyph",
+      "title": "with",
+      "enabled": true,
+      "parent": 53
+    },
+    {
+      "x": 173.0,
+      "y": 441.0,
+      "w": 14.000000000000014,
+      "h": 7.000000000000001,
+      "role": "Glyph",
+      "title": "the",
+      "enabled": true,
+      "parent": 53
+    },
+    {
+      "x": 190.5,
+      "y": 441.0,
+      "w": 12.0,
+      "h": 7.000000000000001,
+      "role": "Glyph",
+      "title": "off",
+      "enabled": true,
+      "parent": 53
+    },
+    {
+      "x": 203.0,
+      "y": 440.5,
+      "w": 16.99999999999997,
+      "h": 7.500000000000015,
+      "role": "Glyph",
+      "title": "icial",
+      "enabled": true,
+      "parent": 53
+    },
+    {
+      "x": 224.0,
+      "y": 440.5,
+      "w": 30.49999999999997,
+      "h": 7.500000000000015,
+      "role": "Glyph",
+      "title": "GitHub",
+      "enabled": true,
+      "parent": 53
+    },
+    {
+      "x": 118.5,
+      "y": 451.5,
+      "w": 31.000000000000007,
+      "h": 9.000000000000059,
+      "role": "Glyph",
+      "title": "Copilot",
+      "enabled": true,
+      "parent": 53
+    },
+    {
+      "x": 153.5,
+      "y": 452.0,
+      "w": 13.5,
+      "h": 7.000000000000001,
+      "role": "Glyph",
+      "title": "CLI",
+      "enabled": true,
+      "parent": 53
+    },
+    {
+      "x": 291.0,
+      "y": 445.0,
+      "w": 23.000000000000014,
+      "h": 10.999999999999982,
+      "role": "Glyph",
+      "title": "Sign",
+      "enabled": true,
+      "parent": 53
+    },
+    {
+      "x": 318.0,
+      "y": 446.0,
+      "w": 9.0,
+      "h": 7.999999999999964,
+      "role": "Glyph",
+      "title": "In",
+      "enabled": true,
+      "parent": 53
+    },
+    {
+      "x": 42.5,
+      "y": 490.5,
+      "w": 56.50000000000001,
+      "h": 10.499999999999968,
+      "role": "Glyph",
+      "title": "OpenCode",
+      "enabled": true,
+      "parent": 58
+    },
+    {
+      "x": 26.5,
+      "y": 523.0,
+      "w": 65.0,
+      "h": 12.49999999999996,
+      "role": "Glyph",
+      "title": "OpenCode",
+      "enabled": true,
+      "parent": 62
+    },
+    {
+      "x": 118.5,
+      "y": 518.5,
+      "w": 18.499999999999993,
+      "h": 9.49999999999994,
+      "role": "Glyph",
+      "title": "Sign",
+      "enabled": true,
+      "parent": 62
+    },
+    {
+      "x": 141.0,
+      "y": 518.5,
+      "w": 7.000000000000007,
+      "h": 7.499999999999949,
+      "role": "Glyph",
+      "title": "in",
+      "enabled": true,
+      "parent": 62
+    },
+    {
+      "x": 151.5,
+      "y": 518.5,
+      "w": 18.0,
+      "h": 7.499999999999949,
+      "role": "Glyph",
+      "title": "with",
+      "enabled": true,
+      "parent": 62
+    },
+    {
+      "x": 173.0,
+      "y": 519.0,
+      "w": 14.000000000000014,
+      "h": 7.000000000000001,
+      "role": "Glyph",
+      "title": "the",
+      "enabled": true,
+      "parent": 62
+    },
+    {
+      "x": 190.5,
+      "y": 519.0,
+      "w": 12.0,
+      "h": 7.000000000000001,
+      "role": "Glyph",
+      "title": "off",
+      "enabled": true,
+      "parent": 62
+    },
+    {
+      "x": 203.0,
+      "y": 518.5,
+      "w": 16.99999999999997,
+      "h": 7.499999999999949,
+      "role": "Glyph",
+      "title": "icial",
+      "enabled": true,
+      "parent": 62
+    },
+    {
+      "x": 118.5,
+      "y": 530.0,
+      "w": 46.99999999999999,
+      "h": 8.499999999999979,
+      "role": "Glyph",
+      "title": "OpenCode",
+      "enabled": true,
+      "parent": 62
+    },
+    {
+      "x": 169.0,
+      "y": 530.0,
+      "w": 13.5,
+      "h": 7.000000000000001,
+      "role": "Glyph",
+      "title": "CLI",
+      "enabled": true,
+      "parent": 62
+    },
+    {
+      "x": 291.0,
+      "y": 523.0,
+      "w": 23.000000000000014,
+      "h": 10.999999999999982,
+      "role": "Glyph",
+      "title": "Sign",
+      "enabled": true,
+      "parent": 62
+    },
+    {
+      "x": 318.0,
+      "y": 524.0,
+      "w": 9.0,
+      "h": 8.00000000000003,
+      "role": "Glyph",
+      "title": "In",
+      "enabled": true,
+      "parent": 62
+    },
+    {
+      "x": 12.5,
+      "y": 570.0,
+      "w": 6.0,
+      "h": 8.00000000000003,
+      "role": "Glyph",
+      "title": "7",
+      "enabled": true,
+      "parent": 67
+    },
+    {
+      "x": 22.5,
+      "y": 569.5,
+      "w": 25.0,
+      "h": 8.499999999999979,
+      "role": "Glyph",
+      "title": "need",
+      "enabled": true,
+      "parent": 67
+    },
+    {
+      "x": 51.5,
+      "y": 569.5,
+      "w": 35.5,
+      "h": 10.499999999999968,
+      "role": "Glyph",
+      "title": "sign-in",
+      "enabled": true,
+      "parent": 67
+    }
+  ]
+}

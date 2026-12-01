@@ -1,0 +1,3533 @@
+{
+  "cards": 5,
+  "columnPairs": 0,
+  "disabledTextFrames": [],
+  "geometry": [
+    {
+      "enabled": true,
+      "h": 770,
+      "id": "",
+      "parent": -1,
+      "placeholder": "",
+      "role": "AXWindow",
+      "subrole": "AXSystemDialog",
+      "title": "QA Settings",
+      "value": "",
+      "w": 800,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "enabled": true,
+      "h": 770,
+      "id": "",
+      "parent": 0,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "AXHostingView",
+      "title": "",
+      "value": "",
+      "w": 800,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "enabled": true,
+      "h": 34,
+      "id": "",
+      "parent": 1,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Pacemark, v1.1.0 (5)",
+      "value": "Pacemark, v1.1.0 (5)",
+      "w": 61.5,
+      "x": 25,
+      "y": 40
+    },
+    {
+      "enabled": true,
+      "h": 694,
+      "id": "",
+      "parent": 1,
+      "placeholder": "",
+      "role": "AXScrollArea",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 216,
+      "x": 0,
+      "y": 76
+    },
+    {
+      "enabled": true,
+      "h": 694,
+      "id": "",
+      "parent": 3,
+      "placeholder": "",
+      "role": "AXOutline",
+      "subrole": "",
+      "title": "Sidebar",
+      "value": "",
+      "w": 216,
+      "x": 0,
+      "y": 76
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "",
+      "parent": 4,
+      "placeholder": "",
+      "role": "AXRow",
+      "subrole": "AXOutlineRow",
+      "title": "",
+      "value": "",
+      "w": 216,
+      "x": 0,
+      "y": 86
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "",
+      "parent": 5,
+      "placeholder": "",
+      "role": "AXCell",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 196,
+      "x": 10,
+      "y": 86
+    },
+    {
+      "enabled": true,
+      "h": 11,
+      "id": "pane.general",
+      "parent": 6,
+      "placeholder": "",
+      "role": "AXImage",
+      "subrole": "",
+      "title": "Edit",
+      "value": "",
+      "w": 13,
+      "x": 25.5,
+      "y": 98.5
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "pane.general",
+      "parent": 6,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "General",
+      "value": "General",
+      "w": 47.5,
+      "x": 48,
+      "y": 96
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "",
+      "parent": 4,
+      "placeholder": "",
+      "role": "AXRow",
+      "subrole": "AXOutlineRow",
+      "title": "",
+      "value": "",
+      "w": 216,
+      "x": 0,
+      "y": 122
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "",
+      "parent": 9,
+      "placeholder": "",
+      "role": "AXCell",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 196,
+      "x": 10,
+      "y": 122
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "pane.appearance",
+      "parent": 10,
+      "placeholder": "",
+      "role": "AXImage",
+      "subrole": "",
+      "title": "Portrait Rectangle With A Filled Top-Third Inset",
+      "value": "",
+      "w": 11,
+      "x": 26.5,
+      "y": 133
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "pane.appearance",
+      "parent": 10,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Popover",
+      "value": "Popover",
+      "w": 50,
+      "x": 48,
+      "y": 132
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "",
+      "parent": 4,
+      "placeholder": "",
+      "role": "AXRow",
+      "subrole": "AXOutlineRow",
+      "title": "",
+      "value": "",
+      "w": 216,
+      "x": 0,
+      "y": 158
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "",
+      "parent": 13,
+      "placeholder": "",
+      "role": "AXCell",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 196,
+      "x": 10,
+      "y": 158
+    },
+    {
+      "enabled": true,
+      "h": 12,
+      "id": "pane.menuBar",
+      "parent": 14,
+      "placeholder": "",
+      "role": "AXImage",
+      "subrole": "",
+      "title": "Menu Bar On A Rectangle",
+      "value": "",
+      "w": 15,
+      "x": 24.5,
+      "y": 170
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "pane.menuBar",
+      "parent": 14,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Menu Bar",
+      "value": "Menu Bar",
+      "w": 58,
+      "x": 48,
+      "y": 168
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "",
+      "parent": 4,
+      "placeholder": "",
+      "role": "AXRow",
+      "subrole": "AXOutlineRow",
+      "title": "",
+      "value": "",
+      "w": 216,
+      "x": 0,
+      "y": 194
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "",
+      "parent": 17,
+      "placeholder": "",
+      "role": "AXCell",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 196,
+      "x": 10,
+      "y": 194
+    },
+    {
+      "enabled": true,
+      "h": 13.5,
+      "id": "pane.notifications",
+      "parent": 18,
+      "placeholder": "",
+      "role": "AXImage",
+      "subrole": "",
+      "title": "Notifications",
+      "value": "",
+      "w": 12,
+      "x": 26,
+      "y": 205.5
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "pane.notifications",
+      "parent": 18,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Notifications",
+      "value": "Notifications",
+      "w": 77,
+      "x": 48,
+      "y": 204
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "",
+      "parent": 4,
+      "placeholder": "",
+      "role": "AXRow",
+      "subrole": "AXOutlineRow",
+      "title": "",
+      "value": "",
+      "w": 216,
+      "x": 0,
+      "y": 230
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "",
+      "parent": 21,
+      "placeholder": "",
+      "role": "AXCell",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 196,
+      "x": 10,
+      "y": 230
+    },
+    {
+      "enabled": true,
+      "h": 15,
+      "id": "pane.warmUp",
+      "parent": 22,
+      "placeholder": "",
+      "role": "AXImage",
+      "subrole": "",
+      "title": "Sunrise",
+      "value": "",
+      "w": 18.5,
+      "x": 23,
+      "y": 240.5
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "pane.warmUp",
+      "parent": 22,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Warm-up",
+      "value": "Warm-up",
+      "w": 57,
+      "x": 48,
+      "y": 240
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "",
+      "parent": 4,
+      "placeholder": "",
+      "role": "AXRow",
+      "subrole": "AXOutlineRow",
+      "title": "",
+      "value": "",
+      "w": 216,
+      "x": 0,
+      "y": 266
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "",
+      "parent": 25,
+      "placeholder": "",
+      "role": "AXCell",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 196,
+      "x": 10,
+      "y": 266
+    },
+    {
+      "enabled": true,
+      "h": 13,
+      "id": "pane.accounts",
+      "parent": 26,
+      "placeholder": "",
+      "role": "AXImage",
+      "subrole": "",
+      "title": "Two People",
+      "value": "",
+      "w": 19,
+      "x": 23,
+      "y": 277.5
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "pane.accounts",
+      "parent": 26,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Accounts",
+      "value": "Accounts",
+      "w": 57,
+      "x": 48,
+      "y": 276
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "",
+      "parent": 4,
+      "placeholder": "",
+      "role": "AXRow",
+      "subrole": "AXOutlineRow",
+      "title": "",
+      "value": "",
+      "w": 216,
+      "x": 0,
+      "y": 302
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "",
+      "parent": 29,
+      "placeholder": "",
+      "role": "AXCell",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 196,
+      "x": 10,
+      "y": 302
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "pane.apiSpend",
+      "parent": 30,
+      "placeholder": "",
+      "role": "AXImage",
+      "subrole": "",
+      "title": "Passwords",
+      "value": "",
+      "w": 8.5,
+      "x": 28,
+      "y": 312
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "pane.apiSpend",
+      "parent": 30,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "API Spend",
+      "value": "API Spend",
+      "w": 63,
+      "x": 48,
+      "y": 312
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "",
+      "parent": 4,
+      "placeholder": "",
+      "role": "AXRow",
+      "subrole": "AXOutlineRow",
+      "title": "",
+      "value": "",
+      "w": 216,
+      "x": 0,
+      "y": 338
+    },
+    {
+      "enabled": true,
+      "h": 36,
+      "id": "",
+      "parent": 33,
+      "placeholder": "",
+      "role": "AXCell",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 196,
+      "x": 10,
+      "y": 338
+    },
+    {
+      "enabled": true,
+      "h": 13,
+      "id": "pane.about",
+      "parent": 34,
+      "placeholder": "",
+      "role": "AXImage",
+      "subrole": "",
+      "title": "Info",
+      "value": "",
+      "w": 13,
+      "x": 25.5,
+      "y": 349.5
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "pane.about",
+      "parent": 34,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "About",
+      "value": "About",
+      "w": 36.5,
+      "x": 48,
+      "y": 348
+    },
+    {
+      "enabled": true,
+      "h": 694,
+      "id": "ListColumn",
+      "parent": 4,
+      "placeholder": "",
+      "role": "AXColumn",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 196,
+      "x": 10,
+      "y": 76
+    },
+    {
+      "enabled": true,
+      "h": 770,
+      "id": "settings.scroll",
+      "parent": 1,
+      "placeholder": "",
+      "role": "AXScrollArea",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 583,
+      "x": 217,
+      "y": 0
+    },
+    {
+      "enabled": true,
+      "h": 24,
+      "id": "",
+      "parent": 38,
+      "placeholder": "",
+      "role": "AXHeading",
+      "subrole": "",
+      "title": "Popover",
+      "value": "",
+      "w": 73.5,
+      "x": 241,
+      "y": 24
+    },
+    {
+      "enabled": true,
+      "h": 464,
+      "id": "pds.card",
+      "parent": 38,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 535,
+      "x": 241,
+      "y": 64
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 40,
+      "placeholder": "",
+      "role": "AXHeading",
+      "subrole": "",
+      "title": "Preview",
+      "value": "",
+      "w": 43.5,
+      "x": 253,
+      "y": 72
+    },
+    {
+      "enabled": true,
+      "h": 430,
+      "id": "pds.item",
+      "parent": 40,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Card item",
+      "value": "",
+      "w": 511,
+      "x": 253,
+      "y": 94
+    },
+    {
+      "enabled": true,
+      "h": 414,
+      "id": "",
+      "parent": 40,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "Popover preview",
+      "value": "",
+      "w": 376,
+      "x": 320.5,
+      "y": 102
+    },
+    {
+      "enabled": true,
+      "h": 195,
+      "id": "pds.card",
+      "parent": 43,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 360,
+      "x": 328.5,
+      "y": 110
+    },
+    {
+      "enabled": true,
+      "h": 12,
+      "id": "ledger.providerMark",
+      "parent": 44,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Provider mark",
+      "value": "",
+      "w": 12,
+      "x": 341.5,
+      "y": 119
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 44,
+      "placeholder": "",
+      "role": "AXHeading",
+      "subrole": "",
+      "title": "Claude",
+      "value": "",
+      "w": 38.5,
+      "x": 358.5,
+      "y": 118
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 44,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Pace",
+      "value": "Pace",
+      "w": 26.5,
+      "x": 496.5,
+      "y": 118
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 44,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Left",
+      "value": "Left",
+      "w": 22,
+      "x": 594.5,
+      "y": 118
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 44,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Resets",
+      "value": "Resets",
+      "w": 37.5,
+      "x": 639,
+      "y": 118
+    },
+    {
+      "enabled": true,
+      "h": 80,
+      "id": "pds.item",
+      "parent": 44,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Card item",
+      "value": "",
+      "w": 336,
+      "x": 340.5,
+      "y": 140
+    },
+    {
+      "enabled": true,
+      "h": 64,
+      "id": "",
+      "parent": 44,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "Personal account",
+      "value": "",
+      "w": 336,
+      "x": 340.5,
+      "y": 148
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 51,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Personal, Max",
+      "value": "Personal, Max",
+      "w": 87.56668090820312,
+      "x": 341.4333190917969,
+      "y": 150
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 51,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "5h",
+      "value": "5h",
+      "w": 14,
+      "x": 358.5,
+      "y": 172
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 51,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "5h, 50 percent left, on pace, resets in 2 hours and 32 minutes",
+      "value": "",
+      "w": 180,
+      "x": 496.5,
+      "y": 171
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 51,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Weekly",
+      "value": "Weekly",
+      "w": 38,
+      "x": 358.5,
+      "y": 194
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 51,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Weekly, 50 percent left, on pace, resets in 3 days and 13 hours",
+      "value": "",
+      "w": 180,
+      "x": 496.5,
+      "y": 193
+    },
+    {
+      "enabled": true,
+      "h": 80,
+      "id": "pds.item",
+      "parent": 44,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Card item",
+      "value": "",
+      "w": 336,
+      "x": 340.5,
+      "y": 221
+    },
+    {
+      "enabled": true,
+      "h": 64,
+      "id": "",
+      "parent": 44,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "Work account",
+      "value": "",
+      "w": 336,
+      "x": 340.5,
+      "y": 229
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 58,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Work, Pro",
+      "value": "Work, Pro",
+      "w": 62.066680908203125,
+      "x": 341.4333190917969,
+      "y": 231
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 58,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "5h",
+      "value": "5h",
+      "w": 14,
+      "x": 358.5,
+      "y": 253
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 58,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "5h, 20 percent left, using very fast, resets in 2 hours and 30 minutes",
+      "value": "",
+      "w": 180,
+      "x": 496.5,
+      "y": 252
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 58,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Weekly",
+      "value": "Weekly",
+      "w": 38,
+      "x": 358.5,
+      "y": 275
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 58,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Weekly, 35 percent left, using fast, resets in 3 days and 12 hours",
+      "value": "",
+      "w": 180,
+      "x": 496.5,
+      "y": 274
+    },
+    {
+      "enabled": true,
+      "h": 195,
+      "id": "pds.card",
+      "parent": 43,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 360,
+      "x": 328.5,
+      "y": 313
+    },
+    {
+      "enabled": true,
+      "h": 13,
+      "id": "ledger.providerMark",
+      "parent": 64,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Provider mark",
+      "value": "",
+      "w": 13,
+      "x": 341,
+      "y": 321.5
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 64,
+      "placeholder": "",
+      "role": "AXHeading",
+      "subrole": "",
+      "title": "Codex",
+      "value": "",
+      "w": 35,
+      "x": 358.5,
+      "y": 321
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 64,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Pace",
+      "value": "Pace",
+      "w": 26.5,
+      "x": 496.5,
+      "y": 321
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 64,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Left",
+      "value": "Left",
+      "w": 22,
+      "x": 594.5,
+      "y": 321
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 64,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Resets",
+      "value": "Resets",
+      "w": 37.5,
+      "x": 639,
+      "y": 321
+    },
+    {
+      "enabled": true,
+      "h": 80,
+      "id": "pds.item",
+      "parent": 64,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Card item",
+      "value": "",
+      "w": 336,
+      "x": 340.5,
+      "y": 343
+    },
+    {
+      "enabled": true,
+      "h": 64,
+      "id": "",
+      "parent": 64,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "Pro 200 account",
+      "value": "",
+      "w": 336,
+      "x": 340.5,
+      "y": 351
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 71,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Pro 200, Pro",
+      "value": "Pro 200, Pro",
+      "w": 79.552001953125,
+      "x": 340.947998046875,
+      "y": 353
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 71,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "5h",
+      "value": "5h",
+      "w": 14,
+      "x": 358.5,
+      "y": 375
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 71,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "5h, 50 percent left, on pace, resets in 2 hours and 35 minutes",
+      "value": "",
+      "w": 180,
+      "x": 496.5,
+      "y": 374
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 71,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Weekly",
+      "value": "Weekly",
+      "w": 38,
+      "x": 358.5,
+      "y": 397
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 71,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Weekly, 65 percent left, using slowly, resets in 3 days and 14 hours",
+      "value": "",
+      "w": 180,
+      "x": 496.5,
+      "y": 396
+    },
+    {
+      "enabled": true,
+      "h": 80,
+      "id": "pds.item",
+      "parent": 64,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Card item",
+      "value": "",
+      "w": 336,
+      "x": 340.5,
+      "y": 424
+    },
+    {
+      "enabled": true,
+      "h": 64,
+      "id": "",
+      "parent": 64,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "100 account",
+      "value": "",
+      "w": 336,
+      "x": 340.5,
+      "y": 432
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 78,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "100, Pro Lite",
+      "value": "100, Pro Lite",
+      "w": 76.552001953125,
+      "x": 340.947998046875,
+      "y": 434
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 78,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "5h",
+      "value": "5h",
+      "w": 14,
+      "x": 358.5,
+      "y": 456
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 78,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "5h, 80 percent left, using very slowly, resets in 2 hours and 37 minutes",
+      "value": "",
+      "w": 180,
+      "x": 496.5,
+      "y": 455
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 78,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Weekly",
+      "value": "Weekly",
+      "w": 38,
+      "x": 358.5,
+      "y": 478
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 78,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Weekly, 20 percent left, using very fast, resets in 3 days and 15 hours",
+      "value": "",
+      "w": 180,
+      "x": 496.5,
+      "y": 477
+    },
+    {
+      "enabled": true,
+      "h": 295,
+      "id": "pds.card",
+      "parent": 38,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 535,
+      "x": 241,
+      "y": 544
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 84,
+      "placeholder": "",
+      "role": "AXHeading",
+      "subrole": "",
+      "title": "Account display",
+      "value": "",
+      "w": 87.5,
+      "x": 253,
+      "y": 552
+    },
+    {
+      "enabled": true,
+      "h": 130,
+      "id": "pds.item",
+      "parent": 84,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Card item",
+      "value": "",
+      "w": 292,
+      "x": 253,
+      "y": 574
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 84,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Percentages",
+      "value": "Percentages",
+      "w": 76,
+      "x": 253,
+      "y": 590
+    },
+    {
+      "enabled": true,
+      "h": 70,
+      "id": "",
+      "parent": 84,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "",
+      "title": "What\u2019s left",
+      "value": "",
+      "w": 142,
+      "x": 253,
+      "y": 614
+    },
+    {
+      "enabled": true,
+      "h": 70,
+      "id": "",
+      "parent": 84,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "",
+      "title": "What\u2019s used",
+      "value": "",
+      "w": 142,
+      "x": 403,
+      "y": 614
+    },
+    {
+      "enabled": true,
+      "h": 0.5,
+      "id": "pds.divider",
+      "parent": 84,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Separator",
+      "value": "",
+      "w": 511,
+      "x": 253,
+      "y": 704.5
+    },
+    {
+      "enabled": true,
+      "h": 130,
+      "id": "pds.item",
+      "parent": 84,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Card item",
+      "value": "",
+      "w": 292,
+      "x": 253,
+      "y": 705
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 84,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Long lists",
+      "value": "Long lists",
+      "w": 58,
+      "x": 253,
+      "y": 721
+    },
+    {
+      "enabled": true,
+      "h": 70,
+      "id": "appearance.longLists",
+      "parent": 84,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 292,
+      "x": 253,
+      "y": 745
+    },
+    {
+      "enabled": true,
+      "h": 70,
+      "id": "",
+      "parent": 93,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "",
+      "title": "Two columns",
+      "value": "",
+      "w": 142,
+      "x": 253,
+      "y": 745
+    },
+    {
+      "enabled": true,
+      "h": 70,
+      "id": "",
+      "parent": 93,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "",
+      "title": "Scroll",
+      "value": "",
+      "w": 142,
+      "x": 403,
+      "y": 745
+    },
+    {
+      "enabled": true,
+      "h": 144,
+      "id": "pds.card",
+      "parent": 38,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 535,
+      "x": 241,
+      "y": 855
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 96,
+      "placeholder": "",
+      "role": "AXHeading",
+      "subrole": "",
+      "title": "Summary tiles",
+      "value": "",
+      "w": 78.5,
+      "x": 253,
+      "y": 863
+    },
+    {
+      "enabled": true,
+      "h": 110,
+      "id": "pds.item",
+      "parent": 96,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Card item",
+      "value": "",
+      "w": 511,
+      "x": 253,
+      "y": 885
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "summary.preview",
+      "parent": 96,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "No summary tiles",
+      "value": "No summary tiles",
+      "w": 91.5,
+      "x": 462.75,
+      "y": 908
+    },
+    {
+      "enabled": true,
+      "h": 276,
+      "id": "popoverSettings.windows",
+      "parent": 38,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 535,
+      "x": 241,
+      "y": 1015
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXHeading",
+      "subrole": "",
+      "title": "Windows",
+      "value": "",
+      "w": 50,
+      "x": 253,
+      "y": 1023
+    },
+    {
+      "enabled": true,
+      "h": 242,
+      "id": "pds.item",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Card item",
+      "value": "",
+      "w": 511,
+      "x": 253,
+      "y": 1045
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "pds.heading.text.account",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Column guide",
+      "value": "",
+      "w": 63.5,
+      "x": 253,
+      "y": 1061
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Account",
+      "value": "Account",
+      "w": 45.5,
+      "x": 271,
+      "y": 1061
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "pds.heading.text.window",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Column guide",
+      "value": "",
+      "w": 44,
+      "x": 448.5,
+      "y": 1061
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Window",
+      "value": "Window",
+      "w": 44,
+      "x": 448.5,
+      "y": 1061
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Show in popover",
+      "value": "Show in popover",
+      "w": 90.5,
+      "x": 658.75,
+      "y": 1061
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "pds.cell.text.account",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Claude, Personal",
+      "value": "",
+      "w": 72,
+      "x": 254,
+      "y": 1089
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "pds.cell.text.window",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Column guide",
+      "value": "",
+      "w": 14,
+      "x": 448.5,
+      "y": 1090
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "5h",
+      "value": "5h",
+      "w": 14,
+      "x": 448.5,
+      "y": 1090
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "popoverSettings.show.claude/primary.fiveHour",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXCheckBox",
+      "subrole": "",
+      "title": "Show Claude, Personal, 5h in popover",
+      "value": "",
+      "w": 16,
+      "x": 696,
+      "y": 1089
+    },
+    {
+      "enabled": true,
+      "h": 0.5,
+      "id": "pds.divider",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Separator",
+      "value": "",
+      "w": 511,
+      "x": 253,
+      "y": 1083
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "pds.cell.text.account",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Claude, Personal",
+      "value": "",
+      "w": 72,
+      "x": 254,
+      "y": 1117
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "pds.cell.text.window",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Column guide",
+      "value": "",
+      "w": 38,
+      "x": 448.5,
+      "y": 1118
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Weekly",
+      "value": "Weekly",
+      "w": 38,
+      "x": 448.5,
+      "y": 1118
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "popoverSettings.show.claude/primary.weekly",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXCheckBox",
+      "subrole": "",
+      "title": "Show Claude, Personal, Weekly in popover",
+      "value": "",
+      "w": 16,
+      "x": 696,
+      "y": 1117
+    },
+    {
+      "enabled": true,
+      "h": 0.5,
+      "id": "pds.divider",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Separator",
+      "value": "",
+      "w": 511,
+      "x": 253,
+      "y": 1111
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "pds.cell.text.account",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Codex, Personal",
+      "value": "",
+      "w": 72.5,
+      "x": 253.5,
+      "y": 1145
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "pds.cell.text.window",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Column guide",
+      "value": "",
+      "w": 14,
+      "x": 448.5,
+      "y": 1146
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "5h",
+      "value": "5h",
+      "w": 14,
+      "x": 448.5,
+      "y": 1146
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "popoverSettings.show.codex/primary.fiveHour",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXCheckBox",
+      "subrole": "",
+      "title": "Show Codex, Personal, 5h in popover",
+      "value": "",
+      "w": 16,
+      "x": 696,
+      "y": 1145
+    },
+    {
+      "enabled": true,
+      "h": 0.5,
+      "id": "pds.divider",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Separator",
+      "value": "",
+      "w": 511,
+      "x": 253,
+      "y": 1139
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "pds.cell.text.account",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Codex, Personal",
+      "value": "",
+      "w": 72.5,
+      "x": 253.5,
+      "y": 1173
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "pds.cell.text.window",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Column guide",
+      "value": "",
+      "w": 38,
+      "x": 448.5,
+      "y": 1174
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Weekly",
+      "value": "Weekly",
+      "w": 38,
+      "x": 448.5,
+      "y": 1174
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "popoverSettings.show.codex/primary.weekly",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXCheckBox",
+      "subrole": "",
+      "title": "Show Codex, Personal, Weekly in popover",
+      "value": "",
+      "w": 16,
+      "x": 696,
+      "y": 1173
+    },
+    {
+      "enabled": true,
+      "h": 0.5,
+      "id": "pds.divider",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Separator",
+      "value": "",
+      "w": 511,
+      "x": 253,
+      "y": 1167
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "pds.cell.text.account",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Grok, Grok",
+      "value": "",
+      "w": 49,
+      "x": 252.5,
+      "y": 1201
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "pds.cell.text.window",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Column guide",
+      "value": "",
+      "w": 38,
+      "x": 448.5,
+      "y": 1202
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Weekly",
+      "value": "Weekly",
+      "w": 38,
+      "x": 448.5,
+      "y": 1202
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "popoverSettings.show.grok/primary.billing:Weekly",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXCheckBox",
+      "subrole": "",
+      "title": "Show Grok, Grok, Weekly in popover",
+      "value": "",
+      "w": 16,
+      "x": 696,
+      "y": 1201
+    },
+    {
+      "enabled": true,
+      "h": 0.5,
+      "id": "pds.divider",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Separator",
+      "value": "",
+      "w": 511,
+      "x": 253,
+      "y": 1195
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "pds.cell.text.account",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Cursor, Cursor",
+      "value": "",
+      "w": 59.5,
+      "x": 254.5,
+      "y": 1229
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "pds.cell.text.window",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Column guide",
+      "value": "",
+      "w": 38.5,
+      "x": 448.5,
+      "y": 1230
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Models",
+      "value": "Models",
+      "w": 38.5,
+      "x": 448.5,
+      "y": 1230
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "popoverSettings.show.cursor/primary.billing:Cursor Models",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXCheckBox",
+      "subrole": "",
+      "title": "Show Cursor, Cursor, Models in popover",
+      "value": "",
+      "w": 16,
+      "x": 696,
+      "y": 1229
+    },
+    {
+      "enabled": true,
+      "h": 0.5,
+      "id": "pds.divider",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Separator",
+      "value": "",
+      "w": 511,
+      "x": 253,
+      "y": 1223
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "pds.cell.text.account",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Cursor, Cursor",
+      "value": "",
+      "w": 59.5,
+      "x": 254.5,
+      "y": 1257
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "pds.cell.text.window",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Column guide",
+      "value": "",
+      "w": 71,
+      "x": 448.5,
+      "y": 1258
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXStaticText",
+      "subrole": "",
+      "title": "Other Models",
+      "value": "Other Models",
+      "w": 71,
+      "x": 448.5,
+      "y": 1258
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "popoverSettings.show.cursor/primary.billing:Other Models",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXCheckBox",
+      "subrole": "",
+      "title": "Show Cursor, Cursor, Other Models in popover",
+      "value": "",
+      "w": 16,
+      "x": 696,
+      "y": 1257
+    },
+    {
+      "enabled": true,
+      "h": 0.5,
+      "id": "pds.divider",
+      "parent": 100,
+      "placeholder": "",
+      "role": "AXUnknown",
+      "subrole": "",
+      "title": "Separator",
+      "value": "",
+      "w": 511,
+      "x": 253,
+      "y": 1251
+    },
+    {
+      "enabled": true,
+      "h": 757,
+      "id": "",
+      "parent": 38,
+      "placeholder": "",
+      "role": "AXScrollBar",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 19,
+      "x": 782,
+      "y": 6.5
+    },
+    {
+      "enabled": true,
+      "h": 438.5,
+      "id": "",
+      "parent": 143,
+      "placeholder": "",
+      "role": "AXValueIndicator",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 6,
+      "x": 791,
+      "y": 10.5
+    },
+    {
+      "enabled": true,
+      "h": 310,
+      "id": "",
+      "parent": 143,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "AXIncrementPage",
+      "title": "",
+      "value": "",
+      "w": 6,
+      "x": 791,
+      "y": 449.5
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 0,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "AXCloseButton",
+      "title": "",
+      "value": "",
+      "w": 16,
+      "x": 8,
+      "y": 8
+    },
+    {
+      "enabled": true,
+      "h": 16,
+      "id": "",
+      "parent": 0,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "AXZoomButton",
+      "title": "",
+      "value": "",
+      "w": 16,
+      "x": 54,
+      "y": 8
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 147,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 14,
+      "x": 55,
+      "y": 9
+    },
+    {
+      "enabled": true,
+      "h": 14,
+      "id": "",
+      "parent": 148,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "",
+      "title": "",
+      "value": "",
+      "w": 14,
+      "x": 55,
+      "y": 9
+    },
+    {
+      "enabled": false,
+      "h": 16,
+      "id": "",
+      "parent": 0,
+      "placeholder": "",
+      "role": "AXButton",
+      "subrole": "AXMinimizeButton",
+      "title": "",
+      "value": "",
+      "w": 16,
+      "x": 31,
+      "y": 8
+    }
+  ],
+  "violations": [],
+  "windowActive": false,
+  "disabledTextContrast": [],
+  "measurements": [
+    {
+      "rule": "B12",
+      "label": "Sidebar header to list (pt)",
+      "value": 12
+    },
+    {
+      "rule": "B9",
+      "label": "Preview header padding difference (pt)",
+      "value": 0
+    },
+    {
+      "rule": "B9",
+      "label": "Preview minimum header padding (pt)",
+      "value": 8
+    },
+    {
+      "rule": "B9",
+      "label": "Claude header padding difference (pt)",
+      "value": 0
+    },
+    {
+      "rule": "B9",
+      "label": "Claude minimum header padding (pt)",
+      "value": 8
+    },
+    {
+      "rule": "B9",
+      "label": "Codex header padding difference (pt)",
+      "value": 0
+    },
+    {
+      "rule": "B9",
+      "label": "Codex minimum header padding (pt)",
+      "value": 8
+    },
+    {
+      "rule": "B9",
+      "label": "Account display header padding difference (pt)",
+      "value": 0
+    },
+    {
+      "rule": "B9",
+      "label": "Account display minimum header padding (pt)",
+      "value": 8
+    },
+    {
+      "rule": "B6",
+      "label": "What\u2019s left numeric line height (pt)",
+      "value": 10.5
+    },
+    {
+      "rule": "B6",
+      "label": "What\u2019s used numeric line height (pt)",
+      "value": 10.0
+    },
+    {
+      "rule": "B8",
+      "label": "Pacemark, v1.1.0 (5) (AXStaticText, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "General (AXStaticText, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "Popover (AXStaticText, 4.5:1)",
+      "value": 9.439
+    },
+    {
+      "rule": "B8",
+      "label": "Menu Bar (AXStaticText, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "Notifications (AXStaticText, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "Warm-up (AXStaticText, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "Accounts (AXStaticText, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "API Spend (AXStaticText, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "About (AXStaticText, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "Popover (AXHeading, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "Preview (AXHeading, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "Claude (AXHeading, 4.5:1)",
+      "value": 7.618
+    },
+    {
+      "rule": "B8",
+      "label": "Pace (AXStaticText, 4.5:1)",
+      "value": 7.618
+    },
+    {
+      "rule": "B8",
+      "label": "Left (AXStaticText, 4.5:1)",
+      "value": 7.618
+    },
+    {
+      "rule": "B8",
+      "label": "Resets (AXStaticText, 4.5:1)",
+      "value": 7.618
+    },
+    {
+      "rule": "B8",
+      "label": "Personal, Max (AXStaticText, 4.5:1)",
+      "value": 8.504
+    },
+    {
+      "rule": "B8",
+      "label": "5h (AXStaticText, 4.5:1)",
+      "value": 7.618
+    },
+    {
+      "rule": "B8",
+      "label": "Weekly (AXStaticText, 4.5:1)",
+      "value": 7.618
+    },
+    {
+      "rule": "B8",
+      "label": "Work, Pro (AXStaticText, 4.5:1)",
+      "value": 8.12
+    },
+    {
+      "rule": "B8",
+      "label": "5h (AXStaticText, 4.5:1)",
+      "value": 7.618
+    },
+    {
+      "rule": "B8",
+      "label": "Weekly (AXStaticText, 4.5:1)",
+      "value": 7.618
+    },
+    {
+      "rule": "B8",
+      "label": "Codex (AXHeading, 4.5:1)",
+      "value": 7.618
+    },
+    {
+      "rule": "B8",
+      "label": "Pace (AXStaticText, 4.5:1)",
+      "value": 7.618
+    },
+    {
+      "rule": "B8",
+      "label": "Left (AXStaticText, 4.5:1)",
+      "value": 7.618
+    },
+    {
+      "rule": "B8",
+      "label": "Resets (AXStaticText, 4.5:1)",
+      "value": 7.618
+    },
+    {
+      "rule": "B8",
+      "label": "Pro 200, Pro (AXStaticText, 4.5:1)",
+      "value": 9.037
+    },
+    {
+      "rule": "B8",
+      "label": "5h (AXStaticText, 4.5:1)",
+      "value": 7.618
+    },
+    {
+      "rule": "B8",
+      "label": "Weekly (AXStaticText, 4.5:1)",
+      "value": 7.618
+    },
+    {
+      "rule": "B8",
+      "label": "100, Pro Lite (AXStaticText, 4.5:1)",
+      "value": 8.12
+    },
+    {
+      "rule": "B8",
+      "label": "5h (AXStaticText, 4.5:1)",
+      "value": 7.618
+    },
+    {
+      "rule": "B8",
+      "label": "Weekly (AXStaticText, 4.5:1)",
+      "value": 7.618
+    },
+    {
+      "rule": "B8",
+      "label": "Account display (AXHeading, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "Percentages (AXStaticText, 4.5:1)",
+      "value": 9.302
+    },
+    {
+      "rule": "B8",
+      "label": "What\u2019s left (AXButton, 4.5:1)",
+      "value": 7.596
+    },
+    {
+      "rule": "B8",
+      "label": "What\u2019s used (AXButton, 4.5:1)",
+      "value": 8.133
+    },
+    {
+      "rule": "B8",
+      "label": "Long lists (AXStaticText, 4.5:1)",
+      "value": 9.302
+    },
+    {
+      "rule": "B8",
+      "label": "Pacemark (Glyph, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "v1.1.0 (Glyph, 4.5:1)",
+      "value": 7.831
+    },
+    {
+      "rule": "B8",
+      "label": "(5) (Glyph, 4.5:1)",
+      "value": 7.831
+    },
+    {
+      "rule": "B8",
+      "label": "Popover (Glyph, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "Preview (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "General (Glyph, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "Claude (Glyph, 4.5:1)",
+      "value": 7.618
+    },
+    {
+      "rule": "B8",
+      "label": "Pace (Glyph, 4.5:1)",
+      "value": 7.618
+    },
+    {
+      "rule": "B8",
+      "label": "Left (Glyph, 4.5:1)",
+      "value": 7.618
+    },
+    {
+      "rule": "B8",
+      "label": "Resets (Glyph, 4.5:1)",
+      "value": 7.618
+    },
+    {
+      "rule": "B8",
+      "label": "Popover (Glyph, 4.5:1)",
+      "value": 9.439
+    },
+    {
+      "rule": "B8",
+      "label": "Personal (Glyph, 4.5:1)",
+      "value": 9.174
+    },
+    {
+      "rule": "B8",
+      "label": "Max (Glyph, 4.5:1)",
+      "value": 6.88
+    },
+    {
+      "rule": "B8",
+      "label": "Menu (Glyph, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "Bar (Glyph, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "5h (Glyph, 4.5:1)",
+      "value": 7.618
+    },
+    {
+      "rule": "B8",
+      "label": "2h (Glyph, 4.5:1)",
+      "value": 7.158
+    },
+    {
+      "rule": "B8",
+      "label": "32m (Glyph, 4.5:1)",
+      "value": 7.158
+    },
+    {
+      "rule": "B8",
+      "label": "Weekly (Glyph, 4.5:1)",
+      "value": 7.618
+    },
+    {
+      "rule": "B8",
+      "label": "50% (Glyph, 4.5:1)",
+      "value": 9.174
+    },
+    {
+      "rule": "B8",
+      "label": "3d (Glyph, 4.5:1)",
+      "value": 7.158
+    },
+    {
+      "rule": "B8",
+      "label": "13h (Glyph, 4.5:1)",
+      "value": 7.158
+    },
+    {
+      "rule": "B8",
+      "label": "Notif (Glyph, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "ications (Glyph, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "Warm-up (Glyph, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "Work (Glyph, 4.5:1)",
+      "value": 9.174
+    },
+    {
+      "rule": "B8",
+      "label": "Pro (Glyph, 4.5:1)",
+      "value": 6.88
+    },
+    {
+      "rule": "B8",
+      "label": "5h (Glyph, 4.5:1)",
+      "value": 7.618
+    },
+    {
+      "rule": "B8",
+      "label": "200/0 (Glyph, 4.5:1)",
+      "value": 4.925
+    },
+    {
+      "rule": "B8",
+      "label": "2h (Glyph, 4.5:1)",
+      "value": 7.158
+    },
+    {
+      "rule": "B8",
+      "label": "30m (Glyph, 4.5:1)",
+      "value": 7.158
+    },
+    {
+      "rule": "B8",
+      "label": "Accounts (Glyph, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "Weekly (Glyph, 4.5:1)",
+      "value": 7.618
+    },
+    {
+      "rule": "B8",
+      "label": "35% (Glyph, 4.5:1)",
+      "value": 7.712
+    },
+    {
+      "rule": "B8",
+      "label": "3d (Glyph, 4.5:1)",
+      "value": 7.158
+    },
+    {
+      "rule": "B8",
+      "label": "12h (Glyph, 4.5:1)",
+      "value": 7.158
+    },
+    {
+      "rule": "B8",
+      "label": "API (Glyph, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "Spend (Glyph, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "Codex (Glyph, 4.5:1)",
+      "value": 7.618
+    },
+    {
+      "rule": "B8",
+      "label": "Pace (Glyph, 4.5:1)",
+      "value": 7.618
+    },
+    {
+      "rule": "B8",
+      "label": "Left (Glyph, 4.5:1)",
+      "value": 7.618
+    },
+    {
+      "rule": "B8",
+      "label": "Resets (Glyph, 4.5:1)",
+      "value": 7.618
+    },
+    {
+      "rule": "B8",
+      "label": "About (Glyph, 4.5:1)",
+      "value": 9.431
+    },
+    {
+      "rule": "B8",
+      "label": "Pro (Glyph, 4.5:1)",
+      "value": 9.174
+    },
+    {
+      "rule": "B8",
+      "label": "200 (Glyph, 4.5:1)",
+      "value": 9.174
+    },
+    {
+      "rule": "B8",
+      "label": "Pro (Glyph, 4.5:1)",
+      "value": 6.88
+    },
+    {
+      "rule": "B8",
+      "label": "5h (Glyph, 4.5:1)",
+      "value": 7.618
+    },
+    {
+      "rule": "B8",
+      "label": "50% (Glyph, 4.5:1)",
+      "value": 9.174
+    },
+    {
+      "rule": "B8",
+      "label": "2h (Glyph, 4.5:1)",
+      "value": 7.158
+    },
+    {
+      "rule": "B8",
+      "label": "35m (Glyph, 4.5:1)",
+      "value": 7.158
+    },
+    {
+      "rule": "B8",
+      "label": "Weekly (Glyph, 4.5:1)",
+      "value": 7.618
+    },
+    {
+      "rule": "B8",
+      "label": "65% (Glyph, 4.5:1)",
+      "value": 7.712
+    },
+    {
+      "rule": "B8",
+      "label": "3d (Glyph, 4.5:1)",
+      "value": 7.158
+    },
+    {
+      "rule": "B8",
+      "label": "14h (Glyph, 4.5:1)",
+      "value": 7.158
+    },
+    {
+      "rule": "B8",
+      "label": "100 (Glyph, 4.5:1)",
+      "value": 9.174
+    },
+    {
+      "rule": "B8",
+      "label": "Pro (Glyph, 4.5:1)",
+      "value": 6.88
+    },
+    {
+      "rule": "B8",
+      "label": "Lite (Glyph, 4.5:1)",
+      "value": 6.88
+    },
+    {
+      "rule": "B8",
+      "label": "5h (Glyph, 4.5:1)",
+      "value": 7.618
+    },
+    {
+      "rule": "B8",
+      "label": "80% (Glyph, 4.5:1)",
+      "value": 4.925
+    },
+    {
+      "rule": "B8",
+      "label": "2h (Glyph, 4.5:1)",
+      "value": 7.158
+    },
+    {
+      "rule": "B8",
+      "label": "37m (Glyph, 4.5:1)",
+      "value": 7.158
+    },
+    {
+      "rule": "B8",
+      "label": "Weekly (Glyph, 4.5:1)",
+      "value": 7.618
+    },
+    {
+      "rule": "B8",
+      "label": "200/0 (Glyph, 4.5:1)",
+      "value": 4.925
+    },
+    {
+      "rule": "B8",
+      "label": "3d (Glyph, 4.5:1)",
+      "value": 7.158
+    },
+    {
+      "rule": "B8",
+      "label": "15h (Glyph, 4.5:1)",
+      "value": 7.158
+    },
+    {
+      "rule": "B8",
+      "label": "Account (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "display (Glyph, 4.5:1)",
+      "value": 7.724
+    },
+    {
+      "rule": "B8",
+      "label": "Percentages (Glyph, 4.5:1)",
+      "value": 9.302
+    },
+    {
+      "rule": "B8",
+      "label": "65 (Glyph, 4.5:1)",
+      "value": 6.228
+    },
+    {
+      "rule": "B8",
+      "label": "Left (Glyph, 4.5:1)",
+      "value": 7.596
+    },
+    {
+      "rule": "B8",
+      "label": "35 (Glyph, 4.5:1)",
+      "value": 6.714
+    },
+    {
+      "rule": "B8",
+      "label": "Used (Glyph, 4.5:1)",
+      "value": 8.133
+    },
+    {
+      "rule": "B8",
+      "label": "What's (Glyph, 4.5:1)",
+      "value": 8.7
+    },
+    {
+      "rule": "B8",
+      "label": "left (Glyph, 4.5:1)",
+      "value": 8.7
+    },
+    {
+      "rule": "B8",
+      "label": "What's (Glyph, 4.5:1)",
+      "value": 9.302
+    },
+    {
+      "rule": "B8",
+      "label": "used (Glyph, 4.5:1)",
+      "value": 9.302
+    },
+    {
+      "rule": "B8",
+      "label": "Long (Glyph, 4.5:1)",
+      "value": 9.302
+    },
+    {
+      "rule": "B8",
+      "label": "lists (Glyph, 4.5:1)",
+      "value": 9.302
+    }
+  ],
+  "paintedText": [
+    {
+      "x": 26.000000000000007,
+      "y": 42.99999999999997,
+      "w": 59.999999999999986,
+      "h": 10.000000000000004,
+      "role": "Glyph",
+      "title": "Pacemark",
+      "enabled": true,
+      "parent": 1
+    },
+    {
+      "x": 25.0,
+      "y": 62.50000000000004,
+      "w": 32.99999999999999,
+      "h": 8.49999999999994,
+      "role": "Glyph",
+      "title": "v1.1.0",
+      "enabled": true,
+      "parent": 1
+    },
+    {
+      "x": 63.0,
+      "y": 62.50000000000004,
+      "w": 13.0,
+      "h": 10.49999999999994,
+      "role": "Glyph",
+      "title": "(5)",
+      "enabled": true,
+      "parent": 1
+    },
+    {
+      "x": 242.49999999999997,
+      "y": 28.500000000000032,
+      "w": 72.00000000000001,
+      "h": 18.000000000000007,
+      "role": "Glyph",
+      "title": "Popover",
+      "enabled": true,
+      "parent": 38
+    },
+    {
+      "x": 253.5,
+      "y": 74.00000000000003,
+      "w": 42.499999999999986,
+      "h": 8.999999999999961,
+      "role": "Glyph",
+      "title": "Preview",
+      "enabled": true,
+      "parent": 40
+    },
+    {
+      "x": 48.5,
+      "y": 98.99999999999999,
+      "w": 45.49999999999999,
+      "h": 10.500000000000025,
+      "role": "Glyph",
+      "title": "General",
+      "enabled": true,
+      "parent": 6
+    },
+    {
+      "x": 359.0,
+      "y": 120.49999999999997,
+      "w": 37.000000000000014,
+      "h": 9.000000000000046,
+      "role": "Glyph",
+      "title": "Claude",
+      "enabled": true,
+      "parent": 44
+    },
+    {
+      "x": 497.0,
+      "y": 121.0,
+      "w": 25.49999999999999,
+      "h": 8.000000000000004,
+      "role": "Glyph",
+      "title": "Pace",
+      "enabled": true,
+      "parent": 44
+    },
+    {
+      "x": 595.0,
+      "y": 120.49999999999997,
+      "w": 20.500000000000007,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "Left",
+      "enabled": true,
+      "parent": 44
+    },
+    {
+      "x": 639.5,
+      "y": 121.0,
+      "w": 36.00000000000003,
+      "h": 8.000000000000004,
+      "role": "Glyph",
+      "title": "Resets",
+      "enabled": true,
+      "parent": 44
+    },
+    {
+      "x": 49.0,
+      "y": 135.50000000000003,
+      "w": 48.5,
+      "h": 12.000000000000004,
+      "role": "Glyph",
+      "title": "Popover",
+      "enabled": true,
+      "parent": 10
+    },
+    {
+      "x": 342.5,
+      "y": 153.0,
+      "w": 52.500000000000036,
+      "h": 10.000000000000004,
+      "role": "Glyph",
+      "title": "Personal",
+      "enabled": true,
+      "parent": 51
+    },
+    {
+      "x": 404.5,
+      "y": 153.99999999999997,
+      "w": 19.50000000000003,
+      "h": 7.500000000000067,
+      "role": "Glyph",
+      "title": "Max",
+      "enabled": true,
+      "parent": 51
+    },
+    {
+      "x": 49.0,
+      "y": 171.49999999999994,
+      "w": 32.00000000000001,
+      "h": 9.500000000000068,
+      "role": "Glyph",
+      "title": "Menu",
+      "enabled": true,
+      "parent": 14
+    },
+    {
+      "x": 86.0,
+      "y": 171.49999999999994,
+      "w": 19.499999999999996,
+      "h": 9.500000000000068,
+      "role": "Glyph",
+      "title": "Bar",
+      "enabled": true,
+      "parent": 14
+    },
+    {
+      "x": 359.0,
+      "y": 174.5,
+      "w": 12.00000000000001,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "5h",
+      "enabled": true,
+      "parent": 51
+    },
+    {
+      "x": 637.0,
+      "y": 174.5,
+      "w": 11.500000000000021,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "2h",
+      "enabled": true,
+      "parent": 44
+    },
+    {
+      "x": 653.0,
+      "y": 174.5,
+      "w": 22.499999999999964,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "32m",
+      "enabled": true,
+      "parent": 44
+    },
+    {
+      "x": 359.0,
+      "y": 196.5,
+      "w": 37.000000000000014,
+      "h": 10.500000000000025,
+      "role": "Glyph",
+      "title": "Weekly",
+      "enabled": true,
+      "parent": 51
+    },
+    {
+      "x": 587.5,
+      "y": 196.5,
+      "w": 28.000000000000025,
+      "h": 10.000000000000004,
+      "role": "Glyph",
+      "title": "50%",
+      "enabled": true,
+      "parent": 51
+    },
+    {
+      "x": 639.5,
+      "y": 196.5,
+      "w": 12.5,
+      "h": 8.49999999999994,
+      "role": "Glyph",
+      "title": "3d",
+      "enabled": true,
+      "parent": 44
+    },
+    {
+      "x": 657.0,
+      "y": 196.5,
+      "w": 18.49999999999996,
+      "h": 8.49999999999994,
+      "role": "Glyph",
+      "title": "13h",
+      "enabled": true,
+      "parent": 44
+    },
+    {
+      "x": 49.0,
+      "y": 207.00000000000003,
+      "w": 28.000000000000004,
+      "h": 9.999999999999918,
+      "role": "Glyph",
+      "title": "Notif",
+      "enabled": true,
+      "parent": 18
+    },
+    {
+      "x": 78.0,
+      "y": 207.00000000000003,
+      "w": 46.0,
+      "h": 9.999999999999918,
+      "role": "Glyph",
+      "title": "ications",
+      "enabled": true,
+      "parent": 18
+    },
+    {
+      "x": 48.5,
+      "y": 243.49999999999997,
+      "w": 55.50000000000001,
+      "h": 12.000000000000004,
+      "role": "Glyph",
+      "title": "Warm-up",
+      "enabled": true,
+      "parent": 22
+    },
+    {
+      "x": 342.0,
+      "y": 234.0,
+      "w": 31.499999999999993,
+      "h": 10.000000000000004,
+      "role": "Glyph",
+      "title": "Work",
+      "enabled": true,
+      "parent": 58
+    },
+    {
+      "x": 382.5,
+      "y": 235.00000000000003,
+      "w": 15.99999999999997,
+      "h": 7.499999999999981,
+      "role": "Glyph",
+      "title": "Pro",
+      "enabled": true,
+      "parent": 58
+    },
+    {
+      "x": 359.0,
+      "y": 255.49999999999997,
+      "w": 12.00000000000001,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "5h",
+      "enabled": true,
+      "parent": 58
+    },
+    {
+      "x": 587.5,
+      "y": 255.00000000000003,
+      "w": 28.000000000000025,
+      "h": 10.49999999999994,
+      "role": "Glyph",
+      "title": "200/0",
+      "enabled": true,
+      "parent": 44
+    },
+    {
+      "x": 637.0,
+      "y": 255.49999999999997,
+      "w": 11.500000000000021,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "2h",
+      "enabled": true,
+      "parent": 44
+    },
+    {
+      "x": 653.0,
+      "y": 255.49999999999997,
+      "w": 22.499999999999964,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "30m",
+      "enabled": true,
+      "parent": 44
+    },
+    {
+      "x": 48.0,
+      "y": 279.5,
+      "w": 56.00000000000001,
+      "h": 9.499999999999982,
+      "role": "Glyph",
+      "title": "Accounts",
+      "enabled": true,
+      "parent": 26
+    },
+    {
+      "x": 359.0,
+      "y": 277.5,
+      "w": 37.000000000000014,
+      "h": 10.500000000000025,
+      "role": "Glyph",
+      "title": "Weekly",
+      "enabled": true,
+      "parent": 58
+    },
+    {
+      "x": 587.5,
+      "y": 277.5,
+      "w": 28.000000000000025,
+      "h": 10.000000000000004,
+      "role": "Glyph",
+      "title": "35%",
+      "enabled": true,
+      "parent": 58
+    },
+    {
+      "x": 639.5,
+      "y": 277.5,
+      "w": 12.5,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "3d",
+      "enabled": true,
+      "parent": 44
+    },
+    {
+      "x": 657.0,
+      "y": 277.5,
+      "w": 18.49999999999996,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "12h",
+      "enabled": true,
+      "parent": 44
+    },
+    {
+      "x": 48.0,
+      "y": 315.5,
+      "w": 19.500000000000007,
+      "h": 9.499999999999982,
+      "role": "Glyph",
+      "title": "API",
+      "enabled": true,
+      "parent": 30
+    },
+    {
+      "x": 72.5,
+      "y": 315.00000000000006,
+      "w": 37.500000000000014,
+      "h": 12.49999999999994,
+      "role": "Glyph",
+      "title": "Spend",
+      "enabled": true,
+      "parent": 30
+    },
+    {
+      "x": 359.0,
+      "y": 323.5,
+      "w": 33.5,
+      "h": 8.49999999999994,
+      "role": "Glyph",
+      "title": "Codex",
+      "enabled": true,
+      "parent": 64
+    },
+    {
+      "x": 497.0,
+      "y": 323.99999999999994,
+      "w": 25.49999999999999,
+      "h": 8.000000000000004,
+      "role": "Glyph",
+      "title": "Pace",
+      "enabled": true,
+      "parent": 64
+    },
+    {
+      "x": 595.0,
+      "y": 323.5,
+      "w": 20.500000000000007,
+      "h": 8.49999999999994,
+      "role": "Glyph",
+      "title": "Left",
+      "enabled": true,
+      "parent": 64
+    },
+    {
+      "x": 639.5,
+      "y": 323.99999999999994,
+      "w": 36.00000000000003,
+      "h": 8.000000000000004,
+      "role": "Glyph",
+      "title": "Resets",
+      "enabled": true,
+      "parent": 64
+    },
+    {
+      "x": 48.5,
+      "y": 351.0,
+      "w": 35.5,
+      "h": 10.000000000000004,
+      "role": "Glyph",
+      "title": "About",
+      "enabled": true,
+      "parent": 34
+    },
+    {
+      "x": 342.0,
+      "y": 356.50000000000006,
+      "w": 20.000000000000018,
+      "h": 9.499999999999982,
+      "role": "Glyph",
+      "title": "Pro",
+      "enabled": true,
+      "parent": 71
+    },
+    {
+      "x": 366.0,
+      "y": 355.99999999999994,
+      "w": 23.99999999999998,
+      "h": 10.500000000000025,
+      "role": "Glyph",
+      "title": "200",
+      "enabled": true,
+      "parent": 71
+    },
+    {
+      "x": 399.5,
+      "y": 357.0,
+      "w": 16.000000000000014,
+      "h": 7.500000000000067,
+      "role": "Glyph",
+      "title": "Pro",
+      "enabled": true,
+      "parent": 71
+    },
+    {
+      "x": 359.0,
+      "y": 377.5,
+      "w": 12.00000000000001,
+      "h": 8.49999999999994,
+      "role": "Glyph",
+      "title": "5h",
+      "enabled": true,
+      "parent": 71
+    },
+    {
+      "x": 587.5,
+      "y": 377.5,
+      "w": 28.000000000000025,
+      "h": 10.000000000000004,
+      "role": "Glyph",
+      "title": "50%",
+      "enabled": true,
+      "parent": 71
+    },
+    {
+      "x": 637.0,
+      "y": 377.5,
+      "w": 11.500000000000021,
+      "h": 8.49999999999994,
+      "role": "Glyph",
+      "title": "2h",
+      "enabled": true,
+      "parent": 64
+    },
+    {
+      "x": 653.0,
+      "y": 378.00000000000006,
+      "w": 22.499999999999964,
+      "h": 7.999999999999917,
+      "role": "Glyph",
+      "title": "35m",
+      "enabled": true,
+      "parent": 64
+    },
+    {
+      "x": 359.0,
+      "y": 399.5,
+      "w": 37.000000000000014,
+      "h": 10.49999999999994,
+      "role": "Glyph",
+      "title": "Weekly",
+      "enabled": true,
+      "parent": 71
+    },
+    {
+      "x": 587.0,
+      "y": 399.5,
+      "w": 28.500000000000014,
+      "h": 10.000000000000004,
+      "role": "Glyph",
+      "title": "65%",
+      "enabled": true,
+      "parent": 71
+    },
+    {
+      "x": 639.5,
+      "y": 399.5,
+      "w": 12.5,
+      "h": 8.49999999999994,
+      "role": "Glyph",
+      "title": "3d",
+      "enabled": true,
+      "parent": 64
+    },
+    {
+      "x": 657.0,
+      "y": 399.5,
+      "w": 18.49999999999996,
+      "h": 8.49999999999994,
+      "role": "Glyph",
+      "title": "14h",
+      "enabled": true,
+      "parent": 64
+    },
+    {
+      "x": 342.5,
+      "y": 437.0,
+      "w": 23.0,
+      "h": 10.500000000000025,
+      "role": "Glyph",
+      "title": "100",
+      "enabled": true,
+      "parent": 78
+    },
+    {
+      "x": 375.0,
+      "y": 438.0,
+      "w": 16.000000000000014,
+      "h": 7.500000000000067,
+      "role": "Glyph",
+      "title": "Pro",
+      "enabled": true,
+      "parent": 78
+    },
+    {
+      "x": 395.0,
+      "y": 437.50000000000006,
+      "w": 17.499999999999982,
+      "h": 8.000000000000004,
+      "role": "Glyph",
+      "title": "Lite",
+      "enabled": true,
+      "parent": 78
+    },
+    {
+      "x": 359.0,
+      "y": 458.5,
+      "w": 12.00000000000001,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "5h",
+      "enabled": true,
+      "parent": 78
+    },
+    {
+      "x": 587.0,
+      "y": 458.5,
+      "w": 28.500000000000014,
+      "h": 10.000000000000004,
+      "role": "Glyph",
+      "title": "80%",
+      "enabled": true,
+      "parent": 78
+    },
+    {
+      "x": 637.0,
+      "y": 458.5,
+      "w": 11.500000000000021,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "2h",
+      "enabled": true,
+      "parent": 64
+    },
+    {
+      "x": 653.0,
+      "y": 458.5,
+      "w": 22.499999999999964,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "37m",
+      "enabled": true,
+      "parent": 64
+    },
+    {
+      "x": 359.0,
+      "y": 480.5,
+      "w": 37.000000000000014,
+      "h": 10.500000000000025,
+      "role": "Glyph",
+      "title": "Weekly",
+      "enabled": true,
+      "parent": 78
+    },
+    {
+      "x": 587.5,
+      "y": 480.0,
+      "w": 28.000000000000025,
+      "h": 10.500000000000025,
+      "role": "Glyph",
+      "title": "200/0",
+      "enabled": true,
+      "parent": 64
+    },
+    {
+      "x": 639.5,
+      "y": 480.5,
+      "w": 12.5,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "3d",
+      "enabled": true,
+      "parent": 64
+    },
+    {
+      "x": 657.0,
+      "y": 480.5,
+      "w": 18.49999999999996,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "15h",
+      "enabled": true,
+      "parent": 64
+    },
+    {
+      "x": 252.99999999999997,
+      "y": 555.0,
+      "w": 44.50000000000003,
+      "h": 8.000000000000004,
+      "role": "Glyph",
+      "title": "Account",
+      "enabled": true,
+      "parent": 84
+    },
+    {
+      "x": 301.5,
+      "y": 554.0,
+      "w": 38.49999999999998,
+      "h": 10.999999999999961,
+      "role": "Glyph",
+      "title": "display",
+      "enabled": true,
+      "parent": 84
+    },
+    {
+      "x": 254.0,
+      "y": 593.5,
+      "w": 74.50000000000001,
+      "h": 12.000000000000004,
+      "role": "Glyph",
+      "title": "Percentages",
+      "enabled": true,
+      "parent": 84
+    },
+    {
+      "x": 315.5,
+      "y": 635.0,
+      "w": 15.500000000000025,
+      "h": 10.500000000000025,
+      "role": "Glyph",
+      "title": "65",
+      "enabled": true,
+      "parent": 84
+    },
+    {
+      "x": 349.5,
+      "y": 635.5,
+      "w": 19.499999999999986,
+      "h": 8.49999999999994,
+      "role": "Glyph",
+      "title": "Left",
+      "enabled": true,
+      "parent": 84
+    },
+    {
+      "x": 462.0,
+      "y": 635.5,
+      "w": 15.500000000000025,
+      "h": 10.000000000000004,
+      "role": "Glyph",
+      "title": "35",
+      "enabled": true,
+      "parent": 84
+    },
+    {
+      "x": 496.0,
+      "y": 635.5,
+      "w": 25.99999999999998,
+      "h": 8.49999999999994,
+      "role": "Glyph",
+      "title": "Used",
+      "enabled": true,
+      "parent": 84
+    },
+    {
+      "x": 296.0,
+      "y": 664.5,
+      "w": 35.00000000000001,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "What's",
+      "enabled": true,
+      "parent": 84
+    },
+    {
+      "x": 335.5,
+      "y": 664.5,
+      "w": 16.000000000000014,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "left",
+      "enabled": true,
+      "parent": 84
+    },
+    {
+      "x": 442.0,
+      "y": 664.5,
+      "w": 34.999999999999964,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "What's",
+      "enabled": true,
+      "parent": 84
+    },
+    {
+      "x": 481.50000000000006,
+      "y": 664.5,
+      "w": 23.999999999999932,
+      "h": 8.500000000000025,
+      "role": "Glyph",
+      "title": "used",
+      "enabled": true,
+      "parent": 84
+    },
+    {
+      "x": 254.0,
+      "y": 724.5,
+      "w": 27.99999999999998,
+      "h": 12.000000000000004,
+      "role": "Glyph",
+      "title": "Long",
+      "enabled": true,
+      "parent": 84
+    },
+    {
+      "x": 287.5,
+      "y": 724.0,
+      "w": 23.0,
+      "h": 10.000000000000004,
+      "role": "Glyph",
+      "title": "lists",
+      "enabled": true,
+      "parent": 84
+    }
+  ]
+}

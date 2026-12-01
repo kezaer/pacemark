@@ -1,0 +1,131 @@
+{
+  "cards": 0,
+  "columnPairs": 0,
+  "disabledTextFrames": [],
+  "geometry": [
+    {
+      "enabled": true,
+      "h": 46,
+      "id": "",
+      "parent": -1,
+      "placeholder": "",
+      "role": "AXWindow",
+      "subrole": "AXSystemDialog",
+      "title": "QA Status",
+      "value": "",
+      "w": 190,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "enabled": true,
+      "h": 46,
+      "id": "",
+      "parent": 0,
+      "placeholder": "",
+      "role": "AXGroup",
+      "subrole": "AXHostingView",
+      "title": "",
+      "value": "",
+      "w": 190,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "enabled": true,
+      "h": 30,
+      "id": "",
+      "parent": 1,
+      "placeholder": "",
+      "role": "AXImage",
+      "subrole": "",
+      "title": "Claude PRO Fable weekly, 40 percent left, on pace, resets in 3 days and 12 hours. Claude WORK weekly, 20 percent left, using very fast, resets in 3 days and 12 hours. Codex 200 weekly, 75 percent left, using very slowly, resets in 1 day and 12 hours. Codex 200 weekly, 30 percent left, on pace, resets in 2 days and 17 hours. Antigravity G1 Gemini 5-hour, 66 percent left, on pace, resets in 3 hours. Antigravity G2 Gemini weekly, 40 percent left, on pace, resets in 3 days and 8 hours",
+      "value": "",
+      "w": 168,
+      "x": 11,
+      "y": 8
+    }
+  ],
+  "violations": [],
+  "windowActive": false,
+  "disabledTextContrast": [],
+  "measurements": [
+    {
+      "rule": "B8",
+      "label": "PRO (Glyph, 4.5:1)",
+      "value": 13.965
+    },
+    {
+      "rule": "B8",
+      "label": "WORK (Glyph, 4.5:1)",
+      "value": 13.965
+    },
+    {
+      "rule": "B8",
+      "label": "200 (Glyph, 4.5:1)",
+      "value": 13.965
+    },
+    {
+      "rule": "B8",
+      "label": "200 (Glyph, 4.5:1)",
+      "value": 13.965
+    },
+    {
+      "rule": "B8",
+      "label": "G1 (Glyph, 4.5:1)",
+      "value": 13.965
+    }
+  ],
+  "paintedText": [
+    {
+      "x": 19.0,
+      "y": 30.499999999999996,
+      "w": 12.0,
+      "h": 4.500000000000004,
+      "role": "Glyph",
+      "title": "PRO",
+      "enabled": true,
+      "parent": 1
+    },
+    {
+      "x": 43.5,
+      "y": 30.499999999999996,
+      "w": 19.000000000000007,
+      "h": 4.500000000000004,
+      "role": "Glyph",
+      "title": "WORK",
+      "enabled": true,
+      "parent": 1
+    },
+    {
+      "x": 75.0,
+      "y": 30.499999999999996,
+      "w": 11.500000000000004,
+      "h": 4.500000000000004,
+      "role": "Glyph",
+      "title": "200",
+      "enabled": true,
+      "parent": 1
+    },
+    {
+      "x": 103.0,
+      "y": 30.499999999999996,
+      "w": 11.499999999999993,
+      "h": 4.500000000000004,
+      "role": "Glyph",
+      "title": "200",
+      "enabled": true,
+      "parent": 1
+    },
+    {
+      "x": 133.5,
+      "y": 30.499999999999996,
+      "w": 7.000000000000001,
+      "h": 4.500000000000004,
+      "role": "Glyph",
+      "title": "G1",
+      "enabled": true,
+      "parent": 1
+    }
+  ]
+}
