@@ -159,7 +159,7 @@ def collect(events, out, process, report):
             if path.stat().st_size == 0:
                 raise RuntimeError("Empty baseline capture.")
             report["baselines"][name] = {
-                "screenshot": f"{out.name}/{path.name}", "region": region, "observed": ready,
+                "screenshot": f"{out.name}/{path.name}", "region": list(region), "observed": ready,
             }
             return ready, region, path
         except (RuntimeError, subprocess.SubprocessError) as error:
