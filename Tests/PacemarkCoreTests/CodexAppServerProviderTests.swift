@@ -256,7 +256,7 @@ struct CodexAppServerProviderTests {
     }
 
     @Test(arguments: [.manual, .t3Instance(instanceID: "100", displayName: "100")] as [BorrowedHomeSource])
-    func manualTransportUsesTheAttachedHomeFromUsageReads(source: BorrowedHomeSource) async throws {
+    func resetTransportsUseTheAttachedHomeFromUsageReads(source: BorrowedHomeSource) async throws {
         struct Conversation: CodexResetConsuming {
             let usageLaunch: CodexAppServerLaunch
             let key: UUID
@@ -294,6 +294,21 @@ struct CodexAppServerProviderTests {
             return $0.preferredExecutable
         }
         #expect(await transport.consume(account: account, key: key) == .success(.reset))
+
+        let automatic = CodexConversationFixture(.init(redemptionResult: .declined))
+        let expiring = CodexExpiringResetTransport(conversation: automatic, loginPath: loginPath, resolveExecutable: {
+            #expect($0 == home)
+            return $0.preferredExecutable
+        })
+        let owner = try #require(AccountIdentity.codex(accountID: "workspace-test"))
+        let operation = CodexResetOperation(event: .init(owner: owner, expiry: .distantFuture)) { _, _ in .resolved(.declined) }
+        #expect(await expiring.attempt(operation, account: account) == .declined)
+        let launch = try #require(await automatic.launches.first)
+        #expect(launch.home == usageLaunch.home)
+        #expect(launch.environment == usageLaunch.environment)
+        #expect(launch.executable == usageLaunch.executable)
+        #expect(launch.workingDirectory == usageLaunch.workingDirectory)
+        #expect(launch.includeCreditDetails)
     }
 
     private struct UnexpectedManualConversation: CodexResetConsuming {
@@ -336,7 +351,8 @@ struct CodexAppServerProviderTests {
         #expect(await transport.consume(account: account, key: UUID()) == .failure(.transient("Codex app-server is unavailable")))
     }
 
-    @Test func manualTransportRechecksTheAttachedHomeAfterResolvingTheLoginPath() async throws {
+    @Test(arguments: [true, false])
+    func resetTransportsRecheckTheAttachedHomeAfterResolvingTheLoginPath(automatic: Bool) async throws {
         let directory = try fixtureDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let selected = directory.appendingPathComponent("selected")
@@ -344,7 +360,7 @@ struct CodexAppServerProviderTests {
         let path = try #require(BorrowedHomePaths.existingDirectory(selected))
         let source = BorrowedHomeSource.t3Instance(instanceID: "100", displayName: "100")
         let account = ProviderAccount(borrowing: .init(path: path, source: source), providerID: .codex, label: "100")
-        let transport = CodexManualResetTransport(conversation: UnexpectedManualConversation(), loginPath: { fallback in
+        let loginPath: @Sendable (String) -> String = { fallback in
             do {
                 try FileManager.default.removeItem(at: selected)
                 try FileManager.default.createSymbolicLink(at: selected, withDestinationURL: directory)
@@ -352,8 +368,39 @@ struct CodexAppServerProviderTests {
                 Issue.record("Could not replace the fixture home: \(error)")
             }
             return fallback
-        }, resolveExecutable: { _ in "/fixture/bin/codex" })
-        #expect(await transport.consume(account: account, key: UUID()) == .failure(.transient("Codex app-server is unavailable")))
+        }
+        if automatic {
+            let fixture = CodexConversationFixture(.init())
+            let transport = CodexExpiringResetTransport(
+                conversation: fixture, loginPath: loginPath, resolveExecutable: { _ in "/fixture/bin/codex" }
+            )
+            let owner = try #require(AccountIdentity.codex(accountID: "workspace-test"))
+            let operation = CodexResetOperation(event: .init(owner: owner, expiry: .distantFuture)) { _, _ in .resolved(.declined) }
+            #expect(await transport.attempt(operation, account: account) == .stopped(.signIn))
+            #expect(await transport.attempt(operation, account: account) == .stopped(.signIn))
+            #expect(await fixture.launches.isEmpty)
+        } else {
+            let transport = CodexManualResetTransport(
+                conversation: UnexpectedManualConversation(), loginPath: loginPath, resolveExecutable: { _ in "/fixture/bin/codex" }
+            )
+            #expect(await transport.consume(account: account, key: UUID()) == .failure(.transient("Codex app-server is unavailable")))
+        }
+    }
+
+    @Test func automaticConversationRefusesRetargetedHomeAtSpawn() async throws {
+        let directory = try fixtureDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let selected = directory.appendingPathComponent("selected")
+        try FileManager.default.createDirectory(at: selected, withIntermediateDirectories: false)
+        let path = try #require(BorrowedHomePaths.existingDirectory(selected))
+        let launch = CodexAppServerLaunch(executable: "/usr/bin/true", home: path, environment: [:],
+                                         workingDirectory: directory.path, deadline: 1)
+        try FileManager.default.removeItem(at: selected)
+        try FileManager.default.createSymbolicLink(at: selected, withDestinationURL: directory)
+        let owner = try #require(AccountIdentity.codex(accountID: "workspace-test"))
+        let operation = CodexResetOperation(event: .init(owner: owner, expiry: .distantFuture)) { _, _ in .resolved(.declined) }
+        let transcript = await CodexAppServerProcessConversation().converse(launch, redeeming: operation)
+        #expect(transcript.spawnFailed)
     }
 
     @Test(arguments: [nil, "pacemark/0.172.0+", "pacemark/0.142.0", "pacemark/0.143.0-alpha",
@@ -426,24 +473,17 @@ struct CodexAppServerProviderTests {
         #expect(!FileManager.default.fileExists(atPath: directory.appendingPathComponent("mutations").path))
     }
 
-    @Test func signedOutAPIKeyAndUnrelatedHomesCannotRedeem() async throws {
-        let directory = try fixtureDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let path = try #require(CanonicalHomePath(trustedCanonical: directory.path))
+    @Test func signedOutAPIKeyAndOtherProvidersCannotRedeem() async throws {
         let owner = try #require(AccountIdentity.codex(accountID: "workspace-test"))
         let operation = CodexResetOperation(event: .init(owner: owner, expiry: .distantFuture)) { _, _ in
             Issue.record("Unauthorized home reached the consume gate")
             return .resolved(.declined)
         }
         let fixture = CodexConversationFixture(transcript(plan: "pro"))
-        let transport = CodexExpiringResetTransport(conversation: fixture) { _ in
+        let transport = CodexExpiringResetTransport(conversation: fixture, resolveExecutable: { _ in
             Issue.record("Unauthorized home resolved a real executable")
             return nil
-        }
-        for source in [BorrowedHomeSource.manual, .t3Instance(instanceID: "100", displayName: "100")] {
-            let attached = ProviderAccount(borrowing: .init(path: path, source: source), providerID: .codex, label: "Fixture")
-            #expect(await transport.attempt(operation, account: attached) == .declined)
-        }
+        })
         #expect(await transport.attempt(operation, account: .builtIn(for: .claude)) == .declined)
         #expect(await fixture.launches.isEmpty)
 

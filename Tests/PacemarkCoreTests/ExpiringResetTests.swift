@@ -5,6 +5,26 @@ import Testing
 
 @MainActor
 struct ExpiringResetTests {
+    @Test(arguments: ["1", "5", "10", "15", "30", "0", "11", "null", "\"5\"", "1.5", "{}"])
+    func storedLeadTimesLoadAndEncodeAsWholeMinutes(stored: String) throws {
+        let data = Data(#"{"isEnabled":true,"leadTime":\#(stored)}"#.utf8)
+        let settings = try JSONDecoder().decode(ExpiringResetSettings.self, from: data)
+        let expected = ["1": 1, "5": 5, "10": 10][stored] ?? 10
+
+        #expect(settings.isEnabled)
+        #expect(settings.leadTime.rawValue == expected)
+        let encoded = try JSONEncoder().encode(settings)
+        let fields = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        #expect(fields["leadTime"] as? Int == expected)
+        #expect(ExpiringResetLeadTime.allCases.map(\.rawValue) == Array(1...10))
+    }
+
+    @Test func missingStoredLeadTimeKeepsConsentAndUsesTenMinutes() throws {
+        let settings = try JSONDecoder().decode(ExpiringResetSettings.self, from: Data(#"{"isEnabled":true}"#.utf8))
+        #expect(settings.isEnabled)
+        #expect(settings.leadTime == .ten)
+    }
+
     enum ManualResetRow: CaseIterable {
         case builtIn, owned, folder, t3
     }
@@ -195,6 +215,36 @@ struct ExpiringResetTests {
         #expect(await rig.poster.posts.map(\.calloutText) == ["Couldn’t use an expiring reset"])
     }
 
+    @Test(arguments: [ExpiringResetResult.retry(.transient("Fixture busy")), .waitingForEligibleLimit])
+    func oneMinuteLeadAllowsOneSendAndNoRetryAtExpiry(outcome: ExpiringResetResult) async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        let store = await rig.store()
+        store.setExpiringResetLeadTime(.one)
+        store.setExpiringResetsEnabled(true)
+        rig.transport.outcome = outcome
+        rig.clock.advance(599)
+        await store.expiringResets.advance(store)
+        #expect(rig.transport.reads == 0)
+
+        rig.clock.advance(1)
+        await store.expiringResets.advance(store)
+        let record = try #require(try await rig.records.first { $0.event.expiry == rig.expiry })
+        #expect(record.lastAttempt == rig.expiry.addingTimeInterval(-60))
+        #expect(record.nextWake(lead: .one) == rig.expiry)
+        #expect(rig.transport.sent.count == 1)
+
+        rig.clock.advance(59)
+        await store.expiringResets.advance(store)
+        #expect(rig.transport.reads == 1)
+        rig.clock.advance(1)
+        await store.expiringResets.advance(store)
+        #expect(try await rig.records.first { $0.event.expiry == rig.expiry }?.outcome == .expired)
+        rig.clock.advance(300)
+        await store.expiringResets.advance(store)
+        #expect(rig.transport.sent.count == 1)
+    }
+
     @Test func twoInstancesReserveOnlyOneAttempt() async throws {
         let rig = try Rig()
         defer { rig.cleanUp() }
@@ -302,15 +352,59 @@ struct ExpiringResetTests {
         let borrowed = ProviderAccount(borrowing: .init(path: homePath, source: .manual), providerID: .codex, label: "Attached")
         let store = await rig.store(extra: [borrowed, .builtIn(for: .claude)])
         #expect(!store.displayAccounts(for: .claude).isEmpty)
-        #expect(store.displayAccounts(for: .codex).contains { $0.key == borrowed.key })
-        #expect(store.expiringResetRows.map(\.id) == [rig.account.key])
+        #expect(store.expiringResetRows.map(\.id) == [rig.account.key, borrowed.key])
         store.setExpiringResetsEnabled(true)
         store.setSurfaceEnabled(false, for: .codexSubscription)
-        let main = try #require(store.displayAccounts(for: .codex).first(where: { $0.key != borrowed.key }))
-        #expect(store.expiringResetRow(for: main)?.status == .paused("Turned off in Accounts"))
+        #expect(store.expiringResetRows.map(\.status) == Array(repeating: .paused("Turned off in Accounts"), count: 2))
         rig.clock.advance(360)
         await store.expiringResets.advance(store)
         #expect(rig.transport.reads == 0)
+    }
+
+    @Test(arguments: [BorrowedHomeSource.manual, .t3Instance(instanceID: "200", displayName: "200")])
+    func attachedHomesCanUseExpiringResets(source: BorrowedHomeSource) async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        let path = try #require(BorrowedHomePaths.existingDirectory(rig.directory))
+        let attached = ProviderAccount(borrowing: .init(path: path, source: source), providerID: .codex, label: "200")
+        let store = await rig.store(extra: [attached])
+        store.snapshots[rig.account.key] = .pending(for: .codex)
+        store.snapshots[attached.key] = rig.provider.snapshot
+        if source.isT3 { store.codexHomesDisabledInT3 = [attached.id] }
+
+        #expect(store.expiringResetTargets().map(\.account.key) == [attached.key])
+        let row = try #require(store.expiringResetRows.first { $0.id == attached.key })
+        #expect(row.label == (source.isT3 ? "200 (T3 Code)" : "200 (Folder)"))
+        #expect(row.status == .supported(.next(rig.expiry.addingTimeInterval(-600))))
+        rig.transport.beforeReply = { #expect(store.expiringResets.sendingAccount == attached.key) }
+        store.setExpiringResetsEnabled(true)
+        rig.clock.advance(60)
+        await store.expiringResets.advance(store)
+        #expect(rig.transport.sent.map(\.credit) == ["a"])
+    }
+
+    @Test func builtInAndT3ShadowHomeShareTheOwnersExpiryEvents() async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        let shadow = rig.directory.appendingPathComponent(".codex-t3/pro200")
+        try FileManager.default.createDirectory(at: shadow, withIntermediateDirectories: true)
+        let path = try #require(BorrowedHomePaths.existingDirectory(shadow))
+        let t3 = ProviderAccount(borrowing: .init(path: path, source: .t3Instance(instanceID: "200", displayName: "200")),
+                                 providerID: .codex, label: "200")
+        let store = await rig.store(extra: [t3])
+        store.snapshots[t3.key] = rig.provider.snapshot
+        #expect(store.expiringResetTargets().map(\.owner) == [rig.owner, rig.owner])
+
+        store.setExpiringResetsEnabled(true)
+        rig.clock.advance(60)
+        await store.expiringResets.advance(store)
+        await store.expiringResets.advance(store)
+
+        let records = try await rig.records
+        let credit = try #require(records.first { $0.event.expiry == rig.expiry })
+        #expect(records.map(\.event) == [.init(owner: rig.owner, expiry: rig.expiry), .init(owner: rig.owner, expiry: rig.later)])
+        #expect(credit.outcome == .used)
+        #expect(rig.transport.sent == [.init(credit: "a", key: credit.idempotencyKey)])
     }
 
     @Test func settingsProjectionIsEmptyWithoutACodexAccount() {
