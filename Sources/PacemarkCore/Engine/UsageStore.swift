@@ -74,6 +74,7 @@ public final class UsageStore {
     public private(set) var notificationsEnabled: Bool
     public private(set) var signOutNotificationsEnabled: Bool
     public private(set) var bankedResetNotificationsEnabled: Bool
+    public private(set) var alertStyle: AlertStyle
     public private(set) var reminderRules: [ReminderRule]
     public private(set) var reminderScope: Set<ReminderScope>
     /// P3/P4 package 2 (§3.7): the Pace section's switches and account filter.
@@ -355,6 +356,7 @@ public final class UsageStore {
         self.notificationsEnabled = preferences.notificationsEnabled
         self.signOutNotificationsEnabled = preferences.signOutNotificationsEnabled
         self.bankedResetNotificationsEnabled = preferences.bankedResetNotificationsEnabled
+        self.alertStyle = preferences.alertStyle
         self.reminderRules = preferences.reminderRules
         self.reminderScope = preferences.reminderScope
         // R9: the coach ships with its Settings section, so it activates here. Only pace
@@ -407,6 +409,7 @@ public final class UsageStore {
         usageHistory?.onErasePendingChange = { [weak self] pending in
             if self?.isUsageHistoryErasePending != pending { self?.isUsageHistoryErasePending = pending }
         }
+        if alertStyle == .menuBar { restoreNotificationsAfterGrant() }
     }
 
     static func restoredSnapshot(
@@ -660,6 +663,13 @@ public final class UsageStore {
         notificationsEnabled = enabled
         pacePreferenceRevision &+= 1
         reconcilePaceBanners()
+    }
+
+    public func setAlertStyle(_ style: AlertStyle) {
+        guard alertStyle != style else { return }
+        preferences.alertStyle = style
+        alertStyle = style
+        if style == .menuBar { restoreNotificationsAfterGrant() }
     }
 
     public func setSignOutNotificationsEnabled(_ enabled: Bool) {

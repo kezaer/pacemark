@@ -60,6 +60,7 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         static let legacySettingsPane = "settingsPane"
         static let useItUpRemindersEnabled = "useItUpRemindersEnabled"
         static let notificationsEnabled = "notificationsEnabled"
+        static let alertStyle = "alertStyle"
         static let signOutNotificationsEnabled = "signOutNotificationsEnabled"
         static let bankedResetNotificationsEnabled = "bankedResetNotificationsEnabled"
         static let reminderRules = "reminderRules.v1"
@@ -447,6 +448,11 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
     public var notificationsEnabled: Bool {
         get { defaults.object(forKey: Key.notificationsEnabled) as? Bool ?? true }
         nonmutating set { defaults.set(newValue, forKey: Key.notificationsEnabled) }
+    }
+
+    public var alertStyle: AlertStyle {
+        get { defaults.string(forKey: Key.alertStyle).flatMap(AlertStyle.init(rawValue:)) ?? .menuBar }
+        nonmutating set { defaults.set(newValue.rawValue, forKey: Key.alertStyle) }
     }
 
     public var signOutNotificationsEnabled: Bool {

@@ -7,6 +7,76 @@ import Testing
 @MainActor
 @Suite(.sharedAppState)
 struct MenuBarOverflowTests {
+    @Test func aCalloutCannotBeUsedAsAStatusItemOrAContextMenuAnchor() {
+        let panel = CalloutPanel()
+        panel.setContentSize(CGSize(width: 160, height: 60))
+        #expect(panel.level == .statusBar)
+        #expect(!MenuBarPlacement.isStatusWindowCandidate(panel))
+        #expect(MenuBarPlacement.statusButton(in: panel) == nil)
+        #expect(StatusItemContextMenu.statusAnchor(at: CGPoint(x: 10, y: 10), source: panel, windows: [panel]) == nil)
+    }
+
+    @Test func anOpenPopoverOrAnyTrackingMenuSuppressesCalloutPlacement() async {
+        let monitor = MenuBarOverflowMonitor()
+        let first = NSMenu()
+        let second = NSMenu()
+        #expect(!monitor.calloutsSuppressed)
+        monitor.setPopoverOpen(true)
+        #expect(monitor.calloutsSuppressed)
+        #expect(await monitor.calloutItems(width: 80).isEmpty)
+        monitor.setMenuTracking(true, menu: first)
+        monitor.setMenuTracking(true, menu: second)
+        monitor.setPopoverOpen(false)
+        monitor.setMenuTracking(false, menu: first)
+        #expect(monitor.calloutsSuppressed)
+        #expect(await monitor.calloutItems(width: 80).isEmpty)
+        monitor.setMenuTracking(false, menu: second)
+        #expect(!monitor.calloutsSuppressed)
+    }
+
+    @Test func hostedBoundsAloneDoNotProveAnAutoHiddenOrFullscreenMenuBarIsVisible() {
+        let screen = CGRect(x: 0, y: 0, width: 1_800, height: 1_100)
+        var display = MenuBarPlacement.Display(id: 7, frame: screen,
+            span: CGRect(x: 0, y: 1_070, width: 1_800, height: 30), expandsLeft: true)
+        let frame = CGRect(x: 1_400, y: 1_070, width: 100, height: 30)
+        let hosted = MenuBarPlacement.Hosted.placed(frame)
+        func anchor(local: CGRect? = nil, covered: Bool = false) -> CGRect? {
+            MenuBarPlacement.calloutFrame(on: display, displayedWidth: 90, local: local,
+                                         hosted: hosted, fullscreenCover: covered)
+        }
+        #expect(anchor() == frame)
+        #expect(anchor(covered: true) == nil)
+        display.menuBarReserved = false
+        #expect(anchor() == nil)
+        #expect(anchor(local: frame, covered: true) == frame)
+        #expect(MenuBarPlacement.coversMenuBar(screen, on: screen))
+        #expect(MenuBarPlacement.coversMenuBar(CGRect(x: 900, y: 0, width: 900, height: 1_100), on: screen))
+        #expect(!MenuBarPlacement.coversMenuBar(CGRect(x: 0, y: 30, width: 1_800, height: 1_070), on: screen))
+    }
+
+    private final class SpaceWindow: NSWindow {
+        var onSpace = true
+        var orderedVisible = true
+        var unobscured = true
+        override var isOnActiveSpace: Bool { onSpace }
+        override var isVisible: Bool { orderedVisible }
+        override var occlusionState: NSWindow.OcclusionState { unobscured ? .visible : [] }
+    }
+
+    @Test func onlyAnOrderedUnobscuredStatusWindowOnTheActiveSpaceCanAnchor() {
+        let window = SpaceWindow(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.level = .statusBar
+        #expect(MenuBarPlacement.isVisibleOnActiveSpace(window))
+        window.onSpace = false
+        #expect(!MenuBarPlacement.isVisibleOnActiveSpace(window))
+        window.onSpace = true
+        window.unobscured = false
+        #expect(!MenuBarPlacement.isVisibleOnActiveSpace(window))
+        window.unobscured = true
+        window.orderedVisible = false
+        #expect(!MenuBarPlacement.isVisibleOnActiveSpace(window))
+    }
+
     @Test func rejectsClippingAndStaleInBoundsFrames() {
         let right = CGRect(x: 2810, y: 1131, width: 790, height: 38)
         func frame(x: CGFloat, width: CGFloat, y: CGFloat = 1130) -> MenuBarPlacement.Frame {

@@ -6,11 +6,11 @@ if [[ ${1:-} != --run-pass ]]; then
     exit
 fi
 shift
-usage='Usage: ui-pass.sh output-directory [--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open]'
+usage='Usage: ui-pass.sh output-directory [--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts]'
 out=${1:?$usage}
 mode=${2:-}
 case "$mode" in
-    ''|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open) ;;
+    ''|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts) ;;
     *) echo "$usage" >&2; exit 64 ;;
 esac
 mkdir -p "$out"
@@ -563,6 +563,38 @@ PYTHON
     shot always-open-settings-fable-hidden settings
 }
 for look in light dark; do
+    if [[ "$mode" == --callouts ]]; then
+        poses=(weekly)
+        if [[ "$look" == light ]]; then poses+=(banked signed-out); fi
+        for pose in "${poses[@]}"; do
+            scenario=menubar
+            case "$pose" in
+                weekly) spoken='Weekly runs out in about 1 day 22 hours' ;;
+                banked) spoken='Banked a reset, 2 now' ;;
+                signed-out) scenario=sign-in; spoken='Signed out, sign in again' ;;
+            esac
+            launch_fixture --scenario "$scenario" --appearance "$look" --callout "$pose"
+            name="callout-$pose-$look"
+            capture_window "$out/$name.png" callout
+            printf '<figure><img src="%s.png" alt=""><figcaption>%s</figcaption></figure>\n' "$name" "$name" >> "$out/index.html"
+            tree="$out/$name.ax.txt"
+            "$qa" ax tree --window callout > "$tree"
+            [[ $(grep -c 'AXStaticText' "$tree") == 1 ]]
+            grep -F 'callout.content' "$tree" | grep -Fq "$spoken"
+            forbid 'AXButton' "$tree"
+            "$qa" ax action callout.content 'Dismiss Alert' --window callout
+            sleep 0.25
+            if status=$("$qa" ax tree --window callout 2>&1); then
+                echo "The callout stayed visible after dismissal" >&2
+                exit 1
+            fi
+            [[ "$status" == 'QA window unavailable' ]]
+        done
+        launch_fixture --scenario menubar --appearance "$look" --pane notifications
+        "$qa" ax tree --window settings > "$out/alert-style-$look.ax.txt"
+        grep -F 'notifications.alertStyle' "$out/alert-style-$look.ax.txt" | grep -Fq 'In the Menu Bar'
+        continue
+    fi
     if [[ "$mode" == --always-open ]]; then
         always_open
         continue
@@ -668,4 +700,8 @@ if [[ $can_ax != 1 || $can_shoot != 1 || $checks_pass != 1 ]]; then
     echo "The capture matrix has missing evidence or failed measurements." >&2
     exit 2
 fi
-python3 Scripts/qa/validate-run.py "$out"
+if [[ "$mode" == --callouts ]]; then
+    echo "Four callout captures, spoken copy and accessibility dismissal passed"
+else
+    python3 Scripts/qa/validate-run.py "$out"
+fi

@@ -5,6 +5,7 @@ import SwiftUI
 struct MenuBarStatusLabel: View {
     let store: UsageStore
     var appearanceOverride: Bool?
+    var callouts: MenuBarCalloutController?
     private var controls = MenuBarMeterControls()
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.menuBarOverflow) private var overflow
@@ -18,12 +19,16 @@ struct MenuBarStatusLabel: View {
                 paceColors: store.paceColors
             ), tuning: controls.tuning)
         let presentation = overflow?.presentation ?? .full
-        let artwork = MenuBarStatusArtwork(store: store, renderer: renderer, presentation: presentation)
+        let artwork = MenuBarStatusArtwork(store: store, renderer: renderer, presentation: presentation,
+                                           selection: callouts?.meterSelection)
         Image(nsImage: artwork.image)
             .accessibilityLabel(artwork.accessibilityLabel)
             .onChange(of: Widths(full: artwork.fullWidth, displayed: artwork.image.size.width,
                                  isCompact: presentation.usesCompactStrip), initial: true) { _, widths in
                 overflow?.updateWidths(full: widths.full, displayed: widths.displayed, isCompact: widths.isCompact)
+            }
+            .onChange(of: artwork.geometry, initial: true) { _, geometry in
+                callouts?.artwork = geometry
             }
     }
 
@@ -40,24 +45,26 @@ struct MenuBarStatusArtwork {
     let image: NSImage
     let fullWidth: CGFloat
     let accessibilityLabel: String
+    let geometry: MenuBarCalloutGeometry
 
     init(store: UsageStore, renderer: MenuBarGaugeRenderer, presentation: MenuBarOverflowPolicy.Presentation,
-         date: Date? = nil, highlighting key: AccountKey? = nil) {
+         date: Date? = nil, highlighting key: AccountKey? = nil, selection: MenuBarCalloutSelection? = nil) {
         let configured = store.menuBarMeters(at: date)
         let layout = renderer.uniformRingLayout(meters: configured)
-        let full = renderer.image(meters: configured, highlighting: key, layout: layout)
-        fullWidth = full.size.width
-        var displayed = (meters: configured, image: full)
+        let full = renderer.strip(meters: configured, highlighting: key, selection: selection, layout: layout)
+        fullWidth = full.image.size.width
+        var displayed = (meters: configured, strip: full)
         if presentation.usesCompactStrip {
             let compactMeters = store.compactMenuBarMeters(at: date)
-            let compact = renderer.compact.image(meters: compactMeters, highlighting: key,
+            let compact = renderer.compact.strip(meters: compactMeters, highlighting: key, selection: selection,
                                                  layout: renderer.compactLayout(matching: layout))
-            if presentation.drawsCompactArtwork(fullWidth: fullWidth, compactWidth: compact.size.width) {
+            if presentation.drawsCompactArtwork(fullWidth: fullWidth, compactWidth: compact.image.size.width) {
                 displayed = (compactMeters, compact)
             }
         }
         meters = displayed.meters
-        image = displayed.image
+        image = displayed.strip.image
+        geometry = .init(width: image.size.width, meters: meters, ranges: displayed.strip.ranges)
 
         let signInRequired = store.providerOrder.contains { provider in
             store.displayAccounts(for: provider).contains { row in

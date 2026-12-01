@@ -88,6 +88,10 @@ struct MenuBarMeterSelectionTests {
         )
         let row = try #require(store.menuBarMeterRows.first)
         #expect(row.key == work.key)
+        let weeklyID = WindowKind.weekly.persistentID
+        #expect(store.displayTarget(for: .init(account: builtIn.key, windowID: weeklyID)) ==
+                .init(account: work.key, windowID: weeklyID))
+        #expect(store.displayTarget(for: .init(account: claude.key)) == .init(account: claude.key))
 
         store.setMeterLabel("Account 2", for: row)
         store.setMenuBarWindow(.auto, for: row)

@@ -278,8 +278,11 @@ public final class PaceCoachCoordinator {
     }
 
     private func submit(_ members: [PaceCoachMember], category: PaceCoachCategory, now: Date) {
-        guard let content = PaceCoachContent.banner(members, now: now, timeZone: calendar.timeZone,
-                                                    locale: calendar.locale ?? .current) else { return }
+        let locale = calendar.locale ?? .current
+        guard let content = PaceCoachContent.banner(members, now: now, timeZone: calendar.timeZone, locale: locale) else { return }
+        let individual = members.count == 1 ? [content] : PaceCoachContent.individualAlerts(
+            members, now: now, timeZone: calendar.timeZone, locale: locale
+        )
         reserved[category, default: 0] += 1
         let ids = Set(members.map(\.id))
         inFlight.formUnion(ids)
@@ -290,7 +293,7 @@ public final class PaceCoachCoordinator {
         let id = UUID()
         // Main-actor isolated, so the body cannot run before this assignment lands.
         pendingPosts[id] = Task { @MainActor in
-            let accepted = await poster.post(content)
+            let accepted = await poster.postPace(content, individual: individual)
             self.complete(members, ids: ids, category: category, content: content, submittedAt: now, accepted: accepted)
             self.pendingPosts[id] = nil
         }
@@ -389,16 +392,24 @@ public final class PaceCoachCoordinator {
         }
     }
 
-    /// The pace banners to remove from `delivered`: any member muted, or its record gone.
+    /// A callout can still be waiting to show, so fresh evidence can also invalidate its moment.
     func staleBanners(_ delivered: [DeliveredBanner]) -> [String] {
-        delivered.compactMap { banner in
+        let live = delivered.contains { $0.calloutMoment != nil } ? liveState?() : nil
+        return delivered.compactMap { banner in
             guard let limits = banner.payload?.limits, !limits.isEmpty else { return nil }
             let stale = limits.contains { limit in
                 guard let record = ledger.record(for: HistorySeriesKey(owner: HistoryOwner(raw: limit.owner),
                                                                        windowID: limit.windowID)),
                       record.lifetime == limit.lifetime
                 else { return true }
-                return record.isMuted
+                if record.isMuted { return true }
+                guard let moment = banner.calloutMoment else { return false }
+                if record.cycleIndex != limit.cycleIndex { return true }
+                guard let live,
+                      let row = live.rows.values.first(where: { $0.owner.raw == limit.owner }),
+                      let window = row.windows[limit.windowID], window.isLive, let reading = window.current
+                else { return false }
+                return !PaceCoachRules.holds(moment, current: reading, at: reading.observedAt, tolerance: live.settings.tolerance)
             }
             return stale ? banner.identifier : nil
         }

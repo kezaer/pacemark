@@ -299,7 +299,13 @@ extension UsageStore {
                                     needsAttention: menuBarNeedsAttention(snapshot)),
             fill: number == nil ? nil : reading?.fraction(for: usagePercentageMode), awaitingFirstReading: snapshot.freshness == .pending,
             isLiveReading: snapshot.freshness == .live && cell?.value.window.freshness.isLive == true,
-            sourceAccountKey: key, glyph: .providerMark(key.providerID), badge: badge, pace: cell?.pace, countdown: cell?.countdown
+            sourceAccountKey: key, sourceWindowID: cell?.value.window.kind.persistentID,
+            glyph: .providerMark(key.providerID), badge: badge, pace: cell?.pace, countdown: cell?.countdown
         )
+    }
+
+    public func displayTarget(for target: NotificationContent.Target) -> NotificationContent.Target {
+        let account = displayMergeMaps[target.account.providerID]?[target.account] ?? target.account
+        return .init(account: account, windowID: target.windowID)
     }
 }

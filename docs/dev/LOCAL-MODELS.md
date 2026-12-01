@@ -166,6 +166,28 @@ usingVeryFast|outOfQuotaEarly|backOnPace|beforeReset` selects the banner preview
 all switches on and shows three reminders in order. They are 3 days at 50% remaining,
 1 day at 25%, and 6 hours at 25%.
 
+Run `Scripts/qa/ui-pass.sh .build/qa-callouts --callouts` to capture a Claude Weekly warning with
+custom pace colours in light and dark, a Codex banked reset, and a Claude sign-out. The fixture
+places production meter artwork and the real nonactivating callout on the virtual display. The pass checks the caret
+target, the spoken reading and dismissal through accessibility. The `--callout` launch option
+also offers `queued`, `fallback` and `reference` for manual comparison. The native MenuBarExtra,
+notch, Spaces and screen lock need a live desktop to verify the system integration.
+Set `PACEMARK_QA_SOURCE_APP="$PWD/Pacemark Demo.app"` to stage the demo build as the separate QA fixture.
+
+To try the callouts on the actual menu bar, build and open the separate demo bundle:
+
+```bash
+Scripts/build-app.sh demo
+open -n -g "$PWD/Pacemark Demo.app" --args --demo menubar --demo-callouts
+```
+
+After about three seconds, the demo queues Claude Weekly, Codex Weekly, and a Codex
+banked-reset alert through the regular menu-bar controller. The `menubar` fixture
+shows the two target meters. Other built-in demos can use the flag, with the usual
+item fallback when a gauge is absent. The bundle has its own identifier so it can sit
+beside an installed Pacemark. It requires explicit built-in demo arguments and uses
+in-memory preferences and accounts with fixture usage and spend providers.
+
 To verify an erase on a real build, one time:
 
 ```bash

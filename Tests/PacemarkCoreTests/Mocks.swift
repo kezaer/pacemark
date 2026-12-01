@@ -372,12 +372,16 @@ final class RecordingNotificationPoster: NotificationPosting, @unchecked Sendabl
     private let lock = NSLock()
     private var _posted: [NotificationContent] = []
     private var _accepts: Bool
+    private var _paceAsCallouts = false
+    private var _localWithdrawals: [String] = []
 
     init(accepts: Bool = true) { _accepts = accepts }
 
     var posted: [NotificationContent] { lock.withLock { _posted } }
 
     func setAccepts(_ accepts: Bool) { lock.withLock { _accepts = accepts } }
+    func deliverPaceAsCallouts() { lock.withLock { _paceAsCallouts = true } }
+    var localWithdrawals: [String] { lock.withLock { _localWithdrawals } }
 
     func post(_ content: NotificationContent) async -> Bool {
         lock.withLock { _posted.append(content) }
@@ -388,6 +392,19 @@ final class RecordingNotificationPoster: NotificationPosting, @unchecked Sendabl
                 _delivered.append(content)
             }
             return _accepts
+        }
+    }
+
+    func postPace(_ banner: NotificationContent, individual: [NotificationContent]) async -> Bool {
+        guard lock.withLock({ _paceAsCallouts }) else { return await post(banner) }
+        lock.withLock { _posted.append(banner) }
+        await gate.enter()
+        return lock.withLock {
+            guard _accepts else { return false }
+            let identifiers = Set(individual.map(\.identifier))
+            _delivered.removeAll { identifiers.contains($0.identifier) }
+            _delivered.append(contentsOf: individual)
+            return true
         }
     }
 
@@ -410,7 +427,10 @@ final class RecordingNotificationPoster: NotificationPosting, @unchecked Sendabl
     func deliveredBanners() async -> [DeliveredBanner] {
         lock.withLock {
             _reads += 1
-            return _delivered.map { DeliveredBanner(identifier: $0.identifier, payload: $0.payload) }
+            return _delivered.map {
+                DeliveredBanner(identifier: $0.identifier, payload: $0.payload,
+                                calloutMoment: _paceAsCallouts ? $0.calloutPaceMoment : nil)
+            }
         }
     }
 
@@ -421,5 +441,9 @@ final class RecordingNotificationPoster: NotificationPosting, @unchecked Sendabl
             _delivered.removeAll { identifiers.contains($0.identifier) }
             _withdrawn += present
         }
+    }
+
+    func removeCallouts(identifiers: [String]) async {
+        lock.withLock { _localWithdrawals.append(contentsOf: identifiers) }
     }
 }

@@ -15,8 +15,8 @@ Pane titles use 20 pt semibold, rows use 13 pt, help uses 11 pt and caps use
 `NSFont.monospacedDigitSystemFont`. Names and prose stay proportional; only the clock run of a
 waiting status is tabular. `Typography.code` (10.5 pt monospaced) sets commands and paths.
 Units follow where they appear:
-  - Readings (countdowns, ages, clocks) are compact: "4h 59m", "2d 5h", "2m ago", "just now",
-    "Waiting · 2:05", then "1h 5m" past an hour.
+  - Readings (countdowns, ages, clocks, menu-bar callouts) are compact: "4h 59m", "2d 5h",
+    "2m ago", "just now", "Waiting · 2:05", then "1h 5m" past an hour.
   - Picker values use short words: "5 min", "1 hour".
   - Units inside full sentences are spelled out, with no-break spaces
     (`Countdown.spelledDuration`): "every 5 minutes", "runs out in about 1 day 22 hours".
@@ -66,11 +66,11 @@ Add a token when an existing role cannot express a need shared by multiple views
    Account and lifecycle states use neutral ink. Provider refusals, limit-reached sentences
    and spend alerts retain their separate critical status ink.
 5. **Things that look the same behave the same.** A filled, outlined chip is *state*; a flat
-   pill is a *metadata label* (`IdentityCapsuleStyle`). Every text button has a resting
-   container; bare glyph buttons only in toolbar/title rows.
+   pill is a *metadata label* (`IdentityCapsuleStyle`). Text buttons have a resting container.
+   Bare glyph buttons belong in toolbar and title rows.
 6. **Motion only from `PacemarkMotion`**. Never declare
    your own curve, duration, or spring in a view. No pulsing, breathing, or looping
-   attention animations, ever. The footer’s Refresh symbol rotates only during active work and respects Reduce Motion. The loading drip also reflects live state: one falling
+   attention animations. The footer’s Refresh symbol rotates only during active work and respects Reduce Motion. The loading drip also reflects live state: one falling
    drop per 1.8s while waiting on the user, with a 0.45s fall and 0.6s ripple; no scale or
    opacity pulse. Slosh, end hold and drain durations live in
    `PacemarkCore/Models/LoadingMotion.swift` (loading-language KTD21).
@@ -181,12 +181,18 @@ The footer’s former multi-vessel Refresh animation and its reprint recipe are 
 
 Rows in a form card share the same trailing control edge. Use one divider below a table’s column headings. Allow 8pt from header ink or controls to either vertical edge of the header and 8pt between table columns. Single-line rows share a height, as do rows with help in the same card. Enabled text and links need 4.5:1 contrast on the rendered surface. Disabled text and checkbox outlines need 3:1. When a master switch is off, show its row and help. Reveal dependent controls when it turns on, using standard Settings motion and respecting Reduce Motion. Preserve their stored values while hidden.
 
-### Notification settings and banners
+### Notification settings and alerts
 
-Allow notifications is the first card in Settings › Notifications. With the switch off, the card shows only the switch and its help. Turning it on reveals Banner preview and the notification settings below it. Keep dependent choices stored while they are hidden.
+Allow notifications is the first card in Settings › Notifications. With the switch off, the card shows only the switch and its help. Turning it on reveals Alert style, the preview, and the notification settings below it. Keep dependent choices stored while they are hidden.
+
+In the Menu Bar is the default and needs no macOS notification permission. The callout uses native popover material, a hairline border, and a soft shadow. Its single line uses 12 pt regular type with 6 pt vertical and 10 pt horizontal padding. The panel fits the text up to 300 pt and stays at least 8 pt from the display edges. The small caret points to the gauge centre, the leading edge of the strip when the limit is hidden, or the Pacemark mark when the strip is empty. The selected gauge uses a soft filled plate and fades with the callout. With Reduce Motion both appear and dismiss immediately. Simultaneous warnings take turns, with a short gap between callouts. A hidden alert keeps its remaining reading time until the menu bar is available or the alert expires or is withdrawn. Hover pauses the eight-second dismissal. Clicking the callout dismisses it. VoiceOver announces the reading once with units spoken in full and offers Dismiss Alert.
+
+The selected gauge’s plate uses a low-opacity tint of the same pace colour as its fill. Gauges without a current pace tier use a neutral plate.
+
+Callout copy is one short reading with no provider or account name. Use the popover’s short limit label and compact duration, as in “Weekly runs out in about 1d 22h” or “5h runs out in about 2h 10m”. Use “Weekly is barely used” for under-use, “Banked a reset, 2 now” for a banked reset and “Signed out, sign in again” for sign-out.
 
 All notification switches default to on. The default reminders cover weekly limits and billing periods, with 3 days at 50% remaining, 1 day at 25%, and 6 hours at 25%, in that order.
 
-With the switch on, an undecided macOS permission adds an **Allow** action inside the same card. Enabling the master also requests permission immediately if macOS has yet to ask. Both actions share the popover’s serialized request. When macOS denies permission, show the reason and **Open System Settings…** in the card. An authorized card needs only the switch and its help. Disabled rows use the shared disabled ink for titles, headings, help and choice-chip labels. Selected chips keep their checkmark with a neutral outline. A macOS denial suspends the enabled delivery choices and restores them on re-grant.
+With macOS Notifications selected and the master switch on, an undecided macOS permission adds an **Allow** action inside the same card. Enabling the master in this style also requests permission immediately if macOS has yet to ask. Both actions share the popover’s serialized request. When macOS denies permission, show the reason and **Open System Settings…** in the card. Disabled rows use the shared disabled ink for titles, headings, help and choice-chip labels. Selected chips keep their checkmark with a neutral outline. A macOS denial suspends the enabled delivery choices until permission is granted or the alert style changes to In the Menu Bar.
 
 Banner copy lives in Core (`PaceCoachContent`, `NotificationContent`) and passes the copy check. State plain facts in sentence case without exclamation marks. Name a limit as the popover row shows it ("5h", "Weekly"; model rows keep their period, "Fable weekly"), with the provider and, when the provider shows several accounts, the account label in parentheses ("Claude Weekly (Work)", "Claude (Work) signed out"). A fast-use title says "Claude Weekly is running out fast"; a slow one "is barely used". A fast-use body gives the projected run-out. An empty limit says "reports 0% left" unless the provider itself says the limit is reached. Name a clock time only when the reset's precision supports one; a day-only reset names the day. Round durations by size with one hedge word: under 6 hours to 5 minutes ("about 1 hour 25 minutes"), under a day to the hour, then days and hours, spelled out as the sentence rule above says. A grouped banner names each account once ("Claude (Work): 5h … and Weekly …"), lists at most three limits, each with its own fact (run-out, reset with its clock time where the precision allows, or what is left), then "and N more", with "and" before the last item; a group whose sources disagree never claims that every member reports zero. Warnings play a sound; praise is passive and silent, also while Pacemark is frontmost. Preview every variant with `swift run Pacemark --render-notifications <directory>`.

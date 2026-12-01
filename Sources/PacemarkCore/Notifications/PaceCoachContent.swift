@@ -160,7 +160,8 @@ public enum PaceCoachContent {
         // Copy follows the engine's account order, so it never depends on random owner tokens.
         let presented = members.sorted { ($0.ref.slot.description, $0.ref.windowID) < ($1.ref.slot.description, $1.ref.windowID) }
         guard let first = presented.first, let id = Self.identifier(for: members) else { return nil }
-        let text = presented.count == 1
+        let singleLimit = presented.count == 1
+        let text = singleLimit
             ? single(first, now: now, timeZone: timeZone, locale: locale)
             : grouped(presented, now: now, timeZone: timeZone, locale: locale)
         let payload = PaceBannerPayload(limits: presented.map {
@@ -173,9 +174,36 @@ public enum PaceCoachContent {
             title: text.title,
             body: text.body,
             level: presented.contains { $0.moment.level == .active } ? .active : .passive,
-            categoryIdentifier: presented.count == 1 ? PaceBannerCategory.single : PaceBannerCategory.grouped,
-            payload: payload
+            categoryIdentifier: singleLimit ? PaceBannerCategory.single : PaceBannerCategory.grouped,
+            payload: payload,
+            target: singleLimit ? .init(account: first.ref.slot, windowID: first.ref.windowID) : nil,
+            calloutText: singleLimit ? calloutText(first) : nil,
+            calloutExpiresAt: singleLimit ? first.reading.deadline : nil,
+            calloutPaceMoment: singleLimit ? first.moment : nil
         )
+    }
+
+    public static func individualAlerts(
+        _ members: [PaceCoachMember], now: Date, timeZone: TimeZone = .current, locale: Locale = .current
+    ) -> [NotificationContent] {
+        members.sorted { ($0.ref.slot.description, $0.ref.windowID) < ($1.ref.slot.description, $1.ref.windowID) }
+            .compactMap { banner([$0], now: now, timeZone: timeZone, locale: locale) }
+    }
+
+    private static func calloutText(_ member: PaceCoachMember) -> String {
+        let limit = member.kind.compactName
+        switch member.moment {
+        case .usingVeryFast:
+            guard let projection = runOut(member.reading) else { return "\(limit) is running out fast" }
+            let time = compactEstimate(projection.empty).replacingOccurrences(of: "\u{00A0}", with: " ")
+            return "\(limit) runs out in about \(time)"
+        case .outOfQuotaEarly:
+            return member.reading.isLimited ? "\(limit) limit reached" : "\(limit) reports 0% left"
+        case .backOnPace:
+            return "\(limit) is back on pace"
+        case .usingVerySlowly:
+            return "\(limit) is barely used"
+        }
     }
 
     // MARK: Single limit

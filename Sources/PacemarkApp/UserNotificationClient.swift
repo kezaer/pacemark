@@ -40,6 +40,43 @@ protocol NotificationClient: NotificationPosting, NotificationAuthorizing {
     @MainActor func setActionHandler(_ handler: @escaping @MainActor @Sendable (PaceBannerActionRequest) -> Void)
 }
 
+@MainActor
+struct AlertPoster: NotificationPosting {
+    let preferences: Preferences
+    let callouts: MenuBarCalloutController
+    let system: @MainActor () -> (any NotificationClient)?
+
+    func post(_ content: NotificationContent) async -> Bool {
+        guard preferences.notificationsEnabled else { return false }
+        switch preferences.alertStyle {
+        case .menuBar: return await callouts.post(content)
+        case .macOS: return await system()?.post(content) ?? false
+        }
+    }
+
+    func postPace(_ banner: NotificationContent, individual: [NotificationContent]) async -> Bool {
+        guard preferences.notificationsEnabled else { return false }
+        switch preferences.alertStyle {
+        case .menuBar: return callouts.postBatch(individual)
+        case .macOS: return await system()?.post(banner) ?? false
+        }
+    }
+
+    func deliveredBanners() async -> [DeliveredBanner] {
+        let menuBar = await callouts.deliveredBanners()
+        return menuBar + (await system()?.deliveredBanners() ?? [])
+    }
+
+    func remove(identifiers: [String]) async {
+        await callouts.remove(identifiers: identifiers)
+        await system()?.remove(identifiers: identifiers)
+    }
+
+    func removeCallouts(identifiers: [String]) async {
+        await callouts.remove(identifiers: identifiers)
+    }
+}
+
 extension NotificationClient {
     @MainActor func installPresentationDelegate() {}
     @MainActor func setActionHandler(_ handler: @escaping @MainActor @Sendable (PaceBannerActionRequest) -> Void) {}

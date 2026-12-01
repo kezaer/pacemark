@@ -61,7 +61,7 @@ struct NotificationBannerPreview: View {
 
     var body: some View {
         let fixture = SettingsPreviewFixtures()
-        SettingsLedgerTile("Banner preview") {
+        SettingsLedgerTile(store.alertStyle == .menuBar ? "Callout preview" : "Banner preview") {
             PDSPickerRow("Moment") {
                 SettingsPopUpMenu(
                     items: NotificationPreviewMoment.allCases.map { .init(id: $0.rawValue, title: $0.title) },
@@ -72,9 +72,18 @@ struct NotificationBannerPreview: View {
                 .fixedSize()
             }
             if let content = content(for: moment, fixture: fixture) {
-                NotificationBannerView(content: content)
-                SettingsLedgerHelp(moment.deliveryNote)
-                    .padding(.bottom, PDS.Space.xs)
+                if store.alertStyle == .menuBar {
+                    CalloutReading(content: content)
+                        .padding(.horizontal, CalloutLayout.horizontalPadding)
+                        .padding(.vertical, CalloutLayout.verticalPadding)
+                        .background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: PDS.Radius.chip))
+                        .padding(.bottom, PDS.Space.s)
+                        .accessibilityIdentifier("notifications.bannerPreview")
+                } else {
+                    NotificationBannerView(content: content)
+                    SettingsLedgerHelp(moment.deliveryNote)
+                        .padding(.bottom, PDS.Space.xs)
+                }
             } else if store.reminderRules.isEmpty {
                 SettingsLedgerHelp("Add a reminder to see an example.")
                     .padding(.bottom, PDS.Space.xs)

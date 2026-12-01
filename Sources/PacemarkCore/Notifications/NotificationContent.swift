@@ -4,6 +4,8 @@ public enum SignOutBanner {
     public static let category = "account-sign-out"
     public static let action = "account-sign-out.sign-in"
 
+    static func identifier(for episode: UUID) -> String { "\(category).\(episode.uuidString)" }
+
     /// "Claude signed out", or "Claude (Work) signed out" when the provider shows several
     /// accounts; the caller passes a label only then.
     public static func content(
@@ -11,11 +13,13 @@ public enum SignOutBanner {
     ) -> NotificationContent {
         let name = account.providerID.displayName
         return NotificationContent(
-            identifier: "\(category).\(episode.uuidString)",
+            identifier: identifier(for: episode),
             threadIdentifier: NotificationContent.threadIdentifier(for: account),
             title: "\(accountLabel.map { "\(name) (\($0))" } ?? name) signed out",
             body: outcome.message,
-            categoryIdentifier: category
+            categoryIdentifier: category,
+            target: .init(account: account),
+            calloutText: "Signed out, sign in again"
         )
     }
 }
@@ -35,6 +39,20 @@ public enum NotificationLevel: String, Sendable, Equatable {
 /// A notification request, free of UserNotifications types so Core can build and test
 /// it (KTD1). Payloads carry display names only (KTD12).
 public struct NotificationContent: Sendable, Equatable {
+    public struct Target: Sendable, Equatable {
+        public let account: AccountKey
+        public let windowID: String?
+
+        public init(account: AccountKey, windowID: String? = nil) {
+            self.account = account
+            self.windowID = windowID
+        }
+
+        public func matches(_ meter: MenuBarMeter) -> Bool {
+            meter.sourceAccountKey == account && (windowID == nil || meter.sourceWindowID == windowID)
+        }
+    }
+
     /// KTD12: deterministic, so a repost replaces its banner instead of stacking.
     public let identifier: String
     /// KTD12: `<provider>.<account>`, so Notification Center groups per account.
@@ -46,10 +64,19 @@ public struct NotificationContent: Sendable, Equatable {
     public let categoryIdentifier: String?
     /// R8/R12: what a banner action needs, opaque (account keys, window ids and numbers only).
     public let payload: PaceBannerPayload?
+    public let target: Target?
+    public let calloutText: String
+    public var calloutAnnouncement: String {
+        calloutText.split(separator: " ").map { Countdown.spokenDuration(String($0)) }.joined(separator: " ")
+    }
+    public let calloutExpiresAt: Date?
+    public let calloutPaceMoment: PaceCoachMoment?
 
     public init(
         identifier: String, threadIdentifier: String, title: String, body: String,
-        level: NotificationLevel = .active, categoryIdentifier: String? = nil, payload: PaceBannerPayload? = nil
+        level: NotificationLevel = .active, categoryIdentifier: String? = nil, payload: PaceBannerPayload? = nil,
+        target: Target? = nil, calloutText: String? = nil,
+        calloutExpiresAt: Date? = nil, calloutPaceMoment: PaceCoachMoment? = nil
     ) {
         self.identifier = identifier
         self.threadIdentifier = threadIdentifier
@@ -58,6 +85,10 @@ public struct NotificationContent: Sendable, Equatable {
         self.level = level
         self.categoryIdentifier = categoryIdentifier
         self.payload = payload
+        self.target = target
+        self.calloutText = calloutText ?? title
+        self.calloutExpiresAt = calloutExpiresAt
+        self.calloutPaceMoment = calloutPaceMoment
     }
 
     public static func threadIdentifier(for account: AccountKey) -> String {
@@ -91,7 +122,10 @@ public struct NotificationContent: Sendable, Equatable {
             identifier: "use-it-up.\(account.providerID.raw).\(account.accountID.raw).\(proposal.windowID).\(epochMinutes)",
             threadIdentifier: threadIdentifier(for: account),
             title: "\(proposal.percentLeft)% of \(subject) is still unused",
-            body: "Resets in \(Countdown.spelledDuration(Countdown.string(to: proposal.deadline, now: now))), \(clock)."
+            body: "Resets in \(Countdown.spelledDuration(Countdown.string(to: proposal.deadline, now: now))), \(clock).",
+            target: .init(account: proposal.account, windowID: proposal.windowID),
+            calloutText: "\(proposal.percentLeft)% of \(proposal.kind.compactName) is still unused",
+            calloutExpiresAt: proposal.deadline
         )
     }
 
@@ -145,7 +179,9 @@ public struct NotificationContent: Sendable, Equatable {
             identifier: "codex-banked.\(proposal.account.accountID.raw).\(proposal.count)",
             threadIdentifier: threadIdentifier(for: proposal.account),
             title: "Codex banked a reset",
-            body: body
+            body: body,
+            target: .init(account: proposal.account),
+            calloutText: "Banked a reset, \(proposal.count) now"
         )
     }
 }

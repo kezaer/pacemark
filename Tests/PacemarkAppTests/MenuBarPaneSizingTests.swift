@@ -95,6 +95,43 @@ struct MenuBarPaneSizingTests {
     }
 
     @Test(arguments: [false, true])
+    func selectedGaugePlateUsesTheConfiguredPaceFillAndFades(dark: Bool) throws {
+        let custom = try #require(PaceColors.Swatch(hex: "#FF00FF"))
+        var colors = PaceColors()
+        colors[.onPace] = custom
+        let palette = MenuBarPalette(isDarkMenuBar: dark, paceColors: colors)
+        let renderer = MenuBarGaugeRenderer(palette: palette, tuning: .defaults, heightLimit: 24)
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let pace = try #require(MenuBarPace(usedFraction: 0.5, duration: 100,
+                                            reset: date.addingTimeInterval(50), now: date))
+        let target = NotificationContent.Target(account: .init(providerID: .claude, accountID: .primary))
+        let summary = MenuBarSummary(text: "50%", providerID: .claude, detail: nil, isNeutral: false)
+        let live = MenuBarMeter(summary: summary, fill: 0.5, isLiveReading: true,
+                                sourceAccountKey: target.account, pace: pace)
+        let stale = MenuBarMeter(summary: summary, fill: 0.5, isLiveReading: false,
+                                 sourceAccountKey: target.account, pace: pace)
+
+        func plate(_ meter: MenuBarMeter, opacity: CGFloat) throws -> NSColor {
+            let image = renderer.strip(meters: [meter], selection: .init(target: target, opacity: opacity)).image
+            let bitmap = try MenuBarRenderHarness.rasterize(image, scale: 4)
+            // Sample in the selection plate's side inset, beyond the gauge artwork.
+            return try #require(bitmap.colorAt(x: 8, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.sRGB))
+        }
+
+        let selected = try plate(live, opacity: 1)
+        let fading = try plate(live, opacity: 0.5)
+        let neutral = try plate(stale, opacity: 1)
+        #expect(abs(selected.redComponent - custom.rgb.red) < 0.05)
+        #expect(abs(selected.greenComponent - custom.rgb.green) < 0.05)
+        #expect(abs(selected.blueComponent - custom.rgb.blue) < 0.05)
+        #expect(selected.alphaComponent > 0.1)
+        #expect(abs(fading.alphaComponent - selected.alphaComponent / 2) < 0.01)
+        #expect(abs(neutral.redComponent - palette.ink.color.red) < 0.05)
+        #expect(abs(neutral.greenComponent - palette.ink.color.green) < 0.05)
+        #expect(abs(neutral.blueComponent - palette.ink.color.blue) < 0.05)
+    }
+
+    @Test(arguments: [false, true])
     func numberedGaugePaintsLegibleCustomInkAndKeepsRegularFallbackOpacity(dark: Bool) throws {
         let colors = DemoFixture.customPaceColors
         let custom = try #require(colors[.farOffPace])

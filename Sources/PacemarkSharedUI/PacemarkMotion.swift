@@ -116,6 +116,10 @@ public enum PacemarkMotion {
     public static let windowInDuration: TimeInterval = 0.26
     public static let windowOutDuration: TimeInterval = 0.12
 
+    /// The rasterized menu selection fades with the AppKit callout, then stops redrawing.
+    public static let calloutSelectionFadeOpacities: [CGFloat] = [0.55, 0.20, 0]
+    public static let calloutSelectionFadeStep: Duration = .seconds(windowOutDuration / 3)
+
     // MARK: Compatibility names — retire as call sites migrate to the S3A pairs above.
 
     public static let hover = hoverOut

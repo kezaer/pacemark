@@ -1,0 +1,617 @@
+import AppKit
+import Combine
+import PacemarkCore
+import SwiftUI
+#if SWIFT_PACKAGE
+import PacemarkSharedUI
+#endif
+
+struct MenuBarCalloutGeometry: Equatable {
+    struct Meter: Equatable {
+        let account: AccountKey?
+        let windowID: String?
+        let range: Range<CGFloat>
+    }
+
+    let width: CGFloat
+    let meters: [Meter]
+
+    init(width: CGFloat, meters: [MenuBarMeter], ranges: [Range<CGFloat>]) {
+        self.width = width
+        self.meters = zip(meters, ranges).map {
+            Meter(account: $0.sourceAccountKey, windowID: $0.sourceWindowID, range: $1)
+        }
+    }
+
+    func range(for target: NotificationContent.Target?) -> Range<CGFloat>? {
+        guard let target else { return nil }
+        return meters.first {
+            $0.account == target.account && (target.windowID == nil || target.windowID == $0.windowID)
+        }?.range
+    }
+}
+
+struct MenuBarCalloutSelection: Equatable {
+    let target: NotificationContent.Target
+    var opacity: CGFloat = 1
+}
+
+struct MenuBarCalloutAnchor: Equatable {
+    struct Item {
+        let display: UInt32
+        let screen: CGRect
+        /// The native status-item region, excluding the notch.
+        let span: CGRect
+        let frame: CGRect
+    }
+
+    let display: UInt32
+    let frame: CGRect
+    let caretX: CGFloat
+    let pointsToMeter: Bool
+
+    // Preserve the gap below the status item before the caret.
+    static let clearance: CGFloat = 6
+    static let horizontalMargin = PDS.Space.s
+    static let shadowDepth = PDS.Space.m
+
+    // Transparent space lets the tip reach an edge meter and gives the shadow room below.
+    var windowFrame: CGRect {
+        let width = frame.width + 2 * Self.horizontalMargin
+        return CGRect(x: frame.minX - Self.horizontalMargin, y: frame.minY - Self.shadowDepth,
+                      width: width, height: frame.height + Self.shadowDepth)
+    }
+
+    static func resolve(
+        items: [Item], preferredDisplay: UInt32?, artworkWidth: CGFloat, meter: Range<CGFloat>?, size: CGSize,
+        fallbackAtLeadingEdge: Bool = false
+    ) -> Self? {
+        let visible = items.filter {
+            !$0.frame.isEmpty && $0.span.insetBy(dx: -2, dy: -2).contains($0.frame)
+                && $0.screen.insetBy(dx: -2, dy: -2).contains($0.frame)
+        }
+        guard let item = visible.first(where: { $0.display == preferredDisplay }) ?? visible.first else { return nil }
+        let artworkX = item.frame.midX - artworkWidth / 2
+        let meter = meter.map { (artworkX + $0.lowerBound) ..< (artworkX + $0.upperBound) }.flatMap {
+            $0.lowerBound >= item.frame.minX && $0.upperBound <= item.frame.maxX ? $0 : nil
+        }
+        let fallback = fallbackAtLeadingEdge ? max(item.frame.minX, artworkX) : item.frame.midX
+        let targetX = meter.map { ($0.lowerBound + $0.upperBound) / 2 } ?? fallback
+        let tipX = min(item.screen.maxX, max(item.screen.minX, targetX))
+        let width = min(size.width, item.screen.width - 2 * horizontalMargin)
+        let y = min(item.frame.minY, item.span.minY) - clearance - size.height
+        guard width >= CalloutLayout.minimumWidth, y >= item.screen.minY + shadowDepth else { return nil }
+        let x = min(item.screen.maxX - horizontalMargin - width,
+                    max(item.screen.minX + horizontalMargin, tipX - width / 2))
+        return Self(display: item.display, frame: CGRect(x: x, y: y, width: width, height: size.height),
+                    caretX: tipX - x, pointsToMeter: meter != nil)
+    }
+}
+
+/// A deterministic FIFO. The caller supplies monotonic time, including for pointer pauses.
+struct MenuBarCalloutQueue {
+    struct Entry {
+        let content: NotificationContent
+        var hasPresented = false
+    }
+
+    private(set) var pending: [Entry] = []
+    private(set) var active: Entry?
+    private var remaining: TimeInterval = 8
+    private var lastTick: TimeInterval?
+    private var wasHovered = false
+    private var nextPresentationAt: TimeInterval = 0
+
+    static let gap: TimeInterval = 0.28
+
+    var next: NotificationContent? { active?.content ?? pending.first?.content }
+    var contents: [NotificationContent] { [active?.content].compactMap { $0 } + pending.map(\.content) }
+
+    mutating func enqueue(_ content: NotificationContent) {
+        if active?.content.identifier == content.identifier { return }
+        if let index = pending.firstIndex(where: { $0.content.identifier == content.identifier }) {
+            pending[index] = Entry(content: content)
+        } else {
+            pending.append(Entry(content: content))
+        }
+    }
+
+    mutating func update(at now: TimeInterval, visible: Bool, hovered: Bool) {
+        guard visible else {
+            // Hidden time never spends the reading budget or expires a notice.
+            lastTick = nil
+            return
+        }
+        if active != nil {
+            if let lastTick, !wasHovered, !hovered { remaining -= now - lastTick }
+            if remaining <= 0 { dismiss(at: now) }
+        }
+        if active == nil, !pending.isEmpty, now >= nextPresentationAt { active = pending.removeFirst() }
+        lastTick = now
+        wasHovered = hovered
+    }
+
+    mutating func expire(at date: Date, uptime: TimeInterval) {
+        let expired: (Entry) -> Bool = { entry in
+            entry.content.calloutExpiresAt.map { !(date < $0) } ?? false
+        }
+        pending.removeAll(where: expired)
+        if let active, expired(active) { dismiss(at: uptime) }
+    }
+
+    mutating func markPresented(_ identifier: String) -> Bool {
+        guard active?.content.identifier == identifier, active?.hasPresented == false else { return false }
+        active?.hasPresented = true
+        return true
+    }
+
+    mutating func dismiss(at now: TimeInterval) {
+        if active != nil { nextPresentationAt = now + Self.gap }
+        active = nil
+        remaining = 8
+        lastTick = nil
+        wasHovered = false
+    }
+
+    mutating func remove(_ identifiers: Set<String>, at now: TimeInterval) {
+        pending.removeAll { identifiers.contains($0.content.identifier) }
+        if let active, identifiers.contains(active.content.identifier) { dismiss(at: now) }
+    }
+}
+
+@MainActor
+@Observable
+final class MenuBarCalloutController: NotificationPosting {
+    struct Environment {
+        var uptime: @MainActor () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+        var date: @MainActor () -> Date = { Date() }
+        var sessionAllowsCallouts: @MainActor () -> Bool = { MenuBarCalloutController.sessionAllowsCallouts() }
+        var reduceMotion: @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+        var orderPanel: @MainActor (CalloutPanel) -> Void = { $0.orderFrontRegardless() }
+        var announce: @MainActor (String) -> Void = { message in
+            NSAccessibility.post(element: NSApplication.shared, notification: .announcementRequested, userInfo: [
+                .announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue,
+            ])
+        }
+        var automaticUpdates = true
+    }
+
+    private(set) var meterSelection: MenuBarCalloutSelection?
+    var artwork: MenuBarCalloutGeometry?
+    private(set) var caretX: CGFloat = 0
+
+    @ObservationIgnored private var queue = MenuBarCalloutQueue()
+    @ObservationIgnored private var work: Task<Void, Never>?
+    @ObservationIgnored private var selectionFade: Task<Void, Never>?
+    @ObservationIgnored private let environment: Environment
+    @ObservationIgnored private var panel: CalloutPanel?
+    @ObservationIgnored private var fadingPanel: CalloutPanel?
+    @ObservationIgnored private var presented: String?
+    @ObservationIgnored private var lastAnchor: MenuBarCalloutAnchor?
+    @ObservationIgnored private var display: UInt32?
+    @ObservationIgnored private var placement: (@MainActor () async -> [MenuBarCalloutAnchor.Item])?
+    @ObservationIgnored private var resolveTarget: (NotificationContent.Target) -> NotificationContent.Target = { $0 }
+    @ObservationIgnored private var mayDeliver: () -> Bool = { true }
+    @ObservationIgnored private var sessionObservers: [AnyCancellable] = []
+    @ObservationIgnored private var fixtureAppearance: NSAppearance?
+
+    init(environment: Environment = .init()) {
+        self.environment = environment
+    }
+
+    func configure(
+        placement: @escaping @MainActor () async -> [MenuBarCalloutAnchor.Item],
+        resolveTarget: @escaping @MainActor (NotificationContent.Target) -> NotificationContent.Target,
+        mayDeliver: @escaping @MainActor () -> Bool
+    ) {
+        self.placement = placement
+        self.resolveTarget = resolveTarget
+        self.mayDeliver = mayDeliver
+        observeSession()
+    }
+
+    func post(_ content: NotificationContent) async -> Bool {
+        postBatch([content])
+    }
+
+    func postBatch(_ contents: [NotificationContent]) -> Bool {
+        guard placement != nil, mayDeliver(), !contents.isEmpty else { return false }
+        for content in contents { queue.enqueue(content) }
+        start()
+        return true
+    }
+
+    func deliveredBanners() async -> [DeliveredBanner] {
+        // Pending alerts can be withdrawn by the same stale/muted sweep as visible alerts.
+        queue.contents.map { DeliveredBanner(identifier: $0.identifier, payload: $0.payload, calloutMoment: $0.calloutPaceMoment) }
+    }
+
+    func remove(identifiers: [String]) async {
+        queue.remove(Set(identifiers), at: environment.uptime())
+        if let presented, identifiers.contains(presented) { hide(animated: true) }
+    }
+
+    func clear() {
+        queue = MenuBarCalloutQueue()
+        hide()
+        work?.cancel()
+        work = nil
+    }
+
+    private func start() {
+        guard environment.automaticUpdates, work == nil else { return }
+        work = Task { [weak self] in
+            while !Task.isCancelled, self?.queue.next != nil {
+                await self?.update()
+                let delay: Duration = self?.presented == nil ? .milliseconds(500) : .milliseconds(200)
+                try? await Task.sleep(for: delay)
+            }
+            guard !Task.isCancelled else { return }
+            self?.hide(animated: true)
+            self?.work = nil
+        }
+    }
+
+    func update() async {
+        guard queue.next != nil else { return }
+        var items: [MenuBarCalloutAnchor.Item] = []
+        if mayDeliver(), environment.sessionAllowsCallouts() { items = await placement?() ?? [] }
+        guard !Task.isCancelled else { return }
+        // A close or withdrawal during placement may already be fading the old panel.
+        guard queue.next != nil else { return }
+        if !mayDeliver() || !environment.sessionAllowsCallouts() { items = [] }
+        let mouse = NSEvent.mouseLocation
+        let preferred = display ?? items.first(where: { $0.screen.contains(mouse) })?.display
+        func anchor(for content: NotificationContent?) -> MenuBarCalloutAnchor? {
+            guard let artwork, let content else { return nil }
+            return .resolve(items: items, preferredDisplay: preferred, artworkWidth: artwork.width,
+                            meter: artwork.range(for: content.target.map(resolveTarget)),
+                            size: CalloutLayout.size(for: content.calloutText),
+                            fallbackAtLeadingEdge: !artwork.meters.isEmpty)
+        }
+        let pointerInside = panel?.isVisible == true && lastAnchor?.frame.contains(mouse) == true
+        let visible = anchor(for: queue.next) != nil
+        let uptime = environment.uptime()
+        queue.expire(at: environment.date(), uptime: uptime)
+        queue.update(at: uptime, visible: visible, hovered: pointerInside)
+        guard let content = queue.active?.content else {
+            if panel != nil { hide(animated: visible) }
+            return
+        }
+        guard let resolved = anchor(for: content) else { suspendPresentation(); return }
+        caretX = resolved.caretX
+        if presented != content.identifier {
+            let firstPresentation = queue.markPresented(content.identifier)
+            show(content, anchor: resolved, firstPresentation: firstPresentation)
+        } else if lastAnchor != resolved {
+            panel?.setFrame(resolved.windowFrame, display: true)
+            lastAnchor = resolved
+            display = resolved.display
+        }
+        let selection = resolved.pointsToMeter
+            ? content.target.map { MenuBarCalloutSelection(target: resolveTarget($0)) } : nil
+        if selection != meterSelection { meterSelection = selection }
+    }
+
+    private func hide(animated: Bool = false) {
+        let closing = panel
+        panel = nil
+        presented = nil
+        lastAnchor = nil
+        display = nil
+        if animated, closing == nil { return }
+
+        fadingPanel?.orderOut(nil)
+        fadingPanel = nil
+        selectionFade?.cancel()
+        selectionFade = nil
+        guard let closing, animated, !environment.reduceMotion() else {
+            closing?.orderOut(nil)
+            meterSelection = nil
+            return
+        }
+        fadingPanel = closing
+        closing.ignoresMouseEvents = true
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = PacemarkMotion.windowOutDuration
+            context.timingFunction = PacemarkMotion.windowCurve
+            closing.animator().alphaValue = 0
+        } completionHandler: { [weak self, weak closing] in
+            MainActor.assumeIsolated {
+                closing?.orderOut(nil)
+                if self?.fadingPanel === closing { self?.fadingPanel = nil }
+            }
+        }
+        selectionFade = Task { [weak self] in
+            for opacity in PacemarkMotion.calloutSelectionFadeOpacities {
+                try? await Task.sleep(for: PacemarkMotion.calloutSelectionFadeStep)
+                guard !Task.isCancelled else { return }
+                self?.meterSelection?.opacity = opacity
+            }
+            self?.meterSelection = nil
+            self?.selectionFade = nil
+        }
+    }
+
+    func suspendPresentation() {
+        queue.update(at: environment.uptime(), visible: false, hovered: false)
+        hide()
+    }
+
+    private func show(_ content: NotificationContent, anchor: MenuBarCalloutAnchor, firstPresentation: Bool) {
+        panel?.orderOut(nil)
+        fadingPanel?.orderOut(nil)
+        fadingPanel = nil
+        selectionFade?.cancel()
+        selectionFade = nil
+        let newPanel = CalloutPanel()
+        let view = CalloutView(content: content, controller: self)
+        newPanel.contentView = CalloutHostingView(rootView: view)
+        newPanel.setFrame(anchor.windowFrame, display: true)
+        if let fixtureAppearance {
+            newPanel.title = "QA Callout"
+            newPanel.appearance = fixtureAppearance
+        }
+        panel = newPanel
+        presented = content.identifier
+        lastAnchor = anchor
+        display = anchor.display
+        if !firstPresentation || environment.reduceMotion() {
+            environment.orderPanel(newPanel)
+        } else {
+            newPanel.alphaValue = 0
+            // Slide from the bar by no more than the gap, without entering the menu bar.
+            newPanel.setFrameOrigin(anchor.windowFrame.origin.applying(.init(translationX: 0, y: MenuBarCalloutAnchor.clearance)))
+            environment.orderPanel(newPanel)
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = PacemarkMotion.windowInDuration
+                context.timingFunction = PacemarkMotion.windowCurve
+                newPanel.animator().setFrameOrigin(anchor.windowFrame.origin)
+                newPanel.animator().alphaValue = 1
+            }
+        }
+        if firstPresentation { environment.announce(content.calloutAnnouncement) }
+    }
+
+    func dismiss(_ identifier: String) {
+        guard presented == identifier, queue.active?.content.identifier == identifier else { return }
+        queue.dismiss(at: environment.uptime())
+        hide(animated: true)
+    }
+
+    private static func sessionAllowsCallouts() -> Bool {
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        let awakeDisplays = NSScreen.screens.compactMap { screen -> CGDirectDisplayID? in
+            guard let display = screen.deviceDescription[.init("NSScreenNumber")] as? CGDirectDisplayID,
+                  CGDisplayIsAsleep(display) == 0 else { return nil }
+            return display
+        }
+        guard session?[kCGSessionOnConsoleKey as String] as? Bool == true,
+              session?["CGSSessionScreenIsLocked"] as? Bool != true,
+              !awakeDisplays.isEmpty,
+              !NSWorkspace.shared.runningApplications.contains(where: {
+                  $0.bundleIdentifier == "com.apple.ScreenSaver.Engine" && !$0.isTerminated
+              })
+        else { return false }
+        // Modern wallpaper savers can render without a separate ScreenSaverEngine app.
+        let saverLevel = Int(CGWindowLevelForKey(.screenSaverWindow))
+        let saverWindows = MenuBarPlacement.onScreenWindowBounds(whereLevel: { $0 >= saverLevel }) ?? []
+        return !awakeDisplays.contains { display in
+            let screen = CGDisplayBounds(display)
+            return saverWindows.contains { MenuBarPlacement.coversMenuBar($0, on: screen) }
+        }
+    }
+
+    private func observeSession() {
+        guard sessionObservers.isEmpty else { return }
+        let distributed = DistributedNotificationCenter.default()
+        // Notifications hide immediately. Subsequent reads always use live state, so a
+        // missed unlock, saver-stop or wake notification cannot strand the queue.
+        for name in ["com.apple.screensaver.didstart", "com.apple.screenIsLocked"] {
+            sessionObservers.append(distributed.publisher(for: .init(name)).receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in self?.suspendPresentation() })
+        }
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.willSleepNotification,
+                     NSWorkspace.screensDidSleepNotification, NSWorkspace.activeSpaceDidChangeNotification] {
+            sessionObservers.append(workspace.publisher(for: name)
+                .receive(on: DispatchQueue.main).sink { [weak self] _ in self?.suspendPresentation() })
+        }
+    }
+
+    func prepareFixture(appearance: NSAppearance?) {
+        fixtureAppearance = appearance
+    }
+
+    func fixtureIsVisible(on display: UInt32, pointsToMeter: Bool) -> Bool {
+        self.display == display && lastAnchor?.pointsToMeter == pointsToMeter
+            && panel?.isVisible == true && panel?.isKeyWindow == false
+    }
+}
+
+final class CalloutPanel: NSPanel {
+    init() {
+        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        isFloatingPanel = true
+        level = .statusBar
+        isOpaque = false
+        backgroundColor = .clear
+        // The status-level window draws the shadow from its caret path.
+        hasShadow = false
+        hidesOnDeactivate = false
+        collectionBehavior = [.fullScreenAuxiliary, .ignoresCycle, .transient]
+        setAccessibilityRole(.window)
+        setAccessibilityLabel("Pacemark Alert")
+    }
+
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
+private final class CalloutHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+enum CalloutLayout {
+    static let verticalPadding: CGFloat = 6
+    static let horizontalPadding: CGFloat = 10
+    static let maximumWidth: CGFloat = 300
+    static let minimumWidth: CGFloat = 2 * (CalloutOutline.cornerRadius + CalloutOutline.caretHalfWidth)
+
+    @MainActor private static let font = NSFont.systemFont(ofSize: PDS.Typography.calloutSize)
+
+    @MainActor
+    static func size(for text: String) -> CGSize {
+        let width = ceil((text as NSString).size(withAttributes: [.font: font]).width)
+        let height = ceil(font.ascender - font.descender + font.leading)
+        return CGSize(
+            width: min(maximumWidth, max(minimumWidth, width + 2 * horizontalPadding)),
+            height: height + 2 * verticalPadding + CalloutOutline.caretHeight
+        )
+    }
+}
+
+struct CalloutReading: View {
+    let content: NotificationContent
+
+    var body: some View {
+        Text(content.calloutText)
+            .font(PDS.Typography.callout)
+            .lineLimit(1)
+            .accessibilityLabel(content.calloutAnnouncement)
+    }
+}
+
+private struct CalloutView: View {
+    let content: NotificationContent
+    weak var controller: MenuBarCalloutController?
+
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        let shape = CalloutOutline(caretX: controller?.caretX ?? 0)
+        ZStack {
+            // Keep only the shadow. The live material supplies the fill inside the shape.
+            shape.fill(.black)
+                .shadow(color: .black.opacity(scheme == .dark ? 0.22 : 0.10), radius: 5, y: 2)
+                .overlay { shape.fill(.black).blendMode(.destinationOut) }
+                .compositingGroup()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            CalloutMaterial(shape: shape)
+                .overlay {
+                    // Match the quieter light NSPopover tint on top of the live material.
+                    if scheme == .light { shape.fill(.black.opacity(0.05)) }
+                    shape.strokeBorder(Color.primary.opacity(scheme == .dark ? 0.18 : 0.15),
+                                       lineWidth: 1 / displayScale)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            Color.clear.contentShape(shape)
+                .onTapGesture(perform: dismiss)
+                .accessibilityHidden(true)
+            CalloutReading(content: content)
+                .accessibilityIdentifier("callout.content")
+                .accessibilityAction(named: "Dismiss Alert", dismiss)
+                .padding(.horizontal, CalloutLayout.horizontalPadding + MenuBarCalloutAnchor.horizontalMargin)
+                .padding(.vertical, CalloutLayout.verticalPadding)
+                .padding(.top, CalloutOutline.caretHeight)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func dismiss() {
+        controller?.dismiss(content.identifier)
+    }
+}
+
+private struct CalloutMaterial: NSViewRepresentable {
+    let shape: CalloutOutline
+
+    func makeNSView(context: Context) -> CalloutEffectView {
+        let view = CalloutEffectView()
+        view.material = .popover
+        view.blendingMode = .behindWindow
+        view.state = .active
+        return view
+    }
+
+    func updateNSView(_ view: CalloutEffectView, context: Context) {
+        view.shape = shape
+    }
+}
+
+private final class CalloutEffectView: NSVisualEffectView {
+    var shape = CalloutOutline(caretX: 0) {
+        didSet { if shape != oldValue { needsLayout = true } }
+    }
+    private var maskSize = CGSize.zero
+    private var maskShape: CalloutOutline?
+
+    override func layout() {
+        super.layout()
+        let size = bounds.size
+        guard size.width > 0, size.height > 0, size != maskSize || shape != maskShape else { return }
+        maskSize = size
+        maskShape = shape
+        let path = shape.path(in: CGRect(origin: .zero, size: size)).cgPath
+        // Keep the live backdrop material in the same silhouette as the caret and border.
+        maskImage = NSImage(size: size, flipped: true) { _ in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            context.setFillColor(NSColor.black.cgColor)
+            context.addPath(path)
+            context.fillPath()
+            return true
+        }
+    }
+}
+
+struct CalloutOutline: InsettableShape, Equatable {
+    static let cornerRadius: CGFloat = 10
+    static let caretHeight: CGFloat = 5
+    static let caretHalfWidth: CGFloat = 8
+    var caretX: CGFloat
+    var insetAmount: CGFloat = 0
+
+    func path(in rect: CGRect) -> Path {
+        let gutter = MenuBarCalloutAnchor.horizontalMargin
+        var bounds = rect.insetBy(dx: gutter + insetAmount, dy: insetAmount)
+        bounds.size.height -= MenuBarCalloutAnchor.shadowDepth
+        let r = Self.cornerRadius
+        let top = rect.minY + Self.caretHeight + insetAmount
+        let tip = min(rect.maxX - insetAmount, max(rect.minX + insetAmount, rect.minX + gutter + caretX))
+        // At an edge the base clears the corner while the tip remains over the exact target.
+        let w = Self.caretHalfWidth
+        let base = min(bounds.maxX - r - w, max(bounds.minX + r + w, tip))
+        let left = base - w
+        let right = base + w
+        let crest = bounds.minY
+        return Path { path in
+            path.move(to: CGPoint(x: bounds.minX + r, y: top))
+            path.addLine(to: CGPoint(x: left, y: top))
+            path.addCurve(to: CGPoint(x: tip, y: crest),
+                          control1: CGPoint(x: (left + tip) / 2, y: top),
+                          control2: CGPoint(x: max(min(left, tip), tip - w / 4), y: crest))
+            path.addCurve(to: CGPoint(x: right, y: top),
+                          control1: CGPoint(x: min(max(right, tip), tip + w / 4), y: crest),
+                          control2: CGPoint(x: (right + tip) / 2, y: top))
+            path.addArc(tangent1End: CGPoint(x: bounds.maxX, y: top),
+                        tangent2End: CGPoint(x: bounds.maxX, y: bounds.maxY), radius: r)
+            path.addArc(tangent1End: CGPoint(x: bounds.maxX, y: bounds.maxY),
+                        tangent2End: CGPoint(x: bounds.minX, y: bounds.maxY), radius: r)
+            path.addArc(tangent1End: CGPoint(x: bounds.minX, y: bounds.maxY),
+                        tangent2End: CGPoint(x: bounds.minX, y: top), radius: r)
+            path.addArc(tangent1End: CGPoint(x: bounds.minX, y: top),
+                        tangent2End: CGPoint(x: bounds.minX + r, y: top), radius: r)
+            path.closeSubpath()
+        }
+    }
+
+    func inset(by amount: CGFloat) -> Self {
+        var shape = self
+        shape.insetAmount += amount
+        return shape
+    }
+}

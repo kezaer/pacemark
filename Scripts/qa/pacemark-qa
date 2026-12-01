@@ -27,8 +27,11 @@ LOG = Path(PASS_LOG) if PASS_LOG else STATE / 'session.log'
 
 def prepare():
     subprocess.run(['swift', 'build', '--package-path', PACKAGE], check=True, stdout=sys.stderr)
-    source = ROOT / 'Pacemark.app'
-    if not source.exists():
+    source_override = os.getenv('PACEMARK_QA_SOURCE_APP')
+    source = Path(source_override) if source_override else ROOT / 'Pacemark.app'
+    if source_override and not source.is_dir():
+        raise FileNotFoundError(source)
+    if not source_override and not source.exists():
         subprocess.run([ROOT / 'Scripts/build-app.sh', 'debug'], cwd=ROOT, check=True)
     with tempfile.TemporaryDirectory(dir=STATE) as directory:
         staged = Path(directory) / BUNDLE.name
@@ -48,6 +51,7 @@ def launch(arguments, display):
     parser.add_argument('--pane')
     parser.add_argument('--minimum-settings-size', action='store_true')
     parser.add_argument('--status-item', action='store_true')
+    parser.add_argument('--callout', choices=['weekly', 'banked', 'signed-out', 'queued', 'fallback', 'reference'])
     parser.add_argument('--menu-bar-overflow', action='store_true')
     parser.add_argument('--increase-contrast', action='store_true')
     parser.add_argument('--pace-status-comparison', action='store_true')
@@ -108,6 +112,8 @@ def launch(arguments, display):
         args.append('--qa-menu-bar-overflow')
     if options.status_item:
         args.append('--status-item')
+    if options.callout:
+        args.extend(['--qa-callout', options.callout])
     if options.increase_contrast:
         args.append('--qa-increase-contrast')
     if options.pace_status_comparison:

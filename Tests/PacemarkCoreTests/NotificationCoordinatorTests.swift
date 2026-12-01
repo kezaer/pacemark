@@ -146,7 +146,9 @@ struct NotificationCoordinatorTests {
 
         provider.set(live)
         await harness.store.refreshAll()
+        await settle(harness)
         #expect(harness.store.signOutNotificationRecovery(for: banner.identifier) == nil)
+        #expect(harness.poster.localWithdrawals == [banner.identifier])
         provider.set(signedOut)
         await harness.store.refreshAll()
         await settle(harness)
