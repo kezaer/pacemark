@@ -179,6 +179,7 @@ struct WarmUpSettingsTile: View {
                         Color.clear.frame(height: PDS.Metrics.control)
                             .accessibilityElement(children: .ignore)
                             .accessibilityLabel("\(account.providerID.displayName), \(title), \(label), unavailable")
+                            .accessibilityAddTraits(.isStaticText)
                     }
                 }.frame(width: limitWidth)
             }

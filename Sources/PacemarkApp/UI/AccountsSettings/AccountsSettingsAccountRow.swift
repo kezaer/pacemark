@@ -211,6 +211,7 @@ extension AccountsSettingsTile {
                     Color.clear.frame(height: PDS.Space.s)
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel("Not read yet")
+                        .accessibilityAddTraits(.isStaticText)
                 }
             }
         }
