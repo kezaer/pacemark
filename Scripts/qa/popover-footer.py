@@ -199,14 +199,14 @@ elif path.name.startswith("footer-banked-connected-"):
     check("Connected Codex card width (pt)", with_id("popover.card.codex#0")["w"], 359)
     check_banked_rows(
         [("100", "100, Connected", "4"), ("QA", "QA, Connected", "4"),
-         ("Release", "Release", "99+"), ("Build", "Build", None)],
+         ("Release", "Release", "99+"), ("Build", "Build, Pro Lite", None)],
         name_widths={"100": 21, "QA": 16, "Release": 40, "Build": 26},
         status_titles={"Build": "Reading for the first time…"},
     )
 elif path.name.startswith("footer-banked-names-"):
     email = "platform-operations@example.com"
     check_banked_rows(
-        [("billing-team", "billing-team", "4"), ("Account 15", "Account 15", "12"),
+        [("billing-team", "billing-team, Pro", "4"), ("Account 15", "Account 15", "12"),
          (email, email, "3"), ("QA", "QA, Pro Lite", "6"), ("Customer Ops", "Customer Ops, Pro", None)],
         # Minimum ink widths allow for the difference between Vision's fast and accurate bounds.
         name_widths={"billing-team": 69, "Account 15": 63, "QA": 16, "Customer Ops": 83},

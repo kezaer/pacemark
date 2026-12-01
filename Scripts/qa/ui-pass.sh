@@ -424,11 +424,11 @@ always_open() {
     launch_fixture --scenario popover-windows --appearance "$look" --popover
     tree="$out/always-open-default-$look.ax.txt"
     "$qa" ax tree --window popover > "$tree"
-    grep -Fq 'FABLE' "$tree"
+    grep -Fq 'Fable' "$tree"
     grep -Fq '100 account' "$tree"
     grep -Fq '200 account' "$tree"
-    [[ $(grep -c 'AXStaticText    5H$' "$tree") == 2 ]]
-    [[ $(grep -c 'AXStaticText    WEEKLY$' "$tree") == 2 ]]
+    [[ $(grep -c 'AXStaticText    5h$' "$tree") == 2 ]]
+    [[ $(grep -c 'AXStaticText    Weekly$' "$tree") == 2 ]]
     forbid 'Shows all quota windows' "$tree"
     shot always-open-default popover
 
@@ -454,16 +454,16 @@ PYTHON
     launch_fixture --scenario popover-windows --appearance "$look" --popover --popover-hidden-windows fable
     tree="$out/always-open-fable-hidden-$look.ax.txt"
     "$qa" ax tree --window popover > "$tree"
-    forbid 'FABLE' "$tree"
-    [[ $(grep -c 'AXStaticText    5H$' "$tree") == 2 ]]
+    forbid 'Fable' "$tree"
+    [[ $(grep -c 'AXStaticText    5h$' "$tree") == 2 ]]
     shot always-open-fable-hidden popover
 
     launch_fixture --scenario popover-windows --appearance "$look" --popover --popover-hidden-windows claude
     tree="$out/always-open-claude-hidden-$look.ax.txt"
     "$qa" ax tree --window popover > "$tree"
-    forbid 'FABLE' "$tree"
+    forbid 'Fable' "$tree"
     grep -Fq 'Windows hidden' "$tree"
-    [[ $(grep -c 'AXStaticText    5H$' "$tree") == 1 ]]
+    [[ $(grep -c 'AXStaticText    5h$' "$tree") == 1 ]]
     shot always-open-claude-hidden popover
 
     launch_fixture --scenario popover-windows --appearance "$look" --popover --popover-hidden-windows codex-main

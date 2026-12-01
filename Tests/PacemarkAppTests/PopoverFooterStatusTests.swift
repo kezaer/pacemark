@@ -105,7 +105,7 @@ struct PopoverFooterStatusTests {
     }
 
     /// The Ledger footer names up to two stale accounts and keeps a count as the shorter fallback.
-    @Test func theLedgerFooterNamesStaleAccounts() {
+    @MainActor @Test func theLedgerFooterNamesStaleAccounts() {
         let updated = status(oldestLive: now.addingTimeInterval(-60))
         #expect(PopoverFooter.freshnessLines(updated, staleNames: []) == ["Updated 1 min ago"])
         #expect(PopoverFooter.freshnessLines(updated, staleNames: ["Grok"])

@@ -70,7 +70,13 @@ struct PopoverColumnsSizingTests {
         let chipWidth = LedgerSectionView.bankedWidth(4)
         let identity = LedgerBankedColumnLayout.Identity(title: title, plan: "Pro Lite", bankedChipWidth: chipWidth,
                                                          showsStatus: false, badge: .connected)
-        let paceLeading = 359 - 2 * PDS.Space.m - LedgerMetrics.readingWidth
+        // In the 359 pt card a short name now has room for the full badge beside the chip.
+        let card = LedgerBankedColumnLayout(identities: [identity], paceLeading: 359 - 2 * PDS.Space.m - LedgerMetrics.readingWidth,
+                                            hasBankedChips: true, nameInset: inset)
+        #expect(card.presentations.map(\.badge) == [.connected])
+        // One point short of the checkmark, the badge drops to text.
+        let paceLeading = identity.nameWidth(inset: inset) + LedgerIdentityBadge.connected.widthWithGap - 1
+            + chipWidth + 2 * LedgerMetrics.rowGap
         let layout = LedgerBankedColumnLayout(identities: [identity], paceLeading: paceLeading,
                                               hasBankedChips: true, nameInset: inset)
         let column = try #require(layout.column)
@@ -117,7 +123,9 @@ struct PopoverColumnsSizingTests {
         #expect(identity.nameWidth(inset: inset) <= available)
         #expect(identity.nameWidth(inset: inset) + LedgerIdentityBadge.connectedTextOnly.widthWithGap > available)
         #expect(layout.presentations.map(\.badge) == [nil])
-        #expect(layout.presentations.map(\.showsPlan) == [false])
+        // From the mark's leading edge the short name still has room for its plan.
+        #expect(identity.nameWidth(inset: inset) + (identity.planWidth ?? 0) <= available)
+        #expect(layout.presentations.map(\.showsPlan) == [true])
     }
 
     @Test func connectedYieldsToTheWholeNameAndTheCappedBankedChip() throws {
