@@ -10,7 +10,10 @@ import sys
 path = Path(sys.argv[1])
 variant = path.name.rsplit("-", 1)[0]
 indented = variant != "C2"
-centered_width = {"C1v-c": 1.5, "C1v-d": 2}.get(variant)
+centered_width = {"C1v-c": 1.5, "C1v-d": 2, "C1v-e": 1.5, "C1v-f": 1.5}.get(variant)
+steady = variant in ("C1v-e", "C1v-f")
+draws_dividers = variant != "C1v-f"
+steady_centers = []
 vertical = variant.startswith("C1v-")
 joined = variant == "C1v-b"
 report = json.loads(path.read_text())
@@ -124,16 +127,32 @@ for provider, names in {"claude": ("Main", "Work"), "codex": ("100", "200"),
         if group_rules and limits:
             rule = group_rules[0]
             first, last = limits[0], limits[-1]
-            if paint:
+            if steady:
+                center = paint.rule_center(rule)
+                steady_centers.append((label, center - card["x"]))
+                if name == "Main":
+                    glyph_center = paint.first_glyph_center(title)
+                    record(f"{label} painted rule-to-M center (pt)", center - glyph_center, 0, 0.5)
+            elif paint:
                 glyph_center = paint.first_glyph_center(title)
                 record(f"{label} painted first glyph center (pt)", glyph_center, rule["x"] + rule["w"] / 2, 0.5)
                 record(f"{label} painted rule-to-first-glyph center (pt)", paint.rule_center(rule) - glyph_center, 0, 0.5)
             else:
                 record(f"{label} vertical rule-to-name leading edge (pt)", rule["x"] - title["x"], 0, 0.5)
             record(f"{label} vertical rule width (pt)", rule["w"], centered_width or 0.5, 0.5)
-            record(f"{label} vertical rule starts between name and first limit",
-                   int(bottom(title) < rule["y"] <= first["y"]), 1)
-            record(f"{label} vertical rule ends at last limit center (pt)", bottom(rule) - last["y"] - last["h"] / 2, 0, 0.5)
+            if steady:
+                record(f"{label} vertical rule starts below the name", int(bottom(title) < rule["y"]), 1)
+            else:
+                record(f"{label} vertical rule starts between name and first limit",
+                       int(bottom(title) < rule["y"] <= first["y"]), 1)
+            if steady:
+                top_overhang = first["y"] + first["h"] / 2 - rule["y"]
+                bottom_overhang = bottom(rule) - last["y"] - last["h"] / 2
+                record(f"{label} rule overhang above first label center (pt)", top_overhang, 6.5, 0.5)
+                record(f"{label} rule overhang below last label center (pt)", bottom_overhang, 6.5, 0.5)
+                record(f"{label} rule overhang symmetry (pt)", top_overhang - bottom_overhang, 0, 0.5)
+            else:
+                record(f"{label} vertical rule ends at last limit center (pt)", bottom(rule) - last["y"] - last["h"] / 2, 0, 0.5)
             clearance = min(n["x"] for n in limits) - rule["x"] - rule["w"]
             minimum = 8 if centered_width else 12
             record(f"{label} rule-to-label gap meets {minimum} pt", int(clearance >= minimum), 1)
@@ -147,10 +166,17 @@ for provider, names in {"claude": ("Main", "Work"), "codex": ("100", "200"),
         if provider == "codex":
             count = "4" if name == "100" else "12"
             record(f"{label} banked resets", int(only(leaves, "ledger.bankedResets")["title"] == count), 1)
-    if provider == "claude":
+    if provider == "claude" and not draws_dividers:
+        record("Claude account divider count", sum(node["id"] == "pds.divider" for node in content), 0)
+    if provider == "claude" and draws_dividers:
         divider = only(content, "pds.divider")
         record("Claude account boundary lies between complete accounts",
                int(bottom(rows[0]) < divider["y"] and bottom(divider) < rows[1]["y"]), 1)
+
+if steady_centers:
+    reference = steady_centers[0][1]
+    for label, center in steady_centers[1:]:
+        record(f"{label} painted rule x matches {steady_centers[0][0]} (pt)", center - reference, 0, 0.5)
 
 footer = only(nodes, "popover.footer.status")["title"]
 record("Footer names Grok as stale", int(footer == "Updated 1 min ago · Grok stale"), 1)

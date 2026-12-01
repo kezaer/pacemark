@@ -108,6 +108,7 @@ struct LedgerSectionView: View {
                 .id(entry.account.key)
             }
         }
+        .environment(\.pdsCardDrawsDividers, variant?.drawsAccountDividers ?? true)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 

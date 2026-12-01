@@ -9,6 +9,12 @@ enum LedgerLayoutVariant: String, Sendable {
     case indentedLimits = "C1", flushLimits = "C2"
     case verticalLimitRule = "C1v-a", joinedLimitRule = "C1v-b"
     case centeredLimitRule = "C1v-c", thickCenteredLimitRule = "C1v-d"
+    case steadyLimitRule = "C1v-e", steadyLimitRuleNoDivider = "C1v-f"
+
+    /// C1v-e/f: one rule x for every account and a span that overhangs the first and last
+    /// limit labels equally.
+    var steadyRule: Bool { self == .steadyLimitRule || self == .steadyLimitRuleNoDivider }
+    var drawsAccountDividers: Bool { self != .steadyLimitRuleNoDivider }
 
     var alignsNamesWithMark: Bool { drawsNameRule || drawsVerticalRule }
     var drawsNameRule: Bool { self == .indentedLimits || self == .flushLimits || self == .joinedLimitRule }
@@ -17,6 +23,7 @@ enum LedgerLayoutVariant: String, Sendable {
         switch self {
         case .centeredLimitRule: 1.5
         case .thickCenteredLimitRule: 2
+        case .steadyLimitRule, .steadyLimitRuleNoDivider: 1.5
         default: nil
         }
     }
@@ -55,6 +62,7 @@ enum LedgerMetrics {
     static let detailRowHeight: CGFloat = 22
     // Grouping rules sit below the full-strength account separator in the visual hierarchy.
     static let accountRuleOpacity = 0.55
+    static let steadyRuleOverhang: CGFloat = 6.5
     static let paceWidth: CGFloat = 70
     static let percentageWidth: CGFloat = 42
     static let resetWidth: CGFloat = 52

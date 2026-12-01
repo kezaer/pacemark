@@ -53,8 +53,10 @@ struct LedgerAccountRow: View {
         let drawsGroupRule = presentation.variant?.drawsVerticalRule == true &&
             presentation.inlineWindow == nil && presentation.detailWindows.count > 1
         let centeredWidth = presentation.variant?.centeredRuleWidth
+        // Steady variants centre on a reference "M" so every account's rule shares one x.
         let glyphCenter = drawsGroupRule && centeredWidth != nil ? OpticalLeading.firstGlyphInkCenter(
-            in: identity.title, font: PopoverLedgerType.nameFont, kerning: PopoverLedgerType.nameKerning
+            in: presentation.variant?.steadyRule == true ? "M" : identity.title,
+            font: PopoverLedgerType.nameFont, kerning: PopoverLedgerType.nameKerning
         ) : nil
         let ruleWidth = centeredWidth ?? 1 / displayScale
         let ruleLeading = glyphCenter.map { center in
@@ -175,7 +177,14 @@ struct LedgerAccountRow: View {
         // Leave breathing room under the name in the vertical-only version. The joined rule
         // touches the underside of the horizontal hairline without painting its corner twice.
         let gap = presentation.variant == .joinedLimitRule ? 0 : PDS.Space.xs / 2
-        let height = presentation.detailHeight - presentation.detailRowHeight / 2 - gap
+        var height = presentation.detailHeight - presentation.detailRowHeight / 2 - gap
+        var top = LedgerMetrics.accountContentHeight + gap
+        if presentation.variant?.steadyRule == true {
+            // Overhang the first and last label centres by the same amount, about half a line box.
+            let overhang = LedgerMetrics.steadyRuleOverhang
+            top = LedgerMetrics.accountContentHeight + presentation.detailRowHeight / 2 - overhang
+            height = presentation.detailHeight - presentation.detailRowHeight + 2 * overhang
+        }
         return RoundedRectangle(cornerRadius: rounded ? width / 2 : 0)
             .fill(PDS.Ink.separator.opacity(LedgerMetrics.accountRuleOpacity))
             .frame(width: width, height: height)
@@ -184,7 +193,7 @@ struct LedgerAccountRow: View {
             .accessibilityLabel("Limit group rule")
             .accessibilityIdentifier("ledger.account.limitRule")
             .accessibilityHidden(!CommandLine.arguments.contains("--qa-display"))
-            .offset(x: leading, y: LedgerMetrics.accountContentHeight + gap)
+            .offset(x: leading, y: top)
     }
 
     private func identityColumn(dimmed: Bool, showsStatus: Bool, count: Int?, limitLabel: String? = nil) -> some View {

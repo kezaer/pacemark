@@ -6,11 +6,11 @@ if [[ ${1:-} != --run-pass ]]; then
     exit
 fi
 shift
-usage='Usage: ui-pass.sh output-directory [--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--ledger-layout-variants|--ledger-name-alignment|--ledger-limit-rules|--ledger-centered-rules]'
+usage='Usage: ui-pass.sh output-directory [--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--ledger-layout-variants|--ledger-name-alignment|--ledger-limit-rules|--ledger-centered-rules|--ledger-steady-rules]'
 out=${1:?$usage}
 mode=${2:-}
 case "$mode" in
-    ''|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--ledger-layout-variants|--ledger-name-alignment|--ledger-limit-rules|--ledger-centered-rules) ;;
+    ''|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--ledger-layout-variants|--ledger-name-alignment|--ledger-limit-rules|--ledger-centered-rules|--ledger-steady-rules) ;;
     *) echo "$usage" >&2; exit 64 ;;
 esac
 mkdir -p "$out"
@@ -75,7 +75,7 @@ shot() {
             if [[ "$mode" == --popover-footer || "$mode" == --banked-connected ]]; then
                 python3 Scripts/qa/popover-footer.py "$report"
             fi
-            if [[ "$mode" == --ledger-name-alignment || "$mode" == --ledger-limit-rules || "$mode" == --ledger-centered-rules ]]; then
+            if [[ "$mode" == --ledger-name-alignment || "$mode" == --ledger-limit-rules || "$mode" == --ledger-centered-rules || "$mode" == --ledger-steady-rules ]]; then
                 python3 Scripts/qa/ledger-name-alignment.py "$report"
             fi
             python3 Scripts/qa/report-capture.py "$out/$name" || checks_pass=0
@@ -483,6 +483,7 @@ for look in light dark; do
         --ledger-name-alignment) variants=(C1 C2) ;;
         --ledger-limit-rules) variants=(C1v-a C1v-b) ;;
         --ledger-centered-rules) variants=(C1v-c C1v-d) ;;
+        --ledger-steady-rules) variants=(C1v-e C1v-f) ;;
         *) variants=() ;;
     esac
     if [[ ${#variants[@]} -gt 0 ]]; then

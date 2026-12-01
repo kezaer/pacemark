@@ -80,6 +80,8 @@ private extension ContainerValues {
 public extension EnvironmentValues {
   /// Card geometry reserves space for each control, including its interaction area.
   @Entry var insidePDSCard = false
+  /// Demo layout exploration: keep the divider slot but leave it unpainted.
+  @Entry var pdsCardDrawsDividers = true
 }
 
 /// The section surface, including the header gutter and border.
@@ -100,6 +102,7 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
     self.accessory = accessory()
     self.content = content()
   }
+  @Environment(\.pdsCardDrawsDividers) private var drawsDividers
   public var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       if let title {
@@ -117,7 +120,11 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
       Group(subviews: content) { rows in
         ForEach(rows) { row in
           if row.id != rows.first?.id && !row.containerValues.startsTable {
-            PDSDivider().frame(height: PDS.Metrics.dividerSlot)
+            if drawsDividers {
+              PDSDivider().frame(height: PDS.Metrics.dividerSlot)
+            } else {
+              Color.clear.frame(height: PDS.Metrics.dividerSlot)
+            }
           }
           row.padding(.vertical, row.containerValues.ownsFormPadding ? 0 : PDS.Space.s)
             .background {
