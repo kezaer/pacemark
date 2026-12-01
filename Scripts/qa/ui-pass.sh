@@ -535,12 +535,25 @@ warm_up() {
 }
 ledger_popovers() {
     local scene
-    for scene in multi-mixed sign-in capability-failure; do
+    for scene in multi-mixed sign-in capability-failure window-unavailable; do
         launch_fixture --scenario "$scene" --appearance "$look" --popover
         shot "$scene" popover
     done
     launch_fixture --scenario empty --appearance "$look" --popover
     shot empty popover --expect-no-cards
+}
+unavailable_settings() {
+    local pane
+    for pane in accounts menuBar; do
+        launch_fixture --scenario capability-failure --appearance "$look" --pane "$pane"
+        shot "$pane-unavailable" settings
+    done
+    launch_fixture --scenario spend-states --appearance "$look" --pane apiSpend
+    shot apiSpend-unavailable settings
+    launch_fixture --scenario banked-resets --appearance "$look" --pane expiringResets
+    "$qa" ax press 'Use resets before they expire' --window settings
+    sleep 2
+    shot expiringResets-enabled settings
 }
 ledger_states() {
     local pane
@@ -705,6 +718,7 @@ for look in light dark; do
         sleep 2
         shot "notifications-disabled" settings
         warm_up
+        unavailable_settings
     fi
     if [[ $look == dark ]]; then
         launch_fixture --scenario multi-20 --appearance dark --pane apiSpend --midgrey
