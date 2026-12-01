@@ -19,7 +19,7 @@ enum Entry {
             PacemarkApp.main()
             return
         case .refused:
-            FileHandle.standardError.write(Data("Open the app bundle with --demo menubar --demo-callouts.\n".utf8))
+            FileHandle.standardError.write(Data("Open the app bundle with --demo <scenario> --demo-callouts.\n".utf8))
             exit(EX_USAGE)
         }
         if CommandLine.arguments.contains(dumpFailuresFlag) {
@@ -105,15 +105,9 @@ enum Entry {
             PaceReplayCommand.run(scenario: CommandLine.arguments.dropFirst(index + 1).first)
             return
         }
-        if let index = CommandLine.arguments.firstIndex(of: NotificationRenderHarness.flag) {
-            // P3/P4 package 2: every pace banner variant, light and dark, plus a manifest.
-            // Registered with the inert-notification and isolated-services guards below.
-            guard CommandLine.arguments.indices.contains(index + 1) else {
-                FileHandle.standardError.write(Data("Expected \(NotificationRenderHarness.flag) <dir>\n".utf8))
-                exit(EXIT_FAILURE)
-            }
-            MainActor.assumeIsolated { NotificationRenderHarness.run(outputDirectory: CommandLine.arguments[index + 1]) }
-            return
+        if CommandLine.arguments.contains("--render-notifications") {
+            FileHandle.standardError.write(Data("Use Show Examples in Notifications or launch a bundled demo with --demo-callouts.\n".utf8))
+            exit(EX_USAGE)
         }
         if let index = CommandLine.arguments.firstIndex(of: "--render-loading-preview") {
             let outDir = CommandLine.arguments.indices.contains(index + 1)
@@ -732,13 +726,12 @@ struct PacemarkApp: App {
         self.demoController = demoController
         _store = State(initialValue: store)
         let hasNativeMenuBar = !AppComposition.isTestHost() && Bundle.main.bundleURL.pathExtension == "app"
-        let demoCallouts = hasNativeMenuBar && DemoCallouts.request(arguments: CommandLine.arguments, bundle: .main) == .enabled
-            ? DemoCallouts.prepare(store: store) : nil
+        let demoCallouts = DemoCallouts.request(arguments: CommandLine.arguments, bundle: .main) == .enabled
         let usesRemoteMenuBar: Bool
         if #available(macOS 27, *) { usesRemoteMenuBar = hasNativeMenuBar } else { usesRemoteMenuBar = false }
         let overflowMonitor = MenuBarOverflowMonitor(usesRemoteMenuBar: usesRemoteMenuBar)
         _menuBarOverflow = State(initialValue: overflowMonitor)
-        if demoCallouts != nil || !AppComposition.usesInertNotificationClient() {
+        if hasNativeMenuBar {
             let callouts = AppComposition.menuBarCallouts
             callouts.configure(
                 placement: { [weak callouts] in
@@ -746,7 +739,7 @@ struct PacemarkApp: App {
                     return await overflowMonitor.calloutItems(width: width)
                 },
                 resolveTarget: { store.displayTarget(for: $0) },
-                mayDeliver: { store.notificationsEnabled && store.alertStyle == .menuBar }
+                mayDeliver: { store.notificationsEnabled }
             )
         }
         AppDelegate.startUsageStore = {
@@ -754,19 +747,19 @@ struct PacemarkApp: App {
             else {
                 Task { await store.start() }
             }
-            if let demoCallouts {
-                Task { await demoCallouts.play(using: AppComposition.menuBarCallouts) }
+            if demoCallouts {
+                AppComposition.menuBarCallouts.startExamples(loop: true)
             }
         }
         #if DEBUG
-        if demoCallouts == nil, DemoFixture.isEnabled, CommandLine.arguments.contains("--qa-menu-bar-overflow") {
+        if !demoCallouts, DemoFixture.isEnabled, CommandLine.arguments.contains("--qa-menu-bar-overflow") {
             AppDelegate.startUsageStore = {
                 Task { await Self.exerciseNativeMenuBarOverflow(store, monitor: overflowMonitor) }
             }
         }
         #endif
         #if PACEMARK_BENCH
-        if demoCallouts == nil, let reportURL = LoadingNativeBench.reportURL {
+        if !demoCallouts, let reportURL = LoadingNativeBench.reportURL {
             AppDelegate.startUsageStore = {
                 Task { await LoadingNativeBench.run(store: store, preferences: preferences, reportURL: reportURL) }
             }
@@ -864,25 +857,9 @@ struct PacemarkApp: App {
                         appDelegate.statusItemMenu.install()
                         if Bundle.main.bundleURL.pathExtension == "app" { menuBarOverflow.start() }
                     }
-                    // §3.9 / R8: banner actions land here, on the main actor.
-                    let openPane: @MainActor (SettingsPane, String?) -> Void = { pane, anchor in
-                        if let anchor { SettingsScrollRequest.pending = anchor }
-                        openSettings(pane: pane)
-                        if let anchor {
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { SettingsScrollRequest.request(anchor) }
-                        }
-                    }
-                    AppComposition.systemNotificationAction = { [store] request in
-                        PaceBannerActionRouter(store: store, openSettings: openPane, chooseLimits: PaceMuteChooser.run)
-                            .handle(request)
-                    }
-                    AppComposition.installSystemNotificationsIfSelected()
-                }
-                .onChange(of: store.alertStyle) { _, style in
-                    if style != .menuBar { AppComposition.menuBarCallouts.suspendPresentation() }
                 }
                 .onChange(of: store.notificationsEnabled) { _, enabled in
-                    if !enabled { AppComposition.menuBarCallouts.suspendPresentation() }
+                    if !enabled { AppComposition.menuBarCallouts.suspendLivePresentation() }
                 }
                 // Track OS light/dark flips so `.system` content re-resolves live (chrome
                 // follows the OS on its own via `NSApp.appearance == nil`). Attached to the
@@ -905,10 +882,7 @@ struct PacemarkApp: App {
                 preferences: preferences,
                 credentialStore: AppComposition.settingsCredentialStore,
                 launchControl: AppComposition.settingsLaunchControl,
-                duplicateDetector: AppComposition.settingsDuplicateDetector,
-                // U6: the one client per launch; inert under `--demo` and unbundled runs (KTD9).
-                // R9: through the shared model, so Settings and the popover row ask only once.
-                notificationPermission: AppComposition.pacePermission
+                duplicateDetector: AppComposition.settingsDuplicateDetector
             )
             .environment(\.menuBarOverflow, menuBarOverflow)
             .defaultAppStorage(AppComposition.menuBarControlDefaults)
@@ -1048,8 +1022,8 @@ struct PacemarkApp: App {
     }
 }
 
-/// A finite sequence of synthetic alerts for the real menu bar in a built-in demo.
-struct DemoCallouts {
+/// Launch guard for looping examples under the native menu bar.
+enum DemoCallouts {
     static let flag = "--demo-callouts"
     static let bundleID = "org.pacemark.demo.callouts"
 
@@ -1069,51 +1043,14 @@ struct DemoCallouts {
         case .notRequested, .captured, .invalid: return .refused
         }
     }
+}
 
-    let claude: AccountKey
-    let codex: AccountKey
+struct AppBundleDescriptor {
+    let identifier: String?
+    let url: URL
 
-    @MainActor
-    static func prepare(store: UsageStore) -> Self {
-        let rows = store.menuBarMeterRows.filter { !$0.account.isRemembered }
-        func demoAccount(for provider: ProviderID) -> AccountKey {
-            let accounts = rows.filter { $0.key.providerID == provider }
-            return accounts.first(where: { $0.account.account.isBuiltIn })?.key
-                ?? accounts.first?.key ?? AccountKey(providerID: provider, accountID: .primary)
-        }
-        let targets = Self(claude: demoAccount(for: .claude), codex: demoAccount(for: .codex))
-        // Leave room beside the installed app's status item and select the exact demo limits.
-        store.setMenuBarMode(.chosen)
-        for row in rows {
-            let shown = row.key == targets.claude || row.key == targets.codex
-            store.setMenuBarShown(shown, for: row)
-            if shown { store.setMenuBarWindow(.limit(WindowKind.weekly.persistentID), for: row) }
-        }
-        return targets
-    }
-
-    @MainActor
-    func play(
-        using controller: MenuBarCalloutController,
-        sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
-        now: () -> Date = { Date() }
-    ) async {
-        do { try await sleep(.seconds(3)) } catch { return }
-        guard !Task.isCancelled else { return }
-        _ = controller.postBatch(alerts(at: now()))
-    }
-
-    func alerts(at date: Date) -> [NotificationContent] {
-        let warnings = [claude, codex].map { account in
-            PaceCoachContent.sampleMember(
-                .usingVeryFast, providerName: account.providerID.displayName,
-                account: account, now: date, owner: "sample-\(account.providerID.raw)"
-            )
-        }
-        let banked = NotificationContent.bankedReset(
-            .init(account: codex, count: 2, previousCount: 1), accountLabel: nil
-        )
-        return PaceCoachContent.individualAlerts(warnings, now: date) + [banked]
+    static var main: Self {
+        Self(identifier: Bundle.main.bundleIdentifier, url: Bundle.main.bundleURL)
     }
 }
 
@@ -1146,12 +1083,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// P3/P4 §1: unsaved usage history is written before the process exits.
     static var flushUsageHistory: (@MainActor () async -> Void)?
     private var terminationTask: Task<Void, Never>?
-    /// KTD10: the presentation delegate must be in place before launch completes, so a
-    /// banner posted during the first refresh already presents while Settings is frontmost.
-    func applicationWillFinishLaunching(_ notification: Notification) {
-        AppComposition.installSystemNotificationsIfSelected()
-    }
-
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         NotificationCenter.default.addObserver(self, selector: #selector(settingsClosing(_:)),
@@ -1434,8 +1365,10 @@ enum AppComposition {
             sessionReliabilityRecord: capturingDemo ? nil : makeSessionReliabilityRecord(),
             probeFailureRecord: capturingDemo || usesIsolatedServices() ? nil : ProbeFailureRecord(defaults: launchDefaults),
             bankedResetAcknowledgements: bankedResetAcknowledgements,
-            notificationCoordinator: capturingDemo ? nil
-                : makeNotificationCoordinator(poster: alertPoster(preferences: preferences), defaults: launchDefaults),
+            notificationCoordinator: capturingDemo ? nil : makeNotificationCoordinator(
+                poster: usesIsolatedServices() ? InertNotificationPoster() : menuBarCallouts,
+                defaults: launchDefaults
+            ),
             // P3/P4 R13.1: never in a capture (DemoCapture must not see it) or an isolated launch.
             usageHistory: capturingDemo ? nil : makeUsageHistoryStore(),
             warmUp: capturingDemo || usesInertWarmUp() ? WarmUpAutomation() : WarmUpAutomation(
@@ -1450,7 +1383,7 @@ enum AppComposition {
     static func makeExpiringResetAutomation(
         capturingDemo: Bool, arguments: [String] = CommandLine.arguments,
         environment: [String: String] = ProcessInfo.processInfo.environment,
-        bundle: NotificationBundleDescriptor = .main, allowsLive: Bool = releaseAllowsExpiringResets,
+        bundle: AppBundleDescriptor = .main, allowsLive: Bool = releaseAllowsExpiringResets,
         live: () -> ExpiringResetAutomation = { ExpiringResetAutomation(transport: CodexExpiringResetTransport()) }
     ) -> ExpiringResetAutomation {
         guard allowsLive, !capturingDemo, !usesIsolatedServices(arguments: arguments, environment: environment),
@@ -1852,27 +1785,7 @@ enum AppComposition {
     /// one prompt per API-key provider every time Settings opens.
     static let settingsCredentialStore = makeSettingsCredentialStore(isDemo: DemoFixture.isEnabled)
 
-    /// U5: the one notification client per launch. The store's coordinator posts through
-    /// it and `SettingsView` reads and requests permission through it (U6).
-    @MainActor static let notificationClient: any NotificationClient = makeNotificationClient()
     @MainActor static let menuBarCallouts = MenuBarCalloutController()
-    @MainActor private static var systemNotificationsInstalled = false
-    @MainActor static var systemNotificationAction: (@MainActor @Sendable (PaceBannerActionRequest) -> Void)?
-
-    @MainActor static func installSystemNotificationsIfSelected() {
-        guard launchPreferences.alertStyle == .macOS, !usesInertNotificationClient() else { return }
-        if !systemNotificationsInstalled {
-            notificationClient.installPresentationDelegate()
-            systemNotificationsInstalled = true
-        }
-        if let systemNotificationAction { notificationClient.setActionHandler(systemNotificationAction) }
-    }
-
-    @MainActor private static func alertPoster(preferences: Preferences) -> any NotificationPosting {
-        guard !usesInertNotificationClient() else { return InertNotificationPoster() }
-        return AlertPoster(preferences: preferences, callouts: menuBarCallouts,
-                           system: { systemNotificationsInstalled ? notificationClient : nil })
-    }
 
     /// Fix round 1 (A1): the production notification coordinator. Every ledger, the pace
     /// coach's decision state included, persists in the launch defaults.
@@ -1881,55 +1794,6 @@ enum AppComposition {
         NotificationCoordinator(poster: poster, defaults: defaults)
     }
 
-    /// R9: the permission state and the one serialized authorization request, shared by the
-    /// popover row and Settings. QA: a demo launch may script the status
-    /// (`--qa-notification-status notDetermined|denied|authorized|unavailable`).
-    @MainActor static let pacePermission = PacePermissionModel(
-        client: qaNotificationClient() ?? notificationClient
-    )
-
-    static func qaNotificationClient(arguments: [String] = CommandLine.arguments) -> ScriptedNotificationClient? {
-        guard arguments.contains("--demo"), let index = arguments.firstIndex(of: "--qa-notification-status"),
-              arguments.indices.contains(index + 1)
-        else { return nil }
-        let status: NotificationAuthorization? = switch arguments[index + 1] {
-        case "notDetermined": .notDetermined
-        case "denied": .denied
-        case "authorized": .authorized
-        case "unavailable": .unavailable
-        default: nil
-        }
-        return status.map { ScriptedNotificationClient(status: $0, requestOutcome: .authorized) }
-    }
-
-    static func usesInertNotificationClient(
-        arguments: [String] = CommandLine.arguments,
-        environment: [String: String] = ProcessInfo.processInfo.environment,
-        bundle: NotificationBundleDescriptor = .main
-    ) -> Bool {
-        arguments.contains("--demo")
-            || arguments.contains("--render-popover")
-            || arguments.contains("--render-loading-preview")
-            || arguments.contains(NotificationRenderHarness.flag)
-            || arguments.contains("--bench-ui")
-            || arguments.contains(PaceReplayCommand.flag)
-            || arguments.contains(Entry.dumpFailuresFlag)
-            || isTestHost(environment: environment)
-            || !bundle.supportsUserNotifications
-    }
-
-    static func makeNotificationClient(
-        arguments: [String] = CommandLine.arguments,
-        environment: [String: String] = ProcessInfo.processInfo.environment,
-        bundle: NotificationBundleDescriptor = .main
-    ) -> any NotificationClient {
-        guard !usesInertNotificationClient(arguments: arguments, environment: environment, bundle: bundle) else {
-            return InertNotificationClient()
-        }
-        return UserNotificationClient.make(bundle: bundle)
-    }
-
-
     static func usesIsolatedServices(
         arguments: [String] = CommandLine.arguments,
         environment: [String: String] = ProcessInfo.processInfo.environment
@@ -1937,7 +1801,6 @@ enum AppComposition {
         arguments.contains("--demo")
             || arguments.contains("--render-popover")
             || arguments.contains("--render-loading-preview")
-            || arguments.contains(NotificationRenderHarness.flag)
             || arguments.contains("--bench-ui")
             || arguments.contains(PaceReplayCommand.flag)
             || arguments.contains(Entry.dumpFailuresFlag)
@@ -2250,8 +2113,8 @@ private enum QALaunch {
                        date: fixtureDate, appearance: appearance, dark: dark)
             return
         }
-        if AppComposition.qaNotificationClient() != nil { store.setAlertStyle(.macOS) }
 
+        let callouts = MenuBarCalloutController(environment: .init(date: { fixtureDate }))
         let panel: NSPanel
         if CommandLine.arguments.contains("--qa-pace-status-comparison") {
             let comparison = PaceStatusComparison(date: fixtureDate, paceTolerance: store.paceTolerance,
@@ -2298,9 +2161,7 @@ private enum QALaunch {
                 softwareUpdates: SoftwareUpdateController(enabled: false),
                 preferences: preferences, credentialStore: AppComposition.settingsCredentialStore,
                 launchControl: AppComposition.settingsLaunchControl, duplicateDetector: AppComposition.settingsDuplicateDetector,
-                notificationPermission: AppComposition.qaNotificationClient() == nil
-                    ? PacePermissionModel(client: ScriptedNotificationClient(status: .authorized))
-                    : AppComposition.pacePermission)
+                callouts: callouts)
                 .environment(\.menuBarOverflow, overflow)
                 .defaultAppStorage(AppComposition.launchDefaults)
                 .environment(\.loadingDate, fixtureDate)
@@ -2356,8 +2217,27 @@ private enum QALaunch {
             status.orderFrontRegardless()
             return status
         }
+        let examplesStatus = argument("--pane") == SettingsPane.notifications.rawValue
+            ? makeCalloutStatus(store: store, dark: dark, appearance: appearance, callouts: callouts)
+            : nil
+        if let examplesStatus {
+            for row in store.menuBarMeterRows where row.account.account.isBuiltIn {
+                if row.key.providerID == .claude { store.setMenuBarWindow(.limit(WindowKind.weekly.persistentID), for: row) }
+                if row.key.providerID == .codex { store.setMenuBarWindow(.limit(WindowKind.fiveHour.persistentID), for: row) }
+            }
+            callouts.prepareFixture(appearance: appearance)
+            callouts.configure(
+                placement: { [weak examplesStatus] in
+                    guard let examplesStatus else { return [] }
+                    return [.init(display: id, screen: screen.frame, span: examplesStatus.frame, frame: examplesStatus.frame)]
+                },
+                resolveTarget: { store.displayTarget(for: $0) },
+                mayDeliver: { store.notificationsEnabled }
+            )
+        }
         Task {
             await store.start()
+            if let examplesStatus { orderCalloutStatus(examplesStatus, on: screen) }
             try? await Task.sleep(for: .milliseconds(500))
             // The hosting controller can resize around the old centre as fixtures settle.
             panel.setFrameTopLeftPoint(NSPoint(x: screen.frame.minX + 24, y: screen.frame.maxY - 24))
@@ -2370,7 +2250,7 @@ private enum QALaunch {
             print("QA ready \(id)")
             fflush(nil)
         }
-        withExtendedLifetime((backdrop, panel, overflowPanel, controller)) { app.run() }
+        withExtendedLifetime((backdrop, panel, overflowPanel, examplesStatus, callouts, controller)) { app.run() }
     }
 
     @MainActor
@@ -2394,21 +2274,7 @@ private enum QALaunch {
                 store.setMenuBarWindow(.limit(WindowKind.weekly.persistentID), for: row)
             }
         }
-        let status = CapturePanel(contentViewController: NSHostingController(rootView:
-            MenuBarStatusLabel(store: store, appearanceOverride: dark, callouts: callouts)
-                .defaultAppStorage(AppComposition.launchDefaults)
-                .fixedSize()
-                .padding(.horizontal, PDS.Space.s)
-        ))
-        status.title = "QA Status"
-        status.styleMask = [.borderless, .nonactivatingPanel]
-        status.appearance = appearance
-        status.hidesOnDeactivate = false
-        status.ignoresMouseEvents = true
-        status.isOpaque = false
-        status.backgroundColor = .clear
-        status.hasShadow = false
-
+        let status = makeCalloutStatus(store: store, dark: dark, appearance: appearance, callouts: callouts)
         let backdrop = NSPanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel],
                                backing: .buffered, defer: false)
         backdrop.backgroundColor = dark ? NSColor(white: 0.13, alpha: 1) : NSColor(white: 0.91, alpha: 1)
@@ -2424,17 +2290,18 @@ private enum QALaunch {
         )
         Task {
             await store.start()
-            status.setFrameTopLeftPoint(NSPoint(x: screen.frame.maxX - status.frame.width - 28, y: screen.frame.maxY - 48))
-            status.orderFrontRegardless()
+            orderCalloutStatus(status, on: screen)
             let notices: [NotificationContent]
             switch pose {
             case "banked":
                 notices = [.bankedReset(.init(account: codexKey, count: 2, previousCount: 1), accountLabel: nil)]
             case "signed-out":
-                notices = [SignOutBanner.content(for: claudeKey, accountLabel: nil, outcome: .claudeLoginRequired, episode: UUID())]
+                notices = [SignOutCallout.content(for: claudeKey, accountLabel: nil, outcome: .claudeLoginRequired, episode: UUID())]
             default:
-                let demo = DemoCallouts(claude: claudeKey, codex: codexKey)
-                notices = Array(demo.alerts(at: date).prefix(pose == "queued" ? 2 : 1))
+                let weekly = MenuBarCalloutExample.weeklyFast.content
+                notices = pose == "queued" ? [weekly, .bankedReset(
+                    .init(account: codexKey, count: 2, previousCount: 1), accountLabel: nil
+                )] : [weekly]
             }
             guard let content = notices.first, callouts.postBatch(notices) else { exit(65) }
             if pose == "reference" {
@@ -2449,6 +2316,34 @@ private enum QALaunch {
         }
         NSApplication.shared.run()
         withExtendedLifetime((backdrop, status, callouts, nativeReference)) {}
+    }
+
+    @MainActor
+    private static func makeCalloutStatus(
+        store: UsageStore, dark: Bool, appearance: NSAppearance?, callouts: MenuBarCalloutController
+    ) -> NSPanel {
+        let status = CapturePanel(contentViewController: NSHostingController(rootView:
+            MenuBarStatusLabel(store: store, appearanceOverride: dark, callouts: callouts)
+                .defaultAppStorage(AppComposition.launchDefaults)
+                .fixedSize()
+                .padding(.horizontal, PDS.Space.s)
+        ))
+        status.title = "QA Status"
+        status.styleMask = [.borderless, .nonactivatingPanel]
+        status.appearance = appearance
+        status.hidesOnDeactivate = false
+        status.ignoresMouseEvents = true
+        status.isOpaque = false
+        status.backgroundColor = .clear
+        status.hasShadow = false
+
+        return status
+    }
+
+    @MainActor
+    private static func orderCalloutStatus(_ status: NSPanel, on screen: NSScreen) {
+        status.setFrameTopLeftPoint(NSPoint(x: screen.frame.maxX - status.frame.width - 28, y: screen.frame.maxY - 48))
+        status.orderFrontRegardless()
     }
 
     @MainActor

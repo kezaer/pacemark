@@ -130,22 +130,12 @@ public final class NotificationCoordinator {
         let episode = UUID()
         let state = SignOutNotificationState.signedOut(outcome: outcome, episode: episode)
         signOutStates[account] = state
-        let content = SignOutBanner.content(for: account, accountLabel: namesAccount ? accountLabel : nil,
+        let content = SignOutCallout.content(for: account, accountLabel: namesAccount ? accountLabel : nil,
                                             outcome: outcome, episode: episode)
         post(content, canDeliver: { self.signOutStates[account] == state && canDeliver() }) { accepted in
             guard !accepted, self.signOutStates[account] == state else { return }
             self.signOutStates[account] = nil
         }
-    }
-
-    func signOutRecovery(for identifier: String) -> (AccountKey, ProviderSetupOutcome)? {
-        let prefix = "\(SignOutBanner.category)."
-        guard identifier.hasPrefix(prefix), let id = UUID(uuidString: String(identifier.dropFirst(prefix.count)))
-        else { return nil }
-        for (key, state) in signOutStates {
-            if case .signedOut(let outcome, let episode) = state, episode == id { return (key, outcome) }
-        }
-        return nil
     }
 
     func signOutState(for account: AccountKey) -> SignOutNotificationState? { signOutStates[account] }
@@ -165,10 +155,10 @@ public final class NotificationCoordinator {
 
     private func withdrawSignOutCallout(for account: AccountKey) {
         guard case .signedOut(_, let episode) = signOutStates[account] else { return }
-        let notice = SignOutBanner.identifier(for: episode)
+        let notice = SignOutCallout.identifier(for: episode)
         let task = UUID()
         pendingPosts[task] = Task { @MainActor in
-            await self.poster.removeCallouts(identifiers: [notice])
+            await self.poster.remove(identifiers: [notice])
             self.pendingPosts[task] = nil
         }
     }
@@ -346,7 +336,7 @@ public final class NotificationCoordinator {
             completion(accepted)
             // Every accepted post sweeps muted pace banners, so a removal that failed
             // while this post was in flight is retried now rather than at the next poll.
-            if accepted { self.paceCoach.reconcileDeliveredPaceBanners() }
+            if accepted { self.paceCoach.reconcileQueuedPaceCallouts() }
             self.pendingPosts[id] = nil
         }
     }

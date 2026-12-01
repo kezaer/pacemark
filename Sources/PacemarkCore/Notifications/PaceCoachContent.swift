@@ -75,12 +75,9 @@ public struct PaceCoachMember: Sendable, Equatable {
     }
 }
 
-/// What a banner action carries (§3.9, R8): the limits it covers, by opaque owner token, window
-/// id, record lifetime and cycle, so a click can be revalidated against the current owner,
-/// record and cycle. No label, email or path. Serialized into the request's userInfo as one
-/// string.
-public struct PaceBannerPayload: Sendable, Equatable, Codable {
-    public struct Limit: Sendable, Equatable, Codable, Hashable {
+/// The recorded limits covered by a pace delivery, used to validate it while queued.
+public struct PaceBannerPayload: Sendable, Equatable {
+    public struct Limit: Sendable, Equatable, Hashable {
         public let owner: String
         public let windowID: String
         public let cycleIndex: Int
@@ -94,50 +91,12 @@ public struct PaceBannerPayload: Sendable, Equatable, Codable {
             self.lifetime = lifetime
         }
 
-        public init(from decoder: Decoder) throws {
-            let c = try decoder.container(keyedBy: CodingKeys.self)
-            owner = try c.decode(String.self, forKey: .owner)
-            windowID = try c.decode(String.self, forKey: .windowID)
-            cycleIndex = try c.decode(Int.self, forKey: .cycleIndex)
-            lifetime = try c.decodeIfPresent(String.self, forKey: .lifetime) ?? ""
-        }
     }
 
     public let limits: [Limit]
 
     public init(limits: [Limit]) { self.limits = limits }
 
-    public static let userInfoKey = "pace"
-
-    public var userInfoValue: String {
-        (try? JSONEncoder().encode(self)).flatMap { String(data: $0, encoding: .utf8) } ?? ""
-    }
-
-    public init?(userInfoValue: String) {
-        guard let data = userInfoValue.data(using: .utf8),
-              let decoded = try? JSONDecoder().decode(Self.self, from: data), !decoded.limits.isEmpty
-        else { return nil }
-        self = decoded
-    }
-}
-
-/// The banner action sets (§3.9). A single-limit banner mutes directly; a grouped one opens a
-/// chooser, because a notification action cannot ask which limit.
-public enum PaceBannerCategory {
-    public static let single = "pace.single"
-    public static let grouped = "pace.grouped"
-
-    public enum Action {
-        public static let mute = "pace.mute"
-        public static let chooseMute = "pace.mute.choose"
-        public static let adjustLimits = "pace.adjust"
-        public static let notificationSettings = "pace.settings"
-    }
-
-    public static let muteTitle = "Mute Until Reset"
-    public static let chooseMuteTitle = "Mute Until Reset…"
-    public static let adjustLimitsTitle = "Adjust Pace Tolerance…"
-    public static let notificationSettingsTitle = "Notification Settings…"
 }
 
 public enum PaceCoachContent {
@@ -174,10 +133,12 @@ public enum PaceCoachContent {
             title: text.title,
             body: text.body,
             level: presented.contains { $0.moment.level == .active } ? .active : .passive,
-            categoryIdentifier: singleLimit ? PaceBannerCategory.single : PaceBannerCategory.grouped,
             payload: payload,
             target: singleLimit ? .init(account: first.ref.slot, windowID: first.ref.windowID) : nil,
-            calloutText: singleLimit ? calloutText(first) : nil,
+            calloutText: singleLimit ? calloutText(
+                for: first.moment, kind: first.kind, isLimited: first.reading.isLimited,
+                projectedTime: first.moment == .usingVeryFast ? runOut(first.reading)?.empty : nil
+            ) : nil,
             calloutExpiresAt: singleLimit ? first.reading.deadline : nil,
             calloutPaceMoment: singleLimit ? first.moment : nil
         )
@@ -190,15 +151,17 @@ public enum PaceCoachContent {
             .compactMap { banner([$0], now: now, timeZone: timeZone, locale: locale) }
     }
 
-    private static func calloutText(_ member: PaceCoachMember) -> String {
-        let limit = member.kind.compactName
-        switch member.moment {
+    public static func calloutText(
+        for moment: PaceCoachMoment, kind: WindowKind, isLimited: Bool = false, projectedTime: TimeInterval? = nil
+    ) -> String {
+        let limit = kind.compactName
+        switch moment {
         case .usingVeryFast:
-            guard let projection = runOut(member.reading) else { return "\(limit) is running out fast" }
-            let time = compactEstimate(projection.empty).replacingOccurrences(of: "\u{00A0}", with: " ")
+            guard let projectedTime else { return "\(limit) is running out fast" }
+            let time = compactEstimate(projectedTime).replacingOccurrences(of: "\u{00A0}", with: " ")
             return "\(limit) runs out in about \(time)"
         case .outOfQuotaEarly:
-            return member.reading.isLimited ? "\(limit) limit reached" : "\(limit) reports 0% left"
+            return isLimited ? "\(limit) limit reached" : "\(limit) reports 0% left"
         case .backOnPace:
             return "\(limit) is back on pace"
         case .usingVerySlowly:
@@ -435,11 +398,11 @@ public enum PaceCoachContent {
     }
 }
 
-// MARK: - Samples (Settings banner preview, `--render-notifications`)
+// MARK: - Replay fixtures
 
 extension PaceCoachContent {
     /// A representative member for `moment` on a `kind` limit. Never a real reading: the
-    /// preview and the renderer only show copy.
+    /// sample exercises the same formatting and validation as a recorded reading.
     public static func sampleMember(
         _ moment: PaceCoachMoment, kind: WindowKind = .weekly, providerName: String = "Claude", accountLabel: String? = nil,
         account: AccountKey = AccountKey(providerID: .claude, accountID: .primary), now: Date,

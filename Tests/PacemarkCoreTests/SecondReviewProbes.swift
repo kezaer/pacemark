@@ -343,7 +343,7 @@ struct WithdrawalSweepProbes {
         await h.coordinator.waitForPendingPosts()
         #expect(h.poster.delivered.map(\.identifier) == [banner.identifier])
         h.poster.setRemovalTakes(true)
-        h.store.reconcilePaceBanners()
+        h.store.reconcilePaceCallouts()
         await h.coordinator.waitForPendingPosts()
         #expect(h.poster.delivered.isEmpty)
     }

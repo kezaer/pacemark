@@ -500,30 +500,6 @@ struct UseItUpEvaluatorTests {
         #expect(banner.identifier.hasPrefix("use-it-up.claude.work.weekly."))
     }
 
-    @Test func reminderPreviewSelectsAnEligibleWindowAndUsesTheRuleThresholdAndLead() throws {
-        let candidates = [
-            PopoverSummaryRecipe.Candidate(
-                key: claude, title: "Personal",
-                window: .init(kind: .fiveHour, utilization: 100, resetsAt: now.addingTimeInterval(hour))
-            ),
-            PopoverSummaryRecipe.Candidate(
-                key: claudeWork, title: "Work",
-                window: .init(kind: .weekly, utilization: 80, resetsAt: now.addingTimeInterval(2 * day))
-            ),
-        ]
-        let rule = ReminderRule(amount: 6, unit: .hours, threshold: 50)
-
-        let preview = try #require(NotificationContent.reminderPreview(
-            rule: rule, scope: [.fiveHour, .weekly], candidates: candidates, now: now
-        ))
-        #expect(preview.title == "50% of Claude Weekly (Work) is still unused")
-        #expect(preview.body.hasPrefix("Resets in 6\u{00A0}hours, "))
-        #expect(preview.threadIdentifier == "claude.work")
-        #expect(NotificationContent.reminderPreview(
-            rule: rule, scope: [.fiveHour], candidates: candidates, now: now
-        ) == nil)
-    }
-
     @Test func limitNamesArePrefixedWithTheProviderOnce() {
         #expect(UseItUpEvaluator.limitName(for: .weekly, providerName: "Claude") == "Claude Weekly")
         #expect(UseItUpEvaluator.limitName(for: .fiveHour, providerName: "Codex") == "Codex 5h")

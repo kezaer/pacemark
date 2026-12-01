@@ -131,7 +131,7 @@ enum PopoverRenderHarness {
                         let url = outDir.appendingPathComponent("settings-\(name)-\(style).png")
                         if await renderSettings(
                             pane: pane, percentageMode: .remaining, dark: dark, height: height,
-                            notifications: pane == .notifications ? .custom : .firstOpen, to: url
+                            notifications: pane == .notifications ? .custom : .standard, to: url
                         ) {
                             print("✓ \(url.path)")
                         } else { failedPaths.append(url.path) }
@@ -270,11 +270,9 @@ enum PopoverRenderHarness {
                     }
                 }
             }
-            // U6: the Notifications pane's other states beside the default capture above —
-            // permission denied (R18), and switched on with custom rules (R4–R9), also at
-            // the 720pt minimum width so a wrapping rule row shows up.
+            // Capture the master switch off and custom rules at both widths.
             let notificationStates: [(suffix: String, state: NotificationsRenderState, width: CGFloat?)] = [
-                ("denied", .denied, nil),
+                ("off", .off, nil),
                 ("custom", .custom, nil),
                 ("custom-compact", .custom, SettingsView.minimumWindowWidth),
             ]
@@ -323,20 +321,10 @@ enum PopoverRenderHarness {
         app.run()
     }
 
-    /// U6: which Notifications pane state a Settings capture shows. Scripted, never the
-    /// real client (KTD9): the default is undecided permission, the first-open state.
     enum NotificationsRenderState {
-        case firstOpen
-        case denied
+        case standard
+        case off
         case custom
-
-        var client: ScriptedNotificationClient {
-            switch self {
-            case .firstOpen: ScriptedNotificationClient(status: .notDetermined)
-            case .denied: ScriptedNotificationClient(status: .denied)
-            case .custom: ScriptedNotificationClient(status: .authorized)
-            }
-        }
     }
 
     /// `--render-scenario <name>`: a `MultiAccountScenario` or onboarding `State` raw value.
@@ -699,7 +687,7 @@ enum PopoverRenderHarness {
         multiAccount: Bool = false,
         height heightOverride: CGFloat? = nil,
         width widthOverride: CGFloat? = nil,
-        notifications: NotificationsRenderState = .firstOpen,
+        notifications: NotificationsRenderState = .standard,
         softwareUpdates: SoftwareUpdateControlling = DisabledSoftwareUpdateController(),
         warmUpSample: Bool = false,
         pose: String? = nil,
@@ -710,6 +698,7 @@ enum PopoverRenderHarness {
         let height = heightOverride ?? SettingsView.windowHeight
         NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         let preferences = renderPreferences(mode: percentageMode)
+        if notifications == .off { preferences.notificationsEnabled = false }
         if notifications == .custom {
             // The mockup's custom rule values and 5-hour scope.
             preferences.reminderRules = [
@@ -786,7 +775,6 @@ enum PopoverRenderHarness {
                                              apiKeyStore: SettingsRenderKeyStore(hasSavedKey: pane == .apiSpend)),
             launchControl: DemoLaunchAtLogin(),
             duplicateDetector: AppComposition.makeSettingsDuplicateDetector(isDemo: true),
-            notificationPermission: PacePermissionModel(client: notifications.client),
             frameHeightOverride: height
         )
             .defaultAppStorage(controls)

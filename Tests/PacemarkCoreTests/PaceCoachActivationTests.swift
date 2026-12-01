@@ -57,35 +57,32 @@ struct PaceCoachActivationTests {
         #expect(harness.paceBanners.isEmpty && exhausted.paceBanners.isEmpty)
     }
 
-    // MARK: Permission (R9)
-
-    @Test func aDenialRemembersActiveDeliveryChoicesAcrossRelaunch() {
+    @Test func migrationRestoresOnlyDeliveryChoicesSuspendedByTheOldPermissionFlow() {
         let defaults = DemoMemoryDefaults()
         let preferences = Preferences(defaults: defaults)
-        preferences.alertStyle = .macOS
+        defaults.set("macOS", forKey: "alertStyle")
+        defaults.set(true, forKey: "pacePermissionRow.v1")
+        defaults.set(["warnings", "signOut", "useItUp", "bankedResets"], forKey: "paceSwitchesSuspendedByDenial.v1")
+        preferences.notificationsEnabled = false
+        preferences.paceWarningsEnabled = false
         preferences.pacePraiseEnabled = false
-        let store = UsageStore(providers: [], preferences: preferences)
-        store.suspendNotificationsForDenial()
-        store.suspendNotificationsForDenial()
-        #expect(UsageStore.NotificationPreference.allCases.allSatisfy { !store.isNotificationEnabled($0) })
-        // Relaunch: still off, and the suspension is remembered.
-        let relaunched = UsageStore(providers: [], preferences: Preferences(defaults: defaults))
-        #expect(UsageStore.NotificationPreference.allCases.allSatisfy { !relaunched.isNotificationEnabled($0) })
-        #expect(relaunched.restoreNotificationsAfterGrant())
-        #expect(relaunched.paceWarningsEnabled)
-        #expect(relaunched.signOutNotificationsEnabled)
-        #expect(relaunched.useItUpRemindersEnabled)
-        #expect(relaunched.bankedResetNotificationsEnabled)
-        #expect(!relaunched.pacePraiseEnabled, "praise was off before the denial")
-        #expect(!relaunched.restoreNotificationsAfterGrant(), "restored once")
-    }
+        preferences.signOutNotificationsEnabled = false
+        preferences.useItUpRemindersEnabled = false
+        preferences.bankedResetNotificationsEnabled = false
 
-    @Test func thePermissionRowIsHandledOnce() {
-        let defaults = DemoMemoryDefaults()
-        let store = UsageStore(providers: [], preferences: Preferences(defaults: defaults))
-        #expect(!store.pacePermissionRowHandled)
-        store.markPacePermissionRowHandled()
-        #expect(UsageStore(providers: [], preferences: Preferences(defaults: defaults)).pacePermissionRowHandled)
+        let store = UsageStore(providers: [], preferences: preferences)
+        #expect(!store.notificationsEnabled)
+        #expect(store.paceWarningsEnabled)
+        #expect(store.signOutNotificationsEnabled)
+        #expect(store.useItUpRemindersEnabled)
+        #expect(store.bankedResetNotificationsEnabled)
+        #expect(!store.pacePraiseEnabled)
+        #expect(defaults.object(forKey: "alertStyle") == nil)
+        #expect(defaults.object(forKey: "pacePermissionRow.v1") == nil)
+        #expect(defaults.object(forKey: "paceSwitchesSuspendedByDenial.v1") == nil)
+
+        store.setPaceWarningsEnabled(false)
+        #expect(!UsageStore(providers: [], preferences: preferences).paceWarningsEnabled)
     }
 
     @Test func everyPaceSettingBumpsTheRevision() {

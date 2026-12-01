@@ -5,6 +5,15 @@ python3 - <<'PY'
 from pathlib import Path
 import re
 
+# Alert delivery stays inside the app, including in the hosted tests.
+for root in ('Sources', 'Tests', 'Pacemark.xcodeproj'):
+    for path in Path(root).rglob('*'):
+        if path.suffix not in ('.swift', '.pbxproj', '.entitlements'):
+            continue
+        for number, line in enumerate(path.read_text().splitlines(), 1):
+            if re.search(r'UNUserNotificationCenter|requestAuthorization|UserNotifications', line):
+                raise SystemExit(f'{path}:{number}: use Pacemark callouts for alerts')
+
 tokens = re.compile(r'//[^\n]*|/\*.*?\*/|"""(.*?)"""|"((?:\\.|[^"\\\n])*)"', re.S)
 popover_shell_files = {'PopoverView.swift', 'LedgerChrome.swift'}
 live_count_copy = re.compile(r'(?:Pacemark, )?(?:\\\([^)]*\)|\d+) live')

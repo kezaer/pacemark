@@ -14,17 +14,24 @@ struct UsageHistoryCompositionTests {
     /// R9: the new command-line mode is registered with both guards.
     @Test func replayPaceIsAnInertIsolatedLaunch() {
         let arguments = ["Pacemark", PaceReplayCommand.flag, "boundary-hover"]
-        let bundle = NotificationBundleDescriptor(identifier: "com.kezaer.pacemark", url: URL(fileURLWithPath: "/Applications/Pacemark.app"))
         #expect(AppComposition.usesIsolatedServices(arguments: arguments, environment: [:]))
-        #expect(AppComposition.usesInertNotificationClient(arguments: arguments, environment: [:], bundle: bundle))
-        #expect(AppComposition.makeNotificationClient(arguments: arguments, environment: [:], bundle: bundle) is InertNotificationClient)
     }
 
     @Test func dumpFailuresIsAnInertIsolatedLaunch() {
         let arguments = ["Pacemark", "--dump-failures"]
-        let bundle = NotificationBundleDescriptor(identifier: "com.kezaer.pacemark", url: URL(fileURLWithPath: "/Applications/Pacemark.app"))
         #expect(AppComposition.usesIsolatedServices(arguments: arguments, environment: [:]))
-        #expect(AppComposition.usesInertNotificationClient(arguments: arguments, environment: [:], bundle: bundle))
+    }
+
+    @Test func theAppFactoryPersistsTheCoachLedger() {
+        let defaults = DemoMemoryDefaults()
+        let coordinator = AppComposition.makeNotificationCoordinator(poster: InertNotificationPoster(), defaults: defaults)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        coordinator.paceCoach.ledger.noteAccepted(.warning, at: now, calendar: calendar)
+        #expect(defaults.data(forKey: DefaultsPaceCoachLedgerStorage.key) != nil)
+        let reopened = AppComposition.makeNotificationCoordinator(poster: InertNotificationPoster(), defaults: defaults)
+        #expect(reopened.paceCoach.ledger.acceptedToday(.warning, now: now, calendar: calendar) == 1)
     }
 
     @Test func dumpFailuresReadsOnlyTheRecordAndSkipsDemoAndTestLaunches() throws {

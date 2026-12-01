@@ -60,7 +60,7 @@ and how it measures.
 
 **Run it.** The harness is the hidden `--bench-ui` diagnostic
 (`Sources/PacemarkApp/UIBenchHarness.swift`), dispatched from `Entry.main()` next to
-`--render-popover` and listed in `AppComposition.usesInertNotificationClient` (KTD9). Build a
+`--render-popover` and listed in `AppComposition.usesIsolatedServices` (KTD9). Build a
 release binary with the body counter compiled in, copy it under a unique name, and run one section
 per process, in the foreground, with a time limit (macOS has no `timeout`):
 

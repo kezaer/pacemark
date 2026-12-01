@@ -68,10 +68,10 @@ struct WarmUpCompositionTests {
     }
 
     @Test func redemptionTransportIsOnlyComposedForTheReleaseApp() {
-        let app = NotificationBundleDescriptor(identifier: "com.kezaer.pacemark", url: URL(fileURLWithPath: "/fixture/Pacemark.app"))
-        let cli = NotificationBundleDescriptor(identifier: "com.kezaer.pacemark", url: URL(fileURLWithPath: "/fixture/Pacemark"))
-        let qa = NotificationBundleDescriptor(identifier: "org.pacemark.qa.fixture", url: app.url)
-        let launches: [(Bool, [String], [String: String], NotificationBundleDescriptor, Bool)] = [
+        let app = AppBundleDescriptor(identifier: "com.kezaer.pacemark", url: URL(fileURLWithPath: "/fixture/Pacemark.app"))
+        let cli = AppBundleDescriptor(identifier: "com.kezaer.pacemark", url: URL(fileURLWithPath: "/fixture/Pacemark"))
+        let qa = AppBundleDescriptor(identifier: "org.pacemark.qa.fixture", url: app.url)
+        let launches: [(Bool, [String], [String: String], AppBundleDescriptor, Bool)] = [
             (true, [], [:], app, true),
             (false, ["--demo", "banked-resets"], [:], app, true),
             (false, ["--qa-display"], [:], app, true),

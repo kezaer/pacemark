@@ -26,8 +26,7 @@ struct SettingsView: View {
     /// Injection seam (unused in production wiring); the default reads each account's
     /// `.claude.json`.
     var duplicateDetector = ClaudeDuplicateLoginDetector()
-    /// Shared with the popover in production. Fixture callers inject a scripted model.
-    let notificationPermission: PacePermissionModel
+    var callouts = AppComposition.menuBarCallouts
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hasVisitedAccounts = false
@@ -122,12 +121,6 @@ struct SettingsView: View {
             navigation.select(request.pane, instantly: request.instant)
         }
         #endif
-        // R18: re-check permission every time Settings opens, and again whenever Pacemark
-        // comes back to the front — the way back from "Open System Settings…".
-        .task { await notificationPermission.refresh(store: store) }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            Task { await notificationPermission.refresh(store: store) }
-        }
         .task { await refreshSavedKeyPresence() }
         // KTD3: the scan's result lives on the root so revisiting Accounts keeps its badges,
         // but it only starts once Accounts has been shown — a visit to General should not
@@ -232,28 +225,8 @@ struct SettingsView: View {
         case .notifications:
             NotificationsSettingsPane(
                 store: store,
-                authorization: notificationPermission.status,
                 latenessMinutes: reminderLatenessMinutes,
-                onSetSwitch: { which, isOn in
-                    Task {
-                        await NotificationsSettingsInteractions.setSwitch(
-                            which, isOn: isOn, store: store, permission: notificationPermission
-                        )
-                    }
-                },
-                onOpenSystemSettings: { notificationPermission.openSystemSettings() },
-                onAllow: {
-                    Task { await notificationPermission.allowFromSettings(store: store) }
-                },
-                onSetAlertStyle: { style in
-                    store.setAlertStyle(style)
-                    if style == .macOS {
-                        AppComposition.installSystemNotificationsIfSelected()
-                        Task { await notificationPermission.refresh(store: store) }
-                    } else {
-                        store.reconcilePaceBanners()
-                    }
-                }
+                callouts: callouts
             )
         case .accounts:
             AccountsSettingsPane(

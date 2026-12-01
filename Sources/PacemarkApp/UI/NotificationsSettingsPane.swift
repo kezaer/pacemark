@@ -6,19 +6,17 @@ import PacemarkCore
 
 // MARK: - Notifications (U6, 2026-09-26 notifications plan; P3/P4 package 2 §3.7)
 
-/// The switches the pane owns (R3, R14, §3.7). All share one permission (R17, R9).
+/// The switches the pane owns.
 enum NotificationSwitch: Equatable, Sendable {
     case master
     case delivery(UsageStore.NotificationPreference)
 }
 
-/// What the pane shows for a given permission and preference state (R8, R9, R17, R18, KTD11,
-/// §3.7). Pure, so the states are testable without mounting the view.
+/// The presentation for the current notification preferences.
 struct NotificationsPanePresentation: Equatable {
     static let rulesHelpEmpty = "With no reminders, nothing is sent. The switch stays on, so your choices below are kept."
     static let emptyListText = "No reminders. Nothing will be sent until you add one."
     static let paceWarningsTitle = "Warn when clearly off pace"
-    /// Only the shipped warnings (W1, W3); "very slowly" joins when W2 ships.
     static let paceWarningsHelp = "Using very fast, or out of quota early."
     static let pacePraiseTitle = "Celebrate good pace"
     /// Only the shipped praise (P2).
@@ -38,34 +36,9 @@ struct NotificationsPanePresentation: Equatable {
     static let billingPeriodChip = "Billing periods"
 
     enum Card: CaseIterable, Hashable {
-        case master, preview, accountActivity, pace, codex
+        case master, accountActivity, pace, codex
     }
 
-    /// The permission row belongs to the master card.
-    enum Callout: Equatable {
-        case undecided
-        case denied
-        case unavailable
-
-        var text: String {
-            switch self {
-            case .undecided: "macOS needs your permission to show Pacemark notifications."
-            case .denied: "Notifications are off for Pacemark in System Settings."
-            case .unavailable: "Notifications need the installed Pacemark app."
-            }
-        }
-
-        var action: String? {
-            switch self {
-            case .undecided: "Allow"
-            case .denied: "Open System Settings…"
-            case .unavailable: nil
-            }
-        }
-    }
-
-    /// Nil until the first permission check finishes.
-    let authorization: NotificationAuthorization?
     let paceWarningsEnabled: Bool
     let pacePraiseEnabled: Bool
     let useItUpEnabled: Bool
@@ -83,24 +56,18 @@ struct NotificationsPanePresentation: Equatable {
     let excludedCount: Int
 
     @MainActor
-    init(store: UsageStore, authorization: NotificationAuthorization?, latenessMinutes: Int) {
-        let authorization = store.alertStyle == .macOS ? authorization : nil
-        self.authorization = authorization
+    init(store: UsageStore, latenessMinutes: Int) {
         self.paceWarningsEnabled = store.paceWarningsEnabled
         self.pacePraiseEnabled = store.pacePraiseEnabled
         self.useItUpEnabled = store.useItUpRemindersEnabled
         self.masterEnabled = store.notificationsEnabled
         self.signOutEnabled = store.signOutNotificationsEnabled
         self.bankedResetsEnabled = store.bankedResetNotificationsEnabled
-        let suspended: (UsageStore.NotificationPreference) -> Bool = {
-            authorization == .denied && store.isNotificationSuspended($0)
-        }
-        let hasReminderChoices = store.useItUpRemindersEnabled || suspended(.useItUp)
+        let hasReminderChoices = store.useItUpRemindersEnabled
         let hasScopeChoices = hasReminderChoices || store.paceWarningsEnabled || store.pacePraiseEnabled
-            || suspended(.paceWarnings) || suspended(.pacePraise)
         self.hasReminderChoices = hasReminderChoices
         self.hasScopeChoices = hasScopeChoices
-        self.hasAccountChoices = hasScopeChoices || store.signOutNotificationsEnabled || suspended(.signOut)
+        self.hasAccountChoices = hasScopeChoices || store.signOutNotificationsEnabled
         self.ruleCount = store.reminderRules.count
         self.settingsAreDefault = store.reminderRulesAreDefault
         self.latenessMinutes = latenessMinutes
@@ -110,18 +77,6 @@ struct NotificationsPanePresentation: Equatable {
     }
 
     var cards: [Card] { masterEnabled ? Card.allCases : [.master] }
-
-    var callout: Callout? {
-        guard masterEnabled else { return nil }
-        switch authorization {
-        case .denied: return .denied
-        case .unavailable: return .unavailable
-        case .notDetermined: return .undecided
-        case .authorized, nil: return nil
-        }
-    }
-
-    var switchesEnabled: Bool { masterEnabled && authorization != .denied && authorization != .unavailable }
 
     var showsReminderControls: Bool { masterEnabled && hasReminderChoices }
 
@@ -166,49 +121,10 @@ struct NotificationsPanePresentation: Equatable {
     }
 }
 
-/// Permission and switch effects shared by the pane and its deterministic tests (R17, R18,
-/// KTD11, R9). The client is injected; nothing here touches `UNUserNotificationCenter`.
-@MainActor
-enum NotificationsSettingsInteractions {
-    static func setSwitch(
-        _ which: NotificationSwitch,
-        isOn: Bool,
-        store: UsageStore,
-        permission: PacePermissionModel
-    ) async {
-        if which == .master {
-            guard store.notificationsEnabled != isOn else { return }
-            store.setNotificationsEnabled(isOn)
-            if isOn { await permission.allowFromSettings(store: store) }
-            return
-        }
-
-        guard store.notificationsEnabled else { return }
-        guard case let .delivery(preference) = which else { return }
-        if store.alertStyle == .menuBar {
-            store.setNotificationEnabled(preference, isOn)
-            return
-        }
-        guard permission.status != .denied, permission.status != .unavailable else { return }
-        if isOn {
-            await permission.allowFromSettings(store: store)
-            guard store.notificationsEnabled, permission.status == .authorized else { return }
-        }
-        store.setNotificationEnabled(preference, isOn)
-    }
-}
-
-/// R1–R9, R14, R18, §3.7: the Notifications destination. Stateless (KTD3) apart from the
-/// reminder disclosure: the permission state and the switch effects live on `SettingsView`;
-/// the rules, scope and accounts are read from and written through the store (KTD14).
 struct NotificationsSettingsPane: View {
     let store: UsageStore
-    let authorization: NotificationAuthorization?
     let latenessMinutes: Int
-    let onSetSwitch: (NotificationSwitch, Bool) -> Void
-    let onOpenSystemSettings: () -> Void
-    var onAllow: () -> Void = {}
-    var onSetAlertStyle: (AlertStyle) -> Void = { _ in }
+    let callouts: MenuBarCalloutController
 
     @State private var remindersExpanded = ProcessInfo.processInfo.arguments.contains("--qa-reminders-expanded")
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -216,7 +132,6 @@ struct NotificationsSettingsPane: View {
     private var presentation: NotificationsPanePresentation {
         NotificationsPanePresentation(
             store: store,
-            authorization: authorization,
             latenessMinutes: latenessMinutes
         )
     }
@@ -229,9 +144,6 @@ struct NotificationsSettingsPane: View {
                 switch card {
                 case .master:
                     masterCard(presentation)
-                case .preview:
-                    NotificationBannerPreview(store: store)
-                        .transition(.settingsReveal(reduceMotion: reduceMotion))
                 case .accountActivity:
                     accountActivityCard(presentation)
                         .transition(.settingsReveal(reduceMotion: reduceMotion))
@@ -244,7 +156,6 @@ struct NotificationsSettingsPane: View {
                 }
             }
         }
-        .animation(rowAnimation, value: presentation.callout)
         .animation(rowAnimation, value: presentation.cards)
         .animation(rowAnimation, value: presentation.showsScopeControls)
         .animation(rowAnimation, value: presentation.showsAccountControls)
@@ -256,34 +167,18 @@ struct NotificationsSettingsPane: View {
     private func masterCard(_ presentation: NotificationsPanePresentation) -> some View {
         SettingsLedgerTile {
             PDSToggleRow(title: "Allow notifications",
-                         help: "Send account sign-outs, pace alerts, and reset reminders.",
+                         help: "Show account sign-outs, pace alerts, and reset reminders in the menu bar.",
                          isOn: switchBinding(.master, isOn: presentation.masterEnabled))
                 .accessibilityIdentifier("notifications.master")
-            if presentation.masterEnabled {
-                PDSPickerRow("Alert style") {
-                    SettingsPopUpMenu(
-                        items: AlertStyle.allCases.map { .init(id: $0.rawValue, title: $0.title) },
-                        selected: store.alertStyle.rawValue, accessibilityLabel: "Alert style",
-                        identifier: "notifications.alertStyle"
-                    ) { id in
-                        if let style = AlertStyle(rawValue: id) { onSetAlertStyle(style) }
-                    }
-                    .fixedSize()
+            PDSRow {
+                SettingsLedgerHelp("Plays each alert under your menu bar.")
+            } trailing: {
+                Button(callouts.isShowingExamples ? "Stop Examples" : "Show Examples") {
+                    if callouts.isShowingExamples { callouts.stopExamples() }
+                    else { callouts.startExamples() }
                 }
-            }
-            if let callout = presentation.callout {
-                PDSRow {
-                    SettingsLedgerHelp(callout.text)
-                } trailing: {
-                    if let action = callout.action {
-                        Button(action, action: callout == .undecided ? onAllow : onOpenSystemSettings)
-                            .buttonStyle(SetupChipButtonStyle(size: .small))
-                            .controlSize(.small)
-                            .accessibilityIdentifier("notifications.permissionAction")
-                    }
-                }
-                .accessibilityIdentifier("notifications.permissionCallout")
-                .transition(.settingsReveal(reduceMotion: reduceMotion))
+                .buttonStyle(SetupChipButtonStyle(size: .small))
+                .accessibilityIdentifier("notifications.examples")
             }
         }
     }
@@ -296,16 +191,11 @@ struct NotificationsSettingsPane: View {
                 .accessibilityIdentifier("notifications.signOut")
             if presentation.showsAccountControls {
                 PDSPickerRow("Accounts") {
-                    if presentation.switchesEnabled {
-                        accountsMenu(presentation)
-                    } else {
-                        SettingsLedgerHelp(presentation.accountsSummary)
-                    }
+                    accountsMenu(presentation)
                 }
                 .transition(.settingsReveal(reduceMotion: reduceMotion))
             }
         }
-        .disabled(!presentation.switchesEnabled)
     }
 
     private func paceCard(_ presentation: NotificationsPanePresentation) -> some View {
@@ -334,19 +224,17 @@ struct NotificationsSettingsPane: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, PDS.Space.s)
         }
-        .disabled(!presentation.switchesEnabled)
     }
 
     private func codexCard(_ presentation: NotificationsPanePresentation) -> some View {
         SettingsLedgerTile("Codex") {
             SettingsLedgerSwitch(
                 title: "Tell me when Codex banks a new reset",
-                help: "Codex can save spare limit resets for later. Pacemark reads the count on each refresh and never uses one.",
+                help: "Codex can save spare limit resets for later. Pacemark checks the count on each refresh.",
                 isOn: switchBinding(.delivery(.bankedResets), isOn: presentation.bankedResetsEnabled)
             )
             .accessibilityIdentifier("notifications.bankedResets")
         }
-        .disabled(!presentation.switchesEnabled)
     }
 
     // MARK: Use-it-up reminders (R2–R9), behind a disclosure (§3.7)
@@ -460,8 +348,15 @@ struct NotificationsSettingsPane: View {
 
     // MARK: Bindings and motion
 
+    private func setSwitch(_ which: NotificationSwitch, isOn: Bool) {
+        switch which {
+        case .master: store.setNotificationsEnabled(isOn)
+        case .delivery(let preference): store.setNotificationEnabled(preference, isOn)
+        }
+    }
+
     private func switchBinding(_ which: NotificationSwitch, isOn: Bool) -> Binding<Bool> {
-        Binding(get: { isOn }, set: { onSetSwitch(which, $0) })
+        Binding(get: { isOn }, set: { setSwitch(which, isOn: $0) })
     }
 
     private func scopeBinding(_ scope: ReminderScope) -> Binding<Bool> {

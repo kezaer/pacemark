@@ -7,7 +7,6 @@ import PacemarkCore
 enum LedgerMetrics {
     static let margin: CGFloat = PDS.Space.m
     static let corner: CGFloat = 16
-    static let permissionRowHeight: CGFloat = 38
     static let summaryHeight: CGFloat = 2 * PDS.Space.m + 13 + 21 + PDS.Space.s + 13 + 3 * PDS.Space.xs
     static let sectionHeaderHeight = PDS.Metrics.sectionHeader
     static let sectionTop: CGFloat = PDS.Space.xs

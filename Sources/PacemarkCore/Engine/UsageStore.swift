@@ -74,7 +74,6 @@ public final class UsageStore {
     public private(set) var notificationsEnabled: Bool
     public private(set) var signOutNotificationsEnabled: Bool
     public private(set) var bankedResetNotificationsEnabled: Bool
-    public private(set) var alertStyle: AlertStyle
     public private(set) var reminderRules: [ReminderRule]
     public private(set) var reminderScope: Set<ReminderScope>
     /// P3/P4 package 2 (§3.7): the Pace section's switches and account filter.
@@ -355,11 +354,11 @@ public final class UsageStore {
         self.paceColors = preferences.paceColors
         self.composedProviderOrder = configuredProviders.map(\.id).uniqued()
         self.showsAntigravityOtherModels = preferences.showsAntigravityOtherModels
+        preferences.migrateCalloutPreferences()
         self.useItUpRemindersEnabled = preferences.useItUpRemindersEnabled
         self.notificationsEnabled = preferences.notificationsEnabled
         self.signOutNotificationsEnabled = preferences.signOutNotificationsEnabled
         self.bankedResetNotificationsEnabled = preferences.bankedResetNotificationsEnabled
-        self.alertStyle = preferences.alertStyle
         self.reminderRules = preferences.reminderRules
         self.reminderScope = preferences.reminderScope
         // R9: the coach ships with its Settings section, so it activates here. Only pace
@@ -377,10 +376,6 @@ public final class UsageStore {
         // R1 launch repair: series no slot, parked or remembered account references go.
         reconcileHistoryOwners()
         migratePaceExclusions()
-        defer {
-            // M6 (fix round 4): a launch sweep removes banners for limits muted before it.
-            notificationCoordinator?.paceCoach.reconcileDeliveredPaceBanners()
-        }
         notificationCoordinator?.paceCoach.liveState = { [weak self] in
             self?.paceCoachLiveState() ?? PaceCoachCoordinator.LiveState(
                 settings: PaceCoachSettings(warningsEnabled: false, praiseEnabled: false, scope: []), rows: [:]
@@ -412,7 +407,6 @@ public final class UsageStore {
         usageHistory?.onErasePendingChange = { [weak self] pending in
             if self?.isUsageHistoryErasePending != pending { self?.isUsageHistoryErasePending = pending }
         }
-        if alertStyle == .menuBar { restoreNotificationsAfterGrant() }
     }
 
     static func restoredSnapshot(
@@ -666,14 +660,7 @@ public final class UsageStore {
         preferences.notificationsEnabled = enabled
         notificationsEnabled = enabled
         pacePreferenceRevision &+= 1
-        reconcilePaceBanners()
-    }
-
-    public func setAlertStyle(_ style: AlertStyle) {
-        guard alertStyle != style else { return }
-        preferences.alertStyle = style
-        alertStyle = style
-        if style == .menuBar { restoreNotificationsAfterGrant() }
+        reconcilePaceCallouts()
     }
 
     public func setSignOutNotificationsEnabled(_ enabled: Bool) {
@@ -1087,16 +1074,6 @@ public final class UsageStore {
               !removingAccounts.contains(key), isPaceAccountIncluded(key)
         else { return nil }
         return displayAccounts(for: key.providerID).first { $0.key == key && !$0.isRemembered }?.account
-    }
-
-    public func signOutNotificationRecovery(
-        for identifier: String
-    ) -> (account: ProviderAccount, action: SetupRecoveryAction)? {
-        guard let (key, outcome) = notificationCoordinator?.signOutRecovery(for: identifier),
-              let account = signOutNotificationAccount(for: key),
-              snapshots[key]?.freshness != .live
-        else { return nil }
-        return (account, outcome.recoveryPresentation(for: account).primaryAction)
     }
 
     /// KTD2: only a fresh live merge reaches here, so a launch restore, a failed poll's

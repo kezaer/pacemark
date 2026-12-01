@@ -21,7 +21,6 @@ struct PaceCoachDeliveryTests {
         #expect(banner.title == "Codex Weekly is running out fast")
         #expect(banner.body.hasPrefix("At this rate it runs out in about "))
         #expect(banner.level == .active)
-        #expect(banner.categoryIdentifier == PaceBannerCategory.single)
         #expect(banner.threadIdentifier == "pace")
         #expect(harness.record()?.veryFastDeliveries.count == 1)
         // Accepted at hour 32, Monday 08:00 UTC.
@@ -194,7 +193,6 @@ struct PaceCoachDeliveryTests {
         #expect(harness.paceBanners.count == 1)
         #expect(banner.title == "2 limits are running out fast")
         #expect(banner.body == "Codex Weekly (Main) runs out in about 2\u{00A0}days and Codex Weekly (Work) runs out in about 2\u{00A0}days.")
-        #expect(banner.categoryIdentifier == PaceBannerCategory.grouped)
         #expect(banner.payload?.limits.count == 2)
     }
 
@@ -314,10 +312,9 @@ struct PaceCoachDeliveryTests {
         // After a login change the payload's owner is no longer evaluable.
         await harness.read(at: 33) { $0.reading("b", weeklyUsed: 5) }
         #expect(harness.store.mutePaceLimits(payload.limits) == 0)
-        #expect(harness.store.paceMuteChoices(for: payload).isEmpty)
     }
 
-    @Test func theGroupedBannersChooserNamesEachLimit() async throws {
+    @Test func mutingOneLimitInAPaceBatchLeavesTheOtherLimitAvailable() async throws {
         let harness = PaceCoachHarness(extraLabels: ["Work"])
         for hours in stride(from: 0.0, through: 32, by: 1) {
             for index in 0..<2 {
@@ -327,10 +324,10 @@ struct PaceCoachDeliveryTests {
         harness.scheduler.runAll()
         await harness.coordinator.waitForPendingPosts()
         let payload = try #require(harness.paceBanners.first?.payload)
-        let choices = harness.store.paceMuteChoices(for: payload)
-        #expect(choices.map(\.title).sorted() == ["Codex Weekly (Main)", "Codex Weekly (Work)"])
-        #expect(harness.store.mutePaceLimits([try #require(choices.first).limit]) == 1)
-        #expect(harness.store.paceMuteChoices(for: payload).count == 1)
+        #expect(payload.limits.count == 2)
+        let first = try #require(payload.limits.first)
+        #expect(harness.store.mutePaceLimits([first]) == 1)
+        #expect(harness.store.mutePaceLimits(payload.limits) == 1)
     }
 
     @Test func praiseExpiresSixHoursAfterItsConfirmingReading() async throws {

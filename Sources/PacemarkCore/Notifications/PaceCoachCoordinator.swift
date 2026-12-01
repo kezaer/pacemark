@@ -187,8 +187,8 @@ public final class PaceCoachCoordinator {
         ledger.prune(now: now)
         // L2 (fix round 3): contexts live only as long as their records.
         lastContext = lastContext.filter { ledger.records[$0.key] != nil }
-        // M6 (fix round 4): every evaluation pass also sweeps delivered banners.
-        reconcileDeliveredPaceBanners()
+        // M6 (fix round 4): every evaluation pass also checks queued callouts.
+        reconcileQueuedPaceCallouts()
         guard !pending.isEmpty, !flushScheduled else { return }
         if context.trackedAccounts > 1 {
             flushScheduled = true
@@ -328,7 +328,7 @@ public final class PaceCoachCoordinator {
         }
         didComplete?(content, accepted)
         // M6: a banner accepted while one of its limits was being muted goes right away.
-        if accepted { reconcileDeliveredPaceBanners() }
+        if accepted { reconcileQueuedPaceCallouts() }
         recheck(Set(members.map(\.ref.seriesKey)), excluding: ids)
     }
 
@@ -363,14 +363,9 @@ public final class PaceCoachCoordinator {
 
     // MARK: Withdrawal (M6, fix round 4)
 
-    /// The only withdrawal path: read the banners Notification Center shows and remove every
-    /// pace banner one of whose members is muted now, or whose member record no longer exists
-    /// (another lifetime, or purged). Idempotent and driven by the system's own list, so a
-    /// removal that did not take is retried by the next sweep, an asynchronous removal is
-    /// verified by the next read, and nothing depends on remembered membership. Runs after every
-    /// mute, after every accepted post, on every evaluation pass and at launch; one at a time,
-    /// with a request made during a sweep running once more after it.
-    public func reconcileDeliveredPaceBanners() {
+    /// Withdraws queued alerts for muted, removed or stale limits. A request made while a
+    /// check is running starts another check after the current one finishes.
+    public func reconcileQueuedPaceCallouts() {
         guard !sweeping else {
             sweepAgain = true
             return
@@ -378,24 +373,24 @@ public final class PaceCoachCoordinator {
         sweeping = true
         let poster = poster
         track { [weak self] in
-            let delivered = await poster.deliveredBanners()
-            let stale = await MainActor.run { self?.staleBanners(delivered) ?? [] }
+            let callouts = await poster.queuedCallouts()
+            let stale = await MainActor.run { self?.staleCallouts(callouts) ?? [] }
             if !stale.isEmpty { await poster.remove(identifiers: stale) }
             await MainActor.run {
                 guard let self else { return }
                 self.sweeping = false
                 if self.sweepAgain {
                     self.sweepAgain = false
-                    self.reconcileDeliveredPaceBanners()
+                    self.reconcileQueuedPaceCallouts()
                 }
             }
         }
     }
 
     /// A callout can still be waiting to show, so fresh evidence can also invalidate its moment.
-    func staleBanners(_ delivered: [DeliveredBanner]) -> [String] {
-        let live = delivered.contains { $0.calloutMoment != nil } ? liveState?() : nil
-        return delivered.compactMap { banner in
+    func staleCallouts(_ callouts: [QueuedCallout]) -> [String] {
+        let live = callouts.contains { $0.calloutMoment != nil } ? liveState?() : nil
+        return callouts.compactMap { banner in
             guard let limits = banner.payload?.limits, !limits.isEmpty else { return nil }
             let stale = limits.contains { limit in
                 guard let record = ledger.record(for: HistorySeriesKey(owner: HistoryOwner(raw: limit.owner),
@@ -436,9 +431,8 @@ public final class PaceCoachCoordinator {
         return record
     }
 
-    /// §3.9 Mute until reset, from a banner action or the grouped banner's chooser. Each limit
-    /// is revalidated (R8, A5) and stays quiet in future banners; a delivered banner listing it
-    /// is withdrawn whole (M6). Returns the limits that were muted.
+    /// Mutes limits until reset after validating their current owner and cycle.
+    /// Withdraws affected callouts and returns the limits that were muted.
     @discardableResult
     public func mute(_ limits: [PaceBannerPayload.Limit], now: Date) -> [PaceBannerPayload.Limit] {
         let owners = Set(liveState?().owners.values.map { $0 } ?? [])
@@ -451,16 +445,8 @@ public final class PaceCoachCoordinator {
             muted.append(limit)
             pending.removeValue(forKey: record.key)
         }
-        // M6: every delivered banner listing a muted limit is withdrawn whole; the mute itself
-        // only affects future banners.
-        reconcileDeliveredPaceBanners()
+        reconcileQueuedPaceCallouts()
         return muted
-    }
-
-    /// The limits of a payload that can still be acted on.
-    public func actionableLimits(_ limits: [PaceBannerPayload.Limit]) -> [PaceBannerPayload.Limit] {
-        let owners = Set(liveState?().owners.values.map { $0 } ?? [])
-        return limits.filter { actionableRecord($0, owners: owners).map { !$0.isMuted } ?? false }
     }
 
     /// H2/M3 (fix round 3): a merged-away row's recorded observations keep its records' cycle
