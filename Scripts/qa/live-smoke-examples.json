@@ -1,0 +1,13 @@
+[
+  "example.W1.weekly",
+  "example.W1.fiveHour",
+  "example.W3.weekly.limited",
+  "example.W3.weekly",
+  "example.P2.weekly",
+  "example.unusedReset",
+  "example.bankedReset",
+  "example.signOut",
+  "example.expiringUsed",
+  "example.expiringFailed",
+  "example.manualUsed"
+]

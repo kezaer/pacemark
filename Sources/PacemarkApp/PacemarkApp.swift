@@ -2138,7 +2138,7 @@ private enum QALaunch {
         let overflow = CommandLine.arguments.contains("--qa-menu-bar-overflow") ? MenuBarOverflowMonitor() : nil
         let store: UsageStore
         if CommandLine.arguments.contains("--qa-real-shape") {
-            let home = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("real-shape-home")
+            let home = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("fixture-home")
             do {
                 store = try RealShapeFixture(home: home).store(preferences: preferences, now: fixtureDate)
             } catch {

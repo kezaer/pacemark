@@ -257,18 +257,15 @@ fetch_public() {
 }
 
 require_live_smoke() {
-  local sha report reason
+  local sha report macos_build
   sha=$(git rev-parse "refs/tags/$tag^{commit}")
   report=".build/live-smoke/$sha/report.json"
-  if python3 -I Scripts/qa/live-smoke.py --verify "$report" "$sha"; then
-    printf 'Live smoke passed for %s\n' "$sha"
-    return
+  macos_build=$(/usr/bin/sw_vers -buildVersion)
+  if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+    macos_build=${PACEMARK_LIVE_SMOKE_MACOS_BUILD:-}
   fi
-  reason=${PACEMARK_LIVE_SMOKE_OVERRIDE_REASON:-}
-  [[ $reason == *[![:space:]]* && $reason != *$'\n'* && $reason != *$'\r'* ]] ||
-    die "Publishing requires a passing $report. Run Scripts/qa/live-smoke.sh at the release SHA."
-  printf '%s %s %s live smoke override: %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$tag" "$sha" "$reason" |
-    tee -a "$work/live-smoke-override.log" >&2
+  python3 -I Scripts/qa/live-smoke.py --gate "$report" "$sha" --tag "$tag" \
+    --macos-build "$macos_build" --override-log "$work/live-smoke-override.log"
 }
 
 publish() {

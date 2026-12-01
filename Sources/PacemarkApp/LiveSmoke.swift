@@ -15,21 +15,34 @@ enum LiveSmoke {
     private static var started = false
 
     nonisolated static var requested: Bool {
-        Bundle.main.bundleIdentifier == bundleID || CommandLine.arguments.contains(flag)
+        requested(arguments: CommandLine.arguments, bundleIdentifier: Bundle.main.bundleIdentifier)
+    }
+
+    nonisolated static func requested(arguments: [String], bundleIdentifier: String?) -> Bool {
+        bundleIdentifier == bundleID || arguments.contains(flag)
     }
 
     nonisolated static var directory: URL? {
-        let args = Array(CommandLine.arguments.dropFirst())
-        guard Bundle.main.bundleIdentifier == bundleID, Bundle.main.bundleURL.pathExtension == "app",
+        directory(arguments: CommandLine.arguments, bundleIdentifier: Bundle.main.bundleIdentifier,
+                  bundleURL: Bundle.main.bundleURL, temporaryDirectory: FileManager.default.temporaryDirectory)
+    }
+
+    nonisolated static func directory(
+        arguments: [String], bundleIdentifier: String?, bundleURL: URL, temporaryDirectory: URL
+    ) -> URL? {
+        let args = Array(arguments.dropFirst())
+        guard bundleIdentifier == bundleID, bundleURL.pathExtension == "app",
               args.count == 4, Array(args.prefix(3)) == ["--demo", "menubar", flag],
-              args[3].hasPrefix("/"), args[3] != "/" else { return nil }
+              args[3].hasPrefix("/") else { return nil }
         let directory = URL(fileURLWithPath: args[3], isDirectory: true).standardizedFileURL
-        let temporaryDirectory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().standardizedFileURL
+        let root = temporaryDirectory.resolvingSymlinksInPath().standardizedFileURL
         let resolved = directory.resolvingSymlinksInPath()
         guard directory.lastPathComponent.hasPrefix("pacemark-live-smoke."),
-              resolved.deletingLastPathComponent().path == temporaryDirectory.path,
-              resolved.lastPathComponent == directory.lastPathComponent else { return nil }
-        return directory
+              directory.deletingLastPathComponent().resolvingSymlinksInPath().path == root.path,
+              resolved.path == root.appendingPathComponent(directory.lastPathComponent).path,
+              (try? directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]))
+                .map({ $0.isDirectory == true && $0.isSymbolicLink != true }) == true else { return nil }
+        return resolved
     }
 
     struct Rect: Encodable {
@@ -64,7 +77,7 @@ enum LiveSmoke {
 
     private struct AccountChecks: Encodable {
         let resetChips: [String: Bool]
-        let t3Logins: [String]
+        let t3Logins: [String: Bool]
         let expectedExamples: [String]
     }
 
@@ -90,7 +103,9 @@ enum LiveSmoke {
                   case .available = store.manualResetStatus(for: account.key) else { return false }
             return true
         }
-        let logins = store.discoveredT3CodexAccounts().map(\.label).sorted()
+        let logins = store.discoveredT3CodexAccounts().reduce(into: [String: Bool]()) { logins, account in
+            logins[account.label] = store.codexHomesDisabledInT3.contains(account.id)
+        }
         let exampleIDs = MenuBarCalloutExample.all.map { $0.content.identifier }
         try write(AccountChecks(resetChips: chips, t3Logins: logins, expectedExamples: exampleIDs),
                   "accounts.json", in: directory)
@@ -128,7 +143,7 @@ enum LiveSmoke {
                 try await Task.sleep(for: .milliseconds(50))
             } while ContinuousClock.now < deadline
             try write(observed, "\(file).presentation.json", in: directory)
-            _ = await wait(seconds: 2) {
+            _ = await wait(seconds: 8) {
                 FileManager.default.fileExists(atPath: directory.appendingPathComponent("\(file).captured").path)
             }
             return observed != nil

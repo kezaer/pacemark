@@ -46,6 +46,11 @@ jobs:
         env:
           TIMED_PROCESS_SUITES: AntigravityUsageSourceProcessTests|CLIVersionReaderTests|CopilotStatusSourceTests|OpenCodeUsageSourceProcessTests|StdioChildProcessTests|UsageHistoryLoadBudgetTests
 
+      - name: Codex app-server schema contract
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pacemark-codex" --no-save @openai/codex@0.172.0
+          PATH="$RUNNER_TEMP/pacemark-codex/node_modules/.bin:$PATH" Scripts/qa/check-codex-contract.sh
+
   mac-app-tests:
     name: Mac app tests
     runs-on: xcode-27
@@ -69,6 +74,7 @@ jobs:
       - run: PYTHONDONTWRITEBYTECODE=1 python3 Scripts/qa/test-display-session.py
       - run: Scripts/qa/test-display-smoke.sh
       - run: Scripts/qa/test-ui-pass.sh
+      - run: Scripts/check-test-preferences.sh python3 -B Scripts/qa/test-live-smoke.py
       - name: Connect and disconnect the fixed display twice
         run: |
           status=0

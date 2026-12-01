@@ -50,14 +50,15 @@ jobs:
         if: inputs.release_tag != ''
         env:
           LIVE_SMOKE_REPORT: ${{ inputs.live_smoke_report }}
-          OVERRIDE_REASON: ${{ inputs.live_smoke_override_reason }}
+          PACEMARK_LIVE_SMOKE_OVERRIDE_REASON: ${{ inputs.live_smoke_override_reason }}
+          PACEMARK_LIVE_SMOKE_MACOS_BUILD: ${{ vars.LIVE_SMOKE_MACOS_BUILD }}
         run: |
           sha=$(git rev-parse "refs/tags/$TAG^{commit}")
           report="$RUNNER_TEMP/live-smoke.json"
           printf '%s\n' "$LIVE_SMOKE_REPORT" > "$report"
-          if ! python3 -I release-tools/Scripts/qa/live-smoke.py --verify "$report" "$sha"; then
-            [[ "$OVERRIDE_REASON" == *[![:space:]]* && "$OVERRIDE_REASON" != *$'\n'* && "$OVERRIDE_REASON" != *$'\r'* ]]
-          fi
+          python3 -I release-tools/Scripts/qa/live-smoke.py --gate "$report" "$sha" --tag "$TAG" \
+            --macos-build "$PACEMARK_LIVE_SMOKE_MACOS_BUILD" --summary "$GITHUB_STEP_SUMMARY"
+
 
   package:
     needs: check
@@ -129,15 +130,24 @@ jobs:
         with:
           name: signed-release
           path: dist/${{ env.TAG }}
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          path: release-tools
+          persist-credentials: false
       - name: Verify live smoke and publish
         run: |
           sha=$(git rev-parse HEAD)
           mkdir -p ".build/live-smoke/$sha"
-          printf '%s\n' "$LIVE_SMOKE_REPORT" > ".build/live-smoke/$sha/report.json"
+          report=".build/live-smoke/$sha/report.json"
+          printf '%s\n' "$LIVE_SMOKE_REPORT" > "$report"
+          python3 -I release-tools/Scripts/qa/live-smoke.py --gate "$report" "$sha" --tag "$TAG" \
+            --macos-build "$PACEMARK_LIVE_SMOKE_MACOS_BUILD" --summary "$GITHUB_STEP_SUMMARY"
           OPENSSL="$(brew --prefix openssl@3)/bin/openssl" Scripts/release.sh publish "$TAG"
         env:
           LIVE_SMOKE_REPORT: ${{ inputs.live_smoke_report }}
           PACEMARK_LIVE_SMOKE_OVERRIDE_REASON: ${{ inputs.live_smoke_override_reason }}
+          PACEMARK_LIVE_SMOKE_MACOS_BUILD: ${{ vars.LIVE_SMOKE_MACOS_BUILD }}
           GH_TOKEN: ${{ github.token }}
 
   promote:

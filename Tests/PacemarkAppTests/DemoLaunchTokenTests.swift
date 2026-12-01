@@ -9,6 +9,51 @@ import PacemarkCore
 @MainActor
 @Suite(.sharedAppState)
 struct DemoLaunchTokenTests {
+    @Test func liveSmokeRequiresItsBundleAndARealDirectoryInsideTheRunnerTempRoot() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let temporary = root.appendingPathComponent("temp")
+        let owned = temporary.appendingPathComponent("pacemark-live-smoke.owned")
+        let foreign = root.appendingPathComponent("pacemark-live-smoke.link")
+        let symlink = temporary.appendingPathComponent(foreign.lastPathComponent)
+        for directory in [owned, foreign] {
+            try files.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        try files.createSymbolicLink(at: symlink, withDestinationURL: foreign)
+        let file = temporary.appendingPathComponent("pacemark-live-smoke.file")
+        try Data().write(to: file)
+        let bundle = root.appendingPathComponent("Pacemark Live Smoke.app")
+        let arguments = ["Pacemark", "--demo", "menubar", LiveSmoke.flag, owned.path]
+        let production = "com.kezaer.pacemark"
+        #expect(LiveSmoke.requested(arguments: arguments, bundleIdentifier: production))
+        #expect(LiveSmoke.requested(arguments: ["Pacemark"], bundleIdentifier: LiveSmoke.bundleID))
+        #expect(!LiveSmoke.requested(arguments: ["Pacemark"], bundleIdentifier: production))
+
+        func directory(_ args: [String], bundleID: String? = LiveSmoke.bundleID, bundleURL: URL? = nil) -> URL? {
+            LiveSmoke.directory(arguments: args, bundleIdentifier: bundleID, bundleURL: bundleURL ?? bundle,
+                                temporaryDirectory: temporary)
+        }
+        #expect(directory(arguments)?.path == owned.resolvingSymlinksInPath().path)
+        #expect(directory(arguments, bundleID: production) == nil)
+        #expect(directory(arguments, bundleURL: bundle.deletingPathExtension()) == nil)
+        #expect(directory(["Pacemark"]) == nil)
+        #expect(directory(arguments + ["--qa-display"]) == nil)
+        for invalid in [foreign.path, symlink.path, file.path, "pacemark-live-smoke.relative",
+                        temporary.appendingPathComponent("pacemark-live-smoke.missing").path] {
+            #expect(directory(Array(arguments.dropLast()) + [invalid]) == nil)
+        }
+    }
+
+    @Test func liveSmokeRosterMatchesEveryShippedCalloutExample() throws {
+        let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let roster = try JSONDecoder().decode(
+            [String].self, from: Data(contentsOf: repo.appendingPathComponent("Scripts/qa/live-smoke-examples.json"))
+        )
+        #expect(roster == MenuBarCalloutExample.all.map { $0.content.identifier })
+    }
+
     @Test func nativeCalloutsRequireABundledExplicitBuiltInDemo() {
         let flag = DemoCallouts.flag
         let arguments = ["Pacemark", "--demo", "menubar", flag]

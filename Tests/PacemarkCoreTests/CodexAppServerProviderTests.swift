@@ -532,11 +532,47 @@ struct CodexAppServerProviderTests {
             }
         }
 
+        let accountRead = try object(CodexAppServerMessage.accountRead.line(id: 2))
+        let accountParams = try #require(accountRead["params"] as? [String: Bool])
+        #expect(accountParams == ["refreshToken": false])
+        try accepts(accountRead, params: accountParams, definition: "GetAccountParams")
+
         let read = CodexAppServerMessage.rateLimitsRead
         try accepts(object(read.line(id: 3)), params: [:], definition: nil)
         let background = try object(read.line(id: 3, excludeCreditDetails: true))
         try accepts(background, params: #require(background["params"] as? [String: Any]),
                     definition: "GetAccountRateLimitsParams")
+
+        let limits = try object(Data(contentsOf: schema.appendingPathComponent("v2/GetAccountRateLimitsResponse.json")))
+        let fields = try #require(limits["properties"] as? [String: [String: Any]])
+        let schemas = try #require(limits["definitions"] as? [String: [String: Any]])
+        func hasReference(_ node: [String: Any]?, to name: String) -> Bool {
+            guard let node else { return false }
+            if node["$ref"] as? String == "#/definitions/\(name)" { return true }
+            return ["anyOf", "allOf"].flatMap { node[$0] as? [[String: Any]] ?? [] }
+                .contains { $0["$ref"] as? String == "#/definitions/\(name)" }
+        }
+        #expect(limits["required"] as? [String] == ["rateLimits"])
+        #expect(hasReference(fields["rateLimits"], to: "RateLimitSnapshot"))
+        #expect(hasReference(fields["rateLimitsByLimitId"]?["additionalProperties"] as? [String: Any],
+                             to: "RateLimitSnapshot"))
+        #expect(hasReference(fields["rateLimitResetCredits"], to: "RateLimitResetCreditsSummary"))
+        #expect(Set(fields["accountId"]?["type"] as? [String] ?? []) == ["string", "null"])
+        let snapshot = try #require(schemas["RateLimitSnapshot"]?["properties"] as? [String: [String: Any]])
+        for window in ["primary", "secondary"] {
+            #expect(hasReference(snapshot[window], to: "RateLimitWindow"))
+        }
+        let window = try #require(schemas["RateLimitWindow"]?["properties"] as? [String: [String: Any]])
+        #expect(window["usedPercent"]?["type"] as? String == "integer")
+        for field in ["windowDurationMins", "resetsAt"] {
+            #expect(Set(window[field]?["type"] as? [String] ?? []) == ["integer", "null"])
+        }
+        let credits = try #require(schemas["RateLimitResetCreditsSummary"]?["properties"] as? [String: [String: Any]])
+        #expect(credits["availableCount"]?["type"] as? String == "integer")
+        guard case .reading = CodexAppServerClassifier.classify(transcript(plan: "pro")) else {
+            Issue.record("Pacemark rejected the fixture rate-limits response")
+            return
+        }
 
         // The real CLI only generated the schema. Capture the consume envelopes from
         // Pacemark's real serializer using a local /bin/sh peer with synthetic replies.
