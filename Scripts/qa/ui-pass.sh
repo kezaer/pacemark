@@ -137,14 +137,14 @@ pace_tolerance() {
     local history="$out/pace-tolerance-history-$look.ax.txt"
     "$qa" ax tree --window settings > "$history"
     grep -Fq 'Usage history is kept on this Mac for two cycles.' "$history"
-    grep -Eq 'AXButton general[.]forgetHistory .*Forget history' "$history"
+    grep -Eq 'AXButton general[.]forgetHistory .*Forget History' "$history"
     bottom settings.scroll pace-tolerance-history settings
     # L3: measured row height and rhythm against the card's footer.
     python3 Scripts/qa/history-row.py "$out/pace-tolerance-history-bottom-$look.check.json"
     "$qa" ax press general.forgetHistory --window settings
     sleep 0.5
     "$qa" ax tree --window settings > "$history"
-    grep -Eq 'AXButton general[.]forgetHistory .*History forgotten' "$history"
+    grep -Eq 'AXButton general[.]forgetHistory .*History Forgotten' "$history"
     bottom settings.scroll pace-tolerance-history-forgotten settings
     python3 Scripts/qa/history-row.py "$out/pace-tolerance-history-forgotten-bottom-$look.check.json"
 
@@ -154,7 +154,7 @@ pace_tolerance() {
     sleep 0.5
     "$qa" ax tree --window settings > "$history"
     grep -Fq 'Couldn’t erase usage history. Pacemark will keep trying.' "$history"
-    grep -Eq 'AXButton general[.]forgetHistory .*Try again' "$history"
+    grep -Eq 'AXButton general[.]forgetHistory .*Try Again' "$history"
     bottom settings.scroll pace-tolerance-history-failed settings
     python3 Scripts/qa/history-row.py "$out/pace-tolerance-history-failed-bottom-$look.check.json"
 }
@@ -203,11 +203,11 @@ pace_states() {
             "$qa" ax set general.paceGreenLimit 3 --window settings
             "$qa" ax set general.paceYellowLimit 8 --window settings
             "$qa" ax tree --window settings > "$out/pace-states-general-custom-$look.ax.txt"
-            grep -Fq 'green marks 47% to 53% left.' "$out/pace-states-general-custom-$look.ax.txt"
+            grep -Fq 'green marks 47–53% left.' "$out/pace-states-general-custom-$look.ax.txt"
             shot "pace-states-general-custom" settings
             "$qa" ax press general.resetPaceTolerance --window settings
             "$qa" ax tree --window settings > "$out/pace-states-general-reset-$look.ax.txt"
-            grep -Fq 'green marks 40% to 60% left.' "$out/pace-states-general-reset-$look.ax.txt"
+            grep -Fq 'green marks 40–60% left.' "$out/pace-states-general-reset-$look.ax.txt"
         else
             bottom settings.scroll "pace-states-$pane" settings
         fi
@@ -231,7 +231,7 @@ menu_bar_overflow() {
     shot overflow-compact status
     shot overflow-compact-settings settings
     "$qa" ax tree --window settings > "$out/overflow-compact-$look.ax.txt"
-    grep -Fq 'Tightest meter · Limited space' "$out/overflow-compact-$look.ax.txt"
+    grep -Fq 'Tightest meter · limited space' "$out/overflow-compact-$look.ax.txt"
     grep -Fiq 'Selected 13' "$out/overflow-compact-$look.ax.txt"
 
     "$qa" ax press "Hide all meters" --window status
@@ -435,7 +435,7 @@ pace_notifications() {
     tree="$out/notifications-reminders-$look.ax.txt"
     "$qa" ax tree --window settings > "$tree"
     grep -Fq '2 reminders' "$tree"
-    grep -Fq 'Add reminder' "$tree"
+    grep -Fq 'Add Reminder' "$tree"
     grep -Fq '% or more is left' "$tree"
     bottom settings.scroll notifications-reminders settings
     for moment in usingVeryFast outOfQuotaEarly backOnPace beforeReset; do

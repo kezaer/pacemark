@@ -831,7 +831,7 @@ enum SetupSessions {
     ) -> String {
         switch failure {
         case .antigravityManagedHomeUnavailable:
-            return "Managed Antigravity source unavailable. Sign in to Antigravity in T3 Code."
+            return "Pacemark can’t reach Antigravity through T3 Code. Sign in to Antigravity in T3 Code."
         case .executableMissing:
             return "\(cliProductName(for: account)) CLI wasn’t found. Install or update it, then try again."
         case .updateRequired:

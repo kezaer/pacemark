@@ -79,7 +79,7 @@ struct NotificationBannerPreview: View {
                 SettingsLedgerHelp("Add a reminder to see an example.")
                     .padding(.bottom, PDS.Space.xs)
             } else {
-                SettingsLedgerHelp("Choose a limit family with a window longer than the reminder’s lead time.")
+                SettingsLedgerHelp("Under Applies to, choose limits that last longer than the reminder’s lead time.")
                     .padding(.bottom, PDS.Space.xs)
             }
         }

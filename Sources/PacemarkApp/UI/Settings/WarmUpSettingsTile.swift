@@ -13,14 +13,14 @@ struct WarmUpSettingsTile: View {
 
     var body: some View {
         let _ = BenchCounters.hit("WarmUpSettingsTile")
-        SettingsPaneScaffold("Warm-up", subtitle: "Choose which idle limits to start early.") {
+        SettingsPaneScaffold(SettingsPane.warmUp.label, subtitle: "Choose which idle limits to start early.") {
             SettingsLedgerTile {
-                PDSToggleRow(title: "Warm up idle limits", help: "Sends one tiny message to start an idle limit’s clock early, so it resets sooner. Uses a very small amount of your plan. Only at 0% used, at most once per account every 30 minutes and 4 times a day.\n\(WarmUpCapability.billingPeriodProviders.map(\.displayName).formatted(.list(type: .and))) use billing periods. Warm-up skips OpenCode.", isOn: Binding(
+                PDSToggleRow(title: "Warm up idle limits", help: "Sends one short message to start an idle limit’s clock early, so it resets sooner. This uses a very small amount of your plan. Pacemark warms up a limit only at 0% used, at most once per account every 30 minutes and 4 times a day.\n\(WarmUpCapability.billingPeriodProviders.map(\.displayName).formatted(.list(type: .and))) use billing periods, and OpenCode isn’t supported, so warm-up skips\u{00A0}them.", isOn: Binding(
                     get: { store.warmUp.settings.isEnabled }, set: store.warmUp.setEnabled
                 ))
                 if store.warmUp.settings.isEnabled { activeHours }
                 if store.warmUp.settings.isEnabled, store.warmUp.ledger == nil {
-                    Label("Warm-up paused: attempt history could not be read.", systemImage: "exclamationmark.triangle")
+                    Label("Warm-up is paused because Pacemark couldn’t read its attempt history.", systemImage: "exclamationmark.triangle")
                             .font(PopoverLedgerType.sentence)
                             .foregroundStyle(StatusSentenceSeverity.attention.ink(scheme: scheme))
                 }
@@ -33,7 +33,7 @@ struct WarmUpSettingsTile: View {
                     }, accessory: { EmptyView() }) {
                         accountTable(provider, accounts)
                         if provider == .antigravity {
-                            SettingsLedgerHelp("A Gemini message starts only Gemini limits. Claude & GPT use a separate pool.")
+                            SettingsLedgerHelp("A Gemini message starts only Gemini limits. Claude & GPT models use a separate pool.")
                         }
                     }
                 }
@@ -155,10 +155,10 @@ struct WarmUpSettingsTile: View {
                     Button {
                         store.warmUp.turnOff(for: key)
                     } label: {
-                        Label("Turn off warm-up", systemImage: "power").labelStyle(.iconOnly)
+                        Label("Turn off warm-up for this account", systemImage: "power").labelStyle(.iconOnly)
                     }
                     .buttonStyle(.borderless)
-                    .help("Turn off warm-up")
+                    .help("Turn off warm-up for this account")
                 }
             }
             // Keep the header and last-attempt text aligned as individual statuses change.
@@ -186,7 +186,8 @@ private struct WarmUpTimeField: NSViewRepresentable {
         field.datePickerElements = .hourMinute
         field.datePickerStyle = .textField
         field.controlSize = .small
-        field.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        // Tabular figures, like every other time in the window.
+        field.font = .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
         field.isBezeled = true
         field.target = context.coordinator
         field.action = #selector(Coordinator.changed(_:))

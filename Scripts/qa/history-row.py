@@ -1,7 +1,7 @@
-"""Measured height check for the Forget history row (PR #9 fix round 2, L3).
+"""Measured height check for the Forget History row (PR #9 fix round 2, L3).
 
 The row follows the pace tolerance card's footer rhythm: its content is as tall as the
-"Reset to default" footer's, its text is centred on its button, it sits one divider and two
+"Reset to Default" footer's, its text is centred on its button, it sits one divider and two
 8 pt paddings below that footer, and its button shares the footer button's trailing edge.
 """
 import json
@@ -29,7 +29,7 @@ def row(text, button):
 
 report = Path(sys.argv[1])
 geometry = json.loads(report.read_text())["geometry"]
-footer_text = frame(geometry, prefixes=("Halfway through",))
+footer_text = frame(geometry, prefixes=("Halfway to a reset",))
 footer_button = frame(geometry, ident="general.resetPaceTolerance")
 history_text = frame(geometry, prefixes=("Usage history is kept", "Couldn’t erase usage history"))
 history_button = frame(geometry, ident="general.forgetHistory")
@@ -44,5 +44,5 @@ checks = {
 failures = [f"{label}: {value:.2f}" for label, value in checks.items() if value > TOLERANCE]
 print(f"{report.name}: " + ", ".join(f"{label} {value:.2f}" for label, value in checks.items()))
 if failures:
-    print("Forget history row out of rhythm: " + "; ".join(failures), file=sys.stderr)
+    print("Forget History row out of rhythm: " + "; ".join(failures), file=sys.stderr)
     sys.exit(1)

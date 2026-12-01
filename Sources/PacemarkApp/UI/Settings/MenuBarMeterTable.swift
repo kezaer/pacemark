@@ -37,7 +37,7 @@ struct MenuBarMeterTable: View {
             SettingsCapsLabel(isCompact ? "Selected \(shown.count)" : "In menu bar \(shown.count)")
         } content: {
             PDSPickerRow("Show", help: store.menuBarMeterSelection.mode == .chosen
-                ? "Chosen meters shows the accounts below in order." : "Follows whichever account will run out first.") {
+                ? "Shows the meters below, in this order." : "Shows only the account that will run out first.") {
                 Picker("Show", selection: Binding(get: { store.menuBarMeterSelection.mode }, set: store.setMenuBarMode)) {
                     Text("Chosen meters").tag(MenuBarMeterSelection.Mode.chosen)
                     Text("Tightest only").tag(MenuBarMeterSelection.Mode.tightest)
@@ -54,7 +54,7 @@ struct MenuBarMeterTable: View {
                         SettingsLedgerHelp(store.menuBarMeterSelection.mode == .chosen
                             ? "No meters. The menu bar shows the Pacemark mark." : "No meters are chosen.")
                         Spacer()
-                        Button("Add main accounts", action: store.addMainMenuBarAccounts)
+                        Button("Add Main Accounts", action: store.addMainMenuBarAccounts)
                             .buttonStyle(SetupChipButtonStyle(size: .small))
                             .disabled(!hidden.contains { !$0.account.isRemembered })
                     }
@@ -132,9 +132,9 @@ struct MenuBarMeterTable: View {
                 move(row.key, by: press.key == .upArrow ? -1 : 1, modifiers: press.modifiers)
             }
             .accessibilityLabel("Reorder \(row.account.label)")
-            .accessibilityAction(named: "Move up") { store.moveMenuBarMeter(row.key, by: -1) }
-            .accessibilityAction(named: "Move down") { store.moveMenuBarMeter(row.key, by: 1) }
-            .help("Drag to reorder, or use Option-Command-Up Arrow and Option-Command-Down Arrow.")
+            .accessibilityAction(named: "Move Up") { store.moveMenuBarMeter(row.key, by: -1) }
+            .accessibilityAction(named: "Move Down") { store.moveMenuBarMeter(row.key, by: 1) }
+            .help("Drag to reorder, or press Option-Command-Up Arrow or Option-Command-Down Arrow.")
     }
 
     private func move(_ key: AccountKey, by offset: Int, modifiers: EventModifiers) -> KeyPress.Result {
@@ -176,7 +176,7 @@ struct MenuBarMeterTable: View {
             .padding(.trailing, PDS.Space.xs)
             .help("\(row.key.providerID.displayName) · \(accountName)")
             if row.account.isRemembered {
-                SettingsLedgerHelp("Remembered · unavailable in menu bar")
+                SettingsLedgerHelp("Remembered · not shown in the menu bar")
                     .lineLimit(1)
                     .help("Remembered accounts never appear in the menu bar.")
                     .frame(width: windowWidth + (store.showMenuBarLabels ? labelWidth + PDS.Space.xs : 0) + nowWidth + actionWidth + 2 * PDS.Space.xs,
@@ -199,7 +199,7 @@ struct MenuBarMeterTable: View {
                 .foregroundStyle(PDS.Ink.inkSecondary)
                 .frame(width: actionWidth, alignment: .trailing)
                 .help(row.isShown ? "Hide \(accountName) from the menu bar" : "Show \(accountName) in the menu bar")
-                .accessibilityLabel(row.isShown ? "Hide \(accountName)" : "Show \(accountName)")
+                .accessibilityLabel(row.isShown ? "Hide \(accountName) from the menu bar" : "Show \(accountName) in the menu bar")
             }
         }
         .frame(height: rowHeight)
@@ -279,16 +279,16 @@ struct MenuBarMeterTable: View {
         let enabled = Set(store.providerOrder)
         let off = store.registeredProviderOrder.filter { !enabled.contains($0) }
         HStack {
-            SettingsLedgerHelp("Hidden here still shows in the popover.")
+            SettingsLedgerHelp("Hidden meters still show in the popover.")
             if !off.isEmpty {
-                SettingsLedgerHelp(off.map(\.displayName).joined(separator: ", ") + (off.count == 1 ? " is off" : " are off"))
+                SettingsLedgerHelp(off.map(\.displayName).formatted(.list(type: .and)) + (off.count == 1 ? " is off." : " are off."))
             }
             Spacer()
-            Button("Reset order", action: store.resetMenuBarOrder)
+            Button("Reset Order", action: store.resetMenuBarOrder)
                 .buttonStyle(SetupChipButtonStyle(size: .small))
                 .disabled(store.menuBarMeterRows.filter(\.isShown).count < 2)
             if !off.isEmpty {
-                Button("Turn on in Accounts", action: onOpenAccounts)
+                Button("Turn On in Accounts", action: onOpenAccounts)
                     .buttonStyle(SetupChipButtonStyle(size: .small))
             }
         }

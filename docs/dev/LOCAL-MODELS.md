@@ -70,7 +70,7 @@ the production status artwork at that size.
 The pace-tolerance pass also finds the usage-history row through Accessibility, presses Forget
 history and captures it before and after, then relaunches the fixture with
 `--history-erase-fails` (an in-memory history whose writes fail) and captures the failed state
-("Couldn’t erase usage history. Pacemark will keep trying." with Try again).
+("Couldn’t erase usage history. Pacemark will keep trying." with Try Again).
 
 ### Menu bar overflow
 
@@ -86,7 +86,7 @@ signed-out Grok account. The pass checks the sign-in announcement in the full an
 accessibility labels. Accessibility actions hide the full strip with room for the compact meter,
 then hide the compact meter, then restore room for the full strip. The pass captures each
 appearance, checks that the restored artwork matches the original
-width and accessibility reading, and measures that **Show fewer meters** scrolls to the table.
+width and accessibility reading, and measures that **Show Fewer Meters** scrolls to the table.
 The Settings copy and the shortcut clear when the full strip returns.
 
 For a packaged app, SwiftUI does not expose its `NSStatusItem`. Pacemark finds borderless
@@ -144,7 +144,7 @@ meter, reopen Pacemark from Spotlight or Finder to reach Menu Bar settings tempo
 The shared usage history records only from `UsageStore.merge` on a fresh live reading, for live
 windows with a known length, under the owner token of the login the row's default-login slot is
 bound to (OpenCode and Antigravity under the row's hashed key). It is written at most once a
-minute, on sleep and on quit; Forget history erases it and returns only once the erase is on
+minute, on sleep and on quit; Forget History erases it and returns only once the erase is on
 disk, otherwise the erase stays pending and is retried on every flush. Demo, render, bench,
 replay and XCTest-host launches keep no history.
 
@@ -170,8 +170,8 @@ To verify an erase on a real build, one time:
 file="$HOME/Library/Application Support/Pacemark/usage-history.v1.bin"
 # 1. Launch the installed app, wait for one refresh, then quit it.
 stat -f '%Sp %z' "$file"     # -rw------- and more than 32 bytes
-# 2. Launch again, open Settings › General › Pace tolerance, press Forget history and wait for
-#    "History forgotten", then quit.
+# 2. Launch again, open Settings › General › Pace tolerance, press Forget History and wait for
+#    "History Forgotten", then quit.
 stat -f '%z' "$file"          # 32: an empty envelope (or no file if the replacement failed)
 # 3. Launch again and quit before the next refresh: the file is still 32 bytes, so nothing
 #    erased came back.

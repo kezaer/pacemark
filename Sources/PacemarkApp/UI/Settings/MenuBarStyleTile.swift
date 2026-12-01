@@ -22,9 +22,9 @@ struct MenuBarStyleTile: View {
             if showLabels {
                 segmented("Label size", selection: controls.$textSize, options: MenuBarMeterTuning.TextSize.allCases, title: \.title)
             }
-            toggle("Pace tick", selection: controls.$showPaceTick)
+            toggle("Show pace tick", selection: controls.$showPaceTick)
             DisclosureGroup("Advanced", isExpanded: $showAdvanced) {
-                segmented("Stroke", selection: controls.$ringLineWidth, options: MenuBarMeterTuning.ringWidths,
+                segmented("Stroke width", selection: controls.$ringLineWidth, options: MenuBarMeterTuning.ringWidths,
                           title: { $0.formatted(.number.precision(.fractionLength(0...2))) })
                 if showLabels {
                     segmented("Label weight", selection: controls.$labelWeight, options: MenuBarMeterTuning.LabelWeight.allCases,
