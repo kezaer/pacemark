@@ -138,6 +138,7 @@
 		7975227CAF89F5C6539DFA82 /* WarmUpPlanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C97AD204597526D17F86D4D /* WarmUpPlanner.swift */; };
 		79A138015E6853087E3444E2 /* MenuBarCallout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E45577B7036FF49588DF5B9 /* MenuBarCallout.swift */; };
 		7C3AC5B8EDDDA66AD60C1506 /* SharedBenchCounters.swift in Sources */ = {isa = PBXBuildFile; fileRef = E78CC0B83DAC270924ABA9BB /* SharedBenchCounters.swift */; };
+		7E2E0CC1E99C0A967D547CD3 /* PaceColors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F760A487619B57BD429AC34 /* PaceColors.swift */; };
 		7EABE0BE3423E15039242D05 /* FreshnessStamp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C80897FB7EF5E08486F549AB /* FreshnessStamp.swift */; };
 		801866717366AC64312B105E /* PaceNotificationsAppTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10696EDE3672F051A9094546 /* PaceNotificationsAppTests.swift */; };
 		8214E2BC550B3AFF121F1543 /* PaceToleranceSettingsTile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44032704BAD560621BF33B7A /* PaceToleranceSettingsTile.swift */; };
@@ -149,7 +150,6 @@
 		8481860C25568B56475F7599 /* PollingEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0455D74DAD43B2CA04D0AE37 /* PollingEngine.swift */; };
 		849263C5AC6528E75205B885 /* SettingsSidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BA98A87F2AF79960B227A18 /* SettingsSidebar.swift */; };
 		84CF075FC079CDED0D50F28D /* BrandColorValues.swift in Sources */ = {isa = PBXBuildFile; fileRef = 768A37C767D0FE49415D96C0 /* BrandColorValues.swift */; };
-		B20C196C46304ECBA9CC54D0 /* PaceColors.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2F61B934586467F8D5C919F /* PaceColors.swift */; };
 		84F731F8DD45E1FBE8400A77 /* CompactAccountRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D936584D6F5DEB265DE0074 /* CompactAccountRow.swift */; };
 		851CE0F05601095D58AD3291 /* cursor-light.svg in Resources */ = {isa = PBXBuildFile; fileRef = 83D1DCE285CF6349E6AEDAF1 /* cursor-light.svg */; };
 		87CDA3B5F9888038E40179F1 /* LaneSchedule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F4F4A4103EA91A4E6D317D9 /* LaneSchedule.swift */; };
@@ -516,7 +516,6 @@
 		74ED3D18232ACDEEDBCFC144 /* PopoverWindowFit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopoverWindowFit.swift; sourceTree = "<group>"; };
 		7682336BBDFB381C4EB5F9F7 /* SettingsPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsPane.swift; sourceTree = "<group>"; };
 		768A37C767D0FE49415D96C0 /* BrandColorValues.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrandColorValues.swift; sourceTree = "<group>"; };
-		F2F61B934586467F8D5C919F /* PaceColors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaceColors.swift; sourceTree = "<group>"; };
 		772FAE5A32D3142D5A71745F /* UsageHistoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageHistoryStore.swift; sourceTree = "<group>"; };
 		773F8F2870E681F34D143E52 /* UsageHistoryModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageHistoryModels.swift; sourceTree = "<group>"; };
 		7882C093CA4F96CE4900C186 /* SkeletonMeter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkeletonMeter.swift; sourceTree = "<group>"; };
@@ -556,6 +555,7 @@
 		8D5E6B861F7342B800ECD276 /* MenuBarOverflowMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarOverflowMonitor.swift; sourceTree = "<group>"; };
 		8DB6D8160C500BD658231E03 /* AccountsProviderOptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountsProviderOptions.swift; sourceTree = "<group>"; };
 		8F42D51231B1D679C0D14A26 /* LoadingDemoTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoadingDemoTests.swift; sourceTree = "<group>"; };
+		8F760A487619B57BD429AC34 /* PaceColors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaceColors.swift; sourceTree = "<group>"; };
 		8FB8390E2D6C61D1175F6423 /* DemoAccountStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoAccountStorage.swift; sourceTree = "<group>"; };
 		9114B5AEDE21D5FDC3571832 /* WarmUpCLISender.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WarmUpCLISender.swift; sourceTree = "<group>"; };
 		9588A0DB8F7FC82FA2028B52 /* MenuBarMeterLabelField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarMeterLabelField.swift; sourceTree = "<group>"; };
@@ -731,7 +731,6 @@
 				1CA1E85B2436A942478DE94C /* AntigravityRowLabels.swift */,
 				99DE8FA012831FC9B81BFFB9 /* APISpendPresentation.swift */,
 				768A37C767D0FE49415D96C0 /* BrandColorValues.swift */,
-				F2F61B934586467F8D5C919F /* PaceColors.swift */,
 				46387565F395416FFC66FE9D /* CLIExecutableDiscoveryIssue.swift */,
 				2B80FA9B88E93945F4080800 /* CompactAccountRowRecipe.swift */,
 				870DD37DF577CF7AA5834F51 /* Countdown.swift */,
@@ -748,6 +747,7 @@
 				6E3A1D1856F7DF040B3C1072 /* MenuBarRingLayout.swift */,
 				6833E0B5A23198CDD2E51CD7 /* MenuBarWindowResolver.swift */,
 				6E1EA7F7B41102C978844B50 /* MeterStyle.swift */,
+				8F760A487619B57BD429AC34 /* PaceColors.swift */,
 				3A657A5624DA22C4F93B65E5 /* PaceEligibility.swift */,
 				184C27060C4547B8404B4648 /* PaceTolerance.swift */,
 				53F24F8A2DBE3229C22F455E /* PlanCapsulePresentation.swift */,
@@ -1403,7 +1403,6 @@
 				97D2E8968343C62D9575CEB5 /* BorrowedHomePaths.swift in Sources */,
 				47790F7FDCC228D3355CD341 /* BorrowedHomes.swift in Sources */,
 				84CF075FC079CDED0D50F28D /* BrandColorValues.swift in Sources */,
-				B20C196C46304ECBA9CC54D0 /* PaceColors.swift in Sources */,
 				BD7EB1793E7C33DCA0360513 /* CLIExecutableDiscoveryIssue.swift in Sources */,
 				9B7E1E8748BA397AC749B607 /* CLIExecutableLocator.swift in Sources */,
 				C88854BAA70F807B118A7A67 /* CLIExecutableResolver.swift in Sources */,
@@ -1476,6 +1475,7 @@
 				03E0599C30DB642EE6D3F064 /* PaceCoachEvaluator.swift in Sources */,
 				FB3B088A54A8CD8241C9C130 /* PaceCoachLedger.swift in Sources */,
 				1EA314960EF5BA2E8E84AA5E /* PaceCoachRules.swift in Sources */,
+				7E2E0CC1E99C0A967D547CD3 /* PaceColors.swift in Sources */,
 				17730BEB4417CCCE96ECC366 /* PaceEligibility.swift in Sources */,
 				DE75FCD58F04B23C6FCFE5C1 /* PaceRecentRate.swift in Sources */,
 				FC138985DACD00325457C21B /* PaceReplay.swift in Sources */,
@@ -1717,7 +1717,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
 					"\".xcode-derived/SourcePackages/artifacts/sparkle/Sparkle\"",
@@ -1737,7 +1737,7 @@
 				INFOPLIST_KEY_SUFeedURL = "$(PACEMARK_SPARKLE_FEED_URL)";
 				INFOPLIST_KEY_SUPublicEDKey = "$(PACEMARK_SPARKLE_PUBLIC_ED_KEY)";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
-				MARKETING_VERSION = 1.1.0;
+				MARKETING_VERSION = 1.2.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",
@@ -1769,7 +1769,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
 					"\".xcode-derived/SourcePackages/artifacts/sparkle/Sparkle\"",
@@ -1789,7 +1789,7 @@
 				INFOPLIST_KEY_SUFeedURL = "$(PACEMARK_SPARKLE_FEED_URL)";
 				INFOPLIST_KEY_SUPublicEDKey = "$(PACEMARK_SPARKLE_PUBLIC_ED_KEY)";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
-				MARKETING_VERSION = 1.1.0;
+				MARKETING_VERSION = 1.2.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",
