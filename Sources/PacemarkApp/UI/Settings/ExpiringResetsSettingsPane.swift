@@ -20,7 +20,7 @@ struct ExpiringResetsSettingsPane: View {
                 SettingsLedgerTile {
                     PDSToggleRow(
                         title: "Use resets before they expire",
-                        help: "Pacemark uses one banked reset per expiry on eligible Codex accounts. If a temporary error occurs, it retries every minute until the reset expires.",
+                        help: "Pacemark uses one banked reset per expiry on eligible Codex accounts, including T3 Code and attached folders. If a temporary error occurs, it retries every minute until the reset expires.",
                         isOn: Binding(get: { enabled }, set: store.setExpiringResetsEnabled)
                     )
                     if enabled { leadTimePicker }
@@ -38,7 +38,9 @@ struct ExpiringResetsSettingsPane: View {
         PDSPickerRow("Use a reset") {
             SettingsPopUpMenu(
                 items: ExpiringResetLeadTime.allCases.map {
-                    .init(id: String($0.rawValue), title: "\($0.rawValue) minutes before expiry")
+                    let minutes = String($0.rawValue)
+                    let duration = Countdown.spokenDuration("\(minutes)m")
+                    return .init(id: minutes, title: "\(duration) before expiry")
                 },
                 selected: String(store.expiringResets.settings.leadTime.rawValue),
                 accessibilityLabel: "Use a reset before expiry",

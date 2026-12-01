@@ -29,35 +29,43 @@ extension UsageStore {
     }
 
     func expiringResetRow(for row: DisplayAccount) -> ExpiringResetRow? {
-        guard let source = expiringResetAccount(for: row) else { return nil }
-        let title = desktopAccountName(for: row.account)
+        guard row.account.providerID == .codex, !row.isRemembered else { return nil }
+        let name = desktopAccountName(for: row.account)
+        let title = row.account.borrowedHome.map { "\(name) (\($0.source.isT3 ? "T3 Code" : "Folder"))" } ?? name
         guard providerOrder.contains(.codex) else {
             return .init(id: row.key, label: title, status: .paused("Turned off in Accounts"))
         }
-        let key = source.key
+        let key = row.key
         let date = now()
+        let merged = mergedBuiltIn(shownBy: key)
+        let dates = expiringResetDates(for: key, after: date) + (merged.map { expiringResetDates(for: $0, after: date) } ?? [])
         return .init(id: row.key, label: title, status: .supported(expiringResets.activity(
-            owner: warmUpAccountIdentity(for: key),
-            fallbackDates: expiringResetDates(for: key, after: date), now: date
+            owner: warmUpAccountIdentity(for: key) ?? merged.flatMap { warmUpAccountIdentity(for: $0) },
+            fallbackDates: dates.sorted(), now: date
         )))
     }
 
-    private func expiringResetAccount(for row: DisplayAccount) -> ProviderAccount? {
-        guard row.account.providerID == .codex, !row.isRemembered else { return nil }
-        if row.account.borrowedHome == nil { return row.account }
-        let map = displayMergeMaps[.codex] ?? [:]
-        return accounts(for: .codex).first { $0.borrowedHome == nil && map[$0.key] == row.key }
-    }
-
     func expiringResetTargets() -> [ExpiringResetAutomation.Target] {
-        accounts(for: .codex).compactMap { account in
+        accounts(for: .codex).compactMap { account -> ExpiringResetAutomation.Target? in
             let key = account.key
-            guard account.borrowedHome == nil, schedulerIsEligible(key),
+            guard schedulerIsEligible(key),
                   setupCoordinator?.state(for: key).holdsDisplayMerge != true,
                   let owner = warmUpAccountIdentity(for: key)
             else { return nil }
             return .init(account: account, owner: owner, generation: schedulerAttachmentGeneration(for: key))
         }
+    }
+
+    func expiringResetTargetPriority(_ target: ExpiringResetAutomation.Target) -> (Int, Int, Int) {
+        let key = target.account.key
+        // Attached usage reports the app-server version. HTTP usage may leave the CLI unknown.
+        let supportsReset = observedCLIVersions[key].flatMap(CodexAppServerVersion.init(observedLabel:))?.supportsTargetedReset
+        let executable = switch supportsReset {
+        case true?: 0
+        case nil: 1
+        case false?: 2
+        }
+        return (snapshot(for: key).freshness == .live ? 0 : 1, executable, isMergedAway(key) ? 1 : 0)
     }
 
     func expiringResetDates(for key: AccountKey, after date: Date) -> [Date] {

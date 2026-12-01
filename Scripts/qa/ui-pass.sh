@@ -639,11 +639,20 @@ if "Off in T3 Code" not in words:
         tree="$out/expiring-resets-on-$look.ax.txt"
         "$qa" ax tree --window settings > "$tree"
         grep -Fq '10 minutes before expiry' "$tree"
-        grep -Eq 'AXHeading +Codex, [0-9]+ accounts?$' "$tree"
+        grep -Eq 'AXHeading +Codex, [0-9]+ accounts?[[:space:]]*$' "$tree"
         grep -Fq 'Next in' "$tree"
         forbid 'Claude, ' "$tree"
         forbid 'Not supported' "$tree"
         shot expiring-resets-on settings
+
+        launch_fixture --scenario t3-banked-resets --appearance "$look" --pane expiringResets
+        "$qa" ax press 'Use resets before they expire' --window settings
+        sleep 2
+        tree="$out/expiring-resets-t3-$look.ax.txt"
+        "$qa" ax tree --window settings > "$tree"
+        grep -Fq '100 (T3 Code)' "$tree"
+        grep -Fq 'Next in' "$tree"
+        shot expiring-resets-t3 settings
 
         launch_fixture --scenario copilot-no-reading --appearance "$look" --pane expiringResets
         tree="$out/expiring-resets-no-codex-$look.ax.txt"

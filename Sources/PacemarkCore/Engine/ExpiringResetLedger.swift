@@ -4,13 +4,23 @@ import Foundation
 import Synchronization
 
 public enum ExpiringResetLeadTime: Int, CaseIterable, Codable, Sendable {
-    case five = 5, ten = 10, fifteen = 15, thirty = 30
+    case one = 1, two, three, four, five, six, seven, eight, nine, ten
     var interval: TimeInterval { Double(rawValue * 60) }
 }
 
 public struct ExpiringResetSettings: Codable, Equatable, Sendable {
     public var isEnabled = false
     public var leadTime = ExpiringResetLeadTime.ten
+
+    private enum CodingKeys: String, CodingKey { case isEnabled, leadTime }
+
+    init() {}
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        isEnabled = try values.decode(Bool.self, forKey: .isEnabled)
+        leadTime = (try? values.decode(ExpiringResetLeadTime.self, forKey: .leadTime)) ?? .ten
+    }
 }
 
 struct ExpiringResetEvent: Codable, Hashable, Sendable {
@@ -57,9 +67,10 @@ struct ExpiringResetRecord: Codable, Equatable, Sendable {
         max(event.expiry, lastAttempt?.addingTimeInterval(CodexExpiringResetTransport.expiryGrace) ?? event.expiry)
     }
 
-    func nextWake(lead: ExpiringResetLeadTime) -> Date {
+    func nextWake(lead: ExpiringResetLeadTime, afterHomeFailure: Bool = false) -> Date {
         let start = event.expiry.addingTimeInterval(-lead.interval)
-        let retry = lastAttempt?.addingTimeInterval(60) ?? start
+        let retry = afterHomeFailure && lastSendReply == .definitive ? start : lastAttempt?.addingTimeInterval(60) ?? start
+        // If backoff reaches the deadline, the next wake settles expiry without another send.
         return min(event.expiry, max(start, retry, preflightRetryAt ?? start, eligibilityRetryAt ?? start))
     }
 

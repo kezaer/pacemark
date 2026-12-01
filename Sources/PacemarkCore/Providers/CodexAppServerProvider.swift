@@ -107,10 +107,11 @@ struct CodexAppServerProcessConversation: CodexAppServerConversing, CodexResetCo
     private func run(
         _ launch: CodexAppServerLaunch, redemption: CodexResetOperation? = nil, manualResetKey: UUID? = nil
     ) -> CodexAppServerTranscript {
+        let isReset = redemption != nil || manualResetKey != nil
         guard (try? FileManager.default.createDirectory(
             atPath: launch.workingDirectory, withIntermediateDirectories: true
         )) != nil,
-              manualResetKey == nil || BorrowedHomePaths.existingDirectory(launch.home.url) == launch.home,
+              !isReset || BorrowedHomePaths.existingDirectory(launch.home.url) == launch.home,
               let process = StdioChildProcess.spawn(
                   path: launch.executable, arguments: [launch.executable, "app-server"],
                   environment: launch.environment, workingDirectory: launch.workingDirectory
@@ -245,7 +246,7 @@ enum CodexAppServerCapture: Sendable, Equatable {
 
 struct CodexAppServerVersion: Sendable {
     private let numbers: (Int, Int, Int)
-    private let isPrerelease: Bool
+    private let prerelease: String?
 
     init?(banner: String) {
         let pattern = /^(?:codex-cli[ \t]+|[^\s\/]+\/)(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*))?(?:\+[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?(?:\s|$)/
@@ -256,17 +257,22 @@ struct CodexAppServerVersion: Sendable {
             $0.count > 1 && $0.first == "0" && $0.allSatisfy(\.isNumber)
         }) { return nil }
         numbers = (major, minor, patch)
-        isPrerelease = match.4 != nil
+        prerelease = match.4.map(String.init)
     }
 
-    var label: String { "v\(numbers.0).\(numbers.1).\(numbers.2)" }
+    init?(observedLabel: String) {
+        guard observedLabel.hasPrefix("v") else { return nil }
+        self.init(banner: "codex-cli \(observedLabel.dropFirst())")
+    }
+
+    var label: String { "v\(numbers.0).\(numbers.1).\(numbers.2)" + (prerelease.map { "-\($0)" } ?? "") }
     var supportsManualReset: Bool { meetsRelease(0, 141, 0) }
     var supportsTargetedReset: Bool { meetsRelease(0, 143, 0) }
     var supportsCreditDetailExclusion: Bool { meetsRelease(0, 154, 0) }
 
     private func meetsRelease(_ major: Int, _ minor: Int, _ patch: Int) -> Bool {
         let floor = (major, minor, patch)
-        return numbers > floor || (numbers == floor && !isPrerelease)
+        return numbers > floor || (numbers == floor && prerelease == nil)
     }
 }
 
@@ -555,6 +561,18 @@ struct CodexResetOperation: Sendable {
     }
 }
 
+private extension CodexTransport {
+    var resetHome: BorrowedHome? {
+        switch self {
+        case .appServer(let home): return home
+        case .authFile(let authFile):
+            return BorrowedHomePaths.existingDirectory(authFile.deletingLastPathComponent()).map {
+                BorrowedHome(path: $0, source: .manual)
+            }
+        }
+    }
+}
+
 public struct CodexManualResetTransport: Sendable {
     public enum Outcome: String, Sendable {
         case reset, alreadyRedeemed, nothingToReset, noCredit
@@ -579,18 +597,9 @@ public struct CodexManualResetTransport: Sendable {
     public func consume(account: ProviderAccount, key: UUID) async -> Result<Outcome, FailureReason> {
         let deadline = ContinuousClock.now.advanced(by: .seconds(20))
         guard account.providerID == .codex,
-              let transport = ProviderAccountConfiguration.make(for: account).codexTransport
+              let home = ProviderAccountConfiguration.make(for: account).codexTransport?.resetHome
         else { return .failure(.notLoggedIn("Codex login is unavailable")) }
 
-        let home: BorrowedHome
-        switch transport {
-        case .appServer(let attachedHome):
-            home = attachedHome
-        case .authFile(let authFile):
-            guard let path = BorrowedHomePaths.existingDirectory(authFile.deletingLastPathComponent())
-            else { return .failure(.notLoggedIn("Codex login is unavailable")) }
-            home = BorrowedHome(path: path, source: .manual)
-        }
         guard let launch = await CodexAppServerProvider.makeLaunch(
             home: home, locate: resolveExecutable, loginPath: loginPath, deadline: deadline
         ), ContinuousClock.now < deadline, !Task.isCancelled,
@@ -640,33 +649,33 @@ public struct CodexExpiringResetTransport: Sendable {
     }
 
     private let conversation: any CodexAppServerConversing
+    private let loginPath: @Sendable (String) -> String
     private let resolveExecutable: @Sendable (BorrowedHome) -> String?
 
     public init() { self.init(conversation: CodexAppServerProcessConversation()) }
 
     init(
         conversation: any CodexAppServerConversing,
+        loginPath: @escaping @Sendable (String) -> String = { CLIExecutableResolver.resolveLoginPath(fallback: $0) },
         resolveExecutable: @escaping @Sendable (BorrowedHome) -> String? = CodexAppServerProvider.defaultExecutable
     ) {
         self.conversation = conversation
+        self.loginPath = loginPath
         self.resolveExecutable = resolveExecutable
     }
 
     func attempt(_ operation: CodexResetOperation, account: ProviderAccount) async -> ExpiringResetResult {
-        guard account.providerID == .codex, account.borrowedHome == nil,
-              case .authFile(let authFile) = ProviderAccountConfiguration.make(for: account).codexTransport
+        guard account.providerID == .codex,
+              let transport = ProviderAccountConfiguration.make(for: account).codexTransport
         else { return .declined }
-        guard let homePath = BorrowedHomePaths.existingDirectory(authFile.deletingLastPathComponent()) else {
-            return .stopped(.signIn)
-        }
-        let home = BorrowedHome(path: homePath, source: .manual)
-        guard let launch = await CodexAppServerProvider.makeLaunch(
-            home: home, locate: resolveExecutable,
-            loginPath: { CLIExecutableResolver.resolveLoginPath(fallback: $0) }
+        guard let home = transport.resetHome, BorrowedHomePaths.existingDirectory(home.path.url) == home.path
+        else { return .stopped(.signIn) }
+        guard var launch = await CodexAppServerProvider.makeLaunch(
+            home: home, locate: resolveExecutable, loginPath: loginPath
         ) else { return .stopped(.installCodex) }
-        var detailed = launch
-        detailed.includeCreditDetails = true
-        return operation.outcome(from: await conversation.converse(detailed, redeeming: operation))
+        guard BorrowedHomePaths.existingDirectory(home.path.url) == home.path else { return .stopped(.signIn) }
+        launch.includeCreditDetails = true
+        return operation.outcome(from: await conversation.converse(launch, redeeming: operation))
     }
 }
 

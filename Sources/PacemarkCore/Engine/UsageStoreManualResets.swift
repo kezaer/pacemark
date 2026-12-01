@@ -29,6 +29,7 @@ extension UsageStore {
     public func manualResetStatus(for key: AccountKey) -> ManualResetStatus? {
         guard consumeManualReset != nil, manualResetAccount(for: key) != nil else { return nil }
         if let sending = expiringResets.sendingAccount {
+            if let owner = expiringResets.sendingOwner, warmUpAccountIdentity(for: key) == owner { return .automatic }
             let map = displayMergeMaps[.codex] ?? [:]
             if (map[sending] ?? sending) == (map[key] ?? key) { return .automatic }
         }
