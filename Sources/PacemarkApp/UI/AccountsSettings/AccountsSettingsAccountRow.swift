@@ -208,10 +208,7 @@ extension AccountsSettingsTile {
                         .lineLimit(1)
                         .help(row.isRemembered ? AccountsSettingsInteractions.rememberedStatusHelp : "Last successful reading")
                 } else {
-                    Color.clear.frame(height: PDS.Space.s)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("Not read yet")
-                        .accessibilityAddTraits(.isStaticText)
+                    PDSBlankCell("Not read yet")
                 }
             }
         }

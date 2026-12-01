@@ -278,10 +278,7 @@ struct MenuBarMeterTable: View {
                             (percentage == nil ? "No reading, " : "") + Countdown.spokenReset(countdown)
                         )
                 } else {
-                    Color.clear.frame(height: PDS.Space.s)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(percentage == nil ? "No reading, reset time unavailable" : "Reset time unavailable")
-                        .accessibilityAddTraits(.isStaticText)
+                    PDSBlankCell(percentage == nil ? "No reading, reset time unavailable" : "Reset time unavailable")
                 }
             }
             .frame(width: LedgerMetrics.resetWidth, alignment: .trailing)

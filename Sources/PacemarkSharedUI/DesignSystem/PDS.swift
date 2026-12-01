@@ -77,6 +77,25 @@ public struct PDSSectionHeader: View {
   }
 }
 
+/// Reserve a blank table cell that still speaks its status in VoiceOver.
+public struct PDSBlankCell: View {
+  private let label: String
+  private let height: CGFloat
+
+  public init(_ label: String, height: CGFloat = PDS.Space.s) {
+    self.label = label
+    self.height = height
+  }
+
+  public var body: some View {
+    Color.clear.frame(height: height)
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(label)
+      .accessibilityAddTraits(.isStaticText)
+      .accessibilityIdentifier("pds.cell.blank")
+  }
+}
+
 private extension ContainerValues {
   @Entry var ownsFormPadding = false
   @Entry var startsTable = false

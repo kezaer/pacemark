@@ -176,10 +176,7 @@ struct WarmUpSettingsTile: View {
                         .accessibilityLabel("\(account.providerID.displayName), \(title), \(label)")
                         .accessibilityIdentifier("warmUp.\(account.providerID.displayName).\(title).\(kind.spokenName)")
                     } else {
-                        Color.clear.frame(height: PDS.Metrics.control)
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel("\(account.providerID.displayName), \(title), \(label), unavailable")
-                            .accessibilityAddTraits(.isStaticText)
+                        PDSBlankCell("\(account.providerID.displayName), \(title), \(label), unavailable", height: PDS.Metrics.control)
                     }
                 }.frame(width: limitWidth)
             }

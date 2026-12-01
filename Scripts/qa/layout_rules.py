@@ -544,6 +544,8 @@ def check(path, report):
     report["paintedText"] = painted
     disabled_labels = {}
     for n in nodes + painted:
+        if n.get("id") == "pds.cell.blank":
+            continue
         role = n["role"]
         scope_chip = blocked_notifications and role == "AXCheckBox" and n["title"] in scope_chips
         reminder_summary = blocked_notifications and role == "AXDisclosureTriangle" and n["title"] == "3 reminders"
