@@ -214,8 +214,8 @@ final class AccountProbeScheduler {
         if let lane = laneOf[key] { dispatchUserWork(in: lane) }
     }
 
-    /// Read after the paid turn, even if a probe started before it completed.
-    func requestPostWarmUp(_ key: AccountKey) {
+    /// Read after a paid turn or a reset, even if a probe started before it completed.
+    func requestPostAccountAction(_ key: AccountKey) {
         guard let host, let lane = laneOf[key], host.schedulerIsEligible(key) else { return }
         lanes[lane]?.priority.removeAll { $0 == key }
         lanes[lane]?.priority.insert(key, at: 0)

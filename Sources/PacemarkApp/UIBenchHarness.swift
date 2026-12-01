@@ -402,6 +402,7 @@ enum UIBenchHarness {
         case .appearance: "PopoverSettingsPane"
         case .menuBar: "MenuBarSettingsPane"
         case .warmUp: "WarmUpSettingsTile"
+        case .expiringResets: "ExpiringResetsSettingsPane"
         case .notifications: "NotificationsSettingsPane"
         case .accounts: "AccountsSettingsPane"
         case .apiSpend: "APISpendSettingsPane"

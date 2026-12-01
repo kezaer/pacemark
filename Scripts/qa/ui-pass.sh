@@ -6,11 +6,11 @@ if [[ ${1:-} != --run-pass ]]; then
     exit
 fi
 shift
-usage='Usage: ui-pass.sh output-directory [--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts]'
+usage='Usage: ui-pass.sh output-directory [--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets]'
 out=${1:?$usage}
 mode=${2:-}
 case "$mode" in
-    ''|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts) ;;
+    ''|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets) ;;
     *) echo "$usage" >&2; exit 64 ;;
 esac
 mkdir -p "$out"
@@ -595,6 +595,18 @@ for look in light dark; do
         grep -F 'notifications.alertStyle' "$out/alert-style-$look.ax.txt" | grep -Fq 'In the Menu Bar'
         continue
     fi
+    if [[ "$mode" == --expiring-resets ]]; then
+        launch_fixture --scenario banked-resets --appearance "$look" --pane expiringResets
+        shot expiring-resets-off settings
+        "$qa" ax press 'Use resets before they expire' --window settings
+        sleep 2
+        "$qa" ax tree --window settings > "$out/expiring-resets-$look.ax.txt"
+        grep -Fq '10 minutes before expiry' "$out/expiring-resets-$look.ax.txt"
+        grep -Fq 'Not supported' "$out/expiring-resets-$look.ax.txt"
+        grep -Fq 'Next in' "$out/expiring-resets-$look.ax.txt"
+        shot expiring-resets-on settings
+        continue
+    fi
     if [[ "$mode" == --always-open ]]; then
         always_open
         continue
@@ -659,7 +671,7 @@ for look in light dark; do
         launch_fixture --scenario "$scene" --appearance "$look" --popover
         shot "$scene" popover
     done
-    for pane in general appearance menuBar notifications warmUp accounts apiSpend about; do
+    for pane in general appearance menuBar notifications warmUp expiringResets accounts apiSpend about; do
         launch_fixture --scenario multi-20 --appearance "$look" --pane "$pane"
         if [[ $can_ax == 1 ]]; then
             "$qa" ax select-pane "$pane" --window settings

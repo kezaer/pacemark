@@ -9,6 +9,7 @@ public enum SettingsPane: String, CaseIterable, Identifiable, Sendable {
     case menuBar
     case notifications
     case warmUp
+    case expiringResets
     case accounts
     case apiSpend
     case about
@@ -21,6 +22,7 @@ public enum SettingsPane: String, CaseIterable, Identifiable, Sendable {
         case .appearance: "Popover"
         case .menuBar: "Menu Bar"
         case .warmUp: "Warm-Up"
+        case .expiringResets: "Expiring Resets"
         case .notifications: "Notifications"
         case .accounts: "Accounts"
         case .apiSpend: "API Spend"
@@ -30,7 +32,7 @@ public enum SettingsPane: String, CaseIterable, Identifiable, Sendable {
 
     public var group: Group {
         switch self {
-        case .general, .appearance, .menuBar, .notifications, .warmUp: .preferences
+        case .general, .appearance, .menuBar, .notifications, .warmUp, .expiringResets: .preferences
         case .accounts, .apiSpend: .sources
         case .about: .about
         }

@@ -32,6 +32,10 @@ public struct CodexProvider: UsageProvider {
         await fetchResult().snapshot
     }
 
+    func invalidateResetCreditDetails() async {
+        await creditCache.invalidate()
+    }
+
     /// KTD2 (default-login plan): the token and `account_id` come from one file read, so
     /// the session a request used names its own account. A live reading is kept only when
     /// the session the fetch started with, the session whose token was accepted (they
@@ -175,6 +179,12 @@ actor ResetCreditCache {
     private var attempted: Date?
     private var details: BankedCreditDetails?
     private var generation = 0
+
+    func invalidate() {
+        details = nil
+        attempted = nil
+        generation += 1
+    }
 
     func read(count: Int?, identity: AccountIdentity?, now: Date,
               load: @Sendable () async -> [BankedCreditDetails.Credit]?) async -> BankedCreditDetails? {

@@ -193,6 +193,7 @@ public final class UsageStore {
     /// an automatic retry that succeeds clears the failure message.
     public internal(set) var isUsageHistoryErasePending = false
     public let warmUp: WarmUpAutomation
+    public let expiringResets: ExpiringResetAutomation
     let now: @Sendable () -> Date
     /// Builds the concrete provider for a newly added account. Lives in the composition
     /// root (R13) and is injected so the store never names concrete provider types.
@@ -263,6 +264,7 @@ public final class UsageStore {
         notificationCoordinator: NotificationCoordinator? = nil,
         usageHistory: UsageHistoryStore? = nil,
         warmUp: WarmUpAutomation? = nil,
+        expiringResets: ExpiringResetAutomation? = nil,
         now: @escaping @Sendable () -> Date = { Date() },
         capturesAllAccounts: Bool = false,
         previewAccountLayout: AccountLayout? = nil
@@ -289,6 +291,7 @@ public final class UsageStore {
         self.notificationCoordinator = notificationCoordinator
         self.usageHistory = usageHistory
         self.warmUp = warmUp ?? WarmUpAutomation()
+        self.expiringResets = expiringResets ?? ExpiringResetAutomation()
         self.now = now
         var configuredProviders = providers
         if let accountRegistry, let providerFactory {
@@ -514,6 +517,7 @@ public final class UsageStore {
         )
         self.engine = engine
         engine.start()
+        expiringResets.reconcile(self)
         await refreshAll()
     }
 
@@ -776,6 +780,7 @@ public final class UsageStore {
             let keys = providers.map(\.accountKey).filter { UsageSurface.subscription(for: $0.providerID) == surface }
             scheduler.withdraw(keys)
         }
+        if surface == .codexSubscription { expiringResets.reconcile(self) }
     }
 
     public var apiSpendPeriod: APISpendPeriod {
@@ -1060,6 +1065,7 @@ public final class UsageStore {
         updateContinuityCache(next, for: key)
         if notifiesSetup { setupCoordinator?.receive(next, for: key) }
         if next.freshness == .live { evaluateWarmUp() }
+        if key.providerID == .codex { expiringResets.reconcile(self) }
         return true
     }
 

@@ -329,6 +329,10 @@ public final class NotificationCoordinator {
         }
     }
 
+    func postExpiringReset(_ content: NotificationContent, canDeliver: @escaping @MainActor () -> Bool) {
+        post(content, canDeliver: canDeliver) { _ in }
+    }
+
     private func post(
         _ content: NotificationContent,
         canDeliver: @escaping @MainActor () -> Bool = { true },

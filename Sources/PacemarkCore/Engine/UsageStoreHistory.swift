@@ -132,6 +132,7 @@ extension UsageStore {
     public func systemDidWake() {
         usageHistory?.noteSystemDidWake()
         engineDidWake()
+        expiringResets.reconcile(self)
         requestFreshness(.systemWake)
     }
 

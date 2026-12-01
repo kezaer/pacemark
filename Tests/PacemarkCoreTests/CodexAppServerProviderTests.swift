@@ -116,6 +116,31 @@ struct CodexAppServerProviderTests {
         #expect(!capture.spawnFailed && !capture.timedOut && !capture.overflowed)
     }
 
+    @Test func redemptionRequestRequiresMatchingIdentityAndDatedAvailableCredit() async throws {
+        let owner = try #require(AccountIdentity.codex(accountID: "workspace-test"))
+        let expiry = Date(timeIntervalSince1970: 2_000_000_000)
+        let attempt = ExpiringResetRecord(event: .init(owner: owner, expiry: expiry))
+        let operation = CodexResetOperation(attempt: attempt) { credits in
+            guard credits.count == 1, credits[0].expiry == expiry else { return nil }
+            return credits[0].id
+        }
+        let credits = #"[{"id":"unknown-date","status":"available"},{"id":"gone","status":"redeemed","expiresAt":2000000000},{"id":"available-credit","status":"available","expiresAt":2000000000}]"#
+        let changed = transcript(plan: "pro", afterID: "other-account", credits: credits)
+        let live = transcript(plan: "pro", credits: credits)
+        #expect(await CLIProcessThread.run { operation.request(from: changed) } == nil)
+        let data = try #require(await CLIProcessThread.run { operation.request(from: live) })
+        let request = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(request["method"] as? String == "account/rateLimitResetCredit/consume")
+        #expect(request["params"] as? [String: String] == [
+            "creditId": "available-credit", "idempotencyKey": attempt.idempotencyKey.uuidString,
+        ])
+        var response = live
+        response.consumeReply = reply(#"{"outcome":"alreadyRedeemed"}"#)
+        #expect(CodexResetOperation.outcome(from: response) == .used)
+        response.consumeReply = reply(#"{"outcome":"noCredit"}"#)
+        #expect(CodexResetOperation.outcome(from: response) != .used)
+    }
+
     private func transcript(plan: String, afterID: String = "workspace-test", credits: String = "null") -> CodexAppServerTranscript {
         let weekly = #"{"usedPercent":15,"windowDurationMins":10080,"resetsAt":2000000000}"#
         let fiveHour = #"{"usedPercent":44,"windowDurationMins":300,"resetsAt":2000000000}"#

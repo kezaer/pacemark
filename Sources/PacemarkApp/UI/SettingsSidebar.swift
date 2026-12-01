@@ -137,6 +137,7 @@ extension SettingsPane {
         case .menuBar: "menubar.rectangle"
         // R1 (notifications plan): the outline bell, matching the sidebar's outline family.
         case .warmUp: "sunrise"
+        case .expiringResets: "clock.arrow.circlepath"
         case .notifications: "bell"
         case .accounts: "person.2"
         case .apiSpend: "key"

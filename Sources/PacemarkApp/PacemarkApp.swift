@@ -1441,8 +1441,20 @@ enum AppComposition {
             warmUp: capturingDemo || usesInertWarmUp() ? WarmUpAutomation() : WarmUpAutomation(
                 defaults: launchDefaults, sender: WarmUpCLISender(claudeLocator: claudeExecutableLocator, antigravity: antigravityUsageSource as? AntigravityCLIUsageSource)
             ),
+            expiringResets: makeExpiringResetAutomation(capturingDemo: capturingDemo),
             capturesAllAccounts: capturingDemo
         )
+    }
+
+    @MainActor
+    private static func makeExpiringResetAutomation(capturingDemo: Bool) -> ExpiringResetAutomation {
+        #if !DEBUG
+        if !capturingDemo, !usesIsolatedServices(), !CommandLine.arguments.contains("--qa-display"),
+           Bundle.main.bundleIdentifier == "com.kezaer.pacemark", Bundle.main.bundleURL.pathExtension == "app" {
+            return ExpiringResetAutomation(transport: CodexExpiringResetTransport())
+        }
+        #endif
+        return ExpiringResetAutomation()
     }
 
     @MainActor
