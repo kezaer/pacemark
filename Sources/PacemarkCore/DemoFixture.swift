@@ -472,6 +472,7 @@ extension DemoFixture {
         /// read failed (stale without a reading), and Antigravity.
         case ledgerGroups = "ledger-groups"
         case paceStates = "pace-states"
+        case paceColors = "pace-colors"
         case signIn = "sign-in"
         case signInT3 = "sign-in-t3"
         case multiFive = "multi-5"
@@ -554,6 +555,13 @@ extension DemoFixture {
         /// in-memory record store seeded by `defaultLoginRecords`, for Claude as for Codex:
         /// a demo launch reads no CLI file (`AppComposition.claudeIdentityReader` is nil).
         case merged
+
+        public var pinnedPaceDate: Date? {
+            switch self {
+            case .paceStates, .paceColors: DemoFixture.paceStatesDate
+            default: nil
+            }
+        }
     }
 
     /// Canonical demo provider order, mirroring `AppComposition`'s subscription registry.
@@ -828,6 +836,15 @@ extension DemoFixture {
         }
     }
 
+    public static let customPaceColors: PaceColors = {
+        var colors = PaceColors()
+        colors[.onPace] = PaceColors.Swatch(hex: "#087FCE")
+        // The purple is legible as light-appearance text and the pink as dark-appearance text.
+        colors[.offPace] = PaceColors.Swatch(hex: "#67409A")
+        colors[.farOffPace] = PaceColors.Swatch(hex: "#FFA4CD")
+        return colors
+    }()
+
     public static func multiFixture(for scenario: MultiAccountScenario, includesLedgerDetails: Bool = false) -> MultiAccountFixture {
         var pairs: [(account: ProviderAccount, provider: any UsageProvider)] = []
         switch scenario {
@@ -923,7 +940,7 @@ extension DemoFixture {
                     // The crowded bar has two synthetic Antigravity accounts; the real provider stays single-account.
                     accountCapacityOverride: provider == .antigravity ? 2 : nil))
             }
-        case .paceStates:
+        case .paceStates, .paceColors:
             pairs = paceStates.map { reading in
                 let account = reading.account
                 let windows = reading.limits.map { kind, utilization in
@@ -1383,6 +1400,11 @@ extension DemoFixture {
         case multiAccount(MultiAccountScenario)
         case captured(path: String?)
         case invalid(String)                  // `--demo <unknown-token>`
+
+        public var pinnedPaceDate: Date? {
+            guard case let .multiAccount(scenario) = self else { return nil }
+            return scenario.pinnedPaceDate
+        }
     }
 
     /// Parse the `--demo` request from process arguments. Injectable for tests. The token

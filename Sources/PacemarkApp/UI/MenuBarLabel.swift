@@ -14,7 +14,8 @@ struct MenuBarStatusLabel: View {
         let renderer = MenuBarGaugeRenderer(
             palette: MenuBarPalette(
                 isDarkMenuBar: appearanceOverride ?? MenuBarAppearanceMonitor.shared.isDarkMenuBar,
-                increasedContrast: contrast == .increased
+                increasedContrast: contrast == .increased,
+                paceColors: store.paceColors
             ), tuning: controls.tuning)
         let presentation = overflow?.presentation ?? .full
         let artwork = MenuBarStatusArtwork(store: store, renderer: renderer, presentation: presentation)

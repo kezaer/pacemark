@@ -16,14 +16,15 @@ struct LedgerPaceBar: View {
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.paceColors) private var paceColors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let palette = MenuBarPalette(isDarkMenuBar: scheme == .dark, increasedContrast: contrast == .increased)
-        let band = pace?.tier?.severity ?? severity
+        let palette = MenuBarPalette(isDarkMenuBar: scheme == .dark, increasedContrast: contrast == .increased,
+                                     paceColors: paceColors)
         // The dimmed fill keeps 3:1 against the light card; dark already clears it at 30%.
         let fill = dimmed ? Color.primary.opacity(scheme == .dark ? 0.30 : 0.45)
-            : Color(nsColor: palette.liquid(for: band).menuBarColor)
+            : Color(nsColor: palette.liquid(for: severity, paceBand: pace?.tier?.band).menuBarColor)
         let track = Color(nsColor: palette.ink.menuBarColor).opacity(0.16)
         ZStack(alignment: .leading) {
             Capsule().fill(track)

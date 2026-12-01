@@ -409,6 +409,7 @@ struct PopoverView: View {
             // G1A: the popover is the only surface with a title-ink choice, so this is the
             // one place it enters the view tree (the Settings specimen sets its own).
             .environment(\.accountTitleInk, store.accountTitleInk)
+            .environment(\.paceColors, store.paceColors)
             .environment(\.pacemarkTuning, tuning.values)
             // D7/AE7 (OpenCode plan): the built-in OpenCode sign-in warning.
             .builtInSignInConfirmation()

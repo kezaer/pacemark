@@ -17,7 +17,8 @@ struct MenuBarPreviewStrip: View {
 
     var body: some View {
         let isDark = darkBarOverride ?? previewAppearance.map { $0 == .dark } ?? MenuBarAppearanceMonitor.shared.isDarkMenuBar
-        let palette = MenuBarPalette(isDarkMenuBar: isDark, increasedContrast: contrast == .increased)
+        let palette = MenuBarPalette(isDarkMenuBar: isDark, increasedContrast: contrast == .increased,
+                                     paceColors: store.paceColors)
         let renderer = MenuBarGaugeRenderer(palette: palette, tuning: tuning)
         let artwork = MenuBarStatusArtwork(store: store, renderer: renderer, presentation: presentation,
                                            date: date, highlighting: highlightedAccount)

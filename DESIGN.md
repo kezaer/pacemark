@@ -55,7 +55,11 @@ Add a token when an existing role cannot express a need shared by multiple views
 4. **One meaning per colour.** The Ledger and menu bar compare displayed remaining quota
    with the pace tick for live windows with a known future reset and duration. Either
    direction uses green within 10 percentage points, yellow up to 20 points, and red beyond
-   20 points by default. Settings › General lets users adjust both inclusive limits.
+   20 points by default. Settings › General lets users adjust both inclusive limits and
+   choose an sRGB color for On Pace, Off Pace, and Far Off Pace. Each choice applies in
+   both appearances. Restoring the colors brings back the appearance-specific palette.
+   A custom fill keeps its chosen color. Pace numerals use the normal text ink when a
+   custom color has insufficient contrast for small text.
    Without pace evidence, green means above 50% left, yellow means above 15%
    through 50%, and red means 15% or less. Both dark critical fills have accepted contrast
    exceptions on the neutral track and Ledger card. The numeral has its own contrast-checked ink.

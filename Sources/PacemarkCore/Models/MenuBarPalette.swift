@@ -23,10 +23,12 @@ public struct MenuBarPalette: Sendable, Equatable {
     public let isDarkMenuBar: Bool
 
     public let increasedContrast: Bool
+    public let paceColors: PaceColors
 
-    public init(isDarkMenuBar: Bool, increasedContrast: Bool = false) {
+    public init(isDarkMenuBar: Bool, increasedContrast: Bool = false, paceColors: PaceColors = .default) {
         self.isDarkMenuBar = isDarkMenuBar
         self.increasedContrast = increasedContrast
+        self.paceColors = paceColors
     }
 
     /// The menu bar's label color — what every other status item's ink matches. White on a
@@ -45,13 +47,19 @@ public struct MenuBarPalette: Sendable, Equatable {
     }
 
     /// The gauge fill follows the menu bar appearance and Increase Contrast.
-    public func liquid(for severity: UsageSeverity) -> PacemarkRGBColor {
-        PacemarkSeverityColorValues.fill(
+    public func liquid(for severity: UsageSeverity, paceBand: PaceColors.Band? = nil) -> PacemarkRGBColor {
+        if let paceBand {
+            return paceColors.fill(for: paceBand, dark: isDarkMenuBar, increasedContrast: increasedContrast)
+        }
+        return PacemarkSeverityColorValues.fill(
             for: severity, dark: isDarkMenuBar, increasedContrast: increasedContrast
         )
     }
 
-    public func severityInk(for severity: UsageSeverity) -> PacemarkRGBColor {
-        PacemarkSeverityColorValues.color(for: severity, dark: isDarkMenuBar)
+    public func severityInk(for severity: UsageSeverity, paceBand: PaceColors.Band? = nil) -> PacemarkTint {
+        if let paceBand, let custom = paceColors[paceBand] {
+            return custom.isLegibleText(dark: isDarkMenuBar) ? PacemarkTint(color: custom.rgb, opacity: 1) : ink
+        }
+        return PacemarkTint(color: PacemarkSeverityColorValues.color(for: severity, dark: isDarkMenuBar), opacity: 1)
     }
 }

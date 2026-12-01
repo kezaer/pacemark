@@ -1,13 +1,15 @@
 """Append measured layout and blurred-pixel differences to a contact sheet."""
 import html
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 
 shot = Path(sys.argv[1])
 report = json.loads(shot.with_suffix(".check.json").read_text())
-baseline = Path.home() / "Library/Application Support/Pacemark/QA/baseline"
+baseline_dir = os.environ.get("PACEMARK_QA_BASELINE_DIR")
+baseline = Path(baseline_dir) if baseline_dir else Path.home() / "Library/Application Support/Pacemark/QA/baseline"
 reference = baseline / shot.name
 notes = list(report["violations"])
 if reference.exists():

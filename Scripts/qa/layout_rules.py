@@ -113,15 +113,17 @@ def check(path, report):
                 for n in children
             )
             if form and row["role"] == "AXGroup" and visible(row):
+                leaves = [nodes[k] for k in groups[j]]
                 controls = [
-                    nodes[k]
-                    for k in groups[j]
-                    if nodes[k]["role"]
-                    in ("AXButton", "AXCheckBox", "AXRadioGroup", "AXPopUpButton", "AXMenuButton", "AXSlider")
+                    n for n in leaves if n["role"]
+                    in ("AXButton", "AXCheckBox", "AXRadioGroup", "AXPopUpButton", "AXMenuButton", "AXSlider", "AXColorWell")
                 ]
                 if controls:
                     trailing = max(controls, key=right)
-                    edges.append((trailing["title"], right(trailing)))
+                    # A slider's printed value is part of the control's visual edge.
+                    # VoiceOver already gets that value from the slider.
+                    guide = next((n for n in leaves if n["id"] == "pds.form.control"), trailing)
+                    edges.append((trailing["title"], right(guide)))
         for n in children:
             if visible(n) and n["id"] == "minus.circle" and n["title"].startswith("Remove"):
                 edges.append((n["title"], right(n)))
@@ -452,6 +454,15 @@ def check(path, report):
     visible_nodes = [n for n in nodes if visible(n) and n["title"]]
     blocked_notifications = pose.startswith(("notifications-denied-", "notifications-unavailable-"))
     scope_chips = ("Weekly limits", "Billing periods", "5-hour limits")
+
+    def matches_word(token, label):
+        label = label.casefold()
+        # A mark can be recognized as a digit. A partial number in the spoken
+        # description is not evidence that this digit is painted on its own.
+        if token.isdigit():
+            return re.search(rf"\b{re.escape(token)}\b", label) is not None
+        return token in label
+
     painted = []
     for word in words:
         token = word["text"].casefold().strip(".,:;()")
@@ -463,9 +474,9 @@ def check(path, report):
         candidates = [
             n
             for n in containing
-            if token.replace("%", " percent") in n["title"].casefold()
-            or token in str(n.get("value", "")).casefold()
-            or token in n.get("placeholder", "").casefold()
+            if matches_word(token.replace("%", " percent"), n["title"])
+            or matches_word(token, str(n.get("value", "")))
+            or matches_word(token, n.get("placeholder", ""))
         ]
         # The scope chip outline can look like punctuation to OCR. Its AX frame
         # has a direct contrast check below, and recognized label words match above.

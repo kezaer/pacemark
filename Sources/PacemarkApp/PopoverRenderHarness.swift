@@ -380,7 +380,7 @@ enum PopoverRenderHarness {
         store.refreshNow()
         try? await Task.sleep(for: .milliseconds(700))
         await awaitSettledRefresh(store)
-        let fixtureDate: Date? = if scenario == .paceStates { DemoFixture.paceStatesDate }
+        let fixtureDate: Date? = if let date = scenario.pinnedPaceDate { date }
             else if CommandLine.arguments.contains("--render-refresh-receipt") { store.visibleRefreshWork.clearedAt }
             else { nil }
         return await snapshotPopover(store: store, dark: dark, to: url, fixtureDate: fixtureDate)
@@ -392,8 +392,8 @@ enum PopoverRenderHarness {
     /// providers are wired with their API surfaces enabled, so `spend-states`' xAI and Cursor rows
     /// reach the card.
     static func multiStore(for scenario: MultiAccountScenario) -> UsageStore {
-        if scenario == .paceStates {
-            return AppComposition.demoMultiAccountStore(scenario: .paceStates, defaults: DemoMemoryDefaults())
+        if scenario.pinnedPaceDate != nil {
+            return AppComposition.demoMultiAccountStore(scenario: scenario, defaults: DemoMemoryDefaults())
         }
         let preferences = renderPreferences(mode: .remaining)
         let fixture = DemoFixture.multiFixture(for: scenario, includesLedgerDetails: preferences.accountLayout == .ledger)

@@ -22,6 +22,7 @@ struct LedgerAccountRow: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.paceColors) private var paceColors
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accountTitleInk) private var titleInk
     @Environment(\.loadingDate) private var pinnedDate
@@ -364,7 +365,8 @@ struct LedgerAccountRow: View {
                 Text(percentage.map { "\($0)%" } ?? "—")
                     .font(PopoverLedgerType.value)
                     .foregroundStyle(muted ? PDS.Ink.inkTertiary :
-                        LedgerInk.usage(tier, fallback: UsageMeterReading(window: window.value.window).severity, scheme: scheme))
+                        LedgerInk.usage(tier, fallback: UsageMeterReading(window: window.value.window).severity,
+                                        scheme: scheme, paceColors: paceColors))
                     .contentTransition(PacemarkMotion.numericText(value: Double(percentage ?? 0), reduceMotion: reduceMotion))
                     .animation(PacemarkMotion.resolved(PacemarkMotion.valueSpring, .movement, reduceMotion: reduceMotion),
                                value: percentage)
@@ -546,12 +548,16 @@ enum LedgerStatusClock {
 }
 
 enum LedgerInk {
-    static func usage(_ tier: MenuBarPace.Tier?, fallback: UsageSeverity?, scheme: ColorScheme) -> Color {
-        let severity = if let tier { tier.isOffPace ? tier.severity : .healthy } else { fallback }
+    static func usage(_ tier: MenuBarPace.Tier?, fallback: UsageSeverity?, scheme: ColorScheme,
+                      paceColors: PaceColors, colorsHealthyValue: Bool = false) -> Color {
+        let severity = tier?.severity ?? fallback
+        if severity != .healthy || colorsHealthyValue, let band = tier?.band, let swatch = paceColors[band] {
+            return swatch.isLegibleText(dark: scheme == .dark) ? Color(nsColor: swatch.rgb.menuBarColor) : .primary
+        }
         return switch severity {
         case .low: PDS.Ink.paceWarning(scheme)
         case .critical: PDS.Ink.paceCritical(scheme)
-        case .healthy: .primary
+        case .healthy: colorsHealthyValue ? ProviderStyle.severityColor(for: .healthy, scheme: scheme) : .primary
         case nil: PDS.Ink.inkTertiary
         }
     }

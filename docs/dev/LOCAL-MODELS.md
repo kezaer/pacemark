@@ -223,6 +223,10 @@ window on the first Codex account hidden. Reproduce those states with `--popover
 fixture to 300 pt and verify that the list scrolls beneath the pinned chrome.
 
 Each capture has a JSON layout report linked by its image stem (`.check.json`).
+Run `Scripts/qa/ui-pass.sh <output-dir> --pace-colors` to capture the Pace tolerance
+controls, reset colors, popover, Menu Bar settings, and production menu-bar artwork with the
+`pace-colors` fixture. Set `PACEMARK_QA_BASELINE_DIR` to compare with a different
+baseline directory.
 For the stale reading tooltip, launch the `multi-mixed` scenario with `--popover
 --tip-prefix 'Stale reading'`. The fixture pins the tooltip on the older Codex Work row.
 Capture the popover in both appearances without moving the pointer.

@@ -55,6 +55,7 @@ public final class UsageStore {
     public private(set) var useEmailAsAccountName: Bool
     public private(set) var meterStyle: MeterStyle
     public private(set) var paceTolerance: PaceTolerance
+    public private(set) var paceColors: PaceColors
     @ObservationIgnored private var didLoadMenuBarSelection = false
     public var showMenuBarLabels: Bool {
         didSet { preferences.defaults.set(showMenuBarLabels, forKey: "menuBarMeters.showLabels") }
@@ -347,6 +348,7 @@ public final class UsageStore {
         self.useEmailAsAccountName = preferences.useEmailAsAccountName
         self.meterStyle = preferences.meterStyle
         self.paceTolerance = preferences.paceTolerance
+        self.paceColors = preferences.paceColors
         self.composedProviderOrder = configuredProviders.map(\.id).uniqued()
         self.showsAntigravityOtherModels = preferences.showsAntigravityOtherModels
         self.useItUpRemindersEnabled = preferences.useItUpRemindersEnabled
@@ -632,6 +634,12 @@ public final class UsageStore {
         preferences.paceTolerance = tolerance
         paceTolerance = tolerance
         pacePreferenceRevision &+= 1
+    }
+
+    public func setPaceColors(_ colors: PaceColors) {
+        guard paceColors != colors else { return }
+        preferences.paceColors = colors
+        paceColors = colors
     }
 
     public func setShowsAntigravityOtherModels(_ enabled: Bool) {

@@ -66,10 +66,12 @@ struct MenuBarMeterGlyph: View {
     var reservesMinimumLogoSize = true
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.paceColors) private var paceColors
 
     var body: some View {
-        let renderer = MenuBarGaugeRenderer(palette: MenuBarPalette(isDarkMenuBar: scheme == .dark, increasedContrast: contrast == .increased), tuning: glyphTuning,
-                                           heightLimit: 26)
+        let palette = MenuBarPalette(isDarkMenuBar: scheme == .dark, increasedContrast: contrast == .increased,
+                                     paceColors: paceColors)
+        let renderer = MenuBarGaugeRenderer(palette: palette, tuning: glyphTuning, heightLimit: 26)
         let ring = self.ring
         Canvas { canvas, _ in
             canvas.withCGContext { context in
@@ -150,6 +152,7 @@ struct MenuBarMeterLegend: View {
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.paceColors) private var paceColors
     private let legend = [
         "Arc: how much quota is left, colored by your pace.",
         "Tick: where you’d be if you used it evenly until the reset.",
@@ -169,7 +172,9 @@ struct MenuBarMeterLegend: View {
         var style = tuning
         style.showNumber = false
         style.showPaceTick = true
-        let renderer = MenuBarGaugeRenderer(palette: .init(isDarkMenuBar: scheme == .dark, increasedContrast: contrast == .increased), tuning: style)
+        let renderer = MenuBarGaugeRenderer(palette: .init(isDarkMenuBar: scheme == .dark,
+                                                         increasedContrast: contrast == .increased, paceColors: paceColors),
+                                           tuning: style)
         let pace = MenuBarPace(usedFraction: 0.45, duration: 100, reset: date.addingTimeInterval(55), now: date,
                                paceTolerance: tolerance)
         let meter = MenuBarMeter(summary: .init(text: "55%", providerID: .claude, detail: nil, isNeutral: false),

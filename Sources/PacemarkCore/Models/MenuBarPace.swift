@@ -11,13 +11,15 @@ public struct MenuBarPace: Sendable, Equatable {
         case offPace(Direction)
         case farOffPace(Direction)
 
-        public var severity: UsageSeverity {
+        public var band: PaceColors.Band {
             switch self {
-            case .onPace: .healthy
-            case .offPace: .low
-            case .farOffPace: .critical
+            case .onPace: .onPace
+            case .offPace: .offPace
+            case .farOffPace: .farOffPace
             }
         }
+
+        public var severity: UsageSeverity { band.severity }
 
         public var direction: Direction? {
             switch self {

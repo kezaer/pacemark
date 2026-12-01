@@ -15,6 +15,7 @@ struct DemoCaptureTests {
         preferences.menuBarFillSource = .codex
         preferences.showMenuBarPercentage = true
         preferences.paceTolerance = PaceTolerance(greenLimit: 3, yellowLimit: 8)
+        preferences.paceColors = DemoFixture.customPaceColors
         preferences.menuBarProviderOrder = [.codex, .claude]
         preferences.menuBarIconStyle = .providerIcons
         preferences.setMenuBarWindowChoice(.fiveHour, for: .codex)
@@ -72,6 +73,7 @@ struct DemoCaptureTests {
         #expect(store.menuBarBadge(for: row.key) == "ST")
         #expect(store.preferences.showMenuBarPercentage)
         #expect(store.paceTolerance == PaceTolerance(greenLimit: 3, yellowLimit: 8))
+        #expect(store.paceColors == DemoFixture.customPaceColors)
         #expect(store.preferences.menuBarProviderOrder == [.codex, .claude])
         #expect(store.menuBarWindowChoice(for: .codex) == .fiveHour)
         let snapshot = store.snapshot(for: row.key)
@@ -95,7 +97,7 @@ struct DemoCaptureTests {
         var json = try captureJSON(original)
         var settings = try #require(json["settings"] as? [String: Any])
         for key in ["showMenuBarPercentage", "menuBarProviderOrder", "menuBarIconStyle", "enabledSurfaces",
-                    "paceGreenLimit", "paceYellowLimit"] {
+                    "paceGreenLimit", "paceYellowLimit", "paceColors"] {
             settings.removeValue(forKey: key)
         }
         var providers = try #require(settings["providerSettings"] as? [[String: Any]])
@@ -118,6 +120,7 @@ struct DemoCaptureTests {
         let store = decoded.makeReplayStore(defaults: DemoMemoryDefaults(), at: captureDate)
         #expect(store.preferences.showMenuBarPercentage == defaults.showMenuBarPercentage)
         #expect(store.paceTolerance == .default)
+        #expect(store.paceColors == .default)
         #expect(decoded.settings.menuBarProviderOrder == defaults.menuBarProviderOrder)
         #expect(store.preferences.menuBarIconStyle == defaults.menuBarIconStyle)
         #expect(store.isSurfaceEnabled(.codexSubscription) == defaults.isSurfaceEnabled(.codexSubscription))
