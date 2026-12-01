@@ -56,6 +56,7 @@ struct MenuBarCalloutAnchor: Equatable {
         /// The native status-item region, excluding the notch.
         let span: CGRect
         let frame: CGRect
+        var menuBarConfirmed = true
     }
 
     let display: UInt32
@@ -83,7 +84,9 @@ struct MenuBarCalloutAnchor: Equatable {
             !$0.frame.isEmpty && $0.span.insetBy(dx: -2, dy: -2).contains($0.frame)
                 && $0.screen.insetBy(dx: -2, dy: -2).contains($0.frame)
         }
-        guard let item = visible.first(where: { $0.display == preferredDisplay }) ?? visible.first else {
+        let confirmed = visible.filter(\.menuBarConfirmed)
+        let candidates = confirmed.isEmpty ? visible : confirmed
+        guard let item = candidates.first(where: { $0.display == preferredDisplay }) ?? candidates.first else {
             menuBarCalloutLog.debug("Anchor unavailable: items=\(items.count, privacy: .public), within screen and span=0")
             return nil
         }
@@ -605,7 +608,8 @@ final class CalloutPanel: NSPanel {
         // The status-level window draws the shadow from its caret path.
         hasShadow = false
         hidesOnDeactivate = false
-        collectionBehavior = [.fullScreenAuxiliary, .ignoresCycle, .transient]
+        // Do not carry an already-ordered callout into a native full-screen Space.
+        collectionBehavior = [.fullScreenNone, .ignoresCycle, .transient]
         setAccessibilityRole(.window)
         setAccessibilityLabel("Pacemark Alert")
     }

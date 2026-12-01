@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import Combine
+import Darwin
 import PacemarkCore
 import SwiftUI
 
@@ -120,34 +121,23 @@ final class MenuBarOverflowMonitor {
         let barVisible = NSMenu.menuBarVisible()
         let isSettled = ProcessInfo.processInfo.systemUptime >= settled
         menuBarCalloutLog.debug("Placement gate: popover open=\(self.popoverOpen, privacy: .public), menus tracking=\(self.trackingMenus.count, privacy: .public), menu bar visible=\(barVisible, privacy: .public), settled=\(isSettled, privacy: .public), app active=\(NSApp?.isActive == true, privacy: .public), activation policy=\(NSApp?.activationPolicy().rawValue ?? -1, privacy: .public), artwork width=\(width, privacy: .public)")
-        guard !calloutsSuppressed, barVisible, isSettled else { return [] }
+        guard !calloutsSuppressed, usesRemoteMenuBar || barVisible, isSettled else { return [] }
         let hosted = await hostedPlacements(MenuBarPlacement.displays())
         let stillVisible = NSMenu.menuBarVisible()
-        guard !calloutsSuppressed, stillVisible, !Task.isCancelled, settled == placementReadyAt else {
+        guard !calloutsSuppressed, usesRemoteMenuBar || stillVisible, !Task.isCancelled, settled == placementReadyAt else {
             menuBarCalloutLog.debug("Discarded hosted placement: suppressed=\(self.calloutsSuppressed, privacy: .public), menu bar visible=\(stillVisible, privacy: .public), cancelled=\(Task.isCancelled, privacy: .public), layout unchanged=\(settled == self.placementReadyAt, privacy: .public)")
             return []
         }
         let displays = MenuBarPlacement.displays()
         let frames = MenuBarPlacement.frames(displays: displays, forCallouts: true)
         menuBarCalloutLog.debug("Placement sources: display count=\(displays.count, privacy: .public), local frames=\(frames.count, privacy: .public), hosted scan available=\(hosted != nil, privacy: .public)")
-        return displays.compactMap { display in
-            let eligible = frames.filter { frame in
-                guard frame.display == display.id else { return false }
-                let placement = frame.measure(displayedWidth: width, previous: placedFrames[display.id]).placement
-                menuBarCalloutLog.debug("Status frame: placement=\(String(describing: placement), privacy: .public)")
-                return placement == .visible
-            }
-            let local = eligible.first { $0.calloutVisibility == .visible }?.item
-            let proxy = usesRemoteMenuBar ? eligible.first { $0.calloutVisibility == .proxy }?.item : nil
-            let remote = hosted?[display.id] ?? .unknown
-            let fullscreenCover = local == nil && display.menuBarReserved && remote != .absent
-                && (proxy != nil || remote.placedFrame != nil) && MenuBarPlacement.isTopCovered(on: display.id)
-            let frame = MenuBarPlacement.calloutFrame(on: display, displayedWidth: width, local: local,
-                                                       proxy: proxy, hosted: remote, fullscreenCover: fullscreenCover)
-            menuBarCalloutLog.debug("Display placement: local visible=\(local != nil, privacy: .public), proxy eligible=\(proxy != nil, privacy: .public), hosted status=\(remote.diagnosticStatus, privacy: .public), reserved=\(display.menuBarReserved, privacy: .public), fullscreen cover=\(fullscreenCover, privacy: .public), resolved=\(frame != nil, privacy: .public)")
-            guard let frame else { return nil }
-            return .init(display: display.id, screen: display.frame, span: display.span, frame: frame)
-        }
+        let panelNumbers = Set(NSApp.windows.filter { $0 is NSPanel }.map(\.windowNumber))
+        let windows = usesRemoteMenuBar ? MenuBarPlacement.onScreenWindows(ownPanelNumbers: panelNumbers) : nil
+        let revealedDisplays = usesRemoteMenuBar ? RemoteMenuBarReveal.displaysWithRevealedBars(displays) : []
+        return MenuBarPlacement.calloutItems(displays: displays, frames: frames, displayedWidth: width,
+                                             previous: placedFrames, hosted: hosted ?? [:],
+                                             usesRemoteMenuBar: usesRemoteMenuBar, windows: windows,
+                                             revealedDisplays: revealedDisplays)
     }
 
     private func hostedPlacements(_ displays: [MenuBarPlacement.Display]) async -> [UInt32: MenuBarPlacement.Hosted]? {
@@ -246,18 +236,14 @@ enum MenuBarPlacement {
     struct Display: Sendable {
         let id: UInt32
         let frame: CGRect
+        let windowServerBounds: CGRect
         let span: CGRect
         let expandsLeft: Bool
-        var menuBarReserved = true
+        var topInset: CGFloat = 0
     }
 
     enum Hosted: Equatable, Sendable {
         case absent, unknown, placed(CGRect)
-
-        var placedFrame: CGRect? {
-            guard case .placed(let bounds) = self else { return nil }
-            return bounds
-        }
 
         var diagnosticStatus: String {
             switch self {
@@ -335,37 +321,115 @@ enum MenuBarPlacement {
         return .init(!samples.isEmpty && samples.allSatisfy { $0.placement == .hidden } ? .hidden : .unknown)
     }
 
-    static func calloutFrame(on display: Display, displayedWidth: CGFloat, local: CGRect?, proxy: CGRect? = nil,
-                             hosted: Hosted, fullscreenCover: Bool) -> CGRect? {
-        // The remote menu bar owns the pixels. Its AppKit proxy and its accessibility
-        // frame can outlive the bar, so corroborate either with the display's reserved strip.
-        let barIsReservedAndUncovered = display.menuBarReserved && !fullscreenCover
+    struct OnScreenWindow {
+        let bounds: CGRect
+        let level: Int
+        var alpha: Double = 1
+        var isMenuBarOwner = false
+        var isOwnPanel = false
+    }
+
+    static func calloutItems(displays: [Display], frames: [Frame], displayedWidth: CGFloat,
+                             previous: [UInt32: Frame] = [:], hosted: [UInt32: Hosted] = [:],
+                             usesRemoteMenuBar: Bool, windows: [OnScreenWindow]?,
+                             revealedDisplays: Set<UInt32>) -> [MenuBarCalloutAnchor.Item] {
+        displays.compactMap { display in
+            let eligible = frames.filter { frame in
+                guard frame.display == display.id else { return false }
+                let placement = frame.measure(displayedWidth: displayedWidth, previous: previous[display.id]).placement
+                menuBarCalloutLog.debug("Status frame: placement=\(String(describing: placement), privacy: .public)")
+                return placement == .visible
+            }
+            let local = eligible.first { $0.calloutVisibility == .visible }?.item
+            let proxy = usesRemoteMenuBar ? eligible.first { $0.calloutVisibility == .proxy }?.item : nil
+            let remote = usesRemoteMenuBar ? hosted[display.id] ?? .unknown : .unknown
+            let barWindow = windows?.contains { isSystemMenuBar($0, on: display) } == true
+            let barRevealed = revealedDisplays.contains(display.id)
+            let barConfirmed = barWindow && barRevealed
+            let covered = windows?.contains { isTopCover($0, on: display, barConfirmed: barConfirmed) } == true
+            let bounds = calloutFrame(on: display, displayedWidth: displayedWidth, local: local, proxy: proxy,
+                                      hosted: remote, barClear: barConfirmed && !covered)
+            menuBarCalloutLog.debug("""
+                Display placement: local visible=\(local != nil, privacy: .public), proxy eligible=\(proxy != nil, privacy: .public), \
+                hosted status=\(remote.diagnosticStatus, privacy: .public), bar window=\(barWindow, privacy: .public), \
+                bar revealed=\(barRevealed, privacy: .public), fullscreen cover=\(covered, privacy: .public), \
+                resolved=\(bounds != nil, privacy: .public)
+                """)
+            guard let bounds else { return nil }
+            return .init(display: display.id, screen: display.frame, span: display.span, frame: bounds,
+                         menuBarConfirmed: barConfirmed && !covered)
+        }
+    }
+
+    private static func calloutFrame(on display: Display, displayedWidth: CGFloat, local: CGRect?, proxy: CGRect?,
+                                     hosted: Hosted, barClear: Bool) -> CGRect? {
+        // Remote proxy and accessibility frames can outlive the system bar.
         switch hosted {
         case .absent: return nil
-        case .unknown: return local ?? (barIsReservedAndUncovered ? proxy : nil)
+        case .unknown: return local ?? (barClear ? proxy : nil)
         case .placed(let bounds):
-            guard local != nil || barIsReservedAndUncovered,
+            guard local != nil || barClear,
                   hostedSample(hosted, on: display, displayedWidth: displayedWidth).placement == .visible
             else { return nil }
             return bounds
         }
     }
 
-    static func isTopCovered(on display: UInt32) -> Bool {
-        // A fullscreen or tiled normal-layer window covers the bar from top to bottom.
-        // Use on-screen bounds only. This reads no window titles or pixels.
-        let screen = CGDisplayBounds(display)
-        return onScreenWindowBounds(whereLevel: { $0 == 0 })?.contains { coversMenuBar($0, on: screen) } ?? true
+    private static let normalWindowLevel = Int(CGWindowLevelForKey(.normalWindow))
+    private static let mainMenuWindowLevel = Int(CGWindowLevelForKey(.mainMenuWindow))
+    private static let statusWindowLevel = Int(CGWindowLevelForKey(.statusWindow))
+    private static let saverWindowLevel = Int(CGWindowLevelForKey(.screenSaverWindow))
+
+    private static func isSystemMenuBar(_ window: OnScreenWindow, on display: Display) -> Bool {
+        let screen = display.windowServerBounds
+        let bounds = window.bounds
+        return window.isMenuBarOwner && window.alpha > 0
+            && (window.level == mainMenuWindowLevel || window.level == statusWindowLevel)
+            && abs(bounds.minX - screen.minX) <= 2 && abs(bounds.maxX - screen.maxX) <= 2
+            && abs(bounds.minY - screen.minY) <= 2
+            && bounds.height > 0 && bounds.height <= display.span.height + 2
+    }
+
+    private static func isTopCover(_ window: OnScreenWindow, on display: Display, barConfirmed: Bool) -> Bool {
+        guard !window.isOwnPanel, window.alpha > 0, (normalWindowLevel..<saverWindowLevel).contains(window.level),
+              !isSystemMenuBar(window, on: display) else { return false }
+        let screen = display.windowServerBounds
+        if coversMenuBar(window.bounds, on: screen) { return true }
+        // A full-screen window can start below the camera housing. Ordinary
+        // maximized windows also fill this safe area while the bar is showing.
+        guard display.topInset > 0, !barConfirmed || window.level > normalWindowLevel else { return false }
+        let safeArea = CGRect(x: screen.minX, y: screen.minY + display.topInset,
+                              width: screen.width, height: screen.height - display.topInset)
+        return coversMenuBar(window.bounds, on: safeArea)
+    }
+
+    static func onScreenWindows(ownPanelNumbers: Set<Int> = []) -> [OnScreenWindow]? {
+        onScreenWindowInfo()?.compactMap { info in
+            guard let level = info[kCGWindowLayer as String] as? Int, let bounds = windowBounds(info),
+                  let alpha = info[kCGWindowAlpha as String] as? Double else { return nil }
+            let owner = info[kCGWindowOwnerName as String] as? String
+            let menuBarOwner = owner == "Window Server" || owner == "WindowServer"
+                || owner == "MenuBarAgent" || owner == "SystemUIServer"
+            let isOwnPanel = (info[kCGWindowNumber as String] as? Int).map { ownPanelNumbers.contains($0) } == true
+            return .init(bounds: bounds, level: level, alpha: alpha, isMenuBarOwner: menuBarOwner, isOwnPanel: isOwnPanel)
+        }
     }
 
     static func onScreenWindowBounds(whereLevel accepts: (Int) -> Bool) -> [CGRect]? {
-        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
-                                                 kCGNullWindowID) as? [[String: Any]]
-        return windows?.compactMap { info in
-            guard let level = info[kCGWindowLayer as String] as? Int, accepts(level),
-                  let raw = info[kCGWindowBounds as String] as? [String: Any] else { return nil }
-            return CGRect(dictionaryRepresentation: raw as CFDictionary)
+        onScreenWindowInfo()?.compactMap { info in
+            guard let level = info[kCGWindowLayer as String] as? Int, accepts(level) else { return nil }
+            return windowBounds(info)
         }
+    }
+
+    private static func onScreenWindowInfo() -> [[String: Any]]? {
+        CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                   kCGNullWindowID) as? [[String: Any]]
+    }
+
+    private static func windowBounds(_ info: [String: Any]) -> CGRect? {
+        guard let raw = info[kCGWindowBounds as String] as? [String: Any] else { return nil }
+        return CGRect(dictionaryRepresentation: raw as CFDictionary)
     }
 
     static func coversMenuBar(_ bounds: CGRect, on screen: CGRect) -> Bool {
@@ -384,13 +448,13 @@ enum MenuBarPlacement {
             let menuBarHeight = max(thickness, reserved)
             let menuBar = CGRect(x: screen.frame.minX, y: screen.frame.maxY - menuBarHeight,
                                  width: screen.frame.width, height: menuBarHeight)
-            return Display(id: id, frame: screen.frame, span: safeSide ?? menuBar, expandsLeft: expandsLeft,
-                           menuBarReserved: reserved >= thickness - 2)
+            return Display(id: id, frame: screen.frame, windowServerBounds: CGDisplayBounds(id), span: safeSide ?? menuBar,
+                           expandsLeft: expandsLeft, topInset: screen.safeAreaInsets.top)
         }
     }
 
-    @MainActor static func frames(displays: [Display], forCallouts: Bool = false) -> [Frame] {
-        let windows = NSApp.windows
+    @MainActor static func frames(displays: [Display], forCallouts: Bool = false, windows: [NSWindow]? = nil) -> [Frame] {
+        let windows = windows ?? NSApp.windows
         let candidates = windows.filter(isStatusWindowCandidate)
         if forCallouts {
             menuBarCalloutLog.debug("Status-window lookup: candidates=\(candidates.count, privacy: .public), app windows=\(windows.count, privacy: .public)")
@@ -413,7 +477,7 @@ enum MenuBarPlacement {
             // A zero-size original may still have a screen while its replicas are placed.
             guard let assigned, frame.isEmpty || statusButton(in: window) != nil else { return nil }
             return Frame(display: assigned.id, item: frame, span: assigned.span, isOrdered: false,
-                         expandsLeft: assigned.expandsLeft)
+                         expandsLeft: assigned.expandsLeft, calloutVisibility: visibility)
         }
     }
 
@@ -447,6 +511,48 @@ enum MenuBarPlacement {
 
     private static func intersectsMenuBar(_ item: CGRect, screen: CGRect) -> Bool {
         abs(item.maxY - screen.maxY) <= 2 && item.maxX > screen.minX && item.minX < screen.maxX
+    }
+}
+
+/// On macOS 27 the WindowServer menu-bar window can stay on screen while its
+/// contents slide away. Read the active Space's reveal so that window can
+/// corroborate an anchor only when the bar is actually showing.
+@MainActor
+private enum RemoteMenuBarReveal {
+    private struct Functions {
+        let connection: @convention(c) () -> Int32
+        let currentSpace: @convention(c) (Int32, CFString) -> UInt64
+        let reveal: @convention(c) (UInt64) -> Double
+
+        init?() {
+            let path = "/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight"
+            guard let library = dlopen(path, RTLD_LAZY | RTLD_LOCAL) else { return nil }
+            guard let connection = dlsym(library, "SLSMainConnectionID"),
+                  let currentSpace = dlsym(library, "SLSManagedDisplayGetCurrentSpace"),
+                  let reveal = dlsym(library, "SLSGetSpaceMenuBarReveal") else {
+                dlclose(library)
+                return nil
+            }
+            self.connection = unsafeBitCast(connection, to: (@convention(c) () -> Int32).self)
+            self.currentSpace = unsafeBitCast(currentSpace, to: (@convention(c) (Int32, CFString) -> UInt64).self)
+            self.reveal = unsafeBitCast(reveal, to: (@convention(c) (UInt64) -> Double).self)
+        }
+    }
+
+    private static let functions = Functions()
+
+    static func displaysWithRevealedBars(_ displays: [MenuBarPlacement.Display]) -> Set<UInt32> {
+        guard let functions else { return [] }
+        let connection = functions.connection()
+        guard connection != 0 else { return [] }
+        let separateSpaces = NSScreen.screensHaveSeparateSpaces
+        let mainDisplay = CGMainDisplayID()
+        return Set(displays.compactMap { display in
+            guard separateSpaces || display.id == mainDisplay,
+                  let uuid = CGDisplayCreateUUIDFromDisplayID(display.id)?.takeRetainedValue() else { return nil }
+            let space = functions.currentSpace(connection, CFUUIDCreateString(nil, uuid))
+            return space != 0 && functions.reveal(space) == 1 ? display.id : nil
+        })
     }
 }
 

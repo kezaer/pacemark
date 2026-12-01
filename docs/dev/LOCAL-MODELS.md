@@ -187,6 +187,12 @@ the checkout, stage the demo under a separate directory in `/Applications` and
 open that copy. Use Console's `com.kezaer.pacemark` subsystem and `callout`
 category with debug messages enabled to inspect placement, session and queue gates.
 
+On macOS 27, callouts using a remote status item require both a WindowServer menu-bar
+window on the display and confirmation that its active Space has fully revealed the
+bar. A notched display can keep the menu-bar window and the top inset while the bar
+is hidden. Pacemark loads the read-only SkyLight Space and reveal queries at runtime.
+If that evidence is unavailable, remote callouts wait for a confirmed anchor.
+
 To verify an erase on a real build, one time:
 
 ```bash
