@@ -508,7 +508,7 @@ def check(path, report):
     for n in nodes + painted:
         role = n["role"]
         scope_chip = blocked_notifications and role == "AXCheckBox" and n["title"] in scope_chips
-        reminder_summary = blocked_notifications and role == "AXDisclosureTriangle" and n["title"] == "2 reminders"
+        reminder_summary = blocked_notifications and role == "AXDisclosureTriangle" and n["title"] == "3 reminders"
         if (
             not visible(n, include_feather=False)
             or not (n["title"] or role == "AXDateTimeArea" and n.get("value"))
@@ -571,7 +571,7 @@ def check(path, report):
         minimum = 4.5 if n["enabled"] else 3
         record("B8", f"{n['title']} ({role}, {minimum}:1)", ratio, ratio >= minimum)
         if blocked_notifications and (role in ("AXStaticText", "AXHeading") or scope_chip or reminder_summary
-                                      or n["title"] == "2 reminders" and role == "AXButton"):
+                                      or n["title"] == "3 reminders" and role == "AXButton"):
             if not n["enabled"]:
                 disabled_labels[n["title"]] = max(ratio, disabled_labels.get(n["title"], 0))
 
@@ -580,7 +580,7 @@ def check(path, report):
         # The upper tolerance allows for different letter shapes and the chip outline.
         reference = disabled_labels.get("Using very fast, or out of quota early.", 0)
         record("Disabled labels", "Pace help provides a contrast reference", reference, reference >= 3)
-        expected = ("APPLIES TO", "2 reminders", "CODEX", *scope_chips) if "-bottom-" in pose else (
+        expected = ("APPLIES TO", "3 reminders", "CODEX", *scope_chips) if "-bottom-" in pose else (
             "ACCOUNT ACTIVITY", "Account sign-outs", "Accounts", "All accounts", "PACE"
         )
         for title in expected:

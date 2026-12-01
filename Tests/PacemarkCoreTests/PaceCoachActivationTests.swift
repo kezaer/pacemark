@@ -16,6 +16,9 @@ struct PaceCoachActivationTests {
         #expect(preferences.isPaceCoachActivated)
         #expect(defaults.object(forKey: "paceWarningsEnabled") as? Bool == true)
         #expect(defaults.object(forKey: "pacePraiseEnabled") as? Bool == true)
+        #expect(preferences.useItUpRemindersEnabled && preferences.bankedResetNotificationsEnabled)
+        #expect(defaults.object(forKey: "useItUpRemindersEnabled") == nil)
+        #expect(defaults.object(forKey: "bankedResetNotificationsEnabled") == nil)
         #expect(!preferences.activatePaceCoach(), "activation runs once")
     }
 
@@ -24,7 +27,7 @@ struct PaceCoachActivationTests {
         let preferences = Preferences(defaults: defaults)
         preferences.pacePraiseEnabled = false
         preferences.useItUpRemindersEnabled = false
-        preferences.bankedResetNotificationsEnabled = true
+        preferences.bankedResetNotificationsEnabled = false
         let rules = [ReminderRule(amount: 3, unit: .hours, threshold: 40)]
         preferences.reminderRules = rules
         preferences.reminderScope = [.fiveHour]
@@ -32,7 +35,7 @@ struct PaceCoachActivationTests {
         #expect(preferences.paceWarningsEnabled)
         #expect(!preferences.pacePraiseEnabled)
         #expect(!preferences.useItUpRemindersEnabled)
-        #expect(preferences.bankedResetNotificationsEnabled)
+        #expect(!preferences.bankedResetNotificationsEnabled)
         #expect(preferences.reminderRules == rules)
         #expect(preferences.reminderScope == [.fiveHour])
     }
@@ -60,8 +63,6 @@ struct PaceCoachActivationTests {
         let defaults = DemoMemoryDefaults()
         let preferences = Preferences(defaults: defaults)
         preferences.pacePraiseEnabled = false
-        preferences.useItUpRemindersEnabled = true
-        preferences.bankedResetNotificationsEnabled = true
         let store = UsageStore(providers: [], preferences: preferences)
         store.suspendNotificationsForDenial()
         store.suspendNotificationsForDenial()

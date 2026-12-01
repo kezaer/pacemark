@@ -396,12 +396,11 @@ notifications_visible() {
 
 notifications_disabled() {
     local status="$1" tree="$out/notifications-$1-$look.ax.txt"
-    launch_fixture --scenario multi-20 --appearance "$look" --pane notifications --notification-status "$status" \
-        --reminders-enabled
+    launch_fixture --scenario multi-20 --appearance "$look" --pane notifications --notification-status "$status"
     "$qa" ax select-pane notifications --window settings
     "$qa" ax tree --window settings > "$tree"
     notifications_visible "$tree"
-    grep -Fq '2 reminders' "$tree"
+    grep -Fq '3 reminders' "$tree"
     grep -Fq 'Billing periods' "$tree"
     if [[ "$status" == denied ]]; then
         grep -Fq 'Notifications are off for Pacemark in System Settings.' "$tree"
@@ -430,11 +429,10 @@ pace_notifications() {
     launch_fixture --scenario multi-20 --appearance "$look" --pane notifications --notification-status authorized \
         --reminders-expanded
     "$qa" ax select-pane notifications --window settings
-    "$qa" ax press "Remind me before unused usage resets" --window settings
     sleep 2
     tree="$out/notifications-reminders-$look.ax.txt"
     "$qa" ax tree --window settings > "$tree"
-    grep -Fq '2 reminders' "$tree"
+    grep -Fq '3 reminders' "$tree"
     grep -Fq 'Add reminder' "$tree"
     grep -Fq '% or more is left' "$tree"
     bottom settings.scroll notifications-reminders settings
@@ -618,10 +616,10 @@ for look in light dark; do
         launch_fixture --scenario menubar --appearance "$look" --pane general --key
         shot "sidebar-key" settings
         launch_fixture --scenario menubar --appearance "$look" --pane notifications
-        shot "notifications-disabled" settings
+        shot "notifications-enabled" settings
         "$qa" ax press "Remind me before unused usage resets" --window settings
         sleep 2
-        shot "notifications-enabled" settings
+        shot "notifications-disabled" settings
         launch_fixture --scenario menubar --appearance "$look" --pane warmUp
         shot "warmUp-disabled" settings
         "$qa" ax press "Warm up idle limits" --window settings

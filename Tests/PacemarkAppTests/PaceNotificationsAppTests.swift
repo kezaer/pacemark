@@ -243,7 +243,6 @@ struct PaceNotificationsAppTests {
 
     @Test func aDeniedRowSuspendsDeliveryChoicesAndARegrantRestoresThem() async {
         let store = store()
-        store.setUseItUpRemindersEnabled(true)
         let client = ScriptedNotificationClient(status: .notDetermined, requestOutcome: .denied)
         let model = PacePermissionModel(client: client)
         await model.refresh(store: store)
@@ -253,7 +252,7 @@ struct PaceNotificationsAppTests {
         client.status = .authorized
         await model.refresh(store: store)
         #expect(store.paceWarningsEnabled && store.pacePraiseEnabled)
-        #expect(store.useItUpRemindersEnabled && store.signOutNotificationsEnabled)
+        #expect(store.useItUpRemindersEnabled && store.signOutNotificationsEnabled && store.bankedResetNotificationsEnabled)
     }
 
     @Test func popoverPermissionIncludesSignOutsAndObeysTheMasterSwitch() async {
@@ -262,6 +261,8 @@ struct PaceNotificationsAppTests {
         await model.refresh(store: store)
         store.setPaceWarningsEnabled(false)
         store.setPacePraiseEnabled(false)
+        store.setUseItUpRemindersEnabled(false)
+        store.setBankedResetNotificationsEnabled(false)
         #expect(model.showsPopoverRow(store: store), "Sign-outs alone need permission")
         store.setNotificationsEnabled(false)
         #expect(!model.showsPopoverRow(store: store))
@@ -323,8 +324,8 @@ struct PaceNotificationsAppTests {
         let state = NotificationsPanePresentation(store: store, authorization: .authorized, latenessMinutes: 5)
         #expect(state.paceWarningsEnabled && state.pacePraiseEnabled)
         #expect(state.showsScopeControls)
-        #expect(!state.useItUpEnabled)
-        #expect(state.reminderSummary == "2 reminders")
+        #expect(state.useItUpEnabled)
+        #expect(state.reminderSummary == "3 reminders")
         #expect(state.accountsSummary == "All accounts")
         #expect(NotificationsPanePresentation.paceWarningsHelp == "Using very fast, or out of quota early.")
         #expect(!NotificationsPanePresentation.paceWarningsHelp.contains("slowly"), "W2 ships later")
@@ -332,6 +333,7 @@ struct PaceNotificationsAppTests {
         #expect(NotificationsPanePresentation.appliesToHelp.contains("Grok, Cursor, Copilot, and OpenCode"))
         store.setPaceWarningsEnabled(false)
         store.setPacePraiseEnabled(false)
+        store.setUseItUpRemindersEnabled(false)
         #expect(!NotificationsPanePresentation(store: store, authorization: .authorized, latenessMinutes: 5).showsScopeControls)
         #expect(!NotificationsPanePresentation(store: store, authorization: .denied, latenessMinutes: 5).switchesEnabled)
     }
@@ -378,11 +380,10 @@ struct PaceNotificationsAppTests {
 
     @Test func aDenialAtSettingsOpenDisablesPaceAndResetNotifications() async {
         let store = store()
-        store.setBankedResetNotificationsEnabled(true)
         let model = PacePermissionModel(client: ScriptedNotificationClient(status: .denied))
         await model.refresh(store: store)
         #expect(model.status == .denied)
-        #expect(!store.paceWarningsEnabled && !store.pacePraiseEnabled && !store.bankedResetNotificationsEnabled)
+        #expect(UsageStore.NotificationPreference.allCases.allSatisfy { !store.isNotificationEnabled($0) })
     }
 
     // MARK: Guards and harness (KTD9, R9)

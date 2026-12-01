@@ -162,7 +162,9 @@ QA flags for the live-window pass (demo launches only): `--qa-notification-statu
 notDetermined|denied|authorized|unavailable` scripts the permission state shared by Settings and
 the popover's one-time "Pace notifications are on" row; `--qa-preview-moment
 usingVeryFast|outOfQuotaEarly|backOnPace|beforeReset` selects the banner preview;
-`--qa-reminders-expanded` opens the reminder disclosure.
+`--qa-reminders-expanded` opens the reminder disclosure. The authorized fixture starts with
+all switches on and shows three reminders in order. They are 3 days at 50% remaining,
+1 day at 25%, and 6 hours at 25%.
 
 To verify an erase on a real build, one time:
 

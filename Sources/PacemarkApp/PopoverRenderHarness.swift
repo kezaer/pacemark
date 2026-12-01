@@ -711,9 +711,7 @@ enum PopoverRenderHarness {
         NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         let preferences = renderPreferences(mode: percentageMode)
         if notifications == .custom {
-            // The mockup's "Customised" state: both switches on, three rules, 5-hour ticked.
-            preferences.useItUpRemindersEnabled = true
-            preferences.bankedResetNotificationsEnabled = true
+            // The mockup's custom rule values and 5-hour scope.
             preferences.reminderRules = [
                 ReminderRule(amount: 2, unit: .days, threshold: 70),
                 ReminderRule(amount: 1, unit: .days, threshold: 50),

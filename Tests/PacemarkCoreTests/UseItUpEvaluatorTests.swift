@@ -77,41 +77,42 @@ struct UseItUpEvaluatorTests {
         }
     }
 
-    private var oneDay: ReminderRule { ReminderRules.defaults[0] }
-    private var sixHours: ReminderRule { ReminderRules.defaults[1] }
+    private var threeDays: ReminderRule { ReminderRules.defaults[0] }
+    private var oneDay: ReminderRule { ReminderRules.defaults[1] }
+    private var sixHours: ReminderRule { ReminderRules.defaults[2] }
 
     // MARK: - Due logic (R11, R12)
 
     @Test func ae1OneDayRuleFiresOnceThenStaysQuiet() {
         let ledger = freshLedger()
-        let snap = snapshot(.claude, [window(left: 80, resetsIn: 23 * hour)])
+        let snap = snapshot(.claude, [window(left: 30, resetsIn: 23 * hour)])
         let proposals = evaluate(snap, ledger: ledger)
         #expect(proposals.count == 1)
         #expect(proposals.first?.dueRules.map(\.id) == [oneDay.id])
-        #expect(proposals.first?.percentLeft == 80)
+        #expect(proposals.first?.percentLeft == 30)
         #expect(proposals.first?.windowID == "weekly")
 
         apply(proposals, to: ledger)
         #expect(evaluate(snap, ledger: ledger).isEmpty)
     }
 
-    @Test func ae2BothRulesDueProduceOneProposalAndBothAreRecorded() {
+    @Test func ae2AllRulesDueProduceOneProposalAndAllAreRecorded() {
         let ledger = freshLedger()
         let snap = snapshot(.codex, [window(left: 60, resetsIn: 4 * hour)])
         let proposals = evaluate(snap, ledger: ledger)
         #expect(proposals.count == 1)
-        #expect(Set(proposals[0].dueRules.map(\.id)) == [oneDay.id, sixHours.id])
-        #expect(Set(proposals[0].ledgerEntry.firedKeys) == [oneDay.firingKey, sixHours.firingKey])
+        #expect(proposals[0].dueRules == [threeDays, oneDay, sixHours])
+        #expect(proposals[0].ledgerEntry.firedKeys == ReminderRules.defaults.map(\.firingKey))
 
         apply(proposals, to: ledger)
-        #expect(Set(ledger.entry(for: codex, windowID: "weekly")?.firedKeys ?? []) == [oneDay.firingKey, sixHours.firingKey])
+        #expect(ledger.entry(for: codex, windowID: "weekly")?.firedKeys == ReminderRules.defaults.map(\.firingKey))
         #expect(evaluate(snap, ledger: ledger).isEmpty)
     }
 
     @Test func onlyTheRuleWhoseThresholdIsMetIsDue() {
-        let proposals = evaluate(snapshot(.codex, [window(left: 30, resetsIn: 4 * hour)]))
+        let proposals = evaluate(snapshot(.codex, [window(left: 30, resetsIn: 23 * hour)]))
         #expect(proposals.count == 1)
-        #expect(proposals[0].dueRules.map(\.id) == [sixHours.id])
+        #expect(proposals[0].dueRules == [oneDay])
     }
 
     @Test func belowEveryThresholdNothingFires() {
@@ -129,10 +130,11 @@ struct UseItUpEvaluatorTests {
 
     /// Popover rounding: 49.6% shows as 50% and meets a 50% threshold.
     @Test func thresholdUsesThePopoversRounding() {
-        let proposals = evaluate(snapshot(.claude, [window(left: 49.6, resetsIn: 23 * hour)]))
+        let proposals = evaluate(snapshot(.claude, [window(left: 49.6, resetsIn: 2 * day)]))
         #expect(proposals.count == 1)
         #expect(proposals[0].percentLeft == 50)
-        #expect(evaluate(snapshot(.claude, [window(left: 49.4, resetsIn: 23 * hour)])).isEmpty)
+        #expect(proposals[0].dueRules == [threeDays])
+        #expect(evaluate(snapshot(.claude, [window(left: 49.4, resetsIn: 2 * day)])).isEmpty)
     }
 
     @Test func overLimitUtilizationReadsAsZeroLeft() {
@@ -159,7 +161,7 @@ struct UseItUpEvaluatorTests {
     /// AE4: a retained model row on a live snapshot never fires.
     @Test func ae4StaleRowOnALiveSnapshotFiresNothing() {
         let snap = snapshot(.claude, [
-            window(left: 30, resetsIn: 23 * hour),
+            window(left: 20, resetsIn: 23 * hour),
             window(.other("Weekly (Fable)"), left: 90, resetsIn: 23 * hour, freshness: .stale(observedAt: now.addingTimeInterval(-hour))),
             window(.other("Weekly (Fable)"), left: 90, resetsIn: 23 * hour, freshness: .unavailable(since: now)),
         ])
@@ -328,7 +330,7 @@ struct UseItUpEvaluatorTests {
         let proposals = evaluate(snap, ledger: ledger, now: nextWeek)
         #expect(proposals.count == 1)
         apply(proposals, to: ledger, now: nextWeek)
-        #expect(ledger.entry(for: codex, windowID: "weekly")?.firedKeys == [oneDay.firingKey])
+        #expect(ledger.entry(for: codex, windowID: "weekly")?.firedKeys == [threeDays.firingKey, oneDay.firingKey])
     }
 
     @Test func aDeadlineJustOverTheToleranceIsANewCycle() {
@@ -344,13 +346,13 @@ struct UseItUpEvaluatorTests {
         apply(evaluate(snap, ledger: ledger), to: ledger)
 
         var edited = ReminderRules.defaults
-        edited[0].threshold = 40
+        edited[1].threshold = 40
         let proposals = evaluate(snap, settings: settings(rules: edited), ledger: ledger)
         #expect(proposals.count == 1)
         #expect(proposals[0].dueRules.map(\.id) == [oneDay.id])
     }
 
-    @Test func secondRuleInTheSameCycleFiresLaterAndKeepsTheFirst() {
+    @Test func sixHourRuleInTheSameCycleFiresLaterAndKeepsEarlierRules() {
         let ledger = freshLedger()
         apply(evaluate(snapshot(.claude, [window(left: 80, resetsIn: 23 * hour)]), ledger: ledger), to: ledger)
 
@@ -360,7 +362,37 @@ struct UseItUpEvaluatorTests {
         #expect(proposals.count == 1)
         #expect(proposals[0].dueRules.map(\.id) == [sixHours.id])
         apply(proposals, to: ledger, now: later)
-        #expect(Set(ledger.entry(for: claude, windowID: "weekly")?.firedKeys ?? []) == [oneDay.firingKey, sixHours.firingKey])
+        #expect(ledger.entry(for: claude, windowID: "weekly")?.firedKeys == ReminderRules.defaults.map(\.firingKey))
+    }
+
+    @Test func aDeliveredFormerOneDayPresetCoversOnlyItsReplacementAndOnlyThisCycle() throws {
+        let ledger = freshLedger()
+        let formerOneDay = ReminderRule(
+            id: try #require(UUID(uuidString: "6C1B7B0E-2D1F-4E0B-9A51-0D5E7F1A0001")),
+            amount: 1, unit: .days, threshold: 50
+        )
+        let formerRules = [formerOneDay, sixHours]
+        let snap = snapshot(.claude, [window(left: 70, resetsIn: 23 * hour)])
+        let oldProposals = evaluate(snap, settings: settings(rules: formerRules), ledger: ledger)
+        #expect(oldProposals.first?.dueRules == [formerOneDay])
+        apply(oldProposals, to: ledger, rules: formerRules)
+
+        var edited = formerOneDay
+        edited.threshold = 25
+        #expect(evaluate(snap, settings: settings(rules: [edited]), ledger: ledger).first?.dueRules == [edited])
+
+        let proposals = evaluate(snap, ledger: ledger)
+        #expect(proposals.first?.dueRules == [threeDays])
+        apply(proposals, to: ledger)
+        #expect(ledger.entry(for: claude, windowID: "weekly")?.firedKeys == [formerOneDay.firingKey, threeDays.firingKey])
+
+        let later = now.addingTimeInterval(18 * hour)
+        let nearReset = snapshot(.claude, [window(left: 30, resetsIn: 5 * hour, at: later)], at: later)
+        #expect(evaluate(nearReset, ledger: ledger, now: later).first?.dueRules == [sixHours])
+
+        let nextWeek = now.addingTimeInterval(7 * day)
+        let nextCycle = snapshot(.claude, [window(left: 30, resetsIn: 23 * hour, at: nextWeek)], at: nextWeek)
+        #expect(evaluate(nextCycle, ledger: ledger, now: nextWeek).first?.dueRules == [oneDay])
     }
 
     @Test func accountsHaveIndependentCycles() {

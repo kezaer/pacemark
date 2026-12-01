@@ -85,16 +85,24 @@ public enum ReminderScope: String, Codable, CaseIterable, Sendable {
 
 /// Rule-list helpers shared by the store and the pane (R5, R6, R8).
 public enum ReminderRules {
-    /// R6: 1 day at 50% and 6 hours at 25%. Fixed IDs, because the defaults are never
-    /// written until the user edits: fresh UUIDs per read would change every firing key
-    /// on relaunch and re-fire rules already spent this cycle (R12, KTD5).
+    static let legacyOneDayFiringKey = "6C1B7B0E-2D1F-4E0B-9A51-0D5E7F1A0001:1440:50"
+
+    private static let oneDayDefault = ReminderRule(
+        id: UUID(uuidString: "6C1B7B0E-2D1F-4E0B-9A51-0D5E7F1A0004")!,
+        amount: 1,
+        unit: .days,
+        threshold: 25
+    )
+
+    /// Fixed IDs keep the firing keys stable across launches for users with unsaved rules.
     public static let defaults: [ReminderRule] = [
         ReminderRule(
-            id: UUID(uuidString: "6C1B7B0E-2D1F-4E0B-9A51-0D5E7F1A0001")!,
-            amount: 1,
+            id: UUID(uuidString: "6C1B7B0E-2D1F-4E0B-9A51-0D5E7F1A0003")!,
+            amount: 3,
             unit: .days,
             threshold: 50
         ),
+        oneDayDefault,
         ReminderRule(
             id: UUID(uuidString: "6C1B7B0E-2D1F-4E0B-9A51-0D5E7F1A0002")!,
             amount: 6,
@@ -102,6 +110,12 @@ public enum ReminderRules {
             threshold: 25
         ),
     ]
+
+    /// A delivered former one-day preset also covers its replacement in the same cycle.
+    static func hasFired(_ rule: ReminderRule, keys: [String]) -> Bool {
+        let key = rule.firingKey
+        return keys.contains(key) || (key == oneDayDefault.firingKey && keys.contains(legacyOneDayFiringKey))
+    }
 
     /// R5: half the shortest rule's lead in hours and half its threshold, both rounded
     /// down with a floor of 1. An empty list seeds 1 day at 50%.
@@ -130,8 +144,7 @@ public enum ReminderRules {
             .map(\.element)
     }
 
-    /// R8: compares values, not row IDs, so rebuilding the default pair by hand still
-    /// hides "Reset to defaults".
+    /// R8: rebuilding the default values by hand also hides "Reset to defaults".
     public static func isDefault(rules: [ReminderRule], scope: Set<ReminderScope>) -> Bool {
         guard scope == ReminderScope.defaults, rules.count == defaults.count else { return false }
         return zip(rules, defaults).allSatisfy { rule, preset in
