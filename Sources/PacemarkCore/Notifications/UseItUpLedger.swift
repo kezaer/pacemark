@@ -51,8 +51,9 @@ public struct UseItUpLedger: @unchecked Sendable { // UserDefaults is thread-saf
     }
 
     /// Writes `entry` for its limit. A stored entry in the same cycle keeps its fired
-    /// keys; a different cycle is replaced. KTD5: keys for rules no longer in
-    /// `activeFiringKeys` are dropped, and every entry a day past its deadline is pruned.
+    /// keys; a different cycle is replaced. Drop inactive keys except the former one-day
+    /// preset, which can still prevent a duplicate after Reset to defaults.
+    /// Prune entries a day past their deadlines.
     public func record(_ entry: UseItUpLedgerEntry, activeFiringKeys: Set<String>, now: Date) {
         var stored = load()
         let existing = stored.entries.first { $0.account == entry.account && $0.windowID == entry.windowID }
@@ -64,7 +65,7 @@ public struct UseItUpLedger: @unchecked Sendable { // UserDefaults is thread-saf
             account: entry.account,
             windowID: entry.windowID,
             deadline: entry.deadline,
-            firedKeys: keys.filter(activeFiringKeys.contains)
+            firedKeys: keys.filter { activeFiringKeys.contains($0) || $0 == ReminderRules.legacyOneDayFiringKey }
         )
         stored.entries.removeAll {
             ($0.account == merged.account && $0.windowID == merged.windowID)

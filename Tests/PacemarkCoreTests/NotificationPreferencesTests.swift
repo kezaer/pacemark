@@ -18,11 +18,15 @@ struct NotificationPreferencesTests {
 
     // MARK: - Defaults and persistence
 
-    @Test func freshSuiteYieldsSwitchesOffDefaultRulesAndDefaultScope() {
+    @Test func freshSuiteYieldsAllSwitchesOnWithDefaultRulesAndScope() {
         let prefs = Preferences(defaults: freshDefaults())
-        #expect(prefs.useItUpRemindersEnabled == false)
-        #expect(prefs.bankedResetNotificationsEnabled == false)
-        #expect(values(prefs.reminderRules) == ["1d/50", "6h/25"])
+        #expect(prefs.notificationsEnabled)
+        #expect(prefs.signOutNotificationsEnabled)
+        #expect(prefs.paceWarningsEnabled)
+        #expect(prefs.pacePraiseEnabled)
+        #expect(prefs.useItUpRemindersEnabled)
+        #expect(prefs.bankedResetNotificationsEnabled)
+        #expect(values(prefs.reminderRules) == ["3d/50", "1d/25", "6h/25"])
         #expect(prefs.reminderRules == ReminderRules.defaults)
         #expect(prefs.reminderScope == [.weekly, .billingPeriod])
     }
@@ -30,11 +34,11 @@ struct NotificationPreferencesTests {
     @Test func switchesPersist() {
         let defaults = freshDefaults()
         let prefs = Preferences(defaults: defaults)
-        prefs.useItUpRemindersEnabled = true
-        prefs.bankedResetNotificationsEnabled = true
+        prefs.useItUpRemindersEnabled = false
+        prefs.bankedResetNotificationsEnabled = false
         let reloaded = Preferences(defaults: defaults)
-        #expect(reloaded.useItUpRemindersEnabled)
-        #expect(reloaded.bankedResetNotificationsEnabled)
+        #expect(!reloaded.useItUpRemindersEnabled)
+        #expect(!reloaded.bankedResetNotificationsEnabled)
     }
 
     /// KTD5: default rules carry fixed IDs, so their firing keys survive relaunch even
@@ -217,8 +221,7 @@ struct NotificationPreferencesTests {
         #expect(!ReminderRules.isDefault(rules: ReminderRules.defaults, scope: [.weekly, .billingPeriod, .fiveHour]))
         #expect(!ReminderRules.isDefault(rules: [], scope: ReminderScope.defaults))
 
-        // Values, not row IDs: a re-added 1d/50 + 6h/25 pair reads as default.
-        let rebuilt = [rule(1, .days, 50), rule(6, .hours, 25)]
+        let rebuilt = [rule(3, .days, 50), rule(1, .days, 25), rule(6, .hours, 25)]
         #expect(ReminderRules.isDefault(rules: rebuilt, scope: ReminderScope.defaults))
     }
 }
@@ -241,7 +244,7 @@ struct NotificationPreferencesStoreTests {
 
     @Test func storeSeedsFromPreferences() {
         let preferences = freshPreferences()
-        preferences.useItUpRemindersEnabled = true
+        preferences.bankedResetNotificationsEnabled = false
         preferences.reminderScope = [.fiveHour]
         preferences.reminderRules = [ReminderRule(amount: 3, unit: .hours, threshold: 15)]
         let store = makeStore(preferences)
@@ -255,12 +258,12 @@ struct NotificationPreferencesStoreTests {
     @Test func switchSettersWriteThrough() {
         let preferences = freshPreferences()
         let store = makeStore(preferences)
-        store.setUseItUpRemindersEnabled(true)
-        store.setBankedResetNotificationsEnabled(true)
-        #expect(store.useItUpRemindersEnabled)
-        #expect(store.bankedResetNotificationsEnabled)
-        #expect(preferences.useItUpRemindersEnabled)
-        #expect(preferences.bankedResetNotificationsEnabled)
+        store.setUseItUpRemindersEnabled(false)
+        store.setBankedResetNotificationsEnabled(false)
+        #expect(!store.useItUpRemindersEnabled)
+        #expect(!store.bankedResetNotificationsEnabled)
+        #expect(!preferences.useItUpRemindersEnabled)
+        #expect(!preferences.bankedResetNotificationsEnabled)
     }
 
     @Test func setReminderRulesClampsAndWritesThroughWithoutSorting() {
@@ -275,18 +278,18 @@ struct NotificationPreferencesStoreTests {
         #expect(preferences.reminderRules == store.reminderRules)
     }
 
-    @Test func commitReminderRuleClampsReplacesAndSorts() {
+    @Test func commitReminderRuleClampsReplacesAndSorts() throws {
         let preferences = freshPreferences()
         let store = makeStore(preferences)
-        var shortest = store.reminderRules[1] // 6h/25
-        shortest.amount = 3
+        var shortest = try #require(store.reminderRules.last)
+        shortest.amount = 4
         shortest.unit = .days
         shortest.threshold = 0
         store.commitReminderRule(shortest)
         #expect(store.reminderRules.first?.id == shortest.id)
-        #expect(store.reminderRules.first?.amount == 3)
+        #expect(store.reminderRules.first?.amount == 4)
         #expect(store.reminderRules.first?.threshold == 1)
-        #expect(store.reminderRules.count == 2)
+        #expect(store.reminderRules.count == 3)
         #expect(preferences.reminderRules == store.reminderRules)
     }
 
@@ -305,8 +308,9 @@ struct NotificationPreferencesStoreTests {
         #expect(added.amount == 3 && added.unit == .hours && added.threshold == 12)
 
         store.removeReminderRule(id: added.id)
-        store.removeReminderRule(id: store.reminderRules[0].id)
-        store.removeReminderRule(id: store.reminderRules[0].id)
+        for rule in store.reminderRules {
+            store.removeReminderRule(id: rule.id)
+        }
         #expect(store.reminderRules.isEmpty)
         #expect(preferences.reminderRules.isEmpty)
 
@@ -318,12 +322,19 @@ struct NotificationPreferencesStoreTests {
         let preferences = freshPreferences()
         let store = makeStore(preferences)
         store.setReminderScope([.fiveHour])
-        store.setReminderRules([])
+        let formerRules = [
+            ReminderRule(id: UUID(uuidString: "6C1B7B0E-2D1F-4E0B-9A51-0D5E7F1A0001")!, amount: 1, unit: .days, threshold: 50),
+            ReminderRule(id: UUID(uuidString: "6C1B7B0E-2D1F-4E0B-9A51-0D5E7F1A0002")!, amount: 6, unit: .hours, threshold: 25),
+        ]
+        store.setReminderRules(formerRules)
         #expect(!store.reminderSettingsAreDefault)
+        #expect(!store.reminderRulesAreDefault)
+        #expect(makeStore(preferences).reminderRules == formerRules)
         #expect(preferences.reminderScope == [.fiveHour])
 
         store.resetReminderSettingsToDefaults()
         #expect(store.reminderSettingsAreDefault)
+        #expect(store.reminderRules.last == formerRules.last)
         #expect(store.reminderRules == ReminderRules.defaults)
         #expect(preferences.reminderRules == ReminderRules.defaults)
         #expect(preferences.reminderScope == ReminderScope.defaults)

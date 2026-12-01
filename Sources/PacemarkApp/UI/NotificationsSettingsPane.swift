@@ -131,7 +131,7 @@ struct NotificationsPanePresentation: Equatable {
     /// V8: only when the reminder rules differ from the defaults (Applies to is shared).
     var showsResetToDefaults: Bool { !settingsAreDefault }
 
-    /// §3.7: the disclosure that holds the reminder rules ("2 reminders").
+    /// §3.7: the disclosure that holds the reminder rules.
     var reminderSummary: String {
         switch ruleCount {
         case 0: "No reminders"

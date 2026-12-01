@@ -417,13 +417,11 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         }
     }
 
-    /// R3: off by default.
     public var useItUpRemindersEnabled: Bool {
-        get { defaults.bool(forKey: Key.useItUpRemindersEnabled) }
+        get { defaults.object(forKey: Key.useItUpRemindersEnabled) as? Bool ?? true }
         nonmutating set { defaults.set(newValue, forKey: Key.useItUpRemindersEnabled) }
     }
 
-    /// R14: off by default.
     public var notificationsEnabled: Bool {
         get { defaults.object(forKey: Key.notificationsEnabled) as? Bool ?? true }
         nonmutating set { defaults.set(newValue, forKey: Key.notificationsEnabled) }
@@ -435,7 +433,7 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
     }
 
     public var bankedResetNotificationsEnabled: Bool {
-        get { defaults.bool(forKey: Key.bankedResetNotificationsEnabled) }
+        get { defaults.object(forKey: Key.bankedResetNotificationsEnabled) as? Bool ?? true }
         nonmutating set { defaults.set(newValue, forKey: Key.bankedResetNotificationsEnabled) }
     }
 

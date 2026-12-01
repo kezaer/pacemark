@@ -39,15 +39,15 @@ struct NotificationsSettingsPaneTests {
 
     // MARK: R3, R6, R8, R9 default state
 
-    @Test func defaultStateHasBothSwitchesOffDimmedRulesTwoDefaultsAndNoReset() {
+    @Test func defaultStateHasDeliveryOnThreeRulesAndNoReset() {
         let fixture = makeFixture()
         let state = presentation(fixture.store, .notDetermined)
 
-        #expect(!state.useItUpEnabled)
-        #expect(!state.bankedResetsEnabled)
+        #expect(state.useItUpEnabled)
+        #expect(state.bankedResetsEnabled)
         #expect(state.switchesEnabled)
-        #expect(!state.showsReminderControls)
-        #expect(fixture.store.reminderRules.count == 2)
+        #expect(state.showsReminderControls)
+        #expect(state.reminderSummary == "3 reminders")
         #expect(fixture.store.reminderRules == ReminderRules.defaults)
         #expect(!state.showsResetToDefaults)
     }
@@ -98,7 +98,7 @@ struct NotificationsSettingsPaneTests {
         let fixture = makeFixture()
         fixture.store.addReminderRule()
         fixture.store.setReminderScope([.weekly, .billingPeriod, .fiveHour])
-        #expect(fixture.store.reminderRules.count == 3)
+        #expect(fixture.store.reminderRules.count == 4)
         #expect(presentation(fixture.store, .authorized).showsResetToDefaults)
 
         fixture.store.resetReminderSettingsToDefaults()
@@ -188,8 +188,6 @@ struct NotificationsSettingsPaneTests {
         let store = fixture.store
         let client = ScriptedNotificationClient(status: .authorized)
         let permission = PacePermissionModel(client: client)
-        store.setUseItUpRemindersEnabled(true)
-        store.setBankedResetNotificationsEnabled(true)
         await permission.refresh(store: store)
         #expect(permission.status == .authorized)
 
@@ -259,9 +257,9 @@ struct NotificationsSettingsPaneTests {
 
     // MARK: R4, R6, KTD15 rule editing
 
-    @Test func committingALeadTimeEditResortsTheListAndTypingAloneDoesNot() {
+    @Test func committingALeadTimeEditResortsTheListAndTypingAloneDoesNot() throws {
         let fixture = makeFixture()
-        let sixHours = fixture.store.reminderRules[1]
+        let sixHours = try #require(fixture.store.reminderRules.last)
         #expect(sixHours.unit == .hours)
 
         // Typing stays in the row's draft: nothing reaches the store until commit.
@@ -270,8 +268,8 @@ struct NotificationsSettingsPaneTests {
 
         let committed = ReminderRuleDraft.committed(sixHours, amountText: draft)
         fixture.store.commitReminderRule(committed)
-        #expect(fixture.store.reminderRules.map(\.id) == [sixHours.id, ReminderRules.defaults[0].id])
-        #expect(fixture.store.reminderRules.first?.amount == 48)
+        #expect(fixture.store.reminderRules.map(\.id) == [ReminderRules.defaults[0].id, sixHours.id, ReminderRules.defaults[1].id])
+        #expect(fixture.store.reminderRules[1].amount == 48)
     }
 
     @Test func draftsClampOnCommit() {

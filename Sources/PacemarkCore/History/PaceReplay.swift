@@ -502,6 +502,9 @@ public enum PaceReplay {
             let clock = self.clock
             preferences.paceTolerance = script.tolerance
             preferences.reminderScope = Set(ReminderScope.allCases)
+            // Keep the replay timeline focused on pace banners.
+            preferences.useItUpRemindersEnabled = false
+            preferences.bankedResetNotificationsEnabled = false
             let history = UsageHistoryStore(persistence: InMemoryUsageHistoryPersistence(), now: { clock.now() })
             var utc = Calendar(identifier: .gregorian)
             utc.timeZone = TimeZone(identifier: "UTC") ?? .gmt

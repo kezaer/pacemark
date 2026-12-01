@@ -77,7 +77,7 @@ public enum UseItUpEvaluator {
             let spent: [String] = stored.flatMap { $0.isSameCycle(as: deadline) ? $0.firedKeys : nil } ?? []
 
             let due = settings.rules.filter { rule in
-                !spent.contains(rule.firingKey)
+                !ReminderRules.hasFired(rule, keys: spent)
                     && (limitLength.map { $0 > rule.leadInterval } ?? true)
                     && timeLeft <= rule.leadInterval
                     && percentLeft >= rule.threshold
