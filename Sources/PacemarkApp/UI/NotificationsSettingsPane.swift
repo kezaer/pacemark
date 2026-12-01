@@ -150,7 +150,7 @@ struct NotificationsPanePresentation: Equatable {
     var rulesHelp: String {
         guard ruleCount > 0 else { return Self.rulesHelpEmpty }
         return "Each reminder fires once per reset, and only from a fresh reading. Timing follows "
-            + "your refresh interval, so a reminder can land up to \(latenessMinutes)\u{00A0}\(latenessMinutes == 1 ? "minute" : "minutes") late."
+            + "your refresh interval, so a reminder can land up to \(Countdown.spelledDuration("\(latenessMinutes)m")) late."
     }
 
     /// N4: the display list's accounts (no merged-away or remembered rows), in provider order.

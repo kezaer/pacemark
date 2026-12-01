@@ -36,11 +36,12 @@ struct GeneralSettingsPane: View {
                 PDSRow {
                     VStack(alignment: .leading, spacing: PDS.Space.xs) {
                         Text("Refresh every").font(PDS.Typography.body)
-                        if slower.isEmpty { SettingsLedgerHelp("Pacemark reads each account every \(intervalMinutes == 1 ? "minute" : "\(intervalMinutes)\u{00A0}minutes").") }
+                        if slower.isEmpty { SettingsLedgerHelp("Pacemark reads each account every \(intervalMinutes == 1 ? "minute" : Countdown.spelledDuration("\(intervalMinutes)m")).") }
                     }
                 } trailing: {
                     Picker("Refresh every", selection: $intervalMinutes) {
-                        ForEach(1...60, id: \.self) { Text("\($0)\u{00A0}min").tag($0) }
+                        // Picker values use short words (DESIGN): "5 min", and "1 hour" at the top.
+                        ForEach(1...60, id: \.self) { Text($0 == 60 ? "1\u{00A0}hour" : "\($0)\u{00A0}min").tag($0) }
                     }
                     .pdsFormPicker().fixedSize()
                     .accessibilityIdentifier("general.refreshInterval")
