@@ -2,6 +2,9 @@ import AppKit
 import CoreGraphics
 import Foundation
 import PacemarkCore
+#if SWIFT_PACKAGE
+import PacemarkSharedUI
+#endif
 
 /// The live harness drives the native scene and samples its existing state. It can only
 /// run under the dedicated bundle, with a single runner-owned directory for its I/O.
@@ -20,7 +23,13 @@ enum LiveSmoke {
         guard Bundle.main.bundleIdentifier == bundleID, Bundle.main.bundleURL.pathExtension == "app",
               args.count == 4, Array(args.prefix(3)) == ["--demo", "menubar", flag],
               args[3].hasPrefix("/"), args[3] != "/" else { return nil }
-        return URL(fileURLWithPath: args[3], isDirectory: true)
+        let directory = URL(fileURLWithPath: args[3], isDirectory: true).standardizedFileURL
+        let temporaryDirectory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().standardizedFileURL
+        let resolved = directory.resolvingSymlinksInPath()
+        guard directory.lastPathComponent.hasPrefix("pacemark-live-smoke."),
+              resolved.deletingLastPathComponent().path == temporaryDirectory.path,
+              resolved.lastPathComponent == directory.lastPathComponent else { return nil }
+        return directory
     }
 
     struct Rect: Encodable {
@@ -110,6 +119,11 @@ enum LiveSmoke {
             _ = await wait(seconds: seconds) {
                 observed = callouts.liveSmokePresentation(identifier: identifier, settingsFrontmost: settingsReady())
                 return observed != nil
+            }
+            if observed != nil {
+                // Capture the settled panel. AppKit may round the native frame to the backing scale.
+                try await Task.sleep(for: .seconds(PacemarkMotion.windowInDuration))
+                observed = callouts.liveSmokePresentation(identifier: identifier, settingsFrontmost: settingsReady())
             }
             try write(observed, "\(file).presentation.json", in: directory)
             _ = await wait(seconds: 2) {

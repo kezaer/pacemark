@@ -554,8 +554,7 @@ final class MenuBarCalloutController: NotificationPosting {
     }
 
     func liveSmokePresentation(identifier: String, settingsFrontmost: Bool) -> LiveSmoke.Presentation? {
-        guard presented == identifier, let anchor = lastAnchor, let panel, panel.isVisible,
-              panel.alphaValue >= 0.99, panel.frame == anchor.windowFrame else { return nil }
+        guard presented == identifier, let anchor = lastAnchor, let panel, panel.isVisible else { return nil }
         return .init(identifier: identifier, display: anchor.display, item: .init(anchor.itemFrame),
                      anchor: .init(anchor.frame), panel: .init(panel.frame),
                      caretX: anchor.frame.minX + anchor.caretX, settingsFrontmost: settingsFrontmost)

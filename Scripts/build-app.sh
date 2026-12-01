@@ -111,6 +111,8 @@ echo "→ xcodegen generate"
 xcodegen generate
 
 echo "→ xcodebuild Pacemark (${XCODE_CONFIG}, unsigned product)"
+architecture=()
+if [[ "$LIVE_SMOKE_BUNDLE" == 1 ]]; then architecture=(ARCHS=arm64); fi
 xcodebuild \
   -project Pacemark.xcodeproj \
   -scheme Pacemark \
@@ -120,6 +122,7 @@ xcodebuild \
   PACEMARK_SPARKLE_FEED_URL="${PACEMARK_SPARKLE_FEED_URL}" \
   PACEMARK_SPARKLE_PUBLIC_ED_KEY="${PACEMARK_SPARKLE_PUBLIC_ED_KEY}" \
   CODE_SIGNING_ALLOWED=NO \
+  ${architecture[@]+"${architecture[@]}"} \
   build
 
 echo "→ assembling ${APP}"

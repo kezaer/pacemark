@@ -206,21 +206,11 @@ struct CodexAppServerProviderTests {
     func manualResetUsesTheVersionGateAndSendsOnlyTheIdempotencyKey(version: String) async throws {
         let directory = try fixtureDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
-        let script = #"""
-        IFS= read -r initialize || exit 1
-        printf '%s\n' '{"id":1,"result":{"userAgent":"codex-cli/\#(version)"}}'
-        IFS= read -r initialized || exit 2
-        IFS= read -r request || exit 3
-        printf '%s\n' "$request" > request
-        printf '%s\n' '{"id":5,"result":{"outcome":"reset"}}'
-        """#
-        try Data(script.utf8).write(to: directory.appendingPathComponent("app-server"))
-        let path = try #require(CanonicalHomePath(trustedCanonical: directory.path))
+        let launch = try manualResetFixture(in: directory, version: version)
         let key = UUID()
-        let transcript = await CodexAppServerProcessConversation().consume(.init(
-            executable: "/bin/sh", home: path, environment: ["PATH": "/usr/bin:/bin"],
-            workingDirectory: directory.path, deadline: 10
-        ), idempotencyKey: key)
+        let clock = ProbeClock()
+        let transcript = await CodexAppServerProcessConversation(monotonicNow: { clock.now })
+            .consume(launch, idempotencyKey: key)
         let request = directory.appendingPathComponent("request")
         if ["0.140.9", "0.141.0-alpha.1"].contains(version) {
             #expect(CodexManualResetTransport.result(from: transcript) == .failure(.providerSetup(.codexAppServerUnsupported)))
@@ -565,12 +555,13 @@ struct CodexAppServerProviderTests {
         let consume = try object(Data(contentsOf: directory.appendingPathComponent("mutations")))
         let params = try #require(consume["params"] as? [String: Any])
         try accepts(consume, params: params, definition: "ConsumeAccountRateLimitResetCreditParams")
-        // Omitting creditId is the shape the manual reset test sends.
-        var manual = consume
-        var manualParams = params
-        manualParams.removeValue(forKey: "creditId")
-        manual["params"] = manualParams
-        try accepts(manual, params: manualParams, definition: "ConsumeAccountRateLimitResetCreditParams")
+        let manualLaunch = try manualResetFixture(in: directory, version: "0.172.0")
+        let manualReply = await CodexAppServerProcessConversation(monotonicNow: { clock.now })
+            .consume(manualLaunch, idempotencyKey: key)
+        #expect(CodexManualResetTransport.result(from: manualReply) == .success(.reset))
+        let manual = try object(Data(contentsOf: directory.appendingPathComponent("request")))
+        try accepts(manual, params: #require(manual["params"] as? [String: Any]),
+                    definition: "ConsumeAccountRateLimitResetCreditParams")
 
         let responses = try object(Data(contentsOf: schema.appendingPathComponent(
             "v2/ConsumeAccountRateLimitResetCreditResponse.json"
@@ -590,6 +581,21 @@ struct CodexAppServerProviderTests {
             let fixture = try #require(WireResponse(rawValue: raw))
             #expect(operation.outcome(from: response) == fixture.expected)
         }
+    }
+
+    private func manualResetFixture(in directory: URL, version: String) throws -> CodexAppServerLaunch {
+        let script = #"""
+        IFS= read -r initialize || exit 1
+        printf '%s\n' '{"id":1,"result":{"userAgent":"codex-cli/\#(version)"}}'
+        IFS= read -r initialized || exit 2
+        IFS= read -r request || exit 3
+        printf '%s\n' "$request" > request
+        printf '%s\n' '{"id":5,"result":{"outcome":"reset"}}'
+        """#
+        try Data(script.utf8).write(to: directory.appendingPathComponent("app-server"))
+        let home = try #require(CanonicalHomePath(trustedCanonical: directory.path))
+        return .init(executable: "/bin/sh", home: home, environment: ["PATH": "/usr/bin:/bin"],
+                     workingDirectory: directory.path, deadline: 10)
     }
 
     private func redemptionFixture(

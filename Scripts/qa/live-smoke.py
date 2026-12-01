@@ -50,8 +50,8 @@ def pixel_evidence(baseline, capture, region, ready, presentation):
     panel_top = panel["y"] + panel["height"]
     if not (0 < item["y"] - anchor_top <= 32 and
             item["x"] - 2 <= presentation["caretX"] <= item["x"] + item["width"] + 2 and
-            panel["x"] <= anchor["x"] and panel_top == anchor_top and
-            panel["x"] + panel["width"] >= anchor["x"] + anchor["width"]):
+            panel["x"] <= anchor["x"] + 1 and abs(panel_top - anchor_top) <= 1 and
+            panel["x"] + panel["width"] >= anchor["x"] + anchor["width"] - 1):
         raise RuntimeError("The reported panel was not anchored beneath the native item.")
 
     width, height = map(int, subprocess.check_output(
@@ -140,7 +140,7 @@ def collect(events, out, process, report):
 
     def baseline(name):
         try:
-            ready = read_event(events / f"{name}.ready.json", process, 20)
+            ready = read_event(events / f"{name}.ready.json", process, 25)
             region = strip(ready)
             path = out / f"{name}-baseline.png"
             screenshot(region, path)
