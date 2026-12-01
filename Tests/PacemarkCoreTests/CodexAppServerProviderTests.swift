@@ -255,22 +255,59 @@ struct CodexAppServerProviderTests {
         }
     }
 
-    @Test func manualTransportRefusesAttachedHomesAndOtherProvidersBeforeResolvingCodex() async throws {
+    @Test(arguments: [.manual, .t3Instance(instanceID: "100", displayName: "100")] as [BorrowedHomeSource])
+    func manualTransportUsesTheAttachedHomeFromUsageReads(source: BorrowedHomeSource) async throws {
+        struct Conversation: CodexResetConsuming {
+            let usageLaunch: CodexAppServerLaunch
+            let key: UUID
+
+            func consume(_ launch: CodexAppServerLaunch, idempotencyKey: UUID) async -> CodexAppServerTranscript {
+                #expect(launch.home == usageLaunch.home)
+                #expect(launch.environment["CODEX_HOME"] == usageLaunch.environment["CODEX_HOME"])
+                #expect(launch.environment["PATH"] == usageLaunch.environment["PATH"])
+                #expect(CodexAppServerLaunch.strippedEnvironment.allSatisfy { launch.environment[$0] == nil })
+                #expect(launch.executable == usageLaunch.executable)
+                #expect(launch.workingDirectory == usageLaunch.workingDirectory)
+                #expect(idempotencyKey == key)
+                return .init(consumeReply: Data(WireResponse.reset.reply.utf8))
+            }
+        }
+        let directory = try fixtureDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = try #require(BorrowedHomePaths.existingDirectory(directory))
+        let home = BorrowedHome(path: path, source: source, preferredExecutable: "/fixture/bin/codex")
+        let account = ProviderAccount(borrowing: home, providerID: .codex, label: "100")
+        let fixture = CodexConversationFixture(transcript(plan: "pro"))
+        let loginPath: @Sendable (String) -> String = { _ in "/fixture/bin:/usr/bin:/bin" }
+        let provider = CodexAppServerProvider(
+            accountID: account.id, home: home, resolveExecutable: { $0.preferredExecutable },
+            conversation: fixture, now: { .distantPast }, loginPath: loginPath
+        )
+        _ = await provider.fetchResult()
+        let usageLaunch = try #require(await fixture.launches.first)
+        #expect(usageLaunch.environment["CODEX_HOME"] == path.rawPath)
+        let key = UUID()
+        let transport = CodexManualResetTransport(
+            conversation: Conversation(usageLaunch: usageLaunch, key: key), loginPath: loginPath
+        ) {
+            #expect($0 == home)
+            return $0.preferredExecutable
+        }
+        #expect(await transport.consume(account: account, key: key) == .success(.reset))
+    }
+
+    @Test func manualTransportRefusesOtherProvidersBeforeResolvingCodex() async {
         struct NoConversation: CodexResetConsuming {
             func consume(_ launch: CodexAppServerLaunch, idempotencyKey: UUID) async -> CodexAppServerTranscript {
-                Issue.record("Read-only account reached redemption")
+                Issue.record("Non-Codex account reached redemption")
                 return .init()
             }
         }
-        let transport = CodexManualResetTransport(conversation: NoConversation()) { _ in
-            Issue.record("Read-only account reached executable resolution")
+        let transport = CodexManualResetTransport(conversation: NoConversation(), resolveExecutable: { _ in
+            Issue.record("Non-Codex account reached executable resolution")
             return nil
-        }
-        let path = try #require(CanonicalHomePath(trustedCanonical: "/fixture/attached"))
-        let attached = ProviderAccount(borrowing: .init(path: path, source: .manual), providerID: .codex, label: "Attached")
-        for account in [attached, .builtIn(for: .claude)] {
-            #expect(await transport.consume(account: account, key: UUID()) == .failure(.notLoggedIn("Codex login is unavailable")))
-        }
+        })
+        #expect(await transport.consume(account: .builtIn(for: .claude), key: UUID()) == .failure(.notLoggedIn("Codex login is unavailable")))
     }
 
     @Test(arguments: [nil, "pacemark/0.172.0+", "pacemark/0.142.0", "pacemark/0.143.0-alpha",

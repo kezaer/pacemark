@@ -32,32 +32,33 @@ struct ManualResetTests {
         #expect(keys[1] != keys[2])
     }
 
-    @Test func sameAccountCannotSendTwiceAndAttachedHomeIsReadOnly() async throws {
+    @Test(arguments: [nil, .manual, .t3Instance(instanceID: "100", displayName: "100")] as [BorrowedHomeSource?])
+    func sameAccountCannotSendTwice(source: BorrowedHomeSource?) async throws {
         let consumer = Consumer([.success(.noCredit)])
         consumer.gate.suspendNextFetch()
-        let main = ProviderAccount(id: .primary, providerID: .codex, label: "Main", isBuiltIn: true)
         let path = try #require(CanonicalHomePath(trustedCanonical: "/fixture/attached"))
-        let attached = ProviderAccount(borrowing: .init(path: path, source: .manual), providerID: .codex, label: "Attached")
+        let account = source.map {
+            ProviderAccount(borrowing: .init(path: path, source: $0), providerID: .codex, label: "Attached")
+        } ?? .builtIn(for: .codex)
         let owned = ProviderAccount(id: AccountID("owned"), providerID: .codex, label: "Work")
         let claude = ProviderAccount.builtIn(for: .claude)
-        let store = makeStore(accounts: [main, attached, owned, claude], consumer: consumer)
-        #expect(store.manualResetStatus(for: attached.key) == nil)
+        let store = makeStore(accounts: [account, owned, claude], consumer: consumer)
         #expect(store.snapshot(for: claude.key).bankedResets == 2)
         #expect(store.manualResetStatus(for: claude.key) == nil)
         #expect(store.manualResetStatus(for: owned.key) != nil)
-        guard case .available(let offer) = store.manualResetStatus(for: main.key) else {
+        guard case .available(let offer) = store.manualResetStatus(for: account.key) else {
             Issue.record("Missing reset offer")
             return
         }
         let first = Task { await store.useManualReset(offer) }
         await consumer.gate.waitUntilStarted()
-        #expect(store.manualResetStatus(for: main.key) == .using)
+        #expect(store.manualResetStatus(for: account.key) == .using)
         await store.useManualReset(offer)
         #expect(await consumer.keys.count == 1)
         consumer.gate.release()
         await first.value
-        #expect(store.manualResetFeedback(for: main.key) == "No resets left")
-        #expect(store.manualResetStatus(for: main.key) == .available(offer))
+        #expect(store.manualResetFeedback(for: account.key) == "No resets left")
+        #expect(store.manualResetStatus(for: account.key) == .available(offer))
     }
 
     @Test(arguments: [

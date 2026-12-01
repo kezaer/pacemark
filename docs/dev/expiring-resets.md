@@ -23,7 +23,7 @@ Pacemark keeps its Claude login and usage boundary at the official CLI. The OAut
 
 ## Pacemark behavior
 
-The release app starts with this setting off. Opt-in covers enabled Codex subscriptions using the built-in home or a Pacemark-owned home. Attached folders and T3 homes remain read-only. Demo and QA builds use in-memory settings and never start the redemption transport.
+The release app starts with automatic resets off. Opt-in covers enabled Codex subscriptions using the built-in home or a Pacemark-owned home. Attached folders and T3 Code homes support manual resets from the popover with confirmation for each use. Demo and QA builds use in-memory settings and never start the redemption transport.
 
 The app schedules each observed expiry independently by strong account identity. Before each send, the official app-server reports the signed-in account and current credits. The local journal records the attempt and pins the credit immediately before a single pipe write. Retries keep the same credit and idempotency key. An earlier credit in backoff cannot hold up a later expiry.
 

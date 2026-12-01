@@ -684,6 +684,21 @@ for before, during, after in zip(idle, loading, failed):
     assert all(before[key] == during[key] == after[key] for key in ("x", "w", "h")), "Reset chip column changed"
     assert before["y"] == during["y"], "The spinner moved the chip"
 PY
+        launch_fixture --scenario t3-banked-resets --appearance "$look" --popover --use-reset
+        "$qa" ax tree --window popover > "$out/t3-reset-chip-$look.ax.txt"
+        grep -F 'AXButton ledger.bankedResets' "$out/t3-reset-chip-$look.ax.txt" | grep -Fq 'Use a reset, 4 left'
+        shot t3-reset-chip popover
+        "$qa" ax press ledger.bankedResets --window popover
+        sleep 0.5
+        "$qa" ax tree --window popover > "$out/t3-reset-confirmation-$look.ax.txt"
+        grep -Fq 'Refill eligible limits for 100 (T3 Code) with one banked reset.' "$out/t3-reset-confirmation-$look.ax.txt"
+        grep -F 'ledger.resetConfirm ' "$out/t3-reset-confirmation-$look.ax.txt" | grep -Fq 'Use reset'
+        capture_window "$out/t3-reset-confirmation-$look.png" reset-confirmation
+        printf '<figure><img src="t3-reset-confirmation-%s.png" alt="T3 Code reset confirmation"><figcaption>T3 Code confirmation (%s)</figcaption></figure>\n' \
+            "$look" "$look" >> "$out/index.html"
+        "$qa" ax press ledger.resetCancel --window popover
+        "$qa" ax tree --window popover > "$out/t3-reset-cancelled-$look.ax.txt"
+        forbid 'Use a reset?' "$out/t3-reset-cancelled-$look.ax.txt"
         continue
     fi
     if [[ "$mode" == --banked-connected ]]; then

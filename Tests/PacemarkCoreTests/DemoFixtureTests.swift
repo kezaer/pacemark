@@ -219,8 +219,9 @@ struct DemoFixtureTests {
         #expect(labeled["No credits"]! == 0)
         #expect(criticalLabels == ["200"])
 
-        let bankedScenarios: Set<DemoFixture.MultiAccountScenario> = [.bankedResets, .bankedNames, .bankedConnected, .bankedColumns, .popoverWindows,
-                                                                            .ledgerGroups]
+        let bankedScenarios: Set<DemoFixture.MultiAccountScenario> = [
+            .bankedResets, .t3BankedResets, .bankedNames, .bankedConnected, .bankedColumns, .popoverWindows, .ledgerGroups,
+        ]
         for scenario in DemoFixture.MultiAccountScenario.allCases where !bankedScenarios.contains(scenario) {
             for provider in DemoFixture.multiFixture(for: scenario).providers {
                 let snapshot = await provider.fetchSnapshot()
