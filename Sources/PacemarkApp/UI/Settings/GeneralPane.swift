@@ -27,6 +27,7 @@ struct GeneralSettingsPane: View {
             )
             PaceToleranceSettingsTile(
                 tolerance: Binding(get: { store.paceTolerance }, set: store.setPaceTolerance),
+                colors: Binding(get: { store.paceColors }, set: store.setPaceColors),
                 onForgetHistory: { await store.forgetUsageHistory() },
                 hasHistorySinceForget: store.hasUsageHistorySinceForget,
                 isErasePending: store.isUsageHistoryErasePending

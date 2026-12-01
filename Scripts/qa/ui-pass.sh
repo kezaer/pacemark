@@ -6,11 +6,11 @@ if [[ ${1:-} != --run-pass ]]; then
     exit
 fi
 shift
-usage='Usage: ui-pass.sh output-directory [--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open]'
+usage='Usage: ui-pass.sh output-directory [--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open]'
 out=${1:?$usage}
 mode=${2:-}
 case "$mode" in
-    ''|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open) ;;
+    ''|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open) ;;
     *) echo "$usage" >&2; exit 64 ;;
 esac
 mkdir -p "$out"
@@ -106,6 +106,24 @@ check_pace_limits() {
     "$qa" ax tree --window settings > "$tree"
     grep -Eq "AXSlider general[.]paceGreenLimit .*On pace within $green $green points?$" "$tree"
     grep -Eq "AXSlider general[.]paceYellowLimit .*Warn up to $yellow $yellow points?$" "$tree"
+}
+pace_colors() {
+    launch_fixture --scenario pace-colors --appearance "$look" --pane general
+    "$qa" ax scroll settings.scroll bottom --window settings
+    sleep 2
+    local tree="$out/pace-colors-settings-$look.ax.txt"
+    "$qa" ax tree --window settings > "$tree"
+    for label in "On Pace color" "Off Pace color" "Far Off Pace color"; do
+        grep -Fq "$label rgb" "$tree" || return 1
+    done
+    shot pace-colors-settings settings
+    "$qa" ax press general.restorePaceColors --window settings
+    shot pace-colors-restored settings
+
+    launch_fixture --scenario pace-colors --appearance "$look" --popover --summary-slots tightest nextReset
+    shot pace-colors-popover popover
+    launch_fixture --scenario pace-colors --appearance "$look" --status-item
+    shot pace-colors-menu-bar status
 }
 pace_tolerance() {
     launch_fixture --scenario pace-states --appearance "$look" --pane general
@@ -207,11 +225,11 @@ pace_states() {
             "$qa" ax set general.paceGreenLimit 3 --window settings
             "$qa" ax set general.paceYellowLimit 8 --window settings
             "$qa" ax tree --window settings > "$out/pace-states-general-custom-$look.ax.txt"
-            grep -Fq 'green marks 47–53% left.' "$out/pace-states-general-custom-$look.ax.txt"
+            grep -Fq '47–53% left is on pace.' "$out/pace-states-general-custom-$look.ax.txt"
             shot "pace-states-general-custom" settings
             "$qa" ax press general.resetPaceTolerance --window settings
             "$qa" ax tree --window settings > "$out/pace-states-general-reset-$look.ax.txt"
-            grep -Fq 'green marks 40–60% left.' "$out/pace-states-general-reset-$look.ax.txt"
+            grep -Fq '40–60% left is on pace.' "$out/pace-states-general-reset-$look.ax.txt"
         else
             bottom settings.scroll "pace-states-$pane" settings
         fi
@@ -580,6 +598,10 @@ for look in light dark; do
     if [[ "$mode" == --pace-tolerance ]]; then
         pace_tolerance
         rolling_meter
+        continue
+    fi
+    if [[ "$mode" == --pace-colors ]]; then
+        pace_colors
         continue
     fi
     if [[ "$mode" == --pace-states ]]; then

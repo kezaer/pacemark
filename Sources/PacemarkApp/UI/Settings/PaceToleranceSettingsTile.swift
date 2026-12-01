@@ -1,11 +1,15 @@
 #if SWIFT_PACKAGE
 import PacemarkSharedUI
 #endif
+import AppKit
 import SwiftUI
 import PacemarkCore
 
 struct PaceToleranceSettingsTile: View {
     @Binding var tolerance: PaceTolerance
+    @Binding var colors: PaceColors
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
     /// P3/P4 R13.1 and A1: erases the shared usage history; true once the erase is durable.
     var onForgetHistory: @MainActor () async -> Bool = { true }
     /// S1: a reading was recorded since the last Forget, so the row offers Forget again.
@@ -21,10 +25,37 @@ struct PaceToleranceSettingsTile: View {
                      points: Binding(get: { tolerance.greenLimit }, set: { tolerance = tolerance.settingGreenLimit($0) }))
             limitRow("Warn up to", id: "general.paceYellowLimit", range: PaceTolerance.yellowRange,
                      points: Binding(get: { tolerance.yellowLimit }, set: { tolerance = tolerance.settingYellowLimit($0) }),
-                     help: "Red beyond \(tolerance.yellowLimit) points.")
+                     help: "Far off pace beyond \(tolerance.yellowLimit) points.")
             PaceToleranceExample(tolerance: $tolerance)
+            PDSRow {
+                PDSCapsHeader("Colors")
+            } trailing: {
+                Button("Restore Defaults") { colors = .default }
+                    .buttonStyle(SetupChipButtonStyle(size: .small))
+                    .disabled(colors == .default)
+                    .accessibilityIdentifier("general.restorePaceColors")
+            }
+            ForEach(PaceColors.Band.allCases, id: \.self) { band in
+                SettingsLedgerControlRow(title: band.title) {
+                    ColorPicker("\(band.title) color", selection: selection(for: band), supportsOpacity: false)
+                        .labelsHidden()
+                        .accessibilityIdentifier("general.paceColor.\(band.rawValue)")
+                }
+            }
             UsageHistoryRow(onForget: onForgetHistory, hasHistorySinceForget: hasHistorySinceForget,
                             isErasePending: isErasePending)
+        }
+    }
+
+    private func selection(for band: PaceColors.Band) -> Binding<Color> {
+        Binding {
+            let fill = colors.fill(for: band, dark: scheme == .dark, increasedContrast: contrast == .increased)
+            return Color(nsColor: fill.menuBarColor)
+        } set: { selection in
+            guard let rgb = NSColor(selection).usingColorSpace(.sRGB),
+                  let swatch = PaceColors.Swatch(rgb: .init(red: rgb.redComponent, green: rgb.greenComponent,
+                                                           blue: rgb.blueComponent)) else { return }
+            colors[band] = swatch
         }
     }
 
@@ -65,6 +96,8 @@ struct PaceToleranceSettingsTile: View {
                     .font(PDS.Typography.body.monospacedDigit())
                     .accessibilityHidden(true)
             }
+            .frame(minHeight: PDS.Metrics.control)
+            .pdsColumnGuide("pds.form.control")
         }
     }
 
@@ -144,7 +177,7 @@ private struct PaceToleranceExample: View {
         VStack(alignment: .leading, spacing: PDS.Space.xs) {
             PaceToleranceDiagram(tolerance: tolerance)
             HStack(spacing: PDS.Space.s) {
-                PDSHelpText("Halfway through a cycle, green marks \(greenStart)–\(greenEnd)% left.")
+                PDSHelpText("Halfway through a cycle, \(greenStart)–\(greenEnd)% left is on pace.")
                 Spacer(minLength: 0)
                 Button("Reset to Default") { tolerance = .default }
                     .buttonStyle(SetupChipButtonStyle(size: .small))
@@ -159,6 +192,7 @@ struct PaceToleranceDiagram: View {
     let tolerance: PaceTolerance
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.paceColors) private var paceColors
 
     private static let labelHeight = PDS.Space.l
     private static let leaderHeight = PDS.Space.s
@@ -195,12 +229,11 @@ struct PaceToleranceDiagram: View {
             let seams = [bar.minX] + edges.map { $0.seamX(width: bar.width) } + [bar.maxX]
             var bands = context
             bands.clip(to: Path(roundedRect: bar, cornerRadius: bar.height / 2))
-            let severities: [UsageSeverity] = [.critical, .low, .healthy, .low, .critical]
-            for (index, severity) in severities.enumerated() {
+            let tiers: [PaceColors.Band] = [.farOffPace, .offPace, .onPace, .offPace, .farOffPace]
+            for (index, tier) in tiers.enumerated() {
                 let rect = CGRect(x: seams[index], y: bar.minY, width: seams[index + 1] - seams[index], height: bar.height)
-                bands.fill(Path(rect), with: .color(ProviderStyle.severityFill(
-                    for: severity, scheme: scheme, increasedContrast: contrast == .increased
-                )))
+                let color = paceColors.fill(for: tier, dark: scheme == .dark, increasedContrast: contrast == .increased)
+                bands.fill(Path(rect), with: .color(Color(nsColor: color.menuBarColor)))
             }
 
             let pinWidth = PDS.Metrics.dividerSlot

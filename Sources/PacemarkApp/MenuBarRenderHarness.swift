@@ -119,15 +119,19 @@ enum MenuBarRenderHarness {
             try writeEmptyMarks(to: dir)
             return
         }
-        let paceStates = DemoFixture.scenarioRequest(arguments: arguments) == .multiAccount(.paceStates)
-            || arguments.firstIndex(of: "--render-scenario").map {
-                arguments.dropFirst($0 + 1).first == DemoFixture.MultiAccountScenario.paceStates.rawValue
-            } == true
+        let request = DemoFixture.scenarioRequest(arguments: arguments)
+        let scenario = arguments.firstIndex(of: "--render-scenario")
+            .flatMap { arguments.dropFirst($0 + 1).first }
+            .flatMap(DemoFixture.MultiAccountScenario.init(rawValue:))
+        let paceScenario: DemoFixture.MultiAccountScenario? = if case let .multiAccount(demo) = request,
+                                                               demo.pinnedPaceDate != nil { demo }
+            else if let scenario, scenario.pinnedPaceDate != nil { scenario }
+            else { nil }
         let defaults = DemoMemoryDefaults()
-        let store = paceStates ? AppComposition.demoMultiAccountStore(scenario: .paceStates, defaults: defaults)
-            : fixtureStore(preferences: Preferences(defaults: defaults))
+        let store = paceScenario.map { AppComposition.demoMultiAccountStore(scenario: $0, defaults: defaults) }
+            ?? fixtureStore(preferences: Preferences(defaults: defaults))
         var tuning = MenuBarMeterTuning.defaults
-        if paceStates { tuning.showNumber = true }
+        if paceScenario != nil { tuning.showNumber = true }
         // Running the NSApp loop lets the mocked providers publish before writing the PNGs.
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
@@ -135,7 +139,7 @@ enum MenuBarRenderHarness {
             await store.refreshAll()
             do {
                 for dark in [false, true] {
-                    let palette = MenuBarPalette(isDarkMenuBar: dark)
+                    let palette = MenuBarPalette(isDarkMenuBar: dark, paceColors: store.paceColors)
                     let renderer = MenuBarGaugeRenderer(palette: palette, tuning: tuning)
                     let image = renderer.image(meters: store.menuBarMeters)
                     let url = dir.appendingPathComponent("menu-bar-strip-\(dark ? "dark" : "light").png")

@@ -60,6 +60,40 @@ struct MenuBarPaneSizingTests {
         }
     }
 
+    @Test(arguments: [false, true])
+    func gaugeRendersCustomPaceFillOnlyForClassifiedReadings(dark: Bool) throws {
+        let custom = try #require(PaceColors.Swatch(hex: "#FF00FF"))
+        var colors = PaceColors()
+        colors[.onPace] = custom
+        let renderer = MenuBarGaugeRenderer(palette: .init(isDarkMenuBar: dark, paceColors: colors),
+                                            tuning: .defaults, heightLimit: 24)
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let pace = try #require(MenuBarPace(usedFraction: 0.5, duration: 100,
+                                            reset: date.addingTimeInterval(50), now: date))
+        let summary = MenuBarSummary(text: "50%", providerID: .claude, detail: nil, isNeutral: false)
+        let livePace = MenuBarMeter(summary: summary, fill: 0.5, isLiveReading: true, pace: pace)
+        let usageOnly = MenuBarMeter(summary: summary, fill: 0.5, isLiveReading: true)
+        let stale = MenuBarMeter(summary: summary, fill: 0.5, isLiveReading: false, pace: pace)
+
+        func hasCustomFill(_ meter: MenuBarMeter) throws -> Bool {
+            let bitmap = try MenuBarRenderHarness.rasterize(renderer.image(meters: [meter]), scale: 4)
+            for y in 0..<bitmap.pixelsHigh {
+                for x in 0..<bitmap.pixelsWide {
+                    guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                          color.alphaComponent > 0.95 else { continue }
+                    if color.redComponent > 0.95, color.greenComponent < 0.05, color.blueComponent > 0.95 {
+                        return true
+                    }
+                }
+            }
+            return false
+        }
+
+        #expect(try hasCustomFill(livePace))
+        #expect(try !hasCustomFill(usageOnly))
+        #expect(try !hasCustomFill(stale))
+    }
+
     @Test func cardHeaderCentresTallControls() throws {
         var controlFrame: CGRect?
         var bodyTop: CGFloat?
@@ -154,10 +188,11 @@ struct MenuBarPaneSizingTests {
         #expect(NSHostingController(rootView: staleHelp).sizeThatFits(in: staleProposal).height
             == NSHostingController(rootView: staleHelp.lineLimit(2)).sizeThatFits(in: staleProposal).height)
 
-        let tile = NSHostingController(rootView: PaceToleranceSettingsTile(tolerance: .constant(tolerance)))
+        let tile = NSHostingController(rootView: PaceToleranceSettingsTile(tolerance: .constant(tolerance),
+                                                                         colors: .constant(.default)))
         let content = tile.sizeThatFits(in: cardProposal)
         #expect(content.width <= proposal.width - 2 * PDS.Space.xl)
-        #expect(content.height < proposal.height / 2)
+        #expect(content.height < proposal.height - 2 * PDS.Space.xl)
 
         let barWidth = content.width - 2 * PDS.Space.m
         let diagram = PaceToleranceDiagram(tolerance: tolerance)

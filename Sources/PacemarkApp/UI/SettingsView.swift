@@ -101,6 +101,7 @@ struct SettingsView: View {
         .modifier(PopoverSurfaceModifier(cornerRadius: 0))
         .ignoresSafeArea(.container, edges: .top)
         .containerBackground(.clear, for: .window)
+        .environment(\.paceColors, store.paceColors)
         // KTD8: no `.navigationTitle` anywhere in the split view — the window title
         // string set in `PacemarkApp` is what `placeSettingsWindowOnActiveScreen()`
         // matches on, and a navigation title would replace it.

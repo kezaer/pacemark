@@ -779,7 +779,7 @@ struct PacemarkApp: App {
     // ML1: `--bench-ui scene` measures `BenchSceneStandIn` (UIBenchHarness.swift), not this body.
     // Mirror a change to what this body reads or builds into the stand-in before measuring it.
     var body: some Scene {
-        let paceDate = DemoFixture.scenarioRequest() == .multiAccount(.paceStates) ? DemoFixture.paceStatesDate : nil
+        let paceDate = DemoFixture.scenarioRequest().pinnedPaceDate
         MenuBarExtra {
             PopoverView(store: store, onOpenSettings: openSettings(pane:),
                         onOpenAPISpend: { openSettings(pane: .apiSpend) },
@@ -1234,7 +1234,7 @@ enum AppComposition {
             for key in [PopoverSummarySlot.firstKey, PopoverSummarySlot.secondKey] {
                 if let value = QALaunch.argument("-" + key, in: arguments) { defaults.set(value, forKey: key) }
             }
-            if DemoFixture.scenarioRequest(arguments: arguments) == .multiAccount(.paceStates) {
+            if DemoFixture.scenarioRequest(arguments: arguments).pinnedPaceDate != nil {
                 MenuBarMeterControls.seedMenuBarDemo(defaults: defaults, showNumber: true)
             }
             return defaults
@@ -1250,7 +1250,7 @@ enum AppComposition {
             let defaults = DemoMemoryDefaults()
             if request == .multiAccount(.menubar) {
                 MenuBarMeterControls.seedMenuBarDemo(defaults: defaults)
-            } else if request == .multiAccount(.paceStates) {
+            } else if request.pinnedPaceDate != nil {
                 MenuBarMeterControls.seedMenuBarDemo(defaults: defaults, showNumber: true)
             }
             return defaults
@@ -1397,8 +1397,9 @@ enum AppComposition {
         prefs.showMenuBarPercentage = true
         prefs.menuBarFillSource = .both            // show both Claude + Codex meters in the menu bar
         if scenario == .menubar { DemoFixture.applyMenuBarDemoPreferences(to: prefs) }
-        if scenario == .paceStates { DemoFixture.applyPaceStatesPreferences(to: prefs) }
-        let paceDate = scenario == .paceStates ? DemoFixture.paceStatesDate : nil
+        let paceDate = scenario.pinnedPaceDate
+        if paceDate != nil { DemoFixture.applyPaceStatesPreferences(to: prefs) }
+        if scenario == .paceColors { prefs.paceColors = DemoFixture.customPaceColors }
         // API spend surfaces are off by default, so enable exactly the ones this scenario
         // wires — derived from the providers rather than a hardcoded Claude/Codex pair, so
         // `spend-states`' xAI balance row is not silently filtered out of the card.
@@ -1466,7 +1467,7 @@ enum AppComposition {
         for scenario: DemoFixture.MultiAccountScenario
     ) -> [any APISpendProvider] {
         switch scenario {
-        case .paceStates, .popoverWindows, .ledgerGroups, .popoverSetup, .signIn, .signInT3:
+        case .paceStates, .paceColors, .popoverWindows, .ledgerGroups, .popoverSetup, .signIn, .signInT3:
             []
         case .spendStates:
             [
@@ -2108,7 +2109,7 @@ private enum QALaunch {
                 .qaIncreasedContrast(increasedContrast)
                 .padding(.horizontal, MenuBarGaugeRenderer.meterGap / 2)
                 .background {
-                    if DemoFixture.scenarioRequest() != .multiAccount(.paceStates) {
+                    if DemoFixture.scenarioRequest().pinnedPaceDate == nil {
                         Capsule().fill(.selection.opacity(0.3))
                     }
                 }

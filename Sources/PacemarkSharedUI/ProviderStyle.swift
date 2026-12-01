@@ -304,6 +304,8 @@ private struct AccountTitleInkKey: EnvironmentKey {
 }
 
 public extension EnvironmentValues {
+    @Entry var paceColors: PaceColors = .default
+
     var accountTitleInk: AccountTitleInk {
         get { self[AccountTitleInkKey.self] }
         set { self[AccountTitleInkKey.self] = newValue }

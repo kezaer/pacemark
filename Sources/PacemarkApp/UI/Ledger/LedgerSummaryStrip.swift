@@ -50,6 +50,7 @@ struct LedgerSummaryTile: View {
     let mode: UsagePercentageMode
     let now: Date
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.paceColors) private var paceColors
 
     var body: some View {
         switch tile {
@@ -93,9 +94,8 @@ struct LedgerSummaryTile: View {
                     let window = reading.candidate.window
                     let amount = UsageMeterReading(window: window).roundedPercentage(for: mode)
                     let fallback = UsageMeterReading(window: window).severity
-                    let band = reading.pace.tier?.severity ?? fallback
-                    let ink = band == .healthy ? ProviderStyle.severityColor(for: .healthy, scheme: scheme)
-                        : LedgerInk.usage(reading.pace.tier, fallback: fallback, scheme: scheme)
+                    let ink = LedgerInk.usage(reading.pace.tier, fallback: fallback, scheme: scheme,
+                                              paceColors: paceColors, colorsHealthyValue: true)
                     value(amount.map { "\($0)%" } ?? "—", unit: mode == .used ? "used" : "left", ink: ink)
                     paceBar(reading, mode: mode)
                     footnote(reading.tightestCaption)

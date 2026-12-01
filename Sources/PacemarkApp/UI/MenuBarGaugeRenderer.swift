@@ -76,15 +76,16 @@ struct MenuBarGaugeRenderer {
     }
 
     private func gauge(_ meter: MenuBarMeter, layout: UniformRingLayout) -> Piece {
-        let severity = meter.pace?.tier?.severity ?? meter.summary.severity
-        let color = meter.isLiveReading ? palette.liquid(for: severity).menuBarColor
+        let tier = meter.pace?.tier
+        let severity = tier?.severity ?? meter.summary.severity
+        let color = meter.isLiveReading ? palette.liquid(for: severity, paceBand: tier?.band).menuBarColor
             : PacemarkColorValues.staleNeutralFill(dark: palette.isDarkMenuBar).menuBarColor
         let kind = meter.summary.providerID.map(MenuBarGlyphKind.providerMark) ?? meter.glyph
         let fill = min(1, max(0, meter.fill ?? 0))
         let number = tuning.showNumber && !meter.summary.isNeutral ? meter.summary.text : nil
         let dotted = meter.awaitingFirstReading || meter.summary.needsAttention
         let isCritical = meter.isLiveReading && !dotted && severity == .critical
-        let numeralInk = isCritical ? palette.severityInk(for: severity).menuBarColor : ink
+        let numeralInk = isCritical ? palette.severityInk(for: severity, paceBand: tier?.band).menuBarColor : ink
         return gaugeArtwork(meter, layout: layout, kind: kind, fill: fill, color: color,
                             number: number, numeralInk: numeralInk, dotted: dotted)
     }

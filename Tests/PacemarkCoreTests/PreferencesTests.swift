@@ -26,6 +26,79 @@ struct PreferencesTests {
         #expect(preferences.paceTolerance == PaceTolerance(greenLimit: 30, yellowLimit: 31))
     }
 
+    @Test func paceColorsRoundTripAsHexStrings() throws {
+        let defaults = freshDefaults()
+        let preferences = Preferences(defaults: defaults)
+        #expect(preferences.paceColors == .default)
+
+        let onPace = try #require(PaceColors.Swatch(hex: "#087fce"))
+        let purple = PacemarkRGBColor(red: 169.0 / 255, green: 104.0 / 255, blue: 219.0 / 255)
+        let offPace = try #require(PaceColors.Swatch(rgb: purple))
+        let farOffPace = try #require(PaceColors.Swatch(hex: "#C34E83"))
+        var colors = PaceColors()
+        colors[.onPace] = onPace
+        colors[.offPace] = offPace
+        colors[.farOffPace] = farOffPace
+        preferences.paceColors = colors
+
+        #expect(Preferences(defaults: defaults).paceColors == colors)
+        #expect(defaults.string(forKey: "paceColors.onPace") == "#087FCE")
+        #expect(defaults.string(forKey: "paceColors.offPace") == "#A968DB")
+        #expect(defaults.string(forKey: "paceColors.farOffPace") == "#C34E83")
+    }
+
+    @Test func malformedPaceColorsFallBackIndependently() throws {
+        let defaults = freshDefaults()
+        let preferences = Preferences(defaults: defaults)
+        defaults.set("#087FCE", forKey: "paceColors.onPace")
+        defaults.set(0xA968DB, forKey: "paceColors.offPace")
+        for invalid in ["OFF", "#ab12", "#01234G", "#+12345", "#FF00FF33", " #012345"] {
+            defaults.set(invalid, forKey: "paceColors.farOffPace")
+            #expect(preferences.paceColors[.farOffPace] == nil)
+        }
+        #expect(preferences.paceColors[.offPace] == nil)
+        let expected = try #require(PaceColors.Swatch(hex: "#087FCE"))
+        #expect(preferences.paceColors[.onPace] == expected)
+        for dark in [false, true] {
+            for increasedContrast in [false, true] {
+                #expect(preferences.paceColors.fill(for: .farOffPace, dark: dark, increasedContrast: increasedContrast)
+                        == PacemarkSeverityColorValues.criticalFill(dark: dark, increasedContrast: increasedContrast))
+                #expect(preferences.paceColors.fill(for: .onPace, dark: dark, increasedContrast: increasedContrast) == expected.rgb)
+            }
+        }
+    }
+
+    @MainActor @Test func restoringPaceColorsClearsOverridesAndKeepsTolerance() {
+        let defaults = freshDefaults()
+        let preferences = Preferences(defaults: defaults)
+        preferences.paceTolerance = PaceTolerance(greenLimit: 3, yellowLimit: 8)
+        preferences.paceColors = DemoFixture.customPaceColors
+        let store = UsageStore(providers: [], preferences: preferences)
+        #expect(store.paceColors == DemoFixture.customPaceColors)
+
+        store.setPaceColors(.default)
+
+        #expect(store.paceColors == .default)
+        #expect(Preferences(defaults: defaults).paceColors == .default)
+        #expect(store.paceTolerance == PaceTolerance(greenLimit: 3, yellowLimit: 8))
+        for band in PaceColors.Band.allCases {
+            #expect(defaults.object(forKey: "paceColors.\(band.rawValue)") == nil)
+        }
+    }
+
+    @Test func customPaceInkFallsBackWhenTheSwatchIsTooCloseToTheBackdrop() throws {
+        let white = try #require(PaceColors.Swatch(hex: "#FFFFFF"))
+        var colors = PaceColors()
+        colors[.farOffPace] = white
+        let light = MenuBarPalette(isDarkMenuBar: false, paceColors: colors)
+        let dark = MenuBarPalette(isDarkMenuBar: true, paceColors: colors)
+
+        #expect(light.liquid(for: .critical, paceBand: .farOffPace) == .white)
+        #expect(light.severityInk(for: .critical, paceBand: .farOffPace) == .black)
+        #expect(dark.severityInk(for: .critical, paceBand: .farOffPace) == .white)
+        #expect(light.severityInk(for: .critical) == PacemarkSeverityColorValues.criticalText(dark: false))
+    }
+
     @Test func renewalDateRoundTrips() {
         let prefs = Preferences(defaults: freshDefaults())
         #expect(prefs.renewalDate(for: .claude) == nil)

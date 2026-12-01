@@ -113,15 +113,17 @@ def check(path, report):
                 for n in children
             )
             if form and row["role"] == "AXGroup" and visible(row):
+                leaves = [nodes[k] for k in groups[j]]
                 controls = [
-                    nodes[k]
-                    for k in groups[j]
-                    if nodes[k]["role"]
-                    in ("AXButton", "AXCheckBox", "AXRadioGroup", "AXPopUpButton", "AXMenuButton", "AXSlider")
+                    n for n in leaves if n["role"]
+                    in ("AXButton", "AXCheckBox", "AXRadioGroup", "AXPopUpButton", "AXMenuButton", "AXSlider", "AXColorWell")
                 ]
                 if controls:
                     trailing = max(controls, key=right)
-                    edges.append((trailing["title"], right(trailing)))
+                    # A slider's printed value is part of the control's visual edge.
+                    # VoiceOver already gets that value from the slider.
+                    guide = next((n for n in leaves if n["id"] == "pds.form.control"), trailing)
+                    edges.append((trailing["title"], right(guide)))
         for n in children:
             if visible(n) and n["id"] == "minus.circle" and n["title"].startswith("Remove"):
                 edges.append((n["title"], right(n)))

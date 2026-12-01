@@ -38,6 +38,7 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         static let meterFill = "meterFill"
         static let paceGreenLimit = "paceGreenLimit"
         static let paceYellowLimit = "paceYellowLimit"
+        static func paceColor(_ band: PaceColors.Band) -> String { "paceColors.\(band.rawValue)" }
         static let menuBarFillSource = "menuBarFillSource"
         static let menuBarFillProviders = "menuBarFillProviders"
         static let menuBarProviderOrder = "menuBarProviderOrder"
@@ -236,6 +237,27 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         nonmutating set {
             defaults.set(newValue.greenLimit, forKey: Key.paceGreenLimit)
             defaults.set(newValue.yellowLimit, forKey: Key.paceYellowLimit)
+        }
+    }
+
+    public var paceColors: PaceColors {
+        get {
+            var colors = PaceColors.default
+            for band in PaceColors.Band.allCases {
+                let hex = defaults.object(forKey: Key.paceColor(band)) as? String
+                colors[band] = hex.flatMap(PaceColors.Swatch.init(hex:))
+            }
+            return colors
+        }
+        nonmutating set {
+            for band in PaceColors.Band.allCases {
+                let key = Key.paceColor(band)
+                if let swatch = newValue[band] {
+                    defaults.set(swatch.hex, forKey: key)
+                } else {
+                    defaults.removeObject(forKey: key)
+                }
+            }
         }
     }
 
