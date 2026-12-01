@@ -163,7 +163,10 @@ public final class NotificationCoordinator {
         signOutStates[account] = nil
         useItUpLedger.purge(for: account)
         bankedResetBaseline.purge(for: account)
+        clearCommunicationDonations()
     }
+
+    func clearCommunicationDonations() { poster.clearCommunicationDonations() }
 
     /// Default-login plan KTD5: the reminder state that belongs to the account behind
     /// `account`, lifted out when that account leaves the row.

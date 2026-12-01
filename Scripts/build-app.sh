@@ -35,6 +35,9 @@ PACEMARK_CODESIGN_OPTIONS="${PACEMARK_CODESIGN_OPTIONS:---timestamp=none}"
 PACEMARK_SPARKLE_FEED_URL="${PACEMARK_SPARKLE_FEED_URL:-https://kezaer.github.io/pacemark/appcast.xml}"
 PACEMARK_SPARKLE_PUBLIC_ED_KEY="${PACEMARK_SPARKLE_PUBLIC_ED_KEY:-CgeUbW5ihDn1NxWqJ1TW4lGPhb7lg5uuyEquG+bD8AA=}"
 read -r -a CODESIGN_OPTIONS <<< "${PACEMARK_CODESIGN_OPTIONS}"
+if [[ -n $profile ]]; then
+  CODESIGN_OPTIONS+=(--options runtime)
+fi
 
 select_codesign_identity() {
   if [[ -n "${PACEMARK_CODESIGN_IDENTITY}" ]]; then
@@ -146,7 +149,7 @@ if [[ "${CODESIGN_IDENTITY}" == "-" ]]; then
 else
   echo "→ codesign with ${CODESIGN_IDENTITY} (${CODESIGN_IDENTITY:0:8}…)"
 fi
-echo "→ codesign options: ${PACEMARK_CODESIGN_OPTIONS}"
+echo "→ codesign options: ${CODESIGN_OPTIONS[*]}"
 
 while IFS= read -r dylib; do
   sign_path "${dylib}"
@@ -157,7 +160,7 @@ while IFS= read -r framework; do
 done < <(find "${APP}/Contents/Frameworks" -maxdepth 1 -type d -name '*.framework' 2>/dev/null)
 
 if [[ -n $profile ]]; then
-  pacemark_sign_communication_host "$APP" "$profile" "$CODESIGN_IDENTITY" --options runtime "${CODESIGN_OPTIONS[@]}"
+  pacemark_sign_communication_host "$APP" "$profile" "$CODESIGN_IDENTITY" "${CODESIGN_OPTIONS[@]}"
 else
   sign_path "${APP}"
 fi

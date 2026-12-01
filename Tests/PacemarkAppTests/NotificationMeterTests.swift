@@ -1,6 +1,7 @@
 import AppKit
 import Intents
 import PacemarkCore
+import Synchronization
 import Testing
 import UserNotifications
 @testable import Pacemark
@@ -169,6 +170,113 @@ struct NotificationMeterTests {
         #expect(await client.post(try sample()))
         #expect(center.attachmentAttempts == 0)
         #expect(center.addedRequests.count == 1)
+    }
+
+    @Test(arguments: [false, true])
+    func stalledDonationStopsWaitingAndChecksPermission(revokePermission: Bool) async throws {
+        let content = try sample()
+        let center = RecordingNotificationCenter()
+        let pending = Mutex<(@Sendable ((any Error)?) -> Void)?>(nil)
+        let deletions = Mutex<[[String]?]>([])
+        let communication = CommunicationNotification(
+            timeout: .milliseconds(20),
+            donate: { _, completion in
+                pending.withLock { $0 = completion }
+                if revokePermission { center.setAuthorizationStatus(.denied) }
+            },
+            delete: { identifiers, completion in
+                deletions.withLock { $0.append(identifiers) }
+                completion()
+            }
+        )
+        let client = UserNotificationClient(
+            center: center, bundleIdentifier: "org.pacemark.tests.host", renderMeter: { render($0) },
+            communicationRequest: communication.request, clearDonations: communication.clearDonations
+        )
+
+        #expect(await client.post(content) == !revokePermission)
+        #expect(center.addAttempts == (revokePermission ? 0 : 1))
+        #expect(center.attachmentAttempts == 0)
+        if !revokePermission { client.clearCommunicationDonations() }
+        let finish = try #require(pending.withLock { $0 })
+        finish(nil)
+        let sender = try #require(content.meter?.senderName)
+        #expect(deletions.withLock { $0 } == [nil, [sender]])
+    }
+
+    @Test func donationUsesOnlyTheStableSenderAndThread() async throws {
+        let variants = NotificationRenderHarness.variants()
+        let first = try #require(variants.first { $0.id == "W1-labelled" }?.content)
+        let second = try sample()
+        let donations = Mutex<[(identifier: String, group: String?)]>([])
+        let communication = CommunicationNotification(donate: { interaction, completion in
+            let intent = interaction.intent as? INSendMessageIntent
+            #expect(intent?.content == nil)
+            #expect(intent?.sender?.displayName == "Claude Weekly")
+            #expect(interaction.direction == .incoming)
+            donations.withLock { $0.append((interaction.identifier, interaction.groupIdentifier)) }
+            completion(CocoaError(.featureUnsupported))
+        })
+        let center = RecordingNotificationCenter()
+        let client = UserNotificationClient(
+            center: center, bundleIdentifier: "org.pacemark.tests.host", renderMeter: { render($0) },
+            communicationRequest: communication.request
+        )
+        #expect(await client.post(first))
+        #expect(await client.post(second))
+        #expect(first.title != second.title)
+        #expect(donations.withLock { $0.map(\.identifier) } == ["Claude Weekly", "Claude Weekly"])
+        #expect(donations.withLock { $0.map(\.group) } == [first.threadIdentifier, second.threadIdentifier])
+    }
+
+    @Test(arguments: ["W1-single", "P2-single", "signed-out"])
+    func communicationUpdatePreservesTheNotification(variant: String) throws {
+        let content = try #require(NotificationRenderHarness.variants().first { $0.id == variant }?.content)
+        let request = try CommunicationNotification.updatedRequest(for: content) { _ in
+            let changed = UNMutableNotificationContent()
+            changed.title = "Sender"
+            changed.body = "Updated body"
+            changed.threadIdentifier = "updated-thread"
+            changed.categoryIdentifier = "updated-category"
+            changed.userInfo = ["unexpected": true]
+            changed.interruptionLevel = content.level == .active ? .passive : .active
+            changed.sound = content.level.playsSound ? nil : .default
+            return changed
+        }
+        #expect(request.identifier == content.identifier)
+        #expect(request.content.title == content.title)
+        #expect(request.content.body == content.body)
+        #expect(request.content.threadIdentifier == content.threadIdentifier)
+        #expect(request.content.categoryIdentifier == content.categoryIdentifier)
+        let payload = request.content.userInfo[PaceBannerPayload.userInfoKey] as? String
+        #expect(payload.flatMap(PaceBannerPayload.init(userInfoValue:)) == content.payload)
+        #expect(request.content.userInfo.count == (content.payload == nil ? 0 : 1))
+        #expect(request.content.sound == (content.level.playsSound ? .default : nil))
+        #expect(request.content.interruptionLevel == (content.level == .active ? .active : .passive))
+    }
+
+    @Test(arguments: [false, true])
+    func communicationAddRetriesOnlyNonPermissionFailures(permissionDenied: Bool) async throws {
+        let content = try sample()
+        let problem: any Error = permissionDenied ? UNError(.notificationsNotAllowed) : CocoaError(.fileWriteUnknown)
+        let center = RecordingNotificationCenter(firstAddError: problem)
+        let client = UserNotificationClient(
+            center: center, bundleIdentifier: "org.pacemark.tests.host", renderMeter: { render($0) },
+            communicationRequest: { _, _, _ in
+                let enriched = UNMutableNotificationContent()
+                enriched.title = "Communication"
+                return UNNotificationRequest(identifier: content.identifier, content: enriched, trigger: nil)
+            }
+        )
+
+        #expect(await client.post(content) == !permissionDenied)
+        #expect(center.addAttempts == (permissionDenied ? 1 : 2))
+        if !permissionDenied {
+            let plain = try #require(center.addedRequests.first)
+            #expect(plain.identifier == content.identifier)
+            #expect(plain.content.title == content.title)
+            #expect(plain.content.attachments.isEmpty)
+        }
     }
 
     @Test func attachmentPrunesOnlyOldFiles() throws {

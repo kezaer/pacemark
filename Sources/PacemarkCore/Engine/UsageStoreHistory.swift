@@ -117,6 +117,7 @@ extension UsageStore {
     /// A1: true only once the erase is durable; false keeps it pending and retried. A launch
     /// that keeps no history has nothing to erase.
     public func forgetUsageHistory() async -> Bool {
+        notificationCoordinator?.clearCommunicationDonations()
         hasUsageHistorySinceForget = false
         if !recentRateHints.isEmpty { recentRateHints = [:] }
         guard let usageHistory else { return true }

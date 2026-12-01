@@ -650,6 +650,7 @@ public final class UsageStore {
         guard notificationsEnabled != enabled else { return }
         preferences.notificationsEnabled = enabled
         notificationsEnabled = enabled
+        if !enabled { notificationCoordinator?.clearCommunicationDonations() }
         pacePreferenceRevision &+= 1
         reconcilePaceBanners()
     }

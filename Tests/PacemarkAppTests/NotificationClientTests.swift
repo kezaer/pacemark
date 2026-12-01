@@ -223,10 +223,12 @@ final class RecordingNotificationCenter: UserNotificationCenterClient, @unchecke
     private let statusAfterRequest: UNAuthorizationStatus?
     private let requestThrows: Bool
     private let addThrows: Bool
+    private var firstAddError: (any Error)?
     private let attachmentError: (any Error)?
     private var _requestedOptions: [UNAuthorizationOptions] = []
     private var _addedRequests: [UNNotificationRequest] = []
     private var _attachmentAttempts = 0
+    private var _addAttempts = 0
     private(set) var delegate: NotificationPresentationDelegate?
 
     init(
@@ -234,20 +236,24 @@ final class RecordingNotificationCenter: UserNotificationCenterClient, @unchecke
         statusAfterRequest: UNAuthorizationStatus? = nil,
         requestThrows: Bool = false,
         addThrows: Bool = false,
-        attachmentError: (any Error)? = nil
+        attachmentError: (any Error)? = nil,
+        firstAddError: (any Error)? = nil
     ) {
         self.status = status
         self.statusAfterRequest = statusAfterRequest
         self.requestThrows = requestThrows
         self.addThrows = addThrows
         self.attachmentError = attachmentError
+        self.firstAddError = firstAddError
     }
 
     var requestedOptions: [UNAuthorizationOptions] { lock.withLock { _requestedOptions } }
     var addedRequests: [UNNotificationRequest] { lock.withLock { _addedRequests } }
     var attachmentAttempts: Int { lock.withLock { _attachmentAttempts } }
+    var addAttempts: Int { lock.withLock { _addAttempts } }
 
     func authorizationStatus() async -> UNAuthorizationStatus { lock.withLock { status } }
+    func setAuthorizationStatus(_ status: UNAuthorizationStatus) { lock.withLock { self.status = status } }
 
     func requestAuthorization(options: UNAuthorizationOptions) async throws -> Bool {
         try lock.withLock {
@@ -260,6 +266,11 @@ final class RecordingNotificationCenter: UserNotificationCenterClient, @unchecke
 
     func add(_ request: UNNotificationRequest) async throws {
         try lock.withLock {
+            _addAttempts += 1
+            if let firstAddError {
+                self.firstAddError = nil
+                throw firstAddError
+            }
             if !request.content.attachments.isEmpty {
                 _attachmentAttempts += 1
                 if let attachmentError { throw attachmentError }

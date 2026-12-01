@@ -38,7 +38,7 @@ pacemark_sign_communication_host() (
   scratch=$(mktemp -d)
   trap 'rm -rf "$scratch"' EXIT
   pacemark_profile_entitlements "$profile" "$bundle_id" "$identity" > "$scratch/entitlements.plist"
-  cp "$profile" "$app/Contents/embedded.provisionprofile"
+  install -m 0644 "$profile" "$app/Contents/embedded.provisionprofile"
   codesign --force --sign "$identity" "$@" --entitlements "$scratch/entitlements.plist" "$app"
 )
 

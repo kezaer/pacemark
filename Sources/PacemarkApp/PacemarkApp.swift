@@ -1042,7 +1042,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// KTD10: the presentation delegate must be in place before launch completes, so a
     /// banner posted during the first refresh already presents while Settings is frontmost.
     func applicationWillFinishLaunching(_ notification: Notification) {
-        AppComposition.notificationClient.installPresentationDelegate()
+        let client = AppComposition.notificationClient
+        client.installPresentationDelegate()
+        if !CommunicationNotification.isEnabled || !AppComposition.launchPreferences.notificationsEnabled {
+            client.clearCommunicationDonations()
+        }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

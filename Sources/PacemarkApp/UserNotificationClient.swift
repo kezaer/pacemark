@@ -246,6 +246,7 @@ struct UserNotificationClient: NotificationClient {
     private let presentationDelegate = NotificationPresentationDelegate()
     private let renderMeter: @MainActor @Sendable (NotificationMeter) -> Data?
     private let communicationRequest: CommunicationRequest?
+    private let clearDonations: @Sendable () -> Void
     private let attachmentDirectory: URL
     private let openURL: @MainActor @Sendable (URL) -> Bool
 
@@ -254,6 +255,7 @@ struct UserNotificationClient: NotificationClient {
         bundleIdentifier: String?,
         renderMeter: @escaping @MainActor @Sendable (NotificationMeter) -> Data? = { _ in nil },
         communicationRequest: CommunicationRequest? = nil,
+        clearDonations: @escaping @Sendable () -> Void = {},
         attachmentDirectory: URL = NotificationMeterAttachment.defaultDirectory,
         openURL: @escaping @MainActor @Sendable (URL) -> Bool = { NSWorkspace.shared.open($0) }
     ) {
@@ -261,6 +263,7 @@ struct UserNotificationClient: NotificationClient {
         self.bundleIdentifier = bundleIdentifier
         self.renderMeter = renderMeter
         self.communicationRequest = communicationRequest
+        self.clearDonations = clearDonations
         self.attachmentDirectory = attachmentDirectory
         self.openURL = openURL
     }
@@ -274,9 +277,11 @@ struct UserNotificationClient: NotificationClient {
         }
     ) -> any NotificationClient {
         guard bundle.supportsUserNotifications else { return InertNotificationClient() }
+        let communication = CommunicationNotification()
         return UserNotificationClient(
             center: center(), bundleIdentifier: bundle.identifier, renderMeter: renderMeter,
-            communicationRequest: CommunicationNotification.isEnabled ? CommunicationNotification.request : nil
+            communicationRequest: CommunicationNotification.isEnabled ? communication.request : nil,
+            clearDonations: communication.clearDonations
         )
     }
 
@@ -330,13 +335,20 @@ struct UserNotificationClient: NotificationClient {
     /// `add` silently while denied, so the status is checked first; otherwise a denied
     /// post would mark rules fired that the user never saw.
     func post(_ content: NotificationContent) async -> Bool {
-        guard await authorizationStatus() == .authorized else { return false }
+        guard await authorizationStatus() == .authorized else {
+            if communicationRequest != nil { clearCommunicationDonations() }
+            return false
+        }
         if let meter = content.meter, let png = await renderMeter(meter) {
             let imageRequest: UNNotificationRequest?
             var source: NotificationMeterAttachment?
             defer { source?.removeSource() }
             if let communicationRequest {
                 imageRequest = try? await communicationRequest(content, meter, png)
+                guard await authorizationStatus() == .authorized else {
+                    clearCommunicationDonations()
+                    return false
+                }
             } else {
                 source = NotificationMeterAttachment(png: png, directory: attachmentDirectory)
                 imageRequest = source.map { Self.request(for: content, attachment: $0.attachment) }
@@ -347,7 +359,14 @@ struct UserNotificationClient: NotificationClient {
                     return true
                 } catch {
                     // Retry the same request identifier with plain content unless permission was revoked.
-                    if (error as? UNError)?.code == .notificationsNotAllowed { return false }
+                    if (error as? UNError)?.code == .notificationsNotAllowed {
+                        if communicationRequest != nil { clearCommunicationDonations() }
+                        return false
+                    }
+                    if communicationRequest != nil, await authorizationStatus() != .authorized {
+                        clearCommunicationDonations()
+                        return false
+                    }
                 }
             }
         }
@@ -369,6 +388,8 @@ struct UserNotificationClient: NotificationClient {
         guard !identifiers.isEmpty else { return }
         center.removeDeliveredNotifications(withIdentifiers: identifiers)
     }
+
+    func clearCommunicationDonations() { clearDonations() }
 
     @MainActor func openSystemSettings() {
         for url in Self.systemSettingsURLs(bundleIdentifier: bundleIdentifier) where openURL(url) {

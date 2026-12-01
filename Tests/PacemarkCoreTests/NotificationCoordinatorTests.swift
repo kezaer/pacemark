@@ -336,11 +336,22 @@ struct NotificationCoordinatorTests {
         #expect(harness.ledger.entry(for: added.key, windowID: "weekly") != nil)
         #expect(harness.baseline.baselineCount(for: added.key) == 3)
 
+        let clearsBeforeRemoval = harness.poster.donationClears
         #expect(await harness.store.removeAccount(added.key) == .removed)
+        #expect(harness.poster.donationClears > clearsBeforeRemoval)
         #expect(harness.ledger.entry(for: added.key, windowID: "weekly") == nil)
         #expect(harness.baseline.baselineCount(for: added.key) == nil)
         #expect(harness.ledger.entry(for: codexBuiltIn, windowID: "weekly") != nil)
         #expect(harness.baseline.baselineCount(for: codexBuiltIn) == 1)
+    }
+
+    @Test func forgettingHistoryAndDisablingNotificationsClearDonations() async {
+        let harness = makeHarness(providers: [], configure: { $0.notificationsEnabled = true })
+        let initial = harness.poster.donationClears
+        #expect(await harness.store.forgetUsageHistory())
+        #expect(harness.poster.donationClears == initial + 1)
+        harness.store.setNotificationsEnabled(false)
+        #expect(harness.poster.donationClears == initial + 2)
     }
 
     @Test func signOutAndSetUpAgainPurgesBothLedgers() async {

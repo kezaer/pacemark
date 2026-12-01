@@ -122,6 +122,16 @@ audit_app() {
     fi
   fi
   if [[ -f $embedded ]]; then
+    [[ $(stat -f '%Lp' "$embedded") == 644 ]] || die "Embedded provisioning profile must have mode 0644"
+    python3 -c '
+import plistlib
+import sys
+
+with open(sys.argv[1], "rb") as source:
+    types = plistlib.load(source).get("NSUserActivityTypes", [])
+if not isinstance(types, list) or "INSendMessageIntent" not in types:
+    sys.exit("A provisioned Pacemark app must declare INSendMessageIntent")
+' "$plist"
     pacemark_audit_communication_host "$app" com.kezaer.pacemark "$embedded"
   fi
   while IFS= read -r -d '' path; do

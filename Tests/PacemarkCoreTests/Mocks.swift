@@ -372,10 +372,14 @@ final class RecordingNotificationPoster: NotificationPosting, @unchecked Sendabl
     private let lock = NSLock()
     private var _posted: [NotificationContent] = []
     private var _accepts: Bool
+    private var _donationClears = 0
 
     init(accepts: Bool = true) { _accepts = accepts }
 
     var posted: [NotificationContent] { lock.withLock { _posted } }
+    var donationClears: Int { lock.withLock { _donationClears } }
+
+    func clearCommunicationDonations() { lock.withLock { _donationClears += 1 } }
 
     func setAccepts(_ accepts: Bool) { lock.withLock { _accepts = accepts } }
 

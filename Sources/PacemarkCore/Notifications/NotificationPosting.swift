@@ -23,11 +23,14 @@ public protocol NotificationPosting: Sendable {
     func deliveredBanners() async -> [DeliveredBanner]
     /// Removes delivered banners. Fire and forget: the next sweep's read is the confirmation.
     func remove(identifiers: [String]) async
+    /// Clears the OS interaction records associated with communication banners.
+    func clearCommunicationDonations()
 }
 
 extension NotificationPosting {
     public func deliveredBanners() async -> [DeliveredBanner] { [] }
     public func remove(identifiers: [String]) async {}
+    public func clearCommunicationDonations() {}
 }
 
 /// KTD9: the poster for every process that must never touch the notification center —

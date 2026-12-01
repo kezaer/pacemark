@@ -276,6 +276,7 @@ extension UsageStore {
     @discardableResult
     public func removeRememberedAccount(_ key: AccountKey) -> Bool {
         guard defaultLoginHideRemembered(key) else { return false }
+        notificationCoordinator?.clearCommunicationDonations()
         removeDisplayPreferences(for: key)
         return true
     }
