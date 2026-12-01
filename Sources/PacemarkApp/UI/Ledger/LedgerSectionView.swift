@@ -157,7 +157,7 @@ struct LedgerSectionView: View {
         return Button(label) { SetupSessions.performRecovery(action, for: account, onRetry: retryProvider) }
             .buttonStyle(SetupChipButtonStyle(size: .small))
             .disabled(state != .enabled)
-            .pdsHoverTip(state == .enabled ? recovery.recovery.status : "Close setup, then retry")
+            .pdsHoverTip(state == .enabled ? recovery.recovery.status : "Close setup, then try again")
     }
 
     /// The reset column becomes READ only when every row shows at least one stale reading's age.

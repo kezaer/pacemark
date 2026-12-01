@@ -486,7 +486,7 @@ struct UseItUpEvaluatorTests {
         let proposal = evaluate(snapshot(.claude, [window(left: 80, resetsIn: 23 * hour)]))[0]
         let banner = content(proposal, provider: "Claude")
         #expect(banner.title == "80% of Claude Weekly is still unused")
-        #expect(banner.body == "Resets in 23h, tomorrow at 9:00 AM.")
+        #expect(banner.body == "Resets in 23\u{00A0}hours, tomorrow at 9:00 AM.")
         let epochMinutes = Int(now.addingTimeInterval(23 * hour).timeIntervalSince1970 / 60)
         #expect(banner.identifier == "use-it-up.claude.primary.weekly.\(epochMinutes)")
         #expect(banner.threadIdentifier == "claude.primary")
@@ -517,7 +517,7 @@ struct UseItUpEvaluatorTests {
             rule: rule, scope: [.fiveHour, .weekly], candidates: candidates, now: now
         ))
         #expect(preview.title == "50% of Claude Weekly (Work) is still unused")
-        #expect(preview.body.hasPrefix("Resets in 6h, "))
+        #expect(preview.body.hasPrefix("Resets in 6\u{00A0}hours, "))
         #expect(preview.threadIdentifier == "claude.work")
         #expect(NotificationContent.reminderPreview(
             rule: rule, scope: [.fiveHour], candidates: candidates, now: now
@@ -537,6 +537,6 @@ struct UseItUpEvaluatorTests {
     @Test func bodyBeyondAWeekUsesAShortDate() {
         let snap = snapshot(.grok, [window(.billingPeriod(label: "Monthly", duration: 30 * day), left: 90, resetsIn: 12 * day)])
         let proposal = evaluate(snap, settings: settings(rules: [ReminderRule(amount: 14, unit: .days, threshold: 50)]))[0]
-        #expect(content(proposal, provider: "Grok").body == "Resets in 12d, Oct 7.")
+        #expect(content(proposal, provider: "Grok").body == "Resets in 12\u{00A0}days, Oct 7.")
     }
 }

@@ -125,7 +125,7 @@ func providerCardHasRetainedReading(entries: [ProviderAccountEntry]) -> Bool {
 }
 
 func setupHandoffRefusalMessage(for state: SetupSessionState) -> String? {
-    state == .blockedByOpenHandoff ? "Close setup, then retry" : nil
+    state == .blockedByOpenHandoff ? "Close setup, then try again" : nil
 }
 
 /// R13/KTD12: where a sign-in row's controls come from. Two failures own their action
@@ -1331,7 +1331,7 @@ struct ProviderCapabilityRecoveryView: View {
 
     /// S2B: the triangle is gone from both lines. A missing or unconfirmed CLI is an
     /// attention state, and so is a handoff standing in the way of the retry — the same
-    /// "Close setup, then retry" sentence an account row shows, so it takes the same ink.
+    /// "Close setup, then try again" sentence an account row shows, so it takes the same ink.
     /// Indented only at a card foot, where an identity row sets the 34pt axis above it.
     private var messages: some View {
         VStack(alignment: .leading, spacing: PDS.Space.s) {

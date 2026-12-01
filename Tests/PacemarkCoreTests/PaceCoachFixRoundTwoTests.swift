@@ -46,7 +46,7 @@ struct PaceCoachFixRoundTwoTests {
         await harness.coordinator.waitForPendingPosts()
         let body = try #require(harness.paceBanners.first?.body)
         // 45% used at e = 0.19 runs out in about 1d 15h; the proposal's 40% would say ~2d.
-        #expect(body.spaced.hasPrefix("At this rate it runs out in about 1d 15h"))
+        #expect(body.spaced.hasPrefix("At this rate it runs out in about 1 day 15 hours"))
     }
 
     // MARK: H2 cycle identity is the deadline, not the history series
@@ -329,10 +329,10 @@ struct PaceCoachFixRoundTwoTests {
     // MARK: L2, P2 rounding; L3 reminder preview
 
     @Test func durationsRoundOnceAndChooseTheirBandAfterRounding() {
-        #expect(PaceCoachContent.estimate(7 * 3_600 + 29 * 60 + 40) == "7h")
-        #expect(PaceCoachContent.estimate(58 * 60) == "1h")
-        #expect(PaceCoachContent.estimate(59 * 60 + 30) == "1h")
-        #expect(PaceCoachContent.estimate(5 * 3_600 + 58 * 60) == "6h")
+        #expect(PaceCoachContent.compactEstimate(7 * 3_600 + 29 * 60 + 40) == "7h")
+        #expect(PaceCoachContent.compactEstimate(58 * 60) == "1h")
+        #expect(PaceCoachContent.compactEstimate(59 * 60 + 30) == "1h")
+        #expect(PaceCoachContent.compactEstimate(5 * 3_600 + 58 * 60) == "6h")
     }
 
     @Test func theReminderPreviewSkipsRollingWindowsAndCanOmitTheAccount() throws {

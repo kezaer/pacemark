@@ -52,14 +52,23 @@ public enum Countdown {
 
     private static let spokenUnitNames: [Character: String] = ["d": "day", "h": "hour", "m": "minute", "s": "second"]
 
-    /// "2d 5h" → ["2 days", "5 hours"]; nil unless every part is a compact unit.
-    private static func spokenUnits(_ compact: some StringProtocol) -> [String]? {
-        let parts = compact.split(separator: " ").compactMap { part -> String? in
+    /// "2d 5h" → ["2 days", "5 hours"]; nil unless every part is a compact unit. Parts may be
+    /// separated by a space or a no-break space; `space` joins each number to its unit.
+    private static func spokenUnits(_ compact: some StringProtocol, space: String = " ") -> [String]? {
+        let pieces = compact.split(whereSeparator: { $0 == " " || $0 == "\u{00A0}" })
+        let parts = pieces.compactMap { part -> String? in
             guard let suffix = part.last, let unit = spokenUnitNames[suffix],
                   let count = Int(part.dropLast()) else { return nil }
-            return "\(count) \(unit)\(count == 1 ? "" : "s")"
+            return "\(count)\(space)\(unit)\(count == 1 ? "" : "s")"
         }
-        return parts.isEmpty || parts.count != compact.split(separator: " ").count ? nil : parts
+        return parts.isEmpty || parts.count != pieces.count ? nil : parts
+    }
+
+    /// A compact duration spelled out for a full sentence, never breaking across lines:
+    /// "1d 22h" → "1 day 22 hours" with no-break spaces, "<1m" → "less than a minute".
+    public static func spelledDuration(_ compact: String) -> String {
+        if compact == "<1m" { return "less than a minute" }
+        return spokenUnits(compact, space: "\u{00A0}")?.joined(separator: "\u{00A0}") ?? compact
     }
 
     /// A compact duration in words for VoiceOver: "1h 5m" → "1 hour 5 minutes".

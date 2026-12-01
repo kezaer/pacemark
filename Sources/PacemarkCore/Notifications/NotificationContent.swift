@@ -91,7 +91,7 @@ public struct NotificationContent: Sendable, Equatable {
             identifier: "use-it-up.\(account.providerID.raw).\(account.accountID.raw).\(proposal.windowID).\(epochMinutes)",
             threadIdentifier: threadIdentifier(for: account),
             title: "\(proposal.percentLeft)% of \(subject) is still unused",
-            body: "Resets in \(Countdown.string(to: proposal.deadline, now: now)), \(clock)."
+            body: "Resets in \(Countdown.spelledDuration(Countdown.string(to: proposal.deadline, now: now))), \(clock)."
         )
     }
 

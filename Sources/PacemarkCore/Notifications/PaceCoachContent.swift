@@ -136,7 +136,7 @@ public enum PaceBannerCategory {
 
     public static let muteTitle = "Mute Until Reset"
     public static let chooseMuteTitle = "Mute Until Reset…"
-    public static let adjustLimitsTitle = "Adjust Pace Limits…"
+    public static let adjustLimitsTitle = "Adjust Pace Tolerance…"
     public static let notificationSettingsTitle = "Notification Settings…"
 }
 
@@ -209,13 +209,13 @@ public enum PaceCoachContent {
         return (timeToEmpty, left - timeToEmpty)
     }
 
-    /// "At this rate it runs out in about 1d 22h, about 2d 23h before it resets."
+    /// "At this rate it runs out in about 1 day 22 hours, about 2 days 23 hours before it resets."
     static func veryFastBody(_ reading: PaceCoachReading) -> String {
         guard let runOut = runOut(reading) else { return "\(percent(reading.remainingTenths)) left." }
         return "At this rate it runs out in about \(estimate(runOut.empty)), about \(estimate(runOut.beforeReset)) before it resets."
     }
 
-    /// "It resets Thursday at 9:00 AM, in 2d 5h." A day-only deadline names the day (R3).
+    /// "It resets Thursday at 9:00 AM, in 2 days 5 hours." A day-only deadline names the day (R3).
     static func resetSentence(_ reading: PaceCoachReading, now: Date, timeZone: TimeZone, locale: Locale) -> String {
         guard let deadline = reading.deadline else { return "It resets later." }
         if reading.resetPrecision == .day {
@@ -226,7 +226,7 @@ public enum PaceCoachContent {
         return "It resets \(when), in \(countdown(to: deadline, now: now))."
     }
 
-    /// "46% left with 3d 2h to go." / "46% left until it resets on Thursday."
+    /// "46% left with 3 days 2 hours to go." / "46% left until it resets on Thursday."
     static func leftSentence(_ reading: PaceCoachReading, now: Date, timeZone: TimeZone, locale: Locale) -> String {
         let left = percent(reading.remainingTenths)
         guard let deadline = reading.deadline else { return "\(left) left." }
@@ -375,8 +375,13 @@ public enum PaceCoachContent {
 
     /// V9: under an hour, minutes to the nearest 5; under 6 hours, hours and minutes to the
     /// nearest 5; under a day, the nearest hour; then days and hours. Fix round 2 (L2, P2): each
-    /// band rounds once, from seconds, and the band is chosen after rounding (59 min → "1h").
+    /// band rounds once, from seconds, and the band is chosen after rounding (59 min → "1 hour").
+    /// Banner bodies are full sentences, so units are spelled out ("about 1 day 22 hours").
     static func estimate(_ interval: TimeInterval) -> String {
+        Countdown.spelledDuration(compactEstimate(interval))
+    }
+
+    static func compactEstimate(_ interval: TimeInterval) -> String {
         let seconds = max(0, interval)
         let fives = max(1, Int((seconds / 300).rounded())) * 5
         if fives < 60 { return "\(fives)m" }
@@ -386,9 +391,9 @@ public enum PaceCoachContent {
         return hours % 24 == 0 ? "\(hours / 24)d" : "\(hours / 24)d\u{00A0}\(hours % 24)h"
     }
 
-    /// VN2: a countdown ("2d 16h") never breaks between its units.
+    /// VN2: a countdown ("2 days 16 hours") never breaks between its units.
     static func countdown(to deadline: Date, now: Date) -> String {
-        Countdown.string(to: deadline, now: now).replacingOccurrences(of: " ", with: "\u{00A0}")
+        Countdown.spelledDuration(Countdown.string(to: deadline, now: now))
     }
 
     /// FNV-1a, 64-bit: stable across launches and platforms, unlike `Hasher`.

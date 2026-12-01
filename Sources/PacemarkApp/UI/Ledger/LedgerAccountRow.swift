@@ -495,7 +495,7 @@ struct LedgerAccountPresentation {
 
     var hiddenWindowsMessage: String? {
         guard hidesAllWindows else { return nil }
-        return recipe.windows.count == 1 ? "Window hidden" : "Windows hidden"
+        return recipe.windows.count == 1 ? "Limit hidden" : "Limits hidden"
     }
 
     init(recipe: LedgerRowRecipe, hidden: Set<String> = [], recovery: LedgerAccountRow.Recovery = .init()) {

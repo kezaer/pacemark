@@ -462,11 +462,11 @@ struct PaceCoachFixRoundOneTests {
     // MARK: Copy (M5, V9, V10, L5)
 
     @Test func durationsRoundBySize() {
-        #expect(PaceCoachContent.estimate(12 * 60) == "10m")
-        #expect(PaceCoachContent.estimate(85 * 60 + 40) == "1h\u{00A0}25m")
-        #expect(PaceCoachContent.estimate(5 * 3_600 + 58 * 60) == "6h")
-        #expect(PaceCoachContent.estimate(7 * 3_600 + 29 * 60) == "7h")
-        #expect(PaceCoachContent.estimate(46 * 3_600 + 10 * 60) == "1d\u{00A0}22h")
+        #expect(PaceCoachContent.compactEstimate(12 * 60) == "10m")
+        #expect(PaceCoachContent.compactEstimate(85 * 60 + 40) == "1h\u{00A0}25m")
+        #expect(PaceCoachContent.compactEstimate(5 * 3_600 + 58 * 60) == "6h")
+        #expect(PaceCoachContent.compactEstimate(7 * 3_600 + 29 * 60) == "7h")
+        #expect(PaceCoachContent.compactEstimate(46 * 3_600 + 10 * 60) == "1d\u{00A0}22h")
         #expect(PaceCoachContent.list(["A", "B"], more: 0) == "A and B")
         #expect(PaceCoachContent.list(["A", "B", "C"], more: 2) == "A, B, C and 2\u{00A0}more")
     }

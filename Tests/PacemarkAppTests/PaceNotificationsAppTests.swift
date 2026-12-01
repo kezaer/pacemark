@@ -53,8 +53,8 @@ struct PaceNotificationsAppTests {
         let categories = NotificationPresentationDelegate.categories
         let single = try #require(categories.first { $0.identifier == PaceBannerCategory.single })
         let grouped = try #require(categories.first { $0.identifier == PaceBannerCategory.grouped })
-        #expect(single.actions.map(\.title) == ["Mute Until Reset", "Adjust Pace Limits…", "Notification Settings…"])
-        #expect(grouped.actions.map(\.title) == ["Mute Until Reset…", "Adjust Pace Limits…", "Notification Settings…"])
+        #expect(single.actions.map(\.title) == ["Mute Until Reset", "Adjust Pace Tolerance…", "Notification Settings…"])
+        #expect(grouped.actions.map(\.title) == ["Mute Until Reset…", "Adjust Pace Tolerance…", "Notification Settings…"])
     }
 
     // MARK: Delegate relay (R8)

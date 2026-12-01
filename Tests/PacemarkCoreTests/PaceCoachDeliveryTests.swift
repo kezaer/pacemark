@@ -79,7 +79,7 @@ struct PaceCoachDeliveryTests {
         let titles = harness.paceBanners.map(\.title)
         #expect(titles == ["Codex Weekly is running out fast", "Codex Weekly: limit reached"])
         // ICU puts a narrow no-break space before "AM".
-        #expect(harness.paceBanners.last?.body.spaced == "It resets Sunday at 12:00 AM, in 5d 7h.")
+        #expect(harness.paceBanners.last?.body.spaced == "It resets Sunday at 12:00 AM, in 5 days 7 hours.")
         #expect(harness.record()?.outOfQuotaDelivered == true)
     }
 
@@ -193,7 +193,7 @@ struct PaceCoachDeliveryTests {
         let banner = try #require(harness.paceBanners.first)
         #expect(harness.paceBanners.count == 1)
         #expect(banner.title == "2 limits are running out fast")
-        #expect(banner.body == "Codex Weekly (Main) runs out in about 2d and Codex Weekly (Work) runs out in about 2d.")
+        #expect(banner.body == "Codex Weekly (Main) runs out in about 2\u{00A0}days and Codex Weekly (Work) runs out in about 2\u{00A0}days.")
         #expect(banner.categoryIdentifier == PaceBannerCategory.grouped)
         #expect(banner.payload?.limits.count == 2)
     }

@@ -26,6 +26,8 @@ public enum PDS {
     public static let numberSmall = secondary.monospacedDigit()
     /// Chip and caps-header labels, whose counts ("3", "4 banked") update in place.
     public static let capsNumber = caps.monospacedDigit()
+    /// Commands and paths shown for copying, in the system monospaced face.
+    public static let code = Font.system(size: 10.5, design: .monospaced)
   }
   public enum Ink {
     public static let ink = Color.primary, inkSecondary = Color.primary.opacity(0.89),
