@@ -147,7 +147,7 @@ struct ReminderRuleRow: View {
             if previous == .amount, current != .amount { commitAmountDraft() }
             if previous == .threshold, current != .threshold { commitThresholdDraft() }
         }
-        // A resort, a stepper, or Reset to defaults changed the rule under the row: show the
+        // A resort, a stepper, or Reset to Defaults changed the rule under the row: show the
         // committed values, except in a field the user is still typing in.
         .onChange(of: rule) { _, updated in
             if focusedField != .amount { amountText = String(updated.amount) }

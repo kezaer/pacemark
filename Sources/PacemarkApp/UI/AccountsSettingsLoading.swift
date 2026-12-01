@@ -1,3 +1,6 @@
+#if SWIFT_PACKAGE
+import PacemarkSharedUI
+#endif
 import SwiftUI
 import PacemarkCore
 
@@ -82,7 +85,7 @@ struct SettingsAccountWaitPill: View {
             reduceMotion: reduceMotion, exitProgress: exitProgress)
         if loading.showsPill && (showsStatus || exitProgress > 0) {
             MiniPill(mode: loading.mode, level: loading.level)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(PDS.Ink.inkSecondary)
         }
     }
 }

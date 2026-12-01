@@ -51,11 +51,11 @@ extension AccountsSettingsTile {
                         .font(PopoverLedgerType.sentence)
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(PDS.Ink.inkSecondary)
                 .accessibilityHint(expanded ? "Hide account management" : "Show account management")
             }
             if capacity > 1 {
-                Button("Add source…") {
+                Button("Add Source…") {
                     commitPendingLabels()
                     focusedLabel = nil
                     addSource = AccountSourceSheetRequest(id: providerID)
@@ -100,7 +100,7 @@ extension AccountsSettingsTile {
             }
             if expanded {
                 if rows.isEmpty {
-                    SettingsLedgerHelp("No \(displayName) accounts. Use Add source… to track one.")
+                    SettingsLedgerHelp("No \(displayName) accounts. Click Add Source to track one.")
                         .padding(.vertical, PDS.Space.s)
                 } else {
                     AccountsColumns {
@@ -166,7 +166,7 @@ extension AccountsSettingsTile {
             .controlSize(.small)
             .labelsHidden()
             .disabled(!presentation.isEnabled)
-            .help(presentation.helpText ?? "Fetch \(displayName) usage")
+            .help(presentation.helpText ?? "Read \(displayName) usage")
             .accessibilityLabel(presentation.accessibilityLabel)
     }
 }

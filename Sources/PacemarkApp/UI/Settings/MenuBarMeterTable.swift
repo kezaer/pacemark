@@ -34,10 +34,10 @@ struct MenuBarMeterTable: View {
         let hidden = rows.filter { !$0.isShown }
         let isCompact = overflow?.reportedPresentation.usesCompactStrip == true
         SettingsLedgerTile(title: "Meters") {
-            SettingsCapsLabel(isCompact ? "Selected \(shown.count)" : "In menu bar \(shown.count)")
+            countCaps(isCompact ? "Selected \(shown.count)" : "In menu bar \(shown.count)")
         } content: {
             PDSPickerRow("Show", help: store.menuBarMeterSelection.mode == .chosen
-                ? "Chosen meters shows the accounts below in order." : "Follows whichever account will run out first.") {
+                ? "Shows the meters below, in this order." : "Shows only the account that will run out first.") {
                 Picker("Show", selection: Binding(get: { store.menuBarMeterSelection.mode }, set: store.setMenuBarMode)) {
                     Text("Chosen meters").tag(MenuBarMeterSelection.Mode.chosen)
                     Text("Tightest only").tag(MenuBarMeterSelection.Mode.tightest)
@@ -54,7 +54,7 @@ struct MenuBarMeterTable: View {
                         SettingsLedgerHelp(store.menuBarMeterSelection.mode == .chosen
                             ? "No meters. The menu bar shows the Pacemark mark." : "No meters are chosen.")
                         Spacer()
-                        Button("Add main accounts", action: store.addMainMenuBarAccounts)
+                        Button("Add Main Accounts", action: store.addMainMenuBarAccounts)
                             .buttonStyle(SetupChipButtonStyle(size: .small))
                             .disabled(!hidden.contains { !$0.account.isRemembered })
                     }
@@ -63,7 +63,7 @@ struct MenuBarMeterTable: View {
                     shownRows(shown)
                 }
                 if !hidden.isEmpty {
-                    SettingsCapsLabel("Not shown \(hidden.count)")
+                    countCaps("Not shown \(hidden.count)")
                         .frame(height: LedgerMetrics.sectionHeaderHeight, alignment: .leading)
                     PDSTableRows {
                         ForEach(hidden, id: \.key) { row in meterRow(row) }
@@ -80,7 +80,7 @@ struct MenuBarMeterTable: View {
         HStack(spacing: PDS.Space.xs) {
             Color.clear.frame(width: gripWidth + glyphWidth + PDS.Space.xs)
             columnTitle("Account").pdsColumnGuide("pds.heading.text.account").padding(.leading, PDS.Metrics.providerMark + LedgerMetrics.nameGap).frame(maxWidth: .infinity, alignment: .leading)
-            PDSColumns.menu(width: windowWidth).cell(columnTitle("Window")).padding(.trailing, PDS.Space.xs)
+            PDSColumns.menu(width: windowWidth).cell(columnTitle("Limit")).padding(.trailing, PDS.Space.xs)
             if store.showMenuBarLabels { columnTitle("Label").frame(width: labelWidth, alignment: .leading) }
             HStack(spacing: PDS.Space.m) {
                 columnTitle("Left").pdsColumnGuide("pds.heading.number.left")
@@ -89,6 +89,13 @@ struct MenuBarMeterTable: View {
             Color.clear.frame(width: actionWidth)
         }
         .padding(.vertical, PDS.Space.s)
+    }
+
+    /// A caps header whose count updates in place, so its figures are tabular.
+    private func countCaps(_ text: String) -> some View {
+        Text(text.uppercased()).font(PDS.Typography.capsNumber).tracking(PDS.Typography.tracking)
+            .foregroundStyle(PDS.Ink.inkSecondary).lineLimit(1)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private func columnTitle(_ text: String) -> some View {
@@ -132,9 +139,9 @@ struct MenuBarMeterTable: View {
                 move(row.key, by: press.key == .upArrow ? -1 : 1, modifiers: press.modifiers)
             }
             .accessibilityLabel("Reorder \(row.account.label)")
-            .accessibilityAction(named: "Move up") { store.moveMenuBarMeter(row.key, by: -1) }
-            .accessibilityAction(named: "Move down") { store.moveMenuBarMeter(row.key, by: 1) }
-            .help("Drag to reorder, or use Option-Command-Up Arrow and Option-Command-Down Arrow.")
+            .accessibilityAction(named: "Move Up") { store.moveMenuBarMeter(row.key, by: -1) }
+            .accessibilityAction(named: "Move Down") { store.moveMenuBarMeter(row.key, by: 1) }
+            .help("Drag to reorder, or press Option-Command-Up Arrow or Option-Command-Down Arrow.")
     }
 
     private func move(_ key: AccountKey, by offset: Int, modifiers: EventModifiers) -> KeyPress.Result {
@@ -176,7 +183,7 @@ struct MenuBarMeterTable: View {
             .padding(.trailing, PDS.Space.xs)
             .help("\(row.key.providerID.displayName) · \(accountName)")
             if row.account.isRemembered {
-                SettingsLedgerHelp("Remembered · unavailable in menu bar")
+                SettingsLedgerHelp("Remembered · not shown in the menu bar")
                     .lineLimit(1)
                     .help("Remembered accounts never appear in the menu bar.")
                     .frame(width: windowWidth + (store.showMenuBarLabels ? labelWidth + PDS.Space.xs : 0) + nowWidth + actionWidth + 2 * PDS.Space.xs,
@@ -199,7 +206,7 @@ struct MenuBarMeterTable: View {
                 .foregroundStyle(PDS.Ink.inkSecondary)
                 .frame(width: actionWidth, alignment: .trailing)
                 .help(row.isShown ? "Hide \(accountName) from the menu bar" : "Show \(accountName) in the menu bar")
-                .accessibilityLabel(row.isShown ? "Hide \(accountName)" : "Show \(accountName)")
+                .accessibilityLabel(row.isShown ? "Hide \(accountName) from the menu bar" : "Show \(accountName) in the menu bar")
             }
         }
         .frame(height: rowHeight)
@@ -247,7 +254,7 @@ struct MenuBarMeterTable: View {
         }
         .pdsCellMenu()
         .help(row.item.window == .auto ? reading.selected.map { "Runs out first · \($0.detailLabel)" } ?? title : title)
-        .accessibilityLabel("Window for \(row.account.label), \(title)")
+        .accessibilityLabel("Limit for \(row.account.label), \(title)")
     }
 
     private func nowReading(_ reading: MenuBarWindowResolver) -> some View {
@@ -279,16 +286,16 @@ struct MenuBarMeterTable: View {
         let enabled = Set(store.providerOrder)
         let off = store.registeredProviderOrder.filter { !enabled.contains($0) }
         HStack {
-            SettingsLedgerHelp("Hidden here still shows in the popover.")
+            SettingsLedgerHelp("Hidden meters still show in the popover.")
             if !off.isEmpty {
-                SettingsLedgerHelp(off.map(\.displayName).joined(separator: ", ") + (off.count == 1 ? " is off" : " are off"))
+                SettingsLedgerHelp(off.map(\.displayName).formatted(.list(type: .and)) + (off.count == 1 ? " is off." : " are off."))
             }
             Spacer()
-            Button("Reset order", action: store.resetMenuBarOrder)
+            Button("Reset Order", action: store.resetMenuBarOrder)
                 .buttonStyle(SetupChipButtonStyle(size: .small))
                 .disabled(store.menuBarMeterRows.filter(\.isShown).count < 2)
             if !off.isEmpty {
-                Button("Turn on in Accounts", action: onOpenAccounts)
+                Button("Turn On in Accounts", action: onOpenAccounts)
                     .buttonStyle(SetupChipButtonStyle(size: .small))
             }
         }

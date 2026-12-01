@@ -20,7 +20,7 @@ public enum SettingsPane: String, CaseIterable, Identifiable, Sendable {
         case .general: "General"
         case .appearance: "Popover"
         case .menuBar: "Menu Bar"
-        case .warmUp: "Warm-up"
+        case .warmUp: "Warm-Up"
         case .notifications: "Notifications"
         case .accounts: "Accounts"
         case .apiSpend: "API Spend"

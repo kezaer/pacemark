@@ -17,7 +17,7 @@ struct CapabilityRecoveryPresentation: Equatable {
         guard hasActiveSetupSession else { return .enabled }
         switch action {
         case .checkNow, .openClaudeSetup:
-            return .refused("Close setup, then retry")
+            return .refused("Close setup, then try again")
         default:
             return .enabled
         }
@@ -146,7 +146,7 @@ enum AccountsSettingsInteractions {
         let direction = isSurfaceEnabled ? "off" : "on"
         return SubscriptionSwitchPresentation(
             isEnabled: false,
-            helpText: "Finish or stop the sign-in in progress before turning \(providerDisplayName) \(direction)",
+            helpText: "Finish or stop the sign-in in progress before turning \(providerDisplayName) \(direction).",
             accessibilityLabel: accessibilityLabel
         )
     }
@@ -360,7 +360,7 @@ enum AccountsSettingsInteractions {
     /// U8: the status line's tooltip. A remembered row is never read on its own; it goes
     /// live when the CLI is signed in to it again, or after adding a separate login.
     nonisolated static let rememberedStatusHelp =
-        "Pacemark reads this account again when your CLI is signed in to it. To keep it live alongside your current login, choose Separate login in Add source…"
+        "Pacemark reads this account again when your CLI is signed in to it. To keep it live alongside your current login, add it with Add Source › Separate login."
 
     /// KTD8: removing a remembered row hides it in the record store (R11); it deletes no
     /// config home and writes no registry tombstone. Engine rows keep their two paths.

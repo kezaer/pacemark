@@ -93,7 +93,7 @@ extension AccountsSettingsTile {
             Button(status == .blocked
                    ? "Continue Setup"
                    : (recoveryActions?.primaryLabel
-                      ?? (status == .setupFailed ? "Retry…" : "Sign In"))) {
+                      ?? (status == .setupFailed ? "Try Again" : "Sign In"))) {
                 if status == .blocked {
                     SetupSessions.continueSetup(for: account)
                 } else if let recoveryActions {
@@ -109,7 +109,7 @@ extension AccountsSettingsTile {
             .buttonStyle(SetupChipButtonStyle(size: .small))
             .accessibilityLabel(
                 recoveryActions?.primaryAccessibilityLabel
-                    ?? "\(status == .blocked ? "Continue setup" : "Sign in") for \(store.desktopAccountName(for: account))"
+                    ?? "\(status == .blocked ? "Continue setup" : (status == .setupFailed ? "Try again" : "Sign in")) for \(store.desktopAccountName(for: account))"
             )
             if let secondaryLabel = recoveryActions?.secondaryLabel,
                let secondaryAction = recoveryActions?.secondaryAction {
@@ -152,14 +152,14 @@ extension AccountsSettingsTile {
             )
         case .waitingForClaudeCode:
             // R2B1: the ellipsis says the wait is ongoing, matching every other waiting
-            // status in the window ("Waiting for sign-in…", "Fetching…").
+            // status in the window ("Waiting for sign-in…", "Checking usage…").
             Text("Waiting for Claude Code…")
                 .font(SettingsType.help)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(PDS.Ink.inkSecondary)
         case .retainedUsage:
             Text("Last reading retained")
                 .font(SettingsType.help)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(PDS.Ink.inkSecondary)
         }
     }
 
@@ -177,16 +177,16 @@ extension AccountsSettingsTile {
             // securely" in API Spend. Plain secondary text rendered identically to Stale,
             // which is the opposite state.
             if let setupWaitingTitle {
-                Text(setupWaitingTitle).font(SettingsType.help).foregroundStyle(.secondary)
+                Text(setupWaitingTitle).font(SettingsType.help).foregroundStyle(PDS.Ink.inkSecondary)
             }
         case .fetching:
-            Text("Fetching…")
+            Text("Checking usage…")
                 .font(SettingsType.help)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(PDS.Ink.inkSecondary)
         case .waiting:
             Text(setupWaitingTitle ?? (setupMode == .deviceCode ? "Waiting for device code…" : "Waiting for sign-in…"))
                 .font(SettingsType.help)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(PDS.Ink.inkSecondary)
         case .stale:
             // Clock glyph separates "data gone old" from the affirmative "Connected" —
             // the two rendered identically before (impeccable audit P1). Restrained on
@@ -197,7 +197,7 @@ extension AccountsSettingsTile {
                 Text("Stale")
                     .font(SettingsType.help)
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(PDS.Ink.inkSecondary)
         case .needsSignIn:
             // R2C6: the popover's own sentence, read from Core. Settings used to print
             // "Needs sign-in" beside a row whose button said "Sign In" and whose popover card
@@ -215,20 +215,20 @@ extension AccountsSettingsTile {
             // event. "login" was the only place it was called something else.
             Text("Another \(providerDisplayName) sign-in is open")
                 .font(SettingsType.help)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(PDS.Ink.inkSecondary)
         case .setupFailed:
             Text(setupFailure ?? "Setup failed")
                 .font(PDS.Typography.secondary)
                 .foregroundStyle(ProviderStyle.severityColor(for: .low, scheme: colorScheme))
                 .lineLimit(2)
         case .removing:
-            Text("Removing…").font(SettingsType.help).foregroundStyle(.secondary)
+            Text("Removing…").font(SettingsType.help).foregroundStyle(PDS.Ink.inkSecondary)
         case .setupActive:
-            Text("Close setup, then retry")
+            Text("Close setup, then try again")
                 .font(PDS.Typography.secondary)
                 .foregroundStyle(ProviderStyle.severityColor(for: .low, scheme: colorScheme))
         case .removalFailed:
-            Text("Removal failed")
+            Text("Couldn’t remove")
                 .font(PDS.Typography.secondary)
                 .foregroundStyle(ProviderStyle.severityColor(for: .low, scheme: colorScheme))
         }

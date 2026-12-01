@@ -11,7 +11,7 @@ struct PaceToleranceSettingsTile: View {
     /// S1: a reading was recorded since the last Forget, so the row offers Forget again.
     var hasHistorySinceForget = true
     /// L2: an erase still waiting for the disk; when an automatic retry succeeds the failed
-    /// state turns into "History forgotten".
+    /// state turns into "History Forgotten".
     var isErasePending = false
     private let scale = Double(PaceTolerance.greenRange.lowerBound)...Double(PaceTolerance.yellowRange.upperBound)
 
@@ -127,10 +127,10 @@ private struct UsageHistoryRow: View {
 
     private func title(for phase: Phase) -> String {
         switch phase {
-        case .idle: "Forget history"
+        case .idle: "Forget History"
         case .erasing: "Forgetting…"
-        case .forgotten: "History forgotten"
-        case .failed: "Try again"
+        case .forgotten: "History Forgotten"
+        case .failed: "Try Again"
         }
     }
 }
@@ -144,9 +144,9 @@ private struct PaceToleranceExample: View {
         VStack(alignment: .leading, spacing: PDS.Space.xs) {
             PaceToleranceDiagram(tolerance: tolerance)
             HStack(spacing: PDS.Space.s) {
-                PDSHelpText("Halfway through a window, green marks \(greenStart)% to \(greenEnd)% left.")
+                PDSHelpText("Halfway through a cycle, green marks \(greenStart)–\(greenEnd)% left.")
                 Spacer(minLength: 0)
-                Button("Reset to default") { tolerance = .default }
+                Button("Reset to Default") { tolerance = .default }
                     .buttonStyle(SetupChipButtonStyle(size: .small))
                     .disabled(tolerance == .default)
                     .accessibilityIdentifier("general.resetPaceTolerance")

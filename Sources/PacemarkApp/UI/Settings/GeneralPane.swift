@@ -21,7 +21,7 @@ struct GeneralSettingsPane: View {
         let slower = PollCadencePresentation.effectiveIntervals(
             for: store.providerOrder, cadences: store.pollCadences
         )
-        SettingsPaneScaffold(SettingsPane.general.label, subtitle: "Pace limits, how often Pacemark reads, and when it starts.") {
+        SettingsPaneScaffold(SettingsPane.general.label, subtitle: "Set your pace tolerance, how often Pacemark reads usage, and whether it opens at login.") {
             MenuBarMeterLegend(
                 tuning: controls.tuning, date: pinnedDate ?? Date(), tolerance: store.paceTolerance
             )
@@ -36,11 +36,12 @@ struct GeneralSettingsPane: View {
                 PDSRow {
                     VStack(alignment: .leading, spacing: PDS.Space.xs) {
                         Text("Refresh every").font(PDS.Typography.body)
-                        if slower.isEmpty { SettingsLedgerHelp("Every account is read every \(intervalMinutes) min.") }
+                        if slower.isEmpty { SettingsLedgerHelp("Pacemark reads each account every \(intervalMinutes == 1 ? "minute" : Countdown.spelledDuration("\(intervalMinutes)m")).") }
                     }
                 } trailing: {
                     Picker("Refresh every", selection: $intervalMinutes) {
-                        ForEach(1...60, id: \.self) { Text("\($0) min").tag($0) }
+                        // Picker values use short words (DESIGN): "5 min", and "1 hour" at the top.
+                        ForEach(1...60, id: \.self) { Text($0 == 60 ? "1\u{00A0}hour" : "\($0)\u{00A0}min").tag($0) }
                     }
                     .pdsFormPicker().fixedSize()
                     .accessibilityIdentifier("general.refreshInterval")
@@ -60,15 +61,15 @@ struct GeneralSettingsPane: View {
                             Text(store.displayNames[row.providerID] ?? row.providerID.displayName)
                                 .font(PDS.Typography.body)
                             Spacer()
-                            Text("Every \(row.minutes) min")
+                            Text("Every \(row.minutes)\u{00A0}min")
                                 .font(PopoverLedgerType.value)
                         }
                         .frame(minHeight: PDS.Metrics.row)
                     }
-                    SettingsLedgerHelp("Providers read through a CLI take turns. When one has many accounts, each account is read less often than you chose.")
+                    SettingsLedgerHelp("Providers read through a CLI take turns, so when one has many accounts, Pacemark reads each of them less often than you chose.")
                         .padding(.vertical, PDS.Space.xs)
                 }
-                SettingsLedgerSwitch(title: "Launch at login", isOn: $launchAtLogin)
+                SettingsLedgerSwitch(title: "Open at login", isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { _, enabled in onLaunchAtLoginChange(enabled) }
             }
 
@@ -123,7 +124,7 @@ struct SoftwareUpdatesTile: View {
             TimelineView(.periodic(from: .now, by: 15)) { _ in
                 if let lastChecked = softwareUpdates.lastUpdateCheckDate {
                     Text("Last checked \(lastChecked.formatted(date: .abbreviated, time: .shortened))")
-                        .font(SettingsType.help)
+                        .font(PDS.Typography.numberSmall)
                         .foregroundStyle(PDS.Ink.inkSecondary)
                         .lineLimit(1)
                 }

@@ -48,7 +48,7 @@ struct CopyFeedbackButton: View {
         }
         .buttonStyle(HoverButtonStyle(horizontalPadding: horizontalPadding,
                                       verticalPadding: verticalPadding))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(PDS.Ink.inkSecondary)
         .pdsHoverTip(label)
         .accessibilityLabel(copied ? confirmationLabel : label)
     }

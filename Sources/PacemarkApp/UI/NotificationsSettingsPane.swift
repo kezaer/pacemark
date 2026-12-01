@@ -15,7 +15,7 @@ enum NotificationSwitch: Equatable, Sendable {
 /// What the pane shows for a given permission and preference state (R8, R9, R17, R18, KTD11,
 /// §3.7). Pure, so the states are testable without mounting the view.
 struct NotificationsPanePresentation: Equatable {
-    static let rulesHelpEmpty = "With no reminders, nothing is sent. The switch stays on so your scope is kept."
+    static let rulesHelpEmpty = "With no reminders, nothing is sent. The switch stays on, so your choices below are kept."
     static let emptyListText = "No reminders. Nothing will be sent until you add one."
     static let paceWarningsTitle = "Warn when clearly off pace"
     /// Only the shipped warnings (W1, W3); "very slowly" joins when W2 ships.
@@ -24,16 +24,16 @@ struct NotificationsPanePresentation: Equatable {
     /// Only the shipped praise (P2).
     static let pacePraiseHelp = "Back on pace after a stretch of very fast or very slow use."
     static let remindersTitle = "Remind me before unused usage resets"
-    static let remindersHelp = "A notification when a limit is close to resetting and you still have plenty left."
-    static let capsHelp = "At most 3 warnings and 2 notes of praise a day. Uses your pace limits from General."
+    static let remindersHelp = "Get a notification when a limit is about to reset and you still have plenty left."
+    static let capsHelp = "At most 3 warnings and 2 notes of praise a day. Uses your pace tolerance from General."
     /// §3.7 fix: every provider whose limits count as billing periods, OpenCode included.
     static let billingPeriodProviders: [ProviderID] = [.grok, .cursor, .copilot, .opencode]
     /// L4: the chip says "Billing periods"; the providers are named here.
     static var appliesToHelp: String {
-        "Applies to pace alerts and reminders. Billing periods are "
-            + "\(billingPeriodProviders.map(\.displayName).formatted(.list(type: .and)))’s monthly limits. "
-            + "5-hour windows reset too often to be worth a notification for most people. A reminder only "
-            + "applies to windows longer than its lead time."
+        "Applies to pace alerts and reminders. Billing periods are the monthly limits of "
+            + "\(billingPeriodProviders.map(\.displayName).formatted(.list(type: .and))). "
+            + "5-hour limits reset too often for most people to want a notification. A reminder applies "
+            + "only to limits that last longer than its lead time."
     }
     static let billingPeriodChip = "Billing periods"
 
@@ -150,7 +150,7 @@ struct NotificationsPanePresentation: Equatable {
     var rulesHelp: String {
         guard ruleCount > 0 else { return Self.rulesHelpEmpty }
         return "Each reminder fires once per reset, and only from a fresh reading. Timing follows "
-            + "your refresh interval, so a reminder can land up to \(latenessMinutes)\u{00A0}min late."
+            + "your refresh interval, so a reminder can land up to \(Countdown.spelledDuration("\(latenessMinutes)m")) late."
     }
 
     /// N4: the display list's accounts (no merged-away or remembered rows), in provider order.
@@ -249,7 +249,7 @@ struct NotificationsSettingsPane: View {
     private func masterCard(_ presentation: NotificationsPanePresentation) -> some View {
         SettingsLedgerTile {
             PDSToggleRow(title: "Allow notifications",
-                         help: "Send account sign-outs, pace alerts and reset reminders.",
+                         help: "Send account sign-outs, pace alerts, and reset reminders.",
                          isOn: switchBinding(.master, isOn: presentation.masterEnabled))
                 .accessibilityIdentifier("notifications.master")
             if let callout = presentation.callout {
@@ -322,7 +322,7 @@ struct NotificationsSettingsPane: View {
         SettingsLedgerTile("Codex") {
             SettingsLedgerSwitch(
                 title: "Tell me when Codex banks a new reset",
-                help: "Codex can bank spare limit resets for later. Pacemark reads the count on each refresh and never spends one.",
+                help: "Codex can save spare limit resets for later. Pacemark reads the count on each refresh and never uses one.",
                 isOn: switchBinding(.delivery(.bankedResets), isOn: presentation.bankedResetsEnabled)
             )
             .accessibilityIdentifier("notifications.bankedResets")
@@ -338,7 +338,7 @@ struct NotificationsSettingsPane: View {
                 ruleWell
                 SettingsLedgerHelp(presentation.rulesHelp)
                 if presentation.showsResetToDefaults {
-                    Button("Reset to defaults") {
+                    Button("Reset to Defaults") {
                         withAnimation(rowAnimation) { store.resetReminderRulesToDefaults() }
                     }
                     .buttonStyle(.link)
@@ -353,13 +353,13 @@ struct NotificationsSettingsPane: View {
         .padding(.bottom, PDS.Space.s)
     }
 
-    /// KTD15: the rules in a recessed well with hairline separators, "Add reminder" at its foot.
+    /// KTD15: the rules in a recessed well with hairline separators, "Add Reminder" at its foot.
     private var ruleWell: some View {
         let rules = store.reminderRules
         return VStack(alignment: .leading, spacing: .zero) {
             HStack(spacing: ReminderRuleRow.spacing) {
                 SettingsTableHeading("Lead time").frame(width: ReminderRuleRow.leadColumnWidth, alignment: .leading)
-                SettingsTableHeading("Threshold")
+                SettingsTableHeading("Percent left")
                 Spacer(minLength: 0)
             }
             .frame(minHeight: 22)
@@ -390,7 +390,7 @@ struct NotificationsSettingsPane: View {
             Button {
                 withAnimation(rowAnimation) { _ = store.addReminderRule() }
             } label: {
-                Label("Add reminder", systemImage: "plus")
+                Label("Add Reminder", systemImage: "plus")
             }
             .buttonStyle(SetupChipButtonStyle(size: .small))
             .padding(.vertical, PDS.Space.xs)
@@ -413,7 +413,7 @@ struct NotificationsSettingsPane: View {
         HStack(spacing: PDS.Space.xs) {
             Toggle("Weekly limits", isOn: scopeBinding(.weekly))
             Toggle(NotificationsPanePresentation.billingPeriodChip, isOn: scopeBinding(.billingPeriod))
-            Toggle("5-hour windows", isOn: scopeBinding(.fiveHour))
+            Toggle("5-hour limits", isOn: scopeBinding(.fiveHour))
         }
         .toggleStyle(PDSChoiceChipStyle())
         .fixedSize(horizontal: true, vertical: false)

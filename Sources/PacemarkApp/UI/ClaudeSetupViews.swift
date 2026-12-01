@@ -340,7 +340,7 @@ struct ClaudeConnectCard: View {
                  ? "Sign in with the Claude CLI to show this account’s usage."
                  : "See your remaining Claude usage right here.")
                 .font(PDS.Typography.body)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ProviderStyle.secondaryText(scheme: scheme))
                 // PB11: 2pt on every line of popover prose that is allowed to wrap.
                 .lineSpacing(2)
                 // W2A: the only body copy in this card that was missing the wrap allowance.
@@ -365,9 +365,9 @@ struct ClaudeConnectCard: View {
     private var reassurance: some View {
         // R2B2: the tertiary note tier. The inline command run stays 0.5pt under the prose
         // around it — monospace at a matched point size reads a size larger.
-        Text("Reads Claude’s official \(Text("/usage").font(PDS.Typography.numberSmall)) panel through its CLI. Pacemark never receives your password or tokens, and the check never spends usage.")
+        Text("Pacemark reads Claude’s official \(Text("/usage").font(PDS.Typography.code)) panel through the Claude CLI. It never sees your password, and checking doesn’t count against your usage.")
             .font(PDS.Typography.secondary)
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(ProviderStyle.tertiaryText(scheme: scheme))
             // PB11: the longest prose in the popover — three lines at 293pt — and the line
             // the audit measured at 1.22 leading against Settings' 1.4.
             .lineSpacing(2)
@@ -379,7 +379,7 @@ struct ClaudeConnectCard: View {
             HStack(spacing: PDS.Space.xs) {
                 Text("Takes about 20 seconds")
                     .font(PDS.Typography.secondary.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(ProviderStyle.tertiaryText(scheme: scheme))
                     .layoutPriority(1)
                 Rectangle()
                     .fill(ClaudeSetupStyle.hairline(dark: dark))
@@ -389,7 +389,7 @@ struct ClaudeConnectCard: View {
             // W2A: both steps shed a word so neither drops a one-word orphan at 293pt.
             step(2, outcome == .claudeLoginRequired
                  ? Text("Sign in, then approve the workspace if asked")
-                 : Text("Choose \(Text("“Yes, I trust this folder”").fontWeight(.semibold).foregroundColor(.primary)) when asked"), dark: dark)
+                 : Text("Choose \(Text("“Yes, I trust this folder”").fontWeight(.semibold).foregroundColor(PDS.Ink.ink)) when asked"), dark: dark)
             step(3, Text("Come back — usage appears here automatically"), dark: dark)
         }
     }
@@ -398,14 +398,14 @@ struct ClaudeConnectCard: View {
         HStack(alignment: .top, spacing: PDS.Space.s) {
             Text("\(number)")
                 .font(PDS.Typography.secondary.weight(.bold).monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ProviderStyle.secondaryText(scheme: scheme))
                 .frame(width: 18, height: 18)
                 .background(ClaudeSetupStyle.stepBackground(dark: dark), in: Circle())
                 .overlay(Circle().strokeBorder(ClaudeSetupStyle.stepBorder(dark: dark), lineWidth: 1))
             // R2B2: the steps answer the lead, so they read at the lead's size.
             text
                 .font(PDS.Typography.body)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ProviderStyle.secondaryText(scheme: scheme))
                 // PB11: 2pt on every line of popover prose that is allowed to wrap.
                 .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -537,7 +537,7 @@ struct ClaudeWaitingCard: View {
                 // W2A: the trust variant was three lines ending on the single word "approve."
                 Text(detail)
                     .font(PDS.Typography.body)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ProviderStyle.secondaryText(scheme: scheme))
                     // PB11: 2pt on every line of popover prose that is allowed to wrap.
                     .lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -575,7 +575,7 @@ struct ClaudeWaitingCard: View {
             if !token.isCommand {
                 Image(systemName: "checkmark")
                     .font(PDS.Typography.secondary)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(ProviderStyle.tertiaryText(scheme: scheme))
             }
             Text(token.text)
                 .font(token.isCommand
@@ -635,21 +635,21 @@ struct ClaudeManualCommandDisclosure: View {
                     Text("Rather run it yourself?")
                         .font(PDS.Typography.secondary)
                 }
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(ProviderStyle.tertiaryText(scheme: scheme))
             }
             .buttonStyle(HoverButtonStyle(horizontalPadding: 5, verticalPadding: 3))
             .accessibilityLabel(open ? "Hide manual Claude login command" : "Show manual Claude login command")
             if open {
                 HStack(alignment: .top, spacing: PDS.Space.s) {
                     Text(ClaudeSetupSession.displayForm(of: command))
-                        .font(PDS.Typography.numberSmall)
-                        .foregroundStyle(.secondary)
+                        .font(PDS.Typography.code)
+                        .foregroundStyle(ProviderStyle.secondaryText(scheme: scheme))
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .textSelection(.enabled)
                     CopyFeedbackButton(
                         copy: { ClaudeSetupSession.copy(command, for: account) },
-                        label: "Copy command"
+                        label: "Copy Claude login command"
                     )
                 }
                 .padding(.horizontal, PDS.Space.s).padding(.vertical, PDS.Space.s)

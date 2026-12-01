@@ -144,10 +144,10 @@ struct CodexConnectCard: View {
                     .foregroundStyle(ProviderStyle.textAccent(for: .codex, scheme: scheme))
             }
             Text(reconnecting
-                 ? "Your Codex session needs a quick sign-in before usage can refresh."
+                 ? "Sign in with the Codex CLI to show this account’s usage."
                  : "See your remaining Codex usage right here.")
                 .font(PDS.Typography.body)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ProviderStyle.secondaryText(scheme: scheme))
                 // PB11: 2pt on every line of popover prose that is allowed to wrap.
                 .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -155,7 +155,7 @@ struct CodexConnectCard: View {
             // R2B2: the tertiary note tier, matching the Claude card's reassurance line.
             Text("Sign-in stays in the official Codex CLI and browser. Pacemark never sees your password.")
                 .font(PDS.Typography.secondary)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(ProviderStyle.tertiaryText(scheme: scheme))
                 // PB11: 2pt on every line of popover prose that is allowed to wrap.
                 .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -194,7 +194,7 @@ struct CodexConnectCard: View {
             HStack(spacing: PDS.Space.xs) {
                 Text("A minute or less")
                     .font(PDS.Typography.secondary.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(ProviderStyle.tertiaryText(scheme: scheme))
                 Rectangle()
                     .fill(ClaudeSetupStyle.hairline(dark: dark))
                     .frame(height: 1)
@@ -209,14 +209,14 @@ struct CodexConnectCard: View {
         HStack(alignment: .top, spacing: PDS.Space.s) {
             Text("\(number)")
                 .font(PDS.Typography.secondary.weight(.bold).monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ProviderStyle.secondaryText(scheme: scheme))
                 .frame(width: 18, height: 18)
                 .background(ClaudeSetupStyle.stepBackground(dark: dark), in: Circle())
                 .overlay(Circle().strokeBorder(ClaudeSetupStyle.stepBorder(dark: dark), lineWidth: 1))
             // R2B2: the steps answer the lead, so they read at the lead's size.
             Text(text)
                 .font(PDS.Typography.body)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ProviderStyle.secondaryText(scheme: scheme))
                 // PB11: 2pt on every line of popover prose that is allowed to wrap.
                 .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -243,26 +243,26 @@ struct CodexAccessRecoveryCard: View {
         VStack(alignment: .leading, spacing: PDS.Space.s) {
             HStack(spacing: PDS.Space.xs) {
                 ProviderLogoView(providerID: .codex, size: 20)
-                Text(kind == .permission ? "Allow Codex Access" : "Resolve Codex Storage")
+                Text(kind == .permission ? "Allow Access to Codex Sign-In" : "Codex Sign-In Can’t Be Read")
                     .font(PDS.Typography.rowTitle)
                     .foregroundStyle(ProviderStyle.textAccent(for: .codex, scheme: scheme))
             }
             Text(kind == .permission
-                 ? "Pacemark found the Codex sign-in file but macOS did not allow it to be read. Signing in again cannot repair this permission."
-                 : "Codex did not leave a readable file for this account. Reopen its official login with Pacemark’s account-specific file-storage setting.")
+                 ? "Pacemark found the Codex sign-in file, but macOS didn’t allow Pacemark to read it. Signing in again won’t fix this permission."
+                 : "Codex didn’t save a sign-in file Pacemark can read for this account. Reopen the official login with this account’s file storage setting.")
                 .font(PDS.Typography.body)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ProviderStyle.secondaryText(scheme: scheme))
                 // PB11: 2pt on every line of popover prose that is allowed to wrap.
                 .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
             // P4C/B3: the full-width primary keeps its own line, as in `CodexConnectCard`;
             // "Check Now" drops to the card's leading action row.
             VStack(alignment: .leading, spacing: .zero) {
-                Button(kind == .permission ? "Open Privacy & Security" : "Resolve Storage", action: onPrimaryAction)
+                Button(kind == .permission ? "Open Privacy & Security…" : "Fix Sign-In…", action: onPrimaryAction)
                     .buttonStyle(CodexPrimaryButtonStyle())
                     .accessibilityLabel(kind == .permission
-                                        ? "Open Privacy and Security for Codex file access"
-                                        : "Resolve Codex storage for this account")
+                                        ? "Open Privacy & Security for Codex sign-in access"
+                                        : "Fix the Codex sign-in for this account")
                 // B3X: aligned with the card's prose, which starts at its own edge.
                 CardActionRow(labelInset: 0) {
                     Button("Check Now", action: onCheckNow)
@@ -300,17 +300,17 @@ struct CodexWaitingCard: View {
                     .foregroundStyle(ProviderStyle.textAccent(for: .codex, scheme: scheme))
             }
             Text(mode == .deviceCode
-                 ? "Follow the device-code instructions in Terminal. Pacemark will reconnect when Codex confirms it."
-                 : "Complete the ChatGPT sign-in in your browser. Pacemark will reconnect when Codex confirms it.")
+                 ? "Follow the device-code instructions in Terminal. Pacemark reconnects when Codex confirms the sign-in."
+                 : "Finish signing in with ChatGPT in your browser. Pacemark reconnects when Codex confirms the sign-in.")
                 .font(PDS.Typography.body)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ProviderStyle.secondaryText(scheme: scheme))
                 // PB11: 2pt on every line of popover prose that is allowed to wrap.
                 .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, SetupCardMetrics.leadGap)
             Label(mode == .deviceCode
-                  ? "Official Codex CLI · device code · file-backed sign-in"
-                  : "Official Codex CLI · file-backed sign-in", systemImage: "lock.shield")
+                  ? "Official Codex CLI · device code · sign-in saved on this Mac"
+                  : "Official Codex CLI · sign-in saved on this Mac", systemImage: "lock.shield")
                 .font(PDS.Typography.secondary.weight(.medium))
                 .padding(.vertical, PDS.Space.xs)
                 .padding(.horizontal, PDS.Space.s)
@@ -356,15 +356,15 @@ struct CodexManualCommandDisclosure: View {
                     Text("Rather run it yourself?")
                         .font(PDS.Typography.secondary)
                 }
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(ProviderStyle.tertiaryText(scheme: scheme))
             }
             .buttonStyle(HoverButtonStyle(horizontalPadding: 5, verticalPadding: 3))
             .accessibilityLabel(open ? "Hide manual Codex login command" : "Show manual Codex login command")
             if open {
                 HStack(alignment: .top, spacing: PDS.Space.s) {
                     Text(CodexCLI.accountLoginCommand(codexHome: nil))
-                        .font(PDS.Typography.numberSmall)
-                        .foregroundStyle(.secondary)
+                        .font(PDS.Typography.code)
+                        .foregroundStyle(ProviderStyle.secondaryText(scheme: scheme))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .textSelection(.enabled)
                     CopyFeedbackButton(

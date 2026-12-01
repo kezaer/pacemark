@@ -27,8 +27,8 @@ struct MenuBarPreviewStrip: View {
         let mayHide = presentation == .full && strip.size.width > 180
         let caption: String = switch presentation {
         case .full:
-            "\(meters.count) \(meters.count == 1 ? "meter" : "meters") · \(Double(strip.size.width).formatted(.number.grouping(.never).precision(.fractionLength(0)))) pt\(mayHide ? " · May hide behind the notch" : "")"
-        case .compact: "Tightest meter · Limited space"
+            "\(meters.count) \(meters.count == 1 ? "meter" : "meters") · \(Double(strip.size.width).formatted(.number.grouping(.never).precision(.fractionLength(0))))\u{00A0}pt\(mayHide ? " · may hide behind the notch" : "")"
+        case .compact: "Tightest meter · limited space"
         case .compactHidden: "Meters hidden by macOS"
         }
         SettingsLedgerTile(title: "Preview") {
@@ -49,7 +49,7 @@ struct MenuBarPreviewStrip: View {
                         if specimen != nil {
                             if prefix.count > 0 { Image(nsImage: prefix.image).fixedSize() }
                             if prefix.count < meters.count {
-                                Text("+\(meters.count - prefix.count)").font(PDS.Typography.caps)
+                                Text("+\(meters.count - prefix.count)").font(PDS.Typography.capsNumber)
                                     .fixedSize(horizontal: true, vertical: false)
                                     .padding(.horizontal, PDS.Space.xs).background(.quaternary, in: Capsule())
                             }
@@ -78,7 +78,7 @@ struct MenuBarPreviewStrip: View {
                         : "macOS ran out of room. Showing the tightest meter for now.")
                         .layoutPriority(1)
                 } trailing: {
-                    Button("Show fewer meters", action: onShowFewerMeters)
+                    Button("Show Fewer Meters", action: onShowFewerMeters)
                         .buttonStyle(SetupChipButtonStyle(size: .small))
                         .fixedSize()
                         .frame(minHeight: PDS.Metrics.control)

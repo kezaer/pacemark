@@ -43,7 +43,7 @@ struct SettingsSidebar: View {
                     PDSSidebarRow(pane.label, symbol: pane.symbolName)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, Self.rowContentPadding)
-                        .foregroundStyle(selection == pane ? selectionInk : Color.primary)
+                        .foregroundStyle(selection == pane ? selectionInk : PDS.Ink.ink)
                         .background {
                             if selection == pane {
                                 RoundedRectangle(cornerRadius: PDS.Radius.control)

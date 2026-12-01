@@ -144,7 +144,7 @@ struct SettingsView: View {
             if newValue == .accounts { hasVisitedAccounts = true }
         }
         .confirmationDialog(
-            "Remove this admin key?",
+            "Remove this key?",
             isPresented: removalDialogPresented,
             titleVisibility: .visible,
             presenting: removalCandidate
@@ -154,7 +154,7 @@ struct SettingsView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { provider in
-            Text("Pacemark will stop fetching \(provider.displayName) spend until a new key is added.")
+            Text("Pacemark stops reading \(provider.displayName) spend until you add a new key.")
         }
         .builtInSignInConfirmation()
     }
@@ -341,7 +341,7 @@ struct SettingsView: View {
                 replacingKeyProviders.remove(provider)
                 credentialMessages[provider] = nil
                 messageDismissals[provider]?.cancel()
-                AccessibilityNotification.Announcement("\(provider.displayName) API key saved").post()
+                AccessibilityNotification.Announcement("\(provider.adminKeyTitle) saved").post()
                 store.refreshAPISpendNow()
             case .failure(let reason):
                 showCredentialMessage(reason.message, for: provider, autoDismiss: false)
@@ -356,7 +356,7 @@ struct SettingsView: View {
                 clearField(for: provider)
                 savedKeyProviders.remove(provider)
                 replacingKeyProviders.remove(provider)
-                showCredentialMessage("\(provider.displayName) API key removed", for: provider, autoDismiss: true)
+                showCredentialMessage("\(provider.adminKeyTitle) removed", for: provider, autoDismiss: true)
                 store.refreshAPISpendNow()
             case .failure(let reason):
                 showCredentialMessage(reason.message, for: provider, autoDismiss: false)

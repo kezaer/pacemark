@@ -677,7 +677,7 @@ struct AccountsSettingsInteractionTests {
             hasActiveHandoff: { $0.key == work.key }
         )
         #expect(!whileOn.isEnabled)
-        #expect(whileOn.helpText == "Finish or stop the sign-in in progress before turning Claude off")
+        #expect(whileOn.helpText == "Finish or stop the sign-in in progress before turning Claude off.")
 
         let whileOff = AccountsSettingsInteractions.subscriptionSwitchPresentation(
             providerDisplayName: "Claude",
@@ -686,7 +686,7 @@ struct AccountsSettingsInteractionTests {
             hasActiveHandoff: { $0.key == work.key }
         )
         #expect(!whileOff.isEnabled)
-        #expect(whileOff.helpText == "Finish or stop the sign-in in progress before turning Claude on")
+        #expect(whileOff.helpText == "Finish or stop the sign-in in progress before turning Claude on.")
     }
 
     @Test func providerOffDimsRowsAndHidesFetchStateWhileManagementStaysLive() {
@@ -711,10 +711,10 @@ struct AccountsSettingsInteractionTests {
         #expect(off.hidesCapabilityBanner)
         // R2B1: one constant behind the Accounts help line and the Menu Bar Off tooltip, and
         // no trailing stop — the two sites used to disagree on exactly that.
-        #expect(off.offHelpText == "Not fetched while this provider is off")
+        #expect(off.offHelpText == "Not read while this provider is off")
         #expect(off.offHelpText == SettingsCopy.providerOffNotice)
         #expect(SettingsCopy.providerOffAccessibilityLabel
-                == "Off — not fetched while this provider is off")
+                == "Off — not read while this provider is off")
         #expect(off.subscriptionSwitch.isEnabled)
 
         let on = AccountsSettingsInteractions.providerGroupPresentation(
@@ -1716,8 +1716,8 @@ private final class GrokDeviceCodeSetupHarness {
             hasActiveSetupSession: true
         )
         #expect(active != nil)
-        #expect(active?.state(for: .checkNow) == .refused("Close setup, then retry"))
-        #expect(active?.state(for: .openClaudeSetup) == .refused("Close setup, then retry"))
+        #expect(active?.state(for: .checkNow) == .refused("Close setup, then try again"))
+        #expect(active?.state(for: .openClaudeSetup) == .refused("Close setup, then try again"))
         #expect(capabilityRecoveryPresentation(
             state: .available,
             hasActiveSetupSession: false
@@ -1731,7 +1731,7 @@ private final class GrokDeviceCodeSetupHarness {
         )
 
         #expect(active?.state(for: .installClaudeCLI) == .enabled)
-        #expect(active?.state(for: .checkNow) == .refused("Close setup, then retry"))
+        #expect(active?.state(for: .checkNow) == .refused("Close setup, then try again"))
     }
 }
 
@@ -1765,7 +1765,7 @@ private final class GrokDeviceCodeSetupHarness {
 
     /// Review #6 (2026-09-19 sign-in plan): a reset blanks the row to `.pending`, and an
     /// exit-signalled handoff runs no check until Terminal closes, so the row would read
-    /// "Fetching…" for the whole browser login.
+    /// "Checking usage…" for the whole browser login.
     @Test func blankedRowWithAnOpenSessionReadsWaitingNotFetching() {
         func status(waiting: Bool) -> AccountsSettingsTile.AccountStatus {
             AccountsSettingsTile.AccountStatus(
@@ -2410,7 +2410,7 @@ struct RememberedRowInteractionTests {
             now: summary.lastReadAt!.addingTimeInterval(120)
         )
         #expect(status == "Last read 2m ago")
-        #expect(AccountsSettingsInteractions.rememberedStatusHelp.contains("Add source…"))
+        #expect(AccountsSettingsInteractions.rememberedStatusHelp.contains("Add Source"))
     }
 
     /// R12: no Make Main, no Sign Out & Set Up Again, no sign-in or Try Again — in Settings

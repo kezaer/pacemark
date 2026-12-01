@@ -80,7 +80,7 @@ struct AddAccountSourceSheet: View {
                     Label("Back", systemImage: "chevron.left")
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(PDS.Ink.inkSecondary)
                 .disabled(busy)
             }
             HStack(spacing: PDS.Space.xs) {
@@ -112,7 +112,7 @@ struct AddAccountSourceSheet: View {
                 choice("T3 Code", detail: "Choose from discovered T3 Code logins", icon: "macwindow", destination: .t3)
             }
             choice("Existing CLI", detail: "Default \(defaultPath) or another CLI folder", icon: "folder", destination: .cli)
-            choice("Separate login", detail: "Sign in to a Pacemark-managed home via CLI", icon: "terminal", destination: .separate)
+            choice("Separate login", detail: "Sign in with another account, kept separate from your CLI", icon: "terminal", destination: .separate)
         }
     }
 
@@ -131,7 +131,7 @@ struct AddAccountSourceSheet: View {
                 Spacer(minLength: 4)
                 Image(systemName: "chevron.right")
                     .font(PDS.Typography.caps)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(PDS.Ink.inkSecondary)
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
@@ -204,12 +204,12 @@ struct AddAccountSourceSheet: View {
                 .disabled(busy || !canChangeBuiltIn)
             }
 
-            Text("Or track another CLI config folder")
+            Text("Or track another CLI configuration folder")
                 .font(SettingsType.help)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(PDS.Ink.inkSecondary)
             HStack {
-                TextField("~/path/to/config-home", text: $folderPath)
-                    .accessibilityLabel("CLI config folder path")
+                TextField("~/path/to/folder", text: $folderPath)
+                    .accessibilityLabel("CLI configuration folder path")
                     .onChange(of: folderPath) { status = nil }
                 Button("Choose Folder…", action: chooseFolder)
             }
@@ -230,7 +230,7 @@ struct AddAccountSourceSheet: View {
                     Text(title).font(PopoverLedgerType.name)
                     Text(path)
                         .font(PDS.Typography.numberSmall)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(PDS.Ink.inkSecondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .help(path)
@@ -256,7 +256,7 @@ struct AddAccountSourceSheet: View {
             } else if !store.canAddAccount(for: providerID) {
                 SettingsHelpText(text: "Stop tracking an account to make room for a separate login.")
             } else {
-                SettingsHelpText(text: "Pacemark creates an isolated config home and opens Terminal so you can sign in through the official \(displayName) CLI.")
+                SettingsHelpText(text: "Pacemark creates a separate configuration folder and opens Terminal so you can sign in with the official \(displayName) CLI.")
                 if let note = AccountsSettingsInteractions.providerGroupNote(for: providerID) {
                     SettingsHelpText(text: note)
                 }
