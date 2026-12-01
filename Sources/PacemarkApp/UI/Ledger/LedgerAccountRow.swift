@@ -353,7 +353,7 @@ struct LedgerAccountRow: View {
             HStack(spacing: LedgerMetrics.rowGap) {
                 if showsLabel {
                     VStack(spacing: PDS.Space.xs) {
-                        Text(window.column.uppercased()).font(PopoverLedgerType.column)
+                        Text(window.column).font(PDS.Typography.sectionLabel)
                             .foregroundStyle(PDS.Ink.inkTertiary)
                             .lineLimit(1).minimumScaleFactor(0.66)
                             .frame(width: LedgerMetrics.paceWidth, alignment: .leading)
@@ -362,7 +362,7 @@ struct LedgerAccountRow: View {
                 } else {
                     paceBar(window, dimmed: muted)
                 }
-                Text(percentage.map { "\($0)%" } ?? "—")
+                Text(percentage.map { "\($0)%" } ?? "")
                     .font(PopoverLedgerType.value)
                     .foregroundStyle(muted ? PDS.Ink.inkTertiary :
                         LedgerInk.usage(tier, fallback: UsageMeterReading(window: window.value.window).severity,
@@ -393,7 +393,7 @@ struct LedgerAccountRow: View {
     @ViewBuilder
     private func resetCell(_ window: LedgerRowRecipe.Window) -> some View {
         let age = Countdown.readAgeLabel(capturedAt: readAt(window), now: now)
-        let text = Text(age ?? (window.countdown == "resets now" ? "now" : window.countdown ?? "—"))
+        let text = Text(age ?? (window.countdown == "resets now" ? "now" : window.countdown ?? ""))
             .font(PopoverLedgerType.countdown).lineLimit(1).minimumScaleFactor(0.8)
             .foregroundStyle(PDS.Ink.inkTertiary)
             .frame(width: LedgerMetrics.resetWidth, alignment: .trailing)
@@ -494,6 +494,9 @@ struct LedgerAccountPresentation {
     var groupsLimits: Bool { detailWindows.count > 1 }
     /// The windows the row draws, on the name line or under it.
     var shownWindows: [LedgerRowRecipe.Window] { (inlineWindow.map { [$0] } ?? []) + detailWindows }
+    var hasReading: Bool {
+        shownWindows.contains { $0.value.displayedPercentage != nil || $0.countdown != nil }
+    }
 
     var hiddenWindowsMessage: String? {
         guard hidesAllWindows else { return nil }

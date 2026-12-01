@@ -23,7 +23,7 @@ public extension ProviderCapabilityState {
             nil
         case .inconclusive:
             .init(
-                status: "Couldn’t confirm where Claude Code is\u{00A0}—\u{00A0}will retry",
+                status: "Couldn’t confirm where Claude Code is, retrying",
                 primaryLabel: "Check Now",
                 primaryAction: .checkNow,
                 secondaryLabel: "Open Guided Setup",

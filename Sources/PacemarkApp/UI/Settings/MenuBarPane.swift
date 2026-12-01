@@ -21,7 +21,7 @@ struct MenuBarSettingsPane: View {
         let date = pinnedDate ?? Date()
         let presentation = overflow?.reportedPresentation ?? .full
         ScrollViewReader { scroll in
-            SettingsPaneScaffold(SettingsPane.menuBar.label, subtitle: "Choose which accounts the menu bar shows and how each meter looks.") {
+            SettingsPaneScaffold(SettingsPane.menuBar.label) {
                 VStack(alignment: .leading, spacing: 0) {
                     MenuBarPreviewStrip(
                         store: store, date: date, tuning: tuning, highlightedAccount: hoveredAccount, presentation: presentation,

@@ -502,7 +502,7 @@ struct UsageStoreTests {
             now: { initialCapture.addingTimeInterval(8 * 24 * 60 * 60) }
         )
 
-        #expect(store.snapshot(for: key).freshness == .stale(.transient("Last known usage — refreshing")))
+        #expect(store.snapshot(for: key).freshness == .stale(.transient("Last known usage, refreshing")))
         #expect(store.snapshot(for: key).windows.first?.freshness == .unavailable(
             since: initialCapture.addingTimeInterval(7 * 24 * 60 * 60)
         ))
@@ -542,7 +542,7 @@ struct UsageStoreTests {
             now: { restorationDate }
         )
 
-        #expect(store.snapshot(for: key).freshness == .stale(.transient("Last known usage — refreshing")))
+        #expect(store.snapshot(for: key).freshness == .stale(.transient("Last known usage, refreshing")))
         #expect(
             store.snapshot(for: key).windows.first?.freshness
                 == .unavailable(since: capturedAt.addingTimeInterval(-24 * 60 * 60))

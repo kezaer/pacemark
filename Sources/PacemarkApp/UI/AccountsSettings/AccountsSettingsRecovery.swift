@@ -193,7 +193,7 @@ extension AccountsSettingsTile {
             // purpose: stale is usually a transient blip, not an alarm.
             HStack(spacing: PDS.Space.xs) {
                 Image(systemName: "clock")
-                    .font(PDS.Typography.caps)
+                    .font(PDS.Typography.smallControl)
                 Text("Stale")
                     .font(SettingsType.help)
             }

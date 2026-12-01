@@ -6,11 +6,11 @@ if [[ ${1:-} != --run-pass ]]; then
     exit
 fi
 shift
-usage='Usage: ui-pass.sh output-directory [--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up]'
+usage='Usage: ui-pass.sh output-directory [--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states]'
 out=${1:?$usage}
 mode=${2:-}
 case "$mode" in
-    ''|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up) ;;
+    ''|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states) ;;
     *) echo "$usage" >&2; exit 64 ;;
 esac
 mkdir -p "$out"
@@ -533,9 +533,26 @@ warm_up() {
     sleep 0.4
     shot warmUp-twelve-hour settings
 }
+ledger_states() {
+    local scene pane
+    for scene in multi-mixed sign-in capability-failure; do
+        launch_fixture --scenario "$scene" --appearance "$look" --popover
+        shot "$scene" popover
+    done
+    launch_fixture --scenario empty --appearance "$look" --popover
+    shot empty popover --expect-no-cards
+    for pane in general menuBar; do
+        launch_fixture --scenario multi-20 --appearance "$look" --pane "$pane"
+        shot "$pane-top" settings
+    done
+}
 for look in light dark; do
     if [[ "$mode" == --warm-up ]]; then
         warm_up
+        continue
+    fi
+    if [[ "$mode" == --ledger-states ]]; then
+        ledger_states
         continue
     fi
     if [[ "$mode" == --callouts ]]; then

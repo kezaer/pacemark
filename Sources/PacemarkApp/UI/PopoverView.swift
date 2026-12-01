@@ -158,7 +158,8 @@ struct PopoverView: View {
             let columnSlots = store.providerOrder.flatMap { id in
                 if isLedger {
                     return LedgerSectionView.slots(provider: id, entries: entriesByProvider[id] ?? [],
-                                                   readings: ledgerReadings)
+                                                   readings: ledgerReadings,
+                                                   hasCapabilityRecovery: store.providerCapabilities[id]?.state.recoveryPresentation != nil)
                 }
                 return ProviderCardView.columnSlots(
                     providerID: id,
@@ -218,7 +219,9 @@ struct PopoverView: View {
                             fixedFragments: isLedger ? fragments : nil
                         ) {
                             if isLedger && fragments.isEmpty {
-                                LedgerEmptyTile(settings: openSettingsDismissingPopover)
+                                LedgerEmptyTile {
+                                    openSettingsDismissingPopover { onOpenSettings(.accounts) }
+                                }
                             }
                             ForEach(Array(fragments.enumerated()), id: \.element.id) { index, fragment in
                                 Group {
@@ -389,7 +392,6 @@ struct PopoverView: View {
             }
             // One clean system surface: Liquid Glass on Tahoe, native material on Sequoia.
             // Both paths own their full background so no redundant material muddies the host.
-            .background { if isLedger { LedgerSurfaceGlow() } }
             .modifier(PopoverSurfaceModifier(
                 cornerRadius: shellCorner,
                 settings: surface,

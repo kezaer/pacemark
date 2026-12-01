@@ -218,7 +218,7 @@ struct MenuBarOverflowTests {
         #expect(signedOut.summary.needsAttention)
         #expect(signedOut.summary.isNeutral)
         #expect(signedOut.fill == nil)
-        let neutral = MenuBarMeter(summary: .init(text: "—", providerID: .grok, detail: nil, isNeutral: true),
+        let neutral = MenuBarMeter(summary: .init(text: "", providerID: .grok, detail: nil, isNeutral: true),
                                    fill: nil, glyph: .providerMark(.grok))
         let dottedImage = renderer.image(meters: [signedOut])
         let solidImage = renderer.image(meters: [neutral])

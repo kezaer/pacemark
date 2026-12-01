@@ -178,7 +178,7 @@ def check(path, report):
 
         # The visible column headings define the table. Group related content
         # (such as the account name and plan) before comparing adjacent columns.
-        first = next((n for n in children if n["role"] == "AXStaticText" and n["title"] == "ACCOUNT"), None)
+        first = next((n for n in children if n["role"] == "AXStaticText" and n["title"] == "Account"), None)
         if first:
             headings = sorted(
                 (n for n in children if n["role"] == "AXStaticText" and abs(n["y"] - first["y"]) <= 1),
@@ -343,9 +343,9 @@ def check(path, report):
         record("L5", "stale Grok keeps its badge, reading and age", 0, kept)
         multi = sum(n["id"] == "ledger.account.limitRule" for n in nodes)
         record("L5", "limit rules (Claude Main, Claude Work, Antigravity Main)", multi, multi == 3)
-        headings = {n["title"] for n in nodes if n["role"] == "AXStaticText" and n["title"] in ("READ", "RESETS")
+        headings = {n["title"] for n in nodes if n["role"] == "AXStaticText" and n["title"] in ("Read", "Resets")
                     and any(c["id"] == "popover.card.cursor#0" and c["y"] <= n["y"] < bottom(c) for c in nodes)}
-        record("L5", f"Cursor without a reading keeps RESETS: {sorted(headings)}", 0, headings == {"RESETS"})
+        record("L5", f"Cursor without a reading omits column headings: {sorted(headings)}", len(headings), not headings)
         cursor = next((j for j, n in enumerate(nodes) if n["id"] == "popover.card.cursor#0"), None)
         rows = [nodes[j] for j in groups.get(cursor, []) if nodes[j]["title"].endswith(" account")]
         record("L5", "Cursor row present", len(rows), len(rows) == 1)
@@ -356,6 +356,18 @@ def check(path, report):
                    abs(offset - reference) <= 0.5)
 
     pose = Path(path).stem
+    if pose.startswith("capability-failure-"):
+        claude = next((n for n in nodes if n["id"] == "popover.card.claude#0"), None)
+        spend = next((n for n in nodes if n["id"] == "popover.card.spend#0"), None)
+        gap = spend["y"] - bottom(claude) if claude and spend else 0
+        record("Ledger", "Capability card to API Spend gap (pt)", gap, abs(gap - 8) <= 1)
+    if pose.startswith("sign-in-"):
+        labels = [n["title"] for n in nodes if n["title"] in ("Pace", "Left", "Used", "Read", "Resets")]
+        record("Ledger", "Sign-in card omits reading headings", len(labels), not labels)
+    if pose in ("empty-light", "empty-dark"):
+        titles = {n["title"] for n in nodes}
+        has_empty_state = {"No accounts to show", "Set Up Accounts…"} <= titles
+        record("Ledger", "Empty state has a setup action", int(has_empty_state), has_empty_state)
     if pose.startswith("menuBar-top-"):
         general = {n["role"]: n for n in nodes if n["id"] == "pane.general"}
         glyph, label = general.get("AXImage"), general.get("AXStaticText")
@@ -517,9 +529,9 @@ def check(path, report):
                 dict(box, role="Glyph", title=word["text"], enabled=owner["enabled"], parent=owner["parent"])
             )
     for heading in visible_nodes:
-        if heading["title"] not in ("PACE · MODELS", "PACE · MODEL", "PACE · MONTH"):
+        if heading["title"] not in ("Pace · Models", "Pace · Model", "Pace · Month"):
             continue
-        unit = heading["title"].split()[-1]
+        unit = heading["title"].split()[-1].upper()
         observed = [
             word["text"].upper()
             for word in words
@@ -605,8 +617,8 @@ def check(path, report):
         # The upper tolerance allows for different letter shapes and the chip outline.
         reference = disabled_labels.get("Using very fast, or out of quota early.", 0)
         record("Disabled labels", "Pace help provides a contrast reference", reference, reference >= 3)
-        expected = ("APPLIES TO", "3 reminders", "CODEX", *scope_chips) if "-bottom-" in pose else (
-            "ACCOUNT ACTIVITY", "Account sign-outs", "Accounts", "All accounts", "PACE"
+        expected = ("Applies to", "3 reminders", "Codex", *scope_chips) if "-bottom-" in pose else (
+            "Account activity", "Account sign-outs", "Accounts", "All accounts", "Pace"
         )
         for title in expected:
             record("Disabled labels", title + " has disabled accessibility state and measured ink",

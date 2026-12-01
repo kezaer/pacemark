@@ -6,7 +6,7 @@ import PacemarkCore
 
 extension AccountsSettingsTile {
     @ViewBuilder func providerGroup(_ providerID: ProviderID) -> some View {
-        // Engine rows drive capacity, the counter, the switch and capability recovery;
+        // Engine rows drive capacity, the switch and capability recovery;
         // the list draws the display rows, remembered ones after the engine rows (KTD8).
         let accounts = store.accounts(for: providerID)
         let rows = store.displayAccounts(for: providerID)
@@ -41,9 +41,7 @@ extension AccountsSettingsTile {
         let enabled = !presentation.dimsAccountRows
         let expanded = enabled || expandedOffProviders.contains(providerID)
         SettingsLedgerTile(accountsProvider: displayName, provider: providerID) {
-            if enabled {
-                LedgerChip(text: AccountsSettingsInteractions.accountCounterText(usedSlots: accounts.count, capacity: capacity))
-            } else {
+            if !enabled {
                 Button {
                     expandedOffProviders.formSymmetricDifference([providerID])
                 } label: {

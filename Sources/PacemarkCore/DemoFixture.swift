@@ -286,7 +286,7 @@ public enum DemoFixture {
     /// session and overall weekly rows stay live while a separately rendered model row drops
     /// out, keeps its label, loses its percentage, and outlives its validity window. Stacked
     /// under two live rows it is the only way to see whether the reserved suffix column holds
-    /// the gauge and the "—" on the live rows' axis.
+    /// the gauge and the "" on the live rows' axis.
     public static var claudePartialCaptureSnapshot: UsageSnapshot {
         let observed = DemoFixture.now.addingTimeInterval(-135)
         return UsageSnapshot(
@@ -383,7 +383,7 @@ public enum DemoFixture {
             currency: "usd",
             periodLabel: APISpendPeriod.currentMonth.label,
             capturedAt: DemoFixture.now.addingTimeInterval(-2 * 3_600),
-            freshness: .stale(.transient("Couldn’t reach OpenAI — will retry"))
+            freshness: .stale(.transient("Couldn’t reach OpenAI, retrying"))
         )
     }
 
@@ -555,6 +555,8 @@ extension DemoFixture {
         /// in-memory record store seeded by `defaultLoginRecords`, for Claude as for Codex:
         /// a demo launch reads no CLI file (`AppComposition.claudeIdentityReader` is nil).
         case merged
+        /// QA fixture for the empty popover.
+        case empty
 
         public var pinnedPaceDate: Date? {
             switch self {
@@ -1001,7 +1003,7 @@ extension DemoFixture {
                             freshness: .stale(.providerSetup(.claudeLoginRequired))),
                 demoAccount(provider: .codex, id: "codex-main", label: "Personal", plan: "Prolite", fiveHour: 9, weekly: 36, builtIn: true),
                 demoAccount(provider: .codex, id: "codex-work", label: "Work", plan: "Pro", fiveHour: 54, weekly: 79,
-                            freshness: .stale(.transient("Couldn’t reach Codex — will retry")),
+                            freshness: .stale(.transient("Couldn’t reach Codex, retrying")),
                             capturedSecondsAgo: 11 * 60),
             ]
         case .capabilityFailure:
@@ -1079,6 +1081,8 @@ extension DemoFixture {
                 demoAccount(provider: .claude, id: "personal", label: "Personal", plan: "Max", fiveHour: 4, weekly: 31, builtIn: true),
                 demoAccount(provider: .codex, id: "codex-main", label: "Personal", plan: "Prolite", fiveHour: 4, weekly: 31, builtIn: true),
             ]
+        case .empty:
+            pairs = []
         case .merged:
             // Mock scenario B, step 2: gmail is 96% and 69% left, the same on the built-in
             // and on Account 2, since both read it.
@@ -1186,7 +1190,7 @@ extension DemoFixture {
             pairs = [
                 demoAccount(provider: .codex, id: "codex-main", label: "100", plan: "Prolite",
                             fiveHour: 9, weekly: 36, bankedResets: 4,
-                            freshness: .stale(.transient("Couldn’t reach Codex — will retry")),
+                            freshness: .stale(.transient("Couldn’t reach Codex, retrying")),
                             capturedSecondsAgo: 11 * 60, builtIn: true),
                 demoAccount(provider: .codex, id: "codex-200", label: "200", plan: "Pro",
                             fiveHour: 18, weekly: 30, bankedResets: 4),

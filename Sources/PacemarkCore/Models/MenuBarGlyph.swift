@@ -133,7 +133,7 @@ public struct MenuBarSummary: Sendable, Equatable {
         self.needsAttention = needsAttention
     }
 
-    public static let neutral = MenuBarSummary(text: "—", providerID: nil, detail: nil, isNeutral: true)
+    public static let neutral = MenuBarSummary(text: "", providerID: nil, detail: nil, isNeutral: true)
 }
 
 /// One account and limit, ready to draw as a menu bar meter.

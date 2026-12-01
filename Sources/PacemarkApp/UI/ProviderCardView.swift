@@ -1817,7 +1817,7 @@ struct CardRowButtonStyle: ButtonStyle {
                 Spacer(minLength: 0)
                 if showsArrow {
                     Image(systemName: "arrow.up.forward")
-                        .font(PDS.Typography.caps)
+                        .font(PDS.Typography.smallControl)
                         .foregroundStyle(glyphStyle)
                         // The lift is movement, so it resolves on its own animation below and
                         // Reduce Motion keeps only the brightening.

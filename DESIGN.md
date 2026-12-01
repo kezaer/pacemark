@@ -8,10 +8,11 @@ lives, which component does which job, and the rules for extending them.
 
 The shared SwiftUI components live in `Sources/PacemarkSharedUI/DesignSystem/PDS.swift`.
 Use `Space` (4, 8, 12, 16 and 24 pt), `Radius`, `Typography`, `Ink` and `Metrics`.
-Pane titles use 20 pt semibold, rows use 13 pt, help uses 11 pt and caps use
-10 pt semibold with 0.6 pt tracking. Numbers that update in place or sit in a column
+Pane titles use 20 pt semibold, rows use 13 pt, and help uses 11 pt.
+Section and column labels use 11 pt semibold in sentence case with default tracking.
+Numbers that update in place or sit in a column
 (percentages, counts, countdowns, ages, money, clocks) use tabular figures through the
-`Typography.number`, `numberLarge`, `numberSmall` and `capsNumber` tokens; AppKit text uses
+`Typography.number`, `numberLarge`, `numberSmall` and `chipNumber` tokens; AppKit text uses
 `NSFont.monospacedDigitSystemFont`. Names and prose stay proportional; only the clock run of a
 waiting status is tabular. `Typography.code` (10.5 pt monospaced) sets commands and paths.
 Units follow where they appear:
@@ -23,11 +24,14 @@ Units follow where they appear:
   - VoiceOver hears readings in words (`Countdown.spokenAge`, "2 minutes ago";
     "Waiting, 2 minutes 5 seconds"). Account rows are 28 pt tall. Settings panes
 start 24 pt from the top and separate tiles by 16 pt. Both surfaces share the
-glass and native material selection in `PDSSurface`. Card headers use a fixed height and centre marks, titles, chips and small controls between the top edge and divider. Centre row content between its boundaries. The Mac host supplies the existing tuning and accessibility overrides.
+glass and native material selection in `PDSSurface`. The popover and Settings surfaces use no background glow. Card headers centre marks, titles and small controls between the top edge and divider. Centre row content between its boundaries. The Mac host supplies the existing tuning and accessibility overrides.
 
-Section headers contain the title, an optional count chip and an optional read-only caption. A caps header must never repeat the first row label. Place a single setting in its related tile as a normal row. Place interactive controls in content rows. Accounts provider cards keep the provider switch and Add Source action together in their header because both apply to the whole provider.
+Open each Settings pane with its title and put instructions beside the controls they explain.
+Section headers contain a title and may have a read-only caption. Provider headers omit count chips. Account rows can show plan and banked-reset chips. Leave out the reading column labels when a card has no reading. Keep the vertical rule that groups an account's limits.
+Avoid repeating the first row label in its section header. Place a single setting in its related tile as a normal row. Place interactive controls in content rows. Accounts provider cards keep the provider switch and Add Source action together in their header because both apply to the whole provider.
+Use sentence punctuation in status copy and leave unavailable table values blank. UI strings contain no em dashes.
 
-`PDSCard` and `PDSCapsHeader` define section chrome. `PDSRow`, `PDSPickerRow`
+`PDSCard` and `PDSSectionHeader` define section chrome. `PDSRow`, `PDSPickerRow`
 and `PDSToggleRow` centre controls and share a divider. `PDSColumns` aligns
 text to the leading edge and tabular numbers to the trailing edge. A menu column
 has a fixed width, a leading truncated value and a trailing chevron. Its header

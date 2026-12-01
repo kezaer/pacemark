@@ -9,8 +9,10 @@ enum LedgerMetrics {
     static let corner: CGFloat = 16
     static let summaryHeight: CGFloat = 2 * PDS.Space.m + 13 + 21 + PDS.Space.s + 13 + 3 * PDS.Space.xs
     static let sectionHeaderHeight = PDS.Metrics.sectionHeader
-    static let sectionTop: CGFloat = PDS.Space.xs
+    // A titled PDSCard has padding only below its rows.
     static let sectionBottom: CGFloat = PDS.Space.xs
+    static let capabilityHeaderContentHeight = PDS.Metrics.row
+    static let capabilityHeaderHeight = capabilityHeaderContentHeight + 2 * PDS.Space.s
     static let rowHeight: CGFloat = PDS.Metrics.row
     static let accountContentHeight = rowHeight - PDS.Space.s
     static let paddedRowHeight = accountContentHeight + 2 * PDS.Space.s
@@ -39,7 +41,7 @@ enum LedgerMetrics {
     static let columnGap = PDS.Space.s
 
     static let columns = AccountColumnsMetrics(
-        cardPadding: Double((sectionTop + sectionBottom) / 2), cardGap: Double(PDS.Space.s), accountGap: Double(PDS.Metrics.dividerSlot), columnWidth: 360, horizontalGap: Double(columnGap)
+        cardPadding: Double(sectionBottom / 2), cardGap: Double(PDS.Space.s), accountGap: Double(PDS.Metrics.dividerSlot), columnWidth: 360, horizontalGap: Double(columnGap)
     )
 
     static func width(for columns: Int) -> CGFloat { columns == 2 ? 750 : 384 }
@@ -55,8 +57,6 @@ enum LedgerMetrics {
 
 enum PopoverLedgerType {
     static let hero = PDS.Typography.numberLarge
-    static let caps = PDS.Typography.caps
-    static let column = PDS.Typography.caps
     static let name = PDS.Typography.rowTitle
     static let nameKerning: CGFloat = -0.1
     static var nameFont: NSFont { .systemFont(ofSize: PDS.Typography.rowTitleSize, weight: .semibold) }
@@ -66,7 +66,6 @@ enum PopoverLedgerType {
     static let value = PDS.Typography.number
     static let unit = PDS.Typography.secondary
     static let countdown = PDS.Typography.numberSmall
-    static let chip = PDS.Typography.caps
 }
 
 typealias LedgerChip = PDSChip

@@ -11,8 +11,12 @@ struct LedgerSpendTable: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        PDSCard("API spend", mark: { Image(systemName: "creditcard").foregroundStyle(.secondary) }, accessory: {
-            PDSCapsHeader(period)
+        PDSCard("API spend", mark: {
+            Image(systemName: "creditcard").font(PDS.Typography.sectionLabel)
+                .frame(height: PDS.Metrics.providerMark)
+                .foregroundStyle(.secondary)
+        }, accessory: {
+            PDSSectionHeader(period)
         }) {
             ForEach(snapshots, id: \.providerID) { snapshot in
                 row(snapshot)
@@ -49,7 +53,7 @@ struct LedgerSpendTable: View {
 
     static func slot(sourceCount: Int) -> PopoverColumnSlot {
         PopoverColumnSlot(id: PopoverColumnSlot.spendID, providerID: nil,
-                          fragmentHeader: Double(LedgerMetrics.sectionHeaderHeight),
+                          fragmentHeader: Double(PDS.Metrics.cardHeader),
                           fixedHeight: Double(LedgerMetrics.paddedRowHeight) * Double(sourceCount)
                             + Double(max(0, sourceCount - 1)) * Double(PDS.Metrics.dividerSlot))
     }

@@ -34,7 +34,7 @@ struct MenuBarMeterTable: View {
         let hidden = rows.filter { !$0.isShown }
         let isCompact = overflow?.reportedPresentation.usesCompactStrip == true
         SettingsLedgerTile(title: "Meters") {
-            countCaps(isCompact ? "Selected \(shown.count)" : "In menu bar \(shown.count)")
+            PDSSectionHeader(isCompact ? "Selected \(shown.count)" : "In menu bar \(shown.count)")
         } content: {
             PDSPickerRow("Show", help: store.menuBarMeterSelection.mode == .chosen
                 ? "Shows the meters below, in this order." : "Shows only the account that will run out first.") {
@@ -63,7 +63,7 @@ struct MenuBarMeterTable: View {
                     shownRows(shown)
                 }
                 if !hidden.isEmpty {
-                    countCaps("Not shown \(hidden.count)")
+                    PDSSectionHeader("Not shown \(hidden.count)")
                         .frame(height: LedgerMetrics.sectionHeaderHeight, alignment: .leading)
                     PDSTableRows {
                         ForEach(hidden, id: \.key) { row in meterRow(row) }
@@ -91,15 +91,8 @@ struct MenuBarMeterTable: View {
         .padding(.vertical, PDS.Space.s)
     }
 
-    /// A caps header whose count updates in place, so its figures are tabular.
-    private func countCaps(_ text: String) -> some View {
-        Text(text.uppercased()).font(PDS.Typography.capsNumber).tracking(PDS.Typography.tracking)
-            .foregroundStyle(PDS.Ink.inkSecondary).lineLimit(1)
-            .accessibilityAddTraits(.isHeader)
-    }
-
     private func columnTitle(_ text: String) -> some View {
-        Text(text.uppercased()).font(PopoverLedgerType.column)
+        Text(text).font(PDS.Typography.sectionLabel)
             .foregroundStyle(PDS.Ink.inkTertiary)
     }
 
@@ -125,7 +118,7 @@ struct MenuBarMeterTable: View {
 
     private func grip(for row: MenuBarMeterResolver.ResolvedMeter, index: Int, count: Int) -> some View {
         Image(systemName: "line.3.horizontal")
-            .font(PDS.Typography.caps)
+            .font(PDS.Typography.smallControl)
             .foregroundStyle(PDS.Ink.inkSecondary)
             .frame(width: gripWidth, height: rowHeight)
             .contentShape(Rectangle())
@@ -268,11 +261,11 @@ struct MenuBarMeterTable: View {
         let tooltip = [tier?.label, cell?.countdown.map(Countdown.spokenReset)]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         return HStack(spacing: PDS.Space.m) {
-            Text(percentage.map { "\($0)%" } ?? "—")
+            Text(percentage.map { "\($0)%" } ?? "")
                 .font(PopoverLedgerType.value).fixedSize()
                 .foregroundStyle(ink)
                 .pdsColumnGuide("pds.cell.number.left")
-            Text(cell?.countdown ?? "—")
+            Text(cell?.countdown ?? "")
                 .font(PopoverLedgerType.countdown)
                 .pdsColumnGuide("pds.cell.number.resets")
                 .foregroundStyle(PDS.Ink.inkTertiary)

@@ -139,7 +139,7 @@ struct NotificationsSettingsPane: View {
     var body: some View {
         let _ = BenchCounters.hit("NotificationsSettingsPane")
         let presentation = presentation
-        SettingsPaneScaffold(SettingsPane.notifications.label, subtitle: "Choose which notifications Pacemark sends.") {
+        SettingsPaneScaffold(SettingsPane.notifications.label) {
             ForEach(presentation.cards, id: \.self) { card in
                 switch card {
                 case .master:
@@ -309,7 +309,7 @@ struct NotificationsSettingsPane: View {
 
     private var appliesTo: some View {
         VStack(alignment: .leading, spacing: PDS.Space.xs) {
-            SettingsCapsLabel("Applies to")
+            PDSSectionHeader("Applies to")
             scopeChips
             SettingsLedgerHelp(NotificationsPanePresentation.appliesToHelp)
         }

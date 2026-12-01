@@ -36,7 +36,6 @@ extension SettingsLedgerTile where Accessory == EmptyView {
     }
 }
 
-typealias SettingsCapsLabel = PDSCapsHeader
 typealias SettingsLedgerHelp = PDSHelpText
 
 struct SettingsLedgerControlRow<Control: View>: View {
@@ -45,21 +44,6 @@ struct SettingsLedgerControlRow<Control: View>: View {
 
     var body: some View {
         PDSRow { Text(title).font(PDS.Typography.body) } trailing: { control() }
-    }
-}
-
-struct SettingsPaneHeading: View {
-    let title: String
-    let subtitle: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: PDS.Space.xs) {
-            Text(title)
-                .font(PDS.Typography.paneTitle)
-                .kerning(SettingsType.paneTitleKerning)
-                .accessibilityAddTraits(.isHeader)
-            Text(subtitle).font(PDS.Typography.paneSubtitle).foregroundStyle(PDS.Ink.inkSecondary)
-        }
     }
 }
 
@@ -84,9 +68,8 @@ struct SettingsTableHeading: View {
     init(_ title: String) { self.title = title }
 
     var body: some View {
-        Text(title.uppercased())
-            .font(PopoverLedgerType.column)
-            .tracking(0.6)
+        Text(title)
+            .font(PDS.Typography.sectionLabel)
             .foregroundStyle(enabled ? PDS.Ink.inkSecondary : PDS.Ink.disabledText)
             .lineLimit(1)
     }

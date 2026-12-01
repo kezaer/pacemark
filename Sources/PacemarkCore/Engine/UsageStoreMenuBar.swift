@@ -293,7 +293,7 @@ extension UsageStore {
         let name = refreshReceiptTitle(for: key)
         let badge = showsLabel ? row.item.label.flatMap { $0.isEmpty ? nil : $0 } : nil
         return MenuBarMeter(
-            summary: MenuBarSummary(text: number.map { "\($0)%" } ?? "—", providerID: key.providerID,
+            summary: MenuBarSummary(text: number.map { "\($0)%" } ?? "", providerID: key.providerID,
                                     detail: name + windowName, isNeutral: number == nil,
                                     percentageMode: usagePercentageMode, severity: reading?.severity ?? .healthy,
                                     needsAttention: menuBarNeedsAttention(snapshot)),

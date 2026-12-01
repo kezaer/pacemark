@@ -964,8 +964,8 @@ private final class RenderSoftwareUpdateController: SoftwareUpdateControlling {
 /// Fixture sheet for comparing both appearances without any account data.
 struct PDSGallery: View {
   private let typeRamp = [
-    ("Pane title", PDS.Typography.paneTitle), ("Pane subtitle", PDS.Typography.paneSubtitle),
-    ("Caps", PDS.Typography.caps), ("Row title", PDS.Typography.rowTitle),
+    ("Pane title", PDS.Typography.paneTitle), ("Section label", PDS.Typography.sectionLabel),
+    ("Small control", PDS.Typography.smallControl), ("Row title", PDS.Typography.rowTitle),
     ("Body", PDS.Typography.body), ("Secondary", PDS.Typography.secondary),
     ("Number", PDS.Typography.number), ("Large number", PDS.Typography.numberLarge),
     ("Small number", PDS.Typography.numberSmall),
@@ -1008,11 +1008,11 @@ struct PDSGallery: View {
           .font(PDS.Typography.secondary)
         }
       }
-      PDSCard("Accounts", count: 2, mark: { Image(systemName: "person.2") }, accessory: { Text("Week").font(PDS.Typography.secondary) }) {
+      PDSCard("Accounts", mark: { Image(systemName: "person.2") }, accessory: { Text("Week").font(PDS.Typography.secondary) }) {
         HStack {
-          PDSColumns.text.cell(PDSCapsHeader("Account"))
-          PDSColumns.number.cell(PDSCapsHeader("Left"))
-          PDSColumns.menu(width: 110).cell(PDSCapsHeader("Window"))
+          PDSColumns.text.cell(PDSSectionHeader("Account"))
+          PDSColumns.number.cell(PDSSectionHeader("Left"))
+          PDSColumns.menu(width: 110).cell(PDSSectionHeader("Limit"))
         }
         PDSRow {
           PDSColumns.text.cell(Text("Personal").font(PDS.Typography.rowTitle))

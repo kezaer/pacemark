@@ -54,9 +54,9 @@ struct LedgerSectionView: View {
         let hasDetailRows = presentations.contains { !$0.detailWindows.isEmpty }
         let shownWindows = presentations.compactMap(\.inlineWindow)
         let kinds = Set(shownWindows.map(\.value.window.kind.persistentID))
-        let column = kinds.count == 1 ? shownWindows.first?.column : kinds.isEmpty && provider == .copilot ? "Month" : nil
-        // A card with no single shown limit (only sign-in or setup rows) heads the column plainly.
-        let paceHeading = hasDetailRows ? "PACE" : column.map { "PACE · \($0.uppercased())" } ?? "PACE"
+        let column = kinds.count == 1 ? shownWindows.first?.column : nil
+        let paceHeading = hasDetailRows ? "Pace" : column.map { "Pace · \($0)" } ?? "Pace"
+        let hasReading = presentations.contains { $0.hasReading }
         let showsPrimaryLabel = hasDetailRows || kinds.count > 1
         let identities = rows.map { Self.identity(for: $0, usesEmailAsName: usesEmailAsName) }
         let banked = accounts.map { entry, presentation in
@@ -82,10 +82,16 @@ struct LedgerSectionView: View {
             }, paceLeading: paceLeading, hasBankedChips: banked.contains { $0 != nil },
             nameInset: LedgerMetrics.nameInset(for: provider)
         )
-        PDSCard(name, count: entries.count, mark: {
+        PDSCard(name, mark: {
             ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark,
                              measuresLeadingEdge: CommandLine.arguments.contains("--qa-display"))
-        }, accessory: { header(paceHeading: paceHeading, showsReadAge: showsReadAge) }) {
+        }, accessory: {
+            if let capability, let account = entries.first?.account {
+                capabilityHeader(capability, account: account)
+            } else if hasReading {
+                readingHeadings(paceHeading: paceHeading, showsReadAge: showsReadAge)
+            }
+        }) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, entry in
                 LedgerAccountRow(
                     entry: entry, identity: identities[index],
@@ -111,42 +117,41 @@ struct LedgerSectionView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 
-    private func header(paceHeading: String, showsReadAge: Bool) -> some View {
-        HStack(spacing: LedgerMetrics.rowGap) {
-            if let capability, let account = entries.first?.account {
-                let recovery = capability.recovery
-                Text(capabilityMessage ?? recovery.status)
-                    .font(PopoverLedgerType.sentence).foregroundStyle(PDS.Ink.inkSecondary)
-                    .lineLimit(1).pdsHoverTip(recovery.status)
-                recoveryButton(recovery.primaryLabel, action: recovery.primaryAction,
-                               recovery: capability, account: account)
-                    .fixedSize()
-                if let action = recovery.secondaryAction, let label = recovery.secondaryLabel,
-                   capability.state(for: action) == .enabled {
-                    CardRowGlyphButton(label: label, systemImage: "ellipsis", accountLabel: nil) {
-                        SetupSessions.performRecovery(action, for: account, onRetry: retryProvider)
-                    }
+    private func capabilityHeader(_ capability: CapabilityRecoveryPresentation, account: ProviderAccount) -> some View {
+        let recovery = capability.recovery
+        return HStack(spacing: LedgerMetrics.rowGap) {
+            Text(capabilityMessage ?? recovery.status)
+                .font(PopoverLedgerType.sentence).foregroundStyle(PDS.Ink.inkSecondary)
+                .lineLimit(1).pdsHoverTip(recovery.status)
+            recoveryButton(recovery.primaryLabel, action: recovery.primaryAction,
+                           recovery: capability, account: account)
+                .fixedSize()
+            if let action = recovery.secondaryAction, let label = recovery.secondaryLabel,
+               capability.state(for: action) == .enabled {
+                CardRowGlyphButton(label: label, systemImage: "ellipsis", accountLabel: nil) {
+                    SetupSessions.performRecovery(action, for: account, onRetry: retryProvider)
                 }
-            } else {
-                HStack(spacing: .zero) {
-                    Text(paceHeading)
-                        .lineLimit(1).allowsTightening(true).minimumScaleFactor(0.84)
-                        .truncationMode(.tail)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(percentageMode == .used ? "USED" : "LEFT").fixedSize().padding(.leading, PDS.Space.m)
-                }.font(PopoverLedgerType.column).tracking(PDS.Typography.tracking)
-                    .foregroundStyle(PDS.Ink.inkSecondary)
-                    .frame(width: LedgerMetrics.paceWidth + LedgerMetrics.rowGap + LedgerMetrics.percentageWidth, alignment: .trailing)
-                tableHeading(showsReadAge ? "READ" : "RESETS", width: LedgerMetrics.resetWidth)
             }
         }
+        .frame(height: LedgerMetrics.capabilityHeaderContentHeight)
     }
 
-    private func tableHeading(_ title: String, width: CGFloat, alignment: Alignment = .trailing) -> some View {
-        Text(title).font(PopoverLedgerType.column).tracking(PDS.Typography.tracking)
-            .foregroundStyle(PDS.Ink.inkSecondary)
-            .lineLimit(1).truncationMode(.tail)
-            .frame(width: width, alignment: alignment)
+    private func readingHeadings(paceHeading: String, showsReadAge: Bool) -> some View {
+        HStack(spacing: LedgerMetrics.rowGap) {
+            HStack(spacing: .zero) {
+                Text(paceHeading)
+                    .lineLimit(1).allowsTightening(true).minimumScaleFactor(0.84)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(percentageMode == .used ? "Used" : "Left").fixedSize().padding(.leading, PDS.Space.m)
+            }
+            .frame(width: LedgerMetrics.paceWidth + LedgerMetrics.rowGap + LedgerMetrics.percentageWidth, alignment: .trailing)
+            Text(showsReadAge ? "Read" : "Resets")
+                .lineLimit(1)
+                .frame(width: LedgerMetrics.resetWidth, alignment: .trailing)
+        }
+        .font(PDS.Typography.sectionLabel)
+        .foregroundStyle(PDS.Ink.inkSecondary)
     }
 
     private func recoveryButton(
@@ -160,8 +165,7 @@ struct LedgerSectionView: View {
             .pdsHoverTip(state == .enabled ? recovery.recovery.status : "Close setup, then try again")
     }
 
-    /// The reset column becomes READ only when every row shows at least one stale reading's age.
-    /// A stale row without a reading (first read failed, every window hidden) keeps RESETS.
+    /// The reset column becomes Read only when every row shows at least one stale reading's age.
     static func showsReadAge(_ accounts: [(ProviderAccountEntry, LedgerAccountPresentation)]) -> Bool {
         !accounts.isEmpty && accounts.allSatisfy { entry, presentation in
             presentation.shownWindows.contains { LedgerAccountRow.readAt($0, entry: entry) != nil }
@@ -183,14 +187,17 @@ struct LedgerSectionView: View {
     }
 
     static func slots(
-        provider: ProviderID, entries: [ProviderAccountEntry], readings: [AccountKey: LedgerAccountPresentation]
+        provider: ProviderID, entries: [ProviderAccountEntry], readings: [AccountKey: LedgerAccountPresentation],
+        hasCapabilityRecovery: Bool = false
     ) -> [PopoverColumnSlot] {
-        entries.map { entry in
+        entries.enumerated().map { index, entry in
             let key = entry.account.key
             let reading = readings[key]
             let details = reading?.detailWindows.count ?? 0
+            let headerHeight = index == 0 && hasCapabilityRecovery
+                ? LedgerMetrics.capabilityHeaderHeight : PDS.Metrics.cardHeader
             return PopoverColumnSlot(id: "ledger:\(key.description)", providerID: provider,
-                                     fragmentHeader: Double(LedgerMetrics.sectionHeaderHeight),
+                                     fragmentHeader: Double(headerHeight),
                                      fixedHeight: Double(LedgerMetrics.paddedRowHeight + CGFloat(details) * LedgerMetrics.detailRowHeight),
                                      hiddenWindowIDs: reading?.hiddenWindowIDs ?? [])
         }
@@ -216,7 +223,7 @@ enum LedgerIdentityBadge: Equatable {
     var icon: String? { self == .connected ? "checkmark" : nil }
 
     var widthWithGap: CGFloat {
-        // Measured in the chip's own face (`PDS.Typography.capsNumber`).
+        // Measured in the chip's own face (`PDS.Typography.chipNumber`).
         let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
         let label = ceil((title as NSString).size(withAttributes: [.font: font]).width)
         let iconWidth = icon == nil ? 0 : PDS.Metrics.rowMark + PDS.Space.xs

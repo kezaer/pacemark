@@ -76,7 +76,7 @@ struct LedgerSummaryTile: View {
         PDSCard(accessory: { EmptyView() }) {
             VStack(alignment: .leading, spacing: PDS.Space.xs) {
                 HStack(alignment: .firstTextBaseline, spacing: PDS.Space.xs) {
-                    PDSCapsHeader(tile.slot == .tightest ? "Tightest" : tile.slot.label).fixedSize()
+                    PDSSectionHeader(tile.slot == .tightest ? "Tightest" : tile.slot.label).fixedSize()
                     Spacer(minLength: 0)
                     switch tile {
                     case .tightest(let reading), .nextReset(let reading):
@@ -84,10 +84,10 @@ struct LedgerSummaryTile: View {
                             .accessibilityLabel(reading.candidate.key.providerID.displayName)
                         Text(reading.candidate.title)
                     case .apiSpend:
-                        Text(period.displayLabel(now: now).uppercased())
+                        Text(period.displayLabel(now: now))
                     }
                 }
-                .font(PDS.Typography.caps)
+                .font(PDS.Typography.sectionLabel)
                 .foregroundStyle(PDS.Ink.inkSecondary)
                 switch tile {
                 case .tightest(let reading):
@@ -96,12 +96,12 @@ struct LedgerSummaryTile: View {
                     let fallback = UsageMeterReading(window: window).severity
                     let ink = LedgerInk.usage(reading.pace.tier, fallback: fallback, scheme: scheme,
                                               paceColors: paceColors, colorsHealthyValue: true)
-                    value(amount.map { "\($0)%" } ?? "—", unit: mode == .used ? "used" : "left", ink: ink)
+                    value(amount.map { "\($0)%" } ?? "", unit: mode == .used ? "used" : "left", ink: ink)
                     paceBar(reading, mode: mode)
                     footnote(reading.tightestCaption)
                         .ledgerResetHelp(deadline: window.resetSchedule.deadline, window: window, now: now)
                 case .nextReset(let reading):
-                    value(reading.countdown ?? "—")
+                    value(reading.countdown ?? "")
                         .ledgerResetHelp(deadline: reading.candidate.window.resetSchedule.deadline,
                                          window: reading.candidate.window, now: now)
                     paceBar(reading, mode: .remaining)
@@ -130,14 +130,14 @@ struct LedgerSummaryTile: View {
         let periodRows = snapshots.filter { $0.kind == .periodSpend && $0.freshness == .live }
         let currency = periodRows.first(where: { $0.amount != nil })?.currency
         let amounts = periodRows.filter { $0.currency == currency }.compactMap(\.amount).filter(\.isFinite)
-        guard Set(periodRows.compactMap(\.currency)).count <= 1, !amounts.isEmpty else { return "—" }
-        return APISpendPresentation.amountText(amount: amounts.reduce(0, +), currency: currency) ?? "—"
+        guard Set(periodRows.compactMap(\.currency)).count <= 1, !amounts.isEmpty else { return "" }
+        return APISpendPresentation.amountText(amount: amounts.reduce(0, +), currency: currency) ?? ""
     }
 
     private func value(_ amount: String, unit: String? = nil, ink: Color = .primary) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: PDS.Space.xs) {
             Text(amount).font(PopoverLedgerType.hero).foregroundStyle(ink).lineLimit(1).truncationMode(.tail)
-            if let unit {
+            if !amount.isEmpty, let unit {
                 Text(unit).font(PopoverLedgerType.unit).foregroundStyle(PDS.Ink.inkSecondary)
             }
         }

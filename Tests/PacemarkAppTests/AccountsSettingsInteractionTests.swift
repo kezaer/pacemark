@@ -429,13 +429,6 @@ struct AccountsSettingsInteractionTests {
         #expect(opened.count == extras)
     }
 
-    @Test func everyCapacityUsesTheSameAccountCounter() {
-        #expect(AccountsSettingsInteractions.accountCounterText(usedSlots: 19, capacity: 20) == "19 of 20")
-        #expect(AccountsSettingsInteractions.accountCounterText(usedSlots: 20, capacity: 20) == "20 of 20")
-        #expect(AccountsSettingsInteractions.accountCounterText(usedSlots: 1, capacity: 1) == "1 of 1")
-        #expect(AccountsSettingsInteractions.accountCounterText(usedSlots: 0, capacity: 1) == "0 of 1")
-    }
-
     @Test func everyProviderHasADefaultCLIPath() {
         let providers: [ProviderID] = [.codex, .claude, .antigravity, .grok, .cursor, .copilot, .opencode]
         #expect(providers.compactMap(AccountsSettingsInteractions.defaultCLIPath(for:))
@@ -714,7 +707,7 @@ struct AccountsSettingsInteractionTests {
         #expect(off.offHelpText == "Not read while this provider is off")
         #expect(off.offHelpText == SettingsCopy.providerOffNotice)
         #expect(SettingsCopy.providerOffAccessibilityLabel
-                == "Off — not read while this provider is off")
+                == "Off: not read while this provider is off")
         #expect(off.subscriptionSwitch.isEnabled)
 
         let on = AccountsSettingsInteractions.providerGroupPresentation(
@@ -1879,7 +1872,7 @@ private final class GrokDeviceCodeSetupHarness {
         #expect(dedupe.announcement(
             for: .claude,
             state: .inconclusive(.shellTimeout)
-        ) == "Claude Code availability. Couldn’t confirm where Claude Code is\u{00A0}—\u{00A0}will retry")
+        ) == "Claude Code availability. Couldn’t confirm where Claude Code is, retrying")
         #expect(dedupe.announcement(for: .claude, state: .inconclusive(.shellTimeout)) == nil)
     }
 }
@@ -2389,7 +2382,7 @@ struct RememberedRowInteractionTests {
         )
         #expect(AccountsSettingsInteractions.removalDialogTitle(for: builtIn) == "Stop tracking this account?")
         #expect(AccountsSettingsInteractions.removalDialogMessage(for: builtIn)
-            == "Pacemark stops showing it. Your CLI stays signed in — nothing on this Mac is deleted.")
+            == "Pacemark stops showing it. Your CLI stays signed in. Nothing on this Mac is deleted.")
         #expect(AccountsSettingsInteractions.removalIsDestructive(for: builtIn) == false)
         #expect(AccountsSettingsInteractions.removalDialogTitle(for: extra) == "Sign out and stop tracking this account?")
         #expect(AccountsSettingsInteractions.removalDialogMessage(for: extra)

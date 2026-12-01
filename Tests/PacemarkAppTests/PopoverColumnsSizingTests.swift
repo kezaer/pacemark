@@ -227,12 +227,33 @@ struct PopoverColumnsSizingTests {
             #expect(reading.inlineWindow == nil)
             #expect(reading.detailWindows.count == details)
             #expect(reading.hidesAllWindows == (details == 0))
+            #expect(reading.hasReading == (details > 0))
             #expect(reading.hiddenWindowsMessage == (details == 0 ? "Limits hidden" : nil))
             #expect(reading.message == nil)
             let slot = try #require(LedgerSectionView.slots(provider: .claude, entries: [entry],
                                                             readings: [account.key: reading]).first)
             #expect(slot.fixedHeight == Double(LedgerMetrics.paddedRowHeight + CGFloat(details) * LedgerMetrics.detailRowHeight))
         }
+    }
+
+    @Test func capabilityCardHeightMatchesTheFirstFragmentBudget() throws {
+        let entry = ProviderAccountEntry(account: .builtIn(for: .claude), snapshot: .pending(for: .claude),
+                                         kind: .engine, lastReadAt: nil)
+        let capability = try #require(capabilityRecoveryPresentation(
+            state: .confirmedAbsent, hasActiveSetupSession: false
+        ))
+        let section = LedgerSectionView(
+            provider: .claude, name: "Claude", entries: [entry], fragment: nil,
+            capability: capability, percentageMode: .remaining, now: DemoFixture.now, paceTolerance: .default
+        )
+        let slots = LedgerSectionView.slots(
+            provider: .claude, entries: [entry], readings: [:], hasCapabilityRecovery: true
+        )
+        let width = LedgerMetrics.columns.columnWidth
+        let rendered = NSHostingView(rootView: section.frame(width: width)).fittingSize
+        let planned = AccountColumnsPlanner.singleColumnHeight(items: slots.map(\.placeholderItem),
+                                                               metrics: LedgerMetrics.columns)
+        #expect(abs(rendered.height - planned) <= 0.5, "Rendered \(rendered.height) pt, planned \(planned) pt")
     }
 
     @Test func hidingTheOnlyWindowKeepsTheAccountAndUsesSingularCopy() {

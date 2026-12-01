@@ -21,7 +21,7 @@ struct GeneralSettingsPane: View {
         let slower = PollCadencePresentation.effectiveIntervals(
             for: store.providerOrder, cadences: store.pollCadences
         )
-        SettingsPaneScaffold(SettingsPane.general.label, subtitle: "Set your pace tolerance, how often Pacemark reads usage, and whether it opens at login.") {
+        SettingsPaneScaffold(SettingsPane.general.label) {
             MenuBarMeterLegend(
                 tuning: controls.tuning, date: pinnedDate ?? Date(), tolerance: store.paceTolerance
             )
@@ -49,9 +49,9 @@ struct GeneralSettingsPane: View {
                 }
                 if !slower.isEmpty {
                     HStack {
-                        SettingsCapsLabel("Provider")
+                        PDSSectionHeader("Provider")
                         Spacer()
-                        SettingsCapsLabel("Effective interval")
+                        PDSSectionHeader("Effective interval")
                     }
                     .padding(.top, PDS.Space.xs)
                     .frame(minHeight: 24)

@@ -338,10 +338,6 @@ public enum PacemarkColorValues {
         dark ? PacemarkRGBColor(red: 0.043, green: 0.051, blue: 0.067) : PacemarkRGBColor(red: 0.925, green: 0.933, blue: 0.949)
     }
 
-    public static func containerBackgroundGlow(dark: Bool) -> PacemarkTint {
-        PacemarkTint(color: PacemarkRGBColor(red: 0.431, green: 0.475, blue: 1.0), opacity: dark ? 0.10 : 0.08)
-    }
-
     public static func tileFillTop(dark: Bool) -> PacemarkRGBColor {
         dark ? PacemarkRGBColor(red: 0.145, green: 0.152, blue: 0.176) : .white
     }

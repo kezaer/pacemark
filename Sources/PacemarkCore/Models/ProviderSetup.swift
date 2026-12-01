@@ -64,7 +64,7 @@ public enum ProviderSignInCopy {
     public static func cliMissing(for providerID: ProviderID, hasRetainedReading: Bool = false) -> String {
         let name = cliProductName(for: providerID)
         if hasRetainedReading {
-            return "Pacemark can’t find the \(name)\u{00A0}—\u{00A0}showing the last reading"
+            return "Pacemark can’t find the \(name). Showing the last reading"
         }
         return providerID == .claude
             ? "Pacemark can’t find the \(name) on this Mac"
@@ -225,18 +225,18 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
         case .claudeTrustRequired: "Approve Pacemark’s workspace in\u{00A0}the\u{00A0}Claude\u{00A0}CLI"
         case .claudeUnknownUI: "Claude opened an unrecognized setup screen"
         case .claudeStartupQuestion: "Claude Code is waiting on a one-time question"
-        case .claudeTransientCapture: "Couldn’t read Claude usage\u{00A0}—\u{00A0}will retry"
+        case .claudeTransientCapture: "Couldn’t read Claude usage, retrying"
         case .codexCLIMissing: ProviderSignInCopy.cliMissing(for: .codex)
         case .codexSignedOutInT3: "Sign in to this Codex provider in T3 Code"
         case .codexSignedOutInFolder: "Sign in to Codex for this folder"
         case .codexAppServerUnsupported: "Update the Codex CLI for this account to read usage"
         case .codexAPIKeyHome: "Sign in with a ChatGPT subscription to see Codex usage"
         case .codexHomeMissing: "Pacemark can’t find this Codex folder"
-        case .codexAppServerUnavailable: "Couldn’t read Codex usage\u{00A0}—\u{00A0}will retry"
+        case .codexAppServerUnavailable: "Couldn’t read Codex usage, retrying"
         case .codexAuthAbsent: ProviderSignInCopy.status(for: .codex)
         case .codexPermissionDenied: "Allow Pacemark to read the Codex sign-in file"
-        case .codexUnsafePermissions: "Codex sign-in isn’t stored privately\u{00A0}—\u{00A0}sign in again"
-        case .codexMalformedAuth: "Codex sign-in data is unreadable\u{00A0}—\u{00A0}sign in again"
+        case .codexUnsafePermissions: "Codex sign-in isn’t stored privately. Sign in again"
+        case .codexMalformedAuth: "Codex sign-in data is unreadable. Sign in again"
         case .codexCredentialIO: "Couldn’t read Codex sign-in data"
         // R2C6: the canonical re-auth state, so it carries the re-auth sentence verbatim;
         // the two diagnostic siblings above keep their cause and take only the new tail.
@@ -247,36 +247,36 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
         case .grokCLIMissing: ProviderSignInCopy.cliMissing(for: .grok)
         case .grokAuthAbsent: ProviderSignInCopy.status(for: .grok)
         case .grokPermissionDenied: "Allow Pacemark to read the Grok sign-in file"
-        case .grokUnsafePermissions: "Grok sign-in isn’t stored privately\u{00A0}—\u{00A0}sign in again"
-        case .grokMalformedAuth: "Grok sign-in data is unreadable\u{00A0}—\u{00A0}sign in again"
+        case .grokUnsafePermissions: "Grok sign-in isn’t stored privately. Sign in again"
+        case .grokMalformedAuth: "Grok sign-in data is unreadable. Sign in again"
         case .grokCredentialIO: "Couldn’t read Grok sign-in data"
         case .grokRejectedAuth: ProviderSignInCopy.status(for: .grok, again: true)
-        case .grokTransientCapture: "Couldn’t read Grok usage\u{00A0}—\u{00A0}will retry"
+        case .grokTransientCapture: "Couldn’t read Grok usage, retrying"
         case .cursorCLIMissing: ProviderSignInCopy.cliMissing(for: .cursor)
         case .cursorAuthAbsent: ProviderSignInCopy.status(for: .cursor)
         case .cursorTrustRequired: "Approve Pacemark’s workspace in the Cursor Agent CLI"
         case .cursorMCPApprovalRequired: "Review Cursor Agent’s external tools"
         case .cursorUnknownUI: "Cursor Agent opened an unrecognized screen"
-        case .cursorTransientCapture: "Couldn’t read Cursor usage\u{00A0}—\u{00A0}will retry"
+        case .cursorTransientCapture: "Couldn’t read Cursor usage, retrying"
         case .copilotCLIMissing: ProviderSignInCopy.cliMissing(for: .copilot)
         case .copilotSignedOut: ProviderSignInCopy.status(for: .copilot)
-        case .copilotLogsUnreadable: "Couldn’t read Copilot session logs\u{00A0}—\u{00A0}will retry"
+        case .copilotLogsUnreadable: "Couldn’t read Copilot session logs, retrying"
         // KTD21's copy table.
         case .opencodeCLIMissing: ProviderSignInCopy.cliMissing(for: .opencode)
         case .opencodeUpdateRequired: "Go usage needs OpenCode 2.2 or later"
         case .opencodeSignedOut: ProviderSignInCopy.status(for: .opencode)
         case .opencodeConsoleSignInRequired: "Sign in to OpenCode Console to see Go usage"
         case .opencodeSignInExpired: ProviderSignInCopy.status(for: .opencode, again: true)
-        case .opencodeFormatChanged: "Pacemark can’t read OpenCode usage after an OpenCode change\u{00A0}—\u{00A0}contact support"
-        case .opencodeTransientCapture: "Couldn’t read OpenCode usage\u{00A0}—\u{00A0}will retry"
+        case .opencodeFormatChanged: "Pacemark can’t read OpenCode usage after an OpenCode change. Contact support"
+        case .opencodeTransientCapture: "Couldn’t read OpenCode usage, retrying"
         case .antigravityCLIMissing: ProviderSignInCopy.cliMissing(for: .antigravity)
         case .antigravityUpdateRequired: "Antigravity usage needs agy\u{00A0}1.5.9 or later"
-        case .antigravityUnsupportedClient: "Pacemark paused Antigravity after an agy change\u{00A0}—\u{00A0}contact support"
+        case .antigravityUnsupportedClient: "Pacemark paused Antigravity after an agy change. Contact support"
         case .antigravitySignedOut, .antigravitySignedOutInT3: ProviderSignInCopy.status(for: .antigravity)
         case .antigravityManagedSourceUnavailable: "Set up the Antigravity source in T3 Code"
         case .antigravitySignInTargetUnknown: "Choose Check Now to find which Antigravity source needs sign-in"
-        case .antigravityFormatChanged: "Pacemark can’t read Antigravity usage after an agy change\u{00A0}—\u{00A0}contact support"
-        case .antigravityTransientCapture: "Couldn’t read Antigravity usage\u{00A0}—\u{00A0}will retry"
+        case .antigravityFormatChanged: "Pacemark can’t read Antigravity usage after an agy change. Contact support"
+        case .antigravityTransientCapture: "Couldn’t read Antigravity usage, retrying"
         }
     }
 

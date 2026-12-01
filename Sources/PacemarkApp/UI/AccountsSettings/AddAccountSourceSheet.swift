@@ -130,7 +130,7 @@ struct AddAccountSourceSheet: View {
                 }
                 Spacer(minLength: 4)
                 Image(systemName: "chevron.right")
-                    .font(PDS.Typography.caps)
+                    .font(PDS.Typography.smallControl)
                     .foregroundStyle(PDS.Ink.inkSecondary)
             }
             .frame(minHeight: 44)

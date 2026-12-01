@@ -24,7 +24,7 @@ struct APISpendSettingsPane: View {
 
     var body: some View {
         let _ = BenchCounters.hit("APISpendSettingsPane")
-        SettingsPaneScaffold(SettingsPane.apiSpend.label, subtitle: "Track API costs and credit balances with your own keys.") {
+        SettingsPaneScaffold(SettingsPane.apiSpend.label) {
             SettingsLedgerTile("Spending") {
                 PDSPickerRow("Period") {
                     Picker("Period", selection: $apiSpendPeriod) {
@@ -57,7 +57,7 @@ struct APISpendSettingsPane: View {
         return VStack(alignment: .leading, spacing: .zero) {
             HStack(spacing: PDS.Space.xs) {
                 ProviderLogoView(providerID: surface.providerID, size: PDS.Metrics.providerMark)
-                SettingsCapsLabel(provider.displayName)
+                PDSSectionHeader(provider.displayName)
             }
             .padding(.vertical, PDS.Space.s)
             PDSPickerRow("Track spending") {
@@ -112,7 +112,7 @@ struct APISpendSettingsPane: View {
         )
         let amount = APISpendPresentation.amountText(amount: snapshot.amount, currency: snapshot.currency)
         return HStack(alignment: .firstTextBaseline, spacing: PDS.Space.xs) {
-            Text(amount ?? "—")
+            Text(amount ?? "")
                 .font(PopoverLedgerType.hero)
                 .foregroundStyle(snapshot.freshness == .live ? PDS.Ink.ink : PDS.Ink.inkSecondary)
             SettingsLedgerHelp(snapshot.kind == .balance ? "Credit balance" : snapshot.periodLabel)

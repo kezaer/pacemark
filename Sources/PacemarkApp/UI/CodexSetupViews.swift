@@ -201,7 +201,7 @@ struct CodexConnectCard: View {
             }
             step(1, "Terminal opens the official Codex login", dark: dark)
             step(2, "Finish signing in with ChatGPT in your browser", dark: dark)
-            step(3, "Come back — Pacemark reconnects automatically", dark: dark)
+            step(3, "Return here. Pacemark reconnects automatically", dark: dark)
         }
     }
 
@@ -350,7 +350,7 @@ struct CodexManualCommandDisclosure: View {
             } label: {
                 HStack(spacing: PDS.Space.xs) {
                     Image(systemName: "chevron.right")
-                        .font(PDS.Typography.caps)
+                        .font(PDS.Typography.smallControl)
                         .rotationEffect(.degrees(open ? 90 : 0))
                         .animation(movement, value: open)
                     Text("Rather run it yourself?")

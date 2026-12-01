@@ -193,7 +193,7 @@ struct StoredSnapshot: Codable, Equatable, Sendable {
             bankedResets: bankedResets,
             bankedCreditDetails: bankedCreditDetails,
             capturedAt: capturedAt,
-            freshness: .stale(.transient("Last known usage — refreshing")),
+            freshness: .stale(.transient("Last known usage, refreshing")),
             identity: identity,
             planStatus: planStatus.flatMap(UsageSnapshot.PlanStatus.init(rawValue:))
         )
@@ -397,7 +397,7 @@ enum UsageContinuityPolicy {
             bankedResets: cached.bankedResets,
             bankedCreditDetails: cached.bankedCreditDetails,
             capturedAt: cached.capturedAt,
-            freshness: .stale(.transient("Last known usage — refreshing")),
+            freshness: .stale(.transient("Last known usage, refreshing")),
             identity: cached.identity,
             planStatus: cached.planStatus
         )
