@@ -14,32 +14,76 @@ extension UsageStore {
     }
 
     struct ManualResetAttempt {
+        struct FeedbackContext: Equatable {
+            let count: Int
+            let freshness: Freshness
+        }
+
         let offer: ManualResetOffer
         var idempotencyKey: UUID?
         var isInFlight = false
+        var feedbackContext: FeedbackContext?
         var feedback: String?
     }
 
     public func manualResetStatus(for key: AccountKey) -> ManualResetStatus? {
         guard consumeManualReset != nil, manualResetAccount(for: key) != nil else { return nil }
-        if expiringResets.sendingAccount == key { return .automatic }
+        if let sending = expiringResets.sendingAccount {
+            let map = displayMergeMaps[.codex] ?? [:]
+            if (map[sending] ?? sending) == (map[key] ?? key) { return .automatic }
+        }
         if manualResetAttempts[key]?.isInFlight == true { return .using }
         guard (snapshot(for: key).bankedResets ?? 0) > 0 else { return nil }
         return .available(.init(account: key, generation: schedulerAttachmentGeneration(for: key)))
     }
 
     public func manualResetFeedback(for key: AccountKey) -> String? {
-        guard let attempt = manualResetAttempts[key], isCurrentManualReset(attempt.offer) else { return nil }
+        guard let attempt = manualResetAttempts[key], canShowManualResetFeedback(attempt) else { return nil }
         return attempt.feedback
     }
 
+    public func clearManualResetFeedback(except visible: Set<AccountKey> = []) {
+        for key in Array(manualResetAttempts.keys) where !visible.contains(key) {
+            clearManualResetFeedback(for: key)
+        }
+    }
+
+    func clearManualResetFeedback(for key: AccountKey) {
+        guard let attempt = manualResetAttempts[key], attempt.feedbackContext != nil else { return }
+        if !attempt.isInFlight && attempt.idempotencyKey == nil {
+            manualResetAttempts[key] = nil
+        } else {
+            manualResetAttempts[key]?.feedbackContext = nil
+            manualResetAttempts[key]?.feedback = nil
+        }
+    }
+
+    func clearStaleManualResetFeedback(for key: AccountKey) {
+        guard let attempt = manualResetAttempts[key], !canShowManualResetFeedback(attempt) else { return }
+        clearManualResetFeedback(for: key)
+    }
+
+    private func canShowManualResetFeedback(_ attempt: ManualResetAttempt) -> Bool {
+        guard let context = attempt.feedbackContext, isCurrentManualReset(attempt.offer),
+              manualResetAccount(for: attempt.offer.account) != nil else { return false }
+        let reading = snapshot(for: attempt.offer.account)
+        return context.count == reading.bankedResets && context.freshness == reading.freshness
+    }
+
     public func useManualReset(_ offer: ManualResetOffer) async {
+        await useManualReset(offer, refreshBudget: .seconds(15))
+    }
+
+    func useManualReset(_ offer: ManualResetOffer, refreshBudget: Duration) async {
         let key = offer.account
         guard manualResetStatus(for: key) == .available(offer), let consumeManualReset,
-              let account = manualResetAccount(for: key) else { return }
+              let account = manualResetAccount(for: key), let count = snapshot(for: key).bankedResets else { return }
         let previous = manualResetAttempts[key].flatMap { $0.offer == offer ? $0.idempotencyKey : nil }
         let idempotencyKey = previous ?? UUID()
-        manualResetAttempts[key] = .init(offer: offer, idempotencyKey: idempotencyKey, isInFlight: true)
+        manualResetAttempts[key] = .init(
+            offer: offer, idempotencyKey: idempotencyKey, isInFlight: true,
+            feedbackContext: .init(count: count, freshness: snapshot(for: key).freshness)
+        )
         defer {
             if !isCurrentManualReset(offer) || (manualResetAttempts[key]?.idempotencyKey == nil
                                                 && manualResetAttempts[key]?.feedback == nil) {
@@ -51,15 +95,12 @@ extension UsageStore {
 
         let result = await consumeManualReset(account, idempotencyKey)
         guard isCurrentManualReset(offer) else { return }
-        manualResetAttempts[key]?.feedback = Self.manualResetMessage(result)
         if Self.settledManualReset(result) { manualResetAttempts[key]?.idempotencyKey = nil }
-        switch result {
-        case .success(.reset):
-            await refreshAfterManualReset(offer, idempotencyKey: idempotencyKey, needsFreshReading: true)
-        case .success(.alreadyRedeemed):
-            await refreshAfterManualReset(offer, idempotencyKey: idempotencyKey, needsFreshReading: false)
-        default:
-            break
+        if case .success(let outcome) = result {
+            await refreshAfterManualReset(offer, idempotencyKey: idempotencyKey, outcome: outcome, budget: refreshBudget)
+        }
+        if let attempt = manualResetAttempts[key], canShowManualResetFeedback(attempt) {
+            manualResetAttempts[key]?.feedback = Self.manualResetMessage(result)
         }
     }
 
@@ -90,19 +131,25 @@ extension UsageStore {
         schedulerAttachmentGeneration(for: offer.account) == offer.generation
     }
 
-    private func refreshAfterManualReset(_ offer: ManualResetOffer, idempotencyKey: UUID, needsFreshReading: Bool) async {
+    private func refreshAfterManualReset(
+        _ offer: ManualResetOffer, idempotencyKey: UUID, outcome: CodexManualResetTransport.Outcome, budget: Duration
+    ) async {
         let key = offer.account
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: budget)
+        let usedReset = outcome == .reset || outcome == .alreadyRedeemed
         await (schedulerProvider(for: key) as? any CodexResetDetailsRefreshing)?.invalidateResetCreditDetails()
         let before = snapshot(for: key).capturedAt
-        // A reset invalidates the displayed usage. Match T3's three retries at 1, 2, and 4 seconds.
-        for delay in [0, 1, 2, 4] {
-            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+        // A completed reset can retry a stale reading at 1, 2, and 4 seconds within one budget.
+        for delay in usedReset ? [0, 1, 2, 4] : [0] {
+            if delay > 0 { try? await clock.sleep(until: min(deadline, clock.now.advanced(by: .seconds(delay)))) }
             guard isCurrentManualReset(offer), manualResetAccount(for: key) != nil, !Task.isCancelled else { return }
-            await scheduler.refreshAfterAccountAction(key)
+            guard await scheduler.refreshAfterAccountAction(key, until: deadline) else { break }
             let reading = snapshot(for: key)
-            if !needsFreshReading || (reading.freshness == .live && reading.capturedAt != before) { break }
+            if reading.freshness == .live && reading.capturedAt != before { break }
         }
-        guard isCurrentManualReset(offer), manualResetAccount(for: key) != nil, notificationsEnabled else { return }
+        guard usedReset, isCurrentManualReset(offer), manualResetAccount(for: key) != nil,
+              notificationsEnabled, !Task.isCancelled else { return }
         let visible = displayMergeMaps[.codex]?[key] ?? key
         notificationCoordinator?.postResetOutcome(.manualUsed, account: visible, id: idempotencyKey) { [weak self] in
             guard let self else { return false }

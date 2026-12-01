@@ -345,7 +345,7 @@ struct LedgerAccountRow: View {
                 .buttonStyle(LedgerResetChipStyle())
                 .disabled(offer == nil)
                 .accessibilityLabel(offer == nil ? "Banked resets, \(count)." : "Use a reset, \(count) left")
-                .accessibilityValue(isUsing ? help : "")
+                .accessibilityValue(offer == nil ? help : "")
                 .accessibilityIdentifier("ledger.bankedResets")
                 .pdsHoverTip(help, pinned: pinsCreditTip)
                 .popover(isPresented: Binding(
@@ -359,10 +359,15 @@ struct LedgerAccountRow: View {
                         })
                     }
                 }
+        } else if entry.account.borrowedHome != nil {
+            chip.accessibilityElement(children: .ignore)
+                .accessibilityLabel("Banked resets, \(count). Read-only account.")
+                .accessibilityIdentifier("ledger.bankedResets")
+                .pdsHoverTip("\(tip)\nRead-only account.", pinned: pinsCreditTip)
         } else {
             chip.accessibilityElement(children: .combine)
                 .accessibilityIdentifier("ledger.bankedResets")
-                .pdsHoverTip(entry.account.borrowedHome == nil ? tip : "\(tip)\nRead-only account.", pinned: pinsCreditTip)
+                .pdsHoverTip(tip, pinned: pinsCreditTip)
         }
     }
 
@@ -541,6 +546,9 @@ struct LedgerAccountPresentation {
     let bankedCount: Int?
 
     var message: String? { recovery.message ?? recipe.message }
+    func displayedBankedCount(isRemembered: Bool) -> Int? {
+        message == nil || isRemembered ? bankedCount : nil
+    }
     /// Two or more limit rows under the name share a grouping rule.
     var groupsLimits: Bool { detailWindows.count > 1 }
     /// The windows the row draws, on the name line or under it.

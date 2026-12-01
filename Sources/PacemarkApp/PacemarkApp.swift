@@ -1375,13 +1375,24 @@ enum AppComposition {
                 defaults: launchDefaults, sender: WarmUpCLISender(claudeLocator: claudeExecutableLocator, antigravity: antigravityUsageSource as? AntigravityCLIUsageSource)
             ),
             expiringResets: makeExpiringResetAutomation(capturingDemo: capturingDemo),
-            consumeManualReset: capturingDemo || usesIsolatedServices() ? nil : liveManualReset,
+            consumeManualReset: makeManualResetConsumer(capturingDemo: capturingDemo),
             capturesAllAccounts: capturingDemo
         )
     }
 
     private static let liveManualReset: UsageStore.ManualResetConsumer = { account, key in
         await CodexManualResetTransport().consume(account: account, key: key)
+    }
+
+    static func makeManualResetConsumer(
+        capturingDemo: Bool, arguments: [String] = CommandLine.arguments,
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        bundle: AppBundleDescriptor = .main
+    ) -> UsageStore.ManualResetConsumer? {
+        guard !capturingDemo, !usesIsolatedServices(arguments: arguments, environment: environment),
+              !arguments.contains("--qa-display"), bundle.identifier == "com.kezaer.pacemark",
+              bundle.url.pathExtension == "app" else { return nil }
+        return liveManualReset
     }
 
     private static let fixtureManualReset: UsageStore.ManualResetConsumer = { _, _ in

@@ -140,6 +140,10 @@ public final class UsageStore {
     public private(set) var pollCadences: [ProviderID: PollCadence] = [:]
     let scheduler = AccountProbeScheduler()
 
+    deinit {
+        Task { @MainActor [scheduler] in scheduler.hostDidDeallocate() }
+    }
+
     var providers: [any UsageProvider]
     private let apiSpendProviders: [any APISpendProvider]
     let preferences: Preferences
@@ -770,6 +774,7 @@ public final class UsageStore {
             // KTD11: queued user requests for these accounts can no longer be served.
             let keys = providers.map(\.accountKey).filter { UsageSurface.subscription(for: $0.providerID) == surface }
             scheduler.withdraw(keys)
+            for key in keys { clearManualResetFeedback(for: key) }
         }
         if surface == .codexSubscription { expiringResets.reconcile(self) }
     }
@@ -1031,6 +1036,7 @@ public final class UsageStore {
         // Skip the assignment when nothing changed so an unchanging state (e.g. a
         // provider that stays logged-out) doesn't invalidate observers every cycle.
         if snapshots[key] != next { snapshots[key] = next }
+        clearStaleManualResetFeedback(for: key)
         refreshDisplayMerge(for: key.providerID)
         evaluateSignOutNotification(fresh.freshness, for: key)
         // R13.1: recorded after the default-login transition (in `defaultLoginPrior`), so

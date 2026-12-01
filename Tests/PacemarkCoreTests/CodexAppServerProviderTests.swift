@@ -255,6 +255,24 @@ struct CodexAppServerProviderTests {
         }
     }
 
+    @Test func manualTransportRefusesAttachedHomesAndOtherProvidersBeforeResolvingCodex() async throws {
+        struct NoConversation: CodexResetConsuming {
+            func consume(_ launch: CodexAppServerLaunch, idempotencyKey: UUID) async -> CodexAppServerTranscript {
+                Issue.record("Read-only account reached redemption")
+                return .init()
+            }
+        }
+        let transport = CodexManualResetTransport(conversation: NoConversation()) { _ in
+            Issue.record("Read-only account reached executable resolution")
+            return nil
+        }
+        let path = try #require(CanonicalHomePath(trustedCanonical: "/fixture/attached"))
+        let attached = ProviderAccount(borrowing: .init(path: path, source: .manual), providerID: .codex, label: "Attached")
+        for account in [attached, .builtIn(for: .claude)] {
+            #expect(await transport.consume(account: account, key: UUID()) == .failure(.notLoggedIn("Codex login is unavailable")))
+        }
+    }
+
     @Test(arguments: [nil, "pacemark/0.172.0+", "pacemark/0.142.0", "pacemark/0.143.0-alpha",
                       "pacemark/0.143.0", "pacemark/0.143.0+fixture", "codex-cli 0.172.0"] as [String?])
     func stdioRedemptionRequiresCompatibleCLI(banner: String?) async throws {

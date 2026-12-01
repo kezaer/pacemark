@@ -328,6 +328,8 @@ extension UsageStore {
         }
         guard let home = PacemarkOwnedHome(account) else { return .notAllowed }
         removingAccounts.insert(key)
+        scheduler.withdraw([key])
+        clearManualResetFeedback(for: key)
         accountRemovalStates[key] = .removing
         // U10 (KTD11): a row being removed holds no merge, so a built-in merged into it
         // shows, with its own reading, before the row goes; no frame shows neither.

@@ -126,6 +126,11 @@ final class AccountProbeScheduler {
     private(set) var identityRefusalTotals: [AccountKey: Int] = [:]
     private var userWaiters: [CheckedContinuation<Void, Never>] = []
     private var completionWaiters: [AccountKey: [CheckedContinuation<Void, Never>]] = [:]
+    private struct PostActionWaiter {
+        let continuation: CheckedContinuation<Bool, Never>
+        let timeout: Task<Void, Never>
+    }
+    private var postActionWaiters: [AccountKey: PostActionWaiter] = [:]
     private var idleWaiters: [CheckedContinuation<Void, Never>] = []
 
     // MARK: Membership
@@ -222,11 +227,31 @@ final class AccountProbeScheduler {
         if !isInFlight(key) { dispatchUserWork(in: lane) }
     }
 
-    func refreshAfterAccountAction(_ key: AccountKey) async {
-        guard laneOf[key] != nil, host?.schedulerIsEligible(key) == true else { return }
-        await withCheckedContinuation { continuation in
-            completionWaiters[key, default: []].append(continuation)
+    func refreshAfterAccountAction(_ key: AccountKey, until deadline: ContinuousClock.Instant) async -> Bool {
+        guard laneOf[key] != nil, host?.schedulerIsEligible(key) == true,
+              postActionWaiters[key] == nil, ContinuousClock.now < deadline, !Task.isCancelled else { return false }
+        return await withCheckedContinuation { continuation in
+            let timeout = Task { @MainActor [weak self] in
+                do { try await Task.sleep(until: deadline, clock: .continuous) }
+                catch { return }
+                guard !Task.isCancelled else { return }
+                self?.finishPostActionWait(key, completed: false)
+            }
+            postActionWaiters[key] = PostActionWaiter(continuation: continuation, timeout: timeout)
             requestPostAccountAction(key)
+        }
+    }
+
+    private func finishPostActionWait(_ key: AccountKey, completed: Bool) {
+        guard let waiter = postActionWaiters.removeValue(forKey: key) else { return }
+        waiter.timeout.cancel()
+        waiter.continuation.resume(returning: completed)
+    }
+
+    func hostDidDeallocate() {
+        guard host == nil else { return }
+        for key in Set(postActionWaiters.keys).union(completionWaiters.keys) {
+            finish(key, outcome: .dropped)
         }
     }
 
@@ -278,6 +303,7 @@ final class AccountProbeScheduler {
             records[key]?.expeditedDue = nil
             recoveryAfterInFlight.removeValue(forKey: key)
             priorityLocatorGeneration.removeValue(forKey: key)
+            finishPostActionWait(key, completed: false)
             if !isInFlight(key) { finish(key, outcome: .dropped) }
         }
     }
@@ -488,40 +514,48 @@ final class AccountProbeScheduler {
         appliesCapabilityImmediately: Bool,
         preReservedAttachmentGeneration: UInt64? = nil
     ) async {
-        guard let host, let provider = host.schedulerProvider(for: key), host.schedulerIsEligible(key) else {
-            if preReservedAttachmentGeneration != nil {
-                lanes[lane]?.inFlight.remove(key)
-                inFlightAttachment.removeValue(forKey: key)
+        let provider: any UsageProvider
+        let start: Date
+        let attachment: UInt64
+        let antigravitySelection: AntigravityProbeSelection
+        // Hold the weak host during setup only. A suspended provider must not keep the store alive.
+        do {
+            guard let host, let source = host.schedulerProvider(for: key), host.schedulerIsEligible(key) else {
+                if preReservedAttachmentGeneration != nil {
+                    lanes[lane]?.inFlight.remove(key)
+                    inFlightAttachment.removeValue(forKey: key)
+                }
+                recoveryAfterInFlight.removeValue(forKey: key)
+                // A record without a provider would be selected again at once (serial lane) or
+                // keep the wake at one second (concurrent lane).
+                if host?.schedulerProvider(for: key) == nil { unregister(key) } else { finish(key, outcome: .dropped) }
+                return
             }
-            recoveryAfterInFlight.removeValue(forKey: key)
-            // A record without a provider would be selected again at once (serial lane) or
-            // keep the wake at one second (concurrent lane).
-            if host?.schedulerProvider(for: key) == nil { unregister(key) } else { finish(key, outcome: .dropped) }
-            return
+            provider = source
+            start = host.schedulerNow
+            if var record = records[key] {
+                record.isPrimary = host.schedulerIsPrimary(key)
+                record.isNeverSignedIn = LaneSchedule.isNeverSignedIn(host.schedulerFreshness(for: key))
+                record.lastGapOnCadence = record.scheduledOnCadence
+                record.previousAttempt = record.lastAttempt
+                record.lastAttempt = start
+                record.forcedDue = false
+                record.freshnessRequestOrder = nil
+                record.expeditedDue = nil
+                records[key] = record
+            }
+            if preReservedAttachmentGeneration == nil { lanes[lane]?.inFlight.insert(key) }
+            attachment = preReservedAttachmentGeneration ?? host.schedulerAttachmentGeneration(for: key)
+            inFlightAttachment[key] = attachment
+            host.schedulerProbeDidStart(key)
+            antigravitySelection = host.schedulerAntigravitySelection(for: key)
         }
-        let start = host.schedulerNow
-        if var record = records[key] {
-            record.isPrimary = host.schedulerIsPrimary(key)
-            record.isNeverSignedIn = LaneSchedule.isNeverSignedIn(host.schedulerFreshness(for: key))
-            record.lastGapOnCadence = record.scheduledOnCadence
-            record.previousAttempt = record.lastAttempt
-            record.lastAttempt = start
-            record.forcedDue = false
-            record.freshnessRequestOrder = nil
-            record.expeditedDue = nil
-            records[key] = record
-        }
-        if preReservedAttachmentGeneration == nil { lanes[lane]?.inFlight.insert(key) }
-        let attachment = preReservedAttachmentGeneration ?? host.schedulerAttachmentGeneration(for: key)
-        inFlightAttachment[key] = attachment
-        host.schedulerProbeDidStart(key)
 
         // User-pending, not `isPriority`: a full refresh marks accounts due without queueing
         // them, while a timer pass or popover open reaching a user-pending key still serves it.
         let isUserRequested = userPending.contains(key)
         if isUserRequested { inFlightUserRequested.insert(key) }
         let origins = isUserRequested ? (pendingOrigins.removeValue(forKey: key) ?? []) : []
-        let antigravitySelection = host.schedulerAntigravitySelection(for: key)
         let fetched = await CLIExecutableRefreshContext.$generation.withValue(locatorGeneration) {
             await UserRequestedProbeContext.$isUserRequested.withValue(isUserRequested) {
                 await UserRequestedProbeContext.$origins.withValue(origins) {
@@ -536,9 +570,13 @@ final class AccountProbeScheduler {
         inFlightUserRequested.remove(key)
         let recoveryTriggers = recoveryAfterInFlight.removeValue(forKey: key) ?? []
         // The store may have gone away while the probe ran; nothing left to merge into.
-        guard let liveHost = self.host else { return }
-        let end = liveHost.schedulerNow
         lanes[lane]?.inFlight.remove(key)
+        guard let liveHost = self.host else {
+            hostDidDeallocate()
+            finish(key, outcome: .dropped)
+            return
+        }
+        let end = liveHost.schedulerNow
         appendToLog(LaneSchedule.ProbeSpan(start: start, end: end), lane: lane, now: end, chosen: liveHost.schedulerChosenInterval)
         let sameAttachment = liveHost.schedulerAttachmentGeneration(for: key) == attachment
         let result = sameAttachment ? boundingIdentityRefusal(fetched, for: key) : fetched
@@ -724,8 +762,14 @@ final class AccountProbeScheduler {
     }
 
     private func finish(_ key: AccountKey, outcome: UserRefreshOutcome) {
+        let eligible = host?.schedulerIsEligible(key) == true
         // A follow-up probe is still queued for this key; it answers the waiters instead.
-        if let lane = laneOf[key], lanes[lane]?.priority.contains(key) == true { return }
+        if let lane = laneOf[key], lanes[lane]?.priority.contains(key) == true {
+            if eligible { return }
+            lanes[lane]?.priority.removeAll { $0 == key }
+            priorityLocatorGeneration.removeValue(forKey: key)
+        }
+        finishPostActionWait(key, completed: eligible && records[key] != nil)
         if let waiters = completionWaiters.removeValue(forKey: key) {
             for waiter in waiters { waiter.resume() }
         }

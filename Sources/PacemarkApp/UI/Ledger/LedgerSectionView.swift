@@ -60,7 +60,7 @@ struct LedgerSectionView: View {
         let showsPrimaryLabel = hasDetailRows || kinds.count > 1
         let identities = rows.map { Self.identity(for: $0, usesEmailAsName: usesEmailAsName) }
         let banked = accounts.map { entry, presentation in
-            presentation.message == nil || entry.isRemembered ? presentation.bankedCount : nil
+            presentation.displayedBankedCount(isRemembered: entry.isRemembered)
         }
         let badges = accounts.enumerated().map { index, pair in
             let (entry, presentation) = pair
@@ -109,7 +109,7 @@ struct LedgerSectionView: View {
                     ),
                     recentRateHints: recentRateHints[entry.account.key] ?? [:],
                     resetStatus: actions?.resetStatus(entry.account.key),
-                    resetFeedback: actions?.resetFeedback(entry.account.key)
+                    resetFeedback: banked[index] == nil ? nil : actions?.resetFeedback(entry.account.key)
                 )
                 .id(entry.account.key)
             }
