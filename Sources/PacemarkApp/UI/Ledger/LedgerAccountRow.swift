@@ -34,7 +34,23 @@ struct LedgerAccountRow: View {
     private var nameInset: CGFloat { LedgerMetrics.nameInset(for: account.providerID) }
     /// A transiently stale account keeps its last reading, dimmed, with the reading's age.
     /// Its name keeps full ink so every account name reads at one weight.
-    private var showsStaleAge: Bool { !entry.isRemembered && providerCardHasTransientStaleState(snapshot) }
+    private var showsStaleAge: Bool { Self.showsStaleAge(entry) }
+
+    static func showsStaleAge(_ entry: ProviderAccountEntry) -> Bool {
+        !entry.isRemembered && providerCardHasTransientStaleState(entry.snapshot)
+    }
+
+    /// Only a remembered row's name dims. A transiently stale name keeps full ink with or
+    /// without a reading, and a recovery message keeps it readable beside the status.
+    static func dimsName(_ entry: ProviderAccountEntry, presentation: LedgerAccountPresentation) -> Bool {
+        presentation.recipe.isDimmed && presentation.recovery.message == nil && !showsStaleAge(entry)
+    }
+
+    /// When a stale account's shown reading was taken, or nil when the row has no reading to age.
+    static func readAt(_ window: LedgerRowRecipe.Window, entry: ProviderAccountEntry) -> Date? {
+        guard showsStaleAge(entry), window.value.displayedPercentage != nil else { return nil }
+        return window.value.window.observedAt ?? entry.snapshot.capturedAt
+    }
 
     /// The rule's leading edge, on the pixel grid SwiftUI rasterizes the name on, so
     /// rounding the stroke's own edge doesn't displace its centre.
@@ -65,7 +81,7 @@ struct LedgerAccountRow: View {
         VStack(spacing: .zero) {
             HStack(spacing: LedgerMetrics.rowGap) {
                 if let message {
-                    identityColumn(dimmed: recipe.isDimmed && recovery.message == nil,
+                    identityColumn(dimmed: Self.dimsName(entry, presentation: presentation),
                                    showsStatus: true, count: entry.isRemembered ? bankedCount : nil)
                     HStack(spacing: PDS.Space.xs) {
                         status(message, waitingStart: recovery.waitingStart,
@@ -75,7 +91,7 @@ struct LedgerAccountRow: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .trailing)
                 } else {
-                    identityColumn(dimmed: recipe.isDimmed && !showsStaleAge,
+                    identityColumn(dimmed: Self.dimsName(entry, presentation: presentation),
                                    showsStatus: false, count: bankedCount)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     readingColumn {
@@ -360,10 +376,7 @@ struct LedgerAccountRow: View {
         .accessibilityLabel(spokenReading)
     }
 
-    private func readAt(_ window: LedgerRowRecipe.Window) -> Date? {
-        guard showsStaleAge, window.value.displayedPercentage != nil else { return nil }
-        return window.value.window.observedAt ?? snapshot.capturedAt
-    }
+    private func readAt(_ window: LedgerRowRecipe.Window) -> Date? { Self.readAt(window, entry: entry) }
 
     private func staleAge(_ window: LedgerRowRecipe.Window) -> String? {
         Countdown.lastReadLabel(capturedAt: readAt(window), now: now)?.lowercased()
@@ -468,6 +481,8 @@ struct LedgerAccountPresentation {
     var message: String? { recovery.message ?? recipe.message }
     /// Two or more limit rows under the name share a grouping rule.
     var groupsLimits: Bool { detailWindows.count > 1 }
+    /// The windows the row draws, on the name line or under it.
+    var shownWindows: [LedgerRowRecipe.Window] { (inlineWindow.map { [$0] } ?? []) + detailWindows }
 
     var hiddenWindowsMessage: String? {
         guard hidesAllWindows else { return nil }

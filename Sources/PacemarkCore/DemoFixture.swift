@@ -468,7 +468,8 @@ extension DemoFixture {
         case menubar
         case popoverWindows = "popover-windows"
         /// Ledger grouping: two multi-limit Claude accounts, two single-limit Codex accounts,
-        /// a transiently stale Grok account read two hours ago, and Antigravity.
+        /// a transiently stale Grok account read two hours ago, a Cursor account whose first
+        /// read failed (stale without a reading), and Antigravity.
         case ledgerGroups = "ledger-groups"
         case paceStates = "pace-states"
         case signIn = "sign-in"
@@ -902,6 +903,9 @@ extension DemoFixture {
                     windows: grokSnapshot.windows.map { $0.withFreshness(.stale(observedAt: readAt)) },
                     planLabel: nil, capturedAt: readAt, freshness: .stale(.transient("Couldn’t reach Grok")))
                 pairs.append(builtInProviderPair(provider: .grok, snapshot: grok, label: "Main"))
+                let cursor = UsageSnapshot(providerID: .cursor, windows: [], planLabel: nil, capturedAt: nil,
+                                           freshness: .stale(.transient("Couldn’t reach Cursor")))
+                pairs.append(builtInProviderPair(provider: .cursor, snapshot: cursor, label: "Main"))
             }
             pairs.append(builtInProviderPair(provider: .antigravity, snapshot: antigravity, label: "Main"))
         case .menubar:

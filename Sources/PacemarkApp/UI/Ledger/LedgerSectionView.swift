@@ -68,8 +68,7 @@ struct LedgerSectionView: View {
                                                connected: pinsPayoff || connectedAccounts.contains(entry.account.key))
         }
         let paceLeading = width - 2 * PDS.Space.m - LedgerMetrics.readingWidth
-        // A card whose every account is stale shows when each was read, not when it resets.
-        let showsReadAge = rows.allSatisfy { !$0.isRemembered && providerCardHasTransientStaleState($0.snapshot) }
+        let showsReadAge = Self.showsReadAge(Array(accounts))
         let columnLayout = LedgerBankedColumnLayout(
             identities: accounts.enumerated().map { index, pair in
                 LedgerBankedColumnLayout.Identity(
@@ -158,6 +157,14 @@ struct LedgerSectionView: View {
             .buttonStyle(SetupChipButtonStyle(size: .small))
             .disabled(state != .enabled)
             .pdsHoverTip(state == .enabled ? recovery.recovery.status : "Close setup, then retry")
+    }
+
+    /// The reset column becomes READ only when every row shows at least one stale reading's age.
+    /// A stale row without a reading (first read failed, every window hidden) keeps RESETS.
+    static func showsReadAge(_ accounts: [(ProviderAccountEntry, LedgerAccountPresentation)]) -> Bool {
+        !accounts.isEmpty && accounts.allSatisfy { entry, presentation in
+            presentation.shownWindows.contains { LedgerAccountRow.readAt($0, entry: entry) != nil }
+        }
     }
 
     static func identity(for entry: ProviderAccountEntry, usesEmailAsName: Bool) -> DesktopAccountIdentity {

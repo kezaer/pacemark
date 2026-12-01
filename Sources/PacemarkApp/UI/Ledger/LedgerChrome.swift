@@ -167,11 +167,29 @@ struct PopoverFooter: View {
     @ViewBuilder private func freshnessLine(_ status: PopoverFooterStatus) -> some View {
         let lines = Self.freshnessLines(status, staleNames: ledgerStaleNames)
         if lines.count > 1 {
+            // Two fixed slots keep each Text's identity across minute ticks, so digits roll.
             ViewThatFits(in: .horizontal) {
-                ForEach(lines, id: \.self) { statusLine($0, rollValue: status.rollValue) }
+                statusLine(lines[0], rollValue: status.rollValue)
+                statusLine(lines[1], rollValue: status.rollValue)
             }
         } else {
             statusLine(lines[0], rollValue: status.rollValue)
+        }
+    }
+
+    /// The stale accounts the footer names: "Grok", or "Claude Work" when the provider's card
+    /// shows more than one row (remembered rows included), and never "Claude Claude".
+    static func staleNames(
+        shown: [ProviderAccountEntry], providerName: (ProviderID) -> String,
+        title: (ProviderAccountEntry) -> String
+    ) -> [String] {
+        shown.filter(LedgerAccountRow.showsStaleAge).map { entry in
+            let provider = entry.account.providerID
+            let name = providerName(provider)
+            let label = title(entry)
+            guard shown.count(where: { $0.account.providerID == provider }) > 1,
+                  label.caseInsensitiveCompare(name) != .orderedSame else { return name }
+            return "\(name) \(label)"
         }
     }
 

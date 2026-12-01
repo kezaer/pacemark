@@ -282,7 +282,9 @@ def check(path, report):
     # groups its sentence-case limit labels with one rounded rule; accounts need no divider.
     rule_offsets = []
     for i, card in enumerate(nodes):
-        if not card["id"].startswith("popover.card.") or not visible(card):
+        # A card can run past the viewport (the bottom card of a scrolled list). Its
+        # visible account rows are still measured.
+        if not card["id"].startswith("popover.card."):
             continue
         children = [nodes[j] for j in groups[i]]
         mark = next((n for n in children if n["id"] == "ledger.providerMark"), None)
@@ -322,7 +324,7 @@ def check(path, report):
             gap = min(n["x"] for n in limits) - right(rule)
             record("L2", f"{account} rule to limit labels (pt)", gap, gap >= 8)
             rule_offsets.append((account, rule["x"] + rule["w"] / 2 - mark["x"]))
-            if name["title"].startswith("M"):
+            if name["title"].startswith("M") and visible(row, include_feather=False):
                 glyph, stroke = painted_initial_center(name), painted_rule_center(rule)
                 if glyph is None or stroke is None:
                     violations.append(f"L3 {account}: painted M or rule not found")
@@ -330,7 +332,8 @@ def check(path, report):
                     record("L3", f"{account} painted rule to M centre (pt)", stroke - glyph, abs(stroke - glyph) <= 0.5)
     if Path(path).stem.startswith("ledger-groups-"):
         footer = next((n["title"] for n in nodes if n["id"] == "popover.footer.status"), "")
-        record("L5", f"footer names the stale account: {footer!r}", 0, footer == "Updated 1 min ago · Grok stale")
+        record("L5", f"footer names the stale accounts: {footer!r}", 0,
+               footer in ("Updated 1 min ago · Grok, Cursor stale", "Updated 1 min ago · 2 stale"))
         grok = next((j for j, n in enumerate(nodes) if n["id"] == "popover.card.grok#0"), None)
         leaves = [n for j in groups.get(grok, []) for n in [nodes[j]] + [nodes[k] for k in groups[j]]]
         kept = any("Stale" in n["title"] for n in leaves) and any("2 h ago" in n["title"] or "2 hr ago" in n["title"]
@@ -338,6 +341,12 @@ def check(path, report):
         record("L5", "stale Grok keeps its badge, reading and age", 0, kept)
         multi = sum(n["id"] == "ledger.account.limitRule" for n in nodes)
         record("L5", "limit rules (Claude Main, Claude Work, Antigravity Main)", multi, multi == 3)
+        headings = {n["title"] for n in nodes if n["role"] == "AXStaticText" and n["title"] in ("READ", "RESETS")
+                    and any(c["id"] == "popover.card.cursor#0" and c["y"] <= n["y"] < bottom(c) for c in nodes)}
+        record("L5", f"Cursor without a reading keeps RESETS: {sorted(headings)}", 0, headings == {"RESETS"})
+        cursor = next((j for j, n in enumerate(nodes) if n["id"] == "popover.card.cursor#0"), None)
+        rows = [nodes[j] for j in groups.get(cursor, []) if nodes[j]["title"].endswith(" account")]
+        record("L5", "Cursor row present", len(rows), len(rows) == 1)
     if rule_offsets:
         reference = rule_offsets[0][1]
         for account, offset in rule_offsets:

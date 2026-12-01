@@ -1,0 +1,100 @@
+import Foundation
+import PacemarkCore
+import Testing
+@testable import Pacemark
+
+/// Transiently stale Ledger rows keep full-ink names, show their readings' age, and are
+/// named in the footer. The READ heading needs an age to show in every row.
+@MainActor
+@Suite(.sharedAppState)
+struct LedgerStaleRowTests {
+    private let now = DemoFixture.now
+    private let offline = Freshness.stale(.transient("Offline"))
+
+    private func windows(readAt: Date? = nil) -> [UsageWindow] {
+        let windows = [
+            UsageWindow(kind: .fiveHour, utilization: 30, resetsAt: now.addingTimeInterval(3_600)),
+            UsageWindow(kind: .weekly, utilization: 44, resetsAt: now.addingTimeInterval(86_400)),
+        ]
+        return readAt.map { date in windows.map { $0.withFreshness(.stale(observedAt: date)) } } ?? windows
+    }
+
+    private func entry(
+        _ provider: ProviderID = .grok, label: String = "Main", windows: [UsageWindow],
+        freshness: Freshness, capturedAt: Date? = nil, kind: DisplayAccountKind = .engine
+    ) -> ProviderAccountEntry {
+        let account = label == "Main" ? ProviderAccount.builtIn(for: provider)
+            : ProviderAccount(id: AccountID(label.lowercased()), providerID: provider, label: label)
+        let snapshot = UsageSnapshot(providerID: provider, windows: windows, planLabel: nil,
+                                     capturedAt: capturedAt, freshness: freshness)
+        return ProviderAccountEntry(account: account, snapshot: snapshot, kind: kind,
+                                    lastReadAt: kind == .remembered ? capturedAt : nil)
+    }
+
+    private func presentation(_ entry: ProviderAccountEntry, hidden: Set<String> = []) -> LedgerAccountPresentation {
+        LedgerAccountPresentation(recipe: LedgerSectionView.recipe(
+            for: entry, percentageMode: .remaining, now: now, paceTolerance: .default
+        ), hidden: hidden)
+    }
+
+    private func readHeading(_ entries: [ProviderAccountEntry], hidden: Set<String> = []) -> Bool {
+        LedgerSectionView.showsReadAge(entries.map { ($0, presentation($0, hidden: hidden)) })
+    }
+
+    @Test func theReadHeadingNeedsAnAgedReadingInEveryRow() {
+        let readAt = now.addingTimeInterval(-2 * 3_600)
+        let read = entry(windows: windows(readAt: readAt), freshness: offline, capturedAt: readAt)
+        #expect(readHeading([read]))
+        #expect(LedgerAccountRow.readAt(presentation(read).shownWindows[0], entry: read) == readAt)
+
+        // First poll failed: stale, but nothing was ever read.
+        #expect(!readHeading([entry(windows: [], freshness: offline)]))
+        // Every window hidden in Settings › Popover.
+        let ids = Set(read.snapshot.windows.map(\.kind.persistentID))
+        #expect(!readHeading([read], hidden: ids))
+        // A reading with no observation or capture date has no age to show.
+        #expect(!readHeading([entry(windows: windows(), freshness: offline)]))
+        // One live row keeps the countdowns that heading names.
+        let live = entry(label: "Work", windows: windows(), freshness: .live, capturedAt: now)
+        #expect(!readHeading([read, live]))
+        #expect(!readHeading([]))
+    }
+
+    @Test func staleNamesKeepFullInkWithOrWithoutAReading() {
+        let readAt = now.addingTimeInterval(-600)
+        let withReading = entry(windows: windows(readAt: readAt), freshness: offline, capturedAt: readAt)
+        let withoutReading = entry(windows: [], freshness: offline)
+        #expect(presentation(withReading).recipe.isDimmed)
+        for stale in [withReading, withoutReading] {
+            #expect(!LedgerAccountRow.dimsName(stale, presentation: presentation(stale)))
+        }
+        let remembered = entry(.claude, label: "Personal", windows: windows(), freshness: offline,
+                               capturedAt: readAt, kind: .remembered)
+        #expect(LedgerAccountRow.dimsName(remembered, presentation: presentation(remembered)))
+    }
+
+    @Test func theFooterNamesStaleAccountsByTheRowsEachCardShows() {
+        let readAt = now.addingTimeInterval(-600)
+        func names(_ shown: [ProviderAccountEntry]) -> [String] {
+            PopoverFooter.staleNames(shown: shown, providerName: { $0.displayName }, title: { $0.account.label })
+        }
+        let grok = entry(windows: windows(readAt: readAt), freshness: offline, capturedAt: readAt)
+        #expect(names([grok]) == ["Grok"])
+
+        // A remembered Personal row shares the Claude card, so the stale Work row needs its name.
+        let personal = entry(.claude, label: "Personal", windows: windows(), freshness: .live,
+                             capturedAt: readAt, kind: .remembered)
+        let work = entry(.claude, label: "Work", windows: windows(readAt: readAt), freshness: offline, capturedAt: readAt)
+        #expect(names([personal, work, grok]) == ["Claude Work", "Grok"])
+
+        // An account labelled after its provider is not repeated.
+        let claude = entry(.claude, label: "Claude", windows: windows(readAt: readAt), freshness: offline,
+                           capturedAt: readAt)
+        #expect(names([claude, personal]) == ["Claude"])
+
+        // Remembered rows are never called stale, and live rows are never named.
+        let rememberedStale = entry(.codex, label: "Old", windows: windows(), freshness: offline,
+                                    capturedAt: readAt, kind: .remembered)
+        #expect(names([rememberedStale, personal]).isEmpty)
+    }
+}
