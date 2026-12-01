@@ -1,10 +1,13 @@
 import AppKit
 import Combine
+import OSLog
 import PacemarkCore
 import SwiftUI
 #if SWIFT_PACKAGE
 import PacemarkSharedUI
 #endif
+
+let menuBarCalloutLog = Logger(subsystem: "com.kezaer.pacemark", category: "callout")
 
 struct MenuBarCalloutGeometry: Equatable {
     struct Meter: Equatable {
@@ -53,6 +56,7 @@ struct MenuBarCalloutAnchor: Equatable {
         /// The native status-item region, excluding the notch.
         let span: CGRect
         let frame: CGRect
+        var menuBarConfirmed = true
     }
 
     let display: UInt32
@@ -80,7 +84,12 @@ struct MenuBarCalloutAnchor: Equatable {
             !$0.frame.isEmpty && $0.span.insetBy(dx: -2, dy: -2).contains($0.frame)
                 && $0.screen.insetBy(dx: -2, dy: -2).contains($0.frame)
         }
-        guard let item = visible.first(where: { $0.display == preferredDisplay }) ?? visible.first else { return nil }
+        let confirmed = visible.filter(\.menuBarConfirmed)
+        let candidates = confirmed.isEmpty ? visible : confirmed
+        guard let item = candidates.first(where: { $0.display == preferredDisplay }) ?? candidates.first else {
+            menuBarCalloutLog.debug("Anchor unavailable: items=\(items.count, privacy: .public), within screen and span=0")
+            return nil
+        }
         let artworkX = item.frame.midX - artworkWidth / 2
         let meter = meter.map { (artworkX + $0.lowerBound) ..< (artworkX + $0.upperBound) }.flatMap {
             $0.lowerBound >= item.frame.minX && $0.upperBound <= item.frame.maxX ? $0 : nil
@@ -90,7 +99,10 @@ struct MenuBarCalloutAnchor: Equatable {
         let tipX = min(item.screen.maxX, max(item.screen.minX, targetX))
         let width = min(size.width, item.screen.width - 2 * horizontalMargin)
         let y = min(item.frame.minY, item.span.minY) - clearance - size.height
-        guard width >= CalloutLayout.minimumWidth, y >= item.screen.minY + shadowDepth else { return nil }
+        guard width >= CalloutLayout.minimumWidth, y >= item.screen.minY + shadowDepth else {
+            menuBarCalloutLog.debug("Anchor unavailable: fits width=\(width >= CalloutLayout.minimumWidth, privacy: .public), fits height=\(y >= item.screen.minY + shadowDepth, privacy: .public)")
+            return nil
+        }
         let x = min(item.screen.maxX - horizontalMargin - width,
                     max(item.screen.minX + horizontalMargin, tipX - width / 2))
         return Self(display: item.display, frame: CGRect(x: x, y: y, width: width, height: size.height),
@@ -132,18 +144,22 @@ struct MenuBarCalloutQueue {
         }
     }
 
-    mutating func update(at now: TimeInterval, visible: Bool, hovered: Bool) {
+    mutating func update(at now: TimeInterval, visible: Bool, hovered: Bool, panelOnScreen: Bool = true) {
         guard visible else {
             // Hidden time never spends the reading budget or expires a notice.
             lastTick = nil
             return
         }
-        if active != nil {
+        if active != nil, panelOnScreen {
             if let lastTick, !wasHovered, !hovered { remaining -= now - lastTick }
             if remaining <= 0 { dismiss(at: now) }
         }
         if active == nil, !pending.isEmpty, now >= nextPresentationAt { active = pending.removeFirst() }
-        lastTick = now
+        recordReadingSample(at: now, panelOnScreen: panelOnScreen, hovered: hovered)
+    }
+
+    mutating func recordReadingSample(at now: TimeInterval, panelOnScreen: Bool, hovered: Bool) {
+        lastTick = panelOnScreen ? now : nil
         wasHovered = hovered
     }
 
@@ -235,6 +251,7 @@ final class MenuBarCalloutController: NotificationPosting {
         var sessionAllowsCallouts: @MainActor () -> Bool = { MenuBarCalloutController.sessionAllowsCallouts() }
         var reduceMotion: @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
         var orderPanel: @MainActor (CalloutPanel) -> Void = { $0.orderFrontRegardless() }
+        var panelIsOnScreen: @MainActor (CalloutPanel) -> Bool = { $0.isOnScreen }
         var announce: @MainActor (String) -> Void = { message in
             NSAccessibility.post(element: NSApplication.shared, notification: .announcementRequested, userInfo: [
                 .announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue,
@@ -290,7 +307,10 @@ final class MenuBarCalloutController: NotificationPosting {
     }
 
     func postBatch(_ contents: [NotificationContent]) -> Bool {
-        guard placement != nil, mayDeliver(), !contents.isEmpty else { return false }
+        let enabled = mayDeliver()
+        let configured = placement != nil
+        menuBarCalloutLog.info("Live post: configured=\(configured, privacy: .public), enabled=\(enabled, privacy: .public), count=\(contents.count, privacy: .public)")
+        guard configured, enabled, !contents.isEmpty else { return false }
         for content in contents { queue.enqueue(content) }
         start()
         return true
@@ -319,6 +339,7 @@ final class MenuBarCalloutController: NotificationPosting {
     }
 
     func startExamples(loop: Bool = false) {
+        menuBarCalloutLog.info("Start examples: configured=\(self.placement != nil, privacy: .public), already playing=\(self.isShowingExamples, privacy: .public), live enabled=\(self.mayDeliver(), privacy: .public), app active=\(NSApp?.isActive == true, privacy: .public)")
         guard placement != nil, !isShowingExamples else { return }
         queue.update(at: environment.uptime(), visible: false, hovered: false)
         hide()
@@ -371,12 +392,15 @@ final class MenuBarCalloutController: NotificationPosting {
         guard nextContent != nil else { return }
         let revision = exampleRevision
         var items: [MenuBarCalloutAnchor.Item] = []
-        if isShowingExamples || mayDeliver(), environment.sessionAllowsCallouts() { items = await placement?() ?? [] }
+        if presentationAllowed() { items = await placement?() ?? [] }
         // A playback action may have changed which queue or example owns this placement.
-        guard !Task.isCancelled, exampleRevision == revision else { return }
+        guard !Task.isCancelled, exampleRevision == revision else {
+            menuBarCalloutLog.debug("Discarded placement after cancellation or example change")
+            return
+        }
         // A close or withdrawal during placement may already be fading the old panel.
         guard nextContent != nil else { return }
-        if (!isShowingExamples && !mayDeliver()) || !environment.sessionAllowsCallouts() { items = [] }
+        if !items.isEmpty, !presentationAllowed() { items = [] }
         let mouse = NSEvent.mouseLocation
         let preferred = display ?? items.first(where: { $0.screen.contains(mouse) })?.display
         func target(for content: NotificationContent) -> NotificationContent.Target? {
@@ -384,42 +408,67 @@ final class MenuBarCalloutController: NotificationPosting {
             return content.target.map(resolveTarget)
         }
         func anchor(for content: NotificationContent?) -> MenuBarCalloutAnchor? {
-            guard let artwork, let content else { return nil }
+            guard let artwork, let content else {
+                menuBarCalloutLog.debug("Anchor unavailable: artwork=\(self.artwork != nil, privacy: .public), content=\(content != nil, privacy: .public)")
+                return nil
+            }
             return .resolve(items: items, preferredDisplay: preferred, artworkWidth: artwork.width,
                             meter: artwork.range(for: target(for: content)),
                             size: CalloutLayout.size(for: content.calloutText),
                             fallbackAtLeadingEdge: !isShowingExamples && !artwork.meters.isEmpty)
         }
-        let pointerInside = panel?.isVisible == true && lastAnchor?.frame.contains(mouse) == true
+        let panelOnScreen = panel.map(environment.panelIsOnScreen) == true
+        let pointerInside = panelOnScreen && lastAnchor?.frame.contains(mouse) == true
         let visible = anchor(for: nextContent) != nil
         let uptime = environment.uptime()
         let content: NotificationContent?
         if isShowingExamples {
-            examples.update(at: uptime, visible: visible, hovered: false)
+            examples.update(at: uptime, visible: visible, hovered: false, panelOnScreen: panelOnScreen)
             completeExamplesIfNeeded()
             content = examples.active?.content
         } else {
             queue.expire(at: environment.date(), uptime: uptime)
-            queue.update(at: uptime, visible: visible, hovered: pointerInside)
+            queue.update(at: uptime, visible: visible, hovered: pointerInside, panelOnScreen: panelOnScreen)
             content = queue.active?.content
         }
+        menuBarCalloutLog.debug("Queue tick: examples=\(self.isShowingExamples, privacy: .public), anchor available=\(visible, privacy: .public), panel on screen=\(panelOnScreen, privacy: .public), active entry=\(content != nil, privacy: .public)")
         guard let content else {
             if panel != nil { hide(animated: visible) }
             return
         }
         guard let resolved = anchor(for: content) else { suspendPresentation(); return }
         caretX = resolved.caretX
+        var onScreen = panelOnScreen
         if presented != content.identifier {
-            let firstPresentation = isShowingExamples
-                ? examples.markPresented(content.identifier) : queue.markPresented(content.identifier)
+            let entry = isShowingExamples ? examples.active : queue.active
+            let firstPresentation = entry?.hasPresented == false
             show(content, anchor: resolved, firstPresentation: firstPresentation)
+            onScreen = panel.map(environment.panelIsOnScreen) == true
         } else if lastAnchor != resolved {
             panel?.setFrame(resolved.windowFrame, display: true)
             lastAnchor = resolved
             display = resolved.display
+            onScreen = panel.map(environment.panelIsOnScreen) == true
+        } else if !panelOnScreen, let panel, !panel.isVisible {
+            environment.orderPanel(panel)
+            onScreen = environment.panelIsOnScreen(panel)
         }
-        let selection = resolved.pointsToMeter ? target(for: content).map { MenuBarCalloutSelection(target: $0) } : nil
+        if isShowingExamples {
+            examples.recordReadingSample(at: uptime, panelOnScreen: onScreen, hovered: false)
+            if onScreen, examples.markPresented(content.identifier) { environment.announce(content.calloutAnnouncement) }
+        } else {
+            queue.recordReadingSample(at: uptime, panelOnScreen: onScreen, hovered: resolved.frame.contains(mouse))
+            if onScreen, queue.markPresented(content.identifier) { environment.announce(content.calloutAnnouncement) }
+        }
+        let selection = onScreen && resolved.pointsToMeter ? target(for: content).map { MenuBarCalloutSelection(target: $0) } : nil
         if selection != meterSelection { meterSelection = selection }
+    }
+
+    private func presentationAllowed() -> Bool {
+        let deliveryAllowed = isShowingExamples || mayDeliver()
+        let sessionAllowed = deliveryAllowed && environment.sessionAllowsCallouts()
+        menuBarCalloutLog.debug("Presentation gate: examples=\(self.isShowingExamples, privacy: .public), delivery allowed=\(deliveryAllowed, privacy: .public), session allowed=\(sessionAllowed, privacy: .public)")
+        return sessionAllowed
     }
 
     private func hide(animated: Bool = false) {
@@ -500,7 +549,7 @@ final class MenuBarCalloutController: NotificationPosting {
                 newPanel.animator().alphaValue = 1
             }
         }
-        if firstPresentation { environment.announce(content.calloutAnnouncement) }
+        menuBarCalloutLog.info("Ordered panel: example=\(self.isShowingExamples, privacy: .public), meter anchored=\(anchor.pointsToMeter, privacy: .public), visible=\(newPanel.isVisible, privacy: .public), key=\(newPanel.isKeyWindow, privacy: .public), level=\(newPanel.level.rawValue, privacy: .public), collection behavior=\(newPanel.collectionBehavior.rawValue, privacy: .public)")
     }
 
     func dismiss(_ identifier: String) {
@@ -522,20 +571,22 @@ final class MenuBarCalloutController: NotificationPosting {
                   CGDisplayIsAsleep(display) == 0 else { return nil }
             return display
         }
-        guard session?[kCGSessionOnConsoleKey as String] as? Bool == true,
-              session?["CGSSessionScreenIsLocked"] as? Bool != true,
-              !awakeDisplays.isEmpty,
-              !NSWorkspace.shared.runningApplications.contains(where: {
-                  $0.bundleIdentifier == "com.apple.ScreenSaver.Engine" && !$0.isTerminated
-              })
-        else { return false }
+        let onConsole = session?[kCGSessionOnConsoleKey as String] as? Bool == true
+        let locked = session?["CGSSessionScreenIsLocked"] as? Bool == true
+        let saverRunning = NSWorkspace.shared.runningApplications.contains {
+            $0.bundleIdentifier == "com.apple.ScreenSaver.Engine" && !$0.isTerminated
+        }
+        menuBarCalloutLog.debug("Session gate: on console=\(onConsole, privacy: .public), locked=\(locked, privacy: .public), awake displays=\(awakeDisplays.count, privacy: .public), saver running=\(saverRunning, privacy: .public)")
+        guard onConsole, !locked, !awakeDisplays.isEmpty, !saverRunning else { return false }
         // Modern wallpaper savers can render without a separate ScreenSaverEngine app.
         let saverLevel = Int(CGWindowLevelForKey(.screenSaverWindow))
         let saverWindows = MenuBarPlacement.onScreenWindowBounds(whereLevel: { $0 >= saverLevel }) ?? []
-        return !awakeDisplays.contains { display in
+        let saverCover = awakeDisplays.contains { display in
             let screen = CGDisplayBounds(display)
             return saverWindows.contains { MenuBarPlacement.coversMenuBar($0, on: screen) }
         }
+        menuBarCalloutLog.debug("Session gate: saver covers display=\(saverCover, privacy: .public)")
+        return !saverCover
     }
 
     private func observeSession() {
@@ -575,13 +626,19 @@ final class CalloutPanel: NSPanel {
         // The status-level window draws the shadow from its caret path.
         hasShadow = false
         hidesOnDeactivate = false
-        collectionBehavior = [.fullScreenAuxiliary, .ignoresCycle, .transient]
+        // Do not carry an already-ordered callout into a native full-screen Space.
+        collectionBehavior = [.fullScreenNone, .ignoresCycle, .transient]
         setAccessibilityRole(.window)
         setAccessibilityLabel("Pacemark Alert")
     }
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+
+    var isOnScreen: Bool {
+        guard isVisible, alphaValue > 0, occlusionState.contains(.visible) else { return false }
+        return isOnActiveSpace || MenuBarPlacement.isOnScreen(windowNumber: windowNumber)
+    }
 }
 
 private final class CalloutHostingView<Content: View>: NSHostingView<Content> {
