@@ -454,6 +454,15 @@ def check(path, report):
     visible_nodes = [n for n in nodes if visible(n) and n["title"]]
     blocked_notifications = pose.startswith(("notifications-denied-", "notifications-unavailable-"))
     scope_chips = ("Weekly limits", "Billing periods", "5-hour limits")
+
+    def matches_word(token, label):
+        label = label.casefold()
+        # A mark can be recognized as a digit. A partial number in the spoken
+        # description is not evidence that this digit is painted on its own.
+        if token.isdigit():
+            return re.search(rf"\b{re.escape(token)}\b", label) is not None
+        return token in label
+
     painted = []
     for word in words:
         token = word["text"].casefold().strip(".,:;()")
@@ -465,9 +474,9 @@ def check(path, report):
         candidates = [
             n
             for n in containing
-            if token.replace("%", " percent") in n["title"].casefold()
-            or token in str(n.get("value", "")).casefold()
-            or token in n.get("placeholder", "").casefold()
+            if matches_word(token.replace("%", " percent"), n["title"])
+            or matches_word(token, str(n.get("value", "")))
+            or matches_word(token, n.get("placeholder", ""))
         ]
         # The scope chip outline can look like punctuation to OCR. Its AX frame
         # has a direct contrast check below, and recognized label words match above.
