@@ -89,7 +89,7 @@ struct NotificationsSettingsPaneTests {
         #expect(moment.title == "Signed out")
         #expect(moment.deliveryNote.contains("Sign In"))
         let content = preview.content(for: moment)
-        #expect(content?.title == "Antigravity · Main signed out")
+        #expect(content?.title == "Antigravity (Main) signed out")
         #expect(content?.body == ProviderSignInCopy.status(for: .antigravity))
         #expect(content?.categoryIdentifier == SignOutBanner.category)
     }

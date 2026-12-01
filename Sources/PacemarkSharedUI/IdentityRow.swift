@@ -21,7 +21,7 @@ public struct IdentityRow<Mark: View, Accessory: View>: View {
     public var bankedResets: Int? = nil
     public var isCritical: Bool = false
     public var isRevealing: Bool = false
-    /// Default-login plan U8 (R7, R21): a remembered account's "Last read 2 min ago"
+    /// Default-login plan U8 (R7, R21): a remembered account's "Last read 2m ago"
     /// (`Countdown.lastReadLabel`). Set, it draws as a state capsule in the place the "Stale"
     /// capsule takes, and "Stale" is never drawn beside it. Nil, the default, leaves every
     /// existing row exactly as it was.

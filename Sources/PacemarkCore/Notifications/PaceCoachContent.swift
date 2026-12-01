@@ -134,9 +134,9 @@ public enum PaceBannerCategory {
         public static let notificationSettings = "pace.settings"
     }
 
-    public static let muteTitle = "Mute until reset"
-    public static let chooseMuteTitle = "Mute until reset…"
-    public static let adjustLimitsTitle = "Adjust pace limits…"
+    public static let muteTitle = "Mute Until Reset"
+    public static let chooseMuteTitle = "Mute Until Reset…"
+    public static let adjustLimitsTitle = "Adjust Pace Limits…"
     public static let notificationSettingsTitle = "Notification Settings…"
 }
 
@@ -291,7 +291,7 @@ public enum PaceCoachContent {
         let count = members.count
         let title: String
         if moments == [.usingVeryFast] {
-            title = "\(count) limits are using very fast"
+            title = "\(count) limits: using very fast"
         } else if moments == [.outOfQuotaEarly] {
             let limited = members.filter(\.reading.isLimited).count
             // M5: a group whose sources disagree never claims every member reports zero.
@@ -305,7 +305,7 @@ public enum PaceCoachContent {
             switch members[0].moment.category {
             case .warning: title = "\(count) limits need attention"
             case .praise: title = "\(count) limits are on track"
-            case .info: title = "\(count) window updates"
+            case .info: title = "\(count) limit updates"
             }
         }
         var order: [AccountKey] = []

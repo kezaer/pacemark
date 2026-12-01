@@ -66,7 +66,7 @@ public enum DemoFixture {
             ],
             planLabel: "Prolite",
             accountEmail: "personal@example.com",
-            capturedAt: DemoFixture.now.addingTimeInterval(-135),  // ~2 min ago (see claudeSnapshot)
+            capturedAt: DemoFixture.now.addingTimeInterval(-135),  // ~2m ago (see claudeSnapshot)
             freshness: .live
         )
     }
@@ -533,7 +533,7 @@ extension DemoFixture {
         /// live Claude account. The card shows the sentence and See Go Plans, with no meter.
         case opencodeNoGo = "opencode-no-go"
         /// OpenCode plan U9 (KTD3, KTD21): an installed OpenCode older than 2.2, beside a live
-        /// Claude account: "Go usage needs OpenCode 2.2 or newer" with About OpenCode 2.
+        /// Claude account: "Go usage needs OpenCode 2.2 or later" with About OpenCode 2.
         case opencodeUpdate = "opencode-update"
         /// OpenCode plan U9 (KTD15, KTD21): two OpenCode accounts, a healthy built-in and an
         /// extra whose monthly window is limited, beside a live Claude account. Standard shows
@@ -870,7 +870,7 @@ extension DemoFixture {
         case .popoverWindows, .ledgerGroups:
             let now = DemoFixture.now
             let groups = scenario == .ledgerGroups
-            // A minute-old read gives the ledger-groups footer an "Updated 1 min ago" stamp.
+            // A minute-old read gives the ledger-groups footer an "Updated 1m ago" stamp.
             let capturedAt = groups ? now.addingTimeInterval(-60) : now
             let weekly = UsageWindow(kind: .weekly, utilization: 58, resetsAt: soon(days: 3))
             let mainCodex = UsageSnapshot(providerID: .codex, windows: codexSnapshot.windows,

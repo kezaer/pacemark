@@ -14,7 +14,7 @@ struct FreshnessStampTests {
     @Test func aLiveCaptureReadsAsABareAge() {
         let stamp = FreshnessStamp.resolve(.init(oldestLive: minutesAgo(8)), now: now)
         #expect(stamp.kind == .updated)
-        #expect(stamp.text == "8 min ago")
+        #expect(stamp.text == "8m ago")
         #expect(stamp.rollValue == 8)
     }
 
@@ -26,7 +26,7 @@ struct FreshnessStampTests {
     @Test func nothingLiveFallsBackToTheNewestObservation() {
         let stamp = FreshnessStamp.resolve(.init(newestCheck: minutesAgo(12)), now: now)
         #expect(stamp.kind == .lastChecked)
-        #expect(stamp.text == "Checked 12 min ago")
+        #expect(stamp.text == "Checked 12m ago")
         #expect(stamp.rollValue == 12)
     }
 
@@ -62,7 +62,7 @@ struct FreshnessStampTests {
             snapshot(.live, capturedAt: minutesAgo(9), windows: [window()]),
             snapshot(.live, capturedAt: minutesAgo(5), windows: [window()]),
         ], now: now)
-        #expect(stamp.text == "9 min ago")
+        #expect(stamp.text == "9m ago")
     }
 
     /// A synced live row carries its own source time; that, not the snapshot's later
@@ -100,7 +100,7 @@ struct FreshnessStampTests {
             ]),
         ])
         #expect(anchors.oldestLive == minutesAgo(2))
-        #expect(FreshnessStamp.resolve(anchors, now: now).text == "2 min ago")
+        #expect(FreshnessStamp.resolve(anchors, now: now).text == "2m ago")
     }
 
     /// Plan U3: a stale-only set reads "Checked N ago", from the newest retained anchor.
@@ -115,7 +115,7 @@ struct FreshnessStampTests {
             ]),
         ], now: now)
         #expect(stamp.kind == .lastChecked)
-        #expect(stamp.text == "Checked 14 min ago")
+        #expect(stamp.text == "Checked 14m ago")
     }
 
     /// Each retained row keeps its own original anchor: the snapshot's later capture time
@@ -147,7 +147,7 @@ struct FreshnessStampTests {
             ]),
         ], now: now)
         #expect(stamp.kind == .updated)
-        #expect(stamp.text == "10 min ago")
+        #expect(stamp.text == "10m ago")
     }
 
     /// Plan U3: no live data reads "Not checked yet".

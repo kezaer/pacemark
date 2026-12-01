@@ -4,7 +4,7 @@ import Foundation
 /// for Standard, Compact and Settings. The treatment is keyed on the row's kind, never on
 /// freshness: an engine row that is stale keeps its "Stale" capsule and its gauges.
 ///
-/// - The identity row carries `lastReadLabel` ("Last read 2 min ago") where an engine row
+/// - The identity row carries `lastReadLabel` ("Last read 2m ago") where an engine row
 ///   would carry "Stale". A remembered row never says "Stale".
 /// - A window whose scheduled reset has passed draws as one line, its label and
 ///   `Countdown.resetNotReadLine` ("Reset today at 1:10 PM · not read since"), with no gauge

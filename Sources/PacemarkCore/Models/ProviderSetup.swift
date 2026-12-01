@@ -232,7 +232,7 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
         case .codexAppServerUnsupported: "Update the Codex CLI for this account to read usage"
         case .codexAPIKeyHome: "Sign in with a ChatGPT subscription to see Codex usage"
         case .codexHomeMissing: "Pacemark can’t find this Codex folder"
-        case .codexAppServerUnavailable: "Couldn’t read usage from the Codex CLI. Pacemark will retry"
+        case .codexAppServerUnavailable: "Couldn’t read Codex usage\u{00A0}—\u{00A0}will retry"
         case .codexAuthAbsent: ProviderSignInCopy.status(for: .codex)
         case .codexPermissionDenied: "Allow Pacemark to read the Codex sign-in file"
         case .codexUnsafePermissions: "Codex sign-in isn’t stored privately\u{00A0}—\u{00A0}sign in again"
@@ -243,7 +243,7 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
         case .codexRejectedAuth: ProviderSignInCopy.status(for: .codex, again: true)
         case .codexSessionUnverified: "Couldn’t verify the Codex session"
         case .codexStorageMismatch: "Codex saved this login where Pacemark can’t\u{00A0}read\u{00A0}it"
-        case .codexCallbackIncomplete: "Codex sign-in did not finish"
+        case .codexCallbackIncomplete: "Codex sign-in didn’t finish"
         case .grokCLIMissing: ProviderSignInCopy.cliMissing(for: .grok)
         case .grokAuthAbsent: ProviderSignInCopy.status(for: .grok)
         case .grokPermissionDenied: "Allow Pacemark to read the Grok sign-in file"
@@ -263,19 +263,19 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
         case .copilotLogsUnreadable: "Couldn’t read Copilot session logs\u{00A0}—\u{00A0}will retry"
         // KTD21's copy table.
         case .opencodeCLIMissing: ProviderSignInCopy.cliMissing(for: .opencode)
-        case .opencodeUpdateRequired: "Go usage needs OpenCode 2.2 or newer"
+        case .opencodeUpdateRequired: "Go usage needs OpenCode 2.2 or later"
         case .opencodeSignedOut: ProviderSignInCopy.status(for: .opencode)
         case .opencodeConsoleSignInRequired: "Sign in to OpenCode Console to see Go usage"
         case .opencodeSignInExpired: ProviderSignInCopy.status(for: .opencode, again: true)
-        case .opencodeFormatChanged: "Pacemark can’t read OpenCode usage after an OpenCode change. Contact support"
+        case .opencodeFormatChanged: "Pacemark can’t read OpenCode usage after an OpenCode change\u{00A0}—\u{00A0}contact support"
         case .opencodeTransientCapture: "Couldn’t read OpenCode usage\u{00A0}—\u{00A0}will retry"
         case .antigravityCLIMissing: ProviderSignInCopy.cliMissing(for: .antigravity)
-        case .antigravityUpdateRequired: "Antigravity usage needs agy\u{00A0}1.5.9 or newer"
-        case .antigravityUnsupportedClient: "Pacemark paused Antigravity reads after an agy change. Contact support"
+        case .antigravityUpdateRequired: "Antigravity usage needs agy\u{00A0}1.5.9 or later"
+        case .antigravityUnsupportedClient: "Pacemark paused Antigravity after an agy change\u{00A0}—\u{00A0}contact support"
         case .antigravitySignedOut, .antigravitySignedOutInT3: ProviderSignInCopy.status(for: .antigravity)
         case .antigravityManagedSourceUnavailable: "Set up the Antigravity source in T3 Code"
         case .antigravitySignInTargetUnknown: "Check Now to identify which Antigravity source needs sign-in"
-        case .antigravityFormatChanged: "Pacemark can’t read Antigravity usage after an agy change. Contact support"
+        case .antigravityFormatChanged: "Pacemark can’t read Antigravity usage after an agy change\u{00A0}—\u{00A0}contact support"
         case .antigravityTransientCapture: "Couldn’t read Antigravity usage\u{00A0}—\u{00A0}will retry"
         }
     }

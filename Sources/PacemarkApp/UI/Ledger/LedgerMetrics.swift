@@ -62,6 +62,8 @@ enum PopoverLedgerType {
     static let nameKerning: CGFloat = -0.1
     static var nameFont: NSFont { .systemFont(ofSize: PDS.Typography.rowTitleSize, weight: .semibold) }
     static let sentence = PDS.Typography.secondary
+    /// Secondary lines that carry changing figures: status clocks, passed resets, tile footnotes.
+    static let status = PDS.Typography.numberSmall
     static let value = PDS.Typography.number
     static let unit = PDS.Typography.secondary
     static let countdown = PDS.Typography.numberSmall

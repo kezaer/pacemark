@@ -88,10 +88,11 @@ public enum WindowKind: Sendable, Equatable, Hashable {
         return displayName
     }
 
-    /// The menu-bar tooltip's phrase after the provider name ("Claude weekly", "Codex 5h").
+    /// The menu-bar VoiceOver phrase after the provider name ("Claude weekly", "Codex 5-hour"),
+    /// spoken like the popover's limit names rather than the column's "5h".
     public var menuBarTerm: String {
         switch self {
-        case .fiveHour: return "5h"
+        case .fiveHour: return "5-hour"
         case .weekly: return "weekly"
         case .billingPeriod: return displayName.lowercased()
         case .other: return spokenName
@@ -496,7 +497,7 @@ public enum FailureReason: Sendable, Equatable, Error {
 
 /// Snapshot freshness. `.pending` is the genuine first-run state before any
 /// successful fetch — distinct from `.stale`, so the UI never fabricates a
-/// nonsensical "updated 0 min ago" on launch (design review P0).
+/// nonsensical "updated 0m ago" on launch (design review P0).
 public enum Freshness: Sendable, Equatable {
     public var needsSignIn: Bool {
         if case .stale(.notLoggedIn) = self { return true }

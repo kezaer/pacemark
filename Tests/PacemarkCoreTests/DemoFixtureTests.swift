@@ -365,7 +365,7 @@ struct DemoFixtureTests {
     }
 
     /// OpenCode plan U9 (KTD3, KTD21): the too-old-CLI pose carries the typed outcome, so the
-    /// card reads "Go usage needs OpenCode 2.2 or newer" with About OpenCode 2 and Check Now.
+    /// card reads "Go usage needs OpenCode 2.2 or later" with About OpenCode 2 and Check Now.
     @Test func openCodeUpdatePoseCarriesTheUpdateOutcome() async throws {
         let fixture = DemoFixture.multiFixture(for: .opencodeUpdate)
         #expect(fixture.accounts.map(\.providerID) == [.claude, .opencode])
@@ -374,7 +374,7 @@ struct DemoFixtureTests {
         #expect(snapshot.freshness == .stale(.providerSetup(.opencodeUpdateRequired)))
         #expect(snapshot.windows.isEmpty)
         let recovery = ProviderSetupOutcome.opencodeUpdateRequired.recoveryPresentation
-        #expect(recovery.status == "Go usage needs OpenCode 2.2 or newer")
+        #expect(recovery.status == "Go usage needs OpenCode 2.2 or later")
         #expect(recovery.primaryLabel == "About OpenCode 2")
         #expect(recovery.secondaryLabel == "Check Now")
     }

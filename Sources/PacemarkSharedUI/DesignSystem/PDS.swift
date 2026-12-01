@@ -18,9 +18,14 @@ public enum PDS {
     public static let rowTitle = Font.system(size: rowTitleSize, weight: .semibold)
     public static let body = Font.system(size: 13)
     public static let secondary = Font.system(size: 11)
+    // Tabular figures: any value that updates in place or sits in a column (percentages,
+    // counts, countdowns, ages, money, clocks) takes one of these, so its width never jiggles.
+    // Names and prose stay proportional. AppKit text uses `NSFont.monospacedDigitSystemFont`.
     public static let number = rowTitle.monospacedDigit()
     public static let numberLarge = Font.system(size: 18, weight: .semibold).monospacedDigit()
     public static let numberSmall = secondary.monospacedDigit()
+    /// Chip and caps-header labels, whose counts ("3", "4 banked") update in place.
+    public static let capsNumber = caps.monospacedDigit()
   }
   public enum Ink {
     public static let ink = Color.primary, inkSecondary = Color.primary.opacity(0.89),
@@ -379,7 +384,7 @@ public struct PDSChip: View {
       HStack(spacing: PDS.Space.xs) {
         if let icon { Image(systemName: icon) }
         Text(text)
-      }.font(PDS.Typography.caps)
+      }.font(PDS.Typography.capsNumber)
         .foregroundStyle(enabled ? PDS.Ink.inkSecondary : PDS.Ink.disabledText).lineLimit(1)
         .padding(.horizontal, PDS.Space.xs).frame(height: compact ? 13 : 16)
         .background(PDS.Ink.cardFill, in: Capsule())

@@ -445,13 +445,13 @@ pace_notifications() {
         shot "notifications-preview-$moment" settings
     done
     grep -Fq 'using very fast' "$out/notifications-preview-usingVeryFast-$look.ax.txt"
-    grep -Fq 'Silent. Options: Mute until reset' "$out/notifications-preview-backOnPace-$look.ax.txt"
+    grep -Fq 'Silent. Options: Mute Until Reset' "$out/notifications-preview-backOnPace-$look.ax.txt"
     launch_fixture --scenario multi-20 --appearance "$look" --popover --notification-status notDetermined
     sleep 1
     tree="$out/popover-pace-permission-$look.ax.txt"
     "$qa" ax tree --window popover > "$tree"
     grep -Fq 'Notifications need macOS permission.' "$tree"
-    grep -Fq 'Not now' "$tree"
+    grep -Fq 'Not Now' "$tree"
     shot popover-pace-permission popover
     "$qa" ax press popover.pacePermissionDismiss --window popover
     sleep 1

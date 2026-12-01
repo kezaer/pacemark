@@ -55,7 +55,8 @@ struct LedgerSectionView: View {
         let shownWindows = presentations.compactMap(\.inlineWindow)
         let kinds = Set(shownWindows.map(\.value.window.kind.persistentID))
         let column = kinds.count == 1 ? shownWindows.first?.column : kinds.isEmpty && provider == .copilot ? "Month" : nil
-        let paceHeading = hasDetailRows ? "PACE" : "PACE · \((column ?? "LIMIT").uppercased())"
+        // A card with no single shown limit (only sign-in or setup rows) heads the column plainly.
+        let paceHeading = hasDetailRows ? "PACE" : column.map { "PACE · \($0.uppercased())" } ?? "PACE"
         let showsPrimaryLabel = hasDetailRows || kinds.count > 1
         let identities = rows.map { Self.identity(for: $0, usesEmailAsName: usesEmailAsName) }
         let banked = accounts.map { entry, presentation in
@@ -142,7 +143,7 @@ struct LedgerSectionView: View {
     }
 
     private func tableHeading(_ title: String, width: CGFloat, alignment: Alignment = .trailing) -> some View {
-        Text(title).font(PopoverLedgerType.column).tracking(0.6)
+        Text(title).font(PopoverLedgerType.column).tracking(PDS.Typography.tracking)
             .foregroundStyle(PDS.Ink.inkSecondary)
             .lineLimit(1).truncationMode(.tail)
             .frame(width: width, alignment: alignment)

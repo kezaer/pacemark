@@ -39,9 +39,9 @@ struct LedgerRecipeTests {
         #expect(stale.message == nil)
         #expect(stale.isDimmed)
         #expect(stale.primary?.value.displayedPercentage == 20)
-        #expect(stale.accessibilityHint == "Last good read 42 min ago")
-        #expect(row([critical], freshness: .stale(.transient("Offline")), remembered: true).message == "Last read 42 min ago")
-        #expect(row([], freshness: .pending).message == "Reading for the first time…")
+        #expect(stale.accessibilityHint == "Last read 42m ago")
+        #expect(row([critical], freshness: .stale(.transient("Offline")), remembered: true).message == "Last read 42m ago")
+        #expect(row([], freshness: .pending).message == "Checking usage…")
         #expect(row([], providerID: .copilot).message == "No reading yet this month")
         let noPlan = UsageSnapshot(providerID: .opencode, windows: [], planLabel: nil, capturedAt: now,
                                    freshness: .live, planStatus: .noActivePlan)
@@ -74,10 +74,10 @@ struct LedgerRecipeTests {
             Countdown.readAgeLabel(capturedAt: now.addingTimeInterval(-minutes * 60), now: now)
         }
         #expect(age(0) == "just now")
-        #expect(age(4) == "4 min ago")
-        #expect(age(120) == "2 h ago")
-        #expect(age(23 * 60 + 59) == "23 h ago")
-        #expect(age(3 * 24 * 60) == "3 d ago")
+        #expect(age(4) == "4m ago")
+        #expect(age(120) == "2h ago")
+        #expect(age(23 * 60 + 59) == "23h ago")
+        #expect(age(3 * 24 * 60) == "3d ago")
         #expect(Countdown.readAgeLabel(capturedAt: nil, now: now) == nil)
     }
 

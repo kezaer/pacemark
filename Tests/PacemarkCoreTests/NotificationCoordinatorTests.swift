@@ -130,7 +130,7 @@ struct NotificationCoordinatorTests {
         await settle(harness)
         let banner = try #require(harness.poster.posted.first)
         #expect(harness.poster.posted.count == 1)
-        #expect(banner.title == "Antigravity · Main signed out")
+        #expect(banner.title == "Antigravity (Main) signed out")
         #expect(banner.categoryIdentifier == SignOutBanner.category)
         #expect(harness.store.signOutNotificationRecovery(for: banner.identifier)?.account.key == key)
         #expect(harness.store.signOutNotificationRecovery(for: banner.identifier)?.action == .connectAntigravityInT3)

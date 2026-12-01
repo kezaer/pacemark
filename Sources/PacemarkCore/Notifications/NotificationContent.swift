@@ -10,7 +10,7 @@ public enum SignOutBanner {
         NotificationContent(
             identifier: "\(category).\(episode.uuidString)",
             threadIdentifier: NotificationContent.threadIdentifier(for: account),
-            title: "\(account.providerID.displayName) · \(accountLabel) signed out",
+            title: "\(account.providerID.displayName) (\(accountLabel)) signed out",
             body: outcome.message,
             categoryIdentifier: category
         )
