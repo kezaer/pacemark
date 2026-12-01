@@ -340,6 +340,8 @@ def check(path, report):
                 record("Dependent controls", prefix + " " + state, int(present), present == (state == "enabled"))
 
     visible_nodes = [n for n in nodes if visible(n) and n["title"]]
+    blocked_notifications = pose.startswith(("notifications-denied-", "notifications-unavailable-"))
+    scope_chips = ("Weekly limits", "Billing periods", "5-hour windows")
     painted = []
     for word in words:
         token = word["text"].casefold().strip(".,:;()")
@@ -355,16 +357,24 @@ def check(path, report):
             or token in str(n.get("value", "")).casefold()
             or token in n.get("placeholder", "").casefold()
         ]
-        if not candidates:
+        # The scope chip outline can look like punctuation to OCR. Its AX frame
+        # has a direct contrast check below, and recognized label words match above.
+        overlaps_scope_chip = blocked_notifications and any(
+            n["role"] == "AXCheckBox" and n["title"] in scope_chips
+            and n["x"] < right(box) and right(n) > box["x"]
+            and n["y"] < bottom(box) and bottom(n) > box["y"]
+            for n in visible_nodes
+        )
+        if not candidates and not overlaps_scope_chip:
             # A compound Link/Button can expose its action instead of its painted text.
             candidates = [
                 n
                 for n in containing
-                if n["role"]
-                in ("AXButton", "AXLink", "AXRadioButton", "AXCheckBox", "AXTextField", "AXDateTimeArea")
-                or n["id"] == "pds.item"
-                or n["role"] == "AXGroup"
-                and n["title"].endswith(" account")
+                if (
+                    n["role"] in ("AXButton", "AXLink", "AXRadioButton", "AXCheckBox", "AXTextField", "AXDateTimeArea")
+                    or n["id"] == "pds.item"
+                    or n["role"] == "AXGroup" and n["title"].endswith(" account")
+                )
             ]
         if candidates:
             owner = min(candidates, key=lambda n: n["w"] * n["h"])
@@ -384,13 +394,15 @@ def check(path, report):
         complete = any(unit in word for word in observed)
         record("B6", heading["title"] + " full unit painted", int(complete), complete)
     report["paintedText"] = painted
+    disabled_labels = {}
     for n in nodes + painted:
         role = n["role"]
+        scope_chip = blocked_notifications and role == "AXCheckBox" and n["title"] in scope_chips
+        reminder_summary = blocked_notifications and role == "AXDisclosureTriangle" and n["title"] == "2 reminders"
         if (
             not visible(n, include_feather=False)
             or not (n["title"] or role == "AXDateTimeArea" and n.get("value"))
-            or role
-            not in (
+            or not reminder_summary and role not in (
                 "Glyph",
                 "AXDateTimeArea",
                 "AXStaticText",
@@ -414,7 +426,7 @@ def check(path, report):
             and n["w"] < 32
         ):
             continue
-        if role == "AXCheckBox" and (
+        if role == "AXCheckBox" and not scope_chip and (
             n.get("subrole") == "AXSwitch" or (24 < n["w"] <= 55) or n["w"] <= 24 and n["enabled"]
         ):
             continue
@@ -448,6 +460,25 @@ def check(path, report):
         ratio = max((samples[-1 - tail] + 0.05) / bg, bg / (samples[tail] + 0.05))
         minimum = 4.5 if n["enabled"] else 3
         record("B8", f"{n['title']} ({role}, {minimum}:1)", ratio, ratio >= minimum)
+        if blocked_notifications and (role in ("AXStaticText", "AXHeading") or scope_chip or reminder_summary
+                                      or n["title"] == "2 reminders" and role == "AXButton"):
+            if not n["enabled"]:
+                disabled_labels[n["title"]] = max(ratio, disabled_labels.get(n["title"], 0))
+
+    if blocked_notifications:
+        # Compare against the shared help ink on the same material and in the same appearance.
+        # The upper tolerance allows for different letter shapes and the chip outline.
+        reference = disabled_labels.get("Using very fast, or out of quota early.", 0)
+        record("Disabled labels", "Pace help provides a contrast reference", reference, reference >= 3)
+        expected = ("APPLIES TO", "2 reminders", "CODEX", *scope_chips) if "-bottom-" in pose else (
+            "ACCOUNT ACTIVITY", "Account sign-outs", "Accounts", "All accounts", "PACE"
+        )
+        for title in expected:
+            record("Disabled labels", title + " has disabled accessibility state and measured ink",
+                   int(title in disabled_labels), title in disabled_labels)
+        for title, ratio in disabled_labels.items():
+            record("Disabled labels", title + " uses disabled ink", ratio, 3 <= ratio <= reference * 1.25)
+
 
 
 if __name__ == "__main__":

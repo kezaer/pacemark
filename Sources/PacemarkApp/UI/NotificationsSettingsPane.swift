@@ -7,13 +7,9 @@ import PacemarkCore
 // MARK: - Notifications (U6, 2026-09-26 notifications plan; P3/P4 package 2 §3.7)
 
 /// The switches the pane owns (R3, R14, §3.7). All share one permission (R17, R9).
-enum NotificationSwitch: Equatable, Sendable, CaseIterable {
+enum NotificationSwitch: Equatable, Sendable {
     case master
-    case signOut
-    case paceWarnings
-    case pacePraise
-    case useItUp
-    case bankedResets
+    case delivery(UsageStore.NotificationPreference)
 }
 
 /// What the pane shows for a given permission and preference state (R8, R9, R17, R18, KTD11,
@@ -76,6 +72,9 @@ struct NotificationsPanePresentation: Equatable {
     let masterEnabled: Bool
     let signOutEnabled: Bool
     let bankedResetsEnabled: Bool
+    private let hasReminderChoices: Bool
+    private let hasScopeChoices: Bool
+    private let hasAccountChoices: Bool
     let ruleCount: Int
     let settingsAreDefault: Bool
     /// R9: the slowest effective interval, in whole minutes (`PollCadencePresentation`).
@@ -92,6 +91,15 @@ struct NotificationsPanePresentation: Equatable {
         self.masterEnabled = store.notificationsEnabled
         self.signOutEnabled = store.signOutNotificationsEnabled
         self.bankedResetsEnabled = store.bankedResetNotificationsEnabled
+        let suspended: (UsageStore.NotificationPreference) -> Bool = {
+            authorization == .denied && store.isNotificationSuspended($0)
+        }
+        let hasReminderChoices = store.useItUpRemindersEnabled || suspended(.useItUp)
+        let hasScopeChoices = hasReminderChoices || store.paceWarningsEnabled || store.pacePraiseEnabled
+            || suspended(.paceWarnings) || suspended(.pacePraise)
+        self.hasReminderChoices = hasReminderChoices
+        self.hasScopeChoices = hasScopeChoices
+        self.hasAccountChoices = hasScopeChoices || store.signOutNotificationsEnabled || suspended(.signOut)
         self.ruleCount = store.reminderRules.count
         self.settingsAreDefault = store.reminderRulesAreDefault
         self.latenessMinutes = latenessMinutes
@@ -114,11 +122,11 @@ struct NotificationsPanePresentation: Equatable {
 
     var switchesEnabled: Bool { masterEnabled && authorization != .denied && authorization != .unavailable }
 
-    var showsReminderControls: Bool { masterEnabled && useItUpEnabled }
+    var showsReminderControls: Bool { masterEnabled && hasReminderChoices }
 
-    var showsScopeControls: Bool { masterEnabled && (paceWarningsEnabled || pacePraiseEnabled || useItUpEnabled) }
+    var showsScopeControls: Bool { masterEnabled && hasScopeChoices }
 
-    var showsAccountControls: Bool { showsScopeControls || (masterEnabled && signOutEnabled) }
+    var showsAccountControls: Bool { masterEnabled && hasAccountChoices }
 
     /// V8: only when the reminder rules differ from the defaults (Applies to is shared).
     var showsResetToDefaults: Bool { !settingsAreDefault }
@@ -169,36 +177,18 @@ enum NotificationsSettingsInteractions {
     ) async {
         if which == .master {
             guard store.notificationsEnabled != isOn else { return }
-            set(which, isOn, store)
+            store.setNotificationsEnabled(isOn)
             if isOn { await permission.allowFromSettings(store: store) }
             return
         }
 
         guard store.notificationsEnabled, permission.status != .denied, permission.status != .unavailable else { return }
-        set(which, isOn, store)
-        guard isOn else { return }
-        await permission.allowFromSettings(store: store)
-        if store.notificationsEnabled, permission.status == .notDetermined || permission.status == .unavailable {
-            set(which, false, store)
+        guard case let .delivery(preference) = which else { return }
+        if isOn {
+            await permission.allowFromSettings(store: store)
+            guard store.notificationsEnabled, permission.status == .authorized else { return }
         }
-    }
-
-    private static func set(_ which: NotificationSwitch, _ isOn: Bool, _ store: UsageStore) {
-        switch which {
-        case .master: store.setNotificationsEnabled(isOn)
-        case .signOut: store.setSignOutNotificationsEnabled(isOn)
-        case .paceWarnings: store.setPaceWarningsEnabled(isOn)
-        case .pacePraise: store.setPacePraiseEnabled(isOn)
-        case .useItUp: store.setUseItUpRemindersEnabled(isOn)
-        case .bankedResets: store.setBankedResetNotificationsEnabled(isOn)
-        }
-    }
-
-    /// A denial: the pace switches go off remembered (R9), the others off as before.
-    static func turnAllOff(_ store: UsageStore) {
-        store.suspendPaceSwitchesForDenial()
-        store.setUseItUpRemindersEnabled(false)
-        store.setBankedResetNotificationsEnabled(false)
+        store.setNotificationEnabled(preference, isOn)
     }
 }
 
@@ -283,7 +273,7 @@ struct NotificationsSettingsPane: View {
         SettingsLedgerTile("Account activity") {
             PDSToggleRow(title: "Account sign-outs",
                          help: "Get a notification when a tracked account signs out.",
-                         isOn: switchBinding(.signOut, isOn: presentation.signOutEnabled))
+                         isOn: switchBinding(.delivery(.signOut), isOn: presentation.signOutEnabled))
                 .accessibilityIdentifier("notifications.signOut")
             if presentation.showsAccountControls {
                 PDSPickerRow("Accounts") {
@@ -303,15 +293,15 @@ struct NotificationsSettingsPane: View {
         SettingsLedgerTile("Pace") {
             PDSToggleRow(title: NotificationsPanePresentation.paceWarningsTitle,
                          help: NotificationsPanePresentation.paceWarningsHelp,
-                         isOn: switchBinding(.paceWarnings, isOn: presentation.paceWarningsEnabled))
+                         isOn: switchBinding(.delivery(.paceWarnings), isOn: presentation.paceWarningsEnabled))
                 .accessibilityIdentifier("notifications.paceWarnings")
             PDSToggleRow(title: NotificationsPanePresentation.pacePraiseTitle,
                          help: NotificationsPanePresentation.pacePraiseHelp,
-                         isOn: switchBinding(.pacePraise, isOn: presentation.pacePraiseEnabled))
+                         isOn: switchBinding(.delivery(.pacePraise), isOn: presentation.pacePraiseEnabled))
                 .accessibilityIdentifier("notifications.pacePraise")
             PDSToggleRow(title: NotificationsPanePresentation.remindersTitle,
                          help: NotificationsPanePresentation.remindersHelp,
-                         isOn: switchBinding(.useItUp, isOn: presentation.useItUpEnabled))
+                         isOn: switchBinding(.delivery(.useItUp), isOn: presentation.useItUpEnabled))
                 .accessibilityIdentifier("notifications.unusedReset")
             if presentation.showsReminderControls {
                 reminderDisclosure(presentation)
@@ -333,7 +323,7 @@ struct NotificationsSettingsPane: View {
             SettingsLedgerSwitch(
                 title: "Tell me when Codex banks a new reset",
                 help: "Codex can bank spare limit resets for later. Pacemark reads the count on each refresh and never spends one.",
-                isOn: switchBinding(.bankedResets, isOn: presentation.bankedResetsEnabled)
+                isOn: switchBinding(.delivery(.bankedResets), isOn: presentation.bankedResetsEnabled)
             )
             .accessibilityIdentifier("notifications.bankedResets")
         }
@@ -343,7 +333,7 @@ struct NotificationsSettingsPane: View {
     // MARK: Use-it-up reminders (R2–R9), behind a disclosure (§3.7)
 
     private func reminderDisclosure(_ presentation: NotificationsPanePresentation) -> some View {
-        DisclosureGroup(isExpanded: $remindersExpanded) {
+        PDSDisclosureGroup(presentation.reminderSummary, isExpanded: $remindersExpanded) {
             VStack(alignment: .leading, spacing: SettingsMetrics.labelToStackedControl) {
                 ruleWell
                 SettingsLedgerHelp(presentation.rulesHelp)
@@ -357,8 +347,6 @@ struct NotificationsSettingsPane: View {
                 }
             }
             .padding(.top, PDS.Space.xs)
-        } label: {
-            Text(presentation.reminderSummary).font(PDS.Typography.body)
         }
         .accessibilityIdentifier("notifications.reminders")
         // VL3: the card's own row padding sets the gap above; only the foot is added.
@@ -379,9 +367,7 @@ struct NotificationsSettingsPane: View {
             Rectangle().fill(PDS.Ink.separator).frame(height: PDS.Metrics.dividerSlot)
                 .padding(.bottom, PDS.Space.xs)
             if rules.isEmpty {
-                Text(NotificationsPanePresentation.emptyListText)
-                    .font(SettingsType.help)
-                    .foregroundStyle(.secondary)
+                SettingsLedgerHelp(NotificationsPanePresentation.emptyListText)
                     .padding(.horizontal, PDS.Space.s)
                     .padding(.vertical, PDS.Space.s)
                     .transition(.settingsReveal(reduceMotion: reduceMotion))
@@ -429,7 +415,7 @@ struct NotificationsSettingsPane: View {
             Toggle(NotificationsPanePresentation.billingPeriodChip, isOn: scopeBinding(.billingPeriod))
             Toggle("5-hour windows", isOn: scopeBinding(.fiveHour))
         }
-        .toggleStyle(ReminderScopeChipStyle())
+        .toggleStyle(PDSChoiceChipStyle())
         .fixedSize(horizontal: true, vertical: false)
     }
 
@@ -479,33 +465,5 @@ struct NotificationsSettingsPane: View {
     /// M7A's list-reorder spring, for a committed edit that resorts the rows (R6).
     private var reorderAnimation: Animation? {
         PacemarkMotion.resolved(PacemarkMotion.reorder, .movement, reduceMotion: reduceMotion)
-    }
-}
-
-private struct ReminderScopeChipStyle: ToggleStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        Button {
-            configuration.isOn.toggle()
-        } label: {
-            HStack(spacing: PDS.Space.xs) {
-                if configuration.isOn { Image(systemName: "checkmark") }
-                configuration.label
-            }
-            .font(PopoverLedgerType.chip)
-            .foregroundStyle(configuration.isOn ? PDS.Ink.ink : PDS.Ink.inkSecondary)
-            .padding(.horizontal, PDS.Space.s)
-            .frame(minHeight: 20)
-            // L4: a selected chip is filled and ringed in the accent; an unselected one is a
-            // bare outline. One-off opacities: the chip is the only accent-filled toggle.
-            .background(configuration.isOn ? PDS.Ink.accent.opacity(0.16) : .clear, in: Capsule())
-            .overlay {
-                Capsule().strokeBorder(configuration.isOn ? PDS.Ink.accent.opacity(0.6) : PDS.Ink.separator)
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityRepresentation {
-            Toggle(isOn: configuration.$isOn) { configuration.label }
-                .toggleStyle(.checkbox)
-        }
     }
 }

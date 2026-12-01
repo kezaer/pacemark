@@ -2068,6 +2068,9 @@ private enum QALaunch {
             }
             for kind in hidden { store.setPopoverWindowShown(false, for: key, windowID: kind.persistentID) }
         }
+        if CommandLine.arguments.contains("--qa-reminders-enabled") {
+            store.setUseItUpRemindersEnabled(true)
+        }
         controller.configure(store: store)
         let dark = argument("--appearance") == "dark"
         let increasedContrast = CommandLine.arguments.contains("--qa-increase-contrast")

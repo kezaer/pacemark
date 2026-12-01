@@ -52,6 +52,7 @@ public enum PDS {
 
 /// A single-line section title with optional account count.
 public struct PDSCapsHeader: View {
+  @Environment(\.isEnabled) private var enabled
   let title: String
   let count: Int?
   public init(_ title: String, count: Int? = nil) {
@@ -61,7 +62,7 @@ public struct PDSCapsHeader: View {
   public var body: some View {
     HStack(spacing: PDS.Space.xs) {
       Text(title.uppercased()).font(PDS.Typography.caps).tracking(PDS.Typography.tracking)
-        .foregroundStyle(PDS.Ink.inkSecondary).lineLimit(1)
+        .foregroundStyle(enabled ? PDS.Ink.inkSecondary : PDS.Ink.disabledText).lineLimit(1)
       if let count { PDSChip(text: count.formatted()) }
     }.accessibilityAddTraits(.isHeader)
   }
@@ -275,6 +276,18 @@ public struct PDSMenuValue<Label: View>: View {
   }
 }
 
+/// A form label with the same disabled ink as its help text.
+public struct PDSRowTitle: View {
+  @Environment(\.isEnabled) private var enabled
+  private let title: String
+  public init(_ title: String) { self.title = title }
+
+  public var body: some View {
+    Text(title).font(PDS.Typography.body)
+      .foregroundStyle(enabled ? PDS.Ink.ink : PDS.Ink.disabledText)
+  }
+}
+
 /// A setting with one trailing switch. Disabled, its title takes the disabled ink like its
 /// help, so a row that cannot act reads as one (fix round 1, V1).
 public struct PDSToggleRow: View {
@@ -290,7 +303,7 @@ public struct PDSToggleRow: View {
   public var body: some View {
     PDSRow {
       VStack(alignment: .leading, spacing: PDS.Space.xs) {
-        Text(title).font(PDS.Typography.body).foregroundStyle(enabled ? PDS.Ink.ink : PDS.Ink.disabledText)
+        PDSRowTitle(title)
         if let help { PDSHelpText(help) }
       }
     } trailing: {
@@ -315,7 +328,7 @@ public struct PDSPickerRow<Control: View>: View {
   public var body: some View {
     PDSRow {
       VStack(alignment: .leading, spacing: PDS.Space.xs) {
-        Text(title).font(PDS.Typography.body)
+        PDSRowTitle(title)
         if let help { PDSHelpText(help) }
       }
     } trailing: {
@@ -342,6 +355,7 @@ public struct PDSSwatchGroup<Content: View>: View {
 
 /// A metadata chip that disappears when its entire label cannot fit.
 public struct PDSChip: View {
+  @Environment(\.isEnabled) private var enabled
   let text: String
   let icon: String?
   let outlined: Bool
@@ -357,12 +371,85 @@ public struct PDSChip: View {
       HStack(spacing: PDS.Space.xs) {
         if let icon { Image(systemName: icon) }
         Text(text)
-      }.font(PDS.Typography.caps).foregroundStyle(PDS.Ink.inkSecondary).lineLimit(1)
+      }.font(PDS.Typography.caps)
+        .foregroundStyle(enabled ? PDS.Ink.inkSecondary : PDS.Ink.disabledText).lineLimit(1)
         .padding(.horizontal, PDS.Space.xs).frame(height: compact ? 13 : 16)
         .background(PDS.Ink.cardFill, in: Capsule())
         .overlay { if outlined { Capsule().strokeBorder(PDS.Ink.cardStroke) } }
         .fixedSize()
       Color.clear.frame(width: 0, height: 0)
+    }
+  }
+}
+
+/// Uses the native disclosure while active and a read-only summary with PDS ink when disabled.
+public struct PDSDisclosureGroup<Content: View>: View {
+  @Environment(\.isEnabled) private var enabled
+  @Binding private var isExpanded: Bool
+  private let title: String
+  private let content: () -> Content
+
+  public init(_ title: String, isExpanded: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) {
+    self.title = title
+    _isExpanded = isExpanded
+    self.content = content
+  }
+
+  public var body: some View {
+    if enabled {
+      DisclosureGroup(isExpanded: $isExpanded, content: content) { PDSRowTitle(title) }
+    } else {
+      HStack(spacing: PDS.Space.s) {
+        Image(systemName: "chevron.right").font(PDS.Typography.caps)
+          .foregroundStyle(PDS.Ink.disabledText).accessibilityHidden(true)
+        PDSRowTitle(title)
+      }
+      .accessibilityRepresentation {
+        DisclosureGroup(title, isExpanded: .constant(false)) { EmptyView() }
+      }
+    }
+  }
+}
+
+/// A selectable chip. Disabled choices keep the checkmark and use neutral ink.
+public struct PDSChoiceChipStyle: ToggleStyle {
+  @Environment(\.isEnabled) private var enabled
+  public init() {}
+
+  public func makeBody(configuration: Configuration) -> some View {
+    Group {
+      if enabled {
+        Button {
+          configuration.isOn.toggle()
+        } label: {
+          chip(configuration)
+        }
+        .buttonStyle(.plain)
+      } else {
+        chip(configuration)
+      }
+    }
+    .accessibilityRepresentation {
+      Toggle(isOn: configuration.$isOn) { configuration.label }
+        .toggleStyle(.checkbox)
+    }
+  }
+
+  private func chip(_ configuration: Configuration) -> some View {
+    let accented = enabled && configuration.isOn
+    let ink = enabled ? (configuration.isOn ? PDS.Ink.ink : PDS.Ink.inkSecondary) : PDS.Ink.disabledText
+    return HStack(spacing: PDS.Space.xs) {
+      if configuration.isOn { Image(systemName: "checkmark") }
+      configuration.label
+    }
+    .font(PDS.Typography.caps)
+    .foregroundStyle(ink)
+    .padding(.horizontal, PDS.Space.s)
+    // Scope chips are a compact horizontal group, independent of form control height.
+    .frame(minHeight: 20)
+    .background(accented ? PDS.Ink.accent.opacity(0.16) : .clear, in: Capsule())
+    .overlay {
+      Capsule().strokeBorder(accented ? PDS.Ink.accent.opacity(0.6) : PDS.Ink.separator)
     }
   }
 }

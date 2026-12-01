@@ -372,15 +372,8 @@ notifications_master() {
     shot notifications-authorized settings
     if [[ "$mode" == --pace-notifications ]]; then bottom settings.scroll notifications-authorized settings; fi
 
-    launch_fixture --scenario multi-20 --appearance "$look" --pane notifications --notification-status denied
-    "$qa" ax select-pane notifications --window settings
-    tree="$out/notifications-denied-$look.ax.txt"
-    "$qa" ax tree --window settings > "$tree"
-    notifications_visible "$tree"
-    grep -Fq 'Notifications are off for Pacemark in System Settings.' "$tree"
-    grep -Fq 'Open System Settings' "$tree"
-    shot notifications-denied settings
-    if [[ "$mode" == --pace-notifications ]]; then bottom settings.scroll notifications-denied settings; fi
+    notifications_disabled denied
+    notifications_disabled unavailable
 }
 
 notifications_visible() {
@@ -398,19 +391,31 @@ notifications_visible() {
     forbid 'steady usage stops' "$tree"
 }
 
+notifications_disabled() {
+    local status="$1" tree="$out/notifications-$1-$look.ax.txt"
+    launch_fixture --scenario multi-20 --appearance "$look" --pane notifications --notification-status "$status" \
+        --reminders-enabled
+    "$qa" ax select-pane notifications --window settings
+    "$qa" ax tree --window settings > "$tree"
+    notifications_visible "$tree"
+    grep -Fq '2 reminders' "$tree"
+    grep -Fq 'Billing periods' "$tree"
+    if [[ "$status" == denied ]]; then
+        grep -Fq 'Notifications are off for Pacemark in System Settings.' "$tree"
+        grep -Fq 'Open System Settings' "$tree"
+        grep -Eq 'AXCheckBox +Account sign-outs 0$' "$tree"
+    else
+        grep -Fq 'Notifications need the installed Pacemark app.' "$tree"
+        forbid 'notifications.permissionAction' "$tree"
+    fi
+    shot "notifications-$status" settings
+    bottom settings.scroll "notifications-$status" settings
+}
+
 # The master matrix, reminder table, banner preview moments and popover permission row.
 pace_notifications() {
     local tree moment
     notifications_master
-    launch_fixture --scenario multi-20 --appearance "$look" --pane notifications --notification-status unavailable
-    "$qa" ax select-pane notifications --window settings
-    tree="$out/notifications-unavailable-$look.ax.txt"
-    "$qa" ax tree --window settings > "$tree"
-    notifications_visible "$tree"
-    grep -Fq 'Notifications need the installed Pacemark app.' "$tree"
-    forbid 'notifications.permissionAction' "$tree"
-    shot notifications-unavailable settings
-    if [[ "$mode" == --pace-notifications ]]; then bottom settings.scroll notifications-unavailable settings; fi
     launch_fixture --scenario multi-20 --appearance "$look" --pane notifications --notification-status notDetermined
     "$qa" ax select-pane notifications --window settings
     "$qa" ax press notifications.permissionAction --window settings

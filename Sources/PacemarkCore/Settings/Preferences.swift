@@ -69,7 +69,8 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         static let legacyPaceExcludedAccounts = "paceExcludedAccounts.v1"
         static let paceCoachMigration = "paceCoachMigration.v1"
         static let pacePermissionRow = "pacePermissionRow.v1"
-        static let paceSwitchesSuspendedByDenial = "paceSwitchesSuspendedByDenial.v1"
+        // Keep the existing defaults key and its warnings/praise values for upgrades.
+        static let notificationSwitchesSuspendedByDenial = "paceSwitchesSuspendedByDenial.v1"
         static func menuBarWindowSource(_ id: ProviderID) -> String { "menuBarWindowSource.\(id.raw)" }
         static func renewal(_ id: ProviderID) -> String { "renewalDate.\(id.raw)" }
         static func surfaceEnabled(_ surface: UsageSurface) -> String { "surfaceEnabled.\(surface.rawValue)" }
@@ -534,14 +535,14 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         nonmutating set { defaults.set(newValue, forKey: Key.pacePermissionRow) }
     }
 
-    /// R9: the pace switches a denial turned off, restored when permission is granted again.
-    public var paceSwitchesSuspendedByDenial: Set<String> {
-        get { Set(defaults.stringArray(forKey: Key.paceSwitchesSuspendedByDenial) ?? []) }
+    /// The delivery choices that a denial suspended.
+    var notificationSwitchesSuspendedByDenial: Set<String> {
+        get { Set(defaults.stringArray(forKey: Key.notificationSwitchesSuspendedByDenial) ?? []) }
         nonmutating set {
             if newValue.isEmpty {
-                defaults.removeObject(forKey: Key.paceSwitchesSuspendedByDenial)
+                defaults.removeObject(forKey: Key.notificationSwitchesSuspendedByDenial)
             } else {
-                defaults.set(newValue.sorted(), forKey: Key.paceSwitchesSuspendedByDenial)
+                defaults.set(newValue.sorted(), forKey: Key.notificationSwitchesSuspendedByDenial)
             }
         }
     }

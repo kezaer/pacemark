@@ -56,8 +56,7 @@ final class PacePermissionModel: NotificationAuthorizing {
         client.openSystemSettings()
     }
 
-    /// Reads the status (never asks) and applies R9: a denial turns every switch off, the pace
-    /// switches remembered for a re-grant; a grant restores them.
+    /// Read the permission and suspend or restore delivery choices as it changes.
     func refresh(store: UsageStore) async {
         apply(await authorizationStatus(), to: store)
     }
@@ -66,8 +65,8 @@ final class PacePermissionModel: NotificationAuthorizing {
         self.status = status
         guard store.notificationsEnabled else { return }
         switch status {
-        case .denied: NotificationsSettingsInteractions.turnAllOff(store)
-        case .authorized: store.restorePaceSwitchesAfterGrant()
+        case .denied: store.suspendNotificationsForDenial()
+        case .authorized: store.restoreNotificationsAfterGrant()
         case .notDetermined, .unavailable: break
         }
     }
@@ -83,7 +82,7 @@ final class PacePermissionModel: NotificationAuthorizing {
     /// Show the one-time prompt when there is an enabled reason to request permission.
     func showsPopoverRow(store: UsageStore) -> Bool {
         status == .notDetermined && store.notificationsEnabled
-            && (store.paceNotificationsWanted || store.signOutNotificationsEnabled)
+            && UsageStore.NotificationPreference.allCases.contains(where: store.isNotificationEnabled)
             && !store.pacePermissionRowHandled && !dismissedThisLaunch
     }
 

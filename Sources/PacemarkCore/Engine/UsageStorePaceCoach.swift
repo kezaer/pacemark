@@ -194,33 +194,59 @@ extension UsageStore {
 
     // MARK: Permission (R9)
 
-    /// The pace switches the popover's one-time permission row and Settings act on.
-    public var paceNotificationsWanted: Bool { paceWarningsEnabled || pacePraiseEnabled }
-
     public var pacePermissionRowHandled: Bool { preferences.pacePermissionRowHandled }
 
     public func markPacePermissionRowHandled() {
         preferences.pacePermissionRowHandled = true
     }
 
-    /// R9: a denial turns the pace switches off and remembers which were on.
-    public func suspendPaceSwitchesForDenial() {
-        var suspended = preferences.paceSwitchesSuspendedByDenial
-        if paceWarningsEnabled { suspended.insert("warnings") }
-        if pacePraiseEnabled { suspended.insert("praise") }
-        preferences.paceSwitchesSuspendedByDenial = suspended
-        setPaceWarningsEnabled(false)
-        setPacePraiseEnabled(false)
+    public enum NotificationPreference: String, CaseIterable, Sendable {
+        case paceWarnings = "warnings"
+        case pacePraise = "praise"
+        case signOut
+        case useItUp
+        case bankedResets
     }
 
-    /// R9: a re-grant restores the pace switches a denial turned off. True if any came back.
+    public func isNotificationEnabled(_ preference: NotificationPreference) -> Bool {
+        switch preference {
+        case .paceWarnings: paceWarningsEnabled
+        case .pacePraise: pacePraiseEnabled
+        case .signOut: signOutNotificationsEnabled
+        case .useItUp: useItUpRemindersEnabled
+        case .bankedResets: bankedResetNotificationsEnabled
+        }
+    }
+
+    public func setNotificationEnabled(_ preference: NotificationPreference, _ enabled: Bool) {
+        switch preference {
+        case .paceWarnings: setPaceWarningsEnabled(enabled)
+        case .pacePraise: setPacePraiseEnabled(enabled)
+        case .signOut: setSignOutNotificationsEnabled(enabled)
+        case .useItUp: setUseItUpRemindersEnabled(enabled)
+        case .bankedResets: setBankedResetNotificationsEnabled(enabled)
+        }
+    }
+
+    public func isNotificationSuspended(_ preference: NotificationPreference) -> Bool {
+        preferences.notificationSwitchesSuspendedByDenial.contains(preference.rawValue)
+    }
+
+    /// Remember the active delivery choices before turning them off. A repeated denial
+    /// keeps earlier suspensions, including those kept across an app restart.
+    public func suspendNotificationsForDenial() {
+        let enabled = NotificationPreference.allCases.filter { isNotificationEnabled($0) }
+        guard !enabled.isEmpty else { return }
+        preferences.notificationSwitchesSuspendedByDenial.formUnion(enabled.map(\.rawValue))
+        for preference in enabled { setNotificationEnabled(preference, false) }
+    }
+
     @discardableResult
-    public func restorePaceSwitchesAfterGrant() -> Bool {
-        let suspended = preferences.paceSwitchesSuspendedByDenial
+    public func restoreNotificationsAfterGrant() -> Bool {
+        let suspended = NotificationPreference.allCases.filter { isNotificationSuspended($0) }
         guard !suspended.isEmpty else { return false }
-        preferences.paceSwitchesSuspendedByDenial = []
-        if suspended.contains("warnings") { setPaceWarningsEnabled(true) }
-        if suspended.contains("praise") { setPacePraiseEnabled(true) }
+        for preference in suspended { setNotificationEnabled(preference, true) }
+        preferences.notificationSwitchesSuspendedByDenial.subtract(suspended.map(\.rawValue))
         return true
     }
 

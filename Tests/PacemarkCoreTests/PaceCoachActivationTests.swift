@@ -56,20 +56,26 @@ struct PaceCoachActivationTests {
 
     // MARK: Permission (R9)
 
-    @Test func aDenialTurnsThePaceSwitchesOffAndAGrantRestoresThem() {
+    @Test func aDenialRemembersActiveDeliveryChoicesAcrossRelaunch() {
         let defaults = DemoMemoryDefaults()
         let preferences = Preferences(defaults: defaults)
         preferences.pacePraiseEnabled = false
+        preferences.useItUpRemindersEnabled = true
+        preferences.bankedResetNotificationsEnabled = true
         let store = UsageStore(providers: [], preferences: preferences)
-        store.suspendPaceSwitchesForDenial()
-        #expect(!store.paceWarningsEnabled && !store.pacePraiseEnabled)
+        store.suspendNotificationsForDenial()
+        store.suspendNotificationsForDenial()
+        #expect(UsageStore.NotificationPreference.allCases.allSatisfy { !store.isNotificationEnabled($0) })
         // Relaunch: still off, and the suspension is remembered.
         let relaunched = UsageStore(providers: [], preferences: Preferences(defaults: defaults))
-        #expect(!relaunched.paceWarningsEnabled)
-        #expect(relaunched.restorePaceSwitchesAfterGrant())
+        #expect(UsageStore.NotificationPreference.allCases.allSatisfy { !relaunched.isNotificationEnabled($0) })
+        #expect(relaunched.restoreNotificationsAfterGrant())
         #expect(relaunched.paceWarningsEnabled)
+        #expect(relaunched.signOutNotificationsEnabled)
+        #expect(relaunched.useItUpRemindersEnabled)
+        #expect(relaunched.bankedResetNotificationsEnabled)
         #expect(!relaunched.pacePraiseEnabled, "praise was off before the denial")
-        #expect(!relaunched.restorePaceSwitchesAfterGrant(), "restored once")
+        #expect(!relaunched.restoreNotificationsAfterGrant(), "restored once")
     }
 
     @Test func thePermissionRowIsHandledOnce() {

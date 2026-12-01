@@ -111,7 +111,7 @@ struct NotificationsSettingsPaneTests {
         let fixture = makeFixture()
         let permission = PacePermissionModel(client: ScriptedNotificationClient(status: .authorized))
         await NotificationsSettingsInteractions.setSwitch(
-            .useItUp, isOn: true, store: fixture.store, permission: permission
+            .delivery(.useItUp), isOn: true, store: fixture.store, permission: permission
         )
         for rule in fixture.store.reminderRules {
             fixture.store.removeReminderRule(id: rule.id)
@@ -183,17 +183,24 @@ struct NotificationsSettingsPaneTests {
         #expect(presentation(store, permission.status).callout == nil)
     }
 
-    @Test func deniedPermissionDisablesDeliveryChoicesAndOffersSystemSettings() async {
-        let store = makeFixture().store
-        let client = ScriptedNotificationClient(status: .denied)
+    @Test func revokingAuthorizationSuspendsDeliveryChoicesAndOffersSystemSettings() async {
+        let fixture = makeFixture()
+        let store = fixture.store
+        let client = ScriptedNotificationClient(status: .authorized)
         let permission = PacePermissionModel(client: client)
         store.setUseItUpRemindersEnabled(true)
         store.setBankedResetNotificationsEnabled(true)
+        await permission.refresh(store: store)
+        #expect(permission.status == .authorized)
 
+        client.status = .denied
         await permission.refresh(store: store)
         let denied = presentation(store, permission.status)
         #expect(denied.masterEnabled)
         #expect(!denied.switchesEnabled)
+        #expect(!denied.signOutEnabled && !denied.useItUpEnabled && !denied.bankedResetsEnabled)
+        let defaults = Preferences(defaults: fixture.defaults)
+        #expect(!defaults.signOutNotificationsEnabled && !defaults.useItUpRemindersEnabled && !defaults.bankedResetNotificationsEnabled)
         #expect(denied.callout?.action == "Open System Settings…")
         permission.openSystemSettings()
         #expect(client.openSettingsCount == 1)
@@ -204,8 +211,39 @@ struct NotificationsSettingsPaneTests {
         let granted = presentation(store, permission.status)
         #expect(granted.callout == nil)
         #expect(granted.switchesEnabled)
-        #expect(!store.useItUpRemindersEnabled)
-        #expect(!store.bankedResetNotificationsEnabled)
+        #expect(granted.signOutEnabled && granted.useItUpEnabled && granted.bankedResetsEnabled)
+    }
+
+    @Test func enablingSignOutsWhileUndecidedRevertsIfThePromptIsDenied() async {
+        let fixture = makeFixture()
+        let store = fixture.store
+        store.setSignOutNotificationsEnabled(false)
+        let client = ScriptedNotificationClient(status: .notDetermined, requestOutcome: .denied)
+        let permission = PacePermissionModel(client: client)
+
+        await NotificationsSettingsInteractions.setSwitch(.delivery(.signOut), isOn: true, store: store, permission: permission)
+
+        #expect(permission.status == .denied)
+        #expect(client.requestCount == 1)
+        #expect(!store.signOutNotificationsEnabled)
+        #expect(!Preferences(defaults: fixture.defaults).signOutNotificationsEnabled)
+        client.status = .authorized
+        await permission.refresh(store: store)
+        #expect(!store.signOutNotificationsEnabled)
+    }
+
+    @Test func masterOffThenOnRevealsThePreviousDeliveryChoices() async {
+        let store = makeFixture().store
+        store.setPacePraiseEnabled(false)
+        store.setUseItUpRemindersEnabled(true)
+        store.setBankedResetNotificationsEnabled(true)
+        let permission = PacePermissionModel(client: ScriptedNotificationClient(status: .authorized))
+        let before = presentation(store, .authorized)
+
+        await NotificationsSettingsInteractions.setSwitch(.master, isOn: false, store: store, permission: permission)
+        #expect(presentation(store, permission.status).cards == [.master])
+        await NotificationsSettingsInteractions.setSwitch(.master, isOn: true, store: store, permission: permission)
+        #expect(presentation(store, permission.status) == before)
     }
 
     @Test func theInertClientShowsAnInstalledAppExplanationWithoutAnAction() async {
