@@ -9,6 +9,58 @@ import PacemarkCore
 @MainActor
 @Suite(.sharedAppState)
 struct DemoLaunchTokenTests {
+    @Test func nativeCalloutsRequireABundledExplicitBuiltInDemo() {
+        let flag = DemoCallouts.flag
+        let arguments = ["Pacemark", "--demo", "menubar", flag]
+        #expect(DemoCallouts.request(arguments: arguments, bundleID: DemoCallouts.bundleID, isAppBundle: true) == .enabled)
+        #expect(DemoCallouts.request(arguments: arguments, bundleID: "com.kezaer.pacemark", isAppBundle: true) == .enabled)
+        #expect(DemoCallouts.request(arguments: arguments, bundleID: nil, isAppBundle: false) == .refused)
+        for rejected in [
+            ["Pacemark", flag], ["Pacemark", "--demo", "captured", flag],
+            ["Pacemark", "--demo", "unknown", flag], arguments + ["--qa-display", "1"],
+        ] {
+            #expect(DemoCallouts.request(arguments: rejected, bundleID: DemoCallouts.bundleID, isAppBundle: true) == .refused)
+        }
+        #expect(DemoCallouts.request(arguments: ["Pacemark"], bundleID: DemoCallouts.bundleID, isAppBundle: true) == .refused)
+        #expect(DemoCallouts.request(arguments: ["Pacemark"], bundleID: "com.kezaer.pacemark", isAppBundle: true) == .none)
+    }
+
+    @Test func nativeDemoUsesFixtureMetersAndQueuesThreeSyntheticAlertsAfterThreeSeconds() async {
+        let arguments = ["Pacemark", "--demo", "menubar", DemoCallouts.flag]
+        let defaults = AppComposition.resolveLaunchDefaults(arguments: arguments, environment: [:]) {
+            Issue.record("The demo requested the standard defaults domain")
+            return DemoMemoryDefaults()
+        }
+        #expect(defaults is DemoMemoryDefaults)
+        #expect(AppComposition.usesInertNotificationClient(arguments: arguments, environment: [:]))
+        #expect(AppComposition.usesInertWarmUp(arguments: arguments, environment: [:]))
+        #expect(AppComposition.makeUsageHistoryStore(arguments: arguments, environment: [:]) {
+            Issue.record("The demo requested the real usage history store")
+            return nil
+        } == nil)
+
+        let store = AppComposition.demoMultiAccountStore(scenario: .menubar, defaults: defaults)
+        let demo = DemoCallouts.prepare(store: store)
+        await store.refreshAll()
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let meters = store.menuBarMeters
+        #expect(meters.compactMap(\.sourceAccountKey) == [demo.claude, demo.codex])
+        #expect(meters.compactMap(\.sourceWindowID) == Array(repeating: WindowKind.weekly.persistentID, count: 2))
+        let alerts = demo.alerts(at: date)
+        #expect(alerts.map(\.title) == ["Claude Weekly is running out fast", "Codex Weekly is running out fast", "Codex banked a reset"])
+        #expect(alerts.map { alert in meters.firstIndex { alert.target?.matches($0) == true } } == [0, 1, 1])
+
+        let controller = MenuBarCalloutController(environment: .init(automaticUpdates: false))
+        controller.configure(placement: { [] }, resolveTarget: { $0 }, mayDeliver: { true }, openPopover: { _ in }, mute: { _ in })
+        var delays: [Duration] = []
+        await demo.play(using: controller, sleep: { delay in
+            #expect(await controller.deliveredBanners().isEmpty)
+            delays.append(delay)
+        }, now: { date })
+        #expect(delays == [.seconds(3)])
+        #expect(await controller.deliveredBanners().map(\.identifier) == alerts.map(\.identifier))
+    }
+
     @Test func generatedGrokAccountsHaveDistinctEmails() async {
         let accounts = DemoFixture.generatedAccounts(provider: .grok, count: 20)
         for (index, entry) in accounts.enumerated() {

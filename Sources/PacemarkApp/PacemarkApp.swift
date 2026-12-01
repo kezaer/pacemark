@@ -10,6 +10,18 @@ enum Entry {
     static let dumpFailuresFlag = "--dump-failures"
 
     static func main() {
+        switch DemoCallouts.request(arguments: CommandLine.arguments, bundle: Bundle.main) {
+        case .none:
+            break
+        case .enabled:
+            // Use the regular menu-bar scene. In particular, no probe or QA window can
+            // take over this launch even if its flag is also present.
+            PacemarkApp.main()
+            return
+        case .refused:
+            FileHandle.standardError.write(Data("Open the app bundle with --demo menubar --demo-callouts.\n".utf8))
+            exit(EX_USAGE)
+        }
         if CommandLine.arguments.contains(dumpFailuresFlag) {
             MainActor.assumeIsolated {
                 failureDiagnosticLines(arguments: CommandLine.arguments).forEach { print($0) }
@@ -720,11 +732,13 @@ struct PacemarkApp: App {
         self.demoController = demoController
         _store = State(initialValue: store)
         let hasNativeMenuBar = !AppComposition.isTestHost() && Bundle.main.bundleURL.pathExtension == "app"
+        let demoCallouts = hasNativeMenuBar && DemoCallouts.request(arguments: CommandLine.arguments, bundle: .main) == .enabled
+            ? DemoCallouts.prepare(store: store) : nil
         let usesRemoteMenuBar: Bool
         if #available(macOS 27, *) { usesRemoteMenuBar = hasNativeMenuBar } else { usesRemoteMenuBar = false }
         let overflowMonitor = MenuBarOverflowMonitor(usesRemoteMenuBar: usesRemoteMenuBar)
         _menuBarOverflow = State(initialValue: overflowMonitor)
-        if !AppComposition.usesInertNotificationClient() {
+        if demoCallouts != nil || !AppComposition.usesInertNotificationClient() {
             let callouts = AppComposition.menuBarCallouts
             callouts.configure(
                 placement: { [weak callouts] in
@@ -742,16 +756,19 @@ struct PacemarkApp: App {
             else {
                 Task { await store.start() }
             }
+            if let demoCallouts {
+                Task { await demoCallouts.play(using: AppComposition.menuBarCallouts) }
+            }
         }
         #if DEBUG
-        if DemoFixture.isEnabled, CommandLine.arguments.contains("--qa-menu-bar-overflow") {
+        if demoCallouts == nil, DemoFixture.isEnabled, CommandLine.arguments.contains("--qa-menu-bar-overflow") {
             AppDelegate.startUsageStore = {
                 Task { await Self.exerciseNativeMenuBarOverflow(store, monitor: overflowMonitor) }
             }
         }
         #endif
         #if PACEMARK_BENCH
-        if let reportURL = LoadingNativeBench.reportURL {
+        if demoCallouts == nil, let reportURL = LoadingNativeBench.reportURL {
             AppDelegate.startUsageStore = {
                 Task { await LoadingNativeBench.run(store: store, preferences: preferences, reportURL: reportURL) }
             }
@@ -1030,6 +1047,75 @@ struct PacemarkApp: App {
             y: min(max(preferred.y, visible.minY), max(visible.minY, visible.maxY - size.height))
         )
         window.setFrameOrigin(origin)
+    }
+}
+
+/// A finite sequence of synthetic alerts for the real menu bar in a built-in demo.
+struct DemoCallouts {
+    static let flag = "--demo-callouts"
+    static let bundleID = "org.pacemark.demo.callouts"
+
+    enum Request: Equatable { case none, enabled, refused }
+
+    static func request(arguments: [String], bundle: Bundle) -> Request {
+        request(arguments: arguments, bundleID: bundle.bundleIdentifier,
+                isAppBundle: bundle.bundleURL.pathExtension == "app")
+    }
+
+    static func request(arguments: [String], bundleID: String?, isAppBundle: Bool) -> Request {
+        let requested = arguments.contains(flag)
+        guard requested || bundleID == Self.bundleID else { return .none }
+        guard requested, isAppBundle, !arguments.contains("--qa-display") else { return .refused }
+        switch DemoFixture.scenarioRequest(arguments: arguments) {
+        case .singleAccount, .multiAccount: return .enabled
+        case .notRequested, .captured, .invalid: return .refused
+        }
+    }
+
+    let claude: AccountKey
+    let codex: AccountKey
+
+    @MainActor
+    static func prepare(store: UsageStore) -> Self {
+        let rows = store.menuBarMeterRows.filter { !$0.account.isRemembered }
+        func demoAccount(for provider: ProviderID) -> AccountKey {
+            let accounts = rows.filter { $0.key.providerID == provider }
+            return accounts.first(where: { $0.account.account.isBuiltIn })?.key
+                ?? accounts.first?.key ?? AccountKey(providerID: provider, accountID: .primary)
+        }
+        let targets = Self(claude: demoAccount(for: .claude), codex: demoAccount(for: .codex))
+        // Leave room beside the installed app's status item and select the exact demo limits.
+        store.setMenuBarMode(.chosen)
+        for row in rows {
+            let shown = row.key == targets.claude || row.key == targets.codex
+            store.setMenuBarShown(shown, for: row)
+            if shown { store.setMenuBarWindow(.limit(WindowKind.weekly.persistentID), for: row) }
+        }
+        return targets
+    }
+
+    @MainActor
+    func play(
+        using controller: MenuBarCalloutController,
+        sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        now: () -> Date = { Date() }
+    ) async {
+        do { try await sleep(.seconds(3)) } catch { return }
+        guard !Task.isCancelled else { return }
+        _ = controller.postBatch(alerts(at: now()))
+    }
+
+    func alerts(at date: Date) -> [NotificationContent] {
+        let warnings = [claude, codex].map { account in
+            PaceCoachContent.sampleMember(
+                .usingVeryFast, providerName: account.providerID.displayName,
+                account: account, now: date, owner: "sample-\(account.providerID.raw)"
+            )
+        }
+        let banked = NotificationContent.bankedReset(
+            .init(account: codex, count: 2, previousCount: 1), accountLabel: nil
+        )
+        return PaceCoachContent.individualAlerts(warnings, now: date) + [banked]
     }
 }
 

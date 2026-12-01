@@ -11,17 +11,20 @@ CONFIG_INPUT="${1:-release}"
 # XCFramework, so a fresh checkout can't build the PacemarkAppTests scheme until this
 # has run once.
 DEPS_ONLY=0
+DEMO_BUNDLE=0
 case "${CONFIG_INPUT}" in
   --deps-only|prepare-deps) DEPS_ONLY=1; XCODE_CONFIG="Release" ;;
+  demo) DEMO_BUNDLE=1; XCODE_CONFIG="Debug" ;;
   debug|Debug) XCODE_CONFIG="Debug" ;;
   release|Release) XCODE_CONFIG="Release" ;;
   *)
-    echo "Usage: $0 [debug|release|--deps-only]" >&2
+    echo "Usage: $0 [debug|release|demo|--deps-only]" >&2
     exit 64
     ;;
 esac
 
 APP="Pacemark.app"
+if [[ "$DEMO_BUNDLE" == 1 ]]; then APP="Pacemark Demo.app"; fi
 DERIVED_DATA=".xcode-derived"
 BUILT_APP="${DERIVED_DATA}/Build/Products/${XCODE_CONFIG}/Pacemark.app"
 SPARKLE_VERSION="2.9.4"
@@ -118,11 +121,16 @@ echo "→ assembling ${APP}"
 if [[ -e "${APP}" ]]; then
   ARCHIVE_DIR="${DERIVED_DATA}/ArchivedApps"
   mkdir -p "${ARCHIVE_DIR}"
-  ARCHIVED_APP="${ARCHIVE_DIR}/Pacemark.app.$(date +%Y%m%d-%H%M%S)"
+  ARCHIVED_APP="${ARCHIVE_DIR}/${APP}.$(date +%Y%m%d-%H%M%S)"
   echo "→ archiving existing ${APP} to ${ARCHIVED_APP}"
   mv "${APP}" "${ARCHIVED_APP}"
 fi
 ditto "${BUILT_APP}" "${APP}"
+if [[ "$DEMO_BUNDLE" == 1 ]]; then
+  plist="${APP}/Contents/Info.plist"
+  plutil -replace CFBundleIdentifier -string org.pacemark.demo.callouts "$plist"
+  plutil -replace CFBundleDisplayName -string "Pacemark Demo" "$plist"
+fi
 cp LICENSE NOTICE "${APP}/Contents/Resources/"
 stamp_sparkle_info
 pacemark_verify_macos_bundle "${APP}"
@@ -151,11 +159,15 @@ codesign --verify --deep --strict --verbose=2 "${APP}"
 
 
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Versions/Current/Frameworks/LaunchServices.framework/Versions/Current/Support/lsregister"
-if [[ -x "${LSREGISTER}" ]]; then
+if [[ "$DEMO_BUNDLE" == 0 && -x "${LSREGISTER}" ]]; then
   echo "→ registering ${APP} with LaunchServices"
   "${LSREGISTER}" -f -R -trusted "${APP}"
 fi
 
 echo "✓ Built ${APP}"
-echo "  Launch:  open ${APP}    (look for the Pacemark gauge in the menu bar)"
+if [[ "$DEMO_BUNDLE" == 1 ]]; then
+  echo "  Launch:  open -n -g \"${PWD}/${APP}\" --args --demo menubar --demo-callouts"
+else
+  echo "  Launch:  open ${APP}    (look for the Pacemark gauge in the menu bar)"
+fi
 echo "  Quit:    click the icon → Quit"

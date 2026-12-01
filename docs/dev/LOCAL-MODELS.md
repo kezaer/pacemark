@@ -177,6 +177,20 @@ the hover state without moving the pointer. The pass checks the caret target, ac
 and the Open, Mute and Close actions. The native MenuBarExtra, notch, Spaces and screen lock
 need a live desktop to verify the system integration.
 
+To try the callouts on the actual menu bar, build and open the separate demo bundle:
+
+```bash
+Scripts/build-app.sh demo
+open -n -g "$PWD/Pacemark Demo.app" --args --demo menubar --demo-callouts
+```
+
+After about three seconds, the demo queues Claude Weekly, Codex Weekly, and a Codex
+banked-reset alert through the regular menu-bar controller. The `menubar` fixture
+shows the two target meters. Other built-in demos can use the flag, with the usual
+item fallback when a gauge is absent. The bundle has its own identifier so it can sit
+beside an installed Pacemark. It requires explicit built-in demo arguments and uses
+in-memory preferences and accounts with fixture usage and spend providers.
+
 To verify an erase on a real build, one time:
 
 ```bash
