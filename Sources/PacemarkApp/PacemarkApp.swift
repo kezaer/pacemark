@@ -1441,8 +1441,30 @@ enum AppComposition {
             warmUp: capturingDemo || usesInertWarmUp() ? WarmUpAutomation() : WarmUpAutomation(
                 defaults: launchDefaults, sender: WarmUpCLISender(claudeLocator: claudeExecutableLocator, antigravity: antigravityUsageSource as? AntigravityCLIUsageSource)
             ),
+            expiringResets: makeExpiringResetAutomation(capturingDemo: capturingDemo),
             capturesAllAccounts: capturingDemo
         )
+    }
+
+    @MainActor
+    static func makeExpiringResetAutomation(
+        capturingDemo: Bool, arguments: [String] = CommandLine.arguments,
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        bundle: NotificationBundleDescriptor = .main, allowsLive: Bool = releaseAllowsExpiringResets,
+        live: () -> ExpiringResetAutomation = { ExpiringResetAutomation(transport: CodexExpiringResetTransport()) }
+    ) -> ExpiringResetAutomation {
+        guard allowsLive, !capturingDemo, !usesIsolatedServices(arguments: arguments, environment: environment),
+              !arguments.contains("--qa-display"), bundle.identifier == "com.kezaer.pacemark",
+              bundle.url.pathExtension == "app" else { return ExpiringResetAutomation() }
+        return live()
+    }
+
+    private static var releaseAllowsExpiringResets: Bool {
+        #if DEBUG
+        false
+        #else
+        true
+        #endif
     }
 
     @MainActor

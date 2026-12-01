@@ -6,11 +6,11 @@ if [[ ${1:-} != --run-pass ]]; then
     exit
 fi
 shift
-usage='Usage: ui-pass.sh output-directory [--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts]'
+usage='Usage: ui-pass.sh output-directory [--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets]'
 out=${1:?$usage}
 mode=${2:-}
 case "$mode" in
-    ''|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts) ;;
+    ''|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets) ;;
     *) echo "$usage" >&2; exit 64 ;;
 esac
 mkdir -p "$out"
@@ -62,6 +62,7 @@ capture_window() {
 shot() {
     [[ $can_shoot == 1 ]] || return 0
     local name="$1-$look.png" window="$2" error
+    shift 2
     if error=$(capture_window "$out/$name" "$window" 2>&1); then
         if [[ $can_ax == 1 ]]; then
             local status=0
@@ -69,7 +70,7 @@ shot() {
             if [[ "$mode" == --popover-footer || "$mode" == --banked-connected ]]; then
                 "$qa" check --window "$window" > "$report" || status=$?
             else
-                "$qa" check --image "$out/$name" --window "$window" > "$report" || status=$?
+                "$qa" check --image "$out/$name" --window "$window" "$@" > "$report" || status=$?
             fi
             if [[ $status != 0 && $status != 2 ]]; then return "$status"; fi
             if [[ "$mode" == --popover-footer || "$mode" == --banked-connected ]]; then
@@ -595,6 +596,34 @@ for look in light dark; do
         grep -F 'notifications.alertStyle' "$out/alert-style-$look.ax.txt" | grep -Fq 'In the Menu Bar'
         continue
     fi
+    if [[ "$mode" == --expiring-resets ]]; then
+        launch_fixture --scenario banked-resets --appearance "$look" --pane expiringResets
+        tree="$out/expiring-resets-off-$look.ax.txt"
+        "$qa" ax tree --window settings > "$tree"
+        grep -F 'AXCheckBox' "$tree" | grep -Fq 'Use resets before they expire 0'
+        forbid 'expiringResets.leadTime' "$tree"
+        forbid 'AXHeading   CODEX' "$tree"
+        shot expiring-resets-off settings
+        "$qa" ax press 'Use resets before they expire' --window settings
+        sleep 2
+        tree="$out/expiring-resets-on-$look.ax.txt"
+        "$qa" ax tree --window settings > "$tree"
+        grep -Fq '10 minutes before expiry' "$tree"
+        grep -Fq 'AXHeading   CODEX' "$tree"
+        grep -Fq 'Next in' "$tree"
+        forbid 'AXHeading   CLAUDE' "$tree"
+        forbid 'Not supported' "$tree"
+        shot expiring-resets-on settings
+
+        launch_fixture --scenario copilot-no-reading --appearance "$look" --pane expiringResets
+        tree="$out/expiring-resets-no-codex-$look.ax.txt"
+        "$qa" ax tree --window settings > "$tree"
+        grep -Fq 'Add a Codex account to use expiring resets.' "$tree"
+        forbid 'AXGroup pds.card' "$tree"
+        forbid 'Use resets before they expire' "$tree"
+        shot expiring-resets-no-codex settings --expect-no-cards
+        continue
+    fi
     if [[ "$mode" == --always-open ]]; then
         always_open
         continue
@@ -659,7 +688,7 @@ for look in light dark; do
         launch_fixture --scenario "$scene" --appearance "$look" --popover
         shot "$scene" popover
     done
-    for pane in general appearance menuBar notifications warmUp accounts apiSpend about; do
+    for pane in general appearance menuBar notifications warmUp expiringResets accounts apiSpend about; do
         launch_fixture --scenario multi-20 --appearance "$look" --pane "$pane"
         if [[ $can_ax == 1 ]]; then
             "$qa" ax select-pane "$pane" --window settings

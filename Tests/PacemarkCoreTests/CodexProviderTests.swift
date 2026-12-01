@@ -278,7 +278,7 @@ struct CodexProviderTests {
         #expect(http.requestedURLs == [CodexProvider.endpoint, ResetCreditEndpoint.list.url, CodexProvider.endpoint])
     }
 
-    @Test func detailCacheThrottlesFailuresAndExpiresLastGoodDates() async {
+    @Test func detailCacheKeepsLastGoodDatesDuringFailure() async {
         let cache = ResetCreditCache()
         let now = Date(timeIntervalSince1970: 2_000_000_000)
         let credit = BankedCreditDetails.Credit(expiresAt: now.addingTimeInterval(100_000), grantedAt: nil)
@@ -299,6 +299,24 @@ struct CodexProviderTests {
             return nil
         }
         #expect(zero == nil)
+    }
+
+    @Test func detailCacheRetriesFailureAndForcesAReadAtLeadEntryAndExpiry() async {
+        let cache = ResetCreditCache()
+        await cache.setLead(.ten)
+        let now = Date(timeIntervalSince1970: 2_000_000_000)
+        let first = BankedCreditDetails.Credit(expiresAt: now.addingTimeInterval(900), grantedAt: nil)
+        let swapped = BankedCreditDetails.Credit(expiresAt: now.addingTimeInterval(1_200), grantedAt: nil)
+        #expect(await cache.read(count: 1, identity: nil, now: now) { nil } == nil)
+        #expect(await cache.read(count: 1, identity: nil, now: now.addingTimeInterval(1)) { [first] }?.credits == [first])
+        _ = await cache.read(count: 1, identity: nil, now: now.addingTimeInterval(299)) {
+            Issue.record("Fetched before the lead window")
+            return nil
+        }
+        #expect(await cache.read(count: 1, identity: nil, now: now.addingTimeInterval(300)) { nil }?.observedAt == now.addingTimeInterval(1))
+        #expect(await cache.read(count: 1, identity: nil, now: now.addingTimeInterval(301)) { [first] }?.observedAt == now.addingTimeInterval(301))
+        #expect(await cache.read(count: 1, identity: nil, now: now.addingTimeInterval(900)) { [swapped] }?.credits == [swapped])
+        #expect(await cache.read(count: 2, identity: nil, now: now.addingTimeInterval(901)) { nil } == nil)
     }
 
     @Test func countOnlyResetCreditsNeedNoExpirationDate() async {

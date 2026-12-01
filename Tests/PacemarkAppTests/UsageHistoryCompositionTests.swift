@@ -71,15 +71,19 @@ struct UsageHistoryCompositionTests {
     /// The SystemWake seam forwards NSWorkspace's sleep and wake to the store's handlers.
     @Test func theWakeObserverForwardsSleepAndWake() async {
         let center = NotificationCenter()
-        let observer = SystemWakeObserver(center: center)
+        let clockCenter = NotificationCenter()
+        let observer = SystemWakeObserver(center: center, clockCenter: clockCenter)
         var events: [String] = []
-        observer.start(willSleep: { events.append("sleep") }, didWake: { events.append("wake") })
+        observer.start(willSleep: { events.append("sleep") }, didWake: { events.append("wake") },
+                       clockDidChange: { events.append("clock") })
         center.post(name: NSWorkspace.willSleepNotification, object: nil)
+        clockCenter.post(name: .NSSystemClockDidChange, object: nil)
         center.post(name: NSWorkspace.didWakeNotification, object: nil)
-        #expect(events == ["sleep", "wake"])
+        #expect(events == ["sleep", "clock", "wake"])
         observer.stop()
         center.post(name: NSWorkspace.didWakeNotification, object: nil)
-        #expect(events == ["sleep", "wake"])
+        clockCenter.post(name: .NSSystemClockDidChange, object: nil)
+        #expect(events == ["sleep", "clock", "wake"])
     }
 
     @Test func networkMonitorRefreshesOnlyAfterAnOfflineToOnlineTransition() async {

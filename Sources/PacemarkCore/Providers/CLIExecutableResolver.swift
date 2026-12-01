@@ -48,6 +48,7 @@ public enum CLIExecutableResolver {
     /// Shell startup files and npm are both user-controlled; the whole search — direct
     /// lookup plus any supplemental query — shares this one deadline (R3, AE7).
     static let loginShellTimeout: TimeInterval = 5
+    static let loginShellTerminationWait: TimeInterval = 0.2
 
     public static func resolve(
         named executableName: String,
@@ -304,7 +305,7 @@ public enum CLIExecutableResolver {
             }
             guard !probe.isRunning else {
                 probe.terminate()
-                let terminationDeadline = Date().addingTimeInterval(0.2)
+                let terminationDeadline = Date().addingTimeInterval(loginShellTerminationWait)
                 while probe.isRunning, Date() < terminationDeadline {
                     Thread.sleep(forTimeInterval: 0.01)
                 }

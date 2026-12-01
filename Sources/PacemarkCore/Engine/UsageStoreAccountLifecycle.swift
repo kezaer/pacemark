@@ -141,6 +141,7 @@ extension UsageStore {
         for id in registeredProviderOrder where providerIDs.contains(id) {
             refreshDisplayMerge(for: id)
         }
+        if providerIDs.contains(.codex) { expiringResets.reconcile(self) }
     }
 
     public func displayAccounts(for providerID: ProviderID) -> [DisplayAccount] {
@@ -169,6 +170,7 @@ extension UsageStore {
     /// Reject any capture started before this reset boundary and drop retained usage
     /// so the next accepted result cannot merge windows from the previous login.
     public func invalidateUsageForAccountReset(_ key: AccountKey) {
+        defer { if key.providerID == .codex { expiringResets.reconcile(self) } }
         attachmentGenerations[key, default: 0] &+= 1
         scheduler.resetAccount(key)
         warmUp.turnOff(for: key)
@@ -205,6 +207,7 @@ extension UsageStore {
         // KTD8 (OpenCode plan): the check after the exit must start a fresh read, not join
         // one that began before it and whose result the generation bump already rejects.
         providers.first { $0.accountKey == key }?.invalidateInFlightUsage()
+        if key.providerID == .codex { expiringResets.reconcile(self) }
     }
 
     public func canAddAccount(for providerID: ProviderID) -> Bool {
@@ -411,6 +414,7 @@ extension UsageStore {
     }
 
     func detachAccount(_ key: AccountKey) {
+        defer { if key.providerID == .codex { expiringResets.reconcile(self) } }
         // H2 (fix round 2): a key-owned row's owner is resolved through its provider, so it
         // is captured before the provider is unregistered below.
         let historyOwnerToPurge = historyOwner(for: key)

@@ -114,6 +114,6 @@ extension UsageStore {
         let key = request.account.key
         guard outcome.ranClient, request.attachmentGeneration == schedulerAttachmentGeneration(for: key) else { return }
         let visible = displayMergeMaps[key.providerID]?[key] ?? key
-        scheduler.requestPostWarmUp(visible)
+        scheduler.requestPostAccountAction(visible)
     }
 }

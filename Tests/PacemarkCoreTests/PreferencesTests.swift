@@ -463,7 +463,7 @@ struct PreferencesTests {
     }
 
     @Test func settingsPaneOrderAndGroupsMatchTheSidebar() {
-        #expect(SettingsPane.allCases == [.general, .appearance, .menuBar, .notifications, .warmUp, .accounts, .apiSpend, .about])
+        #expect(SettingsPane.allCases == [.general, .appearance, .menuBar, .notifications, .warmUp, .expiringResets, .accounts, .apiSpend, .about])
         #expect(SettingsPane.appearance.rawValue == "appearance")
         #expect(SettingsPane.appearance.label == "Popover")
         #expect(SettingsPane.Group.allCases.map(\.label) == ["App", "Sources", nil])

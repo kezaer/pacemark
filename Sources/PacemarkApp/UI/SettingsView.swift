@@ -227,6 +227,8 @@ struct SettingsView: View {
             })
         case .warmUp:
             WarmUpSettingsTile(store: store)
+        case .expiringResets:
+            ExpiringResetsSettingsPane(store: store)
         case .notifications:
             NotificationsSettingsPane(
                 store: store,

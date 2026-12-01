@@ -18,11 +18,15 @@ public protocol UsageHistoryPersisting: Sendable {
 /// interrupted write leaves the previous file intact and only a stray temporary file behind.
 public struct FileUsageHistoryPersistence: UsageHistoryPersisting {
     public static let fileName = "usage-history.v1.bin"
-    private static let temporaryPrefix = ".usage-history.v1."
-
     public let url: URL
+    private let temporaryPrefix: String
 
-    public init(url: URL) { self.url = url }
+    public init(url: URL) { self.init(url: url, temporaryPrefix: ".usage-history.v1.") }
+
+    init(url: URL, temporaryPrefix: String) {
+        self.url = url
+        self.temporaryPrefix = temporaryPrefix
+    }
 
     public static func standard(fileManager: FileManager = .default) -> FileUsageHistoryPersistence? {
         guard let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
@@ -50,7 +54,7 @@ public struct FileUsageHistoryPersistence: UsageHistoryPersisting {
         try fileManager.createDirectory(at: folder, withIntermediateDirectories: true,
                                         attributes: [.posixPermissions: 0o700])
         removeStrayTemporaryFiles(in: folder)
-        let temporary = folder.appendingPathComponent("\(Self.temporaryPrefix)\(UUID().uuidString).tmp")
+        let temporary = folder.appendingPathComponent("\(temporaryPrefix)\(UUID().uuidString).tmp")
         guard fileManager.createFile(atPath: temporary.path, contents: data,
                                      attributes: [.posixPermissions: 0o600]) else {
             throw CocoaError(.fileWriteUnknown)
@@ -78,7 +82,7 @@ public struct FileUsageHistoryPersistence: UsageHistoryPersisting {
     private func removeStrayTemporaryFiles(in folder: URL) {
         let fileManager = FileManager.default
         guard let names = try? fileManager.contentsOfDirectory(atPath: folder.path) else { return }
-        for name in names where name.hasPrefix(Self.temporaryPrefix) && name.hasSuffix(".tmp") {
+        for name in names where name.hasPrefix(temporaryPrefix) && name.hasSuffix(".tmp") {
             try? fileManager.removeItem(at: folder.appendingPathComponent(name))
         }
     }

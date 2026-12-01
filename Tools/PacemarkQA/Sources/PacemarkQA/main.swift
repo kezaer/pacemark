@@ -65,7 +65,12 @@ func drive(_ pid: pid_t, _ args: [String], _ window: String?) throws {
         let title = string($0, kAXTitleAttribute)
         return title == "QA \(window?.capitalized ?? "Settings")" || (window == nil && title == "QA Popover")
     }) else { throw Failure("QA window unavailable") }
-    if args == ["check"] { try checkLayout(root, statusItem: window == "status"); return }
+    if args.first == "check" {
+        let expectNoCards = args == ["check", "--expect-no-cards"]
+        guard args == ["check"] || expectNoCards else { throw Failure("Invalid check arguments") }
+        try checkLayout(root, statusItem: window == "status", expectNoCards: expectNoCards)
+        return
+    }
     let target = args.first == "select-pane" ? "pane." + (args.dropFirst().first ?? "") : args.dropFirst().first
     var match: AXUIElement?
     walk(root) { node, depth in
@@ -227,7 +232,7 @@ func run() async throws {
         window = args[i+1]
         args.removeSubrange(i...i+1)
     }
-    if args == ["check"] { try drive(pid, args, window); return }
+    if args.first == "check" { try drive(pid, args, window); return }
     if args.first == "ax" { try drive(pid, Array(args.dropFirst()), window); return }
     guard args.count == 2, args[0] == "shot" else { throw Failure("Expected shot or ax") }
     guard CGPreflightScreenCaptureAccess() else { throw permission("Screen Recording") }

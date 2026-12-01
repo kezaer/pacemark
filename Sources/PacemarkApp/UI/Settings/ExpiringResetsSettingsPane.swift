@@ -1,0 +1,78 @@
+#if SWIFT_PACKAGE
+import PacemarkSharedUI
+#endif
+import PacemarkCore
+import SwiftUI
+
+struct ExpiringResetsSettingsPane: View {
+    let store: UsageStore
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let _ = BenchCounters.hit("ExpiringResetsSettingsPane")
+        let enabled = store.expiringResets.settings.isEnabled
+        let rows = store.expiringResetRows
+        SettingsPaneScaffold(SettingsPane.expiringResets.label, subtitle: "Use Codex banked resets before they expire.") {
+            if rows.isEmpty {
+                PDSHelpText("Add a Codex account to use expiring resets.")
+            } else {
+                SettingsLedgerTile {
+                    PDSToggleRow(
+                        title: "Use resets before they expire",
+                        help: "Pacemark uses one banked reset per expiry on eligible Codex accounts. If a temporary error occurs, it retries every minute until the reset expires.",
+                        isOn: Binding(get: { enabled }, set: store.setExpiringResetsEnabled)
+                    )
+                    if enabled { leadTimePicker }
+                    if store.expiringResets.journalUnavailable {
+                        PDSHelpText("Automatic resets are paused while Pacemark can’t read or save their history.")
+                    }
+                }
+                if enabled { accountCard(rows) }
+            }
+        }
+        .animation(PacemarkMotion.resolved(PacemarkMotion.settle, .movement, reduceMotion: reduceMotion), value: enabled)
+    }
+
+    private var leadTimePicker: some View {
+        PDSPickerRow("Use a reset") {
+            SettingsPopUpMenu(
+                items: ExpiringResetLeadTime.allCases.map {
+                    .init(id: String($0.rawValue), title: "\($0.rawValue) minutes before expiry")
+                },
+                selected: String(store.expiringResets.settings.leadTime.rawValue),
+                accessibilityLabel: "Use a reset before expiry",
+                identifier: "expiringResets.leadTime",
+                onChoose: { value in
+                    if let minutes = Int(value), let lead = ExpiringResetLeadTime(rawValue: minutes) {
+                        store.setExpiringResetLeadTime(lead)
+                    }
+                }
+            )
+        }
+    }
+
+    private func accountCard(_ rows: [UsageStore.ExpiringResetRow]) -> some View {
+        PDSCard(ProviderID.codex.displayName, count: rows.count, mark: {
+            ProviderLogoView(providerID: .codex, size: PDS.Metrics.providerMark)
+        }, accessory: { EmptyView() }) {
+            ForEach(rows) { row in
+                PDSRow {
+                    PDSRowTitle(row.label)
+                } trailing: {
+                    switch row.status {
+                    case .supported(let activity):
+                        TimelineView(.periodic(from: .now, by: 60)) { _ in
+                            let text = activity.text(now: store.expiringResetsDisplayDate)
+                            Text(text).font(PopoverLedgerType.status)
+                                .foregroundStyle(PDS.Ink.inkSecondary)
+                                .accessibilityLabel(Countdown.spokenAge(text))
+                        }
+                    case .paused(let message):
+                        Text(message).font(PDS.Typography.secondary).foregroundStyle(PDS.Ink.inkSecondary)
+                    }
+                }
+            }
+        }
+    }
+}
