@@ -14,7 +14,8 @@ struct MenuBarMeterLabelField: View {
 
     var body: some View {
         TextField("Label", text: $draft, prompt: Text(Self.placeholder).foregroundStyle(PDS.Ink.inkTertiary))
-            .font(SettingsType.help.monospaced())
+            // antislop R-06: the label draws in the proportional menu-bar font, so the field does too.
+            .font(SettingsType.help)
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity)
             .controlSize(.small)
