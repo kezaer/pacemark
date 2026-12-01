@@ -860,7 +860,9 @@ struct PacemarkApp: App {
                     }
                     AppComposition.installSystemNotificationsIfSelected()
                 }
-                .onChange(of: store.alertStyle) { _, _ in AppComposition.menuBarCallouts.clear() }
+                .onChange(of: store.alertStyle) { _, style in
+                    if style != .menuBar { AppComposition.menuBarCallouts.clear() }
+                }
                 .onChange(of: store.notificationsEnabled) { _, enabled in
                     if !enabled { AppComposition.menuBarCallouts.clear() }
                 }
@@ -2286,6 +2288,9 @@ private enum QALaunch {
         status.appearance = appearance
         status.hidesOnDeactivate = false
         status.ignoresMouseEvents = true
+        status.isOpaque = false
+        status.backgroundColor = .clear
+        status.hasShadow = false
 
         let backdrop = NSPanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel],
                                backing: .buffered, defer: false)
@@ -2324,7 +2329,7 @@ private enum QALaunch {
             guard let content = PaceCoachContent.banner(pose == "merged" ? moments + extra : moments, now: date),
                   await callouts.post(content) else { exit(65) }
             try? await Task.sleep(for: .milliseconds(500))
-            guard callouts.display == displayID else { exit(65) }
+            guard callouts.fixtureIsVisible(on: displayID, pointsToMeter: pose != "fallback") else { exit(65) }
             print("QA ready \(displayID)")
             fflush(nil)
         }

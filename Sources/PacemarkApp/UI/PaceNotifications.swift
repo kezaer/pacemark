@@ -10,12 +10,10 @@ import PacemarkCore
 // authorization request shared by the popover row and Settings), §3.9's banner actions and the
 // Settings anchor the "Adjust pace limits…" action scrolls to.
 
-/// R9: the permission state the popover row and Settings share, and the one serialized
-/// authorization request. Conforms to `NotificationAuthorizing`, so Settings asks through it
-/// and a click in the popover and a switch in Settings never raise two system prompts.
+/// The popover and Settings share one authorization request for the macOS notification style.
 @MainActor
 @Observable
-final class PacePermissionModel: NotificationAuthorizing {
+final class PacePermissionModel {
     private(set) var status: NotificationAuthorization?
     @ObservationIgnored private let client: any NotificationAuthorizing
     @ObservationIgnored private var inFlight: Task<NotificationAuthorization, Never>?
@@ -25,7 +23,7 @@ final class PacePermissionModel: NotificationAuthorizing {
         self.client = client
     }
 
-    func authorizationStatus() async -> NotificationAuthorization {
+    private func authorizationStatus() async -> NotificationAuthorization {
         if let inFlight { return await inFlight.value }
         let revision = requestRevision
         let status = await client.authorizationStatus()
@@ -36,18 +34,14 @@ final class PacePermissionModel: NotificationAuthorizing {
         return status
     }
 
-    /// Share the status check and any prompt across Settings and the popover.
-    func requestAuthorization() async -> NotificationAuthorization {
-        await requestAuthorization(while: { true })
-    }
-
-    private func requestAuthorization(while shouldAsk: @escaping @MainActor () -> Bool) async -> NotificationAuthorization {
+    private func requestAuthorization(for store: UsageStore) async -> NotificationAuthorization {
         if let inFlight { return await inFlight.value }
         requestRevision &+= 1
         let client = client
         let task = Task {
             let status = await client.authorizationStatus()
-            return status == .notDetermined && shouldAsk() ? await client.requestAuthorization() : status
+            guard status == .notDetermined, store.alertStyle == .macOS, store.notificationsEnabled else { return status }
+            return await client.requestAuthorization()
         }
         inFlight = task
         let result = await task.value
@@ -78,7 +72,7 @@ final class PacePermissionModel: NotificationAuthorizing {
 
     func allowFromSettings(store: UsageStore) async {
         guard store.alertStyle == .macOS, store.notificationsEnabled else { return }
-        apply(await requestAuthorization(while: { store.alertStyle == .macOS }), to: store)
+        apply(await requestAuthorization(for: store), to: store)
     }
 
     /// V7: "Not Now" hides the row until the next launch and never asks by itself.
@@ -99,7 +93,7 @@ final class PacePermissionModel: NotificationAuthorizing {
     func allowFromPopover(store: UsageStore) async {
         guard store.alertStyle == .macOS else { return }
         store.markPacePermissionRowHandled()
-        apply(await requestAuthorization(while: { store.alertStyle == .macOS }), to: store)
+        apply(await requestAuthorization(for: store), to: store)
     }
 }
 

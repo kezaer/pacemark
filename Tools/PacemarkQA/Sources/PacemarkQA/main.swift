@@ -45,6 +45,18 @@ func walk(_ node: AXUIElement, depth: Int = 0, visit: (AXUIElement, Int) -> Void
     }
 }
 
+func performAction(named label: String, on element: AXUIElement) throws -> AXError {
+    var actions: CFArray?
+    AXUIElementCopyActionNames(element, &actions)
+    let names = actions as? [String] ?? []
+    guard let action = names.first(where: { name in
+        var description: CFString?
+        AXUIElementCopyActionDescription(element, name as CFString, &description)
+        return name.contains(label) || (description as String?) == label
+    }) else { throw Failure("Missing action \(label) among \(names)") }
+    return AXUIElementPerformAction(element, action as CFString)
+}
+
 func drive(_ pid: pid_t, _ args: [String], _ window: String?) throws {
     guard AXIsProcessTrusted() else { throw permission("Accessibility") }
     let app = AXUIElementCreateApplication(pid)
@@ -72,6 +84,7 @@ func drive(_ pid: pid_t, _ args: [String], _ window: String?) throws {
     let result: AXError
     switch (args.first, args.count) {
     case ("press", 2): result = AXUIElementPerformAction(match, kAXPressAction as CFString)
+    case ("action", 3): result = try performAction(named: args[2], on: match)
     case ("increment", 2): result = AXUIElementPerformAction(match, kAXIncrementAction as CFString)
     case ("decrement", 2): result = AXUIElementPerformAction(match, kAXDecrementAction as CFString)
     case ("select-pane", 2):
@@ -87,16 +100,7 @@ func drive(_ pid: pid_t, _ args: [String], _ window: String?) throws {
         result = AXUIElementSetAttributeValue(match, kAXValueAttribute as CFString, newValue)
     case ("scroll", 3) where ["top", "bottom"].contains(args[2]):
         if target == "popover.cards" {
-            var actions: CFArray?
-            AXUIElementCopyActionNames(match, &actions)
-            let names = actions as? [String] ?? []
-            let label = "QA scroll " + args[2]
-            guard let action = names.first(where: { name in
-                var description: CFString?
-                AXUIElementCopyActionDescription(match, name as CFString, &description)
-                return name.contains(label) || (description as String?) == label
-            }) else { throw Failure("Missing scroll action among \(names)") }
-            result = AXUIElementPerformAction(match, action as CFString)
+            result = try performAction(named: "QA scroll " + args[2], on: match)
         } else if let bar = value(match, kAXVerticalScrollBarAttribute) {
             result = AXUIElementSetAttributeValue(bar as! AXUIElement, kAXValueAttribute as CFString,
                 NSNumber(value: args[2] == "top" ? 0.0 : 1.0))
@@ -243,7 +247,9 @@ func run() async throws {
             let status = try content.windows.first {
                 $0.owningApplication?.processID == pid && $0.title == "QA Status" && display.frame.contains($0.frame)
             }.unwrap("QA status fixture missing or outside display")
-            bounds = bounds.union(status.frame).insetBy(dx: -12, dy: -12).intersection(display.frame)
+            bounds = bounds.union(status.frame).insetBy(dx: -12, dy: 0)
+            bounds.size.height += 12
+            bounds = bounds.intersection(display.frame)
         }
         config.sourceRect = bounds.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
         size = bounds.size

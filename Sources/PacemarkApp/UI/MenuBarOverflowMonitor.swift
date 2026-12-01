@@ -348,8 +348,22 @@ enum MenuBarPlacement {
         let buttons = NSApp.windows.compactMap { statusButton(in: $0) }
         let button = buttons.first {
             $0.window?.screen?.deviceDescription[.init("NSScreenNumber")] as? UInt32 == display
-        } ?? buttons.first
-        button?.performClick(nil)
+        }
+        if let button, button.action != nil {
+            button.performClick(nil)
+        } else if #available(macOS 27, *), AXIsProcessTrusted(),
+                  let screen = displays().first(where: { $0.id == display }),
+                  let pid = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.MenuBarAgent")
+                      .first?.processIdentifier {
+            Task {
+                let pressed = await Task.detached(priority: .userInitiated) {
+                    MenuBarHostAccessibility.pressItem(process: pid, on: screen)
+                }.value
+                if !pressed { buttons.first?.performClick(nil) }
+            }
+        } else {
+            buttons.first?.performClick(nil)
+        }
     }
 
     @MainActor private static func statusButton(in view: NSView) -> NSStatusBarButton? {
@@ -364,7 +378,17 @@ enum MenuBarPlacement {
 
 /// The macOS 27 host owns actual placement. Read its geometry only with existing AX trust.
 private enum MenuBarHostAccessibility {
-    static func placements(process: pid_t, displays: [MenuBarPlacement.Display]) -> [UInt32: MenuBarPlacement.Hosted] {
+    static func pressItem(process: pid_t, on display: MenuBarPlacement.Display) -> Bool {
+        var pressed = false
+        _ = placements(process: process, displays: [display]) { element in
+            if !pressed { pressed = AXUIElementPerformAction(element, kAXPressAction as CFString) == .success }
+        }
+        return pressed
+    }
+
+    static func placements(
+        process: pid_t, displays: [MenuBarPlacement.Display], visit: ((AXUIElement) -> Void)? = nil
+    ) -> [UInt32: MenuBarPlacement.Hosted] {
         let host = AXUIElementCreateApplication(process)
         AXUIElementSetMessagingTimeout(host, 0.12)
         guard let windows = attribute(host, kAXWindowsAttribute) as? [AXUIElement] else { return [:] }
@@ -385,7 +409,7 @@ private enum MenuBarHostAccessibility {
                 let cocoaFrame = display.frame
                 let screenBounds = CGDisplayBounds(display.id)
                 result = children.reduce(MenuBarPlacement.Hosted.absent) { current, child in
-                    current.merging(placement(child, in: bounds, hostPID: process, depth: 3))
+                    current.merging(placement(child, in: bounds, hostPID: process, depth: 3, visit: visit))
                 }.convertingToAppKit(screen: cocoaFrame, globalScreen: screenBounds)
             } else {
                 result = .unknown
@@ -398,20 +422,22 @@ private enum MenuBarHostAccessibility {
         return found
     }
 
-    private static func placement(_ element: AXUIElement, in bar: CGRect, hostPID: pid_t,
-                                  depth: Int) -> MenuBarPlacement.Hosted {
+    private static func placement(_ element: AXUIElement, in bar: CGRect, hostPID: pid_t, depth: Int,
+                                  visit: ((AXUIElement) -> Void)?) -> MenuBarPlacement.Hosted {
         var pid: pid_t = 0
         guard AXUIElementGetPid(element, &pid) == .success else { return .unknown }
         if pid == getpid() {
             guard let bounds = frame(element) else { return .unknown }
-            return !bounds.isEmpty && bar.intersects(bounds) ? .placed(bounds) : .absent
+            guard !bounds.isEmpty, bar.intersects(bounds) else { return .absent }
+            visit?(element)
+            return .placed(bounds)
         }
         guard pid == hostPID else { return .absent }
         guard depth > 0 else { return .unknown }
         let (childrenError, childrenValue) = copyAttribute(element, kAXChildrenAttribute)
         if childrenError == .success, let children = childrenValue as? [AXUIElement] {
             return children.reduce(.absent) { current, child in
-                current.merging(placement(child, in: bar, hostPID: hostPID, depth: depth - 1))
+                current.merging(placement(child, in: bar, hostPID: hostPID, depth: depth - 1, visit: visit))
             }
         }
         let role = attribute(element, kAXRoleAttribute) as? String

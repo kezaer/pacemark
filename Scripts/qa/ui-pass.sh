@@ -580,8 +580,23 @@ for look in light dark; do
             if [[ "$pose" == hover ]]; then
                 grep -Fq 'Mute Until Reset' "$out/$name.ax.txt"
                 "$qa" ax press 'Mute Until Reset' --window callout
+            elif [[ "$pose" == weekly ]]; then
+                "$qa" ax action callout.content 'Open Pacemark' --window callout
+                "$qa" ax tree --window popover > "$out/$name.opened.ax.txt"
+            elif [[ "$pose" == fallback ]]; then
+                "$qa" ax action callout.content 'Close Alert' --window callout
+            fi
+            if [[ "$pose" == hover || "$pose" == fallback ]]; then
+                if status=$("$qa" ax tree --window callout 2>&1); then
+                    echo "The callout stayed open after its action" >&2
+                    exit 1
+                fi
+                [[ "$status" == 'QA window unavailable' ]]
             fi
         done
+        launch_fixture --scenario menubar --appearance "$look" --pane notifications
+        "$qa" ax tree --window settings > "$out/alert-style-$look.ax.txt"
+        grep -F 'notifications.alertStyle' "$out/alert-style-$look.ax.txt" | grep -Fq 'In the Menu Bar'
         continue
     fi
     if [[ "$mode" == --always-open ]]; then

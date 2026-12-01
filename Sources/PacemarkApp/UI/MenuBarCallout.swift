@@ -151,10 +151,11 @@ final class MenuBarCalloutController: NotificationPosting {
 
     @ObservationIgnored private var queue = MenuBarCalloutQueue()
     @ObservationIgnored private var work: Task<Void, Never>?
+    @ObservationIgnored private let timeOrigin = ContinuousClock().now
     @ObservationIgnored private var panel: CalloutPanel?
     @ObservationIgnored private var presented: String?
     @ObservationIgnored private var lastAnchor: MenuBarCalloutAnchor?
-    @ObservationIgnored private(set) var display: UInt32?
+    @ObservationIgnored private var display: UInt32?
     @ObservationIgnored private var placement: (@MainActor () async -> [MenuBarCalloutAnchor.Item])?
     @ObservationIgnored private var resolveTarget: (NotificationContent.Target) -> NotificationContent.Target = { $0 }
     @ObservationIgnored private var openPopover: (UInt32) -> Void = { _ in }
@@ -164,6 +165,7 @@ final class MenuBarCalloutController: NotificationPosting {
     @ObservationIgnored private var screensaver = false
     @ObservationIgnored private var screenLocked = false
     @ObservationIgnored private var sessionInactive = false
+    @ObservationIgnored private var sleeping = false
     @ObservationIgnored private var fixtureAppearance: NSAppearance?
     @ObservationIgnored private var fixtureHovered = false
 
@@ -239,10 +241,8 @@ final class MenuBarCalloutController: NotificationPosting {
                             meter: artwork.range(for: target), size: Self.size)
         }
         let proposed = anchor(for: queue.next)
-        let now = ProcessInfo.processInfo.systemUptime
         let pointerInside = fixtureHovered || (panel?.isVisible == true && panel?.frame.contains(mouse) == true)
-        let dropped = queue.update(at: now, visible: proposed != nil, hovered: pointerInside)
-        if dropped > 0 { Self.log.info("Dropped \(dropped) alerts after the menu bar visibility hold") }
+        tick(visible: proposed != nil, hovered: pointerInside)
         guard let content = queue.active?.content, let resolved = anchor(for: content) else { hide(); return }
         hovered = fixtureHovered || (presented == content.identifier && pointerInside)
         highlightedTarget = resolved.pointsToMeter ? content.target.map(resolveTarget) : nil
@@ -266,10 +266,22 @@ final class MenuBarCalloutController: NotificationPosting {
         hovered = false
     }
 
+    private func tick(visible: Bool, hovered: Bool) {
+        let elapsed = timeOrigin.duration(to: ContinuousClock().now).components
+        let now = Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
+        let dropped = queue.update(at: now, visible: visible, hovered: hovered)
+        if dropped > 0 { Self.log.info("Dropped \(dropped) alerts after the menu bar visibility hold") }
+    }
+
+    private func suspend() {
+        tick(visible: false, hovered: false)
+        hide()
+    }
+
     private func show(_ content: NotificationContent, anchor: MenuBarCalloutAnchor) {
         panel?.orderOut(nil)
         let newPanel = CalloutPanel()
-        let reduceMotion = fixtureAppearance != nil || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let view = CalloutView(content: content, controller: self,
                                onOpen: { [weak self] in self?.open() },
                                onMute: { [weak self] in self?.muteCurrent() },
@@ -323,7 +335,7 @@ final class MenuBarCalloutController: NotificationPosting {
 
     private func sessionAllowsCallouts() -> Bool {
         let session = CGSessionCopyCurrentDictionary() as? [String: Any]
-        return !screensaver && !screenLocked && !sessionInactive
+        return !screensaver && !screenLocked && !sessionInactive && !sleeping
             && session?[kCGSessionOnConsoleKey as String] as? Bool == true
             && session?["CGSSessionScreenIsLocked"] as? Bool != true
             && !NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == "com.apple.ScreenSaver.Engine" }
@@ -336,22 +348,30 @@ final class MenuBarCalloutController: NotificationPosting {
             sessionObservers.append(distributed.publisher(for: .init(name)).receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in
                     self?.screensaver = active
-                    if active { self?.hide() }
+                    if active { self?.suspend() }
                 })
         }
         for (name, locked) in [("com.apple.screenIsLocked", true), ("com.apple.screenIsUnlocked", false)] {
             sessionObservers.append(distributed.publisher(for: .init(name)).receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in
                     self?.screenLocked = locked
-                    if locked { self?.hide() }
+                    if locked { self?.suspend() }
                 })
         }
+        let workspace = NSWorkspace.shared.notificationCenter
         for (name, inactive) in [(NSWorkspace.sessionDidResignActiveNotification, true),
                                  (NSWorkspace.sessionDidBecomeActiveNotification, false)] {
-            sessionObservers.append(NSWorkspace.shared.notificationCenter.publisher(for: name)
+            sessionObservers.append(workspace.publisher(for: name)
                 .receive(on: DispatchQueue.main).sink { [weak self] _ in
                     self?.sessionInactive = inactive
-                    if inactive { self?.hide() }
+                    if inactive { self?.suspend() }
+                })
+        }
+        for (name, asleep) in [(NSWorkspace.willSleepNotification, true), (NSWorkspace.didWakeNotification, false)] {
+            sessionObservers.append(workspace.publisher(for: name).receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    self?.sleeping = asleep
+                    if asleep { self?.suspend() }
                 })
         }
     }
@@ -360,19 +380,25 @@ final class MenuBarCalloutController: NotificationPosting {
         fixtureAppearance = appearance
         fixtureHovered = hovered
     }
+
+    func fixtureIsVisible(on display: UInt32, pointsToMeter: Bool) -> Bool {
+        self.display == display && lastAnchor?.pointsToMeter == pointsToMeter
+            && panel?.isVisible == true && panel?.isKeyWindow == false
+    }
 }
 
 private final class CalloutPanel: NSPanel {
     init() {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        isFloatingPanel = true
         level = .statusBar
         isOpaque = false
         backgroundColor = .clear
         hasShadow = true
         hidesOnDeactivate = false
-        isFloatingPanel = true
         collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .ignoresCycle, .transient]
         setAccessibilityRole(.window)
+        setAccessibilityLabel("Pacemark Alert")
     }
 
     override var canBecomeKey: Bool { false }
@@ -419,23 +445,39 @@ private struct CalloutView: View {
                     Spacer(minLength: 0)
                     if controller.hovered && content.offersCalloutMute {
                         Button(PaceBannerCategory.muteTitle, action: onMute)
-                            .buttonStyle(SetupChipButtonStyle(size: .small))
-                            .controlSize(.mini)
+                            .buttonStyle(CalloutActionStyle())
                             .fixedSize()
                     }
                 }
+                .frame(minHeight: PDS.Metrics.control)
             }
-            .padding(.horizontal, PDS.Space.m)
+            .padding(.horizontal, PDS.Space.s)
             .padding(.top, CalloutOutline.caretHeight)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(shape)
             .onTapGesture(perform: onOpen)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Pacemark Alert")
+            .accessibilityIdentifier("callout.content")
             .accessibilityAction(named: "Open Pacemark", onOpen)
             .accessibilityAction(named: "Close Alert", onClose)
             .modifier(CalloutMuteAccessibility(enabled: content.offersCalloutMute, action: onMute))
         }
+    }
+}
+
+private struct CalloutActionStyle: ButtonStyle {
+    @Environment(\.colorScheme) private var scheme
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(PDS.Typography.secondary)
+            .foregroundStyle(PDS.Ink.link(scheme))
+            .padding(PDS.Space.xs)
+            .background(
+                configuration.isPressed ? PDS.Ink.separator : PDS.Ink.cardFill,
+                in: RoundedRectangle(cornerRadius: PDS.Radius.control)
+            )
     }
 }
 
