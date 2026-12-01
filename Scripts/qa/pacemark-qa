@@ -35,7 +35,12 @@ def prepare():
         subprocess.run(['ditto', source, staged], check=True)
         plist = staged / 'Contents/Info.plist'
         subprocess.run(['plutil', '-replace', 'CFBundleIdentifier', '-string', QA_ID, plist], check=True)
-        subprocess.run(['codesign', '--force', '--sign', '-', staged], check=True)
+        (staged / 'Contents/embedded.provisionprofile').unlink(missing_ok=True)
+        profile = os.getenv('PACEMARK_QA_PROVISIONING_PROFILE')
+        if profile:
+            subprocess.run(['bash', ROOT / 'Scripts/sign-qa-fixture.sh', staged, Path(profile).resolve()], check=True)
+        else:
+            subprocess.run(['codesign', '--force', '--sign', '-', staged], check=True)
         if BUNDLE.exists():
             shutil.rmtree(BUNDLE)
         staged.rename(BUNDLE)
@@ -68,6 +73,7 @@ def launch(arguments, display):
     parser.add_argument('--midgrey', action='store_true')
     parser.add_argument('--history-erase-fails', action='store_true')
     parser.add_argument('--notification-status', choices=['notDetermined', 'denied', 'authorized', 'unavailable'])
+    parser.add_argument('--notification-probe', choices=['status', 'post'])
     parser.add_argument('--preview-moment', choices=['usingVeryFast', 'outOfQuotaEarly', 'backOnPace', 'beforeReset', 'signedOut'])
     parser.add_argument('--reminders-expanded', action='store_true')
     parser.add_argument('--reminders-enabled', action='store_true')
@@ -96,6 +102,8 @@ def launch(arguments, display):
         args.append('--qa-history-erase-fails')
     if options.notification_status:
         args.extend(['--qa-notification-status', options.notification_status])
+    if options.notification_probe:
+        args.extend(['--qa-notification-probe', options.notification_probe])
     if options.preview_moment:
         args.extend(['--qa-preview-moment', options.preview_moment])
     if options.reminders_enabled:
@@ -177,9 +185,12 @@ def serve(server):
                             stop(app)
                             app = launch(args[1:], display_id)
                             message = ready(app)
-                            if message != 'QA ready ' + display_id:
+                            placement, _, probe = message.partition(' | ')
+                            if placement != 'QA ready ' + display_id:
                                 raise RuntimeError('Unexpected QA placement: ' + message)
-                            message += ' PID ' + str(app.pid)
+                            message = placement + ' PID ' + str(app.pid)
+                            if probe:
+                                message += '\n' + probe
                         else:
                             if app is None or app.poll() is not None:
                                 raise RuntimeError('No live QA fixture')

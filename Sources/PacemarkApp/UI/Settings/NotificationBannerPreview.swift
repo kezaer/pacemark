@@ -118,21 +118,41 @@ struct NotificationBannerPreview: View {
     }
 }
 
-/// The banner as macOS draws it, closely enough to judge the copy and thumbnail together.
+/// The two system layouts, selected by the running app's signing entitlement.
 struct NotificationBannerView: View {
     let content: NotificationContent
     var percentageMode: UsagePercentageMode = .remaining
     var tuning: MenuBarMeterTuning = .defaults
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
+    private var palette: MenuBarPalette {
+        MenuBarPalette(isDarkMenuBar: scheme == .dark, increasedContrast: contrast == .increased)
+    }
 
     var body: some View {
+        let sender = CommunicationNotification.isEnabled ? content.meter : nil
+        let senderImage = sender.flatMap {
+            NotificationMeterThumbnail.image(for: $0, percentageMode: percentageMode, tuning: tuning,
+                                             palette: palette, side: NotificationMeterThumbnail.senderSide)
+        }
         // L3: the icon centres on the text block, as macOS draws a banner.
         HStack(alignment: .center, spacing: PDS.Space.s) {
-            SettingsAppIcon(size: 28)
+            if let senderImage {
+                Image(decorative: senderImage, scale: NotificationMeterThumbnail.scale)
+                    .resizable()
+                    .frame(width: NotificationMeterThumbnail.side, height: NotificationMeterThumbnail.side)
+                    .clipShape(Circle())
+                    .overlay(alignment: .bottomTrailing) {
+                        // Keep the badge subordinate to the 44-point sender image.
+                        SettingsAppIcon(size: 14)
+                    }
+            } else {
+                SettingsAppIcon(size: 28)
+            }
             VStack(alignment: .leading, spacing: PDS.Space.xs) {
                 HStack {
-                    Text("Pacemark").font(PopoverLedgerType.name)
+                    Text(senderImage == nil ? "Pacemark" : sender?.senderName ?? "Pacemark")
+                        .font(PopoverLedgerType.name)
                     Spacer()
                     Text("now").font(PopoverLedgerType.sentence).foregroundStyle(PDS.Ink.inkTertiary)
                 }
@@ -142,10 +162,10 @@ struct NotificationBannerView: View {
                     .foregroundStyle(PDS.Ink.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if let meter = content.meter,
+            if !CommunicationNotification.isEnabled, let meter = content.meter,
                let image = NotificationMeterThumbnail.image(
                    for: meter, percentageMode: percentageMode, tuning: tuning,
-                   palette: MenuBarPalette(isDarkMenuBar: scheme == .dark, increasedContrast: contrast == .increased)
+                   palette: palette
                ) {
                 Image(decorative: image, scale: NotificationMeterThumbnail.scale)
                     .frame(width: NotificationMeterThumbnail.side, height: NotificationMeterThumbnail.side)

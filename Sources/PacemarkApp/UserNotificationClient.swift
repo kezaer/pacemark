@@ -235,6 +235,8 @@ final class NotificationPresentationDelegate: NSObject, UNUserNotificationCenter
 /// The bundled app's client (U5). Posts through `UNUserNotificationCenter` and reports its
 /// permission. Built by `make`, which returns an inert client whenever KTD9's guard fails.
 struct UserNotificationClient: NotificationClient {
+    typealias CommunicationRequest = @Sendable
+        (NotificationContent, NotificationMeter, Data) async throws -> UNNotificationRequest
     /// KTD11: never provisional, because a quiet delivery defeats a reminder.
     static let requestedOptions: UNAuthorizationOptions = [.alert, .sound]
     static let settingsPaneURL = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!
@@ -243,17 +245,23 @@ struct UserNotificationClient: NotificationClient {
     private let bundleIdentifier: String?
     private let presentationDelegate = NotificationPresentationDelegate()
     private let renderMeter: @MainActor @Sendable (NotificationMeter) -> Data?
+    private let communicationRequest: CommunicationRequest?
+    private let attachmentDirectory: URL
     private let openURL: @MainActor @Sendable (URL) -> Bool
 
     init(
         center: any UserNotificationCenterClient,
         bundleIdentifier: String?,
         renderMeter: @escaping @MainActor @Sendable (NotificationMeter) -> Data? = { _ in nil },
+        communicationRequest: CommunicationRequest? = nil,
+        attachmentDirectory: URL = NotificationMeterAttachment.defaultDirectory,
         openURL: @escaping @MainActor @Sendable (URL) -> Bool = { NSWorkspace.shared.open($0) }
     ) {
         self.center = center
         self.bundleIdentifier = bundleIdentifier
         self.renderMeter = renderMeter
+        self.communicationRequest = communicationRequest
+        self.attachmentDirectory = attachmentDirectory
         self.openURL = openURL
     }
 
@@ -266,7 +274,10 @@ struct UserNotificationClient: NotificationClient {
         }
     ) -> any NotificationClient {
         guard bundle.supportsUserNotifications else { return InertNotificationClient() }
-        return UserNotificationClient(center: center(), bundleIdentifier: bundle.identifier, renderMeter: renderMeter)
+        return UserNotificationClient(
+            center: center(), bundleIdentifier: bundle.identifier, renderMeter: renderMeter,
+            communicationRequest: CommunicationNotification.isEnabled ? CommunicationNotification.request : nil
+        )
     }
 
     /// KTD12: the Core identifiers become the request and thread identifiers unchanged, so
@@ -276,6 +287,12 @@ struct UserNotificationClient: NotificationClient {
     static func request(
         for content: NotificationContent, attachment: UNNotificationAttachment? = nil
     ) -> UNNotificationRequest {
+        let body = notificationBody(for: content)
+        if let attachment { body.attachments = [attachment] }
+        return UNNotificationRequest(identifier: content.identifier, content: body, trigger: nil)
+    }
+
+    static func notificationBody(for content: NotificationContent) -> UNMutableNotificationContent {
         let body = UNMutableNotificationContent()
         body.title = content.title
         body.body = content.body
@@ -284,8 +301,7 @@ struct UserNotificationClient: NotificationClient {
         body.interruptionLevel = content.level == .active ? .active : .passive
         if let category = content.categoryIdentifier { body.categoryIdentifier = category }
         if let payload = content.payload { body.userInfo = [PaceBannerPayload.userInfoKey: payload.userInfoValue] }
-        if let attachment { body.attachments = [attachment] }
-        return UNNotificationRequest(identifier: content.identifier, content: body, trigger: nil)
+        return body
     }
 
     /// Deep link to Pacemark's own row; the bare pane when there is no identifier or the
@@ -315,15 +331,24 @@ struct UserNotificationClient: NotificationClient {
     /// post would mark rules fired that the user never saw.
     func post(_ content: NotificationContent) async -> Bool {
         guard await authorizationStatus() == .authorized else { return false }
-        if let meter = content.meter, let png = await renderMeter(meter),
-           let source = NotificationMeterAttachment(png: png) {
-            defer { source.removeSource() }
-            do {
-                try await center.add(Self.request(for: content, attachment: source.attachment))
-                return true
-            } catch {
-                // Validation and the move into the system store can fail at add time.
-                guard NotificationMeterAttachment.wasRejected(error) else { return false }
+        if let meter = content.meter, let png = await renderMeter(meter) {
+            let imageRequest: UNNotificationRequest?
+            var source: NotificationMeterAttachment?
+            defer { source?.removeSource() }
+            if let communicationRequest {
+                imageRequest = try? await communicationRequest(content, meter, png)
+            } else {
+                source = NotificationMeterAttachment(png: png, directory: attachmentDirectory)
+                imageRequest = source.map { Self.request(for: content, attachment: $0.attachment) }
+            }
+            if let imageRequest {
+                do {
+                    try await center.add(imageRequest)
+                    return true
+                } catch {
+                    // Retry the same request identifier with plain content unless permission was revoked.
+                    if (error as? UNError)?.code == .notificationsNotAllowed { return false }
+                }
             }
         }
         do {

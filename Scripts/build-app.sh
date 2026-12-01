@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 source Scripts/macos-compatibility.sh
 source Scripts/codesign-identity.sh
+source Scripts/communication-signing.sh
 
 CONFIG_INPUT="${1:-release}"
 # `--deps-only` prepares the vendored dependencies the Xcode project expects on disk
@@ -29,6 +30,7 @@ SPARKLE_ARTIFACT_ZIP="${DERIVED_DATA}/SourcePackages/artifacts/sparkle/Sparkle-f
 SPARKLE_ARTIFACT_DIR="${DERIVED_DATA}/SourcePackages/artifacts/sparkle/Sparkle"
 SPARKLE_ARTIFACT_URL="https://github.com/sparkle-project/Sparkle/releases/download/${SPARKLE_VERSION}/Sparkle-for-Swift-Package-Manager.zip"
 PACEMARK_CODESIGN_IDENTITY="${PACEMARK_CODESIGN_IDENTITY:-}"
+profile="${PACEMARK_PROVISIONING_PROFILE:-}"
 PACEMARK_CODESIGN_OPTIONS="${PACEMARK_CODESIGN_OPTIONS:---timestamp=none}"
 PACEMARK_SPARKLE_FEED_URL="${PACEMARK_SPARKLE_FEED_URL:-https://kezaer.github.io/pacemark/appcast.xml}"
 PACEMARK_SPARKLE_PUBLIC_ED_KEY="${PACEMARK_SPARKLE_PUBLIC_ED_KEY:-CgeUbW5ihDn1NxWqJ1TW4lGPhb7lg5uuyEquG+bD8AA=}"
@@ -96,7 +98,13 @@ if ! command -v xcodegen >/dev/null 2>&1; then
   exit 69
 fi
 
+if [[ -n $profile && -z $PACEMARK_CODESIGN_IDENTITY ]]; then
+  PACEMARK_CODESIGN_IDENTITY="$pacemark_developer_id_name"
+fi
 CODESIGN_IDENTITY="$(select_codesign_identity)"
+if [[ -n $profile ]]; then
+  pacemark_profile_entitlements "$profile" com.kezaer.pacemark "$CODESIGN_IDENTITY" >/dev/null
+fi
 prepare_sparkle_artifact
 
 echo "→ xcodegen generate"
@@ -123,6 +131,8 @@ if [[ -e "${APP}" ]]; then
   mv "${APP}" "${ARCHIVED_APP}"
 fi
 ditto "${BUILT_APP}" "${APP}"
+# Hosted tests use the same debug build directory and can leave their plug-in in the app.
+rm -rf "${APP}/Contents/PlugIns/PacemarkAppTests.xctest"
 cp LICENSE NOTICE "${APP}/Contents/Resources/"
 stamp_sparkle_info
 pacemark_verify_macos_bundle "${APP}"
@@ -146,7 +156,11 @@ while IFS= read -r framework; do
   sign_path "${framework}" --deep
 done < <(find "${APP}/Contents/Frameworks" -maxdepth 1 -type d -name '*.framework' 2>/dev/null)
 
-sign_path "${APP}"
+if [[ -n $profile ]]; then
+  pacemark_sign_communication_host "$APP" "$profile" "$CODESIGN_IDENTITY" --options runtime "${CODESIGN_OPTIONS[@]}"
+else
+  sign_path "${APP}"
+fi
 codesign --verify --deep --strict --verbose=2 "${APP}"
 
 

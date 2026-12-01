@@ -223,7 +223,7 @@ final class RecordingNotificationCenter: UserNotificationCenterClient, @unchecke
     private let statusAfterRequest: UNAuthorizationStatus?
     private let requestThrows: Bool
     private let addThrows: Bool
-    private let rejectsAttachments: Bool
+    private let attachmentError: (any Error)?
     private var _requestedOptions: [UNAuthorizationOptions] = []
     private var _addedRequests: [UNNotificationRequest] = []
     private var _attachmentAttempts = 0
@@ -234,13 +234,13 @@ final class RecordingNotificationCenter: UserNotificationCenterClient, @unchecke
         statusAfterRequest: UNAuthorizationStatus? = nil,
         requestThrows: Bool = false,
         addThrows: Bool = false,
-        rejectsAttachments: Bool = false
+        attachmentError: (any Error)? = nil
     ) {
         self.status = status
         self.statusAfterRequest = statusAfterRequest
         self.requestThrows = requestThrows
         self.addThrows = addThrows
-        self.rejectsAttachments = rejectsAttachments
+        self.attachmentError = attachmentError
     }
 
     var requestedOptions: [UNAuthorizationOptions] { lock.withLock { _requestedOptions } }
@@ -262,7 +262,7 @@ final class RecordingNotificationCenter: UserNotificationCenterClient, @unchecke
         try lock.withLock {
             if !request.content.attachments.isEmpty {
                 _attachmentAttempts += 1
-                if rejectsAttachments { throw UNError(.attachmentMoveIntoDataStoreFailed) }
+                if let attachmentError { throw attachmentError }
             }
             if addThrows { throw CenterFailure() }
             _addedRequests.append(request)

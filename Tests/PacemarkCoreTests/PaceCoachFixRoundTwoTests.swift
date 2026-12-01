@@ -47,6 +47,7 @@ struct PaceCoachFixRoundTwoTests {
         let body = try #require(harness.paceBanners.first?.body)
         // 45% used at e = 0.19 runs out in about 1d 15h; the proposal's 40% would say ~2d.
         #expect(body.spaced.hasPrefix("At this rate it runs out in about 1 day 15 hours"))
+        #expect(harness.paceBanners.first?.meter?.remaining?.percentRemaining == 55)
     }
 
     // MARK: H2 cycle identity is the deadline, not the history series

@@ -1,4 +1,5 @@
 import AppKit
+import Intents
 import PacemarkCore
 import Testing
 import UserNotifications
@@ -45,15 +46,38 @@ struct NotificationMeterTests {
         #expect(mixed.gauge(percentageMode: .used).fill == 1)
     }
 
+    @Test func groupedBannerWithoutAProjectionUsesTheLeastRemainingQuota() throws {
+        let now = NotificationRenderHarness.now
+        let claude = AccountKey(providerID: .claude, accountID: .primary)
+        let codex = AccountKey(providerID: .codex, accountID: .primary)
+        let first = PaceCoachContent.sampleMember(.usingVeryFast, account: claude, now: now)
+            .withReading(PaceCoachReading(observedAt: now, remainingTenths: 600, deadline: nil, duration: 86_400))
+        let second = PaceCoachContent.sampleMember(.usingVeryFast, account: codex, now: now)
+            .withReading(PaceCoachReading(observedAt: now, remainingTenths: 200, deadline: nil, duration: 86_400))
+        for members in [[first, second], [second, first]] {
+            let meter = try #require(PaceCoachContent.banner(members, now: now)?.meter)
+            #expect(meter.provider == .codex)
+            #expect(meter.remaining?.percentRemaining == 20)
+        }
+    }
+
     @Test func attachmentRendererReadsTheSameTuningAsTheStatusItem() throws {
         let defaults = DemoMemoryDefaults()
         let meter = try #require(sample().meter)
         let palette = MenuBarPalette(isDarkMenuBar: true)
         MenuBarMeterControls.seedMenuBarDemo(defaults: defaults, showNumber: true)
-        let tuning = MenuBarMeterControls(defaults: defaults).tuning
+        var tuning = MenuBarMeterControls(defaults: defaults).tuning
+        tuning.iconSize = .plus60
+        tuning.ringLineWidth = 2.5
+        tuning.markScale = 0.85
+        tuning.showPaceTick = false
         #expect(tuning.showNumber)
-        #expect(tuning.ringLineWidth == 1)
         let customized = try #require(NotificationMeterThumbnail.png(
+            for: meter, percentageMode: .remaining, tuning: tuning, palette: palette
+        ))
+        tuning.showNumber = false
+        tuning.iconSize = .base
+        #expect(customized == NotificationMeterThumbnail.png(
             for: meter, percentageMode: .remaining, tuning: tuning, palette: palette
         ))
         #expect(customized != render(meter, dark: true))
@@ -84,7 +108,7 @@ struct NotificationMeterTests {
 
     @Test func systemAttachmentRejectionRetriesTheSameBannerWithoutAnImage() async throws {
         let content = try sample()
-        let center = RecordingNotificationCenter(rejectsAttachments: true)
+        let center = RecordingNotificationCenter(attachmentError: CocoaError(.fileWriteUnknown))
         let client = UserNotificationClient(center: center, bundleIdentifier: "org.pacemark.tests.host",
                                             renderMeter: { render($0) })
         #expect(await client.post(content))
@@ -93,7 +117,98 @@ struct NotificationMeterTests {
         #expect(center.addedRequests.count == 1)
         #expect(request.identifier == content.identifier)
         #expect(request.content.attachments.isEmpty)
-        #expect(request.content.userInfo[PaceBannerPayload.userInfoKey] as? String == content.payload?.userInfoValue)
+        let payload = request.content.userInfo[PaceBannerPayload.userInfoKey] as? String
+        #expect(payload.flatMap(PaceBannerPayload.init(userInfoValue:)) == content.payload)
+    }
+
+    @Test func revokedPermissionSkipsThePlainRetry() async throws {
+        let center = RecordingNotificationCenter(attachmentError: UNError(.notificationsNotAllowed))
+        let client = UserNotificationClient(center: center, bundleIdentifier: "org.pacemark.tests.host",
+                                            renderMeter: { render($0) })
+        let accepted = await client.post(try sample())
+        #expect(!accepted)
+        #expect(center.attachmentAttempts == 1)
+        #expect(center.addedRequests.isEmpty)
+    }
+
+    @Test(arguments: [44, 64, 128])
+    func senderIntentAcceptsEachRasterSize(side: Int) async throws {
+        let content = try sample()
+        let meter = try #require(content.meter)
+        let png = try #require(NotificationMeterThumbnail.png(
+            for: meter, percentageMode: .remaining, tuning: .defaults,
+            palette: MenuBarPalette(isDarkMenuBar: true), side: CGFloat(side)
+        ))
+        let bitmap = try #require(NSBitmapImageRep(data: png))
+        #expect(bitmap.pixelsWide == side * 2 && bitmap.pixelsHigh == side * 2)
+
+        let center = RecordingNotificationCenter()
+        let client = UserNotificationClient(
+            center: center, bundleIdentifier: "org.pacemark.tests.host", renderMeter: { _ in png },
+            communicationRequest: { content, meter, png in
+                let intent = CommunicationNotification.intent(for: content, meter: meter, png: png)
+                #expect(intent.sender?.displayName == "Claude Weekly")
+                #expect(intent.sender?.image != nil)
+                return UserNotificationClient.request(for: content)
+            }
+        )
+        #expect(await client.post(content))
+        #expect(center.attachmentAttempts == 0)
+        let request = try #require(center.addedRequests.first)
+        #expect(request.content.categoryIdentifier == content.categoryIdentifier)
+        let payload = request.content.userInfo[PaceBannerPayload.userInfoKey] as? String
+        #expect(payload.flatMap(PaceBannerPayload.init(userInfoValue:)) == content.payload)
+    }
+
+    @Test func failedIntentPostsPlainContentWithoutAnAttachment() async throws {
+        let center = RecordingNotificationCenter()
+        let client = UserNotificationClient(
+            center: center, bundleIdentifier: "org.pacemark.tests.host", renderMeter: { render($0) },
+            communicationRequest: { _, _, _ in throw CocoaError(.featureUnsupported) }
+        )
+        #expect(await client.post(try sample()))
+        #expect(center.attachmentAttempts == 0)
+        #expect(center.addedRequests.count == 1)
+    }
+
+    @Test func attachmentPrunesOnlyOldFiles() throws {
+        let files = FileManager.default
+        let directory = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try files.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? files.removeItem(at: directory) }
+        let old = directory.appendingPathComponent("old.png")
+        let recent = directory.appendingPathComponent("recent.png")
+        try Data().write(to: old)
+        try Data().write(to: recent)
+        try files.setAttributes([.modificationDate: Date.now.addingTimeInterval(-90_000)], ofItemAtPath: old.path)
+
+        let meter = try #require(sample().meter)
+        let png = try #require(render(meter))
+        let attachment = try #require(NotificationMeterAttachment(png: png, directory: directory))
+        #expect(!files.fileExists(atPath: old.path))
+        #expect(files.fileExists(atPath: recent.path))
+        attachment.removeSource()
+        #expect(!files.fileExists(atPath: attachment.file.path))
+    }
+
+    @Test func symlinkAndUnwritableAttachmentDirectoriesStillPostPlainContent() async throws {
+        let files = FileManager.default
+        let parent = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try files.createDirectory(at: parent, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: parent) }
+        let unwritable = parent.appendingPathComponent("unwritable", isDirectory: true)
+        let symlink = parent.appendingPathComponent("symlink", isDirectory: true)
+        try files.createDirectory(at: unwritable, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o500])
+        try files.createSymbolicLink(at: symlink, withDestinationURL: parent)
+
+        for directory in [unwritable, symlink] {
+            let center = RecordingNotificationCenter()
+            let client = UserNotificationClient(center: center, bundleIdentifier: "org.pacemark.tests.host",
+                                                renderMeter: { render($0) }, attachmentDirectory: directory)
+            #expect(await client.post(try sample()))
+            #expect(center.attachmentAttempts == 0)
+            #expect(center.addedRequests.count == 1)
+        }
     }
 
     private func sample() throws -> NotificationContent {

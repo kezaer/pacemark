@@ -45,6 +45,7 @@
 		208B31682B038480BBD7897C /* ClaudeProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE5B5AAA7091A4C0C874E169 /* ClaudeProvider.swift */; };
 		20BCB245F169332C59453EB9 /* AboutPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEFEE9C14B5CB5390C0C655C /* AboutPane.swift */; };
 		20C6E43E559255B6A15BF4BB /* SettingsPreviewFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F36A7BEC09E8EA7669EB019 /* SettingsPreviewFixtures.swift */; };
+		20CC2433082D56DCB3A2B0C9 /* CommunicationNotification.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F685605671F4B5A791F3639 /* CommunicationNotification.swift */; };
 		21DF2C7A7C0BF4AA7EA429C4 /* opencode-light.svg in Resources */ = {isa = PBXBuildFile; fileRef = 452183FA7290B5F9B61B1E88 /* opencode-light.svg */; };
 		22133C2014E2C76F0DD08102 /* Countdown.swift in Sources */ = {isa = PBXBuildFile; fileRef = 870DD37DF577CF7AA5834F51 /* Countdown.swift */; };
 		2313AE242CC865FCCB5CCE7C /* SettingsLedgerChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = E52B69F176ED7FF2B1DEDDB2 /* SettingsLedgerChrome.swift */; };
@@ -555,6 +556,7 @@
 		8D5E6B861F7342B800ECD276 /* MenuBarOverflowMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarOverflowMonitor.swift; sourceTree = "<group>"; };
 		8DB6D8160C500BD658231E03 /* AccountsProviderOptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountsProviderOptions.swift; sourceTree = "<group>"; };
 		8F42D51231B1D679C0D14A26 /* LoadingDemoTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoadingDemoTests.swift; sourceTree = "<group>"; };
+		8F685605671F4B5A791F3639 /* CommunicationNotification.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunicationNotification.swift; sourceTree = "<group>"; };
 		8FB8390E2D6C61D1175F6423 /* DemoAccountStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoAccountStorage.swift; sourceTree = "<group>"; };
 		9114B5AEDE21D5FDC3571832 /* WarmUpCLISender.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WarmUpCLISender.swift; sourceTree = "<group>"; };
 		9588A0DB8F7FC82FA2028B52 /* MenuBarMeterLabelField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarMeterLabelField.swift; sourceTree = "<group>"; };
@@ -962,6 +964,7 @@
 			isa = PBXGroup;
 			children = (
 				EC0F349DACF81CC7E47B39E7 /* BenchCounters.swift */,
+				8F685605671F4B5A791F3639 /* CommunicationNotification.swift */,
 				C8A8B028FC79B3836F73F001 /* DemoSettingsDependencies.swift */,
 				0D75186501D95E3246348591 /* DevCaptureCommand.swift */,
 				48CA1548550EB671D1319BC2 /* LoadingDemoController.swift */,
@@ -1563,6 +1566,7 @@
 				02238FEB8FD0FFD052DBFF79 /* BuiltInSignInConfirmation.swift in Sources */,
 				454A18416224B51E42FFA3DC /* ClaudeSetupViews.swift in Sources */,
 				99A337E4B3C50A71B35A4AA9 /* CodexSetupViews.swift in Sources */,
+				20CC2433082D56DCB3A2B0C9 /* CommunicationNotification.swift in Sources */,
 				84F731F8DD45E1FBE8400A77 /* CompactAccountRow.swift in Sources */,
 				F9CAE1DC93066977F3F39372 /* CopyFeedbackButton.swift in Sources */,
 				77D937316CEB425DFC33B2BF /* DemoSettingsDependencies.swift in Sources */,
@@ -1727,6 +1731,7 @@
 					"\".xcode-derived/SourcePackages/artifacts/sparkle/Sparkle\"",
 				);
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "packaging/Pacemark-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Pacemark;
 				INFOPLIST_KEY_CFBundleName = Pacemark;
 				INFOPLIST_KEY_CFBundleShortVersionString = "$(MARKETING_VERSION)";
@@ -1779,6 +1784,7 @@
 					"\".xcode-derived/SourcePackages/artifacts/sparkle/Sparkle\"",
 				);
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "packaging/Pacemark-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Pacemark;
 				INFOPLIST_KEY_CFBundleName = Pacemark;
 				INFOPLIST_KEY_CFBundleShortVersionString = "$(MARKETING_VERSION)";

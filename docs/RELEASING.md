@@ -12,6 +12,25 @@ Finder, Sparkle and Homebrew use the same stapled Apple-silicon DMG. A successfu
 
 ## Cut a release
 
+Communication banners require a Developer ID distribution profile with **Communication Notifications**
+enabled for `com.kezaer.pacemark`. The profile must include the Developer ID Application certificate
+used to sign the release. Supply it to local builds or packaging with `PACEMARK_PROVISIONING_PROFILE`:
+
+```sh
+PACEMARK_PROVISIONING_PROFILE="$HOME/Developer/Pacemark-profiles/Pacemark.provisionprofile" Scripts/build-app.sh release
+PACEMARK_PROVISIONING_PROFILE="$HOME/Developer/Pacemark-profiles/Pacemark.provisionprofile" Scripts/release.sh package v1.0.0
+```
+
+In GitHub's protected `release` environment, set `PACEMARK_PROVISIONING_PROFILE_B64` to the
+base64-encoded production profile. Builds with no profile use the standard notification banner
+with a meter thumbnail.
+
+The QA controller accepts `PACEMARK_QA_PROVISIONING_PROFILE` on `display up`. Use a separate
+Developer ID profile with the same capability for `org.pacemark.qa.fixture`. Start a fresh QA
+session when changing profiles. Launch the signed demo fixture with `--notification-probe status`
+to read existing notification authorization or `--notification-probe post` to post one fixture
+banner if already authorized. The probe never requests permission.
+
 1. Confirm the highest previously distributed Pacemark build. Start at build 2 only if build 1 is the highest. Increment the build for every update. Check that the intended tag is unused, including inherited tags.
 2. Merge the version bump, release notes and build inputs into the default branch. Require green Mac CI. The release page links to the corresponding source. Keep the source and build scripts at that exact tag. Sparkle's source and distribution licenses are available at its [2.9.4 release](https://github.com/sparkle-project/Sparkle/releases/tag/2.9.4).
 3. For a local first cut set repository variable `LOCAL_RELEASE_TAG=v1.0.0` **before** pushing the tag. For Actions packaging leave the variable unset. Tag the verified commit with `git tag -a v1.0.0 -m 'Pacemark 1.0.0'` and push that tag to the fork.

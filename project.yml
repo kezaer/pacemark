@@ -41,6 +41,13 @@ targets:
       - target: PacemarkCore
       - framework: .xcode-derived/SourcePackages/artifacts/sparkle/Sparkle/Sparkle.xcframework
         embed: true
+    info:
+      path: packaging/Pacemark-Info.plist
+      properties:
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        NSUserActivityTypes:
+          - INSendMessageIntent
     settings:
       base:
         PRODUCT_NAME: Pacemark

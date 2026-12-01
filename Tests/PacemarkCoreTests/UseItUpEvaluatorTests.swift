@@ -524,6 +524,17 @@ struct UseItUpEvaluatorTests {
         ) == nil)
     }
 
+    @Test func reminderPreviewUsesTheDeclaredWindowDurationForItsPaceMark() throws {
+        let rateLimit = UsageWindow(kind: .weekly, utilization: 50,
+                                    resetSchedule: .scheduled(now.addingTimeInterval(day)), declaredDuration: 2 * day)
+        let candidate = PopoverSummaryRecipe.Candidate(key: claude, title: "Personal", window: rateLimit)
+        let rule = ReminderRule(amount: 6, unit: .hours, threshold: 50)
+        let preview = try #require(NotificationContent.reminderPreview(
+            rule: rule, scope: [.weekly], candidates: [candidate], now: now
+        ))
+        #expect(preview.meter?.pace?.expectedRemaining == 0.125)
+    }
+
     @Test func limitNamesArePrefixedWithTheProviderOnce() {
         #expect(UseItUpEvaluator.limitName(for: .weekly, providerName: "Claude") == "Claude Weekly")
         #expect(UseItUpEvaluator.limitName(for: .fiveHour, providerName: "Codex") == "Codex 5h")

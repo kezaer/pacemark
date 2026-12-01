@@ -1784,7 +1784,9 @@ enum AppComposition {
                                          increasedContrast: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
             return NotificationMeterThumbnail.png(for: meter, percentageMode: launchPreferences.usagePercentageMode,
                                                   tuning: MenuBarMeterControls(defaults: launchDefaults).tuning,
-                                                  palette: palette)
+                                                  palette: palette,
+                                                  side: CommunicationNotification.isEnabled
+                                                      ? NotificationMeterThumbnail.senderSide : NotificationMeterThumbnail.side)
         })
     }
 
@@ -1924,6 +1926,7 @@ private struct SingleAPIKeyStore: APIKeyStoring {
 
 /// Fixture-only AppKit entry point. No SwiftUI app scenes or status item are constructed.
 private enum QALaunch {
+    @MainActor private static var notificationProbeClient: (any NotificationClient)?
     private final class CapturePanel: NSPanel {
         override var canBecomeKey: Bool { CommandLine.arguments.contains("--qa-key") }
         override var canBecomeMain: Bool { false }
@@ -2215,9 +2218,33 @@ private enum QALaunch {
                 exit(65)
             }
             guard !CommandLine.arguments.contains("--qa-key") || panel.isKeyWindow else { exit(65) }
-            print("QA ready \(id)")
+            let probe = if let mode = argument("--qa-notification-probe") {
+                " | " + (await notificationProbe(mode, dark: dark))
+            } else { "" }
+            print("QA ready \(id)\(probe)")
             fflush(nil)
         }
         withExtendedLifetime((backdrop, panel, overflowPanel, controller)) { app.run() }
+    }
+
+    @MainActor private static func notificationProbe(_ mode: String, dark: Bool) async -> String {
+        // QALaunch has already checked the fixture bundle ID, display, and demo scenario.
+        guard CommandLine.arguments.contains("--demo"), CommunicationNotification.isEnabled else {
+            return "Notification probe requires a signed communication QA fixture."
+        }
+        let client = UserNotificationClient.make(renderMeter: { meter in
+            NotificationMeterThumbnail.png(for: meter, percentageMode: .remaining, tuning: .defaults,
+                                           palette: MenuBarPalette(isDarkMenuBar: dark),
+                                           side: NotificationMeterThumbnail.senderSide)
+        })
+        let status = await client.authorizationStatus()
+        guard mode == "post", status == .authorized else { return "Notification authorization: \(status)" }
+        guard let sample = NotificationRenderHarness.variants().first(where: { $0.id == "W1-single" }) else {
+            return "Notification fixture unavailable."
+        }
+        client.installPresentationDelegate()
+        notificationProbeClient = client
+        let accepted = await client.post(sample.content)
+        return accepted ? "Notification accepted." : "Notification rejected."
     }
 }

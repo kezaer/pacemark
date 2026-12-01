@@ -6,12 +6,17 @@ enum NotificationMeterThumbnail {
     // Fits beside the two lines of banner copy. Keep a 2x raster for Retina banners.
     static let side: CGFloat = 44
     static let scale: CGFloat = 2
+    // A square 256px source for the system's circular sender image.
+    static let senderSide: CGFloat = 128
 
     static func image(
         for meter: NotificationMeter, percentageMode: UsagePercentageMode, tuning: MenuBarMeterTuning,
-        palette: MenuBarPalette
+        palette: MenuBarPalette, side: CGFloat = side
     ) -> CGImage? {
-        let renderer = MenuBarGaugeRenderer(palette: palette, tuning: tuning, heightLimit: side)
+        var tuning = tuning
+        tuning.showNumber = false
+        tuning.iconSize = .base
+        let renderer = MenuBarGaugeRenderer(palette: palette, tuning: tuning, heightLimit: Self.side)
         let artwork = renderer.image(meters: [meter.gauge(percentageMode: percentageMode)])
         let pixels = Int(side * scale)
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
@@ -37,9 +42,9 @@ enum NotificationMeterThumbnail {
 
     static func png(
         for meter: NotificationMeter, percentageMode: UsagePercentageMode, tuning: MenuBarMeterTuning,
-        palette: MenuBarPalette
+        palette: MenuBarPalette, side: CGFloat = side
     ) -> Data? {
-        image(for: meter, percentageMode: percentageMode, tuning: tuning, palette: palette)
+        image(for: meter, percentageMode: percentageMode, tuning: tuning, palette: palette, side: side)
             .flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) }
     }
 }

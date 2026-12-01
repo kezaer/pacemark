@@ -4,6 +4,8 @@
 # Developer ID G2 replacement, 2026-10-04). codesign rejects a name that matches more
 # than one identity as ambiguous, so callers sign with the SHA-1 this returns instead.
 
+pacemark_developer_id_name='Developer ID Application: Nikolai Fateev (46DQYGR8QP)'
+
 # Prints the SHA-1 of the valid codesigning identity whose name starts with $1 and whose
 # certificate expires last. Prints nothing when no identity matches.
 pacemark_newest_identity_sha() {

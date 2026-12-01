@@ -127,7 +127,8 @@ public struct NotificationContent: Sendable, Equatable {
         )
         let proposal = UseItUpProposal(
             account: candidate.key, kind: kind, deadline: deadline, percentLeft: percent, dueRules: [rule], ledgerEntry: entry,
-            window: UsageWindow(kind: kind, utilization: Double(100 - percent), resetsAt: deadline)
+            window: UsageWindow(kind: kind, utilization: Double(100 - percent), resetSchedule: .scheduled(deadline),
+                                declaredDuration: candidate.window.declaredDuration)
         )
         return useItUp(proposal, providerName: candidate.key.providerID.displayName,
                        accountLabel: namesAccount ? candidate.title : nil, now: now, paceTolerance: paceTolerance)

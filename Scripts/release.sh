@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source Scripts/communication-signing.sh
 die() { echo "$*" >&2; exit 1; }
 action=${1:-}
 tag=${2:-}
@@ -27,6 +28,12 @@ if $candidate; then
   head=$(git rev-parse HEAD)
   out="$PWD/dist/candidates/$tag/$head"
   work="$PWD/.xcode-derived/release/candidates/$tag/$head"
+fi
+profile="${PACEMARK_PROVISIONING_PROFILE:-}"
+if [[ $action == package && -n $profile ]]; then
+  [[ -r $profile ]] || die "Cannot read PACEMARK_PROVISIONING_PROFILE"
+  # A resumed package must use the same profile as its staged app and notarization receipt.
+  work="$work/profile-$(shasum -a 256 < "$profile" | cut -d ' ' -f 1)"
 fi
 sparkle=.xcode-derived/SourcePackages/artifacts/sparkle/Sparkle
 mkdir -p "$work"
@@ -101,11 +108,22 @@ audit_app() {
   local app=$1 path details entitlements
   local framework="Contents/Frameworks/Sparkle.framework/Versions/B"
   local plist="$app/Contents/Info.plist"
+  local embedded="$app/Contents/embedded.provisionprofile"
   [[ $(plutil -extract SUFeedURL raw "$plist") == "$feed" ]]
   [[ $(plutil -extract SUPublicEDKey raw "$plist") == "$pub" ]]
   [[ $(plutil -extract CFBundleIdentifier raw "$plist") == com.kezaer.pacemark ]]
   [[ $(plutil -extract CFBundleShortVersionString raw "$plist") == "$version" ]]
   [[ $(plutil -extract LSMinimumSystemVersion raw "$plist") == 15.0 ]]
+  if [[ $action == package ]]; then
+    if [[ -n $profile ]]; then
+      cmp "$profile" "$embedded"
+    else
+      [[ ! -e $embedded ]] || die "Existing package contains an unexpected provisioning profile"
+    fi
+  fi
+  if [[ -f $embedded ]]; then
+    pacemark_audit_communication_host "$app" com.kezaer.pacemark "$embedded"
+  fi
   while IFS= read -r -d '' path; do
     case "${path#"$app"/}" in
       Contents/MacOS/Pacemark|"$framework"/Autoupdate|"$framework"/Sparkle) ;;
@@ -118,22 +136,27 @@ audit_app() {
     grep -q '^TeamIdentifier=46DQYGR8QP$' <<< "$details"
     grep -q '^Timestamp=' <<< "$details"
     grep -q '(runtime)' <<< "$details"
-    entitlements=$(codesign -d --entitlements - --xml "$path" 2>/dev/null)
-    [[ $entitlements != *'<key>'* ]] || die "Unexpected executable entitlement: $path"
+    if [[ $path != "$app/Contents/MacOS/Pacemark" || ! -f $embedded ]]; then
+      entitlements=$(codesign -d --entitlements - --xml "$path" 2>/dev/null)
+      [[ $entitlements != *'<key>'* ]] || die "Unexpected executable entitlement: $path"
+    fi
   done < <(find "$app" -type f -perm -111 -print0)
 }
 
 package() {
   local stage="$work/disk" app="$work/disk/Pacemark.app" payload="$work/payload"
-  local identity display='Developer ID Application: Nikolai Fateev (46DQYGR8QP)'
+  local identity
   local dmg="$payload/$name" plist="$app/Contents/Info.plist" tools="$sparkle/bin"
   local key=(--account pacemark)
   if [[ -n ${SPARKLE_KEY_FILE:-} ]]; then key=(--ed-key-file "$SPARKLE_KEY_FILE"); fi
   if [[ -d $out ]]; then verify_pair "$out"; return; fi
   Scripts/build-app.sh --deps-only
   source Scripts/codesign-identity.sh
-  identity=$(pacemark_newest_identity_sha "$display")
-  [[ -n $identity && $(pacemark_identity_name_for_sha "$identity") == "$display" ]] || die "Missing Developer ID"
+  identity=$(pacemark_newest_identity_sha "$pacemark_developer_id_name")
+  [[ -n $identity && $(pacemark_identity_name_for_sha "$identity") == "$pacemark_developer_id_name" ]] || die "Missing Developer ID"
+  if [[ -n $profile ]]; then
+    pacemark_profile_entitlements "$profile" com.kezaer.pacemark "$identity" >/dev/null
+  fi
   mkdir -p "$stage" "$payload"
   if [[ ! -f $work/app.zip ]]; then
     if ! $test_mode; then
@@ -168,9 +191,14 @@ package() {
     for child in Autoupdate Updater.app XPCServices/{Installer,Downloader}.xpc; do
       nested+=("$framework/Versions/B/$child")
     done
-    for child in "${nested[@]}" "$framework" "$app"; do
+    for child in "${nested[@]}" "$framework"; do
       codesign --force --timestamp --options runtime --sign "$identity" "$child"
     done
+    if [[ -n $profile ]]; then
+      pacemark_sign_communication_host "$app" "$profile" "$identity" --timestamp --options runtime
+    else
+      codesign --force --timestamp --options runtime --sign "$identity" "$app"
+    fi
     audit_app "$app"
     codesign --verify --deep --strict "$app"
     ditto -c -k --sequesterRsrc --keepParent "$app" "$work/app.tmp.zip"

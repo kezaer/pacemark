@@ -51,6 +51,7 @@ jobs:
           P12_PASS: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
           P8: ${{ secrets.ASC_P8_B64 }}
           SPARKLE_SECRET: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          PROFILE_B64: ${{ secrets.PACEMARK_PROVISIONING_PROFILE_B64 }}
           ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
         run: |
@@ -71,13 +72,17 @@ jobs:
           printf %s "$P12" | base64 -D > "$dir/id.p12"
           printf %s "$P8" | base64 -D > "$ASC_KEY_FILE"
           printf %s "$SPARKLE_SECRET" > "$SPARKLE_KEY_FILE"
+          if [[ -n $PROFILE_B64 ]]; then
+            export PACEMARK_PROVISIONING_PROFILE="$dir/Pacemark.provisionprofile"
+            printf %s "$PROFILE_B64" | base64 -D > "$PACEMARK_PROVISIONING_PROFILE"
+          fi
           security create-keychain -p "$pass" "$kc"
           security set-keychain-settings -lut 21600 "$kc"
           security unlock-keychain -p "$pass" "$kc"
           security list-keychains -d user -s "$kc" "${original[@]}"
           security import "$dir/id.p12" -k "$kc" -P "$P12_PASS" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple: -s -k "$pass" "$kc" >/dev/null
-          unset P12 P12_PASS P8 SPARKLE_SECRET
+          unset P12 P12_PASS P8 SPARKLE_SECRET PROFILE_B64
           OPENSSL="$(brew --prefix openssl@3)/bin/openssl" Scripts/release.sh package "$TAG"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import UserNotifications
 
@@ -5,13 +6,18 @@ struct NotificationMeterAttachment {
     let file: URL
     let attachment: UNNotificationAttachment
 
-    init?(png: Data) {
+    init?(png: Data, directory: URL = defaultDirectory) {
         let files = FileManager.default
-        let directory = files.temporaryDirectory.appendingPathComponent("org.pacemark.notification-meters", isDirectory: true)
+        let path = directory.path
+        guard mkdir(path, 0o700) == 0 || errno == EEXIST else { return nil }
+        let descriptor = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard descriptor >= 0 else { return nil }
+        defer { close(descriptor) }
+        var info = stat()
+        guard fstat(descriptor, &info) == 0, info.st_uid == geteuid(),
+              info.st_mode & 0o7777 == 0o700 else { return nil }
         let file = directory.appendingPathComponent(UUID().uuidString).appendingPathExtension("png")
         do {
-            try files.createDirectory(at: directory, withIntermediateDirectories: true,
-                                      attributes: [.posixPermissions: 0o700])
             Self.removeStaleFiles(in: directory, files: files)
             try png.write(to: file, options: .atomic)
             attachment = try UNNotificationAttachment(identifier: "quota-meter", url: file)
@@ -20,6 +26,11 @@ struct NotificationMeterAttachment {
             try? files.removeItem(at: file)
             return nil
         }
+    }
+
+    static var defaultDirectory: URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("org.pacemark.notification-meters", isDirectory: true)
     }
 
     func removeSource() {
@@ -40,14 +51,4 @@ struct NotificationMeterAttachment {
         }
     }
 
-    static func wasRejected(_ error: any Error) -> Bool {
-        guard let error = error as? UNError else { return false }
-        switch error.code {
-        case .attachmentInvalidURL, .attachmentUnrecognizedType, .attachmentInvalidFileSize,
-             .attachmentNotInDataStore, .attachmentMoveIntoDataStoreFailed, .attachmentCorrupt:
-            return true
-        default:
-            return false
-        }
-    }
 }

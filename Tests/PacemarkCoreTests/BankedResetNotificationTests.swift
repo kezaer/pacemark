@@ -8,6 +8,17 @@ struct BankedResetNotificationTests {
     private let work = AccountKey(providerID: .codex, accountID: AccountID("work"))
     private let now = Date(timeIntervalSince1970: 1_790_355_600)
 
+    @Test func meterUsesTheTightestResettableWindowAndIgnoresSpark() {
+        let snapshot = UsageSnapshot(providerID: .codex, windows: [
+            UsageWindow(kind: .weekly, utilization: 70, resetsAt: now.addingTimeInterval(86_400)),
+            UsageWindow(kind: .fiveHour, utilization: 90, resetsAt: now.addingTimeInterval(7_200)),
+            UsageWindow(kind: .other("Spark 5h"), utilization: 100, resetsAt: now.addingTimeInterval(7_200)),
+        ], planLabel: "plus", capturedAt: now, freshness: .live)
+        let meter = NotificationMeter.bankedReset(snapshot: snapshot, account: builtIn, now: now, tolerance: .default)
+        #expect(meter.senderName == "Codex 5h")
+        #expect(meter.remaining?.percentRemaining == 10)
+    }
+
     private func freshBaseline() -> BankedResetNotificationBaseline {
         let defaults = DemoMemoryDefaults()
 

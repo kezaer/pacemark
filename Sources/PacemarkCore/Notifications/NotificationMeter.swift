@@ -4,13 +4,16 @@ import Foundation
 /// for artwork, so it never becomes part of the banner's action payload.
 public struct NotificationMeter: Sendable, Equatable {
     public let provider: ProviderID
+    public let senderName: String
     public let remaining: UsageDisplayValue?
     public let pace: MenuBarPace?
     public let isSignedOut: Bool
 
-    init(provider: ProviderID, remaining: UsageDisplayValue? = nil, pace: MenuBarPace? = nil,
+    init(provider: ProviderID, kind: WindowKind? = nil, remaining: UsageDisplayValue? = nil, pace: MenuBarPace? = nil,
          isSignedOut: Bool = false) {
         self.provider = provider
+        senderName = kind.map { UseItUpEvaluator.limitName(for: $0, providerName: provider.displayName) }
+            ?? provider.displayName
         self.remaining = remaining
         self.pace = pace
         self.isSignedOut = isSignedOut
@@ -18,7 +21,7 @@ public struct NotificationMeter: Sendable, Equatable {
 
     public init(provider: ProviderID, window: UsageWindow?, now: Date, tolerance: PaceTolerance = .default) {
         let live = window.flatMap { $0.freshness.isLive ? $0 : nil }
-        self.init(provider: provider, remaining: live.flatMap(UsageDisplayValue.init(window:)),
+        self.init(provider: provider, kind: window?.kind, remaining: live.flatMap(UsageDisplayValue.init(window:)),
                   pace: live.flatMap { PaceEligibility.pace(for: $0, now: now, paceTolerance: tolerance) })
     }
 
@@ -58,7 +61,7 @@ extension PaceCoachContent {
         }
         guard let member = members.min(by: { urgency($0) < urgency($1) }) else { return nil }
         let reading = member.reading
-        return NotificationMeter(provider: member.ref.slot.providerID,
+        return NotificationMeter(provider: member.ref.slot.providerID, kind: member.kind,
                                  remaining: UsageDisplayValue(percentRemaining: Double(reading.remainingTenths) / 10),
                                  pace: reading.pace(tolerance))
     }
