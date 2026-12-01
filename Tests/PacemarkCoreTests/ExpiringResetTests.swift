@@ -48,6 +48,7 @@ struct ExpiringResetTests {
         let key = extra?.key ?? rig.account.key
         if let extra {
             store.snapshots[extra.key] = rig.provider.snapshot
+            store.observedCLIVersions[rig.account.key] = "v0.172.0"
             store.displayMergeMaps[.codex] = [rig.account.key: extra.key]
             #expect(store.displayAccounts(for: .codex).map(\.key) == [extra.key])
         }
@@ -65,6 +66,35 @@ struct ExpiringResetTests {
         await store.expiringResets.advance(store)
         #expect(rig.transport.sent.count == 1)
         #expect(store.expiringResets.sendingAccount == nil)
+    }
+
+    @Test func manualResetIsBlockedOnAnUnmergedHomeOfTheSendingOwner() async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        let t3 = try rig.t3Home()
+        let other = ProviderAccount(id: .init("other-owner"), providerID: .codex, label: "Other")
+        let store = await rig.store(extra: [t3, other], consumeManualReset: { _, _ in
+            Issue.record("A sibling home reached the manual reset transport during an automatic send")
+            return .success(.noCredit)
+        })
+        store.snapshots[t3.key] = rig.provider.snapshot
+        let otherOwner = try #require(AccountIdentity.codex(accountID: "fixture-other-owner"))
+        store.snapshots[other.key] = rig.provider.snapshot.withIdentity(.known(otherOwner))
+        let offer = try #require(store.manualResetStatus(for: t3.key))
+        guard case .available(let siblingOffer) = offer else { Issue.record("Missing manual reset offer"); return }
+        let otherStatus = store.manualResetStatus(for: other.key)
+        #expect(otherStatus != nil)
+        #expect(store.displayMergeMaps[.codex] == nil)
+        rig.transport.beforeReply = {
+            #expect(store.expiringResets.sendingAccount == rig.account.key)
+            #expect(store.manualResetStatus(for: t3.key) == .automatic)
+            #expect(store.manualResetStatus(for: other.key) == otherStatus)
+            await store.useManualReset(siblingOffer)
+        }
+        store.setExpiringResetsEnabled(true)
+        rig.clock.advance(60)
+        await store.expiringResets.advance(store)
+        #expect(rig.transport.sent.count == 1)
     }
 
     @Test func defaultOffAndEarliestKnownExpiryUsesOneCreditThenReReads() async throws {
@@ -386,11 +416,7 @@ struct ExpiringResetTests {
     @Test func builtInAndT3ShadowHomeShareTheOwnersExpiryEvents() async throws {
         let rig = try Rig()
         defer { rig.cleanUp() }
-        let shadow = rig.directory.appendingPathComponent(".codex-t3/pro200")
-        try FileManager.default.createDirectory(at: shadow, withIntermediateDirectories: true)
-        let path = try #require(BorrowedHomePaths.existingDirectory(shadow))
-        let t3 = ProviderAccount(borrowing: .init(path: path, source: .t3Instance(instanceID: "200", displayName: "200")),
-                                 providerID: .codex, label: "200")
+        let t3 = try rig.t3Home()
         let store = await rig.store(extra: [t3])
         store.snapshots[t3.key] = rig.provider.snapshot
         #expect(store.expiringResetTargets().map(\.owner) == [rig.owner, rig.owner])
@@ -405,6 +431,107 @@ struct ExpiringResetTests {
         #expect(records.map(\.event) == [.init(owner: rig.owner, expiry: rig.expiry), .init(owner: rig.owner, expiry: rig.later)])
         #expect(credit.outcome == .used)
         #expect(rig.transport.sent == [.init(credit: "a", key: credit.idempotencyKey)])
+    }
+
+    enum HomePriority: CaseIterable { case liveReading, knownExecutable, visibleRow }
+
+    @Test(arguments: HomePriority.allCases)
+    func automationPrefersTheBestHomeForAnOwner(priority: HomePriority) async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        let t3 = try rig.t3Home()
+        let store = await rig.store(extra: [t3])
+        store.snapshots[t3.key] = rig.provider.snapshot
+        switch priority {
+        case .liveReading:
+            store.snapshots[rig.account.key] = UsageSnapshot.stale(for: .codex, reason: .needsReauth("Fixture sign-out"))
+                .withIdentity(.known(rig.owner))
+            store.observedCLIVersions[rig.account.key] = "v0.172.0"
+        case .knownExecutable:
+            rig.transport.preflightFailures[rig.account.key] = .stopped(.installCodex)
+            #expect(t3.borrowedHome?.preferredExecutable == "/fixture/T3 Code.app/Contents/Resources/codex")
+            store.observedCLIVersions[t3.key] = "v0.143.0"
+        case .visibleRow:
+            store.displayMergeMaps[.codex] = [rig.account.key: t3.key]
+        }
+        store.setExpiringResetsEnabled(true)
+        rig.clock.advance(60)
+        await store.expiringResets.advance(store)
+        #expect(rig.transport.attemptedHomes == [t3.key])
+        #expect(rig.transport.sent.map(\.credit) == ["a"])
+    }
+
+    @Test(arguments: [ExpiringResetResult.retry(.transient("Fixture timeout")), .stopped(.installCodex)])
+    func preflightFailureFallsBackToTheSibling(result: ExpiringResetResult) async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        let t3 = try rig.t3Home()
+        let store = await rig.store(extra: [t3])
+        store.snapshots[t3.key] = rig.provider.snapshot
+        rig.transport.preflightFailures[rig.account.key] = result
+        store.setExpiringResetsEnabled(true)
+        rig.clock.advance(60)
+        await store.expiringResets.advance(store)
+        #expect(rig.transport.attemptedHomes == [rig.account.key, t3.key])
+        #expect(rig.transport.sent.map(\.credit) == ["a"])
+        #expect(try await rig.records.first?.outcome == .used)
+    }
+
+    @Test func definitiveHomeFailureReusesThePinnedCreditAndKeyOnTheSibling() async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        let t3 = try rig.t3Home()
+        let store = await rig.store(extra: [t3])
+        store.snapshots[t3.key] = rig.provider.snapshot
+        rig.transport.outcomes[rig.account.key] = .stopped(.signIn)
+        rig.transport.beforeReply = {
+            rig.transport.beforeSelection = { #expect(store.expiringResets.sendingOwner == rig.owner) }
+        }
+        store.setExpiringResetsEnabled(true)
+        rig.clock.advance(60)
+        await store.expiringResets.advance(store)
+        let record = try #require(try await rig.records.first)
+        let send = Transport.Send(credit: "a", key: record.idempotencyKey)
+        #expect(rig.transport.attemptedHomes == [rig.account.key, t3.key])
+        #expect(rig.transport.sent == [send, send])
+        #expect(record.outcome == .used)
+    }
+
+    @Test func anUnconfirmedSendDoesNotImmediatelyFallBackToASibling() async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        let t3 = try rig.t3Home()
+        let store = await rig.store(extra: [t3])
+        store.snapshots[t3.key] = rig.provider.snapshot
+        rig.transport.outcomes[rig.account.key] = .unconfirmed(.transient("Fixture lost reply"))
+        store.setExpiringResetsEnabled(true)
+        rig.clock.advance(60)
+        await store.expiringResets.advance(store)
+        #expect(rig.transport.attemptedHomes == [rig.account.key])
+        #expect(rig.transport.sent.count == 1)
+        #expect(try await rig.records.first?.lastSendReply == .unconfirmed)
+    }
+
+    @Test(arguments: [false, true])
+    func aHomeFailureStopsTheEventOnlyWhenAllHomesFailTerminally(siblingCanRetry: Bool) async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        let t3 = try rig.t3Home()
+        let store = await rig.store(extra: [t3])
+        store.snapshots[t3.key] = rig.provider.snapshot
+        rig.transport.preflightFailures = [rig.account.key: .stopped(.installCodex),
+            t3.key: siblingCanRetry ? .retry(.transient("Fixture timeout")) : .stopped(.signIn)]
+        store.setExpiringResetsEnabled(true)
+        rig.clock.advance(60)
+        await store.expiringResets.advance(store)
+        let record = try #require(try await rig.records.first)
+        #expect(rig.transport.attemptedHomes == [rig.account.key, t3.key])
+        #expect(record.isPending == siblingCanRetry)
+        if siblingCanRetry {
+            #expect(record.preflightRetryAt == rig.clock.now.addingTimeInterval(60))
+        } else {
+            #expect(record.outcome == .stopped)
+        }
     }
 
     @Test func settingsProjectionIsEmptyWithoutACodexAccount() {
@@ -595,6 +722,7 @@ struct ExpiringResetTests {
         let visible = CountingProvider(snapshot: rig.provider.snapshot, accountID: extra.id)
         let store = await rig.store(extra: [extra], providers: [rig.provider, visible])
         store.snapshots[extra.key] = rig.provider.snapshot
+        store.observedCLIVersions[rig.account.key] = "v0.172.0"
         store.displayMergeMaps[.codex] = [rig.account.key: extra.key]
         #expect(store.expiringResetRows.map(\.id) == [extra.key])
         store.setExpiringResetsEnabled(true)
@@ -899,6 +1027,15 @@ struct ExpiringResetTests {
         }
 
         func cleanUp() { try? FileManager.default.removeItem(at: directory) }
+
+        func t3Home() throws -> ProviderAccount {
+            let shadow = directory.appendingPathComponent(".codex-t3/pro200")
+            try FileManager.default.createDirectory(at: shadow, withIntermediateDirectories: true)
+            let path = try #require(BorrowedHomePaths.existingDirectory(shadow))
+            let home = BorrowedHome(path: path, source: .t3Instance(instanceID: "200", displayName: "200"),
+                                    preferredExecutable: "/fixture/T3 Code.app/Contents/Resources/codex")
+            return ProviderAccount(borrowing: home, providerID: .codex, label: "200")
+        }
     }
 
     private final class Clock: Sendable {
@@ -945,20 +1082,23 @@ struct ExpiringResetTests {
         var beforeSelection: (() async -> Void)?
         var beforeReply: (() async -> Void)?
         var preflightFailure: ExpiringResetResult?
+        var preflightFailures: [AccountKey: ExpiringResetResult] = [:]
+        var outcomes: [AccountKey: ExpiringResetResult] = [:]
         var inventoryReply: Data?
         var writeResult = CodexResetDecision.sent
         nonisolated private let submissions = Mutex<[Send]>([])
         var sent: [Send] { submissions.withLock { $0 } }
-        var reads = 0
+        var attemptedHomes: [AccountKey] = []
+        var reads: Int { attemptedHomes.count }
 
         init(inventory: [CodexResetCredit]) { self.inventory = inventory }
 
         func attempt(_ operation: CodexResetOperation, account: ProviderAccount) async -> ExpiringResetResult {
-            reads += 1
+            attemptedHomes.append(account.key)
             let hook = beforeSelection
             beforeSelection = nil
             await hook?()
-            if let preflightFailure { return preflightFailure }
+            if let failure = preflightFailures[account.key] ?? preflightFailure { return failure }
             let details: CodexResetInventory
             if let inventoryReply {
                 let account = Data(#"{"result":{"account":{"type":"chatgpt"},"requiresOpenaiAuth":true,"workspaceRouting":{"chatgptAccountId":"fixture-expiring-reset-owner"}}}"#.utf8)
@@ -982,7 +1122,7 @@ struct ExpiringResetTests {
             beforeReply = nil
             await reply?()
             switch decision {
-            case .sent: return outcome
+            case .sent: return outcomes[account.key] ?? outcome
             case .resolved(let result): return result
             case .reserved: Issue.record("Uncommitted reservation"); return .stopped(.unexpectedReply)
             }

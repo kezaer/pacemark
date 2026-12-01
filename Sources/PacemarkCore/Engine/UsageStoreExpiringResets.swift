@@ -46,7 +46,7 @@ extension UsageStore {
     }
 
     func expiringResetTargets() -> [ExpiringResetAutomation.Target] {
-        accounts(for: .codex).compactMap { account in
+        accounts(for: .codex).compactMap { account -> ExpiringResetAutomation.Target? in
             let key = account.key
             guard schedulerIsEligible(key),
                   setupCoordinator?.state(for: key).holdsDisplayMerge != true,
@@ -54,6 +54,18 @@ extension UsageStore {
             else { return nil }
             return .init(account: account, owner: owner, generation: schedulerAttachmentGeneration(for: key))
         }
+    }
+
+    func expiringResetTargetPriority(_ target: ExpiringResetAutomation.Target) -> (Int, Int, Int) {
+        let key = target.account.key
+        // Attached usage reports the app-server version. HTTP usage may leave the CLI unknown.
+        let supportsReset = observedCLIVersions[key].flatMap(CodexAppServerVersion.init(observedLabel:))?.supportsTargetedReset
+        let executable = switch supportsReset {
+        case true?: 0
+        case nil: 1
+        case false?: 2
+        }
+        return (snapshot(for: key).freshness == .live ? 0 : 1, executable, isMergedAway(key) ? 1 : 0)
     }
 
     func expiringResetDates(for key: AccountKey, after date: Date) -> [Date] {

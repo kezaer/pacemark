@@ -246,7 +246,7 @@ enum CodexAppServerCapture: Sendable, Equatable {
 
 struct CodexAppServerVersion: Sendable {
     private let numbers: (Int, Int, Int)
-    private let isPrerelease: Bool
+    private let prerelease: String?
 
     init?(banner: String) {
         let pattern = /^(?:codex-cli[ \t]+|[^\s\/]+\/)(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*))?(?:\+[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?(?:\s|$)/
@@ -257,17 +257,22 @@ struct CodexAppServerVersion: Sendable {
             $0.count > 1 && $0.first == "0" && $0.allSatisfy(\.isNumber)
         }) { return nil }
         numbers = (major, minor, patch)
-        isPrerelease = match.4 != nil
+        prerelease = match.4.map(String.init)
     }
 
-    var label: String { "v\(numbers.0).\(numbers.1).\(numbers.2)" }
+    init?(observedLabel: String) {
+        guard observedLabel.hasPrefix("v") else { return nil }
+        self.init(banner: "codex-cli \(observedLabel.dropFirst())")
+    }
+
+    var label: String { "v\(numbers.0).\(numbers.1).\(numbers.2)" + (prerelease.map { "-\($0)" } ?? "") }
     var supportsManualReset: Bool { meetsRelease(0, 141, 0) }
     var supportsTargetedReset: Bool { meetsRelease(0, 143, 0) }
     var supportsCreditDetailExclusion: Bool { meetsRelease(0, 154, 0) }
 
     private func meetsRelease(_ major: Int, _ minor: Int, _ patch: Int) -> Bool {
         let floor = (major, minor, patch)
-        return numbers > floor || (numbers == floor && !isPrerelease)
+        return numbers > floor || (numbers == floor && prerelease == nil)
     }
 }
 

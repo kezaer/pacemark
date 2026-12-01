@@ -6,6 +6,13 @@ enum ExpiringResetStop: String, Codable, Sendable {
     case signIn, subscriptionRequired, updateCodex, identityChanged, installCodex, noCredit
     case noEligibleLimit, unexpectedReply, couldNotStart, refused
 
+    var isHomeLocal: Bool {
+        switch self {
+        case .signIn, .subscriptionRequired, .identityChanged, .installCodex, .updateCodex, .couldNotStart: true
+        case .noCredit, .noEligibleLimit, .unexpectedReply, .refused: false
+        }
+    }
+
     var reason: FailureReason {
         switch self {
         case .signIn: .needsReauth("Sign in to Codex again")
@@ -47,6 +54,7 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
     private var records: [ExpiringResetRecord] = []
     private var activeEvent: ExpiringResetEvent?
     private(set) var sendingAccount: AccountKey?
+    var sendingOwner: AccountIdentity? { sendingAccount == nil ? nil : activeEvent?.owner }
 
     @ObservationIgnored private let ledger: ExpiringResetLedger?
     @ObservationIgnored private let attempt: Attempt?
@@ -291,11 +299,11 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
         let generation: UInt64
     }
 
-    private func nextEvent(targets: [Target], now: Date) -> (record: ExpiringResetRecord, target: Target)? {
-        let byOwner = Dictionary(targets.map { ($0.owner, $0) }, uniquingKeysWith: { first, _ in first })
-        return records.compactMap { record -> (ExpiringResetRecord, Target)? in
-            guard record.isPending, let target = byOwner[record.event.owner] else { return nil }
-            return (record, target)
+    private func nextEvent(targets: [Target], now: Date) -> (record: ExpiringResetRecord, targets: [Target])? {
+        let byOwner = Dictionary(grouping: targets, by: \.owner)
+        return records.compactMap { record -> (ExpiringResetRecord, [Target])? in
+            guard record.isPending, let homes = byOwner[record.event.owner] else { return nil }
+            return (record, homes)
         }.min {
             let first = wake(for: $0.0, now: now), second = wake(for: $1.0, now: now)
             return first == second ? $0.0.event.expiry < $1.0.event.expiry : first < second
@@ -310,6 +318,7 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
         guard !running, let attempt else { return }
         running = true
         defer {
+            sendingAccount = nil
             activeEvent = nil
             running = false
             if journalUnavailable { backOffJournal() }
@@ -322,38 +331,111 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
         await persistConfirmations(store)
         let date = store.now()
         guard settings.isEnabled, !journalUnavailable,
-              let (record, target) = nextEvent(targets: store.expiringResetTargets(), now: date),
-              !(date < wake(for: record, now: date))
+              let next = nextEvent(targets: store.expiringResetTargets(), now: date),
+              !(date < wake(for: next.record, now: date))
         else { return }
 
+        var record = next.record
+        let candidates = next.targets.sorted { store.expiringResetTargetPriority($0) < store.expiringResetTargetPriority($1) }
+        guard let first = candidates.first else { return }
         let event = record.event
         let expired = !(date < event.expiry)
         if expired && !record.isPinned {
-            await expire(record, target: target, store: store)
+            await expire(record, target: first, store: store)
             return
         }
 
         let revision = consentRevision
         let lead = leadRevision
         activeEvent = event
-        let maySend: @MainActor @Sendable () -> Bool = { [weak self, weak store] in
-            guard let self, let store, revision == consentRevision, lead == leadRevision, !localConsentBlocked,
-                  !disablePending, !journalUnavailable, store.isCurrentExpiringResetTarget(target)
+        let mayContinue: @MainActor @Sendable () -> Bool = { [weak self] in
+            guard let self, revision == consentRevision, lead == leadRevision, !localConsentBlocked,
+                  !disablePending, !journalUnavailable
             else { return false }
             return true
         }
+        var terminalFailures: [AttemptOutcome] = []
+        var preflightRetry: AttemptOutcome?
+        var afterHomeFailure = false
+        for target in candidates {
+            guard mayContinue(), expired || store.now() < event.expiry else { break }
+            guard store.isCurrentExpiringResetTarget(target) else { continue }
+            let outcome = await attemptReset(attempt, record: record, target: target, store: store,
+                                             afterHomeFailure: afterHomeFailure, mayContinue: mayContinue)
+            switch outcome.result {
+            case .stopped(let reason) where reason.isHomeLocal:
+                terminalFailures.append(outcome)
+                if candidates.count > 1, let sentAt = outcome.sentAt {
+                    // The server refused this send definitively. Keep its pin and key when trying another home.
+                    guard let updated = await recordDefinitiveHomeFailure(event, sentAt: sentAt) else { return }
+                    record = updated
+                    afterHomeFailure = true
+                }
+            case .retry where outcome.sentAt == nil:
+                preflightRetry = preflightRetry ?? outcome
+            default:
+                await applyOutcome(outcome, to: record, expired: expired, store: store, mayContinue: mayContinue)
+                return
+            }
+        }
+
+        if let preflightRetry {
+            await applyOutcome(preflightRetry, to: record, expired: expired, store: store, mayContinue: mayContinue)
+        } else if let last = terminalFailures.last,
+                  store.expiringResetTargets().filter({ $0.owner == event.owner }).allSatisfy({ target in
+                      terminalFailures.contains { $0.target == target }
+                  }) {
+            await applyOutcome(last, to: record, expired: expired, store: store, mayContinue: mayContinue)
+        }
+    }
+
+    private struct AttemptOutcome {
+        let target: Target
+        let result: ExpiringResetResult
+        let sentAt: Date?
+    }
+
+    private func attemptReset(
+        _ attempt: Attempt, record: ExpiringResetRecord, target: Target, store: UsageStore,
+        afterHomeFailure: Bool, mayContinue: @escaping @MainActor @Sendable () -> Bool
+    ) async -> AttemptOutcome {
+        let maySend: @MainActor @Sendable () -> Bool = { [weak store] in
+            mayContinue() && store?.isCurrentExpiringResetTarget(target) == true
+        }
         var sentAt: Date?
-        let operation = CodexResetOperation(event: event) { [weak self, weak store] inventory, send in
+        let operation = CodexResetOperation(event: record.event) { [weak self, weak store] inventory, send in
             guard let self, let store, maySend() else { return .resolved(.declined) }
-            let decision = await authorize(record, inventory: inventory, now: store.now, maySend: maySend, send: send)
+            let previousSendingAccount = sendingAccount
+            sendingAccount = target.account.key
+            let decision = await authorize(record, inventory: inventory, now: store.now, maySend: maySend,
+                                           send: send, afterHomeFailure: afterHomeFailure)
             if decision == .sent {
-                sendingAccount = target.account.key
-                sentAt = records.first { $0.event == event }?.lastAttempt
+                sentAt = records.first { $0.event == record.event }?.lastAttempt
+            } else {
+                sendingAccount = previousSendingAccount
             }
             return decision
         }
         let result = await attempt(operation, target.account)
-        sendingAccount = nil
+        return .init(target: target, result: result, sentAt: sentAt)
+    }
+
+    private func recordDefinitiveHomeFailure(_ event: ExpiringResetEvent, sentAt: Date) async -> ExpiringResetRecord? {
+        await transact { state -> ExpiringResetRecord? in
+            guard let index = state.records.firstIndex(where: { $0.event == event && $0.isPending }),
+                  state.records[index].lastAttempt == sentAt, state.records[index].lastSendReply == .unconfirmed
+            else { return nil }
+            state.recordDefinitiveReply(event, sentAt: sentAt)
+            return state.records[index]
+        } ?? nil
+    }
+
+    private func applyOutcome(
+        _ outcome: AttemptOutcome, to record: ExpiringResetRecord, expired: Bool, store: UsageStore,
+        mayContinue: @MainActor @Sendable () -> Bool
+    ) async {
+        let event = record.event
+        let (target, result, sentAt) = (outcome.target, outcome.result, outcome.sentAt)
         if result == .used {
             confirmed[event] = (target, sentAt)
             await persistConfirmations(store)
@@ -367,7 +449,12 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
         case .stopped(let reason):
             let date = store.now()
             let lastSend = sentAt
-            if let finished = await transact({ state in
+            if let finished = await transact({ state -> ExpiringResetRecord? in
+                if reason.isHomeLocal {
+                    guard let current = state.records.first(where: { $0.event == event && $0.isPending }),
+                          current == record || (lastSend != nil && current.lastAttempt == lastSend && current.lastSendReply == .unconfirmed)
+                    else { return nil }
+                }
                 state.recordDefinitiveReply(event, sentAt: lastSend)
                 return state.finish(event, outcome: .stopped, stop: reason, now: date)
             }) ?? nil {
@@ -376,7 +463,9 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
         case .expired:
             await expire(record, target: target, store: store, inventoryConfirmed: true)
         case .declined:
-            if expired, maySend() { await expire(record, target: target, store: store) }
+            if expired, mayContinue(), store.isCurrentExpiringResetTarget(target) {
+                await expire(record, target: target, store: store)
+            }
         case .unconfirmed:
             // The journal already records this send as unconfirmed.
             break
@@ -402,7 +491,8 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
 
     private func authorize(
         _ record: ExpiringResetRecord, inventory: CodexResetInventory, now: @escaping @Sendable () -> Date,
-        maySend: @escaping @MainActor @Sendable () -> Bool, send: @escaping CodexResetOperation.Send
+        maySend: @escaping @MainActor @Sendable () -> Bool, send: @escaping CodexResetOperation.Send,
+        afterHomeFailure: Bool
     ) async -> CodexResetDecision {
         guard let ledger else { return .resolved(.declined) }
         let decision = await transact({ state -> CodexResetDecision in
@@ -440,7 +530,8 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
                 if inventory.isComplete { return .resolved(.gone) }
                 return .resolved(.stopped(.unexpectedReply))
             }
-            guard date < event.expiry, !(date < current.nextWake(lead: state.settings.leadTime)) else {
+            guard date < event.expiry,
+                  !(date < current.nextWake(lead: state.settings.leadTime, afterHomeFailure: afterHomeFailure)) else {
                 return .resolved(.declined)
             }
             // New earlier credits take priority only if ready. An earlier event in backoff

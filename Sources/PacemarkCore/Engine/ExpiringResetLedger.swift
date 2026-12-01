@@ -67,9 +67,9 @@ struct ExpiringResetRecord: Codable, Equatable, Sendable {
         max(event.expiry, lastAttempt?.addingTimeInterval(CodexExpiringResetTransport.expiryGrace) ?? event.expiry)
     }
 
-    func nextWake(lead: ExpiringResetLeadTime) -> Date {
+    func nextWake(lead: ExpiringResetLeadTime, afterHomeFailure: Bool = false) -> Date {
         let start = event.expiry.addingTimeInterval(-lead.interval)
-        let retry = lastAttempt?.addingTimeInterval(60) ?? start
+        let retry = afterHomeFailure && lastSendReply == .definitive ? start : lastAttempt?.addingTimeInterval(60) ?? start
         // If backoff reaches the deadline, the next wake settles expiry without another send.
         return min(event.expiry, max(start, retry, preflightRetryAt ?? start, eligibilityRetryAt ?? start))
     }
