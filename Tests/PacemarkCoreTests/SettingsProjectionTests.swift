@@ -13,7 +13,7 @@ struct SettingsProjectionTests {
         #expect(visible.planLabel == snapshot.planLabel)
         let both = AntigravityOtherModels.visibleSnapshot(snapshot, showsOtherModels: true)
         #expect(both.windows.map(\.kind) == snapshot.windows.map(\.kind))
-        #expect(both.windows.map(\.displayLabel) == ["Claude & GPT 5h", "Claude & GPT weekly"])
+        #expect(both.windows.map(\.displayLabel) == ["Claude and GPT 5h", "Claude and GPT weekly"])
     }
 
     @Test func onlyGeminiRemindsWhenTheOtherPoolIsHidden() {

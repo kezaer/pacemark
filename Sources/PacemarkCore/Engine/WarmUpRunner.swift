@@ -85,6 +85,11 @@ public final class WarmUpAutomation {
         if let defaults { settings.save(to: defaults) }
     }
 
+    public func setUsesScheduledHours(_ usesSchedule: Bool) {
+        settings.setUsesScheduledHours(usesSchedule)
+        if let defaults { settings.save(to: defaults) }
+    }
+
     func enable(_ selection: WarmUpSettings.Selection) {
         settings.enabled.insert(selection)
         if let defaults { settings.save(to: defaults) }

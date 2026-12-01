@@ -8,6 +8,7 @@ import re
 tokens = re.compile(r'//[^\n]*|/\*.*?\*/|"""(.*?)"""|"((?:\\.|[^"\\\n])*)"', re.S)
 popover_shell_files = {'PopoverView.swift', 'LedgerChrome.swift'}
 live_count_copy = re.compile(r'(?:Pacemark, )?(?:\\\([^)]*\)|\d+) live')
+shell_command_files = {'ClaudeSetupCommand.swift', 'CLIExecutableResolver.swift', 'CursorConnection.swift', 'SetupCompletionCommand.swift'}
 for target in ('PacemarkApp', 'PacemarkCore', 'PacemarkSharedUI'):
     for path in (Path('Sources') / target).rglob('*.swift'):
         source = path.read_text()
@@ -17,6 +18,9 @@ for target in ('PacemarkApp', 'PacemarkCore', 'PacemarkSharedUI'):
             raise SystemExit(f'{path}:{number}: use an ellipsis in the placeholder or action label')
         for match in tokens.finditer(source):
             literal = match.group(1) or match.group(2)
+            if literal and '&' in literal and path.name not in shell_command_files:
+                number = source.count('\n', 0, match.start()) + 1
+                raise SystemExit(f'{path}:{number}: use "and" in display copy')
             if literal and path.name in popover_shell_files and (
                 literal == 'Pacemark' or live_count_copy.fullmatch(literal)
             ):

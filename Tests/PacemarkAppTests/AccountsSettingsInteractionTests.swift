@@ -2395,7 +2395,7 @@ struct RememberedRowInteractionTests {
         #expect(AccountsSettingsInteractions.removalDialogMessage(for: extra)
             == "Its sign-in on this Mac is deleted with it. Your subscription is untouched.")
         #expect(AccountsSettingsInteractions.removalIsDestructive(for: extra))
-        #expect(AccountsSettingsInteractions.removalActionTitle(for: extra) == "Sign Out & Stop Tracking")
+        #expect(AccountsSettingsInteractions.removalActionTitle(for: extra) == "Sign Out and Stop Tracking")
         #expect(AccountsSettingsInteractions.removalActionTitle(for: builtIn) == "Stop Tracking")
     }
 

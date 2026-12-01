@@ -7,6 +7,7 @@ import Testing
 public enum PersistentDefaultsFixture: String {
     case paceTolerance = "org.pacemark.tests.pace-tolerance"
     case update = "org.pacemark.tests.update"
+    case warmUp = "org.pacemark.tests.warm-up"
 
     public func run(_ body: (UserDefaults, String) throws -> Void) throws {
         let domain = rawValue

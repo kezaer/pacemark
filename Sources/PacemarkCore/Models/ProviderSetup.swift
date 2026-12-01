@@ -404,7 +404,7 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
                   secondaryLabel: "Use Device Code", secondaryAction: .connectCodexDeviceCode,
                   automaticPolicy: .boundedChecksAfterHandoff)
         case .codexPermissionDenied:
-            .init(status: message, primaryLabel: "Privacy & Security Help", primaryAction: .showPrivacyGuidance,
+            .init(status: message, primaryLabel: "Privacy and Security Help", primaryAction: .showPrivacyGuidance,
                   secondaryLabel: "Check Now", secondaryAction: .checkNow)
         case .codexUnsafePermissions, .codexMalformedAuth, .codexRejectedAuth:
             .init(status: message, primaryLabel: ProviderSignInCopy.buttonAgain, primaryAction: .reconnectCodex,
@@ -428,7 +428,7 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
                   secondaryLabel: "Use Device Code", secondaryAction: .connectGrokDeviceCode,
                   automaticPolicy: .boundedChecksAfterHandoff)
         case .grokPermissionDenied:
-            .init(status: message, primaryLabel: "Privacy & Security Help", primaryAction: .showPrivacyGuidance,
+            .init(status: message, primaryLabel: "Privacy and Security Help", primaryAction: .showPrivacyGuidance,
                   secondaryLabel: "Check Now", secondaryAction: .checkNow)
         case .grokUnsafePermissions, .grokMalformedAuth, .grokRejectedAuth:
             .init(status: message, primaryLabel: ProviderSignInCopy.buttonAgain, primaryAction: .reconnectGrok,

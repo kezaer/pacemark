@@ -35,8 +35,9 @@ attempt ledger on the Mac and stores no prompt output, email address, or token.
   Pacemark uses the upcoming reset shown at launch or the send completion time plus the
   full window duration when there is no upcoming reset. The limit becomes eligible again only after
   that deadline passes and a newer reading shows it idle.
-- The default active hours are 07:00–23:00 local time. The start is inclusive and the end
-  is exclusive. Overnight schedules and **Any time** are supported.
+- Active hours default to **Any time** when no choice is stored. **Set hours** starts
+  at 07:00–23:00 local time and remembers edits. The start is inclusive and the end
+  is exclusive. Overnight schedules are supported.
 - Each account waits at least 30 minutes between attempts and gets at most four per
   local calendar day. The ledger also applies these guards across rows with the same
   verified login. The attempt is reserved before starting the CLI, so a timeout,
@@ -49,6 +50,9 @@ attempt ledger on the Mac and stores no prompt output, email address, or token.
 - One client runs at a time in a Pacemark working folder with a 60-second
   deadline. The engine queues a fresh read of the visible account after the client runs.
   Demos, renders, benchmarks, capture mode and the test host keep warm-up inert.
+
+Run `Scripts/qa/ui-pass.sh <output-directory> --warm-up` to check both appearances,
+the Any time default, and scheduled hours with locale-formatted times on the virtual display.
 
 ## Qualification limits
 

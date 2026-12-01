@@ -78,12 +78,13 @@ public enum AntigravityFiveHourWindows {
 }
 
 
-/// Presentation filter for the "Show Claude & GPT models" preference.
+/// Presentation filter for the "Show Claude and GPT models" preference.
 public enum AntigravityOtherModels {
     public static func displayLabel(for kind: WindowKind, showsOtherModels: Bool) -> String? {
         guard let (pool, window) = AntigravityRowLabels.parse(kind) else { return nil }
         if !showsOtherModels { return window == .weekly ? "Weekly" : "5h" }
-        return "\(pool == .gemini ? "Gemini" : "Claude & GPT") \(window.rawValue)"
+        let label = pool == .gemini ? "Gemini" : "Claude and GPT"
+        return "\(label) \(window.rawValue)"
     }
 
     static func visibleSnapshot(_ snapshot: UsageSnapshot, showsOtherModels: Bool) -> UsageSnapshot {

@@ -42,8 +42,9 @@ public struct WarmUpSettings: Codable, Sendable, Equatable {
     public var isEnabled: Bool
     public var enabled: Set<Selection>
     public var activeHours: ActiveHours
+    private var savedInterval: ActiveHours?
 
-    public init(isEnabled: Bool? = nil, enabled: Set<Selection> = [], activeHours: ActiveHours = .standard) {
+    public init(isEnabled: Bool? = nil, enabled: Set<Selection> = [], activeHours: ActiveHours = .anyTime) {
         self.isEnabled = isEnabled ?? !enabled.isEmpty
         self.enabled = enabled
         self.activeHours = activeHours
@@ -54,7 +55,20 @@ public struct WarmUpSettings: Codable, Sendable, Equatable {
         enabled = try container.decode(Set<Selection>.self, forKey: .enabled)
             .filter { selection in Self.windows(for: selection.account.providerID).contains { $0.persistentID == selection.windowID } }
         isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? !enabled.isEmpty
-        activeHours = try container.decode(ActiveHours.self, forKey: .activeHours)
+        activeHours = try container.decodeIfPresent(ActiveHours.self, forKey: .activeHours) ?? .anyTime
+        if let saved = try? container.decode(ActiveHours.self, forKey: .savedInterval), case .interval = saved {
+            savedInterval = saved
+        }
+    }
+
+    mutating func setUsesScheduledHours(_ usesSchedule: Bool) {
+        if usesSchedule, activeHours == .anyTime {
+            activeHours = savedInterval ?? .standard
+            savedInterval = nil
+        } else if !usesSchedule, case .interval = activeHours {
+            savedInterval = activeHours
+            activeHours = .anyTime
+        }
     }
 
     public static let defaultsKey = "t3.warmUp.v1"

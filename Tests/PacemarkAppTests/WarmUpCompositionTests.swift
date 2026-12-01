@@ -27,6 +27,46 @@ struct WarmUpCompositionTests {
         #expect(AppComposition.usesInertWarmUp())
     }
 
+    @Test func activeHoursControlsKeepEditsWhenHidden() {
+        let warmUp = WarmUpAutomation()
+        #expect(warmUp.settings.activeHours == .anyTime)
+        warmUp.setEnabled(true)
+        #expect(warmUp.settings.activeHours == .anyTime)
+
+        warmUp.setUsesScheduledHours(true)
+        #expect(warmUp.settings.activeHours == .standard)
+        let edited = WarmUpSettings.ActiveHours.interval(startMinute: 1325, endMinute: 455)
+        warmUp.setActiveHours(edited)
+        warmUp.setEnabled(false)
+        warmUp.setEnabled(true)
+        #expect(warmUp.settings.activeHours == edited)
+
+        warmUp.setUsesScheduledHours(false)
+        #expect(warmUp.settings.activeHours == .anyTime)
+        warmUp.setUsesScheduledHours(true)
+        #expect(warmUp.settings.activeHours == edited)
+    }
+
+    @Test(arguments: [Calendar.Identifier.buddhist, .hebrew], ["Asia/Bangkok", "America/New_York"])
+    func pickerRoundTripsLocalMinutes(calendarIdentifier: Calendar.Identifier, zoneIdentifier: String) throws {
+        let timeZone = try #require(TimeZone(identifier: zoneIdentifier))
+        let clock = WarmUpPickerTime(timeZone: timeZone)
+        var displayCalendar = Calendar(identifier: calendarIdentifier)
+        displayCalendar.timeZone = timeZone
+
+        for minute in [3 * 60 + 17, 7 * 60 + 45, 23 * 60 + 58] {
+            let date = clock.date(for: minute)
+            let shown = displayCalendar.dateComponents([.hour, .minute, .second], from: date)
+            #expect(shown.hour == minute / 60)
+            #expect(shown.minute == minute % 60)
+            #expect(shown.second == 0)
+            #expect(clock.minute(of: date) == minute)
+
+            let edited = try #require(displayCalendar.date(byAdding: .minute, value: 1, to: date))
+            #expect(clock.minute(of: edited) == minute + 1)
+        }
+    }
+
     @Test func redemptionTransportIsOnlyComposedForTheReleaseApp() {
         let app = NotificationBundleDescriptor(identifier: "com.kezaer.pacemark", url: URL(fileURLWithPath: "/fixture/Pacemark.app"))
         let cli = NotificationBundleDescriptor(identifier: "com.kezaer.pacemark", url: URL(fileURLWithPath: "/fixture/Pacemark"))
