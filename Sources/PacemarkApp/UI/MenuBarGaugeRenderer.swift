@@ -38,21 +38,21 @@ struct MenuBarGaugeRenderer {
     }
 
     func image(meters: [MenuBarMeter], highlighting key: AccountKey? = nil,
-               layout suppliedLayout: UniformRingLayout? = nil, needsSignIn: Bool = false) -> NSImage {
+               layout suppliedLayout: UniformRingLayout? = nil) -> NSImage {
         let layout = suppliedLayout ?? uniformRingLayout(meters: meters)
         let height = layout.geometry.height
-        let metersArtwork: Piece
+        let content: Piece
         if meters.isEmpty {
             let mark = AppIconGlyph.image ?? VesselGlyph.image(palette: palette)
             let size = min(layout.geometry.diameter, 20)
-            metersArtwork = Piece(width: size) { x in
+            content = Piece(width: size) { x in
                 let rect = NSRect(x: x, y: (height - size) / 2, width: size, height: size)
                 mark.draw(in: rect)
                 ink.setFill()
                 rect.fill(using: .sourceAtop)
             }
         } else {
-            metersArtwork = row(meters.map { meter in
+            content = row(meters.map { meter in
                 let cell = gauge(meter, layout: layout)
                 guard let key, key == meter.sourceAccountKey else { return cell }
                 return Piece(width: cell.width) { x in
@@ -66,7 +66,6 @@ struct MenuBarGaugeRenderer {
                 }
             }, gap: Self.meterGap)
         }
-        let content = needsSignIn ? row([metersArtwork, signInGlyph(height: height)], gap: Self.meterGap) : metersArtwork
         let sideInset = meters.isEmpty ? 0 : Self.meterGap / 2
         let image = NSImage(size: NSSize(width: ceil(content.width + 2 * sideInset), height: height), flipped: false) { bounds in
             content.draw(bounds.minX + sideInset)
@@ -74,27 +73,6 @@ struct MenuBarGaugeRenderer {
         }
         image.isTemplate = false
         return image
-    }
-
-    private func signInGlyph(height: CGFloat) -> Piece {
-        // Match the scale of the smallest gauge glyph and keep the lifecycle cue neutral.
-        let size: CGFloat = 12
-        let configuration = NSImage.SymbolConfiguration(pointSize: size, weight: .semibold)
-        let symbol = NSImage(systemSymbolName: "person.crop.circle.badge.exclamationmark", accessibilityDescription: nil)?
-            .withSymbolConfiguration(configuration)
-        return Piece(width: symbol?.size.width ?? 0) { x in
-            guard let symbol else { return }
-            let rect = NSRect(x: x, y: (height - symbol.size.height) / 2,
-                              width: symbol.size.width, height: symbol.size.height)
-            // Isolate the tint from the rest of the status label.
-            if let context = NSGraphicsContext.current?.cgContext {
-                context.beginTransparencyLayer(auxiliaryInfo: nil)
-                symbol.draw(in: rect)
-                ink.setFill()
-                rect.fill(using: .sourceAtop)
-                context.endTransparencyLayer()
-            }
-        }
     }
 
     private func gauge(_ meter: MenuBarMeter, layout: UniformRingLayout) -> Piece {

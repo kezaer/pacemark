@@ -77,6 +77,8 @@ Popover window choices stay saved through partial readings and temporary account
 Each account keeps its 32 most recent hidden window choices.
 
 A menu-bar strip reserves one shared label band whenever any meter has a label. Unlabelled gauges in that strip share the labelled gauge’s baseline.
+A signed-out account uses a dotted ring in its configured meter. The status item’s
+accessibility label announces when an account needs sign-in.
 
 Fresh Settings windows open on General unless the action specifies a pane. A standard
 Settings action brings a visible window forward on its current pane. New menu-bar

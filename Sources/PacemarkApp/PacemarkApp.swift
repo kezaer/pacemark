@@ -2036,13 +2036,19 @@ private enum QALaunch {
             let pairs = [ProviderID.claude, .codex, .grok, .cursor].flatMap { provider in
                 all.filter { $0.account.providerID == provider }.prefix(provider == .cursor ? 1 : 4)
             }
+            let providers = pairs.map { pair -> any UsageProvider in
+                guard pair.account.providerID == .grok, pair.account.isBuiltIn else { return pair.provider }
+                return DemoUsageProvider(id: .grok, displayName: "Grok",
+                                         snapshot: .stale(for: .grok, reason: .providerSetup(.grokAuthAbsent)),
+                                         accountID: pair.account.id)
+            }
             for surface in [UsageSurface.claudeSubscription, .codexSubscription, .grokSubscription, .cursorSubscription] {
                 preferences.setSurfaceEnabled(true, for: surface)
             }
             preferences.menuBarMeterSelection = .init(items: pairs.enumerated().map { index, pair in
                 .init(account: pair.account.key, label: "Meter \(index + 1)")
             })
-            store = UsageStore(providers: pairs.map(\.provider), preferences: preferences, accounts: pairs.map(\.account),
+            store = UsageStore(providers: providers, preferences: preferences, accounts: pairs.map(\.account),
                                now: { fixtureDate })
             store.showMenuBarLabels = true
         } else if argument("--pane") == SettingsPane.warmUp.rawValue && DemoFixture.scenarioRequest() == .multiAccount(.menubar) {

@@ -266,6 +266,9 @@ before, compact, after = (image(capture) for capture in ("full", "compact", "res
 assert before["w"] > 180 and compact["w"] < before["w"] / 4
 assert before["w"] == after["w"] and before["title"] == after["title"]
 assert len(compact["title"]) < len(before["title"])
+assert any(reading.startswith("Grok") and reading.endswith(", no reading")
+           for reading in before["title"].split(". "))
+assert all(row["title"].endswith("Account sign-in required") for row in (before, compact))
 
 def mode_y(capture):
     return next(row["y"] for row in elements(capture) if row["id"] == "menuBar.mode")

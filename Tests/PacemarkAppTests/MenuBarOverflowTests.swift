@@ -120,82 +120,57 @@ struct MenuBarOverflowTests {
     }
 
     @Test(arguments: [false, true])
-    func previewFittingReservesSpaceForTheSignInGlyph(dark: Bool) {
-        let tuning = MenuBarMeterTuning.defaults
-        let renderer = MenuBarGaugeRenderer(palette: .init(isDarkMenuBar: dark), tuning: tuning)
-        let store = UsageStore(providers: [], preferences: Preferences(defaults: DemoMemoryDefaults()))
-        let preview = MenuBarPreviewStrip(store: store, date: .now, tuning: tuning, highlightedAccount: nil)
-        let meter = MenuBarMeter(summary: .init(text: "50%", providerID: .claude, detail: nil, isNeutral: false),
-                                 fill: 0.5, badge: "Work")
-        let meters = [meter, meter]
-        let width = 172 + renderer.image(meters: [meter]).size.width
-
-        let ordinary = preview.fittingPrefix(meters: meters, renderer: renderer, width: width, needsSignIn: false)
-        let warning = preview.fittingPrefix(meters: meters, renderer: renderer, width: width, needsSignIn: true)
-        let roomy = preview.fittingPrefix(meters: meters, renderer: renderer, width: width + 100, needsSignIn: true)
-
-        #expect(ordinary.count == 1)
-        #expect(warning.count == 0)
-        #expect(warning.image.size == renderer.image(meters: [], needsSignIn: true).size)
-        #expect(warning.image.size.width > renderer.image(meters: []).size.width)
-        #expect(roomy.count == 1)
-        #expect(roomy.image.size.width > ordinary.image.size.width)
-    }
-
-    @Test(arguments: [false, true])
-    func signInArtworkSurvivesBaseSizeCompactAndAnEmptySelection(dark: Bool) async throws {
-        let prefs = Preferences(defaults: DemoMemoryDefaults())
-        prefs.setSurfaceEnabled(true, for: .antigravitySubscription)
-        let account = ProviderAccount.builtIn(for: .antigravity)
-        let fixture = DemoFixture.multiFixture(for: .remembered)
-        let provider = DemoUsageProvider(
-            id: .antigravity, displayName: "Antigravity",
-            snapshot: .stale(for: .antigravity, reason: .providerSetup(.antigravitySignedOutInT3))
-        )
+    func signedOutAccountKeepsItsDottedMeterWithoutAddingArtwork(dark: Bool) async throws {
+        let preferences = Preferences(defaults: DemoMemoryDefaults())
+        preferences.setSurfaceEnabled(true, for: .grokSubscription)
+        let claude = ProviderAccount.builtIn(for: .claude)
+        let grok = ProviderAccount.builtIn(for: .grok)
+        preferences.menuBarMeterSelection = .init(items: [.init(account: claude.key), .init(account: grok.key)])
         let store = UsageStore(
-            providers: fixture.providers + [provider], preferences: prefs, accounts: fixture.accounts + [account],
-            defaultLoginRecords: fixture.makeDefaultLoginRecordStore()
+            providers: [
+                DemoUsageProvider(id: .claude, displayName: "Claude", snapshot: DemoFixture.claudeSnapshot),
+                DemoUsageProvider(id: .grok, displayName: "Grok",
+                                  snapshot: .stale(for: .grok, reason: .providerSetup(.grokAuthAbsent))),
+            ],
+            preferences: preferences, accounts: [claude, grok], now: { DemoFixture.now }
         )
         await store.refreshAll()
-        let hasRememberedRows = store.displayAccounts(for: .claude).contains { $0.isRemembered }
-        #expect(hasRememberedRows)
         let tuning = MenuBarMeterTuning(showNumber: true, iconSize: .base)
         let renderer = MenuBarGaugeRenderer(palette: .init(isDarkMenuBar: dark), tuning: tuning, heightLimit: 24)
-        func art(_ presentation: MenuBarOverflowPolicy.Presentation) -> MenuBarStatusArtwork {
-            MenuBarStatusArtwork(store: store, renderer: renderer, presentation: presentation)
-        }
-        let full = art(.full)
-        #expect(full.meters.count > 1)
-        #expect(full.needsSignIn)
+
+        let full = MenuBarStatusArtwork(store: store, renderer: renderer, presentation: .full)
+        #expect(full.meters.map(\.sourceAccountKey) == [claude.key, grok.key])
+        #expect(full.image.size == renderer.image(meters: full.meters).size)
+        #expect(full.accessibilityLabel.contains("Grok, no reading"))
         #expect(full.accessibilityLabel.hasSuffix("Account sign-in required"))
-        for compact in [art(.compact), art(.compactHidden)] {
-            #expect(compact.meters.count == 1)
-            #expect(compact.needsSignIn)
+
+        let signedOut = try #require(full.meters.last)
+        #expect(signedOut.summary.needsAttention)
+        #expect(signedOut.summary.isNeutral)
+        #expect(signedOut.fill == nil)
+        let neutral = MenuBarMeter(summary: .init(text: "—", providerID: .grok, detail: nil, isNeutral: true),
+                                   fill: nil, glyph: .providerMark(.grok))
+        let dottedImage = renderer.image(meters: [signedOut])
+        let solidImage = renderer.image(meters: [neutral])
+        #expect(dottedImage.size == solidImage.size)
+        let dottedPixels = try #require(dottedImage.tiffRepresentation)
+        let solidPixels = try #require(solidImage.tiffRepresentation)
+        #expect(dottedPixels != solidPixels)
+
+        let layout = renderer.compactLayout(matching: renderer.uniformRingLayout(meters: full.meters))
+        for presentation in [MenuBarOverflowPolicy.Presentation.compact, .compactHidden] {
+            let compact = MenuBarStatusArtwork(store: store, renderer: renderer, presentation: presentation)
+            #expect(compact.meters.map(\.sourceAccountKey) == [claude.key])
+            #expect(compact.image.size == renderer.compact.image(meters: compact.meters, layout: layout).size)
             #expect(compact.fullWidth == full.fullWidth)
-            #expect(compact.image.size.height == full.image.size.height)
-            #expect(compact.image.size.width < full.image.size.width)
-            let compactWithoutWarning = renderer.compact.image(
-                meters: compact.meters, layout: renderer.compactLayout(matching: renderer.uniformRingLayout(meters: full.meters))
-            )
-            #expect(compact.image.size.width > compactWithoutWarning.size.width)
+            #expect(compact.accessibilityLabel.hasSuffix("Account sign-in required"))
         }
 
-        for row in store.menuBarMeterRows where row.isShown {
-            store.setMenuBarShown(false, for: row)
-        }
-        let empty = art(.full)
+        for row in store.menuBarMeterRows.filter(\.isShown) { store.setMenuBarShown(false, for: row) }
+        let empty = MenuBarStatusArtwork(store: store, renderer: renderer, presentation: .full)
         #expect(empty.meters.isEmpty)
-        #expect(empty.needsSignIn)
+        #expect(empty.image.size == renderer.image(meters: []).size)
         #expect(empty.accessibilityLabel == "Pacemark. Account sign-in required")
-        let fallback = renderer.image(meters: [])
-        #expect(empty.image.size.width > fallback.size.width)
-        #expect(empty.image.size.height == fallback.size.height)
-
-        store.setSurfaceEnabled(false, for: .antigravitySubscription)
-        let disabled = art(.full)
-        #expect(!disabled.needsSignIn)
-        #expect(disabled.accessibilityLabel == "Pacemark")
-        #expect(disabled.image.size == fallback.size)
     }
 
     @Test(arguments: [false, true])
