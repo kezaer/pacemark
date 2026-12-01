@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import OSLog
 
 /// Read-only discovery. The Antigravity token is checked using metadata alone.
 public struct T3Installation: Sendable {
@@ -48,7 +49,7 @@ public struct T3Installation: Sendable {
                     binaryPath: instance.binaryPath, isEnabledInT3: instance.enabled
                 )
             }
-            return .found(homes.sorted(by: BorrowedHomeRoster.t3Order))
+            return .found(BorrowedHomeRoster.preferredT3Homes(homes))
         } catch CocoaError.fileReadNoSuchFile {
             return .notInstalled
         } catch {
@@ -91,7 +92,10 @@ public struct T3Installation: Sendable {
         else { return nil }
 
         let eligible = instances.filter { $0.driver == "antigravity" }
-            .sorted { ($0.id != "antigravity" ? 1 : 0, $0.id) < ($1.id != "antigravity" ? 1 : 0, $1.id) }
+            .sorted {
+                ($0.enabled ? 0 : 1, $0.id == "antigravity" ? 0 : 1, $0.id)
+                    < ($1.enabled ? 0 : 1, $1.id == "antigravity" ? 0 : 1, $1.id)
+            }
         for instance in eligible {
             let hash = Self.instanceHash(instance.id)
             guard instanceHash == nil || hash == instanceHash else { continue }
@@ -131,6 +135,8 @@ public struct T3AntigravityInstall: Sendable, Equatable {
 }
 
 enum T3SettingsParser {
+    private static let logger = Logger(subsystem: "com.kezaer.pacemark", category: "T3Discovery")
+
     struct Instance: Sendable, Equatable {
         let id: String
         let driver: String
@@ -141,28 +147,56 @@ enum T3SettingsParser {
         let homePath: String?
     }
 
-    private struct Settings: Decodable { let providerInstances: [String: WireInstance] }
+    private struct Settings: Decodable { let providerInstances: [String: InstanceEntry] }
+
+    private struct InstanceEntry: Decodable {
+        let value: WireInstance?
+
+        init(from decoder: any Decoder) {
+            value = try? WireInstance(from: decoder)
+        }
+    }
+
     private struct WireInstance: Decodable {
-        let driver: String?
+        private enum Field: String, CodingKey { case driver, displayName, enabled, config }
+        private enum PathField: String, CodingKey { case shadowHomePath, binaryPath, homePath }
+
+        let driver: String
         let displayName: String?
         let enabled: Bool?
-        let config: Config?
-    }
-    private struct Config: Decodable {
         let shadowHomePath: String?
         let binaryPath: String?
         let homePath: String?
+
+        init(from decoder: any Decoder) throws {
+            let fields = try decoder.container(keyedBy: Field.self)
+            driver = try fields.decode(String.self, forKey: .driver)
+            displayName = try? fields.decode(String.self, forKey: .displayName)
+            enabled = try? fields.decode(Bool.self, forKey: .enabled)
+            let paths = try? fields.nestedContainer(keyedBy: PathField.self, forKey: .config)
+            shadowHomePath = try? paths?.decode(String.self, forKey: .shadowHomePath)
+            binaryPath = try? paths?.decode(String.self, forKey: .binaryPath)
+            homePath = try? paths?.decode(String.self, forKey: .homePath)
+        }
     }
 
     static func parse(_ data: Data) -> [Instance]? {
         guard let settings = try? JSONDecoder().decode(Settings.self, from: data) else { return nil }
         return settings.providerInstances.keys.sorted().compactMap { id in
-            guard let entry = settings.providerInstances[id], let driver = entry.driver else { return nil }
+            guard let entry = settings.providerInstances[id]?.value, let driver = nonblank(entry.driver) else {
+                logger.debug("Skipped a malformed provider instance in T3 Code settings.")
+                return nil
+            }
             return Instance(
-                id: id, driver: driver, displayName: entry.displayName, enabled: entry.enabled ?? true,
-                shadowHomePath: entry.config?.shadowHomePath, binaryPath: entry.config?.binaryPath,
-                homePath: entry.config?.homePath
+                id: id, driver: driver, displayName: nonblank(entry.displayName), enabled: entry.enabled ?? true,
+                shadowHomePath: nonblank(entry.shadowHomePath), binaryPath: nonblank(entry.binaryPath),
+                homePath: nonblank(entry.homePath)
             )
         }
+    }
+
+    private static func nonblank(_ value: String?) -> String? {
+        guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return value
     }
 }

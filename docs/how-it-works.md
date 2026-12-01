@@ -104,6 +104,7 @@ Pacemark can keep reading T3 Code Codex homes when their provider instance is of
 Rescans keep known homes and your tracking choices. If a folder disappears, Pacemark shows the
 missing-folder status and keeps any readings that are still valid. T3 Code’s shared default
 Claude login and managed Antigravity source also stay available when their instance is off.
+When several configured Antigravity instances are available, Pacemark prefers an enabled one.
 The Claude source in this menu represents the shared default CLI home. For another Claude
 login, use **Add Source → Separate login**.
 

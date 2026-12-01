@@ -27,6 +27,35 @@ struct T3AntigravityLaunchTests {
         }
     }
 
+    @Test func automaticDiscoveryPrefersEnabledInstancesWhilePinnedLookupKeepsItsSource() throws {
+        let root = try fixtureDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let managed = try ManagedFixture(root: root, enabled: false)
+        let userdata = root.appendingPathComponent(".t3/userdata")
+        let settings = userdata.appendingPathComponent("settings.json")
+        let t3 = T3Installation(userHome: root, architecture: .arm64)
+        for id in ["alpha", "omega"] {
+            let hash = T3Installation.instanceHash(id)
+            let directory = userdata.appendingPathComponent("providers/antigravity/\(hash)/antigravity-acp")
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        func writeInstances(defaultEnabled: Bool) throws {
+            try Data(#"""
+            {"providerInstances":{
+              "antigravity":{"driver":"antigravity","enabled":\#(defaultEnabled)},
+              "aardvark":{"driver":"antigravity","enabled":true},
+              "alpha":{"driver":"antigravity","enabled":true},
+              "omega":{"driver":"antigravity","enabled":true}
+            }}
+            """#.utf8).write(to: settings)
+        }
+        try writeInstances(defaultEnabled: false)
+        #expect(t3.antigravity()?.instanceID == "alpha")
+        #expect(t3.antigravity(instanceHash: managed.instanceHash)?.instanceID == "antigravity")
+        try writeInstances(defaultEnabled: true)
+        #expect(t3.antigravity()?.instanceID == "antigravity")
+    }
+
     @Test(arguments: [true, false])
     func aMissingSignInFileKeepsTheConfiguredT3SourceSelected(enabled: Bool) throws {
         let root = try fixtureDirectory()

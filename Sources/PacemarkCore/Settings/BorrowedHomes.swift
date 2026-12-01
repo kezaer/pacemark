@@ -62,10 +62,7 @@ public struct T3DiscoveryCache: @unchecked Sendable {
         }
         let previous = load()
         // Prefer fresh metadata for the same folder, including when T3 renames its instance.
-        var paths: Set<CanonicalHomePath> = []
-        let updated = (homes.sorted(by: BorrowedHomeRoster.t3Order) + previous.map(\.unlisted))
-            .filter { paths.insert($0.path).inserted }
-            .sorted(by: BorrowedHomeRoster.t3Order)
+        let updated = BorrowedHomeRoster.preferredT3Homes(homes + previous.map(\.unlisted))
         guard updated != previous,
               let data = try? JSONEncoder().encode(updated)
         else { return false }
@@ -96,14 +93,25 @@ public enum BorrowedHomeRoster {
         public let suppressesCLIDefault: Bool
     }
 
-    static func t3Order(_ lhs: T3CodexHome, _ rhs: T3CodexHome) -> Bool {
+    private static func t3Order(_ lhs: T3CodexHome, _ rhs: T3CodexHome) -> Bool {
         (lhs.displayName ?? lhs.instanceID, lhs.instanceID, lhs.path.rawPath, lhs.binaryPath ?? "")
             < (rhs.displayName ?? rhs.instanceID, rhs.instanceID, rhs.path.rawPath, rhs.binaryPath ?? "")
     }
 
+    static func preferredT3Homes(_ homes: [T3CodexHome]) -> [T3CodexHome] {
+        var paths: Set<CanonicalHomePath> = []
+        return homes.sorted { lhs, rhs in
+            if lhs.isListedInT3 != rhs.isListedInT3 { return lhs.isListedInT3 }
+            if lhs.isDisabledInT3 != rhs.isDisabledInT3 { return !lhs.isDisabledInT3 }
+            return t3Order(lhs, rhs)
+        }
+        .filter { paths.insert($0.path).inserted }
+        .sorted(by: t3Order)
+    }
+
     public static func resolve(discovered: [T3CodexHome], decisions: BorrowedHomeDecisions) -> Resolved {
         let manualPaths = Set(decisions.manualHomes.map(\.path))
-        let t3 = discovered.sorted(by: t3Order).compactMap { home -> BorrowedHome? in
+        let t3 = preferredT3Homes(discovered).compactMap { home -> BorrowedHome? in
             // Keep tracking an unlisted home, but let a stopped home be attached manually.
             guard home.isListedInT3 || (!decisions.hidden.contains(.borrowedHome(home.path))
                 && !manualPaths.contains(home.path)) else { return nil }
