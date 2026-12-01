@@ -75,6 +75,7 @@ struct ExpiringResetsSettingsPane: View {
                         Text(message).font(PDS.Typography.secondary).foregroundStyle(PDS.Ink.inkSecondary)
                     }
                 }
+                .onAppear { LiveSmoke.expiringResetRowAppeared(row) }
             }
         }
     }

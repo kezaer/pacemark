@@ -77,6 +77,7 @@ public struct RealShapeFixture {
             accountRegistry: registry, accountStorage: DemoAccountStorage(), borrowedHomes: environment,
             providerFactory: { makeProvider($0) },
             defaultLoginRecords: DemoDefaultLoginRecordStore(),
+            expiringResets: ExpiringResetAutomation(),
             consumeManualReset: { _, _ in .success(.nothingToReset) },
             now: { now }
         )

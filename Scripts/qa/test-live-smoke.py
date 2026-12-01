@@ -26,6 +26,7 @@ def report(now):
         "expectedExamples": examples,
         "resetChips": {"owned": True, "shadow": True, "folder": True},
         "t3Logins": {"Fixture Shadow": False, "Fixture Shadow Off": True},
+        "expiringResetRows": ["Fixture Owned", "Fixture Shadow (T3 Code)"],
         "logs": {"file": "run.test/callout.log", "livePosts": 2, "startedExamples": True,
                  "orderedLivePanels": 2, "orderedExamples": len(examples)},
         "baselines": {
@@ -102,6 +103,7 @@ class ReleaseEvidenceTests(unittest.TestCase):
             ("errors", None, "errors must be present"),
             ("expectedExamples", self.record["expectedExamples"][:-1], "full example roster"),
             ("baselines", {}, "baselines are required"),
+            ("expiringResetRows", ["Fixture Owned"], "Expiring Resets pane did not show the T3 login"),
             ("resetChips", {"owned": 1, "shadow": True, "folder": True}, "reset chips"),
         ):
             with self.subTest(field=field):

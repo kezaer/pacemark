@@ -893,7 +893,7 @@ struct PacemarkApp: App {
                         do {
                             try await LiveSmoke.run(
                                 in: directory, store: store, callouts: callouts,
-                                openSettings: { openSettings(pane: .accounts) },
+                                openSettings: { openSettings(pane: .expiringResets) },
                                 settingsReady: {
                                     NSApp.isActive && Self.settingsWindow?.isKeyWindow == true
                                         && Self.settingsWindow?.alphaValue == 1

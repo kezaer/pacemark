@@ -13,6 +13,12 @@ enum LiveSmoke {
     nonisolated static let bundleID = "org.pacemark.qa.live-smoke"
     nonisolated static let flag = "--qa-live-smoke"
     private static var started = false
+    private static var expiringResetRows: Set<String>?
+
+    static func expiringResetRowAppeared(_ row: UsageStore.ExpiringResetRow) {
+        guard expiringResetRows != nil, case .supported = row.status else { return }
+        expiringResetRows?.insert(row.label)
+    }
 
     nonisolated static var requested: Bool {
         requested(arguments: CommandLine.arguments, bundleIdentifier: Bundle.main.bundleIdentifier)
@@ -169,8 +175,16 @@ enum LiveSmoke {
         }
         callouts.clear()
 
+        expiringResetRows = []
+        defer { expiringResetRows = nil }
+        // RealShapeFixture uses the in-memory automation without a journal or transport.
+        store.setExpiringResetsEnabled(true)
         openSettings()
-        _ = await wait(seconds: 8, until: settingsReady)
+        let shadowRow = "\(RealShapeFixture.shadowLabel) (T3 Code)"
+        _ = await wait(seconds: 8) {
+            settingsReady() && expiringResetRows?.contains(shadowRow) == true
+        }
+        try write(expiringResetRows?.sorted() ?? [], "expiring-resets.json", in: directory)
         try await baseline("settings")
         try await deliver("settings-alert")
         try write(true, "finished.json", in: directory)

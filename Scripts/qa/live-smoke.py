@@ -197,6 +197,7 @@ def collect(events, out, process, report):
             break
     settings = baseline("settings")
     presentation("settings-alert", "settings-alert", settings, settings=True)
+    report["expiringResetRows"] = read_event(events / "expiring-resets.json", process, 5)
     report["appFinished"] = read_event(events / "finished.json", process, 5) is True
     # Acknowledge each capture in its finally block, then grade after playback so
     # ImageMagick can't make the runner miss the following example.
@@ -244,6 +245,10 @@ def check_evidence(report):
     require(logins.keys() == {"Fixture Shadow", "Fixture Shadow Off"}
             and logins["Fixture Shadow"] is False and logins["Fixture Shadow Off"] is True,
             "the T3 logins must be listed with their expected enabled and disabled states")
+    expiring_rows = report.get("expiringResetRows")
+    require(isinstance(expiring_rows, list) and all(isinstance(row, str) for row in expiring_rows)
+            and "Fixture Shadow (T3 Code)" in expiring_rows,
+            "the Expiring Resets pane did not show the T3 login")
     examples = example_ids()
     require(report.get("expectedExamples") == examples, "the app did not report the full example roster")
     planned = {"live-alert": "live-alert", "settings-alert": "settings-alert"}
