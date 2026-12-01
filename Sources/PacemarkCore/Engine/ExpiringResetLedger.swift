@@ -44,13 +44,14 @@ struct ExpiringResetRecord: Codable, Equatable, Sendable {
     var completedAt: Date?
     var stop: ExpiringResetStop?
     private(set) var availableCountAtSend: Int?
+    private(set) var pinnedCreditID: String?
     private var creditDigest: Data?
     private var retryCreditDigest: Data?
 
     // Existing journals already have a retry key. Decode it instead of generating a new one.
     private enum CodingKeys: String, CodingKey {
         case event, idempotencyKey, outcome, lastAttempt, lastSendReply, preflightRetryAt, eligibilityRetryAt, completedAt, stop
-        case availableCountAtSend, creditDigest, retryCreditDigest, awaitingReply
+        case availableCountAtSend, pinnedCreditID, creditDigest, retryCreditDigest, awaitingReply
     }
 
     init(event: ExpiringResetEvent) {
@@ -75,6 +76,16 @@ struct ExpiringResetRecord: Codable, Equatable, Sendable {
 
     var canReportExpiryAt: Date {
         max(event.expiry, sendGraceDeadline ?? event.expiry)
+    }
+
+    var pinHardEnd: Date? {
+        guard isPinned else { return nil }
+        if selectsCreditOnServer { return sendGraceDeadline ?? event.expiry }
+        return event.expiry.addingTimeInterval(CodexExpiringResetTransport.expiryGrace)
+    }
+
+    func blocksSibling(at date: Date) -> Bool {
+        isPending && (pinHardEnd.map { date < $0 } ?? false)
     }
 
     func nextWake(lead: ExpiringResetLeadTime) -> Date {
@@ -109,6 +120,7 @@ struct ExpiringResetRecord: Codable, Equatable, Sendable {
     mutating func reserve(creditID: String?, count: Int, now: Date, key: UUID? = nil, alreadyUnconfirmed: Bool = false) {
         if let key { idempotencyKey = key }
         creditDigest = Self.digest(creditID)
+        pinnedCreditID = creditID
         availableCountAtSend = count
         outcome = .retrying
         lastAttempt = now
@@ -121,6 +133,7 @@ struct ExpiringResetRecord: Codable, Equatable, Sendable {
     mutating func adoptPin(from original: Self) {
         idempotencyKey = original.idempotencyKey
         creditDigest = original.creditDigest
+        pinnedCreditID = original.pinnedCreditID
         availableCountAtSend = original.availableCountAtSend
         lastAttempt = original.lastAttempt
         lastSendReply = original.lastSendReply
@@ -178,13 +191,13 @@ final class ExpiringResetLedger: Sendable {
             settleKey(record, retryAt: retryAt, stop: stop, now: now)
         }
 
-        func pendingManual(for owner: AccountIdentity) -> ExpiringResetRecord? {
-            records.first { $0.event.owner == owner && $0.event.sequence != nil && $0.isPending && $0.isPinned }
+        func pendingManual(for owner: AccountIdentity, at date: Date) -> ExpiringResetRecord? {
+            records.first { $0.event.owner == owner && $0.event.sequence != nil && $0.blocksSibling(at: date) }
         }
 
-        mutating func prepareManual(_ event: ExpiringResetEvent, observedAt: Date) -> ExpiringResetRecord? {
+        mutating func prepareManual(_ event: ExpiringResetEvent, observedAt: Date, now: Date) -> ExpiringResetRecord? {
             guard !records.contains(where: { $0.wasUsed(since: observedAt, by: event.owner) }) else { return nil }
-            if let pending = pendingManual(for: event.owner) { return pending }
+            if let pending = pendingManual(for: event.owner, at: now) { return pending }
             let sameExpiry = records.filter { $0.event.owner == event.owner && $0.event.expiry == event.expiry }
             // A confirmation owns its own record, even if another credit has the same expiry.
             let sequence = (sameExpiry.compactMap(\.event.sequence).max() ?? 0) + 1
@@ -220,7 +233,8 @@ final class ExpiringResetLedger: Sendable {
             let cutoff = now.addingTimeInterval(-30 * 24 * 60 * 60)
             records.removeAll { record in
                 if let completedAt = record.completedAt { return completedAt < cutoff }
-                return record.event.sequence != nil && !record.isPinned && record.event.expiry < cutoff
+                if let hardEnd = record.pinHardEnd { return hardEnd < cutoff }
+                return record.event.sequence != nil && record.event.expiry < cutoff
             }
         }
     }

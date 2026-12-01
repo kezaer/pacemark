@@ -462,7 +462,7 @@ struct CodexResetOperation: Sendable {
               let count = summary["availableCount"] as? Int, count >= 0
         else { return .failure(.stopped(.unexpectedReply)) }
         guard let details = summary["credits"] as? [[String: Any]] else {
-            if selectsCreditOnServer, summary["credits"] == nil || summary["credits"] is NSNull {
+            if summary["credits"] == nil || summary["credits"] is NSNull {
                 return .success(.init(count: count, rows: [], hasCreditDetails: false))
             }
             return .failure(.retry(.transient("Couldn’t read Codex reset details")))

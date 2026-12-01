@@ -302,13 +302,21 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
         } else if journalUnavailable {
             guard needsJournalRetry else { return }
             interval = journalRetryAt == nil ? 60 : 0
-        } else if settings.isEnabled, let next = nextEvent(targets: store.expiringResetTargets(), now: now) {
-            let soon = next.record.event.expiry.addingTimeInterval(-settings.leadTime.interval).timeIntervalSince(now)
-            let untilWake = wake(for: next.record, now: now).timeIntervalSince(now)
-            interval = min(untilWake, soon > 3_600 ? soon - 3_600 : 60)
-        } else if !confirmed.isEmpty || !manualFailures.isEmpty {
-            interval = 60
-        } else { return }
+        } else {
+            let targets = store.expiringResetTargets()
+            let owners = Set(targets.map(\.owner))
+            var wakeIntervals = records.compactMap {
+                pinCheckAt($0, hasTarget: owners.contains($0.event.owner))?.timeIntervalSince(now)
+            }
+            if settings.isEnabled, let next = nextEvent(targets: targets, now: now) {
+                let soon = next.record.event.expiry.addingTimeInterval(-settings.leadTime.interval).timeIntervalSince(now)
+                let untilWake = wake(for: next.record, now: now).timeIntervalSince(now)
+                wakeIntervals.append(min(untilWake, soon > 3_600 ? soon - 3_600 : 60))
+            }
+            if !confirmed.isEmpty || !manualFailures.isEmpty { wakeIntervals.append(60) }
+            guard let earliest = wakeIntervals.min() else { return }
+            interval = earliest
+        }
 
         timer = Task { [weak self, weak store] in
             try? await sleep(max(0, interval))
@@ -329,9 +337,10 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
         return records.compactMap { record -> (ExpiringResetRecord, Target)? in
             // A second credit with the same deadline requires its own manual confirmation.
             guard record.isPending, record.event.sequence == nil,
+                  !record.isPinned || now < record.event.expiry,
                   let target = byOwner[record.event.owner] else { return nil }
             if let pending = records.first(where: {
-                $0.event.owner == record.event.owner && $0.event.sequence != nil && $0.isPending && $0.isPinned
+                $0.event.owner == record.event.owner && $0.event.sequence != nil && $0.blocksSibling(at: now)
             }) {
                 guard !pending.selectsCreditOnServer, record.event.expiry == pending.event.expiry,
                       !record.isPinned || record.sharesPinnedCredit(with: pending) else { return nil }
@@ -344,12 +353,82 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
     }
 
     private func wake(for record: ExpiringResetRecord, now: Date) -> Date {
-        guard now < record.event.expiry else { return record.canReportExpiryAt }
+        guard now < record.event.expiry else {
+            let manualCheck = records.lazy.filter {
+                $0.event.owner == record.event.owner && $0.event.expiry == record.event.expiry && $0.event.sequence != nil
+            }.compactMap { self.pinCheckAt($0, hasTarget: true) }.max()
+            return max(record.canReportExpiryAt, manualCheck ?? record.canReportExpiryAt)
+        }
         let base = record.nextWake(lead: settings.leadTime)
         let sendDeadline = records.lazy.filter {
             $0.event != record.event && $0.event.owner == record.event.owner && $0.isPending && $0.event.sequence != nil
         }.compactMap(\.sendGraceDeadline).max()
         return min(record.event.expiry, max(base, sendDeadline ?? base))
+    }
+
+    private func pinCheckAt(_ record: ExpiringResetRecord, hasTarget: Bool) -> Date? {
+        guard record.isPending, let hardEnd = record.pinHardEnd else { return nil }
+        if record.selectsCreditOnServer || !hasTarget { return hardEnd }
+        return min(hardEnd, max(record.canReportExpiryAt, record.preflightRetryAt ?? record.event.expiry))
+    }
+
+    private func settleExpiredPins(_ store: UsageStore, owner: AccountIdentity? = nil) async {
+        guard let attempt else { return }
+        let targets = Dictionary(store.expiringResetTargets().map { ($0.owner, $0) }, uniquingKeysWith: { first, _ in first })
+        for record in records where owner == nil || owner == record.event.owner {
+            let target = targets[record.event.owner]
+            guard let hardEnd = record.pinHardEnd, let checkAt = pinCheckAt(record, hasTarget: target != nil),
+                  !(store.now() < checkAt), records.contains(record) else { continue }
+
+            // A balance-only pin has no credit to look up. Dated pins get a read-only check.
+            var result = ExpiringResetResult.expired
+            if let target, !record.selectsCreditOnServer {
+                let check = CodexResetOperation(event: record.event) { [weak store] inventory, _ in
+                    guard store?.isCurrentExpiringResetTarget(target) == true else { return .resolved(.declined) }
+                    let pinned = inventory.rows.first { record.matchesPin($0.id) }
+                    if pinned?.status == "redeemed" {
+                        return .resolved(record.mayHaveRedeemed ? .used : .gone)
+                    }
+                    if pinned?.status == "expired" || (inventory.isComplete && pinned?.status != "redeeming") {
+                        return .resolved(.expired)
+                    }
+                    return .resolved(.declined)
+                }
+                result = await attempt(check, target.account)
+            }
+
+            let date = store.now()
+            let outcome: ExpiringResetRecord.Outcome? = switch result {
+            case .used: .used
+            case .gone: .gone
+            case .expired: .expired
+            default: date < hardEnd ? nil : .expired
+            }
+            let finished = await transact { state -> ExpiringResetRecord? in
+                guard let index = state.records.firstIndex(of: record) else { return nil }
+                guard let outcome else {
+                    state.records[index].preflightRetryAt = hardEnd
+                    return nil
+                }
+                if outcome == .used {
+                    let shared = state.records.filter { $0.isPending && $0.idempotencyKey == record.idempotencyKey }
+                    state.settleKey(record, now: date)
+                    for other in shared where other.event != record.event {
+                        _ = state.finish(other.event, outcome: .used, now: date)
+                    }
+                }
+                return state.finish(record.event, outcome: outcome, now: date)
+            } ?? nil
+            guard let finished, let target else { continue }
+            let manual = finished.event.sequence != nil
+            if finished.outcome == .used {
+                await store.confirmExpiringReset(target: target, eventID: finished.idempotencyKey, manual: manual, notify: !manual)
+            } else if manual {
+                if owner == nil { store.clearManualResetFeedback(for: target.account.key) }
+            } else if finished.outcome == .expired, settings.isEnabled {
+                store.notifyExpiringReset(target: target, eventID: finished.idempotencyKey, used: false)
+            }
+        }
     }
 
     func advance(_ store: UsageStore) async {
@@ -362,6 +441,7 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
         await reloadState(store)
         await persistConfirmations(store)
         await settleManualFailures(store)
+        await settleExpiredPins(store)
         let date = store.now()
         guard settings.isEnabled, !journalUnavailable,
               let (record, target) = nextEvent(targets: store.expiringResetTargets(), now: date),
@@ -369,8 +449,7 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
         else { return }
 
         let event = record.event
-        let expired = !(date < event.expiry)
-        if expired && !record.isPinned {
+        if !(date < event.expiry) {
             await expire(record, target: target, store: store)
             return
         }
@@ -410,8 +489,7 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
             }
         case .expired:
             await expire(record, target: target, store: store, inventoryConfirmed: true)
-        case .declined:
-            if expired, maySend() { await expire(record, target: target, store: store) }
+        case .declined: break
         case .unconfirmed:
             let lastSend = send
             await transact { $0.recordRetry(event, send: lastSend, unconfirmed: true) }
@@ -423,8 +501,6 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
         case .retry:
             if let send {
                 await transact { $0.recordRetry(event, send: send, unconfirmed: false) }
-            } else if expired {
-                await expire(record, target: target, store: store)
             } else {
                 let retryAt = store.now().addingTimeInterval(60)
                 await transact { state in
@@ -456,11 +532,13 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
         await reload?.value
         await persistConfirmations(store)
         await settleManualFailures(store)
+        await settleExpiredPins(store, owner: event.owner)
         let maySend: @MainActor @Sendable () -> Bool = { [weak store] in
             store?.isCurrentExpiringResetTarget(offer.target) == true
         }
         guard maySend() else { return .declined }
-        guard let record = await transact({ $0.prepareManual(event, observedAt: observedAt) }) ?? nil else {
+        let date = store.now()
+        guard let record = await transact({ $0.prepareManual(event, observedAt: observedAt, now: date) }) ?? nil else {
             return journalUnavailable ? .retry(.transient("Pacemark couldn’t open the reset history.")) : .declined
         }
         let manual = ManualAuthorization(count: offer.count, observedAt: observedAt,
@@ -565,7 +643,7 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
                   current.awaitingReply == record.awaitingReply, current.idempotencyKey == record.idempotencyKey
             else { return .resolved(.declined) }
 
-            let pendingManual = state.pendingManual(for: event.owner)
+            let pendingManual = state.pendingManual(for: event.owner, at: date)
             if let pendingManual, pendingManual.event != event {
                 if manual != nil { return .resolved(.retry(.transient("A previous reset is still pending. Try again."))) }
                 guard !pendingManual.selectsCreditOnServer, pendingManual.event.expiry == event.expiry,
@@ -586,7 +664,12 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
                 })
             }
             let selectsCreditOnServer = manual?.selectsCreditOnServer == true
-            let pin = pendingManual ?? current
+            let automaticPin = state.records.first {
+                manual != nil && !selectsCreditOnServer && $0.event.sequence == nil && $0.event.owner == event.owner
+                    && $0.event.expiry == event.expiry && $0.lastSendReply != .definitive && $0.blocksSibling(at: date)
+            }
+            let pin = pendingManual ?? automaticPin ?? current
+            let pendingKey = pin.isPinned && pin.lastSendReply != .definitive ? pin.idempotencyKey : nil
             let candidates = available.filter { $0.expiry == event.expiry }
             let selected = pin.isPinned
                 ? candidates.first(where: { pin.matchesPin($0.id) })
@@ -613,17 +696,21 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
                     return resolvePin(.used, outcome: .used)
                 }
             }
-            if !selectsCreditOnServer, selected == nil {
+            // Older journals contain only a digest. A matching row can recover its ID,
+            // but replaying without the ID would let Codex select another credit.
+            let creditID = selected?.id ?? (pendingKey != nil && !inventory.isComplete ? pin.pinnedCreditID : nil)
+            if !selectsCreditOnServer, creditID == nil {
                 if inventory.isComplete { return resolvePin(.gone, outcome: .gone) }
                 if pin.isPinned { return .resolved(.retry(.transient("Couldn’t confirm the previous reset yet."))) }
+                if !inventory.hasCreditDetails { return .resolved(.retry(.transient("Couldn’t read Codex reset details"))) }
                 return .resolved(.stopped(.unexpectedReply))
             }
-            guard selectsCreditOnServer || date < event.expiry else { return .resolved(.declined) }
+            guard selectsCreditOnServer ? !pin.isPinned || pin.blocksSibling(at: date) : date < event.expiry
+            else { return .resolved(.declined) }
             if let manual {
-                guard inventory.count == manual.count,
-                      !used.contains(where: { $0.wasUsed(since: manual.observedAt, by: event.owner) }),
-                      pin.isPinned || available.compactMap(\.expiry).filter({ date < $0 }).min()
-                          == (selectsCreditOnServer ? nil : event.expiry)
+                guard !used.contains(where: { $0.wasUsed(since: manual.observedAt, by: event.owner) }),
+                      pendingKey != nil || (inventory.count == manual.count
+                          && available.compactMap(\.expiry).filter({ date < $0 }).min() == (selectsCreditOnServer ? nil : event.expiry))
                 else { return .resolved(.declined) }
             } else {
                 guard !(date < current.nextWake(lead: state.settings.leadTime)) else { return .resolved(.declined) }
@@ -640,14 +727,14 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
             guard !earlier else {
                 return .resolved(.declined)
             }
-            let creditID = selectsCreditOnServer ? nil : selected?.id
-            let pendingKey = pin.isPinned && pin.lastSendReply != .definitive ? pin.idempotencyKey : nil
-            let key = pendingKey ?? state.unresolvedKey(for: creditID, owner: event.owner)
+            let requestCreditID = selectsCreditOnServer ? nil : creditID
+            let key = pendingKey ?? state.unresolvedKey(for: requestCreditID, owner: event.owner)
                 ?? (current.isPinned ? UUID() : current.idempotencyKey)
             let alreadyUnconfirmed = state.records.contains { $0.idempotencyKey == key && $0.mayHaveRedeemed }
-            state.records[index].reserve(creditID: creditID, count: inventory.count, now: date,
+            let countAtSend = key == pin.idempotencyKey ? (pin.availableCountAtSend ?? inventory.count) : inventory.count
+            state.records[index].reserve(creditID: requestCreditID, count: countAtSend, now: date,
                                          key: key, alreadyUnconfirmed: alreadyUnconfirmed)
-            return .reserved(previous: current, creditID: creditID)
+            return .reserved(previous: current, creditID: requestCreditID)
         }, afterSave: { state, decision in
             guard case let .reserved(previous, creditID) = decision else { return }
             if DispatchQueue.main.sync(execute: { maySend() }), creditID == nil || now() < record.event.expiry,
@@ -732,7 +819,10 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
         return .noExpiry
     }
 
-    private var needsJournalRetry: Bool { settings.isEnabled || disablePending || !confirmed.isEmpty || !manualFailures.isEmpty }
+    private var needsJournalRetry: Bool {
+        settings.isEnabled || disablePending || !confirmed.isEmpty || !manualFailures.isEmpty
+            || records.contains { $0.isPending && $0.isPinned }
+    }
 
     private var journalBackoffRemaining: TimeInterval? {
         guard let journalRetryAt else { return nil }

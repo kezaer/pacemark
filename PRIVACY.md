@@ -4,7 +4,7 @@ Usage checks run on your Mac. Provider requests go directly to the provider. Pac
 
 Copilot session logs can contain prompts and tool output. Pacemark decodes usage records and keeps no conversation text. Optional API spend reporting uses separate reporting keys stored in the macOS Keychain. Opting into subscription warm-up lets the official client send a short message that spends quota.
 
-Opting into Expiring Resets lets the official Codex app-server redeem one banked reset per known expiry. The local attempt journal keeps expiry and activity times, account and credit digests, and random retry keys so the app can avoid duplicate redemptions across restarts.
+Opting into Expiring Resets lets the official Codex app-server redeem one banked reset per known expiry. The private local journal keeps expiry and activity times, account and credit digests, the exact pinned credit ID, and random retry keys so Pacemark can replay the same request across restarts.
 
 Pacemark keeps the last 50 subscription check failures in local app preferences. Each entry records the time, provider, built-in or extra account category, and failure stage. The app binary’s `--dump-failures` command reads that record. Optional feedback includes counts by failure stage.
 

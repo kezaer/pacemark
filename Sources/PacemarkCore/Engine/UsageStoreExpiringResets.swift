@@ -221,7 +221,7 @@ extension UsageStore {
         }
     }
 
-    func confirmExpiringReset(target: ExpiringResetAutomation.Target, eventID: UUID, manual: Bool) async {
+    func confirmExpiringReset(target: ExpiringResetAutomation.Target, eventID: UUID, manual: Bool, notify: Bool = true) async {
         let key = target.account.key
         guard isCurrentExpiringResetTarget(target) else { return }
         let visible = displayMergeMaps[key.providerID]?[key] ?? key
@@ -239,6 +239,7 @@ extension UsageStore {
         scheduler.requestPostAccountAction(key)
         if display != key { scheduler.requestPostAccountAction(display) }
         if manualResetFeedbackEntry?.0.target == target { manualResetFeedbackEntry = nil }
+        guard notify else { return }
         if manual {
             let label = resetAccountLabel(for: display)
             let title = label.map { "Used a reset for \($0)" } ?? "Used a reset"

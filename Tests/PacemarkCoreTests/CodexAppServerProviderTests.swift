@@ -296,6 +296,23 @@ struct CodexAppServerProviderTests {
         #expect(!writes.contains("creditId"))
     }
 
+    @Test func stdioCountOnlyInventoryAllowsAnExactTargetedReplay() async throws {
+        let directory = try fixtureDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let owner = try #require(AccountIdentity.codex(accountID: "workspace-test"))
+        let key = UUID()
+        let launch = try redemptionFixture(in: directory, response: WireResponse.alreadyRedeemed.reply, key: key,
+                                           countOnly: true, targeted: true)
+        let operation = CodexResetOperation(event: .init(owner: owner, expiry: .distantFuture)) { inventory, send in
+            #expect(inventory.count == 1 && !inventory.isComplete)
+            return send("fixture-credit", key)
+        }
+        let result = await CodexAppServerProcessConversation().converse(launch, redeeming: operation)
+        #expect(operation.outcome(from: result) == .used)
+        let writes = try String(contentsOf: directory.appendingPathComponent("mutations"), encoding: .utf8)
+        #expect(writes.split(separator: "\n").count == 1)
+    }
+
     enum Cutoff: CaseIterable { case expiry, probeDeadline, both }
 
     @Test(arguments: Cutoff.allCases)
@@ -350,11 +367,12 @@ struct CodexAppServerProviderTests {
     }
 
     private func redemptionFixture(
-        in directory: URL, response: String, key: UUID, banner: String? = "pacemark/0.172.0", countOnly: Bool = false
+        in directory: URL, response: String, key: UUID, banner: String? = "pacemark/0.172.0", countOnly: Bool = false,
+        targeted: Bool = false
     ) throws -> CodexAppServerLaunch {
         let initialize = banner.map { #"{"userAgent":"\#($0)"}"# } ?? "{}"
         let credits = countOnly ? "" : #","credits":[{"id":"fixture-credit","status":"available","expiresAt":2000000000}]"#
-        let creditCheck = countOnly
+        let creditCheck = countOnly && !targeted
             ? #"case "$consume" in *'"creditId"'*) exit 13 ;; esac"#
             : #"case "$consume" in *'"creditId":"fixture-credit"'*) ;; *) exit 13 ;; esac"#
         let script = #"""
