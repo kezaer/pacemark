@@ -27,6 +27,26 @@ struct WarmUpCompositionTests {
         #expect(AppComposition.usesInertWarmUp())
     }
 
+    @Test func activeHoursControlsKeepEditsWhenHidden() {
+        let warmUp = WarmUpAutomation()
+        #expect(warmUp.settings.activeHours == .anyTime)
+        warmUp.setEnabled(true)
+        #expect(warmUp.settings.activeHours == .anyTime)
+
+        warmUp.setUsesScheduledHours(true)
+        #expect(warmUp.settings.activeHours == .standard)
+        let edited = WarmUpSettings.ActiveHours.interval(startMinute: 1325, endMinute: 455)
+        warmUp.setActiveHours(edited)
+        warmUp.setEnabled(false)
+        warmUp.setEnabled(true)
+        #expect(warmUp.settings.activeHours == edited)
+
+        warmUp.setUsesScheduledHours(false)
+        #expect(warmUp.settings.activeHours == .anyTime)
+        warmUp.setUsesScheduledHours(true)
+        #expect(warmUp.settings.activeHours == edited)
+    }
+
     @Test func redemptionTransportIsOnlyComposedForTheReleaseApp() {
         let app = NotificationBundleDescriptor(identifier: "com.kezaer.pacemark", url: URL(fileURLWithPath: "/fixture/Pacemark.app"))
         let cli = NotificationBundleDescriptor(identifier: "com.kezaer.pacemark", url: URL(fileURLWithPath: "/fixture/Pacemark"))

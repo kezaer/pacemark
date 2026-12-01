@@ -13,19 +13,31 @@ struct WarmUpSettingsTile: View {
 
     var body: some View {
         let _ = BenchCounters.hit("WarmUpSettingsTile")
+        let settings = store.warmUp.settings
         SettingsPaneScaffold(SettingsPane.warmUp.label, subtitle: "Choose which idle limits to start early.") {
-            SettingsLedgerTile {
-                PDSToggleRow(title: "Warm up idle limits", help: "Sends one short message to start an idle limit’s clock early, so it resets sooner. This uses a very small amount of your plan. Pacemark warms up a limit only at 0% used, at most once per account every 30 minutes and 4 times a day.\n\(WarmUpCapability.billingPeriodProviders.map(\.displayName).formatted(.list(type: .and))) use billing periods, and OpenCode isn’t supported, so warm-up skips\u{00A0}them.", isOn: Binding(
-                    get: { store.warmUp.settings.isEnabled }, set: store.warmUp.setEnabled
-                ))
-                if store.warmUp.settings.isEnabled { activeHours }
-                if store.warmUp.settings.isEnabled, store.warmUp.ledger == nil {
-                    Label("Warm-up is paused because Pacemark couldn’t read its attempt history.", systemImage: "exclamationmark.triangle")
+            VStack(alignment: .leading, spacing: PDS.Space.s) {
+                SettingsLedgerTile {
+                    PDSToggleRow(
+                        title: "Warm up idle limits",
+                        help: "Sends one short message so an idle limit resets sooner. Uses a little of your plan.",
+                        isOn: Binding(get: { store.warmUp.settings.isEnabled }, set: store.warmUp.setEnabled)
+                    )
+                    if settings.isEnabled {
+                        activeHours
+                        if case let .interval(start, end) = settings.activeHours {
+                            timeRange(start: start, end: end)
+                                .transition(.settingsReveal(reduceMotion: reduceMotion))
+                        }
+                    }
+                    if settings.isEnabled, store.warmUp.ledger == nil {
+                        Label("Warm-up is paused because Pacemark couldn’t read its attempt history.", systemImage: "exclamationmark.triangle")
                             .font(PopoverLedgerType.sentence)
                             .foregroundStyle(StatusSentenceSeverity.attention.ink(scheme: scheme))
+                    }
                 }
+                rules
             }
-            if store.warmUp.settings.isEnabled {
+            if settings.isEnabled {
                 ForEach(store.accountSettingsProviderOrder.filter { WarmUpCapability.forProvider($0) == .supported }, id: \.self) { provider in
                     let accounts = store.displayAccounts(for: provider).filter { !$0.isRemembered }.map(\.account)
                     PDSCard(provider.displayName, count: accounts.count, mark: {
@@ -39,36 +51,54 @@ struct WarmUpSettingsTile: View {
                 }
             }
         }
-        .animation(PacemarkMotion.resolved(PacemarkMotion.settle, .movement, reduceMotion: reduceMotion), value: store.warmUp.settings.isEnabled)
+        .animation(PacemarkMotion.resolved(PacemarkMotion.settle, .movement, reduceMotion: reduceMotion), value: settings.isEnabled)
+    }
+
+    private var rules: some View {
+        let spacing = Countdown.spelledDuration("\(Int(WarmUpPlanner.minimumSpacing / 60))m")
+        let billingProviders = WarmUpCapability.billingPeriodProviders.map(\.displayName).formatted(.list(type: .and))
+        return VStack(alignment: .leading, spacing: PDS.Space.xs) {
+            PDSHelpText("Only at 0% used, at most once every \(spacing) and \(WarmUpPlanner.dailyLimit) times a day per account.")
+            PDSHelpText("Skips \(billingProviders) (billing periods) and OpenCode.")
+        }
+        .padding(.horizontal, PDS.Space.m)
     }
 
     private var activeHours: some View {
-        let hours = store.warmUp.settings.activeHours
-        let anyTime = hours == .anyTime
-        return PDSPickerRow("Active hours") {
-            VStack(alignment: .trailing, spacing: PDS.Space.s) {
-                Picker("Active hours", selection: Binding(get: { anyTime }, set: {
-                    store.warmUp.setActiveHours($0 ? .anyTime : .standard)
-                })) {
-                    Text("Any time").tag(true)
-                    Text("Set hours").tag(false)
-                }.pdsSegmented().fixedSize()
-                if case let .interval(start, end) = hours {
-                    HStack(spacing: PDS.Space.s) {
-                        timePicker("From", minute: start) {
-                            store.warmUp.setActiveHours(.interval(startMinute: $0, endMinute: end))
-                        }
-                        timePicker("to", minute: end) {
-                            store.warmUp.setActiveHours(.interval(startMinute: start, endMinute: $0))
-                        }
+        PDSPickerRow("Active hours") {
+            Picker("Active hours", selection: Binding(
+                get: { store.warmUp.settings.activeHours != .anyTime },
+                set: { usesSchedule in
+                    withAnimation(PacemarkMotion.resolved(PacemarkMotion.settle, .movement, reduceMotion: reduceMotion)) {
+                        store.warmUp.setUsesScheduledHours(usesSchedule)
                     }
                 }
-                if case let .interval(start, end) = hours, start == end {
-                    SettingsLedgerHelp("Choose different start and end times, or turn on Any time.")
-                        .padding(.bottom, LedgerMetrics.nameGap)
+            )) {
+                Text("Any time").tag(false)
+                Text("Set hours").tag(true)
+            }
+            .pdsSegmented()
+            .fixedSize()
+        }
+    }
+
+    private func timeRange(start: Int, end: Int) -> some View {
+        PDSRow {
+            if start == end {
+                PDSHelpText("Choose different start and end times, or select Any time.")
+            }
+        } trailing: {
+            HStack(alignment: .firstTextBaseline, spacing: PDS.Space.s) {
+                timePicker("From", minute: start) {
+                    store.warmUp.setActiveHours(.interval(startMinute: $0, endMinute: end))
+                }
+                timePicker("to", minute: end) {
+                    store.warmUp.setActiveHours(.interval(startMinute: start, endMinute: $0))
                 }
             }
-            .padding(.bottom, anyTime ? 0 : 2)
+            .controlSize(.regular)
+            .fixedSize()
+            .frame(minHeight: PDS.Metrics.control)
         }
     }
 
@@ -77,12 +107,16 @@ struct WarmUpSettingsTile: View {
         // A fixed reference day keeps edits to wall-clock hours independent of DST today.
         let reference = calendar.date(from: DateComponents(year: 2001, month: 1, day: 15)) ?? .now
         let date = calendar.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: reference) ?? reference
-        return HStack(spacing: PDS.Space.xs) {
-            Text(title).font(PDS.Typography.body)
-            WarmUpTimeField(title: title, selection: Binding(get: { date }, set: {
+        return HStack(alignment: .firstTextBaseline, spacing: PDS.Space.xs) {
+            PDSRowTitle(title).accessibilityHidden(true)
+            DatePicker(title, selection: Binding(get: { date }, set: {
                 set(calendar.component(.hour, from: $0) * 60 + calendar.component(.minute, from: $0))
-            }))
-            .frame(width: 80)
+            }), displayedComponents: .hourAndMinute)
+            .datePickerStyle(.stepperField)
+            .labelsHidden()
+            .font(PDS.Typography.number)
+            // The native stepper paints past the picker's SwiftUI layout edge.
+            .padding(.trailing, PDS.Space.xs)
         }
     }
 
@@ -175,41 +209,5 @@ struct WarmUpSettingsTile: View {
         case .failed(let reason): "Failed: \(reason.message)"
         case .skipped: "Skipped: no longer eligible"
         }
-    }
-}
-
-private struct WarmUpTimeField: NSViewRepresentable {
-    let title: String
-    @Binding var selection: Date
-
-    func makeNSView(context: Context) -> NSDatePicker {
-        let field = NSDatePicker()
-        field.datePickerElements = .hourMinute
-        field.datePickerStyle = .textField
-        field.controlSize = .small
-        // Tabular figures, like every other time in the window.
-        field.font = .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
-        field.isBezeled = true
-        field.target = context.coordinator
-        field.action = #selector(Coordinator.changed(_:))
-        field.setAccessibilityLabel(title)
-        return field
-    }
-
-    func updateNSView(_ field: NSDatePicker, context: Context) {
-        context.coordinator.selection = $selection
-        if field.dateValue != selection { field.dateValue = selection }
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSDatePicker, context: Context) -> CGSize? {
-        CGSize(width: proposal.width ?? nsView.intrinsicContentSize.width, height: nsView.intrinsicContentSize.height)
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator(selection: $selection) }
-
-    @MainActor final class Coordinator {
-        var selection: Binding<Date>
-        init(selection: Binding<Date>) { self.selection = selection }
-        @objc func changed(_ sender: NSDatePicker) { selection.wrappedValue = sender.dateValue }
     }
 }

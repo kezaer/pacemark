@@ -43,6 +43,39 @@ struct WarmUpPlannerTests {
         #expect(restored.enabled == original.enabled)
     }
 
+    @Test func absentActiveHoursDefaultToAnyTimeWithoutChangingConsent() throws {
+        let defaults = DemoMemoryDefaults()
+        #expect(WarmUpSettings().activeHours == .anyTime)
+        #expect(WarmUpSettings.load(from: defaults).activeHours == .anyTime)
+
+        let selection = WarmUpSettings.Selection(account: account, window: .weekly)
+        let original = WarmUpSettings(isEnabled: false, enabled: [selection])
+        var legacy = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(original)) as? [String: Any])
+        legacy.removeValue(forKey: "activeHours")
+        defaults.set(try JSONSerialization.data(withJSONObject: legacy), forKey: WarmUpSettings.defaultsKey)
+        #expect(WarmUpSettings.load(from: defaults) == original)
+    }
+
+    @Test(arguments: [WarmUpSettings.ActiveHours.anyTime, .standard, .interval(startMinute: 1320, endMinute: 390)])
+    func savedActiveHoursSurviveUpgrade(hours: WarmUpSettings.ActiveHours) {
+        let defaults = DemoMemoryDefaults()
+        WarmUpSettings(isEnabled: true, activeHours: hours).save(to: defaults)
+        #expect(WarmUpSettings.load(from: defaults).activeHours == hours)
+    }
+
+    @Test func customHoursSurviveSavingAnyTime() {
+        let defaults = DemoMemoryDefaults()
+        let custom = WarmUpSettings.ActiveHours.interval(startMinute: 1320, endMinute: 390)
+        var settings = WarmUpSettings(activeHours: custom)
+        settings.setUsesScheduledHours(false)
+        settings.save(to: defaults)
+
+        var restored = WarmUpSettings.load(from: defaults)
+        #expect(restored.activeHours == .anyTime)
+        restored.setUsesScheduledHours(true)
+        #expect(restored.activeHours == custom)
+    }
+
     @Test func masterSwitchSuppressesSelectedLimits() {
         let settings = WarmUpSettings(isEnabled: false, enabled: [.init(account: account, window: .fiveHour)], activeHours: .anyTime)
         let snapshot = UsageSnapshot(providerID: .claude, windows: [window()], planLabel: nil, capturedAt: Self.now, freshness: .live)

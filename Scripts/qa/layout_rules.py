@@ -389,19 +389,33 @@ def check(path, report):
                 delta = (min(header_text) - min(glyph_ink)) / scale
                 record("B13", f"{name} to navigation glyph leading edge (pt)", delta, abs(delta) <= 1)
 
+    if pose.startswith(("warmUp-enabled-", "warmUp-twelve-hour-")):
+        scheduled = not pose.startswith("warmUp-enabled-any-time-")
+        pickers = [n for n in nodes if n["role"] == "AXDateTimeArea" and visible(n)]
+        record("B6", "Visible Warm-Up time pickers", len(pickers), len(pickers) == (2 if scheduled else 0))
+        active = next((n for n in nodes if n["role"] == "AXRadioGroup" and n["title"] == "Active hours"), None)
+        if scheduled and active and len(pickers) == 2:
+            separate = all(n["parent"] != active["parent"] and n["y"] > bottom(active) for n in pickers)
+            record("B10", "Warm-Up times use a separate row", int(separate), separate)
+            end = next((n for n in pickers if n["title"] == "to"), None)
+            stepper = next((n for n in nodes if n["role"] == "AXIncrementor" and nodes[n["parent"]] is end), None)
+            if stepper:
+                # A native stepper's AX frame includes blank space to the right of its bezel.
+                y = round((stepper["y"] + stepper["h"] / 2) * scale)
+                outside = round(right(stepper) * scale)
+                start = round((stepper["x"] + stepper["w"] / 2) * scale)
+                edge = next((x + 1 for x in range(outside - 1, start - 1, -1) if ink_delta(x, y, outside) >= 12), None)
+                if edge is not None:
+                    delta = abs(edge / scale - right(active))
+                    record("B7", "Warm-Up stepper painted trailing alignment (pt)", delta, delta <= 1)
+                else:
+                    violations.append("B7 Warm-Up stepper bezel missing")
+            else:
+                violations.append("B7 Warm-Up end time stepper missing")
+
     for n in nodes:
         if not visible(n):
             continue
-        if n["role"] == "AXRadioGroup" and n["title"] == "Active hours":
-            controls = [m for m in nodes if m["parent"] == n["parent"] and m["role"] == "AXDateTimeArea"]
-            frames = [m for m in nodes if m["id"] == "pds.form.bounds"
-                      and m["y"] <= n["y"] and bottom(m) >= bottom(n)]
-            if controls and frames:
-                frame = min(frames, key=lambda m: m["h"])
-                above = n["y"] - frame["y"]
-                below = bottom(frame) - max(bottom(m) for m in controls)
-                record("B10", f"Active hours padding {above:g} above, {below:g} below (pt)",
-                       abs(above - below), abs(above - below) <= 1)
         if n["id"].startswith("warmUp.") and n["role"] == "AXCheckBox" and n["enabled"]:
             cx, cy = n["x"] + n["w"] / 2, n["y"] + n["h"] / 2
             bg = luminance(color(n["x"] - 2, cy)) + 0.05
