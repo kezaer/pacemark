@@ -7,10 +7,9 @@ import PacemarkCore
 
 /// `swift run Pacemark --render-notifications <dir>` (P3/P4 package 2): every pace banner
 /// variant (each shipped moment single, grouped across accounts, grouped within one account,
-/// labelled, day-only precision), light and dark, plus `manifest.json` with each variant's
-/// copy, level, sound, category and actions. Fixture copy only: it never reads a store, a
-/// history file or the notification center, and it is registered with the inert-notification
-/// and isolated-services guards.
+/// labelled, day-only precision), reminders, banked resets and sign-out, light and dark.
+/// `manifest.json` links each banner and attachment PNG and records its copy, level, and actions.
+/// The harness uses fixtures with the inert-notification and isolated-services guards.
 @MainActor
 enum NotificationRenderHarness {
     nonisolated static let flag = "--render-notifications"
@@ -39,6 +38,8 @@ enum NotificationRenderHarness {
             PaceCoachContent.banner(members, now: now, timeZone: timeZone, locale: locale)!
         }
         let monthly = WindowKind.billingPeriod(label: "Included", duration: 30 * 86_400)
+        let codex = AccountKey(providerID: .codex, accountID: .primary)
+        let codexWeekly = UsageWindow(kind: .weekly, utilization: 45, resetsAt: now.addingTimeInterval(3 * 86_400))
         return [
             Variant(id: "W1-single", content: banner([member(.usingVeryFast)])),
             Variant(id: "W1-labelled", content: banner([member(.usingVeryFast, label: "Work")])),
@@ -87,6 +88,18 @@ enum NotificationRenderHarness {
                 member(.backOnPace, provider: .grok),
                 member(.backOnPace, kind: monthly, provider: .copilot, duration: 30 * 86_400),
             ])),
+            Variant(id: "before-reset", content: .reminderSample(
+                rule: ReminderRule(amount: 1, unit: .days, threshold: 50), kind: .weekly, account: codex, now: now
+            )),
+            Variant(id: "banked-reset", content: .bankedReset(
+                BankedResetProposal(account: codex, count: 2, previousCount: 1), accountLabel: nil,
+                meter: NotificationMeter(provider: .codex, window: codexWeekly, now: now)
+            )),
+            Variant(id: "signed-out", content: SignOutBanner.content(
+                for: AccountKey(providerID: .antigravity, accountID: .primary),
+                accountLabel: ProviderAccount.builtInDefaultLabel, outcome: .antigravitySignedOut,
+                episode: UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+            )),
         ]
     }
 
@@ -97,25 +110,41 @@ enum NotificationRenderHarness {
             var manifest: [[String: Any]] = []
             for variant in variants() {
                 var files: [String: String] = [:]
+                var attachments: [String: String] = [:]
                 for dark in [false, true] {
-                    let name = "\(variant.id)-\(dark ? "dark" : "light").png"
+                    let appearance = dark ? "dark" : "light"
+                    let name = "\(variant.id)-\(appearance).png"
                     try render(variant.content, dark: dark, to: directory.appendingPathComponent(name))
-                    files[dark ? "dark" : "light"] = name
+                    files[appearance] = name
+                    if let meter = variant.content.meter {
+                        guard let data = NotificationMeterThumbnail.png(
+                            for: meter, percentageMode: .remaining, tuning: .defaults,
+                            palette: MenuBarPalette(isDarkMenuBar: dark)
+                        ) else { throw CocoaError(.fileWriteUnknown) }
+                        let attachment = "\(variant.id)-\(appearance)-meter.png"
+                        try data.write(to: directory.appendingPathComponent(attachment))
+                        attachments[appearance] = attachment
+                    }
                 }
                 let content = variant.content
-                let actions = content.categoryIdentifier == PaceBannerCategory.grouped
-                    ? [PaceBannerCategory.chooseMuteTitle, PaceBannerCategory.adjustLimitsTitle, PaceBannerCategory.notificationSettingsTitle]
-                    : [PaceBannerCategory.muteTitle, PaceBannerCategory.adjustLimitsTitle, PaceBannerCategory.notificationSettingsTitle]
+                let actions: [String] = switch content.categoryIdentifier {
+                case PaceBannerCategory.grouped:
+                    [PaceBannerCategory.chooseMuteTitle, PaceBannerCategory.adjustLimitsTitle, PaceBannerCategory.notificationSettingsTitle]
+                case PaceBannerCategory.single:
+                    [PaceBannerCategory.muteTitle, PaceBannerCategory.adjustLimitsTitle, PaceBannerCategory.notificationSettingsTitle]
+                case SignOutBanner.category: [ProviderSignInCopy.button]
+                default: []
+                }
                 manifest.append([
                     "id": variant.id, "identifier": content.identifier, "thread": content.threadIdentifier,
                     "title": content.title, "body": content.body, "level": content.level.rawValue,
                     "sound": content.level.playsSound, "category": content.categoryIdentifier ?? "",
-                    "actions": actions, "files": files,
+                    "actions": actions, "files": files, "attachments": attachments,
                 ])
             }
             let data = try JSONSerialization.data(withJSONObject: ["variants": manifest], options: [.prettyPrinted, .sortedKeys])
             try data.write(to: directory.appendingPathComponent("manifest.json"))
-            print("Wrote \(manifest.count * 2) banners and manifest.json to \(directory.path)")
+            print("Wrote \(manifest.count * 2) banners with meter PNGs and manifest.json to \(directory.path)")
             exit(EXIT_SUCCESS)
         } catch {
             FileHandle.standardError.write(Data("Could not render notifications: \(error.localizedDescription)\n".utf8))

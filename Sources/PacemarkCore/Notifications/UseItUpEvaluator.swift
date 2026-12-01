@@ -33,6 +33,7 @@ public struct UseItUpProposal: Sendable, Equatable {
     public let percentLeft: Int
     public let dueRules: [ReminderRule]
     public let ledgerEntry: UseItUpLedgerEntry
+    let window: UsageWindow
 
     public var windowID: String { kind.persistentID }
 }
@@ -95,7 +96,8 @@ public enum UseItUpEvaluator {
                     windowID: windowID,
                     deadline: deadline,
                     firedKeys: spent + due.map(\.firingKey)
-                )
+                ),
+                window: window
             )
         }
     }

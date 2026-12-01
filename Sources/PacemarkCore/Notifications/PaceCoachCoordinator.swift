@@ -246,7 +246,7 @@ public final class PaceCoachCoordinator {
             if category == .praise, warningSubmitted { continue }
             let used = ledger.acceptedToday(category, now: date, calendar: calendar) + reserved[category, default: 0]
             guard used < category.dailyCap else { continue }
-            submit(members, category: category, now: date)
+            submit(members, category: category, now: date, tolerance: live.settings.tolerance)
             if category == .warning { warningSubmitted = true }
         }
     }
@@ -277,9 +277,9 @@ public final class PaceCoachCoordinator {
         }
     }
 
-    private func submit(_ members: [PaceCoachMember], category: PaceCoachCategory, now: Date) {
+    private func submit(_ members: [PaceCoachMember], category: PaceCoachCategory, now: Date, tolerance: PaceTolerance) {
         guard let content = PaceCoachContent.banner(members, now: now, timeZone: calendar.timeZone,
-                                                    locale: calendar.locale ?? .current) else { return }
+                                                    locale: calendar.locale ?? .current, paceTolerance: tolerance) else { return }
         reserved[category, default: 0] += 1
         let ids = Set(members.map(\.id))
         inFlight.formUnion(ids)

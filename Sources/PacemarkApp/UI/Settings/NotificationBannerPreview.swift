@@ -58,6 +58,7 @@ enum NotificationPreviewMoment: String, CaseIterable, Identifiable {
 struct NotificationBannerPreview: View {
     let store: UsageStore
     @State private var moment = NotificationPreviewMoment.initial()
+    private var controls = MenuBarMeterControls()
 
     var body: some View {
         let fixture = SettingsPreviewFixtures()
@@ -72,7 +73,7 @@ struct NotificationBannerPreview: View {
                 .fixedSize()
             }
             if let content = content(for: moment, fixture: fixture) {
-                NotificationBannerView(content: content)
+                NotificationBannerView(content: content, percentageMode: store.usagePercentageMode, tuning: controls.tuning)
                 SettingsLedgerHelp(moment.deliveryNote)
                     .padding(.bottom, PDS.Space.xs)
             } else if store.reminderRules.isEmpty {
@@ -105,20 +106,25 @@ struct NotificationBannerPreview: View {
             // with the same naming as the pace previews ("50% of Claude Weekly is still unused").
             guard let rule = store.reminderRules.first else { return nil }
             return NotificationContent.reminderSample(
-                rule: rule, kind: candidate?.window.kind ?? .weekly, account: key, now: fixture.now
+                rule: rule, kind: candidate?.window.kind ?? .weekly, account: key, now: fixture.now,
+                paceTolerance: store.paceTolerance
             )
         }
         let member = PaceCoachContent.sampleMember(
             paceMoment, kind: candidate?.window.kind ?? .weekly, providerName: key.providerID.displayName,
             accountLabel: nil, account: key, now: fixture.now
         )
-        return PaceCoachContent.banner([member], now: fixture.now)
+        return PaceCoachContent.banner([member], now: fixture.now, paceTolerance: store.paceTolerance)
     }
 }
 
-/// The banner as macOS draws it, closely enough to judge copy and length.
+/// The banner as macOS draws it, closely enough to judge the copy and thumbnail together.
 struct NotificationBannerView: View {
     let content: NotificationContent
+    var percentageMode: UsagePercentageMode = .remaining
+    var tuning: MenuBarMeterTuning = .defaults
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         // L3: the icon centres on the text block, as macOS draws a banner.
@@ -135,6 +141,15 @@ struct NotificationBannerView: View {
                 Text(content.body).font(PopoverLedgerType.sentence)
                     .foregroundStyle(PDS.Ink.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            if let meter = content.meter,
+               let image = NotificationMeterThumbnail.image(
+                   for: meter, percentageMode: percentageMode, tuning: tuning,
+                   palette: MenuBarPalette(isDarkMenuBar: scheme == .dark, increasedContrast: contrast == .increased)
+               ) {
+                Image(decorative: image, scale: NotificationMeterThumbnail.scale)
+                    .frame(width: NotificationMeterThumbnail.side, height: NotificationMeterThumbnail.side)
+                    .clipShape(RoundedRectangle(cornerRadius: PDS.Radius.control))
             }
         }
         .padding(PDS.Space.s)

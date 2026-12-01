@@ -15,7 +15,8 @@ public enum SignOutBanner {
             threadIdentifier: NotificationContent.threadIdentifier(for: account),
             title: "\(accountLabel.map { "\(name) (\($0))" } ?? name) signed out",
             body: outcome.message,
-            categoryIdentifier: category
+            categoryIdentifier: category,
+            meter: NotificationMeter(provider: account.providerID, isSignedOut: true)
         )
     }
 }
@@ -46,10 +47,12 @@ public struct NotificationContent: Sendable, Equatable {
     public let categoryIdentifier: String?
     /// R8/R12: what a banner action needs, opaque (account keys, window ids and numbers only).
     public let payload: PaceBannerPayload?
+    public let meter: NotificationMeter?
 
     public init(
         identifier: String, threadIdentifier: String, title: String, body: String,
-        level: NotificationLevel = .active, categoryIdentifier: String? = nil, payload: PaceBannerPayload? = nil
+        level: NotificationLevel = .active, categoryIdentifier: String? = nil, payload: PaceBannerPayload? = nil,
+        meter: NotificationMeter? = nil
     ) {
         self.identifier = identifier
         self.threadIdentifier = threadIdentifier
@@ -58,6 +61,7 @@ public struct NotificationContent: Sendable, Equatable {
         self.level = level
         self.categoryIdentifier = categoryIdentifier
         self.payload = payload
+        self.meter = meter
     }
 
     public static func threadIdentifier(for account: AccountKey) -> String {
@@ -74,7 +78,8 @@ public struct NotificationContent: Sendable, Equatable {
         now: Date,
         timeZone: TimeZone = .current,
         locale: Locale = .current,
-        calendar: Calendar = Calendar(identifier: .gregorian)
+        calendar: Calendar = Calendar(identifier: .gregorian),
+        paceTolerance: PaceTolerance = .default
     ) -> NotificationContent {
         let limit = UseItUpEvaluator.limitName(for: proposal.kind, providerName: providerName)
         let subject = accountLabel.map { "\(limit) (\($0))" } ?? limit
@@ -91,7 +96,9 @@ public struct NotificationContent: Sendable, Equatable {
             identifier: "use-it-up.\(account.providerID.raw).\(account.accountID.raw).\(proposal.windowID).\(epochMinutes)",
             threadIdentifier: threadIdentifier(for: account),
             title: "\(proposal.percentLeft)% of \(subject) is still unused",
-            body: "Resets in \(Countdown.spelledDuration(Countdown.string(to: proposal.deadline, now: now))), \(clock)."
+            body: "Resets in \(Countdown.spelledDuration(Countdown.string(to: proposal.deadline, now: now))), \(clock).",
+            meter: NotificationMeter(provider: account.providerID, window: proposal.window, now: now,
+                                     tolerance: paceTolerance)
         )
     }
 
@@ -119,25 +126,32 @@ public struct NotificationContent: Sendable, Equatable {
             account: candidate.key, windowID: kind.persistentID, deadline: deadline, firedKeys: [rule.firingKey]
         )
         let proposal = UseItUpProposal(
-            account: candidate.key, kind: kind, deadline: deadline, percentLeft: percent, dueRules: [rule], ledgerEntry: entry
+            account: candidate.key, kind: kind, deadline: deadline, percentLeft: percent, dueRules: [rule], ledgerEntry: entry,
+            window: UsageWindow(kind: kind, utilization: Double(100 - percent), resetsAt: deadline)
         )
         return useItUp(proposal, providerName: candidate.key.providerID.displayName,
-                       accountLabel: namesAccount ? candidate.title : nil, now: now)
+                       accountLabel: namesAccount ? candidate.title : nil, now: now, paceTolerance: paceTolerance)
     }
 
     /// Fix round 3 (L1): a reminder sample at exactly the rule's threshold and lead time, named
     /// like the pace previews ("50% of Claude Weekly is still unused").
-    public static func reminderSample(rule: ReminderRule, kind: WindowKind, account: AccountKey, now: Date) -> NotificationContent {
+    public static func reminderSample(
+        rule: ReminderRule, kind: WindowKind, account: AccountKey, now: Date, paceTolerance: PaceTolerance = .default
+    ) -> NotificationContent {
         let deadline = now.addingTimeInterval(rule.leadInterval)
         let entry = UseItUpLedgerEntry(account: account, windowID: kind.persistentID, deadline: deadline, firedKeys: [rule.firingKey])
         let proposal = UseItUpProposal(account: account, kind: kind, deadline: deadline, percentLeft: rule.threshold,
-                                       dueRules: [rule], ledgerEntry: entry)
-        return useItUp(proposal, providerName: account.providerID.displayName, accountLabel: nil, now: now)
+                                       dueRules: [rule], ledgerEntry: entry,
+                                       window: UsageWindow(kind: kind, utilization: Double(100 - rule.threshold), resetsAt: deadline))
+        return useItUp(proposal, providerName: account.providerID.displayName, accountLabel: nil, now: now,
+                       paceTolerance: paceTolerance)
     }
 
     /// R16: "Codex banked a reset" / "{Account} now has N banked resets." With one Codex
     /// account (`accountLabel` nil) the body reads "You now have N banked resets."
-    public static func bankedReset(_ proposal: BankedResetProposal, accountLabel: String?) -> NotificationContent {
+    public static func bankedReset(
+        _ proposal: BankedResetProposal, accountLabel: String?, meter: NotificationMeter? = nil
+    ) -> NotificationContent {
         let noun = proposal.count == 1 ? "banked reset" : "banked resets"
         let body = accountLabel.map { "\($0) now has \(proposal.count) \(noun)." }
             ?? "You now have \(proposal.count) \(noun)."
@@ -145,7 +159,8 @@ public struct NotificationContent: Sendable, Equatable {
             identifier: "codex-banked.\(proposal.account.accountID.raw).\(proposal.count)",
             threadIdentifier: threadIdentifier(for: proposal.account),
             title: "Codex banked a reset",
-            body: body
+            body: body,
+            meter: meter ?? NotificationMeter(provider: .codex)
         )
     }
 }

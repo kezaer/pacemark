@@ -154,9 +154,9 @@ the default-login ownership, the history recorder and the pace coach with in-mem
 banner the coach would post is printed as a `BANNER` line, and `banners posted: N` ends the run.
 They never read the real history file and never reach the notification center.
 
-`swift run Pacemark --render-notifications <directory>` writes every pace banner variant (each
-shipped moment single, grouped and labelled, day-only precision) light and dark, plus
-`manifest.json` with title, body, level, sound, category and actions. Fixture copy only.
+`swift run Pacemark --render-notifications <directory>` writes the pace, reminder, banked-reset
+and sign-out banner variants in light and dark, alongside their meter attachment PNGs.
+`manifest.json` links both images and records the title, body, level, sound, category and actions.
 
 QA flags for the live-window pass (demo launches only): `--qa-notification-status
 notDetermined|denied|authorized|unavailable` scripts the permission state shared by Settings and

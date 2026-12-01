@@ -8,12 +8,17 @@ public struct NotificationEvaluationContext: Sendable, Equatable {
     public var accountLabel: String?
     public var useItUp: UseItUpSettings
     public var bankedResetsEnabled: Bool
+    public var paceTolerance: PaceTolerance
 
-    public init(providerName: String, accountLabel: String?, useItUp: UseItUpSettings, bankedResetsEnabled: Bool) {
+    public init(
+        providerName: String, accountLabel: String?, useItUp: UseItUpSettings, bankedResetsEnabled: Bool,
+        paceTolerance: PaceTolerance = .default
+    ) {
         self.providerName = providerName
         self.accountLabel = accountLabel
         self.useItUp = useItUp
         self.bankedResetsEnabled = bankedResetsEnabled
+        self.paceTolerance = paceTolerance
     }
 }
 
@@ -107,7 +112,7 @@ public final class NotificationCoordinator {
         isStillAttached: @escaping @MainActor () -> Bool
     ) {
         evaluateUseItUp(snapshot, for: account, context: context, now: now, isStillAttached: isStillAttached)
-        evaluateBankedReset(snapshot, for: account, context: context, isStillAttached: isStillAttached)
+        evaluateBankedReset(snapshot, for: account, context: context, now: now, isStillAttached: isStillAttached)
     }
 
     func receiveSignInObservation(
@@ -278,7 +283,8 @@ public final class NotificationCoordinator {
                 proposal,
                 providerName: context.providerName,
                 accountLabel: context.accountLabel,
-                now: now
+                now: now,
+                paceTolerance: context.paceTolerance
             )
             post(content) { [useItUpLedger] accepted in
                 self.limitsInFlight.remove(limit)
@@ -293,6 +299,7 @@ public final class NotificationCoordinator {
         _ snapshot: UsageSnapshot,
         for account: AccountKey,
         context: NotificationEvaluationContext,
+        now: Date,
         isStillAttached: @escaping @MainActor () -> Bool
     ) {
         // The in-flight post decides this account's next baseline; every fresh poll
@@ -306,7 +313,9 @@ public final class NotificationCoordinator {
         case .notify(let proposal):
             bankedInFlight.insert(account)
             bankedCountInFlight[account] = proposal.count
-            let content = NotificationContent.bankedReset(proposal, accountLabel: context.accountLabel)
+            let meter = NotificationMeter.bankedReset(snapshot: snapshot, account: account, now: now,
+                                                     tolerance: context.paceTolerance)
+            let content = NotificationContent.bankedReset(proposal, accountLabel: context.accountLabel, meter: meter)
             post(content) { [bankedResetBaseline] accepted in
                 self.bankedInFlight.remove(account)
                 self.bankedCountInFlight.removeValue(forKey: account)

@@ -1778,7 +1778,14 @@ enum AppComposition {
         guard !usesInertNotificationClient(arguments: arguments, environment: environment, bundle: bundle) else {
             return InertNotificationClient()
         }
-        return UserNotificationClient.make(bundle: bundle)
+        return UserNotificationClient.make(bundle: bundle, renderMeter: { meter in
+            let dark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            let palette = MenuBarPalette(isDarkMenuBar: dark,
+                                         increasedContrast: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
+            return NotificationMeterThumbnail.png(for: meter, percentageMode: launchPreferences.usagePercentageMode,
+                                                  tuning: MenuBarMeterControls(defaults: launchDefaults).tuning,
+                                                  palette: palette)
+        })
     }
 
 

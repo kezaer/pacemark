@@ -62,6 +62,7 @@ struct MenuBarMeterTuning {
 
 struct MenuBarMeterControls: DynamicProperty {
     private static let showNumberKey = "t3.menuBar.showNumber"
+    private static let showPaceTickKey = "t3.menuBar.showPaceTick"
     private static let labelWeightKey = "t3.menuBar.labelWeight"
     private static let ringLineWidthKey = "t3.menuBar.ringLineWidth"
     private static let markScaleKey = "t3.menuBar.markScale"
@@ -79,11 +80,22 @@ struct MenuBarMeterControls: DynamicProperty {
 
     @AppStorage(showNumberKey) var showNumber = MenuBarMeterTuning.defaults.showNumber
     @AppStorage(labelWeightKey) var labelWeight = MenuBarMeterTuning.defaults.labelWeight
-    @AppStorage("t3.menuBar.showPaceTick") var showPaceTick = MenuBarMeterTuning.defaults.showPaceTick
+    @AppStorage(showPaceTickKey) var showPaceTick = MenuBarMeterTuning.defaults.showPaceTick
     @AppStorage(ringLineWidthKey) var ringLineWidth = MenuBarMeterTuning.defaults.ringLineWidth
     @AppStorage(markScaleKey) var markScale = MenuBarMeterTuning.defaults.markScale
     @AppStorage(iconSizeKey) var iconSize = MenuBarMeterTuning.defaults.iconSize
     @AppStorage(textSizeKey) var textSize = MenuBarMeterTuning.defaults.textSize
+
+    init(defaults: UserDefaults? = nil) {
+        let tuning = MenuBarMeterTuning.defaults
+        _showNumber = AppStorage(wrappedValue: tuning.showNumber, Self.showNumberKey, store: defaults)
+        _labelWeight = AppStorage(wrappedValue: tuning.labelWeight, Self.labelWeightKey, store: defaults)
+        _showPaceTick = AppStorage(wrappedValue: tuning.showPaceTick, Self.showPaceTickKey, store: defaults)
+        _ringLineWidth = AppStorage(wrappedValue: tuning.ringLineWidth, Self.ringLineWidthKey, store: defaults)
+        _markScale = AppStorage(wrappedValue: tuning.markScale, Self.markScaleKey, store: defaults)
+        _iconSize = AppStorage(wrappedValue: tuning.iconSize, Self.iconSizeKey, store: defaults)
+        _textSize = AppStorage(wrappedValue: tuning.textSize, Self.textSizeKey, store: defaults)
+    }
 
     var tuning: MenuBarMeterTuning {
         let defaults = MenuBarMeterTuning.defaults

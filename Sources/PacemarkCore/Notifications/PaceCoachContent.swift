@@ -155,7 +155,8 @@ public enum PaceCoachContent {
 
     /// One banner for `members` (all one category). N2: active if any member is.
     public static func banner(
-        _ members: [PaceCoachMember], now: Date, timeZone: TimeZone = .current, locale: Locale = .current
+        _ members: [PaceCoachMember], now: Date, timeZone: TimeZone = .current, locale: Locale = .current,
+        paceTolerance: PaceTolerance = .default
     ) -> NotificationContent? {
         // Copy follows the engine's account order, so it never depends on random owner tokens.
         let presented = members.sorted { ($0.ref.slot.description, $0.ref.windowID) < ($1.ref.slot.description, $1.ref.windowID) }
@@ -174,7 +175,8 @@ public enum PaceCoachContent {
             body: text.body,
             level: presented.contains { $0.moment.level == .active } ? .active : .passive,
             categoryIdentifier: presented.count == 1 ? PaceBannerCategory.single : PaceBannerCategory.grouped,
-            payload: payload
+            payload: payload,
+            meter: meter(for: presented, tolerance: paceTolerance)
         )
     }
 
@@ -411,7 +413,7 @@ public enum PaceCoachContent {
 
 extension PaceCoachContent {
     /// A representative member for `moment` on a `kind` limit. Never a real reading: the
-    /// preview and the renderer only show copy.
+    /// preview and the renderer use synthetic usage.
     public static func sampleMember(
         _ moment: PaceCoachMoment, kind: WindowKind = .weekly, providerName: String = "Claude", accountLabel: String? = nil,
         account: AccountKey = AccountKey(providerID: .claude, accountID: .primary), now: Date,

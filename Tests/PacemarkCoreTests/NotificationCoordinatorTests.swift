@@ -93,6 +93,10 @@ struct NotificationCoordinatorTests {
         #expect(posted.threadIdentifier == "codex.primary")
         #expect(posted.title.hasPrefix("27% of Codex"))
         #expect(!posted.title.contains("("))
+        let meter = try #require(posted.meter)
+        #expect(meter.gauge(percentageMode: .remaining).fill == 0.27)
+        #expect(meter.gauge(percentageMode: .used).fill == 0.73)
+        #expect(meter.pace?.expectedRemaining == 5.0 / (7 * 24))
         #expect(harness.ledger.entry(for: codexBuiltIn, windowID: "weekly") != nil)
 
         // AE1: the same cycle does not fire again.
@@ -141,6 +145,9 @@ struct NotificationCoordinatorTests {
         #expect(harness.poster.posted.count == 1)
         #expect(banner.title == "Antigravity signed out")
         #expect(banner.categoryIdentifier == SignOutBanner.category)
+        let meter = try #require(banner.meter)
+        #expect(meter.provider == .antigravity)
+        #expect(meter.gauge(percentageMode: .remaining).summary.needsAttention)
         #expect(harness.store.signOutNotificationRecovery(for: banner.identifier)?.account.key == key)
         #expect(harness.store.signOutNotificationRecovery(for: banner.identifier)?.action == .connectAntigravityInT3)
 
@@ -309,6 +316,8 @@ struct NotificationCoordinatorTests {
         #expect(posted.threadIdentifier == "codex.primary")
         #expect(posted.title == "Codex banked a reset")
         #expect(posted.body == "You now have 2 banked resets.")
+        #expect(posted.meter?.provider == .codex)
+        #expect(posted.meter?.remaining?.percentRemaining == 27)
         #expect(harness.baseline.baselineCount(for: codexBuiltIn) == 2)
     }
 

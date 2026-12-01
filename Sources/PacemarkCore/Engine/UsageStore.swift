@@ -1092,7 +1092,8 @@ public final class UsageStore {
                 scope: reminderScope,
                 showCodexSparkCounters: false
             ),
-            bankedResetsEnabled: notificationsEnabled && bankedResetNotificationsEnabled
+            bankedResetsEnabled: notificationsEnabled && bankedResetNotificationsEnabled,
+            paceTolerance: paceTolerance
         )
         let generation = attachmentGenerations[key, default: 0]
         notificationCoordinator.receive(visibleAntigravitySnapshot(snapshot), for: key, context: context, now: now()) { [weak self] in

@@ -31,10 +31,10 @@ struct NotificationClientTests {
         ]
         for bundle in unbundled {
             var centerBuilt = false
-            let client = UserNotificationClient.make(bundle: bundle) {
+            let client = UserNotificationClient.make(bundle: bundle, center: {
                 centerBuilt = true
                 return RecordingNotificationCenter()
-            }
+            })
             #expect(!bundle.supportsUserNotifications)
             #expect(client is InertNotificationClient)
             #expect(!centerBuilt)
@@ -44,10 +44,10 @@ struct NotificationClientTests {
 
     @Test func bundledAppBuildsTheRealClientOnce() {
         var builds = 0
-        let client = UserNotificationClient.make(bundle: appBundle) {
+        let client = UserNotificationClient.make(bundle: appBundle, center: {
             builds += 1
             return RecordingNotificationCenter()
-        }
+        })
         #expect(appBundle.supportsUserNotifications)
         #expect(client is UserNotificationClient)
         #expect(builds == 1)
@@ -217,30 +217,35 @@ private final class OpenedURLs {
 
 /// `UNUserNotificationCenter` double: scripted status and failures, and a record of the
 /// requests and options it was handed.
-private final class RecordingNotificationCenter: UserNotificationCenterClient, @unchecked Sendable {
+final class RecordingNotificationCenter: UserNotificationCenterClient, @unchecked Sendable {
     private let lock = NSLock()
     private var status: UNAuthorizationStatus
     private let statusAfterRequest: UNAuthorizationStatus?
     private let requestThrows: Bool
     private let addThrows: Bool
+    private let rejectsAttachments: Bool
     private var _requestedOptions: [UNAuthorizationOptions] = []
     private var _addedRequests: [UNNotificationRequest] = []
+    private var _attachmentAttempts = 0
     private(set) var delegate: NotificationPresentationDelegate?
 
     init(
         status: UNAuthorizationStatus = .authorized,
         statusAfterRequest: UNAuthorizationStatus? = nil,
         requestThrows: Bool = false,
-        addThrows: Bool = false
+        addThrows: Bool = false,
+        rejectsAttachments: Bool = false
     ) {
         self.status = status
         self.statusAfterRequest = statusAfterRequest
         self.requestThrows = requestThrows
         self.addThrows = addThrows
+        self.rejectsAttachments = rejectsAttachments
     }
 
     var requestedOptions: [UNAuthorizationOptions] { lock.withLock { _requestedOptions } }
     var addedRequests: [UNNotificationRequest] { lock.withLock { _addedRequests } }
+    var attachmentAttempts: Int { lock.withLock { _attachmentAttempts } }
 
     func authorizationStatus() async -> UNAuthorizationStatus { lock.withLock { status } }
 
@@ -255,6 +260,10 @@ private final class RecordingNotificationCenter: UserNotificationCenterClient, @
 
     func add(_ request: UNNotificationRequest) async throws {
         try lock.withLock {
+            if !request.content.attachments.isEmpty {
+                _attachmentAttempts += 1
+                if rejectsAttachments { throw UNError(.attachmentMoveIntoDataStoreFailed) }
+            }
             if addThrows { throw CenterFailure() }
             _addedRequests.append(request)
         }

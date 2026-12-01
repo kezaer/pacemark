@@ -242,34 +242,40 @@ struct UserNotificationClient: NotificationClient {
     private let center: any UserNotificationCenterClient
     private let bundleIdentifier: String?
     private let presentationDelegate = NotificationPresentationDelegate()
+    private let renderMeter: @MainActor @Sendable (NotificationMeter) -> Data?
     private let openURL: @MainActor @Sendable (URL) -> Bool
 
     init(
         center: any UserNotificationCenterClient,
         bundleIdentifier: String?,
+        renderMeter: @escaping @MainActor @Sendable (NotificationMeter) -> Data? = { _ in nil },
         openURL: @escaping @MainActor @Sendable (URL) -> Bool = { NSWorkspace.shared.open($0) }
     ) {
         self.center = center
         self.bundleIdentifier = bundleIdentifier
+        self.renderMeter = renderMeter
         self.openURL = openURL
     }
 
     /// KTD9: `center` is only evaluated once the bundle guard passes.
     static func make(
         bundle: NotificationBundleDescriptor = .main,
+        renderMeter: @escaping @MainActor @Sendable (NotificationMeter) -> Data? = { _ in nil },
         center: () -> any UserNotificationCenterClient = {
             SystemUserNotificationCenter(center: UNUserNotificationCenter.current())
         }
     ) -> any NotificationClient {
         guard bundle.supportsUserNotifications else { return InertNotificationClient() }
-        return UserNotificationClient(center: center(), bundleIdentifier: bundle.identifier)
+        return UserNotificationClient(center: center(), bundleIdentifier: bundle.identifier, renderMeter: renderMeter)
     }
 
     /// KTD12: the Core identifiers become the request and thread identifiers unchanged, so
     /// a repost replaces its banner. §3.5 revises KTD10 for pace levels only: `.active` with
     /// sound (reminders, banked resets, pace warnings), `.passive` and silent (praise). R8: the
     /// action payload rides in userInfo as one opaque string.
-    static func request(for content: NotificationContent) -> UNNotificationRequest {
+    static func request(
+        for content: NotificationContent, attachment: UNNotificationAttachment? = nil
+    ) -> UNNotificationRequest {
         let body = UNMutableNotificationContent()
         body.title = content.title
         body.body = content.body
@@ -278,6 +284,7 @@ struct UserNotificationClient: NotificationClient {
         body.interruptionLevel = content.level == .active ? .active : .passive
         if let category = content.categoryIdentifier { body.categoryIdentifier = category }
         if let payload = content.payload { body.userInfo = [PaceBannerPayload.userInfoKey: payload.userInfoValue] }
+        if let attachment { body.attachments = [attachment] }
         return UNNotificationRequest(identifier: content.identifier, content: body, trigger: nil)
     }
 
@@ -308,6 +315,17 @@ struct UserNotificationClient: NotificationClient {
     /// post would mark rules fired that the user never saw.
     func post(_ content: NotificationContent) async -> Bool {
         guard await authorizationStatus() == .authorized else { return false }
+        if let meter = content.meter, let png = await renderMeter(meter),
+           let source = NotificationMeterAttachment(png: png) {
+            defer { source.removeSource() }
+            do {
+                try await center.add(Self.request(for: content, attachment: source.attachment))
+                return true
+            } catch {
+                // Validation and the move into the system store can fail at add time.
+                guard NotificationMeterAttachment.wasRejected(error) else { return false }
+            }
+        }
         do {
             try await center.add(Self.request(for: content))
             return true
