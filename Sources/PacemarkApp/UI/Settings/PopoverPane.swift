@@ -37,7 +37,7 @@ struct PopoverSettingsPane: View {
         }
         return SettingsLedgerTile("Windows") {
             if accounts.isEmpty {
-                SettingsLedgerHelp("Windows appear here after the first usage reading.")
+                SettingsLedgerHelp("Windows appear here after the first reading.")
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, PDS.Space.s)
             } else {
@@ -140,7 +140,7 @@ struct PopoverSettingsPane: View {
 
     private var numbers: some View {
         let percentage = Binding(get: { store.usagePercentageMode }, set: store.setUsagePercentageMode)
-        return PDSSwatchGroup("Count") {
+        return PDSSwatchGroup("Percentages") {
             HStack(spacing: PDS.Space.s) {
                 ForEach(UsagePercentageMode.allCases) { mode in
                     swatch(mode == .used ? "What’s used" : "What’s left", value: mode, selection: percentage) {

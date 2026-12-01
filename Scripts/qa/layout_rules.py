@@ -438,7 +438,7 @@ def check(path, report):
                 record("B11", "Painted capsule to window control (pt)", gap, gap >= 8)
 
     # The reminder editor starts collapsed. The switch reveals its disclosure,
-    # and "Add reminder" appears only after the user expands it.
+    # and "Add Reminder" appears only after the user expands it.
     dependent_controls = (
         ("warmUp", lambda n: "active hours" in n["title"].lower()),
         ("notifications", lambda n: n["id"] == "notifications.reminders"),
@@ -451,7 +451,7 @@ def check(path, report):
 
     visible_nodes = [n for n in nodes if visible(n) and n["title"]]
     blocked_notifications = pose.startswith(("notifications-denied-", "notifications-unavailable-"))
-    scope_chips = ("Weekly limits", "Billing periods", "5-hour windows")
+    scope_chips = ("Weekly limits", "Billing periods", "5-hour limits")
     painted = []
     for word in words:
         token = word["text"].casefold().strip(".,:;()")

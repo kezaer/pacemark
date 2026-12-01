@@ -61,7 +61,7 @@ struct SettingsSuccessStatus: View {
                 .accessibilityHidden(true)
             Text(text)
                 .font(SettingsType.help)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(PDS.Ink.inkSecondary)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityText ?? text)
@@ -153,7 +153,7 @@ enum SettingsCopy {
     /// R2B1/PB9: one constant for the "off" consequence, shown as an Accounts help line and
     /// as the Menu Bar pane's Off-tag tooltip. No trailing stop — it is a label, not prose,
     /// and the two sites used to disagree on exactly that.
-    static let providerOffNotice = "Not fetched while this provider is off"
+    static let providerOffNotice = "Not read while this provider is off"
 
     /// The same notice as a clause after the Menu Bar pane's "Off" tag, derived rather than
     /// retyped so VoiceOver and the tooltip stay one sentence.

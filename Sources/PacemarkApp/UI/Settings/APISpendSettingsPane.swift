@@ -24,7 +24,7 @@ struct APISpendSettingsPane: View {
 
     var body: some View {
         let _ = BenchCounters.hit("APISpendSettingsPane")
-        SettingsPaneScaffold(SettingsPane.apiSpend.label, subtitle: "Read API costs and balances with your own keys.") {
+        SettingsPaneScaffold(SettingsPane.apiSpend.label, subtitle: "Track API costs and credit balances with your own keys.") {
             SettingsLedgerTile("Spending") {
                 PDSPickerRow("Period") {
                     Picker("Period", selection: $apiSpendPeriod) {
@@ -114,7 +114,7 @@ struct APISpendSettingsPane: View {
         return HStack(alignment: .firstTextBaseline, spacing: PDS.Space.xs) {
             Text(amount ?? "—")
                 .font(PopoverLedgerType.hero)
-                .foregroundStyle(snapshot.freshness == .live ? .primary : .secondary)
+                .foregroundStyle(snapshot.freshness == .live ? PDS.Ink.ink : PDS.Ink.inkSecondary)
             SettingsLedgerHelp(snapshot.kind == .balance ? "Credit balance" : snapshot.periodLabel)
             if let badge = status.shortBadge {
                 LedgerChip(text: badge, outlined: true)
@@ -154,13 +154,13 @@ struct APISpendSettingsPane: View {
         HStack(spacing: PDS.Space.s) {
             LedgerChip(text: "\(title) saved", icon: "checkmark", outlined: true)
             Spacer(minLength: 8)
-            Button("Replace key") {
+            Button("Replace Key") {
                 credentialMessages[provider] = nil
                 cancelMessageDismissal(provider)
                 replacingKeyProviders.insert(provider)
             }
             .buttonStyle(SetupChipButtonStyle(size: .small))
-            CardRowGlyphButton(label: "Remove key", systemImage: "trash", accountLabel: nil) {
+            CardRowGlyphButton(label: "Remove Key", systemImage: "trash", accountLabel: nil) {
                 onRequestRemoval(provider)
             }
         }
@@ -182,19 +182,19 @@ struct APISpendSettingsPane: View {
         let guidance: (text: String, linkLabel: String, url: URL) = switch provider {
         case .anthropic:
             (
-                "A regular API key can’t read organization spend. Use a dedicated admin key you can revoke on its own.",
+                "A regular API key can’t read organization spend. Create a dedicated admin key that you can revoke on its own.",
                 "Open Anthropic Console",
                 URL(string: "https://platform.claude.com/settings/admin-keys")!
             )
         case .openAI:
             (
-                "A regular API key can’t read organization spend. Use a dedicated admin key with the narrowest access, so you can revoke it by itself.",
+                "A regular API key can’t read organization spend. Create a dedicated admin key with the narrowest access, so you can revoke it on its own.",
                 "Open OpenAI Platform",
                 URL(string: "https://platform.openai.com/settings/organization/admin-keys")!
             )
         case .xAI:
             (
-                "A regular API key can’t read team spend. Use a dedicated management key with only the ACLs it needs, so you can revoke it on its own.",
+                "A regular API key can’t read team spend. Create a dedicated management key with only the permissions it needs, so you can revoke it on its own.",
                 "Open xAI Console",
                 URL(string: "https://console.x.ai/team/default/settings/management-keys")!
             )

@@ -62,7 +62,7 @@ struct PaceToleranceSettingsTile: View {
                     .hidden()
                     .fixedSize()
                     .overlay(alignment: .trailing) { Text(spokenValue).fixedSize() }
-                    .font(PDS.Typography.body.monospacedDigit())
+                    .font(PDS.Typography.body)
                     .accessibilityHidden(true)
             }
         }
@@ -127,10 +127,10 @@ private struct UsageHistoryRow: View {
 
     private func title(for phase: Phase) -> String {
         switch phase {
-        case .idle: "Forget history"
+        case .idle: "Forget History"
         case .erasing: "Forgetting…"
-        case .forgotten: "History forgotten"
-        case .failed: "Try again"
+        case .forgotten: "History Forgotten"
+        case .failed: "Try Again"
         }
     }
 }
@@ -144,9 +144,9 @@ private struct PaceToleranceExample: View {
         VStack(alignment: .leading, spacing: PDS.Space.xs) {
             PaceToleranceDiagram(tolerance: tolerance)
             HStack(spacing: PDS.Space.s) {
-                PDSHelpText("Halfway through a window, green marks \(greenStart)% to \(greenEnd)% left.")
+                PDSHelpText("Halfway to a reset, green marks \(greenStart)–\(greenEnd)% left.")
                 Spacer(minLength: 0)
-                Button("Reset to default") { tolerance = .default }
+                Button("Reset to Default") { tolerance = .default }
                     .buttonStyle(SetupChipButtonStyle(size: .small))
                     .disabled(tolerance == .default)
                     .accessibilityIdentifier("general.resetPaceTolerance")

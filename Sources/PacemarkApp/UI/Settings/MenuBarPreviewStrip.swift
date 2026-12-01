@@ -27,13 +27,13 @@ struct MenuBarPreviewStrip: View {
         let mayHide = presentation == .full && strip.size.width > 180
         let caption: String = switch presentation {
         case .full:
-            "\(meters.count) \(meters.count == 1 ? "meter" : "meters") · \(Double(strip.size.width).formatted(.number.grouping(.never).precision(.fractionLength(0)))) pt\(mayHide ? " · May hide behind the notch" : "")"
-        case .compact: "Tightest meter · Limited space"
+            "\(meters.count) \(meters.count == 1 ? "meter" : "meters") · \(Double(strip.size.width).formatted(.number.grouping(.never).precision(.fractionLength(0))))\u{00A0}pt\(mayHide ? " · may hide behind the notch" : "")"
+        case .compact: "Tightest meter · limited space"
         case .compactHidden: "Meters hidden by macOS"
         }
         SettingsLedgerTile(title: "Preview") {
             Text(caption)
-                .font(PopoverLedgerType.sentence.monospacedDigit())
+                .font(PopoverLedgerType.sentence)
                 .foregroundStyle(mayHide || presentation.usesCompactStrip
                                  ? PDS.Ink.paceWarning(previewAppearance ?? scheme) : PDS.Ink.inkSecondary)
                 .lineLimit(1)
@@ -78,7 +78,7 @@ struct MenuBarPreviewStrip: View {
                         : "macOS ran out of room. Showing the tightest meter for now.")
                         .layoutPriority(1)
                 } trailing: {
-                    Button("Show fewer meters", action: onShowFewerMeters)
+                    Button("Show Fewer Meters", action: onShowFewerMeters)
                         .buttonStyle(SetupChipButtonStyle(size: .small))
                         .fixedSize()
                         .frame(minHeight: PDS.Metrics.control)
