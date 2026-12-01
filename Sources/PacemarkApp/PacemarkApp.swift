@@ -2157,9 +2157,15 @@ private enum QALaunch {
         } else {
             guard let pane = SettingsPane(rawValue: argument("--pane") ?? SettingsPane.general.rawValue) else { exit(64) }
             let navigation = SettingsNavigation(pane: pane)
+            let credentialStore = if pane == .apiSpend && DemoFixture.scenarioRequest() == .multiAccount(.spendStates) {
+                CredentialStore(codexReader: DemoCodexAuthReader(),
+                                apiKeyStore: PopoverRenderHarness.SettingsRenderKeyStore(hasSavedKey: true))
+            } else {
+                AppComposition.settingsCredentialStore
+            }
             let view = SettingsView(store: store, navigation: navigation,
                 softwareUpdates: SoftwareUpdateController(enabled: false),
-                preferences: preferences, credentialStore: AppComposition.settingsCredentialStore,
+                preferences: preferences, credentialStore: credentialStore,
                 launchControl: AppComposition.settingsLaunchControl, duplicateDetector: AppComposition.settingsDuplicateDetector,
                 callouts: callouts)
                 .environment(\.menuBarOverflow, overflow)

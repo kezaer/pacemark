@@ -795,7 +795,7 @@ enum PopoverRenderHarness {
         return await captureSettings(source, width: 440, height: 330, dark: dark, to: url)
     }
 
-    private struct SettingsRenderKeyStore: APIKeyStoring {
+    struct SettingsRenderKeyStore: APIKeyStoring {
         let hasSavedKey: Bool
         func readAPIKey(for provider: APIKeyProvider) throws -> String {
             guard hasSavedKey, provider == .anthropic else { throw CredentialError.notLoggedIn }
