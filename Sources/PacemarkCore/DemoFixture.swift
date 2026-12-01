@@ -554,6 +554,8 @@ extension DemoFixture {
         /// in-memory record store seeded by `defaultLoginRecords`, for Claude as for Codex:
         /// a demo launch reads no CLI file (`AppComposition.claudeIdentityReader` is nil).
         case merged
+        /// QA: no accounts at all, so the popover shows its empty state.
+        case empty
     }
 
     /// Canonical demo provider order, mirroring `AppComposition`'s subscription registry.
@@ -1062,6 +1064,8 @@ extension DemoFixture {
                 demoAccount(provider: .claude, id: "personal", label: "Personal", plan: "Max", fiveHour: 4, weekly: 31, builtIn: true),
                 demoAccount(provider: .codex, id: "codex-main", label: "Personal", plan: "Prolite", fiveHour: 4, weekly: 31, builtIn: true),
             ]
+        case .empty:
+            pairs = []
         case .merged:
             // Mock scenario B, step 2: gmail is 96% and 69% left, the same on the built-in
             // and on Account 2, since both read it.
