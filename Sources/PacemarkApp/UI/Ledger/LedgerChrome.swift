@@ -225,7 +225,7 @@ struct PopoverFooter: View {
             let summary = line.count.map { "\(line.text), \($0)" } ?? line.text
             HStack(spacing: PDS.Space.xs) {
                 if line.checked {
-                    Image(systemName: "checkmark").font(PDS.Typography.caps)
+                    Image(systemName: "checkmark").font(PDS.Typography.smallControl)
                 }
                 Text(line.text)
                 if let count = line.count {
@@ -270,34 +270,21 @@ extension VisibleRefreshWork {
     }
 }
 
-struct LedgerSurfaceGlow: View {
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    var body: some View {
-        if !reduceTransparency && !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast {
-            let tint = PacemarkColorValues.containerBackgroundGlow(dark: scheme == .dark)
-            GeometryReader { proxy in
-                RadialGradient(colors: [Color(nsColor: tint.menuBarColor), .clear],
-                               center: .top, startRadius: 0, endRadius: max(proxy.size.height * 0.60, 1))
-            }
-            .clipShape(RoundedRectangle(cornerRadius: LedgerMetrics.corner, style: .continuous))
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        }
-    }
-}
-
 struct LedgerEmptyTile: View {
-    let settings: () -> Void
+    let settings: (SettingsPane) -> Void
 
     var body: some View {
         VStack(spacing: PDS.Space.s) {
-            Text("No Accounts").font(PopoverLedgerType.name)
-            Button("Open Settings…", action: settings).buttonStyle(SetupChipButtonStyle(size: .small))
+            Text("No accounts to show").font(PopoverLedgerType.name)
+            PDSHelpText("Add a subscription account to see its usage here.")
+            Button("Set Up Accounts…", action: openAccounts).buttonStyle(SetupChipButtonStyle(size: .small))
         }
         .frame(maxWidth: .infinity)
         .padding(PDS.Space.m)
         .modifier(PDSCardSurface())
+    }
+
+    func openAccounts() {
+        settings(.accounts)
     }
 }

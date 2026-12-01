@@ -13,7 +13,7 @@ struct AboutSettingsPane: View {
 
     var body: some View {
         let _ = BenchCounters.hit("AboutSettingsPane")
-        SettingsPaneScaffold(SettingsPane.about.label, subtitle: "See the version, send feedback, and read the credits.") {
+        SettingsPaneScaffold(SettingsPane.about.label) {
             SettingsLedgerTile {
                 HStack(spacing: PDS.Space.s) {
                     SettingsAppIcon(size: 38)

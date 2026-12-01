@@ -51,7 +51,7 @@ struct SettingsSuccessStatus: View {
     var body: some View {
         HStack(spacing: PDS.Space.xs) {
             Image(systemName: "checkmark")
-                .font(PDS.Typography.caps)
+                .font(PDS.Typography.smallControl)
                 .foregroundStyle(ClaudeSetupStyle.connectedInk(dark: scheme == .dark))
                 .frame(width: 16, height: 16)
                 .background(
@@ -158,7 +158,7 @@ enum SettingsCopy {
     /// The same notice as a clause after the Menu Bar pane's "Off" tag, derived rather than
     /// retyped so VoiceOver and the tooltip stay one sentence.
     static let providerOffAccessibilityLabel =
-        "Off — " + providerOffNotice.prefix(1).lowercased() + providerOffNotice.dropFirst()
+        "Off: " + providerOffNotice.prefix(1).lowercased() + providerOffNotice.dropFirst()
 
     /// KTD21 (OpenCode plan): one OpenCode home sees only the Console workspace its client has
     /// active. Visible help under the OpenCode group in Settings › Accounts, and the planned

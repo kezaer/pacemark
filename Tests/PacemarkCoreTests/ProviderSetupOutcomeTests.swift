@@ -165,9 +165,9 @@ import Testing
             (.opencodeSignedOut, "Sign in with the official OpenCode CLI", "Sign In", "Check Now"),
             (.opencodeConsoleSignInRequired, "Sign in to OpenCode Console to see Go usage", "Sign In", "Check Now"),
             (.opencodeSignInExpired, "Sign in again with the official OpenCode CLI", "Sign In Again", "Check Now"),
-            (.opencodeTransientCapture, "Couldn’t read OpenCode usage\u{00A0}—\u{00A0}will retry", "Check Now", nil),
+            (.opencodeTransientCapture, "Couldn’t read OpenCode usage, retrying", "Check Now", nil),
             (.opencodeFormatChanged,
-             "Pacemark can’t read OpenCode usage after an OpenCode change\u{00A0}—\u{00A0}contact support",
+             "Pacemark can’t read OpenCode usage after an OpenCode change. Contact support",
              "Contact Support", "Check Now"),
         ]
         for (outcome, status, primary, secondary) in rows {
@@ -325,7 +325,7 @@ import Testing
     /// above them, or the reader is left to decide which half to believe.
     @Test func retainedReadingChangesOnlyTheCapabilitySentence() {
         let retained = ProviderCapabilityState.confirmedAbsent.recoveryPresentation(hasRetainedReading: true)
-        #expect(retained?.status == "Pacemark can’t find the Claude Code CLI\u{00A0}—\u{00A0}showing the last reading")
+        #expect(retained?.status == "Pacemark can’t find the Claude Code CLI. Showing the last reading")
         #expect(retained?.primaryAction == .installClaudeCLI)
         #expect(retained?.secondaryAction == .checkNow)
         #expect(retained?.status != ProviderCapabilityState.confirmedAbsent.recoveryPresentation?.status)

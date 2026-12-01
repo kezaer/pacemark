@@ -13,7 +13,7 @@ struct ExpiringResetsSettingsPane: View {
         let _ = BenchCounters.hit("ExpiringResetsSettingsPane")
         let enabled = store.expiringResets.settings.isEnabled
         let rows = store.expiringResetRows
-        SettingsPaneScaffold(SettingsPane.expiringResets.label, subtitle: "Use Codex banked resets before they expire.") {
+        SettingsPaneScaffold(SettingsPane.expiringResets.label) {
             if rows.isEmpty {
                 PDSHelpText("Add a Codex account to use expiring resets.")
             } else {
@@ -53,7 +53,8 @@ struct ExpiringResetsSettingsPane: View {
     }
 
     private func accountCard(_ rows: [UsageStore.ExpiringResetRow]) -> some View {
-        PDSCard(ProviderID.codex.displayName, count: rows.count, mark: {
+        let name = ProviderID.codex.displayName
+        return PDSCard(name, titleAccessibilityLabel: PDSSectionHeader.accountLabel(name, count: rows.count), mark: {
             ProviderLogoView(providerID: .codex, size: PDS.Metrics.providerMark)
         }, accessory: { EmptyView() }) {
             ForEach(rows) { row in

@@ -201,11 +201,15 @@ extension AccountsSettingsTile {
         } else {
             TimelineView(.periodic(from: .now, by: 60)) { context in
                 let readAt = row.isRemembered ? lastReadAt : snapshot.capturedAt
-                Text(Countdown.updatedLabel(capturedAt: readAt, now: fixtureDate ?? context.date) ?? "—")
-                    .font(PopoverLedgerType.countdown)
-                    .foregroundStyle(PDS.Ink.inkSecondary)
-                    .lineLimit(1)
-                    .help(row.isRemembered ? AccountsSettingsInteractions.rememberedStatusHelp : "Last successful reading")
+                if let label = Countdown.updatedLabel(capturedAt: readAt, now: fixtureDate ?? context.date) {
+                    Text(label)
+                        .font(PopoverLedgerType.countdown)
+                        .foregroundStyle(PDS.Ink.inkSecondary)
+                        .lineLimit(1)
+                        .help(row.isRemembered ? AccountsSettingsInteractions.rememberedStatusHelp : "Last successful reading")
+                } else {
+                    PDSBlankCell("Not read yet")
+                }
             }
         }
     }

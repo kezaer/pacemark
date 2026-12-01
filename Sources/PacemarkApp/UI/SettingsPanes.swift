@@ -11,12 +11,10 @@ import PacemarkCore
 /// `docs/solutions/popover-scrollview-zero-height.md`).
 struct SettingsPaneScaffold<Content: View>: View {
     private let title: String
-    private let subtitle: String
     private let content: Content
 
-    init(_ title: String, subtitle: String, @ViewBuilder content: () -> Content) {
+    init(_ title: String, @ViewBuilder content: () -> Content) {
         self.title = title
-        self.subtitle = subtitle
         self.content = content()
     }
 
@@ -24,7 +22,10 @@ struct SettingsPaneScaffold<Content: View>: View {
         let _ = BenchCounters.hit("SettingsPaneScaffold")
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: PDS.Space.l) {
-                SettingsPaneHeading(title: title, subtitle: subtitle)
+                Text(title)
+                    .font(PDS.Typography.paneTitle)
+                    .kerning(SettingsType.paneTitleKerning)
+                    .accessibilityAddTraits(.isHeader)
                 content
             }
             .padding(PDS.Space.xl)
@@ -55,7 +56,7 @@ struct AccountsSettingsPane: View {
 
     var body: some View {
         let _ = BenchCounters.hit("AccountsSettingsPane")
-        SettingsPaneScaffold(SettingsPane.accounts.label, subtitle: "Manage the subscriptions and logins Pacemark reads.") {
+        SettingsPaneScaffold(SettingsPane.accounts.label) {
             AccountsSettingsTile(
                 store: store,
                 duplicateLoginLabels: duplicateLoginLabels,

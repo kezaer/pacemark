@@ -227,12 +227,66 @@ struct PopoverColumnsSizingTests {
             #expect(reading.inlineWindow == nil)
             #expect(reading.detailWindows.count == details)
             #expect(reading.hidesAllWindows == (details == 0))
+            #expect(reading.hasReading == (details > 0))
             #expect(reading.hiddenWindowsMessage == (details == 0 ? "Limits hidden" : nil))
             #expect(reading.message == nil)
             let slot = try #require(LedgerSectionView.slots(provider: .claude, entries: [entry],
                                                             readings: [account.key: reading]).first)
             #expect(slot.fixedHeight == Double(LedgerMetrics.paddedRowHeight + CGFloat(details) * LedgerMetrics.detailRowHeight))
         }
+    }
+
+    @Test func capabilityCardHeightMatchesTheFirstFragmentBudget() throws {
+        let entry = ProviderAccountEntry(account: .builtIn(for: .claude), snapshot: .pending(for: .claude),
+                                         kind: .engine, lastReadAt: nil)
+        let capability = try #require(capabilityRecoveryPresentation(
+            state: .confirmedAbsent, hasActiveSetupSession: false
+        ))
+        let section = LedgerSectionView(
+            provider: .claude, name: "Claude", entries: [entry], fragment: nil,
+            capability: capability, percentageMode: .remaining, now: DemoFixture.now, paceTolerance: .default
+        )
+        let slots = LedgerSectionView.slots(
+            provider: .claude, entries: [entry], readings: [:], hasCapabilityRecovery: true
+        )
+        let width = LedgerMetrics.columns.columnWidth
+        let rendered = NSHostingView(rootView: section.frame(width: width)).fittingSize
+        let planned = AccountColumnsPlanner.singleColumnHeight(items: slots.map(\.placeholderItem),
+                                                               metrics: LedgerMetrics.columns)
+        #expect(abs(rendered.height - planned) <= 0.5, "Rendered \(rendered.height) pt, planned \(planned) pt")
+    }
+
+    @Test func onlyTheFirstAccountSlotBudgetsForTheCapabilityHeader() {
+        let entries = (1...3).map { index in
+            ProviderAccountEntry(
+                account: ProviderAccount(id: AccountID("account-\(index)"), providerID: .claude, label: "Account \(index)"),
+                snapshot: .pending(for: .claude), kind: .engine, lastReadAt: nil
+            )
+        }
+        let slots = LedgerSectionView.slots(
+            provider: .claude, entries: entries, readings: [:], hasCapabilityRecovery: true
+        )
+        #expect(slots.map(\.fragmentHeader) == [
+            Double(LedgerMetrics.capabilityHeaderHeight), Double(PDS.Metrics.cardHeader), Double(PDS.Metrics.cardHeader),
+        ])
+        #expect(slots.allSatisfy { $0.fixedHeight == Double(LedgerMetrics.paddedRowHeight) })
+    }
+
+    @Test func apiSpendSummaryLeavesTheAmountBlankWithoutComparableLivePeriodSpend() {
+        let usd = DemoFixture.openAISpend
+        let eur = APISpendSnapshot(providerID: .claude, displayName: "Anthropic API", amount: 10,
+                                   currency: "EUR", periodLabel: usd.periodLabel, capturedAt: DemoFixture.now,
+                                   freshness: .live)
+        let pending = APISpendSnapshot.pending(providerID: .claude, displayName: "Anthropic API",
+                                               periodLabel: usd.periodLabel)
+        let balance = APISpendSnapshot(providerID: .grok, displayName: "xAI API", amount: 20,
+                                       currency: "USD", periodLabel: usd.periodLabel, kind: .balance,
+                                       capturedAt: DemoFixture.now, freshness: .live)
+        #expect(LedgerSummaryTile.spendAmount([]) == nil)
+        #expect(LedgerSummaryTile.spendAmount([pending, balance, usd.markedStale(.transient("Offline"))]) == nil)
+        #expect(LedgerSummaryTile.spendAmount([usd, eur]) == nil)
+        #expect(LedgerSummaryTile.spendAmount([usd, pending, balance]) ==
+                APISpendPresentation.amountText(amount: usd.amount, currency: usd.currency))
     }
 
     @Test func hidingTheOnlyWindowKeepsTheAccountAndUsesSingularCopy() {

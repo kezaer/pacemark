@@ -1529,7 +1529,7 @@ enum AppComposition {
         for scenario: DemoFixture.MultiAccountScenario
     ) -> [any APISpendProvider] {
         switch scenario {
-        case .paceStates, .paceColors, .popoverWindows, .ledgerGroups, .popoverSetup, .signIn, .signInT3:
+        case .paceStates, .paceColors, .popoverWindows, .ledgerGroups, .popoverSetup, .signIn, .signInT3, .empty:
             []
         case .spendStates:
             [
@@ -2157,9 +2157,15 @@ private enum QALaunch {
         } else {
             guard let pane = SettingsPane(rawValue: argument("--pane") ?? SettingsPane.general.rawValue) else { exit(64) }
             let navigation = SettingsNavigation(pane: pane)
+            let credentialStore = if pane == .apiSpend && DemoFixture.scenarioRequest() == .multiAccount(.spendStates) {
+                CredentialStore(codexReader: DemoCodexAuthReader(),
+                                apiKeyStore: PopoverRenderHarness.SettingsRenderKeyStore(hasSavedKey: true))
+            } else {
+                AppComposition.settingsCredentialStore
+            }
             let view = SettingsView(store: store, navigation: navigation,
                 softwareUpdates: SoftwareUpdateController(enabled: false),
-                preferences: preferences, credentialStore: AppComposition.settingsCredentialStore,
+                preferences: preferences, credentialStore: credentialStore,
                 launchControl: AppComposition.settingsLaunchControl, duplicateDetector: AppComposition.settingsDuplicateDetector,
                 callouts: callouts)
                 .environment(\.menuBarOverflow, overflow)
@@ -2240,7 +2246,8 @@ private enum QALaunch {
             if let examplesStatus { orderCalloutStatus(examplesStatus, on: screen) }
             try? await Task.sleep(for: .milliseconds(500))
             // The hosting controller can resize around the old centre as fixtures settle.
-            panel.setFrameTopLeftPoint(NSPoint(x: screen.frame.minX + 24, y: screen.frame.maxY - 24))
+            let top = examplesStatus.map { $0.frame.minY - PDS.Space.m } ?? screen.frame.maxY - 24
+            panel.setFrameTopLeftPoint(NSPoint(x: screen.frame.minX + 24, y: top))
             if screen.frame.contains(panel.frame), !panel.isVisible { panel.orderFrontRegardless() }
             guard screen.frame.contains(panel.frame), panel.isVisible else {
                 FileHandle.standardError.write(Data("QA fixture outside virtual display: \(panel.frame) in \(screen.frame)\n".utf8))

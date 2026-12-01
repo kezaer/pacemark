@@ -28,14 +28,20 @@ checks = {
 popover = {"UsageBarView", "IdentityRow", "APISpendSectionView", "ProviderCardView",
            "CompactAccountRow", "CopyFeedbackButton", "StatusSentence", "APISpendRow",
            "CardRowAction", "IdentityCapsule", "PlanCapsule", "SkeletonMeter", "MeterGauge"}
+heading_files = {"PDS", "SettingsLedgerChrome", "MenuBarMeterTable", "LedgerSectionView"}
+heading_transforms = r"Text\([^()\n]*\.uppercased\(\)|\.textCase\(\s*\.uppercase\b|\.tracking\("
 # Mask strings and comments together so a URL inside a Swift literal cannot end the line.
 tokens = re.compile(r'"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|//[^\n]*|/\*[\s\S]*?\*/')
 errors = []
 for folder in ("Sources/PacemarkApp/UI", "Sources/PacemarkSharedUI"):
     for path in sorted(Path(folder).rglob("*.swift")):
+        code = tokens.sub(lambda m: re.sub(r"[^\n]", " ", m[0]), path.read_text())
+        if path.stem in heading_files:
+            for match in re.finditer(heading_transforms, code):
+                n = code.count("\n", 0, match.start()) + 1
+                errors.append(f"{path}:{n}: use sentence-case headings with default tracking")
         if path.name == "PDS.swift":
             continue
-        code = tokens.sub(lambda m: re.sub(r"[^\n]", " ", m[0]), path.read_text())
         for rule, pattern in checks.items():
             if rule == "help" and "Ledger" not in path.parts and path.stem not in popover and not path.stem.startswith("Popover"):
                 continue

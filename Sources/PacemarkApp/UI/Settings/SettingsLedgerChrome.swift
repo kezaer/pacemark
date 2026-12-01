@@ -6,25 +6,30 @@ import PacemarkCore
 
 struct SettingsLedgerTile<Accessory: View, Content: View>: View {
     let title: String?
+    let titleAccessibilityLabel: String?
     var provider: ProviderID? = nil
     @ViewBuilder let caption: () -> Accessory
     @ViewBuilder let content: () -> Content
 
-    init(title: String?, provider: ProviderID? = nil, @ViewBuilder caption: @escaping () -> Accessory,
+    init(title: String?, provider: ProviderID? = nil, titleAccessibilityLabel: String? = nil,
+         @ViewBuilder caption: @escaping () -> Accessory,
          @ViewBuilder content: @escaping () -> Content) {
         self.title = title
+        self.titleAccessibilityLabel = titleAccessibilityLabel
         self.provider = provider
         self.caption = caption
         self.content = content
     }
 
-    init(accountsProvider title: String, provider: ProviderID, @ViewBuilder actions: @escaping () -> Accessory,
+    init(accountsProvider title: String, provider: ProviderID, titleAccessibilityLabel: String,
+         @ViewBuilder actions: @escaping () -> Accessory,
          @ViewBuilder content: @escaping () -> Content) {
-        self.init(title: title, provider: provider, caption: actions, content: content)
+        self.init(title: title, provider: provider, titleAccessibilityLabel: titleAccessibilityLabel,
+                  caption: actions, content: content)
     }
 
     var body: some View {
-        PDSCard(title, mark: {
+        PDSCard(title, titleAccessibilityLabel: titleAccessibilityLabel, mark: {
             if let provider { ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark) }
         }, accessory: caption, content: content)
     }
@@ -36,7 +41,6 @@ extension SettingsLedgerTile where Accessory == EmptyView {
     }
 }
 
-typealias SettingsCapsLabel = PDSCapsHeader
 typealias SettingsLedgerHelp = PDSHelpText
 
 struct SettingsLedgerControlRow<Control: View>: View {
@@ -45,21 +49,6 @@ struct SettingsLedgerControlRow<Control: View>: View {
 
     var body: some View {
         PDSRow { Text(title).font(PDS.Typography.body) } trailing: { control() }
-    }
-}
-
-struct SettingsPaneHeading: View {
-    let title: String
-    let subtitle: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: PDS.Space.xs) {
-            Text(title)
-                .font(PDS.Typography.paneTitle)
-                .kerning(SettingsType.paneTitleKerning)
-                .accessibilityAddTraits(.isHeader)
-            Text(subtitle).font(PDS.Typography.paneSubtitle).foregroundStyle(PDS.Ink.inkSecondary)
-        }
     }
 }
 
@@ -84,9 +73,8 @@ struct SettingsTableHeading: View {
     init(_ title: String) { self.title = title }
 
     var body: some View {
-        Text(title.uppercased())
-            .font(PopoverLedgerType.column)
-            .tracking(0.6)
+        Text(title)
+            .font(PDS.Typography.sectionLabel)
             .foregroundStyle(enabled ? PDS.Ink.inkSecondary : PDS.Ink.disabledText)
             .lineLimit(1)
     }

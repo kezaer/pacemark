@@ -11,9 +11,8 @@ public enum PDS {
   }
   public enum Typography {
     public static let paneTitle = Font.system(size: 20, weight: .semibold)
-    public static let paneSubtitle = Font.system(size: 12)
-    public static let caps = Font.system(size: 10, weight: .semibold)
-    public static let tracking: CGFloat = 0.6
+    public static let sectionLabel = Font.system(size: 11, weight: .semibold)
+    public static let smallControl = Font.system(size: 10, weight: .semibold)
     public static let rowTitleSize: CGFloat = 13
     public static let rowTitle = Font.system(size: rowTitleSize, weight: .semibold)
     public static let body = Font.system(size: 13)
@@ -26,8 +25,7 @@ public enum PDS {
     public static let number = rowTitle.monospacedDigit()
     public static let numberLarge = Font.system(size: 18, weight: .semibold).monospacedDigit()
     public static let numberSmall = secondary.monospacedDigit()
-    /// Chip and caps-header labels, whose counts ("3", "4 banked") update in place.
-    public static let capsNumber = caps.monospacedDigit()
+    public static let chipNumber = smallControl.monospacedDigit()
     /// Commands and paths shown for copying, in the system monospaced face.
     public static let code = Font.system(size: 10.5, design: .monospaced)
   }
@@ -60,21 +58,41 @@ public enum PDS {
   }
 }
 
-/// A single-line section title with optional account count.
-public struct PDSCapsHeader: View {
+/// A single-line section title.
+public struct PDSSectionHeader: View {
   @Environment(\.isEnabled) private var enabled
   let title: String
-  let count: Int?
-  public init(_ title: String, count: Int? = nil) {
+  public init(_ title: String) {
     self.title = title
-    self.count = count
   }
   public var body: some View {
-    HStack(spacing: PDS.Space.xs) {
-      Text(title.uppercased()).font(PDS.Typography.caps).tracking(PDS.Typography.tracking)
-        .foregroundStyle(enabled ? PDS.Ink.inkSecondary : PDS.Ink.disabledText).lineLimit(1)
-      if let count { PDSChip(text: count.formatted()) }
-    }.accessibilityAddTraits(.isHeader)
+    Text(title).font(PDS.Typography.sectionLabel.monospacedDigit())
+      .foregroundStyle(enabled ? PDS.Ink.inkSecondary : PDS.Ink.disabledText).lineLimit(1)
+      .accessibilityAddTraits(.isHeader)
+  }
+
+  public static func accountLabel(_ title: String, count: Int, capacity: Int? = nil) -> String {
+    if let capacity { return "\(title), \(count) of \(capacity) account slots used" }
+    return "\(title), \(count) \(count == 1 ? "account" : "accounts")"
+  }
+}
+
+/// Reserve a blank table cell that still speaks its status in VoiceOver.
+public struct PDSBlankCell: View {
+  private let label: String
+  private let height: CGFloat
+
+  public init(_ label: String, height: CGFloat = PDS.Space.s) {
+    self.label = label
+    self.height = height
+  }
+
+  public var body: some View {
+    Color.clear.frame(height: height)
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(label)
+      .accessibilityAddTraits(.isStaticText)
+      .accessibilityIdentifier("pds.cell.blank")
   }
 }
 
@@ -94,16 +112,17 @@ public extension EnvironmentValues {
 public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
   private static var isQAFixture: Bool { ProcessInfo.processInfo.arguments.contains("--qa-display") }
   let title: String?
-  let count: Int?
+  let titleAccessibilityLabel: String?
   let mark: Mark
   let accessory: Accessory
   let content: Content
   public init(
-    _ title: String? = nil, count: Int? = nil, @ViewBuilder mark: () -> Mark = { EmptyView() }, @ViewBuilder accessory: () -> Accessory,
+    _ title: String? = nil, titleAccessibilityLabel: String? = nil,
+    @ViewBuilder mark: () -> Mark = { EmptyView() }, @ViewBuilder accessory: () -> Accessory,
     @ViewBuilder content: () -> Content
   ) {
     self.title = title
-    self.count = count
+    self.titleAccessibilityLabel = titleAccessibilityLabel
     self.mark = mark()
     self.accessory = accessory()
     self.content = content()
@@ -114,7 +133,8 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
       if let title {
         HStack(spacing: PDS.Space.xs) {
           mark
-          PDSCapsHeader(title, count: count)
+          PDSSectionHeader(title)
+            .accessibilityLabel(titleAccessibilityLabel ?? title)
           Spacer(minLength: 0)
           accessory
         }
@@ -388,7 +408,7 @@ public struct PDSChip: View {
       HStack(spacing: PDS.Space.xs) {
         if let icon { Image(systemName: icon) }
         Text(text)
-      }.font(PDS.Typography.capsNumber)
+      }.font(PDS.Typography.chipNumber)
         .foregroundStyle(enabled ? PDS.Ink.inkSecondary : PDS.Ink.disabledText).lineLimit(1)
         .padding(.horizontal, PDS.Space.xs).frame(height: compact ? 13 : 16)
         .background(PDS.Ink.cardFill, in: Capsule())
@@ -417,7 +437,7 @@ public struct PDSDisclosureGroup<Content: View>: View {
       DisclosureGroup(isExpanded: $isExpanded, content: content) { PDSRowTitle(title) }
     } else {
       HStack(spacing: PDS.Space.s) {
-        Image(systemName: "chevron.right").font(PDS.Typography.caps)
+        Image(systemName: "chevron.right").font(PDS.Typography.smallControl)
           .foregroundStyle(PDS.Ink.disabledText).accessibilityHidden(true)
         PDSRowTitle(title)
       }
@@ -459,7 +479,7 @@ public struct PDSChoiceChipStyle: ToggleStyle {
       if configuration.isOn { Image(systemName: "checkmark") }
       configuration.label
     }
-    .font(PDS.Typography.caps)
+    .font(PDS.Typography.smallControl)
     .foregroundStyle(ink)
     .padding(.horizontal, PDS.Space.s)
     // Scope chips are a compact horizontal group, independent of form control height.

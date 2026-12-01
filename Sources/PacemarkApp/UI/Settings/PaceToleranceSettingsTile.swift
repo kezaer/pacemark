@@ -27,7 +27,7 @@ struct PaceToleranceSettingsTile: View {
                      points: Binding(get: { tolerance.yellowLimit }, set: { tolerance = tolerance.settingYellowLimit($0) }),
                      help: "Far off pace beyond \(tolerance.yellowLimit) points.")
             PaceToleranceExample(tolerance: $tolerance, paceColors: colors)
-            PDSCapsHeader("Colors")
+            PDSSectionHeader("Colors")
             ForEach(PaceColors.Band.allCases, id: \.self) { band in
                 SettingsLedgerControlRow(title: band.title) {
                     ColorPicker("\(band.title) color", selection: selection(for: band), supportsOpacity: false)

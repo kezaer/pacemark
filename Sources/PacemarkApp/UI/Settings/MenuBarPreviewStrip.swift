@@ -50,7 +50,7 @@ struct MenuBarPreviewStrip: View {
                         if specimen != nil {
                             if prefix.count > 0 { Image(nsImage: prefix.image).fixedSize() }
                             if prefix.count < meters.count {
-                                Text("+\(meters.count - prefix.count)").font(PDS.Typography.capsNumber)
+                                Text("+\(meters.count - prefix.count)").font(PDS.Typography.chipNumber)
                                     .fixedSize(horizontal: true, vertical: false)
                                     .padding(.horizontal, PDS.Space.xs).background(.quaternary, in: Capsule())
                             }

@@ -96,7 +96,6 @@ struct SettingsView: View {
             Divider()
             detailColumn
         }
-        .background { LedgerSurfaceGlow() }
         .modifier(PopoverSurfaceModifier(cornerRadius: 0))
         .ignoresSafeArea(.container, edges: .top)
         .containerBackground(.clear, for: .window)

@@ -6,7 +6,7 @@ import PacemarkCore
 
 extension AccountsSettingsTile {
     @ViewBuilder func providerGroup(_ providerID: ProviderID) -> some View {
-        // Engine rows drive capacity, the counter, the switch and capability recovery;
+        // Engine rows drive capacity, the switch and capability recovery;
         // the list draws the display rows, remembered ones after the engine rows (KTD8).
         let accounts = store.accounts(for: providerID)
         let rows = store.displayAccounts(for: providerID)
@@ -20,6 +20,7 @@ extension AccountsSettingsTile {
             )
             : [:]
         let capacity = store.accountCapacity(for: providerID)
+        let atCapacity = accounts.count >= capacity
         let capabilityState = store.providerCapabilities[providerID]?.state
         let displayName = providerName(providerID)
         let surface = UsageSurface.subscription(for: providerID)
@@ -40,10 +41,10 @@ extension AccountsSettingsTile {
         let announcedCapability = presentation.hidesCapabilityBanner ? nil : capabilityState
         let enabled = !presentation.dimsAccountRows
         let expanded = enabled || expandedOffProviders.contains(providerID)
-        SettingsLedgerTile(accountsProvider: displayName, provider: providerID) {
-            if enabled {
-                LedgerChip(text: AccountsSettingsInteractions.accountCounterText(usedSlots: accounts.count, capacity: capacity))
-            } else {
+        SettingsLedgerTile(accountsProvider: displayName, provider: providerID, titleAccessibilityLabel:
+            PDSSectionHeader.accountLabel(displayName, count: accounts.count, capacity: capacity)
+        ) {
+            if !enabled {
                 Button {
                     expandedOffProviders.formSymmetricDifference([providerID])
                 } label: {
@@ -62,7 +63,8 @@ extension AccountsSettingsTile {
                 }
                 .buttonStyle(SetupChipButtonStyle(size: .small))
                 .accessibilityLabel("Add \(displayName) source")
-                .disabled(accounts.count >= capacity)
+                .help(atCapacity ? "All \(capacity) \(displayName) account slots are in use." : "Add a \(displayName) source")
+                .disabled(atCapacity)
             }
             if let surface {
                 subscriptionSwitch(surface, displayName: displayName, presentation: presentation.subscriptionSwitch)

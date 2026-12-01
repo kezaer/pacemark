@@ -350,7 +350,7 @@ public struct UsageBarView: View {
         !isEffectivelyDimmed && displayedSeverity == .critical
     }
 
-    private var percentText: String { displayedValue.pct.map { "\($0)%" } ?? "—" }
+    private var percentText: String { displayedValue.pct.map { "\($0)%" } ?? "" }
 
     private var gaugeFreshness: UsageWindowFreshness {
         let freshness = displayedTone.freshness
@@ -703,8 +703,7 @@ public struct UsageBarView: View {
                 .contentTransition(numeralTransition)
                 .frame(minWidth: percentColumnWidth(size: percentSize, weight: percentWeight), alignment: .trailing)
                 .capHeightCentered(size: percentSize, weight: percentWeight)
-            // R2B2: an `.unavailable` row has no term to print, but it keeps the column —
-            // otherwise its "—" and gauge slide right of the live rows stacked above it.
+            // Keep the empty percentage and suffix space so the gauge stays aligned with live rows.
             MeterSuffixLabel(term: percentageMode.term, isVisible: displayedValue.pct != nil, scale: scale)
         }
         .fixedSize()
@@ -752,8 +751,7 @@ public struct UsageBarView: View {
         }
     }
 
-    /// M1A: the roll's direction follows the value. M3A′: the swap to "—" is a crossfade —
-    /// an odometer has nothing to roll to once the number goes away.
+    /// Roll between numbers and crossfade when clearing the percentage.
     private var numeralTransition: ContentTransition {
         guard let pct = displayedValue.pct else { return .opacity }
         return PacemarkMotion.numericText(value: Double(pct), reduceMotion: reduceMotion)

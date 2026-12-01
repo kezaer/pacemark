@@ -160,7 +160,7 @@ struct MenuBarMeterLegend: View {
     ]
 
     private func badge(_ number: Int) -> some View {
-        Text(String(number)).font(PDS.Typography.caps)
+        Text(String(number)).font(PDS.Typography.smallControl)
             .frame(width: PDS.Space.l, height: PDS.Space.l)
             .background(.regularMaterial, in: Circle())
             .overlay {

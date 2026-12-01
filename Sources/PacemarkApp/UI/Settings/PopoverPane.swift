@@ -13,7 +13,7 @@ struct PopoverSettingsPane: View {
 
     var body: some View {
         let _ = BenchCounters.hit("PopoverSettingsPane")
-        SettingsPaneScaffold(SettingsPane.appearance.label, subtitle: "Choose how usage looks when you open the popover.") {
+        SettingsPaneScaffold(SettingsPane.appearance.label) {
             SettingsLedgerTile("Preview") { preview.frame(maxWidth: .infinity) }
             SettingsLedgerTile("Account display") {
                 numbers.padding(.vertical, PDS.Space.s)
@@ -231,7 +231,7 @@ struct PopoverSettingsPane: View {
 
     private func summarySlot(_ label: String, slot: Binding<PopoverSummarySlot>) -> some View {
         VStack(alignment: .leading, spacing: PDS.Space.xs) {
-            PDSCapsHeader(label)
+            PDSSectionHeader(label)
             SummarySlotPicker(label: label, selection: slot)
                 .frame(maxWidth: .infinity)
         }

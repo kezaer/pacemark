@@ -14,7 +14,7 @@ struct WarmUpSettingsTile: View {
     var body: some View {
         let _ = BenchCounters.hit("WarmUpSettingsTile")
         let settings = store.warmUp.settings
-        SettingsPaneScaffold(SettingsPane.warmUp.label, subtitle: "Choose which idle limits to start early.") {
+        SettingsPaneScaffold(SettingsPane.warmUp.label) {
             VStack(alignment: .leading, spacing: PDS.Space.s) {
                 SettingsLedgerTile {
                     PDSToggleRow(
@@ -40,7 +40,8 @@ struct WarmUpSettingsTile: View {
             if settings.isEnabled {
                 ForEach(store.accountSettingsProviderOrder.filter { WarmUpCapability.forProvider($0) == .supported }, id: \.self) { provider in
                     let accounts = store.displayAccounts(for: provider).filter { !$0.isRemembered }.map(\.account)
-                    PDSCard(provider.displayName, count: accounts.count, mark: {
+                    let name = provider.displayName
+                    PDSCard(name, titleAccessibilityLabel: PDSSectionHeader.accountLabel(name, count: accounts.count), mark: {
                         ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark)
                     }, accessory: { EmptyView() }) {
                         accountTable(provider, accounts)
@@ -175,7 +176,7 @@ struct WarmUpSettingsTile: View {
                         .accessibilityLabel("\(account.providerID.displayName), \(title), \(label)")
                         .accessibilityIdentifier("warmUp.\(account.providerID.displayName).\(title).\(kind.spokenName)")
                     } else {
-                        Text("—").foregroundStyle(PDS.Ink.inkTertiary)
+                        PDSBlankCell("\(account.providerID.displayName), \(title), \(label), unavailable", height: PDS.Metrics.control)
                     }
                 }.frame(width: limitWidth)
             }

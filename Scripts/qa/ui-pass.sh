@@ -6,11 +6,11 @@ if [[ ${1:-} != --run-pass ]]; then
     exit
 fi
 shift
-usage='Usage: ui-pass.sh output-directory [--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up]'
+usage='Usage: ui-pass.sh output-directory [--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states]'
 out=${1:?$usage}
 mode=${2:-}
 case "$mode" in
-    ''|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up) ;;
+    ''|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states) ;;
     *) echo "$usage" >&2; exit 64 ;;
 esac
 mkdir -p "$out"
@@ -533,9 +533,43 @@ warm_up() {
     sleep 0.4
     shot warmUp-twelve-hour settings
 }
+ledger_popovers() {
+    local scene
+    for scene in multi-mixed sign-in capability-failure window-unavailable; do
+        launch_fixture --scenario "$scene" --appearance "$look" --popover
+        shot "$scene" popover
+    done
+    launch_fixture --scenario empty --appearance "$look" --popover
+    shot empty popover --expect-no-cards
+}
+unavailable_settings() {
+    local pane
+    for pane in accounts menuBar; do
+        launch_fixture --scenario capability-failure --appearance "$look" --pane "$pane"
+        shot "$pane-unavailable" settings
+    done
+    launch_fixture --scenario spend-states --appearance "$look" --pane apiSpend
+    shot apiSpend-unavailable settings
+    launch_fixture --scenario banked-resets --appearance "$look" --pane expiringResets
+    "$qa" ax press 'Use resets before they expire' --window settings
+    sleep 2
+    shot expiringResets-enabled settings
+}
+ledger_states() {
+    local pane
+    ledger_popovers
+    for pane in general menuBar; do
+        launch_fixture --scenario multi-20 --appearance "$look" --pane "$pane"
+        shot "$pane-top" settings
+    done
+}
 for look in light dark; do
     if [[ "$mode" == --warm-up ]]; then
         warm_up
+        continue
+    fi
+    if [[ "$mode" == --ledger-states ]]; then
+        ledger_states
         continue
     fi
     if [[ "$mode" == --callouts ]]; then
@@ -575,16 +609,16 @@ for look in light dark; do
         "$qa" ax tree --window settings > "$tree"
         grep -F 'AXCheckBox' "$tree" | grep -Fq 'Use resets before they expire 0'
         forbid 'expiringResets.leadTime' "$tree"
-        forbid 'AXHeading   CODEX' "$tree"
+        forbid 'Codex, ' "$tree"
         shot expiring-resets-off settings
         "$qa" ax press 'Use resets before they expire' --window settings
         sleep 2
         tree="$out/expiring-resets-on-$look.ax.txt"
         "$qa" ax tree --window settings > "$tree"
         grep -Fq '10 minutes before expiry' "$tree"
-        grep -Fq 'AXHeading   CODEX' "$tree"
+        grep -Eq 'AXHeading +Codex, [0-9]+ accounts?$' "$tree"
         grep -Fq 'Next in' "$tree"
-        forbid 'AXHeading   CLAUDE' "$tree"
+        forbid 'Claude, ' "$tree"
         forbid 'Not supported' "$tree"
         shot expiring-resets-on settings
 
@@ -661,6 +695,7 @@ for look in light dark; do
         launch_fixture --scenario "$scene" --appearance "$look" --popover
         shot "$scene" popover
     done
+    ledger_popovers
     for pane in general appearance menuBar notifications warmUp expiringResets accounts apiSpend about; do
         launch_fixture --scenario multi-20 --appearance "$look" --pane "$pane"
         if [[ $can_ax == 1 ]]; then
@@ -683,6 +718,7 @@ for look in light dark; do
         sleep 2
         shot "notifications-disabled" settings
         warm_up
+        unavailable_settings
     fi
     if [[ $look == dark ]]; then
         launch_fixture --scenario multi-20 --appearance dark --pane apiSpend --midgrey

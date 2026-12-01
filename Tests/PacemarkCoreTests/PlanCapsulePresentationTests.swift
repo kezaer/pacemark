@@ -102,12 +102,12 @@ struct PlanCapsulePresentationTests {
     }
 
     @Test func helpAndVoiceOverNameTheSpare() {
-        #expect(PlanCapsulePresentation.helpLine(count: 2) == "2 banked resets — a full reset refreshes the 5-hour and weekly windows.")
-        #expect(PlanCapsulePresentation.helpLine(count: 1) == "1 banked reset — a full reset refreshes the 5-hour and weekly windows.")
+        #expect(PlanCapsulePresentation.helpLine(count: 2) == "2 banked resets. A full reset refreshes the 5-hour and weekly windows.")
+        #expect(PlanCapsulePresentation.helpLine(count: 1) == "1 banked reset. A full reset refreshes the 5-hour and weekly windows.")
         #expect(PlanCapsulePresentation.helpLine(count: nil) == nil)
         #expect(PlanCapsulePresentation.helpLine(count: 0) == nil)
-        #expect(PlanCapsulePresentation.accessibilityPhrase(count: 2) == "2 banked resets available — a full reset refreshes the 5-hour and weekly windows.")
-        #expect(PlanCapsulePresentation.accessibilityPhrase(count: 1) == "1 banked reset available — a full reset refreshes the 5-hour and weekly windows.")
+        #expect(PlanCapsulePresentation.accessibilityPhrase(count: 2) == "2 banked resets available. A full reset refreshes the 5-hour and weekly windows.")
+        #expect(PlanCapsulePresentation.accessibilityPhrase(count: 1) == "1 banked reset available. A full reset refreshes the 5-hour and weekly windows.")
         #expect(PlanCapsulePresentation.accessibilityPhrase(count: nil) == nil)
         #expect(PlanCapsulePresentation.accessibilityPhrase(count: 0) == nil)
     }

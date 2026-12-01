@@ -462,7 +462,7 @@ private let everySetupSessionState: [SetupSessionState] = [
 
 @Suite(.sharedAppState)
 struct IdentityRowHelpTests {
-    private let banked = "2 banked resets — a full reset refreshes the 5-hour and weekly windows"
+    private let banked = "2 banked resets. A full reset refreshes the 5-hour and weekly windows"
 
     @Test func helpLinesJoinTitleEmailMainAndBankedInOrder() {
         let help = IdentityRowText.helpLines(
@@ -483,9 +483,9 @@ struct IdentityRowHelpTests {
             isStale: false,
             email: "a@example.com",
             showsConnectedChip: false,
-            bankedPhrase: "2 banked resets available — a full reset refreshes the 5-hour and weekly windows"
+            bankedPhrase: "2 banked resets available. A full reset refreshes the 5-hour and weekly windows"
         )
-        #expect(label == "Personal, Plus plan, Main account, shown in the menu bar, signed in as a@example.com, 2 banked resets available — a full reset refreshes the 5-hour and weekly windows")
+        #expect(label == "Personal, Plus plan, Main account, shown in the menu bar, signed in as a@example.com, 2 banked resets available. A full reset refreshes the 5-hour and weekly windows")
     }
 }
 
@@ -727,8 +727,8 @@ struct CardRowActionTests {
     @Test func theActionWordsInsideTheSentenceAreTheOnesMarked() {
         #expect(accentedRange(ProviderSignInCopy.status(for: .claude), verb: ProviderSignInCopy.button) == "Sign in")
         #expect(accentedRange("Update Claude Code, then try again.", verb: "Try Again") == "try again")
-        #expect(accentedRange("Codex sign-in isn’t stored privately — sign in again",
-                              verb: ProviderSignInCopy.buttonAgain) == "sign in again")
+        #expect(accentedRange("Codex sign-in isn’t stored privately. Sign in again",
+                              verb: ProviderSignInCopy.buttonAgain) == "Sign in again")
     }
 
     /// No copy is invented: a sentence that doesn't name its action stays plain.
