@@ -176,11 +176,8 @@ final class MenuBarCalloutController: NotificationPosting {
         var automaticUpdates = true
     }
 
-    enum Action { case close, open, mute }
-
     private(set) var meterSelection: MenuBarCalloutSelection?
     var artwork: MenuBarCalloutGeometry?
-    private(set) var hovered = false
     private(set) var caretX: CGFloat = 0
 
     @ObservationIgnored private var queue = MenuBarCalloutQueue()
@@ -194,12 +191,9 @@ final class MenuBarCalloutController: NotificationPosting {
     @ObservationIgnored private var display: UInt32?
     @ObservationIgnored private var placement: (@MainActor () async -> [MenuBarCalloutAnchor.Item])?
     @ObservationIgnored private var resolveTarget: (NotificationContent.Target) -> NotificationContent.Target = { $0 }
-    @ObservationIgnored private var openPopover: (UInt32) -> Void = { _ in }
-    @ObservationIgnored private var mute: (PaceBannerPayload) -> Void = { _ in }
     @ObservationIgnored private var mayDeliver: () -> Bool = { true }
     @ObservationIgnored private var sessionObservers: [AnyCancellable] = []
     @ObservationIgnored private var fixtureAppearance: NSAppearance?
-    @ObservationIgnored private var fixtureHovered = false
 
     init(environment: Environment = .init()) {
         self.environment = environment
@@ -208,15 +202,11 @@ final class MenuBarCalloutController: NotificationPosting {
     func configure(
         placement: @escaping @MainActor () async -> [MenuBarCalloutAnchor.Item],
         resolveTarget: @escaping @MainActor (NotificationContent.Target) -> NotificationContent.Target,
-        mayDeliver: @escaping @MainActor () -> Bool,
-        openPopover: @escaping @MainActor (UInt32) -> Void,
-        mute: @escaping @MainActor (PaceBannerPayload) -> Void
+        mayDeliver: @escaping @MainActor () -> Bool
     ) {
         self.placement = placement
         self.resolveTarget = resolveTarget
         self.mayDeliver = mayDeliver
-        self.openPopover = openPopover
-        self.mute = mute
         observeSession()
     }
 
@@ -272,15 +262,15 @@ final class MenuBarCalloutController: NotificationPosting {
         if !mayDeliver() || !environment.sessionAllowsCallouts() { items = [] }
         let mouse = NSEvent.mouseLocation
         let preferred = display ?? items.first(where: { $0.screen.contains(mouse) })?.display
-        func anchor(for content: NotificationContent?, hovered: Bool) -> MenuBarCalloutAnchor? {
+        func anchor(for content: NotificationContent?) -> MenuBarCalloutAnchor? {
             guard let artwork, let content else { return nil }
             return .resolve(items: items, preferredDisplay: preferred, artworkWidth: artwork.width,
                             meter: artwork.range(for: content.target.map(resolveTarget)),
-                            size: CalloutLayout.size(for: content, hovered: hovered),
+                            size: CalloutLayout.size(for: content.calloutText),
                             fallbackAtLeadingEdge: !artwork.meters.isEmpty)
         }
-        let pointerInside = fixtureHovered || (panel?.isVisible == true && lastAnchor?.frame.contains(mouse) == true)
-        let visible = anchor(for: queue.next, hovered: pointerInside) != nil
+        let pointerInside = panel?.isVisible == true && lastAnchor?.frame.contains(mouse) == true
+        let visible = anchor(for: queue.next) != nil
         let uptime = environment.uptime()
         queue.expire(at: environment.date(), uptime: uptime)
         queue.update(at: uptime, visible: visible, hovered: pointerInside)
@@ -288,9 +278,7 @@ final class MenuBarCalloutController: NotificationPosting {
             if panel != nil { hide(animated: visible) }
             return
         }
-        let showActions = fixtureHovered || (presented == content.identifier && pointerInside)
-        guard let resolved = anchor(for: content, hovered: showActions) else { suspendPresentation(); return }
-        hovered = showActions
+        guard let resolved = anchor(for: content) else { suspendPresentation(); return }
         caretX = resolved.caretX
         if presented != content.identifier {
             let firstPresentation = queue.markPresented(content.identifier)
@@ -311,7 +299,6 @@ final class MenuBarCalloutController: NotificationPosting {
         presented = nil
         lastAnchor = nil
         display = nil
-        hovered = false
         if animated, closing == nil { return }
 
         fadingPanel?.orderOut(nil)
@@ -358,10 +345,7 @@ final class MenuBarCalloutController: NotificationPosting {
         selectionFade?.cancel()
         selectionFade = nil
         let newPanel = CalloutPanel()
-        let view = CalloutView(content: content, controller: self,
-                               onOpen: { [weak self] in self?.perform(.open, for: content.identifier) },
-                               onMute: { [weak self] in self?.perform(.mute, for: content.identifier) },
-                               onClose: { [weak self] in self?.perform(.close, for: content.identifier) })
+        let view = CalloutView(content: content, controller: self)
         newPanel.contentView = CalloutHostingView(rootView: view)
         newPanel.setFrame(anchor.windowFrame, display: true)
         if let fixtureAppearance {
@@ -386,27 +370,13 @@ final class MenuBarCalloutController: NotificationPosting {
                 newPanel.animator().alphaValue = 1
             }
         }
-        if firstPresentation { environment.announce("\(content.title). \(content.calloutDetail)") }
+        if firstPresentation { environment.announce(content.calloutAnnouncement) }
     }
 
-    func perform(_ action: Action, for identifier: String) {
-        guard presented == identifier, let active = queue.active?.content, active.identifier == identifier else { return }
-        let uptime = environment.uptime()
-        switch action {
-        case .close:
-            queue.dismiss(at: uptime)
-            hide(animated: true)
-        case .open:
-            guard let display else { return }
-            queue.dismiss(at: uptime)
-            hide()
-            openPopover(display)
-        case .mute:
-            guard active.offersCalloutMute, let payload = active.payload, payload.limits.count == 1 else { return }
-            queue.dismiss(at: uptime)
-            hide(animated: true)
-            mute(payload)
-        }
+    func dismiss(_ identifier: String) {
+        guard presented == identifier, queue.active?.content.identifier == identifier else { return }
+        queue.dismiss(at: environment.uptime())
+        hide(animated: true)
     }
 
     private static func sessionAllowsCallouts() -> Bool {
@@ -449,9 +419,8 @@ final class MenuBarCalloutController: NotificationPosting {
         }
     }
 
-    func prepareFixture(appearance: NSAppearance?, hovered: Bool) {
+    func prepareFixture(appearance: NSAppearance?) {
         fixtureAppearance = appearance
-        fixtureHovered = hovered
     }
 
     func fixtureIsVisible(on display: UInt32, pointsToMeter: Bool) -> Bool {
@@ -483,48 +452,45 @@ private final class CalloutHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-private enum CalloutLayout {
-    // Preserve a small boundary around the two lines without giving each line its own row.
-    static let verticalPadding: CGFloat = 10
-    static let lineGap: CGFloat = 3
+enum CalloutLayout {
+    static let verticalPadding: CGFloat = 6
+    static let horizontalPadding: CGFloat = 10
     static let maximumWidth: CGFloat = 300
     static let minimumWidth: CGFloat = 2 * (CalloutOutline.cornerRadius + CalloutOutline.caretHalfWidth)
 
-    @MainActor private static let titleFont = NSFont.systemFont(ofSize: PDS.Typography.rowTitleSize, weight: .semibold)
-    @MainActor private static let detailFont = NSFont.systemFont(ofSize: PDS.Typography.calloutDetailSize)
-    @MainActor private static let actionFont = NSFont.systemFont(ofSize: PDS.Typography.calloutActionSize)
+    @MainActor private static let font = NSFont.systemFont(ofSize: PDS.Typography.calloutSize)
 
-    // SwiftUI's single-line labels use the corresponding system font metrics.
     @MainActor
-    static func size(for content: NotificationContent, hovered: Bool) -> CGSize {
-        func width(_ value: String, font: NSFont) -> CGFloat {
-            ceil((value as NSString).size(withAttributes: [.font: font]).width)
-        }
-        func lineHeight(_ font: NSFont) -> CGFloat { ceil(font.ascender - font.descender + font.leading) }
-        let closeWidth = hovered ? PDS.Space.m + PDS.Space.xs : 0
-        let actionWidth = hovered && content.offersCalloutMute ? width(PaceBannerCategory.muteTitle, font: actionFont) + PDS.Space.m : 0
-        let bodyWidth = max(width(content.title, font: titleFont) + closeWidth,
-                            width(content.calloutDetail, font: detailFont) + actionWidth)
+    static func size(for text: String) -> CGSize {
+        let width = ceil((text as NSString).size(withAttributes: [.font: font]).width)
+        let height = ceil(font.ascender - font.descender + font.leading)
         return CGSize(
-            width: min(maximumWidth, max(minimumWidth, bodyWidth + 2 * PDS.Space.m)),
-            height: lineHeight(titleFont) + lineHeight(detailFont) + lineGap + 2 * verticalPadding + CalloutOutline.caretHeight
+            width: min(maximumWidth, max(minimumWidth, width + 2 * horizontalPadding)),
+            height: height + 2 * verticalPadding + CalloutOutline.caretHeight
         )
+    }
+}
+
+struct CalloutReading: View {
+    let content: NotificationContent
+
+    var body: some View {
+        Text(content.calloutText)
+            .font(PDS.Typography.callout)
+            .lineLimit(1)
+            .accessibilityLabel(content.calloutAnnouncement)
     }
 }
 
 private struct CalloutView: View {
     let content: NotificationContent
     weak var controller: MenuBarCalloutController?
-    let onOpen: () -> Void
-    let onMute: () -> Void
-    let onClose: () -> Void
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         let shape = CalloutOutline(caretX: controller?.caretX ?? 0)
-        let hovered = controller?.hovered == true
         ZStack {
             // Keep only the shadow. The live material supplies the fill inside the shape.
             shape.fill(.black)
@@ -542,68 +508,22 @@ private struct CalloutView: View {
                 }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
-            Button(action: onOpen) {
-                Color.clear.contentShape(shape)
-            }
-            .buttonStyle(.plain)
-            .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: CalloutLayout.lineGap) {
-                HStack(spacing: PDS.Space.xs) {
-                    Text(content.title).font(PDS.Typography.rowTitle).lineLimit(1).allowsHitTesting(false)
-                    if hovered {
-                        Spacer(minLength: 0)
-                        Button(action: onClose) {
-                            Image(systemName: "xmark")
-                                .font(PDS.Typography.secondary)
-                                .frame(width: PDS.Space.m)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Close Alert")
-                    }
-                }
-                HStack(alignment: .firstTextBaseline, spacing: 0) {
-                    Text(content.calloutDetail)
-                        .font(PDS.Typography.calloutDetail)
-                        .foregroundStyle(ProviderStyle.secondaryText(scheme: scheme))
-                        .lineLimit(1)
-                        .allowsTightening(hovered && content.offersCalloutMute)
-                        .minimumScaleFactor(hovered && content.offersCalloutMute ? 0.96 : 1)
-                        .allowsHitTesting(false)
-                    if hovered && content.offersCalloutMute {
-                        Spacer(minLength: PDS.Space.m)
-                        Button(PaceBannerCategory.muteTitle, action: onMute)
-                            .buttonStyle(.link)
-                            .font(PDS.Typography.calloutAction)
-                            .foregroundStyle(PDS.Ink.link(scheme))
-                            .fixedSize()
-                    }
-                }
-            }
-            .padding(.horizontal, PDS.Space.m + MenuBarCalloutAnchor.horizontalMargin)
-            .padding(.vertical, CalloutLayout.verticalPadding)
-            .padding(.top, CalloutOutline.caretHeight)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            Color.clear.contentShape(shape)
+                .onTapGesture(perform: dismiss)
+                .accessibilityHidden(true)
+            CalloutReading(content: content)
+                .accessibilityIdentifier("callout.content")
+                .accessibilityAction(named: "Dismiss Alert", dismiss)
+                .padding(.horizontal, CalloutLayout.horizontalPadding + MenuBarCalloutAnchor.horizontalMargin)
+                .padding(.vertical, CalloutLayout.verticalPadding)
+                .padding(.top, CalloutOutline.caretHeight)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .allowsHitTesting(false)
         }
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Pacemark Alert")
-            .accessibilityIdentifier("callout.content")
-            .accessibilityAction(named: "Open Pacemark", onOpen)
-            .accessibilityAction(named: "Close Alert", onClose)
-            .modifier(CalloutMuteAccessibility(enabled: content.offersCalloutMute, action: onMute))
     }
-}
 
-private struct CalloutMuteAccessibility: ViewModifier {
-    let enabled: Bool
-    let action: () -> Void
-
-    func body(content: Content) -> some View {
-        if enabled {
-            content.accessibilityAction(named: Text(PaceBannerCategory.muteTitle), action)
-        } else {
-            content
-        }
+    private func dismiss() {
+        controller?.dismiss(content.identifier)
     }
 }
 
@@ -649,10 +569,9 @@ private final class CalloutEffectView: NSVisualEffectView {
 }
 
 struct CalloutOutline: InsettableShape, Equatable {
-    // Match the rounded, continuous profile of the AppKit popover on the QA display.
-    static let cornerRadius: CGFloat = 18
-    static let caretHeight: CGFloat = 9
-    static let caretHalfWidth: CGFloat = 14
+    static let cornerRadius: CGFloat = 10
+    static let caretHeight: CGFloat = 5
+    static let caretHalfWidth: CGFloat = 8
     var caretX: CGFloat
     var insetAmount: CGFloat = 0
 

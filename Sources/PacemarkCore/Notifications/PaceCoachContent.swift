@@ -177,8 +177,7 @@ public enum PaceCoachContent {
             categoryIdentifier: singleLimit ? PaceBannerCategory.single : PaceBannerCategory.grouped,
             payload: payload,
             target: singleLimit ? .init(account: first.ref.slot, windowID: first.ref.windowID) : nil,
-            calloutDetail: singleLimit ? calloutDetail(first, body: text.body) : nil,
-            offersCalloutMute: singleLimit && first.moment.category == .warning,
+            calloutText: singleLimit ? calloutText(first) : nil,
             calloutExpiresAt: singleLimit ? first.reading.deadline : nil,
             calloutPaceMoment: singleLimit ? first.moment : nil
         )
@@ -191,11 +190,20 @@ public enum PaceCoachContent {
             .compactMap { banner([$0], now: now, timeZone: timeZone, locale: locale) }
     }
 
-    private static func calloutDetail(_ first: PaceCoachMember, body: String) -> String {
-        if first.moment == .usingVeryFast, let projection = runOut(first.reading) {
-            return "Runs out in about \(estimate(projection.empty))"
+    private static func calloutText(_ member: PaceCoachMember) -> String {
+        let limit = member.kind.compactName
+        switch member.moment {
+        case .usingVeryFast:
+            guard let projection = runOut(member.reading) else { return "\(limit) is running out fast" }
+            let time = compactEstimate(projection.empty).replacingOccurrences(of: "\u{00A0}", with: " ")
+            return "\(limit) runs out in about \(time)"
+        case .outOfQuotaEarly:
+            return member.reading.isLimited ? "\(limit) limit reached" : "\(limit) reports 0% left"
+        case .backOnPace:
+            return "\(limit) is back on pace"
+        case .usingVerySlowly:
+            return "\(limit) is barely used"
         }
-        return body
     }
 
     // MARK: Single limit

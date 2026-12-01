@@ -15,8 +15,8 @@ Pane titles use 20 pt semibold, rows use 13 pt, help uses 11 pt and caps use
 `NSFont.monospacedDigitSystemFont`. Names and prose stay proportional; only the clock run of a
 waiting status is tabular. `Typography.code` (10.5 pt monospaced) sets commands and paths.
 Units follow where they appear:
-  - Readings (countdowns, ages, clocks) are compact: "4h 59m", "2d 5h", "2m ago", "just now",
-    "Waiting · 2:05", then "1h 5m" past an hour.
+  - Readings (countdowns, ages, clocks, menu-bar callouts) are compact: "4h 59m", "2d 5h",
+    "2m ago", "just now", "Waiting · 2:05", then "1h 5m" past an hour.
   - Picker values use short words: "5 min", "1 hour".
   - Units inside full sentences are spelled out, with no-break spaces
     (`Countdown.spelledDuration`): "every 5 minutes", "runs out in about 1 day 22 hours".
@@ -186,7 +186,9 @@ Rows in a form card share the same trailing control edge. Use one divider below 
 
 Allow notifications is the first card in Settings › Notifications. With the switch off, the card shows only the switch and its help. Turning it on reveals Alert style, the preview, and the notification settings below it. Keep dependent choices stored while they are hidden.
 
-In the Menu Bar is the default and needs no macOS notification permission. The callout uses native popover material, a hairline border, and a soft shadow. Its two lines use a 13 pt semibold title and 12 pt secondary detail. The panel fits the text up to 300 pt and stays at least 8 pt from the display edges. The caret points to the gauge centre, the leading edge of the strip when the limit is hidden, or the Pacemark mark when the strip is empty. The selected gauge uses a soft filled plate and fades with the callout. With Reduce Motion both appear and dismiss immediately. Simultaneous warnings take turns, with a short gap between callouts. A hidden alert keeps its remaining reading time until the menu bar is available or the alert expires or is withdrawn. Pointing at the callout pauses the eight-second dismissal and reveals Close Alert and, for pace warnings, the inline Mute Until Reset link with 12 pt of clearance from the detail. Clicking the text opens the popover. VoiceOver announces both lines once per alert and can perform the actions.
+In the Menu Bar is the default and needs no macOS notification permission. The callout uses native popover material, a hairline border, and a soft shadow. Its single line uses 12 pt regular type with 6 pt vertical and 10 pt horizontal padding. The panel fits the text up to 300 pt and stays at least 8 pt from the display edges. The small caret points to the gauge centre, the leading edge of the strip when the limit is hidden, or the Pacemark mark when the strip is empty. The selected gauge uses a soft filled plate and fades with the callout. With Reduce Motion both appear and dismiss immediately. Simultaneous warnings take turns, with a short gap between callouts. A hidden alert keeps its remaining reading time until the menu bar is available or the alert expires or is withdrawn. Hover pauses the eight-second dismissal. Clicking the callout dismisses it. VoiceOver announces the reading once with units spoken in full and offers Dismiss Alert.
+
+Callout copy is one short reading with no provider or account name. Use the popover’s short limit label and compact duration, as in “Weekly runs out in about 1d 22h” or “5h runs out in about 2h 10m”. Use “Weekly is barely used” for under-use, “Banked a reset, 2 now” for a banked reset and “Signed out, sign in again” for sign-out.
 
 All notification switches default to on. The default reminders cover weekly limits and billing periods, with 3 days at 50% remaining, 1 day at 25%, and 6 hours at 25%, in that order.
 

@@ -18,7 +18,8 @@ public enum SignOutBanner {
             title: "\(accountLabel.map { "\(name) (\($0))" } ?? name) signed out",
             body: outcome.message,
             categoryIdentifier: category,
-            target: .init(account: account)
+            target: .init(account: account),
+            calloutText: "Signed out, sign in again"
         )
     }
 }
@@ -64,16 +65,17 @@ public struct NotificationContent: Sendable, Equatable {
     /// R8/R12: what a banner action needs, opaque (account keys, window ids and numbers only).
     public let payload: PaceBannerPayload?
     public let target: Target?
-    /// Shorter detail for the one-line menu bar callout.
-    public let calloutDetail: String
-    public let offersCalloutMute: Bool
+    public let calloutText: String
+    public var calloutAnnouncement: String {
+        calloutText.split(separator: " ").map { Countdown.spokenDuration(String($0)) }.joined(separator: " ")
+    }
     public let calloutExpiresAt: Date?
     public let calloutPaceMoment: PaceCoachMoment?
 
     public init(
         identifier: String, threadIdentifier: String, title: String, body: String,
         level: NotificationLevel = .active, categoryIdentifier: String? = nil, payload: PaceBannerPayload? = nil,
-        target: Target? = nil, calloutDetail: String? = nil, offersCalloutMute: Bool = false,
+        target: Target? = nil, calloutText: String? = nil,
         calloutExpiresAt: Date? = nil, calloutPaceMoment: PaceCoachMoment? = nil
     ) {
         self.identifier = identifier
@@ -84,8 +86,7 @@ public struct NotificationContent: Sendable, Equatable {
         self.categoryIdentifier = categoryIdentifier
         self.payload = payload
         self.target = target
-        self.calloutDetail = calloutDetail ?? body
-        self.offersCalloutMute = offersCalloutMute
+        self.calloutText = calloutText ?? title
         self.calloutExpiresAt = calloutExpiresAt
         self.calloutPaceMoment = calloutPaceMoment
     }
@@ -123,6 +124,7 @@ public struct NotificationContent: Sendable, Equatable {
             title: "\(proposal.percentLeft)% of \(subject) is still unused",
             body: "Resets in \(Countdown.spelledDuration(Countdown.string(to: proposal.deadline, now: now))), \(clock).",
             target: .init(account: proposal.account, windowID: proposal.windowID),
+            calloutText: "\(proposal.percentLeft)% of \(proposal.kind.compactName) is still unused",
             calloutExpiresAt: proposal.deadline
         )
     }
@@ -178,7 +180,8 @@ public struct NotificationContent: Sendable, Equatable {
             threadIdentifier: threadIdentifier(for: proposal.account),
             title: "Codex banked a reset",
             body: body,
-            target: .init(account: proposal.account)
+            target: .init(account: proposal.account),
+            calloutText: "Banked a reset, \(proposal.count) now"
         )
     }
 }

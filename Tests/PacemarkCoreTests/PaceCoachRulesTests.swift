@@ -239,10 +239,11 @@ struct PaceCoachContentTests {
     func member(
         _ moment: PaceCoachMoment, used: Double, limited: Bool = false, precision: ResetPrecision = .exact,
         kind: WindowKind = .weekly, account: String = "primary", label: String? = nil, direction: MenuBarPace.Direction? = nil,
-        owner: String = "t:a"
+        owner: String = "t:a", duration: TimeInterval = 7 * 86_400, elapsed: TimeInterval? = nil
     ) -> PaceCoachMember {
-        let reading = PaceCoachReading(observedAt: now, usedPercent: used, deadline: start.addingTimeInterval(7 * 86_400),
-                                       duration: 7 * 86_400, resetPrecision: precision, isLimited: limited)
+        let cycleStart = elapsed.map { now.addingTimeInterval(-$0) } ?? start
+        let reading = PaceCoachReading(observedAt: now, usedPercent: used, deadline: cycleStart.addingTimeInterval(duration),
+                                       duration: duration, resetPrecision: precision, isLimited: limited)
         return PaceCoachMember(
             ref: PaceLimitRef(slot: AccountKey(providerID: .claude, accountID: AccountID(account)), owner: HistoryOwner(raw: owner),
                               windowID: kind.persistentID),
@@ -264,6 +265,35 @@ struct PaceCoachContentTests {
         #expect(content.body.spaced == "At this rate it runs out in about 2 days, about 3 days 16 hours before it resets.")
         #expect(content.level == .active)
         #expect(content.categoryIdentifier == PaceBannerCategory.single)
+    }
+
+    @Test func calloutsUsePopoverLimitNamesAndReadCompactTimesAloud() {
+        let weekly = banner([member(.usingVeryFast, used: 41, label: "Work")])
+        #expect(weekly.calloutText == "Weekly runs out in about 1d 22h")
+        #expect(weekly.calloutAnnouncement == "Weekly runs out in about 1 day 22 hours")
+
+        let session = banner([member(.usingVeryFast, used: 48, kind: .fiveHour, duration: 5 * 3_600, elapsed: 2 * 3_600)])
+        #expect(session.calloutText == "5h runs out in about 2h 10m")
+        #expect(session.calloutAnnouncement == "5 hours runs out in about 2 hours 10 minutes")
+
+        let fable = banner([member(.usingVerySlowly, used: 20, kind: .other("Weekly (Fable)"), label: "Work")])
+        #expect(fable.calloutText == "Fable is barely used")
+        #expect(banner([member(.backOnPace, used: 19)]).calloutText == "Weekly is back on pace")
+        #expect(banner([member(.outOfQuotaEarly, used: 100, limited: true)]).calloutText == "Weekly limit reached")
+        #expect(banner([member(.outOfQuotaEarly, used: 100)]).calloutText == "Weekly reports 0% left")
+    }
+
+    @Test func accountAlertsAndRemindersUseStandaloneCalloutReadings() {
+        let claude = AccountKey(providerID: .claude, accountID: .primary)
+        let codex = AccountKey(providerID: .codex, accountID: .primary)
+        let signOut = SignOutBanner.content(for: claude, accountLabel: "Work", outcome: .claudeLoginRequired, episode: UUID())
+        let banked = NotificationContent.bankedReset(.init(account: codex, count: 2, previousCount: 1), accountLabel: "Work")
+        let reminder = NotificationContent.reminderSample(rule: .init(amount: 1, unit: .hours, threshold: 25),
+                                                          kind: .fiveHour, account: claude, now: now)
+        #expect(signOut.calloutText == "Signed out, sign in again")
+        #expect(banked.calloutText == "Banked a reset, 2 now")
+        #expect(reminder.calloutText == "25% of 5h is still unused")
+        #expect(reminder.calloutAnnouncement == "25% of 5 hours is still unused")
     }
 
     @Test func outOfQuotaSaysLimitReachedOnlyWhenTheSourceSaysSo() {

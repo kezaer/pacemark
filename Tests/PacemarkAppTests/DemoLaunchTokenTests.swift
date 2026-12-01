@@ -51,7 +51,7 @@ struct DemoLaunchTokenTests {
         #expect(alerts.map { alert in meters.firstIndex { alert.target?.matches($0) == true } } == [0, 1, 1])
 
         let controller = MenuBarCalloutController(environment: .init(automaticUpdates: false))
-        controller.configure(placement: { [] }, resolveTarget: { $0 }, mayDeliver: { true }, openPopover: { _ in }, mute: { _ in })
+        controller.configure(placement: { [] }, resolveTarget: { $0 }, mayDeliver: { true })
         var delays: [Duration] = []
         await demo.play(using: controller, sleep: { delay in
             #expect(await controller.deliveredBanners().isEmpty)

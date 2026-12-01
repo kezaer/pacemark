@@ -34,15 +34,6 @@ struct MenuBarOverflowTests {
         #expect(!monitor.calloutsSuppressed)
     }
 
-    @Test func aReplicaWithoutAnActionCannotWinTheClickFallback() {
-        let replica = NSStatusBarButton()
-        let primary = NSStatusBarButton()
-        primary.action = #selector(NSApplication.stop(_:))
-        #expect(MenuBarPlacement.actionableStatusButton(in: [replica, primary]) === primary)
-        primary.isEnabled = false
-        #expect(MenuBarPlacement.actionableStatusButton(in: [replica, primary]) == nil)
-    }
-
     @Test func hostedBoundsAloneDoNotProveAnAutoHiddenOrFullscreenMenuBarIsVisible() {
         let screen = CGRect(x: 0, y: 0, width: 1_800, height: 1_100)
         var display = MenuBarPlacement.Display(id: 7, frame: screen,

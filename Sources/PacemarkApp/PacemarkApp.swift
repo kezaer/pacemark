@@ -746,9 +746,7 @@ struct PacemarkApp: App {
                     return await overflowMonitor.calloutItems(width: width)
                 },
                 resolveTarget: { store.displayTarget(for: $0) },
-                mayDeliver: { store.notificationsEnabled && store.alertStyle == .menuBar },
-                openPopover: { MenuBarPlacement.pressStatusItem(on: $0) },
-                mute: { store.mutePaceLimits($0.limits) }
+                mayDeliver: { store.notificationsEnabled && store.alertStyle == .menuBar }
             )
         }
         AppDelegate.startUsageStore = {
@@ -2359,13 +2357,17 @@ private enum QALaunch {
         appearance: NSAppearance?, dark: Bool
     ) {
         let callouts = MenuBarCalloutController(environment: .init(date: { date }))
-        callouts.prepareFixture(appearance: appearance, hovered: pose == "hover")
+        callouts.prepareFixture(appearance: appearance)
+        let claudeKey = AccountKey(providerID: .claude, accountID: .primary)
+        let codexKey = AccountKey(providerID: .codex, accountID: .primary)
         store.setMenuBarMode(.chosen)
         for row in store.menuBarMeterRows {
             if pose == "fallback" {
                 // With every meter hidden the production strip renders Pacemark's own status mark.
                 store.setMenuBarShown(false, for: row)
-            } else if row.key.accountID == .primary && [.claude, .codex].contains(row.key.providerID) {
+            } else if pose == "signed-out" {
+                store.setMenuBarShown(row.key == claudeKey, for: row)
+            } else if row.key == claudeKey || row.key == codexKey {
                 store.setMenuBarWindow(.limit(WindowKind.weekly.persistentID), for: row)
             }
         }
@@ -2391,31 +2393,26 @@ private enum QALaunch {
         backdrop.ignoresMouseEvents = true
         backdrop.orderFrontRegardless()
 
-        var popover: NSPanel?
         var nativeReference: (popover: NSPopover, anchor: NSPanel)?
         callouts.configure(
             placement: { [.init(display: displayID, screen: screen.frame, span: status.frame, frame: status.frame)] },
             resolveTarget: { store.displayTarget(for: $0) },
-            mayDeliver: { true },
-            openPopover: { _ in
-                let detail = PopoverTuningModel.pinnedPanel(store: store, fixtureDate: date)
-                detail.title = "QA Popover"
-                detail.appearance = appearance
-                detail.ignoresMouseEvents = true
-                detail.setFrameTopLeftPoint(NSPoint(x: screen.frame.minX + 24, y: screen.frame.maxY - 24))
-                detail.orderFrontRegardless()
-                popover = detail
-            },
-            mute: { store.mutePaceLimits($0.limits) }
+            mayDeliver: { true }
         )
         Task {
             await store.start()
             status.setFrameTopLeftPoint(NSPoint(x: screen.frame.maxX - status.frame.width - 28, y: screen.frame.maxY - 48))
             status.orderFrontRegardless()
-            let claude = PaceCoachContent.sampleMember(.usingVeryFast, now: date, owner: "sample-claude")
-            let codex = PaceCoachContent.sampleMember(.usingVeryFast, providerName: "Codex",
-                account: .init(providerID: .codex, accountID: .primary), now: date, owner: "sample-codex")
-            let notices = PaceCoachContent.individualAlerts(pose == "queued" ? [claude, codex] : [claude], now: date)
+            let notices: [NotificationContent]
+            switch pose {
+            case "banked":
+                notices = [.bankedReset(.init(account: codexKey, count: 2, previousCount: 1), accountLabel: nil)]
+            case "signed-out":
+                notices = [SignOutBanner.content(for: claudeKey, accountLabel: nil, outcome: .claudeLoginRequired, episode: UUID())]
+            default:
+                let demo = DemoCallouts(claude: claudeKey, codex: codexKey)
+                notices = Array(demo.alerts(at: date).prefix(pose == "queued" ? 2 : 1))
+            }
             guard let content = notices.first, callouts.postBatch(notices) else { exit(65) }
             if pose == "reference" {
                 nativeReference = showNativeCalloutReference(content, beside: status, appearance: appearance)
@@ -2428,7 +2425,7 @@ private enum QALaunch {
             fflush(nil)
         }
         NSApplication.shared.run()
-        withExtendedLifetime((backdrop, status, popover, callouts, nativeReference)) {}
+        withExtendedLifetime((backdrop, status, callouts, nativeReference)) {}
     }
 
     @MainActor
@@ -2447,13 +2444,10 @@ private enum QALaunch {
         anchor.contentView = NSHostingView(rootView: Text("NSPopover").font(PDS.Typography.secondary))
         anchor.orderFrontRegardless()
 
-        let host = NSHostingController(rootView: VStack(alignment: .leading, spacing: 3) {
-            Text(content.title).font(PDS.Typography.rowTitle)
-            Text(content.calloutDetail).font(PDS.Typography.calloutDetail).foregroundStyle(.secondary)
-        }
-        .fixedSize()
-        .padding(.horizontal, PDS.Space.m)
-        .padding(.vertical, 10))
+        let host = NSHostingController(rootView: CalloutReading(content: content)
+            .fixedSize()
+            .padding(.horizontal, CalloutLayout.horizontalPadding)
+            .padding(.vertical, CalloutLayout.verticalPadding))
         let reference = NSPopover()
         reference.behavior = .applicationDefined
         reference.animates = false

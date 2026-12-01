@@ -58,7 +58,6 @@ enum NotificationPreviewMoment: String, CaseIterable, Identifiable {
 struct NotificationBannerPreview: View {
     let store: UsageStore
     @State private var moment = NotificationPreviewMoment.initial()
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let fixture = SettingsPreviewFixtures()
@@ -74,18 +73,12 @@ struct NotificationBannerPreview: View {
             }
             if let content = content(for: moment, fixture: fixture) {
                 if store.alertStyle == .menuBar {
-                    VStack(alignment: .leading, spacing: PDS.Space.xs) {
-                        Text(content.title).font(PDS.Typography.rowTitle).lineLimit(1)
-                        Text(content.calloutDetail)
-                            .font(PDS.Typography.calloutDetail)
-                            .foregroundStyle(ProviderStyle.secondaryText(scheme: scheme))
-                            .lineLimit(1)
-                    }
-                    .padding(PDS.Space.s)
-                    .background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: PDS.Radius.chip))
-                    .padding(.bottom, PDS.Space.s)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("notifications.bannerPreview")
+                    CalloutReading(content: content)
+                        .padding(.horizontal, CalloutLayout.horizontalPadding)
+                        .padding(.vertical, CalloutLayout.verticalPadding)
+                        .background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: PDS.Radius.chip))
+                        .padding(.bottom, PDS.Space.s)
+                        .accessibilityIdentifier("notifications.bannerPreview")
                 } else {
                     NotificationBannerView(content: content)
                     SettingsLedgerHelp(moment.deliveryNote)

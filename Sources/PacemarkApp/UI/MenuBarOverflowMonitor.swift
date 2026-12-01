@@ -392,33 +392,6 @@ enum MenuBarPlacement {
         return statusButton(in: view)
     }
 
-    @MainActor static func pressStatusItem(on display: UInt32) {
-        let buttons = NSApp.windows.compactMap { statusButton(in: $0) }
-        if let button = actionableStatusButton(in: buttons, on: display) {
-            button.performClick(nil)
-        } else if #available(macOS 27, *), AXIsProcessTrusted(),
-                  let screen = displays().first(where: { $0.id == display }),
-                  let pid = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.MenuBarAgent")
-                      .first?.processIdentifier {
-            Task {
-                let pressed = await Task.detached(priority: .userInitiated) {
-                    MenuBarHostAccessibility.pressItem(process: pid, on: screen)
-                }.value
-                if !pressed { actionableStatusButton(in: buttons)?.performClick(nil) }
-            }
-        } else {
-            actionableStatusButton(in: buttons)?.performClick(nil)
-        }
-    }
-
-    @MainActor static func actionableStatusButton(in buttons: [NSStatusBarButton], on display: UInt32? = nil) -> NSStatusBarButton? {
-        buttons.first { button in
-            guard button.action != nil, button.isEnabled, !button.isHiddenOrHasHiddenAncestor else { return false }
-            guard let display else { return true }
-            return button.window?.screen?.deviceDescription[.init("NSScreenNumber")] as? UInt32 == display
-        }
-    }
-
     @MainActor private static func statusButton(in view: NSView) -> NSStatusBarButton? {
         if let button = view as? NSStatusBarButton { return button }
         return view.subviews.lazy.compactMap { statusButton(in: $0) }.first
@@ -431,17 +404,7 @@ enum MenuBarPlacement {
 
 /// The macOS 27 host owns actual placement. Read its geometry only with existing AX trust.
 private enum MenuBarHostAccessibility {
-    static func pressItem(process: pid_t, on display: MenuBarPlacement.Display) -> Bool {
-        var pressed = false
-        _ = placements(process: process, displays: [display]) { element in
-            if !pressed { pressed = AXUIElementPerformAction(element, kAXPressAction as CFString) == .success }
-        }
-        return pressed
-    }
-
-    static func placements(
-        process: pid_t, displays: [MenuBarPlacement.Display], visit: ((AXUIElement) -> Void)? = nil
-    ) -> [UInt32: MenuBarPlacement.Hosted] {
+    static func placements(process: pid_t, displays: [MenuBarPlacement.Display]) -> [UInt32: MenuBarPlacement.Hosted] {
         let host = AXUIElementCreateApplication(process)
         AXUIElementSetMessagingTimeout(host, 0.12)
         guard let windows = attribute(host, kAXWindowsAttribute) as? [AXUIElement] else { return [:] }
@@ -462,7 +425,7 @@ private enum MenuBarHostAccessibility {
                 let cocoaFrame = display.frame
                 let screenBounds = CGDisplayBounds(display.id)
                 result = children.reduce(MenuBarPlacement.Hosted.absent) { current, child in
-                    current.merging(placement(child, in: bounds, hostPID: process, depth: 3, visit: visit))
+                    current.merging(placement(child, in: bounds, hostPID: process, depth: 3))
                 }.convertingToAppKit(screen: cocoaFrame, globalScreen: screenBounds)
             } else {
                 result = .unknown
@@ -475,14 +438,12 @@ private enum MenuBarHostAccessibility {
         return found
     }
 
-    private static func placement(_ element: AXUIElement, in bar: CGRect, hostPID: pid_t, depth: Int,
-                                  visit: ((AXUIElement) -> Void)?) -> MenuBarPlacement.Hosted {
+    private static func placement(_ element: AXUIElement, in bar: CGRect, hostPID: pid_t, depth: Int) -> MenuBarPlacement.Hosted {
         var pid: pid_t = 0
         guard AXUIElementGetPid(element, &pid) == .success else { return .unknown }
         if pid == getpid() {
             guard let bounds = frame(element) else { return .unknown }
             guard !bounds.isEmpty, bar.intersects(bounds) else { return .absent }
-            visit?(element)
             return .placed(bounds)
         }
         guard pid == hostPID else { return .absent }
@@ -490,7 +451,7 @@ private enum MenuBarHostAccessibility {
         let (childrenError, childrenValue) = copyAttribute(element, kAXChildrenAttribute)
         if childrenError == .success, let children = childrenValue as? [AXUIElement] {
             return children.reduce(.absent) { current, child in
-                current.merging(placement(child, in: bar, hostPID: hostPID, depth: depth - 1, visit: visit))
+                current.merging(placement(child, in: bar, hostPID: hostPID, depth: depth - 1))
             }
         }
         let role = attribute(element, kAXRoleAttribute) as? String

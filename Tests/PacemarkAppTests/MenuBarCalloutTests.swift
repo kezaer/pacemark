@@ -62,7 +62,7 @@ struct MenuBarCalloutTests {
     }
 
     @Test func aScreenTooNarrowOrShortToFitTheCalloutHasNoAnchor() {
-        let narrow = item(itemX: 0, screenSize: CGSize(width: 70, height: 800), itemWidth: 60)
+        let narrow = item(itemX: 0, screenSize: CGSize(width: 42, height: 800), itemWidth: 40)
         let short = item(itemX: 0, screenSize: CGSize(width: 1_200, height: 103))
         for placement in [narrow, short] {
             #expect(MenuBarCalloutAnchor.resolve(items: [placement], preferredDisplay: nil,
@@ -236,7 +236,7 @@ struct MenuBarCalloutTests {
         #expect(queue.next == nil)
     }
 
-    @Test func aPaceBatchQueuesEachLimitWithItsOwnMeterAndMuteTarget() throws {
+    @Test func aPaceBatchQueuesEachLimitWithItsOwnMeter() throws {
         let date = Date(timeIntervalSince1970: 1_799_071_200)
         let members = [ProviderID.claude, .codex].map { provider in
             PaceCoachContent.sampleMember(.usingVeryFast, providerName: provider.displayName,
@@ -249,7 +249,6 @@ struct MenuBarCalloutTests {
         #expect(queue.contents.map(\.title) == ["Claude Weekly is running out fast", "Codex Weekly is running out fast"])
         #expect(queue.contents.compactMap { $0.target?.account.providerID } == [.claude, .codex])
         #expect(queue.next?.target?.windowID == WindowKind.weekly.persistentID)
-        #expect(queue.contents.map(\.offersCalloutMute) == [true, true])
         #expect(queue.contents.compactMap { $0.payload?.limits.map(\.owner) } == [["claude"], ["codex"]])
 
         queue.update(at: 0, visible: true, hovered: false)
@@ -307,8 +306,6 @@ struct MenuBarCalloutControllerTests {
         var announcements: [String] = []
         var panels: [CalloutPanel] = []
         var entranceAlphas: [CGFloat] = []
-        var opened: [UInt32] = []
-        var muted: [PaceBannerPayload] = []
 
         var item: MenuBarCalloutAnchor.Item {
             let screen = CGRect(x: -1_000, y: 0, width: 1_000, height: 800)
@@ -344,9 +341,7 @@ struct MenuBarCalloutControllerTests {
                     return await withCheckedContinuation { self.pendingPlacement = $0 }
                 }
                 return self.hasAnchor && !self.popoverOpen ? [self.item] : []
-            }, resolveTarget: { $0 }, mayDeliver: { true }, openPopover: { [weak self] display in
-                self?.opened.append(display)
-            }, mute: { [weak self] payload in self?.muted.append(payload) })
+            }, resolveTarget: { $0 }, mayDeliver: { true })
             return controller
         }
 
@@ -354,7 +349,7 @@ struct MenuBarCalloutControllerTests {
             let windowID = WindowKind.weekly.persistentID
             return .init(identifier: id, threadIdentifier: "pace", title: id, body: "Details",
                          payload: .init(limits: [.init(owner: id, windowID: windowID, cycleIndex: 1)]),
-                         target: .init(account: account, windowID: windowID), offersCalloutMute: true,
+                         target: .init(account: account, windowID: windowID), calloutText: "\(id), 2h left",
                          calloutExpiresAt: expiresAt)
         }
     }
@@ -379,7 +374,7 @@ struct MenuBarCalloutControllerTests {
         #expect(await controller.deliveredBanners().map(\.identifier) == ["first", "second", "third"])
         rig.hasAnchor = true
         await controller.update()
-        #expect(rig.announcements == ["first. Details"])
+        #expect(rig.announcements == ["first, 2 hours left"])
         #expect(controller.meterSelection?.target.account == rig.account)
         await controller.remove(identifiers: ["third"])
         #expect(await controller.deliveredBanners().map(\.identifier) == ["first", "second"])
@@ -400,7 +395,7 @@ struct MenuBarCalloutControllerTests {
         #expect(await controller.deliveredBanners().map(\.identifier) == ["still valid"])
         rig.locked = false
         await controller.update()
-        #expect(rig.announcements == ["still valid. Details"])
+        #expect(rig.announcements == ["still valid, 2 hours left"])
         controller.clear()
     }
 
@@ -424,30 +419,25 @@ struct MenuBarCalloutControllerTests {
         rig.uptime += 2
         await controller.update()
         #expect(rig.entranceAlphas == [0, 1, 1])
-        #expect(rig.announcements == ["first. Details"])
+        #expect(rig.announcements == ["first, 2 hours left"])
         #expect(controller.meterSelection != nil)
         controller.clear()
     }
 
-    @Test func staleActionsCannotAffectTheNextWarningAndOpeningHidesImmediately() async {
+    @Test func dismissalAdvancesTheQueueAndStaleClicksLeaveTheNextWarningVisible() async {
         let rig = Rig()
         let controller = rig.makeController()
         #expect(controller.postBatch([rig.warning("first"), rig.warning("second")]))
         await controller.update()
-        controller.perform(.mute, for: "first")
+        controller.dismiss("first")
         #expect(controller.meterSelection == nil)
         rig.uptime += 1
         await controller.update()
-        for action: MenuBarCalloutController.Action in [.close, .open, .mute] {
-            controller.perform(action, for: "first")
-        }
+        controller.dismiss("first")
         #expect(await controller.deliveredBanners().map(\.identifier) == ["second"])
-        #expect(rig.muted.map { $0.limits.map(\.owner) } == [["first"]])
-        #expect(rig.opened.isEmpty)
-        rig.reducedMotion = false
-        controller.perform(.open, for: "second")
+        #expect(rig.announcements == ["first, 2 hours left", "second, 2 hours left"])
+        controller.dismiss("second")
         #expect(controller.meterSelection == nil)
-        #expect(rig.opened == [rig.display])
         #expect(await controller.deliveredBanners().isEmpty)
     }
 

@@ -565,45 +565,30 @@ PYTHON
 for look in light dark; do
     if [[ "$mode" == --callouts ]]; then
         poses=(weekly)
-        if [[ "$look" == light ]]; then poses+=(queued hover fallback reference); fi
+        if [[ "$look" == light ]]; then poses+=(banked signed-out); fi
         for pose in "${poses[@]}"; do
-            launch_fixture --scenario menubar --appearance "$look" --callout "$pose"
+            scenario=menubar
+            case "$pose" in
+                weekly) spoken='Weekly runs out in about 1 day 22 hours' ;;
+                banked) spoken='Banked a reset, 2 now' ;;
+                signed-out) scenario=sign-in; spoken='Signed out, sign in again' ;;
+            esac
+            launch_fixture --scenario "$scenario" --appearance "$look" --callout "$pose"
             name="callout-$pose-$look"
-            window=callout
-            if [[ "$pose" == queued ]]; then name="callout-queued-first-$look"; fi
-            if [[ "$pose" == reference ]]; then window=comparison; fi
-            capture_window "$out/$name.png" "$window"
+            capture_window "$out/$name.png" callout
             printf '<figure><img src="%s.png" alt=""><figcaption>%s</figcaption></figure>\n' "$name" "$name" >> "$out/index.html"
-            "$qa" ax tree --window callout > "$out/$name.ax.txt"
-            grep -Fq 'Claude Weekly is running out fast' "$out/$name.ax.txt"
-            if [[ "$pose" == hover ]]; then
-                grep -Fq 'Mute Until Reset' "$out/$name.ax.txt"
-                "$qa" ax press 'Mute Until Reset' --window callout
-            elif [[ "$pose" == weekly ]]; then
-                "$qa" ax action callout.content 'Open Pacemark' --window callout
-                "$qa" ax tree --window popover > "$out/$name.opened.ax.txt"
-            elif [[ "$pose" == fallback ]]; then
-                "$qa" ax action callout.content 'Close Alert' --window callout
-            elif [[ "$pose" == queued ]]; then
-                "$qa" ax action callout.content 'Close Alert' --window callout
-                name="callout-queued-second-$look"
-                for attempt in 1 2 3 4 5; do
-                    sleep 0.2
-                    if "$qa" ax tree --window callout > "$out/$name.ax.txt" 2>/dev/null &&
-                        grep -Fq 'Codex Weekly is running out fast' "$out/$name.ax.txt"; then break; fi
-                done
-                grep -Fq 'Codex Weekly is running out fast' "$out/$name.ax.txt"
-                capture_window "$out/$name.png" callout
-                printf '<figure><img src="%s.png" alt=""><figcaption>%s</figcaption></figure>\n' "$name" "$name" >> "$out/index.html"
+            tree="$out/$name.ax.txt"
+            "$qa" ax tree --window callout > "$tree"
+            [[ $(grep -c 'AXStaticText' "$tree") == 1 ]]
+            grep -F 'callout.content' "$tree" | grep -Fq "$spoken"
+            forbid 'AXButton' "$tree"
+            "$qa" ax action callout.content 'Dismiss Alert' --window callout
+            sleep 0.25
+            if status=$("$qa" ax tree --window callout 2>&1); then
+                echo "The callout stayed visible after dismissal" >&2
+                exit 1
             fi
-            if [[ "$pose" == hover || "$pose" == fallback ]]; then
-                sleep 0.2
-                if status=$("$qa" ax tree --window callout 2>&1); then
-                    echo "The callout stayed open after its action" >&2
-                    exit 1
-                fi
-                [[ "$status" == 'QA window unavailable' ]]
-            fi
+            [[ "$status" == 'QA window unavailable' ]]
         done
         launch_fixture --scenario menubar --appearance "$look" --pane notifications
         "$qa" ax tree --window settings > "$out/alert-style-$look.ax.txt"
@@ -716,7 +701,7 @@ if [[ $can_ax != 1 || $can_shoot != 1 || $checks_pass != 1 ]]; then
     exit 2
 fi
 if [[ "$mode" == --callouts ]]; then
-    echo "Six callout captures, the native reference and accessibility trees passed"
+    echo "Four callout captures, spoken copy and accessibility dismissal passed"
 else
     python3 Scripts/qa/validate-run.py "$out"
 fi
