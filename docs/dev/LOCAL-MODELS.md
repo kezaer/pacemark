@@ -217,6 +217,8 @@ Run `Scripts/qa/ui-pass.sh <output-directory> --popover-footer` to capture and m
 
 Run `Scripts/qa/ui-pass.sh <output-directory> --banked-connected` to measure rendered account names, banked-reset gaps, and remembered status alignment in both appearances. The 359 pt Codex card includes two text-only Connected badges and two rows where the badge yields to the name.
 
+Run `Scripts/qa/ui-pass.sh <output-directory> --t3-codex-homes` to rescan and capture the T3 Code · Codex sheet in both appearances. The QA controller writes fictional T3 settings with two empty Codex homes and one disabled instance.
+
 Run `Scripts/qa/ui-pass.sh <output-directory> --use-reset` to capture the Codex reset chip,
 confirmation, spinner, and inline error in light and dark. The fixture uses a fake consume
 result and measures the chip column through each state.

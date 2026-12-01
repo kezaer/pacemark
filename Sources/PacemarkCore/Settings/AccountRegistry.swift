@@ -213,6 +213,10 @@ public struct AccountRegistry: @unchecked Sendable { // UserDefaults is thread-s
                 decisions.manualHomes.removeAll { $0.path == home.path }
                 decisions.labels.removeValue(forKey: key.accountID)
                 decisions.menuBarBadges.removeValue(forKey: key.accountID)
+                // Removing a manual attachment must not revive its unlisted T3 record.
+                if t3DiscoveryCache.load().contains(where: { $0.path == home.path }) {
+                    decisions.hidden.insert(key.accountID)
+                }
             }
             saveBorrowedDecisions(decisions)
             _ = accounts(for: key.providerID) // Heal a tombstone if this was the last extra.

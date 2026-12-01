@@ -6,11 +6,11 @@ if [[ ${1:-} != --run-pass ]]; then
     exit
 fi
 shift
-usage='Usage: ui-pass.sh output-directory [--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states|--use-reset]'
+usage='Usage: ui-pass.sh output-directory [--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states|--use-reset|--t3-codex-homes]'
 out=${1:?$usage}
 mode=${2:-}
 case "$mode" in
-    ''|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states|--use-reset) ;;
+    ''|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states|--use-reset|--t3-codex-homes) ;;
     *) echo "$usage" >&2; exit 64 ;;
 esac
 mkdir -p "$out"
@@ -67,7 +67,8 @@ shot() {
         if [[ $can_ax == 1 ]]; then
             local status=0
             local report="$out/${name%.png}.check.json"
-            if [[ "$mode" == --popover-footer || "$mode" == --banked-connected ]]; then
+            # The source sheet pass checks its visible status separately from the dimmed Settings window.
+            if [[ "$mode" == --popover-footer || "$mode" == --banked-connected || "$mode" == --t3-codex-homes ]]; then
                 "$qa" check --window "$window" > "$report" || status=$?
             else
                 "$qa" check --image "$out/$name" --window "$window" "$@" > "$report" || status=$?
@@ -564,6 +565,28 @@ ledger_states() {
     done
 }
 for look in light dark; do
+    if [[ "$mode" == --t3-codex-homes ]]; then
+        launch_fixture --scenario single-account --appearance "$look" --pane accounts --t3-codex-homes
+        "$qa" ax press 'Add Codex source' --window settings
+        sleep 0.5
+        "$qa" ax press accounts.source.t3Code --window settings
+        "$qa" ax press 'Rescan' --window settings
+        sleep 0.5
+        tree="$out/t3-codex-homes-$look.ax.txt"
+        "$qa" ax tree --window settings > "$tree"
+        grep -Eq 'pro100.*Tracked' "$tree"
+        grep -Eq 'pro200.*Off in T3 Code.*Tracked' "$tree"
+        shot t3-codex-homes settings
+        Tools/PacemarkQA/.build/debug/PacemarkQA words-fast "$out/t3-codex-homes-$look.png" | python3 -c '
+import json
+import sys
+
+words = " ".join(word["text"] for word in json.load(sys.stdin))
+if "Off in T3 Code" not in words:
+    sys.exit("The screenshot is missing the disabled login status.")
+'
+        continue
+    fi
     if [[ "$mode" == --warm-up ]]; then
         warm_up
         continue

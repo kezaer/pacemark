@@ -1955,6 +1955,13 @@ private enum QALaunch {
     private final class CapturePanel: NSPanel {
         override var canBecomeKey: Bool { CommandLine.arguments.contains("--qa-key") }
         override var canBecomeMain: Bool { false }
+
+        override func beginSheet(
+            _ sheetWindow: NSWindow, completionHandler handler: ((NSApplication.ModalResponse) -> Void)? = nil
+        ) {
+            sheetWindow.hidesOnDeactivate = false
+            super.beginSheet(sheetWindow, completionHandler: handler)
+        }
     }
 
     static func argument(_ name: String, in arguments: [String] = CommandLine.arguments) -> String? {
@@ -2091,6 +2098,23 @@ private enum QALaunch {
             store.showMenuBarLabels = true
         } else if argument("--pane") == SettingsPane.warmUp.rawValue && DemoFixture.scenarioRequest() == .multiAccount(.menubar) {
             store = MenuBarRenderHarness.fixtureStore(preferences: preferences, warmUpSample: true)
+        } else if CommandLine.arguments.contains("--qa-t3-codex-homes") {
+            let home = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("fixture-home")
+            let t3 = T3Installation(userHome: home, accountsBase: home.appendingPathComponent("Pacemark/Accounts"))
+            let borrowed = BorrowedHomeEnvironment.live(t3: t3)
+            let defaults = DemoMemoryDefaults()
+            let registry = AccountRegistry(defaults: defaults)
+            T3DiscoveryCache(defaults: defaults).record(borrowed.scanT3())
+            let accounts = registry.accounts(for: .codex)
+            let factory: @MainActor (ProviderAccount) -> any UsageProvider = { account in
+                DemoUsageProvider(id: .codex, displayName: "Codex", snapshot: DemoFixture.codexSnapshot,
+                                  accountID: account.id)
+            }
+            store = UsageStore(
+                providers: accounts.map(factory), preferences: preferences, accounts: accounts,
+                accountRegistry: registry, accountStorage: DemoAccountStorage(), borrowedHomes: borrowed,
+                providerFactory: factory, now: { fixtureDate }
+            )
         } else {
             store = AppComposition.store(preferences: preferences, demoController: controller)
         }
@@ -2224,6 +2248,10 @@ private enum QALaunch {
         backdrop.hasShadow = false
         backdrop.ignoresMouseEvents = true
         backdrop.hidesOnDeactivate = false
+        // A native sheet can reorder its inactive parent below the backdrop.
+        if CommandLine.arguments.contains("--qa-t3-codex-homes") {
+            backdrop.level = NSWindow.Level(rawValue: NSWindow.Level.normal.rawValue - 1)
+        }
         backdrop.setFrame(screen.frame, display: false)
         backdrop.orderFrontRegardless()
         panel.appearance = appearance

@@ -110,6 +110,7 @@ struct AddAccountSourceSheet: View {
         SettingsLedgerTile("Sources") {
             if showsT3 {
                 choice("T3 Code", detail: "Choose from discovered T3 Code logins", icon: "macwindow", destination: .t3)
+                    .accessibilityIdentifier("accounts.source.t3Code")
             }
             choice("Existing CLI", detail: "Default \(defaultPath) or another CLI folder", icon: "folder", destination: .cli)
             choice("Separate login", detail: "Sign in with another account, kept separate from your CLI", icon: "terminal", destination: .separate)
@@ -141,6 +142,7 @@ struct AddAccountSourceSheet: View {
 
     private var t3Selector: some View {
         let homes = providerID == .codex ? store.discoveredT3CodexAccounts() : []
+        let disabledInT3 = providerID == .codex ? store.codexHomesDisabledInT3 : []
         return VStack(alignment: .leading, spacing: PDS.Space.s) {
             SettingsHelpText(text: "Select a T3 Code login to start or stop tracking it.")
             let catalog =
@@ -149,9 +151,17 @@ struct AddAccountSourceSheet: View {
                         ForEach(homes) { account in
                             let tracked = store.accounts(for: .codex).contains { $0.key == account.key }
                             let path = account.borrowedHome?.path.abbreviated(userHome: NSHomeDirectory()) ?? ""
-                            let plan = PlanLabelPresentation.displayName(store.snapshot(for: account.key).planLabel, provider: .codex)
+                            let snapshot = store.snapshot(for: account.key)
+                            let plan = PlanLabelPresentation.displayName(snapshot.planLabel, provider: .codex)
+                            let detail: String? = if snapshot.freshness == .stale(.providerSetup(.codexHomeMissing)) {
+                                "Codex folder missing"
+                            } else if disabledInT3.contains(account.id) {
+                                "Off in T3 Code"
+                            } else {
+                                nil
+                            }
                             trackingChoice(plan.map { "\(account.label) · Codex \($0)" } ?? account.label,
-                                           path: path, tracked: tracked) {
+                                           path: path, detail: detail, tracked: tracked) {
                                 toggleT3Codex(account, tracked: tracked)
                             }
                             .disabled(busy || (!tracked && !store.canAddAccount(for: .codex)))
@@ -223,7 +233,9 @@ struct AddAccountSourceSheet: View {
         .textFieldStyle(.roundedBorder)
     }
 
-    private func trackingChoice(_ title: String, path: String, tracked: Bool, action: @escaping () -> Void) -> some View {
+    private func trackingChoice(
+        _ title: String, path: String, detail: String? = nil, tracked: Bool, action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
             HStack(spacing: PDS.Space.s) {
                 VStack(alignment: .leading, spacing: PDS.Space.xs) {
@@ -234,6 +246,9 @@ struct AddAccountSourceSheet: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .help(path)
+                    if let detail {
+                        SettingsHelpText(text: detail)
+                    }
                 }
                 Spacer(minLength: 4)
                 if tracked {
@@ -243,6 +258,7 @@ struct AddAccountSourceSheet: View {
                 }
             }
             .frame(minHeight: 44)
+            .padding(.vertical, detail == nil ? .zero : PDS.Space.xs)
             .contentShape(Rectangle())
         }
         .buttonStyle(AccountSourceOptionStyle())
