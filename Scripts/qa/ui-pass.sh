@@ -6,11 +6,11 @@ if [[ ${1:-} != --run-pass ]]; then
     exit
 fi
 shift
-usage='Usage: ui-pass.sh output-directory [--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states]'
+usage='Usage: ui-pass.sh output-directory [--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states|--use-reset]'
 out=${1:?$usage}
 mode=${2:-}
 case "$mode" in
-    ''|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states) ;;
+    ''|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states|--use-reset) ;;
     *) echo "$usage" >&2; exit 64 ;;
 esac
 mkdir -p "$out"
@@ -633,6 +633,57 @@ for look in light dark; do
     fi
     if [[ "$mode" == --always-open ]]; then
         always_open
+        continue
+    fi
+    if [[ "$mode" == --use-reset ]]; then
+        launch_fixture --scenario banked-resets --appearance "$look" --popover --use-reset
+        "$qa" ax tree --window popover > "$out/reset-chip-$look.ax.txt"
+        grep -F 'AXButton ledger.bankedResets' "$out/reset-chip-$look.ax.txt" | grep -Fq 'Use a reset, 4 left'
+        shot reset-chip popover
+        "$qa" ax press ledger.bankedResets --window popover
+        sleep 0.5
+        "$qa" ax tree --window popover > "$out/reset-confirmation-$look.ax.txt"
+        grep -Fq 'Use a reset?' "$out/reset-confirmation-$look.ax.txt"
+        grep -Fq 'Refill eligible limits with one banked reset.' "$out/reset-confirmation-$look.ax.txt"
+        grep -F 'ledger.resetConfirm ' "$out/reset-confirmation-$look.ax.txt" | grep -Fq 'Use reset'
+        capture_window "$out/reset-confirmation-$look.png" reset-confirmation
+        printf '<figure><img src="reset-confirmation-%s.png" alt="Use a reset confirmation"><figcaption>Confirmation (%s)</figcaption></figure>\n' \
+            "$look" "$look" >> "$out/index.html"
+        "$qa" ax press ledger.resetCancel --window popover
+        "$qa" ax tree --window popover > "$out/reset-cancelled-$look.ax.txt"
+        forbid 'Use a reset?' "$out/reset-cancelled-$look.ax.txt"
+        "$qa" ax press ledger.bankedResets --window popover
+        sleep 0.5
+        "$qa" ax press ledger.resetConfirm --window popover
+        "$qa" ax tree --window popover > "$out/reset-in-progress-$look.ax.txt"
+        grep -F 'ledger.bankedResets' "$out/reset-in-progress-$look.ax.txt" | grep -Fq 'Using a reset…'
+        shot reset-in-progress popover
+        sleep 4
+        "$qa" ax tree --window popover > "$out/reset-error-$look.ax.txt"
+        grep -F 'ledger.resetError' "$out/reset-error-$look.ax.txt" | grep -Fq 'Couldn’t use the reset. Try again.'
+        shot reset-error popover
+        python3 - "$out/reset-chip-$look.check.json" "$out/reset-in-progress-$look.check.json" "$out/reset-error-$look.check.json" <<'PY'
+import json
+import sys
+
+def chips(path):
+    with open(path) as report:
+        elements = json.load(report)["geometry"]
+    pace = next(item["x"] for item in elements if item["title"] == "Pace")
+    chips = sorted((item for item in elements if item["id"] == "ledger.bankedResets"), key=lambda item: item["y"])
+    for chip in chips:
+        gap = pace - (chip["x"] + chip["w"])
+        assert abs(gap - 12) <= 0.5, f"Expected 12 pt before the pace column, got {gap}"
+    return chips
+
+idle, loading, failed = map(chips, sys.argv[1:])
+assert len(idle) == len(loading) == len(failed) == 3, "Expected three Codex chip rows"
+assert [item["enabled"] for item in loading] == [False, True, True], "Disable only the in-flight chip"
+for before, during, after in zip(idle, loading, failed):
+    assert before["enabled"] and after["enabled"], "Expected an actionable chip"
+    assert all(before[key] == during[key] == after[key] for key in ("x", "w", "h")), "Reset chip column changed"
+    assert before["y"] == during["y"], "The spinner moved the chip"
+PY
         continue
     fi
     if [[ "$mode" == --banked-connected ]]; then

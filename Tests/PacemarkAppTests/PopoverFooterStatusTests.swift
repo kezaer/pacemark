@@ -243,12 +243,21 @@ struct PopoverFooterShortcutTests {
         }
 
         func pressCommand(_ character: String, keyCode: UInt16) throws -> Bool {
+            window.performKeyEquivalent(with: try keyEvent(character, keyCode: keyCode, modifiers: .command))
+        }
+
+        func pressKey(_ character: String, keyCode: UInt16) throws {
+            let event = try keyEvent(character, keyCode: keyCode)
+            if !window.performKeyEquivalent(with: event) { window.sendEvent(event) }
+        }
+
+        private func keyEvent(_ character: String, keyCode: UInt16, modifiers: NSEvent.ModifierFlags = []) throws -> NSEvent {
             let event = try #require(NSEvent.keyEvent(
-                with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+                with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
                 windowNumber: window.windowNumber, context: nil, characters: character,
                 charactersIgnoringModifiers: character, isARepeat: false, keyCode: keyCode
             ))
-            return window.performKeyEquivalent(with: event)
+            return event
         }
 
         func close() {
@@ -271,6 +280,19 @@ struct PopoverFooterShortcutTests {
             }
             return DemoFixture.openAISpend
         }
+    }
+
+    @Test func resetConfirmationCancelsOnReturnAndEscape() async throws {
+        var cancellations = 0
+        var resets = 0
+        let hosted = Hosted(LedgerResetConfirmation(cancel: { cancellations += 1 }, confirm: { resets += 1 }))
+        defer { hosted.close() }
+        try await hosted.settle()
+        try hosted.pressKey("\r", keyCode: 36)
+        #expect(cancellations == 1)
+        try hosted.pressKey("\u{1b}", keyCode: 53)
+        #expect(cancellations == 2)
+        #expect(resets == 0)
     }
 
     private func store(for probe: SpendProbe, layout: AccountLayout = .ledger) -> UsageStore {

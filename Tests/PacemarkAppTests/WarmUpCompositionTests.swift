@@ -95,4 +95,29 @@ struct WarmUpCompositionTests {
         )
         #expect(calls == 1)
     }
+
+    @Test func manualResetConsumerIsOnlyComposedForTheBundledLiveApp() {
+        let url = URL(fileURLWithPath: "/fixture/Pacemark.app")
+        let app = AppBundleDescriptor(identifier: "com.kezaer.pacemark", url: url)
+        let qa = AppBundleDescriptor(identifier: "org.pacemark.qa.fixture", url: url)
+        let cli = AppBundleDescriptor(identifier: app.identifier, url: url.deletingPathExtension())
+        let isolated: [(Bool, [String], [String: String], AppBundleDescriptor)] = [
+            (true, [], [:], app),
+            (false, ["--demo", "banked-resets"], [:], app),
+            (false, ["--qa-display", "42"], [:], app),
+            (false, ["--render-popover", "/fixture"], [:], app),
+            (false, [], ["XCTestConfigurationFilePath": "/fixture/Pacemark.xctestconfiguration"], app),
+            (false, [], [:], qa),
+            (false, [], [:], cli),
+        ]
+        for (capturingDemo, arguments, environment, bundle) in isolated {
+            let consumer = AppComposition.makeManualResetConsumer(
+                capturingDemo: capturingDemo, arguments: ["Pacemark"] + arguments, environment: environment, bundle: bundle
+            )
+            #expect(consumer == nil)
+        }
+        #expect(AppComposition.makeManualResetConsumer(
+            capturingDemo: false, arguments: ["Pacemark"], environment: [:], bundle: app
+        ) != nil)
+    }
 }

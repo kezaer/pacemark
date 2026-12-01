@@ -202,6 +202,77 @@ struct CodexAppServerProviderTests {
         }
     }
 
+    @Test(arguments: ["0.140.9", "0.141.0-alpha.1", "0.141.0", "0.141.0+fixture", "0.141.1-alpha.1"])
+    func manualResetUsesTheVersionGateAndSendsOnlyTheIdempotencyKey(version: String) async throws {
+        let directory = try fixtureDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let script = #"""
+        IFS= read -r initialize || exit 1
+        printf '%s\n' '{"id":1,"result":{"userAgent":"codex-cli/\#(version)"}}'
+        IFS= read -r initialized || exit 2
+        IFS= read -r request || exit 3
+        printf '%s\n' "$request" > request
+        printf '%s\n' '{"id":5,"result":{"outcome":"reset"}}'
+        """#
+        try Data(script.utf8).write(to: directory.appendingPathComponent("app-server"))
+        let path = try #require(CanonicalHomePath(trustedCanonical: directory.path))
+        let key = UUID()
+        let transcript = await CodexAppServerProcessConversation().consume(.init(
+            executable: "/bin/sh", home: path, environment: ["PATH": "/usr/bin:/bin"],
+            workingDirectory: directory.path, deadline: 10
+        ), idempotencyKey: key)
+        let request = directory.appendingPathComponent("request")
+        if ["0.140.9", "0.141.0-alpha.1"].contains(version) {
+            #expect(CodexManualResetTransport.result(from: transcript) == .failure(.providerSetup(.codexAppServerUnsupported)))
+            #expect(!FileManager.default.fileExists(atPath: request.path))
+        } else {
+            let envelope = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: request)) as? [String: Any])
+            #expect(envelope["method"] as? String == "account/rateLimitResetCredit/consume")
+            #expect(envelope["params"] as? [String: String] == ["idempotencyKey": key.uuidString])
+            #expect(CodexManualResetTransport.result(from: transcript) == .success(.reset))
+        }
+    }
+
+    @Test(arguments: WireResponse.allCases)
+    func manualResetTranslatesProtocolOutcomes(response: WireResponse) {
+        typealias Outcome = CodexManualResetTransport.Outcome
+        let transcript = CodexAppServerTranscript(replies: [.initialize: reply(#"{"userAgent":"codex-cli/0.141.0"}"#)],
+                                                  consumeSent: true,
+                                                  consumeReply: response == .lost ? nil : Data(response.reply.utf8))
+        let result = CodexManualResetTransport.result(from: transcript)
+        if let outcome = Outcome(rawValue: response.rawValue) {
+            #expect(result == .success(outcome))
+        } else {
+            switch response {
+            case .methodMissing, .invalidParams:
+                #expect(result == .failure(.providerSetup(.codexAppServerUnsupported)))
+            case .auth:
+                #expect(result == .failure(.needsReauth("Sign in to Codex")))
+            default:
+                guard case .failure(let reason) = result else { Issue.record("Expected a failure"); return }
+                #expect(!reason.isPermanent)
+            }
+        }
+    }
+
+    @Test func manualTransportRefusesAttachedHomesAndOtherProvidersBeforeResolvingCodex() async throws {
+        struct NoConversation: CodexResetConsuming {
+            func consume(_ launch: CodexAppServerLaunch, idempotencyKey: UUID) async -> CodexAppServerTranscript {
+                Issue.record("Read-only account reached redemption")
+                return .init()
+            }
+        }
+        let transport = CodexManualResetTransport(conversation: NoConversation()) { _ in
+            Issue.record("Read-only account reached executable resolution")
+            return nil
+        }
+        let path = try #require(CanonicalHomePath(trustedCanonical: "/fixture/attached"))
+        let attached = ProviderAccount(borrowing: .init(path: path, source: .manual), providerID: .codex, label: "Attached")
+        for account in [attached, .builtIn(for: .claude)] {
+            #expect(await transport.consume(account: account, key: UUID()) == .failure(.notLoggedIn("Codex login is unavailable")))
+        }
+    }
+
     @Test(arguments: [nil, "pacemark/0.172.0+", "pacemark/0.142.0", "pacemark/0.143.0-alpha",
                       "pacemark/0.143.0", "pacemark/0.143.0+fixture", "codex-cli 0.172.0"] as [String?])
     func stdioRedemptionRequiresCompatibleCLI(banner: String?) async throws {
@@ -333,8 +404,10 @@ struct CodexAppServerProviderTests {
         """#
         try Data(script.utf8).write(to: directory.appendingPathComponent("app-server"))
         let home = try #require(CanonicalHomePath(trustedCanonical: directory.path))
+        // Authorization hops to the main actor alongside the full suite. The cutoff
+        // cases advance their injected clock independently of this fixture's budget.
         return .init(executable: "/bin/sh", home: home, environment: ["PATH": "/usr/bin:/bin"],
-                     workingDirectory: directory.path, includeCreditDetails: true, deadline: 30)
+                     workingDirectory: directory.path, includeCreditDetails: true, deadline: 90)
     }
 
     private final class ProbeClock: Sendable {

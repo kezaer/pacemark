@@ -60,7 +60,7 @@ struct LedgerSectionView: View {
         let showsPrimaryLabel = hasDetailRows || kinds.count > 1
         let identities = rows.map { Self.identity(for: $0, usesEmailAsName: usesEmailAsName) }
         let banked = accounts.map { entry, presentation in
-            presentation.message == nil || entry.isRemembered ? presentation.bankedCount : nil
+            presentation.displayedBankedCount(isRemembered: entry.isRemembered)
         }
         let badges = accounts.enumerated().map { index, pair in
             let (entry, presentation) = pair
@@ -107,7 +107,9 @@ struct LedgerSectionView: View {
                             else { connectedAccounts.remove(entry.account.key) }
                         }
                     ),
-                    recentRateHints: recentRateHints[entry.account.key] ?? [:]
+                    recentRateHints: recentRateHints[entry.account.key] ?? [:],
+                    resetStatus: actions?.resetStatus(entry.account.key),
+                    resetFeedback: banked[index] == nil ? nil : actions?.resetFeedback(entry.account.key)
                 )
                 .id(entry.account.key)
             }
@@ -188,17 +190,19 @@ struct LedgerSectionView: View {
 
     static func slots(
         provider: ProviderID, entries: [ProviderAccountEntry], readings: [AccountKey: LedgerAccountPresentation],
-        hasCapabilityRecovery: Bool = false
+        hasCapabilityRecovery: Bool = false,
+        accountsWithResetFeedback: Set<AccountKey> = []
     ) -> [PopoverColumnSlot] {
         entries.enumerated().map { index, entry in
             let key = entry.account.key
             let reading = readings[key]
             let details = reading?.detailWindows.count ?? 0
+            let extraRows = details + (accountsWithResetFeedback.contains(key) ? 1 : 0)
             let headerHeight = index == 0 && hasCapabilityRecovery
                 ? LedgerMetrics.capabilityHeaderHeight : PDS.Metrics.cardHeader
             return PopoverColumnSlot(id: "ledger:\(key.description)", providerID: provider,
                                      fragmentHeader: Double(headerHeight),
-                                     fixedHeight: Double(LedgerMetrics.paddedRowHeight + CGFloat(details) * LedgerMetrics.detailRowHeight),
+                                     fixedHeight: Double(LedgerMetrics.paddedRowHeight + CGFloat(extraRows) * LedgerMetrics.detailRowHeight),
                                      hiddenWindowIDs: reading?.hiddenWindowIDs ?? [])
         }
     }
@@ -234,6 +238,7 @@ enum LedgerIdentityBadge: Equatable {
 struct LedgerBankedColumnLayout {
     struct Column {
         let trailing: CGFloat
+        var rememberedIdentityWidth: CGFloat { trailing + LedgerMetrics.bankedChipPaceGap - LedgerMetrics.rowGap }
 
         func identityWidth(chipWidth: CGFloat) -> CGFloat {
             max(0, trailing - chipWidth - LedgerMetrics.rowGap)
@@ -293,11 +298,11 @@ struct LedgerBankedColumnLayout {
     let presentations: [Presentation]
 
     init(identities: [Identity], paceLeading: CGFloat, hasBankedChips: Bool, nameInset: CGFloat) {
-        let chipColumn = hasBankedChips ? Column(trailing: paceLeading - LedgerMetrics.rowGap) : nil
+        let chipColumn = hasBankedChips ? Column(trailing: paceLeading - LedgerMetrics.bankedChipPaceGap) : nil
         func available(for identity: Identity) -> CGFloat {
             if let chipColumn {
                 if let width = identity.bankedChipWidth { return chipColumn.identityWidth(chipWidth: width) }
-                if identity.alignsRememberedStatus { return chipColumn.trailing }
+                if identity.alignsRememberedStatus { return chipColumn.rememberedIdentityWidth }
             }
             return identity.showsStatus ? LedgerMetrics.statusIdentityWidth : paceLeading - LedgerMetrics.rowGap
         }

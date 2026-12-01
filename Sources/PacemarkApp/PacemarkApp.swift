@@ -1375,8 +1375,29 @@ enum AppComposition {
                 defaults: launchDefaults, sender: WarmUpCLISender(claudeLocator: claudeExecutableLocator, antigravity: antigravityUsageSource as? AntigravityCLIUsageSource)
             ),
             expiringResets: makeExpiringResetAutomation(capturingDemo: capturingDemo),
+            consumeManualReset: makeManualResetConsumer(capturingDemo: capturingDemo),
             capturesAllAccounts: capturingDemo
         )
+    }
+
+    private static let liveManualReset: UsageStore.ManualResetConsumer = { account, key in
+        await CodexManualResetTransport().consume(account: account, key: key)
+    }
+
+    static func makeManualResetConsumer(
+        capturingDemo: Bool, arguments: [String] = CommandLine.arguments,
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        bundle: AppBundleDescriptor = .main
+    ) -> UsageStore.ManualResetConsumer? {
+        guard !capturingDemo, !usesIsolatedServices(arguments: arguments, environment: environment),
+              !arguments.contains("--qa-display"), bundle.identifier == "com.kezaer.pacemark",
+              bundle.url.pathExtension == "app" else { return nil }
+        return liveManualReset
+    }
+
+    private static let fixtureManualReset: UsageStore.ManualResetConsumer = { _, _ in
+        try? await Task.sleep(for: .seconds(4))
+        return .failure(.transient("Fixture reset failure"))
     }
 
     @MainActor
@@ -1500,6 +1521,8 @@ enum AppComposition {
         let providers: [any UsageProvider]
         if scenario == .loading, let controller { providers = fixture.accounts.map { controller.provider(for: $0) } }
         else { providers = fixture.providers }
+        let resetFixture = Bundle.main.bundleIdentifier == "org.pacemark.qa.fixture"
+            && CommandLine.arguments.contains("--qa-use-reset")
         return UsageStore(
             providers: providers,
             apiSpendProviders: spendProviders,
@@ -1514,6 +1537,7 @@ enum AppComposition {
             defaultLoginRecords: fixture.makeDefaultLoginRecordStore(),
             bankedResetAcknowledgements: BankedResetAcknowledgements(defaults: prefsDefaults),
             usageHistory: demoUsageHistoryStore(),
+            consumeManualReset: resetFixture ? fixtureManualReset : nil,
             now: { [clock = controller?.clock] in paceDate ?? clock?.now() ?? Date() },
             previewAccountLayout: prefs.accountLayout
         )

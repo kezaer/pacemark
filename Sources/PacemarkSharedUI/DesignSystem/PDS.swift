@@ -397,16 +397,22 @@ public struct PDSChip: View {
   let icon: String?
   let outlined: Bool
   let compact: Bool
-  public init(text: String, icon: String? = nil, outlined: Bool = false, compact: Bool = false) {
+  let isLoading: Bool
+  public init(text: String, icon: String? = nil, outlined: Bool = false, compact: Bool = false, isLoading: Bool = false) {
     self.text = text
     self.icon = icon
     self.outlined = outlined
     self.compact = compact
+    self.isLoading = isLoading
   }
   public var body: some View {
     ViewThatFits(in: .horizontal) {
       HStack(spacing: PDS.Space.xs) {
-        if let icon { Image(systemName: icon) }
+        if let icon {
+          Image(systemName: icon).opacity(isLoading ? 0 : 1).overlay {
+            if isLoading { ProgressView().controlSize(.mini).accessibilityHidden(true) }
+          }
+        }
         Text(text)
       }.font(PDS.Typography.chipNumber)
         .foregroundStyle(enabled ? PDS.Ink.inkSecondary : PDS.Ink.disabledText).lineLimit(1)

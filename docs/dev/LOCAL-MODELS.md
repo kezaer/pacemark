@@ -217,6 +217,10 @@ Run `Scripts/qa/ui-pass.sh <output-directory> --popover-footer` to capture and m
 
 Run `Scripts/qa/ui-pass.sh <output-directory> --banked-connected` to measure rendered account names, banked-reset gaps, and remembered status alignment in both appearances. The 359 pt Codex card includes two text-only Connected badges and two rows where the badge yields to the name.
 
+Run `Scripts/qa/ui-pass.sh <output-directory> --use-reset` to capture the Codex reset chip,
+confirmation, spinner, and inline error in light and dark. The fixture uses a fake consume
+result and measures the chip column through each state.
+
 Use a built-in demo scenario or `single-account`. The launch command accepts `--long-lists columns|scroll` and `--meter-style micro.chip.event` (or another supported meter token). Each launch replaces this session's previous QA window. The controller copies the built app to a separately identified fixture bundle, runs it with in-memory defaults, and places a nonactivating panel on a 1512 × 982 point virtual display. The display uses private CoreGraphics classes and requires a logged-in graphical session.
 
 Add `--minimum-settings-size` to capture a Settings fixture at its minimum content size of 720 × 600 pt.

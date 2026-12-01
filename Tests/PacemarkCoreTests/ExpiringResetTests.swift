@@ -5,6 +5,37 @@ import Testing
 
 @MainActor
 struct ExpiringResetTests {
+    @Test(arguments: [false, true])
+    func manualResetIsBlockedWhileAutomationSends(merged: Bool) async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        let extra = ProviderAccount(id: AccountID("owned"), providerID: .codex, label: "Work")
+        let store = await rig.store(extra: merged ? [extra] : [], consumeManualReset: { _, _ in
+            Issue.record("Manual reset reached the transport during an automatic send")
+            return .success(.noCredit)
+        })
+        let key = merged ? extra.key : rig.account.key
+        if merged {
+            store.snapshots[extra.key] = rig.provider.snapshot
+            store.displayMergeMaps[.codex] = [rig.account.key: extra.key]
+            #expect(store.displayAccounts(for: .codex).map(\.key) == [extra.key])
+        }
+        guard case .available(let offer) = store.manualResetStatus(for: key) else {
+            Issue.record("Missing manual reset offer")
+            return
+        }
+        rig.transport.beforeReply = {
+            #expect(store.expiringResets.sendingAccount == rig.account.key)
+            #expect(store.manualResetStatus(for: key) == .automatic)
+            await store.useManualReset(offer)
+        }
+        store.setExpiringResetsEnabled(true)
+        rig.clock.advance(60)
+        await store.expiringResets.advance(store)
+        #expect(rig.transport.sent.count == 1)
+        #expect(store.expiringResets.sendingAccount == nil)
+    }
+
     @Test func defaultOffAndEarliestKnownExpiryUsesOneCreditThenReReads() async throws {
         let rig = try Rig()
         defer { rig.cleanUp() }
@@ -739,7 +770,8 @@ struct ExpiringResetTests {
 
         func store(
             extra: [ProviderAccount] = [], providers: [CountingProvider]? = nil,
-            persistence: (any UsageHistoryPersisting)? = nil, sleep: ExpiringResetAutomation.Sleep? = nil
+            persistence: (any UsageHistoryPersisting)? = nil, sleep: ExpiringResetAutomation.Sleep? = nil,
+            consumeManualReset: UsageStore.ManualResetConsumer? = nil
         ) async -> UsageStore {
             let automation = ExpiringResetAutomation(
                 journal: ExpiringResetLedger(file: journal, persistence: persistence), sleep: sleep,
@@ -752,7 +784,8 @@ struct ExpiringResetTests {
             let store = UsageStore(
                 providers: fixtureProviders, preferences: Preferences(defaults: DemoMemoryDefaults()),
                 accounts: [account] + extra, accountStorage: DemoAccountStorage(),
-                notificationCoordinator: notifications, expiringResets: automation, now: { [clock] in clock.now }
+                notificationCoordinator: notifications, expiringResets: automation,
+                consumeManualReset: consumeManualReset, now: { [clock] in clock.now }
             )
             store.snapshots[account.key] = provider.snapshot
             automation.reconcile(store)

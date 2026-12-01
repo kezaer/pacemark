@@ -148,6 +148,14 @@ struct PopoverView: View {
                     }
                 }
             ) : [:]
+            let visibleManualResetChips = Set((entriesByProvider[.codex] ?? []).compactMap { entry -> AccountKey? in
+                let key = entry.account.key
+                guard !entry.isRemembered,
+                      ledgerReadings[key]?.displayedBankedCount(isRemembered: false) != nil,
+                      store.manualResetStatus(for: key) != nil else { return nil }
+                return key
+            })
+            let resetFeedbackAccounts = Set(visibleManualResetChips.filter { store.manualResetFeedback(for: $0) != nil })
             let spendSlots: [PopoverColumnSlot] = if isLedger {
                 ledgerSpend.isEmpty || summarySlots.contains(.apiSpend)
                     ? [] : [LedgerSpendTable.slot(sourceCount: ledgerSpend.count)]
@@ -157,9 +165,11 @@ struct PopoverView: View {
             // R5: accounts in provider order, then Make Main order, then the spend card.
             let columnSlots = store.providerOrder.flatMap { id in
                 if isLedger {
-                    return LedgerSectionView.slots(provider: id, entries: entriesByProvider[id] ?? [],
-                                                   readings: ledgerReadings,
-                                                   hasCapabilityRecovery: store.providerCapabilities[id]?.state.recoveryPresentation != nil)
+                    let entries = entriesByProvider[id] ?? []
+                    let hasRecovery = store.providerCapabilities[id]?.state.recoveryPresentation != nil
+                    return LedgerSectionView.slots(provider: id, entries: entries, readings: ledgerReadings,
+                                                   hasCapabilityRecovery: hasRecovery,
+                                                   accountsWithResetFeedback: id == .codex ? resetFeedbackAccounts : [])
                 }
                 return ProviderCardView.columnSlots(
                     providerID: id,
@@ -360,6 +370,9 @@ struct PopoverView: View {
             // KTD2: set metrics before a new set of fixed or measured slots resolves.
             .onChange(of: store.accountLayout, initial: true) { columns.setLayout(store.accountLayout) }
             .onChange(of: columnSlots, initial: true) { columns.update(slots: columnSlots) }
+            .onChange(of: visibleManualResetChips, initial: true) {
+                store.clearManualResetFeedback(except: visibleManualResetChips)
+            }
             .onChange(of: store.expandAccountsHorizontally, initial: true) {
                 columns.setAllowsHorizontalExpansion(store.expandAccountsHorizontally)
             }
@@ -369,6 +382,7 @@ struct PopoverView: View {
             // shows the old one for a pass. So the next open's plan is made here, from the
             // heights just drawn, and the hidden window takes its width before it reappears.
             .onDisappear {
+                store.clearManualResetFeedback()
                 columns.update(slots: columnSlots)
                 columns.popoverDidClose()
                 if let popoverWindow { planVerticalCardsHeight(under: popoverWindow) }
@@ -432,7 +446,10 @@ struct PopoverView: View {
             pollInterval: (store.pollCadences[provider] ?? store.pollCadence(for: provider)).chosenInterval,
             actions: LedgerAccountActions(
                 retry: { store.refreshAccountNow($0) }, canMakeMain: { store.canPromoteAccount($0) },
-                makeMain: { _ = store.promoteAccount($0) }, settings: openSettingsDismissingPopover
+                makeMain: { _ = store.promoteAccount($0) }, settings: openSettingsDismissingPopover,
+                resetStatus: store.manualResetStatus,
+                resetFeedback: store.manualResetFeedback,
+                useReset: store.useManualReset
             ),
             retryProvider: { store.refreshProviderNow(provider) },
             readings: readings,

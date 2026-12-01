@@ -140,6 +140,10 @@ public final class UsageStore {
     public private(set) var pollCadences: [ProviderID: PollCadence] = [:]
     let scheduler = AccountProbeScheduler()
 
+    deinit {
+        Task { @MainActor [scheduler] in scheduler.hostDidDeallocate() }
+    }
+
     var providers: [any UsageProvider]
     private let apiSpendProviders: [any APISpendProvider]
     let preferences: Preferences
@@ -193,6 +197,8 @@ public final class UsageStore {
     public internal(set) var isUsageHistoryErasePending = false
     public let warmUp: WarmUpAutomation
     public let expiringResets: ExpiringResetAutomation
+    let consumeManualReset: ManualResetConsumer?
+    var manualResetAttempts: [AccountKey: ManualResetAttempt] = [:]
     let now: @Sendable () -> Date
     /// Builds the concrete provider for a newly added account. Lives in the composition
     /// root (R13) and is injected so the store never names concrete provider types.
@@ -264,6 +270,7 @@ public final class UsageStore {
         usageHistory: UsageHistoryStore? = nil,
         warmUp: WarmUpAutomation? = nil,
         expiringResets: ExpiringResetAutomation? = nil,
+        consumeManualReset: ManualResetConsumer? = nil,
         now: @escaping @Sendable () -> Date = { Date() },
         capturesAllAccounts: Bool = false,
         previewAccountLayout: AccountLayout? = nil
@@ -291,6 +298,7 @@ public final class UsageStore {
         self.usageHistory = usageHistory
         self.warmUp = warmUp ?? WarmUpAutomation()
         self.expiringResets = expiringResets ?? ExpiringResetAutomation()
+        self.consumeManualReset = consumeManualReset
         self.now = now
         var configuredProviders = providers
         if let accountRegistry, let providerFactory {
@@ -766,6 +774,7 @@ public final class UsageStore {
             // KTD11: queued user requests for these accounts can no longer be served.
             let keys = providers.map(\.accountKey).filter { UsageSurface.subscription(for: $0.providerID) == surface }
             scheduler.withdraw(keys)
+            for key in keys { clearManualResetFeedback(for: key) }
         }
         if surface == .codexSubscription { expiringResets.reconcile(self) }
     }
@@ -1027,6 +1036,7 @@ public final class UsageStore {
         // Skip the assignment when nothing changed so an unchanging state (e.g. a
         // provider that stays logged-out) doesn't invalidate observers every cycle.
         if snapshots[key] != next { snapshots[key] = next }
+        clearStaleManualResetFeedback(for: key)
         refreshDisplayMerge(for: key.providerID)
         evaluateSignOutNotification(fresh.freshness, for: key)
         // R13.1: recorded after the default-login transition (in `defaultLoginPrior`), so
