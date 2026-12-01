@@ -7,7 +7,7 @@ struct AccountsProviderOptions: View {
 
     var body: some View {
         if providerID == .antigravity {
-            SettingsLedgerSwitch(title: "Show Claude & GPT models", isOn: Binding(
+            SettingsLedgerSwitch(title: "Show Claude and GPT models", isOn: Binding(
                 get: { store.showsAntigravityOtherModels }, set: store.setShowsAntigravityOtherModels
             ))
         }

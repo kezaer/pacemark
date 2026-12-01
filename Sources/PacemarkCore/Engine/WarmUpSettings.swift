@@ -56,7 +56,9 @@ public struct WarmUpSettings: Codable, Sendable, Equatable {
             .filter { selection in Self.windows(for: selection.account.providerID).contains { $0.persistentID == selection.windowID } }
         isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? !enabled.isEmpty
         activeHours = try container.decodeIfPresent(ActiveHours.self, forKey: .activeHours) ?? .anyTime
-        savedInterval = try container.decodeIfPresent(ActiveHours.self, forKey: .savedInterval)
+        if let saved = try? container.decode(ActiveHours.self, forKey: .savedInterval), case .interval = saved {
+            savedInterval = saved
+        }
     }
 
     mutating func setUsesScheduledHours(_ usesSchedule: Bool) {

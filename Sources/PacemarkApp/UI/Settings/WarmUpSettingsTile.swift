@@ -8,7 +8,7 @@ struct WarmUpSettingsTile: View {
     let store: UsageStore
 
     @Environment(\.colorScheme) private var scheme
-
+    @Environment(\.timeZone) private var timeZone
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -45,7 +45,7 @@ struct WarmUpSettingsTile: View {
                     }, accessory: { EmptyView() }) {
                         accountTable(provider, accounts)
                         if provider == .antigravity {
-                            SettingsLedgerHelp("A Gemini message starts only Gemini limits. Claude & GPT models use a separate pool.")
+                            SettingsLedgerHelp("A Gemini message starts only Gemini limits. Claude and GPT models use a separate pool.")
                         }
                     }
                 }
@@ -103,15 +103,15 @@ struct WarmUpSettingsTile: View {
     }
 
     private func timePicker(_ title: String, minute: Int, set: @escaping (Int) -> Void) -> some View {
-        let calendar = Calendar.current
-        // A fixed reference day keeps edits to wall-clock hours independent of DST today.
-        let reference = calendar.date(from: DateComponents(year: 2001, month: 1, day: 15)) ?? .now
-        let date = calendar.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: reference) ?? reference
+        let clock = WarmUpPickerTime(timeZone: timeZone)
+        let date = clock.date(for: minute)
         return HStack(alignment: .firstTextBaseline, spacing: PDS.Space.xs) {
             PDSRowTitle(title).accessibilityHidden(true)
-            DatePicker(title, selection: Binding(get: { date }, set: {
-                set(calendar.component(.hour, from: $0) * 60 + calendar.component(.minute, from: $0))
-            }), displayedComponents: .hourAndMinute)
+            DatePicker(title, selection: Binding(
+                get: { date },
+                set: { set(clock.minute(of: $0)) }
+            ), displayedComponents: .hourAndMinute)
+            .environment(\.timeZone, timeZone)
             .datePickerStyle(.stepperField)
             .labelsHidden()
             .font(PDS.Typography.number)
@@ -209,5 +209,29 @@ struct WarmUpSettingsTile: View {
         case .failed(let reason): "Failed: \(reason.message)"
         case .skipped: "Skipped: no longer eligible"
         }
+    }
+}
+
+struct WarmUpPickerTime {
+    private let calendar: Calendar
+    private let reference: Date
+
+    init(timeZone: TimeZone) {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        self.calendar = calendar
+        // A modern reference day avoids historical offsets and today's DST transitions.
+        reference = calendar.date(from: DateComponents(year: 2001, month: 1, day: 15))
+            ?? Date(timeIntervalSinceReferenceDate: 0)
+    }
+
+    func date(for minute: Int) -> Date {
+        guard (0..<(24 * 60)).contains(minute) else { return reference }
+        return calendar.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: reference) ?? reference
+    }
+
+    func minute(of date: Date) -> Int {
+        let time = calendar.dateComponents([.hour, .minute], from: date)
+        return (time.hour ?? 0) * 60 + (time.minute ?? 0)
     }
 }

@@ -310,7 +310,7 @@ enum AccountsSettingsInteractions {
     }
 
     nonisolated static func removalActionTitle(for row: DisplayAccount) -> String {
-        removalIsDestructive(for: row) ? "Sign Out & Stop Tracking" : "Stop Tracking"
+        removalIsDestructive(for: row) ? "Sign Out and Stop Tracking" : "Stop Tracking"
     }
 
     static func stopTrackingSource(_ row: DisplayAccount, in store: UsageStore) async -> AccountRemovalResult {

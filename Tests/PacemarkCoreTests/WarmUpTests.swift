@@ -1,4 +1,5 @@
 import Foundation
+import PacemarkTestSupport
 import Testing
 @testable import PacemarkCore
 
@@ -74,6 +75,27 @@ struct WarmUpPlannerTests {
         #expect(restored.activeHours == .anyTime)
         restored.setUsesScheduledHours(true)
         #expect(restored.activeHours == custom)
+    }
+
+    @Test func anyTimeIsIgnoredAsASavedInterval() throws {
+        let settings = WarmUpSettings(enabled: [.init(account: account, window: .weekly)])
+        var stored = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(settings)) as? [String: Any])
+        stored["savedInterval"] = stored["activeHours"]
+        var restored = try JSONDecoder().decode(WarmUpSettings.self, from: JSONSerialization.data(withJSONObject: stored))
+        #expect(restored == settings)
+        restored.setUsesScheduledHours(true)
+        #expect(restored.activeHours == .standard)
+    }
+
+    @Test func defaultActiveHoursAllowAnIdleLimitAtThreeAM() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "America/New_York"))
+        let date = try #require(calendar.date(from: DateComponents(year: 2026, month: 11, day: 26, hour: 3)))
+        let settings = WarmUpSettings(isEnabled: true, enabled: [.init(account: account, window: .fiveHour)])
+        let snapshot = UsageSnapshot(providerID: .claude, windows: [window()], planLabel: nil, capturedAt: date, freshness: .live)
+        let deadlines = WarmUpPlanner.idleDeadlines(for: account, snapshot: snapshot, settings: settings,
+                                                   ledger: .init(), now: date, calendar: calendar)
+        #expect(Set(deadlines.keys) == [WindowKind.fiveHour.persistentID])
     }
 
     @Test func masterSwitchSuppressesSelectedLimits() {
@@ -459,6 +481,31 @@ struct WarmUpCLICommandTests {
 
 @MainActor
 struct WarmUpRunnerTests {
+    @Test func changingActiveHoursPersistsThroughAutomation() throws {
+        try PersistentDefaultsFixture.warmUp.run { defaults, domain in
+            let sender = GatedWarmUpSender()
+            @MainActor func reload() throws -> WarmUpAutomation {
+                let reopened = try #require(UserDefaults(suiteName: domain))
+                return WarmUpAutomation(defaults: reopened, sender: sender)
+            }
+
+            let warmUp = WarmUpAutomation(defaults: defaults, sender: sender)
+            let edited = WarmUpSettings.ActiveHours.interval(startMinute: 1325, endMinute: 455)
+            warmUp.setEnabled(true)
+            warmUp.setUsesScheduledHours(true)
+            warmUp.setActiveHours(edited)
+            let scheduled = try reload()
+            #expect(scheduled.settings.isEnabled)
+            #expect(scheduled.settings.activeHours == edited)
+
+            scheduled.setUsesScheduledHours(false)
+            let unrestricted = try reload()
+            #expect(unrestricted.settings.activeHours == .anyTime)
+            unrestricted.setUsesScheduledHours(true)
+            #expect(try reload().settings.activeHours == edited)
+        }
+    }
+
     @Test(arguments: [ProviderPollingLane.concurrent, .serial("warm-up-fixture")])
     func liveMergeAndPostSendRefresh(lane: ProviderPollingLane) async throws {
         let account = ProviderAccount.builtIn(for: .codex)

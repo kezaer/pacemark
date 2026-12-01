@@ -33,7 +33,7 @@ struct AntigravityHeadlineTests {
     func displayNamesPreserveWindowIDs(_ showsOtherModels: Bool) {
         let visible = AntigravityOtherModels.visibleSnapshot(snapshot, showsOtherModels: showsOtherModels)
         let names = Set(visible.windows.compactMap(\.displayLabel))
-        #expect(names == (showsOtherModels ? ["Gemini weekly", "Gemini 5h", "Claude & GPT weekly", "Claude & GPT 5h"] : ["Weekly", "5h"]))
+        #expect(names == (showsOtherModels ? ["Gemini weekly", "Gemini 5h", "Claude and GPT weekly", "Claude and GPT 5h"] : ["Weekly", "5h"]))
         #expect(visible.windows.allSatisfy { window in snapshot.windows.contains { $0.kind == window.kind } })
     }
 
