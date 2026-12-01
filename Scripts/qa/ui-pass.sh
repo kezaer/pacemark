@@ -565,18 +565,17 @@ PYTHON
 for look in light dark; do
     if [[ "$mode" == --callouts ]]; then
         poses=(weekly)
-        if [[ "$look" == light ]]; then poses+=(merged hover fallback); fi
+        if [[ "$look" == light ]]; then poses+=(queued hover fallback reference); fi
         for pose in "${poses[@]}"; do
             launch_fixture --scenario menubar --appearance "$look" --callout "$pose"
             name="callout-$pose-$look"
-            capture_window "$out/$name.png" callout
+            window=callout
+            if [[ "$pose" == queued ]]; then name="callout-queued-first-$look"; fi
+            if [[ "$pose" == reference ]]; then window=comparison; fi
+            capture_window "$out/$name.png" "$window"
             printf '<figure><img src="%s.png" alt=""><figcaption>%s</figcaption></figure>\n' "$name" "$name" >> "$out/index.html"
             "$qa" ax tree --window callout > "$out/$name.ax.txt"
-            if [[ "$pose" == merged ]]; then
-                grep -Fq '3 limits are running out fast' "$out/$name.ax.txt"
-            else
-                grep -Fq 'Claude Weekly is running out fast' "$out/$name.ax.txt"
-            fi
+            grep -Fq 'Claude Weekly is running out fast' "$out/$name.ax.txt"
             if [[ "$pose" == hover ]]; then
                 grep -Fq 'Mute Until Reset' "$out/$name.ax.txt"
                 "$qa" ax press 'Mute Until Reset' --window callout
@@ -585,8 +584,20 @@ for look in light dark; do
                 "$qa" ax tree --window popover > "$out/$name.opened.ax.txt"
             elif [[ "$pose" == fallback ]]; then
                 "$qa" ax action callout.content 'Close Alert' --window callout
+            elif [[ "$pose" == queued ]]; then
+                "$qa" ax action callout.content 'Close Alert' --window callout
+                name="callout-queued-second-$look"
+                for attempt in 1 2 3 4 5; do
+                    sleep 0.2
+                    if "$qa" ax tree --window callout > "$out/$name.ax.txt" 2>/dev/null &&
+                        grep -Fq 'Codex Weekly is running out fast' "$out/$name.ax.txt"; then break; fi
+                done
+                grep -Fq 'Codex Weekly is running out fast' "$out/$name.ax.txt"
+                capture_window "$out/$name.png" callout
+                printf '<figure><img src="%s.png" alt=""><figcaption>%s</figcaption></figure>\n' "$name" "$name" >> "$out/index.html"
             fi
             if [[ "$pose" == hover || "$pose" == fallback ]]; then
+                sleep 0.2
                 if status=$("$qa" ax tree --window callout 2>&1); then
                     echo "The callout stayed open after its action" >&2
                     exit 1
@@ -705,7 +716,7 @@ if [[ $can_ax != 1 || $can_shoot != 1 || $checks_pass != 1 ]]; then
     exit 2
 fi
 if [[ "$mode" == --callouts ]]; then
-    echo "Five callout captures and accessibility trees passed"
+    echo "Six callout captures, the native reference and accessibility trees passed"
 else
     python3 Scripts/qa/validate-run.py "$out"
 fi

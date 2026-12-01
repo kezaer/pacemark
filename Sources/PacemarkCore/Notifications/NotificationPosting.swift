@@ -18,6 +18,8 @@ public protocol NotificationPosting: Sendable {
     /// Hands one request to the system. True only when it was accepted: a denied,
     /// unavailable, or failed post returns false, so nothing is marked fired (KTD6).
     func post(_ content: NotificationContent) async -> Bool
+    /// System banners can group a batch. In-app presentations can keep the limits separate.
+    func postPace(_ banner: NotificationContent, individual: [NotificationContent]) async -> Bool
     /// Fix round 4 (M6): the banners Notification Center shows right now. The withdrawal
     /// sweep reads this every time, so it never depends on Pacemark's own bookkeeping.
     func deliveredBanners() async -> [DeliveredBanner]
@@ -26,6 +28,9 @@ public protocol NotificationPosting: Sendable {
 }
 
 extension NotificationPosting {
+    public func postPace(_ banner: NotificationContent, individual: [NotificationContent]) async -> Bool {
+        await post(banner)
+    }
     public func deliveredBanners() async -> [DeliveredBanner] { [] }
     public func remove(identifiers: [String]) async {}
 }

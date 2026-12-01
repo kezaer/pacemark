@@ -20,7 +20,7 @@ struct MenuBarStatusLabel: View {
             ), tuning: controls.tuning)
         let presentation = overflow?.presentation ?? .full
         let artwork = MenuBarStatusArtwork(store: store, renderer: renderer, presentation: presentation,
-                                           target: callouts?.highlightedTarget)
+                                           selection: callouts?.meterSelection)
         Image(nsImage: artwork.image)
             .accessibilityLabel(artwork.accessibilityLabel)
             .onChange(of: Widths(full: artwork.fullWidth, displayed: artwork.image.size.width,
@@ -48,15 +48,15 @@ struct MenuBarStatusArtwork {
     let geometry: MenuBarCalloutGeometry
 
     init(store: UsageStore, renderer: MenuBarGaugeRenderer, presentation: MenuBarOverflowPolicy.Presentation,
-         date: Date? = nil, highlighting key: AccountKey? = nil, target: NotificationContent.Target? = nil) {
+         date: Date? = nil, highlighting key: AccountKey? = nil, selection: MenuBarCalloutSelection? = nil) {
         let configured = store.menuBarMeters(at: date)
         let layout = renderer.uniformRingLayout(meters: configured)
-        let full = renderer.strip(meters: configured, highlighting: key, target: target, layout: layout)
+        let full = renderer.strip(meters: configured, highlighting: key, selection: selection, layout: layout)
         fullWidth = full.image.size.width
         var displayed = (meters: configured, strip: full)
         if presentation.usesCompactStrip {
             let compactMeters = store.compactMenuBarMeters(at: date)
-            let compact = renderer.compact.strip(meters: compactMeters, highlighting: key, target: target,
+            let compact = renderer.compact.strip(meters: compactMeters, highlighting: key, selection: selection,
                                                  layout: renderer.compactLayout(matching: layout))
             if presentation.drawsCompactArtwork(fullWidth: fullWidth, compactWidth: compact.image.size.width) {
                 displayed = (compactMeters, compact)

@@ -278,8 +278,11 @@ public final class PaceCoachCoordinator {
     }
 
     private func submit(_ members: [PaceCoachMember], category: PaceCoachCategory, now: Date) {
-        guard let content = PaceCoachContent.banner(members, now: now, timeZone: calendar.timeZone,
-                                                    locale: calendar.locale ?? .current) else { return }
+        let locale = calendar.locale ?? .current
+        guard let content = PaceCoachContent.banner(members, now: now, timeZone: calendar.timeZone, locale: locale) else { return }
+        let individual = members.count == 1 ? [content] : PaceCoachContent.individualAlerts(
+            members, now: now, timeZone: calendar.timeZone, locale: locale
+        )
         reserved[category, default: 0] += 1
         let ids = Set(members.map(\.id))
         inFlight.formUnion(ids)
@@ -290,7 +293,7 @@ public final class PaceCoachCoordinator {
         let id = UUID()
         // Main-actor isolated, so the body cannot run before this assignment lands.
         pendingPosts[id] = Task { @MainActor in
-            let accepted = await poster.post(content)
+            let accepted = await poster.postPace(content, individual: individual)
             self.complete(members, ids: ids, category: category, content: content, submittedAt: now, accepted: accepted)
             self.pendingPosts[id] = nil
         }

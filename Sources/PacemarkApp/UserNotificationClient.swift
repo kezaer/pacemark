@@ -54,6 +54,14 @@ struct AlertPoster: NotificationPosting {
         }
     }
 
+    func postPace(_ banner: NotificationContent, individual: [NotificationContent]) async -> Bool {
+        guard preferences.notificationsEnabled else { return false }
+        switch preferences.alertStyle {
+        case .menuBar: return callouts.postBatch(individual)
+        case .macOS: return await system()?.post(banner) ?? false
+        }
+    }
+
     func deliveredBanners() async -> [DeliveredBanner] {
         let menuBar = await callouts.deliveredBanners()
         return menuBar + (await system()?.deliveredBanners() ?? [])

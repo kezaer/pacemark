@@ -160,7 +160,8 @@ public enum PaceCoachContent {
         // Copy follows the engine's account order, so it never depends on random owner tokens.
         let presented = members.sorted { ($0.ref.slot.description, $0.ref.windowID) < ($1.ref.slot.description, $1.ref.windowID) }
         guard let first = presented.first, let id = Self.identifier(for: members) else { return nil }
-        let text = presented.count == 1
+        let singleLimit = presented.count == 1
+        let text = singleLimit
             ? single(first, now: now, timeZone: timeZone, locale: locale)
             : grouped(presented, now: now, timeZone: timeZone, locale: locale)
         let payload = PaceBannerPayload(limits: presented.map {
@@ -173,19 +174,22 @@ public enum PaceCoachContent {
             title: text.title,
             body: text.body,
             level: presented.contains { $0.moment.level == .active } ? .active : .passive,
-            categoryIdentifier: presented.count == 1 ? PaceBannerCategory.single : PaceBannerCategory.grouped,
+            categoryIdentifier: singleLimit ? PaceBannerCategory.single : PaceBannerCategory.grouped,
             payload: payload,
-            target: .init(account: first.ref.slot, windowID: first.ref.windowID),
-            calloutDetail: calloutDetail(first, count: presented.count, body: text.body),
-            offersCalloutMute: first.moment.category == .warning
+            target: singleLimit ? .init(account: first.ref.slot, windowID: first.ref.windowID) : nil,
+            calloutDetail: singleLimit ? calloutDetail(first, body: text.body) : nil,
+            offersCalloutMute: singleLimit && first.moment.category == .warning
         )
     }
 
-    private static func calloutDetail(_ first: PaceCoachMember, count: Int, body: String) -> String {
-        if count > 1 {
-            let others = count - 1
-            return "\(first.subject) and \(others) \(others == 1 ? "other limit" : "other limits")"
-        }
+    public static func individualAlerts(
+        _ members: [PaceCoachMember], now: Date, timeZone: TimeZone = .current, locale: Locale = .current
+    ) -> [NotificationContent] {
+        members.sorted { ($0.ref.slot.description, $0.ref.windowID) < ($1.ref.slot.description, $1.ref.windowID) }
+            .compactMap { banner([$0], now: now, timeZone: timeZone, locale: locale) }
+    }
+
+    private static func calloutDetail(_ first: PaceCoachMember, body: String) -> String {
         if first.moment == .usingVeryFast, let projection = runOut(first.reading) {
             return "Runs out in about \(estimate(projection.empty))"
         }

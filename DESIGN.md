@@ -66,11 +66,12 @@ Add a token when an existing role cannot express a need shared by multiple views
    Account and lifecycle states use neutral ink. Provider refusals, limit-reached sentences
    and spend alerts retain their separate critical status ink.
 5. **Things that look the same behave the same.** A filled, outlined chip is *state*; a flat
-   pill is a *metadata label* (`IdentityCapsuleStyle`). Every text button has a resting
-   container; bare glyph buttons only in toolbar/title rows.
+   pill is a *metadata label* (`IdentityCapsuleStyle`). Text buttons have a resting container.
+   The alert callout’s inline mute action uses the link style. Bare glyph buttons belong in
+   toolbar and title rows.
 6. **Motion only from `PacemarkMotion`**. Never declare
    your own curve, duration, or spring in a view. No pulsing, breathing, or looping
-   attention animations, ever. The footer’s Refresh symbol rotates only during active work and respects Reduce Motion. The loading drip also reflects live state: one falling
+   attention animations. The footer’s Refresh symbol rotates only during active work and respects Reduce Motion. The loading drip also reflects live state: one falling
    drop per 1.8s while waiting on the user, with a 0.45s fall and 0.6s ripple; no scale or
    opacity pulse. Slosh, end hold and drain durations live in
    `PacemarkCore/Models/LoadingMotion.swift` (loading-language KTD21).
@@ -185,7 +186,7 @@ Rows in a form card share the same trailing control edge. Use one divider below 
 
 Allow notifications is the first card in Settings › Notifications. With the switch off, the card shows only the switch and its help. Turning it on reveals Alert style, the preview, and the notification settings below it. Keep dependent choices stored while they are hidden.
 
-In the Menu Bar is the default and needs no macOS notification permission. The callout uses popover material, a hairline border, and a caret pointing to the visible meter or the centre of the Pacemark item. The caret and a brief static outline identify the meter. The callout has two lines in the PDS row and secondary type. It slides and fades in once and appears instantly with Reduce Motion. Pointing at it pauses the eight-second dismissal and reveals Close Alert and, for pace warnings, Mute Until Reset. Clicking the text opens the popover. VoiceOver announces the two lines and can perform the actions.
+In the Menu Bar is the default and needs no macOS notification permission. The callout uses native popover material, a hairline border, and a soft shadow. Its two lines use a 13 pt semibold title and 12 pt secondary detail. The panel fits the text up to 300 pt and stays at least 8 pt from the display edges. The caret points to the gauge centre, the leading edge of the strip when the limit is hidden, or the Pacemark mark when the strip is empty. The selected gauge uses a soft filled plate and fades with the callout. With Reduce Motion both appear and dismiss immediately. Simultaneous warnings take turns, with a short gap between callouts. Pointing at the callout pauses the eight-second dismissal and reveals Close Alert and, for pace warnings, the inline Mute Until Reset link for that limit. Clicking the text opens the popover. VoiceOver announces the two lines and can perform the actions.
 
 All notification switches default to on. The default reminders cover weekly limits and billing periods, with 3 days at 50% remaining, 1 day at 25%, and 6 hours at 25%, in that order.
 

@@ -2272,9 +2272,12 @@ private enum QALaunch {
         let callouts = MenuBarCalloutController()
         callouts.prepareFixture(appearance: appearance, hovered: pose == "hover")
         store.setMenuBarMode(.chosen)
-        for row in store.menuBarMeterRows where row.key.accountID == .primary {
-            if row.key.providerID == .claude {
-                store.setMenuBarWindow(.limit((pose == "fallback" ? WindowKind.fiveHour : .weekly).persistentID), for: row)
+        for row in store.menuBarMeterRows {
+            if pose == "fallback" {
+                // With every meter hidden the production strip renders Pacemark's own status mark.
+                store.setMenuBarShown(false, for: row)
+            } else if row.key.accountID == .primary && [.claude, .codex].contains(row.key.providerID) {
+                store.setMenuBarWindow(.limit(WindowKind.weekly.persistentID), for: row)
             }
         }
         let status = CapturePanel(contentViewController: NSHostingController(rootView:
@@ -2300,6 +2303,7 @@ private enum QALaunch {
         backdrop.orderFrontRegardless()
 
         var popover: NSPanel?
+        var nativeReference: (popover: NSPopover, anchor: NSPanel)?
         callouts.configure(
             placement: { [.init(display: displayID, screen: screen.frame, span: status.frame, frame: status.frame)] },
             resolveTarget: { store.displayTarget(for: $0) },
@@ -2317,23 +2321,60 @@ private enum QALaunch {
         )
         Task {
             await store.start()
-            status.setFrameTopLeftPoint(NSPoint(x: screen.frame.maxX - status.frame.width - 28, y: screen.frame.maxY - 16))
+            status.setFrameTopLeftPoint(NSPoint(x: screen.frame.maxX - status.frame.width - 28, y: screen.frame.maxY - 48))
             status.orderFrontRegardless()
-            let moments = [PaceCoachContent.sampleMember(.usingVeryFast, now: date, owner: "sample-claude")]
-            let extra = [ProviderID.codex, .grok].map { provider in
-                PaceCoachContent.sampleMember(
-                    .usingVeryFast, providerName: provider.displayName,
-                    account: .init(providerID: provider, accountID: .primary), now: date, owner: "sample-\(provider.raw)"
-                )
+            let claude = PaceCoachContent.sampleMember(.usingVeryFast, now: date, owner: "sample-claude")
+            let codex = PaceCoachContent.sampleMember(.usingVeryFast, providerName: "Codex",
+                account: .init(providerID: .codex, accountID: .primary), now: date, owner: "sample-codex")
+            let notices = PaceCoachContent.individualAlerts(pose == "queued" ? [claude, codex] : [claude], now: date)
+            guard let content = notices.first, callouts.postBatch(notices) else { exit(65) }
+            if pose == "reference" {
+                nativeReference = showNativeCalloutReference(content, beside: status, appearance: appearance)
             }
-            guard let content = PaceCoachContent.banner(pose == "merged" ? moments + extra : moments, now: date),
-                  await callouts.post(content) else { exit(65) }
             try? await Task.sleep(for: .milliseconds(500))
             guard callouts.fixtureIsVisible(on: displayID, pointsToMeter: pose != "fallback") else { exit(65) }
+            if let nativeReference,
+               nativeReference.popover.contentViewController?.view.window?.screen != screen { exit(65) }
             print("QA ready \(displayID)")
             fflush(nil)
         }
         NSApplication.shared.run()
-        withExtendedLifetime((backdrop, status, popover, callouts)) {}
+        withExtendedLifetime((backdrop, status, popover, callouts, nativeReference)) {}
+    }
+
+    @MainActor
+    private static func showNativeCalloutReference(
+        _ content: NotificationContent, beside status: NSPanel, appearance: NSAppearance?
+    ) -> (popover: NSPopover, anchor: NSPanel) {
+        // Align the two body tops. NSPopover places less vertical clearance above its caret.
+        let anchor = NSPanel(contentRect: CGRect(x: status.frame.minX - 280, y: status.frame.minY - PDS.Space.m,
+                                                width: 80, height: status.frame.height),
+                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        anchor.backgroundColor = .clear
+        anchor.isOpaque = false
+        anchor.hasShadow = false
+        anchor.hidesOnDeactivate = false
+        anchor.appearance = appearance
+        anchor.contentView = NSHostingView(rootView: Text("NSPopover").font(PDS.Typography.secondary))
+        anchor.orderFrontRegardless()
+
+        let host = NSHostingController(rootView: VStack(alignment: .leading, spacing: 3) {
+            Text(content.title).font(PDS.Typography.rowTitle)
+            Text(content.calloutDetail).font(PDS.Typography.calloutDetail).foregroundStyle(.secondary)
+        }
+        .fixedSize()
+        .padding(.horizontal, PDS.Space.m)
+        .padding(.vertical, 10))
+        let reference = NSPopover()
+        reference.behavior = .applicationDefined
+        reference.animates = false
+        reference.appearance = appearance
+        reference.contentViewController = host
+        reference.contentSize = host.view.fittingSize
+        if let view = anchor.contentView {
+            reference.show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
+            host.view.window?.title = "QA Reference"
+        }
+        return (reference, anchor)
     }
 }

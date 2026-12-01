@@ -222,7 +222,7 @@ func run() async throws {
           owner.bundleURL?.lastPathComponent == "QA Fixture.app" else { throw Failure("PID is not a QA fixture") }
     var window: String?
     if let i = args.firstIndex(of: "--window") {
-        guard i + 1 < args.count, ["settings", "popover", "gallery", "status", "callout"].contains(args[i + 1])
+        guard i + 1 < args.count, ["settings", "popover", "gallery", "status", "callout", "comparison"].contains(args[i + 1])
         else { throw Failure("Invalid window") }
         window = args[i+1]
         args.removeSubrange(i...i+1)
@@ -237,17 +237,25 @@ func run() async throws {
     let config = SCStreamConfiguration()
     let size: CGSize
     if let window {
+        let targetTitle = window == "comparison" ? "QA Callout" : "QA \(window.capitalized)"
         let target = try content.windows.first {
-            $0.owningApplication?.processID == pid && $0.title == "QA \(window.capitalized)" && display.frame.contains($0.frame)
+            $0.owningApplication?.processID == pid && $0.title == targetTitle && display.frame.contains($0.frame)
         }.unwrap("QA window missing or outside display")
         // A desktop-independent capture loses the backdrop sampled by Liquid Glass
         // and includes the shadow child outside the panel. Capture the composited panel.
         var bounds = target.frame
-        if window == "callout" {
+        if window == "callout" || window == "comparison" {
             let status = try content.windows.first {
                 $0.owningApplication?.processID == pid && $0.title == "QA Status" && display.frame.contains($0.frame)
             }.unwrap("QA status fixture missing or outside display")
-            bounds = bounds.union(status.frame).insetBy(dx: -12, dy: 0)
+            bounds = bounds.union(status.frame)
+            if window == "comparison" {
+                let reference = try content.windows.first {
+                    $0.owningApplication?.processID == pid && $0.title == "QA Reference" && display.frame.contains($0.frame)
+                }.unwrap("QA native popover missing or outside display")
+                bounds = bounds.union(reference.frame)
+            }
+            bounds = bounds.insetBy(dx: -12, dy: -4)
             bounds.size.height += 12
             bounds = bounds.intersection(display.frame)
         }

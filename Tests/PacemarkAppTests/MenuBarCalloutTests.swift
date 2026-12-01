@@ -23,6 +23,7 @@ struct MenuBarCalloutTests {
         ))
         #expect(anchor.pointsToMeter)
         #expect(anchor.frame.minX + anchor.caretX == 960)
+        #expect(anchor.frame.midX == 960)
         #expect(anchor.frame.maxY == placement.frame.minY - 6)
     }
 
@@ -33,9 +34,18 @@ struct MenuBarCalloutTests {
         ))
         #expect(anchor.display == 2)
         #expect(second.screen.contains(anchor.frame))
-        #expect(anchor.frame.maxX == second.screen.maxX - 6)
+        #expect(anchor.frame.maxX == second.screen.maxX - 8)
         #expect(anchor.frame.minX + anchor.caretX == second.frame.midX + 34)
         #expect(anchor.frame.maxY == second.frame.minY - 6)
+    }
+
+    @Test func theCaretCanReachPastTheInsetBodyToAnEdgeMeter() throws {
+        let anchor = try #require(MenuBarCalloutAnchor.resolve(
+            items: [item(itemX: 0)], preferredDisplay: nil, artworkWidth: 100, meter: 0..<4, size: size
+        ))
+        #expect(anchor.frame.minX == 8)
+        #expect(anchor.frame.minX + anchor.caretX == 2)
+        #expect(anchor.windowFrame.minX == 0)
     }
 
     @Test func theNotchRejectsAHiddenItemAndKeepsAVisibleCopy() throws {
@@ -61,6 +71,16 @@ struct MenuBarCalloutTests {
                                             meter: nil, size: size) == nil)
     }
 
+    @Test func aMissingLimitInAVisibleStripPointsToTheStartOfItsArtwork() throws {
+        let placement = item()
+        let anchor = try #require(MenuBarCalloutAnchor.resolve(
+            items: [placement], preferredDisplay: nil, artworkWidth: 80, meter: nil, size: size,
+            fallbackAtLeadingEdge: true
+        ))
+        #expect(!anchor.pointsToMeter)
+        #expect(anchor.frame.minX + anchor.caretX == placement.frame.midX - 40)
+    }
+
     @Test func theArtworkMustMatchBothAccountAndLimit() {
         let account = AccountKey(providerID: .claude, accountID: .primary)
         let weekly = WindowKind.weekly.persistentID
@@ -70,6 +90,21 @@ struct MenuBarCalloutTests {
         #expect(artwork.range(for: .init(account: account, windowID: weekly)) == 3..<43)
         #expect(artwork.range(for: .init(account: account, windowID: WindowKind.fiveHour.persistentID)) == nil)
         #expect(artwork.range(for: .init(account: .init(providerID: .claude, accountID: AccountID("other")))) == nil)
+    }
+
+    @MainActor
+    @Test func aTrailingPercentageAndTheSelectionLeaveTheGaugeAnchorInPlace() {
+        let account = AccountKey(providerID: .claude, accountID: .primary)
+        let summary = MenuBarSummary(text: "35%", providerID: .claude, detail: nil, isNeutral: false)
+        let meter = MenuBarMeter(summary: summary, fill: 0.35, sourceAccountKey: account)
+        let palette = MenuBarPalette(isDarkMenuBar: false)
+        var tuning = MenuBarMeterTuning.defaults
+        let gauge = MenuBarGaugeRenderer(palette: palette, tuning: tuning, heightLimit: 32).strip(meters: [meter])
+        tuning.showNumber = true
+        let selectedGaugeWithNumber = MenuBarGaugeRenderer(palette: palette, tuning: tuning, heightLimit: 32)
+            .strip(meters: [meter], selection: .init(target: .init(account: account)))
+        #expect(selectedGaugeWithNumber.image.size.width > gauge.image.size.width)
+        #expect(selectedGaugeWithNumber.ranges == gauge.ranges)
     }
 
     private struct Clock {
@@ -97,6 +132,8 @@ struct MenuBarCalloutTests {
         _ = queue.update(at: clock.advance(4), visible: true, hovered: false)
         #expect(queue.active?.content.identifier == "first")
         _ = queue.update(at: clock.advance(1), visible: true, hovered: false)
+        #expect(queue.active == nil)
+        _ = queue.update(at: clock.advance(0.3), visible: true, hovered: false)
         #expect(queue.active?.content.identifier == "second")
         _ = queue.update(at: clock.advance(7), visible: true, hovered: false)
         #expect(queue.active?.content.identifier == "second")
@@ -128,28 +165,35 @@ struct MenuBarCalloutTests {
         queue.enqueue(notice("first", title: "Replacement"))
         #expect(queue.contents.map(\.title) == ["Replacement", "second"])
         _ = queue.update(at: 0, visible: true, hovered: false)
-        queue.remove(["second"])
+        queue.remove(["second"], at: 1)
         #expect(queue.contents.map(\.identifier) == ["first"])
-        queue.remove(["first"])
+        queue.remove(["first"], at: 1)
         #expect(queue.next == nil)
     }
 
-    @Test func aPaceBatchEnqueuesOneCalloutWithTheFirstMeterAndAllMuteTargets() throws {
+    @Test func aPaceBatchQueuesEachLimitWithItsOwnMeterAndMuteTarget() throws {
         let date = Date(timeIntervalSince1970: 1_799_071_200)
-        let members = [ProviderID.claude, .codex, .grok].map { provider in
+        let members = [ProviderID.claude, .codex].map { provider in
             PaceCoachContent.sampleMember(.usingVeryFast, providerName: provider.displayName,
                                           account: .init(providerID: provider, accountID: .primary),
                                           now: date, owner: provider.raw)
         }
-        let grouped = try #require(PaceCoachContent.banner(Array(members.reversed()), now: date))
+        let notices = PaceCoachContent.individualAlerts(Array(members.reversed()), now: date)
         var queue = MenuBarCalloutQueue()
-        queue.enqueue(grouped)
-        #expect(queue.contents.count == 1)
-        #expect(queue.next?.title == "3 limits are running out fast")
-        #expect(queue.next?.target?.account.providerID == .claude)
+        for notice in notices { queue.enqueue(notice) }
+        #expect(queue.contents.map(\.title) == ["Claude Weekly is running out fast", "Codex Weekly is running out fast"])
+        #expect(queue.contents.compactMap { $0.target?.account.providerID } == [.claude, .codex])
         #expect(queue.next?.target?.windowID == WindowKind.weekly.persistentID)
-        #expect(queue.next?.offersCalloutMute == true)
-        #expect(queue.next?.payload?.limits.count == 3)
+        #expect(queue.contents.map(\.offersCalloutMute) == [true, true])
+        #expect(queue.contents.compactMap { $0.payload?.limits.map(\.owner) } == [["claude"], ["codex"]])
+
+        _ = queue.update(at: 0, visible: true, hovered: false)
+        let first = try #require(queue.active?.content)
+        queue.remove([first.identifier], at: 1)
+        _ = queue.update(at: 1.2, visible: true, hovered: false)
+        #expect(queue.active == nil)
+        _ = queue.update(at: 1.3, visible: true, hovered: false)
+        #expect(queue.active?.content.target?.account.providerID == .codex)
     }
 
     @MainActor

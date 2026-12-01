@@ -167,8 +167,11 @@ all switches on and shows three reminders in order. They are 3 days at 50% remai
 1 day at 25%, and 6 hours at 25%.
 
 Run `Scripts/qa/ui-pass.sh .build/qa-callouts --callouts` to capture a Claude Weekly warning in
-light and dark, a three-limit warning, the hover actions, and the item fallback. The fixture
+light and dark, two queued warnings, the hover actions, the item fallback, and an AppKit
+`NSPopover` comparison. The fixture
 places production meter artwork and the real nonactivating callout on the virtual display.
+The fallback pose hides the configured meters so the caret points to the real Pacemark mark
+that the status item displays when its strip is empty.
 Use `pacemark-qa launch --scenario menubar --appearance light --callout hover` to reproduce
 the hover state without moving the pointer. The pass checks the caret target, accessible copy,
 and the Open, Mute and Close actions. The native MenuBarExtra, notch, Spaces and screen lock

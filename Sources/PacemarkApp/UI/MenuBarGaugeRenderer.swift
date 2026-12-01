@@ -32,7 +32,14 @@ struct MenuBarGaugeRenderer {
     /// The same measured width advances the cursor and sizes the image.
     private struct Piece {
         let width: CGFloat
+        let gaugeWidth: CGFloat?
         let draw: @MainActor (CGFloat) -> Void
+
+        init(width: CGFloat, gaugeWidth: CGFloat? = nil, draw: @escaping @MainActor (CGFloat) -> Void) {
+            self.width = width
+            self.gaugeWidth = gaugeWidth
+            self.draw = draw
+        }
 
         static let empty = Piece(width: 0) { _ in }
     }
@@ -43,7 +50,7 @@ struct MenuBarGaugeRenderer {
     }
 
     func strip(meters: [MenuBarMeter], highlighting key: AccountKey? = nil,
-               target: NotificationContent.Target? = nil,
+               selection: MenuBarCalloutSelection? = nil,
                layout suppliedLayout: UniformRingLayout? = nil) -> (image: NSImage, ranges: [Range<CGFloat>]) {
         let layout = suppliedLayout ?? uniformRingLayout(meters: meters)
         let height = layout.geometry.height
@@ -63,9 +70,20 @@ struct MenuBarGaugeRenderer {
             var cursor = sideInset
             content = row(meters.map { meter in
                 let cell = gauge(meter, layout: layout)
-                ranges.append(cursor ..< cursor + cell.width)
+                ranges.append(cursor ..< cursor + (cell.gaugeWidth ?? cell.width))
                 cursor += cell.width + Self.meterGap
-                guard (key != nil && key == meter.sourceAccountKey) || target?.matches(meter) == true else { return cell }
+                if let selection, selection.target.matches(meter) {
+                    return Piece(width: cell.width) { x in
+                        // Match the menu bar's soft selection plate across the full gauge height.
+                        let rect = NSRect(x: x - sideInset, y: 0, width: cell.width + 2 * sideInset, height: height)
+                        let opacity = self.palette.isDarkMenuBar ? 0.22 : 0.14
+                        self.ink.withAlphaComponent(opacity * selection.opacity).setFill()
+                        let radius: CGFloat = 4
+                        NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+                        cell.draw(x)
+                    }
+                }
+                guard key != nil && key == meter.sourceAccountKey else { return cell }
                 return Piece(width: cell.width) { x in
                     cell.draw(x)
                     // Outline only. An underlay lightens the dark plate beneath the red arc.
@@ -127,7 +145,7 @@ struct MenuBarGaugeRenderer {
         let numeral = text(number, size: geometry.besideFontSize, color: numeralInk, y: geometry.center, leading: true)
         guard numeral.width > 0 else { return artwork }
         let numberX = (artwork.width + geometry.artworkWidth) / 2 + 3
-        return Piece(width: max(artwork.width, numberX + numeral.width)) { x in
+        return Piece(width: max(artwork.width, numberX + numeral.width), gaugeWidth: artwork.width) { x in
             artwork.draw(x)
             numeral.draw(x + numberX)
         }
