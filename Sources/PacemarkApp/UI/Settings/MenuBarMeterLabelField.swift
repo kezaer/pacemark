@@ -14,7 +14,7 @@ struct MenuBarMeterLabelField: View {
 
     var body: some View {
         TextField("Label", text: $draft, prompt: Text(Self.placeholder).foregroundStyle(PDS.Ink.inkTertiary))
-            .font(SettingsType.help.monospaced())
+            .font(PDS.Typography.code)
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity)
             .controlSize(.small)

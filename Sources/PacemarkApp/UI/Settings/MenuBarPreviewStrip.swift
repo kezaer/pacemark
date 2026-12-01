@@ -33,7 +33,7 @@ struct MenuBarPreviewStrip: View {
         }
         SettingsLedgerTile(title: "Preview") {
             Text(caption)
-                .font(PopoverLedgerType.sentence)
+                .font(PopoverLedgerType.sentence.monospacedDigit())
                 .foregroundStyle(mayHide || presentation.usesCompactStrip
                                  ? PDS.Ink.paceWarning(previewAppearance ?? scheme) : PDS.Ink.inkSecondary)
                 .lineLimit(1)
@@ -49,7 +49,7 @@ struct MenuBarPreviewStrip: View {
                         if specimen != nil {
                             if prefix.count > 0 { Image(nsImage: prefix.image).fixedSize() }
                             if prefix.count < meters.count {
-                                Text("+\(meters.count - prefix.count)").font(PDS.Typography.caps)
+                                Text("+\(meters.count - prefix.count)").font(PDS.Typography.capsNumber)
                                     .fixedSize(horizontal: true, vertical: false)
                                     .padding(.horizontal, PDS.Space.xs).background(.quaternary, in: Capsule())
                             }

@@ -120,7 +120,7 @@ struct WarmUpSettingsTile: View {
         return HStack(spacing: LedgerMetrics.rowGap) {
             HStack(spacing: LedgerMetrics.nameGap) {
                 Text(title).font(PopoverLedgerType.name)
-                    .foregroundStyle(enabled ? Color.primary : PDS.Ink.disabledText)
+                    .foregroundStyle(enabled ? PDS.Ink.ink : PDS.Ink.disabledText)
                     .lineLimit(1).pdsColumnGuide("pds.cell.text.account").help(title).padding(.leading, PDS.Metrics.providerMark + PDS.Space.xs)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -146,8 +146,9 @@ struct WarmUpSettingsTile: View {
                 }.frame(width: limitWidth)
             }
             HStack(spacing: LedgerMetrics.nameGap) {
+                // A column of times ("Started 5h · 7:02"), so its figures are tabular.
                 Text(status)
-                    .font(PopoverLedgerType.sentence)
+                    .font(PopoverLedgerType.status)
                     .foregroundStyle(ProviderStyle.secondaryText(scheme: scheme))
                     .lineLimit(1)
                     .pdsColumnGuide("pds.cell.text.attempt").help(status)

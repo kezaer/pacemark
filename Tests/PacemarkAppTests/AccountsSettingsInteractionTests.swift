@@ -1716,8 +1716,8 @@ private final class GrokDeviceCodeSetupHarness {
             hasActiveSetupSession: true
         )
         #expect(active != nil)
-        #expect(active?.state(for: .checkNow) == .refused("Close setup, then retry"))
-        #expect(active?.state(for: .openClaudeSetup) == .refused("Close setup, then retry"))
+        #expect(active?.state(for: .checkNow) == .refused("Close setup, then try again"))
+        #expect(active?.state(for: .openClaudeSetup) == .refused("Close setup, then try again"))
         #expect(capabilityRecoveryPresentation(
             state: .available,
             hasActiveSetupSession: false
@@ -1731,7 +1731,7 @@ private final class GrokDeviceCodeSetupHarness {
         )
 
         #expect(active?.state(for: .installClaudeCLI) == .enabled)
-        #expect(active?.state(for: .checkNow) == .refused("Close setup, then retry"))
+        #expect(active?.state(for: .checkNow) == .refused("Close setup, then try again"))
     }
 }
 
@@ -1765,7 +1765,7 @@ private final class GrokDeviceCodeSetupHarness {
 
     /// Review #6 (2026-09-19 sign-in plan): a reset blanks the row to `.pending`, and an
     /// exit-signalled handoff runs no check until Terminal closes, so the row would read
-    /// "Fetching…" for the whole browser login.
+    /// "Checking usage…" for the whole browser login.
     @Test func blankedRowWithAnOpenSessionReadsWaitingNotFetching() {
         func status(waiting: Bool) -> AccountsSettingsTile.AccountStatus {
             AccountsSettingsTile.AccountStatus(

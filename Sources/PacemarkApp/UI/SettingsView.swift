@@ -97,9 +97,6 @@ struct SettingsView: View {
             Divider()
             detailColumn
         }
-        // Tabular figures for every number in the window, so counts, percentages, times and
-        // money keep their width as they update. Applies through explicit fonts too.
-        .monospacedDigit()
         .background { LedgerSurfaceGlow() }
         .modifier(PopoverSurfaceModifier(cornerRadius: 0))
         .ignoresSafeArea(.container, edges: .top)

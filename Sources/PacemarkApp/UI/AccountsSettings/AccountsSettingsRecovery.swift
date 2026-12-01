@@ -109,7 +109,7 @@ extension AccountsSettingsTile {
             .buttonStyle(SetupChipButtonStyle(size: .small))
             .accessibilityLabel(
                 recoveryActions?.primaryAccessibilityLabel
-                    ?? "\(status == .blocked ? "Continue setup" : "Sign in") for \(store.desktopAccountName(for: account))"
+                    ?? "\(status == .blocked ? "Continue setup" : (status == .setupFailed ? "Try again" : "Sign in")) for \(store.desktopAccountName(for: account))"
             )
             if let secondaryLabel = recoveryActions?.secondaryLabel,
                let secondaryAction = recoveryActions?.secondaryAction {
@@ -152,7 +152,7 @@ extension AccountsSettingsTile {
             )
         case .waitingForClaudeCode:
             // R2B1: the ellipsis says the wait is ongoing, matching every other waiting
-            // status in the window ("Waiting for sign-in…", "Fetching…").
+            // status in the window ("Waiting for sign-in…", "Checking usage…").
             Text("Waiting for Claude Code…")
                 .font(SettingsType.help)
                 .foregroundStyle(PDS.Ink.inkSecondary)
@@ -180,7 +180,7 @@ extension AccountsSettingsTile {
                 Text(setupWaitingTitle).font(SettingsType.help).foregroundStyle(PDS.Ink.inkSecondary)
             }
         case .fetching:
-            Text("Fetching…")
+            Text("Checking usage…")
                 .font(SettingsType.help)
                 .foregroundStyle(PDS.Ink.inkSecondary)
         case .waiting:
@@ -224,7 +224,7 @@ extension AccountsSettingsTile {
         case .removing:
             Text("Removing…").font(SettingsType.help).foregroundStyle(PDS.Ink.inkSecondary)
         case .setupActive:
-            Text("Close setup, then retry")
+            Text("Close setup, then try again")
                 .font(PDS.Typography.secondary)
                 .foregroundStyle(ProviderStyle.severityColor(for: .low, scheme: colorScheme))
         case .removalFailed:

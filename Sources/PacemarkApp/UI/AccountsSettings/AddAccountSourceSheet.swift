@@ -104,8 +104,6 @@ struct AddAccountSourceSheet: View {
         }
         .padding(PDS.Space.l)
         .frame(width: 440)
-        // A sheet hosts its own view tree, so it repeats the window's tabular figures.
-        .monospacedDigit()
     }
 
     private var choices: some View {
@@ -114,7 +112,7 @@ struct AddAccountSourceSheet: View {
                 choice("T3 Code", detail: "Choose from discovered T3 Code logins", icon: "macwindow", destination: .t3)
             }
             choice("Existing CLI", detail: "Default \(defaultPath) or another CLI folder", icon: "folder", destination: .cli)
-            choice("Separate login", detail: "Sign in to a new login that Pacemark keeps separate", icon: "terminal", destination: .separate)
+            choice("Separate login", detail: "Sign in with another account, kept separate from your CLI", icon: "terminal", destination: .separate)
         }
     }
 
@@ -210,7 +208,7 @@ struct AddAccountSourceSheet: View {
                 .font(SettingsType.help)
                 .foregroundStyle(PDS.Ink.inkSecondary)
             HStack {
-                TextField("~/path/to/config-home", text: $folderPath)
+                TextField("~/path/to/folder", text: $folderPath)
                     .accessibilityLabel("CLI configuration folder path")
                     .onChange(of: folderPath) { status = nil }
                 Button("Choose Folder…", action: chooseFolder)

@@ -416,7 +416,7 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
             .init(status: message, primaryLabel: "Check Now", primaryAction: .checkNow,
                   secondaryLabel: ProviderSignInCopy.buttonAgain, secondaryAction: .reconnectCodex)
         case .codexStorageMismatch:
-            .init(status: message, primaryLabel: "Resolve Storage", primaryAction: .resolveCodexStorage,
+            .init(status: message, primaryLabel: "Fix Sign-In…", primaryAction: .resolveCodexStorage,
                   secondaryLabel: "Check Now", secondaryAction: .checkNow)
         case .codexCallbackIncomplete:
             .init(status: message, primaryLabel: "Reopen Codex Login", primaryAction: .reconnectCodex,

@@ -35,9 +35,9 @@ struct PopoverSettingsPane: View {
                 return recipe.windows.isEmpty ? nil : (row, recipe.windows)
             }
         }
-        return SettingsLedgerTile("Windows") {
+        return SettingsLedgerTile("Limits") {
             if accounts.isEmpty {
-                SettingsLedgerHelp("Windows appear here after the first reading.")
+                SettingsLedgerHelp("Limits appear here after the first reading.")
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, PDS.Space.s)
             } else {
@@ -46,7 +46,7 @@ struct PopoverSettingsPane: View {
                         account: SettingsTableHeading("Account")
                             .padding(.leading, LedgerMetrics.accountNameInset)
                             .pdsColumnGuide("pds.heading.text.account"),
-                        window: SettingsTableHeading("Window").pdsColumnGuide("pds.heading.text.window"),
+                        window: SettingsTableHeading("Limit").pdsColumnGuide("pds.heading.text.window"),
                         shown: SettingsTableHeading("Show in popover")
                     )
                     .padding(.vertical, PDS.Space.s)

@@ -144,7 +144,7 @@ struct CodexConnectCard: View {
                     .foregroundStyle(ProviderStyle.textAccent(for: .codex, scheme: scheme))
             }
             Text(reconnecting
-                 ? "Sign in with the Codex CLI to show this account’s usage again."
+                 ? "Sign in with the Codex CLI to show this account’s usage."
                  : "See your remaining Codex usage right here.")
                 .font(PDS.Typography.body)
                 .foregroundStyle(ProviderStyle.secondaryText(scheme: scheme))
@@ -243,7 +243,7 @@ struct CodexAccessRecoveryCard: View {
         VStack(alignment: .leading, spacing: PDS.Space.s) {
             HStack(spacing: PDS.Space.xs) {
                 ProviderLogoView(providerID: .codex, size: 20)
-                Text(kind == .permission ? "Allow Codex Access" : "Resolve Codex Storage")
+                Text(kind == .permission ? "Allow Access to Codex Sign-In" : "Codex Sign-In Can’t Be Read")
                     .font(PDS.Typography.rowTitle)
                     .foregroundStyle(ProviderStyle.textAccent(for: .codex, scheme: scheme))
             }
@@ -258,11 +258,11 @@ struct CodexAccessRecoveryCard: View {
             // P4C/B3: the full-width primary keeps its own line, as in `CodexConnectCard`;
             // "Check Now" drops to the card's leading action row.
             VStack(alignment: .leading, spacing: .zero) {
-                Button(kind == .permission ? "Open Privacy & Security" : "Resolve Storage", action: onPrimaryAction)
+                Button(kind == .permission ? "Open Privacy & Security…" : "Fix Sign-In…", action: onPrimaryAction)
                     .buttonStyle(CodexPrimaryButtonStyle())
                     .accessibilityLabel(kind == .permission
-                                        ? "Open Privacy and Security for Codex file access"
-                                        : "Resolve Codex storage for this account")
+                                        ? "Open Privacy & Security for Codex sign-in access"
+                                        : "Fix the Codex sign-in for this account")
                 // B3X: aligned with the card's prose, which starts at its own edge.
                 CardActionRow(labelInset: 0) {
                     Button("Check Now", action: onCheckNow)
@@ -363,7 +363,7 @@ struct CodexManualCommandDisclosure: View {
             if open {
                 HStack(alignment: .top, spacing: PDS.Space.s) {
                     Text(CodexCLI.accountLoginCommand(codexHome: nil))
-                        .font(PDS.Typography.secondary.monospaced())
+                        .font(PDS.Typography.code)
                         .foregroundStyle(ProviderStyle.secondaryText(scheme: scheme))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .textSelection(.enabled)

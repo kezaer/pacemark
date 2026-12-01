@@ -11,7 +11,7 @@ struct PaceToleranceSettingsTile: View {
     /// S1: a reading was recorded since the last Forget, so the row offers Forget again.
     var hasHistorySinceForget = true
     /// L2: an erase still waiting for the disk; when an automatic retry succeeds the failed
-    /// state turns into "History forgotten".
+    /// state turns into "History Forgotten".
     var isErasePending = false
     private let scale = Double(PaceTolerance.greenRange.lowerBound)...Double(PaceTolerance.yellowRange.upperBound)
 
@@ -62,7 +62,7 @@ struct PaceToleranceSettingsTile: View {
                     .hidden()
                     .fixedSize()
                     .overlay(alignment: .trailing) { Text(spokenValue).fixedSize() }
-                    .font(PDS.Typography.body)
+                    .font(PDS.Typography.body.monospacedDigit())
                     .accessibilityHidden(true)
             }
         }
@@ -144,7 +144,7 @@ private struct PaceToleranceExample: View {
         VStack(alignment: .leading, spacing: PDS.Space.xs) {
             PaceToleranceDiagram(tolerance: tolerance)
             HStack(spacing: PDS.Space.s) {
-                PDSHelpText("Halfway to a reset, green marks \(greenStart)–\(greenEnd)% left.")
+                PDSHelpText("Halfway through a cycle, green marks \(greenStart)–\(greenEnd)% left.")
                 Spacer(minLength: 0)
                 Button("Reset to Default") { tolerance = .default }
                     .buttonStyle(SetupChipButtonStyle(size: .small))

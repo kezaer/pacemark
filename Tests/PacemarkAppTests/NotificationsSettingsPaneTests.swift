@@ -128,7 +128,7 @@ struct NotificationsSettingsPaneTests {
         let fixture = makeFixture()
         // R9: the figure is whatever the root binds from the slowest lane.
         #expect(presentation(fixture.store, .authorized, lateness: 12).rulesHelp
-            .hasSuffix("can land up to 12\u{00A0}min late."))
+            .hasSuffix("can land up to 12\u{00A0}minutes late."))
     }
 
     // MARK: R17, R18, KTD11 permission

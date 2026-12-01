@@ -34,7 +34,7 @@ struct MenuBarMeterTable: View {
         let hidden = rows.filter { !$0.isShown }
         let isCompact = overflow?.reportedPresentation.usesCompactStrip == true
         SettingsLedgerTile(title: "Meters") {
-            SettingsCapsLabel(isCompact ? "Selected \(shown.count)" : "In menu bar \(shown.count)")
+            countCaps(isCompact ? "Selected \(shown.count)" : "In menu bar \(shown.count)")
         } content: {
             PDSPickerRow("Show", help: store.menuBarMeterSelection.mode == .chosen
                 ? "Shows the meters below, in this order." : "Shows only the account that will run out first.") {
@@ -63,7 +63,7 @@ struct MenuBarMeterTable: View {
                     shownRows(shown)
                 }
                 if !hidden.isEmpty {
-                    SettingsCapsLabel("Not shown \(hidden.count)")
+                    countCaps("Not shown \(hidden.count)")
                         .frame(height: LedgerMetrics.sectionHeaderHeight, alignment: .leading)
                     PDSTableRows {
                         ForEach(hidden, id: \.key) { row in meterRow(row) }
@@ -80,7 +80,7 @@ struct MenuBarMeterTable: View {
         HStack(spacing: PDS.Space.xs) {
             Color.clear.frame(width: gripWidth + glyphWidth + PDS.Space.xs)
             columnTitle("Account").pdsColumnGuide("pds.heading.text.account").padding(.leading, PDS.Metrics.providerMark + LedgerMetrics.nameGap).frame(maxWidth: .infinity, alignment: .leading)
-            PDSColumns.menu(width: windowWidth).cell(columnTitle("Window")).padding(.trailing, PDS.Space.xs)
+            PDSColumns.menu(width: windowWidth).cell(columnTitle("Limit")).padding(.trailing, PDS.Space.xs)
             if store.showMenuBarLabels { columnTitle("Label").frame(width: labelWidth, alignment: .leading) }
             HStack(spacing: PDS.Space.m) {
                 columnTitle("Left").pdsColumnGuide("pds.heading.number.left")
@@ -89,6 +89,13 @@ struct MenuBarMeterTable: View {
             Color.clear.frame(width: actionWidth)
         }
         .padding(.vertical, PDS.Space.s)
+    }
+
+    /// A caps header whose count updates in place, so its figures are tabular.
+    private func countCaps(_ text: String) -> some View {
+        Text(text.uppercased()).font(PDS.Typography.capsNumber).tracking(PDS.Typography.tracking)
+            .foregroundStyle(PDS.Ink.inkSecondary).lineLimit(1)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private func columnTitle(_ text: String) -> some View {
@@ -247,7 +254,7 @@ struct MenuBarMeterTable: View {
         }
         .pdsCellMenu()
         .help(row.item.window == .auto ? reading.selected.map { "Runs out first · \($0.detailLabel)" } ?? title : title)
-        .accessibilityLabel("Window for \(row.account.label), \(title)")
+        .accessibilityLabel("Limit for \(row.account.label), \(title)")
     }
 
     private func nowReading(_ reading: MenuBarWindowResolver) -> some View {

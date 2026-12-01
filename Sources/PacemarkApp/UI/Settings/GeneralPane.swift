@@ -36,7 +36,7 @@ struct GeneralSettingsPane: View {
                 PDSRow {
                     VStack(alignment: .leading, spacing: PDS.Space.xs) {
                         Text("Refresh every").font(PDS.Typography.body)
-                        if slower.isEmpty { SettingsLedgerHelp("Pacemark reads every account every \(intervalMinutes)\u{00A0}min.") }
+                        if slower.isEmpty { SettingsLedgerHelp("Pacemark reads each account every \(intervalMinutes == 1 ? "minute" : "\(intervalMinutes)\u{00A0}minutes").") }
                     }
                 } trailing: {
                     Picker("Refresh every", selection: $intervalMinutes) {
@@ -123,7 +123,7 @@ struct SoftwareUpdatesTile: View {
             TimelineView(.periodic(from: .now, by: 15)) { _ in
                 if let lastChecked = softwareUpdates.lastUpdateCheckDate {
                     Text("Last checked \(lastChecked.formatted(date: .abbreviated, time: .shortened))")
-                        .font(SettingsType.help)
+                        .font(PDS.Typography.numberSmall)
                         .foregroundStyle(PDS.Ink.inkSecondary)
                         .lineLimit(1)
                 }

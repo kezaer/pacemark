@@ -29,7 +29,7 @@ def row(text, button):
 
 report = Path(sys.argv[1])
 geometry = json.loads(report.read_text())["geometry"]
-footer_text = frame(geometry, prefixes=("Halfway to a reset",))
+footer_text = frame(geometry, prefixes=("Halfway through a cycle",))
 footer_button = frame(geometry, ident="general.resetPaceTolerance")
 history_text = frame(geometry, prefixes=("Usage history is kept", "Couldn’t erase usage history"))
 history_button = frame(geometry, ident="general.forgetHistory")

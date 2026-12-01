@@ -365,7 +365,7 @@ struct ClaudeConnectCard: View {
     private var reassurance: some View {
         // R2B2: the tertiary note tier. The inline command run stays 0.5pt under the prose
         // around it — monospace at a matched point size reads a size larger.
-        Text("Pacemark reads Claude’s official \(Text("/usage").font(PDS.Typography.secondary.monospaced())) panel through its CLI. It never sees your password, and checking never uses your plan.")
+        Text("Pacemark reads Claude’s official \(Text("/usage").font(PDS.Typography.code)) panel through the Claude CLI. It never sees your password, and checking doesn’t count against your usage.")
             .font(PDS.Typography.secondary)
             .foregroundStyle(ProviderStyle.tertiaryText(scheme: scheme))
             // PB11: the longest prose in the popover — three lines at 293pt — and the line
@@ -389,7 +389,7 @@ struct ClaudeConnectCard: View {
             // W2A: both steps shed a word so neither drops a one-word orphan at 293pt.
             step(2, outcome == .claudeLoginRequired
                  ? Text("Sign in, then approve the workspace if asked")
-                 : Text("Choose \(Text("“Yes, I trust this folder”").fontWeight(.semibold).foregroundColor(.primary)) when asked"), dark: dark)
+                 : Text("Choose \(Text("“Yes, I trust this folder”").fontWeight(.semibold).foregroundColor(PDS.Ink.ink)) when asked"), dark: dark)
             step(3, Text("Come back — usage appears here automatically"), dark: dark)
         }
     }
@@ -642,7 +642,7 @@ struct ClaudeManualCommandDisclosure: View {
             if open {
                 HStack(alignment: .top, spacing: PDS.Space.s) {
                     Text(ClaudeSetupSession.displayForm(of: command))
-                        .font(PDS.Typography.secondary.monospaced())
+                        .font(PDS.Typography.code)
                         .foregroundStyle(ProviderStyle.secondaryText(scheme: scheme))
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)

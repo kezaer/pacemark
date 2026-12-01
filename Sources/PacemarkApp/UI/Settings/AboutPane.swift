@@ -20,7 +20,7 @@ struct AboutSettingsPane: View {
                     VStack(alignment: .leading, spacing: PDS.Space.xs) {
                         Text("Pacemark").font(PopoverLedgerType.name)
                         Text(AppVersionLabel.plain.map { "Version \($0)" } ?? "Development build")
-                            .font(SettingsType.footnote)
+                            .font(PDS.Typography.numberSmall)
                             .foregroundStyle(PDS.Ink.inkSecondary)
                         SettingsLedgerHelp(AboutLinks.tagline)
                     }

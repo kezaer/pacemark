@@ -150,7 +150,7 @@ struct NotificationsPanePresentation: Equatable {
     var rulesHelp: String {
         guard ruleCount > 0 else { return Self.rulesHelpEmpty }
         return "Each reminder fires once per reset, and only from a fresh reading. Timing follows "
-            + "your refresh interval, so a reminder can land up to \(latenessMinutes)\u{00A0}min late."
+            + "your refresh interval, so a reminder can land up to \(latenessMinutes)\u{00A0}\(latenessMinutes == 1 ? "minute" : "minutes") late."
     }
 
     /// N4: the display list's accounts (no merged-away or remembered rows), in provider order.
@@ -353,7 +353,7 @@ struct NotificationsSettingsPane: View {
         .padding(.bottom, PDS.Space.s)
     }
 
-    /// KTD15: the rules in a recessed well with hairline separators, "Add reminder" at its foot.
+    /// KTD15: the rules in a recessed well with hairline separators, "Add Reminder" at its foot.
     private var ruleWell: some View {
         let rules = store.reminderRules
         return VStack(alignment: .leading, spacing: .zero) {

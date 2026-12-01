@@ -182,19 +182,19 @@ struct APISpendSettingsPane: View {
         let guidance: (text: String, linkLabel: String, url: URL) = switch provider {
         case .anthropic:
             (
-                "A regular API key can’t read organization spend. Create a dedicated admin key that you can revoke on its own.",
+                "A regular API key can’t read organization spend. Create a dedicated admin key. Because it’s dedicated, you can revoke it without affecting other keys.",
                 "Open Anthropic Console",
                 URL(string: "https://platform.claude.com/settings/admin-keys")!
             )
         case .openAI:
             (
-                "A regular API key can’t read organization spend. Create a dedicated admin key with the narrowest access, so you can revoke it on its own.",
+                "A regular API key can’t read organization spend. Create a dedicated admin key with the narrowest access. Because it’s dedicated, you can revoke it without affecting other keys.",
                 "Open OpenAI Platform",
                 URL(string: "https://platform.openai.com/settings/organization/admin-keys")!
             )
         case .xAI:
             (
-                "A regular API key can’t read team spend. Create a dedicated management key with only the permissions it needs, so you can revoke it on its own.",
+                "A regular API key can’t read team spend. Create a dedicated management key with only the permissions it needs. Because it’s dedicated, you can revoke it without affecting other keys.",
                 "Open xAI Console",
                 URL(string: "https://console.x.ai/team/default/settings/management-keys")!
             )

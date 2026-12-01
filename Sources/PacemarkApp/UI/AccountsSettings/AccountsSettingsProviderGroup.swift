@@ -100,7 +100,7 @@ extension AccountsSettingsTile {
             }
             if expanded {
                 if rows.isEmpty {
-                    SettingsLedgerHelp("No \(displayName) accounts. Click Add Source… to track one.")
+                    SettingsLedgerHelp("No \(displayName) accounts. Click Add Source to track one.")
                         .padding(.vertical, PDS.Space.s)
                 } else {
                     AccountsColumns {
