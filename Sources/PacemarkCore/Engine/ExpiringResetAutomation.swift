@@ -23,7 +23,7 @@ enum ExpiringResetStop: String, Codable, Sendable {
 
     var message: String {
         switch self {
-        case .updateCodex: "Update Codex"
+        case .updateCodex: "Update Codex to use resets"
         case .installCodex: "Install the Codex CLI"
         default: reason.message
         }
@@ -31,7 +31,7 @@ enum ExpiringResetStop: String, Codable, Sendable {
 }
 
 enum ExpiringResetResult: Sendable, Equatable, Error {
-    case used, gone, expired, declined
+    case used, gone, expired, declined, waitingForEligibleLimit
     case retry(FailureReason)
     case stopped(ExpiringResetStop)
 }
@@ -340,9 +340,12 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
             else { return false }
             return true
         }
+        var sentAt: Date?
         let operation = CodexResetOperation(event: event) { [weak self, weak store] inventory, send in
             guard let self, let store, maySend() else { return .resolved(.declined) }
-            return await authorize(record, inventory: inventory, now: store.now, maySend: maySend, send: send)
+            let decision = await authorize(record, inventory: inventory, now: store.now, maySend: maySend, send: send)
+            if decision == .sent { sentAt = records.first { $0.event == event }?.lastAttempt }
+            return decision
         }
         let result = await attempt(operation, target.account)
         if result == .used {
@@ -364,6 +367,15 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
             await expire(record, target: target, store: store, inventoryConfirmed: true)
         case .declined:
             if expired, maySend() { await expire(record, target: target, store: store) }
+        case .waitingForEligibleLimit:
+            guard let sentAt else { return }
+            let retryAt = store.now().addingTimeInterval(5 * 60)
+            await transact { state in
+                guard let index = state.records.firstIndex(where: { $0.event == event && $0.isPending }),
+                      state.records[index].lastAttempt == sentAt
+                else { return }
+                state.records[index].eligibilityRetryAt = retryAt
+            }
         case .retry:
             if expired {
                 await expire(record, target: target, store: store)
@@ -374,6 +386,7 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
                           state.records[index].lastAttempt == record.lastAttempt
                     else { return }
                     state.records[index].preflightRetryAt = retryAt
+                    state.records[index].eligibilityRetryAt = nil
                 }
             }
         }
@@ -391,7 +404,8 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
             let event = record.event
             guard state.settings.isEnabled,
                   let current = state.records.first(where: { $0.event == event && $0.isPending }),
-                  current.lastAttempt == record.lastAttempt, current.preflightRetryAt == record.preflightRetryAt
+                  current.lastAttempt == record.lastAttempt, current.preflightRetryAt == record.preflightRetryAt,
+                  current.eligibilityRetryAt == record.eligibilityRetryAt
             else { return .resolved(.declined) }
 
             let available = inventory.available
@@ -485,6 +499,7 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
             ($0.completedAt ?? .distantPast) < ($1.completedAt ?? .distantPast)
         }
         let pending = history.filter(\.isPending).min { wake(for: $0, now: now) < wake(for: $1, now: now) }
+        if pending?.eligibilityRetryAt != nil { return .waitingForEligibleLimit }
         if pending?.outcome == .retrying || pending?.preflightRetryAt != nil { return .retrying }
         let next = pending?.nextWake(lead: settings.leadTime)
         if let last {
@@ -545,7 +560,7 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
     }
 }
 public enum ExpiringResetActivity: Equatable, Sendable {
-    case next(Date), used(Date, next: Date? = nil), using, retrying
+    case next(Date), used(Date, next: Date? = nil), using, retrying, waitingForEligibleLimit
     case expired(attempted: Bool, pinned: Bool = false, next: Date? = nil), noExpiry
     case stopped(String, next: Date? = nil)
 
@@ -564,6 +579,7 @@ public enum ExpiringResetActivity: Equatable, Sendable {
             return "Used a reset \(Countdown.string(to: now, now: date)) ago" + following(next)
         case .using: return "Checking expiring resets…"
         case .retrying: return "Failed, retrying"
+        case .waitingForEligibleLimit: return "Waiting: no limit to refill yet"
         case .stopped(let reason, let next): return "Stopped: \(reason)" + following(next)
         case .expired(let attempted, let pinned, let next):
             return (attempted && !pinned ? "Couldn’t use an expiring reset" : "Reset expired") + following(next)

@@ -30,6 +30,7 @@ struct ExpiringResetRecord: Codable, Equatable, Sendable {
     var outcome = Outcome.scheduled
     var lastAttempt: Date?
     var preflightRetryAt: Date?
+    var eligibilityRetryAt: Date?
     var completedAt: Date?
     var stop: ExpiringResetStop?
     private(set) var availableCountAtSend: Int?
@@ -37,7 +38,8 @@ struct ExpiringResetRecord: Codable, Equatable, Sendable {
 
     // Existing journals already have a retry key. Decode it instead of generating a new one.
     private enum CodingKeys: String, CodingKey {
-        case event, idempotencyKey, outcome, lastAttempt, preflightRetryAt, completedAt, stop, availableCountAtSend, creditDigest
+        case event, idempotencyKey, outcome, lastAttempt, preflightRetryAt, eligibilityRetryAt, completedAt, stop
+        case availableCountAtSend, creditDigest
     }
 
     init(event: ExpiringResetEvent) {
@@ -56,7 +58,7 @@ struct ExpiringResetRecord: Codable, Equatable, Sendable {
     func nextWake(lead: ExpiringResetLeadTime) -> Date {
         let start = event.expiry.addingTimeInterval(-lead.interval)
         let retry = lastAttempt?.addingTimeInterval(60) ?? start
-        return min(event.expiry, max(start, retry, preflightRetryAt ?? start))
+        return min(event.expiry, max(start, retry, preflightRetryAt ?? start, eligibilityRetryAt ?? start))
     }
 
     func matchesPin(_ creditID: String) -> Bool {
@@ -69,6 +71,7 @@ struct ExpiringResetRecord: Codable, Equatable, Sendable {
         outcome = .retrying
         lastAttempt = now
         preflightRetryAt = nil
+        eligibilityRetryAt = nil
     }
 }
 

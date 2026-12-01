@@ -66,6 +66,71 @@ struct ExpiringResetTests {
         #expect(rig.transport.sent.count == 3)
     }
 
+    @Test func countOnlyReadAfterALostReplyWaitsForDetailedConfirmation() async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        let store = await rig.store()
+        store.setExpiringResetsEnabled(true)
+        rig.transport.outcome = .retry(.transient("Fixture reply lost"))
+        rig.clock.advance(60)
+        await store.expiringResets.advance(store)
+        let original = try #require(rig.transport.sent.first)
+
+        rig.transport.inventoryReply = Data(#"{"result":{"rateLimits":{},"rateLimitResetCredits":{"availableCount":0,"credits":null}}}"#.utf8)
+        rig.clock.advance(60)
+        await store.expiringResets.advance(store)
+        await rig.notifications.waitForPendingPosts()
+        #expect(store.expiringResetRows.first?.status == .supported(.retrying))
+        #expect(rig.transport.sent == [original])
+        #expect(await rig.poster.posts.isEmpty)
+        #expect(rig.provider.invalidationCount == 0)
+
+        rig.transport.inventoryReply = Data(#"{"result":{"rateLimits":{},"rateLimitResetCredits":{"availableCount":0,"credits":[{"id":"a","status":"redeemed"}]}}}"#.utf8)
+        rig.clock.advance(60)
+        await store.expiringResets.advance(store)
+        await rig.notifications.waitForPendingPosts()
+        #expect(rig.transport.sent == [original])
+        #expect(store.expiringResetRows.first?.status == .supported(.used(rig.clock.now, next: rig.nextOpportunity)))
+        #expect(await rig.poster.posts.map(\.calloutText) == ["Used a reset before it expired"])
+        #expect(rig.provider.invalidationCount == 1)
+    }
+
+    @Test(arguments: [true, false])
+    func noEligibleLimitWaitsFiveMinutesAcrossRelaunchAndCanSucceedOrExpire(laterEligible: Bool) async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        let first = await rig.store()
+        first.setExpiringResetsEnabled(true)
+        rig.transport.outcome = .waitingForEligibleLimit
+        rig.clock.advance(60)
+        await first.expiringResets.advance(first)
+        let original = try #require(rig.transport.sent.first)
+        let store = await rig.store()
+        let waiting = ExpiringResetActivity.waitingForEligibleLimit
+        #expect(waiting.text(now: rig.clock.now) == "Waiting: no limit to refill yet")
+        #expect(store.expiringResetRows.first?.status == .supported(waiting))
+        rig.clock.advance(299)
+        await store.expiringResets.advance(store)
+        #expect(rig.transport.reads == 1)
+        #expect(await rig.poster.posts.isEmpty)
+
+        if laterEligible { rig.transport.outcome = .used }
+        rig.clock.advance(1)
+        await store.expiringResets.advance(store)
+        #expect(rig.transport.sent == [original, original])
+        if laterEligible {
+            #expect(store.expiringResetRows.first?.status == .supported(.used(rig.clock.now, next: rig.nextOpportunity)))
+        } else {
+            #expect(store.expiringResetRows.first?.status == .supported(waiting))
+            rig.clock.advance(300)
+            await store.expiringResets.advance(store)
+            #expect(store.expiringResetRows.first?.status == .supported(.expired(attempted: true, pinned: true, next: rig.nextOpportunity)))
+            #expect(rig.transport.sent == [original, original])
+        }
+        await rig.notifications.waitForPendingPosts()
+        #expect(await rig.poster.posts.map(\.calloutText) == [laterEligible ? "Used a reset before it expired" : "Couldn’t use an expiring reset"])
+    }
+
     @Test func twoInstancesReserveOnlyOneAttempt() async throws {
         let rig = try Rig()
         defer { rig.cleanUp() }
@@ -281,6 +346,10 @@ struct ExpiringResetTests {
         await store.expiringResets.advance(store)
         let row = try #require(store.displayAccounts(for: .codex).first)
         #expect(store.expiringResetRow(for: row)?.status == .supported(.stopped(reason.message, next: rig.nextOpportunity)))
+        if reason == .updateCodex {
+            let activity = ExpiringResetActivity.stopped(reason.message)
+            #expect(activity.text(now: rig.clock.now) == "Stopped: Update Codex to use resets")
+        }
         #expect(rig.transport.reads == 1)
         await rig.notifications.waitForPendingPosts()
         #expect(await rig.poster.posts.count == 1)
@@ -682,6 +751,7 @@ struct ExpiringResetTests {
         var beforeSelection: (() async -> Void)?
         var beforeReply: (() async -> Void)?
         var preflightFailure: ExpiringResetResult?
+        var inventoryReply: Data?
         var writeResult = CodexResetDecision.sent
         nonisolated private let submissions = Mutex<[Send]>([])
         var sent: [Send] { submissions.withLock { $0 } }
@@ -695,7 +765,20 @@ struct ExpiringResetTests {
             beforeSelection = nil
             await hook?()
             if let preflightFailure { return preflightFailure }
-            let details = CodexResetInventory(count: inventory.filter { $0.status == "available" }.count, rows: inventory)
+            let details: CodexResetInventory
+            if let inventoryReply {
+                let account = Data(#"{"result":{"account":{"type":"chatgpt"},"requiresOpenaiAuth":true,"workspaceRouting":{"chatgptAccountId":"fixture-expiring-reset-owner"}}}"#.utf8)
+                let transcript = CodexAppServerTranscript(replies: [
+                    .initialize: Data(#"{"result":{"userAgent":"pacemark/0.172.0"}}"#.utf8),
+                    .accountBefore: account, .rateLimits: inventoryReply, .accountAfter: account,
+                ])
+                switch operation.inventory(from: transcript) {
+                case .success(let inventory): details = inventory
+                case .failure(let result): return result
+                }
+            } else {
+                details = .init(count: inventory.filter { $0.status == "available" }.count, rows: inventory)
+            }
             let result = writeResult
             let decision = await operation.authorize(details) { credit, key in
                 if result == .sent { self.submissions.withLock { $0.append(.init(credit: credit, key: key)) } }

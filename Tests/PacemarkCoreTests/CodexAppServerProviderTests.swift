@@ -80,7 +80,22 @@ struct CodexAppServerProviderTests {
         #expect(CodexAppServerClassifier.classify(capture) == .failed(.transient(.overflow)))
     }
 
-    @Test func processSendsOnlyTheReadOnlyExchangeAndRefusesServerRequests() async throws {
+    enum RateLimitsRead: CaseIterable {
+        case legacy, background, details, unknownVersion
+
+        var initializeResult: String {
+            switch self {
+            case .legacy: #"{"userAgent":"pacemark/0.153.0"}"#
+            case .background, .details: #"{"userAgent":"pacemark/0.154.0"}"#
+            case .unknownVersion: "{}"
+            }
+        }
+
+        var expectedParams: String { self == .background ? #""excludeResetCreditDetails":true"# : #""params":null"# }
+    }
+
+    @Test(arguments: RateLimitsRead.allCases)
+    func processSendsOnlyTheReadOnlyExchangeAndRefusesServerRequests(read: RateLimitsRead) async throws {
         let directory = try fixtureDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         // /bin/sh reads this fixture as the app-server argument. No executable fixture,
@@ -91,7 +106,7 @@ struct CodexAppServerProviderTests {
         printf '%s\n' '{"method":"account/login/start","id":"server-request"}'
         IFS= read -r refusal || exit 3
         case "$refusal" in *'"code":-32601'*) ;; *) exit 4 ;; esac
-        printf '%s\n' '{"id":1,"result":{}}'
+        printf '%s\n' '{"id":1,"result":\#(read.initializeResult)}'
         IFS= read -r notification || exit 5
         case "$notification" in *'"method":"initialized"'*) ;; *) exit 6 ;; esac
         IFS= read -r before || exit 7
@@ -100,7 +115,7 @@ struct CodexAppServerProviderTests {
         printf '%s\n' '{"id":2,"result":{}}'
         IFS= read -r limits || exit 10
         case "$limits" in *'"method":"account/rateLimits/read"'*) ;; *) exit 11 ;; esac
-        case "$limits" in *'"excludeResetCreditDetails":true'*) ;; *) exit 12 ;; esac
+        case "$limits" in *'\#(read.expectedParams)'*) ;; *) exit 12 ;; esac
         printf '%s\n' '{"id":3,"result":{}}'
         IFS= read -r after || exit 13
         case "$after" in *'"method":"account/read"'*) ;; *) exit 14 ;; esac
@@ -111,7 +126,7 @@ struct CodexAppServerProviderTests {
         let path = try #require(CanonicalHomePath(trustedCanonical: directory.path))
         let capture = await CodexAppServerProcessConversation().converse(.init(
             executable: "/bin/sh", home: path, environment: ["PATH": "/usr/bin:/bin"],
-            workingDirectory: directory.path, deadline: 5
+            workingDirectory: directory.path, includeCreditDetails: read == .details, deadline: 30
         ))
         #expect(Set(capture.replies.keys) == Set(CodexAppServerStep.allCases))
         #expect(!capture.spawnFailed && !capture.timedOut && !capture.overflowed)
@@ -149,7 +164,7 @@ struct CodexAppServerProviderTests {
         var expected: ExpiringResetResult {
             switch self {
             case .reset, .alreadyRedeemed: .used
-            case .nothingToReset: .stopped(.noEligibleLimit)
+            case .nothingToReset: .waitingForEligibleLimit
             case .noCredit: .stopped(.noCredit)
             case .unknown: .stopped(.unexpectedReply)
             case .methodMissing, .invalidParams: .stopped(.updateCodex)
@@ -158,6 +173,23 @@ struct CodexAppServerProviderTests {
             case .lost: .retry(.transient("Codex reset reply was interrupted"))
             }
         }
+    }
+
+    @Test(arguments: ["0.142.0", "0.143.0"])
+    func stdioRedemptionRequiresCompatibleCLI(version: String) async throws {
+        let directory = try fixtureDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let owner = try #require(AccountIdentity.codex(accountID: "workspace-test"))
+        let supportsCreditID = version == "0.143.0"
+        let key = UUID()
+        let launch = try redemptionFixture(in: directory, response: WireResponse.reset.reply, key: key, version: version)
+        let operation = CodexResetOperation(event: .init(owner: owner, expiry: .distantFuture)) { inventory, send in
+            #expect(supportsCreditID)
+            return send(inventory.available.first?.id ?? "", key)
+        }
+        let result = await CodexAppServerProcessConversation().converse(launch, redeeming: operation)
+        #expect(operation.outcome(from: result) == (supportsCreditID ? .used : .stopped(.updateCodex)))
+        #expect(FileManager.default.fileExists(atPath: directory.appendingPathComponent("mutations").path) == supportsCreditID)
     }
 
     @Test(arguments: WireResponse.allCases)
@@ -231,11 +263,13 @@ struct CodexAppServerProviderTests {
         #expect(operation.outcome(from: .init(timedOut: true)) == .retry(.transient("Couldn’t read Codex reset details")))
     }
 
-    private func redemptionFixture(in directory: URL, response: String, key: UUID) throws -> CodexAppServerLaunch {
+    private func redemptionFixture(
+        in directory: URL, response: String, key: UUID, version: String = "0.172.0"
+    ) throws -> CodexAppServerLaunch {
         let script = #"""
         IFS= read -r request || exit 1
         case "$request" in *'"method":"initialize"'*) ;; *) exit 2 ;; esac
-        printf '%s\n' '{"id":1,"result":{}}'
+        printf '%s\n' '{"id":1,"result":{"userAgent":"pacemark/\#(version)"}}'
         IFS= read -r notification || exit 3
         case "$notification" in *'"method":"initialized"'*) ;; *) exit 4 ;; esac
         account='{"account":{"type":"chatgpt"},"requiresOpenaiAuth":true,"userId":"user-test","workspaceRouting":{"chatgptAccountId":"workspace-test"}}'
@@ -243,7 +277,7 @@ struct CodexAppServerProviderTests {
         case "$before" in *'"method":"account/read"'*) ;; *) exit 6 ;; esac
         printf '{"id":2,"result":%s}\n' "$account"
         IFS= read -r limits || exit 7
-        case "$limits" in *'"excludeResetCreditDetails":false'*) ;; *) exit 8 ;; esac
+        case "$limits" in *'"params":null'*) ;; *) exit 8 ;; esac
         printf '%s\n' '{"id":3,"result":{"accountId":"workspace-test","rateLimits":{},"rateLimitResetCredits":{"availableCount":1,"credits":[{"id":"fixture-credit","status":"available","expiresAt":2000000000}]}}}'
         IFS= read -r after || exit 9
         case "$after" in *'"method":"account/read"'*) ;; *) exit 10 ;; esac

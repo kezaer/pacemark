@@ -13,7 +13,7 @@ enum CodexAppServerMessage: CaseIterable, Sendable {
         }
     }
 
-    func line(id: Int? = nil, includeCreditDetails: Bool = false) -> Data {
+    func line(id: Int? = nil, excludeCreditDetails: Bool = false) -> Data {
         var body: [String: Any] = ["method": method]
         body["id"] = id
         switch self {
@@ -22,7 +22,9 @@ enum CodexAppServerMessage: CaseIterable, Sendable {
             body["params"] = ["clientInfo": ["name": "pacemark", "version": version]]
         case .initialized: break
         case .accountRead: body["params"] = ["refreshToken": false]
-        case .rateLimitsRead: body["params"] = ["excludeResetCreditDetails": !includeCreditDetails]
+        case .rateLimitsRead:
+            if excludeCreditDetails { body["params"] = ["excludeResetCreditDetails": true] }
+            else { body["params"] = NSNull() }
         }
         return Self.line(body)
     }
@@ -139,7 +141,9 @@ struct CodexAppServerProcessConversation: CodexAppServerConversing {
             return nil
         }
         for step in CodexAppServerStep.allCases {
-            guard process.writeWithoutBlocking(step.message.line(id: step.rawValue, includeCreditDetails: launch.includeCreditDetails)),
+            let excludeDetails = step == .rateLimits && redemption == nil && !launch.includeCreditDetails
+                && CodexAppServerClassifier.canExcludeCreditDetails(CodexAppServerClassifier.cliVersion(from: transcript))
+            guard process.writeWithoutBlocking(step.message.line(id: step.rawValue, excludeCreditDetails: excludeDetails)),
                   let data = readReply(id: step.rawValue, until: end)
             else { break }
             transcript.replies[step] = data
@@ -214,6 +218,12 @@ enum CodexAppServerCapture: Sendable, Equatable {
 }
 
 enum CodexAppServerClassifier {
+    static let targetedResetVersion = (0, 143, 0)
+
+    static func canExcludeCreditDetails(_ version: (Int, Int, Int)?) -> Bool {
+        version.map { $0 >= (0, 154, 0) } ?? false
+    }
+
     static func classify(_ transcript: CodexAppServerTranscript) -> CodexAppServerCapture {
         if transcript.spawnFailed { return .failed(.transient(.spawnFailed)) }
         if transcript.overflowed { return .failed(.transient(.overflow)) }
@@ -265,14 +275,15 @@ enum CodexAppServerClassifier {
     }
 
     /// The initialize reply already carries the server binary version in its user agent.
-    static func cliVersion(from transcript: CodexAppServerTranscript) -> String? {
+    static func cliVersion(from transcript: CodexAppServerTranscript) -> (Int, Int, Int)? {
         guard let data = transcript.replies[.initialize],
               let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let result = reply["result"] as? [String: Any],
               let userAgent = result["userAgent"] as? String,
-              let version = userAgent.firstMatch(of: /^[^\s\/]+\/([0-9]+\.[0-9]+\.[0-9]+)(?:\s|$|-)/)
+              let version = userAgent.firstMatch(of: /^[^\s\/]+\/([0-9]+)\.([0-9]+)\.([0-9]+)(?:\s|$|-)/),
+              let major = Int(version.1), let minor = Int(version.2), let patch = Int(version.3)
         else { return nil }
-        return "v" + version.1
+        return (major, minor, patch)
     }
 
     fileprivate static func accountFailure(from reply: [String: Any]?) -> CodexAppServerFailure? {
@@ -381,6 +392,8 @@ struct CodexResetOperation: Sendable {
     let authorize: @MainActor @Sendable (CodexResetInventory, @escaping Send) async -> CodexResetDecision
 
     func inventory(from transcript: CodexAppServerTranscript) -> Result<CodexResetInventory, ExpiringResetResult> {
+        let version = CodexAppServerClassifier.cliVersion(from: transcript)
+        if let version, version < CodexAppServerClassifier.targetedResetVersion { return .failure(.stopped(.updateCodex)) }
         for step in CodexAppServerStep.allCases {
             if let error = Self.envelope(transcript.replies[step])?["error"] as? [String: Any] {
                 return .failure(Self.rpcError(error))
@@ -404,6 +417,7 @@ struct CodexResetOperation: Sendable {
         case .failed(.transient(.deadline)):
             return .failure(.retry(.transient("Couldn’t read Codex reset details")))
         case .reading(let reading):
+            guard version != nil else { return .failure(.stopped(.updateCodex)) }
             guard AccountIdentityOutcome.bracketing(before: reading.identityBefore, after: reading.identityAfter)
                 == .known(event.owner) else { return .failure(.stopped(.identityChanged)) }
         }
@@ -411,7 +425,10 @@ struct CodexResetOperation: Sendable {
               let summary = result["rateLimitResetCredits"] as? [String: Any],
               let count = summary["availableCount"] as? Int, count >= 0
         else { return .failure(.stopped(.unexpectedReply)) }
-        let rows = (summary["credits"] as? [[String: Any]] ?? []).compactMap { row -> CodexResetCredit? in
+        guard let details = summary["credits"] as? [[String: Any]] else {
+            return .failure(.retry(.transient("Couldn’t read Codex reset details")))
+        }
+        let rows = details.compactMap { row -> CodexResetCredit? in
             guard let status = row["status"] as? String, let id = row["id"] as? String, !id.isEmpty else { return nil }
             let expiry = (row["expiresAt"] as? Int64).flatMap { seconds in
                 seconds > 0 ? Date(timeIntervalSince1970: Double(seconds)) : nil
@@ -444,7 +461,7 @@ struct CodexResetOperation: Sendable {
             let result = envelope["result"] as? [String: Any]
             switch result?["outcome"] as? String {
             case "reset", "alreadyRedeemed": return .used
-            case "nothingToReset": return .stopped(.noEligibleLimit)
+            case "nothingToReset": return .waitingForEligibleLimit
             case "noCredit": return .stopped(.noCredit)
             default: return .stopped(.unexpectedReply)
             }
@@ -613,9 +630,10 @@ public struct CodexAppServerProvider: UsageProvider, CodexResetDetailsRefreshing
 
         let transcript = await conversation.converse(launch)
         let version = CodexAppServerClassifier.cliVersion(from: transcript)
+        let versionLabel = version.map { "v\($0.0).\($0.1).\($0.2)" }
         switch CodexAppServerClassifier.classify(transcript) {
         case .failed(let failure):
-            return stale(failure).withCLIVersion(version)
+            return stale(failure).withCLIVersion(versionLabel)
         case .reading(let reading):
             let identity = AccountIdentityOutcome.bracketing(
                 before: reading.identityBefore, after: reading.identityAfter
@@ -626,6 +644,7 @@ public struct CodexAppServerProvider: UsageProvider, CodexResetDetailsRefreshing
                 return UsageProviderFetchResult(snapshot: .stale(for: id, reason: .decode("No usage windows in Codex response")))
             }
             let details = await creditCache.read(count: reading.resetCredits.bankedResets, identity: identity.identity, now: now()) {
+                guard CodexAppServerClassifier.canExcludeCreditDetails(version) else { return reading.credits }
                 var detailLaunch = launch
                 detailLaunch.includeCreditDetails = true
                 let detailTranscript = await conversation.converse(detailLaunch)
@@ -638,7 +657,7 @@ public struct CodexAppServerProvider: UsageProvider, CodexResetDetailsRefreshing
                 providerID: id, windows: windows, planLabel: reading.planType,
                 accountEmail: reading.email, bankedResets: reading.resetCredits.bankedResets,
                 bankedCreditDetails: details, codexResetCreditsField: reading.resetCredits, capturedAt: now(), freshness: .live
-            ).withIdentity(identity), cliVersion: version)
+            ).withIdentity(identity), cliVersion: versionLabel)
         }
     }
 
