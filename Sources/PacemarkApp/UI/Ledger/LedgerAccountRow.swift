@@ -549,7 +549,7 @@ enum LedgerStatusClock {
 
 enum LedgerInk {
     static func usage(_ tier: MenuBarPace.Tier?, fallback: UsageSeverity?, scheme: ColorScheme,
-                      paceColors: PaceColors = .default, colorsHealthyValue: Bool = false) -> Color {
+                      paceColors: PaceColors, colorsHealthyValue: Bool = false) -> Color {
         let severity = tier?.severity ?? fallback
         if severity != .healthy || colorsHealthyValue, let band = tier?.band, let swatch = paceColors[band] {
             return swatch.isLegibleText(dark: scheme == .dark) ? Color(nsColor: swatch.rgb.menuBarColor) : .primary

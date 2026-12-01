@@ -56,10 +56,10 @@ public struct MenuBarPalette: Sendable, Equatable {
         )
     }
 
-    public func severityInk(for severity: UsageSeverity, paceBand: PaceColors.Band? = nil) -> PacemarkRGBColor {
+    public func severityInk(for severity: UsageSeverity, paceBand: PaceColors.Band? = nil) -> PacemarkTint {
         if let paceBand, let custom = paceColors[paceBand] {
-            return custom.isLegibleText(dark: isDarkMenuBar) ? custom.rgb : ink.color
+            return custom.isLegibleText(dark: isDarkMenuBar) ? PacemarkTint(color: custom.rgb, opacity: 1) : ink
         }
-        return PacemarkSeverityColorValues.color(for: severity, dark: isDarkMenuBar)
+        return PacemarkTint(color: PacemarkSeverityColorValues.color(for: severity, dark: isDarkMenuBar), opacity: 1)
     }
 }

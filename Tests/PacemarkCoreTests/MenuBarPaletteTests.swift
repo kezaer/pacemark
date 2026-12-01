@@ -70,15 +70,30 @@ struct MenuBarPaletteTests {
     @Test func severityInkUsesTheTextTierAndPartsFromTheFill() {
         for isDark in [true, false] {
             let palette = MenuBarPalette(isDarkMenuBar: isDark)
-            #expect(palette.severityInk(for: .critical) == PacemarkSeverityColorValues.criticalText(dark: isDark))
-            #expect(palette.severityInk(for: .critical) != palette.liquid(for: .critical))
-            #expect(palette.severityInk(for: .low) == PacemarkSeverityColorValues.color(for: UsageSeverity.low, dark: isDark))
-            #expect(palette.severityInk(for: .healthy) == PacemarkSeverityColorValues.color(for: UsageSeverity.healthy, dark: isDark))
+            for severity in [UsageSeverity.healthy, .low, .critical] {
+                let expected = PacemarkSeverityColorValues.color(for: severity, dark: isDark)
+                #expect(palette.severityInk(for: severity) == PacemarkTint(color: expected, opacity: 1))
+            }
+            #expect(palette.severityInk(for: .critical).color != palette.liquid(for: .critical))
         }
         let dark = MenuBarPalette(isDarkMenuBar: true)
-        #expect(dark.severityInk(for: .low) == dark.liquid(for: .low))
+        #expect(dark.severityInk(for: .low).color == dark.liquid(for: .low))
         let light = MenuBarPalette(isDarkMenuBar: false)
-        #expect(light.severityInk(for: .low) != light.liquid(for: .low))
+        #expect(light.severityInk(for: .low).color != light.liquid(for: .low))
+    }
+
+    @Test(arguments: [true, false])
+    func customPaceNumeralsKeepLegibleColorAndUseRegularInkOnTheOppositeBackdrop(dark: Bool) throws {
+        let custom = try #require(PaceColors.Swatch(hex: dark ? "#FFA4CD" : "#67409A"))
+        var colors = PaceColors()
+        colors[.farOffPace] = custom
+        let palette = MenuBarPalette(isDarkMenuBar: dark, paceColors: colors)
+        let opposite = MenuBarPalette(isDarkMenuBar: !dark, paceColors: colors)
+
+        #expect(palette.severityInk(for: .critical, paceBand: .farOffPace) == PacemarkTint(color: custom.rgb, opacity: 1))
+        #expect(opposite.severityInk(for: .critical, paceBand: .farOffPace) == opposite.ink)
+        #expect(opposite.liquid(for: .critical, paceBand: .farOffPace) == custom.rgb)
+        #expect(palette.severityInk(for: .critical) == MenuBarPalette(isDarkMenuBar: dark).severityInk(for: .critical))
     }
 
     /// Nothing in the light branch may equal the dark branch, or the light menu bar would

@@ -637,6 +637,7 @@ public final class UsageStore {
     }
 
     public func setPaceColors(_ colors: PaceColors) {
+        guard paceColors != colors else { return }
         preferences.paceColors = colors
         paceColors = colors
     }

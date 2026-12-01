@@ -124,6 +124,8 @@ pace_colors() {
     shot pace-colors-popover popover
     launch_fixture --scenario pace-colors --appearance "$look" --status-item
     shot pace-colors-menu-bar status
+    launch_fixture --scenario pace-colors --appearance "$look" --pane menuBar
+    shot pace-colors-menu-bar-settings settings
 }
 pace_tolerance() {
     launch_fixture --scenario pace-states --appearance "$look" --pane general

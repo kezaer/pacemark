@@ -839,8 +839,9 @@ extension DemoFixture {
     public static let customPaceColors: PaceColors = {
         var colors = PaceColors()
         colors[.onPace] = PaceColors.Swatch(hex: "#087FCE")
-        colors[.offPace] = PaceColors.Swatch(hex: "#A968DB")
-        colors[.farOffPace] = PaceColors.Swatch(hex: "#C34E83")
+        // The purple is legible as light-appearance text and the pink as dark-appearance text.
+        colors[.offPace] = PaceColors.Swatch(hex: "#67409A")
+        colors[.farOffPace] = PaceColors.Swatch(hex: "#FFA4CD")
         return colors
     }()
 

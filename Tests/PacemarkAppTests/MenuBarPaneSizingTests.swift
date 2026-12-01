@@ -94,6 +94,58 @@ struct MenuBarPaneSizingTests {
         #expect(try !hasCustomFill(stale))
     }
 
+    @Test(arguments: [false, true])
+    func numberedGaugePaintsLegibleCustomInkAndKeepsRegularFallbackOpacity(dark: Bool) throws {
+        let colors = DemoFixture.customPaceColors
+        let custom = try #require(colors[.farOffPace])
+        let palette = MenuBarPalette(isDarkMenuBar: dark, paceColors: colors)
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let pace = try #require(MenuBarPace(usedFraction: 0.75, duration: 100,
+                                            reset: date.addingTimeInterval(50), now: date))
+        let summary = MenuBarSummary(text: "25%", providerID: .claude, detail: nil, isNeutral: false)
+        let meter = MenuBarMeter(summary: summary, fill: 0.25, isLiveReading: true, pace: pace)
+
+        var tuning = MenuBarMeterTuning.defaults
+        tuning.showNumber = false
+        let ringWidth = MenuBarGaugeRenderer(palette: palette, tuning: tuning, heightLimit: 24).image(meters: [meter]).size.width
+        tuning.showNumber = true
+        let renderer = MenuBarGaugeRenderer(palette: palette, tuning: tuning, heightLimit: 24)
+        let scale = 4
+        let bitmap = try MenuBarRenderHarness.rasterize(renderer.image(meters: [meter]), scale: scale)
+        let expected = dark ? PacemarkTint(color: custom.rgb, opacity: 1) : palette.ink
+
+        let numberStart = Int(ringWidth) * scale
+        try #require(numberStart < bitmap.pixelsWide)
+        let pixels = (0..<bitmap.pixelsHigh).flatMap { y in
+            (numberStart..<bitmap.pixelsWide).compactMap { x in
+                bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)
+            }
+        }
+        let strongestInk = try #require(pixels.max { $0.alphaComponent < $1.alphaComponent })
+        #expect(abs(strongestInk.alphaComponent - expected.opacity) < 0.025)
+        #expect(abs(strongestInk.redComponent - expected.color.red) < 0.025)
+        #expect(abs(strongestInk.greenComponent - expected.color.green) < 0.025)
+        #expect(abs(strongestInk.blueComponent - expected.color.blue) < 0.025)
+    }
+
+    @Test(arguments: [false, true])
+    func ledgerNumeralsUseReadablePaceColorAndRetainUsageInkWithoutATier(dark: Bool) throws {
+        let colors = DemoFixture.customPaceColors
+        let scheme: ColorScheme = dark ? .dark : .light
+        let legible: MenuBarPace.Tier = dark ? .farOffPace(.fast) : .offPace(.fast)
+        let illegible: MenuBarPace.Tier = dark ? .offPace(.fast) : .farOffPace(.fast)
+        let swatch = try #require(colors[legible.band])
+        var environment = EnvironmentValues()
+        environment.colorScheme = scheme
+
+        let custom = LedgerInk.usage(legible, fallback: .healthy, scheme: scheme, paceColors: colors)
+        let neutral = LedgerInk.usage(illegible, fallback: .healthy, scheme: scheme, paceColors: colors)
+        let usageOnly = LedgerInk.usage(nil, fallback: .low, scheme: scheme, paceColors: colors)
+        #expect(custom.resolve(in: environment) == Color(nsColor: swatch.rgb.menuBarColor).resolve(in: environment))
+        #expect(neutral.resolve(in: environment) == Color.primary.resolve(in: environment))
+        #expect(usageOnly.resolve(in: environment) == PDS.Ink.paceWarning(scheme).resolve(in: environment))
+    }
+
     @Test func cardHeaderCentresTallControls() throws {
         var controlFrame: CGRect?
         var bodyTop: CGFloat?
@@ -195,10 +247,10 @@ struct MenuBarPaneSizingTests {
         #expect(content.height < proposal.height - 2 * PDS.Space.xl)
 
         let barWidth = content.width - 2 * PDS.Space.m
-        let diagram = PaceToleranceDiagram(tolerance: tolerance)
+        let diagram = PaceToleranceDiagram(tolerance: tolerance, paceColors: .default)
         let diagramProposal = CGSize(width: barWidth, height: proposal.height)
         let sizeAtTolerance = NSHostingController(rootView: diagram).sizeThatFits(in: diagramProposal)
-        let sizeAtDefault = NSHostingController(rootView: PaceToleranceDiagram(tolerance: .default))
+        let sizeAtDefault = NSHostingController(rootView: PaceToleranceDiagram(tolerance: .default, paceColors: .default))
             .sizeThatFits(in: diagramProposal)
         #expect(sizeAtTolerance == sizeAtDefault)
 

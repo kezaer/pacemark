@@ -224,7 +224,7 @@ fixture to 300 pt and verify that the list scrolls beneath the pinned chrome.
 
 Each capture has a JSON layout report linked by its image stem (`.check.json`).
 Run `Scripts/qa/ui-pass.sh <output-dir> --pace-colors` to capture the Pace tolerance
-controls, restored colors, popover, and production menu-bar artwork with the
+controls, reset colors, popover, Menu Bar settings, and production menu-bar artwork with the
 `pace-colors` fixture. Set `PACEMARK_QA_BASELINE_DIR` to compare with a different
 baseline directory.
 For the stale reading tooltip, launch the `multi-mixed` scenario with `--popover

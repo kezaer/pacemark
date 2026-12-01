@@ -1930,6 +1930,7 @@ private enum QALaunch {
     private struct PaceStatusComparison: View {
         let date: Date
         let paceTolerance: PaceTolerance
+        let paceColors: PaceColors
         @Environment(\.colorScheme) private var scheme
 
         var body: some View {
@@ -1945,7 +1946,8 @@ private enum QALaunch {
                                       severity: reading.severity ?? .healthy)
                         Text("\(reading.roundedPercentage(for: .remaining) ?? 0)%")
                             .font(PopoverLedgerType.value)
-                            .foregroundStyle(LedgerInk.usage(pace?.tier, fallback: reading.severity, scheme: scheme))
+                            .foregroundStyle(LedgerInk.usage(pace?.tier, fallback: reading.severity, scheme: scheme,
+                                                             paceColors: paceColors))
                         if let tier = pace?.tier { PDSHelpText(tier.label) }
                     }
                     if let limit = UsageLimitSentence(snapshot: DemoFixture.opencodeLimitedSnapshot, now: date) {
@@ -1959,6 +1961,7 @@ private enum QALaunch {
             }
             .frame(width: CGFloat(LedgerMetrics.columns.columnWidth))
             .padding(PDS.Space.s)
+            .environment(\.paceColors, paceColors)
             // Compare the two production inks on a controlled plate in each appearance.
             .background(scheme == .dark ? Color.black : .white)
         }
@@ -2098,7 +2101,9 @@ private enum QALaunch {
 
         let panel: NSPanel
         if CommandLine.arguments.contains("--qa-pace-status-comparison") {
-            let host = NSHostingController(rootView: PaceStatusComparison(date: fixtureDate, paceTolerance: store.paceTolerance))
+            let comparison = PaceStatusComparison(date: fixtureDate, paceTolerance: store.paceTolerance,
+                                                  paceColors: store.paceColors)
+            let host = NSHostingController(rootView: comparison)
             panel = CapturePanel(contentViewController: host)
             panel.styleMask = [.borderless, .nonactivatingPanel]
             panel.title = "QA Popover"

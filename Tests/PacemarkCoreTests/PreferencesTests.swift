@@ -86,17 +86,17 @@ struct PreferencesTests {
         }
     }
 
-    @Test func customPaceInkFallsBackWhenTheSwatchIsTooCloseToTheBackdrop() throws {
-        let white = try #require(PaceColors.Swatch(hex: "#FFFFFF"))
-        var colors = PaceColors()
-        colors[.farOffPace] = white
-        let light = MenuBarPalette(isDarkMenuBar: false, paceColors: colors)
-        let dark = MenuBarPalette(isDarkMenuBar: true, paceColors: colors)
+    @Test func paceSwatchClampsAndRoundsSRGBComponents() throws {
+        let swatch = try #require(PaceColors.Swatch(rgb: .init(red: -0.1, green: 0.5, blue: 1.1)))
+        #expect(swatch.hex == "#0080FF")
+        #expect(swatch.rgb == PacemarkRGBColor(red: 0, green: 128.0 / 255, blue: 1))
+    }
 
-        #expect(light.liquid(for: .critical, paceBand: .farOffPace) == .white)
-        #expect(light.severityInk(for: .critical, paceBand: .farOffPace) == .black)
-        #expect(dark.severityInk(for: .critical, paceBand: .farOffPace) == .white)
-        #expect(light.severityInk(for: .critical) == PacemarkSeverityColorValues.criticalText(dark: false))
+    @Test(arguments: [Double.nan, .infinity, -.infinity])
+    func paceSwatchRejectsNonFiniteComponents(_ value: Double) {
+        #expect(PaceColors.Swatch(rgb: .init(red: value, green: 0.5, blue: 0.5)) == nil)
+        #expect(PaceColors.Swatch(rgb: .init(red: 0.5, green: value, blue: 0.5)) == nil)
+        #expect(PaceColors.Swatch(rgb: .init(red: 0.5, green: 0.5, blue: value)) == nil)
     }
 
     @Test func renewalDateRoundTrips() {

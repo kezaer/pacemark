@@ -26,15 +26,8 @@ struct PaceToleranceSettingsTile: View {
             limitRow("Warn up to", id: "general.paceYellowLimit", range: PaceTolerance.yellowRange,
                      points: Binding(get: { tolerance.yellowLimit }, set: { tolerance = tolerance.settingYellowLimit($0) }),
                      help: "Far off pace beyond \(tolerance.yellowLimit) points.")
-            PaceToleranceExample(tolerance: $tolerance)
-            PDSRow {
-                PDSCapsHeader("Colors")
-            } trailing: {
-                Button("Reset Colors") { colors = .default }
-                    .buttonStyle(SetupChipButtonStyle(size: .small))
-                    .disabled(colors == .default)
-                    .accessibilityIdentifier("general.restorePaceColors")
-            }
+            PaceToleranceExample(tolerance: $tolerance, paceColors: colors)
+            PDSCapsHeader("Colors")
             ForEach(PaceColors.Band.allCases, id: \.self) { band in
                 SettingsLedgerControlRow(title: band.title) {
                     ColorPicker("\(band.title) color", selection: selection(for: band), supportsOpacity: false)
@@ -42,6 +35,11 @@ struct PaceToleranceSettingsTile: View {
                         .accessibilityIdentifier("general.paceColor.\(band.rawValue)")
                 }
             }
+            Button("Reset Colors") { colors = .default }
+                .buttonStyle(SetupChipButtonStyle(size: .small))
+                .disabled(colors == .default)
+                .accessibilityIdentifier("general.restorePaceColors")
+                .frame(maxWidth: .infinity, alignment: .trailing)
             UsageHistoryRow(onForget: onForgetHistory, hasHistorySinceForget: hasHistorySinceForget,
                             isErasePending: isErasePending)
         }
@@ -170,12 +168,13 @@ private struct UsageHistoryRow: View {
 
 private struct PaceToleranceExample: View {
     @Binding var tolerance: PaceTolerance
+    let paceColors: PaceColors
 
     var body: some View {
         let greenStart = 50 - tolerance.greenLimit
         let greenEnd = 50 + tolerance.greenLimit
         VStack(alignment: .leading, spacing: PDS.Space.xs) {
-            PaceToleranceDiagram(tolerance: tolerance)
+            PaceToleranceDiagram(tolerance: tolerance, paceColors: paceColors)
             HStack(spacing: PDS.Space.s) {
                 PDSHelpText("Halfway through a cycle, \(greenStart)–\(greenEnd)% left is on pace.")
                 Spacer(minLength: 0)
@@ -190,9 +189,9 @@ private struct PaceToleranceExample: View {
 
 struct PaceToleranceDiagram: View {
     let tolerance: PaceTolerance
+    let paceColors: PaceColors
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.paceColors) private var paceColors
 
     private static let labelHeight = PDS.Space.l
     private static let leaderHeight = PDS.Space.s
