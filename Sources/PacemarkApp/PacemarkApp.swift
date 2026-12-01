@@ -735,7 +735,10 @@ struct PacemarkApp: App {
             let callouts = AppComposition.menuBarCallouts
             callouts.configure(
                 placement: { [weak callouts] in
-                    guard let width = callouts?.artwork?.width else { return [] }
+                    guard let width = callouts?.artwork?.width else {
+                        menuBarCalloutLog.debug("Placement waiting for menu bar artwork")
+                        return []
+                    }
                     return await overflowMonitor.calloutItems(width: width)
                 },
                 resolveTarget: { store.displayTarget(for: $0) },
@@ -747,7 +750,7 @@ struct PacemarkApp: App {
             else {
                 Task { await store.start() }
             }
-            if demoCallouts {
+            if demoCallouts, !DemoCallouts.opensSettings {
                 AppComposition.menuBarCallouts.startExamples(loop: true)
             }
         }
@@ -856,6 +859,15 @@ struct PacemarkApp: App {
                         )
                         appDelegate.statusItemMenu.install()
                         if Bundle.main.bundleURL.pathExtension == "app" { menuBarOverflow.start() }
+                        if DemoCallouts.opensSettings, !appDelegate.openedCalloutDemoSettings {
+                            appDelegate.openedCalloutDemoSettings = true
+                            // The label can appear before the delegate selects accessory mode.
+                            while !appDelegate.finishedLaunching {
+                                do { try await Task.sleep(for: .milliseconds(16)) }
+                                catch { return }
+                            }
+                            openSettings(pane: .notifications)
+                        }
                     }
                 }
                 .onChange(of: store.notificationsEnabled) { _, enabled in
@@ -952,7 +964,10 @@ struct PacemarkApp: App {
                 window.hidesOnDeactivate = false
                 window.alphaValue = 0
                 placeSettingsWindowOnActiveScreen()
-                reveal(window, fading: fading) { navigation.finishOpening(opening) }
+                reveal(window, fading: fading) {
+                    navigation.finishOpening(opening)
+                    if DemoCallouts.opensSettings { AppComposition.menuBarCallouts.startExamples() }
+                }
                 return
             }
             guard clock.now < deadline else { break }
@@ -1027,6 +1042,10 @@ enum DemoCallouts {
     static let flag = "--demo-callouts"
     static let bundleID = "org.pacemark.demo.callouts"
 
+    static var opensSettings: Bool {
+        Bundle.main.bundleIdentifier == bundleID && CommandLine.arguments.contains("--demo-callouts-in-settings")
+    }
+
     enum Request: Equatable { case none, enabled, refused }
 
     static func request(arguments: [String], bundle: Bundle) -> Request {
@@ -1078,6 +1097,8 @@ enum SingleInstance {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let settingsNavigation = SettingsNavigation()
     let statusItemMenu = StatusItemContextMenu()
+    var openedCalloutDemoSettings = false
+    private(set) var finishedLaunching = false
     static var startUsageStore: (() -> Void)?
     static var stopDemo: (@MainActor () async -> Void)?
     /// P3/P4 §1: unsaved usage history is written before the process exits.
@@ -1085,6 +1106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var terminationTask: Task<Void, Never>?
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        finishedLaunching = true
         NotificationCenter.default.addObserver(self, selector: #selector(settingsClosing(_:)),
                                                name: NSWindow.willCloseNotification, object: nil)
         FirstLaunchImport.showIfImported()

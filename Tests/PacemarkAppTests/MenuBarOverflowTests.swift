@@ -63,18 +63,46 @@ struct MenuBarOverflowTests {
         override var occlusionState: NSWindow.OcclusionState { unobscured ? .visible : [] }
     }
 
-    @Test func onlyAnOrderedUnobscuredStatusWindowOnTheActiveSpaceCanAnchor() {
+    @Test func onlyAnOrderedUnobscuredStatusWindowOnTheActiveSpaceProvesLocalVisibility() {
         let window = SpaceWindow(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
         window.level = .statusBar
-        #expect(MenuBarPlacement.isVisibleOnActiveSpace(window))
+        #expect(MenuBarPlacement.calloutWindowVisibility(window) == .visible)
         window.onSpace = false
-        #expect(!MenuBarPlacement.isVisibleOnActiveSpace(window))
+        #expect(MenuBarPlacement.calloutWindowVisibility(window) == .proxy)
         window.onSpace = true
         window.unobscured = false
-        #expect(!MenuBarPlacement.isVisibleOnActiveSpace(window))
+        #expect(MenuBarPlacement.calloutWindowVisibility(window) == .proxy)
         window.unobscured = true
+        window.contentView?.isHidden = true
+        #expect(MenuBarPlacement.calloutWindowVisibility(window) == .hidden)
+        window.contentView?.isHidden = false
         window.orderedVisible = false
-        #expect(!MenuBarPlacement.isVisibleOnActiveSpace(window))
+        #expect(MenuBarPlacement.calloutWindowVisibility(window) == .hidden)
+    }
+
+    @Test(arguments: [false, true])
+    func remoteReplicaCanAnchorOnAReservedUncoveredBarWhenAppKitReportsNoActiveSpace(unoccluded: Bool) {
+        let screen = CGRect(x: 0, y: 0, width: 1_800, height: 1_100)
+        var display = MenuBarPlacement.Display(id: 1, frame: screen,
+            span: CGRect(x: 1_010, y: 1_061, width: 790, height: 39), expandsLeft: true, menuBarReserved: true)
+        let frame = CGRect(x: 1_250, y: 1_061, width: 44, height: 39)
+        let window = SpaceWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.level = .statusBar
+        window.onSpace = false
+        window.unobscured = unoccluded
+        let visibility = MenuBarPlacement.calloutWindowVisibility(window)
+        #expect(visibility == .proxy)
+
+        func anchor(covered: Bool = false, hosted: MenuBarPlacement.Hosted = .unknown) -> CGRect? {
+            MenuBarPlacement.calloutFrame(on: display, displayedWidth: 28, local: nil,
+                                          proxy: visibility == .proxy ? frame : nil,
+                                          hosted: hosted, fullscreenCover: covered)
+        }
+        #expect(anchor() == frame)
+        #expect(anchor(covered: true) == nil)
+        #expect(anchor(hosted: .absent) == nil)
+        display.menuBarReserved = false
+        #expect(anchor() == nil)
     }
 
     @Test func rejectsClippingAndStaleInBoundsFrames() {

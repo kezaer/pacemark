@@ -181,6 +181,12 @@ The bundle has its own identifier so it can sit beside an installed Pacemark. It
 requires explicit built-in demo arguments and uses in-memory preferences and
 accounts with fixture usage and spend providers.
 
+Append `--demo-callouts-in-settings` to open Notifications in the native Settings
+window and play the examples once. If a menu-bar manager hides apps launched from
+the checkout, stage the demo under a separate directory in `/Applications` and
+open that copy. Use Console's `com.kezaer.pacemark` subsystem and `callout`
+category with debug messages enabled to inspect placement, session and queue gates.
+
 To verify an erase on a real build, one time:
 
 ```bash

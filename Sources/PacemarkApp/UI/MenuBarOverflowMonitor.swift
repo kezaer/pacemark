@@ -101,12 +101,14 @@ final class MenuBarOverflowMonitor {
 
     func setPopoverOpen(_ isOpen: Bool) {
         popoverOpen = isOpen
+        menuBarCalloutLog.debug("Popover lifecycle: open=\(isOpen, privacy: .public)")
         updateStatusItemPresentation()
     }
 
     func setMenuTracking(_ isTracking: Bool, menu: NSMenu) {
         let id = ObjectIdentifier(menu)
         if isTracking { trackingMenus.insert(id) } else { trackingMenus.remove(id) }
+        menuBarCalloutLog.debug("Menu lifecycle: began tracking=\(isTracking, privacy: .public), tracking count=\(self.trackingMenus.count, privacy: .public)")
         updateStatusItemPresentation()
     }
 
@@ -115,22 +117,34 @@ final class MenuBarOverflowMonitor {
     /// While an alert is pending, get a fresh placement even when overflow is idle.
     func calloutItems(width: CGFloat) async -> [MenuBarCalloutAnchor.Item] {
         let settled = placementReadyAt
-        guard !calloutsSuppressed, NSMenu.menuBarVisible(), ProcessInfo.processInfo.systemUptime >= settled else { return [] }
+        let barVisible = NSMenu.menuBarVisible()
+        let isSettled = ProcessInfo.processInfo.systemUptime >= settled
+        menuBarCalloutLog.debug("Placement gate: popover open=\(self.popoverOpen, privacy: .public), menus tracking=\(self.trackingMenus.count, privacy: .public), menu bar visible=\(barVisible, privacy: .public), settled=\(isSettled, privacy: .public), app active=\(NSApp?.isActive == true, privacy: .public), activation policy=\(NSApp?.activationPolicy().rawValue ?? -1, privacy: .public), artwork width=\(width, privacy: .public)")
+        guard !calloutsSuppressed, barVisible, isSettled else { return [] }
         let hosted = await hostedPlacements(MenuBarPlacement.displays())
-        guard !calloutsSuppressed, NSMenu.menuBarVisible(), !Task.isCancelled, settled == placementReadyAt else { return [] }
+        let stillVisible = NSMenu.menuBarVisible()
+        guard !calloutsSuppressed, stillVisible, !Task.isCancelled, settled == placementReadyAt else {
+            menuBarCalloutLog.debug("Discarded hosted placement: suppressed=\(self.calloutsSuppressed, privacy: .public), menu bar visible=\(stillVisible, privacy: .public), cancelled=\(Task.isCancelled, privacy: .public), layout unchanged=\(settled == self.placementReadyAt, privacy: .public)")
+            return []
+        }
         let displays = MenuBarPlacement.displays()
-        let frames = MenuBarPlacement.frames(displays: displays, visibleOnly: true)
+        let frames = MenuBarPlacement.frames(displays: displays, forCallouts: true)
+        menuBarCalloutLog.debug("Placement sources: display count=\(displays.count, privacy: .public), local frames=\(frames.count, privacy: .public), hosted scan available=\(hosted != nil, privacy: .public)")
         return displays.compactMap { display in
-            let local = frames.first {
-                $0.display == display.id && $0.measure(displayedWidth: width, previous: placedFrames[display.id])
-                    .placement == .visible
-            }?.item
+            let eligible = frames.filter { frame in
+                guard frame.display == display.id else { return false }
+                let placement = frame.measure(displayedWidth: width, previous: placedFrames[display.id]).placement
+                menuBarCalloutLog.debug("Status frame: placement=\(String(describing: placement), privacy: .public)")
+                return placement == .visible
+            }
+            let local = eligible.first { $0.calloutVisibility == .visible }?.item
+            let proxy = usesRemoteMenuBar ? eligible.first { $0.calloutVisibility == .proxy }?.item : nil
             let remote = hosted?[display.id] ?? .unknown
-            let fullscreenCover = local == nil && display.menuBarReserved && MenuBarPlacement.isTopCovered(
-                on: display.id, hosted: remote
-            )
+            let fullscreenCover = local == nil && display.menuBarReserved && remote != .absent
+                && (proxy != nil || remote.placedFrame != nil) && MenuBarPlacement.isTopCovered(on: display.id)
             let frame = MenuBarPlacement.calloutFrame(on: display, displayedWidth: width, local: local,
-                                                       hosted: remote, fullscreenCover: fullscreenCover)
+                                                       proxy: proxy, hosted: remote, fullscreenCover: fullscreenCover)
+            menuBarCalloutLog.debug("Display placement: local visible=\(local != nil, privacy: .public), proxy eligible=\(proxy != nil, privacy: .public), hosted status=\(remote.diagnosticStatus, privacy: .public), reserved=\(display.menuBarReserved, privacy: .public), fullscreen cover=\(fullscreenCover, privacy: .public), resolved=\(frame != nil, privacy: .public)")
             guard let frame else { return nil }
             return .init(display: display.id, screen: display.frame, span: display.span, frame: frame)
         }
@@ -240,6 +254,19 @@ enum MenuBarPlacement {
     enum Hosted: Equatable, Sendable {
         case absent, unknown, placed(CGRect)
 
+        var placedFrame: CGRect? {
+            guard case .placed(let bounds) = self else { return nil }
+            return bounds
+        }
+
+        var diagnosticStatus: String {
+            switch self {
+            case .absent: "absent"
+            case .unknown: "unknown"
+            case .placed: "placed"
+            }
+        }
+
         func merging(_ other: Self) -> Self {
             switch (self, other) {
             case (.placed(let first), .placed(let second)): return .placed(first.width >= second.width ? first : second)
@@ -251,12 +278,17 @@ enum MenuBarPlacement {
         }
     }
 
+    enum CalloutWindowVisibility: Equatable {
+        case hidden, proxy, visible
+    }
+
     struct Frame {
         let display: UInt32
         let item: CGRect
         let span: CGRect
         let isOrdered: Bool
         let expandsLeft: Bool
+        var calloutVisibility: CalloutWindowVisibility? = nil
 
         func measure(displayedWidth: CGFloat, previous: Self? = nil) -> MenuBarOverflowPolicy.Sample {
             guard isOrdered, !item.isEmpty else { return .init(.hidden) }
@@ -303,23 +335,23 @@ enum MenuBarPlacement {
         return .init(!samples.isEmpty && samples.allSatisfy { $0.placement == .hidden } ? .hidden : .unknown)
     }
 
-    static func calloutFrame(on display: Display, displayedWidth: CGFloat, local: CGRect?,
+    static func calloutFrame(on display: Display, displayedWidth: CGFloat, local: CGRect?, proxy: CGRect? = nil,
                              hosted: Hosted, fullscreenCover: Bool) -> CGRect? {
+        // The remote menu bar owns the pixels. Its AppKit proxy and its accessibility
+        // frame can outlive the bar, so corroborate either with the display's reserved strip.
+        let barIsReservedAndUncovered = display.menuBarReserved && !fullscreenCover
         switch hosted {
         case .absent: return nil
-        case .unknown: return local
+        case .unknown: return local ?? (barIsReservedAndUncovered ? proxy : nil)
         case .placed(let bounds):
-            // An accessibility frame can survive when the remote menu bar is hidden.
-            // Require either a visible native proxy or a reserved, uncovered strip.
-            guard local != nil || (display.menuBarReserved && !fullscreenCover),
+            guard local != nil || barIsReservedAndUncovered,
                   hostedSample(hosted, on: display, displayedWidth: displayedWidth).placement == .visible
             else { return nil }
             return bounds
         }
     }
 
-    static func isTopCovered(on display: UInt32, hosted: Hosted) -> Bool {
-        guard case .placed = hosted else { return false }
+    static func isTopCovered(on display: UInt32) -> Bool {
         // A fullscreen or tiled normal-layer window covers the bar from top to bottom.
         // Use on-screen bounds only. This reads no window titles or pixels.
         let screen = CGDisplayBounds(display)
@@ -357,18 +389,26 @@ enum MenuBarPlacement {
         }
     }
 
-    @MainActor static func frames(displays: [Display], visibleOnly: Bool = false) -> [Frame] {
-        let candidates = NSApp.windows.filter(isStatusWindowCandidate)
+    @MainActor static func frames(displays: [Display], forCallouts: Bool = false) -> [Frame] {
+        let windows = NSApp.windows
+        let candidates = windows.filter(isStatusWindowCandidate)
+        if forCallouts {
+            menuBarCalloutLog.debug("Status-window lookup: candidates=\(candidates.count, privacy: .public), app windows=\(windows.count, privacy: .public)")
+        }
         return candidates.compactMap { window in
-            if visibleOnly, !isVisibleOnActiveSpace(window) { return nil }
+            let visibility = forCallouts ? calloutWindowVisibility(window) : nil
+            guard visibility != .hidden else { return nil }
             let frame = window.frame
             let assignedID = window.screen?.deviceDescription[.init("NSScreenNumber")] as? UInt32
             let assigned = displays.first { $0.id == assignedID }
             let display = assigned.flatMap { intersectsMenuBar(frame, screen: $0.frame) ? $0 : nil }
                 ?? displays.first { intersectsMenuBar(frame, screen: $0.frame) }
+            if forCallouts {
+                menuBarCalloutLog.debug("Status-window geometry: intersects a menu bar=\(display != nil, privacy: .public), width=\(frame.width, privacy: .public), height=\(frame.height, privacy: .public)")
+            }
             if let display {
                 return Frame(display: display.id, item: frame, span: display.span, isOrdered: window.isVisible,
-                             expandsLeft: display.expandsLeft)
+                             expandsLeft: display.expandsLeft, calloutVisibility: visibility)
             }
             // A zero-size original may still have a screen while its replicas are placed.
             guard let assigned, frame.isEmpty || statusButton(in: window) != nil else { return nil }
@@ -381,10 +421,18 @@ enum MenuBarPlacement {
         !(window is CalloutPanel) && window.level == .statusBar && !window.styleMask.contains(.titled)
     }
 
-    @MainActor static func isVisibleOnActiveSpace(_ window: NSWindow) -> Bool {
-        window.isOnActiveSpace && window.isVisible && window.occlusionState.contains(.visible)
-            && window.contentView?.isHiddenOrHasHiddenAncestor != true
-            && statusButton(in: window)?.isHiddenOrHasHiddenAncestor != true
+    @MainActor static func calloutWindowVisibility(_ window: NSWindow) -> CalloutWindowVisibility {
+        let onSpace = window.isOnActiveSpace
+        let ordered = window.isVisible
+        let unoccluded = window.occlusionState.contains(.visible)
+        let button = statusButton(in: window)
+        let hidden = window.contentView?.isHiddenOrHasHiddenAncestor == true
+            || button?.isHiddenOrHasHiddenAncestor == true
+        menuBarCalloutLog.debug("Status-window gate: active Space=\(onSpace, privacy: .public), ordered=\(ordered, privacy: .public), unoccluded=\(unoccluded, privacy: .public), content hidden=\(hidden, privacy: .public), status button present=\(button != nil, privacy: .public)")
+        guard ordered, !hidden else { return .hidden }
+        // A physically placed macOS 27 replica can report false for isOnActiveSpace
+        // or lack .visible while MenuBarAgent is drawing the item.
+        return onSpace && unoccluded ? .visible : .proxy
     }
 
     @MainActor static func statusButton(in window: NSWindow) -> NSStatusBarButton? {
