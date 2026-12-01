@@ -20,6 +20,14 @@ Inject `DemoMemoryDefaults` into unit tests. For integration coverage that needs
 
 Run test and ad-hoc probe commands through `Scripts/check-test-preferences.sh`. The Mac app test wrapper and `Scripts/qa/ui-pass.sh` apply the guard automatically. The default and CI enforce the full inventory. For diagnostics on a shared Mac, opt into filename attribution with `PACEMARK_LEAK_GUARD_ATTRIBUTE=1`. Live QA allows the first registration of its one fixed ColorSync profile. Run `Scripts/qa/display-smoke.sh` to verify reuse across two connections.
 
+Verification has three tiers.
+
+1. Run the build and fixture tests above, plus `Scripts/test-mac-app.sh` for changes to the hosted app.
+2. Run the relevant [virtual-display pass](docs/dev/LOCAL-MODELS.md) for UI changes. Use `--real-shape` for account discovery and Codex reset-chip changes.
+3. Run `Scripts/qa/live-smoke.sh` on the main display for any menu-bar, callout, status-item or account-discovery change and for every release SHA. Read its report and captures. See [the release guide](docs/RELEASING.md) for the publish gate.
+
+Run `Scripts/qa/check-codex-contract.sh` when changing the Codex app-server request or response contract.
+
 ## Provider boundaries
 
 Follow the [provider guide](docs/adding-a-provider.md) and the [provider read paths](docs/how-it-works.md). Keep provider transports injectable. Report failures as typed `FailureReason` values. Never log raw output, credentials or identities.

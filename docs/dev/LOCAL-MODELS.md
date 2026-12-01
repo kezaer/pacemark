@@ -292,3 +292,16 @@ their content, with at most 1pt difference (B9). Rows of one kind can differ in 
 to 1pt (B10), adjacent table columns require at least 8pt of clearance (B11), and the sidebar
 identity-to-first-row gap is 12pt with 1pt tolerance (B12). The matrix includes menu labels,
 enabled Warm-up, and a dark API Spend capture on a midgrey substrate.
+
+## Real setup shapes
+
+`RealShapeFixture` builds a fresh synthetic home tree shared by Swift tests, the virtual `--real-shape` pass, and the main-display live smoke. The virtual pass captures the Codex popover and Accounts pane in both appearances.
+
+```sh
+Scripts/build-app.sh debug
+Scripts/qa/ui-pass.sh .build/qa/real-shape --real-shape
+```
+
+To refresh the fixture's structure, inspect only the T3 settings JSON with the account owner's authorization. Record the field names, value types, presence of optional fields, driver kinds, and enabled or disabled flags. Retype the shape using invented instance IDs, names, and fixture-relative directories. Use empty homes. Keep real paths, identifiers, names, emails, environment values and settings dumps out of the repository and evidence. Do not open any auth, token or session files. Use synthetic usage, reset times and credit counts for the Codex readings.
+
+Run `Scripts/qa/live-smoke.sh` for the native status item and callout checks. See [the release guide](../RELEASING.md#verification-tiers) for the main-screen prerequisites and evidence.

@@ -138,7 +138,9 @@ struct IdentityRefusalTests {
         let probe = LaneProbe(id: .codex, accountID: .primary, lane: .concurrent, order: ProbeOrder(),
                               result: { .identityUnreadable(for: .codex) })
         let store = store(probe, clock: clock)
+        let scheduler = ManualSetupScheduler()
         let coordinator = SetupSessionCoordinator(
+            scheduler: scheduler,
             retryDelays: [.seconds(60)],
             prepare: { account, mode in .success(PreparedSetupHandoff(accountKey: account.key, mode: mode)) },
             open: { _ in .success(()) },
@@ -147,9 +149,7 @@ struct IdentityRefusalTests {
         )
         store.attachSetupCoordinator(coordinator)
         coordinator.begin(for: account)
-        for _ in 0..<20 where coordinator.state(for: account.key) != .waiting(attempt: 0) {
-            await Task.yield()
-        }
+        await scheduler.waitForScheduling()
 
         await store.refreshAll()
 

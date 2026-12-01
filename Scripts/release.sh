@@ -256,7 +256,20 @@ fetch_public() {
   verify_pair "$dir"
 }
 
+require_live_smoke() {
+  local sha report macos_build
+  sha=$(git rev-parse "refs/tags/$tag^{commit}")
+  report=".build/live-smoke/$sha/report.json"
+  macos_build=$(/usr/bin/sw_vers -buildVersion)
+  if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+    macos_build=${PACEMARK_LIVE_SMOKE_MACOS_BUILD:-}
+  fi
+  python3 -I Scripts/qa/live-smoke.py --gate "$report" "$sha" --tag "$tag" \
+    --macos-build "$macos_build" --override-log "$work/live-smoke-override.log"
+}
+
 publish() {
+  require_live_smoke
   local draft remote asset
   local notes_file="docs/release-notes/$tag.md"
   local notes="Download $name for Apple silicon. [Corresponding source](https://github.com/$repo/tree/$tag)."

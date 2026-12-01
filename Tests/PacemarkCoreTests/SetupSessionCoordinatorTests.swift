@@ -1811,7 +1811,7 @@ private final class SetupCoordinatorHarness {
 }
 
 @MainActor
-private final class ManualSetupScheduler: SetupRetryScheduling {
+final class ManualSetupScheduler: SetupRetryScheduling {
     private final class Entry: SetupRetryCancellation {
         var isCancelled = false
         let delay: Duration
@@ -1824,13 +1824,21 @@ private final class ManualSetupScheduler: SetupRetryScheduling {
     }
 
     private var entries: [Entry] = []
+    private var scheduleWaiters: [CheckedContinuation<Void, Never>] = []
     var pendingCount: Int { entries.filter { !$0.isCancelled }.count }
     var pendingDelays: [Duration] { entries.filter { !$0.isCancelled }.map(\.delay) }
 
     func schedule(after delay: Duration, operation: @escaping @MainActor @Sendable () -> Void) -> any SetupRetryCancellation {
         let entry = Entry(delay: delay, operation: operation)
         entries.append(entry)
+        scheduleWaiters.forEach { $0.resume() }
+        scheduleWaiters.removeAll()
         return entry
+    }
+
+    func waitForScheduling() async {
+        guard entries.isEmpty else { return }
+        await withCheckedContinuation { scheduleWaiters.append($0) }
     }
 
     func fireNext() {

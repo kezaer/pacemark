@@ -248,6 +248,12 @@ public final class UsageHistoryStore: UsageHistoryReading {
         await writeChain?.value
     }
 
+    /// Settle a scheduled debounce and the write it enqueued.
+    func waitForScheduledFlush() async {
+        await flushTask?.value
+        await waitForPendingWrites()
+    }
+
     public var hasUnsavedChanges: Bool { isDirty || pendingErase != nil }
 
     private func didWrite(_ generation: UInt64, succeeded: Bool) {

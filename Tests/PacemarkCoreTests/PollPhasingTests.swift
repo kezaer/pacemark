@@ -17,7 +17,7 @@ struct PollPhasingStoreTests {
 
         clock.set(start.addingTimeInterval(60))
         store.refreshOnPopoverOpen()
-        await settle()
+        await store.waitForAccountProbesToFinish()
 
         #expect(provider.fetchCount == 1)
         #expect(store.engine?.startCount == startsAfterLaunch)
@@ -34,9 +34,7 @@ struct PollPhasingStoreTests {
 
         clock.set(start.addingTimeInterval(Double(preferences.pollIntervalMinutes) * 60))
         store.refreshOnPopoverOpen()
-        await settle { provider.fetchCount == 2 }
-        // The re-phase happens after the poll lands, so let that continuation run too.
-        await settle()
+        await store.waitForAccountProbesToFinish()
 
         #expect(provider.fetchCount == 2)
         // The cadence is re-phased behind the off-cadence poll, so the timer does not fire on
@@ -45,7 +43,7 @@ struct PollPhasingStoreTests {
 
         // Immediately reopening costs nothing: the capture is fresh again.
         store.refreshOnPopoverOpen()
-        await settle()
+        await store.waitForAccountProbesToFinish()
         #expect(provider.fetchCount == 2)
     }
 
@@ -63,7 +61,7 @@ struct PollPhasingStoreTests {
         // is phased against the last attempt, not against the (now later) clock.
         clock.set(start.addingTimeInterval(2 * 60 + 40 + PollPhasing.postResetGrace))
         store.dispatchDueNow()
-        await settle { provider.fetchCount == 2 }
+        await store.waitForAccountProbesToFinish()
         #expect(provider.fetchCount == 2)
     }
 
@@ -139,7 +137,7 @@ struct PollPhasingStoreTests {
         #expect(abs((store.engine?.secondsUntilNextPoll ?? 0) - 5 * 60) < 0.001)
 
         primary.release()
-        await settle { (store.engine?.startCount ?? 0) == startsAfterLaunch + 1 }
+        await store.waitForAccountProbesToFinish()
         #expect(store.engine?.startCount == startsAfterLaunch + 1)
     }
 
@@ -149,14 +147,6 @@ struct PollPhasingStoreTests {
         return Preferences(defaults: defaults)
     }
 
-    /// `refreshOnPopoverOpen()` spawns a detached refresh, so tests yield until it lands
-    /// (or until it's clear it never will).
-    private func settle(until condition: () -> Bool = { false }) async {
-        for _ in 0..<200 {
-            if condition() { return }
-            await Task.yield()
-        }
-    }
 }
 
 /// Counting provider whose capture time comes from the test's clock, so capture *age* —

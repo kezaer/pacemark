@@ -206,21 +206,11 @@ struct CodexAppServerProviderTests {
     func manualResetUsesTheVersionGateAndSendsOnlyTheIdempotencyKey(version: String) async throws {
         let directory = try fixtureDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
-        let script = #"""
-        IFS= read -r initialize || exit 1
-        printf '%s\n' '{"id":1,"result":{"userAgent":"codex-cli/\#(version)"}}'
-        IFS= read -r initialized || exit 2
-        IFS= read -r request || exit 3
-        printf '%s\n' "$request" > request
-        printf '%s\n' '{"id":5,"result":{"outcome":"reset"}}'
-        """#
-        try Data(script.utf8).write(to: directory.appendingPathComponent("app-server"))
-        let path = try #require(CanonicalHomePath(trustedCanonical: directory.path))
+        let launch = try manualResetFixture(in: directory, version: version)
         let key = UUID()
-        let transcript = await CodexAppServerProcessConversation().consume(.init(
-            executable: "/bin/sh", home: path, environment: ["PATH": "/usr/bin:/bin"],
-            workingDirectory: directory.path, deadline: 10
-        ), idempotencyKey: key)
+        let clock = ProbeClock()
+        let transcript = await CodexAppServerProcessConversation(monotonicNow: { clock.now })
+            .consume(launch, idempotencyKey: key)
         let request = directory.appendingPathComponent("request")
         if ["0.140.9", "0.141.0-alpha.1"].contains(version) {
             #expect(CodexManualResetTransport.result(from: transcript) == .failure(.providerSetup(.codexAppServerUnsupported)))
@@ -416,7 +406,8 @@ struct CodexAppServerProviderTests {
             #expect(supportsCreditID)
             return send(inventory.available.first?.id ?? "", key)
         }
-        let result = await CodexAppServerProcessConversation().converse(launch, redeeming: operation)
+        let clock = ProbeClock()
+        let result = await CodexAppServerProcessConversation(monotonicNow: { clock.now }).converse(launch, redeeming: operation)
         #expect(operation.outcome(from: result) == (supportsCreditID ? .used : .stopped(.updateCodex)))
         #expect(FileManager.default.fileExists(atPath: directory.appendingPathComponent("mutations").path) == supportsCreditID)
     }
@@ -445,7 +436,8 @@ struct CodexAppServerProviderTests {
             guard let credit = inventory.available.first, credit.expiry == expiry else { return .resolved(.declined) }
             return send(credit.id, key)
         }
-        let result = await CodexAppServerProcessConversation().converse(launch, redeeming: operation)
+        let clock = ProbeClock()
+        let result = await CodexAppServerProcessConversation(monotonicNow: { clock.now }).converse(launch, redeeming: operation)
         #expect(operation.outcome(from: result) == response.expected)
         let writes = try String(contentsOf: directory.appendingPathComponent("mutations"), encoding: .utf8)
         #expect(writes.split(separator: "\n").count == 1)
@@ -499,6 +491,149 @@ struct CodexAppServerProviderTests {
         #expect(operation.outcome(from: .init(timedOut: true)) == .retry(.transient("Couldn’t read Codex reset details")))
     }
 
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["PACEMARK_CODEX_SCHEMA"] != nil))
+    func installedCodexSchemaMatchesPacemark() async throws {
+        let schemaPath = try #require(ProcessInfo.processInfo.environment["PACEMARK_CODEX_SCHEMA"])
+        let schema = URL(fileURLWithPath: schemaPath)
+        func object(_ data: Data) throws -> [String: Any] {
+            try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        }
+        let client = try object(Data(contentsOf: schema.appendingPathComponent("ClientRequest.json")))
+        let requests = try #require(client["oneOf"] as? [[String: Any]])
+        let definitions = try #require(client["definitions"] as? [String: [String: Any]])
+        func accepts(_ request: [String: Any], params: [String: Any], definition: String?) throws {
+            let method = try #require(request["method"] as? String)
+            let entry = try #require(requests.first { entry in
+                let properties = entry["properties"] as? [String: [String: Any]]
+                return properties?["method"]?["enum"] as? [String] == [method]
+            })
+            let properties = try #require(entry["properties"] as? [String: [String: Any]])
+            let required = try #require(entry["required"] as? [String])
+            #expect(Set(required).isSubset(of: request.keys))
+            #expect(Set(request.keys).isSubset(of: properties.keys))
+            #expect(request["id"] is Int)
+            let alternatives = try #require(definitions["RequestId"]?["anyOf"] as? [[String: Any]])
+            #expect(alternatives.contains { $0["type"] as? String == "integer" })
+            let paramsSchema = try #require(properties["params"])
+            let choices = paramsSchema["anyOf"] as? [[String: Any]] ?? [paramsSchema]
+            guard let definition else {
+                #expect(request["params"] is NSNull)
+                #expect(choices.contains { $0["type"] as? String == "null" })
+                return
+            }
+            #expect(choices.contains { $0["$ref"] as? String == "#/definitions/\(definition)" })
+            let shape = try #require(definitions[definition])
+            let fields = try #require(shape["properties"] as? [String: [String: Any]])
+            #expect(Set(shape["required"] as? [String] ?? []).isSubset(of: params.keys))
+            for (name, value) in params {
+                let field = try #require(fields[name])
+                let types = field["type"] as? [String] ?? [field["type"] as? String ?? ""]
+                #expect(types.contains(value is String ? "string" : "boolean"))
+            }
+        }
+
+        let accountRead = try object(CodexAppServerMessage.accountRead.line(id: 2))
+        let accountParams = try #require(accountRead["params"] as? [String: Bool])
+        #expect(accountParams == ["refreshToken": false])
+        try accepts(accountRead, params: accountParams, definition: "GetAccountParams")
+
+        let read = CodexAppServerMessage.rateLimitsRead
+        try accepts(object(read.line(id: 3)), params: [:], definition: nil)
+        let background = try object(read.line(id: 3, excludeCreditDetails: true))
+        try accepts(background, params: #require(background["params"] as? [String: Any]),
+                    definition: "GetAccountRateLimitsParams")
+
+        let limits = try object(Data(contentsOf: schema.appendingPathComponent("v2/GetAccountRateLimitsResponse.json")))
+        let fields = try #require(limits["properties"] as? [String: [String: Any]])
+        let schemas = try #require(limits["definitions"] as? [String: [String: Any]])
+        func hasReference(_ node: [String: Any]?, to name: String) -> Bool {
+            guard let node else { return false }
+            if node["$ref"] as? String == "#/definitions/\(name)" { return true }
+            return ["anyOf", "allOf"].flatMap { node[$0] as? [[String: Any]] ?? [] }
+                .contains { $0["$ref"] as? String == "#/definitions/\(name)" }
+        }
+        #expect(limits["required"] as? [String] == ["rateLimits"])
+        #expect(hasReference(fields["rateLimits"], to: "RateLimitSnapshot"))
+        #expect(hasReference(fields["rateLimitsByLimitId"]?["additionalProperties"] as? [String: Any],
+                             to: "RateLimitSnapshot"))
+        #expect(hasReference(fields["rateLimitResetCredits"], to: "RateLimitResetCreditsSummary"))
+        #expect(Set(fields["accountId"]?["type"] as? [String] ?? []) == ["string", "null"])
+        let snapshot = try #require(schemas["RateLimitSnapshot"]?["properties"] as? [String: [String: Any]])
+        for window in ["primary", "secondary"] {
+            #expect(hasReference(snapshot[window], to: "RateLimitWindow"))
+        }
+        let window = try #require(schemas["RateLimitWindow"]?["properties"] as? [String: [String: Any]])
+        #expect(window["usedPercent"]?["type"] as? String == "integer")
+        for field in ["windowDurationMins", "resetsAt"] {
+            #expect(Set(window[field]?["type"] as? [String] ?? []) == ["integer", "null"])
+        }
+        let credits = try #require(schemas["RateLimitResetCreditsSummary"]?["properties"] as? [String: [String: Any]])
+        #expect(credits["availableCount"]?["type"] as? String == "integer")
+        guard case .reading = CodexAppServerClassifier.classify(transcript(plan: "pro")) else {
+            Issue.record("Pacemark rejected the fixture rate-limits response")
+            return
+        }
+
+        // The real CLI only generated the schema. Capture the consume envelopes from
+        // Pacemark's real serializer using a local /bin/sh peer with synthetic replies.
+        let directory = try fixtureDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let key = UUID()
+        let launch = try redemptionFixture(in: directory, response: WireResponse.reset.reply, key: key)
+        let owner = try #require(AccountIdentity.codex(accountID: "workspace-test"))
+        let operation = CodexResetOperation(event: .init(owner: owner, expiry: .distantFuture)) { inventory, send in
+            send(inventory.available.first?.id ?? "", key)
+        }
+        let clock = ProbeClock()
+        let transcript = await CodexAppServerProcessConversation(monotonicNow: { clock.now })
+            .converse(launch, redeeming: operation)
+        #expect(operation.outcome(from: transcript) == .used)
+        let consume = try object(Data(contentsOf: directory.appendingPathComponent("mutations")))
+        let params = try #require(consume["params"] as? [String: Any])
+        try accepts(consume, params: params, definition: "ConsumeAccountRateLimitResetCreditParams")
+        let manualLaunch = try manualResetFixture(in: directory, version: "0.172.0")
+        let manualReply = await CodexAppServerProcessConversation(monotonicNow: { clock.now })
+            .consume(manualLaunch, idempotencyKey: key)
+        #expect(CodexManualResetTransport.result(from: manualReply) == .success(.reset))
+        let manual = try object(Data(contentsOf: directory.appendingPathComponent("request")))
+        try accepts(manual, params: #require(manual["params"] as? [String: Any]),
+                    definition: "ConsumeAccountRateLimitResetCreditParams")
+
+        let responses = try object(Data(contentsOf: schema.appendingPathComponent(
+            "v2/ConsumeAccountRateLimitResetCreditResponse.json"
+        )))
+        let responseDefinitions = try #require(responses["definitions"] as? [String: [String: Any]])
+        let outcomes = try #require(responseDefinitions["ConsumeAccountRateLimitResetCreditOutcome"]?["oneOf"]
+                                    as? [[String: Any]])
+        let wire = Set(outcomes.flatMap { $0["enum"] as? [String] ?? [] })
+        let accepted: [CodexManualResetTransport.Outcome] = [.reset, .alreadyRedeemed, .nothingToReset, .noCredit]
+        #expect(wire == Set(accepted.map(\.rawValue)))
+        for raw in wire {
+            let payload = try JSONSerialization.data(withJSONObject: ["result": ["outcome": raw]])
+            let response = CodexAppServerTranscript(replies: transcript.replies, consumeSent: true,
+                                                    consumeReply: payload)
+            let outcome = try #require(CodexManualResetTransport.Outcome(rawValue: raw))
+            #expect(CodexManualResetTransport.result(from: response) == .success(outcome))
+            let fixture = try #require(WireResponse(rawValue: raw))
+            #expect(operation.outcome(from: response) == fixture.expected)
+        }
+    }
+
+    private func manualResetFixture(in directory: URL, version: String) throws -> CodexAppServerLaunch {
+        let script = #"""
+        IFS= read -r initialize || exit 1
+        printf '%s\n' '{"id":1,"result":{"userAgent":"codex-cli/\#(version)"}}'
+        IFS= read -r initialized || exit 2
+        IFS= read -r request || exit 3
+        printf '%s\n' "$request" > request
+        printf '%s\n' '{"id":5,"result":{"outcome":"reset"}}'
+        """#
+        try Data(script.utf8).write(to: directory.appendingPathComponent("app-server"))
+        let home = try #require(CanonicalHomePath(trustedCanonical: directory.path))
+        return .init(executable: "/bin/sh", home: home, environment: ["PATH": "/usr/bin:/bin"],
+                     workingDirectory: directory.path, deadline: 10)
+    }
+
     private func redemptionFixture(
         in directory: URL, response: String, key: UUID, banner: String? = "pacemark/0.172.0"
     ) throws -> CodexAppServerLaunch {
@@ -536,8 +671,9 @@ struct CodexAppServerProviderTests {
     }
 
     private final class ProbeClock: Sendable {
+        private let start = ContinuousClock.now
         private let offset = Mutex(Duration.zero)
-        var now: ContinuousClock.Instant { ContinuousClock.now.advanced(by: offset.withLock { $0 }) }
+        var now: ContinuousClock.Instant { start.advanced(by: offset.withLock { $0 }) }
         func advance(past seconds: TimeInterval) { offset.withLock { $0 += .seconds(seconds + 1) } }
     }
 

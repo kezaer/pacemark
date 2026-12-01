@@ -12,19 +12,24 @@ CONFIG_INPUT="${1:-release}"
 # has run once.
 DEPS_ONLY=0
 DEMO_BUNDLE=0
+LIVE_SMOKE_BUNDLE=0
 case "${CONFIG_INPUT}" in
   --deps-only|prepare-deps) DEPS_ONLY=1; XCODE_CONFIG="Release" ;;
   demo) DEMO_BUNDLE=1; XCODE_CONFIG="Debug" ;;
+  live-smoke) DEMO_BUNDLE=1; LIVE_SMOKE_BUNDLE=1; XCODE_CONFIG="Release" ;;
   debug|Debug) XCODE_CONFIG="Debug" ;;
   release|Release) XCODE_CONFIG="Release" ;;
   *)
-    echo "Usage: $0 [debug|release|demo|--deps-only]" >&2
+    echo "Usage: $0 [debug|release|demo|live-smoke|--deps-only]" >&2
     exit 64
     ;;
 esac
 
 APP="Pacemark.app"
 if [[ "$DEMO_BUNDLE" == 1 ]]; then APP="Pacemark Demo.app"; fi
+if [[ "$LIVE_SMOKE_BUNDLE" == 1 ]]; then
+  APP=".build/live-smoke/Pacemark Live Smoke.app"
+fi
 DERIVED_DATA=".xcode-derived"
 BUILT_APP="${DERIVED_DATA}/Build/Products/${XCODE_CONFIG}/Pacemark.app"
 SPARKLE_VERSION="2.9.4"
@@ -106,6 +111,8 @@ echo "→ xcodegen generate"
 xcodegen generate
 
 echo "→ xcodebuild Pacemark (${XCODE_CONFIG}, unsigned product)"
+architecture=()
+if [[ "$LIVE_SMOKE_BUNDLE" == 1 ]]; then architecture=(ARCHS=arm64); fi
 xcodebuild \
   -project Pacemark.xcodeproj \
   -scheme Pacemark \
@@ -115,21 +122,29 @@ xcodebuild \
   PACEMARK_SPARKLE_FEED_URL="${PACEMARK_SPARKLE_FEED_URL}" \
   PACEMARK_SPARKLE_PUBLIC_ED_KEY="${PACEMARK_SPARKLE_PUBLIC_ED_KEY}" \
   CODE_SIGNING_ALLOWED=NO \
+  ${architecture[@]+"${architecture[@]}"} \
   build
 
 echo "→ assembling ${APP}"
 if [[ -e "${APP}" ]]; then
   ARCHIVE_DIR="${DERIVED_DATA}/ArchivedApps"
   mkdir -p "${ARCHIVE_DIR}"
-  ARCHIVED_APP="${ARCHIVE_DIR}/${APP}.$(date +%Y%m%d-%H%M%S)"
+  ARCHIVED_APP="${ARCHIVE_DIR}/$(basename "$APP").$(date +%Y%m%d-%H%M%S)"
   echo "→ archiving existing ${APP} to ${ARCHIVED_APP}"
   mv "${APP}" "${ARCHIVED_APP}"
 fi
+mkdir -p "$(dirname "$APP")"
 ditto "${BUILT_APP}" "${APP}"
 if [[ "$DEMO_BUNDLE" == 1 ]]; then
   plist="${APP}/Contents/Info.plist"
-  plutil -replace CFBundleIdentifier -string org.pacemark.demo.callouts "$plist"
-  plutil -replace CFBundleDisplayName -string "Pacemark Demo" "$plist"
+  if [[ "$LIVE_SMOKE_BUNDLE" == 1 ]]; then
+    plutil -replace CFBundleIdentifier -string org.pacemark.qa.live-smoke "$plist"
+    plutil -replace CFBundleDisplayName -string "Pacemark Live Smoke" "$plist"
+    plutil -replace CFBundleName -string "Pacemark Live Smoke" "$plist"
+  else
+    plutil -replace CFBundleIdentifier -string org.pacemark.demo.callouts "$plist"
+    plutil -replace CFBundleDisplayName -string "Pacemark Demo" "$plist"
+  fi
 fi
 cp LICENSE NOTICE "${APP}/Contents/Resources/"
 stamp_sparkle_info
@@ -165,7 +180,9 @@ if [[ "$DEMO_BUNDLE" == 0 && -x "${LSREGISTER}" ]]; then
 fi
 
 echo "✓ Built ${APP}"
-if [[ "$DEMO_BUNDLE" == 1 ]]; then
+if [[ "$LIVE_SMOKE_BUNDLE" == 1 ]]; then
+  exit 0
+elif [[ "$DEMO_BUNDLE" == 1 ]]; then
   echo "  Launch:  open -n -g \"${PWD}/${APP}\" --args --demo menubar --demo-callouts"
 else
   echo "  Launch:  open ${APP}    (look for the Pacemark gauge in the menu bar)"
