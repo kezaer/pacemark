@@ -295,7 +295,7 @@ enabled Warm-up, and a dark API Spend capture on a midgrey substrate.
 
 ## Real setup shapes
 
-`RealShapeFixture` builds a fresh synthetic home tree shared by Swift tests, the virtual `--real-shape` pass, and the main-display live smoke. To capture the Codex popover and Accounts pane in light and dark:
+`RealShapeFixture` builds a fresh synthetic home tree shared by Swift tests, the virtual `--real-shape` pass, and the main-display live smoke. The virtual pass captures the Codex popover and Accounts pane in both appearances.
 
 ```sh
 Scripts/build-app.sh debug
