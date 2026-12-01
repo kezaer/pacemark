@@ -2240,7 +2240,8 @@ private enum QALaunch {
             if let examplesStatus { orderCalloutStatus(examplesStatus, on: screen) }
             try? await Task.sleep(for: .milliseconds(500))
             // The hosting controller can resize around the old centre as fixtures settle.
-            panel.setFrameTopLeftPoint(NSPoint(x: screen.frame.minX + 24, y: screen.frame.maxY - 24))
+            let top = examplesStatus.map { $0.frame.minY - PDS.Space.m } ?? screen.frame.maxY - 24
+            panel.setFrameTopLeftPoint(NSPoint(x: screen.frame.minX + 24, y: top))
             if screen.frame.contains(panel.frame), !panel.isVisible { panel.orderFrontRegardless() }
             guard screen.frame.contains(panel.frame), panel.isVisible else {
                 FileHandle.standardError.write(Data("QA fixture outside virtual display: \(panel.frame) in \(screen.frame)\n".utf8))
