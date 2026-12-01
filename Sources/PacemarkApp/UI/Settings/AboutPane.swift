@@ -13,14 +13,14 @@ struct AboutSettingsPane: View {
 
     var body: some View {
         let _ = BenchCounters.hit("AboutSettingsPane")
-        SettingsPaneScaffold(SettingsPane.about.label, subtitle: "Version, feedback, and credits.") {
+        SettingsPaneScaffold(SettingsPane.about.label, subtitle: "See the version, send feedback, and read the credits.") {
             SettingsLedgerTile {
                 HStack(spacing: PDS.Space.s) {
                     SettingsAppIcon(size: 38)
                     VStack(alignment: .leading, spacing: PDS.Space.xs) {
                         Text("Pacemark").font(PopoverLedgerType.name)
                         Text(AppVersionLabel.plain.map { "Version \($0)" } ?? "Development build")
-                            .font(.footnote.monospacedDigit())
+                            .font(SettingsType.footnote)
                             .foregroundStyle(PDS.Ink.inkSecondary)
                         SettingsLedgerHelp(AboutLinks.tagline)
                     }

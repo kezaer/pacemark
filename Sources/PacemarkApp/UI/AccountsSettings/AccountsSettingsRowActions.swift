@@ -88,7 +88,7 @@ extension AccountsSettingsTile {
                 onDismiss: restoreRemovalFocus
             )
         } else if removalState == .failed {
-            Button("Retry") {
+            Button("Try Again") {
                 Task { @MainActor in
                     _ = await AccountsSettingsInteractions.removeAccount(row, from: store)
                 }

@@ -18,8 +18,8 @@ SH
 cat > "$fixture/Scripts/qa/pacemark-qa" <<'SH'
 #!/bin/bash
 if [[ $1 == ax && $2 == tree ]]; then
-    echo 'green marks 47% to 53% left.'
-    echo 'green marks 40% to 60% left.'
+    echo 'green marks 47–53% left.'
+    echo 'green marks 40–60% left.'
 fi
 SH
 printf '#!/bin/sh\nexit 0\n' > "$fixture/bin/python3"

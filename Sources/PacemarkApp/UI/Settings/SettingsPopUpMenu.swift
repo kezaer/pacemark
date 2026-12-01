@@ -33,7 +33,8 @@ struct SettingsPopUpMenu: NSViewRepresentable {
         let button = Button(frame: .zero, pullsDown: false)
         // VL2 (fix round 2): regular size, the 24 pt of the numeric fields and steppers beside it.
         button.controlSize = .regular
-        button.font = .systemFont(ofSize: NSFont.systemFontSize(for: .regular))
+        // Tabular figures, like the SwiftUI text around it ("3 of 5 accounts").
+        button.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize(for: .regular), weight: .regular)
         button.target = button
         button.action = #selector(Button.didChoose)
         return button

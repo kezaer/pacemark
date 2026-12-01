@@ -57,7 +57,7 @@ extension MeterStyleTile where Chrome == MacSettingsMeterStyleChrome {
 /// children.
 struct MacMeterStyleTileContainer: ViewModifier {
     func body(content: Content) -> some View {
-        SettingsLedgerTile("Meter Style") { content }
+        SettingsLedgerTile("Meter style") { content }
     }
 }
 
