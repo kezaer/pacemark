@@ -296,18 +296,64 @@ struct CodexAppServerProviderTests {
         #expect(await transport.consume(account: account, key: key) == .success(.reset))
     }
 
-    @Test func manualTransportRefusesOtherProvidersBeforeResolvingCodex() async {
-        struct NoConversation: CodexResetConsuming {
-            func consume(_ launch: CodexAppServerLaunch, idempotencyKey: UUID) async -> CodexAppServerTranscript {
-                Issue.record("Non-Codex account reached redemption")
-                return .init()
-            }
+    private struct UnexpectedManualConversation: CodexResetConsuming {
+        func consume(_ launch: CodexAppServerLaunch, idempotencyKey: UUID) async -> CodexAppServerTranscript {
+            Issue.record("Ineligible account reached the manual reset conversation")
+            return .init()
         }
-        let transport = CodexManualResetTransport(conversation: NoConversation(), resolveExecutable: { _ in
+    }
+
+    @Test func manualTransportRefusesOtherProvidersBeforeResolvingCodex() async {
+        let transport = CodexManualResetTransport(conversation: UnexpectedManualConversation(), resolveExecutable: { _ in
             Issue.record("Non-Codex account reached executable resolution")
             return nil
         })
         #expect(await transport.consume(account: .builtIn(for: .claude), key: UUID()) == .failure(.notLoggedIn("Codex login is unavailable")))
+    }
+
+    enum HomeChange: CaseIterable {
+        case deleted, replacedWithSymlink
+    }
+
+    @Test(arguments: [.manual, .t3Instance(instanceID: "100", displayName: "100")] as [BorrowedHomeSource], HomeChange.allCases)
+    func manualTransportRefusesAnInvalidAttachedHomeBeforeResolvingCodex(source: BorrowedHomeSource, change: HomeChange) async throws {
+        let directory = try fixtureDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let selected = directory.appendingPathComponent("selected")
+        try FileManager.default.createDirectory(at: selected, withIntermediateDirectories: false)
+        let path = try #require(BorrowedHomePaths.existingDirectory(selected))
+        let account = ProviderAccount(borrowing: .init(path: path, source: source), providerID: .codex, label: "Fixture")
+        try FileManager.default.removeItem(at: selected)
+        if change == .replacedWithSymlink {
+            let otherHome = directory.appendingPathComponent("other")
+            try FileManager.default.createDirectory(at: otherHome, withIntermediateDirectories: false)
+            try FileManager.default.createSymbolicLink(at: selected, withDestinationURL: otherHome)
+        }
+        let transport = CodexManualResetTransport(conversation: UnexpectedManualConversation(), resolveExecutable: { _ in
+            Issue.record("An invalid attached home reached executable resolution")
+            return nil
+        })
+        #expect(await transport.consume(account: account, key: UUID()) == .failure(.transient("Codex app-server is unavailable")))
+    }
+
+    @Test func manualTransportRechecksTheAttachedHomeAfterResolvingTheLoginPath() async throws {
+        let directory = try fixtureDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let selected = directory.appendingPathComponent("selected")
+        try FileManager.default.createDirectory(at: selected, withIntermediateDirectories: false)
+        let path = try #require(BorrowedHomePaths.existingDirectory(selected))
+        let source = BorrowedHomeSource.t3Instance(instanceID: "100", displayName: "100")
+        let account = ProviderAccount(borrowing: .init(path: path, source: source), providerID: .codex, label: "100")
+        let transport = CodexManualResetTransport(conversation: UnexpectedManualConversation(), loginPath: { fallback in
+            do {
+                try FileManager.default.removeItem(at: selected)
+                try FileManager.default.createSymbolicLink(at: selected, withDestinationURL: directory)
+            } catch {
+                Issue.record("Could not replace the fixture home: \(error)")
+            }
+            return fallback
+        }, resolveExecutable: { _ in "/fixture/bin/codex" })
+        #expect(await transport.consume(account: account, key: UUID()) == .failure(.transient("Codex app-server is unavailable")))
     }
 
     @Test(arguments: [nil, "pacemark/0.172.0+", "pacemark/0.142.0", "pacemark/0.143.0-alpha",
@@ -394,8 +440,10 @@ struct CodexAppServerProviderTests {
             Issue.record("Unauthorized home resolved a real executable")
             return nil
         }
-        let attached = ProviderAccount(borrowing: .init(path: path, source: .manual), providerID: .codex, label: "Fixture")
-        #expect(await transport.attempt(operation, account: attached) == .declined)
+        for source in [BorrowedHomeSource.manual, .t3Instance(instanceID: "100", displayName: "100")] {
+            let attached = ProviderAccount(borrowing: .init(path: path, source: source), providerID: .codex, label: "Fixture")
+            #expect(await transport.attempt(operation, account: attached) == .declined)
+        }
         #expect(await transport.attempt(operation, account: .builtIn(for: .claude)) == .declined)
         #expect(await fixture.launches.isEmpty)
 

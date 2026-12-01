@@ -107,7 +107,7 @@ struct ManualResetTests {
             Issue.record("Missing reset offer")
             return
         }
-        await store.useManualReset(offer)
+        await store.useManualReset(offer, refreshBudget: .seconds(90))
         #expect(await provider.fetches == 1)
         #expect(store.snapshot(for: account.key).bankedResets == 0)
         #expect(store.manualResetStatus(for: account.key) == nil)
@@ -162,6 +162,47 @@ struct ManualResetTests {
         #expect(store.manualResetStatus(for: account.key) == .available(offer))
     }
 
+    @Test(arguments: [Outcome.reset, .nothingToReset], [false, true])
+    private func detachingDuringConsumeDiscardsTheLateOutcome(outcome: Outcome, isT3: Bool) async throws {
+        let defaults = DemoMemoryDefaults()
+        let registry = AccountRegistry(defaults: defaults)
+        let path = try #require(CanonicalHomePath(trustedCanonical: "/fixture/attached"))
+        if isT3 {
+            let home = T3CodexHome(instanceID: "100", displayName: "100", path: path, binaryPath: nil)
+            _ = T3DiscoveryCache(defaults: defaults).record(.found([home]))
+        } else {
+            _ = try registry.addBorrowedHome(path, label: "Folder", for: .codex, capacity: 20).get()
+        }
+        let account = try #require(registry.accounts(for: .codex).first { $0.borrowedHome != nil })
+        let consumer = Consumer([.success(outcome)])
+        consumer.gate.suspendNextFetch()
+        let provider = RefreshFixture(reading: Self.reading(), accountID: account.id)
+        let poster = RecordingNotificationPoster()
+        let notifications = NotificationCoordinator(poster: poster, defaults: defaults)
+        let store = makeStore(accounts: [account], consumer: consumer, providers: [provider],
+                              notificationCoordinator: notifications, accountRegistry: registry)
+        guard case .available(let offer) = store.manualResetStatus(for: account.key) else {
+            Issue.record("Missing reset offer")
+            return
+        }
+        let action = Task { await store.useManualReset(offer) }
+        await consumer.gate.waitUntilStarted()
+        #expect(store.manualResetStatus(for: account.key) == .using)
+        #expect(await store.removeAccount(account.key) == .removed)
+        #expect(store.schedulerAttachmentGeneration(for: account.key) != offer.generation)
+        consumer.gate.release()
+        await action.value
+        await store.waitForAccountProbesToFinish()
+        await notifications.waitForPendingPosts()
+
+        #expect(await provider.fetches == 0)
+        #expect(await provider.invalidations == 0)
+        #expect(store.manualResetAttempts[account.key] == nil)
+        #expect(store.manualResetFeedback(for: account.key) == nil)
+        #expect(store.manualResetStatus(for: account.key) == nil)
+        #expect(!poster.posted.contains { $0.calloutText == "Used a reset" })
+    }
+
     @Test(arguments: ["timeout", "withdrawn", "ineligible", "host gone"])
     func queuedRefreshWaitEndsWhenItCannotBeServed(reason: String) async throws {
         let account = ProviderAccount.builtIn(for: .codex)
@@ -193,7 +234,8 @@ struct ManualResetTests {
 
     private func makeStore(
         accounts: [ProviderAccount], consumer: Consumer, providers: [any UsageProvider] = [],
-        notificationCoordinator: NotificationCoordinator? = nil, reading: UsageSnapshot = Self.reading()
+        notificationCoordinator: NotificationCoordinator? = nil, reading: UsageSnapshot = Self.reading(),
+        accountRegistry: AccountRegistry? = nil
     ) -> UsageStore {
         let prefs = Preferences(defaults: DemoMemoryDefaults())
         prefs.setSurfaceEnabled(true, for: .codexSubscription)
@@ -204,6 +246,7 @@ struct ManualResetTests {
             )
         }
         let store = UsageStore(providers: fixtures, preferences: prefs, accounts: accounts,
+                               accountRegistry: accountRegistry, accountStorage: DemoAccountStorage(),
                                notificationCoordinator: notificationCoordinator,
                                consumeManualReset: { _, key in await consumer.consume(key) })
         for account in accounts {
@@ -235,18 +278,24 @@ struct ManualResetTests {
         }
     }
 
-    private actor RefreshFixture: UsageProvider {
+    private actor RefreshFixture: UsageProvider, CodexResetDetailsRefreshing {
         let id = ProviderID.codex
+        let accountID: AccountID
         let displayName = "Codex"
         let reading: UsageSnapshot
         let failsFirst: Bool
         nonisolated let gate = FetchGate()
         private(set) var fetches = 0
+        private(set) var invalidations = 0
 
-        init(reading: UsageSnapshot, failsFirst: Bool = true) {
+        init(reading: UsageSnapshot, failsFirst: Bool = true, accountID: AccountID = .primary) {
             self.reading = reading
             self.failsFirst = failsFirst
+            self.accountID = accountID
         }
+
+        func invalidateResetCreditDetails() async { invalidations += 1 }
+        func setResetCreditLead(_ lead: ExpiringResetLeadTime?) async {}
 
         func fetchSnapshot() async -> UsageSnapshot {
             fetches += 1

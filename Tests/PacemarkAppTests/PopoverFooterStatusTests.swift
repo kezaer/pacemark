@@ -217,6 +217,33 @@ struct ProviderCardSessionKeyTests {
 @MainActor
 @Suite(.sharedAppState, .serialized)
 struct PopoverFooterShortcutTests {
+    @Test(arguments: [
+        (nil, nil, "Refill eligible limits with one banked reset."),
+        (.manual, "Fixture (CLI folder)", "Refill eligible limits for Fixture (CLI folder) with one banked reset."),
+        (.t3Instance(instanceID: "100", displayName: "100"), "Fixture (T3 Code)",
+         "Refill eligible limits for Fixture (T3 Code) with one banked reset."),
+    ] as [(BorrowedHomeSource?, String?, String)])
+    func resetConfirmationNamesTheAttachedSource(source: BorrowedHomeSource?, name: String?, message: String) throws {
+        let path = try #require(CanonicalHomePath(trustedCanonical: "/fixture/codex"))
+        let account = source.map {
+            ProviderAccount(borrowing: .init(path: path, source: $0), providerID: .codex, label: "Stored label")
+        } ?? .builtIn(for: .codex)
+        let accountName = LedgerResetConfirmation.accountName(for: account, title: "Fixture")
+        #expect(accountName == name)
+        #expect(LedgerResetConfirmation(accountName: accountName, cancel: {}, confirm: {}).message == message)
+    }
+
+    @Test func resetConfirmationReservesHeightForWrappedCopy() {
+        let short = NSHostingView(rootView: LedgerResetConfirmation(cancel: {}, confirm: {})).fittingSize
+        let long = LedgerResetConfirmation(accountName: "billing-team@example.com (CLI folder)", cancel: {}, confirm: {})
+        let ideal = NSHostingView(rootView: long).fittingSize
+        let proposed = NSHostingController(rootView: long).sizeThatFits(in: short)
+
+        #expect(ideal.width == PopoverCardMetrics.cardWidth)
+        #expect(ideal.height > short.height)
+        #expect(proposed == ideal)
+    }
+
     @MainActor
     private final class Hosted {
         let window: NSWindow

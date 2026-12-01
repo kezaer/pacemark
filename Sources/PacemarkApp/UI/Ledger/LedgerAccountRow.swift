@@ -353,7 +353,10 @@ struct LedgerAccountRow: View {
                     set: { if !$0 { resetConfirmation = nil } }
                 ), attachmentAnchor: .point(.bottom), arrowEdge: .top) {
                     if let confirmation = resetConfirmation {
-                        LedgerResetConfirmation(accountName: attachedResetAccountName, cancel: { resetConfirmation = nil }) {
+                        LedgerResetConfirmation(
+                            accountName: LedgerResetConfirmation.accountName(for: account, title: identity.title),
+                            cancel: { resetConfirmation = nil }
+                        ) {
                             resetConfirmation = nil
                             Task { await actions.useReset(confirmation) }
                         }
@@ -364,12 +367,6 @@ struct LedgerAccountRow: View {
                 .accessibilityIdentifier("ledger.bankedResets")
                 .pdsHoverTip(tip, pinned: pinsCreditTip)
         }
-    }
-
-    private var attachedResetAccountName: String? {
-        guard let home = account.borrowedHome else { return nil }
-        let source = home.source.isT3 ? "T3 Code" : "CLI folder"
-        return "\(identity.title) (\(source))"
     }
 
     private func readingColumn<Content: View>(@ViewBuilder content: () -> Content) -> some View {
@@ -614,7 +611,13 @@ struct LedgerResetConfirmation: View {
     let cancel: () -> Void
     let confirm: () -> Void
 
-    private var message: String {
+    static func accountName(for account: ProviderAccount, title: String) -> String? {
+        guard let home = account.borrowedHome else { return nil }
+        let source = home.source.isT3 ? "T3 Code" : "CLI folder"
+        return "\(title) (\(source))"
+    }
+
+    var message: String {
         if let accountName { return "Refill eligible limits for \(accountName) with one banked reset." }
         return "Refill eligible limits with one banked reset."
     }
@@ -633,8 +636,8 @@ struct LedgerResetConfirmation: View {
             }
         }
         .padding(PDS.Space.m)
-        .frame(maxWidth: PopoverCardMetrics.cardWidth, alignment: .leading)
-        .fixedSize()
+        .frame(width: PopoverCardMetrics.cardWidth, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
         .background {
             // SwiftUI registers one keyboard shortcut per button. Keep Escape on the same action.
             Button(action: cancel) { EmptyView() }

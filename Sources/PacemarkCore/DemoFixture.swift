@@ -518,6 +518,7 @@ extension DemoFixture {
         /// Codex banked resets alongside short names, a reported zero and an absent count.
         case bankedResets = "banked-resets"
         case t3BankedResets = "t3-banked-resets"
+        case folderBankedResets = "folder-banked-resets"
         case bankedNames = "banked-names"
         case bankedConnected = "banked-connected"
         /// A split Codex card with different credit layouts in each column and a retained reading.
@@ -1183,6 +1184,13 @@ extension DemoFixture {
             let home = BorrowedHome(path: path, source: .t3Instance(instanceID: "demo-100", displayName: "100"))
             pairs = [demoAccount(provider: .codex, id: "demo-100", label: "100", plan: "Prolite",
                                  fiveHour: 9, weekly: 36, bankedResets: 4, expiryDays: [6, 12, 18, 24], borrowedHome: home)]
+        case .folderBankedResets:
+            guard let path = CanonicalHomePath(trustedCanonical: "/fixture/codex/billing-team") else {
+                preconditionFailure("Invalid demo Codex home path")
+            }
+            let home = BorrowedHome(path: path, source: .manual)
+            pairs = [demoAccount(provider: .codex, id: "billing-team", label: "billing-team@example.com", plan: "Pro",
+                                 fiveHour: 9, weekly: 36, email: "billing-team@example.com", bankedResets: 4, borrowedHome: home)]
         case .bankedNames:
             pairs = [
                 demoAccount(provider: .codex, id: "billing-team", label: "billing-team", plan: "Pro",

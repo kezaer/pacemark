@@ -110,6 +110,7 @@ struct CodexAppServerProcessConversation: CodexAppServerConversing, CodexResetCo
         guard (try? FileManager.default.createDirectory(
             atPath: launch.workingDirectory, withIntermediateDirectories: true
         )) != nil,
+              manualResetKey == nil || BorrowedHomePaths.existingDirectory(launch.home.url) == launch.home,
               let process = StdioChildProcess.spawn(
                   path: launch.executable, arguments: [launch.executable, "app-server"],
                   environment: launch.environment, workingDirectory: launch.workingDirectory
@@ -592,7 +593,8 @@ public struct CodexManualResetTransport: Sendable {
         }
         guard let launch = await CodexAppServerProvider.makeLaunch(
             home: home, locate: resolveExecutable, loginPath: loginPath, deadline: deadline
-        ), ContinuousClock.now < deadline, !Task.isCancelled
+        ), ContinuousClock.now < deadline, !Task.isCancelled,
+           BorrowedHomePaths.existingDirectory(home.path.url) == home.path
         else { return .failure(.transient("Codex app-server is unavailable")) }
         return Self.result(from: await conversation.consume(launch, idempotencyKey: key))
     }

@@ -219,7 +219,8 @@ Run `Scripts/qa/ui-pass.sh <output-directory> --banked-connected` to measure ren
 
 Run `Scripts/qa/ui-pass.sh <output-directory> --use-reset` to capture the Codex reset chip,
 confirmation, spinner, and inline error in light and dark. The fixture uses a fake consume
-result and measures the chip column through each state.
+result and measures the chip column through each state. It also captures T3 Code and CLI folder
+confirmations and checks that the wrapped folder copy and both buttons fit inside the confirmation.
 
 Use a built-in demo scenario or `single-account`. The launch command accepts `--long-lists columns|scroll` and `--meter-style micro.chip.event` (or another supported meter token). Each launch replaces this session's previous QA window. The controller copies the built app to a separately identified fixture bundle, runs it with in-memory defaults, and places a nonactivating panel on a 1512 × 982 point virtual display. The display uses private CoreGraphics classes and requires a logged-in graphical session.
 
