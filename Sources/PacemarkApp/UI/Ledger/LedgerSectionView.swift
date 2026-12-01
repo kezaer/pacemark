@@ -70,6 +70,8 @@ struct LedgerSectionView: View {
         }
         let paceLeading = width - 2 * PDS.Space.m - LedgerMetrics.readingWidth
         let showsReadAge = Self.showsReadAge(Array(accounts))
+        // antislop C-3: column headings label readings; a card with no reading shows none.
+        let showsHeadings = presentations.contains { !$0.shownWindows.isEmpty }
         let columnLayout = LedgerBankedColumnLayout(
             identities: accounts.enumerated().map { index, pair in
                 LedgerBankedColumnLayout.Identity(
@@ -86,7 +88,7 @@ struct LedgerSectionView: View {
         PDSCard(name, mark: {
             ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark,
                              measuresLeadingEdge: CommandLine.arguments.contains("--qa-display"))
-        }, accessory: { header(paceHeading: paceHeading, showsReadAge: showsReadAge) }) {
+        }, accessory: { header(paceHeading: paceHeading, showsReadAge: showsReadAge, showsHeadings: showsHeadings) }) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, entry in
                 LedgerAccountRow(
                     entry: entry, identity: identities[index],
@@ -112,7 +114,7 @@ struct LedgerSectionView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 
-    private func header(paceHeading: String, showsReadAge: Bool) -> some View {
+    private func header(paceHeading: String, showsReadAge: Bool, showsHeadings: Bool) -> some View {
         HStack(spacing: LedgerMetrics.rowGap) {
             if let capability, let account = entries.first?.account {
                 let recovery = capability.recovery
@@ -128,7 +130,7 @@ struct LedgerSectionView: View {
                         SetupSessions.performRecovery(action, for: account, onRetry: retryProvider)
                     }
                 }
-            } else {
+            } else if showsHeadings {
                 HStack(spacing: .zero) {
                     Text(paceHeading)
                         .lineLimit(1).allowsTightening(true).minimumScaleFactor(0.84)
