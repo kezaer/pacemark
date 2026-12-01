@@ -152,6 +152,17 @@ public enum Countdown {
         return days == 1 ? "1 day ago" : "\(days) days ago"
     }
 
+    /// The Ledger reset column's age for a stale reading, short enough for the column:
+    /// "just now", "4 min ago", "2 h ago", "3 d ago".
+    public static func readAgeLabel(capturedAt: Date?, now: Date) -> String? {
+        guard let capturedAt else { return nil }
+        let minutes = Int(max(0, now.timeIntervalSince(capturedAt)) / 60)
+        if minutes <= 0 { return "just now" }
+        if minutes < 60 { return "\(minutes) min ago" }
+        if minutes < 24 * 60 { return "\(minutes / 60) h ago" }
+        return "\(minutes / (24 * 60)) d ago"
+    }
+
     public static func lastReadLabel(capturedAt: Date?, now: Date) -> String? {
         updatedLabel(capturedAt: capturedAt, now: now).map { "Last read \($0)" }
     }

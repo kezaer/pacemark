@@ -22,6 +22,7 @@ struct LedgerAccountRow: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.accountTitleInk) private var titleInk
     @Environment(\.loadingDate) private var pinnedDate
     @State private var hovering = false
@@ -30,6 +31,22 @@ struct LedgerAccountRow: View {
     private var snapshot: UsageSnapshot { entry.snapshot }
     private var recipe: LedgerRowRecipe { presentation.recipe }
     private var plan: String? { PlanLabelPresentation.displayName(snapshot.planLabel, provider: account.providerID) }
+    private var nameInset: CGFloat { LedgerMetrics.nameInset(for: account.providerID) }
+    /// A transiently stale account keeps its last reading, dimmed, with the reading's age.
+    /// Its name keeps full ink so every account name reads at one weight.
+    private var showsStaleAge: Bool { !entry.isRemembered && providerCardHasTransientStaleState(snapshot) }
+
+    /// The rule's leading edge, on the pixel grid SwiftUI rasterizes the name on, so
+    /// rounding the stroke's own edge doesn't displace its centre.
+    private var limitRuleLeading: CGFloat {
+        let textOrigin = (nameInset * displayScale).rounded() / displayScale
+        let leading = textOrigin + LedgerMetrics.limitRuleGlyphCenter - LedgerMetrics.limitRuleWidth / 2
+        return (leading * displayScale).rounded() / displayScale
+    }
+
+    private var limitLabelLeading: CGFloat {
+        max(LedgerMetrics.limitLabelInset, limitRuleLeading + LedgerMetrics.limitRuleWidth + PDS.Space.s)
+    }
 
     private var staleTip: String? {
         guard !entry.isRemembered,
@@ -58,7 +75,7 @@ struct LedgerAccountRow: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .trailing)
                 } else {
-                    identityColumn(dimmed: recipe.isDimmed,
+                    identityColumn(dimmed: recipe.isDimmed && !showsStaleAge,
                                    showsStatus: false, count: bankedCount)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     readingColumn {
@@ -76,6 +93,9 @@ struct LedgerAccountRow: View {
             ForEach(presentation.detailWindows, id: \.value.window.kind) { window in
                 detailRow(window)
             }
+        }
+        .overlay(alignment: .topLeading) {
+            if presentation.groupsLimits { limitRule }
         }
         .contentShape(Rectangle())
         .background(.primary.opacity(hovering ? 0.055 : 0), in: RoundedRectangle(cornerRadius: 5))
@@ -119,6 +139,24 @@ struct LedgerAccountRow: View {
         }
     }
 
+    /// Groups a multi-limit account's rows. Decorative: hidden from VoiceOver, which reads
+    /// the name and then each limit in order.
+    private var limitRule: some View {
+        let overhang = LedgerMetrics.limitRuleOverhang
+        let rows = CGFloat(presentation.detailWindows.count - 1) * LedgerMetrics.detailRowHeight
+        let width = LedgerMetrics.limitRuleWidth
+        return RoundedRectangle(cornerRadius: width / 2)
+            .fill(PDS.Ink.separator.opacity(LedgerMetrics.limitRuleOpacity))
+            .frame(width: width, height: rows + 2 * overhang)
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Limit group rule")
+            .accessibilityIdentifier("ledger.account.limitRule")
+            .accessibilityHidden(!CommandLine.arguments.contains("--qa-display"))
+            .offset(x: limitRuleLeading,
+                    y: LedgerMetrics.accountContentHeight + LedgerMetrics.detailRowHeight / 2 - overhang)
+    }
+
     private func identityColumn(dimmed: Bool, showsStatus: Bool, count: Int?) -> some View {
         let alignsRememberedStatus = showsStatus && entry.isRemembered
         let chipWidth = count.map(LedgerSectionView.bankedWidth)
@@ -142,14 +180,14 @@ struct LedgerAccountRow: View {
 
     private func accountName(dimmed: Bool) -> some View {
         nameLine(dimmed: dimmed, fit: identityFit)
-            .padding(.leading, LedgerMetrics.accountNameInset)
+            .padding(.leading, nameInset)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
     private func nameLine(dimmed: Bool, fit: LedgerBankedColumnLayout.Presentation) -> some View {
         return HStack(spacing: LedgerMetrics.nameGap) {
             Text(identity.title)
-                .font(PopoverLedgerType.name).kerning(-0.1)
+                .font(PopoverLedgerType.name).kerning(PopoverLedgerType.nameKerning)
                 .foregroundStyle(nameInk(dimmed: dimmed))
                 .truncationMode(fit.truncationMode(isEmailTitle: identity.isEmailTitle, hasBankedChip: bankedCount != nil))
                 .lineLimit(1)
@@ -239,9 +277,9 @@ struct LedgerAccountRow: View {
 
     private func detailRow(_ window: LedgerRowRecipe.Window) -> some View {
         HStack(spacing: LedgerMetrics.rowGap) {
-            Text(window.detailLabel.uppercased())
-                .font(PopoverLedgerType.column).tracking(0.35)
-                .foregroundStyle(PDS.Ink.inkTertiary)
+            Text(window.detailLabel)
+                .font(PopoverLedgerType.sentence)
+                .foregroundStyle(PDS.Ink.inkSecondary)
                 .lineLimit(1).minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let passedReset = window.passedReset {
@@ -255,7 +293,7 @@ struct LedgerAccountRow: View {
                 reading(window, showsLabel: false)
             }
         }
-        .padding(.leading, PDS.Space.l)
+        .padding(.leading, limitLabelLeading)
         .frame(height: LedgerMetrics.detailRowHeight)
     }
 
@@ -284,7 +322,8 @@ struct LedgerAccountRow: View {
         let liveWindow = window.value.window
         let rateHint = muted || liveWindow.behavior == .rolling ? nil : recentRateHints[liveWindow.kind.persistentID]
         let spokenReading = [
-            window.spokenLabel, amount, tier?.label.lowercased(), window.countdown.map(Countdown.spokenReset),
+            window.spokenLabel, amount, tier?.label.lowercased(),
+            staleAge(window) ?? window.countdown.map(Countdown.spokenReset),
             window.bankedResets.map { BankedCreditDetails.tip(count: $0, details: snapshot.bankedCreditDetails, now: now) },
             rateHint
         ].compactMap { $0 }.joined(separator: ", ")
@@ -321,14 +360,28 @@ struct LedgerAccountRow: View {
         .accessibilityLabel(spokenReading)
     }
 
+    private func readAt(_ window: LedgerRowRecipe.Window) -> Date? {
+        guard showsStaleAge, window.value.displayedPercentage != nil else { return nil }
+        return window.value.window.observedAt ?? snapshot.capturedAt
+    }
+
+    private func staleAge(_ window: LedgerRowRecipe.Window) -> String? {
+        Countdown.lastReadLabel(capturedAt: readAt(window), now: now)?.lowercased()
+    }
+
+    /// A stale reading shows its age in place of the reset countdown it can no longer vouch for.
+    @ViewBuilder
     private func resetCell(_ window: LedgerRowRecipe.Window) -> some View {
-        HStack(spacing: PDS.Space.xs) {
-            Text(window.countdown == "resets now" ? "now" : window.countdown ?? "—")
-                .font(PopoverLedgerType.countdown).lineLimit(1).minimumScaleFactor(0.8)
-                .foregroundStyle(PDS.Ink.inkTertiary)
-                .ledgerResetHelp(deadline: window.resetDeadline, window: window.value.window, now: now)
+        let age = Countdown.readAgeLabel(capturedAt: readAt(window), now: now)
+        let text = Text(age ?? (window.countdown == "resets now" ? "now" : window.countdown ?? "—"))
+            .font(PopoverLedgerType.countdown).lineLimit(1).minimumScaleFactor(0.8)
+            .foregroundStyle(PDS.Ink.inkTertiary)
+            .frame(width: LedgerMetrics.resetWidth, alignment: .trailing)
+        if age != nil {
+            text.ledgerHoverTip(staleTip)
+        } else {
+            text.ledgerResetHelp(deadline: window.resetDeadline, window: window.value.window, now: now)
         }
-        .frame(width: LedgerMetrics.resetWidth, alignment: .trailing)
     }
 
     private func paceBar(_ window: LedgerRowRecipe.Window, dimmed: Bool) -> some View {
@@ -413,6 +466,8 @@ struct LedgerAccountPresentation {
     let bankedCount: Int?
 
     var message: String? { recovery.message ?? recipe.message }
+    /// Two or more limit rows under the name share a grouping rule.
+    var groupsLimits: Bool { detailWindows.count > 1 }
 
     var hiddenWindowsMessage: String? {
         guard hidesAllWindows else { return nil }

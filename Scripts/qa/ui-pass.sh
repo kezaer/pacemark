@@ -539,7 +539,7 @@ for look in light dark; do
         shot "multi-20-$layout" popover
         if [[ "$layout" == scroll ]]; then bottom popover.cards multi-20-scroll popover; fi
     done
-    for scene in banked-resets single-account; do
+    for scene in banked-resets single-account ledger-groups; do
         launch_fixture --scenario "$scene" --appearance "$look" --popover
         shot "$scene" popover
     done

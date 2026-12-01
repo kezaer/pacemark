@@ -12,6 +12,7 @@ struct ProviderLogoView: View {
     /// *beside* text with no shared axis to hold — the pill cards' centred names, where the
     /// slack read as extra gap, widest on the narrow Cursor and Grok marks.
     var hugsInk = false
+    var measuresLeadingEdge = false
 
     @Environment(\.colorScheme) private var scheme
 
@@ -25,22 +26,28 @@ struct ProviderLogoView: View {
         let mark = PacemarkBrandMark.markSize(for: providerID.raw, slot: Double(size))
         let markWidth = CGFloat(mark.width)
         let markHeight = CGFloat(mark.height)
-        if let image = BrandIconImage.image(for: providerID, scheme: scheme) {
-            Image(nsImage: image)
-                .resizable()
-                .renderingMode(.original)
-                .scaledToFit()
-                .frame(width: markWidth, height: markHeight)
-                .frame(width: hugsInk ? markWidth : size, height: size)
-                .accessibilityHidden(true)
-        } else {
-            Image(systemName: ProviderStyle.symbol(for: providerID))
-                .font(PDS.Typography.secondary.weight(.semibold))
-                .foregroundStyle(ProviderStyle.accent(for: providerID))
-                .frame(width: markWidth, height: markHeight)
-                .frame(width: hugsInk ? markWidth : size, height: size)
-                .accessibilityHidden(true)
+        Group {
+            if let image = BrandIconImage.image(for: providerID, scheme: scheme) {
+                Image(nsImage: image)
+                    .resizable()
+                    .renderingMode(.original)
+                    .scaledToFit()
+            } else {
+                Image(systemName: ProviderStyle.symbol(for: providerID))
+                    .font(PDS.Typography.secondary.weight(.semibold))
+                    .foregroundStyle(ProviderStyle.accent(for: providerID))
+            }
         }
+        .frame(width: markWidth, height: markHeight)
+        .accessibilityHidden(true)
+        .overlay {
+            if measuresLeadingEdge {
+                Color.clear.accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Provider mark")
+                    .accessibilityIdentifier("ledger.providerMark")
+            }
+        }
+        .frame(width: hugsInk ? markWidth : size, height: size)
     }
 }
 
