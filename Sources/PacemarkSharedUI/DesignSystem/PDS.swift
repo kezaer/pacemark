@@ -20,6 +20,8 @@ public enum PDS {
     public static let secondary = Font.system(size: 11)
     public static let calloutDetailSize: CGFloat = 12
     public static let calloutDetail = Font.system(size: calloutDetailSize)
+    public static let calloutActionSize: CGFloat = 10
+    public static let calloutAction = Font.system(size: calloutActionSize)
     // Tabular figures: any value that updates in place or sits in a column (percentages,
     // counts, countdowns, ages, money, clocks) takes one of these, so its width never jiggles.
     // Names and prose stay proportional. AppKit text uses `NSFont.monospacedDigitSystemFont`.

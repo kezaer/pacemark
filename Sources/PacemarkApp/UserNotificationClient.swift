@@ -71,6 +71,10 @@ struct AlertPoster: NotificationPosting {
         await callouts.remove(identifiers: identifiers)
         await system()?.remove(identifiers: identifiers)
     }
+
+    func removeCallouts(identifiers: [String]) async {
+        await callouts.remove(identifiers: identifiers)
+    }
 }
 
 extension NotificationClient {

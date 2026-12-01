@@ -275,6 +275,35 @@ struct PaceCoachFixRoundTwoTests {
         return banner
     }
 
+    @Test func aCoalescedBatchPostsTwoCalloutsAndMutingOneWithdrawsOnlyItsIdentifier() async throws {
+        let harness = PaceCoachHarness(extraLabels: ["Work"])
+        harness.poster.deliverPaceAsCallouts()
+        _ = try await groupedBanner(harness)
+        let notices = harness.poster.delivered.filter { $0.calloutPaceMoment != nil }
+        #expect(notices.count == 2)
+        let first = try #require(notices.first)
+        let second = try #require(notices.last)
+        let limit = try #require(first.payload?.limits.first)
+        #expect(first.payload?.limits.count == 1)
+        #expect(second.payload?.limits.count == 1)
+        #expect(first.target?.account != second.target?.account)
+        #expect(first.calloutExpiresAt == PaceCoachHarness.start.addingTimeInterval(PaceCoachHarness.week))
+        #expect(harness.store.mutePaceLimits([limit]) == 1)
+        await harness.coordinator.waitForPendingPosts()
+        #expect(harness.poster.delivered.filter { $0.calloutPaceMoment != nil }.map(\.identifier) == [second.identifier])
+    }
+
+    @Test func aFreshReadingThatClearsTheConditionWithdrawsAnUnseenCallout() async throws {
+        let harness = PaceCoachHarness(extraLabels: ["Work"])
+        harness.poster.deliverPaceAsCallouts()
+        _ = try await groupedBanner(harness)
+        let first = try #require(harness.poster.delivered.first { $0.target?.account == harness.keys[0] && $0.calloutPaceMoment != nil })
+        let second = try #require(harness.poster.delivered.first { $0.target?.account == harness.keys[1] && $0.calloutPaceMoment != nil })
+        await harness.read(0, at: 100) { $0.reading("a", weeklyUsed: 40) }
+        #expect(harness.poster.withdrawn.contains(first.identifier))
+        #expect(harness.poster.delivered.contains(second))
+    }
+
     /// Fix round 3/4 (M6): muting one member after a relaunch withdraws the delivered banner
     /// whole; nothing is reposted.
     @Test func mutingOneMemberAfterARelaunchWithdrawsTheWholeBanner() async throws {

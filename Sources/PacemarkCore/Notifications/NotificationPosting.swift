@@ -5,10 +5,13 @@ import Foundation
 public struct DeliveredBanner: Sendable, Equatable {
     public let identifier: String
     public let payload: PaceBannerPayload?
+    /// In-app pace alerts can still be waiting to show. System banners carry only their action payload.
+    public let calloutMoment: PaceCoachMoment?
 
-    public init(identifier: String, payload: PaceBannerPayload?) {
+    public init(identifier: String, payload: PaceBannerPayload?, calloutMoment: PaceCoachMoment? = nil) {
         self.identifier = identifier
         self.payload = payload
+        self.calloutMoment = calloutMoment
     }
 }
 
@@ -25,6 +28,7 @@ public protocol NotificationPosting: Sendable {
     func deliveredBanners() async -> [DeliveredBanner]
     /// Removes delivered banners. Fire and forget: the next sweep's read is the confirmation.
     func remove(identifiers: [String]) async
+    func removeCallouts(identifiers: [String]) async
 }
 
 extension NotificationPosting {
@@ -33,6 +37,7 @@ extension NotificationPosting {
     }
     public func deliveredBanners() async -> [DeliveredBanner] { [] }
     public func remove(identifiers: [String]) async {}
+    public func removeCallouts(identifiers: [String]) async {}
 }
 
 /// KTD9: the poster for every process that must never touch the notification center —

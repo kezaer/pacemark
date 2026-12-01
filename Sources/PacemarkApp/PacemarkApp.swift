@@ -810,7 +810,10 @@ struct PacemarkApp: App {
                 // build switches to the system surface (PC2).
                 .popoverSurfaceHost()
                 .modifier(CapturedDemoLinks(isReplaying: store.isReplayingDemoCapture))
-                .onAppear { menuBarOverflow.setPopoverOpen(true) }
+                .onAppear {
+                    menuBarOverflow.setPopoverOpen(true)
+                    AppComposition.menuBarCallouts.suspendPresentation()
+                }
                 .onDisappear { menuBarOverflow.setPopoverOpen(false) }
 
                 .task {
@@ -861,10 +864,10 @@ struct PacemarkApp: App {
                     AppComposition.installSystemNotificationsIfSelected()
                 }
                 .onChange(of: store.alertStyle) { _, style in
-                    if style != .menuBar { AppComposition.menuBarCallouts.clear() }
+                    if style != .menuBar { AppComposition.menuBarCallouts.suspendPresentation() }
                 }
                 .onChange(of: store.notificationsEnabled) { _, enabled in
-                    if !enabled { AppComposition.menuBarCallouts.clear() }
+                    if !enabled { AppComposition.menuBarCallouts.suspendPresentation() }
                 }
                 // Track OS light/dark flips so `.system` content re-resolves live (chrome
                 // follows the OS on its own via `NSApp.appearance == nil`). Attached to the
@@ -2269,7 +2272,7 @@ private enum QALaunch {
         _ pose: String, store: UsageStore, screen: NSScreen, displayID: UInt32, date: Date,
         appearance: NSAppearance?, dark: Bool
     ) {
-        let callouts = MenuBarCalloutController()
+        let callouts = MenuBarCalloutController(environment: .init(date: { date }))
         callouts.prepareFixture(appearance: appearance, hovered: pose == "hover")
         store.setMenuBarMode(.chosen)
         for row in store.menuBarMeterRows {

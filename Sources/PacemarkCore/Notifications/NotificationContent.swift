@@ -4,6 +4,8 @@ public enum SignOutBanner {
     public static let category = "account-sign-out"
     public static let action = "account-sign-out.sign-in"
 
+    static func identifier(for episode: UUID) -> String { "\(category).\(episode.uuidString)" }
+
     /// "Claude signed out", or "Claude (Work) signed out" when the provider shows several
     /// accounts; the caller passes a label only then.
     public static func content(
@@ -11,7 +13,7 @@ public enum SignOutBanner {
     ) -> NotificationContent {
         let name = account.providerID.displayName
         return NotificationContent(
-            identifier: "\(category).\(episode.uuidString)",
+            identifier: identifier(for: episode),
             threadIdentifier: NotificationContent.threadIdentifier(for: account),
             title: "\(accountLabel.map { "\(name) (\($0))" } ?? name) signed out",
             body: outcome.message,
@@ -65,11 +67,14 @@ public struct NotificationContent: Sendable, Equatable {
     /// Shorter detail for the one-line menu bar callout.
     public let calloutDetail: String
     public let offersCalloutMute: Bool
+    public let calloutExpiresAt: Date?
+    public let calloutPaceMoment: PaceCoachMoment?
 
     public init(
         identifier: String, threadIdentifier: String, title: String, body: String,
         level: NotificationLevel = .active, categoryIdentifier: String? = nil, payload: PaceBannerPayload? = nil,
-        target: Target? = nil, calloutDetail: String? = nil, offersCalloutMute: Bool = false
+        target: Target? = nil, calloutDetail: String? = nil, offersCalloutMute: Bool = false,
+        calloutExpiresAt: Date? = nil, calloutPaceMoment: PaceCoachMoment? = nil
     ) {
         self.identifier = identifier
         self.threadIdentifier = threadIdentifier
@@ -81,6 +86,8 @@ public struct NotificationContent: Sendable, Equatable {
         self.target = target
         self.calloutDetail = calloutDetail ?? body
         self.offersCalloutMute = offersCalloutMute
+        self.calloutExpiresAt = calloutExpiresAt
+        self.calloutPaceMoment = calloutPaceMoment
     }
 
     public static func threadIdentifier(for account: AccountKey) -> String {
@@ -115,7 +122,8 @@ public struct NotificationContent: Sendable, Equatable {
             threadIdentifier: threadIdentifier(for: account),
             title: "\(proposal.percentLeft)% of \(subject) is still unused",
             body: "Resets in \(Countdown.spelledDuration(Countdown.string(to: proposal.deadline, now: now))), \(clock).",
-            target: .init(account: proposal.account, windowID: proposal.windowID)
+            target: .init(account: proposal.account, windowID: proposal.windowID),
+            calloutExpiresAt: proposal.deadline
         )
     }
 

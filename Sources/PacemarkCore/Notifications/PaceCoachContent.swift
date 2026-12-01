@@ -178,7 +178,9 @@ public enum PaceCoachContent {
             payload: payload,
             target: singleLimit ? .init(account: first.ref.slot, windowID: first.ref.windowID) : nil,
             calloutDetail: singleLimit ? calloutDetail(first, body: text.body) : nil,
-            offersCalloutMute: singleLimit && first.moment.category == .warning
+            offersCalloutMute: singleLimit && first.moment.category == .warning,
+            calloutExpiresAt: singleLimit ? first.reading.deadline : nil,
+            calloutPaceMoment: singleLimit ? first.moment : nil
         )
     }
 

@@ -115,6 +115,7 @@ public final class NotificationCoordinator {
         canDeliver: @escaping @MainActor () -> Bool
     ) {
         if freshness == .live {
+            withdrawSignOutCallout(for: account)
             signOutStates[account] = .armed
             return
         }
@@ -150,14 +151,26 @@ public final class NotificationCoordinator {
     func signOutState(for account: AccountKey) -> SignOutNotificationState? { signOutStates[account] }
 
     func restoreSignOutState(_ state: SignOutNotificationState?, for account: AccountKey) {
+        if state != signOutStates[account] { withdrawSignOutCallout(for: account) }
         signOutStates[account] = state
     }
 
     /// Account removal and Sign Out & Set Up Again, beside the acknowledgement purge (KTD7).
     public func purge(for account: AccountKey) {
+        withdrawSignOutCallout(for: account)
         signOutStates[account] = nil
         useItUpLedger.purge(for: account)
         bankedResetBaseline.purge(for: account)
+    }
+
+    private func withdrawSignOutCallout(for account: AccountKey) {
+        guard case .signedOut(_, let episode) = signOutStates[account] else { return }
+        let notice = SignOutBanner.identifier(for: episode)
+        let task = UUID()
+        pendingPosts[task] = Task { @MainActor in
+            await self.poster.removeCallouts(identifiers: [notice])
+            self.pendingPosts[task] = nil
+        }
     }
 
     /// Default-login plan KTD5: the reminder state that belongs to the account behind
