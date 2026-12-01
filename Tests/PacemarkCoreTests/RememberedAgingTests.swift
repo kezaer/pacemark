@@ -201,17 +201,17 @@ struct RememberedAgingTests {
         func label(_ seconds: TimeInterval) -> String? {
             Countdown.updatedLabel(capturedAt: capturedAt, now: capturedAt.addingTimeInterval(seconds))
         }
-        #expect(label(2 * 60) == "2 min ago")
-        #expect(label(3 * hour) == "3 hr ago")
-        #expect(label(23 * hour + 59 * 60) == "23 hr ago")
-        #expect(label(24 * hour) == "1 day ago")
-        #expect(label(9 * day + 5 * hour) == "9 days ago")
+        #expect(label(2 * 60) == "2m ago")
+        #expect(label(3 * hour) == "3h ago")
+        #expect(label(23 * hour + 59 * 60) == "23h ago")
+        #expect(label(24 * hour) == "1d ago")
+        #expect(label(9 * day + 5 * hour) == "9d ago")
     }
 
     @Test func theLastReadTagIsTheSameWordingOnEverySurface() {
         #expect(Countdown.lastReadLabel(capturedAt: nil, now: capturedAt) == nil)
-        #expect(Countdown.lastReadLabel(capturedAt: capturedAt, now: capturedAt.addingTimeInterval(120)) == "Last read 2 min ago")
-        #expect(Countdown.lastReadLabel(capturedAt: capturedAt, now: capturedAt.addingTimeInterval(2 * day)) == "Last read 2 days ago")
+        #expect(Countdown.lastReadLabel(capturedAt: capturedAt, now: capturedAt.addingTimeInterval(120)) == "Last read 2m ago")
+        #expect(Countdown.lastReadLabel(capturedAt: capturedAt, now: capturedAt.addingTimeInterval(2 * day)) == "Last read 2d ago")
     }
 
     private let zone = TimeZone(identifier: "America/Los_Angeles")!
@@ -225,19 +225,19 @@ struct RememberedAgingTests {
     }
 
     @Test func resetLineSaysWhenTheWindowResetAndAddsTheDateOnceAWeekdayIsAmbiguous() {
-        #expect(line(now.addingTimeInterval(-2 * hour)) == "Reset today at 8:00 AM · not read since")
-        #expect(line(now.addingTimeInterval(-20 * hour)) == "Reset yesterday at 2:00 PM · not read since")
-        #expect(line(now.addingTimeInterval(-2 * day)) == "Reset Wednesday at 10:00 AM · not read since")
-        #expect(line(now.addingTimeInterval(-6 * day)) == "Reset Saturday at 10:00 AM · not read since")
-        #expect(line(now.addingTimeInterval(-7 * day)) == "Reset Sep 18 at 10:00 AM · not read since")
+        #expect(line(now.addingTimeInterval(-2 * hour)) == "Not read since reset today at 8:00 AM")
+        #expect(line(now.addingTimeInterval(-20 * hour)) == "Not read since reset yesterday at 2:00 PM")
+        #expect(line(now.addingTimeInterval(-2 * day)) == "Not read since reset Wednesday at 10:00 AM")
+        #expect(line(now.addingTimeInterval(-6 * day)) == "Not read since reset Saturday at 10:00 AM")
+        #expect(line(now.addingTimeInterval(-7 * day)) == "Not read since reset Sep 18 at 10:00 AM")
         // What a row draws; the sentence is for the tooltip and VoiceOver.
         func compact(_ resetAt: Date) -> String {
             Countdown.resetNotReadLine(resetAt: resetAt, now: now, timeZone: zone, locale: locale, compact: true)
                 .replacingOccurrences(of: "\u{202F}", with: " ")
         }
-        #expect(compact(now.addingTimeInterval(-2 * hour)) == "Reset Fri 8:00 AM · not read since")
-        #expect(compact(now.addingTimeInterval(-20 * hour)) == "Reset Thu 2:00 PM · not read since")
-        #expect(compact(now.addingTimeInterval(-2 * day)) == "Reset Wed 10:00 AM · not read since")
-        #expect(compact(now.addingTimeInterval(-7 * day)) == "Reset Sep 18 10:00 AM · not read since")
+        #expect(compact(now.addingTimeInterval(-2 * hour)) == "Not read since reset Fri 8:00 AM")
+        #expect(compact(now.addingTimeInterval(-20 * hour)) == "Not read since reset Thu 2:00 PM")
+        #expect(compact(now.addingTimeInterval(-2 * day)) == "Not read since reset Wed 10:00 AM")
+        #expect(compact(now.addingTimeInterval(-7 * day)) == "Not read since reset Sep 18 10:00 AM")
     }
 }

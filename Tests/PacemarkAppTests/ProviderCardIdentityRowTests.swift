@@ -528,7 +528,7 @@ struct RememberedRowPresentationTests {
 
     @Test func aRememberedRowCarriesLastReadInPlaceOfStale() {
         let shown = presentation(entry(.remembered))
-        #expect(shown.lastReadLabel == "Last read 2 min ago")
+        #expect(shown.lastReadLabel == "Last read 2m ago")
         #expect(shown.isStale == false)
         #expect(shown.showsWindowState == false)
     }

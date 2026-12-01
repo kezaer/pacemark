@@ -83,7 +83,7 @@ import Testing
 
     @Test func installTextNamesTheTwoXDocsPage() {
         let script = OpenCodeCLI.loginScript(executablePath: nil, home: .builtIn)
-        #expect(script.contains("OpenCode 2.2 or newer from https://opencode.ai/docs/"))
+        #expect(script.contains("OpenCode 2.2 or later from https://opencode.ai/docs/"))
         #expect(script.contains("exit 127"))
     }
 
@@ -204,7 +204,7 @@ import Testing
         let run = try FakeOpenCodeRun()
         let missing = try run.execute(OpenCodeCLI.loginScript(executablePath: nil, home: .builtIn))
         #expect(missing.status == 127)
-        #expect(missing.output.contains("Install OpenCode 2.2 or newer from https://opencode.ai/docs/"))
+        #expect(missing.output.contains("Install OpenCode 2.2 or later from https://opencode.ai/docs/"))
 
         let moved = try run.execute(OpenCodeCLI.loginScript(
             executablePath: run.directory.appendingPathComponent("gone/opencode").path, home: .builtIn

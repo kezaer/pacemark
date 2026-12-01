@@ -448,14 +448,14 @@ pace_notifications() {
         "$qa" ax tree --window settings > "$out/notifications-preview-$moment-$look.ax.txt"
         shot "notifications-preview-$moment" settings
     done
-    grep -Fq 'using very fast' "$out/notifications-preview-usingVeryFast-$look.ax.txt"
-    grep -Fq 'Silent. Options: Mute until reset' "$out/notifications-preview-backOnPace-$look.ax.txt"
+    grep -Fq 'running out fast' "$out/notifications-preview-usingVeryFast-$look.ax.txt"
+    grep -Fq 'Silent. Options: Mute Until Reset' "$out/notifications-preview-backOnPace-$look.ax.txt"
     launch_fixture --scenario multi-20 --appearance "$look" --popover --notification-status notDetermined
     sleep 1
     tree="$out/popover-pace-permission-$look.ax.txt"
     "$qa" ax tree --window popover > "$tree"
     grep -Fq 'Notifications need macOS permission.' "$tree"
-    grep -Fq 'Not now' "$tree"
+    grep -Fq 'Not Now' "$tree"
     shot popover-pace-permission popover
     "$qa" ax press popover.pacePermissionDismiss --window popover
     sleep 1
@@ -518,7 +518,7 @@ PYTHON
     tree="$out/always-open-claude-hidden-$look.ax.txt"
     "$qa" ax tree --window popover > "$tree"
     forbid 'Fable' "$tree"
-    grep -Fq 'Windows hidden' "$tree"
+    grep -Fq 'Limits hidden' "$tree"
     [[ $(grep -c 'AXStaticText    5h$' "$tree") == 1 ]]
     shot always-open-claude-hidden popover
 
@@ -526,7 +526,7 @@ PYTHON
     tree="$out/always-open-codex-main-hidden-$look.ax.txt"
     "$qa" ax tree --window popover > "$tree"
     grep -Fq '100 account' "$tree"
-    grep -Fq 'Window hidden' "$tree"
+    grep -Fq 'Limit hidden' "$tree"
     shot always-open-codex-main-hidden popover
 
     launch_fixture --scenario popover-windows --appearance "$look" --pane appearance

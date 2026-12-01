@@ -223,7 +223,7 @@ struct CompactAccountRowRecipeTests {
         #expect(result.shownWindows[1].window.freshness == .unavailable(since: observed))
         #expect(result.shownWindows[1].displayedPercentage == nil)
         #expect(result.shownWindows[1].shortLabel == "wk")
-        #expect(result.tooltip.contains("Last known 10 min ago"))
+        #expect(result.tooltip.contains("Last known 10m ago"))
         #expect(result.tooltip.contains("Weekly: Unavailable"))
         #expect(!result.tooltip.contains("40%"))
     }
@@ -635,13 +635,12 @@ struct RememberedRowRecipeTests {
             windows: snapshot.windows, lastReadAt: snapshot.capturedAt, now: now, timeZone: utc, locale: locale
         )
         #expect(recipe.resetNotReadLines == [resetLine(-3 * hour), nil])
-        #expect(recipe.lastReadLabel == "Last read 2 min ago")
+        #expect(recipe.lastReadLabel == "Last read 2m ago")
     }
 
     @Test func theResetLineIsTheSharedWordingAndCarriesNoValue() {
         let line = resetLine(-3 * hour)
-        #expect(line.hasPrefix("Reset "))
-        #expect(line.hasSuffix(" · not read since"))
+        #expect(line.hasPrefix("Not read since reset "))
         #expect(!line.contains("%"))
     }
 
@@ -671,7 +670,7 @@ struct RememberedRowRecipeTests {
         let recipe = compact(snapshot, remembered: true, lastReadAt: lastReadAt)
 
         #expect(recipe.content == .meters)
-        #expect(recipe.rowStateLabel == "Last read 2 days ago")
+        #expect(recipe.rowStateLabel == "Last read 2d ago")
         #expect(recipe.lastReadLabel == Countdown.lastReadLabel(capturedAt: lastReadAt, now: now))
         let weeklyReset = snapshot.windows[1].resetSchedule.meterResetLine(now: now)!.tooltip
         #expect(recipe.tooltip == [
@@ -694,7 +693,7 @@ struct RememberedRowRecipeTests {
         )
         let recipe = compact(snapshot, remembered: true, lastReadAt: nil)
         #expect(recipe.shownWindows.map(\.displayedPercentage) == [nil])
-        #expect(recipe.lastReadLabel == "Last read 1 day ago")
+        #expect(recipe.lastReadLabel == "Last read 1d ago")
     }
 
     /// An engine row that is stale and has an unavailable window reads exactly as before.
@@ -710,7 +709,7 @@ struct RememberedRowRecipeTests {
         #expect(engine.lastReadLabel == nil)
         #expect(engine.shownWindows.map(\.displayedPercentage) == [nil, 10])
         #expect(engine.tooltip.contains("Unavailable"))
-        #expect(engine.tooltip.contains("Last known 2 min ago"))
+        #expect(engine.tooltip.contains("Last known 2m ago"))
         #expect(!engine.tooltip.contains("not read since"))
     }
 

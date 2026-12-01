@@ -161,13 +161,13 @@ import Testing
     @Test func openCodeRecoveryCopyMatchesTheKTD21Table() {
         let rows: [(ProviderSetupOutcome, String, String, String?)] = [
             (.opencodeCLIMissing, "OpenCode CLI isn’t installed on this Mac", "Install OpenCode CLI", "Check Now"),
-            (.opencodeUpdateRequired, "Go usage needs OpenCode 2.2 or newer", "About OpenCode 2", "Check Now"),
+            (.opencodeUpdateRequired, "Go usage needs OpenCode 2.2 or later", "About OpenCode 2", "Check Now"),
             (.opencodeSignedOut, "Sign in with the official OpenCode CLI", "Sign In", "Check Now"),
             (.opencodeConsoleSignInRequired, "Sign in to OpenCode Console to see Go usage", "Sign In", "Check Now"),
             (.opencodeSignInExpired, "Sign in again with the official OpenCode CLI", "Sign In Again", "Check Now"),
             (.opencodeTransientCapture, "Couldn’t read OpenCode usage\u{00A0}—\u{00A0}will retry", "Check Now", nil),
             (.opencodeFormatChanged,
-             "Pacemark can’t read OpenCode usage after an OpenCode change. Contact support",
+             "Pacemark can’t read OpenCode usage after an OpenCode change\u{00A0}—\u{00A0}contact support",
              "Contact Support", "Check Now"),
         ]
         for (outcome, status, primary, secondary) in rows {

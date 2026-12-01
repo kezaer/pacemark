@@ -87,6 +87,7 @@ struct LedgerAccountRow: View {
                         status(message, waitingStart: recovery.waitingStart,
                                wraps: snapshot.freshness.needsSignIn
                                    || SetupSessions.state(for: account) == .failed(.antigravityManagedHomeUnavailable))
+                            .ledgerHoverTip(recovery.fullMessage)
                         recoveryActions(recovery)
                     }
                     .frame(maxWidth: .infinity, alignment: .trailing)
@@ -98,7 +99,7 @@ struct LedgerAccountRow: View {
                         if let window = presentation.inlineWindow {
                             reading(window, showsLabel: showsPrimaryLabel, showsInlineReset: false)
                         } else if let message = presentation.hiddenWindowsMessage {
-                            statusText(message)
+                            statusText(Text(message), spoken: message)
                                 .frame(width: LedgerMetrics.readingWidth)
                         }
                     }
@@ -232,20 +233,24 @@ struct LedgerAccountRow: View {
         if let start = waitingStart {
             TimelineView(.periodic(from: start, by: 1)) { tick in
                 let elapsed = max(0, (pinnedDate ?? tick.date).timeIntervalSince(start))
-                statusText("\(message) · \(LedgerStatusClock.text(elapsed))")
+                // Only the clock run takes tabular figures; the sentence stays proportional.
+                let clock = Text(LedgerStatusClock.text(elapsed)).font(PopoverLedgerType.status)
+                statusText(Text("\(message) · \(clock)"),
+                           spoken: "\(message), \(PopoverSetupStatusText.spokenClock(elapsed))")
             }
         } else {
-            statusText(message, wraps: wraps)
+            statusText(Text(message), spoken: Countdown.spokenAge(message), wraps: wraps)
         }
     }
 
-    private func statusText(_ text: String, wraps: Bool = false) -> some View {
-        Text(text)
+    private func statusText(_ text: Text, spoken: String, wraps: Bool = false) -> some View {
+        text
             .font(PopoverLedgerType.sentence)
             .foregroundStyle(PDS.Ink.inkTertiary)
             .lineLimit(wraps ? 2 : 1)
             .minimumScaleFactor(0.82)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityLabel(spoken)
     }
 
     private func recoveryActions(_ recovery: Recovery) -> some View {
@@ -316,7 +321,7 @@ struct LedgerAccountRow: View {
     private func bankedChip(_ count: Int) -> some View {
         LedgerChip(text: LedgerSectionView.bankedLabel(count), icon: "arrow.counterclockwise",
                    outlined: true, compact: true)
-            .monospacedDigit().fixedSize()
+            .fixedSize()
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("ledger.bankedResets")
     }
@@ -379,7 +384,7 @@ struct LedgerAccountRow: View {
     private func readAt(_ window: LedgerRowRecipe.Window) -> Date? { Self.readAt(window, entry: entry) }
 
     private func staleAge(_ window: LedgerRowRecipe.Window) -> String? {
-        Countdown.lastReadLabel(capturedAt: readAt(window), now: now)?.lowercased()
+        Countdown.lastReadLabel(capturedAt: readAt(window), now: now).map { Countdown.spokenAge($0.lowercased()) }
     }
 
     /// A stale reading shows its age in place of the reset countdown it can no longer vouch for.
@@ -406,6 +411,8 @@ struct LedgerAccountRow: View {
 
     struct Recovery {
         var message: String? = nil
+        /// The complete status when `message` is its short row form ("Update needed").
+        var fullMessage: String? = nil
         var chips: [SetupRowChip] = []
         var waitingStart: Date? = nil
         var canContinue = false
@@ -449,7 +456,8 @@ struct LedgerAccountRow: View {
         } else if failure == nil, let outcome {
             switch outcome {
             case .claudeTrustRequired, .cursorTrustRequired: "Approve workspace"
-            case .opencodeUpdateRequired: "Requires OpenCode 2.2+"
+            // Short enough to sit beside About OpenCode 2; the tip keeps the version.
+            case .opencodeUpdateRequired: "Update needed"
             default: fullMessage
             }
         } else {
@@ -460,7 +468,8 @@ struct LedgerAccountRow: View {
         let chips = capabilityOwnsRecovery ? [] : setupRowChips(
             state: state, presentation: plan ?? outcomeRecovery, hasFailureMessage: failure != nil
         )
-        return Recovery(message: message, chips: chips, canStop: setupSessionOffersStopWaiting(for: account))
+        return Recovery(message: message, fullMessage: message == fullMessage ? nil : fullMessage, chips: chips,
+                        canStop: setupSessionOffersStopWaiting(for: account))
     }
 
     private func perform(_ chip: SetupRowChip) {
@@ -486,7 +495,7 @@ struct LedgerAccountPresentation {
 
     var hiddenWindowsMessage: String? {
         guard hidesAllWindows else { return nil }
-        return recipe.windows.count == 1 ? "Window hidden" : "Windows hidden"
+        return recipe.windows.count == 1 ? "Limit hidden" : "Limits hidden"
     }
 
     init(recipe: LedgerRowRecipe, hidden: Set<String> = [], recovery: LedgerAccountRow.Recovery = .init()) {
@@ -533,10 +542,7 @@ struct LedgerAccountActions {
 }
 
 enum LedgerStatusClock {
-    static func text(_ elapsed: TimeInterval) -> String {
-        let seconds = Int(elapsed)
-        return "\(seconds / 60):" + String(format: "%02d", seconds % 60)
-    }
+    static func text(_ elapsed: TimeInterval) -> String { PopoverSetupStatusText.clock(elapsed) }
 }
 
 enum LedgerInk {

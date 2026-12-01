@@ -35,7 +35,7 @@ struct SettingsPaneScaffold<Content: View>: View {
                 .frame(maxWidth: SettingsView.detailContentMaxWidth, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            // P3/P4 §3.9: "Adjust pace limits…" opens General at the tolerance card.
+            // P3/P4 §3.9: "Adjust Pace Tolerance…" opens General at the tolerance card.
             .onAppear {
                 if let anchor = SettingsScrollRequest.pending { proxy.scrollTo(anchor, anchor: .top) }
             }

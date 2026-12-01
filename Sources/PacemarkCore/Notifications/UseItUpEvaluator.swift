@@ -138,7 +138,7 @@ public enum UseItUpEvaluator {
     /// The limit as a banner names it: the popover's spoken name, prefixed with the
     /// provider unless the label already carries it ("Cursor Models").
     public static func limitName(for kind: WindowKind, providerName: String) -> String {
-        let name = kind.spokenName
+        let name = kind.bannerName
         if name.lowercased().hasPrefix(providerName.lowercased()) { return name }
         return "\(providerName) \(name)"
     }

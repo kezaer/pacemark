@@ -20,7 +20,7 @@ struct PopoverSetupStatusTests {
         #expect(PopoverSetupStatusText.codex(action: .showPrivacyGuidance, isWaiting: false)
             == "Codex needs file access")
         #expect(PopoverSetupStatusText.codex(action: .resolveStorage, isWaiting: false)
-            == "Codex sign-in needs relocating")
+            == "Codex sign-in can’t be read")
     }
 
     /// The four lines are distinct — the whole point of PA10 is that the slot stops
@@ -91,9 +91,9 @@ struct PopoverFooterStatusTests {
 
     @Test func theFooterMapsEveryCoreStampOntoItsOwnSlot() {
         #expect(status(oldestLive: now.addingTimeInterval(-8 * 60))
-            == PopoverFooterStatus(kind: .updated, text: "8 min ago", rollValue: 8))
+            == PopoverFooterStatus(kind: .updated, text: "8m ago", rollValue: 8))
         #expect(status(newestCheck: now.addingTimeInterval(-12 * 60))
-            == PopoverFooterStatus(kind: .lastChecked, text: "Checked 12 min ago", rollValue: 12))
+            == PopoverFooterStatus(kind: .lastChecked, text: "Checked 12m ago", rollValue: 12))
         #expect(status() == PopoverFooterStatus(kind: .never, text: "Not checked yet", rollValue: nil))
     }
 
@@ -107,14 +107,14 @@ struct PopoverFooterStatusTests {
     /// The Ledger footer names up to two stale accounts and keeps a count as the shorter fallback.
     @MainActor @Test func theLedgerFooterNamesStaleAccounts() {
         let updated = status(oldestLive: now.addingTimeInterval(-60))
-        #expect(PopoverFooter.freshnessLines(updated, staleNames: []) == ["Updated 1 min ago"])
+        #expect(PopoverFooter.freshnessLines(updated, staleNames: []) == ["Updated 1m ago"])
         #expect(PopoverFooter.freshnessLines(updated, staleNames: ["Grok"])
-            == ["Updated 1 min ago · Grok stale", "Updated 1 min ago · 1 stale"])
+            == ["Updated 1m ago · Grok stale", "Updated 1m ago · 1 stale"])
         #expect(PopoverFooter.freshnessLines(updated, staleNames: ["Grok", "Cursor"])
-            == ["Updated 1 min ago · Grok, Cursor stale", "Updated 1 min ago · 2 stale"])
+            == ["Updated 1m ago · Grok, Cursor stale", "Updated 1m ago · 2 stale"])
         #expect(PopoverFooter.freshnessLines(updated, staleNames: ["Grok", "Cursor", "Claude Work"])
-            == ["Updated 1 min ago · 3 stale"])
-        #expect(PopoverFooter.freshnessLines(updated, staleNames: nil) == ["1 min ago"])
+            == ["Updated 1m ago · 3 stale"])
+        #expect(PopoverFooter.freshnessLines(updated, staleNames: nil) == ["1m ago"])
         let setup = status(.init(text: "1 needs sign-in"), oldestLive: now)
         #expect(PopoverFooter.freshnessLines(setup, staleNames: ["Grok"]) == ["1 needs sign-in"])
     }
@@ -122,7 +122,7 @@ struct PopoverFooterStatusTests {
     @Test func anOpenHandoffWithAKnownStartShowsElapsedTime() {
         let waiting = PopoverSetupStatus(text: "Waiting for approval…", waitingStart: now.addingTimeInterval(-45))
         #expect(status(waiting, oldestLive: now)
-            == PopoverFooterStatus(kind: .waiting, text: "Waiting 45s", rollValue: nil))
+            == PopoverFooterStatus(kind: .waiting, text: "Waiting · 0:45", rollValue: nil))
     }
 }
 
@@ -131,27 +131,39 @@ struct PopoverFooterStatusTests {
 @Suite(.sharedAppState)
 struct PopoverWaitingClockTests {
     @Test func secondsReadPlainlyForTheFirstMinute() {
-        #expect(PopoverSetupStatusText.waiting(elapsed: 0) == "Waiting 0s")
-        #expect(PopoverSetupStatusText.waiting(elapsed: 45) == "Waiting 45s")
-        #expect(PopoverSetupStatusText.waiting(elapsed: 59.9) == "Waiting 59s")
+        #expect(PopoverSetupStatusText.waiting(elapsed: 0) == "Waiting · 0:00")
+        #expect(PopoverSetupStatusText.waiting(elapsed: 45) == "Waiting · 0:45")
+        #expect(PopoverSetupStatusText.waiting(elapsed: 59.9) == "Waiting · 0:59")
     }
 
     /// Zero-padded past the minute so the digits roll in place instead of the column
     /// jittering one glyph wider every ten seconds.
     @Test func pastAMinuteTheSecondsArePadded() {
-        #expect(PopoverSetupStatusText.waiting(elapsed: 60) == "Waiting 1m 00s")
-        #expect(PopoverSetupStatusText.waiting(elapsed: 125) == "Waiting 2m 05s")
-        #expect(PopoverSetupStatusText.waiting(elapsed: 3_599) == "Waiting 59m 59s")
+        #expect(PopoverSetupStatusText.waiting(elapsed: 60) == "Waiting · 1:00")
+        #expect(PopoverSetupStatusText.waiting(elapsed: 125) == "Waiting · 2:05")
+        #expect(PopoverSetupStatusText.waiting(elapsed: 3_599) == "Waiting · 59:59")
     }
 
     @Test func anAbandonedHandoffDegradesToHoursAndMinutes() {
-        #expect(PopoverSetupStatusText.waiting(elapsed: 3_600) == "Waiting 1h 00m")
-        #expect(PopoverSetupStatusText.waiting(elapsed: 7_980) == "Waiting 2h 13m")
+        #expect(PopoverSetupStatusText.waiting(elapsed: 3_600) == "Waiting · 1h")
+        #expect(PopoverSetupStatusText.waiting(elapsed: 3_900) == "Waiting · 1h 5m")
+        #expect(PopoverSetupStatusText.waiting(elapsed: 7_980) == "Waiting · 2h 13m")
+        #expect(PopoverSetupStatusText.waiting(elapsed: 30 * 3_600) == "Waiting · 1d 6h")
+    }
+
+    /// VoiceOver hears the clock in words while the row keeps the compact stopwatch.
+    @Test func theClockIsSpokenInWords() {
+        #expect(PopoverSetupStatusText.spokenWaiting(elapsed: 125) == "Waiting, 2 minutes 5 seconds")
+        #expect(PopoverSetupStatusText.spokenWaiting(elapsed: 45) == "Waiting, 45 seconds")
+        #expect(PopoverSetupStatusText.spokenWaiting(elapsed: 60) == "Waiting, 1 minute")
+        #expect(PopoverSetupStatusText.spokenWaiting(elapsed: 0) == "Waiting, 0 seconds")
+        #expect(PopoverSetupStatusText.spokenWaiting(elapsed: 3_900) == "Waiting, 1 hour 5 minutes")
+        #expect(PopoverSetupStatusText.spokenClock(30 * 3_600) == "1 day 6 hours")
     }
 
     /// A clock is never negative, whatever the clock does behind it.
     @Test func aBackwardsClockNeverShowsNegativeTime() {
-        #expect(PopoverSetupStatusText.waiting(elapsed: -30) == "Waiting 0s")
+        #expect(PopoverSetupStatusText.waiting(elapsed: -30) == "Waiting · 0:00")
     }
 }
 

@@ -4,13 +4,16 @@ public enum SignOutBanner {
     public static let category = "account-sign-out"
     public static let action = "account-sign-out.sign-in"
 
+    /// "Claude signed out", or "Claude (Work) signed out" when the provider shows several
+    /// accounts; the caller passes a label only then.
     public static func content(
-        for account: AccountKey, accountLabel: String, outcome: ProviderSetupOutcome, episode: UUID
+        for account: AccountKey, accountLabel: String?, outcome: ProviderSetupOutcome, episode: UUID
     ) -> NotificationContent {
-        NotificationContent(
+        let name = account.providerID.displayName
+        return NotificationContent(
             identifier: "\(category).\(episode.uuidString)",
             threadIdentifier: NotificationContent.threadIdentifier(for: account),
-            title: "\(account.providerID.displayName) · \(accountLabel) signed out",
+            title: "\(accountLabel.map { "\(name) (\($0))" } ?? name) signed out",
             body: outcome.message,
             categoryIdentifier: category
         )
@@ -88,7 +91,7 @@ public struct NotificationContent: Sendable, Equatable {
             identifier: "use-it-up.\(account.providerID.raw).\(account.accountID.raw).\(proposal.windowID).\(epochMinutes)",
             threadIdentifier: threadIdentifier(for: account),
             title: "\(proposal.percentLeft)% of \(subject) is still unused",
-            body: "Resets in \(Countdown.string(to: proposal.deadline, now: now)), \(clock)."
+            body: "Resets in \(Countdown.spelledDuration(Countdown.string(to: proposal.deadline, now: now))), \(clock)."
         )
     }
 

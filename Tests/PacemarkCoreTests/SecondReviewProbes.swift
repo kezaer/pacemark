@@ -325,7 +325,7 @@ struct RoundThreeTests {
     @Test func durationsAndOverflowCountsNeverBreak() {
         #expect(!PaceCoachContent.estimate(46 * 3_600).contains(" "))
         #expect(!PaceCoachContent.list(["A", "B"], more: 2).hasSuffix("2 more"))
-        #expect(PaceCoachContent.countdown(to: start.addingTimeInterval(2 * 86_400 + 5 * 3_600), now: start) == "2d\u{00A0}5h")
+        #expect(PaceCoachContent.countdown(to: start.addingTimeInterval(2 * 86_400 + 5 * 3_600), now: start) == "2\u{00A0}days\u{00A0}5\u{00A0}hours")
     }
 }
 

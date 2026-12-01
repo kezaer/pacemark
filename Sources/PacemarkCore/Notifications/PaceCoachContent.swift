@@ -134,9 +134,9 @@ public enum PaceBannerCategory {
         public static let notificationSettings = "pace.settings"
     }
 
-    public static let muteTitle = "Mute until reset"
-    public static let chooseMuteTitle = "Mute until reset…"
-    public static let adjustLimitsTitle = "Adjust pace limits…"
+    public static let muteTitle = "Mute Until Reset"
+    public static let chooseMuteTitle = "Mute Until Reset…"
+    public static let adjustLimitsTitle = "Adjust Pace Tolerance…"
     public static let notificationSettingsTitle = "Notification Settings…"
 }
 
@@ -184,7 +184,7 @@ public enum PaceCoachContent {
         let reading = member.reading
         switch member.moment {
         case .usingVeryFast:
-            return ("\(member.subject): using very fast", veryFastBody(reading))
+            return ("\(member.subject) is running out fast", veryFastBody(reading))
         case .outOfQuotaEarly:
             let title = reading.isLimited ? "\(member.subject): limit reached" : "\(member.subject) reports 0% left"
             return (title, resetSentence(reading, now: now, timeZone: timeZone, locale: locale))
@@ -192,7 +192,7 @@ public enum PaceCoachContent {
             let lead = member.direction == .slow ? "Usage caught up with an even rate." : "Usage slowed to an even rate."
             return ("\(member.subject) is back on pace", "\(lead) \(leftSentence(reading, now: now, timeZone: timeZone, locale: locale))")
         case .usingVerySlowly:
-            return ("\(member.subject): using very slowly", leftSentence(reading, now: now, timeZone: timeZone, locale: locale))
+            return ("\(member.subject) is barely used", leftSentence(reading, now: now, timeZone: timeZone, locale: locale))
         }
     }
 
@@ -209,13 +209,13 @@ public enum PaceCoachContent {
         return (timeToEmpty, left - timeToEmpty)
     }
 
-    /// "At this rate it runs out in about 1d 22h, about 2d 23h before it resets."
+    /// "At this rate it runs out in about 1 day 22 hours, about 2 days 23 hours before it resets."
     static func veryFastBody(_ reading: PaceCoachReading) -> String {
         guard let runOut = runOut(reading) else { return "\(percent(reading.remainingTenths)) left." }
         return "At this rate it runs out in about \(estimate(runOut.empty)), about \(estimate(runOut.beforeReset)) before it resets."
     }
 
-    /// "It resets Thursday at 9:00 AM, in 2d 5h." A day-only deadline names the day (R3).
+    /// "It resets Thursday at 9:00 AM, in 2 days 5 hours." A day-only deadline names the day (R3).
     static func resetSentence(_ reading: PaceCoachReading, now: Date, timeZone: TimeZone, locale: Locale) -> String {
         guard let deadline = reading.deadline else { return "It resets later." }
         if reading.resetPrecision == .day {
@@ -226,7 +226,7 @@ public enum PaceCoachContent {
         return "It resets \(when), in \(countdown(to: deadline, now: now))."
     }
 
-    /// "46% left with 3d 2h to go." / "46% left until it resets on Thursday."
+    /// "46% left with 3 days 2 hours to go." / "46% left until it resets on Thursday."
     static func leftSentence(_ reading: PaceCoachReading, now: Date, timeZone: TimeZone, locale: Locale) -> String {
         let left = percent(reading.remainingTenths)
         guard let deadline = reading.deadline else { return "\(left) left." }
@@ -291,7 +291,7 @@ public enum PaceCoachContent {
         let count = members.count
         let title: String
         if moments == [.usingVeryFast] {
-            title = "\(count) limits are using very fast"
+            title = "\(count) limits are running out fast"
         } else if moments == [.outOfQuotaEarly] {
             let limited = members.filter(\.reading.isLimited).count
             // M5: a group whose sources disagree never claims every member reports zero.
@@ -305,7 +305,7 @@ public enum PaceCoachContent {
             switch members[0].moment.category {
             case .warning: title = "\(count) limits need attention"
             case .praise: title = "\(count) limits are on track"
-            case .info: title = "\(count) window updates"
+            case .info: title = "\(count) limit updates"
             }
         }
         var order: [AccountKey] = []
@@ -324,7 +324,8 @@ public enum PaceCoachContent {
                 segments.append(item(first, name: first.subject, now: now, timeZone: timeZone, locale: locale))
             } else {
                 let accountName = first.accountLabel.map { "\(first.providerName) (\($0))" } ?? first.providerName
-                let items = shown.map { item($0, name: $0.kind.spokenName, now: now, timeZone: timeZone, locale: locale) }
+                // Names as the popover rows show them ("5h", "Weekly"), so one sentence never mixes styles.
+                let items = shown.map { item($0, name: $0.kind.bannerName, now: now, timeZone: timeZone, locale: locale) }
                 segments.append("\(accountName): \(list(items, more: 0))")
             }
         }
@@ -346,7 +347,7 @@ public enum PaceCoachContent {
         let reading = member.reading
         switch member.moment {
         case .usingVeryFast:
-            return runOut(reading).map { "\(name) runs out in about \(estimate($0.empty))" } ?? "\(name) is using very fast"
+            return runOut(reading).map { "\(name) runs out in about \(estimate($0.empty))" } ?? "\(name) is running out fast"
         case .outOfQuotaEarly:
             let state = reading.isLimited ? "is at its limit" : "reports 0% left"
             return resetPhrase(reading, now: now, timeZone: timeZone, locale: locale).map {
@@ -355,7 +356,7 @@ public enum PaceCoachContent {
         case .backOnPace:
             return "\(name) has \(percent(reading.remainingTenths)) left"
         case .usingVerySlowly:
-            return "\(name) is using very slowly"
+            return "\(name) is barely used"
         }
     }
 
@@ -374,8 +375,13 @@ public enum PaceCoachContent {
 
     /// V9: under an hour, minutes to the nearest 5; under 6 hours, hours and minutes to the
     /// nearest 5; under a day, the nearest hour; then days and hours. Fix round 2 (L2, P2): each
-    /// band rounds once, from seconds, and the band is chosen after rounding (59 min → "1h").
+    /// band rounds once, from seconds, and the band is chosen after rounding (59 min → "1 hour").
+    /// Banner bodies are full sentences, so units are spelled out ("about 1 day 22 hours").
     static func estimate(_ interval: TimeInterval) -> String {
+        Countdown.spelledDuration(compactEstimate(interval))
+    }
+
+    static func compactEstimate(_ interval: TimeInterval) -> String {
         let seconds = max(0, interval)
         let fives = max(1, Int((seconds / 300).rounded())) * 5
         if fives < 60 { return "\(fives)m" }
@@ -385,9 +391,9 @@ public enum PaceCoachContent {
         return hours % 24 == 0 ? "\(hours / 24)d" : "\(hours / 24)d\u{00A0}\(hours % 24)h"
     }
 
-    /// VN2: a countdown ("2d 16h") never breaks between its units.
+    /// VN2: a countdown ("2 days 16 hours") never breaks between its units.
     static func countdown(to deadline: Date, now: Date) -> String {
-        Countdown.string(to: deadline, now: now).replacingOccurrences(of: " ", with: "\u{00A0}")
+        Countdown.spelledDuration(Countdown.string(to: deadline, now: now))
     }
 
     /// FNV-1a, 64-bit: stable across launches and platforms, unlike `Hasher`.

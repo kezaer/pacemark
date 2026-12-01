@@ -1757,7 +1757,7 @@ private final class GrokDeviceCodeSetupHarness {
             removalState: nil
         )
 
-        #expect(setupHandoffRefusalMessage(for: setupState) == "Close setup, then retry")
+        #expect(setupHandoffRefusalMessage(for: setupState) == "Close setup, then try again")
         #expect(recoveryActions == nil)
         #expect(!status.needsRecovery)
         #expect(setupHandoffRefusalMessage(for: .verifying) == nil)
@@ -2409,7 +2409,7 @@ struct RememberedRowInteractionTests {
             snapshot: fixture.store.snapshot(for: row.key),
             now: summary.lastReadAt!.addingTimeInterval(120)
         )
-        #expect(status == "Last read 2 min ago")
+        #expect(status == "Last read 2m ago")
         #expect(AccountsSettingsInteractions.rememberedStatusHelp.contains("Add source…"))
     }
 

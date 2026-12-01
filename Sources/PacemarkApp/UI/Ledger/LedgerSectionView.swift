@@ -55,7 +55,8 @@ struct LedgerSectionView: View {
         let shownWindows = presentations.compactMap(\.inlineWindow)
         let kinds = Set(shownWindows.map(\.value.window.kind.persistentID))
         let column = kinds.count == 1 ? shownWindows.first?.column : kinds.isEmpty && provider == .copilot ? "Month" : nil
-        let paceHeading = hasDetailRows ? "PACE" : "PACE · \((column ?? "LIMIT").uppercased())"
+        // A card with no single shown limit (only sign-in or setup rows) heads the column plainly.
+        let paceHeading = hasDetailRows ? "PACE" : column.map { "PACE · \($0.uppercased())" } ?? "PACE"
         let showsPrimaryLabel = hasDetailRows || kinds.count > 1
         let identities = rows.map { Self.identity(for: $0, usesEmailAsName: usesEmailAsName) }
         let banked = accounts.map { entry, presentation in
@@ -142,7 +143,7 @@ struct LedgerSectionView: View {
     }
 
     private func tableHeading(_ title: String, width: CGFloat, alignment: Alignment = .trailing) -> some View {
-        Text(title).font(PopoverLedgerType.column).tracking(0.6)
+        Text(title).font(PopoverLedgerType.column).tracking(PDS.Typography.tracking)
             .foregroundStyle(PDS.Ink.inkSecondary)
             .lineLimit(1).truncationMode(.tail)
             .frame(width: width, alignment: alignment)
@@ -156,7 +157,7 @@ struct LedgerSectionView: View {
         return Button(label) { SetupSessions.performRecovery(action, for: account, onRetry: retryProvider) }
             .buttonStyle(SetupChipButtonStyle(size: .small))
             .disabled(state != .enabled)
-            .pdsHoverTip(state == .enabled ? recovery.recovery.status : "Close setup, then retry")
+            .pdsHoverTip(state == .enabled ? recovery.recovery.status : "Close setup, then try again")
     }
 
     /// The reset column becomes READ only when every row shows at least one stale reading's age.
@@ -215,7 +216,8 @@ enum LedgerIdentityBadge: Equatable {
     var icon: String? { self == .connected ? "checkmark" : nil }
 
     var widthWithGap: CGFloat {
-        let font = NSFont.systemFont(ofSize: 10, weight: .semibold)
+        // Measured in the chip's own face (`PDS.Typography.capsNumber`).
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
         let label = ceil((title as NSString).size(withAttributes: [.font: font]).width)
         let iconWidth = icon == nil ? 0 : PDS.Metrics.rowMark + PDS.Space.xs
         return label + iconWidth + 2 * PDS.Space.xs + LedgerMetrics.nameGap
@@ -274,7 +276,7 @@ struct LedgerBankedColumnLayout {
         }
 
         static func planWidth(for plan: String) -> CGFloat {
-            let font = NSFont.systemFont(ofSize: 10, weight: .semibold)
+            let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
             return ceil((plan as NSString).size(withAttributes: [.font: font]).width)
                 + 2 * PDS.Space.xs + LedgerMetrics.nameGap
         }

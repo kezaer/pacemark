@@ -161,7 +161,7 @@ check("Settings immediately precedes Quit (pt)", quit_button["x"] - right(settin
 check("Accessible Settings button", int(settings["title"] == "Settings" and settings["role"] == "AXButton"), 1)
 check("Accessible Quit label", int(quit_button["title"] == "Quit Pacemark"), 1)
 refreshing = "-refreshing-" in path.name
-expected_label = "Refreshing usage" if refreshing else "Refresh"
+expected_label = "Refreshing" if refreshing else "Refresh"
 check("Accessible Refresh label", int(refresh["title"] == expected_label), 1)
 check("Refresh is enabled only while idle", int(refresh["enabled"]), int(not refreshing))
 check("Settings remains enabled", int(settings["enabled"]), 1)
@@ -201,7 +201,7 @@ elif path.name.startswith("footer-banked-connected-"):
         [("100", "100, Connected", "4"), ("QA", "QA, Connected", "4"),
          ("Release", "Release", "99+"), ("Build", "Build, Pro Lite", None)],
         name_widths={"100": 21, "QA": 16, "Release": 40, "Build": 26},
-        status_titles={"Build": "Reading for the first time…"},
+        status_titles={"Build": "Checking usage…"},
     )
 elif path.name.startswith("footer-banked-names-"):
     email = "platform-operations@example.com"

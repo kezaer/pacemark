@@ -18,7 +18,7 @@ struct PaceCoachDeliveryTests {
         let banners = harness.paceBanners
         #expect(banners.count == 1)
         let banner = try #require(banners.first)
-        #expect(banner.title == "Codex Weekly: using very fast")
+        #expect(banner.title == "Codex Weekly is running out fast")
         #expect(banner.body.hasPrefix("At this rate it runs out in about "))
         #expect(banner.level == .active)
         #expect(banner.categoryIdentifier == PaceBannerCategory.single)
@@ -35,7 +35,7 @@ struct PaceCoachDeliveryTests {
         await driveToVeryFast(harness)
 
         #expect(harness.store.hiddenPopoverWindowIDs(for: key) == ["weekly"])
-        #expect(harness.paceBanners.map(\.title) == ["Codex Weekly: using very fast"])
+        #expect(harness.paceBanners.map(\.title) == ["Codex Weekly is running out fast"])
     }
 
     @Test func aRejectedBannerCommitsNothingAndStaysOwed() async throws {
@@ -72,14 +72,14 @@ struct PaceCoachDeliveryTests {
     @Test func outOfQuotaFiresOncePerCycleAndOutranksVeryFast() async throws {
         let harness = PaceCoachHarness()
         await driveToVeryFast(harness, through: 40)
-        #expect(harness.paceBanners.map(\.title) == ["Codex Weekly: using very fast"])
+        #expect(harness.paceBanners.map(\.title) == ["Codex Weekly is running out fast"])
         await harness.read(at: 41) { $0.reading(weeklyUsed: 100, limited: true) }
         await harness.read(at: 42) { $0.reading(weeklyUsed: 100, limited: true) }
         await harness.read(at: 43) { $0.reading(weeklyUsed: 100) }
         let titles = harness.paceBanners.map(\.title)
-        #expect(titles == ["Codex Weekly: using very fast", "Codex Weekly: limit reached"])
+        #expect(titles == ["Codex Weekly is running out fast", "Codex Weekly: limit reached"])
         // ICU puts a narrow no-break space before "AM".
-        #expect(harness.paceBanners.last?.body.spaced == "It resets Sunday at 12:00 AM, in 5d 7h.")
+        #expect(harness.paceBanners.last?.body.spaced == "It resets Sunday at 12:00 AM, in 5 days 7 hours.")
         #expect(harness.record()?.outOfQuotaDelivered == true)
     }
 
@@ -192,8 +192,8 @@ struct PaceCoachDeliveryTests {
         await harness.coordinator.waitForPendingPosts()
         let banner = try #require(harness.paceBanners.first)
         #expect(harness.paceBanners.count == 1)
-        #expect(banner.title == "2 limits are using very fast")
-        #expect(banner.body == "Codex Weekly (Main) runs out in about 2d and Codex Weekly (Work) runs out in about 2d.")
+        #expect(banner.title == "2 limits are running out fast")
+        #expect(banner.body == "Codex Weekly (Main) runs out in about 2\u{00A0}days and Codex Weekly (Work) runs out in about 2\u{00A0}days.")
         #expect(banner.categoryIdentifier == PaceBannerCategory.grouped)
         #expect(banner.payload?.limits.count == 2)
     }
@@ -215,7 +215,7 @@ struct PaceCoachDeliveryTests {
         #expect(harness.paceBanners.count == 1)
         #expect(banner.title == "2 limits ran out")
         #expect(banner.body.replacingOccurrences(of: "\u{202F}", with: " ")
-            == "Codex: 5-hour is at its limit until today at 5:00 AM and Weekly is at its limit until Jan 10 at 12:00 AM.")
+            == "Codex: 5h is at its limit until today at 5:00 AM and Weekly is at its limit until Jan 10 at 12:00 AM.")
     }
 
     @Test func aLoginChangeDuringSubmissionCommitsToTheOriginalOwner() async throws {

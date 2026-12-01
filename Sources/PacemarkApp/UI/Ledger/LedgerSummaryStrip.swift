@@ -145,7 +145,7 @@ struct LedgerSummaryTile: View {
     }
 
     private func footnote(_ text: String) -> some View {
-        Text(text).font(PopoverLedgerType.sentence)
+        Text(text).font(PopoverLedgerType.status)
             .foregroundStyle(PDS.Ink.inkSecondary)
             .lineLimit(1).truncationMode(.tail)
             .frame(height: 13, alignment: .leading)

@@ -109,7 +109,7 @@ struct UsageMathTests {
     @Test func pendingSnapshotHasNoCaptureTime() {
         let snap = UsageSnapshot.pending(for: .claude)
         // `.pending` is distinguishable from `.stale` and carries no timestamp,
-        // so the UI shows a real first-run state, not "updated 0 min ago".
+        // so the UI shows a real first-run state, not "updated 0m ago".
         #expect(snap.capturedAt == nil)
         #expect(snap.freshness == .pending)
         #expect(Countdown.updatedLabel(capturedAt: snap.capturedAt, now: .now) == nil)
@@ -147,8 +147,22 @@ struct UsageMathTests {
         let now = Date(timeIntervalSince1970: 1_000_000)
         #expect(Countdown.updatedLabel(capturedAt: nil, now: now) == nil)
         #expect(Countdown.updatedLabel(capturedAt: now, now: now) == "just now")
-        #expect(Countdown.updatedLabel(capturedAt: now.addingTimeInterval(-60), now: now) == "1 min ago")
-        #expect(Countdown.updatedLabel(capturedAt: now.addingTimeInterval(-300), now: now) == "5 min ago")
-        #expect(Countdown.updatedLabel(capturedAt: now.addingTimeInterval(-3600), now: now) == "1 hr ago")
+        #expect(Countdown.updatedLabel(capturedAt: now.addingTimeInterval(-60), now: now) == "1m ago")
+        #expect(Countdown.updatedLabel(capturedAt: now.addingTimeInterval(-300), now: now) == "5m ago")
+        #expect(Countdown.updatedLabel(capturedAt: now.addingTimeInterval(-3600), now: now) == "1h ago")
+    }
+
+    /// VoiceOver hears compact ages in words; every other word in the line is kept.
+    @Test func spokenAgeExpandsCompactAges() {
+        #expect(Countdown.spokenAge("2m ago") == "2 minutes ago")
+        #expect(Countdown.spokenAge("1h ago") == "1 hour ago")
+        #expect(Countdown.spokenAge("4d ago") == "4 days ago")
+        #expect(Countdown.spokenAge("Last read 1m ago") == "Last read 1 minute ago")
+        #expect(Countdown.spokenAge("Updated 2h ago · Grok, Cursor stale") == "Updated 2 hours ago · Grok, Cursor stale")
+        #expect(Countdown.spokenAge("Updated just now") == "Updated just now")
+        // Only ages expand: a limit name or a countdown without "ago" is left alone.
+        #expect(Countdown.spokenAge("Claude 5h · 3h 11m") == "Claude 5h · 3h 11m")
+        #expect(Countdown.spokenDuration("1d 6h") == "1 day 6 hours")
+        #expect(Countdown.spokenReset("3h 11m") == "resets in 3 hours and 11 minutes")
     }
 }

@@ -227,7 +227,7 @@ struct PopoverColumnsSizingTests {
             #expect(reading.inlineWindow == nil)
             #expect(reading.detailWindows.count == details)
             #expect(reading.hidesAllWindows == (details == 0))
-            #expect(reading.hiddenWindowsMessage == (details == 0 ? "Windows hidden" : nil))
+            #expect(reading.hiddenWindowsMessage == (details == 0 ? "Limits hidden" : nil))
             #expect(reading.message == nil)
             let slot = try #require(LedgerSectionView.slots(provider: .claude, entries: [entry],
                                                             readings: [account.key: reading]).first)
@@ -244,7 +244,7 @@ struct PopoverColumnsSizingTests {
         let hidden = LedgerAccountPresentation(recipe: recipe, hidden: ["weekly"])
         #expect(hidden.inlineWindow == nil)
         #expect(hidden.detailWindows.isEmpty)
-        #expect(hidden.hiddenWindowsMessage == "Window hidden")
+        #expect(hidden.hiddenWindowsMessage == "Limit hidden")
     }
 
     @Test func hidingWindowsWhileClosedReplansWithTheSameAccountIDs() {

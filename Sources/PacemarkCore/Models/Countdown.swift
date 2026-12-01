@@ -45,15 +45,48 @@ public enum Countdown {
         case "resets now", "Available": return countdown.lowercased()
         case "<1m": return "resets in less than a minute"
         default:
-            let units: [Character: String] = ["d": "day", "h": "hour", "m": "minute"]
-            let parts = countdown.split(separator: " ").compactMap { part -> String? in
-                guard let suffix = part.last, let unit = units[suffix],
-                      let count = Int(part.dropLast()) else { return nil }
-                return "\(count) \(unit)\(count == 1 ? "" : "s")"
-            }
-            guard !parts.isEmpty else { return countdown }
+            guard let parts = spokenUnits(countdown) else { return countdown }
             return "resets in \(parts.joined(separator: " and "))"
         }
+    }
+
+    private static let spokenUnitNames: [Character: String] = ["d": "day", "h": "hour", "m": "minute", "s": "second"]
+
+    /// "2d 5h" → ["2 days", "5 hours"]; nil unless every part is a compact unit. Parts may be
+    /// separated by a space or a no-break space; `space` joins each number to its unit.
+    private static func spokenUnits(_ compact: some StringProtocol, space: String = " ") -> [String]? {
+        let pieces = compact.split(whereSeparator: { $0 == " " || $0 == "\u{00A0}" })
+        let parts = pieces.compactMap { part -> String? in
+            guard let suffix = part.last, let unit = spokenUnitNames[suffix],
+                  let count = Int(part.dropLast()) else { return nil }
+            return "\(count)\(space)\(unit)\(count == 1 ? "" : "s")"
+        }
+        return parts.isEmpty || parts.count != pieces.count ? nil : parts
+    }
+
+    /// A compact duration spelled out for a full sentence, never breaking across lines:
+    /// "1d 22h" → "1 day 22 hours" with no-break spaces, "<1m" → "less than a minute".
+    public static func spelledDuration(_ compact: String) -> String {
+        if compact == "<1m" { return "less than a minute" }
+        return spokenUnits(compact, space: "\u{00A0}")?.joined(separator: "\u{00A0}") ?? compact
+    }
+
+    /// A compact duration in words for VoiceOver: "1h 5m" → "1 hour 5 minutes".
+    public static func spokenDuration(_ compact: String) -> String {
+        spokenUnits(compact)?.joined(separator: " ") ?? compact
+    }
+
+    /// Expand every compact age in a line for VoiceOver, so "Last read 2m ago" is spoken
+    /// "Last read 2 minutes ago" and "Updated 1h ago · Grok stale" keeps its other words.
+    public static func spokenAge(_ text: String) -> String {
+        guard let pattern = try? NSRegularExpression(pattern: #"\b(\d+[dhm](?: \d+[dhm])*) ago\b"#) else { return text }
+        var result = text
+        for match in pattern.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+            guard let whole = Range(match.range, in: text), let age = Range(match.range(at: 1), in: text),
+                  let words = spokenUnits(text[age]) else { continue }
+            result.replaceSubrange(whole, with: words.joined(separator: " ") + " ago")
+        }
+        return result
     }
 
     /// The coarsest single-unit countdown — "22h 54m" → "22h", "1d 23h" → "1d". A tight Micro
@@ -136,31 +169,25 @@ public enum Countdown {
         return "\(windowName) \(verb) \(when)"
     }
 
-    /// Relative "updated" label for a captured snapshot, e.g. "just now",
-    /// "3 min ago". Returns nil when there is no capture time (`.pending`).
+    /// Relative "updated" label for a captured snapshot, e.g. "just now", "3m ago",
+    /// "2h ago", "4d ago". Ages use the countdowns' compact units ("4h 59m") so a reset
+    /// column, the footer and Settings speak one unit style. Returns nil when there is no
+    /// capture time (`.pending`).
     public static func updatedLabel(capturedAt: Date?, now: Date) -> String? {
-        guard let capturedAt else { return nil }
-        let seconds = max(0, now.timeIntervalSince(capturedAt))
-        let minutes = Int(seconds / 60)
-        if minutes <= 0 { return "just now" }
-        if minutes == 1 { return "1 min ago" }
-        if minutes < 60 { return "\(minutes) min ago" }
-        let hours = minutes / 60
-        if hours < 24 { return hours == 1 ? "1 hr ago" : "\(hours) hr ago" }
-        // A remembered account can go unread for days (default-login plan, R7).
-        let days = hours / 24
-        return days == 1 ? "1 day ago" : "\(days) days ago"
-    }
-
-    /// The Ledger reset column's age for a stale reading, short enough for the column:
-    /// "just now", "4 min ago", "2 h ago", "3 d ago".
-    public static func readAgeLabel(capturedAt: Date?, now: Date) -> String? {
         guard let capturedAt else { return nil }
         let minutes = Int(max(0, now.timeIntervalSince(capturedAt)) / 60)
         if minutes <= 0 { return "just now" }
-        if minutes < 60 { return "\(minutes) min ago" }
-        if minutes < 24 * 60 { return "\(minutes / 60) h ago" }
-        return "\(minutes / (24 * 60)) d ago"
+        if minutes < 60 { return "\(minutes)m ago" }
+        let hours = minutes / 60
+        if hours < 24 { return "\(hours)h ago" }
+        // A remembered account can go unread for days (default-login plan, R7).
+        return "\(hours / 24)d ago"
+    }
+
+    /// The Ledger reset column's age for a stale reading: the same compact age as
+    /// `updatedLabel`, which fits the column without scaling ("11m ago", "2h ago").
+    public static func readAgeLabel(capturedAt: Date?, now: Date) -> String? {
+        updatedLabel(capturedAt: capturedAt, now: now)
     }
 
     public static func lastReadLabel(capturedAt: Date?, now: Date) -> String? {
@@ -177,9 +204,9 @@ public enum Countdown {
         compact: Bool = false
     ) -> String {
         // `compact` is what a row draws, since the sentence does not fit one:
-        // "Reset Wed 10:00 AM · not read since". Tooltips and VoiceOver keep the sentence.
+        // "Not read since reset Wed 10:00 AM". Tooltips and VoiceOver keep the sentence.
         let when = ResetClockFormatter.pastPhrase(
             for: resetAt, now: now, timeZone: timeZone, locale: locale, compact: compact)
-        return "Reset \(when) · not read since"
+        return "Not read since reset \(when)"
     }
 }

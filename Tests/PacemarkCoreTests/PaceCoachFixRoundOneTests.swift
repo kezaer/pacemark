@@ -228,7 +228,7 @@ struct PaceCoachFixRoundOneTests {
         await harness.readWithoutSettling(at: 40.5) { $0.reading(weeklyUsed: 60) }
         await harness.readWithoutSettling(at: 41) { $0.reading(weeklyUsed: 60) }
         #expect(harness.record()?.owed.map(\.moment) == [.usingVeryFast], "the second stint's W1 is owed")
-        let veryFast = { harness.poster.posted.filter { $0.title.hasSuffix("using very fast") }.count }
+        let veryFast = { harness.poster.posted.filter { $0.title.hasSuffix("running out fast") }.count }
         #expect(veryFast() == 1, "the in-flight W1 reserves the limit's cooldown")
         harness.poster.gate.release()
         await harness.coordinator.waitForPendingPosts()
@@ -462,11 +462,11 @@ struct PaceCoachFixRoundOneTests {
     // MARK: Copy (M5, V9, V10, L5)
 
     @Test func durationsRoundBySize() {
-        #expect(PaceCoachContent.estimate(12 * 60) == "10m")
-        #expect(PaceCoachContent.estimate(85 * 60 + 40) == "1h\u{00A0}25m")
-        #expect(PaceCoachContent.estimate(5 * 3_600 + 58 * 60) == "6h")
-        #expect(PaceCoachContent.estimate(7 * 3_600 + 29 * 60) == "7h")
-        #expect(PaceCoachContent.estimate(46 * 3_600 + 10 * 60) == "1d\u{00A0}22h")
+        #expect(PaceCoachContent.compactEstimate(12 * 60) == "10m")
+        #expect(PaceCoachContent.compactEstimate(85 * 60 + 40) == "1h\u{00A0}25m")
+        #expect(PaceCoachContent.compactEstimate(5 * 3_600 + 58 * 60) == "6h")
+        #expect(PaceCoachContent.compactEstimate(7 * 3_600 + 29 * 60) == "7h")
+        #expect(PaceCoachContent.compactEstimate(46 * 3_600 + 10 * 60) == "1d\u{00A0}22h")
         #expect(PaceCoachContent.list(["A", "B"], more: 0) == "A and B")
         #expect(PaceCoachContent.list(["A", "B", "C"], more: 2) == "A, B, C and 2\u{00A0}more")
     }
