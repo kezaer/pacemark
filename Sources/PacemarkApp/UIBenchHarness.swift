@@ -23,7 +23,9 @@ enum UIBenchHarness {
         logHandle: OSLog(subsystem: "org.pacemark.bench", category: .pointsOfInterest)
     )
     private static let menuBarControlDefaults = DemoMemoryDefaults()
-    private static let notificationClient = ScriptedNotificationClient(status: .notDetermined)
+    private static let notificationPermission = PacePermissionModel(
+        client: ScriptedNotificationClient(status: .notDetermined)
+    )
     private static var report: UIBenchReport?
     private static var framePassesDone = 0
     /// `--account-layout`, seeded into every store the run builds (popover account layout plan).
@@ -388,7 +390,7 @@ enum UIBenchHarness {
             credentialStore: CredentialStore(apiKeyStore: keyStore),
             // Never read the user's real `.claude.json` from the bench.
             duplicateDetector: ClaudeDuplicateLoginDetector(readIdentity: { _ in nil }),
-            notificationClient: notificationClient
+            notificationPermission: notificationPermission
         )
         .defaultAppStorage(menuBarControlDefaults)
         .environment(\.colorScheme, .light)
@@ -1208,7 +1210,7 @@ enum UIBenchHarness {
                         store: store,
                         preferences: preferences,
                         credentialStore: credentialStore,
-                        notificationClient: notificationClient
+                        notificationPermission: notificationPermission
                     ).defaultAppStorage(menuBarControlDefaults),
                     size: size,
                     titled: true
@@ -1261,7 +1263,7 @@ private struct BenchSceneStandIn: View {
     let store: UsageStore
     let preferences: Preferences
     let credentialStore: CredentialStore
-    let notificationClient: any NotificationAuthorizing
+    let notificationPermission: PacePermissionModel
     private let launchControl: any LaunchAtLoginControlling = DemoLaunchAtLogin()
     @State private var menuBarOverflow = MenuBarOverflowMonitor()
     @State private var settingsNavigation = SettingsNavigation(pane: .accounts)
@@ -1275,7 +1277,7 @@ private struct BenchSceneStandIn: View {
             credentialStore: credentialStore,
             launchControl: launchControl,
             duplicateDetector: ClaudeDuplicateLoginDetector(readIdentity: { _ in nil }),
-            notificationClient: notificationClient
+            notificationPermission: notificationPermission
         )
         .overlay(alignment: .topLeading) {
             MenuBarStatusLabel(store: store)

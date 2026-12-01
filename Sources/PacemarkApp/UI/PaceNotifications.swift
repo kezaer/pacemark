@@ -19,22 +19,32 @@ final class PacePermissionModel: NotificationAuthorizing {
     private(set) var status: NotificationAuthorization?
     @ObservationIgnored private let client: any NotificationAuthorizing
     @ObservationIgnored private var inFlight: Task<NotificationAuthorization, Never>?
+    @ObservationIgnored private var requestRevision = 0
 
     init(client: any NotificationAuthorizing) {
         self.client = client
     }
 
     func authorizationStatus() async -> NotificationAuthorization {
+        if let inFlight { return await inFlight.value }
+        let revision = requestRevision
         let status = await client.authorizationStatus()
+        if let inFlight { return await inFlight.value }
+        // A read that started before a request must not overwrite its result.
+        if revision != requestRevision, let status = self.status { return status }
         self.status = status
         return status
     }
 
-    /// One request at a time: a second caller waits for the first and gets its answer.
+    /// Share the status check and any prompt across Settings and the popover.
     func requestAuthorization() async -> NotificationAuthorization {
         if let inFlight { return await inFlight.value }
+        requestRevision &+= 1
         let client = client
-        let task = Task { await client.requestAuthorization() }
+        let task = Task {
+            let status = await client.authorizationStatus()
+            return status == .notDetermined ? await client.requestAuthorization() : status
+        }
         inFlight = task
         let result = await task.value
         inFlight = nil
@@ -52,13 +62,19 @@ final class PacePermissionModel: NotificationAuthorizing {
         apply(await authorizationStatus(), to: store)
     }
 
-    func apply(_ status: NotificationAuthorization, to store: UsageStore) {
+    private func apply(_ status: NotificationAuthorization, to store: UsageStore) {
         self.status = status
+        guard store.notificationsEnabled else { return }
         switch status {
         case .denied: NotificationsSettingsInteractions.turnAllOff(store)
         case .authorized: store.restorePaceSwitchesAfterGrant()
         case .notDetermined, .unavailable: break
         }
+    }
+
+    func allowFromSettings(store: UsageStore) async {
+        guard store.notificationsEnabled else { return }
+        apply(await requestAuthorization(), to: store)
     }
 
     /// V7: "Not now" hides the row until the next launch and never asks by itself.

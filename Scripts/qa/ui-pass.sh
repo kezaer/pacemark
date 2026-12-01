@@ -6,11 +6,11 @@ if [[ ${1:-} != --run-pass ]]; then
     exit
 fi
 shift
-usage='Usage: ui-pass.sh output-directory [--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--pace-notifications|--banked-connected|--logo-sidebar|--always-open]'
+usage='Usage: ui-pass.sh output-directory [--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open]'
 out=${1:?$usage}
 mode=${2:-}
 case "$mode" in
-    ''|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--pace-notifications|--banked-connected|--logo-sidebar|--always-open) ;;
+    ''|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open) ;;
     *) echo "$usage" >&2; exit 64 ;;
 esac
 mkdir -p "$out"
@@ -323,8 +323,6 @@ popover_footer() {
         shot "footer-banked-${scenario#banked-}" popover
     done
 }
-# P3/P4 package 2: Settings › Notifications › Pace in every permission state, the reminder
-# disclosure, each banner preview moment, and the popover's one-time permission row.
 # L1 (PR #11 fix round 1): `! grep` does not fail a script under `set -e`, so a forbidden
 # match fails explicitly.
 forbid() {
@@ -333,45 +331,93 @@ forbid() {
         exit 1
     fi
 }
-# P3/P4 package 2: Settings › Notifications › Pace in every permission state (one pane-level
-# callout above the cards), the reminder table, each banner preview moment, and the popover's
-# one-time permission row with Allow and Not now.
-pace_notifications() {
-    local status tree moment
-    for status in authorized notDetermined denied unavailable; do
-        launch_fixture --scenario multi-20 --appearance "$look" --pane notifications --notification-status "$status"
-        "$qa" ax select-pane notifications --window settings
-        sleep 0.5
-        tree="$out/notifications-$status-$look.ax.txt"
-        "$qa" ax tree --window settings > "$tree"
-        grep -Fq 'Warn when clearly off pace' "$tree"
-        grep -Fq 'Celebrate good pace' "$tree"
-        grep -Fq 'Remind me before unused usage resets' "$tree"
-        grep -Fq 'Tell me when Codex banks a new reset' "$tree"
-        grep -Fq 'At most 3 warnings and 2 notes of praise a day.' "$tree"
-        # Only shipped moments: no window updates, no stall switch yet.
-        forbid 'Window updates' "$tree"
-        forbid 'steady usage stops' "$tree"
-        case "$status" in
-            denied) grep -Fq 'Notifications are off for Pacemark in System Settings' "$tree"
-                    grep -Fq 'Open System Settings' "$tree" ;;
-            unavailable) grep -Fq 'Notifications need the installed Pacemark app, so nothing here can be sent.' "$tree" ;;
-            notDetermined) grep -Fq 'macOS needs your permission' "$tree"
-                           grep -Fq 'Allow in macOS' "$tree" ;;
-            authorized) forbid 'notifications.permissionCallout' "$tree"
-                        grep -Fq 'Billing periods' "$tree"
-                        grep -Fq 'Grok, Cursor, Copilot, and OpenCode' "$tree" ;;
-        esac
-        shot "notifications-$status" settings
-        bottom settings.scroll "notifications-$status" settings
+notifications_master() {
+    local tree
+    launch_fixture --scenario multi-20 --appearance "$look" --pane notifications --notification-status notDetermined
+    "$qa" ax select-pane notifications --window settings
+    tree="$out/notifications-notDetermined-$look.ax.txt"
+    "$qa" ax tree --window settings > "$tree"
+    grep -Fq 'macOS needs your permission to show Pacemark notifications.' "$tree"
+    grep -F 'notifications.permissionAction' "$tree" | grep -Eq 'Allow[[:space:]]*$'
+    notifications_visible "$tree"
+    shot notifications-notDetermined settings
+    if [[ "$mode" == --pace-notifications ]]; then
+        bottom settings.scroll notifications-notDetermined settings
+        "$qa" ax scroll settings.scroll top
+    fi
+
+    "$qa" ax press 'Allow notifications' --window settings
+    sleep 1
+    tree="$out/notifications-master-off-$look.ax.txt"
+    "$qa" ax tree --window settings > "$tree"
+    grep -Eq 'AXCheckBox +Allow notifications 0$' "$tree"
+    [[ $(grep -c 'AXGroup pds.card ' "$tree") == 1 ]]
+    local hidden
+    for hidden in notifications.previewMoment notifications.signOut notifications.paceWarnings \
+        notifications.pacePraise notifications.unusedReset notifications.bankedResets \
+        notifications.permissionAction 'Banner preview' 'Account activity' 'Applies to' 'All accounts'; do
+        forbid "$hidden" "$tree"
     done
+    shot notifications-master-off settings
+
+    # The fixture grants permission only when the master switch triggers the request.
+    "$qa" ax press 'Allow notifications' --window settings
+    sleep 1
+    tree="$out/notifications-authorized-$look.ax.txt"
+    "$qa" ax tree --window settings > "$tree"
+    notifications_visible "$tree"
+    forbid 'notifications.permissionCallout' "$tree"
+    grep -Fq 'Billing periods' "$tree"
+    grep -Fq 'Grok, Cursor, Copilot, and OpenCode' "$tree"
+    shot notifications-authorized settings
+    if [[ "$mode" == --pace-notifications ]]; then bottom settings.scroll notifications-authorized settings; fi
+
+    launch_fixture --scenario multi-20 --appearance "$look" --pane notifications --notification-status denied
+    "$qa" ax select-pane notifications --window settings
+    tree="$out/notifications-denied-$look.ax.txt"
+    "$qa" ax tree --window settings > "$tree"
+    notifications_visible "$tree"
+    grep -Fq 'Notifications are off for Pacemark in System Settings.' "$tree"
+    grep -Fq 'Open System Settings' "$tree"
+    shot notifications-denied settings
+    if [[ "$mode" == --pace-notifications ]]; then bottom settings.scroll notifications-denied settings; fi
+}
+
+notifications_visible() {
+    local tree="$1" master preview
+    master=$(grep -nEm1 'AXCheckBox +Allow notifications 1$' "$tree" | cut -d: -f1)
+    preview=$(grep -nm1 'notifications.previewMoment' "$tree" | cut -d: -f1)
+    [[ -n "$master" && -n "$preview" && "$master" -lt "$preview" ]]
+    grep -Fq 'Account sign-outs' "$tree"
+    grep -Fq 'Warn when clearly off pace' "$tree"
+    grep -Fq 'Celebrate good pace' "$tree"
+    grep -Fq 'Remind me before unused usage resets' "$tree"
+    grep -Fq 'Tell me when Codex banks a new reset' "$tree"
+    grep -Fq 'At most 3 warnings and 2 notes of praise a day.' "$tree"
+    forbid 'Window updates' "$tree"
+    forbid 'steady usage stops' "$tree"
+}
+
+# The master matrix, reminder table, banner preview moments and popover permission row.
+pace_notifications() {
+    local tree moment
+    notifications_master
+    launch_fixture --scenario multi-20 --appearance "$look" --pane notifications --notification-status unavailable
+    "$qa" ax select-pane notifications --window settings
+    tree="$out/notifications-unavailable-$look.ax.txt"
+    "$qa" ax tree --window settings > "$tree"
+    notifications_visible "$tree"
+    grep -Fq 'Notifications need the installed Pacemark app.' "$tree"
+    forbid 'notifications.permissionAction' "$tree"
+    shot notifications-unavailable settings
+    if [[ "$mode" == --pace-notifications ]]; then bottom settings.scroll notifications-unavailable settings; fi
     launch_fixture --scenario multi-20 --appearance "$look" --pane notifications --notification-status notDetermined
     "$qa" ax select-pane notifications --window settings
     "$qa" ax press notifications.permissionAction --window settings
     sleep 1
     tree="$out/notifications-allowed-$look.ax.txt"
     "$qa" ax tree --window settings > "$tree"
-    forbid 'macOS needs your permission' "$tree"
+    forbid 'notifications.permissionCallout' "$tree"
     shot notifications-allowed settings
     launch_fixture --scenario multi-20 --appearance "$look" --pane notifications --notification-status authorized \
         --reminders-expanded
@@ -398,25 +444,25 @@ pace_notifications() {
     sleep 1
     tree="$out/popover-pace-permission-$look.ax.txt"
     "$qa" ax tree --window popover > "$tree"
-    grep -Fq 'Pace notifications need macOS permission.' "$tree"
+    grep -Fq 'Notifications need macOS permission.' "$tree"
     grep -Fq 'Not now' "$tree"
     shot popover-pace-permission popover
     "$qa" ax press popover.pacePermissionDismiss --window popover
     sleep 1
     "$qa" ax tree --window popover > "$tree.dismissed"
-    forbid 'Pace notifications need macOS permission.' "$tree.dismissed"
+    forbid 'Notifications need macOS permission.' "$tree.dismissed"
     shot popover-pace-permission-dismissed popover
     launch_fixture --scenario multi-20 --appearance "$look" --popover --notification-status notDetermined
     sleep 1
     "$qa" ax press popover.pacePermission --window popover
     sleep 1
     "$qa" ax tree --window popover > "$tree.allowed"
-    forbid 'Pace notifications need macOS permission.' "$tree.allowed"
+    forbid 'Notifications need macOS permission.' "$tree.allowed"
     shot popover-pace-permission-allowed popover
     launch_fixture --scenario multi-20 --appearance "$look" --popover --notification-status authorized
     sleep 1
     "$qa" ax tree --window popover > "$out/popover-pace-authorized-$look.ax.txt"
-    forbid 'Pace notifications need macOS permission.' "$out/popover-pace-authorized-$look.ax.txt"
+    forbid 'Notifications need macOS permission.' "$out/popover-pace-authorized-$look.ax.txt"
 }
 always_open() {
     local fable='popoverSettings.show.claude/primary.other:Weekly (Fable)'
@@ -507,6 +553,10 @@ for look in light dark; do
     fi
     if [[ "$mode" == --popover-footer ]]; then
         popover_footer
+        continue
+    fi
+    if [[ "$mode" == --notifications-master ]]; then
+        notifications_master
         continue
     fi
     if [[ "$mode" == --pace-notifications ]]; then

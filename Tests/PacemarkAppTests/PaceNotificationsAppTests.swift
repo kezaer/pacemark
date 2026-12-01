@@ -276,19 +276,16 @@ struct PaceNotificationsAppTests {
     @Test func thePopoverAndSettingsShareOneSerializedRequest() async {
         let client = ScriptedNotificationClient(status: .notDetermined, requestOutcome: .authorized)
         let model = PacePermissionModel(client: client)
-        async let first = model.requestAuthorization()
-        async let second = model.requestAuthorization()
-        let results = await [first, second]
-        #expect(results == [.authorized, .authorized])
-        #expect(client.requestCount == 1, "L1: one serialized request")
-        // Settings turning a pace switch on asks through the same model.
         let store = store()
-        store.setPaceWarningsEnabled(false)
-        let status = await NotificationsSettingsInteractions.setSwitch(
-            .paceWarnings, isOn: true, store: store, client: model, known: .authorized
+        store.setNotificationsEnabled(false)
+        async let enable: Void = NotificationsSettingsInteractions.setSwitch(
+            .master, isOn: true, store: store, permission: model
         )
-        #expect(status == .authorized)
-        #expect(store.paceWarningsEnabled)
+        async let allow: Void = model.allowFromPopover(store: store)
+        _ = await (enable, allow)
+        #expect(store.notificationsEnabled)
+        #expect(model.status == .authorized)
+        #expect(client.requestCount == 1)
     }
 
     // MARK: Settings › Notifications › Pace (§3.7)
@@ -311,20 +308,19 @@ struct PaceNotificationsAppTests {
         #expect(!NotificationsPanePresentation(store: store, authorization: .denied, latenessMinutes: 5).switchesEnabled)
     }
 
-    @Test func thePermissionStatesAreOnePaneLevelCallout() {
+    @Test func theMasterCardShowsThePermissionActionForEachState() {
         let store = store()
         func state(_ status: NotificationAuthorization?) -> NotificationsPanePresentation {
             NotificationsPanePresentation(store: store, authorization: status, latenessMinutes: 5)
         }
         #expect(state(.notDetermined).callout == .undecided)
-        #expect(state(.notDetermined).callout?.action == "Allow in macOS")
+        #expect(state(.notDetermined).callout?.action == "Allow")
         #expect(state(.denied).callout == .denied)
         #expect(state(.unavailable).callout == .unavailable)
         #expect(state(.authorized).callout == nil)
-        // V1: a disabled switch shows off whatever is stored, in both disabled states.
-        #expect(store.paceWarningsEnabled)
-        #expect(!state(.unavailable).displayed(store.paceWarningsEnabled))
-        #expect(state(.authorized).displayed(store.paceWarningsEnabled))
+        #expect(state(.denied).callout?.action == "Open System Settings…")
+        #expect(state(.unavailable).callout?.action == nil)
+        #expect(state(nil).callout == nil)
     }
 
     @Test func resetToDefaultsResetsTheRulesAndKeepsAppliesTo() {
@@ -352,13 +348,12 @@ struct PaceNotificationsAppTests {
         #expect(relaunched.showsPopoverRow(store: store))
     }
 
-    @Test func aDenialAtSettingsOpenTurnsEverySwitchOff() async {
+    @Test func aDenialAtSettingsOpenDisablesPaceAndResetNotifications() async {
         let store = store()
         store.setBankedResetNotificationsEnabled(true)
-        let status = await NotificationsSettingsInteractions.refreshAuthorization(
-            store: store, client: ScriptedNotificationClient(status: .denied)
-        )
-        #expect(status == .denied)
+        let model = PacePermissionModel(client: ScriptedNotificationClient(status: .denied))
+        await model.refresh(store: store)
+        #expect(model.status == .denied)
         #expect(!store.paceWarningsEnabled && !store.pacePraiseEnabled && !store.bankedResetNotificationsEnabled)
     }
 
