@@ -431,7 +431,7 @@ struct LedgerAccountRow: View {
                         Text("\(percentage)%")
                             .font(PopoverLedgerType.value)
                             .foregroundStyle(muted ? PDS.Ink.inkTertiary :
-                                LedgerInk.usage(tier, fallback: UsageMeterReading(window: window.value.window).severity,
+                                LedgerInk.usage(window.pace, fallback: UsageMeterReading(window: window.value.window).severity,
                                                 scheme: scheme, paceColors: paceColors))
                             .contentTransition(PacemarkMotion.numericText(value: Double(percentage), reduceMotion: reduceMotion))
                             .animation(PacemarkMotion.resolved(PacemarkMotion.valueSpring, .movement, reduceMotion: reduceMotion),
@@ -702,10 +702,10 @@ enum LedgerStatusClock {
 }
 
 enum LedgerInk {
-    static func usage(_ tier: MenuBarPace.Tier?, fallback: UsageSeverity?, scheme: ColorScheme,
+    static func usage(_ pace: MenuBarPace?, fallback: UsageSeverity?, scheme: ColorScheme,
                       paceColors: PaceColors, colorsHealthyValue: Bool = false) -> Color {
-        let severity = tier?.severity ?? fallback
-        if severity != .healthy || colorsHealthyValue, let band = tier?.band, let swatch = paceColors[band] {
+        let severity = pace?.tier?.severity ?? fallback
+        if severity != .healthy || colorsHealthyValue, let band = pace?.colorBand, let swatch = paceColors[band] {
             return swatch.isLegibleText(dark: scheme == .dark) ? Color(nsColor: swatch.rgb.menuBarColor) : .primary
         }
         return switch severity {

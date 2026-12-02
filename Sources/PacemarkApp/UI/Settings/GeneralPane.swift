@@ -23,7 +23,8 @@ struct GeneralSettingsPane: View {
         )
         SettingsPaneScaffold(SettingsPane.general.label) {
             MenuBarMeterLegend(
-                tuning: controls.tuning, date: pinnedDate ?? Date(), tolerance: store.paceTolerance
+                tuning: controls.tuning, date: pinnedDate ?? Date(), tolerance: store.paceTolerance,
+                linked: store.paceSettings.linked
             )
             PaceToleranceSettingsTile(
                 settings: Binding(get: { store.paceSettings }, set: store.setPaceSettings),

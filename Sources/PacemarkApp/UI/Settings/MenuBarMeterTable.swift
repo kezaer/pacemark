@@ -258,7 +258,7 @@ struct MenuBarMeterTable: View {
         let tier = cell?.pace?.tier
         let fallback = cell.flatMap { UsageMeterReading(window: $0.value.window).severity }
         let isLive = !reading.ledger.isDimmed && cell?.value.window.freshness.isLive == true
-        let ink = isLive ? LedgerInk.usage(tier, fallback: fallback, scheme: scheme, paceColors: store.paceColors)
+        let ink = isLive ? LedgerInk.usage(cell?.pace, fallback: fallback, scheme: scheme, paceColors: store.paceColors)
             : PDS.Ink.inkTertiary
         let tooltip = [tier?.label, cell?.countdown.map(Countdown.spokenReset)]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")

@@ -846,7 +846,7 @@ extension DemoFixture {
 
     public static let customPaceColors: PaceColors = {
         var colors = PaceColors()
-        colors[.onPace] = PaceColors.Swatch(hex: "#087FCE")
+        colors[.onPaceBelow] = PaceColors.Swatch(hex: "#087FCE")
         // The purple is legible as light-appearance text and the pink as dark-appearance text.
         colors[.below] = PaceColors.Swatch(hex: "#67409A")
         colors[.farBelow] = PaceColors.Swatch(hex: "#FFA4CD")
@@ -857,6 +857,7 @@ extension DemoFixture {
         let tolerance = PaceTolerance(below: .init(greenLimit: 6, yellowLimit: 18),
                                       above: .init(greenLimit: 12, yellowLimit: 25))
         var colors = customPaceColors
+        colors[.onPaceAbove] = PaceColors.Swatch(hex: "#D88725")
         colors[.above] = PaceColors.Swatch(hex: "#106958")
         colors[.farAbove] = PaceColors.Swatch(hex: "#73DCC0")
         return PaceSettings(linked: false, tolerance: tolerance, colors: colors)
@@ -975,7 +976,17 @@ extension DemoFixture {
                 let account = reading.account
                 let windows = reading.limits.map { kind, utilization in
                     let halfWindow = (MenuBarPace.duration(for: kind) ?? 0) / 2
-                    return UsageWindow(kind: kind, utilization: utilization,
+                    // The asymmetric demo shows an on-pace meter on either side of the tick.
+                    let used = if scenario == .paceSides && reading.account.isBuiltIn {
+                        switch (reading.account.providerID, kind) {
+                        case (.claude, .fiveHour): 54.0
+                        case (.codex, .weekly): 46.0
+                        default: utilization
+                        }
+                    } else {
+                        utilization
+                    }
+                    return UsageWindow(kind: kind, utilization: used,
                                        resetsAt: paceStatesDate.addingTimeInterval(halfWindow))
                 }
                 let snapshot = UsageSnapshot(providerID: account.providerID, windows: windows, planLabel: nil,

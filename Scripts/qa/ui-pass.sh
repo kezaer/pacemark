@@ -189,10 +189,14 @@ pace_tolerance() {
 }
 
 pace_sides() {
-    local tree="$out/pace-sides-$look.ax.txt"
+    local tree="$out/pace-sides-$look.ax.txt" linked_tree="$out/pace-sides-linked-$look.ax.txt"
+    local below_rgb above_rgb
     launch_fixture --scenario pace-states --appearance "$look" --pane general
     "$qa" ax scroll settings.scroll bottom --window settings
     sleep 2
+    "$qa" ax tree --window settings > "$linked_tree"
+    grep -Eq 'AXColorWell general[.]paceColor[.]onPace +On pace color rgb ' "$linked_tree"
+    [[ $(grep -c 'AXColorWell general[.]paceColor[.]' "$linked_tree") == 3 ]]
     shot pace-sides-linked settings
 
     launch_fixture --scenario pace-sides --appearance "$look" --pane general
@@ -203,23 +207,32 @@ pace_sides() {
     grep -Eq 'AXSlider general[.]paceYellowLimit[.]below .*Below pace, warn up to 18 18 points$' "$tree"
     grep -Eq 'AXSlider general[.]paceGreenLimit[.]above .*Above pace, on pace within 12 12 points$' "$tree"
     grep -Eq 'AXSlider general[.]paceYellowLimit[.]above .*Above pace, warn up to 25 25 points$' "$tree"
-    for label in 'Below pace, off pace color' 'Below pace, far off pace color' \
-                 'Above pace, off pace color' 'Above pace, far off pace color' 'On pace color'; do
+    for label in 'Below pace, on pace color' 'Below pace, off pace color' 'Below pace, far off pace color' \
+                 'Above pace, on pace color' 'Above pace, off pace color' 'Above pace, far off pace color'; do
         grep -Fq "$label rgb" "$tree"
     done
     awk '
+        BEGIN { split("onPaceBelow below farBelow onPaceAbove above farAbove", expected) }
         /AXCheckBox .*Same on both sides/ { toggle = NR }
-        /AXColorWell .*On pace color/ { shared = NR }
         /AXSlider general[.]paceGreenLimit[.]below / { below = NR }
         /AXSlider general[.]paceGreenLimit[.]above / { above = NR }
+        /AXColorWell general[.]paceColor[.]/ {
+            if ($2 != "general.paceColor." expected[++wells]) exit 1
+            order[wells] = NR
+        }
         /Halfway through a cycle/ { diagram = NR }
-        END { exit !(toggle && toggle < shared && shared < below && below < above && above < diagram) }
+        END { exit !(wells == 6 && toggle && toggle < below && below < order[1] &&
+                     order[3] < above && above < order[4] && order[6] < diagram) }
     ' "$tree"
+    below_rgb=$(sed -n 's/^.*Below pace, on pace color \(rgb .*\)$/\1/p' "$tree")
+    above_rgb=$(sed -n 's/^.*Above pace, on pace color \(rgb .*\)$/\1/p' "$tree")
+    [[ -n "$below_rgb" && -n "$above_rgb" && "$below_rgb" != "$above_rgb" ]]
     shot pace-sides-unlinked settings
     "$qa" ax set general.paceGreenLimit.above 9 --window settings
     "$qa" ax set general.paceYellowLimit.above 18 --window settings
     "$qa" ax press 'Same on both sides' --window settings
     check_pace_limits pace-sides-relinked 6 18
+    grep -Fq "On pace color $below_rgb" "$out/pace-sides-relinked-$look.ax.txt"
     for step in 7 8 9 10; do
         "$qa" ax set general.paceGreenLimit "$step" --window settings
     done
@@ -228,6 +241,8 @@ pace_sides() {
     "$qa" ax tree --window settings > "$out/pace-sides-unlinked-again-$look.ax.txt"
     grep -Eq 'AXSlider general[.]paceGreenLimit[.]above .*Above pace, on pace within 9 9 points$' \
         "$out/pace-sides-unlinked-again-$look.ax.txt"
+    grep -Fq "Below pace, on pace color $below_rgb" "$out/pace-sides-unlinked-again-$look.ax.txt"
+    grep -Fq "Above pace, on pace color $above_rgb" "$out/pace-sides-unlinked-again-$look.ax.txt"
     "$qa" ax press general.resetPaceTolerance --window settings
     check_pace_limits pace-sides-reset-tolerance 10 20
     "$qa" ax press 'Same on both sides' --window settings

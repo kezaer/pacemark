@@ -11,17 +11,13 @@ public struct MenuBarPace: Sendable, Equatable {
         case offPace(Direction)
         case farOffPace(Direction)
 
-        public var band: PaceColors.Band {
+        public var severity: UsageSeverity {
             switch self {
-            case .onPace: .onPace
-            case .offPace(.fast): .below
-            case .farOffPace(.fast): .farBelow
-            case .offPace(.slow): .above
-            case .farOffPace(.slow): .farAbove
+            case .onPace: .healthy
+            case .offPace: .low
+            case .farOffPace: .critical
             }
         }
-
-        public var severity: UsageSeverity { band.severity }
 
         public var direction: Direction? {
             switch self {
@@ -54,6 +50,18 @@ public struct MenuBarPace: Sendable, Equatable {
     }
 
     public var isOffPace: Bool { tier?.isOffPace == true }
+
+    /// An exact match uses the below-side color, while the pace tier stays directionless.
+    public var colorBand: PaceColors.Band? {
+        switch tier {
+        case .onPace: direction == .slow ? .onPaceAbove : .onPaceBelow
+        case .offPace(.fast): .below
+        case .farOffPace(.fast): .farBelow
+        case .offPace(.slow): .above
+        case .farOffPace(.slow): .farAbove
+        case nil: nil
+        }
+    }
 
     /// Unknown reset evidence leaves the tier unset so the meter can use its normal severity.
     public let tier: Tier?

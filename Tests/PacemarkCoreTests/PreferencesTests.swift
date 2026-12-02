@@ -45,8 +45,30 @@ struct PreferencesTests {
         let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(object["linked"] as? Bool == false)
         let colors = try #require(object["colors"] as? [String: String])
-        #expect(colors == ["onPace": "#087FCE", "below": "#67409A", "farBelow": "#FFA4CD",
+        #expect(colors == ["onPaceBelow": "#087FCE", "onPaceAbove": "#D88725", "below": "#67409A", "farBelow": "#FFA4CD",
                            "above": "#106958", "farAbove": "#73DCC0"])
+    }
+
+    @Test(arguments: [false, true])
+    func fiveColorRecordUsesItsSharedOnPaceColorForBothSides(linked: Bool) {
+        let defaults = freshDefaults()
+        let previous = """
+            {"linked":\(linked),
+             "tolerance":{"below":{"greenLimit":6,"yellowLimit":18},"above":{"greenLimit":12,"yellowLimit":25}},
+             "colors":{"onPace":"#087FCE","above":"#106958"},
+             "savedAboveColors":{"above":"#106958"}}
+            """
+        defaults.set(Data(previous.utf8), forKey: "paceSettings.v1")
+        let preferences = Preferences(defaults: defaults)
+        var settings = preferences.paceSettings
+        #expect(settings.linked == linked)
+        #expect(settings.colors[.onPaceBelow]?.hex == "#087FCE")
+        #expect(settings.colors[.onPaceAbove]?.hex == "#087FCE")
+        preferences.paceSettings = settings
+        settings = preferences.paceSettings
+        settings.setLinked(false)
+        #expect(settings.colors[.onPaceAbove]?.hex == "#087FCE")
+        #expect(settings.colors[.above]?.hex == "#106958")
     }
 
     @Test func previousLinkedRecordRestoresTheIndependentAboveChoices() {
@@ -77,12 +99,15 @@ struct PreferencesTests {
         }
         #expect(preferences.paceSettings.colors[.below] == nil)
         let expected = try #require(PaceColors.Swatch(hex: "#087FCE"))
-        #expect(preferences.paceSettings.colors[.onPace] == expected)
+        #expect(preferences.paceSettings.colors[.onPaceBelow] == expected)
+        #expect(preferences.paceSettings.colors[.onPaceAbove] == expected)
         for dark in [false, true] {
             for increasedContrast in [false, true] {
                 #expect(preferences.paceSettings.colors.fill(for: .farBelow, dark: dark, increasedContrast: increasedContrast)
                         == PacemarkSeverityColorValues.criticalFill(dark: dark, increasedContrast: increasedContrast))
-                #expect(preferences.paceSettings.colors.fill(for: .onPace, dark: dark, increasedContrast: increasedContrast) == expected.rgb)
+                for band: PaceColors.Band in [.onPaceBelow, .onPaceAbove] {
+                    #expect(preferences.paceSettings.colors.fill(for: band, dark: dark, increasedContrast: increasedContrast) == expected.rgb)
+                }
             }
         }
     }
@@ -101,6 +126,7 @@ struct PreferencesTests {
         #expect(store.paceTolerance.below == store.paceTolerance.above)
         #expect(store.paceColors[.below] == store.paceColors[.above])
         #expect(store.paceColors[.farBelow] == store.paceColors[.farAbove])
+        #expect(store.paceColors[.onPaceBelow] == store.paceColors[.onPaceAbove])
         #expect(store.pacePreferenceRevision != originalRevision)
         #expect(preferences.paceSettings == settings)
 
@@ -109,7 +135,26 @@ struct PreferencesTests {
         store.setPaceSettings(settings)
         #expect(store.paceSettings == asymmetric)
         #expect(store.paceColors[.above] != store.paceColors[.below])
+        #expect(store.paceColors[.onPaceAbove] != store.paceColors[.onPaceBelow])
         #expect(store.paceTolerance.above != store.paceTolerance.below)
+    }
+
+    @Test func linkedOnPaceEditsPreserveAStoredDefaultAboveColor() {
+        let preferences = Preferences(defaults: freshDefaults())
+        var settings = PaceSettings(linked: false)
+        let below = PaceColors.Swatch(hex: "#087FCE")
+        let linkedColor = PaceColors.Swatch(hex: "#D88725")
+        settings.setSwatch(below, for: .onPaceBelow)
+        #expect(settings.colors[.onPaceBelow] == below)
+        #expect(settings.colors[.onPaceAbove] == nil)
+        settings.setLinked(true)
+        settings.setSwatch(linkedColor, for: .onPaceBelow)
+        #expect(settings.colors[.onPaceAbove] == linkedColor)
+        preferences.paceSettings = settings
+        settings = preferences.paceSettings
+        settings.setLinked(false)
+        #expect(settings.colors[.onPaceBelow] == linkedColor)
+        #expect(settings.colors[.onPaceAbove] == nil)
     }
 
     @Test func linkedEditsApplyToBothSidesAndUnlinkedEditsStayOnOneSide() {

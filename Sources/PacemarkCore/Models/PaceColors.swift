@@ -3,15 +3,28 @@ import Foundation
 /// An unset swatch follows the built-in palette for the current appearance and contrast.
 public struct PaceColors: Equatable, Sendable, Codable {
     public enum Band: String, CaseIterable, Sendable {
-        case farBelow, below, onPace, above, farAbove
+        case farBelow, below, onPaceBelow, onPaceAbove, above, farAbove
 
         var severity: UsageSeverity {
             switch self {
-            case .onPace: .healthy
+            case .onPaceBelow, .onPaceAbove: .healthy
             case .below, .above: .low
             case .farBelow, .farAbove: .critical
             }
         }
+
+        var mirrored: Self {
+            switch self {
+            case .farBelow: .farAbove
+            case .below: .above
+            case .onPaceBelow: .onPaceAbove
+            case .onPaceAbove: .onPaceBelow
+            case .above: .below
+            case .farAbove: .farBelow
+            }
+        }
+
+        static let aboveBands: [Self] = [.onPaceAbove, .above, .farAbove]
     }
 
     /// An opaque, 8-bit sRGB selection, persisted as #RRGGBB.
@@ -58,7 +71,7 @@ public struct PaceColors: Equatable, Sendable, Codable {
     public init() {}
 
     init(legacySwatches: [String: String]) {
-        self[.onPace] = legacySwatches["onPace"].flatMap(Swatch.init(hex:))
+        self[.onPaceBelow] = Self.legacyOnPace(in: legacySwatches)
         self[.below] = legacySwatches["offPace"].flatMap(Swatch.init(hex:))
         self[.farBelow] = legacySwatches["farOffPace"].flatMap(Swatch.init(hex:))
         self = mirroringBelow()
@@ -69,6 +82,13 @@ public struct PaceColors: Equatable, Sendable, Codable {
         for band in Band.allCases {
             self[band] = swatches[band.rawValue].flatMap(Swatch.init(hex:))
         }
+        let legacy = Self.legacyOnPace(in: swatches)
+        self[.onPaceBelow] = self[.onPaceBelow] ?? legacy
+        self[.onPaceAbove] = self[.onPaceAbove] ?? legacy
+    }
+
+    static func legacyOnPace(in swatches: [String: String]) -> Swatch? {
+        swatches["onPace"].flatMap(Swatch.init(hex:))
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -79,8 +99,7 @@ public struct PaceColors: Equatable, Sendable, Codable {
 
     func mirroringBelow() -> Self {
         var colors = self
-        colors[.above] = self[.below]
-        colors[.farAbove] = self[.farBelow]
+        for band in Band.aboveBands { colors[band] = self[band.mirrored] }
         return colors
     }
 

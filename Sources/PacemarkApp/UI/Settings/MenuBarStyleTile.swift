@@ -155,6 +155,7 @@ struct MenuBarMeterLegend: View {
     let tuning: MenuBarMeterTuning
     let date: Date
     let tolerance: PaceTolerance
+    var linked = true
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -247,9 +248,11 @@ struct MenuBarMeterLegend: View {
         let fastPoints = fast == 1 ? "1 point" : "\(fast) points"
         let slowPoints = slow == 1 ? "1 point" : "\(slow) points"
         let onPace = fast == slow ? "Within \(fastPoints) of even use." : "Up to \(fastPoints) fast or \(slowPoints) slow."
-        return HStack(spacing: PDS.Space.l) {
-            sample(Sample(label: MenuBarPace.Tier.onPace.label, meaning: onPace, used: 0.50))
-                .frame(maxWidth: .infinity)
+        return HStack(alignment: linked ? .center : .top, spacing: PDS.Space.l) {
+            if linked {
+                sample(Sample(label: MenuBarPace.Tier.onPace.label, meaning: onPace, used: 0.50))
+                    .frame(maxWidth: .infinity)
+            }
             paceSamples(for: .fast)
             paceSamples(for: .slow)
         }
@@ -266,6 +269,12 @@ struct MenuBarMeterLegend: View {
         let comparison = direction == .fast ? "faster" : "slower"
         let sign = direction == .fast ? 1.0 : -1.0
         return VStack(spacing: PDS.Space.m) {
+            if !linked {
+                let points = green == 1 ? "1 point" : "\(green) points"
+                sample(Sample(label: MenuBarPace.Tier.onPace.label,
+                              meaning: "Up to \(points) \(comparison) than even use.",
+                              used: 0.5 + sign * Double(green) / 200), reservesDescriptionSpace: true)
+            }
             if yellow > green {
                 sample(Sample(label: MenuBarPace.Tier.offPace(direction).label,
                               meaning: "\(green)–\(yellow) points \(comparison) than even use.", used: 0.5 + sign * warningGap),

@@ -2051,7 +2051,7 @@ private enum QALaunch {
                                       severity: reading.severity ?? .healthy)
                         Text("\(reading.roundedPercentage(for: .remaining) ?? 0)%")
                             .font(PopoverLedgerType.value)
-                            .foregroundStyle(LedgerInk.usage(pace?.tier, fallback: reading.severity, scheme: scheme,
+                            .foregroundStyle(LedgerInk.usage(pace, fallback: reading.severity, scheme: scheme,
                                                              paceColors: paceColors))
                         if let tier = pace?.tier { PDSHelpText(tier.label) }
                     }

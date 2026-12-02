@@ -32,7 +32,6 @@ struct PaceToleranceSettingsTile: View {
             if settings.linked {
                 sliders()
             } else {
-                colorRow("On pace", band: .onPace)
                 sideGroup("Below pace", direction: .fast)
                     .transition(.settingsReveal(reduceMotion: reduceMotion))
                 sideGroup("Above pace", direction: .slow)
@@ -41,7 +40,7 @@ struct PaceToleranceSettingsTile: View {
             PaceToleranceExample(settings: $settings)
             if settings.linked {
                 PDSSectionHeader("Colors")
-                colorRow("On pace", band: .onPace)
+                colorRow("On pace", band: .onPaceBelow, id: "onPace")
                 colorRow("Off pace", band: .below, id: "offPace")
                 colorRow("Far off pace", band: .farBelow, id: "farOffPace")
             }
@@ -57,8 +56,7 @@ struct PaceToleranceSettingsTile: View {
     }
 
     private func sideGroup(_ title: String, direction: MenuBarPace.Direction) -> some View {
-        let off = MenuBarPace.Tier.offPace(direction)
-        let farOff = MenuBarPace.Tier.farOffPace(direction)
+        let isBelow = direction == .fast
         return VStack(alignment: .leading, spacing: .zero) {
             PDSSectionHeader(title)
             sliders(direction: direction, side: title)
@@ -66,8 +64,9 @@ struct PaceToleranceSettingsTile: View {
                 Text("Colors").font(PDS.Typography.body)
             } trailing: {
                 HStack(spacing: PDS.Space.m) {
-                    sideColor("Off pace", band: off.band, side: title)
-                    sideColor("Far off pace", band: farOff.band, side: title)
+                    sideColor("On pace", band: isBelow ? .onPaceBelow : .onPaceAbove, side: title)
+                    sideColor("Off pace", band: isBelow ? .below : .above, side: title)
+                    sideColor("Far off pace", band: isBelow ? .farBelow : .farAbove, side: title)
                 }
                 .frame(minHeight: PDS.Metrics.control)
             }
@@ -307,7 +306,8 @@ struct PaceToleranceDiagram: View {
     var body: some View {
         Canvas { context, size in
             let bar = CGRect(x: 0, y: Self.labelHeight + Self.leaderHeight, width: size.width, height: Self.barHeight)
-            let seams = [bar.minX] + edges.map { $0.seamX(width: bar.width) } + [bar.maxX]
+            let limits = edges.map { $0.seamX(width: bar.width) }
+            let seams = [bar.minX, limits[0], limits[1], bar.midX, limits[2], limits[3], bar.maxX]
             var bands = context
             bands.clip(to: Path(roundedRect: bar, cornerRadius: bar.height / 2))
             for (index, tier) in PaceColors.Band.allCases.enumerated() {

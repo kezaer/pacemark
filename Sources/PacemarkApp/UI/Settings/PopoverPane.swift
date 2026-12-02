@@ -165,7 +165,7 @@ struct PopoverSettingsPane: View {
                               width: 32, mode: mode)
                 Text("\(reading.roundedPercentage(for: mode) ?? 0)%")
                     .font(PopoverLedgerType.value).fixedSize()
-                    .foregroundStyle(LedgerInk.usage(pace.tier, fallback: reading.severity, scheme: scheme,
+                    .foregroundStyle(LedgerInk.usage(pace, fallback: reading.severity, scheme: scheme,
                                                      paceColors: store.paceColors))
                 Text(mode == .used ? "Used" : "Left").font(PopoverLedgerType.unit)
             }
