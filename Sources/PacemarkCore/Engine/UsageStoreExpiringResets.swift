@@ -31,7 +31,7 @@ extension UsageStore {
     func expiringResetRow(for row: DisplayAccount) -> ExpiringResetRow? {
         guard row.account.providerID == .codex, !row.isRemembered else { return nil }
         let name = desktopAccountName(for: row.account)
-        let title = row.account.borrowedHome.map { "\(name) (\($0.source.isT3 ? "T3 Code" : "Folder"))" } ?? name
+        let title = row.account.borrowedHome?.source.accountNameIncludingSource(name) ?? name
         guard providerOrder.contains(.codex) else {
             return .init(id: row.key, label: title, status: .paused("Turned off in Accounts"))
         }
@@ -84,23 +84,30 @@ extension UsageStore {
     func confirmExpiringReset(target: ExpiringResetAutomation.Target, eventID: UUID) async {
         let key = target.account.key
         guard isCurrentExpiringResetTarget(target) else { return }
-        let visible = displayMergeMaps[key.providerID]?[key] ?? key
-        await (schedulerProvider(for: key) as? any CodexResetDetailsRefreshing)?.invalidateResetCreditDetails()
-        if visible != key {
-            await (schedulerProvider(for: visible) as? any CodexResetDetailsRefreshing)?.invalidateResetCreditDetails()
+        let initialKeys = expiringResetRefreshKeys(for: key)
+        for account in initialKeys {
+            await (schedulerProvider(for: account) as? any CodexResetDetailsRefreshing)?.invalidateResetCreditDetails()
         }
         guard isCurrentExpiringResetTarget(target) else { return }
-        let currentVisible = displayMergeMaps[key.providerID]?[key] ?? key
-        if currentVisible != visible, currentVisible != key {
-            await (schedulerProvider(for: currentVisible) as? any CodexResetDetailsRefreshing)?.invalidateResetCreditDetails()
+        let currentKeys = expiringResetRefreshKeys(for: key)
+        for account in currentKeys where !initialKeys.contains(account) {
+            await (schedulerProvider(for: account) as? any CodexResetDetailsRefreshing)?.invalidateResetCreditDetails()
         }
         guard isCurrentExpiringResetTarget(target) else { return }
+        let refreshKeys = expiringResetRefreshKeys(for: key).filter { initialKeys.contains($0) || currentKeys.contains($0) }
         let log = CodexResetLog.automatic
         let started = log.refreshStarted()
-        scheduler.requestPostAccountAction(displayMergeMaps[key.providerID]?[key] ?? key) { _ in
+        scheduler.requestPostAccountAction(refreshKeys.first ?? key) { _ in
             log.refreshEnded(since: started)
         }
+        for account in refreshKeys.dropFirst() { scheduler.requestPostAccountAction(account) }
         notifyExpiringReset(target: target, eventID: eventID, used: true)
+    }
+
+    private func expiringResetRefreshKeys(for key: AccountKey) -> [AccountKey] {
+        if let shown = displayMergeMaps[key.providerID]?[key] { return [shown, key] }
+        if let hidden = mergedBuiltIn(shownBy: key) { return [key, hidden] }
+        return [key]
     }
 
     func updateExpiringResetCacheLead(_ lead: ExpiringResetLeadTime?) async {

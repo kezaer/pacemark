@@ -175,7 +175,7 @@ struct LedgerSectionView: View {
     }
 
     static func identity(for entry: ProviderAccountEntry, usesEmailAsName: Bool) -> DesktopAccountIdentity {
-        DesktopAccountIdentity(title: entry.account.label, email: entry.snapshot.accountEmail,
+        DesktopAccountIdentity(title: entry.account.compactAccountName, email: entry.snapshot.accountEmail,
                                showsPersistentEmail: false, usesEmailAsName: usesEmailAsName)
     }
 

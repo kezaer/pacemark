@@ -12,7 +12,8 @@ import Testing
             for: .builtIn(for: .claude), userHome: home, accountsBase: accounts, builtInClaudeWorkspace: workspace
         )
         let codex = ProviderAccountConfiguration.make(
-            for: .builtIn(for: .codex), userHome: home, accountsBase: accounts, builtInClaudeWorkspace: workspace
+            for: .builtIn(for: .codex), userHome: home, accountsBase: accounts,
+            builtInClaudeWorkspace: workspace, configuredCodexHome: nil
         )
         let grok = ProviderAccountConfiguration.make(
             for: .builtIn(for: .grok), userHome: home, accountsBase: accounts, builtInClaudeWorkspace: workspace
@@ -27,6 +28,17 @@ import Testing
         #expect(grok.accountKey == AccountKey(providerID: .grok, accountID: .primary))
         #expect(grok.grokHomeDirectory == nil)
         #expect(grok.grokAuthFile?.path == "/Users/test/.grok/auth.json")
+    }
+
+    @Test func configuredCodexHomeRoutesTheBuiltInAccount() {
+        let override = "/opt/fixture/Personal Codex"
+        let codex = ProviderAccountConfiguration.make(
+            for: .builtIn(for: .codex), userHome: home, accountsBase: accounts,
+            builtInClaudeWorkspace: workspace, configuredCodexHome: override
+        )
+
+        #expect(codex.codexHomeDirectory?.path == override)
+        #expect(codex.codexAuthFile?.path == override + "/auth.json")
     }
 
     @Test func additionalAccountsUseTheirExactIsolatedPathsAndIDs() {

@@ -242,12 +242,14 @@ def check_evidence(report):
     require(chips.keys() == {"owned", "shadow", "folder"} and all(value is True for value in chips.values()),
             "the three reset chips must be enabled")
     logins = report.get("t3Logins", {})
-    require(logins.keys() == {"Fixture Shadow", "Fixture Shadow Off"}
-            and logins["Fixture Shadow"] is False and logins["Fixture Shadow Off"] is True,
+    require(logins.keys() == {"100", "200", "Local"}
+            and logins["100"] is False and logins["200"] is True and logins["Local"] is False,
             "the T3 logins must be listed with their expected enabled and disabled states")
+    require(report.get("cliMergedInto100") is True, "the CLI must merge into the matching T3 login")
+    require(report.get("localAvailableAndUntracked") is True, "signed-out Local must be available and untracked")
     expiring_rows = report.get("expiringResetRows")
     require(isinstance(expiring_rows, list) and all(isinstance(row, str) for row in expiring_rows)
-            and "Fixture Shadow (T3 Code)" in expiring_rows,
+            and "100 (T3 Code)" in expiring_rows,
             "the Expiring Resets pane did not show the T3 login")
     examples = example_ids()
     require(report.get("expectedExamples") == examples, "the app did not report the full example roster")

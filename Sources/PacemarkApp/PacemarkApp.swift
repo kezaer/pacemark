@@ -1404,12 +1404,13 @@ enum AppComposition {
             return demoStore()
         }
         let credentials = CredentialStore()
-        let registry = AccountRegistry(defaults: launchDefaults)
+        let registry = AccountRegistry(defaults: launchDefaults,
+                                       codexDefaultHome: usesIsolatedServices() ? nil : CodexCLI.defaultHome())
         let borrowedHomes: BorrowedHomeEnvironment?
         if usesIsolatedServices() {
             borrowedHomes = nil
         } else {
-            let live = BorrowedHomeEnvironment.live(t3: t3Installation)
+            let live = BorrowedHomeEnvironment.live(t3: t3Installation, codexDefaultHome: CodexCLI.defaultHome())
             registry.recordT3CodexScan(live.scanT3())
             borrowedHomes = live
         }
@@ -2172,7 +2173,7 @@ private enum QALaunch {
             let t3 = T3Installation(userHome: home, accountsBase: home.appendingPathComponent("Pacemark/Accounts"))
             let borrowed = BorrowedHomeEnvironment.live(t3: t3)
             let defaults = DemoMemoryDefaults()
-            let registry = AccountRegistry(defaults: defaults)
+            let registry = AccountRegistry(defaults: defaults, codexDefaultHome: home.appendingPathComponent(".codex"))
             registry.recordT3CodexScan(borrowed.scanT3())
             let accounts = registry.accounts(for: .codex)
             let factory: @MainActor (ProviderAccount) -> any UsageProvider = { account in
@@ -2320,7 +2321,7 @@ private enum QALaunch {
         backdrop.ignoresMouseEvents = true
         backdrop.hidesOnDeactivate = false
         // A native sheet can reorder its inactive parent below the backdrop.
-        if CommandLine.arguments.contains("--qa-t3-codex-homes") {
+        if CommandLine.arguments.contains("--qa-real-shape") || CommandLine.arguments.contains("--qa-t3-codex-homes") {
             backdrop.level = NSWindow.Level(rawValue: NSWindow.Level.normal.rawValue - 1)
         }
         backdrop.setFrame(screen.frame, display: false)

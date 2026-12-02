@@ -1,28 +1,32 @@
 import Foundation
 
 /// A synthetic home tree with the T3 settings fields that Pacemark reads.
-public struct RealShapeFixture {
+public struct RealShapeFixture: Sendable {
     public static let enabledInstance = "fixture-codex-on"
     public static let disabledInstance = "fixture-codex-off"
     public static let ownedLabel = "Fixture Owned"
-    public static let shadowLabel = "Fixture Shadow"
-    public static let disabledLabel = "Fixture Shadow Off"
-    public static let folderLabel = "Fixture Folder"
+    public static let shadowLabel = "100"
+    public static let disabledLabel = "200"
+    public static let localLabel = "Local"
+    public static let folderLabel = "Studio"
 
     public let installation: T3Installation
     public let folder: URL
+    private let defaultHome: URL
 
     public init(home: URL) throws {
+        defaultHome = home.appendingPathComponent(".codex")
         let settings = home.appendingPathComponent(".t3/userdata/settings.json")
         let shadowRoot = home.appendingPathComponent(".codex-t3")
-        let enabled = shadowRoot.appendingPathComponent("fixture-on")
-        let disabled = shadowRoot.appendingPathComponent("fixture-off")
-        folder = home.appendingPathComponent("attached-codex")
+        let enabled = shadowRoot.appendingPathComponent("pro100")
+        let disabled = shadowRoot.appendingPathComponent("pro200")
+        folder = home.appendingPathComponent(".codex-studio")
         installation = T3Installation(userHome: home, accountsBase: home.appendingPathComponent("owned"))
-        for directory in [settings.deletingLastPathComponent(), enabled, disabled, folder] {
+        let local = home.appendingPathComponent(".codex-local")
+        for directory in [settings.deletingLastPathComponent(), defaultHome, enabled, disabled, folder, local] {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         }
-        for directory in [enabled, disabled] {
+        for directory in [defaultHome, enabled, disabled, folder] {
             try Data().write(to: directory.appendingPathComponent("auth.json"))
         }
         let instances: [String: [String: Any]] = [
@@ -33,6 +37,10 @@ public struct RealShapeFixture {
             Self.disabledInstance: [
                 "driver": "codex", "displayName": Self.disabledLabel, "enabled": false,
                 "config": ["homePath": disabled.path, "shadowHomePath": disabled.path],
+            ],
+            "fixture-codex-local": [
+                "driver": "codex", "displayName": Self.localLabel, "enabled": true,
+                "config": ["homePath": "~/.codex-local"],
             ],
             "fixture-claude": [
                 "driver": "claudeAgent", "displayName": "Fixture Claude", "enabled": true,
@@ -46,36 +54,56 @@ public struct RealShapeFixture {
 
     @MainActor
     public func store(preferences: Preferences, now: Date = Date()) throws -> UsageStore {
-        let environment = BorrowedHomeEnvironment.live(t3: installation)
+        let live = BorrowedHomeEnvironment.live(t3: installation, codexDefaultHome: defaultHome)
+        let environment = BorrowedHomeEnvironment(scanT3: live.scanT3, canonicalize: { url in
+            // This fixture can only attach its own synthetic folder.
+            guard url.standardizedFileURL == folder.standardizedFileURL else { return .failure(.notADirectory) }
+            return live.canonicalize(url)
+        }, userHome: live.userHome)
         let defaults = DemoMemoryDefaults()
-        let registry = AccountRegistry(defaults: defaults)
+        let registry = AccountRegistry(defaults: defaults, codexDefaultHome: defaultHome)
         let owned = ProviderAccount(id: AccountID("fixture-owned"), providerID: .codex, label: Self.ownedLabel)
         registry.seed([owned])
-        T3DiscoveryCache(defaults: defaults).record(environment.scanT3())
+        registry.recordT3CodexScan(environment.scanT3())
         let path = try environment.canonicalize(folder).get()
-        _ = try registry.addBorrowedHome(path, label: Self.folderLabel, for: .codex,
-                                        capacity: AccountRegistry.testedEnvelope).get()
+        _ = try registry.addBorrowedHome(path, label: Self.folderLabel,
+                                        for: .codex, capacity: AccountRegistry.testedEnvelope).get()
         let roster = registry.accounts(for: .codex)
-        let makeProvider: @Sendable (ProviderAccount) -> DemoUsageProvider = { account in
-            let snapshot = UsageSnapshot(
+        let makeSnapshot: @Sendable (ProviderAccount) -> UsageSnapshot = { account in
+            let directory = account.borrowedHome?.path.url
+            if let directory, !CodexCLI.hasFileSignIn(in: directory) {
+                return .stale(for: .codex, reason: .providerSetup(.codexSignedOutInFolder))
+            }
+            let sample = switch account.label {
+            case "200": (used: 50.0, weekly: 61.0, hours: 3_600.0, days: 259_200.0, email: "second@example.com")
+            case "Studio": (used: 34.0, weekly: 19.0, hours: 14_400.0, days: 345_600.0, email: "studio@example.com")
+            case "Local": (used: 12.0, weekly: 27.0, hours: 10_800.0, days: 259_200.0, email: "local@example.com")
+            default: (used: 88.0, weekly: 40.0, hours: 7_200.0, days: 172_800.0, email: "first@example.com")
+            }
+            let sameLogin = account.isBuiltIn || account.label == "100"
+            let subject = sameLogin ? "fixture-first" : account.id.raw
+            return UsageSnapshot(
                 providerID: .codex,
                 windows: [
-                    .init(kind: .fiveHour, utilization: 88, resetsAt: now.addingTimeInterval(7_200)),
-                    .init(kind: .weekly, utilization: 40, resetsAt: now.addingTimeInterval(172_800)),
+                    .init(kind: .fiveHour, utilization: sample.used, resetsAt: now.addingTimeInterval(sample.hours)),
+                    .init(kind: .weekly, utilization: sample.weekly, resetsAt: now.addingTimeInterval(sample.days)),
                 ],
-                planLabel: "Pro", bankedResets: 3,
+                planLabel: "Pro", accountEmail: sample.email, bankedResets: 3,
                 bankedCreditDetails: .init(credits: [
                     .init(expiresAt: now.addingTimeInterval(86_400), grantedAt: nil),
                 ], observedAt: now),
-                capturedAt: now, freshness: .live
+                capturedAt: now, freshness: .live,
+                identity: AccountIdentity.codex(accountID: subject).map(AccountIdentityOutcome.known)
             )
-            return DemoUsageProvider(id: .codex, displayName: "Codex", snapshot: snapshot, accountID: account.id)
+        }
+        let makeProvider: @Sendable (ProviderAccount) -> any UsageProvider = { account in
+            CodexFixtureProvider(accountID: account.id, reading: { makeSnapshot(account) })
         }
         let providers = roster.map(makeProvider)
         preferences.accountLayout = .ledger
-        preferences.menuBarMeterSelection = .init(items: [.init(account: owned.key)])
+        preferences.menuBarMeterSelection = .init(items: [.init(account: .init(providerID: .codex, accountID: .primary))])
         preferences.setSurfaceEnabled(true, for: .codexSubscription)
-        return UsageStore(
+        let store = UsageStore(
             providers: providers, preferences: preferences, accounts: roster,
             accountRegistry: registry, accountStorage: DemoAccountStorage(), borrowedHomes: environment,
             providerFactory: { makeProvider($0) },
@@ -84,5 +112,19 @@ public struct RealShapeFixture {
             consumeManualReset: { _, _ in .success(.nothingToReset) },
             now: { now }
         )
+        for account in roster {
+            _ = store.schedulerMerge(key: account.key, result: .init(snapshot: makeSnapshot(account)),
+                                     attachmentGeneration: 0)
+        }
+        return store
     }
+}
+
+private struct CodexFixtureProvider: UsageProvider {
+    let id = ProviderID.codex
+    let displayName = "Codex"
+    let accountID: AccountID
+    let reading: @Sendable () -> UsageSnapshot
+
+    func fetchSnapshot() async -> UsageSnapshot { reading() }
 }

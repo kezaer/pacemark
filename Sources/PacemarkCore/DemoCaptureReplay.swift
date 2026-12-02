@@ -131,7 +131,6 @@ extension DemoCapture {
         }
         var homes: [T3CodexHome] = []
         var decisions = BorrowedHomeDecisions()
-        decisions.tracksCLIDefaultAlongsideT3 = accounts.contains { $0.row.providerID == .codex && $0.row.isBuiltIn }
         for (index, entry) in accounts.enumerated() {
             guard let home = entry.row.borrowedHome else { continue }
             switch home.source {

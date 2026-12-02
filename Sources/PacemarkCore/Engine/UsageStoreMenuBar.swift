@@ -290,8 +290,13 @@ extension UsageStore {
         let reading = cell.map { UsageMeterReading(window: $0.value.window) }
         let number = reading?.roundedPercentage(for: usagePercentageMode)
         let windowName = cell.map { " \($0.value.window.kind.menuBarTerm)" } ?? ""
-        let name = refreshReceiptTitle(for: key)
-        let badge = showsLabel ? row.item.label.flatMap { $0.isEmpty ? nil : $0 } : nil
+        let account = row.account.account
+        let name = account.hasCodexSourceName
+            ? "\(displayNames[key.providerID] ?? key.providerID.displayName) \(desktopAccountName(for: account))"
+            : refreshReceiptTitle(for: key)
+        let customLabel = row.item.label.flatMap { $0.isEmpty ? nil : $0 }
+        let automaticLabel = account.hasCodexSourceName ? account.compactAccountName : nil
+        let badge = showsLabel ? (customLabel ?? automaticLabel) : nil
         return MenuBarMeter(
             summary: MenuBarSummary(text: number.map { "\($0)%" } ?? "", providerID: key.providerID,
                                     detail: name + windowName, isNeutral: number == nil,

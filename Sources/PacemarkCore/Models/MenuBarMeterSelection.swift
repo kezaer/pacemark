@@ -35,7 +35,8 @@ public struct MenuBarMeterSelection: Codable, Equatable, Sendable {
         public let account: AccountKey
         public var window: MenuBarMeterWindow
 
-        /// Only user-entered text appears below the gauge.
+        /// User-entered caption below the gauge. Default CLI and T3 Codex meters
+        /// fall back to the account name when this is blank.
         public var label: String?
 
         private enum CodingKeys: String, CodingKey { case account, window, label }

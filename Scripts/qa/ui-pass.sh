@@ -15,6 +15,9 @@ case "$mode" in
 esac
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
+if [[ "$mode" == --real-shape ]]; then
+    export PACEMARK_QA_BASELINE_DIR="${PACEMARK_QA_BASELINE_DIR:-$out/baseline}"
+fi
 if [[ -e "$out/index.html" || -e "$out/session.log" ]]; then
     echo "Choose a fresh output directory for this pass" >&2
     exit 1
@@ -609,25 +612,71 @@ ledger_states() {
     done
 }
 for look in light dark; do
-    if [[ "$mode" == --t3-codex-homes ]]; then
-        launch_fixture --scenario single-account --appearance "$look" --pane accounts --t3-codex-homes
+    if [[ "$mode" == --real-shape ]]; then
+        launch_fixture --scenario menubar --appearance "$look" --popover --real-shape
+        tree="$out/popover-$look.ax.txt"
+        "$qa" ax tree --window popover > "$tree"
+        grep -Fq 'Studio' "$tree"
+        grep -Fq '100 account' "$tree"
+        grep -Fq '200 account' "$tree"
+        forbid '\(T3 Code\)|Local|needs? sign-in' "$tree"
+        [[ $(grep -c 'AXButton ledger.bankedResets .*Use a reset, 3 left' "$tree") -ge 3 ]]
+        shot real-shape-popover popover
+
+        launch_fixture --scenario menubar --appearance "$look" --pane accounts --real-shape
+        tree="$out/accounts-$look.ax.txt"
+        "$qa" ax tree --window settings > "$tree"
+        grep -Fq 'View sources for 100 (T3 Code)' "$tree"
+        grep -Fq 'Account name for 200 (T3 Code)' "$tree"
+        grep -Fq 'Off in T3' "$tree"
+        grep -Fq 'Sign In for Local (T3 Code)' "$tree"
+        forbid 'Account name for CLI|Account name for Local' "$tree"
+        shot real-shape-accounts settings
+
+        "$qa" ax press accounts.codex.mergedSources --window settings
+        sleep 0.5
+        tree="$out/merged-$look.ax.txt"
+        "$qa" ax tree --window settings > "$tree"
+        grep -Fq 'Sources for 100 (T3 Code)' "$tree"
+        grep -Fq '~/.codex-t3/pro100' "$tree"
+        grep -Eq 'AXStaticText +CLI$' "$tree"
+        capture_window "$out/merged-$look.png" settings
+        printf '<figure><img src="merged-%s.png" alt="Merged Codex sources"><figcaption>Merged sources (%s)</figcaption></figure>\n' \
+            "$look" "$look" >> "$out/index.html"
+        "$qa" ax press accounts.codex.detailDone --window settings
+
         "$qa" ax press 'Add Codex source' --window settings
         sleep 0.5
-        "$qa" ax press accounts.source.t3Code --window settings
-        "$qa" ax press 'Rescan' --window settings
-        sleep 0.5
+        tree="$out/add-$look.ax.txt"
+        "$qa" ax tree --window settings > "$tree"
+        grep -Fq 'Add a Codex source' "$tree"
+        grep -F 'accounts.codex.sheet.signIn' "$tree" | grep -Fq 'Sign In for Local (T3 Code)'
+        capture_window "$out/add-$look.png" settings
+        printf '<figure><img src="add-%s.png" alt="Add a Codex source"><figcaption>Add or sign in (%s)</figcaption></figure>\n' \
+            "$look" "$look" >> "$out/index.html"
+
+        "$qa" ax press accounts.codex.sheet.add --window settings
+        "$qa" ax press accounts.codex.sourceDone --window settings
+        "$qa" ax tree --window settings > "$out/added-$look.ax.txt"
+        grep -Fq 'Account name for Local (T3 Code)' "$out/added-$look.ax.txt"
+        grep -Fq 'Sign In for Local (T3 Code)' "$out/added-$look.ax.txt"
+        continue
+    fi
+    if [[ "$mode" == --t3-codex-homes ]]; then
+        launch_fixture --scenario single-account --appearance "$look" --pane accounts --t3-codex-homes
         tree="$out/t3-codex-homes-$look.ax.txt"
         "$qa" ax tree --window settings > "$tree"
-        grep -Eq 'pro100.*Tracked' "$tree"
-        grep -Eq 'pro200.*Off in T3 Code.*Tracked' "$tree"
-        grep -Eq 'Local.*\.codex-local.*Not signed in.*Add' "$tree"
+        grep -Fq 'Account name for 100 (T3 Code)' "$tree"
+        grep -Fq 'Account name for 200 (T3 Code)' "$tree"
+        grep -Fq 'Off in T3' "$tree"
+        grep -Fq 'Sign In for Local (T3 Code)' "$tree"
         shot t3-codex-homes settings
         Tools/PacemarkQA/.build/debug/PacemarkQA words-fast "$out/t3-codex-homes-$look.png" | python3 -c '
 import json
 import sys
 
 words = " ".join(word["text"] for word in json.load(sys.stdin))
-for status in ("Off in T3 Code", "Not signed in"):
+for status in ("Off in T3", "Signed out"):
     if status not in words:
         sys.exit(f"The screenshot is missing the {status} status.")
 '
@@ -719,24 +768,6 @@ for status in ("Off in T3 Code", "Not signed in"):
     fi
     if [[ "$mode" == --always-open ]]; then
         always_open
-        continue
-    fi
-    if [[ "$mode" == --real-shape ]]; then
-        launch_fixture --scenario menubar --appearance "$look" --popover --real-shape
-        tree="$out/real-shape-popover-$look.ax.txt"
-        "$qa" ax tree --window popover > "$tree"
-        for label in 'Fixture Owned' 'Fixture Shadow' 'Fixture Folder'; do
-            grep -Fq "$label" "$tree"
-        done
-        [[ $(grep -c 'AXButton ledger.bankedResets .*Use a reset, 3 left' "$tree") -ge 3 ]]
-        shot real-shape-popover popover
-        launch_fixture --scenario menubar --appearance "$look" --pane accounts --real-shape
-        tree="$out/real-shape-accounts-$look.ax.txt"
-        "$qa" ax tree --window settings > "$tree"
-        for label in 'Fixture Shadow' 'Fixture Shadow Off' 'Fixture Folder'; do
-            grep -Fq "$label" "$tree"
-        done
-        shot real-shape-accounts settings
         continue
     fi
     if [[ "$mode" == --use-reset ]]; then

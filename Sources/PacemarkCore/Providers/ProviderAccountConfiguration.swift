@@ -42,7 +42,8 @@ public struct ProviderAccountConfiguration: Sendable, Equatable {
         for account: ProviderAccount,
         userHome: URL = FileManager.default.homeDirectoryForCurrentUser,
         accountsBase: URL = AccountStorage.baseDirectoryURL,
-        builtInClaudeWorkspace: URL = ClaudeUsageWorkspace.defaultDirectoryURL
+        builtInClaudeWorkspace: URL = ClaudeUsageWorkspace.defaultDirectoryURL,
+        configuredCodexHome: String? = ProcessInfo.processInfo.environment["CODEX_HOME"]
     ) -> ProviderAccountConfiguration {
         if let home = account.borrowedHome {
             return .init(
@@ -77,12 +78,14 @@ public struct ProviderAccountConfiguration: Sendable, Equatable {
             )
         case .codex:
             if account.isBuiltIn {
+                let home = CodexCLI.defaultHome(userHome: userHome, configuredHome: configuredCodexHome)
+                let standardHome = CodexCLI.defaultHome(userHome: userHome, configuredHome: nil)
                 return .init(
                     accountKey: account.key,
                     claudeConfigDirectory: nil,
                     claudeWorkspaceDirectory: nil,
-                    codexHomeDirectory: nil,
-                    codexAuthFile: userHome.appendingPathComponent(".codex/auth.json"),
+                    codexHomeDirectory: home == standardHome ? nil : home,
+                    codexAuthFile: home.appendingPathComponent("auth.json"),
                     grokHomeDirectory: nil,
                     grokAuthFile: nil
                 )
