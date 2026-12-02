@@ -42,6 +42,16 @@ public struct LedgerRowRecipe: Sendable, Equatable {
         public let resetDeadline: Date?
         public let passedReset: String?
         public let bankedResets: Int?
+        public let isRetainedReading: Bool
+        public let readAt: Date?
+
+        public func spokenTime(at now: Date) -> String {
+            if isRetainedReading {
+                return Countdown.lastReadLabel(capturedAt: readAt, now: now)
+                    .map { Countdown.spokenAge($0.lowercased()) } ?? "last reading time unknown"
+            }
+            return countdown.map(Countdown.spokenReset) ?? "reset time unavailable"
+        }
 
         public var column: String {
             if value.window.displayLabel == "Weekly" { return "Week" }
@@ -68,7 +78,8 @@ public struct LedgerRowRecipe: Sendable, Equatable {
         }
 
         init(
-            value: CompactAccountRowWindow, dimmed: Bool, remembered: Bool, bankedResets: Int?, now: Date,
+            value: CompactAccountRowWindow, dimmed: Bool, remembered: Bool, staleAccount: Bool,
+            capturedAt: Date?, bankedResets: Int?, now: Date,
             paceTolerance: PaceTolerance
         ) {
             self.value = value
@@ -79,8 +90,12 @@ public struct LedgerRowRecipe: Sendable, Equatable {
             let deadline = PaceEligibility.effectiveDeadline(for: window, now: now)
             let pace = dimmed ? nil : PaceEligibility.pace(for: window, now: now, paceTolerance: paceTolerance)
             self.pace = pace
-            resetDeadline = value.displayedPercentage == nil ? nil : deadline
-            countdown = value.displayedPercentage == nil || unusedPool ? nil : deadline.map {
+            let hasPercentage = value.displayedPercentage != nil
+            isRetainedReading = staleAccount && hasPercentage
+            readAt = isRetainedReading ? window.observedAt ?? capturedAt : nil
+            let showsReset = !staleAccount && hasPercentage
+            resetDeadline = showsReset ? deadline : nil
+            countdown = !showsReset || unusedPool ? nil : deadline.map {
                 Countdown.string(to: $0, now: now)
             } ?? (Countdown.resetText(for: window, now: now) == "Available" ? "Available" : nil)
             passedReset = remembered ? RememberedRowRecipe.resetNotReadLine(for: window, now: now, compact: true) : nil
@@ -92,6 +107,7 @@ public struct LedgerRowRecipe: Sendable, Equatable {
     public let message: String?
     public let accessibilityHint: String?
     public let isDimmed: Bool
+    public let confirmsSignOut: Bool
 
     public init(
         snapshot: UsageSnapshot, percentageMode: UsagePercentageMode, now: Date,
@@ -101,6 +117,8 @@ public struct LedgerRowRecipe: Sendable, Equatable {
     ) {
         let dimmed = isRemembered || snapshot.freshness != .live && snapshot.freshness != .pending
         isDimmed = dimmed
+        confirmsSignOut = !isRemembered && snapshot.freshness.confirmsSignOut
+        let staleAccount = !isRemembered && dimmed
         let visible = CompactAccountRowRecipe.visibleWindows(
             in: snapshot, showsCodexSparkCounters: showsCodexSparkCounters,
             showsAntigravityFiveHourWindows: showsAntigravityFiveHourWindows
@@ -117,8 +135,8 @@ public struct LedgerRowRecipe: Sendable, Equatable {
                 window: window, shortLabel: Self.column(for: window.kind),
                 displayedPercentage: UsageMeterReading(window: window).roundedPercentage(for: percentageMode)
             )
-            return Window(value: value, dimmed: dimmed, remembered: isRemembered, bankedResets: bankedResets,
-                          now: now, paceTolerance: paceTolerance)
+            return Window(value: value, dimmed: dimmed, remembered: isRemembered, staleAccount: staleAccount,
+                          capturedAt: snapshot.capturedAt, bankedResets: bankedResets, now: now, paceTolerance: paceTolerance)
         }
         windows = cells
         primary = Self.preferredWindow(in: cells, providerID: snapshot.providerID, choice: windowChoice)
@@ -131,6 +149,10 @@ public struct LedgerRowRecipe: Sendable, Equatable {
         let limited = UsageLimitSentence(snapshot: snapshot, now: now)?.text
         let hints = [limited, age].compactMap { $0 }
         accessibilityHint = hints.isEmpty ? nil : hints.joined(separator: ". ")
+    }
+
+    public func dimsReading(_ window: Window) -> Bool {
+        isDimmed || !window.value.window.freshness.isLive
     }
 
     private static func preferredWindow(in windows: [Window], providerID: ProviderID, choice: MenuBarWindowChoice) -> Window? {

@@ -37,22 +37,13 @@ struct LedgerAccountRow: View {
     private var nameInset: CGFloat { LedgerMetrics.nameInset(for: account.providerID) }
     /// A transiently stale account keeps its last reading, dimmed, with the reading's age.
     /// Its name keeps full ink so every account name reads at one weight.
-    private var showsStaleAge: Bool { Self.showsStaleAge(entry) }
-
-    static func showsStaleAge(_ entry: ProviderAccountEntry) -> Bool {
+    static func isTransientlyStale(_ entry: ProviderAccountEntry) -> Bool {
         !entry.isRemembered && providerCardHasTransientStaleState(entry.snapshot)
     }
 
-    /// Only a remembered row's name dims. A transiently stale name keeps full ink with or
-    /// without a reading, and a recovery message keeps it readable beside the status.
+    /// Keep names readable beside any status sentence and throughout transient failures.
     static func dimsName(_ entry: ProviderAccountEntry, presentation: LedgerAccountPresentation) -> Bool {
-        presentation.recipe.isDimmed && presentation.recovery.message == nil && !showsStaleAge(entry)
-    }
-
-    /// When a stale account's shown reading was taken, or nil when the row has no reading to age.
-    static func readAt(_ window: LedgerRowRecipe.Window, entry: ProviderAccountEntry) -> Date? {
-        guard showsStaleAge(entry), window.value.displayedPercentage != nil else { return nil }
-        return window.value.window.observedAt ?? entry.snapshot.capturedAt
+        presentation.recipe.isDimmed && presentation.message == nil && !isTransientlyStale(entry)
     }
 
     /// The rule's leading edge, on the pixel grid SwiftUI rasterizes the name on, so
@@ -68,6 +59,7 @@ struct LedgerAccountRow: View {
     }
 
     private var staleTip: String? {
+        if presentation.showsSignedOutReading { return "Last reading" }
         guard !entry.isRemembered,
               let reason = snapshot.staleReadingFailure(at: now, pollInterval: pollInterval) else { return nil }
         return "Stale reading\n\(reason.message)"
@@ -79,7 +71,7 @@ struct LedgerAccountRow: View {
 
     var body: some View {
         let _ = BenchCounters.hit("LedgerAccountRow")
-        VStack(spacing: .zero) {
+        VStack(spacing: LedgerMetrics.detailGap) {
             HStack(spacing: LedgerMetrics.rowGap) {
                 if let message = presentation.nameLineMessage {
                     identityColumn(dimmed: Self.dimsName(entry, presentation: presentation),
@@ -192,7 +184,7 @@ struct LedgerAccountRow: View {
                     .lineLimit(1)
                     .accessibilityLabel(Countdown.spokenAge(message))
                     .accessibilityIdentifier("ledger.account.helpLine")
-                    .ledgerHoverTip(recovery.fullMessage ?? message)
+                    .ledgerHoverTip(recovery.fullMessage ?? recovery.message ?? message)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 status(message, waitingStart: recovery.waitingStart,
@@ -281,6 +273,7 @@ struct LedgerAccountRow: View {
             .minimumScaleFactor(0.82)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityLabel(spoken)
+            .accessibilityIdentifier("ledger.account.status", isEnabled: wraps)
     }
 
     private func recoveryActions(_ recovery: Recovery) -> some View {
@@ -403,7 +396,7 @@ struct LedgerAccountRow: View {
     }
 
     private func reading(_ window: LedgerRowRecipe.Window, showsInlineReset: Bool) -> some View {
-        let muted = recipe.isDimmed || !window.value.window.freshness.isLive
+        let muted = recipe.dimsReading(window)
         let percentage = window.value.displayedPercentage
         let tier = window.pace?.tier
         let amount = percentage.map { "\($0) percent \(percentageMode == .used ? "used" : "left")" } ?? "no reading"
@@ -412,7 +405,7 @@ struct LedgerAccountRow: View {
         let rateHint = muted || liveWindow.behavior == .rolling ? nil : recentRateHints[liveWindow.kind.persistentID]
         let spokenReading = [
             window.spokenLabel, amount, tier?.label.lowercased(),
-            staleAge(window) ?? window.countdown.map(Countdown.spokenReset) ?? "reset time unavailable",
+            window.spokenTime(at: now),
             window.bankedResets.map { BankedCreditDetails.tip(count: $0, details: snapshot.bankedCreditDetails, now: now) },
             rateHint
         ].compactMap { $0 }.joined(separator: ", ")
@@ -423,7 +416,7 @@ struct LedgerAccountRow: View {
                     if let percentage {
                         Text("\(percentage)%")
                             .font(PopoverLedgerType.value)
-                            .foregroundStyle(muted ? PDS.Ink.inkTertiary :
+                            .foregroundStyle(muted ? PDS.Ink.disabledText :
                                 LedgerInk.usage(window.pace, fallback: UsageMeterReading(window: window.value.window).severity,
                                                 scheme: scheme, paceColors: paceColors))
                             .contentTransition(PacemarkMotion.numericText(value: Double(percentage), reduceMotion: reduceMotion))
@@ -446,21 +439,15 @@ struct LedgerAccountRow: View {
         .accessibilityLabel(spokenReading)
     }
 
-    private func readAt(_ window: LedgerRowRecipe.Window) -> Date? { Self.readAt(window, entry: entry) }
-
-    private func staleAge(_ window: LedgerRowRecipe.Window) -> String? {
-        Countdown.lastReadLabel(capturedAt: readAt(window), now: now).map { Countdown.spokenAge($0.lowercased()) }
-    }
-
     /// A stale reading shows its age in place of the reset countdown it can no longer vouch for.
     @ViewBuilder
     private func resetCell(_ window: LedgerRowRecipe.Window) -> some View {
-        let age = Countdown.readAgeLabel(capturedAt: readAt(window), now: now)
+        let age = Countdown.readAgeLabel(capturedAt: window.readAt, now: now)
         Group {
             if let label = age ?? window.countdown {
                 let text = Text(label == "resets now" ? "now" : label)
                     .font(PopoverLedgerType.countdown).lineLimit(1).minimumScaleFactor(0.8)
-                    .foregroundStyle(PDS.Ink.inkTertiary)
+                    .foregroundStyle(recipe.dimsReading(window) ? PDS.Ink.disabledText : PDS.Ink.inkTertiary)
                 if age != nil {
                     text.ledgerHoverTip(staleTip)
                 } else {
@@ -489,6 +476,7 @@ struct LedgerAccountRow: View {
         var canContinue = false
         var canOpenTerminal = false
         var canStop = false
+        var isSignInPrompt = false
     }
 
     static func recovery(for entry: ProviderAccountEntry, capabilityMessage: String?) -> Recovery {
@@ -540,7 +528,8 @@ struct LedgerAccountRow: View {
             state: state, presentation: plan ?? outcomeRecovery, hasFailureMessage: failure != nil
         )
         return Recovery(message: message, fullMessage: message == fullMessage ? nil : fullMessage, chips: chips,
-                        canStop: setupSessionOffersStopWaiting(for: account))
+                        canStop: setupSessionOffersStopWaiting(for: account),
+                        isSignInPrompt: failure == nil && plan == nil && snapshot.freshness.confirmsSignOut)
     }
 
     private func perform(_ chip: SetupRowChip) {
@@ -558,9 +547,19 @@ struct LedgerAccountPresentation {
     let hiddenWindowIDs: Set<String>
     let bankedCount: Int?
 
-    var message: String? { recovery.message ?? recipe.message }
-    var nameLineMessage: String? { inlineWindow == nil && !hidesAllWindows ? message : nil }
-    var helpLineMessage: String? { inlineWindow != nil || hidesAllWindows ? message : nil }
+    private var hasRetainedReading: Bool { shownWindows.contains(where: \.isRetainedReading) }
+    var showsSignedOutReading: Bool { recipe.confirmsSignOut && hasRetainedReading }
+    var message: String? {
+        if showsSignedOutReading && (recovery.isSignInPrompt || recovery.message == nil) {
+            return "Signed out · showing last reading"
+        }
+        return recovery.message ?? recipe.message
+    }
+    private var putsMessageBelowName: Bool {
+        inlineWindow != nil || hidesAllWindows || hasRetainedReading
+    }
+    var nameLineMessage: String? { putsMessageBelowName ? nil : message }
+    var helpLineMessage: String? { putsMessageBelowName ? message : nil }
     var supplementalRowCount: Int { detailWindows.count + (helpLineMessage == nil ? 0 : 1) }
     func displayedBankedCount(isRemembered: Bool) -> Int? {
         message == nil || isRemembered ? bankedCount : nil
@@ -569,8 +568,8 @@ struct LedgerAccountPresentation {
     var groupsLimits: Bool { detailWindows.count > 1 }
     var limitRuleSpan: ClosedRange<CGFloat>? {
         guard groupsLimits else { return nil }
-        let first = LedgerMetrics.accountContentHeight + LedgerMetrics.detailRowHeight / 2
-        let last = first + CGFloat(detailWindows.count - 1) * LedgerMetrics.detailRowHeight
+        let first = LedgerMetrics.accountContentHeight + LedgerMetrics.detailGap + LedgerMetrics.detailRowHeight / 2
+        let last = first + CGFloat(detailWindows.count - 1) * (LedgerMetrics.detailGap + LedgerMetrics.detailRowHeight)
         let overhang = LedgerMetrics.limitRuleOverhang
         return (first - overhang)...(last + overhang)
     }

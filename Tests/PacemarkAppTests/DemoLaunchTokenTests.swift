@@ -301,12 +301,8 @@ struct SettingsNavigationTests {
     func closingTheNativeWindowRestoresItForAWindowMenuOpen(interruptsReveal: Bool) async {
         let delegate = AppDelegate()
         let navigation = delegate.settingsNavigation
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 100, height: 100),
-            styleMask: [.titled, .closable], backing: .buffered, defer: false
-        )
+        let window = TestHostWindow(size: NSSize(width: 100, height: 100), styleMask: [.titled, .closable])
         window.identifier = NSUserInterfaceItemIdentifier("settings")
-        window.isReleasedWhenClosed = false
         window.animationBehavior = .utilityWindow
         let center = NotificationCenter.default
         center.addObserver(delegate, selector: #selector(AppDelegate.settingsClosing(_:)),

@@ -1,0 +1,23 @@
+{
+  "Column 1: popover top → first card": 12,
+  "copilot#0: padding above header (B9)": 8,
+  "copilot#0: padding below header (B9)": 8,
+  "Column 1: popover top → first header": 20,
+  "copilot#0: card top → header": 8,
+  "copilot#0: row 1 after header": 8,
+  "copilot#0: header → first name (line centres)": 25.0,
+  "copilot#0: row 1: last line → row bottom": 2,
+  "copilot#0: last row → card bottom": 12,
+  "Column 1: last card → footer": 8,
+  "Column 1: last card → footer text": 13,
+  "Card viewport → footer content": 8,
+  "Footer top → text": 5,
+  "Footer content height": 24,
+  "Footer bottom → popover bottom": 8,
+  "Footer refresh hit height": 40,
+  "Footer refresh centre relative to content": 12.0,
+  "Footer settings hit height": 40,
+  "Footer settings centre relative to content": 12.0,
+  "Footer quit hit height": 40,
+  "Footer quit centre relative to content": 12.0
+}

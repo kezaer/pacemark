@@ -16,7 +16,7 @@ struct PopoverWindowHeightFitTests {
     /// Where the footer landed, in the hosting view's top-left coordinates.
     @MainActor
     private final class FooterProbe {
-        var frame: CGRect?
+        var frames: [PopoverFooterPart: CGRect] = [:]
     }
 
     @MainActor
@@ -56,9 +56,6 @@ struct PopoverWindowHeightFitTests {
         }
     }
 
-    /// Far off every display, below the wallpaper and never key: nothing reaches the screen.
-    private static let parkedOrigin = NSPoint(x: -20_000, y: -20_000)
-
     /// Hosts the popover at its own fitting size, then shortens the window by `shortfall` from
     /// the bottom (top edge kept, as under the status item). The hosting view's sizing options
     /// are cleared first so it can't push the window back to its fitting size: the
@@ -81,20 +78,15 @@ struct PopoverWindowHeightFitTests {
     private func hostInWindow(_ store: UsageStore, fitsWindow: Bool) async -> Hosted {
         let probe = FooterProbe()
         let root = PopoverView(store: store, onOpenSettings: { _ in }, fitsMenuBarWindowHeight: fitsWindow)
-            .overlayPreferenceValue(PopoverFooterAnchorKey.self) { anchor in
+            .overlayPreferenceValue(PopoverFooterAnchorKey.self) { anchors in
                 GeometryReader { proxy in
-                    let frame = anchor.map { proxy[$0].offsetBy(dx: proxy.frame(in: .global).minX, dy: proxy.frame(in: .global).minY) }
-                    Color.clear.onChange(of: frame, initial: true) { probe.frame = frame }
+                    let origin = proxy.frame(in: .global).origin
+                    let frames = anchors.mapValues { proxy[$0].offsetBy(dx: origin.x, dy: origin.y) }
+                    Color.clear.onChange(of: frames, initial: true) { probe.frames = frames }
                 }
             }
         let hosting = NSHostingView(rootView: AnyView(root))
-        let window = NSWindow(
-            contentRect: NSRect(origin: Self.parkedOrigin, size: NSSize(width: 800, height: 900)),
-            styleMask: [.borderless], backing: .buffered, defer: false
-        )
-        window.isReleasedWhenClosed = false
-        window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
-        window.collectionBehavior = [.transient, .ignoresCycle, .stationary]
+        let window = TestHostWindow(size: NSSize(width: 800, height: 900))
         let container = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 900))
         window.contentView = container
         hosting.frame = container.bounds
@@ -154,12 +146,20 @@ struct PopoverWindowHeightFitTests {
         defer { hosted.teardown() }
 
         #expect(abs(hosted.window.frame.height - (fitting.height - shortfall)) < 0.5)
-        let footer = try #require(hosted.footer.frame)
+        let footer = try #require(hosted.footer.frames[.content])
         let bounds = hosted.hosting.bounds
-        let bottomInset = layout == .ledger ? 0 : PopoverCardMetrics.shellMargin
+        let bottomInset: CGFloat = layout == .ledger ? 8 : PopoverCardMetrics.shellMargin
+        let contentHeight: CGFloat = layout == .ledger ? 24 : 40
         #expect(abs(bounds.maxY - footer.maxY - bottomInset) < 1)
-        #expect(footer.height >= 40)
+        #expect(abs(footer.height - contentHeight) < 0.5)
         #expect(footer.minY >= bounds.minY)
+        for action in [PopoverFooterPart.refresh, .settings, .quit] {
+            let target = try #require(hosted.footer.frames[action])
+            #expect(target.width >= 40)
+            #expect(target.height >= 40)
+            #expect(abs(target.midY - footer.midY) < 0.5)
+            #expect(bounds.insetBy(dx: -0.5, dy: -0.5).contains(target))
+        }
         let viewport = try #require(hosted.viewport)
         #expect(viewport > 0)
         #expect(abs(viewport - (fullViewport - shortfall)) < 1)
@@ -200,7 +200,7 @@ struct PopoverWindowHeightFitTests {
         await hosted.settle()
         #expect(abs(hosted.window.frame.height - ideal.height) < 0.5)
         #expect(abs(hosted.window.frame.maxY - top) < 0.5)
-        let footer = try #require(hosted.footer.frame)
+        let footer = try #require(hosted.footer.frames[.content])
         #expect(abs(hosted.hosting.bounds.maxY - footer.maxY - PopoverCardMetrics.shellMargin) < 1)
     }
 
@@ -217,13 +217,7 @@ struct PopoverWindowHeightFitTests {
         let hosting = NSHostingView(rootView: AnyView(
             PopoverView(store: store, onOpenSettings: { _ in }, fitsMenuBarWindowHeight: false)
         ))
-        let window = NSWindow(
-            contentRect: NSRect(origin: Self.parkedOrigin, size: NSSize(width: 384, height: 600)),
-            styleMask: [.borderless], backing: .buffered, defer: false
-        )
-        window.isReleasedWhenClosed = false
-        window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
-        window.collectionBehavior = [.transient, .ignoresCycle, .stationary]
+        let window = TestHostWindow(size: NSSize(width: 384, height: 600))
         window.contentView = hosting
         window.orderFrontRegardless()
         let hosted = Hosted(hosting: hosting, window: window, footer: FooterProbe())

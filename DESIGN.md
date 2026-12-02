@@ -98,7 +98,7 @@ Add a token when an existing role cannot express a need shared by multiple views
 - In the Ledger, account names start at the card header mark's painted leading edge, at one weight and full ink, stale accounts included. One visible quota sits on the name line. Put its accompanying status and recovery actions on a help line below the name, aligned to its leading edge. With all quotas hidden, show “Limit hidden” or “Limits hidden” on the name line and keep any accompanying status below it.
 - Two or more visible quotas each get a detail row. Put sentence-case labels (“5h”, “Weekly”, “Fable”) in secondary ink past the mark slot. Group the rows with a 1.5 pt rounded rule in separator ink at 55%. Centre the rule under a reference “M” of the name font and extend it 6.5 pt beyond the centres of the first and last labels. VoiceOver reads the name and then each limit in order. Accounts in a card retain the divider slot for spacing.
 - `LedgerAccountPresentation` decides quota placement for every provider. Count only the quotas visible in the popover after user settings and provider-specific filters. The row renderer and column planner both consume that presentation. `Scripts/check-design-system.sh` flags separate quota loops in the UI. The geometry tests and live-window QA cover inline and grouped rows.
-- A transiently stale account keeps its last readings, dimmed, with a Stale badge. Its reset column shows the reading's age ("2h ago"), and a card whose every account is stale heads that column Read. The footer names up to two stale accounts ("Updated 1m ago · Grok stale", with the account name when the provider shows several) and falls back to a count ("3 stale") when more are stale or the names do not fit. Setup and sign-in status ("1 needs sign-in") replace the whole line.
+- A stale account keeps its last readings in muted ink, with their ages in place of reset countdowns. A reading without a timestamp leaves that cell blank. Transient failures show a Stale badge. Confirmed sign-out and reauthentication show “Signed out · showing last reading” beside the recovery action. Other recovery states keep their specific sentences. A card whose every account shows an age heads that column Read. The footer names up to two stale accounts ("Updated 1m ago · Grok stale", with the account name when the provider shows several) and falls back to a count ("3 stale") when more are stale or the names do not fit. Setup and sign-in status ("1 needs sign-in") replace the whole line.
 - The Settings header mark fits the navigation glyph column. The title and version share the navigation labels' leading edge. Leave 12 pt between the header and list.
 - Beside percentages use a font size equal to half the rendered ring diameter. Label size controls only the label band. Reserve at least 2 pt above and below labeled status-item artwork.
 - Center pane specimens in a full-width Preview card. Summary tiles and their pickers share equal columns.
@@ -131,10 +131,27 @@ lengths under `Sources/PacemarkApp/UI`. It also checks expressions that mix toke
 A justified exception belongs in [the spacing allowlist](Scripts/design-system-spacing-allowlist.txt)
 with its file, argument, expression, occurrence count, and reason. Remove the entry when its last use goes away.
 
-[`ledgerGeometrySnapshot`](Tests/PacemarkAppTests/PopoverColumnsSizingTests.swift) pins the Ledger
-card gaps and padding, row heights and spacing, banked-chip clearance, and summary strip height
-in points. Update its expected values in the same PR as an intentional geometry change.
-The rendered layout test and virtual display checks verify how those dimensions appear on screen.
+Ledger parents own the vertical gaps in `LedgerMetrics`. Headers, account rows, the summary and
+the footer provide their own content heights. Their containers place them with the shared gaps.
+The column planner provides the Ledger card bounds directly to the renderer, including the
+height used to pin the footer. The 91 pt summary strip contributes its fixed height and the
+gap below it to the viewport. The footer has 24 pt of content with an 8 pt gap above and below.
+The controls' 40 pt hit areas extend into those gaps.
+
+The same demo on v1.2.0, v1.3.1 and d30edff measured 34, 33 and 33 pt from the header text
+center to the first account text center. The footer text started 17 pt after the last card
+in all three builds. The one-point difference followed the section label typography change
+in #44. Removing the first row's extra top inset and the footer's top inset brings the
+distances to 25 pt and 13 pt while keeping the established spacing between accounts and
+40 pt footer action targets.
+
+[`ledgerGeometrySnapshot`](Tests/PacemarkAppTests/PopoverColumnsSizingTests.swift) pins the design
+dimensions in points. The virtual-display Ledger snapshot walks each rendered card and row in
+both appearances and records adjacent gaps through the footer. Update both expectations with an
+intentional geometry change. Run `Scripts/qa/ledger-rhythm.sh --record` on an unlocked QA
+display session to update the geometry tables. Repeated captures of the unchanged
+single-provider panel differed by as much as 0.18% at an 8/255 channel threshold,
+so the smoke compares geometry in points.
 
 ## Where tokens live
 

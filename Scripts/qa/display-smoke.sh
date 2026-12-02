@@ -19,3 +19,5 @@ if ! "$guard" "${cycle[@]}"; then
     echo 'The second QA display cycle did not pass the strict inventory.' >&2
     exit 1
 fi
+
+"$guard" Scripts/qa/ledger-rhythm.sh
