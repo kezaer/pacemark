@@ -426,6 +426,10 @@ struct AccountsSettingsInteractionTests {
             #expect(coordinator.state(for: account.key) == .waiting(attempt: 0))
             #expect(harness.preparedKeys == [account.key])
             #expect(harness.openedKeys == [account.key])
+            if providerID == .codex {
+                coordinator.handoffDidEnd(account.key, completion: .succeeded)
+                #expect(coordinator.state(for: account.key) == .verifying)
+            }
 
             coordinator.receive(
                 .init(
