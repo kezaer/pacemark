@@ -350,6 +350,13 @@ extension AccountRegistry {
             let decisions = borrowedDecisions()
             let readings = UsageContinuityCache(defaults: defaults).load()
             var tracked = Set(readings.keys.filter { $0.providerID == .codex }.map(\.accountID))
+            // A lapsed slot can retain login evidence after continuity was removed.
+            let records = DefaultLoginRecordStore(defaults: defaults).read().flatMap(DefaultLoginRecordsCodec.decode)
+            for slot in records?.slots ?? [] where slot.key.providerID == .codex && slot.phase != .cleared {
+                if slot.binding != nil || slot.parked?.snapshot != nil || slot.lastAcceptedCapturedAt != nil {
+                    tracked.insert(slot.key.accountID)
+                }
+            }
             tracked.formUnion(decisions.labels.keys)
             tracked.formUnion(decisions.menuBarBadges.keys)
             if let main = primaryAccounts()[.codex] { tracked.insert(main) }

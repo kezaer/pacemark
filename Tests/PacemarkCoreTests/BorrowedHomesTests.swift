@@ -372,6 +372,37 @@ struct BorrowedHomesTests {
         #expect(T3SettingsParser.parse(Data(#"{"providerInstances":[]}"#.utf8)) == nil)
     }
 
+    @Test(arguments: ["\"keyring\"", "'auto'"])
+    func keychainCapableHomesAreTrackedWithoutAnAuthFile(configValue: String) throws {
+        let root = try fixtureDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let settings = root.appendingPathComponent(".t3/userdata/settings.json")
+        let home = root.appendingPathComponent("codex-keychain")
+        for directory in [home, settings.deletingLastPathComponent()] {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        try Data(#"{"providerInstances":{"keychain":{"driver":"codex","displayName":"Keychain","config":{"homePath":"~/codex-keychain"}}}}"#.utf8)
+            .write(to: settings)
+        let config = home.appendingPathComponent("config.toml")
+        let installation = T3Installation(userHome: root, accountsBase: root.appendingPathComponent("owned"))
+        let defaults = DemoMemoryDefaults()
+        let registry = AccountRegistry(defaults: defaults)
+
+        let rootSetting = "cli_auth_credentials_store = \(configValue) # use the system keychain\n[mcp_servers]\n"
+        try rootSetting.write(to: config, atomically: true, encoding: .utf8)
+        let scan = installation.scanCodexHomes()
+        guard case .found(let homes) = scan else { Issue.record("Expected a discovered home"); return }
+        #expect(try #require(homes.first).hasSignInFile == nil)
+        #expect(registry.recordT3CodexScan(scan))
+        #expect(registry.accounts(for: .codex).map(\.label) == ["Keychain"])
+
+        // A similarly named setting in a TOML table does not configure the credential store.
+        try ("[mcp_servers.fixture]\n" + rootSetting).write(to: config, atomically: true, encoding: .utf8)
+        let otherRegistry = AccountRegistry(defaults: DemoMemoryDefaults())
+        #expect(otherRegistry.recordT3CodexScan(installation.scanCodexHomes()))
+        #expect(otherRegistry.hiddenBorrowedAccounts(for: .codex).map(\.label) == ["Keychain"])
+    }
+
     @Test func discoveryIsIdempotentAndUserDecisionsSurviveRescans() throws {
         let defaults = try makeDefaults()
         let cache = T3DiscoveryCache(defaults: defaults)
@@ -462,8 +493,44 @@ struct BorrowedHomesTests {
         let signedOut200 = try t3Home("pro200", name: "200", enabled: false, hasSignInFile: false)
         settings.scan = .found([signedInLocal, pro100, signedOut200])
         #expect(store.rescanBorrowedHomes().visibleT3Homes == 2)
+        #expect(store.hiddenBorrowedAccounts(for: .codex).map(\.key) == [localKey])
         #expect(store.codexHomesWithoutSignInFile == [.borrowedHome(pro200.path)])
         #expect(needsSignIn() == 1)
+    }
+
+    @Test func signingInStartsTrackingAHomeThatWasAvailable() throws {
+        let registry = AccountRegistry(defaults: DemoMemoryDefaults())
+        let signedOut = try t3Home("local", name: "Local", hasSignInFile: false)
+        let signedIn = try t3Home("local", name: "Local", hasSignInFile: true)
+        #expect(registry.recordT3CodexScan(.found([signedOut])))
+        #expect(registry.hiddenBorrowedAccounts(for: .codex).map(\.label) == ["Local"])
+        #expect(registry.recordT3CodexScan(.found([signedIn])))
+        #expect(registry.accounts(for: .codex).map(\.label) == ["Local"])
+        #expect(registry.hiddenBorrowedAccounts(for: .codex).isEmpty)
+    }
+
+    @Test(arguments: [SlotRecord.Phase.lapsed, .cleared])
+    func migrationPreservesLapsedSlotsWithoutContinuity(phase: SlotRecord.Phase) throws {
+        let defaults = DemoMemoryDefaults()
+        let registry = AccountRegistry(defaults: defaults)
+        let home = try t3Home("retained", name: "Retained")
+        defaults.set(try JSONEncoder().encode([home]), forKey: T3DiscoveryCache.storageKey)
+        let key = AccountKey(providerID: .codex, accountID: .borrowedHome(home.path))
+        var slot = SlotRecord(key: key)
+        slot.phase = phase
+        slot.binding = try #require(AccountIdentity.codex(accountID: "fixture-account"))
+        slot.parked = ParkedAccount(identity: slot.binding,
+                                    snapshot: StoredSnapshot(key: key, snapshot: DemoFixture.codexSnapshot))
+        slot.continuityRemoved = true
+        let records = DefaultLoginRecordsState(slots: [slot])
+        DefaultLoginRecordStore(defaults: defaults).write(try #require(DefaultLoginRecordsCodec.encode(records)))
+        #expect(UsageContinuityCache(defaults: defaults).load()[key] == nil)
+
+        let signedOut = try t3Home("retained", name: "Retained", hasSignInFile: false)
+        #expect(registry.recordT3CodexScan(.found([signedOut])))
+        let tracksHome = registry.accounts(for: .codex).contains { $0.key == key }
+        #expect(tracksHome == (phase == .lapsed))
+        #expect(!registry.recordT3CodexScan(.found([signedOut])))
     }
 
     @Test func olderCacheMigratesAnUnchosenSignedOutHomeAndKeepsPriorTracking() throws {
@@ -498,8 +565,8 @@ struct BorrowedHomesTests {
         #expect(registry.promote(primary.key))
         let signedInLocal = try t3Home("local", name: "Local", hasSignInFile: true)
         #expect(registry.recordT3CodexScan(.found(scanned.filter { $0.path != local.path } + [signedInLocal])))
-        #expect(Set(AccountRegistry(defaults: defaults).accounts(for: .codex).map(\.label)) == kept)
-        #expect(registry.discoveredT3CodexAccounts().contains { $0.label == "Local" })
+        #expect(Set(AccountRegistry(defaults: defaults).accounts(for: .codex).map(\.label)) == kept.union(["Local"]))
+        #expect(registry.hiddenBorrowedAccounts(for: .codex).isEmpty)
     }
 
     @Test @MainActor func disabledAndMissingHomesKeepContinuityAcrossRelaunchUntilExplicitHide() async throws {

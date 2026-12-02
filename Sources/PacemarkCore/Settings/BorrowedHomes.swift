@@ -8,8 +8,8 @@ public struct T3CodexHome: Sendable, Hashable, Codable {
     private enum Status: String, Codable { case disabled, unlisted }
     // Older caches omit status, which represents an enabled, listed instance.
     private var status: Status?
-    let hasSignInFile: Bool?
-    // A missing value identifies a home cached before sign-in was checked.
+    let hasSignInFile: Bool? // Nil when file presence cannot establish sign-in status.
+    // Preserve prior tracking during sign-out. Nil identifies a pre-migration cache entry.
     fileprivate(set) var requiresTrackingChoice: Bool?
 
     var isDisabledInT3: Bool { status == .disabled }
@@ -73,11 +73,12 @@ public struct T3DiscoveryCache: @unchecked Sendable {
         let previouslyTracked = upgradingSignedOutHomes ? preservingLegacyTracking() : []
         let listed = homes.map { home in
             var home = home
-            if let requiresChoice = cachedByPath[home.path]?.requiresTrackingChoice {
-                home.requiresTrackingChoice = requiresChoice
-            } else if let hasSignInFile = home.hasSignInFile {
-                home.requiresTrackingChoice = !hasSignInFile
-                    && (cachedByPath[home.path] == nil || !previouslyTracked.contains(.borrowedHome(home.path)))
+            if home.hasSignInFile == false {
+                let cached = cachedByPath[home.path]
+                let wasTracked = cached != nil && previouslyTracked.contains(.borrowedHome(home.path))
+                home.requiresTrackingChoice = cached?.requiresTrackingChoice ?? !wasTracked
+            } else {
+                home.requiresTrackingChoice = false
             }
             return home
         }

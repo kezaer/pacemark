@@ -52,13 +52,10 @@ public struct T3Installation: Sendable {
                 guard case .success(let path) = BorrowedHomePaths.canonicalize(
                     directory, userHome: userHome, accountsBase: accountsBase
                 ) else { return nil }
-                let authFile = path.url.appendingPathComponent("auth.json")
-                var isDirectory: ObjCBool = false
-                let hasSignInFile = FileManager.default.fileExists(atPath: authFile.path, isDirectory: &isDirectory)
-                    && !isDirectory.boolValue
                 return T3CodexHome(
                     instanceID: instance.id, displayName: instance.displayName, path: path,
-                    binaryPath: instance.binaryPath, isEnabledInT3: instance.enabled, hasSignInFile: hasSignInFile
+                    binaryPath: instance.binaryPath, isEnabledInT3: instance.enabled,
+                    hasSignInFile: Self.codexSignInFileStatus(in: path.url)
                 )
             }
             return .found(BorrowedHomeRoster.preferredT3Homes(homes))
@@ -67,6 +64,30 @@ public struct T3Installation: Sendable {
         } catch {
             return .unreadable
         }
+    }
+
+    private static func codexSignInFileStatus(in directory: URL) -> Bool? {
+        let authFile = directory.appendingPathComponent("auth.json")
+        var isDirectory: ObjCBool = false
+        let files = FileManager.default
+        if files.fileExists(atPath: authFile.path, isDirectory: &isDirectory), !isDirectory.boolValue {
+            return true
+        }
+
+        let config = directory.appendingPathComponent("config.toml")
+        guard files.fileExists(atPath: config.path) else { return false }
+        let resolved = config.resolvingSymlinksInPath()
+        guard resolved.lastPathComponent == "config.toml",
+              (try? resolved.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+              let text = try? String(contentsOf: resolved, encoding: .utf8)
+        else { return nil }
+
+        // Codex defines this setting at the root, before any TOML table headers.
+        let rootEntries = text.split(whereSeparator: \.isNewline).prefix {
+            !$0.trimmingCharacters(in: .whitespaces).hasPrefix("[")
+        }
+        let keychain = /[ \t]*(?:cli_auth_credentials_store|"cli_auth_credentials_store"|'cli_auth_credentials_store')[ \t]*=[ \t]*(?:"(?:keyring|auto)"|'(?:keyring|auto)')[ \t]*(?:#.*)?/
+        return rootEntries.contains { $0.wholeMatch(of: keychain) != nil } ? nil : false
     }
 
     /// T3 Claude uses the default Claude CLI login, shared with Terminal.

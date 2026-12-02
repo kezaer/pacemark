@@ -102,8 +102,10 @@ folder as `CODEX_HOME` and uses the CLI’s configured credential store. Detachi
 folder in place.
 
 Pacemark can keep reading T3 Code Codex homes when their provider instance is off in T3 Code.
-New discoveries with a Codex sign-in file start tracking automatically. A signed-out home
-appears under **Settings → Accounts → Add Source → T3 Code** and waits for you to add it.
+New discoveries with a Codex sign-in file or a Keychain-capable credential store start tracking
+automatically. A newly discovered signed-out home appears under **Settings → Accounts → Add Source
+→ T3 Code**. Add it there or sign in through T3 Code and rescan. An explicit stop-tracking choice
+still applies after sign-in.
 Rescans keep known homes and your tracking choices. If a folder disappears, Pacemark shows the
 missing-folder status and keeps any readings that are still valid. T3 Code’s shared default
 Claude login and managed Antigravity source also stay available when their instance is off.
