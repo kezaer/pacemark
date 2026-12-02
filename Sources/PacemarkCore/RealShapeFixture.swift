@@ -9,12 +9,16 @@ public struct RealShapeFixture: Sendable {
     public static let disabledLabel = "200"
     public static let localLabel = "Local"
     public static let folderLabel = "Studio"
+    public static let longOwnedLabel = "International Research and Development"
+    public static let longAvailableLabel = "Shared Infrastructure and Quality"
 
     public let installation: T3Installation
     public let folder: URL
     private let defaultHome: URL
+    private let includeLongNames: Bool
 
-    public init(home: URL) throws {
+    public init(home: URL, includeLongNames: Bool = false) throws {
+        self.includeLongNames = includeLongNames
         defaultHome = home.appendingPathComponent(".codex")
         let settings = home.appendingPathComponent(".t3/userdata/settings.json")
         let shadowRoot = home.appendingPathComponent(".codex-t3")
@@ -29,7 +33,7 @@ public struct RealShapeFixture: Sendable {
         for directory in [defaultHome, enabled, disabled, folder] {
             try Data().write(to: directory.appendingPathComponent("auth.json"))
         }
-        let instances: [String: [String: Any]] = [
+        var instances: [String: [String: Any]] = [
             Self.enabledInstance: [
                 "driver": "codex", "displayName": Self.shadowLabel, "enabled": true,
                 "config": ["homePath": enabled.path, "shadowHomePath": enabled.path],
@@ -48,6 +52,14 @@ public struct RealShapeFixture: Sendable {
             ],
             "fixture-antigravity": ["driver": "antigravity", "enabled": true, "config": [:]],
         ]
+        if includeLongNames {
+            let longHome = home.appendingPathComponent(".codex-shared-infrastructure")
+            try FileManager.default.createDirectory(at: longHome, withIntermediateDirectories: true)
+            instances["fixture-codex-shared"] = [
+                "driver": "codex", "displayName": Self.longAvailableLabel, "enabled": true,
+                "config": ["homePath": longHome.path],
+            ]
+        }
         let data = try JSONSerialization.data(withJSONObject: ["providerInstances": instances], options: .sortedKeys)
         try data.write(to: settings, options: .atomic)
     }
@@ -63,7 +75,11 @@ public struct RealShapeFixture: Sendable {
         let defaults = DemoMemoryDefaults()
         let registry = AccountRegistry(defaults: defaults, codexDefaultHome: defaultHome)
         let owned = ProviderAccount(id: AccountID("fixture-owned"), providerID: .codex, label: Self.ownedLabel)
-        registry.seed([owned])
+        var ownedAccounts = [owned]
+        if includeLongNames {
+            ownedAccounts.append(.init(id: AccountID("fixture-long"), providerID: .codex, label: Self.longOwnedLabel))
+        }
+        registry.seed(ownedAccounts)
         registry.recordT3CodexScan(environment.scanT3())
         let path = try environment.canonicalize(folder).get()
         _ = try registry.addBorrowedHome(path, label: Self.folderLabel,

@@ -208,7 +208,6 @@ extension AccountsSettingsTile {
                 // R2C5: a lifecycle sentence, not a measurement — it stays off the amber ramp
                 // here as it does in the popover.
                 .foregroundStyle(ProviderStyle.meterLabelInk(scheme: colorScheme))
-                .lineLimit(2)
                 .multilineTextAlignment(.trailing)
         case .blocked:
             // PB9: "sign-in", the word the popover and every other status here uses for this
@@ -220,7 +219,6 @@ extension AccountsSettingsTile {
             Text(setupFailure ?? "Setup failed")
                 .font(PDS.Typography.secondary)
                 .foregroundStyle(ProviderStyle.severityColor(for: .low, scheme: colorScheme))
-                .lineLimit(2)
         case .removing:
             Text("Removing…").font(SettingsType.help).foregroundStyle(PDS.Ink.inkSecondary)
         case .setupActive:

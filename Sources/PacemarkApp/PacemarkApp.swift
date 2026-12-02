@@ -2128,7 +2128,9 @@ private enum QALaunch {
         if CommandLine.arguments.contains("--qa-real-shape") {
             let home = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("fixture-home")
             do {
-                store = try RealShapeFixture(home: home).store(preferences: preferences, now: fixtureDate)
+                store = try RealShapeFixture(
+                    home: home, includeLongNames: CommandLine.arguments.contains("--qa-long-account-names")
+                ).store(preferences: preferences, now: fixtureDate)
             } catch {
                 exit(EX_IOERR)
             }
@@ -2285,7 +2287,11 @@ private enum QALaunch {
                 .defaultAppStorage(AppComposition.launchDefaults)
                 .environment(\.loadingDate, fixtureDate)
                 .environment(\.openURL, OpenURLAction { _ in .discarded })
-            panel = CapturePanel(contentViewController: NSHostingController(rootView: view))
+            if CommandLine.arguments.contains("--qa-largest-text") {
+                panel = CapturePanel(contentViewController: NSHostingController(rootView: view.dynamicTypeSize(.accessibility5)))
+            } else {
+                panel = CapturePanel(contentViewController: NSHostingController(rootView: view))
+            }
             panel.styleMask = [.titled, .closable, .resizable, .nonactivatingPanel, .fullSizeContentView]
             panel.titleVisibility = .hidden
             panel.titlebarAppearsTransparent = true
@@ -2317,12 +2323,13 @@ private enum QALaunch {
         if CommandLine.arguments.contains("--qa-real-shape") || CommandLine.arguments.contains("--qa-t3-codex-homes") {
             backdrop.level = NSWindow.Level(rawValue: NSWindow.Level.normal.rawValue - 1)
         }
-        backdrop.setFrame(screen.frame, display: false)
-        backdrop.orderFrontRegardless()
         panel.appearance = appearance
         panel.hidesOnDeactivate = false
         panel.ignoresMouseEvents = true
         panel.setFrameTopLeftPoint(NSPoint(x: screen.frame.minX + 24, y: screen.frame.maxY - 24))
+        guard screen.frame.contains(panel.frame) else { exit(65) }
+        backdrop.setFrame(screen.frame, display: false)
+        backdrop.orderFrontRegardless()
         panel.orderFrontRegardless()
         if CommandLine.arguments.contains("--qa-key") { panel.makeKey() }
         let overflowPanel = overflow.map { monitor in

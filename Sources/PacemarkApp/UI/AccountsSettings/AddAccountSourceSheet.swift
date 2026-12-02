@@ -334,39 +334,53 @@ extension AccountsSettingsTile {
                 .accessibilityIdentifier("accounts.codex.mergedSources")
         } else {
             PDSChip(text: source)
+                .accessibilityIdentifier("accounts.row.badge")
         }
     }
 
     func codexAvailableAccountRow(_ account: ProviderAccount) -> some View {
-        let status = codexCatalogStatus(for: account, signedIn: store.codexHasSignIn(for: account))
-        return AccountsColumns {
-            VStack(alignment: .leading, spacing: PDS.Space.xs) {
-                Text(account.settingsAccountName).font(PopoverLedgerType.name)
-                HStack(spacing: PDS.Space.xs) {
-                    Text(status)
-                    if let path = store.codexFolderPath(for: account) {
-                        Text("·").accessibilityHidden(true)
-                        Text(path).truncationMode(.middle).help(path)
-                    }
-                }
-                .font(PDS.Typography.secondary)
-                .foregroundStyle(PDS.Ink.inkSecondary)
-                .lineLimit(1)
-            }
-            .padding(.leading, MenuBarMeterGlyph.defaultSize + PDS.Space.xs)
-        } source: {
-            PDSChip(text: codexSourceName(account))
-        } plan: {
-            EmptyView()
-        } lastRead: {
-            Color.clear.accessibilityHidden(true)
-        } actions: {
-            Color.clear.accessibilityHidden(true)
-        }
-        .overlay(alignment: .trailing) {
+        PDSRow {
+            CodexAvailableIdentity(account: account, store: store, showsPath: true)
+                .padding(.leading, MenuBarMeterGlyph.defaultSize + PDS.Space.xs)
+        } trailing: {
             CodexCatalogActions(account: account, store: store, enableProvider: { enableProvider(.codex) })
+                .fixedSize()
         }
-        .padding(.vertical, PDS.Space.s)
+    }
+}
+
+private struct CodexAvailableIdentity: View {
+    let account: ProviderAccount
+    let store: UsageStore
+    var showsPath = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PDS.Space.xs) {
+            AccountsRowName(account.settingsAccountName)
+            HStack(spacing: PDS.Space.s) {
+                status
+                if showsPath {
+                    PDSChip(text: codexSourceName(account)).fixedSize()
+                        .accessibilityIdentifier("accounts.row.badge")
+                }
+            }
+            if showsPath, let path = store.codexFolderPath(for: account) {
+                Text(path)
+                    .font(PDS.Typography.numberSmall)
+                    .foregroundStyle(PDS.Ink.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .help(path)
+                    .accessibilityIdentifier("accounts.row.path")
+            }
+        }
+    }
+
+    private var status: some View {
+        Text(codexCatalogStatus(for: account, signedIn: store.codexHasSignIn(for: account)))
+            .font(PDS.Typography.secondary)
+            .foregroundStyle(PDS.Ink.inkSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("accounts.row.secondary")
     }
 }
 
@@ -499,13 +513,10 @@ struct CodexAddSourceSheet: View {
         VStack(spacing: .zero) {
             ForEach(accounts) { account in
                 PDSRow {
-                    VStack(alignment: .leading, spacing: PDS.Space.xs) {
-                        Text(account.settingsAccountName)
-                            .font(PopoverLedgerType.name)
-                        SettingsHelpText(text: codexCatalogStatus(for: account, signedIn: store.codexHasSignIn(for: account)))
-                    }
+                    CodexAvailableIdentity(account: account, store: store)
                 } trailing: {
                     CodexCatalogActions(account: account, store: store, enableProvider: enableProvider, inSheet: true)
+                        .fixedSize()
                 }
             }
         }

@@ -109,7 +109,7 @@ struct NotificationsSettingsPaneTests {
     }
 
     @Test(arguments: [
-        (5, 5, "All accounts"), (3, 5, "3 accounts"), (1, 5, "1 account"),
+        (5, 5, "All accounts"), (3, 5, "3 of 5 accounts"), (1, 5, "1 of 5 accounts"),
         (0, 5, "None"), (0, 0, "None"),
     ]) func accountSummary(includedCount: Int, accountCount: Int, title: String) {
         #expect(NotificationsPanePresentation.accountsSummary(includedCount: includedCount, accountCount: accountCount) == title)
@@ -130,7 +130,7 @@ struct NotificationsSettingsPaneTests {
         #expect(picker.summary == "All accounts")
 
         claudeToggle.wrappedValue = false
-        #expect(picker.summary == "1 account")
+        #expect(picker.summary == "1 of 2 accounts")
         #expect(codexToggle.wrappedValue)
         #expect(!makeFixture(defaults: fixture.defaults).store.isPaceAccountIncluded(claude))
 

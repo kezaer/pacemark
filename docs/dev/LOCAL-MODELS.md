@@ -223,6 +223,12 @@ Use a built-in demo scenario or `single-account`. The launch command accepts `--
 
 Add `--minimum-settings-size` to capture a Settings fixture at its minimum content size of 720 × 600 pt.
 
+Run `Scripts/qa/ui-pass.sh <output-directory> --accounts-layout` to check Accounts and the
+Codex Add Source sheet. It uses the real-shape fixture with long names at 800 and 720 pt,
+in light and dark, with the default and largest SwiftUI text sizes. The reports compare
+measured Accessibility frames with the space needed to render the full text and fail if
+fixture text is missing or clipped.
+
 AX commands require Accessibility permission. Capture requires Screen Recording permission. The helper checks each permission without prompting and prints the responsible process name and path on denial. In System Settings → Privacy & Security, grant the indicated permission to that host. The pass records missing permissions in the contact sheet and exits unsuccessfully if captures remain outstanding.
 
 The pinned popover uses the app's own shell. Final acceptance of the system MenuBarExtra glass requires a human look.

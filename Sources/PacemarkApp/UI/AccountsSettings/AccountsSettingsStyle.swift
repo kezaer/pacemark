@@ -20,10 +20,9 @@ extension View {
     }
 }
 
-struct AccountsColumns<Identity: View, Source: View, Plan: View, LastRead: View, Actions: View>: View {
+struct AccountsColumns<Identity: View, Source: View, LastRead: View, Actions: View>: View {
     @ViewBuilder let identity: () -> Identity
     @ViewBuilder let source: () -> Source
-    @ViewBuilder let plan: () -> Plan
     @ViewBuilder let lastRead: () -> LastRead
     @ViewBuilder let actions: () -> Actions
 
@@ -31,7 +30,6 @@ struct AccountsColumns<Identity: View, Source: View, Plan: View, LastRead: View,
         HStack(spacing: PDS.Space.s) {
             identity().frame(maxWidth: .infinity, alignment: .leading)
             cell(width: 94, alignment: .leading, content: source)
-            cell(width: 106, alignment: .leading, content: plan)
             cell(width: 82, alignment: .trailing, content: lastRead)
             cell(width: PDS.Metrics.sectionHeader, alignment: .center, content: actions)
         }
@@ -40,6 +38,20 @@ struct AccountsColumns<Identity: View, Source: View, Plan: View, LastRead: View,
     private func cell<Content: View>(width: CGFloat, alignment: Alignment, content: () -> Content) -> some View {
         // The stack holds the column open when the builder supplies no view.
         ZStack(content: content).frame(width: width, alignment: alignment)
+    }
+}
+
+struct AccountsRowName: View {
+    let name: String
+
+    init(_ name: String) { self.name = name }
+
+    var body: some View {
+        Text(name)
+            .font(PopoverLedgerType.name)
+            .fixedSize(horizontal: false, vertical: true)
+            .help(name)
+            .accessibilityIdentifier("accounts.row.name")
     }
 }
 

@@ -109,9 +109,7 @@ extension AccountsSettingsTile {
                     AccountsColumns {
                         SettingsTableHeading("Account").padding(.leading, MenuBarMeterGlyph.defaultSize + PDS.Space.xs)
                     } source: {
-                        SettingsTableHeading("Source")
-                    } plan: {
-                        SettingsTableHeading("Plan")
+                        SettingsTableHeading("Source and plan")
                     } lastRead: {
                         SettingsTableHeading("Last read")
                     } actions: {
