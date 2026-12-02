@@ -215,8 +215,10 @@ struct PopoverColumnsSizingTests {
                         let reading = LedgerAccountPresentation(recipe: recipe, hidden: Set(windowIDs.dropFirst(visibleCount)),
                                                                 recovery: .init(message: recoveryMessage))
                         let context = "\(provider.id) with \(visibleCount) visible: \(freshness), \(recoveryMessage ?? "no recovery")"
-                        let message = recoveryMessage ?? (freshness == .live ? nil : "Sign in again")
-                        let showsHelpLine = visibleCount <= 1
+                        let hasRetainedReading = freshness != .live && visibleCount > 0
+                        let signInMessage = hasRetainedReading ? "Signed out · showing last reading" : "Sign in again"
+                        let message = recoveryMessage ?? (freshness == .live ? nil : signInMessage)
+                        let showsHelpLine = visibleCount <= 1 || hasRetainedReading
                         #expect(reading.shownWindows.map(\.value.window.kind.persistentID) == Array(windowIDs.prefix(visibleCount)), Comment(rawValue: context))
                         #expect((reading.inlineWindow != nil) == (visibleCount == 1), Comment(rawValue: context))
                         #expect(reading.detailWindows.count == (visibleCount > 1 ? visibleCount : 0), Comment(rawValue: context))

@@ -193,10 +193,6 @@ func placeDisplay(_ id: CGDirectDisplayID, at right: CGFloat) throws {
 
 func run() async throws {
     var args = Array(CommandLine.arguments.dropFirst())
-    if args.count == 4, args[0] == "compare-captures" {
-        try compareCaptures(reference: args[1], actual: args[2], diff: args[3])
-        return
-    }
     if args.count == 2, ["words", "words-fast"].contains(args[0]) {
         try captureWords(at: args[1], fastOnly: args[0] == "words-fast")
         return

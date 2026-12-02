@@ -68,7 +68,8 @@ public struct LedgerRowRecipe: Sendable, Equatable {
         }
 
         init(
-            value: CompactAccountRowWindow, dimmed: Bool, remembered: Bool, bankedResets: Int?, now: Date,
+            value: CompactAccountRowWindow, dimmed: Bool, remembered: Bool, needsSignIn: Bool,
+            bankedResets: Int?, now: Date,
             paceTolerance: PaceTolerance
         ) {
             self.value = value
@@ -79,8 +80,9 @@ public struct LedgerRowRecipe: Sendable, Equatable {
             let deadline = PaceEligibility.effectiveDeadline(for: window, now: now)
             let pace = dimmed ? nil : PaceEligibility.pace(for: window, now: now, paceTolerance: paceTolerance)
             self.pace = pace
-            resetDeadline = value.displayedPercentage == nil ? nil : deadline
-            countdown = value.displayedPercentage == nil || unusedPool ? nil : deadline.map {
+            let showsReset = !needsSignIn && value.displayedPercentage != nil
+            resetDeadline = showsReset ? deadline : nil
+            countdown = !showsReset || unusedPool ? nil : deadline.map {
                 Countdown.string(to: $0, now: now)
             } ?? (Countdown.resetText(for: window, now: now) == "Available" ? "Available" : nil)
             passedReset = remembered ? RememberedRowRecipe.resetNotReadLine(for: window, now: now, compact: true) : nil
@@ -102,7 +104,8 @@ public struct LedgerRowRecipe: Sendable, Equatable {
     ) {
         let dimmed = isRemembered || snapshot.freshness != .live && snapshot.freshness != .pending
         isDimmed = dimmed
-        needsSignIn = !isRemembered && snapshot.freshness.needsSignIn
+        let needsSignIn = !isRemembered && snapshot.freshness.needsSignIn
+        self.needsSignIn = needsSignIn
         let visible = CompactAccountRowRecipe.visibleWindows(
             in: snapshot, showsCodexSparkCounters: showsCodexSparkCounters,
             showsAntigravityFiveHourWindows: showsAntigravityFiveHourWindows
@@ -119,8 +122,8 @@ public struct LedgerRowRecipe: Sendable, Equatable {
                 window: window, shortLabel: Self.column(for: window.kind),
                 displayedPercentage: UsageMeterReading(window: window).roundedPercentage(for: percentageMode)
             )
-            return Window(value: value, dimmed: dimmed, remembered: isRemembered, bankedResets: bankedResets,
-                          now: now, paceTolerance: paceTolerance)
+            return Window(value: value, dimmed: dimmed, remembered: isRemembered, needsSignIn: needsSignIn,
+                          bankedResets: bankedResets, now: now, paceTolerance: paceTolerance)
         }
         windows = cells
         primary = Self.preferredWindow(in: cells, providerID: snapshot.providerID, choice: windowChoice)

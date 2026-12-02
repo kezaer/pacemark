@@ -73,20 +73,20 @@ struct LedgerStaleRowTests {
         #expect(LedgerAccountRow.dimsName(remembered, presentation: presentation(remembered)))
     }
 
-    @Test(arguments: DemoFixture.registeredProviderOrder)
-    func signedOutAccountsLabelAndMuteTheirRetainedReadings(provider: ProviderID) async throws {
+    @Test(arguments: DemoFixture.registeredProviderOrder, [false, true])
+    func signedOutAccountsLabelAndMuteTheirRetainedReadings(provider: ProviderID, needsReauth: Bool) async throws {
         let fixture = DemoFixture.multiFixture(for: .signIn)
         let client = try #require(fixture.providers.first { $0.id == provider })
         let signedOut = await client.fetchSnapshot()
-        #expect(signedOut.freshness.needsSignIn)
+        let freshness: Freshness = needsReauth ? .stale(.needsReauth("Sign in again")) : signedOut.freshness
+        #expect(freshness.needsSignIn)
         let readAt = now.addingTimeInterval(-600)
-        let retained = entry(provider, windows: windows(readAt: readAt), freshness: signedOut.freshness,
-                             capturedAt: readAt)
+        let retained = entry(provider, windows: windows(readAt: readAt), freshness: freshness, capturedAt: readAt)
         let recipe = LedgerSectionView.recipe(for: retained, percentageMode: .remaining,
                                               now: now, paceTolerance: .default)
         let recovery = LedgerAccountRow.recovery(for: retained, capabilityMessage: nil)
         #expect(recovery.isSignInPrompt)
-        #expect(!recovery.chips.isEmpty)
+        if !needsReauth { #expect(!recovery.chips.isEmpty) }
         let ids = Set(recipe.windows.map(\.value.window.kind.persistentID))
         for hidden in [Set<String>(), Set(ids.prefix(1))] {
             let shown = LedgerAccountPresentation(recipe: recipe, hidden: hidden, recovery: recovery)
@@ -95,14 +95,24 @@ struct LedgerStaleRowTests {
             #expect(shown.nameLineMessage == nil)
             #expect(shown.recovery.chips == recovery.chips)
             #expect(shown.shownWindows.allSatisfy { recipe.dimsReading($0) && $0.pace == nil })
+            #expect(shown.shownWindows.allSatisfy { $0.countdown == nil && $0.resetDeadline == nil })
             #expect(shown.shownWindows.allSatisfy { LedgerAccountRow.readAt($0, entry: retained) == readAt })
             #expect(LedgerSectionView.showsReadAge([(retained, shown)]))
         }
         let hidden = LedgerAccountPresentation(recipe: recipe, hidden: ids, recovery: recovery)
         #expect(hidden.helpLineMessage == recovery.message)
         #expect(!hidden.showsSignedOutReading)
-        let neverRead = entry(provider, windows: [], freshness: signedOut.freshness)
+        let neverRead = entry(provider, windows: [], freshness: freshness)
         #expect(!presentation(neverRead).showsSignedOutReading)
+
+        let undated = entry(provider, windows: [
+            UsageWindow(kind: .fiveHour, utilization: 30, resetsAt: now.addingTimeInterval(-60)),
+            UsageWindow(kind: .weekly, utilization: 44, resetSchedule: .unresolved(.absent)),
+        ], freshness: freshness)
+        let undatedRow = presentation(undated)
+        #expect(undatedRow.showsSignedOutReading)
+        #expect(!LedgerSectionView.showsReadAge([(undated, undatedRow)]))
+        #expect(undatedRow.shownWindows.allSatisfy { $0.countdown == nil && $0.resetDeadline == nil })
     }
 
     @Test func theFooterNamesStaleAccountsByTheRowsEachCardShows() {

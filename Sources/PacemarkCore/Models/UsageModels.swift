@@ -506,8 +506,10 @@ public enum FailureReason: Sendable, Equatable, Error {
 /// nonsensical "updated 0m ago" on launch (design review P0).
 public enum Freshness: Sendable, Equatable {
     public var needsSignIn: Bool {
-        if case .stale(.notLoggedIn) = self { return true }
-        return signInOutcome != nil
+        switch self {
+        case .stale(.notLoggedIn), .stale(.needsReauth): true
+        default: signInOutcome != nil
+        }
     }
 
     public var signInOutcome: ProviderSetupOutcome? {

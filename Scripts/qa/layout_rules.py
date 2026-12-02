@@ -355,8 +355,10 @@ def check(path, report):
             record("L2", f"{account} fixture row height (pt)", row["h"], abs(row["h"] - content_height) <= 0.5)
             if detail_count == 0:
                 record("L2", f"{account} keeps its recovery message", int(help_line is not None),
-                       help_line is not None and help_line["title"] == "Sign in again")
+                       help_line is not None and help_line["title"] == "Signed out · showing last reading")
                 if inline:
+                    age = "last read 15 minutes ago" in inline[0]["title"].lower()
+                    record("L2", f"{account} inline reading reports its age", int(age), age)
                     delta = inline[0]["y"] + inline[0]["h"] / 2 - name["y"] - name["h"] / 2
                     record("L2", f"{account} inline reading to name center (pt)", delta, abs(delta) <= 0.5)
                     record("L2", f"{account} inline reading height (pt)", inline[0]["h"], inline[0]["h"] <= 20)

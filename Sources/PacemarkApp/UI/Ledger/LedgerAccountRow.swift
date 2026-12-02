@@ -464,8 +464,6 @@ struct LedgerAccountRow: View {
                     .foregroundStyle(recipe.dimsReading(window) ? PDS.Ink.disabledText : PDS.Ink.inkTertiary)
                 if age != nil {
                     text.ledgerHoverTip(staleTip)
-                } else if recipe.needsSignIn {
-                    text
                 } else {
                     text.ledgerResetHelp(deadline: window.resetDeadline, window: window.value.window, now: now)
                 }

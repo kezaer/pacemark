@@ -98,7 +98,7 @@ Add a token when an existing role cannot express a need shared by multiple views
 - In the Ledger, account names start at the card header mark's painted leading edge, at one weight and full ink, stale accounts included. One visible quota sits on the name line. Put its accompanying status and recovery actions on a help line below the name, aligned to its leading edge. With all quotas hidden, show “Limit hidden” or “Limits hidden” on the name line and keep any accompanying status below it.
 - Two or more visible quotas each get a detail row. Put sentence-case labels (“5h”, “Weekly”, “Fable”) in secondary ink past the mark slot. Group the rows with a 1.5 pt rounded rule in separator ink at 55%. Centre the rule under a reference “M” of the name font and extend it 6.5 pt beyond the centres of the first and last labels. VoiceOver reads the name and then each limit in order. Accounts in a card retain the divider slot for spacing.
 - `LedgerAccountPresentation` decides quota placement for every provider. Count only the quotas visible in the popover after user settings and provider-specific filters. The row renderer and column planner both consume that presentation. `Scripts/check-design-system.sh` flags separate quota loops in the UI. The geometry tests and live-window QA cover inline and grouped rows.
-- A transiently stale account keeps its last readings, dimmed, with a Stale badge. A signed-out account with retained readings uses the same muted ink and puts “Signed out · showing last reading” beside its recovery action. Both show a reading's age in place of its countdown when the observation time is known. A card whose every account shows an age heads that column Read. The footer names up to two stale accounts ("Updated 1m ago · Grok stale", with the account name when the provider shows several) and falls back to a count ("3 stale") when more are stale or the names do not fit. Setup and sign-in status ("1 needs sign-in") replace the whole line.
+- A transiently stale account keeps its last readings, dimmed, with a Stale badge. A signed-out account with retained readings uses the same muted ink and puts “Signed out · showing last reading” beside its recovery action. Both show a reading's age in place of its countdown when the observation time is known. The sign-in state leaves that cell blank when the reading has no timestamp. A card whose every account shows an age heads that column Read. The footer names up to two stale accounts ("Updated 1m ago · Grok stale", with the account name when the provider shows several) and falls back to a count ("3 stale") when more are stale or the names do not fit. Setup and sign-in status ("1 needs sign-in") replace the whole line.
 - The Settings header mark fits the navigation glyph column. The title and version share the navigation labels' leading edge. Leave 12 pt between the header and list.
 - Beside percentages use a font size equal to half the rendered ring diameter. Label size controls only the label band. Reserve at least 2 pt above and below labeled status-item artwork.
 - Center pane specimens in a full-width Preview card. Summary tiles and their pickers share equal columns.
@@ -147,8 +147,9 @@ distances to 25 pt and 13 pt while keeping the established spacing between accou
 dimensions in points. The virtual-display Ledger snapshot walks each rendered card and row in
 both appearances and records adjacent gaps through the footer. Update both expectations with an
 intentional geometry change. Run `Scripts/qa/ledger-rhythm.sh --record` on an unlocked QA
-display session to update the geometry tables and pixel references. Review the new captures
-before committing them. The display smoke retains a diff image when a capture differs.
+display session to update the geometry tables. Repeated captures of the unchanged
+single-provider panel differed by as much as 0.18% at an 8/255 channel threshold,
+so the smoke compares geometry in points.
 
 ## Where tokens live
 
