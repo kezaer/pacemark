@@ -299,7 +299,7 @@ struct AccountsSettingsInteractionTests {
         #expect(BuiltInSignInConfirmation.confirmLabel(for: .setup) == "Sign In")
     }
 
-    @Test func manualCodexStagesTheExactHomeAndExecutableWhileManagedCodexOpensT3() async throws {
+    @Test func borrowedCodexStagesTheExactHomeAndExecutableForBothSources() async throws {
         let files = FileManager.default
         let root = files.temporaryDirectory.appendingPathComponent("pacemark-codex-\(UUID())", isDirectory: true)
         let home = root.appendingPathComponent("Work's Codex")

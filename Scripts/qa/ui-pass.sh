@@ -15,6 +15,9 @@ case "$mode" in
 esac
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
+if [[ "$mode" == --codex-sources ]]; then
+    export PACEMARK_QA_BASELINE_DIR="${PACEMARK_QA_BASELINE_DIR:-$out/baseline}"
+fi
 if [[ -e "$out/index.html" || -e "$out/session.log" ]]; then
     echo "Choose a fresh output directory for this pass" >&2
     exit 1
@@ -606,10 +609,18 @@ for look in light dark; do
         printf '<figure><img src="add-%s.png" alt="Add a Codex source"><figcaption>Add or sign in (%s)</figcaption></figure>\n' \
             "$look" "$look" >> "$out/index.html"
 
-        "$qa" ax press accounts.codex.sheet.signIn --window settings
-        "$qa" ax press accounts.codex.sourceDone --window settings
-        "$qa" ax tree --window settings > "$out/signed-in-$look.ax.txt"
-        grep -Fq 'Account name for Local' "$out/signed-in-$look.ax.txt"
+        if [[ "$look" == light ]]; then
+            "$qa" ax press accounts.codex.sheet.signIn --window settings
+            "$qa" ax press accounts.codex.sourceDone --window settings
+            "$qa" ax tree --window settings > "$out/signed-in.ax.txt"
+            grep -Fq 'Account name for Local' "$out/signed-in.ax.txt"
+        else
+            "$qa" ax press accounts.codex.sheet.add --window settings
+            "$qa" ax press accounts.codex.sourceDone --window settings
+            "$qa" ax tree --window settings > "$out/added.ax.txt"
+            grep -Fq 'Account name for Local' "$out/added.ax.txt"
+            grep -Fq 'Sign In for Local' "$out/added.ax.txt"
+        fi
         continue
     fi
     if [[ "$mode" == --t3-codex-homes ]]; then
