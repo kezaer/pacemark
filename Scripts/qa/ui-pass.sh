@@ -696,21 +696,27 @@ launch_controls_pane() {
 }
 check_remove_confirmation() {
     local name=$1 title=$2 retained=$3
-    local tree="$out/$name-$look.ax.txt"
+    local tree="$out/$name-$look.ax.txt" dismissed="$out/$name-$look-after-escape.ax.txt" attempt
     sleep 0.4
     "$qa" ax tree --window settings > "$tree"
     grep -Fq "$title" "$tree"
     "$qa" key return
-    sleep 0.4
+    sleep 0.8
     "$qa" ax tree --window settings > "$tree"
     if grep -Fq "$title" "$tree"; then
         "$qa" key escape
-        sleep 0.4
     fi
-    "$qa" ax tree --window settings > "$out/$name-$look-after-escape.ax.txt"
-    forbid "$title" "$out/$name-$look-after-escape.ax.txt"
-    grep -Fq "$retained" "$out/$name-$look-after-escape.ax.txt"
-    forbid 'Couldn’t delete' "$out/$name-$look-after-escape.ax.txt"
+    # A closing sheet can briefly leave the window with no accessibility children.
+    for attempt in 1 2 3; do
+        sleep 0.5
+        "$qa" ax tree --window settings > "$dismissed"
+        if grep -Fq "$retained" "$dismissed" && ! grep -Fq "$title" "$dismissed"; then
+            forbid 'Couldn’t delete' "$dismissed"
+            return 0
+        fi
+    done
+    echo "The $name fixture did not return to its previous state after Return and Escape." >&2
+    return 1
 }
 for look in light dark; do
     if [[ "$mode" == --controls ]]; then
