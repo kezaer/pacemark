@@ -214,7 +214,8 @@ struct PopoverCardFragment: Identifiable, Equatable {
         }
         let isFixed = slots.first?.fixedHeight != nil
         let placement = AccountColumnsPlanner.placement(
-            of: plan, items: slots.map(\.placeholderItem), metrics: isFixed ? LedgerMetrics.columns : .popover
+            of: plan, items: slots.map(\.placeholderItem),
+            metrics: isFixed ? LedgerMetrics.columnMetrics(for: plan.columnCount) : .popover
         )
         return placement.fragments.map { fragment in
             let slot = slots[fragment.itemRange.lowerBound]

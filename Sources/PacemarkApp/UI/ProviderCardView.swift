@@ -1400,6 +1400,7 @@ struct StopWaitingButton: View {
 
     let account: ProviderAccount
     var style: Style = .bordered
+    var glyphTarget = CardRowMetrics.glyphTarget
     var onConfirmationPresented: () -> Void = {}
     var onStop: ((ProviderAccount) -> Void)? = nil
     var onDismiss: () -> Void = {}
@@ -1434,7 +1435,8 @@ struct StopWaitingButton: View {
         }
         switch style {
         case .glyph:
-            CardRowGlyphButton(label: "Stop Waiting", systemImage: "xmark", accountLabel: account.label) {
+            CardRowGlyphButton(label: "Stop Waiting", systemImage: "xmark", accountLabel: account.label,
+                               targetSize: glyphTarget) {
                 onConfirmationPresented()
                 isConfirming = true
             }
@@ -1714,6 +1716,7 @@ extension LoadingMotion {
 enum CardRowMetrics {
     static let fontSize: CGFloat = 11.5
     static let glyphSize: CGFloat = 11
+    static let glyphTarget: CGFloat = 26
     /// V13b: 14pt, not the brand mark's 15 — the narrowest column `apple.terminal` fits.
     static let glyphColumn: CGFloat = 14
     static let glyphGap: CGFloat = 6
@@ -1744,19 +1747,21 @@ struct CardRowGlyphButton: View {
     let label: String
     let systemImage: String
     let accountLabel: String?
+    var targetSize = CardRowMetrics.glyphTarget
     let action: () -> Void
 
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        let padding = (targetSize - PDS.Metrics.rowMark) / 2
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(PDS.Typography.secondary)
-                .frame(width: 12, height: 12)
+                .frame(width: PDS.Metrics.rowMark, height: PDS.Metrics.rowMark)
         }
         .buttonStyle(HoverButtonStyle(
-            horizontalPadding: 7,
-            verticalPadding: 7,
+            horizontalPadding: padding,
+            verticalPadding: padding,
             hoverForegroundColor: ProviderStyle.meterLabelInk(scheme: scheme)
         ))
         .foregroundStyle(.tertiary)

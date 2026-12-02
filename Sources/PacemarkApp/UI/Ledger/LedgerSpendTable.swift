@@ -28,6 +28,7 @@ struct LedgerSpendTable: View {
     }
 
     private func row(_ snapshot: APISpendSnapshot) -> some View {
+        let rowID = "spend:\(snapshot.providerID.raw)"
         let status = APISpendPresentation.rowStatus(freshness: snapshot.freshness, providerID: snapshot.providerID,
                                                      displayName: snapshot.displayName, kind: snapshot.kind)
         let amount = APISpendPresentation.amountText(amount: snapshot.amount, currency: snapshot.currency)
@@ -42,6 +43,7 @@ struct LedgerSpendTable: View {
                 Button(label, action: onOpenSettings)
                     .buttonStyle(SetupChipButtonStyle(size: .small))
                     .lineLimit(1)
+                    .ledgerFrame(.spendAction, in: rowID)
             }
             if let amount {
                 Text(snapshot.kind == .balance ? "\(amount) left" : amount)
@@ -51,6 +53,7 @@ struct LedgerSpendTable: View {
             }
         }
         .frame(height: LedgerMetrics.spendRowHeight)
+        .ledgerFrame(.spendLine, in: rowID)
         .pdsHoverTip([snapshot.displayName, amount, status.message].compactMap { $0 }.joined(separator: "\n"))
     }
 

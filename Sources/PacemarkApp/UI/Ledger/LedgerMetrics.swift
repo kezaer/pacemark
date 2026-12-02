@@ -1,6 +1,7 @@
 #if SWIFT_PACKAGE
 import PacemarkSharedUI
 #endif
+import AppKit
 import SwiftUI
 import PacemarkCore
 
@@ -30,7 +31,11 @@ enum LedgerMetrics {
     static let sectionBottom = PDS.Space.m
     static let rowHeight: CGFloat = PDS.Metrics.row
     static let accountContentHeight = rowHeight - PDS.Space.s
-    static let detailRowHeight: CGFloat = 22
+    static let wrappedStatusHeight = 2 * lineBoxHeight(font: .systemFont(ofSize: PDS.Typography.secondarySize))
+    static let setupChipHeight = lineBoxHeight(font: .systemFont(ofSize: PDS.SetupChip.fontSize, weight: .semibold))
+        + 2 * PDS.SetupChip.smallVerticalPadding
+    // Detail, help and feedback rows share a baseline rhythm. Help can hold either recovery control.
+    static let detailRowHeight = max(setupChipHeight, PDS.Metrics.compactGlyphTarget)
     // The API spend recovery button needs the same space as an account help row.
     static let spendRowHeight = detailRowHeight
     /// A multi-limit account groups its limit rows with a rounded vertical rule, quieter
@@ -69,17 +74,33 @@ enum LedgerMetrics {
         return rhythm.headerHeight + rhythm.headerGap
     }
 
-    static func accountHeight(supplementalRows: Int) -> CGFloat {
-        accountContentHeight + CGFloat(supplementalRows) * (detailGap + detailRowHeight)
+    static func accountHeight(nameLineHeight: CGFloat, supplementalRows: Int) -> CGFloat {
+        nameLineHeight + CGFloat(supplementalRows) * (detailGap + detailRowHeight)
     }
 
     static let columns = AccountColumnsMetrics(
         cardPadding: Double(sectionBottom / 2), cardGap: Double(providerCardGap),
-        accountGap: Double(accountGap), columnWidth: 360,
+        accountGap: Double(accountGap), columnWidth: Double(columnWidth(for: 1)),
         horizontalGap: Double(columnGap), spendGap: Double(PDS.Space.s)
     )
 
     static func width(for columns: Int) -> CGFloat { columns == 2 ? 750 : 384 }
+
+    static func columnWidth(for columns: Int) -> CGFloat {
+        let count = max(columns, 1)
+        return (width(for: count) - 2 * margin - CGFloat(count - 1) * columnGap) / CGFloat(count)
+    }
+
+    private static func lineBoxHeight(font: NSFont) -> CGFloat {
+        // SwiftUI's text box rounds both sides of the baseline to whole points.
+        ceil(font.ascender) + ceil(-font.descender) + ceil(font.leading)
+    }
+
+    static func columnMetrics(for count: Int) -> AccountColumnsMetrics {
+        var metrics = columns
+        metrics.columnWidth = Double(columnWidth(for: count))
+        return metrics
+    }
 
     /// Account names start at the provider mark's painted leading edge in the card header.
     static func nameInset(for provider: ProviderID) -> CGFloat {
@@ -104,3 +125,51 @@ enum PopoverLedgerType {
 }
 
 typealias LedgerChip = PDSChip
+
+/// Optional frame reporting for the offscreen hosted Ledger tests.
+enum LedgerFramePart: String {
+    case nameLine, name, badge, plan, status, hiddenStatus
+    case recoveryChip, continueSetup, showTerminal, overflow, stopWaiting, helpLine
+    case resetLine, resetFeedback, resetButton, bankedChip
+    case capabilityLine, capabilityStatus, capabilityAction, capabilitySecondary
+    case spendLine, spendAction
+}
+
+extension EnvironmentValues {
+    @Entry var ledgerFrameProbe: LedgerFrameProbe? = nil
+}
+
+@MainActor
+final class LedgerFrameProbe {
+    let receive: (String, LedgerFramePart, CGRect) -> Void
+
+    init(_ receive: @escaping (String, LedgerFramePart, CGRect) -> Void) {
+        self.receive = receive
+    }
+}
+
+extension View {
+    func ledgerFrame(_ part: LedgerFramePart, in row: String) -> some View {
+#if DEBUG
+        modifier(LedgerFrameReport(part: part, row: row))
+#else
+        self
+#endif
+    }
+}
+
+#if DEBUG
+private struct LedgerFrameReport: ViewModifier {
+    let part: LedgerFramePart
+    let row: String
+    @Environment(\.ledgerFrameProbe) private var probe
+
+    func body(content: Content) -> some View {
+        if let probe {
+            content.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { probe.receive(row, part, $0) }
+        } else {
+            content
+        }
+    }
+}
+#endif

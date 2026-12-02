@@ -734,13 +734,12 @@ struct SetupChipButtonStyle: ButtonStyle {
         case regular
         case small
 
-        var fontSize: CGFloat { self == .regular ? 12.5 : 11.5 }
         // CMM1 (Kyle, 2026-09-09): squarer and tighter, after the CleanMyMac popover buttons
         // he sent — the reference sits its 15pt label in a 23pt chip with ≈9.5pt side padding
         // and a radius just over a quarter of the height. Ours keep their heights and take
         // the same proportions: radius ≈ 0.27 × height, 10/8pt sides.
-        var horizontalPadding: CGFloat { self == .regular ? 10 : 8 }
-        var verticalPadding: CGFloat { self == .regular ? 6 : 4 }
+        var horizontalPadding: CGFloat { self == .regular ? 10 : PDS.SetupChip.smallHorizontalPadding }
+        var verticalPadding: CGFloat { self == .regular ? 6 : PDS.SetupChip.smallVerticalPadding }
         var cornerRadius: CGFloat { self == .regular ? 7 : 6 }
     }
 
@@ -774,7 +773,7 @@ struct SetupChipButtonStyle: ButtonStyle {
             let hoverAnimation = hovering ? PacemarkMotion.hoverIn : PacemarkMotion.hoverOut
             let pressAnimation = configuration.isPressed ? PacemarkMotion.pressDown : PacemarkMotion.settle
             configuration.label
-                .font(PDS.Typography.secondary.weight(.semibold))
+                .font(PDS.SetupChip.font)
                 // R2C18: was a byte-copy of the shared light neutral beside an unrelated
                 // `Color(white: 0.85)`; both steps now read `setupChipInk`.
                 .foregroundStyle(isEnabled ? ProviderStyle.setupChipInk(dark: dark) : PDS.Ink.disabledText)

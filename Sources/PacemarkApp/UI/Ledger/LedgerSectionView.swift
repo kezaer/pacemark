@@ -20,8 +20,8 @@ struct LedgerSectionView: View {
     var readings: [AccountKey: LedgerAccountPresentation] = [:]
     /// R6: the store's recent-rate hints (engine key → window id → text).
     var recentRateHints: [AccountKey: [String: String]] = [:]
+    var width = LedgerMetrics.columnWidth(for: 1)
 
-    @State private var width = CGFloat(LedgerMetrics.columns.columnWidth)
     @State private var connectedAccounts: Set<AccountKey> = []
 
     // Hold the four-second payoff for reproducible screenshots in the isolated QA process.
@@ -104,36 +104,38 @@ struct LedgerSectionView: View {
                             else { connectedAccounts.remove(entry.account.key) }
                         }
                     ),
-                    recentRateHints: recentRateHints[entry.account.key] ?? [:],
-                    resetStatus: actions?.resetStatus(entry.account.key),
-                    resetFeedback: banked[index] == nil ? nil : actions?.resetFeedback(entry.account.key)
+                    recentRateHints: recentRateHints[entry.account.key] ?? [:]
                 )
                 .id(entry.account.key)
             }
         }
         // Names and limit rules group each account, so reserve the gap with no divider.
         .environment(\.pdsCardDrawsDividers, false)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 
     private func capabilityHeader(_ capability: CapabilityRecoveryPresentation, account: ProviderAccount) -> some View {
         let recovery = capability.recovery
+        let rowID = "capability:\(provider.raw)"
         return HStack(spacing: LedgerMetrics.rowGap) {
             Text(capabilityMessage ?? recovery.status)
                 .accessibilityIdentifier("ledger.capabilityRecovery")
                 .font(PopoverLedgerType.sentence).foregroundStyle(PDS.Ink.inkSecondary)
                 .lineLimit(1).pdsHoverTip(recovery.status)
+                .ledgerFrame(.capabilityStatus, in: rowID)
             recoveryButton(recovery.primaryLabel, action: recovery.primaryAction,
                            recovery: capability, account: account)
                 .fixedSize()
+                .ledgerFrame(.capabilityAction, in: rowID)
             if let action = recovery.secondaryAction, let label = recovery.secondaryLabel,
                capability.state(for: action) == .enabled {
                 CardRowGlyphButton(label: label, systemImage: "ellipsis", accountLabel: nil) {
                     SetupSessions.performRecovery(action, for: account, onRetry: retryProvider)
                 }
+                .ledgerFrame(.capabilitySecondary, in: rowID)
             }
         }
         .frame(height: LedgerMetrics.capabilityHeaderContentHeight)
+        .ledgerFrame(.capabilityLine, in: rowID)
     }
 
     private func readingHeadings(paceHeading: String, showsReadAge: Bool) -> some View {
@@ -188,17 +190,15 @@ struct LedgerSectionView: View {
 
     static func slots(
         provider: ProviderID, entries: [ProviderAccountEntry], readings: [AccountKey: LedgerAccountPresentation],
-        hasCapabilityRecovery: Bool = false,
-        accountsWithResetFeedback: Set<AccountKey> = []
+        hasCapabilityRecovery: Bool = false
     ) -> [PopoverColumnSlot] {
         entries.enumerated().map { index, entry in
             let key = entry.account.key
             let reading = readings[key]
-            let extraRows = (reading?.supplementalRowCount ?? 0) + (accountsWithResetFeedback.contains(key) ? 1 : 0)
             let headerHeight = LedgerMetrics.heightBeforeFirstAccount(hasCapabilityRecovery: index == 0 && hasCapabilityRecovery)
             return PopoverColumnSlot(id: "ledger:\(key.description)", providerID: provider,
                                      fragmentHeader: Double(headerHeight),
-                                     fixedHeight: Double(LedgerMetrics.accountHeight(supplementalRows: extraRows)),
+                                     fixedHeight: Double(reading?.height ?? LedgerMetrics.accountContentHeight),
                                      hiddenWindowIDs: reading?.hiddenWindowIDs ?? [])
         }
     }

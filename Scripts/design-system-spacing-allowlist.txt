@@ -2,8 +2,6 @@
 Sources/PacemarkApp/UI/AccountsSettings/AccountsSettingsAccountRow.swift	frame.minHeight	30	1	PR #55 owns the Accounts row layout and its existing inset.
 Sources/PacemarkApp/UI/AccountsSettings/AccountsSettingsProviderGroup.swift	frame.height	1	1	PR #55 owns this collapsed Accounts row and its separator.
 Sources/PacemarkApp/UI/AccountsSettings/AccountsSettingsProviderGroup.swift	frame.minHeight	22	1	PR #55 owns this collapsed Accounts row and its separator.
-Sources/PacemarkApp/UI/AccountsSettings/AccountsSettingsRowActions.swift	frame.height	22	1	The existing Accounts ellipsis uses a square native menu target. PR #55 owns this row.
-Sources/PacemarkApp/UI/AccountsSettings/AccountsSettingsRowActions.swift	frame.width	22	1	The existing Accounts ellipsis uses a square native menu target. PR #55 owns this row.
 Sources/PacemarkApp/UI/AccountsSettings/AddAccountSourceSheet.swift	Spacer.minLength	4	2	PR #55 owns these sheet dimensions and the catalog viewport.
 Sources/PacemarkApp/UI/AccountsSettings/AddAccountSourceSheet.swift	frame.height	200	1	The Codex catalog viewport keeps the folder controls visible.
 Sources/PacemarkApp/UI/AccountsSettings/AddAccountSourceSheet.swift	frame.height	28	1	PR #55 owns these sheet dimensions and the catalog viewport.
@@ -22,8 +20,6 @@ Sources/PacemarkApp/UI/CompactAccountRow.swift	frame.height	16	1	The compatibili
 Sources/PacemarkApp/UI/CopyFeedbackButton.swift	frame.height	22	1	The copy glyph has a fixed square target separate from the Settings rows.
 Sources/PacemarkApp/UI/CopyFeedbackButton.swift	frame.width	22	1	The copy glyph has a fixed square target separate from the Settings rows.
 Sources/PacemarkApp/UI/Ledger/LedgerAccountRow.swift	frame.height	1	1	The reading column uses a positive-height placeholder for its overlay.
-Sources/PacemarkApp/UI/Ledger/LedgerAccountRow.swift	frame.height	20	1	Status actions share the existing glyph target height.
-Sources/PacemarkApp/UI/Ledger/LedgerAccountRow.swift	frame.width	18	1	Status actions share the existing glyph target width.
 Sources/PacemarkApp/UI/Ledger/LedgerPaceBar.swift	frame.height	height + (height < 4 ? 3 : 5)	1	The pace marker uses optical stroke width and overhang for each supported bar thickness.
 Sources/PacemarkApp/UI/Ledger/LedgerPaceBar.swift	frame.width	1.5	1	The pace marker uses optical stroke width and overhang for each supported bar thickness.
 Sources/PacemarkApp/UI/MiniPillPreviewHarness.swift	frame.height	90	1	Offscreen diagnostic uses fixed menu bar preview dimensions.
@@ -34,8 +30,6 @@ Sources/PacemarkApp/UI/MiniPillPreviewHarness.swift	spacing	6	1	Offscreen diagno
 Sources/PacemarkApp/UI/NotificationsSettingsPane.swift	frame.minHeight	22	1	The reminder table header keeps the existing compact heading height.
 Sources/PacemarkApp/UI/ProviderCardIdentityRows.swift	frame.height	1	1	The compatibility status row uses a positive-height empty slot.
 Sources/PacemarkApp/UI/ProviderCardView.swift	frame.height	1	2	The compatibility card uses positive-height status slots and a fixed glyph box.
-Sources/PacemarkApp/UI/ProviderCardView.swift	frame.height	12	1	The compatibility card uses positive-height status slots and a fixed glyph box.
-Sources/PacemarkApp/UI/ProviderCardView.swift	frame.width	12	1	The compatibility card uses positive-height status slots and a fixed glyph box.
 Sources/PacemarkApp/UI/ReminderRuleRow.swift	frame.height	22	1	The remove glyph uses the reminder editor's existing native square target.
 Sources/PacemarkApp/UI/ReminderRuleRow.swift	frame.width	22	1	The remove glyph uses the reminder editor's existing native square target.
 Sources/PacemarkApp/UI/Settings/APISpendSettingsPane.swift	frame.minHeight	32	1	The readout fits the hero amount and the editor reserves enough width for key entry.

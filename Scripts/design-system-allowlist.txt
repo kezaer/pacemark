@@ -27,8 +27,6 @@ Sources/PacemarkApp/UI/AccountsSettings/AccountsSettingsProviderGroup.swift|bare
 Sources/PacemarkApp/UI/AccountsSettings/AccountsSettingsProviderGroup.swift|click-copy|A22: the account empty state is being rebuilt.
 Sources/PacemarkApp/UI/AccountsSettings/AccountsSettingsRowActions.swift|bare-button-style|A23: removal recovery buttons are being rebuilt.
 Sources/PacemarkApp/UI/AccountsSettings/AddAccountSourceSheet.swift|bare-button-style|The in-flight Add Source sheet owns its Back button.
-Sources/PacemarkApp/UI/Ledger/LedgerAccountRow.swift|button-title-case|A28: rename the Ledger confirmation button when migrating it.
-Sources/PacemarkApp/UI/Ledger/LedgerAccountRow.swift|destructive-confirm:Use reset|The button is inside LedgerResetConfirmation, already shown in a dedicated popover. A29 tracks its migration.
 Sources/PacemarkApp/UI/AccountsSettings/AccountsSettingsRowActions.swift|destructive-confirm:Sign Out and Set Up Again|requestReset opens AccountsSettingsTile's reset confirmation across views.
 Sources/PacemarkApp/UI/Ledger/LedgerChrome.swift|bare-button-style|The button is hidden and only registers the Settings shortcut.
 Sources/PacemarkApp/UI/ProviderCardView.swift|bare-button-style|The compatibility popover retains its native small Stop Waiting button.

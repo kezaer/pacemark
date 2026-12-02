@@ -143,8 +143,12 @@ with its file, argument, expression, occurrence count, and reason. Remove the en
 Ledger parents own the vertical gaps in `LedgerMetrics`. Headers, account rows, the summary and
 the footer provide their own content heights. Their containers place them with the shared gaps.
 The column planner provides the Ledger card bounds directly to the renderer, including the
-height used to pin the footer. The 91 pt summary strip contributes its fixed height and the
-gap below it to the viewport. The footer has 24 pt of content with an 8 pt gap above and below.
+height used to pin the footer. Account presentations budget the tallest element on the
+name line. Two lines of 11 pt status text occupy 28 pt using the system font's rounded
+line metrics. Small setup chips and compact glyph actions occupy 22 pt. Visible reset
+feedback counts as a detail row.
+The 91 pt summary strip contributes its fixed height and the gap below it to the viewport.
+The footer has 24 pt of content with an 8 pt gap above and below.
 The controls' 40 pt hit areas extend into those gaps.
 
 The same demo on v1.2.0, v1.3.1 and d30edff measured 34, 33 and 33 pt from the header text
@@ -155,9 +159,11 @@ distances to 25 pt and 13 pt while keeping the established spacing between accou
 40 pt footer action targets.
 
 [`ledgerGeometrySnapshot`](Tests/PacemarkAppTests/PopoverColumnsSizingTests.swift) pins the design
-dimensions in points. The virtual-display Ledger snapshot walks each rendered card and row in
-both appearances and records adjacent gaps through the footer. Update both expectations with an
-intentional geometry change. Run `Scripts/qa/ledger-rhythm.sh --record` on an unlocked QA
+dimensions in points. [Hosted Ledger geometry tests](Tests/PacemarkAppTests/LedgerHostedGeometryTests.swift)
+compare rendered card frames with the planner in one and two columns, and check that each
+status and action fits its row. The virtual-display Ledger snapshot walks each rendered card
+and row in both appearances and records adjacent gaps through the footer. Update both
+expectations with an intentional geometry change. Run `Scripts/qa/ledger-rhythm.sh --record` on an unlocked QA
 display session to update the geometry tables. Repeated captures of the unchanged
 single-provider panel differed by as much as 0.18% at an 8/255 channel threshold,
 so the smoke compares geometry in points.
@@ -246,7 +252,7 @@ native control as described, and add the component once a second view needs it (
 | Primary action (one per card) | Filled button | `ClaudePrimaryButtonStyle` / `CodexPrimaryButtonStyle` | A second primary; custom filled buttons |
 | Any other text action | Chip button | `SetupChipButtonStyle` (`.small` in Settings and account rows) | `.bordered`, `.borderless`, `.link` or `.plain` on a word |
 | Glyph-only action (refresh, +, -, …, copy, trash) | Glyph button with hover plate, tooltip and accessibility label | `HoverButtonStyle` | `.plain` or `.borderless` glyphs |
-| Overflow actions for a row | Ellipsis menu | `accountActionsMenuChrome()` (promote to PDS: `pdsOverflowMenu()`) | A second ellipsis chrome |
+| Overflow actions for a row | Ellipsis menu | `PDSOverflowMenu` | A second ellipsis chrome |
 | Link to a web page | `Link` with the PDS link ink and an up-right arrow | `PDS.Ink.link` | `.buttonStyle(.link)` on an in-app action |
 | Destructive action | Chip or menu item with `role: .destructive`, then a confirmation | `SetupChipButtonStyle` + `.confirmationDialog` | Acting on first click when the loss can't be undone |
 | Confirm a small action next to its trigger | Popover anchored to the trigger, Cancel default | `PDSConfirm` | An app-modal alert |
