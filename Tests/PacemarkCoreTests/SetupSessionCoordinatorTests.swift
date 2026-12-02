@@ -826,6 +826,77 @@ import Testing
         #expect(harness.refreshCalls == [account.key, account.key])
     }
 
+    enum Disappearance: Sendable {
+        case beforeExit, duringWait, beforeRetry, duringRetry, atStopLoss
+    }
+
+    @Test(arguments: [Disappearance.beforeExit, .duringWait, .beforeRetry, .duringRetry, .atStopLoss])
+    func disappearingCodexLoginCancelsVerificationAndReleasesItsSlot(at stage: Disappearance) async {
+        let harness = SetupCoordinatorHarness()
+        let coordinator = harness.makeCoordinator()
+        let account = ProviderAccount.builtIn(for: .codex)
+        let other = ProviderAccount(id: AccountID("other"), providerID: .codex, label: "Other")
+        harness.existingAccounts.insert(account.key)
+        coordinator.restoreActiveHandoff(account.key)
+
+        switch stage {
+        case .beforeExit:
+            harness.existingAccounts.remove(account.key)
+            coordinator.handoffDidEnd(account.key)
+        case .duringWait:
+            harness.existingAccounts.remove(account.key)
+            #expect(harness.scheduler.fire(after: .seconds(300)))
+        case .beforeRetry:
+            coordinator.handoffDidEnd(account.key)
+            harness.existingAccounts.remove(account.key)
+            coordinator.retryCodexVerification(account.key)
+        case .duringRetry, .atStopLoss:
+            coordinator.handoffDidEnd(account.key)
+            coordinator.retryCodexVerification(account.key)
+            harness.existingAccounts.remove(account.key)
+            #expect(harness.scheduler.fire(after: .seconds(stage == .duringRetry ? 10 : 240)))
+        }
+
+        #expect(coordinator.state(for: account.key) == .cancelled)
+        #expect(coordinator.finalVerificationCompletion(for: account.key) == nil)
+        #expect(!coordinator.hasActiveHandoff(for: account.key))
+        #expect(harness.scheduler.pendingDelays.isEmpty)
+        coordinator.handoffDidEnd(account.key)
+        #expect(harness.refreshCalls.count == (stage == .beforeExit || stage == .duringWait ? 0 : 1))
+
+        coordinator.begin(for: other)
+        await settleTasks()
+        #expect(harness.openCalls == [other.key])
+    }
+
+    @Test func codexSettlesWithoutAPopoverAndReleasesTheMergeAndResetGates() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let fixture = try RealShapeFixture(home: home)
+        let store = try fixture.store(preferences: .init(defaults: DemoMemoryDefaults()))
+        let harness = SetupCoordinatorHarness()
+        let coordinator = harness.makeCoordinator()
+        let cli = ProviderAccount.builtIn(for: .codex).key
+        let t3 = try #require(store.accounts(for: .codex).first { $0.label == "100" }?.key)
+        try #require(store.displayProjection(for: .codex).mergeMap[cli] == t3)
+        harness.existingAccounts.insert(cli)
+        store.attachSetupCoordinator(coordinator)
+
+        coordinator.restoreActiveHandoff(cli)
+        coordinator.handoffDidEnd(cli, completion: .succeeded)
+        coordinator.receive(store.snapshot(for: cli), for: cli)
+        #expect(coordinator.state(for: cli) == .connected)
+        #expect(store.displayProjection(for: .codex).mergeMap[cli] == nil)
+        #expect(store.manualResetStatus(for: cli) == nil)
+        #expect(!store.expiringResetTargets().contains { $0.account.key == cli })
+
+        #expect(harness.scheduler.fire(after: .seconds(8)))
+        #expect(coordinator.state(for: cli) == .idle)
+        #expect(store.displayProjection(for: .codex).mergeMap[cli] == t3)
+        #expect(store.manualResetStatus(for: cli) != nil)
+        #expect(store.expiringResetTargets().contains { $0.account.key == cli })
+    }
+
     @Test func successfulCodexLoginWithoutReadableFileBecomesStorageMismatch() async {
         let harness = SetupCoordinatorHarness()
         let coordinator = harness.makeCoordinator()

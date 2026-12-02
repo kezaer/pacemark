@@ -371,7 +371,8 @@ extension AccountsSettingsTile {
 }
 
 @MainActor
-private func codexCatalogStatus(for account: ProviderAccount, signedIn: Bool?) -> String {
+func codexCatalogStatus(for account: ProviderAccount, signedIn: Bool?) -> String {
+    if case .blockedByProviderLogin = SetupSessions.state(for: account) { return "Waiting to continue sign-in" }
     if SetupSessions.isWaiting(for: account) { return "Waiting for sign-in" }
     if let failure = SetupSessions.failureMessage(for: account) { return failure }
     return signedIn == false ? "Signed out" : "Not tracked"
@@ -388,7 +389,14 @@ private struct CodexCatalogActions: View {
         let active = SetupSessions.hasActiveHandoff(for: account)
         let state = SetupSessions.state(for: account)
         HStack(spacing: PDS.Space.xs) {
-            if active || SetupSessions.isWaiting(for: account) {
+            if case .blockedByProviderLogin = state {
+                Button("Continue Setup") { SetupSessions.continueSetup(for: account) }
+                    .buttonStyle(SetupChipButtonStyle(size: .small))
+                    .accessibilityLabel("Continue setup for \(name)")
+                Button("Cancel") { SetupSessions.cancel(for: account) }
+                    .buttonStyle(SetupChipButtonStyle(size: .small))
+                    .accessibilityLabel("Cancel setup for \(name)")
+            } else if active || SetupSessions.isWaiting(for: account) {
                 if state == .failed(.waitingTimedOut) {
                     Button("Try Again") { SetupSessions.tryAgain(for: account, onRetry: {}) }
                         .buttonStyle(SetupChipButtonStyle(size: .small))

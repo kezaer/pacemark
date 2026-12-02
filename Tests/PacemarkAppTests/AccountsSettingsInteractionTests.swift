@@ -1292,6 +1292,38 @@ struct AccountsSettingsInteractionTests {
         #expect(actions?.secondaryAction == nil)
     }
 
+    @Test func catalogExplainsBlockedSignInAndCanContinueOrCancel() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let fixture = try RealShapeFixture(home: home)
+        let store = try fixture.store(preferences: .init(defaults: DemoMemoryDefaults()))
+        let local = try #require(store.availableCodexLogins().first { $0.label == "Local" })
+        let active = ProviderAccount.builtIn(for: .codex).key
+        let coordinator = SetupSessionCoordinator(
+            prepare: { _, _, _ in .failure(.stagingFailed) },
+            open: { _ in .failure(.stagingFailed) },
+            accountExists: { $0 == active || $0 == local.key },
+            requestRefresh: { _ in }
+        )
+
+        SetupSessions.withCoordinator(coordinator) {
+            coordinator.restoreActiveHandoff(active)
+            SetupSessions.openSetup(for: local, onRetry: {})
+            #expect(codexCatalogStatus(for: local, signedIn: false) == "Waiting to continue sign-in")
+            #expect(!coordinator.acceptsNewStart(for: local.key, purpose: .setup))
+
+            SetupSessions.cancel(for: local)
+            #expect(codexCatalogStatus(for: local, signedIn: false) == "Signed out")
+            SetupSessions.openSetup(for: local, onRetry: {})
+            coordinator.handoffDidEnd(active)
+            SetupSessions.continueSetup(for: local)
+            #expect(coordinator.state(for: local.key) == .preparing)
+            #expect(codexCatalogStatus(for: local, signedIn: false) == "Waiting for sign-in")
+            coordinator.forceCancel(local.key)
+            coordinator.forceCancel(active)
+        }
+    }
+
     private func makeFixture(
         storage: InteractionStorage = InteractionStorage()
     ) -> InteractionFixture {

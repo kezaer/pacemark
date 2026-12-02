@@ -347,6 +347,9 @@ enum SetupSessions {
                     case .undetermined:
                         coordinator.retryCodexVerification(key)
                         return
+                    case .missing:
+                        coordinator.forceCancel(key)
+                        return
                     }
                 }
                 store.refreshAccountNow(key, origin: .setupCheck)
@@ -968,10 +971,14 @@ enum SetupSessions {
         let coordinatorToken = coordinator?.connectedPayoffToken(for: account.key)
         guard coordinator == nil || coordinatorToken != nil else { return nil }
         guard isConnected(account) else { return nil }
-        return SetupSessionActivity.shared.claimConnectedPayoff(
+        let claim = SetupSessionActivity.shared.claimConnectedPayoff(
             for: account.key,
             coordinatorToken: coordinatorToken
         )
+        if claim != nil, let coordinatorToken {
+            coordinator?.deferConnectedPayoffSettlement(coordinatorToken)
+        }
+        return claim
     }
 
     /// QA1: settle only the connection that created this delayed payoff. A reset advances the

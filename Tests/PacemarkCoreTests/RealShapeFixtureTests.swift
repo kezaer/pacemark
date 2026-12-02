@@ -75,6 +75,41 @@ struct RealShapeFixtureTests {
         #expect(store.availableCodexLogins().contains(local))
     }
 
+    @Test func codexRescanDistinguishesARemovedT3LoginFromAnInconclusiveRead() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let fixture = try RealShapeFixture(home: home)
+        let store = try fixture.store(preferences: .init(defaults: DemoMemoryDefaults()))
+        let local = try #require(store.availableCodexLogins().first { $0.label == "Local" })
+
+        let settings = home.appendingPathComponent(".t3/userdata/settings.json")
+        try Data(#"{"providerInstances":{}}"#.utf8).write(to: settings, options: .atomic)
+
+        #expect(store.rescanAfterCodexSignIn(local.key, completion: .failed) == .missing)
+        #expect(!store.availableCodexLogins().contains(local))
+    }
+
+    @Test func ownedCodexLoginVerifiesItsOwnFileWithFetchingOff() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let account = ProviderAccount(id: AccountID("fixture-owned"), providerID: .codex, label: "Owned")
+        let home = AccountStorage.accountDirectoryURL(for: account, baseDirectoryURL: root)
+        let marker = home.appendingPathComponent("auth.json")
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let provider = DemoUsageProvider(id: .codex, displayName: "Codex",
+                                         snapshot: .pending(for: .codex), accountID: account.id)
+        let store = UsageStore(
+            providers: [provider], preferences: .init(defaults: DemoMemoryDefaults()),
+            accounts: [account], accountStorage: CodexFixtureAccountStorage(root: root)
+        )
+        store.setSurfaceEnabled(false, for: .codexSubscription)
+
+        #expect(store.rescanAfterCodexSignIn(account.key, completion: .failed) == .signedOut)
+        try Data().write(to: marker)
+        #expect(store.codexHasSignIn(for: account) == true)
+        #expect(store.rescanAfterCodexSignIn(account.key, completion: .succeeded) == .signedInWithoutUsageRead)
+    }
+
     @Test func defaultMigrationRespectsChoicesAndDeduplicatesTheEffectiveHome() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -133,4 +168,15 @@ struct RealShapeFixtureTests {
         #expect(store.availableCodexLogins().isEmpty)
         #expect(store.accounts(for: .codex).map(\.id) == [.primary, candidate.id])
     }
+}
+
+private struct CodexFixtureAccountStorage: AccountStorageManaging {
+    let root: URL
+
+    func codexHome(for home: PacemarkOwnedHome) -> URL? {
+        AccountStorage.accountDirectoryURL(for: home.account, baseDirectoryURL: root)
+    }
+
+    func ensureDirectories(for home: PacemarkOwnedHome) -> Result<Void, AccountStorageFailure> { .success(()) }
+    func removeDirectories(for home: PacemarkOwnedHome) async -> Result<Void, AccountStorageFailure> { .success(()) }
 }

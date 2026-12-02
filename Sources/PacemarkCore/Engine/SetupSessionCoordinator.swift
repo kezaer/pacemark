@@ -268,6 +268,7 @@ public final class SetupSessionCoordinator {
     @ObservationIgnored private var waitingTimeoutTasks: [AccountKey: any SetupRetryCancellation] = [:]
     @ObservationIgnored private var waitingPolicies: [AccountKey: SetupWaitingPolicy] = [:]
     @ObservationIgnored private var verificationStopLossTasks: [AccountKey: any SetupRetryCancellation] = [:]
+    @ObservationIgnored private var connectedPayoffTasks: [AccountKey: any SetupRetryCancellation] = [:]
     @ObservationIgnored private var activeLogins: [ProviderID: AccountKey] = [:]
     @ObservationIgnored private var activeHandoffs: Set<AccountKey> = []
     @ObservationIgnored private var handoffsAwaitingFinalRefresh: [AccountKey: SetupHandoffCompletion] = [:]
@@ -685,6 +686,18 @@ public final class SetupSessionCoordinator {
         )
     }
 
+    /// The popover normally settles after four seconds. A bounded fallback also lets
+    /// a Settings-only sign-in release the merge and reset gates. A late claim gets
+    /// its own window to show the payoff.
+    public func deferConnectedPayoffSettlement(_ token: SetupConnectedPayoffToken) {
+        let key = token.accountKey
+        guard key.providerID == .codex, token == connectedPayoffToken(for: key) else { return }
+        connectedPayoffTasks.removeValue(forKey: key)?.cancel()
+        connectedPayoffTasks[key] = scheduler.schedule(after: .seconds(8)) { [weak self] in
+            self?.settleConnected(key, token: token)
+        }
+    }
+
     /// QA1: the delayed Connected chip may finish after a reset has already started. Require the
     /// generation captured when the chip appeared so that stale presentation work cannot
     /// settle the newer session.
@@ -696,6 +709,7 @@ public final class SetupSessionCoordinator {
         guard token.accountKey == key,
               token.generation == generations[key] ?? 0,
               state(for: key) == .connected else { return false }
+        connectedPayoffTasks.removeValue(forKey: key)?.cancel()
         states[key] = .idle
         sessionModes.removeValue(forKey: key)
         return true
@@ -773,6 +787,10 @@ public final class SetupSessionCoordinator {
             fallthrough
         case .idle, .waiting, .blockedByOpenHandoff, .failed(.retryExhausted),
              .failed(.waitingTimedOut):
+            guard key.providerID != .codex || accountExists(key) else {
+                forceCancel(key)
+                return
+            }
             // KTD9: the boundary is crossed before the refresh below, so that refresh
             // carries the new generation and only checks launched after the exit can
             // settle this verification.
@@ -800,11 +818,19 @@ public final class SetupSessionCoordinator {
     /// Keep an inconclusive Codex check within the existing final verification deadline.
     public func retryCodexVerification(_ key: AccountKey) {
         guard key.providerID == .codex, handoffsAwaitingFinalRefresh[key] != nil else { return }
+        guard accountExists(key) else {
+            forceCancel(key)
+            return
+        }
         let generation = generations[key] ?? 0
         retryTasks.removeValue(forKey: key)?.cancel()
         retryTasks[key] = scheduler.schedule(after: polledCheckDelay) { [weak self] in
             guard let self, self.isCurrent(key, generation: generation),
                   self.handoffsAwaitingFinalRefresh[key] != nil else { return }
+            guard self.accountExists(key) else {
+                self.forceCancel(key)
+                return
+            }
             self.retryTasks.removeValue(forKey: key)
             self.requestRefresh(key)
         }
@@ -871,6 +897,9 @@ public final class SetupSessionCoordinator {
             }
             activeHandoffs.remove(key)
             invalidateWork(for: key, finalState: .connected, releaseLoginSlot: true)
+            if key.providerID == .codex, let token = connectedPayoffToken(for: key) {
+                deferConnectedPayoffSettlement(token)
+            }
             return
         }
         guard case .stale(let reason) = snapshot.freshness else { return }
@@ -1007,9 +1036,12 @@ public final class SetupSessionCoordinator {
         waitingTimeoutTasks[key] = scheduler.schedule(after: delay) { [weak self] in
             guard let self,
                   self.isCurrent(key, generation: generation),
-                  self.accountExists(key),
                   case .waiting = self.state(for: key)
             else { return }
+            guard self.accountExists(key) else {
+                self.forceCancel(key)
+                return
+            }
             self.fail(key, failure: .waitingTimedOut, generation: generation)
         }
     }
@@ -1019,10 +1051,13 @@ public final class SetupSessionCoordinator {
         verificationStopLossTasks[key] = scheduler.schedule(after: verificationStopLoss) { [weak self] in
             guard let self,
                   self.isCurrent(key, generation: generation),
-                  self.accountExists(key),
                   self.state(for: key) == .verifying,
                   self.handoffsAwaitingFinalRefresh[key] != nil
             else { return }
+            guard self.accountExists(key) else {
+                self.forceCancel(key)
+                return
+            }
             let failure = self.verificationCapabilityFailures[key]
                 .map(SetupSessionFailure.providerCapability)
                 ?? .retryExhausted
@@ -1041,7 +1076,7 @@ public final class SetupSessionCoordinator {
     }
 
     private func isCurrent(_ key: AccountKey, generation: Int) -> Bool {
-        generations[key] == generation && !Task.isCancelled
+        (generations[key] ?? 0) == generation && !Task.isCancelled
     }
 
     private func invalidateWork(
@@ -1054,6 +1089,7 @@ public final class SetupSessionCoordinator {
         retryTasks.removeValue(forKey: key)?.cancel()
         waitingTimeoutTasks.removeValue(forKey: key)?.cancel()
         verificationStopLossTasks.removeValue(forKey: key)?.cancel()
+        connectedPayoffTasks.removeValue(forKey: key)?.cancel()
         handoffsAwaitingFinalRefresh.removeValue(forKey: key)
         verificationCapabilityFailures.removeValue(forKey: key)
         if let finalState {

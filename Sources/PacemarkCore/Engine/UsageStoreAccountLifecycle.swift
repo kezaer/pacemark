@@ -558,7 +558,7 @@ extension UsageStore {
 
     public func codexHasSignIn(for account: ProviderAccount) -> Bool? {
         guard let home = codexLoginHome(for: account) else { return nil }
-        if account.isBuiltIn { return CodexCLI.hasFileSignIn(in: home) }
+        if account.borrowedHome == nil { return CodexCLI.hasFileSignIn(in: home) }
         if account.borrowedHome?.source.isT3 == true {
             return t3CodexHomes.first { AccountID.borrowedHome($0.path) == account.id }?.hasSignInFile
         }
@@ -566,11 +566,13 @@ extension UsageStore {
     }
 
     private func codexLoginHome(for account: ProviderAccount) -> URL? {
-        account.borrowedHome?.path.url ?? (account.isBuiltIn ? accountRegistry?.codexDefaultHome : nil)
+        if let borrowed = account.borrowedHome { return borrowed.path.url }
+        if account.isBuiltIn { return accountRegistry?.codexDefaultHome }
+        return PacemarkOwnedHome(account).flatMap { accountStorage.codexHome(for: $0) }
     }
 
     public enum CodexSignInVerification: Equatable {
-        case readUsage, signedOut, signedInWithoutUsageRead, undetermined
+        case readUsage, signedOut, signedInWithoutUsageRead, undetermined, missing
     }
 
     /// Rescan after Terminal exits. Setup for a stopped source or a disabled surface
@@ -583,11 +585,12 @@ extension UsageStore {
         let tracked = accounts(for: .codex).first { $0.key == key }
         if tracked != nil, schedulerIsEligible(key) { return .readUsage }
         let available = tracked ?? availableCodexLogins().first { $0.key == key }
-        guard let available, let home = codexLoginHome(for: available) else { return .undetermined }
+        guard let available else { return .missing }
+        guard let home = codexLoginHome(for: available) else { return .undetermined }
 
         // T3's settings may be unreadable even though the home is still available.
         // Consult filesystem metadata directly before using the cached catalog status.
-        let signedIn = available.isBuiltIn ? CodexCLI.hasFileSignIn(in: home)
+        let signedIn = available.borrowedHome == nil ? CodexCLI.hasFileSignIn(in: home)
             : T3Installation.codexSignInFileStatus(in: home)
         if signedIn == false { return .signedOut }
         if signedIn == true || completion == .succeeded { return .signedInWithoutUsageRead }

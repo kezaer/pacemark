@@ -851,11 +851,13 @@ private enum AccountStorageOperationError: Error {
 /// mocked — no CLI/network/Keychain/filesystem).
 public protocol AccountStorageManaging: Sendable {
     func ensureDirectories(for home: PacemarkOwnedHome) -> Result<Void, AccountStorageFailure>
+    func codexHome(for home: PacemarkOwnedHome) -> URL?
     func setupHandoffIsActive(for setup: SetupCapableAccount) async -> Bool
     func removeDirectories(for home: PacemarkOwnedHome) async -> Result<Void, AccountStorageFailure>
 }
 
 public extension AccountStorageManaging {
+    func codexHome(for home: PacemarkOwnedHome) -> URL? { nil }
     func setupHandoffIsActive(for setup: SetupCapableAccount) async -> Bool { false }
 }
 
@@ -867,6 +869,9 @@ public struct DefaultAccountStorage: AccountStorageManaging {
 
     public init(builtInClaudeWorkspace: URL = ClaudeUsageWorkspace.defaultDirectoryURL) {
         self.builtInClaudeWorkspace = builtInClaudeWorkspace
+    }
+    public func codexHome(for home: PacemarkOwnedHome) -> URL? {
+        AccountStorage.codexHomeDirectoryURL(for: home.account)
     }
     public func ensureDirectories(for home: PacemarkOwnedHome) -> Result<Void, AccountStorageFailure> {
         do {

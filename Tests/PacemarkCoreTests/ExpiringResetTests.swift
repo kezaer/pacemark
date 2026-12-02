@@ -715,27 +715,53 @@ struct ExpiringResetTests {
     }
 
     @Test(arguments: [true, false])
-    func mergedSuccessInvalidatesAndRefreshesTheVisibleProvider(attached: Bool) async throws {
+    func automaticResetRefreshesBothMergedHomes(hiddenSends: Bool) async throws {
         let rig = try Rig()
         defer { rig.cleanUp() }
-        let path = try #require(CanonicalHomePath(trustedCanonical: rig.directory.path))
-        let extra = attached
-            ? ProviderAccount(borrowing: .init(path: path, source: .manual), providerID: .codex, label: "Attached")
-            : ProviderAccount(id: .init("owned-fixture"), providerID: .codex, label: "Owned")
+        let extra = try rig.t3Home()
         let visible = CountingProvider(snapshot: rig.provider.snapshot, accountID: extra.id)
         let store = await rig.store(extra: [extra], providers: [rig.provider, visible])
         store.snapshots[extra.key] = rig.provider.snapshot
-        store.observedCLIVersions[rig.account.key] = "v0.172.0"
+        store.observedCLIVersions[hiddenSends ? rig.account.key : extra.key] = "v0.172.0"
         store.displayMergeMaps[.codex] = [rig.account.key: extra.key]
         #expect(store.expiringResetRows.map(\.id) == [extra.key])
         store.setExpiringResetsEnabled(true)
         rig.clock.advance(60)
         await store.expiringResets.advance(store)
+        #expect(rig.transport.attemptedHomes == [hiddenSends ? rig.account.key : extra.key])
         #expect(rig.provider.invalidationCount == 1)
         #expect(visible.invalidationCount == 1)
         await store.waitForAccountProbesToFinish()
         #expect(visible.fetchCount == 1)
-        #expect(rig.provider.fetchCount == 0)
+        #expect(rig.provider.fetchCount == 1)
+    }
+
+    @Test func manualResetRefreshesTheMergedCLIAndClearsItsRedeemedCredit() async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        let t3 = try rig.t3Home()
+        let afterReset = UsageSnapshot(providerID: .codex, windows: [], planLabel: "Pro", bankedResets: 0,
+                                       capturedAt: rig.clock.now.addingTimeInterval(1), freshness: .live)
+            .withIdentity(.known(rig.owner))
+        let cliProvider = CountingProvider(snapshot: afterReset)
+        let t3Provider = CountingProvider(snapshot: afterReset, accountID: t3.id)
+        let store = await rig.store(extra: [t3], providers: [cliProvider, t3Provider],
+                                    consumeManualReset: { _, _ in .success(.reset) })
+        store.snapshots[t3.key] = rig.provider.snapshot
+        store.displayMergeMaps[.codex] = [rig.account.key: t3.key]
+        #expect(store.expiringResetDates(for: rig.account.key, after: rig.clock.now).contains(rig.expiry))
+        guard case .available(let offer) = store.manualResetStatus(for: t3.key) else {
+            Issue.record("Missing reset offer on the merged row")
+            return
+        }
+
+        let refresh = await store.useManualReset(offer, refreshBudget: .seconds(5))
+        await refresh?.value
+        await store.waitForAccountProbesToFinish()
+
+        #expect(cliProvider.invalidationCount == 1 && t3Provider.invalidationCount == 1)
+        #expect(cliProvider.fetchCount == 1 && t3Provider.fetchCount == 1)
+        #expect(store.expiringResetDates(for: rig.account.key, after: rig.clock.now).isEmpty)
     }
 
     @Test func journalWriteFailureDoesNotEnableLaterOrScheduleAnOffTimer() async throws {
