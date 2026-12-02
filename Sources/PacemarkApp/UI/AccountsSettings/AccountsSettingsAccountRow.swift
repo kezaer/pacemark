@@ -145,10 +145,11 @@ extension AccountsSettingsTile {
         _ row: DisplayAccount, email: String?, path: String?, isEditingLabel: Bool
     ) -> some View {
         let account = row.account
-        let name = store.desktopAccountName(for: account)
+        let name = store.accountSettingsName(for: account)
+        let showsEmailAsName = store.useEmailAsAccountName && email != nil && !account.hasCodexSourceName
         return VStack(alignment: .leading, spacing: PDS.Space.xs) {
-            HStack(spacing: PDS.Space.xs) {
-                if store.useEmailAsAccountName, let email {
+            HStack(spacing: account.hasCodexSourceName ? PDS.Space.s : PDS.Space.xs) {
+                if showsEmailAsName, let email {
                     Text(email)
                         .font(PopoverLedgerType.name)
                         .lineLimit(1)
@@ -185,7 +186,7 @@ extension AccountsSettingsTile {
                     LedgerChip(text: "Main", compact: true).fixedSize()
                 }
             }
-            if !store.useEmailAsAccountName, let email { metadataText(email) }
+            if !showsEmailAsName, let email { metadataText(email) }
             if let path {
                 Text(path)
                     .font(PDS.Typography.numberSmall)

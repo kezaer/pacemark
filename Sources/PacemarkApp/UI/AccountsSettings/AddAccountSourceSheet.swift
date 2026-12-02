@@ -330,7 +330,7 @@ extension AccountsSettingsTile {
         if store.displayProjection(for: .codex).mergeMap.values.contains(row.key) {
             Button("\(source) + CLI") { codexSourceDetails = row.account }
                 .buttonStyle(SetupChipButtonStyle(size: .small))
-                .accessibilityLabel("View sources for \(row.label)")
+                .accessibilityLabel("View sources for \(row.account.settingsAccountName)")
                 .accessibilityIdentifier("accounts.codex.mergedSources")
         } else {
             PDSChip(text: source)
@@ -341,7 +341,7 @@ extension AccountsSettingsTile {
         let status = codexCatalogStatus(for: account, signedIn: store.codexHasSignIn(for: account))
         return AccountsColumns {
             VStack(alignment: .leading, spacing: PDS.Space.xs) {
-                Text(codexCatalogName(account)).font(PopoverLedgerType.name)
+                Text(account.settingsAccountName).font(PopoverLedgerType.name)
                 HStack(spacing: PDS.Space.xs) {
                     Text(status)
                     if let path = store.codexFolderPath(for: account) {
@@ -370,11 +370,6 @@ extension AccountsSettingsTile {
     }
 }
 
-private func codexCatalogName(_ account: ProviderAccount) -> String {
-    if account.isBuiltIn && account.label == "Main" { return "Default CLI" }
-    return account.label
-}
-
 @MainActor
 private func codexCatalogStatus(for account: ProviderAccount, signedIn: Bool?) -> String {
     if SetupSessions.isWaiting(for: account) { return "Waiting for sign-in" }
@@ -389,7 +384,7 @@ private struct CodexCatalogActions: View {
     var inSheet = false
 
     var body: some View {
-        let name = account.isBuiltIn ? codexCatalogName(account) : "\(account.label) · \(codexSourceName(account))"
+        let name = account.settingsAccountName
         let waiting = SetupSessions.hasActiveHandoff(for: account) || SetupSessions.isWaiting(for: account)
         HStack(spacing: PDS.Space.xs) {
             if waiting {
@@ -489,7 +484,7 @@ struct CodexAddSourceSheet: View {
             ForEach(accounts) { account in
                 PDSRow {
                     VStack(alignment: .leading, spacing: PDS.Space.xs) {
-                        Text(account.isBuiltIn ? codexCatalogName(account) : "\(account.label) · \(codexSourceName(account))")
+                        Text(account.settingsAccountName)
                             .font(PopoverLedgerType.name)
                         SettingsHelpText(text: codexCatalogStatus(for: account, signedIn: store.codexHasSignIn(for: account)))
                     }
@@ -548,17 +543,17 @@ struct CodexSourceDetailSheet: View {
         let projection = store.displayProjection(for: .codex)
         let sources = [account] + store.accounts(for: .codex).filter { projection.mergeMap[$0.key] == account.key }
         VStack(alignment: .leading, spacing: PDS.Space.m) {
-            Text("Sources for \(account.label)").font(PDS.Typography.rowTitle)
+            Text("Sources for \(account.settingsAccountName)").font(PDS.Typography.rowTitle)
             SettingsLedgerHelp("These folders are signed in to the same ChatGPT account.")
             SettingsLedgerTile("Codex folders") {
                 ForEach(sources) { source in
                     PDSRow {
                         VStack(alignment: .leading, spacing: PDS.Space.xs) {
-                            Text(source.isBuiltIn ? "Default CLI" : source.label).font(PopoverLedgerType.name)
+                            Text(source.settingsAccountName).font(PopoverLedgerType.name)
                             if let path = store.codexFolderPath(for: source) { SettingsHelpText(text: path) }
                         }
                     } trailing: {
-                        PDSChip(text: codexSourceName(source))
+                        EmptyView()
                     }
                 }
             }

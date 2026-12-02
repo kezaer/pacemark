@@ -573,27 +573,28 @@ for look in light dark; do
         tree="$out/popover-$look.ax.txt"
         "$qa" ax tree --window popover > "$tree"
         grep -Fq 'Studio' "$tree"
-        grep -Fq '100' "$tree"
-        grep -Fq '200' "$tree"
-        forbid 'Local|needs? sign-in' "$tree"
+        grep -Fq '100 account' "$tree"
+        grep -Fq '200 account' "$tree"
+        forbid '\(T3 Code\)|Local|needs? sign-in' "$tree"
         shot popover popover
 
         launch_fixture --scenario menubar --appearance "$look" --pane accounts --codex-sources
         tree="$out/accounts-$look.ax.txt"
         "$qa" ax tree --window settings > "$tree"
-        grep -Fq 'View sources for 100' "$tree"
+        grep -Fq 'View sources for 100 (T3 Code)' "$tree"
+        grep -Fq 'Account name for 200 (T3 Code)' "$tree"
         grep -Fq 'Off in T3' "$tree"
-        grep -Fq 'Sign In for Local · T3 Code' "$tree"
-        forbid 'Account name for Main|Account name for Local' "$tree"
+        grep -Fq 'Sign In for Local (T3 Code)' "$tree"
+        forbid 'Account name for CLI|Account name for Local' "$tree"
         shot accounts settings
 
         "$qa" ax press accounts.codex.mergedSources --window settings
         sleep 0.5
         tree="$out/merged-$look.ax.txt"
         "$qa" ax tree --window settings > "$tree"
-        grep -Fq 'Sources for 100' "$tree"
+        grep -Fq 'Sources for 100 (T3 Code)' "$tree"
         grep -Fq '~/.codex-t3/pro100' "$tree"
-        grep -Fq 'Default CLI' "$tree"
+        grep -Eq 'AXStaticText +CLI$' "$tree"
         capture_window "$out/merged-$look.png" settings
         printf '<figure><img src="merged-%s.png" alt="Merged Codex sources"><figcaption>Merged sources (%s)</figcaption></figure>\n' \
             "$look" "$look" >> "$out/index.html"
@@ -604,7 +605,7 @@ for look in light dark; do
         tree="$out/add-$look.ax.txt"
         "$qa" ax tree --window settings > "$tree"
         grep -Fq 'Add a Codex source' "$tree"
-        grep -Fq 'accounts.codex.sheet.signIn' "$tree"
+        grep -F 'accounts.codex.sheet.signIn' "$tree" | grep -Fq 'Sign In for Local (T3 Code)'
         capture_window "$out/add-$look.png" settings
         printf '<figure><img src="add-%s.png" alt="Add a Codex source"><figcaption>Add or sign in (%s)</figcaption></figure>\n' \
             "$look" "$look" >> "$out/index.html"
@@ -613,13 +614,13 @@ for look in light dark; do
             "$qa" ax press accounts.codex.sheet.signIn --window settings
             "$qa" ax press accounts.codex.sourceDone --window settings
             "$qa" ax tree --window settings > "$out/signed-in.ax.txt"
-            grep -Fq 'Account name for Local' "$out/signed-in.ax.txt"
+            grep -Fq 'Account name for Local (T3 Code)' "$out/signed-in.ax.txt"
         else
             "$qa" ax press accounts.codex.sheet.add --window settings
             "$qa" ax press accounts.codex.sourceDone --window settings
             "$qa" ax tree --window settings > "$out/added.ax.txt"
-            grep -Fq 'Account name for Local' "$out/added.ax.txt"
-            grep -Fq 'Sign In for Local' "$out/added.ax.txt"
+            grep -Fq 'Account name for Local (T3 Code)' "$out/added.ax.txt"
+            grep -Fq 'Sign In for Local (T3 Code)' "$out/added.ax.txt"
         fi
         continue
     fi
@@ -627,10 +628,10 @@ for look in light dark; do
         launch_fixture --scenario single-account --appearance "$look" --pane accounts --t3-codex-homes
         tree="$out/t3-codex-homes-$look.ax.txt"
         "$qa" ax tree --window settings > "$tree"
-        grep -Fq 'Account name for 100' "$tree"
-        grep -Fq 'Account name for 200' "$tree"
+        grep -Fq 'Account name for 100 (T3 Code)' "$tree"
+        grep -Fq 'Account name for 200 (T3 Code)' "$tree"
         grep -Fq 'Off in T3' "$tree"
-        grep -Fq 'Sign In for Local · T3 Code' "$tree"
+        grep -Fq 'Sign In for Local (T3 Code)' "$tree"
         shot t3-codex-homes settings
         Tools/PacemarkQA/.build/debug/PacemarkQA words-fast "$out/t3-codex-homes-$look.png" | python3 -c '
 import json

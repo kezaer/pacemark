@@ -233,7 +233,7 @@ enum AccountsSettingsInteractions {
         guard case .stale(let reason) = snapshot.freshness,
               let presentation = presentedSetupOutcome(for: reason, providerID: account.providerID)?.recoveryPresentation(for: account)
         else { return nil }
-        return RecoveryRowActions(presentation: presentation, accountLabel: account.label)
+        return RecoveryRowActions(presentation: presentation, accountLabel: account.settingsAccountName)
     }
 
     @discardableResult

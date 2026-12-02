@@ -31,7 +31,7 @@ extension UsageStore {
     func expiringResetRow(for row: DisplayAccount) -> ExpiringResetRow? {
         guard row.account.providerID == .codex, !row.isRemembered else { return nil }
         let name = desktopAccountName(for: row.account)
-        let title = row.account.borrowedHome.map { "\(name) (\($0.source.isT3 ? "T3 Code" : "Folder"))" } ?? name
+        let title = row.account.borrowedHome?.source.accountNameIncludingSource(name) ?? name
         guard providerOrder.contains(.codex) else {
             return .init(id: row.key, label: title, status: .paused("Turned off in Accounts"))
         }

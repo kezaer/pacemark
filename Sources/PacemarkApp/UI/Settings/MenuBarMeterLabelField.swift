@@ -8,18 +8,21 @@ struct MenuBarMeterLabelField: View {
     let value: String
     let accountLabel: String
     static let placeholder = "Add label"
+    var automaticLabel: String? = nil
     let onCommit: (String?) -> Void
     @State private var draft = ""
     @FocusState private var editing: Bool
 
     var body: some View {
-        TextField("Label", text: $draft, prompt: Text(Self.placeholder).foregroundStyle(PDS.Ink.inkTertiary))
+        TextField("Label", text: $draft, prompt: Text(automaticLabel ?? Self.placeholder).foregroundStyle(PDS.Ink.inkTertiary))
             .font(PDS.Typography.code)
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity)
             .controlSize(.small)
             .focused($editing)
-            .help("Menu bar label. Up to eight characters.")
+            .help(automaticLabel == nil
+                ? "Menu bar label. Up to eight characters."
+                : "Menu bar label. Up to eight characters. Leave blank to use the account name.")
             .accessibilityLabel("Menu bar label for \(accountLabel)")
             .onAppear { draft = value }
             .onChange(of: value) { _, value in if !editing { draft = value } }

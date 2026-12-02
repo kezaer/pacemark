@@ -11,7 +11,7 @@ func accountLabelFieldValue(
     draft: String?,
     focusedAccountKey: AccountKey?
 ) -> String {
-    focusedAccountKey == account.key ? (draft ?? account.label) : account.label
+    focusedAccountKey == account.key ? (draft ?? account.editableAccountName) : account.settingsAccountName
 }
 
 func acceptsAccountLabelDraftChange(

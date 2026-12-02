@@ -97,8 +97,10 @@ isolating another account has not been proven.
 
 **Settings → Accounts → Codex** lists the default CLI login, T3 Code logins and added folders
 together. The default is `~/.codex` or the absolute `CODEX_HOME` path in Pacemark’s environment.
-Signed-in defaults track automatically. When a strong account ID matches the default and one
-other login, one row shows both sources and opens their folder details.
+Signed-in defaults track automatically and show as **CLI** by default. Settings identifies T3
+logins by name, such as **100 (T3 Code)**. The popover and menu bar shorten distinctive names
+to **100** and keep the source on names such as **Local (T3 Code)**. When a strong account ID
+matches the default and one other login, one row shows both sources and opens their folder details.
 
 T3 Code supplies folder paths and names. **Sign In** opens Terminal and runs the official
 `codex login` for the selected `CODEX_HOME`. Attached homes use the CLI’s configured credential

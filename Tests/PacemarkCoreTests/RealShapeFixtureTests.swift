@@ -36,6 +36,7 @@ struct RealShapeFixtureTests {
         #expect(store.accounts(for: .codex).count == 4)
         #expect(projection.rows.map(\.label) == ["100", "200", "Studio"])
         #expect(projection.mergeMap[defaultKey] == projection.rows.first?.key)
+        #expect(store.menuBarMeters.contains { $0.badge == "100" })
         let local = try #require(store.availableCodexLogins().first)
         #expect(local.label == "Local")
         #expect(store.codexHasSignIn(for: local) == false)
@@ -43,6 +44,14 @@ struct RealShapeFixtureTests {
         #expect(store.addAvailableCodexLogin(local))
         await store.waitForAccountProbesToFinish()
         #expect(store.snapshot(for: local.key).freshness.needsSignIn)
+        #expect(store.expiringResetRows.first { $0.id == local.key }?.label == "Local (T3 Code)")
+        let meterRow = try #require(store.menuBarMeterRows.first { $0.key == local.key })
+        store.setMenuBarShown(true, for: meterRow)
+        #expect(store.menuBarMeters.first { $0.sourceAccountKey == local.key }?.badge == "Local (T3 Code)")
+        store.setMeterLabel("WORK", for: meterRow)
+        #expect(store.menuBarMeters.first { $0.sourceAccountKey == local.key }?.badge == "WORK")
+        store.setMeterLabel("", for: meterRow)
+        #expect(store.menuBarMeters.first { $0.sourceAccountKey == local.key }?.badge == "Local (T3 Code)")
     }
 
     @Test func signedOutDefaultAndFolderAppearWithoutAProbe() async throws {

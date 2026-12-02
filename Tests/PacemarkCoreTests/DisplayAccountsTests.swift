@@ -111,7 +111,7 @@ struct DisplayAccountsTests {
         #expect(projection.primaryKey == rig.store.primaryAccount(for: .codex)?.key)
         #expect(projection.mergeMap.isEmpty)
         #expect(rig.store.menuBarMeterRows.filter(\.isShown).first?.key == rig.key)
-        #expect(rig.store.refreshReceiptTitle(for: rig.key) == "Codex Main")
+        #expect(rig.store.refreshReceiptTitle(for: rig.key) == "Codex CLI")
     }
 
     @Test func oneRememberedAccountFollowsTheEngineRows() async {
@@ -127,7 +127,7 @@ struct DisplayAccountsTests {
         #expect(rig.store.menuBarMeterRows.filter(\.isShown).first?.key == rig.key)
         #expect(rig.store.snapshot(for: .codex).windows.last?.utilization == 3)
         // The receipt names accounts once the provider shows several rows.
-        #expect(rig.store.refreshReceiptTitle(for: rig.key) == "Codex Main")
+        #expect(rig.store.refreshReceiptTitle(for: rig.key) == "Codex CLI")
         #expect(rig.store.refreshReceiptTitle(for: work) == "Codex Work")
         // The row draws its last reading.
         #expect(rig.store.snapshot(for: work).windows.last?.utilization == 90)

@@ -18,6 +18,36 @@ public struct DesktopAccountIdentity: Equatable, Sendable {
     }
 }
 
+public extension ProviderAccount {
+    var hasCodexSourceName: Bool {
+        providerID == .codex && (isBuiltIn || borrowedHome?.source.isT3 == true)
+    }
+
+    var editableAccountName: String {
+        providerID == .codex && isBuiltIn && label == Self.builtInDefaultLabel ? "CLI" : label
+    }
+
+    var settingsAccountName: String {
+        guard providerID == .codex, let source = borrowedHome?.source, source.isT3 else { return editableAccountName }
+        return source.accountNameIncludingSource(label)
+    }
+
+    var compactAccountName: String {
+        guard providerID == .codex, let source = borrowedHome?.source, source.isT3 else { return editableAccountName }
+        switch label.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "local", "default", "codex", "cli", "main", "default cli": return source.accountNameIncludingSource(label)
+        default: return label
+        }
+    }
+}
+
+public extension BorrowedHomeSource {
+    func accountNameIncludingSource(_ name: String, folderSourceName: String = "Folder") -> String {
+        let suffix = " (\(isT3 ? "T3 Code" : folderSourceName))"
+        return name.hasSuffix(suffix) ? name : name + suffix
+    }
+}
+
 /// Whether every provider card should use account identity rows. The decision is
 /// surface-wide: one provider with multiple visible accounts flips every card (KTD9).
 public func surfaceUsesAccountRows(
@@ -34,6 +64,7 @@ public func rowTitle(
     in providerAccounts: [ProviderAccount],
     providerDisplayName: String
 ) -> String {
+    if account.hasCodexSourceName { return account.compactAccountName }
     let visibleAccounts = providerAccounts.lazy.filter { $0.providerID == account.providerID }
     guard visibleAccounts.prefix(2).count == 1,
           ProviderAccount.isDefaultLabel(account.label)

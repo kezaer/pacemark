@@ -634,9 +634,13 @@ public final class UsageStore {
     public func desktopAccountName(for account: ProviderAccount) -> String {
         DesktopAccountIdentity(
             // `snapshot(for:)`, so a remembered row names itself by its last reading's email.
-            title: account.label, email: snapshot(for: account.key).accountEmail,
+            title: account.compactAccountName, email: snapshot(for: account.key).accountEmail,
             showsPersistentEmail: false, usesEmailAsName: useEmailAsAccountName
         ).title
+    }
+
+    public func accountSettingsName(for account: ProviderAccount) -> String {
+        account.hasCodexSourceName ? account.settingsAccountName : desktopAccountName(for: account)
     }
 
     public func setMeterStyle(_ style: MeterStyle) {

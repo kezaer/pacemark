@@ -145,6 +145,8 @@ if [[ "$DEMO_BUNDLE" == 1 ]]; then
     plutil -replace CFBundleDisplayName -string "Pacemark Live Smoke" "$plist"
     plutil -replace CFBundleName -string "Pacemark Live Smoke" "$plist"
   elif [[ "$CODEX_SOURCES_DEMO" == 1 ]]; then
+    # Hosted tests can leave their runner in the shared Xcode build product.
+    rm -rf "${APP}/Contents/PlugIns/PacemarkAppTests.xctest"
     plutil -replace CFBundleIdentifier -string org.pacemark.demo.codex-sources "$plist"
     plutil -replace CFBundleDisplayName -string "Pacemark Codex Sources Demo" "$plist"
     plutil -replace CFBundleName -string "Pacemark Codex Sources Demo" "$plist"
