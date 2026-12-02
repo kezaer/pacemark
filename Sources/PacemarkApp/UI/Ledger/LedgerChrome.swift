@@ -149,7 +149,6 @@ struct PopoverFooter: View {
                     .padding(.horizontal, -LedgerMetrics.margin)
             }
         }
-        .padding(.top, ledgerStaleNames == nil ? .zero : PDS.Space.xs)
         .fixedSize(horizontal: false, vertical: true)
     }
 

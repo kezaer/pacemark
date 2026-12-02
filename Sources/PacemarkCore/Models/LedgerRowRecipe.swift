@@ -92,6 +92,7 @@ public struct LedgerRowRecipe: Sendable, Equatable {
     public let message: String?
     public let accessibilityHint: String?
     public let isDimmed: Bool
+    public let needsSignIn: Bool
 
     public init(
         snapshot: UsageSnapshot, percentageMode: UsagePercentageMode, now: Date,
@@ -101,6 +102,7 @@ public struct LedgerRowRecipe: Sendable, Equatable {
     ) {
         let dimmed = isRemembered || snapshot.freshness != .live && snapshot.freshness != .pending
         isDimmed = dimmed
+        needsSignIn = !isRemembered && snapshot.freshness.needsSignIn
         let visible = CompactAccountRowRecipe.visibleWindows(
             in: snapshot, showsCodexSparkCounters: showsCodexSparkCounters,
             showsAntigravityFiveHourWindows: showsAntigravityFiveHourWindows
@@ -131,6 +133,10 @@ public struct LedgerRowRecipe: Sendable, Equatable {
         let limited = UsageLimitSentence(snapshot: snapshot, now: now)?.text
         let hints = [limited, age].compactMap { $0 }
         accessibilityHint = hints.isEmpty ? nil : hints.joined(separator: ". ")
+    }
+
+    public func dimsReading(_ window: Window) -> Bool {
+        isDimmed || !window.value.window.freshness.isLive
     }
 
     private static func preferredWindow(in windows: [Window], providerID: ProviderID, choice: MenuBarWindowChoice) -> Window? {

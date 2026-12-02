@@ -11,7 +11,7 @@ struct LedgerSpendTable: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        PDSCard("API spend", mark: {
+        PDSCard("API spend", rhythm: LedgerMetrics.cardRhythm(), mark: {
             Image(systemName: "creditcard").font(PDS.Typography.sectionLabel)
                 .frame(height: PDS.Metrics.providerMark)
                 .foregroundStyle(.secondary)
@@ -20,6 +20,8 @@ struct LedgerSpendTable: View {
         }) {
             ForEach(snapshots, id: \.providerID) { snapshot in
                 row(snapshot)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("ledger.spend.row")
             }
         }
 
@@ -54,8 +56,8 @@ struct LedgerSpendTable: View {
 
     static func slot(sourceCount: Int) -> PopoverColumnSlot {
         PopoverColumnSlot(id: PopoverColumnSlot.spendID, providerID: nil,
-                          fragmentHeader: Double(PDS.Metrics.cardHeader),
-                          fixedHeight: Double(LedgerMetrics.paddedRowHeight) * Double(sourceCount)
-                            + Double(max(0, sourceCount - 1)) * Double(PDS.Metrics.dividerSlot))
+                          fragmentHeader: Double(LedgerMetrics.heightBeforeFirstAccount()),
+                          fixedHeight: Double(LedgerMetrics.accountContentHeight) * Double(sourceCount)
+                            + Double(max(0, sourceCount - 1)) * Double(LedgerMetrics.accountGap))
     }
 }

@@ -1,0 +1,13 @@
+{
+  "Column 1: popover top → first card": 12,
+  "Column 1: popover top → first header": 20,
+  "copilot#0: card top → header": 8,
+  "copilot#0: row 1 after header": 8,
+  "copilot#0: header → first name (line centres)": 25.0,
+  "copilot#0: row 1: last line → row bottom": 2,
+  "copilot#0: last row → card bottom": 12,
+  "Column 1: last card → footer": 0,
+  "Column 1: last card → footer text": 13,
+  "Footer top → text": 13,
+  "Footer bottom → popover bottom": 0
+}

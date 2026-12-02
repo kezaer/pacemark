@@ -165,7 +165,7 @@ expected_label = "Refreshing" if refreshing else "Refresh"
 check("Accessible Refresh label", int(refresh["title"] == expected_label), 1)
 check("Refresh is enabled only while idle", int(refresh["enabled"]), int(not refreshing))
 check("Settings remains enabled", int(settings["enabled"]), 1)
-check("Card viewport to footer gap (pt)", footer["y"] - cards["y"] - cards["h"], 20 if legacy else 4, 0.5)
+check("Card viewport to footer gap (pt)", footer["y"] - cards["y"] - cards["h"], 20 if legacy else 0, 0.5)
 
 if "-short-" in path.name:
     check("Short window height (pt)", window["h"], 180, 0.5)

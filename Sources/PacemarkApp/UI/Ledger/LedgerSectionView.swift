@@ -81,7 +81,8 @@ struct LedgerSectionView: View {
             }, paceLeading: paceLeading, hasBankedChips: banked.contains { $0 != nil },
             nameInset: LedgerMetrics.nameInset(for: provider)
         )
-        PDSCard(name, titleAccessibilityLabel: PDSSectionHeader.accountLabel(name, count: entries.count), mark: {
+        PDSCard(name, titleAccessibilityLabel: PDSSectionHeader.accountLabel(name, count: entries.count),
+                rhythm: LedgerMetrics.cardRhythm(hasCapabilityRecovery: capability != nil && !entries.isEmpty), mark: {
             ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark,
                              measuresLeadingEdge: CommandLine.arguments.contains("--qa-display"))
         }, accessory: {
@@ -112,7 +113,7 @@ struct LedgerSectionView: View {
                 .id(entry.account.key)
             }
         }
-        // Names and limit rules group each account, so accounts need no divider between them.
+        // Names and limit rules group each account, so reserve the gap with no divider.
         .environment(\.pdsCardDrawsDividers, false)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
@@ -195,11 +196,10 @@ struct LedgerSectionView: View {
             let key = entry.account.key
             let reading = readings[key]
             let extraRows = (reading?.supplementalRowCount ?? 0) + (accountsWithResetFeedback.contains(key) ? 1 : 0)
-            let headerHeight = index == 0 && hasCapabilityRecovery
-                ? LedgerMetrics.capabilityHeaderHeight : PDS.Metrics.cardHeader
+            let headerHeight = LedgerMetrics.heightBeforeFirstAccount(hasCapabilityRecovery: index == 0 && hasCapabilityRecovery)
             return PopoverColumnSlot(id: "ledger:\(key.description)", providerID: provider,
                                      fragmentHeader: Double(headerHeight),
-                                     fixedHeight: Double(LedgerMetrics.paddedRowHeight + CGFloat(extraRows) * LedgerMetrics.detailRowHeight),
+                                     fixedHeight: Double(LedgerMetrics.accountHeight(supplementalRows: extraRows)),
                                      hiddenWindowIDs: reading?.hiddenWindowIDs ?? [])
         }
     }

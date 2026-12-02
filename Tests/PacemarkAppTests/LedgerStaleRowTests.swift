@@ -73,6 +73,38 @@ struct LedgerStaleRowTests {
         #expect(LedgerAccountRow.dimsName(remembered, presentation: presentation(remembered)))
     }
 
+    @Test(arguments: DemoFixture.registeredProviderOrder)
+    func signedOutAccountsLabelAndMuteTheirRetainedReadings(provider: ProviderID) async throws {
+        let fixture = DemoFixture.multiFixture(for: .signIn)
+        let client = try #require(fixture.providers.first { $0.id == provider })
+        let signedOut = await client.fetchSnapshot()
+        #expect(signedOut.freshness.needsSignIn)
+        let readAt = now.addingTimeInterval(-600)
+        let retained = entry(provider, windows: windows(readAt: readAt), freshness: signedOut.freshness,
+                             capturedAt: readAt)
+        let recipe = LedgerSectionView.recipe(for: retained, percentageMode: .remaining,
+                                              now: now, paceTolerance: .default)
+        let recovery = LedgerAccountRow.recovery(for: retained, capabilityMessage: nil)
+        #expect(recovery.isSignInPrompt)
+        #expect(!recovery.chips.isEmpty)
+        let ids = Set(recipe.windows.map(\.value.window.kind.persistentID))
+        for hidden in [Set<String>(), Set(ids.prefix(1))] {
+            let shown = LedgerAccountPresentation(recipe: recipe, hidden: hidden, recovery: recovery)
+            #expect(shown.shownWindows.count == ids.count - hidden.count)
+            #expect(shown.helpLineMessage == "Signed out · showing last reading")
+            #expect(shown.nameLineMessage == nil)
+            #expect(shown.recovery.chips == recovery.chips)
+            #expect(shown.shownWindows.allSatisfy { recipe.dimsReading($0) && $0.pace == nil })
+            #expect(shown.shownWindows.allSatisfy { LedgerAccountRow.readAt($0, entry: retained) == readAt })
+            #expect(LedgerSectionView.showsReadAge([(retained, shown)]))
+        }
+        let hidden = LedgerAccountPresentation(recipe: recipe, hidden: ids, recovery: recovery)
+        #expect(hidden.helpLineMessage == recovery.message)
+        #expect(!hidden.showsSignedOutReading)
+        let neverRead = entry(provider, windows: [], freshness: signedOut.freshness)
+        #expect(!presentation(neverRead).showsSignedOutReading)
+    }
+
     @Test func theFooterNamesStaleAccountsByTheRowsEachCardShows() {
         let readAt = now.addingTimeInterval(-600)
         func names(_ shown: [ProviderAccountEntry]) -> [String] {

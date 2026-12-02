@@ -475,6 +475,8 @@ extension DemoFixture {
         case paceStates = "pace-states"
         case paceColors = "pace-colors"
         case paceSides = "pace-sides"
+        case ledgerSolo = "ledger-solo"
+        case ledgerRhythm = "ledger-rhythm"
         case signIn = "sign-in"
         case signInT3 = "sign-in-t3"
         case multiFive = "multi-5"
@@ -877,6 +879,25 @@ extension DemoFixture {
             pairs += [
                 (work, DemoUsageProvider(id: .claude, displayName: "Claude", snapshot: loadingSnapshot(for: .claude, at: DemoFixture.now), accountID: work.id)),
                 (pending, DemoUsageProvider(id: .claude, displayName: "Claude", snapshot: .pending(for: .claude), accountID: pending.id)),
+            ]
+        case .ledgerSolo:
+            pairs = [builtInProviderPair(provider: .copilot, snapshot: copilotSnapshot, label: "Main")]
+        case .ledgerRhythm:
+            let antigravity = UsageSnapshot(
+                providerID: .antigravity,
+                windows: [
+                    UsageWindow(kind: .fiveHour, utilization: 3, resetsAt: soon(hours: 2, minutes: 17)),
+                    UsageWindow(kind: .weekly, utilization: 33, resetsAt: soon(days: 5, hours: 15)),
+                ],
+                planLabel: nil, capturedAt: now.addingTimeInterval(-135), freshness: .live
+            )
+            let signedOut = UsageSnapshot.stale(for: .antigravity, reason: .providerSetup(.antigravitySignedOut))
+            pairs = [
+                demoAccount(provider: .claude, id: "main", label: "Main", plan: "Max", fiveHour: 28, weekly: 62, builtIn: true),
+                demoAccount(provider: .claude, id: "work", label: "Work", plan: "Pro", fiveHour: 71, weekly: 88),
+                builtInProviderPair(provider: .antigravity, snapshot:
+                    UsageContinuityPolicy.mergedSnapshot(signedOut, with: antigravity, at: now)),
+                builtInProviderPair(provider: .copilot, snapshot: copilotSnapshot),
             ]
         case .signIn, .signInT3:
             let outcomes: [(ProviderID, ProviderSetupOutcome)] = [
