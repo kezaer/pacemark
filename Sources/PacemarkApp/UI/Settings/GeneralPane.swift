@@ -26,8 +26,7 @@ struct GeneralSettingsPane: View {
                 tuning: controls.tuning, date: pinnedDate ?? Date(), tolerance: store.paceTolerance
             )
             PaceToleranceSettingsTile(
-                tolerance: Binding(get: { store.paceTolerance }, set: store.setPaceTolerance),
-                colors: Binding(get: { store.paceColors }, set: store.setPaceColors),
+                settings: Binding(get: { store.paceSettings }, set: store.setPaceSettings),
                 onForgetHistory: { await store.forgetUsageHistory() },
                 hasHistorySinceForget: store.hasUsageHistorySinceForget,
                 isErasePending: store.isUsageHistoryErasePending

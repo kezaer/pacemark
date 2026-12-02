@@ -1543,7 +1543,8 @@ enum AppComposition {
         if scenario == .menubar { DemoFixture.applyMenuBarDemoPreferences(to: prefs) }
         let paceDate = scenario.pinnedPaceDate
         if paceDate != nil { DemoFixture.applyPaceStatesPreferences(to: prefs) }
-        if scenario == .paceColors { prefs.paceColors = DemoFixture.customPaceColors }
+        if scenario == .paceColors { prefs.paceSettings = PaceSettings(colors: DemoFixture.customPaceColors) }
+        if scenario == .paceSides { prefs.paceSettings = DemoFixture.asymmetricPaceSettings }
         // API spend surfaces are off by default, so enable exactly the ones this scenario
         // wires — derived from the providers rather than a hardcoded Claude/Codex pair, so
         // `spend-states`' xAI balance row is not silently filtered out of the card.
@@ -1614,7 +1615,7 @@ enum AppComposition {
         for scenario: DemoFixture.MultiAccountScenario
     ) -> [any APISpendProvider] {
         switch scenario {
-        case .paceStates, .paceColors, .popoverWindows, .ledgerGroups, .popoverSetup, .signIn, .signInT3, .empty:
+        case .paceStates, .paceColors, .paceSides, .popoverWindows, .ledgerGroups, .popoverSetup, .signIn, .signInT3, .empty:
             []
         case .spendStates:
             [
@@ -2389,7 +2390,13 @@ private enum QALaunch {
     ) {
         let callouts = MenuBarCalloutController(environment: .init(date: { date }))
         callouts.prepareFixture(appearance: appearance)
-        if pose == "weekly" { store.setPaceColors(DemoFixture.customPaceColors) }
+        if pose == "weekly" {
+            var settings = store.paceSettings
+            for band in PaceColors.Band.allCases {
+                settings.setSwatch(DemoFixture.customPaceColors[band], for: band)
+            }
+            store.setPaceSettings(settings)
+        }
         let claudeKey = AccountKey(providerID: .claude, accountID: .primary)
         let codexKey = AccountKey(providerID: .codex, accountID: .primary)
         store.setMenuBarMode(.chosen)

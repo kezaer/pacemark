@@ -27,15 +27,29 @@ struct MenuBarPaceTests {
     }
 
     @Test func clampsAndKeepsTheEditedLimit() {
-        let minimum = PaceTolerance(greenLimit: 1, yellowLimit: 2)
-        let maximum = PaceTolerance(greenLimit: 30, yellowLimit: 50)
-        #expect(PaceTolerance(greenLimit: .min, yellowLimit: .min) == minimum)
-        #expect(PaceTolerance(greenLimit: .max, yellowLimit: .max) == maximum)
-        #expect(PaceTolerance(greenLimit: 30, yellowLimit: 2) == PaceTolerance(greenLimit: 30, yellowLimit: 31))
-        #expect(PaceTolerance.default.settingGreenLimit(20) == PaceTolerance(greenLimit: 20, yellowLimit: 21))
-        #expect(PaceTolerance.default.settingGreenLimit(.max) == PaceTolerance(greenLimit: 30, yellowLimit: 31))
-        #expect(PaceTolerance.default.settingYellowLimit(10) == PaceTolerance(greenLimit: 9, yellowLimit: 10))
-        #expect(PaceTolerance.default.settingYellowLimit(.min) == minimum)
+        typealias Limits = PaceTolerance.Limits
+        #expect(Limits(greenLimit: .min, yellowLimit: .min) == Limits(greenLimit: 1, yellowLimit: 2))
+        #expect(Limits(greenLimit: .max, yellowLimit: .max) == Limits(greenLimit: 30, yellowLimit: 50))
+        #expect(Limits(greenLimit: 30, yellowLimit: 2) == Limits(greenLimit: 30, yellowLimit: 30))
+        #expect(Limits.default.settingGreenLimit(20) == Limits(greenLimit: 20, yellowLimit: 20))
+        #expect(Limits.default.settingGreenLimit(.max) == Limits(greenLimit: 30, yellowLimit: 30))
+        #expect(Limits.default.settingYellowLimit(10) == Limits(greenLimit: 10, yellowLimit: 10))
+        #expect(Limits.default.settingYellowLimit(.min) == Limits(greenLimit: 2, yellowLimit: 2))
+    }
+
+    @Test(arguments: zip([-181, -180, -61, -60, 0, 120, 121, 250, 251],
+                         [PaceColors.Band.farBelow, .below, .below, .onPace, .onPace, .onPace, .above, .above, .farAbove]))
+    func displayedDeviationUsesTheLimitsOnItsSide(delta: Int, band: PaceColors.Band) {
+        let tolerance = DemoFixture.asymmetricPaceSettings.tolerance
+        let pace = makePace(used: 50 - Double(delta) / 10, elapsed: 0.5, tolerance: tolerance)
+        #expect(pace?.tier?.band == band)
+    }
+
+    @Test func equalLimitsLeaveNoWarningBandOnThatSide() {
+        let tolerance = PaceTolerance(below: .init(greenLimit: 10, yellowLimit: 10), above: .default)
+        #expect(tolerance.tier(for: -100) == .onPace)
+        #expect(tolerance.tier(for: -101) == .farOffPace(.fast))
+        #expect(tolerance.tier(for: 101) == .offPace(.slow))
     }
 
     @Test func paceAppliesFromTheStartAndExhaustionUsesTheSameBands() {

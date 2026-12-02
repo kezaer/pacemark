@@ -115,7 +115,7 @@ pace_colors() {
     sleep 2
     local tree="$out/pace-colors-settings-$look.ax.txt"
     "$qa" ax tree --window settings > "$tree"
-    for label in "On Pace color" "Off Pace color" "Far Off Pace color"; do
+    for label in "On pace color" "Off pace color" "Far off pace color"; do
         grep -Fq "$label rgb" "$tree" || return 1
     done
     shot pace-colors-settings settings
@@ -145,13 +145,13 @@ pace_tolerance() {
     shot pace-tolerance-custom settings
 
     "$qa" ax set general.paceGreenLimit 30 --window settings
-    check_pace_limits pace-tolerance-green-crossover 30 31
+    check_pace_limits pace-tolerance-green-crossover 30 30
     "$qa" ax set general.paceYellowLimit 50 --window settings
     check_pace_limits pace-tolerance-maximum 30 50
     shot pace-tolerance-maximum settings
 
     "$qa" ax set general.paceYellowLimit 2 --window settings
-    check_pace_limits pace-tolerance-yellow-crossover 1 2
+    check_pace_limits pace-tolerance-yellow-crossover 2 2
     "$qa" ax press general.resetPaceTolerance --window settings
     check_pace_limits pace-tolerance-reset 10 20
 
@@ -179,6 +179,50 @@ pace_tolerance() {
     grep -Eq 'AXButton general[.]forgetHistory .*Try Again' "$history"
     bottom settings.scroll pace-tolerance-history-failed settings
     python3 Scripts/qa/history-row.py "$out/pace-tolerance-history-failed-bottom-$look.check.json"
+}
+
+pace_sides() {
+    local tree="$out/pace-sides-$look.ax.txt"
+    launch_fixture --scenario pace-states --appearance "$look" --pane general
+    "$qa" ax scroll settings.scroll bottom --window settings
+    sleep 2
+    shot pace-sides-linked settings
+
+    launch_fixture --scenario pace-sides --appearance "$look" --pane general
+    "$qa" ax scroll settings.scroll 0.9 --window settings
+    sleep 2
+    "$qa" ax tree --window settings > "$tree"
+    grep -Eq 'AXSlider general[.]paceGreenLimit[.]below .*Below pace, on pace within 6 6 points$' "$tree"
+    grep -Eq 'AXSlider general[.]paceYellowLimit[.]below .*Below pace, warn up to 18 18 points$' "$tree"
+    grep -Eq 'AXSlider general[.]paceGreenLimit[.]above .*Above pace, on pace within 12 12 points$' "$tree"
+    grep -Eq 'AXSlider general[.]paceYellowLimit[.]above .*Above pace, warn up to 25 25 points$' "$tree"
+    for label in 'Below pace, using fast color' 'Below pace, using very fast color' \
+                 'Above pace, using slowly color' 'Above pace, using very slowly color' 'On pace color'; do
+        grep -Fq "$label rgb" "$tree"
+    done
+    shot pace-sides-unlinked settings
+    "$qa" ax set general.paceGreenLimit.above 9 --window settings
+    "$qa" ax set general.paceYellowLimit.above 18 --window settings
+    "$qa" ax press 'Same on both sides' --window settings
+    check_pace_limits pace-sides-relinked 6 18
+    for step in 7 8 9 10; do
+        "$qa" ax set general.paceGreenLimit "$step" --window settings
+    done
+    check_pace_limits pace-sides-linked-edit 10 18
+    "$qa" ax press 'Same on both sides' --window settings
+    "$qa" ax tree --window settings > "$out/pace-sides-unlinked-again-$look.ax.txt"
+    grep -Eq 'AXSlider general[.]paceGreenLimit[.]above .*Above pace, on pace within 9 9 points$' \
+        "$out/pace-sides-unlinked-again-$look.ax.txt"
+    "$qa" ax press general.resetPaceTolerance --window settings
+    check_pace_limits pace-sides-reset-tolerance 10 20
+    "$qa" ax press 'Same on both sides' --window settings
+    "$qa" ax press general.restorePaceColors --window settings
+    check_pace_limits pace-sides-reset-colors 10 20
+
+    launch_fixture --scenario pace-sides --appearance "$look" --popover --summary-slots tightest nextReset
+    shot pace-sides-popover popover
+    launch_fixture --scenario pace-sides --appearance "$look" --status-item
+    shot pace-sides-menu-bar status
 }
 # R7 (PR #9 fix round 3): OpenCode's rolling 5-hour window has no pace tier. Its row reads
 # percent and reset only and draws no pace tick (fixed severity bands); the weekly and
@@ -822,6 +866,7 @@ PY
         continue
     fi
     if [[ "$mode" == --pace-tolerance ]]; then
+        pace_sides
         pace_tolerance
         rolling_meter
         continue

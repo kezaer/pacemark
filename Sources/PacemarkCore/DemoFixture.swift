@@ -473,6 +473,7 @@ extension DemoFixture {
         case ledgerGroups = "ledger-groups"
         case paceStates = "pace-states"
         case paceColors = "pace-colors"
+        case paceSides = "pace-sides"
         case signIn = "sign-in"
         case signInT3 = "sign-in-t3"
         case multiFive = "multi-5"
@@ -562,7 +563,7 @@ extension DemoFixture {
 
         public var pinnedPaceDate: Date? {
             switch self {
-            case .paceStates, .paceColors: DemoFixture.paceStatesDate
+            case .paceStates, .paceColors, .paceSides: DemoFixture.paceStatesDate
             default: nil
             }
         }
@@ -846,9 +847,18 @@ extension DemoFixture {
         var colors = PaceColors()
         colors[.onPace] = PaceColors.Swatch(hex: "#087FCE")
         // The purple is legible as light-appearance text and the pink as dark-appearance text.
-        colors[.offPace] = PaceColors.Swatch(hex: "#67409A")
-        colors[.farOffPace] = PaceColors.Swatch(hex: "#FFA4CD")
-        return colors
+        colors[.below] = PaceColors.Swatch(hex: "#67409A")
+        colors[.farBelow] = PaceColors.Swatch(hex: "#FFA4CD")
+        return colors.mirroringBelow()
+    }()
+
+    public static let asymmetricPaceSettings: PaceSettings = {
+        let tolerance = PaceTolerance(below: .init(greenLimit: 6, yellowLimit: 18),
+                                      above: .init(greenLimit: 12, yellowLimit: 25))
+        var colors = customPaceColors
+        colors[.above] = PaceColors.Swatch(hex: "#106958")
+        colors[.farAbove] = PaceColors.Swatch(hex: "#73DCC0")
+        return PaceSettings(linked: false, tolerance: tolerance, colors: colors)
     }()
 
     public static func multiFixture(for scenario: MultiAccountScenario, includesLedgerDetails: Bool = false) -> MultiAccountFixture {
@@ -946,7 +956,7 @@ extension DemoFixture {
                     // The crowded bar has two synthetic Antigravity accounts; the real provider stays single-account.
                     accountCapacityOverride: provider == .antigravity ? 2 : nil))
             }
-        case .paceStates, .paceColors:
+        case .paceStates, .paceColors, .paceSides:
             pairs = paceStates.map { reading in
                 let account = reading.account
                 let windows = reading.limits.map { kind, utilization in

@@ -22,9 +22,10 @@ struct PaceCoachRulesTests {
     }
 
     /// Hourly at `perDay` %/day from hour `from` through `to`.
-    func drive(_ record: inout PaceCoachLimitRecord, perDay: Double, from: Double, to: Double, offset: Double = 0) {
+    func drive(_ record: inout PaceCoachLimitRecord, perDay: Double, from: Double, to: Double, offset: Double = 0,
+               tolerance: PaceTolerance = .default) {
         for hours in stride(from: from, through: to, by: 1) {
-            PaceCoachRules.advance(&record, with: reading(hours, used: offset + hours / 24 * perDay), tolerance: .default,
+            PaceCoachRules.advance(&record, with: reading(hours, used: offset + hours / 24 * perDay), tolerance: tolerance,
                                    evaluationGap: 3 * 3_600)
         }
     }
@@ -40,6 +41,18 @@ struct PaceCoachRulesTests {
         drive(&record, perDay: 30, from: 32, to: 32)
         #expect(moments(record) == [.usingVeryFast])
         #expect(record.owed.first?.stintStartedAt == record.tier?.stint?.startedAt)
+    }
+
+    @Test func aNarrowerBelowPaceBandCanTriggerTheFastCalloutEarlier() {
+        let tolerance = PaceTolerance(below: .init(greenLimit: 3, yellowLimit: 5), above: .default)
+        var fast = fresh()
+        var slow = fresh()
+        drive(&fast, perDay: 21.5, from: 0, to: 48, tolerance: tolerance)
+        drive(&slow, perDay: 7, from: 0, to: 48, tolerance: tolerance)
+        #expect(fast.tier?.confirmed == .red(.fast))
+        #expect(moments(fast) == [.usingVeryFast])
+        #expect(slow.tier?.confirmed == .yellow(.slow))
+        #expect(moments(slow).isEmpty)
     }
 
     @Test func aRedStintAdoptedAtTheBaselineOwesNothing() {
@@ -202,7 +215,7 @@ struct PaceCoachRulesTests {
         let storage = InMemoryPaceCoachLedgerStorage()
         let ledger = PaceCoachLedger(storage: storage)
         var record = fresh()
-        drive(&record, perDay: 30, from: 0, to: 33)
+        drive(&record, perDay: 30, from: 0, to: 33, tolerance: DemoFixture.asymmetricPaceSettings.tolerance)
         record.mute = PaceCoachMute(cycleIndex: 0, deadline: start, mutedAt: start)
         record.veryFastDeliveries = [start]
         record.deliveredInStint = [.backOnPace: start]

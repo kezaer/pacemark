@@ -12,9 +12,7 @@ struct DemoCaptureSettings: Codable, Equatable, Sendable {
     let meterFormat: String
     let meterShape: String
     let meterFill: String
-    let paceGreenLimit: Int
-    let paceYellowLimit: Int
-    let paceColors: [String: String]
+    let paceSettings: PaceSettings
     let menuBarIconStyle: String
     let antigravitySourcePreference: String
     let apiSpendPeriod: String
@@ -38,6 +36,10 @@ struct DemoCaptureSettings: Codable, Equatable, Sendable {
         let renewalOffset: TimeInterval?
     }
 
+    private enum LegacyPaceKey: String, CodingKey {
+        case paceGreenLimit, paceYellowLimit, paceColors
+    }
+
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         let defaults = Self.defaults
@@ -48,9 +50,19 @@ struct DemoCaptureSettings: Codable, Equatable, Sendable {
         meterFormat = try values.decodeIfPresent(String.self, forKey: .meterFormat) ?? defaults.meterFormat
         meterShape = try values.decodeIfPresent(String.self, forKey: .meterShape) ?? defaults.meterShape
         meterFill = try values.decodeIfPresent(String.self, forKey: .meterFill) ?? defaults.meterFill
-        paceGreenLimit = try values.decodeIfPresent(Int.self, forKey: .paceGreenLimit) ?? defaults.paceGreenLimit
-        paceYellowLimit = try values.decodeIfPresent(Int.self, forKey: .paceYellowLimit) ?? defaults.paceYellowLimit
-        paceColors = try values.decodeIfPresent([String: String].self, forKey: .paceColors) ?? defaults.paceColors
+        if let settings = try values.decodeIfPresent(PaceSettings.self, forKey: .paceSettings) {
+            paceSettings = settings
+        } else {
+            let legacy = try decoder.container(keyedBy: LegacyPaceKey.self)
+            let fallback = PaceTolerance.Limits.default
+            let limits = PaceTolerance.Limits.legacy(
+                greenLimit: try legacy.decodeIfPresent(Int.self, forKey: .paceGreenLimit) ?? fallback.greenLimit,
+                yellowLimit: try legacy.decodeIfPresent(Int.self, forKey: .paceYellowLimit) ?? fallback.yellowLimit
+            )
+            let swatches = try legacy.decodeIfPresent([String: String].self, forKey: .paceColors) ?? [:]
+            paceSettings = PaceSettings(tolerance: PaceTolerance(mirroring: limits),
+                                        colors: PaceColors(legacySwatches: swatches))
+        }
         menuBarIconStyle = try values.decodeIfPresent(String.self, forKey: .menuBarIconStyle) ?? defaults.menuBarIconStyle
         antigravitySourcePreference = try values.decodeIfPresent(String.self, forKey: .antigravitySourcePreference) ?? defaults.antigravitySourcePreference
         apiSpendPeriod = try values.decodeIfPresent(String.self, forKey: .apiSpendPeriod) ?? defaults.apiSpendPeriod
@@ -76,13 +88,7 @@ struct DemoCaptureSettings: Codable, Equatable, Sendable {
         meterFormat = preferences.meterFormat.rawValue
         meterShape = preferences.meterShape.rawValue
         meterFill = preferences.meterFill.rawValue
-        let paceTolerance = preferences.paceTolerance
-        paceGreenLimit = paceTolerance.greenLimit
-        paceYellowLimit = paceTolerance.yellowLimit
-        let colors = preferences.paceColors
-        paceColors = Dictionary(uniqueKeysWithValues: PaceColors.Band.allCases.compactMap { band in
-            colors[band].map { (band.rawValue, $0.hex) }
-        })
+        paceSettings = preferences.paceSettings
         menuBarIconStyle = preferences.menuBarIconStyle.rawValue
         antigravitySourcePreference = preferences.antigravitySourcePreference.rawValue
         apiSpendPeriod = preferences.apiSpendPeriod.rawValue
@@ -114,12 +120,7 @@ struct DemoCaptureSettings: Codable, Equatable, Sendable {
         preferences.meterFormat = GaugeFormat(rawValue: meterFormat) ?? preferences.meterFormat
         preferences.meterShape = GaugeShape(rawValue: meterShape) ?? preferences.meterShape
         preferences.meterFill = GaugeFill(rawValue: meterFill) ?? preferences.meterFill
-        preferences.paceTolerance = PaceTolerance(greenLimit: paceGreenLimit, yellowLimit: paceYellowLimit)
-        var colors = PaceColors.default
-        for band in PaceColors.Band.allCases {
-            colors[band] = paceColors[band.rawValue].flatMap(PaceColors.Swatch.init(hex:))
-        }
-        preferences.paceColors = colors
+        preferences.paceSettings = paceSettings
         preferences.menuBarIconStyle = MenuBarIconStyle(rawValue: menuBarIconStyle) ?? preferences.menuBarIconStyle
         preferences.antigravitySourcePreference = AntigravitySourcePreference(rawValue: antigravitySourcePreference) ?? preferences.antigravitySourcePreference
         preferences.apiSpendPeriod = APISpendPeriod(rawValue: apiSpendPeriod) ?? preferences.apiSpendPeriod

@@ -86,13 +86,13 @@ struct MenuBarPaletteTests {
     func customPaceNumeralsKeepLegibleColorAndUseRegularInkOnTheOppositeBackdrop(dark: Bool) throws {
         let custom = try #require(PaceColors.Swatch(hex: dark ? "#FFA4CD" : "#67409A"))
         var colors = PaceColors()
-        colors[.farOffPace] = custom
+        colors[.farBelow] = custom
         let palette = MenuBarPalette(isDarkMenuBar: dark, paceColors: colors)
         let opposite = MenuBarPalette(isDarkMenuBar: !dark, paceColors: colors)
 
-        #expect(palette.severityInk(for: .critical, paceBand: .farOffPace) == PacemarkTint(color: custom.rgb, opacity: 1))
-        #expect(opposite.severityInk(for: .critical, paceBand: .farOffPace) == opposite.ink)
-        #expect(opposite.liquid(for: .critical, paceBand: .farOffPace) == custom.rgb)
+        #expect(palette.severityInk(for: .critical, paceBand: .farBelow) == PacemarkTint(color: custom.rgb, opacity: 1))
+        #expect(opposite.severityInk(for: .critical, paceBand: .farBelow) == opposite.ink)
+        #expect(opposite.liquid(for: .critical, paceBand: .farBelow) == custom.rgb)
         #expect(palette.severityInk(for: .critical) == MenuBarPalette(isDarkMenuBar: dark).severityInk(for: .critical))
     }
 
