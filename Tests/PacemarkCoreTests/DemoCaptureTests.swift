@@ -142,7 +142,7 @@ struct DemoCaptureTests {
         let data = try JSONSerialization.data(withJSONObject: json)
         let decoded = try JSONDecoder().decode(DemoCapture.self, from: data)
         let store = decoded.makeReplayStore(defaults: DemoMemoryDefaults(), at: captureDate)
-        #expect(store.paceSettings.sameOnBothSides)
+        #expect(store.paceSettings.linked)
         #expect(store.paceTolerance == PaceTolerance(greenLimit: 3, yellowLimit: 8))
         #expect(store.paceColors[.above] == DemoFixture.customPaceColors[.below])
         #expect(store.paceColors[.farAbove] == DemoFixture.customPaceColors[.farBelow])

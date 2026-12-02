@@ -255,9 +255,11 @@ public enum PaceCoachDecision: Sendable, Equatable {
 
 /// The per-limit tier state machine (§3.1 as replaced by R4). Pure.
 public enum PaceTierMachine {
-    /// h = min(2, G/2, (Y − G)/2) points, in tenths. Hysteresis applies to recovery only.
+    /// Recovery margin in tenths of a point. A warning band, when present, adds a half-width cap.
     static func hysteresisTenths(_ limits: PaceTolerance.Limits) -> Int {
-        min(20, limits.greenLimit * 5, (limits.yellowLimit - limits.greenLimit) * 5)
+        let margin = min(20, limits.greenLimit * 5)
+        let warningWidth = limits.yellowLimit - limits.greenLimit
+        return warningWidth > 0 ? min(margin, warningWidth * 5) : margin
     }
 
     /// R4: two distinct live observations spanning min(30 min, max(4 min, 1% of D)).

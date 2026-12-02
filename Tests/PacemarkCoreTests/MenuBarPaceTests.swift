@@ -40,7 +40,7 @@ struct MenuBarPaceTests {
     @Test(arguments: zip([-181, -180, -61, -60, 0, 120, 121, 250, 251],
                          [PaceColors.Band.farBelow, .below, .below, .onPace, .onPace, .onPace, .above, .above, .farAbove]))
     func displayedDeviationUsesTheLimitsOnItsSide(delta: Int, band: PaceColors.Band) {
-        let tolerance = DemoFixture.asymmetricPaceSettings.effectiveTolerance
+        let tolerance = DemoFixture.asymmetricPaceSettings.tolerance
         let pace = makePace(used: 50 - Double(delta) / 10, elapsed: 0.5, tolerance: tolerance)
         #expect(pace?.tier?.band == band)
     }

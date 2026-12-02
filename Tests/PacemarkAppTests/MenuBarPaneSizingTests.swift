@@ -136,14 +136,14 @@ struct MenuBarPaneSizingTests {
         dark: Bool, direction: MenuBarPace.Direction
     ) throws {
         let settings = DemoFixture.asymmetricPaceSettings
-        let colors = settings.effectiveColors
+        let colors = settings.colors
         let band: PaceColors.Band = direction == .fast ? .farBelow : .farAbove
         let custom = try #require(colors[band])
         let palette = MenuBarPalette(isDarkMenuBar: dark, paceColors: colors)
         let date = Date(timeIntervalSince1970: 1_800_000_000)
         let used = direction == .fast ? 0.75 : 0.20
         let pace = try #require(MenuBarPace(usedFraction: used, duration: 100, reset: date.addingTimeInterval(50),
-                                            now: date, paceTolerance: settings.effectiveTolerance))
+                                            now: date, paceTolerance: settings.tolerance))
         #expect(pace.tier?.band == band)
         let summary = MenuBarSummary(text: direction == .fast ? "25%" : "80%", providerID: .claude,
                                      detail: nil, isNeutral: false)
@@ -185,7 +185,7 @@ struct MenuBarPaneSizingTests {
     func ledgerNumeralsUseReadablePaceColorAndRetainUsageInkWithoutATier(
         dark: Bool, direction: MenuBarPace.Direction
     ) throws {
-        let colors = DemoFixture.asymmetricPaceSettings.effectiveColors
+        let colors = DemoFixture.asymmetricPaceSettings.colors
         let scheme: ColorScheme = dark ? .dark : .light
         let legible: MenuBarPace.Tier = dark ? .farOffPace(direction) : .offPace(direction)
         let illegible: MenuBarPace.Tier = dark ? .offPace(direction) : .farOffPace(direction)
@@ -207,12 +207,12 @@ struct MenuBarPaneSizingTests {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let used = direction == .fast ? 0.65 : 0.35
         let pace = try #require(MenuBarPace(usedFraction: used, duration: 100, reset: now.addingTimeInterval(50),
-                                            now: now, paceTolerance: settings.effectiveTolerance))
+                                            now: now, paceTolerance: settings.tolerance))
         let band: PaceColors.Band = direction == .fast ? .below : .above
         #expect(pace.tier?.band == band)
         let expected = try #require(settings.colors[band]).rgb
         let bar = LedgerPaceBar(remaining: pace.remaining, pace: pace, severity: .low, width: 100, height: 8)
-            .environment(\.paceColors, settings.effectiveColors)
+            .environment(\.paceColors, settings.colors)
         let renderer = ImageRenderer(content: bar)
         let image = try #require(renderer.cgImage)
         let bitmap = NSBitmapImageRep(cgImage: image)
@@ -285,16 +285,15 @@ struct MenuBarPaneSizingTests {
     }
 
     @Test(arguments: [
-        PaceTolerance(greenLimit: 1, yellowLimit: 2), PaceTolerance(greenLimit: 3, yellowLimit: 8),
-        PaceTolerance.default, PaceTolerance(greenLimit: 30, yellowLimit: 31),
-        PaceTolerance(greenLimit: 30, yellowLimit: 50), DemoFixture.asymmetricPaceSettings.tolerance,
+        PaceSettings(tolerance: .init(greenLimit: 1, yellowLimit: 2)),
+        PaceSettings(tolerance: .init(greenLimit: 3, yellowLimit: 8)), PaceSettings(),
+        PaceSettings(tolerance: .init(greenLimit: 30, yellowLimit: 31)),
+        PaceSettings(tolerance: .init(greenLimit: 30, yellowLimit: 50)), DemoFixture.asymmetricPaceSettings,
     ], [ColorScheme.light, .dark])
-    func generalPaneFitsAtMinimumSettingsSize(tolerance: PaceTolerance, scheme: ColorScheme) {
+    func generalPaneFitsAtMinimumSettingsSize(settings: PaceSettings, scheme: ColorScheme) {
+        let tolerance = settings.tolerance
         let defaults = DemoMemoryDefaults()
         let preferences = Preferences(defaults: defaults)
-        var settings = PaceSettings()
-        settings.tolerance = tolerance
-        settings.sameOnBothSides = tolerance.below == tolerance.above
         preferences.paceSettings = settings
         let store = UsageStore(providers: [], preferences: preferences)
         let controller = NSHostingController(rootView: GeneralSettingsPane(
@@ -325,7 +324,7 @@ struct MenuBarPaneSizingTests {
         let tile = NSHostingController(rootView: PaceToleranceSettingsTile(settings: .constant(settings)))
         let content = tile.sizeThatFits(in: cardProposal)
         #expect(content.width <= proposal.width - 2 * PDS.Space.xl)
-        let height = settings.sameOnBothSides ? proposal.height : SettingsView.windowHeight
+        let height = settings.linked ? proposal.height : SettingsView.windowHeight
         #expect(content.height < height - 2 * PDS.Space.xl)
 
         let barWidth = content.width - 2 * PDS.Space.m

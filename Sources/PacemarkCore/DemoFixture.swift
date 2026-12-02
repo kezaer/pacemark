@@ -853,14 +853,12 @@ extension DemoFixture {
     }()
 
     public static let asymmetricPaceSettings: PaceSettings = {
-        var settings = PaceSettings()
-        settings.sameOnBothSides = false
-        settings.tolerance = PaceTolerance(below: .init(greenLimit: 6, yellowLimit: 18),
-                                           above: .init(greenLimit: 12, yellowLimit: 25))
-        settings.colors = customPaceColors
-        settings.colors[.above] = PaceColors.Swatch(hex: "#106958")
-        settings.colors[.farAbove] = PaceColors.Swatch(hex: "#73DCC0")
-        return settings
+        let tolerance = PaceTolerance(below: .init(greenLimit: 6, yellowLimit: 18),
+                                      above: .init(greenLimit: 12, yellowLimit: 25))
+        var colors = customPaceColors
+        colors[.above] = PaceColors.Swatch(hex: "#106958")
+        colors[.farAbove] = PaceColors.Swatch(hex: "#73DCC0")
+        return PaceSettings(linked: false, tolerance: tolerance, colors: colors)
     }()
 
     public static func multiFixture(for scenario: MultiAccountScenario, includesLedgerDetails: Bool = false) -> MultiAccountFixture {

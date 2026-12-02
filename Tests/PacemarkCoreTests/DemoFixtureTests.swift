@@ -172,9 +172,9 @@ struct DemoFixtureTests {
 
         let custom = PaceTolerance(greenLimit: 3, yellowLimit: 8)
         var settings = store.paceSettings
-        settings.tolerance = custom
+        settings.setLimits(custom.below, for: .fast)
         store.setPaceSettings(settings)
-        #expect(preferences.paceSettings.effectiveTolerance == custom)
+        #expect(preferences.paceSettings.tolerance == custom)
         #expect(store.menuBarMeters.map { $0.pace?.tier } == [
             .onPace, .farOffPace(.fast), .farOffPace(.slow), .farOffPace(.fast), .farOffPace(.slow),
         ])

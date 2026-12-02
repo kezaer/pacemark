@@ -20,7 +20,7 @@ struct PreferencesTests {
         defaults.set("#FFA4CD", forKey: "paceColors.farOffPace")
 
         let migrated = preferences.paceSettings
-        #expect(migrated.sameOnBothSides)
+        #expect(migrated.linked)
         #expect(migrated.tolerance == PaceTolerance(greenLimit: 3, yellowLimit: 8))
         #expect(migrated.colors == DemoFixture.customPaceColors)
 
@@ -43,9 +43,27 @@ struct PreferencesTests {
         #expect(Preferences(defaults: defaults).paceSettings == settings)
         let data = try #require(defaults.data(forKey: "paceSettings.v1"))
         let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(object["linked"] as? Bool == false)
         let colors = try #require(object["colors"] as? [String: String])
         #expect(colors == ["onPace": "#087FCE", "below": "#67409A", "farBelow": "#FFA4CD",
                            "above": "#106958", "farAbove": "#73DCC0"])
+    }
+
+    @Test func previousLinkedRecordRestoresTheIndependentAboveChoices() {
+        let defaults = freshDefaults()
+        let previous = """
+            {"sameOnBothSides":true,
+             "tolerance":{"below":{"greenLimit":6,"yellowLimit":20},"above":{"greenLimit":10,"yellowLimit":20}},
+             "colors":{"above":"#106958"}}
+            """
+        defaults.set(Data(previous.utf8), forKey: "paceSettings.v1")
+        var settings = Preferences(defaults: defaults).paceSettings
+        #expect(settings.linked)
+        #expect(settings.tolerance.above == .init(greenLimit: 6, yellowLimit: 20))
+        #expect(settings.colors[.above] == nil)
+        settings.setLinked(false)
+        #expect(settings.tolerance.above == .init(greenLimit: 10, yellowLimit: 20))
+        #expect(settings.colors[.above]?.hex == "#106958")
     }
 
     @Test func malformedPaceColorsFallBackIndependently() throws {
@@ -78,7 +96,7 @@ struct PreferencesTests {
         let originalRevision = store.pacePreferenceRevision
 
         var settings = store.paceSettings
-        settings.sameOnBothSides = true
+        settings.setLinked(true)
         store.setPaceSettings(settings)
         #expect(store.paceTolerance.below == store.paceTolerance.above)
         #expect(store.paceColors[.below] == store.paceColors[.above])
@@ -87,7 +105,7 @@ struct PreferencesTests {
         #expect(preferences.paceSettings == settings)
 
         settings = preferences.paceSettings
-        settings.sameOnBothSides = false
+        settings.setLinked(false)
         store.setPaceSettings(settings)
         #expect(store.paceSettings == asymmetric)
         #expect(store.paceColors[.above] != store.paceColors[.below])
@@ -98,9 +116,9 @@ struct PreferencesTests {
         var settings = PaceSettings()
         let limits = PaceTolerance.Limits(greenLimit: 3, yellowLimit: 8)
         let swatch = DemoFixture.customPaceColors[.below]
-        settings.setLimits(limits, for: nil)
+        settings.setLimits(limits, for: .fast)
         settings.setSwatch(swatch, for: .below)
-        settings.sameOnBothSides = false
+        settings.setLinked(false)
         #expect(settings.tolerance.below == limits)
         #expect(settings.tolerance.above == limits)
         #expect(settings.colors[.below] == swatch)
@@ -113,17 +131,49 @@ struct PreferencesTests {
         #expect(settings.colors[.above] == nil)
     }
 
-    @Test func sharedEditsRetainTheHiddenIndependentChoices() {
-        let original = DemoFixture.asymmetricPaceSettings
-        var settings = original
-        settings.sameOnBothSides = true
-        settings.setLimits(.default, for: nil)
+    @Test func draggingTheLinkedSliderThroughTheSavedAboveValueRetainsIt() {
+        let defaults = freshDefaults()
+        let preferences = Preferences(defaults: defaults)
+        let savedAbove = PaceTolerance.Limits(greenLimit: 10, yellowLimit: 20)
+        var settings = PaceSettings(linked: false, tolerance: .init(
+            below: .init(greenLimit: 6, yellowLimit: 20), above: savedAbove
+        ))
+        settings.setLinked(true)
+        for step in 7...14 {
+            let limits = settings.tolerance.below.settingGreenLimit(step)
+            settings.setLimits(limits, for: .fast)
+            #expect(settings.tolerance.below == limits)
+            #expect(settings.tolerance.above == limits)
+            preferences.paceSettings = settings
+            settings = Preferences(defaults: defaults).paceSettings
+            #expect(settings.linked)
+        }
+        settings.setLinked(false)
+        #expect(settings.tolerance.below == .init(greenLimit: 14, yellowLimit: 20))
+        #expect(settings.tolerance.above == savedAbove)
+    }
+
+    @Test func linkedColorEditsThroughTheSavedAboveColorRetainIt() {
+        let defaults = freshDefaults()
+        let preferences = Preferences(defaults: defaults)
+        var settings = DemoFixture.asymmetricPaceSettings
+        let savedAbove = settings.colors[.above]
+        settings.setSwatch(nil, for: .farAbove)
+        settings.setLinked(true)
+        settings.setSwatch(savedAbove, for: .below)
         settings.setSwatch(nil, for: .below)
-        #expect(settings.effectiveTolerance == .default)
-        #expect(settings.effectiveColors[.above] == nil)
-        settings.sameOnBothSides = false
-        #expect(settings.effectiveTolerance.above == original.tolerance.above)
-        #expect(settings.effectiveColors[.above] == original.colors[.above])
+        settings.setSwatch(nil, for: .farBelow)
+        settings.setSwatch(DemoFixture.customPaceColors[.farBelow], for: .farBelow)
+        #expect(settings.colors[.above] == settings.colors[.below])
+        #expect(settings.colors[.farAbove] == settings.colors[.farBelow])
+
+        preferences.paceSettings = settings
+        settings = Preferences(defaults: defaults).paceSettings
+        settings.setLinked(false)
+        #expect(settings.colors[.below] == nil)
+        #expect(settings.colors[.above] == savedAbove)
+        #expect(settings.colors[.farBelow] != nil)
+        #expect(settings.colors[.farAbove] == nil)
     }
 
     @MainActor @Test func eachResetLinksBothSidesAndResetsItsOwnSetting() {
@@ -137,20 +187,26 @@ struct PreferencesTests {
         var settings = store.paceSettings
         settings.resetColors()
         store.setPaceSettings(settings)
-        #expect(preferences.paceSettings.sameOnBothSides)
+        #expect(preferences.paceSettings.linked)
         #expect(preferences.paceSettings.colors == .default)
-        #expect(preferences.paceSettings.tolerance == asymmetric.tolerance)
         #expect(store.paceColors == .default)
         #expect(store.paceTolerance.above == asymmetric.tolerance.below)
+        settings = preferences.paceSettings
+        settings.setLinked(false)
+        #expect(settings.tolerance == asymmetric.tolerance)
+        #expect(settings.colors == .default)
 
         settings = asymmetric
         settings.resetTolerance()
         store.setPaceSettings(settings)
-        #expect(preferences.paceSettings.sameOnBothSides)
+        #expect(preferences.paceSettings.linked)
         #expect(preferences.paceSettings.tolerance == .default)
-        #expect(preferences.paceSettings.colors == asymmetric.colors)
         #expect(store.paceTolerance == .default)
         #expect(store.paceColors[.above] == asymmetric.colors[.below])
+        settings = preferences.paceSettings
+        settings.setLinked(false)
+        #expect(settings.colors == asymmetric.colors)
+        #expect(settings.tolerance == .default)
     }
 
     @Test func paceSwatchClampsAndRoundsSRGBComponents() throws {

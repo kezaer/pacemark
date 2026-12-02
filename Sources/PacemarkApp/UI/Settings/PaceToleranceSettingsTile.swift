@@ -25,9 +25,11 @@ struct PaceToleranceSettingsTile: View {
 
     var body: some View {
         SettingsLedgerTile("Pace tolerance") {
-            SettingsLedgerSwitch(title: "Same on both sides", isOn: $settings.sameOnBothSides)
+            SettingsLedgerSwitch(title: "Same on both sides", isOn: Binding(
+                get: { settings.linked }, set: { settings.setLinked($0) }
+            ))
                 .accessibilityIdentifier("general.samePaceOnBothSides")
-            if settings.sameOnBothSides {
+            if settings.linked {
                 sliders()
             } else {
                 sideGroup("Below pace", direction: .fast)
@@ -36,21 +38,21 @@ struct PaceToleranceSettingsTile: View {
                     .transition(.settingsReveal(reduceMotion: reduceMotion))
             }
             PaceToleranceExample(settings: $settings)
-            if settings.sameOnBothSides { PDSSectionHeader("Colors") }
+            if settings.linked { PDSSectionHeader("Colors") }
             colorRow("On pace", band: .onPace)
-            if settings.sameOnBothSides {
+            if settings.linked {
                 colorRow("Off pace", band: .below, id: "offPace")
                 colorRow("Far off pace", band: .farBelow, id: "farOffPace")
             }
             Button("Reset Colors") { settings.resetColors() }
                 .buttonStyle(SetupChipButtonStyle(size: .small))
-                .disabled(settings.colors == .default && settings.sameOnBothSides)
+                .disabled(!settings.canResetColors)
                 .accessibilityIdentifier("general.restorePaceColors")
                 .frame(maxWidth: .infinity, alignment: .trailing)
             UsageHistoryRow(onForget: onForgetHistory, hasHistorySinceForget: hasHistorySinceForget,
                             isErasePending: isErasePending)
         }
-        .animation(rowAnimation, value: settings.sameOnBothSides)
+        .animation(rowAnimation, value: settings.linked)
     }
 
     private func sideGroup(_ title: String, direction: MenuBarPace.Direction) -> some View {
@@ -74,7 +76,7 @@ struct PaceToleranceSettingsTile: View {
     @ViewBuilder
     private func sliders(direction: MenuBarPace.Direction? = nil, side: String? = nil) -> some View {
         let limits = Binding(get: { settings.tolerance.limits(for: direction ?? .fast) },
-                             set: { settings.setLimits($0, for: direction) })
+                             set: { settings.setLimits($0, for: direction ?? .fast) })
         let idSuffix = direction == .fast ? ".below" : direction == .slow ? ".above" : ""
         limitRow("On pace within", id: "general.paceGreenLimit\(idSuffix)", side: side,
                  range: PaceTolerance.Limits.greenRange,
@@ -231,17 +233,17 @@ private struct PaceToleranceExample: View {
     @Binding var settings: PaceSettings
 
     var body: some View {
-        let tolerance = settings.effectiveTolerance
+        let tolerance = settings.tolerance
         let greenStart = 50 - tolerance.below.greenLimit
         let greenEnd = 50 + tolerance.above.greenLimit
         VStack(alignment: .leading, spacing: PDS.Space.xs) {
-            PaceToleranceDiagram(tolerance: tolerance, paceColors: settings.effectiveColors)
+            PaceToleranceDiagram(tolerance: tolerance, paceColors: settings.colors)
             HStack(spacing: PDS.Space.s) {
                 PDSHelpText("Halfway through a cycle, \(greenStart)–\(greenEnd)% left is on pace.")
                 Spacer(minLength: 0)
                 Button("Reset to Default") { settings.resetTolerance() }
                     .buttonStyle(SetupChipButtonStyle(size: .small))
-                    .disabled(settings.tolerance == .default && settings.sameOnBothSides)
+                    .disabled(!settings.canResetTolerance)
                     .accessibilityIdentifier("general.resetPaceTolerance")
             }
         }

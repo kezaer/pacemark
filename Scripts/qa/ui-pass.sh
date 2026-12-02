@@ -202,8 +202,13 @@ pace_sides() {
     done
     shot pace-sides-unlinked settings
     "$qa" ax set general.paceGreenLimit.above 9 --window settings
+    "$qa" ax set general.paceYellowLimit.above 18 --window settings
     "$qa" ax press 'Same on both sides' --window settings
     check_pace_limits pace-sides-relinked 6 18
+    for step in 7 8 9 10; do
+        "$qa" ax set general.paceGreenLimit "$step" --window settings
+    done
+    check_pace_limits pace-sides-linked-edit 10 18
     "$qa" ax press 'Same on both sides' --window settings
     "$qa" ax tree --window settings > "$out/pace-sides-unlinked-again-$look.ax.txt"
     grep -Eq 'AXSlider general[.]paceGreenLimit[.]above .*Above pace, on pace within 9 9 points$' \

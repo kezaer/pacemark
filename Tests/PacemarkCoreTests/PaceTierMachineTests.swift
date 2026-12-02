@@ -61,6 +61,21 @@ struct PaceTierMachineTests {
         #expect(PaceTierMachine.effectiveTier(deviationTenths: -50, tolerance: tolerance, confirmed: .red(.fast)) == .green)
     }
 
+    @Test func aMissingWarningBandKeepsRecoveryHysteresisOnBothSides() {
+        let tolerance = PaceTolerance(below: .init(greenLimit: 2, yellowLimit: 2),
+                                      above: .init(greenLimit: 10, yellowLimit: 10))
+        #expect(PaceTierMachine.hysteresisTenths(tolerance.below) == 10)
+        #expect(PaceTierMachine.hysteresisTenths(tolerance.above) == 20)
+        for (edge, lastCritical, recovered, direction) in [
+            (-20, -11, -10, MenuBarPace.Direction.fast), (100, 81, 80, .slow),
+        ] {
+            #expect(PaceTierMachine.effectiveTier(deviationTenths: edge, tolerance: tolerance, confirmed: .green) == .green)
+            #expect(PaceTierMachine.effectiveTier(deviationTenths: edge, tolerance: tolerance, confirmed: .red(direction)) == .red(direction))
+            #expect(PaceTierMachine.effectiveTier(deviationTenths: lastCritical, tolerance: tolerance, confirmed: .red(direction)) == .red(direction))
+            #expect(PaceTierMachine.effectiveTier(deviationTenths: recovered, tolerance: tolerance, confirmed: .red(direction)) == .green)
+        }
+    }
+
     @Test func eachSideUsesItsOwnWarningAndRecoveryThresholds() {
         let tolerance = PaceTolerance(below: .init(greenLimit: 3, yellowLimit: 5),
                                       above: .init(greenLimit: 10, yellowLimit: 20))

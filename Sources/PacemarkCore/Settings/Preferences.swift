@@ -237,10 +237,8 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
             let legacySwatches = ["onPace", "offPace", "farOffPace"].compactMap { name in
                 (defaults.object(forKey: "paceColors.\(name)") as? String).map { (name, $0) }
             }
-            var settings = PaceSettings()
-            settings.tolerance = PaceTolerance(mirroring: limits)
-            settings.colors = PaceColors(legacySwatches: Dictionary(uniqueKeysWithValues: legacySwatches))
-            return settings
+            return PaceSettings(tolerance: PaceTolerance(mirroring: limits),
+                                colors: PaceColors(legacySwatches: Dictionary(uniqueKeysWithValues: legacySwatches)))
         }
         nonmutating set {
             guard let data = try? JSONEncoder().encode(newValue) else { return }

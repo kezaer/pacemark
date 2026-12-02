@@ -60,10 +60,8 @@ struct DemoCaptureSettings: Codable, Equatable, Sendable {
                 yellowLimit: try legacy.decodeIfPresent(Int.self, forKey: .paceYellowLimit) ?? fallback.yellowLimit
             )
             let swatches = try legacy.decodeIfPresent([String: String].self, forKey: .paceColors) ?? [:]
-            var settings = PaceSettings()
-            settings.tolerance = PaceTolerance(mirroring: limits)
-            settings.colors = PaceColors(legacySwatches: swatches)
-            paceSettings = settings
+            paceSettings = PaceSettings(tolerance: PaceTolerance(mirroring: limits),
+                                        colors: PaceColors(legacySwatches: swatches))
         }
         menuBarIconStyle = try values.decodeIfPresent(String.self, forKey: .menuBarIconStyle) ?? defaults.menuBarIconStyle
         antigravitySourcePreference = try values.decodeIfPresent(String.self, forKey: .antigravitySourcePreference) ?? defaults.antigravitySourcePreference

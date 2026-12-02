@@ -71,46 +71,99 @@ private extension ClosedRange where Bound == Int {
     func clamped(_ value: Int) -> Int { Swift.min(upperBound, Swift.max(lowerBound, value)) }
 }
 
-/// The saved choices. Linking uses the below-pace choices on both sides while retaining the above-pace choices.
+/// The active choices for both sides and a snapshot of the independent above-pace choices while linked.
 public struct PaceSettings: Sendable, Equatable, Codable {
-    public var sameOnBothSides = true
-    public var tolerance: PaceTolerance = .default
-    public var colors: PaceColors = .default
+    public private(set) var linked: Bool
+    public private(set) var tolerance: PaceTolerance
+    public private(set) var colors: PaceColors
+    private var savedAboveLimits: PaceTolerance.Limits?
+    private var savedAboveColors: PaceColors?
 
-    public init() {}
-
-    public var effectiveTolerance: PaceTolerance {
-        sameOnBothSides ? PaceTolerance(mirroring: tolerance.below) : tolerance
+    public init(linked: Bool = true, tolerance: PaceTolerance = .default, colors: PaceColors = .default) {
+        self.linked = linked
+        self.tolerance = linked ? PaceTolerance(mirroring: tolerance.below) : tolerance
+        self.colors = linked ? colors.mirroringBelow() : colors
     }
 
-    public var effectiveColors: PaceColors {
-        sameOnBothSides ? colors.mirroringBelow() : colors
+    public var canResetTolerance: Bool {
+        !linked || tolerance != .default || (savedAboveLimits ?? .default) != .default
     }
 
-    public mutating func setLimits(_ limits: PaceTolerance.Limits, for direction: MenuBarPace.Direction?) {
-        let editsBoth = direction == nil && tolerance.below == tolerance.above
-        if direction != .slow { tolerance.below = limits }
-        if direction == .slow || editsBoth { tolerance.above = limits }
+    public var canResetColors: Bool {
+        !linked || colors != .default || (savedAboveColors ?? .default) != .default
+    }
+
+    public mutating func setLinked(_ linked: Bool) {
+        guard self.linked != linked else { return }
+        if linked {
+            savedAboveLimits = tolerance.above
+            var aboveColors = PaceColors()
+            aboveColors[.above] = colors[.above]
+            aboveColors[.farAbove] = colors[.farAbove]
+            savedAboveColors = aboveColors
+            tolerance.above = tolerance.below
+            colors = colors.mirroringBelow()
+        } else {
+            tolerance.above = savedAboveLimits ?? tolerance.above
+            if let savedAboveColors {
+                colors[.above] = savedAboveColors[.above]
+                colors[.farAbove] = savedAboveColors[.farAbove]
+            }
+            savedAboveLimits = nil
+            savedAboveColors = nil
+        }
+        self.linked = linked
+    }
+
+    public mutating func setLimits(_ limits: PaceTolerance.Limits, for direction: MenuBarPace.Direction) {
+        if linked || direction == .fast { tolerance.below = limits }
+        if linked || direction == .slow { tolerance.above = limits }
     }
 
     public mutating func setSwatch(_ swatch: PaceColors.Swatch?, for band: PaceColors.Band) {
-        if sameOnBothSides {
+        colors[band] = swatch
+        if linked {
             switch band {
-            case .below where colors[.above] == colors[.below]: colors[.above] = swatch
-            case .farBelow where colors[.farAbove] == colors[.farBelow]: colors[.farAbove] = swatch
-            default: break
+            case .below: colors[.above] = swatch
+            case .farBelow: colors[.farAbove] = swatch
+            case .above: colors[.below] = swatch
+            case .farAbove: colors[.farBelow] = swatch
+            case .onPace: break
             }
         }
-        colors[band] = swatch
     }
 
     public mutating func resetTolerance() {
+        setLinked(true)
         tolerance = .default
-        sameOnBothSides = true
+        savedAboveLimits = nil
     }
 
     public mutating func resetColors() {
+        setLinked(true)
         colors = .default
-        sameOnBothSides = true
+        savedAboveColors = nil
+    }
+
+    private enum LegacyLinkKey: String, CodingKey {
+        case sameOnBothSides
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        let tolerance = try values.decode(PaceTolerance.self, forKey: .tolerance)
+        let colors = try values.decode(PaceColors.self, forKey: .colors)
+        if let linked = try values.decodeIfPresent(Bool.self, forKey: .linked) {
+            self.init(linked: linked, tolerance: tolerance, colors: colors)
+            if linked {
+                savedAboveLimits = try values.decodeIfPresent(PaceTolerance.Limits.self, forKey: .savedAboveLimits)
+                savedAboveColors = try values.decodeIfPresent(PaceColors.self, forKey: .savedAboveColors)
+            }
+        } else {
+            let legacy = try decoder.container(keyedBy: LegacyLinkKey.self)
+            let wasLinked = try legacy.decode(Bool.self, forKey: .sameOnBothSides)
+            self.init(linked: false, tolerance: tolerance, colors: colors)
+            setLinked(wasLinked)
+        }
     }
 }

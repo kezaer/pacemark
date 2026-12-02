@@ -62,8 +62,8 @@ public final class UsageStore {
     public private(set) var useEmailAsAccountName: Bool
     public private(set) var meterStyle: MeterStyle
     public private(set) var paceSettings: PaceSettings
-    public var paceTolerance: PaceTolerance { paceSettings.effectiveTolerance }
-    public var paceColors: PaceColors { paceSettings.effectiveColors }
+    public var paceTolerance: PaceTolerance { paceSettings.tolerance }
+    public var paceColors: PaceColors { paceSettings.colors }
     @ObservationIgnored private var didLoadMenuBarSelection = false
     public var showMenuBarLabels: Bool {
         didSet { preferences.defaults.set(showMenuBarLabels, forKey: "menuBarMeters.showLabels") }
@@ -648,7 +648,7 @@ public final class UsageStore {
 
     public func setPaceSettings(_ settings: PaceSettings) {
         guard paceSettings != settings else { return }
-        if paceTolerance != settings.effectiveTolerance {
+        if paceTolerance != settings.tolerance {
             pacePreferenceRevision &+= 1
         }
         preferences.paceSettings = settings

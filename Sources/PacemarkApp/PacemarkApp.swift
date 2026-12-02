@@ -1543,7 +1543,7 @@ enum AppComposition {
         if scenario == .menubar { DemoFixture.applyMenuBarDemoPreferences(to: prefs) }
         let paceDate = scenario.pinnedPaceDate
         if paceDate != nil { DemoFixture.applyPaceStatesPreferences(to: prefs) }
-        if scenario == .paceColors { prefs.paceSettings.colors = DemoFixture.customPaceColors }
+        if scenario == .paceColors { prefs.paceSettings = PaceSettings(colors: DemoFixture.customPaceColors) }
         if scenario == .paceSides { prefs.paceSettings = DemoFixture.asymmetricPaceSettings }
         // API spend surfaces are off by default, so enable exactly the ones this scenario
         // wires — derived from the providers rather than a hardcoded Claude/Codex pair, so
@@ -2392,7 +2392,9 @@ private enum QALaunch {
         callouts.prepareFixture(appearance: appearance)
         if pose == "weekly" {
             var settings = store.paceSettings
-            settings.colors = DemoFixture.customPaceColors
+            for band in PaceColors.Band.allCases {
+                settings.setSwatch(DemoFixture.customPaceColors[band], for: band)
+            }
             store.setPaceSettings(settings)
         }
         let claudeKey = AccountKey(providerID: .claude, accountID: .primary)

@@ -500,8 +500,7 @@ public enum PaceReplay {
                 preferences.setSurfaceEnabled(true, for: surface)
             }
             let clock = self.clock
-            preferences.paceSettings.tolerance = script.tolerance
-            preferences.paceSettings.sameOnBothSides = script.tolerance.below == script.tolerance.above
+            preferences.paceSettings = PaceSettings(linked: false, tolerance: script.tolerance)
             preferences.reminderScope = Set(ReminderScope.allCases)
             // Keep the replay timeline focused on pace banners.
             preferences.useItUpRemindersEnabled = false
@@ -576,10 +575,7 @@ public enum PaceReplay {
                     endQuiet()
                     lines.append("            -- tolerance \(describe(tolerance)) → \(describe(next))")
                     tolerance = next
-                    var settings = store.paceSettings
-                    settings.tolerance = next
-                    settings.sameOnBothSides = next.below == next.above
-                    store.setPaceSettings(settings)
+                    store.setPaceSettings(PaceSettings(linked: false, tolerance: next))
                 case .note(let text):
                     endQuiet()
                     lines.append("            -- \(text)")
