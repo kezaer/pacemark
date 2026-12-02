@@ -27,6 +27,7 @@ struct PopoverFooterActions: View {
             .accessibilityLabel(isRefreshing ? "Refreshing" : "Refresh")
             .accessibilityIdentifier("popover.footer.refresh")
             .padding(PDS.Space.s)
+            .anchorPreference(key: PopoverFooterAnchorKey.self, value: .bounds) { [.refresh: $0] }
 
             Button(action: openGeneralSettings) {
                 PopoverFooterGlyph(symbol: "slider.horizontal.3")
@@ -36,6 +37,7 @@ struct PopoverFooterActions: View {
             .accessibilityLabel("Settings")
             .accessibilityIdentifier("popover.footer.settings")
             .padding(PDS.Space.s)
+            .anchorPreference(key: PopoverFooterAnchorKey.self, value: .bounds) { [.settings: $0] }
 
             Button {
                 NSApp.terminate(nil)
@@ -47,6 +49,7 @@ struct PopoverFooterActions: View {
             .accessibilityLabel("Quit Pacemark")
             .accessibilityIdentifier("popover.footer.quit")
             .padding(PDS.Space.s)
+            .anchorPreference(key: PopoverFooterAnchorKey.self, value: .bounds) { [.quit: $0] }
         }
         .fixedSize()
         .background {

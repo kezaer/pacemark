@@ -1,4 +1,35 @@
+import AppKit
 import Testing
+
+/// Hosted tests can order windows for layout without appearing on a user's display.
+@MainActor
+final class TestHostWindow: NSWindow {
+    init(size: NSSize, styleMask: NSWindow.StyleMask = [.borderless]) {
+        let origin = NSPoint(x: -20_000, y: -20_000)
+        super.init(contentRect: NSRect(origin: origin, size: size), styleMask: styleMask, backing: .buffered, defer: false)
+        isReleasedWhenClosed = false
+        level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
+        collectionBehavior = [.transient, .ignoresCycle, .stationary]
+        setFrameOrigin(origin)
+    }
+
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+
+    override func orderFront(_ sender: Any?) {
+        checkPlacement()
+        super.orderFront(sender)
+    }
+
+    override func orderFrontRegardless() {
+        checkPlacement()
+        super.orderFrontRegardless()
+    }
+
+    private func checkPlacement() {
+        precondition(NSScreen.screens.allSatisfy { !$0.frame.intersects(frame) },
+                     "Hosted test window intersects an active display")
+    }
+}
 
 /// Hosted tests share NSApplication, demo defaults and SetupSessions across suites.
 /// `.serialized` only orders a suite's children; this scope also excludes other suites

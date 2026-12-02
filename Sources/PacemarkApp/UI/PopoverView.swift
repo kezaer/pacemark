@@ -357,7 +357,7 @@ struct PopoverView: View {
                         settingsShortcut: openSettingsDismissingPopover
                     )
                 }
-                .anchorPreference(key: PopoverFooterAnchorKey.self, value: .bounds) { $0 }
+                .transformAnchorPreference(key: PopoverFooterAnchorKey.self, value: .bounds) { $0[.content] = $1 }
                 .zIndex(1)
             }
             // M9C (Sep 2026): no entrance motion at all, not even on the first open. Kyle

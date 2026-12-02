@@ -217,11 +217,15 @@ final class PopoverWindowHeightFitter {
     #endif
 }
 
-/// SQ1: the pinned footer bounds for the hosted sizing tests.
-struct PopoverFooterAnchorKey: PreferenceKey {
-    static let defaultValue: Anchor<CGRect>? = nil
+enum PopoverFooterPart: Hashable {
+    case content, refresh, settings, quit
+}
 
-    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
-        value = value ?? nextValue()
+/// SQ1: the pinned content and independently sized targets for the hosted sizing tests.
+struct PopoverFooterAnchorKey: PreferenceKey {
+    static let defaultValue: [PopoverFooterPart: Anchor<CGRect>] = [:]
+
+    static func reduce(value: inout Value, nextValue: () -> Value) {
+        value.merge(nextValue()) { first, _ in first }
     }
 }

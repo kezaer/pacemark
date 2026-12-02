@@ -721,13 +721,7 @@ struct PopoverColumnsSizingTests {
         let hosting = NSHostingView(rootView: AnyView(PopoverView(
             store: store, onOpenSettings: { _ in }, visibleScreenHeightOverride: visibleScreenHeight
         )))
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 800, height: 1100),
-            styleMask: [.borderless], backing: .buffered, defer: false
-        )
-        window.isReleasedWhenClosed = false
-        window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
-        window.collectionBehavior = [.transient, .ignoresCycle, .stationary]
+        let window = TestHostWindow(size: NSSize(width: 800, height: 1100))
         window.contentView = hosting
         window.orderFrontRegardless()
         let hosted = Hosted(hosting: hosting, window: window)
