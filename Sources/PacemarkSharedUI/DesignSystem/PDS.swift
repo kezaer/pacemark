@@ -374,6 +374,105 @@ public struct PDSPickerRow<Control: View>: View {
   }
 }
 
+/// A native button that opens a persistent list of independently selectable choices.
+public struct PDSCheckboxPopover<ID: Hashable>: View {
+  public struct Choice: Identifiable {
+    public let id: ID
+    public let title: String
+
+    public init(id: ID, title: String) {
+      self.id = id
+      self.title = title
+    }
+  }
+
+  private let title: String
+  private let choices: [Choice]
+  private let formatSummary: (Int, Int) -> String
+  @Binding private var selection: Set<ID>
+  @State private var isPresented = false
+
+  public init(_ title: String, choices: [Choice], selection: Binding<Set<ID>>,
+              summary: @escaping (Int, Int) -> String) {
+    self.title = title
+    self.choices = choices
+    _selection = selection
+    formatSummary = summary
+  }
+
+  private var choiceIDs: Set<ID> { Set(choices.map(\.id)) }
+  private var selectedCount: Int { selection.intersection(choiceIDs).count }
+  var summary: String { formatSummary(selectedCount, choices.count) }
+
+  public var body: some View {
+    Button { isPresented.toggle() } label: {
+      HStack(spacing: PDS.Space.xs) {
+        ZStack(alignment: .leading) {
+          // Keep the popover anchor from shifting as the selection changes.
+          Text(formatSummary(choices.count, choices.count)).hidden().accessibilityHidden(true)
+          Text(summary)
+        }
+        .font(PDS.Typography.body.monospacedDigit())
+        Image(systemName: "chevron.down").font(PDS.Typography.smallControl)
+          .accessibilityHidden(true)
+      }
+    }
+    .buttonStyle(.bordered)
+    .controlSize(.regular)
+    .fixedSize()
+    .disabled(choices.isEmpty)
+    .accessibilityLabel(title)
+    .accessibilityValue(summary)
+    .popover(isPresented: $isPresented, arrowEdge: .bottom) {
+      VStack(alignment: .leading, spacing: PDS.Space.s) {
+        HStack(spacing: PDS.Space.xs) {
+          Button("All") { setAll(true) }
+            .accessibilityLabel("Select all")
+            .disabled(selectedCount == choices.count)
+          Button("None") { setAll(false) }
+            .accessibilityLabel("Clear selection")
+            .disabled(selectedCount == 0)
+        }
+        .controlSize(.small)
+
+        Divider()
+
+        ScrollView {
+          VStack(alignment: .leading, spacing: .zero) {
+            ForEach(choices) { choice in
+              Toggle(choice.title, isOn: selectionBinding(for: choice.id))
+                .toggleStyle(.checkbox)
+                .font(PDS.Typography.body)
+                .lineLimit(1)
+                .frame(height: PDS.Metrics.control)
+                .help(choice.title)
+            }
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        // Let long account lists scroll while keeping bulk actions in reach.
+        .frame(height: CGFloat(min(choices.count, 9)) * PDS.Metrics.control)
+      }
+      // Leave room for account names without taking over the settings pane.
+      .frame(width: 10 * PDS.Space.xl)
+      .padding(PDS.Space.m)
+      .onExitCommand { isPresented = false }
+    }
+  }
+
+  func selectionBinding(for id: ID) -> Binding<Bool> {
+    Binding(get: { selection.contains(id) }, set: { isSelected in
+      var next = selection
+      if isSelected { next.insert(id) } else { next.remove(id) }
+      selection = next
+    })
+  }
+
+  func setAll(_ isSelected: Bool) {
+    selection = isSelected ? selection.union(choiceIDs) : selection.subtracting(choiceIDs)
+  }
+}
+
 /// The selected swatch and its group title always share this vertical gutter.
 public struct PDSSwatchGroup<Content: View>: View {
   let title: String

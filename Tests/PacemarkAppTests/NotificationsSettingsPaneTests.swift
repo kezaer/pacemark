@@ -13,8 +13,7 @@ struct NotificationsSettingsPaneTests {
         let defaults: UserDefaults
     }
 
-    private func makeFixture() -> Fixture {
-        let defaults = DemoMemoryDefaults()
+    private func makeFixture(defaults: UserDefaults = DemoMemoryDefaults()) -> Fixture {
         let preferences = Preferences(defaults: defaults)
 
         let store = UsageStore(
@@ -107,6 +106,62 @@ struct NotificationsSettingsPaneTests {
         // R9: the figure is whatever the root binds from the slowest lane.
         #expect(presentation(fixture.store, lateness: 12).rulesHelp
             .hasSuffix("can land up to 12\u{00A0}minutes late."))
+    }
+
+    @Test(arguments: [
+        (5, 5, "All accounts"), (3, 5, "3 accounts"), (1, 5, "1 account"),
+        (0, 5, "None"), (0, 0, "None"),
+    ]) func accountSummary(includedCount: Int, accountCount: Int, title: String) {
+        #expect(NotificationsPanePresentation.accountsSummary(includedCount: includedCount, accountCount: accountCount) == title)
+    }
+
+    @Test func accountCheckboxChangesPersistAndBulkActionsKeepOtherExclusions() {
+        let fixture = makeFixture()
+        let store = fixture.store
+        let claude = AccountKey(providerID: .claude, accountID: .primary)
+        let codex = AccountKey(providerID: .codex, accountID: .primary)
+        let hidden = AccountKey(providerID: .grok, accountID: .primary)
+        store.setPaceAccount(hidden, included: false)
+
+        let pane = NotificationsSettingsPane(store: store, latenessMinutes: 5, callouts: MenuBarCalloutController())
+        let picker = pane.accountsPicker
+        let claudeToggle = picker.selectionBinding(for: claude)
+        let codexToggle = picker.selectionBinding(for: codex)
+        #expect(picker.summary == "All accounts")
+
+        claudeToggle.wrappedValue = false
+        #expect(picker.summary == "1 account")
+        #expect(codexToggle.wrappedValue)
+        #expect(!makeFixture(defaults: fixture.defaults).store.isPaceAccountIncluded(claude))
+
+        picker.setAll(false)
+        #expect(picker.summary == "None")
+        #expect(!codexToggle.wrappedValue)
+        #expect(!makeFixture(defaults: fixture.defaults).store.isPaceAccountIncluded(codex))
+
+        picker.setAll(true)
+        #expect(picker.summary == "All accounts")
+        let reloaded = makeFixture(defaults: fixture.defaults).store
+        #expect(reloaded.isPaceAccountIncluded(claude))
+        #expect(reloaded.isPaceAccountIncluded(codex))
+        #expect(!reloaded.isPaceAccountIncluded(hidden))
+    }
+
+    @Test func checkboxPopoverUsesChoiceIDsAndLeavesOtherSelectionsAlone() {
+        var selection: Set<Int> = [1, 3]
+        let picker = PDSCheckboxPopover(
+            "Choices", choices: [.init(id: 1, title: "Work"), .init(id: 2, title: "Work")],
+            selection: Binding(get: { selection }, set: { selection = $0 }),
+            summary: { "\($0) of \($1)" }
+        )
+
+        #expect(picker.summary == "1 of 2")
+        picker.selectionBinding(for: 2).wrappedValue = true
+        #expect(selection == [1, 2, 3])
+        picker.setAll(false)
+        #expect(selection == [3])
+        picker.setAll(true)
+        #expect(selection == [1, 2, 3])
     }
 
     // MARK: R4, R6, KTD15 rule editing
