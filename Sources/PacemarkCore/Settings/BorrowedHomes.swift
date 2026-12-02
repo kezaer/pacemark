@@ -107,6 +107,7 @@ public struct BorrowedHomeDecisions: Sendable, Equatable, Codable {
     var explicitlyTracked: Set<AccountID>?
     var observedDefaultHome: String?
     private var tracksCLIDefaultAlongsideT3: Bool?
+    var hasLegacyCLIChoice: Bool { tracksCLIDefaultAlongsideT3 != nil }
     var legacyDefaultWasTracked: Bool { tracksCLIDefaultAlongsideT3 == true }
 
     static let storageKey = "borrowedCodexHomes.v1"
