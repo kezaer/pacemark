@@ -94,7 +94,7 @@ struct NotificationsPanePresentation: Equatable {
     static func accountsSummary(includedCount: Int, accountCount: Int) -> String {
         if includedCount == 0 { return "None" }
         if includedCount == accountCount { return "All accounts" }
-        return includedCount == 1 ? "1 account" : "\(includedCount) accounts"
+        return "\(includedCount) of \(accountCount) accounts"
     }
 
     /// R9: the firing guarantees, with the lateness figure bound to the slowest lane.

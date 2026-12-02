@@ -63,6 +63,7 @@ extension AccountsSettingsTile {
         .accountActionsMenuChrome()
         .focused($focusedRemovalAction, equals: account.key)
         .accessibilityLabel("Actions for \(store.accountSettingsName(for: account))")
+        .accessibilityIdentifier("accounts.row.menu")
         .disabled(setupRowRecovery(for: setupState) == .sessionOnly && SetupSessions.hasActiveHandoff(for: account))
     }
 
@@ -87,6 +88,7 @@ extension AccountsSettingsTile {
                 onStop: { AccountsSettingsInteractions.stopWaiting(for: $0, in: store) },
                 onDismiss: restoreRemovalFocus
             )
+            .accountsActionGuide("Stop Waiting", native: true)
         } else if removalState == .failed {
             Button("Try Again") {
                 Task { @MainActor in
@@ -95,9 +97,11 @@ extension AccountsSettingsTile {
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
+            .accountsActionGuide("Try Again", native: true)
             Button("Cancel") { store.cancelAccountRemoval(account.key) }
                 .buttonStyle(.borderless)
                 .controlSize(.small)
+                .accountsActionGuide("Cancel", native: true)
         }
     }
     /// Create the account and immediately open its official-CLI sign-in so the add

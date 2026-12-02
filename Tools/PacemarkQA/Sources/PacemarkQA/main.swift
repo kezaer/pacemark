@@ -82,8 +82,10 @@ func drive(_ pid: pid_t, _ args: [String], _ window: String?) throws {
     }
     if args.first == "check" {
         let expectNoCards = args == ["check", "--expect-no-cards"]
-        guard args == ["check"] || expectNoCards else { throw Failure("Invalid check arguments") }
-        try checkLayout(root, statusItem: window == "status", expectNoCards: expectNoCards || window == "reset-confirmation")
+        let accounts = args == ["check", "--accounts"]
+        guard args == ["check"] || expectNoCards || accounts else { throw Failure("Invalid check arguments") }
+        try checkLayout(root, statusItem: window == "status",
+                        expectNoCards: expectNoCards || window == "reset-confirmation", accounts: accounts)
         return
     }
     let target = args.first == "select-pane" ? "pane." + (args.dropFirst().first ?? "") : args.dropFirst().first
@@ -243,6 +245,22 @@ func run() async throws {
     guard let owner = NSRunningApplication(processIdentifier: pid),
           owner.bundleIdentifier == "org.pacemark.qa.fixture",
           owner.bundleURL?.lastPathComponent == "QA Fixture.app" else { throw Failure("PID is not a QA fixture") }
+    if args == ["placement"] {
+        let display = CGDisplayBounds(id)
+        let main = CGDisplayBounds(CGMainDisplayID())
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            as? [[String: Any]] ?? []
+        let fixtureWindows = windows.filter { ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid }
+        guard !fixtureWindows.isEmpty else { throw Failure("No visible QA windows") }
+        for window in fixtureWindows {
+            guard let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation: bounds),
+                  display.contains(frame), !main.intersects(frame)
+            else { throw Failure("QA window outside the separate virtual display") }
+        }
+        print("\(fixtureWindows.count) QA windows on virtual display \(id)")
+        return
+    }
     if args.first == "key" {
         guard args.count == 2, ["return", "escape"].contains(args[1]) else {
             throw Failure("Expected key return or key escape")

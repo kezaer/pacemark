@@ -1,0 +1,46 @@
+"""Require the stress cases to be visible in the Accounts and Add Source captures."""
+import json
+import sys
+from pathlib import Path
+
+directory, name, width, source = sys.argv[1:]
+
+
+def report(pose):
+    return json.loads((Path(directory) / f"{name}-{pose}.check.json").read_text())
+
+
+accounts = [report(pose) for pose in ("top", "0.33", "0.66", "bottom")]
+sheet = report("add-source")
+visible_accounts = {
+    item["text"] for capture in accounts for item in capture["accountsText"] if not item["inSheet"]
+}
+visible_sheet = {item["text"] for item in sheet["accountsText"] if item["inSheet"]}
+required_sheet = {"Local (T3 Code)", "Shared Infrastructure and Quality (T3 Code)", "Signed out", "Sign In", "Add"}
+required_accounts = required_sheet | {
+    "Account", "Source and plan", "Last read", "Account actions", "Folder", "T3 Code", "Separate",
+    "Fixture Owned", "International Research and Development", "100 (T3 Code)", "200 (T3 Code)",
+    "Off in T3", "first@example.com", "second@example.com", "~/.codex-local",
+    "international.research.and.development@workspace.accounts.example.com",
+    "~/Library/Application Support/Shared Infrastructure/International Research and Development/Codex",
+    "T3 Code + CLI" if source == "t3" else "Separate + CLI",
+    "Checking usage…", "Waiting for sign-in…", "Stale", "Sign in to Codex for this folder",
+    "Another GitHub Copilot sign-in is open", "Removing…", "Close setup, then try again", "Couldn’t remove",
+    "Terminal didn’t open, and the recovery command couldn’t be copied. Try again.",
+    "Not tracked", "Waiting for sign-in", "Waiting to continue sign-in", "Continue Setup", "Show Terminal",
+    "Opening Terminal…", "Waiting for device code…", "Waiting for approval…", "Waiting for Claude Code…",
+    "Checking sign-in…", "Confirming sign-in…", "Checking approval…", "Confirming approval…",
+    "Checking Claude Code…", "Confirming…", "Last reading retained",
+    "Sign in with a ChatGPT subscription to see Codex usage",
+}
+failures = []
+for surface, required, visible in (
+    ("Accounts", required_accounts, visible_accounts),
+    ("Add Source", required_sheet, visible_sheet),
+):
+    if missing := required - visible:
+        failures.append(f"{name} {surface} missing visible measurements: {', '.join(sorted(missing))}")
+if any(abs(capture["geometry"][0]["w"] - int(width)) > 1 for capture in (*accounts, sheet)):
+    failures.append(f"{name} settings window width differs from the requested width")
+if failures:
+    sys.exit("\n".join(failures))

@@ -107,13 +107,12 @@ extension AccountsSettingsTile {
                         .padding(.vertical, PDS.Space.s)
                 } else {
                     AccountsColumns {
-                        SettingsTableHeading("Account").padding(.leading, MenuBarMeterGlyph.defaultSize + PDS.Space.xs)
+                        SettingsTableHeading("Account").accessibilityIdentifier("accounts.row.heading")
+                            .padding(.leading, MenuBarMeterGlyph.defaultSize + PDS.Space.xs)
                     } source: {
-                        SettingsTableHeading("Source")
-                    } plan: {
-                        SettingsTableHeading("Plan")
+                        SettingsTableHeading("Source and plan").accessibilityIdentifier("accounts.row.heading")
                     } lastRead: {
-                        SettingsTableHeading("Last read")
+                        SettingsTableHeading("Last read").accessibilityIdentifier("accounts.row.heading")
                     } actions: {
                         Color.clear.frame(height: 1).accessibilityHidden(true)
                     }

@@ -223,6 +223,13 @@ Use a built-in demo scenario or `single-account`. The launch command accepts `--
 
 Add `--minimum-settings-size` to capture a Settings fixture at its minimum content size of 720 × 600 pt.
 
+Run `Scripts/qa/ui-pass.sh <output-directory> --accounts-layout` to check Accounts and the
+Codex Add Source sheet. At 800 and 720 pt in light and dark, the real-shape fixture
+exercises long names, addresses, and paths, both merged source buttons, and account
+status examples. The pass scrolls through the pane and checks each visible label
+against its own Accessibility frame and cell bounds. The same reports retain the
+usual overlap, inset, and truncation checks.
+
 AX commands require Accessibility permission. Capture requires Screen Recording permission. The helper checks each permission without prompting and prints the responsible process name and path on denial. In System Settings → Privacy & Security, grant the indicated permission to that host. The pass records missing permissions in the contact sheet and exits unsuccessfully if captures remain outstanding.
 
 The pinned popover uses the app's own shell. Final acceptance of the system MenuBarExtra glass requires a human look.

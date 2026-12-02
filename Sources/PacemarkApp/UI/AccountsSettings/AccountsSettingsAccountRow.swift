@@ -45,7 +45,6 @@ extension AccountsSettingsTile {
             setupFailed: setupFailure != nil,
             removalState: removalState
         )
-        let isEditingLabel = focusedLabel == account.key || hoveredLabel == account.key
         let email = accountEmail(from: snapshot)
         // R2C6: the row prints the *popover's* sentence for this state ("Sign in with the
         // official Claude CLI") rather than a Settings-only "Needs sign-in". One act, one
@@ -62,7 +61,7 @@ extension AccountsSettingsTile {
             AccountsColumns {
                 HStack(spacing: PDS.Space.xs) {
                     MenuBarMeterGlyph(meter: store.popoverMeter(for: row, at: fixtureDate ?? Date()), tuning: .defaults)
-                    accountIdentity(row, email: email, path: email == nil ? source.path : nil, isEditingLabel: isEditingLabel)
+                    accountIdentity(row, email: email, path: email == nil ? source.path : nil)
                 }
             } source: {
                 VStack(alignment: .leading, spacing: PDS.Space.xs) {
@@ -70,15 +69,26 @@ extension AccountsSettingsTile {
                         codexSourceLabel(for: row)
                     } else {
                         Text(source.kind.rowLabel).font(PDS.Typography.body)
+                            .accessibilityIdentifier("accounts.row.source")
+                    }
+                    if let plan {
+                        ViewThatFits(in: .horizontal) {
+                            LedgerChip(text: plan).fixedSize()
+                            Text(plan)
+                                .font(PDS.Typography.chipNumber)
+                                .foregroundStyle(PDS.Ink.inkSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .help(plan)
+                        .accessibilityIdentifier("accounts.row.badge")
                     }
                     if let version = store.observedCLIVersions[row.key] {
                         Text(version).font(PopoverLedgerType.countdown)
-                            .foregroundStyle(PDS.Ink.inkSecondary).lineLimit(1).help(version)
+                            .foregroundStyle(PDS.Ink.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .help(version)
+                            .accessibilityIdentifier("accounts.row.receipt")
                     }
-                }
-            } plan: {
-                if let plan {
-                    LedgerChip(text: plan)
                 }
             } lastRead: {
                 lastReadCell(row, snapshot: snapshot, lastReadAt: lastReadAt, status: status,
@@ -87,14 +97,14 @@ extension AccountsSettingsTile {
                 accountMenu(row, source: source.kind, setupState: setupState)
             }
             if !row.isRemembered, showsStatus || status.isSetupState || recoveryActions != nil {
-                HStack(spacing: PDS.Space.xs) {
+                AccountRecoveryLine {
                     if showsStatus {
                         accountStatus(
                             capabilityRow, status: status, setupFailure: setupFailure,
                             setupSentence: setupSentence, account: account
                         )
                     }
-                    Spacer(minLength: 4)
+                } actions: {
                     if removalState == nil, accountCapability == nil {
                         recoveryButtons(
                             for: account, status: status, setupState: setupState,
@@ -109,6 +119,8 @@ extension AccountsSettingsTile {
         .padding(.vertical, PDS.Space.xs)
         .opacity(presentation.dimsAccountRows && !status.isSetupState ? 0.62 : 1)
         .disabled(removalState == .removing)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("accounts.trackedRow")
         .onAppear { SetupSessions.announceFailureIfNeeded(for: account) }
         .onChange(of: setupState) {
             SetupSessions.announceFailureIfNeeded(for: account)
@@ -137,63 +149,32 @@ extension AccountsSettingsTile {
         Text(value)
             .font(PDS.Typography.secondary)
             .foregroundStyle(PDS.Ink.inkSecondary)
-            .lineLimit(1)
+            .fixedSize(horizontal: false, vertical: true)
             .help(value)
+            .accessibilityIdentifier("accounts.row.secondary")
     }
 
     private func accountIdentity(
-        _ row: DisplayAccount, email: String?, path: String?, isEditingLabel: Bool
+        _ row: DisplayAccount, email: String?, path: String?
     ) -> some View {
         let account = row.account
         let name = store.accountSettingsName(for: account)
         let showsEmailAsName = store.useEmailAsAccountName && email != nil && !account.hasCodexSourceName
         return VStack(alignment: .leading, spacing: PDS.Space.xs) {
-            HStack(spacing: account.hasCodexSourceName ? PDS.Space.s : PDS.Space.xs) {
-                if showsEmailAsName, let email {
-                    Text(email)
-                        .font(PopoverLedgerType.name)
-                        .lineLimit(1)
-                        .help(email)
-                } else {
-                    let label = labelBinding(for: account)
-                    // Size the field to its single-line text so the state chip stays next to the name.
-                    Text(label.wrappedValue.isEmpty ? "Account name" : label.wrappedValue)
-                        .font(PopoverLedgerType.name)
-                        .lineLimit(1)
-                        .padding(.trailing, PDS.Space.xs)
-                        .hidden()
-                        .overlay(alignment: .leading) {
-                            TextField("Account name", text: label)
-                                .textFieldStyle(.plain)
-                                .font(PopoverLedgerType.name)
-                                .focused($focusedLabel, equals: account.key)
-                                .onSubmit { commitLabel(for: row); focusedLabel = nil }
-                                .background(Color.primary.opacity(isEditingLabel ? 0.06 : 0),
-                                            in: RoundedRectangle(cornerRadius: 4))
-                                .onHover { hovering in
-                                    hoveredLabel = hovering ? account.key : (hoveredLabel == account.key ? nil : hoveredLabel)
-                                }
-                                .help("Click to rename this account")
-                                .accessibilityLabel("Account name for \(name)")
-                        }
-                }
-                if account.providerID == .codex, store.codexHomesDisabledInT3.contains(account.id) {
-                    PDSChip(text: "Off in T3").help("Off in T3 Code. Pacemark still reads this login.")
-                }
-                if row.isRemembered {
-                    LedgerChip(text: "Remembered", compact: true).fixedSize()
-                } else if store.displayPrimaryKey(for: account.providerID) == account.key, account.label != "Main" {
-                    LedgerChip(text: "Main", compact: true).fixedSize()
-                }
+            if showsEmailAsName, let email {
+                AccountsRowName(email)
+            } else {
+                editableAccountName(row, name: name)
             }
+            accountBadges(row)
             if !showsEmailAsName, let email { metadataText(email) }
             if let path {
                 Text(path)
                     .font(PDS.Typography.numberSmall)
                     .foregroundStyle(PDS.Ink.inkSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                    .fixedSize(horizontal: false, vertical: true)
                     .help(path)
+                    .accessibilityIdentifier("accounts.row.path")
             }
             if let original = duplicateLoginLabels[account.key] {
                 metadataText("Same login as \(original)")
@@ -202,11 +183,69 @@ extension AccountsSettingsTile {
     }
 
     @ViewBuilder
+    private func accountBadges(_ row: DisplayAccount) -> some View {
+        let account = row.account
+        let offInT3 = account.providerID == .codex && store.codexHomesDisabledInT3.contains(account.id)
+        let primary = store.displayPrimaryKey(for: account.providerID) == account.key && account.label != "Main"
+        if offInT3 || row.isRemembered || primary {
+            HStack(spacing: PDS.Space.xs) {
+                if offInT3 {
+                    PDSChip(text: "Off in T3").fixedSize()
+                        .help("Off in T3 Code. Pacemark still reads this login.")
+                        .accessibilityIdentifier("accounts.row.badge")
+                }
+                if row.isRemembered {
+                    LedgerChip(text: "Remembered", compact: true).fixedSize()
+                        .accessibilityIdentifier("accounts.row.badge")
+                } else if primary {
+                    LedgerChip(text: "Main", compact: true).fixedSize()
+                        .accessibilityIdentifier("accounts.row.badge")
+                }
+            }
+        }
+    }
+
+    private func editableAccountName(_ row: DisplayAccount, name: String) -> some View {
+        let account = row.account
+        let label = labelBinding(for: account)
+        let isFocused = focusedLabel == account.key
+        let isHighlighted = isFocused || hoveredLabel == account.key
+        let title = label.wrappedValue.isEmpty ? "Account name" : label.wrappedValue
+        let tooltip = "\(title)\nClick to rename this account"
+        // Reserve the wrapped display height while keeping a single-line editor and Return to save.
+        return AccountsRowName(title, tooltip: tooltip)
+            .contentShape(Rectangle())
+            .onTapGesture { focusedLabel = account.key }
+            .opacity(isFocused ? 0 : 1)
+            .accessibilityHidden(true)
+            .pdsColumnGuide("accounts.displayName")
+            .padding(.trailing, PDS.Space.xs)
+            .overlay(alignment: .topLeading) {
+                TextField("Account name", text: label, prompt: Text("Account name")
+                    .foregroundStyle(isFocused ? PDS.Ink.inkSecondary : Color.clear))
+                    .textFieldStyle(.plain)
+                    .font(PopoverLedgerType.name)
+                    .foregroundStyle(isFocused ? PDS.Ink.ink : Color.clear)
+                    .focused($focusedLabel, equals: account.key)
+                    .onSubmit { commitLabel(for: row); focusedLabel = nil }
+                    .help(tooltip)
+                    .accessibilityLabel("Account name for \(name)")
+            }
+            .background(Color.primary.opacity(isHighlighted ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 4))
+            .onHover { hovering in
+                hoveredLabel = hovering ? account.key : (hoveredLabel == account.key ? nil : hoveredLabel)
+            }
+            .accountsCell("nameEditor")
+    }
+
+    @ViewBuilder
     private func lastReadCell(
         _ row: DisplayAccount, snapshot: UsageSnapshot, lastReadAt: Date?, status: AccountStatus, hidesStatus: Bool
     ) -> some View {
         if !row.isRemembered, !hidesStatus, status == .stale || status == .needsSignIn {
             LedgerChip(text: lastReadStatus(snapshot.freshness, status: status), outlined: true)
+                .fixedSize()
+                .accessibilityIdentifier("accounts.row.badge")
         } else {
             TimelineView(.periodic(from: .now, by: 60)) { context in
                 let readAt = row.isRemembered ? lastReadAt : snapshot.capturedAt
@@ -216,6 +255,7 @@ extension AccountsSettingsTile {
                         .foregroundStyle(PDS.Ink.inkSecondary)
                         .lineLimit(1)
                         .help(row.isRemembered ? AccountsSettingsInteractions.rememberedStatusHelp : "Last successful reading")
+                        .accessibilityIdentifier("accounts.row.receipt")
                 } else {
                     PDSBlankCell("Not read yet")
                 }

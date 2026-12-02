@@ -20,30 +20,82 @@ extension View {
     }
 }
 
-struct AccountsColumns<Identity: View, Source: View, Plan: View, LastRead: View, Actions: View>: View {
+struct AccountsColumns<Identity: View, Source: View, LastRead: View, Actions: View>: View {
     @ViewBuilder let identity: () -> Identity
     @ViewBuilder let source: () -> Source
-    @ViewBuilder let plan: () -> Plan
     @ViewBuilder let lastRead: () -> LastRead
     @ViewBuilder let actions: () -> Actions
 
     var body: some View {
         HStack(spacing: PDS.Space.s) {
-            identity().frame(maxWidth: .infinity, alignment: .leading)
-            cell(width: 94, alignment: .leading, content: source)
-            cell(width: 106, alignment: .leading, content: plan)
-            cell(width: 82, alignment: .trailing, content: lastRead)
-            cell(width: PDS.Metrics.sectionHeader, alignment: .center, content: actions)
+            identity().frame(maxWidth: .infinity, alignment: .leading).accountsCell("identity")
+            // The longest merged source button is 97pt including its chrome.
+            cell("source", width: 108, minHeight: PDS.Metrics.control, alignment: .leading, content: source)
+            cell("lastRead", width: 82, alignment: .trailing, content: lastRead)
+            cell("actions", width: PDS.Metrics.sectionHeader, alignment: .center, content: actions)
         }
     }
 
-    private func cell<Content: View>(width: CGFloat, alignment: Alignment, content: () -> Content) -> some View {
+    private func cell<Content: View>(
+        _ name: String, width: CGFloat, minHeight: CGFloat? = nil, alignment: Alignment, content: () -> Content
+    ) -> some View {
         // The stack holds the column open when the builder supplies no view.
         ZStack(content: content).frame(width: width, alignment: alignment)
+            .frame(minHeight: minHeight).accountsCell(name)
+    }
+}
+
+struct AccountsRowName: View {
+    let name: String
+    let tooltip: String?
+
+    init(_ name: String, tooltip: String? = nil) {
+        self.name = name
+        self.tooltip = tooltip
+    }
+
+    var body: some View {
+        Text(name)
+            .font(PopoverLedgerType.name)
+            .fixedSize(horizontal: false, vertical: true)
+            .help(tooltip ?? name)
+            .accessibilityIdentifier("accounts.row.name")
+    }
+}
+
+struct AccountRecoveryLine<Status: View, Actions: View>: View {
+    @ViewBuilder let status: () -> Status
+    @ViewBuilder let actions: () -> Actions
+
+    var body: some View {
+        HStack(spacing: PDS.Space.s) {
+            status()
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("accounts.row.secondary")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accountsCell("status")
+            HStack(spacing: PDS.Space.xs, content: actions)
+                .fixedSize()
+                .accountsCell("recoveryActions")
+        }
     }
 }
 
 extension View {
+    @ViewBuilder func accountsCell(_ name: String) -> some View {
+        if ProcessInfo.processInfo.arguments.contains("--qa-display") {
+            self.pdsColumnGuide("accounts.bounds.\(name)")
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("accounts.cell.\(name)")
+        } else {
+            self
+        }
+    }
+
+    func accountsActionGuide(_ title: String, native: Bool = false) -> some View {
+        pdsColumnGuide(native ? "accounts.button.native" : "accounts.button.chip", label: title)
+    }
+
     func accountSettingsInset(radius: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         return self

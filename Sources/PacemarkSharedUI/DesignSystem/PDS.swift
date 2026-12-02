@@ -436,7 +436,12 @@ public struct PDSCheckboxPopover<ID: Hashable>: View {
       HStack(spacing: PDS.Space.xs) {
         ZStack(alignment: .leading) {
           // Keep the popover anchor from shifting as the selection changes.
-          Text(formatSummary(choices.count, choices.count)).hidden().accessibilityHidden(true)
+          Group {
+            Text(formatSummary(choices.count, choices.count))
+            Text(formatSummary(max(0, choices.count - 1), choices.count))
+          }
+          .hidden()
+          .accessibilityHidden(true)
           Text(summary)
         }
         .font(PDS.Typography.body.monospacedDigit())
@@ -452,18 +457,6 @@ public struct PDSCheckboxPopover<ID: Hashable>: View {
     .accessibilityValue(summary)
     .popover(isPresented: $isPresented, arrowEdge: .bottom) {
       VStack(alignment: .leading, spacing: PDS.Space.s) {
-        HStack(spacing: PDS.Space.xs) {
-          Button("All") { setAll(true) }
-            .accessibilityLabel("Select all")
-            .disabled(selectedCount == choices.count)
-          Button("None") { setAll(false) }
-            .accessibilityLabel("Select none")
-            .disabled(selectedCount == 0)
-        }
-        .controlSize(.small)
-
-        Divider()
-
         ScrollView {
           VStack(alignment: .leading, spacing: .zero) {
             ForEach(choices) { choice in
@@ -479,6 +472,16 @@ public struct PDSCheckboxPopover<ID: Hashable>: View {
         }
         // Let long account lists scroll while keeping bulk actions in reach.
         .frame(height: CGFloat(min(choices.count, 9)) * PDS.Metrics.control)
+
+        Divider()
+
+        HStack(spacing: PDS.Space.xs) {
+          Button("Select All") { setAll(true) }
+            .disabled(selectedCount == choices.count)
+          Button("Select None") { setAll(false) }
+            .disabled(selectedCount == 0)
+        }
+        .controlSize(.small)
       }
       // Leave room for account names without taking over the settings pane.
       .frame(width: 10 * PDS.Space.xl)
@@ -1035,11 +1038,11 @@ public extension View {
   func pdsTableStart() -> some View { containerValue(\.startsTable, true) }
 
   /// Preserve the text's own frame when SwiftUI coalesces the enclosing control for VoiceOver.
-  func pdsColumnGuide(_ id: String) -> some View {
+  func pdsColumnGuide(_ id: String, label: String = "Column guide") -> some View {
     background {
       if ProcessInfo.processInfo.arguments.contains("--qa-display") {
         Color.clear.accessibilityElement(children: .ignore)
-          .accessibilityLabel("Column guide").accessibilityIdentifier(id)
+          .accessibilityLabel(label).accessibilityIdentifier(id)
       }
     }
   }

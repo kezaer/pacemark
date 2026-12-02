@@ -9,12 +9,22 @@ public struct RealShapeFixture: Sendable {
     public static let disabledLabel = "200"
     public static let localLabel = "Local"
     public static let folderLabel = "Studio"
+    public static let longOwnedLabel = "International Research and Development"
+    public static let longAvailableLabel = "Shared Infrastructure and Quality"
+    public static let longEmail = "international.research.and.development@workspace.accounts.example.com"
+    public static let longFolder = "Library/Application Support/Shared Infrastructure/International Research and Development/Codex"
+
+    public enum LayoutMerge: String, Sendable {
+        case t3, separate
+    }
 
     public let installation: T3Installation
     public let folder: URL
     private let defaultHome: URL
+    private let layoutMerge: LayoutMerge?
 
-    public init(home: URL) throws {
+    public init(home: URL, layoutMerge: LayoutMerge? = nil) throws {
+        self.layoutMerge = layoutMerge
         defaultHome = home.appendingPathComponent(".codex")
         let settings = home.appendingPathComponent(".t3/userdata/settings.json")
         let shadowRoot = home.appendingPathComponent(".codex-t3")
@@ -29,7 +39,7 @@ public struct RealShapeFixture: Sendable {
         for directory in [defaultHome, enabled, disabled, folder] {
             try Data().write(to: directory.appendingPathComponent("auth.json"))
         }
-        let instances: [String: [String: Any]] = [
+        var instances: [String: [String: Any]] = [
             Self.enabledInstance: [
                 "driver": "codex", "displayName": Self.shadowLabel, "enabled": true,
                 "config": ["homePath": enabled.path, "shadowHomePath": enabled.path],
@@ -48,6 +58,14 @@ public struct RealShapeFixture: Sendable {
             ],
             "fixture-antigravity": ["driver": "antigravity", "enabled": true, "config": [:]],
         ]
+        if layoutMerge != nil {
+            let longHome = home.appendingPathComponent(Self.longFolder)
+            try FileManager.default.createDirectory(at: longHome, withIntermediateDirectories: true)
+            instances["fixture-codex-shared"] = [
+                "driver": "codex", "displayName": Self.longAvailableLabel, "enabled": true,
+                "config": ["homePath": longHome.path],
+            ]
+        }
         let data = try JSONSerialization.data(withJSONObject: ["providerInstances": instances], options: .sortedKeys)
         try data.write(to: settings, options: .atomic)
     }
@@ -63,12 +81,17 @@ public struct RealShapeFixture: Sendable {
         let defaults = DemoMemoryDefaults()
         let registry = AccountRegistry(defaults: defaults, codexDefaultHome: defaultHome)
         let owned = ProviderAccount(id: AccountID("fixture-owned"), providerID: .codex, label: Self.ownedLabel)
-        registry.seed([owned])
+        var ownedAccounts = [owned]
+        if layoutMerge != nil {
+            ownedAccounts.append(.init(id: AccountID("fixture-long"), providerID: .codex, label: Self.longOwnedLabel))
+        }
+        registry.seed(ownedAccounts)
         registry.recordT3CodexScan(environment.scanT3())
         let path = try environment.canonicalize(folder).get()
         _ = try registry.addBorrowedHome(path, label: Self.folderLabel,
                                         for: .codex, capacity: AccountRegistry.testedEnvelope).get()
         let roster = registry.accounts(for: .codex)
+        let mergedLabel = layoutMerge == .separate ? Self.ownedLabel : Self.shadowLabel
         let makeSnapshot: @Sendable (ProviderAccount) -> UsageSnapshot = { account in
             let directory = account.borrowedHome?.path.url
             if let directory, !CodexCLI.hasFileSignIn(in: directory) {
@@ -78,9 +101,10 @@ public struct RealShapeFixture: Sendable {
             case "200": (used: 50.0, weekly: 61.0, hours: 3_600.0, days: 259_200.0, email: "second@example.com")
             case "Studio": (used: 34.0, weekly: 19.0, hours: 14_400.0, days: 345_600.0, email: "studio@example.com")
             case "Local": (used: 12.0, weekly: 27.0, hours: 10_800.0, days: 259_200.0, email: "local@example.com")
+            case Self.longOwnedLabel: (used: 12.0, weekly: 27.0, hours: 10_800.0, days: 259_200.0, email: Self.longEmail)
             default: (used: 88.0, weekly: 40.0, hours: 7_200.0, days: 172_800.0, email: "first@example.com")
             }
-            let sameLogin = account.isBuiltIn || account.label == "100"
+            let sameLogin = account.isBuiltIn || account.label == mergedLabel
             let subject = sameLogin ? "fixture-first" : account.id.raw
             return UsageSnapshot(
                 providerID: .codex,

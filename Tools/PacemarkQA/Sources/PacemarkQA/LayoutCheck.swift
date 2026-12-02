@@ -34,7 +34,7 @@ private func fixturePID(_ root: AXUIElement) throws -> pid_t {
     return pid
 }
 
-func checkLayout(_ root: AXUIElement, statusItem: Bool, expectNoCards: Bool) throws {
+func checkLayout(_ root: AXUIElement, statusItem: Bool, expectNoCards: Bool, accounts: Bool) throws {
     var violations: [String] = []
     let windowActive = NSRunningApplication(processIdentifier: try fixturePID(root))?.isActive == true
     if windowActive {
@@ -167,14 +167,20 @@ func checkLayout(_ root: AXUIElement, statusItem: Bool, expectNoCards: Bool) thr
         }
     }
     var geometry: [[String: Any]] = []
+    var accountNodes: [AccountLayoutNode] = []
     if let window = element(root)?.frame {
         func record(_ node: AXUIElement, parent: Int, enabled: Bool) {
             var owner = parent
             let active = enabled && (value(node, kAXEnabledAttribute) as? NSNumber)?.boolValue != false
             if let e = element(node) {
                 owner = geometry.count
+                let textValue = (value(node, kAXValueAttribute) as? String) ?? ""
+                if accounts {
+                    accountNodes.append(.init(id: e.id, role: e.role, title: e.title, value: textValue,
+                                              frame: e.frame, parent: parent >= 0 ? parent : nil, truncated: e.truncated))
+                }
                 geometry.append(["role": e.role, "id": e.id, "title": e.title, "parent": parent, "enabled": active,
-                                 "value": (value(node, kAXValueAttribute) as? String) ?? "",
+                                 "value": textValue,
                                  "placeholder": string(node, kAXPlaceholderValueAttribute), "subrole": string(node, kAXSubroleAttribute),
                                  "x": e.frame.minX - window.minX, "y": e.frame.minY - window.minY,
                                  "w": e.frame.width, "h": e.frame.height])
@@ -185,7 +191,16 @@ func checkLayout(_ root: AXUIElement, statusItem: Bool, expectNoCards: Bool) thr
         }
         record(root, parent: -1, enabled: true)
     }
-    let report: [String: Any] = ["windowActive": windowActive, "geometry": geometry, "cards": cards, "columnPairs": guidePairs, "disabledTextFrames": contrastText, "violations": violations]
+    let accountsText = measureAccountLayout(accountNodes)
+    if accounts {
+        violations.append(contentsOf: accountsText.compactMap { item in
+            item.problem.map { "Accounts \(item.cell) / \(item.text): \($0)" }
+        })
+        if accountsText.isEmpty { violations.append("No measurable account row text") }
+    }
+    let report: [String: Any] = ["windowActive": windowActive, "geometry": geometry, "cards": cards, "columnPairs": guidePairs,
+                                 "disabledTextFrames": contrastText, "violations": violations,
+                                 "accountsText": accountsText.map(\.json)]
     let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
     print(String(decoding: data, as: UTF8.self))
 }

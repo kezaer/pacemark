@@ -70,6 +70,7 @@ def launch(arguments, display):
     parser.add_argument('--bank-tip', action='store_true')
     parser.add_argument('--use-reset', action='store_true')
     parser.add_argument('--real-shape', action='store_true')
+    parser.add_argument('--accounts-layout', choices=['t3', 'separate'])
     parser.add_argument('--tip-prefix')
     parser.add_argument('--twelve-hour', action='store_true')
     parser.add_argument('--key', action='store_true')
@@ -81,7 +82,11 @@ def launch(arguments, display):
     options = parser.parse_args(arguments)
     if options.short_popover and not options.popover:
         parser.error('--short-popover requires --popover')
+    if options.accounts_layout and (not options.real_shape or options.pane != 'accounts'):
+        parser.error('--accounts-layout requires --real-shape --pane accounts')
     args = ['--qa-display', display, '--appearance', options.appearance, '--demo']
+    if options.accounts_layout:
+        args.extend(['--qa-accounts-layout', options.accounts_layout])
     if options.scenario != 'single-account':
         if not options.scenario.isalnum() and not options.scenario.replace('-', '').isalnum():
             raise ValueError('Invalid fixture name')

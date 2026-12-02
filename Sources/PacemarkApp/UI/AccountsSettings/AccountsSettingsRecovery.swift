@@ -64,6 +64,7 @@ extension AccountsSettingsTile {
             }
             .buttonStyle(SetupChipButtonStyle(size: .small))
             .accessibilityLabel("Try signing in again for \(store.accountSettingsName(for: account))")
+            .accountsActionGuide(SetupRowChip.tryAgain.label)
         case .outcomeRecovery:
             if account.borrowedHome == nil || recoveryActions != nil {
                 outcomeRecoveryButtons(
@@ -90,10 +91,9 @@ extension AccountsSettingsTile {
             // that never arrives — the button resumes the handoff already open — and a bare
             // "Continue" doesn't say what it continues. R2C6: the primary label otherwise
             // comes from Core's `ProviderSetupOutcome`, which owns the one sign-in verb.
-            Button(status == .blocked
-                   ? "Continue Setup"
-                   : (recoveryActions?.primaryLabel
-                      ?? (status == .setupFailed ? "Try Again" : "Sign In"))) {
+            let title = status == .blocked ? "Continue Setup"
+                : recoveryActions?.primaryLabel ?? (status == .setupFailed ? "Try Again" : "Sign In")
+            Button(title) {
                 if status == .blocked {
                     SetupSessions.continueSetup(for: account)
                 } else if let recoveryActions {
@@ -111,6 +111,7 @@ extension AccountsSettingsTile {
                 recoveryActions?.primaryAccessibilityLabel
                     ?? "\(status == .blocked ? "Continue setup" : (status == .setupFailed ? "Try again" : "Sign in")) for \(store.accountSettingsName(for: account))"
             )
+            .accountsActionGuide(title)
             if let secondaryLabel = recoveryActions?.secondaryLabel,
                let secondaryAction = recoveryActions?.secondaryAction {
                 Button(secondaryLabel) {
@@ -128,6 +129,7 @@ extension AccountsSettingsTile {
                     recoveryActions?.secondaryAccessibilityLabel
                         ?? "\(secondaryLabel) for \(store.accountSettingsName(for: account))"
                 )
+                .accountsActionGuide(secondaryLabel)
             }
         }
     }
@@ -208,8 +210,7 @@ extension AccountsSettingsTile {
                 // R2C5: a lifecycle sentence, not a measurement — it stays off the amber ramp
                 // here as it does in the popover.
                 .foregroundStyle(ProviderStyle.meterLabelInk(scheme: colorScheme))
-                .lineLimit(2)
-                .multilineTextAlignment(.trailing)
+                .multilineTextAlignment(.leading)
         case .blocked:
             // PB9: "sign-in", the word the popover and every other status here uses for this
             // event. "login" was the only place it was called something else.
@@ -220,7 +221,6 @@ extension AccountsSettingsTile {
             Text(setupFailure ?? "Setup failed")
                 .font(PDS.Typography.secondary)
                 .foregroundStyle(ProviderStyle.severityColor(for: .low, scheme: colorScheme))
-                .lineLimit(2)
         case .removing:
             Text("Removing…").font(SettingsType.help).foregroundStyle(PDS.Ink.inkSecondary)
         case .setupActive:
@@ -234,9 +234,64 @@ extension AccountsSettingsTile {
         }
     }
 
+    // The virtual-display pass exercises every row status without starting a setup handoff.
+    var accountsLayoutStatusExamples: some View {
+        let account = ProviderAccount.builtIn(for: .codex)
+        let failure = SetupSessions.failureMessage(for: .pasteboardFailed, account: account)
+        let phases: [SetupWaitingPhase] = [.openingTerminal] + SetupWaitingPrompt.allCases.flatMap { prompt in
+            [.waitingForUser(prompt), .confirming(prompt, reportedFinished: false), .confirming(prompt, reportedFinished: true)]
+        }
+        let waitingTitles = Set(phases.map { $0.copy.title }).subtracting(["Waiting for sign-in…"]).sorted()
+        return SettingsLedgerTile("Account status examples") {
+            ForEach(AccountStatus.allCases.filter { $0 != .connected }, id: \.self) { status in
+                statusExample {
+                    statusLabel(status, setupFailure: failure,
+                                setupSentence: ProviderSetupOutcome.codexSignedOutInFolder.message,
+                                setupMode: .standard, setupWaitingTitle: nil,
+                                providerDisplayName: "GitHub Copilot")
+                }
+            }
+            ForEach(waitingTitles, id: \.self) { title in
+                statusExample {
+                    statusLabel(.waiting, setupFailure: nil, setupSentence: nil,
+                                setupMode: .standard, setupWaitingTitle: title, providerDisplayName: "Codex")
+                }
+            }
+            ForEach([
+                codexCatalogStatus(signedIn: true),
+                codexCatalogStatus(signedIn: false, waiting: true),
+                codexCatalogStatus(signedIn: false, blocked: true),
+                codexCatalogStatus(signedIn: false, failure: failure),
+                ProviderSetupOutcome.codexAPIKeyHome.message,
+            ], id: \.self) { status in
+                statusExample {
+                    Text(status).font(PDS.Typography.secondary)
+                        .foregroundStyle(PDS.Ink.inkSecondary)
+                }
+            }
+            statusExample {
+                capabilityStatusLabel(.retainedUsage, fallbackStatus: .connected, setupFailure: nil,
+                                      setupSentence: nil, setupMode: .standard, setupWaitingTitle: nil,
+                                      providerDisplayName: "Claude Code")
+            }
+        }
+    }
+
+    private func statusExample<Status: View>(@ViewBuilder _ status: () -> Status) -> some View {
+        let content = status()
+        return AccountRecoveryLine {
+            content
+        } actions: {
+            Button("Continue Setup") {}.buttonStyle(SetupChipButtonStyle(size: .small))
+                .accountsActionGuide("Continue Setup")
+            Button("Show Terminal") {}.buttonStyle(SetupChipButtonStyle(size: .small))
+                .accountsActionGuide("Show Terminal")
+        }
+    }
+
     // MARK: - Status
 
-    enum AccountStatus {
+    enum AccountStatus: CaseIterable {
         case connected, fetching, waiting, stale, needsSignIn, blocked, setupFailed
         case removing, setupActive, removalFailed
 

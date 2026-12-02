@@ -6,11 +6,11 @@ if [[ ${1:-} != --run-pass ]]; then
     exit
 fi
 shift
-usage='Usage: ui-pass.sh output-directory [--controls|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states|--use-reset|--t3-codex-homes|--real-shape]'
+usage='Usage: ui-pass.sh output-directory [--controls|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states|--use-reset|--t3-codex-homes|--real-shape|--accounts-layout]'
 out=${1:?$usage}
 mode=${2:-}
 case "$mode" in
-    ''|--controls|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states|--use-reset|--t3-codex-homes|--real-shape) ;;
+    ''|--controls|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states|--use-reset|--t3-codex-homes|--real-shape|--accounts-layout) ;;
     *) echo "$usage" >&2; exit 64 ;;
 esac
 mkdir -p "$out"
@@ -722,7 +722,46 @@ check_remove_confirmation() {
     echo "The $name fixture did not return to its previous state after Return and Escape." >&2
     return 1
 }
+capture_accounts_layout() {
+    local name=$1 status=0
+    "$qa" placement
+    capture_window "$out/$name.png" settings
+    "$qa" check --accounts --window settings > "$out/$name.check.json" || status=$?
+    if [[ $status != 0 && $status != 2 ]]; then return "$status"; fi
+    printf '<figure><img src="%s.png" alt="%s"><figcaption>%s</figcaption></figure>\n' \
+        "$name" "$name" "$name" >> "$out/index.html"
+}
+accounts_layout() {
+    local width source name position
+    local -a size_flags
+    for width in 800 720; do
+        size_flags=()
+        if [[ $width == 720 ]]; then size_flags+=(--minimum-settings-size); fi
+        for source in t3 separate; do
+            launch_fixture --scenario menubar --appearance "$look" --pane accounts --real-shape \
+                --accounts-layout "$source" ${size_flags[@]+"${size_flags[@]}"}
+            name="$look-$width-$source"
+            capture_accounts_layout "$name-top"
+            for position in 0.33 0.66 bottom; do
+                "$qa" ax scroll settings.scroll "$position" --window settings
+                sleep 0.4
+                capture_accounts_layout "$name-$position"
+            done
+            "$qa" ax scroll settings.scroll top --window settings
+            sleep 0.4
+            "$qa" ax press 'Add Codex source' --window settings
+            sleep 0.5
+            "$qa" ax tree --window settings | grep -F 'Add a Codex source'
+            capture_accounts_layout "$name-add-source"
+            python3 Scripts/qa/accounts-layout.py "$out" "$name" "$width" "$source" || checks_pass=0
+        done
+    done
+}
 for look in light dark; do
+    if [[ "$mode" == --accounts-layout ]]; then
+        accounts_layout
+        continue
+    fi
     if [[ "$mode" == --controls ]]; then
         controls
         continue

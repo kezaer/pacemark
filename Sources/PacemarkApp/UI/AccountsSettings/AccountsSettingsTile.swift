@@ -64,6 +64,9 @@ struct AccountsSettingsTile: View {
             ForEach(providerOrder, id: \.self) { providerID in
                 providerGroup(providerID)
             }
+            if CommandLine.arguments.contains("--qa-display"), CommandLine.arguments.contains("--qa-accounts-layout") {
+                accountsLayoutStatusExamples
+            }
         }
         .onAppear { providerOrder = store.enabledFirstSettingsOrder }
         .task { t3Sources = await SharedT3AccountSources.discover() }
