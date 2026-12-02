@@ -505,26 +505,6 @@ public enum FailureReason: Sendable, Equatable, Error {
 /// successful fetch — distinct from `.stale`, so the UI never fabricates a
 /// nonsensical "updated 0m ago" on launch (design review P0).
 public enum Freshness: Sendable, Equatable {
-    public var confirmsSignOut: Bool {
-        switch self {
-        case .stale(.notLoggedIn), .stale(.needsReauth): true
-        case .stale(.providerSetup(let outcome)): outcome.confirmsSignOut
-        default: false
-        }
-    }
-
-    public var needsSignIn: Bool {
-        switch self {
-        case .stale(.notLoggedIn), .stale(.needsReauth): true
-        default: signInOutcome != nil
-        }
-    }
-
-    public var signInOutcome: ProviderSetupOutcome? {
-        guard case .stale(.providerSetup(let outcome)) = self, outcome.requiresSignIn else { return nil }
-        return outcome
-    }
-
     case pending
     case live
     case stale(FailureReason)
@@ -583,13 +563,6 @@ public struct UsageSnapshot: Sendable, Equatable {
     /// only OpenCode's signed-in workspace without Go (KTD7, OpenCode plan). Nil on every
     /// other reading.
     public let planStatus: PlanStatus?
-
-    /// The reason to show beside a retained reading that is more than two intervals old.
-    public func staleReadingFailure(at date: Date, pollInterval: TimeInterval) -> FailureReason? {
-        guard case .stale(let reason) = freshness, let capturedAt,
-              date.timeIntervalSince(capturedAt) > 2 * pollInterval else { return nil }
-        return reason
-    }
 
     /// KTD7 (OpenCode plan): a stored value, so its raw value is permanent once shipped.
     public enum PlanStatus: String, Sendable, Equatable, Codable {
@@ -995,6 +968,9 @@ public struct APISpendSnapshot: Sendable, Equatable {
     public let capturedAt: Date?
     public let freshness: Freshness
 
+    public var isLive: Bool { freshness == .live }
+    public var isPending: Bool { freshness == .pending }
+
     public init(
         providerID: ProviderID,
         displayName: String,
@@ -1058,7 +1034,7 @@ public struct APISpendSnapshot: Sendable, Equatable {
 extension UsageSnapshot.PlanStatus {
     public func syncedPlanName(for provider: ProviderID) -> String? {
         switch (self, provider) {
-        case (.noActivePlan, .opencode): "No Go plan"
+        case (.noActivePlan, .opencode): AccountHealth.noGoPlanLabel
         default: nil
         }
     }

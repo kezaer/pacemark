@@ -73,7 +73,7 @@ struct AntigravityCompositionTests {
         #expect(SetupSessions.recoveryRoute(for: .connectAntigravity) == .antigravitySignIn(.system))
         #expect(SetupSessions.recoveryRoute(for: .installAntigravityCLI)
             == .documentation(AntigravityCLI.installationURL))
-        #expect(neverSignedInOutcome(for: .antigravity) == .antigravitySignedOut)
+        #expect(AccountHealth.neverSignedInOutcome(for: .antigravity) == .antigravitySignedOut)
         #expect(SetupSessions.recoveryRoute(for: .connectAntigravityInT3) == .antigravitySignIn(.t3Managed))
     }
 

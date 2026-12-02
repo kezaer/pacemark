@@ -14,7 +14,6 @@ struct LedgerAccountRow: View {
     let percentageMode: UsagePercentageMode
     let now: Date
     let actions: LedgerAccountActions?
-    var pollInterval = LaneSchedule.chosenInterval(minutes: Preferences.defaultIntervalMinutes)
     @Binding var connected: Bool
     /// R6: this row's recent-rate hints by window id, from its own history.
     var recentRateHints: [String: String] = [:]
@@ -35,15 +34,9 @@ struct LedgerAccountRow: View {
     private var recipe: LedgerRowRecipe { presentation.recipe }
     private var plan: String? { PlanLabelPresentation.displayName(snapshot.planLabel, provider: account.providerID) }
     private var nameInset: CGFloat { LedgerMetrics.nameInset(for: account.providerID) }
-    /// A transiently stale account keeps its last reading, dimmed, with the reading's age.
-    /// Its name keeps full ink so every account name reads at one weight.
-    static func isTransientlyStale(_ entry: ProviderAccountEntry) -> Bool {
-        !entry.isRemembered && providerCardHasTransientStaleState(entry.snapshot)
-    }
-
     /// Keep names readable beside any status sentence and throughout transient failures.
-    static func dimsName(_ entry: ProviderAccountEntry, presentation: LedgerAccountPresentation) -> Bool {
-        presentation.recipe.isDimmed && presentation.message == nil && !isTransientlyStale(entry)
+    static func dimsName(_ presentation: LedgerAccountPresentation) -> Bool {
+        presentation.recipe.isDimmed && presentation.message == nil && !presentation.showsStaleBadge
     }
 
     /// The rule's leading edge, on the pixel grid SwiftUI rasterizes the name on, so
@@ -58,13 +51,6 @@ struct LedgerAccountRow: View {
         max(LedgerMetrics.limitLabelInset, limitRuleLeading + LedgerMetrics.limitRuleWidth + PDS.Space.s)
     }
 
-    private var staleTip: String? {
-        if presentation.showsSignedOutReading { return "Last reading" }
-        guard !entry.isRemembered,
-              let reason = snapshot.staleReadingFailure(at: now, pollInterval: pollInterval) else { return nil }
-        return "Stale reading\n\(reason.message)"
-    }
-
     private var pinsCreditTip: Bool {
         account.isBuiltIn && account.providerID == .codex && ProcessInfo.processInfo.arguments.contains("--qa-bank-tip")
     }
@@ -74,12 +60,12 @@ struct LedgerAccountRow: View {
         VStack(spacing: LedgerMetrics.detailGap) {
             HStack(spacing: LedgerMetrics.rowGap) {
                 if let message = presentation.nameLineMessage {
-                    identityColumn(dimmed: Self.dimsName(entry, presentation: presentation),
+                    identityColumn(dimmed: Self.dimsName(presentation),
                                    showsStatus: true, count: entry.isRemembered ? bankedCount : nil)
                     recoveryLine(message)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 } else {
-                    identityColumn(dimmed: Self.dimsName(entry, presentation: presentation),
+                    identityColumn(dimmed: Self.dimsName(presentation),
                                    showsStatus: false, count: bankedCount)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     readingColumn {
@@ -188,7 +174,7 @@ struct LedgerAccountRow: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 status(message, waitingStart: recovery.waitingStart,
-                       wraps: !beneathName && (snapshot.freshness.needsSignIn
+                       wraps: !beneathName && (presentation.health.needsSignIn
                            || SetupSessions.state(for: account) == .failed(.antigravityManagedHomeUnavailable)))
                     .ledgerHoverTip(recovery.fullMessage)
             }
@@ -206,7 +192,8 @@ struct LedgerAccountRow: View {
         }
         return HStack(spacing: LedgerMetrics.rowGap) {
             accountName(dimmed: dimmed)
-                .ledgerHoverTip(staleTip)
+                .ledgerHoverTip(presentation.showsStaleBadge || presentation.showsSignedOutReading
+                    ? presentation.recipe.health.retainedReadingTip : nil)
                 .frame(maxWidth: showsStatus && column == nil ? LedgerMetrics.statusIdentityWidth : .infinity, alignment: .leading)
                 .frame(width: identityWidth, alignment: .leading)
             if let count {
@@ -230,7 +217,7 @@ struct LedgerAccountRow: View {
                 .foregroundStyle(nameInk(dimmed: dimmed))
                 .truncationMode(fit.truncationMode(isEmailTitle: identity.isEmailTitle, hasBankedChip: bankedCount != nil))
                 .lineLimit(1)
-                .minimumScaleFactor(snapshot.freshness.signInOutcome != nil && !identity.isEmailTitle ? 0.9 : 1)
+                .minimumScaleFactor(presentation.health.needsSignIn && !identity.isEmailTitle ? 0.9 : 1)
                 .layoutPriority(identity.isEmailTitle ? 0 : 1)
             if let badge = fit.badge {
                 LedgerChip(text: badge.title, icon: badge.icon, outlined: badge.isConnected)
@@ -257,8 +244,9 @@ struct LedgerAccountRow: View {
                 let elapsed = max(0, (pinnedDate ?? tick.date).timeIntervalSince(start))
                 // Only the clock run takes tabular figures; the sentence stays proportional.
                 let clock = Text(LedgerStatusClock.text(elapsed)).font(PopoverLedgerType.status)
-                statusText(Text("\(message) · \(clock)"),
-                           spoken: "\(message), \(PopoverSetupStatusText.spokenClock(elapsed))")
+                let label = message.hasSuffix("…") ? String(message.dropLast()) : message
+                statusText(Text("\(label) · \(clock)"),
+                           spoken: "\(label), \(PopoverSetupStatusText.spokenClock(elapsed))")
             }
         } else {
             statusText(Text(message), spoken: Countdown.spokenAge(message), wraps: wraps)
@@ -285,11 +273,11 @@ struct LedgerAccountRow: View {
                     .pdsHoverTip(first.label)
             }
             if recovery.canContinue {
-                Button("Continue Setup") { SetupSessions.continueSetup(for: account) }
+                Button(SetupSessionCopy.continueSetup) { SetupSessions.continueSetup(for: account) }
                     .buttonStyle(SetupChipButtonStyle(size: .small))
             }
             if recovery.canOpenTerminal {
-                Button("Open Terminal") { _ = SetupSessions.showTerminal(for: account) }
+                Button(SetupSessionCopy.showTerminal) { _ = SetupSessions.showTerminal(for: account) }
                     .buttonStyle(SetupChipButtonStyle(size: .small))
             }
             if recovery.chips.count > 1 {
@@ -416,9 +404,7 @@ struct LedgerAccountRow: View {
                     if let percentage {
                         Text("\(percentage)%")
                             .font(PopoverLedgerType.value)
-                            .foregroundStyle(muted ? PDS.Ink.disabledText :
-                                LedgerInk.usage(window.pace, fallback: UsageMeterReading(window: window.value.window).severity,
-                                                scheme: scheme, paceColors: paceColors))
+                            .foregroundStyle(LedgerInk.reading(window, scheme: scheme, paceColors: paceColors))
                             .contentTransition(PacemarkMotion.numericText(value: Double(percentage), reduceMotion: reduceMotion))
                             .animation(PacemarkMotion.resolved(PacemarkMotion.valueSpring, .movement, reduceMotion: reduceMotion),
                                        value: percentage)
@@ -439,25 +425,8 @@ struct LedgerAccountRow: View {
         .accessibilityLabel(spokenReading)
     }
 
-    /// A stale reading shows its age in place of the reset countdown it can no longer vouch for.
-    @ViewBuilder
     private func resetCell(_ window: LedgerRowRecipe.Window) -> some View {
-        let age = Countdown.readAgeLabel(capturedAt: window.readAt, now: now)
-        Group {
-            if let label = age ?? window.countdown {
-                let text = Text(label == "resets now" ? "now" : label)
-                    .font(PopoverLedgerType.countdown).lineLimit(1).minimumScaleFactor(0.8)
-                    .foregroundStyle(recipe.dimsReading(window) ? PDS.Ink.disabledText : PDS.Ink.inkTertiary)
-                if age != nil {
-                    text.ledgerHoverTip(staleTip)
-                } else {
-                    text.ledgerResetHelp(deadline: window.resetDeadline, window: window.value.window, now: now)
-                }
-            } else {
-                Color.clear.frame(height: .zero)
-            }
-        }
-        .frame(width: LedgerMetrics.resetWidth, alignment: .trailing)
+        LedgerReadingTimeCell(window: window, health: recipe.health, now: now)
     }
 
     private func paceBar(_ window: LedgerRowRecipe.Window, dimmed: Bool) -> some View {
@@ -479,57 +448,59 @@ struct LedgerAccountRow: View {
         var isSignInPrompt = false
     }
 
-    static func recovery(for entry: ProviderAccountEntry, capabilityMessage: String?) -> Recovery {
-        guard !entry.isRemembered else { return Recovery() }
+    static func recovery(for entry: ProviderAccountEntry, health: AccountHealth, capabilityMessage: String?) -> Recovery {
         let account = entry.account
-        let snapshot = entry.snapshot
         let state = SetupSessions.state(for: account)
-        if let refusal = setupHandoffRefusalMessage(for: state) {
-            return Recovery(message: refusal, canStop: setupSessionOffersStopWaiting(for: account))
-        }
-        if case .blockedByProviderLogin = state {
-            return Recovery(message: "Another \(account.providerID.displayName) sign-in is open",
-                            canContinue: true)
-        }
-        if let phase = SetupSessions.waitingPhase(for: account) {
+        let sentence = health.sentence(for: account.providerID)
+        let canStop = setupSessionOffersStopWaiting(for: account)
+        switch health {
+        case .remembered, .live, .pending(.checkingUsage):
+            return Recovery()
+        case .needsAction(.setupOpen):
+            return Recovery(message: sentence, canStop: canStop)
+        case .needsAction(.blockedByProviderLogin):
+            return Recovery(message: sentence, canContinue: true)
+        case .pending(.setup):
             let isOpen = SetupSessions.hasActiveHandoff(for: account)
             return Recovery(
-                message: isOpen ? "Waiting in Terminal" : phase.copy.title,
+                message: SetupSessions.waitingPhase(for: account)?.copy.title ?? sentence,
                 waitingStart: isOpen ? SetupSessions.waitingStart(for: account) : nil,
-                canOpenTerminal: isOpen, canStop: setupSessionOffersStopWaiting(for: account)
+                canOpenTerminal: isOpen, canStop: canStop
             )
+        case .needsAction(.capability):
+            return Recovery(message: capabilityMessage ?? sentence)
+        case .pending(.removing), .needsAction(.removalFailed):
+            return Recovery(message: sentence)
+        default:
+            break
         }
+
+        // A retryable failure already has its stale badge and reading. On a first
+        // failure there is room for an available provider recovery action.
+        if health.isTransientlyStale && !entry.snapshot.windows.isEmpty { return Recovery() }
+        let reading = health == .needsAction(.setupFailed) ? entry.snapshot.accountHealth : health
+        let outcome = reading.recoveryOutcome(for: account.providerID)
+        let recovery = reading.planRecovery ?? outcome?.recoveryPresentation
         let failure = SetupSessions.failureMessage(for: account)
-        if failure == nil, snapshot.freshness == .pending, let capabilityMessage {
-            return Recovery(message: capabilityMessage)
-        }
-        let plan = snapshot.planStatusRecovery
-        let reason: FailureReason? = if case .stale(let reason) = snapshot.freshness,
-            reason.isPermanent || reason.providerSetupOutcome == .opencodeFormatChanged
-                || (reason.providerSetupOutcome != nil && snapshot.windows.isEmpty) { reason } else { nil }
-        let outcome = reason.flatMap { presentedSetupOutcome(for: $0, providerID: account.providerID) }
-        let outcomeRecovery = outcome?.recoveryPresentation(for: account)
-        guard let fullMessage = failure ?? plan?.status ?? outcomeRecovery?.status ?? reason?.message else { return Recovery() }
-        let message: String = if failure == nil, plan?.primaryAction == .seeOpenCodeGoPlans {
-            "No Go plan"
-        } else if failure == nil, let outcome {
+        let fullMessage = failure ?? sentence
+        let message: String = if failure == nil, health.planRecovery != nil {
+            health.shortLabel
+        } else if failure == nil {
             switch outcome {
             case .claudeTrustRequired, .cursorTrustRequired: "Approve workspace"
-            // Short enough to sit beside About OpenCode 2; the tip keeps the version.
             case .opencodeUpdateRequired: "Update needed"
             default: fullMessage
             }
         } else {
             fullMessage
         }
-        let capabilityOwnsRecovery = capabilityMessage != nil && failure == nil && plan == nil
-            && snapshot.freshness.signInOutcome == nil
+        let capabilityOwnsRecovery = capabilityMessage != nil && failure == nil
+            && health.planRecovery == nil && !health.needsSignIn
         let chips = capabilityOwnsRecovery ? [] : setupRowChips(
-            state: state, presentation: plan ?? outcomeRecovery, hasFailureMessage: failure != nil
+            state: state, presentation: recovery, hasFailureMessage: failure != nil
         )
         return Recovery(message: message, fullMessage: message == fullMessage ? nil : fullMessage, chips: chips,
-                        canStop: setupSessionOffersStopWaiting(for: account),
-                        isSignInPrompt: failure == nil && plan == nil && snapshot.freshness.confirmsSignOut)
+                        canStop: canStop, isSignInPrompt: health.confirmsSignOut)
     }
 
     private func perform(_ chip: SetupRowChip) {
@@ -547,11 +518,15 @@ struct LedgerAccountPresentation {
     let hiddenWindowIDs: Set<String>
     let bankedCount: Int?
 
+    let health: AccountHealth
+    var showsStaleBadge: Bool { recipe.health.isTransientlyStale }
+    var needsSetupAttention: Bool { health.needsSetupAttention }
+
     private var hasRetainedReading: Bool { shownWindows.contains(where: \.isRetainedReading) }
     var showsSignedOutReading: Bool { recipe.confirmsSignOut && hasRetainedReading }
     var message: String? {
         if showsSignedOutReading && (recovery.isSignInPrompt || recovery.message == nil) {
-            return "Signed out · showing last reading"
+            return AccountHealth.signedOutReading
         }
         return recovery.message ?? recipe.message
     }
@@ -584,8 +559,22 @@ struct LedgerAccountPresentation {
         return recipe.windows.count == 1 ? "Limit hidden" : "Limits hidden"
     }
 
-    init(recipe: LedgerRowRecipe, hidden: Set<String> = [], recovery: LedgerAccountRow.Recovery = .init()) {
+    @MainActor
+    init(entry: ProviderAccountEntry, store: UsageStore, now: Date, capabilityMessage: String? = nil) {
+        let recipe = LedgerSectionView.recipe(
+            for: entry, percentageMode: store.usagePercentageMode, now: now, paceTolerance: store.paceTolerance
+        )
+        let health = store.accountHealth(for: entry.account.key, reading: recipe.readingHealth)
+        self.init(recipe: recipe, health: health, hidden: store.hiddenPopoverWindowIDs(for: entry.account.key),
+                  recovery: LedgerAccountRow.recovery(for: entry, health: health, capabilityMessage: capabilityMessage))
+    }
+
+    init(
+        recipe: LedgerRowRecipe, health: AccountHealth? = nil, hidden: Set<String> = [],
+        recovery: LedgerAccountRow.Recovery = .init()
+    ) {
         self.recipe = recipe
+        self.health = health ?? recipe.health
         self.recovery = recovery
         hiddenWindowIDs = hidden
         let windows = recipe.windows.filter { !hidden.contains($0.value.window.kind.persistentID) }
@@ -693,7 +682,46 @@ enum LedgerStatusClock {
     static func text(_ elapsed: TimeInterval) -> String { PopoverSetupStatusText.clock(elapsed) }
 }
 
+/// The Ledger and Menu Bar table draw the same reset or read age from the same window.
+struct LedgerReadingTimeCell: View {
+    let window: LedgerRowRecipe.Window?
+    let health: AccountHealth
+    let now: Date
+    var showsBlankCell = false
+
+    var body: some View {
+        Group {
+            if let window, let label = window.visibleTime(at: now) {
+                let text = Text(label)
+                    .font(PopoverLedgerType.countdown)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .foregroundStyle(window.isDimmed ? PDS.Ink.disabledText : PDS.Ink.inkTertiary)
+                    .accessibilityLabel(window.spokenTime(at: now))
+                    .pdsColumnGuide("pds.cell.number.resets")
+                if window.isRetainedReading {
+                    text.ledgerHoverTip(health.retainedReadingTip)
+                } else {
+                    text.ledgerResetHelp(deadline: window.resetDeadline, window: window.value.window, now: now)
+                }
+            } else if showsBlankCell {
+                let time = window?.spokenTime(at: now) ?? "reset time unavailable"
+                PDSBlankCell(window?.value.displayedPercentage == nil ? "No reading, \(time)" : time)
+            } else {
+                Color.clear.frame(height: .zero)
+            }
+        }
+        .frame(width: LedgerMetrics.resetWidth, alignment: .trailing)
+    }
+}
+
 enum LedgerInk {
+    static func reading(_ window: LedgerRowRecipe.Window, scheme: ColorScheme, paceColors: PaceColors) -> Color {
+        if window.isDimmed { return PDS.Ink.disabledText }
+        let severity = UsageMeterReading(window: window.value.window).severity
+        return usage(window.pace, fallback: severity, scheme: scheme, paceColors: paceColors)
+    }
+
     static func usage(_ pace: MenuBarPace?, fallback: UsageSeverity?, scheme: ColorScheme,
                       paceColors: PaceColors, colorsHealthyValue: Bool = false) -> Color {
         let severity = pace?.tier?.severity ?? fallback

@@ -179,7 +179,7 @@ struct RealShapeFixtureTests {
         #expect(store.codexFolderPath(for: local) == "~/.codex-local")
         #expect(store.addAvailableCodexLogin(local))
         await store.waitForAccountProbesToFinish()
-        #expect(store.snapshot(for: local.key).freshness.needsSignIn)
+        #expect(store.snapshot(for: local.key).accountHealth.needsSignIn)
         #expect(store.expiringResetRows.first { $0.id == local.key }?.label == "Local (T3 Code)")
         let meterRow = try #require(store.menuBarMeterRows.first { $0.key == local.key })
         store.setMenuBarShown(true, for: meterRow)

@@ -81,6 +81,46 @@ struct NotificationCoordinatorTests {
         #expect(several.title == "Claude (Work) signed out")
     }
 
+    @Test(arguments: DemoFixture.registeredProviderOrder, [false, true])
+    func onlyConfirmedSignOutPostsAcrossProviderFixtures(provider: ProviderID, remembered: Bool) async throws {
+        let fixture = DemoFixture.multiFixture(for: .signIn)
+        let client = try #require(fixture.providers.first { $0.id == provider })
+        let fixtureSnapshot = await client.fetchSnapshot()
+        let key = ProviderAccount.builtIn(for: provider).key
+        let generic: [FailureReason] = [.transient("Offline"), .decode("Decode failed"), .scopeDenied("Scope denied")]
+        let signedOut: [FailureReason] = [.notLoggedIn("Sign in"), .needsReauth("Sign in again")]
+        let signedOutOutcomes: Set<ProviderSetupOutcome> = [
+            .claudeLoginRequired, .codexAuthAbsent, .codexRejectedAuth, .codexSignedOutInT3,
+            .codexSignedOutInFolder, .grokAuthAbsent, .grokRejectedAuth, .cursorAuthAbsent,
+            .copilotSignedOut, .opencodeSignedOut, .opencodeSignInExpired,
+            .antigravitySignedOut, .antigravitySignedOutInT3,
+        ]
+        let cases = generic.map { ($0, false) } + signedOut.map { ($0, true) }
+            + ProviderSetupOutcome.allCases.map { (FailureReason.providerSetup($0), signedOutOutcomes.contains($0)) }
+        for (reason, confirmsSignOut) in cases {
+            let snapshot = UsageSnapshot(providerID: provider, windows: fixtureSnapshot.windows, planLabel: nil,
+                                         capturedAt: now, freshness: .stale(reason))
+            let reading = ReadingHealth(snapshot: snapshot, isRemembered: remembered)
+            let ledger = LedgerRowRecipe(snapshot: snapshot, percentageMode: .remaining, now: now, isRemembered: remembered)
+            let poster = RecordingNotificationPoster()
+            let coordinator = NotificationCoordinator(poster: poster)
+            // Start with an armed episode so a remembered or needs-action row cannot
+            // pass merely because there was no live reading to arm the account.
+            coordinator.receiveSignInObservation(dueWeekly(key.providerID).readingHealth, for: key, accountLabel: "Main", canDeliver: { true })
+            coordinator.receiveSignInObservation(reading, for: key, accountLabel: "Main", canDeliver: { true })
+            await coordinator.waitForPendingPosts()
+
+            let shouldPost = confirmsSignOut && !remembered
+            let detail = Comment(rawValue: "\(provider.raw), remembered: \(remembered), \(reason)")
+            #expect(ledger.readingHealth == reading, detail)
+            #expect(ledger.confirmsSignOut == shouldPost, detail)
+            #expect(poster.posted.count == (shouldPost ? 1 : 0), detail)
+            if shouldPost {
+                #expect(poster.posted.first?.body == reading.status.sentence(for: provider), detail)
+            }
+        }
+    }
+
     @Test func freshCodexMergePostsOneUseItUpNotification() async throws {
         let harness = makeHarness(providers: [StubProvider(id: .codex, displayName: "Codex", snapshot: dueWeekly(.codex))])
         await harness.store.refreshAll()
@@ -112,11 +152,15 @@ struct NotificationCoordinatorTests {
         #expect(harness.ledger.entry(for: codexBuiltIn, windowID: "weekly") != nil)
     }
 
-    @Test func confirmedSignOutPostsOnceAndAnAcceptedLiveReadingRearmsIt() async throws {
+    @Test(arguments: [
+        FailureReason.providerSetup(.antigravitySignedOutInT3),
+        .notLoggedIn("Sign in"), .needsReauth("Sign in again"),
+    ])
+    func confirmedSignOutPostsOnceAndAnAcceptedLiveReadingRearmsIt(reason: FailureReason) async throws {
         let id = ProviderID.antigravity
         let key = AccountKey(providerID: id, accountID: .primary)
         let live = dueWeekly(id)
-        let signedOut = UsageSnapshot.stale(for: id, reason: .providerSetup(.antigravitySignedOutInT3))
+        let signedOut = UsageSnapshot.stale(for: id, reason: reason)
         let provider = MutableStubProvider(id: id, displayName: id.displayName, snapshot: signedOut)
         let harness = makeHarness(providers: [provider], useItUp: false) {
             $0.setSurfaceEnabled(true, for: .antigravitySubscription)
@@ -184,13 +228,14 @@ struct NotificationCoordinatorTests {
         }
     }
 
-    @Test func aSignOutEpisodeSurvivesRelaunchWithoutPostingAgain() async throws {
+    @Test(arguments: [FailureReason.providerSetup(.codexRejectedAuth), .notLoggedIn("Sign in")])
+    func aSignOutEpisodeSurvivesRelaunchWithoutPostingAgain(reason: FailureReason) async throws {
         let defaults = DemoMemoryDefaults()
         let poster = RecordingNotificationPoster()
         let key = codexBuiltIn
-        let stale = Freshness.stale(.providerSetup(.codexRejectedAuth))
+        let stale = UsageSnapshot.stale(for: key.providerID, reason: reason).readingHealth
         let before = NotificationCoordinator(poster: poster, defaults: defaults)
-        before.receiveSignInObservation(.live, for: key, accountLabel: "Main", canDeliver: { true })
+        before.receiveSignInObservation(dueWeekly(key.providerID).readingHealth, for: key, accountLabel: "Main", canDeliver: { true })
         before.receiveSignInObservation(stale, for: key, accountLabel: "Main", canDeliver: { true })
         await before.waitForPendingPosts()
         let identifier = try #require(poster.posted.first?.identifier)

@@ -1,3 +1,16 @@
+public enum SetupSessionCopy {
+    public static let showTerminal = "Show Terminal"
+    public static let continueSetup = "Continue Setup"
+    public static let closeSetup = "Close setup, then try again"
+    public static let waitingForSignIn = "Waiting for sign-in…"
+    public static let waitingForClaudeCode = "Waiting for Claude Code…"
+    public static let waitingForDeviceCode = "Waiting for device code…"
+
+    public static func blockedByProviderLogin(_ provider: ProviderID) -> String {
+        "Another \(provider.displayName) sign-in is open"
+    }
+}
+
 /// R2C6 — one verb for the whole flow: **sign in**. The app used to name one act four ways
 /// ("sign in" / "connect" / "set up" / "needs sign-in"), so a status sentence, a card title,
 /// the popover footer and a Settings row could each call it something different and the
@@ -133,7 +146,7 @@ public struct SetupWaitingCopy: Sendable, Equatable {
 /// These values deliberately carry no provider output, paths, account identity, or
 /// caught errors. Presentation copy is derived separately so behavior never depends
 /// on matching a user-facing string.
-public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable {
+public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable, CaseIterable {
     case claudeCLIMissing
     case claudeLoginRequired
     case claudeTrustRequired

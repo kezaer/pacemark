@@ -67,11 +67,11 @@ struct LedgerStaleRowTests {
         let withoutReading = entry(windows: [], freshness: offline)
         #expect(presentation(withReading).recipe.isDimmed)
         for stale in [withReading, withoutReading] {
-            #expect(!LedgerAccountRow.dimsName(stale, presentation: presentation(stale)))
+            #expect(!LedgerAccountRow.dimsName(presentation(stale)))
         }
         let remembered = entry(.claude, label: "Personal", windows: windows(), freshness: offline,
                                capturedAt: readAt, kind: .remembered)
-        #expect(!LedgerAccountRow.dimsName(remembered, presentation: presentation(remembered)))
+        #expect(!LedgerAccountRow.dimsName(presentation(remembered)))
     }
 
     @Test(arguments: DemoFixture.registeredProviderOrder, [
@@ -82,12 +82,11 @@ struct LedgerStaleRowTests {
         let client = try #require(fixture.providers.first { $0.id == provider })
         let signedOut = await client.fetchSnapshot()
         let freshness = genericReason.map(Freshness.stale) ?? signedOut.freshness
-        #expect(freshness.needsSignIn)
         let readAt = now.addingTimeInterval(-600)
         let retained = entry(provider, windows: windows(readAt: readAt), freshness: freshness, capturedAt: readAt)
         let recipe = LedgerSectionView.recipe(for: retained, percentageMode: .remaining,
                                               now: now, paceTolerance: .default)
-        let recovery = LedgerAccountRow.recovery(for: retained, capabilityMessage: nil)
+        let recovery = LedgerAccountRow.recovery(for: retained, health: retained.snapshot.accountHealth, capabilityMessage: nil)
         #expect(recovery.isSignInPrompt)
         if genericReason == nil { #expect(!recovery.chips.isEmpty) }
         let ids = Set(recipe.windows.map(\.value.window.kind.persistentID))
@@ -132,14 +131,14 @@ struct LedgerStaleRowTests {
         default: .codex
         }
         let retained = entry(provider, windows: windows(readAt: readAt), freshness: .stale(reason), capturedAt: readAt)
-        let recovery = LedgerAccountRow.recovery(for: retained, capabilityMessage: nil)
+        let recovery = LedgerAccountRow.recovery(for: retained, health: retained.snapshot.accountHealth, capabilityMessage: nil)
         let recipe = LedgerSectionView.recipe(for: retained, percentageMode: .remaining, now: now, paceTolerance: .default)
         let row = LedgerAccountPresentation(recipe: recipe, recovery: recovery)
         #expect(!recipe.confirmsSignOut)
         #expect(!recovery.isSignInPrompt)
         #expect(row.helpLineMessage == recovery.message)
         #expect(row.helpLineMessage != "Signed out · showing last reading")
-        #expect(!LedgerAccountRow.dimsName(retained, presentation: row))
+        #expect(!LedgerAccountRow.dimsName(row))
         #expect(row.shownWindows.allSatisfy { recipe.dimsReading($0) && $0.countdown == nil && $0.readAt == readAt })
         #expect(row.shownWindows.allSatisfy { $0.spokenTime(at: now) == "last read 10 minutes ago" })
     }
@@ -156,7 +155,9 @@ struct LedgerStaleRowTests {
     @Test func theFooterNamesStaleAccountsByTheRowsEachCardShows() {
         let readAt = now.addingTimeInterval(-600)
         func names(_ shown: [ProviderAccountEntry]) -> [String] {
-            PopoverFooter.staleNames(shown: shown, providerName: { $0.displayName }, title: { $0.account.label })
+            let readings = Dictionary(uniqueKeysWithValues: shown.map { ($0.account.key, presentation($0)) })
+            return PopoverFooter.staleNames(shown: shown, readings: readings,
+                                            providerName: { $0.displayName }, title: { $0.account.label })
         }
         let grok = entry(windows: windows(readAt: readAt), freshness: offline, capturedAt: readAt)
         #expect(names([grok]) == ["Grok"])

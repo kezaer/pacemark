@@ -146,7 +146,7 @@ struct WarmUpSettingsTile: View {
         let enabled = store.providerOrder.contains(account.providerID)
         let canEdit = enabled && store.canEditWarmUp(for: key)
         let title = store.desktopAccountName(for: account)
-        let status = !enabled ? "Turned off in Accounts" : store.lastWarmUpAttempt(for: key).map(activity)
+        let status = !enabled ? SettingsCopy.turnedOffInAccounts : store.lastWarmUpAttempt(for: key).map(activity)
             ?? (canEdit ? "No attempts" : "Verification required")
         let reported = store.snapshot(for: key).windows.filter { !$0.freshness.isUnavailable }
         let available = WarmUpSettings.windows(for: key.providerID).filter { kind in reported.contains { $0.kind == kind } }

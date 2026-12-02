@@ -130,7 +130,7 @@ struct LedgerSummaryTile: View {
     }
 
     static func spendAmount(_ snapshots: [APISpendSnapshot]) -> String? {
-        let periodRows = snapshots.filter { $0.kind == .periodSpend && $0.freshness == .live }
+        let periodRows = snapshots.filter { $0.kind == .periodSpend && $0.isLive }
         let currency = periodRows.first(where: { $0.amount != nil })?.currency
         let amounts = periodRows.filter { $0.currency == currency }.compactMap(\.amount).filter(\.isFinite)
         guard Set(periodRows.compactMap(\.currency)).count <= 1, !amounts.isEmpty else { return nil }

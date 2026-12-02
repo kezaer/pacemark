@@ -2,7 +2,7 @@ import Foundation
 
 public enum SignOutCallout {
     static let prefix = "account-sign-out."
-    public static let calloutText = "Signed out, sign in again"
+    public static let calloutText = "\(AccountHealth.signedOutLabel), sign in again"
 
     static func identifier(for episode: UUID) -> String { prefix + episode.uuidString }
 
@@ -11,12 +11,19 @@ public enum SignOutCallout {
     public static func content(
         for account: AccountKey, accountLabel: String?, outcome: ProviderSetupOutcome, episode: UUID
     ) -> NotificationContent {
+        content(for: account, accountLabel: accountLabel,
+                health: .signedOut(.providerSetup(outcome)), episode: episode)
+    }
+
+    static func content(
+        for account: AccountKey, accountLabel: String?, health: AccountHealth, episode: UUID
+    ) -> NotificationContent {
         let name = account.providerID.displayName
         return NotificationContent(
             identifier: identifier(for: episode),
             threadIdentifier: NotificationContent.threadIdentifier(for: account),
-            title: "\(accountLabel.map { "\(name) (\($0))" } ?? name) signed out",
-            body: outcome.message,
+            title: "\(accountLabel.map { "\(name) (\($0))" } ?? name) \(health.shortLabel.lowercased())",
+            body: health.sentence(for: account.providerID),
             target: .init(account: account),
             calloutText: calloutText
         )

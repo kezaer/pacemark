@@ -28,5 +28,9 @@ struct MenuBarGlyphTests {
         #expect(unknown.expectedFill == nil)
         #expect(unknown.accessibilityReading == (mode == .used
             ? "Codex Weekly, 15 percent used" : "Codex Weekly, 85 percent left"))
+
+        let retained = MenuBarMeter(summary: summary, fill: 0.85, health: .signedOut(.notLoggedIn("Sign in")))
+        #expect(retained.accessibilityReading == (mode == .used
+            ? "Codex Weekly, signed out, last reading, 15 percent used" : "Codex Weekly, signed out, last reading, 85 percent left"))
     }
 }

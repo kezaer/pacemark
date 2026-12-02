@@ -23,16 +23,14 @@ func settingsStopWaitingAccount(
 }
 
 extension AccountsSettingsTile {
-    func accountMenu(_ row: DisplayAccount, source: AccountSourceKind, setupState: SetupSessionState) -> some View {
+    func accountMenu(
+        _ row: DisplayAccount, source: AccountSourceKind, setupState: SetupSessionState, reading: ReadingHealth
+    ) -> some View {
         let account = row.account
         let ownsLogin = AccountsSettingsInteractions.removalIsDestructive(for: row)
         let canReset = account.isBuiltIn && store.canResetBuiltInAccount(for: account.providerID)
             && source == .existingCLI
-        let needsReset = if case .stale(let reason) = store.snapshot(for: row.key).freshness {
-            reason.isPermanent
-        } else {
-            false
-        }
+        let needsReset = reading.needsLoginReset
         let merged = AccountsSettingsInteractions.mergedBuiltIn(for: account.providerID, in: store)
         let showsMerged = merged.map { store.displayProjection(for: account.providerID).mergeMap[$0.key] == row.key } ?? false
         return Menu {

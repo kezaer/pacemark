@@ -89,6 +89,15 @@ Add a token when an existing role cannot express a need shared by multiple views
    shadow. Never a bright rim (keep it ≤ ~0.15 white in dark). Content tiles are never a
    second `.glassEffect` (glass is only for the shell and controls).
 
+9. **Use Core account health.** Build account status from the display snapshot and
+   `AccountHealth`. Derive `ReadingHealth` from the snapshot and remembered state.
+   Use reading health for quota, pace, and sign-out callouts. Setup, removal and
+   discovery affect status copy and recovery controls. The Ledger row, section and
+   footer use the same `LedgerAccountPresentation` for stale and setup indicators.
+   Settings and the menu bar share the Ledger’s value ink and reset/read-age cell.
+   `check-design-system.sh` rejects UI branching on raw account `Freshness` or
+   `FailureReason`. Per-window provenance still controls individual quota readings.
+
 ## Settings and ledger alignment
 
 - A form row includes its title, optional help and trailing control. Center the control on the entire row and use 8 pt of padding above and below its content. Place dividers between complete rows.

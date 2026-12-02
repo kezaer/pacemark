@@ -33,7 +33,7 @@ extension UsageStore {
         let name = desktopAccountName(for: row.account)
         let title = row.account.borrowedHome?.source.accountNameIncludingSource(name) ?? name
         guard providerOrder.contains(.codex) else {
-            return .init(id: row.key, label: title, status: .paused("Turned off in Accounts"))
+            return .init(id: row.key, label: title, status: .paused(SettingsCopy.turnedOffInAccounts))
         }
         let key = row.key
         let date = now()

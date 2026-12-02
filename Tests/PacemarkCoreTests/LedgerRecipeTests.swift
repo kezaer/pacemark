@@ -81,18 +81,17 @@ struct LedgerRecipeTests {
         #expect(Countdown.readAgeLabel(capturedAt: nil, now: now) == nil)
     }
 
-    @Test func staleReadingExposesItsTypedReasonOnlyAfterTwoIntervals() {
+    @Test func staleReadingExplainsItsFailureAsSoonAsItIsStale() {
         let reason = FailureReason.providerSetup(.claudeTransientCapture)
         let stale = UsageSnapshot(
             providerID: .claude,
             windows: [window(used: 45, resetsIn: 3_600)],
             planLabel: nil, capturedAt: now, freshness: .stale(reason)
         )
-        #expect(stale.staleReadingFailure(at: now.addingTimeInterval(600), pollInterval: 300) == nil)
-        #expect(stale.staleReadingFailure(at: now.addingTimeInterval(601), pollInterval: 300) == reason)
-        let live = UsageSnapshot(providerID: .claude, windows: stale.windows, planLabel: nil,
-                                 capturedAt: now, freshness: .live)
-        #expect(live.staleReadingFailure(at: now.addingTimeInterval(601), pollInterval: 300) == nil)
+        let row = LedgerRowRecipe(snapshot: stale, percentageMode: .remaining, now: now)
+        #expect(row.health.isTransientlyStale)
+        #expect(row.health.retainedReadingTip == "Stale reading\n\(reason.message)")
+        #expect(row.primary?.visibleTime(at: now) == "just now")
     }
 
     @Test func weeklyWinsEvenWhenTheSessionRunsOutFirst() {

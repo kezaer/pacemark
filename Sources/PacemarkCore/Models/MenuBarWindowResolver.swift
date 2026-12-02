@@ -11,12 +11,14 @@ public struct MenuBarWindowResolver: Sendable {
     public init(
         snapshot: UsageSnapshot, choice: MenuBarMeterWindow, ledgerChoice: MenuBarWindowChoice,
         percentageMode: UsagePercentageMode, now: Date, showsCodexSparkCounters: Bool,
-        showsAntigravityFiveHourWindows: Bool, paceTolerance: PaceTolerance = .default
+        showsAntigravityFiveHourWindows: Bool, paceTolerance: PaceTolerance = .default,
+        isRemembered: Bool = false, lastReadAt: Date? = nil
     ) {
         ledger = LedgerRowRecipe(snapshot: snapshot, percentageMode: percentageMode, now: now,
                                  paceTolerance: paceTolerance, windowChoice: ledgerChoice,
                                  showsCodexSparkCounters: showsCodexSparkCounters,
-                                 showsAntigravityFiveHourWindows: showsAntigravityFiveHourWindows)
+                                 showsAntigravityFiveHourWindows: showsAntigravityFiveHourWindows,
+                                 isRemembered: isRemembered, lastReadAt: lastReadAt)
         let leastLeft = ledger.windows.filter { $0.value.displayedPercentage != nil }
             .min { $0.value.window.percentRemaining < $1.value.window.percentRemaining }
         switch choice {

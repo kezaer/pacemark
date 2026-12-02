@@ -1037,7 +1037,6 @@ public final class UsageStore {
         if snapshots[key] != next { snapshots[key] = next }
         clearStaleManualResetFeedback(for: key)
         refreshDisplayMerge(for: key.providerID)
-        evaluateSignOutNotification(fresh.freshness, for: key)
         // R13.1: recorded after the default-login transition (in `defaultLoginPrior`), so
         // the owner is the account this reading belongs to. Fix round 7: every engine row
         // records its own live readings, a merged-away built-in included; history never moves
@@ -1060,17 +1059,18 @@ public final class UsageStore {
         }
         updateContinuityCache(next, for: key)
         if notifiesSetup { setupCoordinator?.receive(next, for: key) }
+        evaluateSignOutNotification(fresh, for: key)
         if next.freshness == .live { evaluateWarmUp() }
         if key.providerID == .codex { expiringResets.reconcile(self) }
         return true
     }
 
-    private func evaluateSignOutNotification(_ freshness: Freshness, for key: AccountKey) {
+    private func evaluateSignOutNotification(_ snapshot: UsageSnapshot, for key: AccountKey) {
         guard let notificationCoordinator, !isMergedAway(key) else { return }
         let account = signOutNotificationAccount(for: key)
         let generation = attachmentGenerations[key, default: 0]
         notificationCoordinator.receiveSignInObservation(
-            freshness, for: key, accountLabel: account.map { desktopAccountName(for: $0) },
+            snapshot.readingHealth, for: key, accountLabel: account.map { desktopAccountName(for: $0) },
             namesAccount: displayAccounts(for: key.providerID).count > 1
         ) { [weak self] in
             guard let self, self.acceptsResult(for: key, attachmentGeneration: generation) else { return false }

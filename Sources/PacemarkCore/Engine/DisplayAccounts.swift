@@ -20,10 +20,12 @@ public enum DisplayAccountKind: Equatable, Hashable, Sendable {
 public struct DisplayAccount: Identifiable, Equatable, Hashable, Sendable {
     public let account: ProviderAccount
     public let kind: DisplayAccountKind
+    public let lastReadAt: Date?
 
-    public init(account: ProviderAccount, kind: DisplayAccountKind) {
+    public init(account: ProviderAccount, kind: DisplayAccountKind, lastReadAt: Date? = nil) {
         self.account = account
         self.kind = kind
+        self.lastReadAt = lastReadAt
     }
 
     public var id: AccountID { account.id }
@@ -80,7 +82,7 @@ public enum DisplayAccountsResolver {
             else { return nil }
             return DisplayAccount(
                 account: ProviderAccount(id: summary.id, providerID: providerID, label: summary.label),
-                kind: .remembered
+                kind: .remembered, lastReadAt: summary.lastReadAt
             )
         }
         // The engine list's first row is the registry's main choice, or its canonical

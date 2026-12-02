@@ -424,7 +424,7 @@ enum ClaudeWaitingCardAction: Equatable, Identifiable {
 
     var label: String {
         switch self {
-        case .showTerminal: "Show Terminal"
+        case .showTerminal: SetupSessionCopy.showTerminal
         case .tryAgain: "Try Again"
         }
     }

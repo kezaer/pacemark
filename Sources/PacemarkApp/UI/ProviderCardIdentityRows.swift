@@ -7,45 +7,6 @@ import PacemarkCore
 
 // MARK: - Unified identity row
 
-// MARK: - S2B status sentence
-
-/// PA12: the outcome a sign-in row should *present*, which is not always the one Core
-/// typed.
-///
-/// A just-added account carries the untyped `UsageStore.finishSignInMessage` preset until
-/// its first probe returns, so two never-signed-in rows in the same card described one state
-/// as two problems with two fixes: "Finish sign-in to add this account" + a bare **Sign In**
-/// beside the typed "Sign in with the official Claude CLI" + **Open Claude Setup** /
-/// **Check Now**. The preset now borrows its own provider's never-signed-in outcome, so both
-/// rows read the same sentence and offer the same pair of actions. Anything Core already
-/// typed passes through untouched, and an untyped failure that is *not* the add-account
-/// preset still gets no invented recovery.
-nonisolated func presentedSetupOutcome(
-    for reason: FailureReason,
-    providerID: ProviderID
-) -> ProviderSetupOutcome? {
-    if let typed = reason.providerSetupOutcome { return typed }
-    guard reason.message == UsageStore.finishSignInMessage else { return nil }
-    return neverSignedInOutcome(for: providerID)
-}
-
-/// The typed "this account has never signed in" outcome per provider, one of those
-/// `ProviderSetupOutcome.isNeverSignedIn` reports true for. Provider-scoped rather than
-/// hard-wired to Claude's, because `UsageStore.addAccount` hands the preset to every
-/// provider that can carry an extra account.
-nonisolated func neverSignedInOutcome(for providerID: ProviderID) -> ProviderSetupOutcome? {
-    switch providerID {
-    case .claude: .claudeLoginRequired
-    case .codex: .codexAuthAbsent
-    case .grok: .grokAuthAbsent
-    case .cursor: .cursorAuthAbsent
-    case .copilot: .copilotSignedOut
-    case .opencode: .opencodeSignedOut
-    case .antigravity: .antigravitySignedOut
-    default: nil
-    }
-}
-
 /// U3: the Mac's identity row is the shared `IdentityRow` with the Mac's own logo view and
 /// its per-account loading pill. The alias names the specialization for tests and hosts.
 typealias MacIdentityRow = IdentityRow<ProviderLogoView, IdentityLoadingAccessory>
@@ -172,20 +133,12 @@ enum AccountSectionContent: Equatable {
     case planStatus(ProviderRecoveryPresentation)
     case meters
 
-    /// `planRecovery` is `UsageSnapshot.planStatusRecovery`, which already lets a permanent
-    /// failure win.
-    init(freshness: Freshness, kind: DisplayAccountKind, planRecovery: ProviderRecoveryPresentation? = nil) {
-        guard kind.offersRetry else {
-            self = .meters
-            return
-        }
-        switch freshness {
-        case .pending:
-            self = .sessionOwned
-        case .stale(let reason) where reason.isPermanent:
-            self = .signIn(reason)
-        default:
-            self = planRecovery.map(Self.planStatus) ?? .meters
+    init(health: AccountHealth) {
+        switch health {
+        case .pending: self = .sessionOwned
+        case .signedOut(let reason), .needsAction(.reading(let reason)): self = .signIn(reason)
+        case .planStatus(let recovery): self = .planStatus(recovery)
+        default: self = .meters
         }
     }
 }
@@ -408,16 +361,13 @@ struct AccountSectionView: View {
 
     /// CMM4: 6 over a sign-in sentence, 4 over meters or the skeleton that stands in for them.
     private var identityToContentGap: CGFloat {
-        if case .stale(let reason) = snapshot.freshness, reason.isPermanent {
-            return IdentityRowMetrics.identityToSentenceGap
-        }
+        if case .signIn = sectionContent { return IdentityRowMetrics.identityToSentenceGap }
         if case .planStatus = sectionContent { return IdentityRowMetrics.identityToSentenceGap }
         return tuning.identityToMetersGap
     }
 
     private var sectionContent: AccountSectionContent {
-        AccountSectionContent(freshness: snapshot.freshness, kind: entry.kind,
-                              planRecovery: snapshot.planStatusRecovery)
+        AccountSectionContent(health: ReadingHealth(snapshot: snapshot, isRemembered: entry.isRemembered).status)
     }
 
     /// SL1: live and transient stale are one branch, so a live ↔ stale flip repaints the rows
@@ -451,7 +401,7 @@ struct AccountSectionView: View {
             case .meters:
                 VStack(alignment: .leading, spacing: tuning.identityToMetersGap) {
                     UsageLimitSentenceView(snapshot: snapshot, now: now)
-                    bars(dimmed: kind.dimsWholeRow || snapshot.freshness != .live, kind: kind)
+                    bars(dimmed: kind.dimsWholeRow || !snapshot.readingHealth.isLive, kind: kind)
                 }
                 .transition(PacemarkMotion.fade(PacemarkMotion.valueSpring, reduceMotion: reduceMotion))
             }
@@ -490,7 +440,7 @@ struct AccountSectionView: View {
     ) -> some View {
         // PA12: the add-account preset borrows its provider's typed never-signed-in outcome,
         // so an untyped row stops being its own third dialect of "sign in".
-        let outcome = presentedSetupOutcome(for: reason, providerID: account.providerID)
+        let outcome = AccountHealth.recoveryOutcome(for: reason, provider: account.providerID)
         let recoveryPresentation = outcome?.recoveryPresentation(for: account)
         let failureMessage = SetupSessions.failureMessage(for: account)
         VStack(alignment: .leading, spacing: PDS.Space.xs) {
@@ -508,7 +458,7 @@ struct AccountSectionView: View {
                     }
                 } else if case .blockedByProviderLogin = setupState {
                     CardRowAction(
-                        message: "Another \(providerDisplayName) sign-in is open",
+                        message: SetupSessionCopy.blockedByProviderLogin(account.providerID),
                         accountLabel: account.label,
                         primary: .init(
                             label: "Continue \(providerDisplayName) Setup",
@@ -597,10 +547,10 @@ struct AccountSectionView: View {
     /// order `sessionOwnedRow` and `signInContent` take.
     private func showsWaitingPhaseRow(_ setupState: SetupSessionState) -> Bool {
         if case .planStatus = sectionContent { return isWaitingForSetup }
-        switch snapshot.freshness {
-        case .pending:
+        switch sectionContent {
+        case .sessionOwned:
             return setupRowRecovery(for: setupState) == .sessionOnly
-        case .stale(let reason) where reason.isPermanent:
+        case .signIn:
             if setupHandoffRefusalMessage(for: setupState) != nil { return false }
             if case .blockedByProviderLogin = setupState { return false }
             return isWaitingForSetup
@@ -662,7 +612,7 @@ struct AccountSectionView: View {
     /// This chip used to call `onRetry` directly, which was the row alone skipping that search.
     /// Opens the plan capsule once when this row first sees a higher live count (KTD8).
     private func evaluateBankedResetReveal() {
-        guard case .live = snapshot.freshness else {
+        guard snapshot.readingHealth.isLive else {
             endBankedResetReveal()
             return
         }
@@ -700,7 +650,7 @@ struct AccountSectionView: View {
 
     /// Account-scoped setup payoff: the chip belongs to the row whose login completed.
     private func evaluateConnectedPayoff() {
-        guard case .live = snapshot.freshness else { return }
+        guard snapshot.readingHealth.isLive else { return }
         guard !showsConnectedChip else { return }
         guard let payoffClaim = SetupSessions.claimConnectedPayoff(for: account) else { return }
         // M8A/S2A: as in `ProviderCardView` — the transition owns the scale, so this stays

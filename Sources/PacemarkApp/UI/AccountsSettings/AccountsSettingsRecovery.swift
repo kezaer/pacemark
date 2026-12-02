@@ -23,23 +23,37 @@ func settingsRecoveryActions(
 }
 
 extension AccountsSettingsTile {
-    @ViewBuilder func accountStatus(
+    func accountStatusLabel(
         _ capabilityRow: AccountsSettingsInteractions.CapabilityRowPresentation,
         status: AccountStatus,
-        setupFailure: String?,
-        setupSentence: String?,
         account: ProviderAccount
     ) -> some View {
-        capabilityStatusLabel(
-            capabilityRow,
-            fallbackStatus: status,
-            setupFailure: setupFailure,
-            setupSentence: setupSentence,
-            setupMode: SetupSessions.mode(for: account),
-            setupWaitingTitle: SetupSessions.waitingPhase(for: account)?.copy.title,
-            providerDisplayName: store.displayNames[account.providerID]
-                ?? account.providerID.raw.capitalized
-        )
+        statusLabel(status.health, provider: account.providerID, text: Self.accountStatus(
+            capabilityRow, status: status, account: account
+        ))
+    }
+
+    static func accountStatus(
+        _ capabilityRow: AccountsSettingsInteractions.CapabilityRowPresentation,
+        status: AccountStatus,
+        account: ProviderAccount
+    ) -> String? {
+        switch status.health {
+        case .pending(.setup):
+            return SetupSessions.waitingPhase(for: account)?.copy.title ?? status.health.shortLabel
+        case .needsAction(.setupFailed):
+            return SetupSessions.failureMessage(for: account) ?? status.health.sentence(for: account.providerID)
+        case .needsAction(.capability) where capabilityRow == .waitingForClaudeCode:
+            return SetupSessionCopy.waitingForClaudeCode
+        case .live:
+            return capabilityRow == .retainedUsage ? AccountHealth.lastReadingLabel : nil
+        case .remembered:
+            return nil
+        case .transientStale:
+            return status.health.shortLabel
+        default:
+            return status.health.sentence(for: account.providerID)
+        }
     }
 
     @ViewBuilder func recoveryButtons(
@@ -82,19 +96,10 @@ extension AccountsSettingsTile {
         recoveryActions: AccountsSettingsInteractions.RecoveryRowActions?
     ) -> some View {
         if status.needsRecovery || recoveryActions != nil {
-            // PA12: no ellipsis on "Sign In". The popover's button for the same action has
-            // never had one, and two surfaces spelling one action two ways reads as two
-            // actions. ("Add Account…" and "Check for Updates…" keep theirs — those open a
-            // further choice; signing in is the whole action.)
-            //
-            // R2B1: "Continue Setup", not "Continue…". The ellipsis promised a further choice
-            // that never arrives — the button resumes the handoff already open — and a bare
-            // "Continue" doesn't say what it continues. R2C6: the primary label otherwise
-            // comes from Core's `ProviderSetupOutcome`, which owns the one sign-in verb.
-            let title = status == .blocked ? "Continue Setup"
-                : recoveryActions?.primaryLabel ?? (status == .setupFailed ? "Try Again" : "Sign In")
+            let fallback = status.health == .needsAction(.setupFailed) ? SetupRowChip.tryAgain.label : ProviderSignInCopy.button
+            let title = status.canContinue ? SetupSessionCopy.continueSetup : recoveryActions?.primaryLabel ?? fallback
             Button(title) {
-                if status == .blocked {
+                if status.canContinue {
                     SetupSessions.continueSetup(for: account)
                 } else if let recoveryActions {
                     SetupSessions.performRecovery(
@@ -109,7 +114,7 @@ extension AccountsSettingsTile {
             .buttonStyle(SetupChipButtonStyle(size: .small))
             .accessibilityLabel(
                 recoveryActions?.primaryAccessibilityLabel
-                    ?? "\(status == .blocked ? "Continue setup" : (status == .setupFailed ? "Try again" : "Sign in")) for \(store.accountSettingsName(for: account))"
+                    ?? "\(title) for \(store.accountSettingsName(for: account))"
             )
             .accountsActionGuide(title)
             if let secondaryLabel = recoveryActions?.secondaryLabel,
@@ -133,129 +138,60 @@ extension AccountsSettingsTile {
             }
         }
     }
-    @ViewBuilder private func capabilityStatusLabel(
-        _ presentation: AccountsSettingsInteractions.CapabilityRowPresentation,
-        fallbackStatus: AccountStatus,
-        setupFailure: String?,
-        setupSentence: String?,
-        setupMode: SetupHandoffMode,
-        setupWaitingTitle: String?,
-        providerDisplayName: String
-    ) -> some View {
-        switch presentation {
-        case .standard:
-            statusLabel(
-                fallbackStatus,
-                setupFailure: setupFailure,
-                setupSentence: setupSentence,
-                setupMode: setupMode,
-                setupWaitingTitle: setupWaitingTitle,
-                providerDisplayName: providerDisplayName
-            )
-        case .waitingForClaudeCode:
-            // R2B1: the ellipsis says the wait is ongoing, matching every other waiting
-            // status in the window ("Waiting for sign-in…", "Checking usage…").
-            Text("Waiting for Claude Code…")
-                .font(SettingsType.help)
-                .foregroundStyle(PDS.Ink.inkSecondary)
-        case .retainedUsage:
-            Text("Last reading retained")
-                .font(SettingsType.help)
-                .foregroundStyle(PDS.Ink.inkSecondary)
-        }
-    }
-
-    @ViewBuilder private func statusLabel(
-        _ status: AccountStatus,
-        setupFailure: String?,
-        setupSentence: String?,
-        setupMode: SetupHandoffMode,
-        setupWaitingTitle: String?,
-        providerDisplayName: String
-    ) -> some View {
-        switch status {
-        case .connected:
-            // PB13: the window's one affirmative-state treatment, shared with "Saved
-            // securely" in API Spend. Plain secondary text rendered identically to Stale,
-            // which is the opposite state.
-            if let setupWaitingTitle {
-                Text(setupWaitingTitle).font(SettingsType.help).foregroundStyle(PDS.Ink.inkSecondary)
-            }
-        case .fetching:
-            Text("Checking usage…")
-                .font(SettingsType.help)
-                .foregroundStyle(PDS.Ink.inkSecondary)
-        case .waiting:
-            Text(setupWaitingTitle ?? (setupMode == .deviceCode ? "Waiting for device code…" : "Waiting for sign-in…"))
-                .font(SettingsType.help)
-                .foregroundStyle(PDS.Ink.inkSecondary)
-        case .stale:
-            // Clock glyph separates "data gone old" from the affirmative "Connected" —
-            // the two rendered identically before (impeccable audit P1). Restrained on
-            // purpose: stale is usually a transient blip, not an alarm.
+    @ViewBuilder private func statusLabel(_ health: AccountHealth, provider: ProviderID, text: String?) -> some View {
+        switch health {
+        case _ where text == nil:
+            EmptyView()
+        case .transientStale:
             HStack(spacing: PDS.Space.xs) {
                 Image(systemName: "clock")
                     .font(PDS.Typography.smallControl)
-                Text("Stale")
+                Text(text ?? health.shortLabel)
                     .font(SettingsType.help)
             }
             .foregroundStyle(PDS.Ink.inkSecondary)
-        case .needsSignIn:
-            // R2C6: the popover's own sentence, read from Core. Settings used to print
-            // "Needs sign-in" beside a row whose button said "Sign In" and whose popover card
-            // said "Sign in with the official Claude CLI" — one act under three names, which
-            // makes people ask whether the three do different things.
-            Text(setupSentence ?? "Sign in with the official \(providerDisplayName) CLI")
+            .help(health.sentence(for: provider))
+        case .signedOut, .needsAction(.reading), .planStatus:
+            Text(text ?? health.shortLabel)
                 .font(SettingsType.help)
-                // R2C5: a lifecycle sentence, not a measurement — it stays off the amber ramp
-                // here as it does in the popover.
                 .foregroundStyle(ProviderStyle.meterLabelInk(scheme: colorScheme))
                 .multilineTextAlignment(.leading)
-        case .blocked:
-            // PB9: "sign-in", the word the popover and every other status here uses for this
-            // event. "login" was the only place it was called something else.
-            Text("Another \(providerDisplayName) sign-in is open")
+        default:
+            Text(text ?? health.shortLabel)
                 .font(SettingsType.help)
                 .foregroundStyle(PDS.Ink.inkSecondary)
-        case .setupFailed:
-            Text(setupFailure ?? "Setup failed")
-                .font(PDS.Typography.secondary)
-                .foregroundStyle(ProviderStyle.severityColor(for: .low, scheme: colorScheme))
-        case .removing:
-            Text("Removing…").font(SettingsType.help).foregroundStyle(PDS.Ink.inkSecondary)
-        case .setupActive:
-            Text("Close setup, then try again")
-                .font(PDS.Typography.secondary)
-                .foregroundStyle(ProviderStyle.severityColor(for: .low, scheme: colorScheme))
-        case .removalFailed:
-            Text("Couldn’t remove")
-                .font(PDS.Typography.secondary)
-                .foregroundStyle(ProviderStyle.severityColor(for: .low, scheme: colorScheme))
         }
     }
 
-    // The virtual-display pass exercises every row status without starting a setup handoff.
+    // The virtual-display pass exercises row statuses without starting a handoff.
     var accountsLayoutStatusExamples: some View {
         let account = ProviderAccount.builtIn(for: .codex)
         let failure = SetupSessions.failureMessage(for: .pasteboardFailed, account: account)
         let phases: [SetupWaitingPhase] = [.openingTerminal] + SetupWaitingPrompt.allCases.flatMap { prompt in
             [.waitingForUser(prompt), .confirming(prompt, reportedFinished: false), .confirming(prompt, reportedFinished: true)]
         }
-        let waitingTitles = Set(phases.map { $0.copy.title }).subtracting(["Waiting for sign-in…"]).sorted()
+        let waitingTitles = Set(phases.map { $0.copy.title }).sorted()
+        let examples: [AccountHealth] = [
+            .pending(.checkingUsage), .transientStale(.transient("Offline")),
+            .signedOut(.providerSetup(.codexSignedOutInFolder)),
+            .needsAction(.blockedByProviderLogin(.codex)), .needsAction(.setupFailed),
+            .pending(.removing), .needsAction(.setupOpen), .needsAction(.removalFailed),
+        ]
         return SettingsLedgerTile("Account status examples") {
-            ForEach(AccountStatus.allCases.filter { $0 != .connected }, id: \.self) { status in
+            ForEach(examples.indices, id: \.self) { index in
+                let health = examples[index]
                 statusExample {
-                    statusLabel(status, setupFailure: failure,
-                                setupSentence: ProviderSetupOutcome.codexSignedOutInFolder.message,
-                                setupMode: .standard, setupWaitingTitle: nil,
-                                providerDisplayName: "GitHub Copilot")
+                    statusLabel(health, provider: .codex, text: health == .needsAction(.setupFailed) ? failure : health.sentence(for: .codex))
                 }
             }
             ForEach(waitingTitles, id: \.self) { title in
                 statusExample {
-                    statusLabel(.waiting, setupFailure: nil, setupSentence: nil,
-                                setupMode: .standard, setupWaitingTitle: title, providerDisplayName: "Codex")
+                    statusLabel(.pending(.setup), provider: .codex, text: title)
                 }
+            }
+            statusExample {
+                Text(AccountHealth.lastReadingLabel).font(SettingsType.help)
+                    .foregroundStyle(PDS.Ink.inkSecondary)
             }
             ForEach([
                 codexCatalogStatus(signedIn: true),
@@ -269,11 +205,6 @@ extension AccountsSettingsTile {
                         .foregroundStyle(PDS.Ink.inkSecondary)
                 }
             }
-            statusExample {
-                capabilityStatusLabel(.retainedUsage, fallbackStatus: .connected, setupFailure: nil,
-                                      setupSentence: nil, setupMode: .standard, setupWaitingTitle: nil,
-                                      providerDisplayName: "Claude Code")
-            }
         }
     }
 
@@ -282,58 +213,45 @@ extension AccountsSettingsTile {
         return AccountRecoveryLine {
             content
         } actions: {
-            Button("Continue Setup") {}.buttonStyle(SetupChipButtonStyle(size: .small))
-                .accountsActionGuide("Continue Setup")
-            Button("Show Terminal") {}.buttonStyle(SetupChipButtonStyle(size: .small))
-                .accountsActionGuide("Show Terminal")
+            Button(SetupSessionCopy.continueSetup) {}.buttonStyle(SetupChipButtonStyle(size: .small))
+                .accountsActionGuide(SetupSessionCopy.continueSetup)
+            Button(SetupSessionCopy.showTerminal) {}.buttonStyle(SetupChipButtonStyle(size: .small))
+                .accountsActionGuide(SetupSessionCopy.showTerminal)
         }
     }
 
     // MARK: - Status
 
-    enum AccountStatus: CaseIterable {
-        case connected, fetching, waiting, stale, needsSignIn, blocked, setupFailed
-        case removing, setupActive, removalFailed
+    struct AccountStatus: Equatable {
+        let health: AccountHealth
 
-        init(
-            snapshot: UsageSnapshot,
-            waiting: Bool,
-            blocked: Bool,
-            blockedByOpenHandoff: Bool,
-            setupFailed: Bool,
-            removalState: AccountRemovalState?
-        ) {
-            switch removalState {
-            case .removing: self = .removing; return
-            case .setupActive: self = .setupActive; return
-            case .failed: self = .removalFailed; return
-            case nil: break
-            }
-            if blockedByOpenHandoff { self = .setupActive; return }
-            if blocked { self = .blocked; return }
-            if setupFailed { self = .setupFailed; return }
-            if waiting { self = .waiting; return }
-            switch snapshot.freshness {
-            case .live:
-                self = .connected
-            case .pending:
-                self = .fetching
-            case .stale(let reason):
-                self = reason.isPermanent ? .needsSignIn : .stale
-            }
+        init(health: AccountHealth) {
+            self.health = health
+        }
+
+        @MainActor init(row: DisplayAccount, snapshot: UsageSnapshot, store: UsageStore) {
+            self.init(health: store.accountHealth(for: row, snapshot: snapshot))
+        }
+
+        var canContinue: Bool {
+            if case .needsAction(.blockedByProviderLogin) = health { return true }
+            return false
         }
 
         var needsRecovery: Bool {
-            self == .needsSignIn || self == .blocked || self == .setupFailed
+            (health.showsLastReadStatus && health.needsSetupAttention) || canContinue || health == .needsAction(.setupFailed)
         }
 
-        /// R11: sign-in and removal states are management, not fetch health, so they
-        /// survive a provider whose subscription switch is off — that switch only stops
-        /// fetching, and an in-flight sign-in still reports itself. (L11A dims Add
-        /// Account while off; a handoff already under way is unaffected.)
+        // Turning off reads leaves the account's active setup and removal controls available.
         var isSetupState: Bool {
-            self == .waiting || self == .setupActive || self == .setupFailed
-                || self == .blocked || self == .removing || self == .removalFailed
+            switch health {
+            case .pending(.setup), .pending(.removing),
+                 .needsAction(.blockedByProviderLogin), .needsAction(.setupOpen),
+                 .needsAction(.setupFailed), .needsAction(.removalFailed):
+                true
+            default:
+                false
+            }
         }
     }
 }

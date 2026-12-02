@@ -42,8 +42,14 @@ public struct LedgerRowRecipe: Sendable, Equatable {
         public let resetDeadline: Date?
         public let passedReset: String?
         public let bankedResets: Int?
+        public let isDimmed: Bool
         public let isRetainedReading: Bool
         public let readAt: Date?
+
+        public func visibleTime(at now: Date) -> String? {
+            if isRetainedReading { return Countdown.readAgeLabel(capturedAt: readAt, now: now) }
+            return countdown == "resets now" ? "now" : countdown
+        }
 
         public func spokenTime(at now: Date) -> String {
             if isRetainedReading {
@@ -91,9 +97,10 @@ public struct LedgerRowRecipe: Sendable, Equatable {
             let pace = dimmed ? nil : PaceEligibility.pace(for: window, now: now, paceTolerance: paceTolerance)
             self.pace = pace
             let hasPercentage = value.displayedPercentage != nil
-            isRetainedReading = staleAccount && hasPercentage
+            isDimmed = dimmed || !window.freshness.isLive
+            isRetainedReading = !remembered && (staleAccount || !window.freshness.isLive) && hasPercentage
             readAt = isRetainedReading ? window.observedAt ?? capturedAt : nil
-            let showsReset = !staleAccount && hasPercentage
+            let showsReset = !isRetainedReading && hasPercentage
             resetDeadline = showsReset ? deadline : nil
             countdown = !showsReset || unusedPool ? nil : deadline.map {
                 Countdown.string(to: $0, now: now)
@@ -107,7 +114,9 @@ public struct LedgerRowRecipe: Sendable, Equatable {
     public let message: String?
     public let accessibilityHint: String?
     public let isDimmed: Bool
-    public let confirmsSignOut: Bool
+    public let readingHealth: ReadingHealth
+    public var health: AccountHealth { readingHealth.status }
+    public var confirmsSignOut: Bool { health.confirmsSignOut }
 
     public init(
         snapshot: UsageSnapshot, percentageMode: UsagePercentageMode, now: Date,
@@ -115,10 +124,11 @@ public struct LedgerRowRecipe: Sendable, Equatable {
         attention: String? = nil, showsCodexSparkCounters: Bool = false,
         showsAntigravityFiveHourWindows: Bool = true, isRemembered: Bool = false, lastReadAt: Date? = nil
     ) {
-        let dimmed = isRemembered || snapshot.freshness != .live && snapshot.freshness != .pending
+        let readingHealth = ReadingHealth(snapshot: snapshot, isRemembered: isRemembered)
+        self.readingHealth = readingHealth
+        let staleAccount = readingHealth.failure != nil
+        let dimmed = isRemembered || staleAccount
         isDimmed = dimmed
-        confirmsSignOut = !isRemembered && snapshot.freshness.confirmsSignOut
-        let staleAccount = !isRemembered && dimmed
         let visible = CompactAccountRowRecipe.visibleWindows(
             in: snapshot, showsCodexSparkCounters: showsCodexSparkCounters,
             showsAntigravityFiveHourWindows: showsAntigravityFiveHourWindows
@@ -141,7 +151,7 @@ public struct LedgerRowRecipe: Sendable, Equatable {
         windows = cells
         primary = Self.preferredWindow(in: cells, providerID: snapshot.providerID, choice: windowChoice)
         let lastRead = isRemembered ? Countdown.lastReadLabel(capturedAt: lastReadAt ?? snapshot.capturedAt, now: now) : nil
-        message = Self.status(snapshot: snapshot, attention: attention, remembered: isRemembered,
+        message = Self.status(provider: snapshot.providerID, health: readingHealth.status, attention: attention,
                               lastRead: lastRead, hasReading: cells.contains { $0.value.displayedPercentage != nil })
         // VoiceOver hears the age in words ("Last good read 42 minutes ago").
         let age = dimmed && !isRemembered ? Countdown.updatedLabel(capturedAt: snapshot.capturedAt, now: now)
@@ -152,7 +162,7 @@ public struct LedgerRowRecipe: Sendable, Equatable {
     }
 
     public func dimsReading(_ window: Window) -> Bool {
-        isDimmed || !window.value.window.freshness.isLive
+        window.isDimmed
     }
 
     private static func preferredWindow(in windows: [Window], providerID: ProviderID, choice: MenuBarWindowChoice) -> Window? {
@@ -200,18 +210,20 @@ public struct LedgerRowRecipe: Sendable, Equatable {
     }
 
     private static func status(
-        snapshot: UsageSnapshot, attention: String?, remembered: Bool,
+        provider: ProviderID, health: AccountHealth, attention: String?,
         lastRead: String?, hasReading: Bool
     ) -> String? {
         if let attention { return attention }
-        if remembered { return lastRead ?? "No retained reading" }
-        if let recovery = snapshot.planStatusRecovery { return recovery.status }
-        if snapshot.freshness == .pending { return "Checking usage…" }
-        if case .stale(let reason) = snapshot.freshness, !hasReading || reason.isPermanent {
-            return reason.message
+        switch health {
+        case .remembered:
+            return lastRead ?? "No retained reading"
+        case .transientStale where hasReading, .live where hasReading:
+            return nil
+        case .live:
+            return provider == .copilot ? "No reading yet this month" : "No usage data"
+        default:
+            return health.sentence(for: provider)
         }
-        if hasReading { return nil }
-        return snapshot.providerID == .copilot ? "No reading yet this month" : "No usage data"
     }
 
     private static func isTighter(_ first: Window, _ second: Window) -> Bool {

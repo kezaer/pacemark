@@ -94,12 +94,12 @@ public enum SetupWaitingPhase: Sendable, Equatable {
         switch prompt {
         case .signIn:
             .init(
-                title: "Waiting for sign-in…",
+                title: SetupSessionCopy.waitingForSignIn,
                 body: "Finish signing in in your browser. Pacemark continues as soon as sign-in ends."
             )
         case .signInNeedsLoginCommand:
             .init(
-                title: "Waiting for sign-in…",
+                title: SetupSessionCopy.waitingForSignIn,
                 body: "In Terminal, type the command below and press Return, then finish in your browser.",
                 token: .init(text: "/login", isCommand: true)
             )
@@ -114,17 +114,17 @@ public enum SetupWaitingPhase: Sendable, Equatable {
         case .startupQuestion:
             // No token: Pacemark never answers the question, so it names no option to pick.
             .init(
-                title: "Waiting for Claude Code…",
+                title: SetupSessionCopy.waitingForClaudeCode,
                 body: "Answer Claude Code’s question in Terminal. Pacemark continues as soon as Claude Code is ready."
             )
         case .deviceCode:
             .init(
-                title: "Waiting for device code…",
+                title: SetupSessionCopy.waitingForDeviceCode,
                 body: "Follow the device-code instructions in Terminal. Pacemark continues as soon as the code is accepted."
             )
         case .deviceCodeAfterSignOut:
             .init(
-                title: "Waiting for device code…",
+                title: SetupSessionCopy.waitingForDeviceCode,
                 body: "In Terminal, pick the login to sign out, then follow the device-code instructions. Pacemark continues as soon as the code is accepted."
             )
         }

@@ -151,7 +151,7 @@ struct MenuBarMeterTable: View {
         _ row: MenuBarMeterResolver.ResolvedMeter, @ViewBuilder grip: () -> Grip
     ) -> some View {
         let reading = store.menuBarReading(for: row, at: date)
-        let meter = store.menuBarMeter(for: row, cell: reading.selected)
+        let meter = store.menuBarMeter(for: row, reading: reading)
         let account = row.account.account
         let accountName = store.desktopAccountName(for: account)
         return HStack(spacing: PDS.Space.xs) {
@@ -164,7 +164,7 @@ struct MenuBarMeterTable: View {
                 ProviderLogoView(providerID: row.key.providerID, size: PDS.Metrics.providerMark)
                 let name = Text(accountName).font(PopoverLedgerType.name).lineLimit(1).truncationMode(.tail).pdsColumnGuide("pds.cell.text.account")
                 ViewThatFits(in: .horizontal) {
-                    if let plan = PlanLabelPresentation.displayName(store.snapshot(for: row.key).planLabel, provider: row.key.providerID) {
+                    if let plan = PlanLabelPresentation.displayName(store.appDisplaySnapshot(for: row.key).planLabel, provider: row.key.providerID) {
                         HStack(spacing: LedgerMetrics.nameGap) {
                             name
                             LedgerChip(text: plan).pdsColumnGuide("pds.table.chip")
@@ -253,39 +253,18 @@ struct MenuBarMeterTable: View {
     }
 
     private func nowReading(_ reading: MenuBarWindowResolver) -> some View {
-        let cell = reading.selected
-        let percentage = cell?.value.displayedPercentage
-        let tier = cell?.pace?.tier
-        let fallback = cell.flatMap { UsageMeterReading(window: $0.value.window).severity }
-        let isLive = !reading.ledger.isDimmed && cell?.value.window.freshness.isLive == true
-        let ink = isLive ? LedgerInk.usage(cell?.pace, fallback: fallback, scheme: scheme, paceColors: store.paceColors)
-            : PDS.Ink.inkTertiary
-        let tooltip = [tier?.label, cell?.countdown.map(Countdown.spokenReset)]
-            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-        return HStack(spacing: PDS.Space.m) {
-            if let percentage {
+        HStack(spacing: PDS.Space.m) {
+            if let cell = reading.selected, let percentage = cell.value.displayedPercentage {
                 Text("\(percentage)%")
                     .font(PopoverLedgerType.value).fixedSize()
-                    .foregroundStyle(ink)
+                    .foregroundStyle(LedgerInk.reading(cell, scheme: scheme, paceColors: store.paceColors))
                     .pdsColumnGuide("pds.cell.number.left")
+                    .accessibilityLabel(cell.isRetainedReading
+                        ? "\(AccountHealth.lastReadingLabel), \(percentage) percent" : "\(percentage) percent")
             }
-            Group {
-                if let countdown = cell?.countdown {
-                    Text(countdown)
-                        .font(PopoverLedgerType.countdown)
-                        .pdsColumnGuide("pds.cell.number.resets")
-                        .foregroundStyle(PDS.Ink.inkTertiary)
-                        .lineLimit(1)
-                        .accessibilityLabel(
-                            (percentage == nil ? "No reading, " : "") + Countdown.spokenReset(countdown)
-                        )
-                } else {
-                    PDSBlankCell(percentage == nil ? "No reading, reset time unavailable" : "Reset time unavailable")
-                }
-            }
-            .frame(width: LedgerMetrics.resetWidth, alignment: .trailing)
+            LedgerReadingTimeCell(window: reading.selected, health: reading.ledger.health, now: date, showsBlankCell: true)
         }
-        .help(tooltip.isEmpty ? "No reset countdown" : tooltip.prefix(1).uppercased() + tooltip.dropFirst())
+        .ledgerHoverTip(reading.selected?.pace?.tier?.label)
     }
 
     @ViewBuilder

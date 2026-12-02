@@ -78,19 +78,10 @@ struct PopoverView: View {
     /// does no aging of its own.
     static func accountEntries(for providerID: ProviderID, in store: UsageStore) -> [ProviderAccountEntry] {
         let rows = store.displayAccounts(for: providerID)
-        // U8: read once per provider, and only when it has a remembered row to tag.
-        let lastReadAt: [AccountKey: Date] = rows.contains(where: \.isRemembered)
-            ? Dictionary(
-                store.rememberedAccounts(for: providerID).compactMap { summary in
-                    summary.lastReadAt.map { (summary.key, $0) }
-                },
-                uniquingKeysWith: { first, _ in first }
-            )
-            : [:]
         return rows.map { row in
             ProviderAccountEntry(
                 account: row.account, snapshot: store.appDisplaySnapshot(for: row.key), kind: row.kind,
-                lastReadAt: row.isRemembered ? lastReadAt[row.key] : nil
+                lastReadAt: row.lastReadAt
             )
         }
     }
@@ -137,13 +128,10 @@ struct PopoverView: View {
             let summarySlots = isLedger ? [store.popoverSummarySlot1, store.popoverSummarySlot2] : []
             let ledgerReadings: [AccountKey: LedgerAccountPresentation] = isLedger ? Dictionary(
                 uniqueKeysWithValues: entriesByProvider.flatMap { provider, entries in
-                    let capabilityMessage = ledgerCapabilityMessage(for: provider)
-                    return entries.map { entry in
-                        let recipe = LedgerSectionView.recipe(for: entry, percentageMode: store.usagePercentageMode,
-                                                              now: now, paceTolerance: paceTolerance)
-                        return (entry.account.key, LedgerAccountPresentation(
-                            recipe: recipe, hidden: store.hiddenPopoverWindowIDs(for: entry.account.key),
-                            recovery: LedgerAccountRow.recovery(for: entry, capabilityMessage: capabilityMessage)
+                    entries.map { entry in
+                        (entry.account.key, LedgerAccountPresentation(
+                            entry: entry, store: store, now: now,
+                            capabilityMessage: ledgerCapabilityMessage(for: provider)
                         ))
                     }
                 }
@@ -347,9 +335,9 @@ struct PopoverView: View {
                     let anchors = FreshnessStamp.Anchors(snapshots: snapshots)
                     PopoverFooter(
                         store: store, anchors: anchors, now: now,
-                        setup: isLedger ? ledgerSetupStatus(entries) : compatibilitySetupStatus,
+                        setup: isLedger ? ledgerSetupStatus(entries, readings: ledgerReadings) : compatibilitySetupStatus,
                         ledgerStaleNames: isLedger ? PopoverFooter.staleNames(
-                            shown: store.providerOrder.flatMap { entriesByProvider[$0] ?? [] },
+                            shown: store.providerOrder.flatMap { entriesByProvider[$0] ?? [] }, readings: ledgerReadings,
                             providerName: { store.displayNames[$0] ?? $0.displayName },
                             title: { LedgerSectionView.identity(for: $0, usesEmailAsName: store.useEmailAsAccountName).title }
                         ) : nil,
@@ -444,7 +432,6 @@ struct PopoverView: View {
             percentageMode: store.usagePercentageMode, now: now, paceTolerance: store.paceTolerance,
             usesEmailAsName: store.useEmailAsAccountName,
             capabilityMessage: ledgerCapabilityMessage(for: provider),
-            pollInterval: (store.pollCadences[provider] ?? store.pollCadence(for: provider)).chosenInterval,
             actions: LedgerAccountActions(
                 retry: { store.refreshAccountNow($0) }, canMakeMain: { store.canPromoteAccount($0) },
                 makeMain: { _ = store.promoteAccount($0) }, settings: openSettingsDismissingPopover,
@@ -466,17 +453,12 @@ struct PopoverView: View {
         }
     }
 
-    private func ledgerSetupStatus(_ accounts: [ProviderAccountEntry]) -> PopoverSetupStatus {
-        let waitingStart = accounts.compactMap { SetupSessions.waitingStart(for: $0.account) }.min()
-        let faults = accounts.filter { entry in
-            let freshness = entry.snapshot.freshness
-            if entry.snapshot.planStatusRecovery != nil || SetupSessions.failureMessage(for: entry.account) != nil {
-                return true
-            }
-            if case .stale(let reason) = freshness { return reason.isPermanent }
-            return false
-        }
-        let needsSignIn = faults.count { $0.snapshot.freshness.needsSignIn }
+    private func ledgerSetupStatus(
+        _ accounts: [ProviderAccountEntry], readings: [AccountKey: LedgerAccountPresentation]
+    ) -> PopoverSetupStatus {
+        let waitingStart = readings.values.compactMap(\.recovery.waitingStart).min()
+        let faults = accounts.filter { readings[$0.account.key]?.needsSetupAttention == true }
+        let needsSignIn = faults.count { readings[$0.account.key]?.health.needsSignIn == true }
         let providersWithFaults = Set(faults.map(\.account.providerID))
         let extraCapabilityFaults = store.providerOrder.count { id in
             !providersWithFaults.contains(id) && store.providerCapabilities[id]?.state.recoveryPresentation != nil
@@ -737,10 +719,10 @@ struct PopoverView: View {
 
     private var claudeGuidedSetupOutcome: ProviderSetupOutcome? {
         guard store.providerOrder.contains(.claude),
-              case .stale(let reason) = store.appDisplaySnapshot(for: .claude).freshness else { return nil }
-        switch reason.providerSetupOutcome {
+              let outcome = store.appDisplaySnapshot(for: .claude).accountHealth.readingFailure?.providerSetupOutcome else { return nil }
+        switch outcome {
         case .claudeLoginRequired, .claudeTrustRequired:
-            return reason.providerSetupOutcome
+            return outcome
         default:
             return nil
         }

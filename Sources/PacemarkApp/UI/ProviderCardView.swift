@@ -125,7 +125,7 @@ func providerCardHasRetainedReading(entries: [ProviderAccountEntry]) -> Bool {
 }
 
 func setupHandoffRefusalMessage(for state: SetupSessionState) -> String? {
-    state == .blockedByOpenHandoff ? "Close setup, then try again" : nil
+    state == .blockedByOpenHandoff ? SetupSessionCopy.closeSetup : nil
 }
 
 /// R13/KTD12: where a sign-in row's controls come from. Two failures own their action
@@ -250,8 +250,7 @@ func providerCardSessionKey(_ state: SetupSessionState) -> SetupSessionState {
 }
 
 func providerCardHasTransientStaleState(_ snapshot: UsageSnapshot) -> Bool {
-    guard case .stale(let reason) = snapshot.freshness else { return false }
-    return !reason.isPermanent
+    snapshot.accountHealth.isTransientlyStale
 }
 
 /// One provider's card (U7). Renders the explicit states off `snapshot.freshness`:
@@ -488,7 +487,7 @@ struct ProviderCardView: View {
         entries: [ProviderAccountEntry],
         presentation: CapabilityRecoveryPresentation?
     ) -> [ProviderAccountEntry] {
-        presentation == nil ? entries : entries.filter { $0.snapshot.freshness != .pending }
+        presentation == nil ? entries : entries.filter { !$0.snapshot.readingHealth.isPending }
     }
 
     private static func splitsByAccount(
@@ -971,7 +970,7 @@ struct ProviderCardView: View {
     /// so two observers cannot acknowledge a credit with no capsule opening (KTD8).
     private func evaluateBankedResetReveal() {
         guard !isMultiAccount else { return }
-        guard case .live = snapshot.freshness else {
+        guard snapshot.readingHealth.isLive else {
             endBankedResetReveal()
             return
         }
@@ -1014,7 +1013,7 @@ struct ProviderCardView: View {
     /// nondeterministically (code-review finding).
     private func evaluateConnectedPayoff() {
         guard !isMultiAccount else { return }
-        guard case .live = snapshot.freshness else { return }
+        guard snapshot.readingHealth.isLive else { return }
         // Per-account, not per-view: a card rebuilt by the meter-style crossfade must not
         // replay a payoff that is already running for this connection.
         guard let payoffClaim = SetupSessions.claimConnectedPayoff(for: primaryAccount) else { return }
@@ -1044,18 +1043,17 @@ struct ProviderCardView: View {
 
     /// Only typed Claude login/trust outcomes enter the guided Terminal handoff.
     private var claudeGuidedSetupOutcome: ProviderSetupOutcome? {
-        guard providerID == .claude, case .stale(let reason) = snapshot.freshness else { return nil }
-        switch reason.providerSetupOutcome {
+        guard providerID == .claude, let outcome = providerSetupOutcome else { return nil }
+        switch outcome {
         case .claudeLoginRequired, .claudeTrustRequired:
-            return reason.providerSetupOutcome
+            return outcome
         default:
             return nil
         }
     }
 
     private var providerSetupOutcome: ProviderSetupOutcome? {
-        guard case .stale(let reason) = snapshot.freshness else { return nil }
-        return reason.providerSetupOutcome
+        snapshot.accountHealth.readingFailure?.providerSetupOutcome
     }
 
     private func performRecovery(
@@ -1124,7 +1122,7 @@ struct ProviderCardView: View {
     /// for their one real swap, as the popover's card list does.
     @ViewBuilder private var content: some View {
         ZStack(alignment: .topLeading) {
-            if case .pending = snapshot.freshness {
+            if snapshot.accountHealth == .pending(.checkingUsage) {
                 pendingSkeleton
                     .transition(bodyFade)
             } else {
@@ -1152,13 +1150,12 @@ struct ProviderCardView: View {
     }
 
     private var isLive: Bool {
-        if case .live = snapshot.freshness { return true }
-        return false
+        snapshot.readingHealth.isLive
     }
 
     private var permanentFailure: FailureReason? {
-        if case .stale(let reason) = snapshot.freshness, reason.isPermanent { return reason }
-        return nil
+        let health = snapshot.accountHealth
+        return health.needsSetupAttention ? health.readingFailure : nil
     }
 
     /// M4A: the Appearance specimen is inert (KTD4) and W4's `.id(meterStyle)` crossfade

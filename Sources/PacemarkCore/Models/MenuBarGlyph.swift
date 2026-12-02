@@ -112,7 +112,7 @@ public struct MenuBarSummary: Sendable, Equatable {
     public let isNeutral: Bool         // true when no live data yet
     /// Health of the shown window — tints the glyph by urgency, not brand (UI-03).
     public let severity: UsageSeverity
-    /// The account needs recovery and its gauge is dotted.
+    /// The display status asks for attention.
     public let needsAttention: Bool
 
     public init(
@@ -144,6 +144,8 @@ public struct MenuBarMeter: Sendable, Equatable {
     public let awaitingFirstReading: Bool
     /// A stale retained reading has a number but cannot carry a pace tick.
     public let isLiveReading: Bool
+    public let health: AccountHealth?
+    public let readingHealth: ReadingHealth?
     /// Identifies the row for Settings preview highlighting and refresh receipts.
     public let sourceAccountKey: AccountKey?
     public let sourceWindowID: String?
@@ -152,13 +154,24 @@ public struct MenuBarMeter: Sendable, Equatable {
     public let pace: MenuBarPace?
     public let countdown: String?
 
+    public var drawsDottedGauge: Bool {
+        let readingNeedsAttention = readingHealth?.status.needsSetupAttention ?? summary.needsAttention
+        return !isLiveReading && (awaitingFirstReading || readingNeedsAttention)
+    }
+
     public var accessibilityReading: String? {
         guard let detail = summary.detail else { return nil }
-        guard !summary.isNeutral else { return "\(detail), no reading" }
+        let status = health.flatMap { $0.needsSetupAttention ? $0.shortLabel.lowercased() : nil }
+        if summary.isNeutral {
+            return "\(detail), \(status ?? "no reading")"
+        }
         let unit = summary.percentageMode == .used ? "used" : "left"
         let amount = summary.text.replacingOccurrences(of: "%", with: " percent \(unit)")
-        let state = isLiveReading ? pace?.tier?.label.lowercased() : nil
-        return [detail, amount, state, countdown.map(Countdown.spokenReset)]
+        if !isLiveReading {
+            return [detail, status, AccountHealth.lastReadingLabel.lowercased(), amount]
+                .compactMap { $0 }.joined(separator: ", ")
+        }
+        return [detail, status, amount, pace?.tier?.label.lowercased(), countdown.map(Countdown.spokenReset)]
             .compactMap { $0 }.joined(separator: ", ")
     }
 
@@ -167,13 +180,16 @@ public struct MenuBarMeter: Sendable, Equatable {
     }
 
     public init(summary: MenuBarSummary, fill: Double?, awaitingFirstReading: Bool = false,
-                isLiveReading: Bool = false, sourceAccountKey: AccountKey? = nil, sourceWindowID: String? = nil,
+                isLiveReading: Bool = false, health: AccountHealth? = nil, readingHealth: ReadingHealth? = nil,
+                sourceAccountKey: AccountKey? = nil, sourceWindowID: String? = nil,
                 glyph: MenuBarGlyphKind = .capsule, badge: String? = nil, pace: MenuBarPace? = nil,
                 countdown: String? = nil) {
         self.summary = summary
         self.fill = fill
         self.awaitingFirstReading = awaitingFirstReading
         self.isLiveReading = isLiveReading
+        self.health = health
+        self.readingHealth = readingHealth
         self.sourceAccountKey = sourceAccountKey
         self.sourceWindowID = sourceWindowID
         self.glyph = glyph
