@@ -11,6 +11,8 @@ public struct T3CodexHome: Sendable, Hashable, Codable {
     let hasSignInFile: Bool? // Nil when file presence cannot establish sign-in status.
     // Preserve prior tracking during sign-out. Nil identifies a pre-migration cache entry.
     fileprivate(set) var requiresTrackingChoice: Bool?
+    // A home discovered at capacity needs Add even if a later scan finds it signed in.
+    private var deferredAtCapacity: Bool?
 
     var isDisabledInT3: Bool { status == .disabled }
     var isListedInT3: Bool { status != .unlisted }
@@ -32,6 +34,15 @@ public struct T3CodexHome: Sendable, Hashable, Codable {
         home.status = .unlisted
         return home
     }
+
+    fileprivate var deferringTracking: Self {
+        var home = self
+        home.requiresTrackingChoice = true
+        home.deferredAtCapacity = true
+        return home
+    }
+
+    fileprivate var wasDeferredAtCapacity: Bool { deferredAtCapacity == true }
 }
 
 public enum T3CodexScan: Sendable, Equatable {
@@ -57,7 +68,11 @@ public struct T3DiscoveryCache: @unchecked Sendable {
         record(scan, preservingLegacyTracking: { [] })
     }
 
-    func record(_ scan: T3CodexScan, preservingLegacyTracking: () -> Set<AccountID>) -> Bool {
+    func record(
+        _ scan: T3CodexScan, preservingLegacyTracking: () -> Set<AccountID>,
+        keepingDeferredHomes: Set<AccountID> = [],
+        deferringAtCapacity: ([T3CodexHome]) -> Set<CanonicalHomePath> = { _ in [] }
+    ) -> Bool {
         let homes: [T3CodexHome]
         switch scan {
         case .unreadable: return false
@@ -73,8 +88,9 @@ public struct T3DiscoveryCache: @unchecked Sendable {
         let previouslyTracked = upgradingSignedOutHomes ? preservingLegacyTracking() : []
         let listed = homes.map { home in
             var home = home
+            let cached = cachedByPath[home.path]
+            if cached?.wasDeferredAtCapacity == true { return home.deferringTracking }
             if home.hasSignInFile == false {
-                let cached = cachedByPath[home.path]
                 let wasTracked = cached != nil && previouslyTracked.contains(.borrowedHome(home.path))
                 home.requiresTrackingChoice = cached?.requiresTrackingChoice ?? !wasTracked
             } else {
@@ -82,8 +98,15 @@ public struct T3DiscoveryCache: @unchecked Sendable {
             }
             return home
         }
+        // Keep missing homes only if they were eligible to track or the user added them.
+        let unlisted = previous.filter { !$0.wasDeferredAtCapacity || keepingDeferredHomes.contains(.borrowedHome($0.path)) }
         // Prefer fresh metadata for the same folder, including when T3 renames its instance.
-        let updated = BorrowedHomeRoster.preferredT3Homes(listed + previous.map(\.unlisted))
+        let candidates = BorrowedHomeRoster.preferredT3Homes(listed + unlisted.map(\.unlisted))
+        let deferred = deferringAtCapacity(candidates)
+        let updated = candidates.compactMap { home -> T3CodexHome? in
+            guard deferred.contains(home.path) else { return home }
+            return home.isListedInT3 ? home.deferringTracking : nil
+        }
         guard updated != previous,
               let data = try? JSONEncoder().encode(updated)
         else { return false }
