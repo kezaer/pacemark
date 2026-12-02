@@ -613,9 +613,7 @@ struct LedgerResetConfirmation: View {
     let confirm: () -> Void
 
     static func accountName(for account: ProviderAccount, title: String) -> String? {
-        guard let home = account.borrowedHome else { return nil }
-        let source = home.source.isT3 ? "T3 Code" : "CLI folder"
-        return "\(title) (\(source))"
+        account.borrowedHome?.source.accountNameIncludingSource(title, folderSourceName: "CLI folder")
     }
 
     var message: String {

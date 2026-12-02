@@ -43,7 +43,7 @@ extension AccountsSettingsTile {
                 Button("Sign Out and Set Up Again") { requestReset(account) }
             }
             if showsMerged, let merged {
-                Button("Stop Tracking Default CLI") {
+                Button(account.providerID == .codex ? "Stop Tracking CLI" : "Stop Tracking Default CLI") {
                     stopTracking(DisplayAccount(account: merged, kind: .engine))
                 }
             }
@@ -62,7 +62,7 @@ extension AccountsSettingsTile {
         }
         .accountActionsMenuChrome()
         .focused($focusedRemovalAction, equals: account.key)
-        .accessibilityLabel("Actions for \(store.desktopAccountName(for: account))")
+        .accessibilityLabel("Actions for \(store.accountSettingsName(for: account))")
         .disabled(setupRowRecovery(for: setupState) == .sessionOnly && SetupSessions.hasActiveHandoff(for: account))
     }
 

@@ -180,7 +180,9 @@ enum SetupSessions {
             completionTasks.removeValue(forKey: key)?.cancel()
             checkNowTasks.removeValue(forKey: key)?.cancel()
             preparedScripts.removeValue(forKey: key)
-            activeScripts.removeValue(forKey: key)
+            if let staged = activeScripts.removeValue(forKey: key) {
+                try? FileManager.default.removeItem(at: staged.scriptURL)
+            }
             handoffTerminalApps.removeValue(forKey: key)
             handoffInteractiveReasons.removeValue(forKey: key)
             requestedTrustReasons.removeValue(forKey: key)
@@ -328,9 +330,30 @@ enum SetupSessions {
             open: { handoff in await openPreparedHandoff(handoff) },
             discard: { handoff in await discardPreparedHandoff(handoff) },
             accountExists: { key in
-                store.accounts(for: key.providerID).contains(where: { $0.key == key })
+                store.accounts(for: key.providerID).contains { $0.key == key }
+                    || (key.providerID == .codex && store.availableCodexLogins().contains { $0.key == key })
             },
-            requestRefresh: { key in store.refreshAccountNow(key, origin: .setupCheck) },
+            requestRefresh: { key in
+                if key.providerID == .codex, let coordinator = SetupSessions.coordinator,
+                   let completion = coordinator.finalVerificationCompletion(for: key) {
+                    switch store.rescanAfterCodexSignIn(key, completion: completion) {
+                    case .readUsage: break
+                    case .signedOut:
+                        coordinator.receive(.stale(for: .codex, reason: .providerSetup(.codexSignedOutInFolder)), for: key)
+                        return
+                    case .signedInWithoutUsageRead:
+                        coordinator.finishCatalogVerification(key)
+                        return
+                    case .undetermined:
+                        coordinator.retryCodexVerification(key)
+                        return
+                    case .missing:
+                        coordinator.forceCancel(key)
+                        return
+                    }
+                }
+                store.refreshAccountNow(key, origin: .setupCheck)
+            },
             resetBoundary: { key in store.invalidateUsageForAccountReset(key) },
             // KTD9 (2026-09-19 sign-in plan): a check already in flight when Terminal
             // exits must not settle the verification that follows it.
@@ -338,8 +361,9 @@ enum SetupSessions {
         )
         self.coordinator = coordinator
         store.attachSetupCoordinator(coordinator)
-        for providerID in store.providerOrder {
-            for account in store.accounts(for: providerID) {
+        for providerID in store.accountSettingsProviderOrder where providerID == .codex || store.providerOrder.contains(providerID) {
+            let available = providerID == .codex ? store.availableCodexLogins() : []
+            for account in store.accounts(for: providerID) + available {
                 guard let setup = SetupCapableAccount(account) else { continue }
                 let marker = completionMarker(
                     for: setup,
@@ -443,6 +467,9 @@ enum SetupSessions {
             let target = account.providerID == .antigravity
                 ? antigravityTarget ?? coordinator.antigravitySignInTarget(for: account.key, fallback: store?.antigravitySignInTarget)
                 : nil
+            if account.providerID == .codex && store?.availableCodexLogins().contains(where: { $0.key == account.key }) == true {
+                coordinator.markReinstated(account.key)
+            }
             coordinator.begin(for: account, antigravityTarget: target)
             return
         }
@@ -603,8 +630,7 @@ enum SetupSessions {
     /// App-boundary routing for the complete typed recovery table. Keeping this pure makes the
     /// UI contract testable without opening Terminal, System Settings, or a browser.
     static func recoveryRoute(for action: SetupRecoveryAction, account: ProviderAccount) -> RecoveryRoute {
-        if action == .connectCodex, account.borrowedHome?.source.isT3 == true { return .openT3Code }
-        return recoveryRoute(for: action)
+        recoveryRoute(for: action)
     }
 
     static func recoveryRoute(for action: SetupRecoveryAction) -> RecoveryRoute {
@@ -945,10 +971,14 @@ enum SetupSessions {
         let coordinatorToken = coordinator?.connectedPayoffToken(for: account.key)
         guard coordinator == nil || coordinatorToken != nil else { return nil }
         guard isConnected(account) else { return nil }
-        return SetupSessionActivity.shared.claimConnectedPayoff(
+        let claim = SetupSessionActivity.shared.claimConnectedPayoff(
             for: account.key,
             coordinatorToken: coordinatorToken
         )
+        if claim != nil, let coordinatorToken {
+            coordinator?.deferConnectedPayoffSettlement(coordinatorToken)
+        }
+        return claim
     }
 
     /// QA1: settle only the connection that created this delayed payoff. A reset advances the
@@ -1064,7 +1094,9 @@ enum SetupSessions {
         openCodeVersionReader: @escaping OpenCodeVersionReading = readOpenCodeVersion,
         antigravityTarget: AntigravitySignInTarget? = nil,
         antigravityLaunchResolver: AntigravityLaunchResolver = AntigravityLaunchResolver(t3: T3Installation()),
-        borrowedCodexExecutableResolver: @escaping @Sendable (BorrowedHome) -> String? = CodexAppServerProvider.defaultExecutable
+        borrowedCodexExecutableResolver: @escaping @Sendable (BorrowedHome) -> String? = CodexAppServerProvider.defaultExecutable,
+        codexExecutableResolver: @escaping @Sendable () -> String? = { CodexCLI.resolveExecutable() },
+        codexDefaultHome: URL = CodexCLI.defaultHome()
     ) async -> SetupPreparationResult {
         guard let setup = SetupCapableAccount(account) else { return .failure(.stagingFailed) }
         guard purpose != .reset || SetupSessionCoordinator.supportsReset(for: account.providerID)
@@ -1167,8 +1199,8 @@ enum SetupSessions {
                         executable = borrowedCodexExecutableResolver(borrowed)
                         home = borrowed.path.rawPath
                     } else {
-                        executable = CodexCLI.resolveExecutable()
-                        home = configuration.codexHomeDirectory?.path
+                        executable = codexExecutableResolver()
+                        home = account.isBuiltIn ? codexDefaultHome.path : configuration.codexHomeDirectory?.path
                     }
                     guard executable != nil else { return .failure(.executableMissing) }
                     script = CodexCLI.loginScript(
@@ -1484,7 +1516,7 @@ enum SetupSessions {
                 generation: generation
             )
         } catch {
-            if prepared.antigravityTarget != nil {
+            if prepared.antigravityTarget != nil || handoff.accountKey.providerID == .codex {
                 AccountStorage.clearPreparedSetupCompletionMarker(prepared.completionMarker)
                 try? FileManager.default.removeItem(at: prepared.scriptURL)
                 return .failure(.stagingFailed)

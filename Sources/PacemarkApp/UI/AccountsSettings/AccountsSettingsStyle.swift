@@ -30,7 +30,7 @@ struct AccountsColumns<Identity: View, Source: View, Plan: View, LastRead: View,
     var body: some View {
         HStack(spacing: PDS.Space.s) {
             identity().frame(maxWidth: .infinity, alignment: .leading)
-            cell(width: 76, alignment: .leading, content: source)
+            cell(width: 94, alignment: .leading, content: source)
             cell(width: 106, alignment: .leading, content: plan)
             cell(width: 82, alignment: .trailing, content: lastRead)
             cell(width: PDS.Metrics.sectionHeader, alignment: .center, content: actions)

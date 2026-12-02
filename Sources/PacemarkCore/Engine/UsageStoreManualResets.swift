@@ -179,7 +179,18 @@ extension UsageStore {
         let started = log.refreshStarted()
         defer { log.refreshEnded(since: started) }
         let clock = ContinuousClock()
+        let merged = mergedBuiltIn(shownBy: key)
         await (schedulerProvider(for: key) as? any CodexResetDetailsRefreshing)?.invalidateResetCreditDetails()
+        if let merged, merged == mergedBuiltIn(shownBy: key),
+           isCurrentManualReset(offer), manualResetAccount(for: key) != nil {
+            let generation = schedulerAttachmentGeneration(for: merged)
+            await (schedulerProvider(for: merged) as? any CodexResetDetailsRefreshing)?.invalidateResetCreditDetails()
+            if clock.now < deadline, merged == mergedBuiltIn(shownBy: key),
+               generation == schedulerAttachmentGeneration(for: merged),
+               isCurrentManualReset(offer), manualResetAccount(for: key) != nil, !Task.isCancelled {
+                scheduler.requestPostAccountAction(merged)
+            }
+        }
         let before = snapshot(for: key).capturedAt
         // A completed reset can retry a stale reading at 1, 2, and 4 seconds within one budget.
         for delay in retryStale ? [0, 1, 2, 4] : [0] {

@@ -2,6 +2,29 @@ import Testing
 @testable import PacemarkCore
 
 struct IdentityRowResolverTests {
+    @Test func codexSourceNamesRespectTheSurface() throws {
+        let path = try #require(CanonicalHomePath(trustedCanonical: "/fixture/codex"))
+        let home = BorrowedHome(path: path, source: .t3Instance(instanceID: "fixture", displayName: nil))
+
+        for name in ["Local", "Default", "Codex", "CLI", "local"] {
+            let account = ProviderAccount(borrowing: home, providerID: .codex, label: name)
+            #expect(account.settingsAccountName == "\(name) (T3 Code)")
+            #expect(account.compactAccountName == "\(name) (T3 Code)")
+            #expect(rowTitle(for: account, in: [account], providerDisplayName: "Codex") == account.compactAccountName)
+        }
+        let numbered = ProviderAccount(borrowing: home, providerID: .codex, label: "100")
+        #expect(numbered.settingsAccountName == "100 (T3 Code)")
+        #expect(numbered.compactAccountName == "100")
+        #expect(numbered.editableAccountName == "100")
+
+        let cli = ProviderAccount.builtIn(for: .codex)
+        #expect(cli.settingsAccountName == "CLI")
+        #expect(cli.compactAccountName == "CLI")
+        let folder = ProviderAccount(borrowing: .init(path: path, source: .manual), providerID: .codex, label: "Local")
+        #expect(folder.settingsAccountName == "Local")
+        #expect(folder.compactAccountName == "Local")
+    }
+
     @Test func emailNamesReplaceTitlesWithoutRepeatingTheEmail() {
         let identity = DesktopAccountIdentity(
             title: "Account 15", email: "person@example.com",

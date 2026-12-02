@@ -131,7 +131,7 @@ struct MenuBarMeterTable: View {
             .onKeyPress(keys: [.upArrow, .downArrow]) { press in
                 move(row.key, by: press.key == .upArrow ? -1 : 1, modifiers: press.modifiers)
             }
-            .accessibilityLabel("Reorder \(row.account.label)")
+            .accessibilityLabel("Reorder \(row.account.account.compactAccountName)")
             .accessibilityAction(named: "Move Up") { store.moveMenuBarMeter(row.key, by: -1) }
             .accessibilityAction(named: "Move Down") { store.moveMenuBarMeter(row.key, by: 1) }
             .help("Drag to reorder, or press Option-Command-Up Arrow or Option-Command-Down Arrow.")
@@ -152,7 +152,8 @@ struct MenuBarMeterTable: View {
     ) -> some View {
         let reading = store.menuBarReading(for: row, at: date)
         let meter = store.menuBarMeter(for: row, cell: reading.selected)
-        let accountName = store.desktopAccountName(for: row.account.account)
+        let account = row.account.account
+        let accountName = store.desktopAccountName(for: account)
         return HStack(spacing: PDS.Space.xs) {
             grip()
             // Let the mark shrink inside this fixed slot so the pace arc keeps its proportional stroke.
@@ -185,7 +186,8 @@ struct MenuBarMeterTable: View {
                 windowMenu(for: row, reading: reading).frame(width: windowWidth, alignment: .leading).padding(.trailing, PDS.Space.xs)
                 if store.showMenuBarLabels {
                     MenuBarMeterLabelField(
-                        value: row.item.label ?? "", accountLabel: accountName
+                        value: row.item.label ?? "", accountLabel: accountName,
+                        automaticLabel: account.hasCodexSourceName ? account.compactAccountName : nil
                     ) { store.setMeterLabel($0 ?? "", for: row) }
                         .frame(width: labelWidth, alignment: .leading)
                 }
@@ -247,7 +249,7 @@ struct MenuBarMeterTable: View {
         }
         .pdsCellMenu()
         .help(row.item.window == .auto ? reading.selected.map { "Runs out first · \($0.detailLabel)" } ?? title : title)
-        .accessibilityLabel("Limit for \(row.account.label), \(title)")
+        .accessibilityLabel("Limit for \(row.account.account.compactAccountName), \(title)")
     }
 
     private func nowReading(_ reading: MenuBarWindowResolver) -> some View {

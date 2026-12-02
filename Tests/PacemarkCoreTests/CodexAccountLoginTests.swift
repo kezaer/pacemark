@@ -19,12 +19,12 @@ import Testing
         #expect(script.contains("export CODEX_HOME='/tmp/home'"))
         #expect(script.contains("exec '/opt/homebrew/bin/codex' -c cli_auth_credentials_store=file login"))
         // The separate-account guidance appears only in the account variant.
-        #expect(script.contains("kept separate"))
+        #expect(script.contains("ChatGPT account for this Codex folder"))
     }
 
     @Test func loginScriptOmitsCodexHomeForBuiltIn() {
         let script = CodexCLI.loginScript(executablePath: "/opt/homebrew/bin/codex")
-        #expect(!script.contains("kept separate"))
+        #expect(!script.contains("ChatGPT account for this Codex folder"))
         #expect(script.contains("unset CODEX_HOME"))
     }
 

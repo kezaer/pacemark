@@ -135,6 +135,8 @@ if [[ -e "${APP}" ]]; then
 fi
 mkdir -p "$(dirname "$APP")"
 ditto "${BUILT_APP}" "${APP}"
+# Hosted tests can leave a test bundle inside the shared Xcode product.
+rm -rf "${APP}/Contents/PlugIns/PacemarkAppTests.xctest"
 if [[ "$DEMO_BUNDLE" == 1 ]]; then
   plist="${APP}/Contents/Info.plist"
   if [[ "$LIVE_SMOKE_BUNDLE" == 1 ]]; then

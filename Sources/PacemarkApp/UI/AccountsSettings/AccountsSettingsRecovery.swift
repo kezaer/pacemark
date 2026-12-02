@@ -63,7 +63,7 @@ extension AccountsSettingsTile {
                 )
             }
             .buttonStyle(SetupChipButtonStyle(size: .small))
-            .accessibilityLabel("Try signing in again for \(store.desktopAccountName(for: account))")
+            .accessibilityLabel("Try signing in again for \(store.accountSettingsName(for: account))")
         case .outcomeRecovery:
             if account.borrowedHome == nil || recoveryActions != nil {
                 outcomeRecoveryButtons(
@@ -109,7 +109,7 @@ extension AccountsSettingsTile {
             .buttonStyle(SetupChipButtonStyle(size: .small))
             .accessibilityLabel(
                 recoveryActions?.primaryAccessibilityLabel
-                    ?? "\(status == .blocked ? "Continue setup" : (status == .setupFailed ? "Try again" : "Sign in")) for \(store.desktopAccountName(for: account))"
+                    ?? "\(status == .blocked ? "Continue setup" : (status == .setupFailed ? "Try again" : "Sign in")) for \(store.accountSettingsName(for: account))"
             )
             if let secondaryLabel = recoveryActions?.secondaryLabel,
                let secondaryAction = recoveryActions?.secondaryAction {
@@ -126,7 +126,7 @@ extension AccountsSettingsTile {
                 .buttonStyle(SetupChipButtonStyle(size: .small, chrome: .resting))
                 .accessibilityLabel(
                     recoveryActions?.secondaryAccessibilityLabel
-                        ?? "\(secondaryLabel) for \(store.desktopAccountName(for: account))"
+                        ?? "\(secondaryLabel) for \(store.accountSettingsName(for: account))"
                 )
             }
         }

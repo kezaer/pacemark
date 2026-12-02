@@ -84,6 +84,8 @@ enum LiveSmoke {
     private struct AccountChecks: Encodable {
         let resetChips: [String: Bool]
         let t3Logins: [String: Bool]
+        let cliMergedInto100: Bool
+        let localAvailableAndUntracked: Bool
         let expectedExamples: [String]
     }
 
@@ -113,8 +115,21 @@ enum LiveSmoke {
             logins[account.label] = store.codexHomesDisabledInT3.contains(account.id)
         }
         let exampleIDs = MenuBarCalloutExample.all.map { $0.content.identifier }
-        try write(AccountChecks(resetChips: chips, t3Logins: logins, expectedExamples: exampleIDs),
-                  "accounts.json", in: directory)
+        let projection = store.displayProjection(for: .codex)
+        let cli = AccountKey(providerID: .codex, accountID: .primary)
+        let shadow = projection.rows.first { $0.label == RealShapeFixture.shadowLabel }
+        let local = store.availableCodexLogins().first { $0.label == RealShapeFixture.localLabel }
+        let checks = AccountChecks(
+            resetChips: chips, t3Logins: logins,
+            cliMergedInto100: shadow.map { projection.mergeMap[cli] == $0.key && projection.row(for: cli) == nil } ?? false,
+            localAvailableAndUntracked: local.map {
+                store.codexHasSignIn(for: $0) == false
+                    && !store.accounts(for: .codex).contains($0)
+                    && projection.row(for: $0.key) == nil
+            } ?? false,
+            expectedExamples: exampleIDs
+        )
+        try write(checks, "accounts.json", in: directory)
 
         let main = CGMainDisplayID()
         guard let screen = NSScreen.screens.first(where: {

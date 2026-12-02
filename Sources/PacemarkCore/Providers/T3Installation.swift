@@ -32,7 +32,7 @@ public struct T3Installation: Sendable {
     private var root: URL { userHome.appendingPathComponent(".t3", isDirectory: true) }
     private var settingsFile: URL { root.appendingPathComponent("userdata/settings.json") }
 
-    public func scanCodexHomes() -> T3CodexScan {
+    public func scanCodexHomes(codexDefaultHome: URL? = nil) -> T3CodexScan {
         do {
             guard let instances = T3SettingsParser.parse(try Data(contentsOf: settingsFile)) else {
                 return .unreadable
@@ -50,7 +50,7 @@ public struct T3Installation: Sendable {
                     return nil
                 }
                 guard case .success(let path) = BorrowedHomePaths.canonicalize(
-                    directory, userHome: userHome, accountsBase: accountsBase
+                    directory, userHome: userHome, accountsBase: accountsBase, codexDefaultHome: codexDefaultHome
                 ) else { return nil }
                 return T3CodexHome(
                     instanceID: instance.id, displayName: instance.displayName, path: path,
@@ -66,13 +66,9 @@ public struct T3Installation: Sendable {
         }
     }
 
-    private static func codexSignInFileStatus(in directory: URL) -> Bool? {
-        let authFile = directory.appendingPathComponent("auth.json")
-        var isDirectory: ObjCBool = false
+    static func codexSignInFileStatus(in directory: URL) -> Bool? {
+        if CodexCLI.hasFileSignIn(in: directory) { return true }
         let files = FileManager.default
-        if files.fileExists(atPath: authFile.path, isDirectory: &isDirectory), !isDirectory.boolValue {
-            return true
-        }
 
         let config = directory.appendingPathComponent("config.toml")
         guard files.fileExists(atPath: config.path) else { return false }

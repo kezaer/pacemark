@@ -96,6 +96,8 @@ public struct BorrowedHomeDecisions: Sendable, Equatable, Codable {
     public struct ManualHome: Sendable, Equatable, Codable {
         public let path: CanonicalHomePath
         public let addedAt: Date
+        // Older saved folders were explicitly added and stay tracked.
+        var awaitsSignIn: Bool? = nil
     }
 
     public var manualHomes: [ManualHome] = []
@@ -103,7 +105,9 @@ public struct BorrowedHomeDecisions: Sendable, Equatable, Codable {
     public var menuBarBadges: [AccountID: String] = [:]
     public var hidden: Set<AccountID> = []
     var explicitlyTracked: Set<AccountID>?
-    public var tracksCLIDefaultAlongsideT3 = false
+    var observedDefaultHome: String?
+    private var tracksCLIDefaultAlongsideT3: Bool?
+    var legacyDefaultWasTracked: Bool { tracksCLIDefaultAlongsideT3 == true }
 
     static let storageKey = "borrowedCodexHomes.v1"
 }
@@ -112,7 +116,6 @@ public enum BorrowedHomeRoster {
     public struct Resolved: Sendable, Equatable {
         public let visible: [ProviderAccount]
         public let hidden: [ProviderAccount]
-        public let suppressesCLIDefault: Bool
     }
 
     private static func t3Order(_ lhs: T3CodexHome, _ rhs: T3CodexHome) -> Bool {
@@ -136,7 +139,9 @@ public enum BorrowedHomeRoster {
         let t3Homes = preferredT3Homes(discovered)
         let availablePaths = Set(t3Homes.filter { home in
             let id = AccountID.borrowedHome(home.path)
-            let chosen = decisions.explicitlyTracked?.contains(id) == true || manualPaths.contains(home.path)
+            let chosen = decisions.explicitlyTracked?.contains(id) == true || decisions.manualHomes.contains {
+                $0.path == home.path && $0.awaitsSignIn != true
+            }
             return home.requiresTrackingChoice == true && !chosen
         }.map(\.path))
         let t3 = t3Homes.compactMap { home -> BorrowedHome? in
@@ -165,17 +170,14 @@ public enum BorrowedHomeRoster {
                 label: decisions.labels[id] ?? AccountRegistry.normalizedLabel(sourceLabel)
                     ?? home.path.url.lastPathComponent
             )
-            if decisions.hidden.contains(id) || (home.source.isT3 && availablePaths.contains(home.path)) {
-                if home.source.isT3 { hidden.append(row) }
+            let waitingForFolderSignIn = decisions.manualHomes.contains { $0.path == home.path && $0.awaitsSignIn == true }
+            if decisions.hidden.contains(id) || availablePaths.contains(home.path) || waitingForFolderSignIn {
+                if home.source.isT3 || waitingForFolderSignIn { hidden.append(row) }
             } else {
                 visible.append(row)
             }
         }
-        return Resolved(
-            visible: visible, hidden: hidden,
-            suppressesCLIDefault: !decisions.tracksCLIDefaultAlongsideT3
-                && visible.contains { $0.borrowedHome?.source.isT3 == true }
-        )
+        return Resolved(visible: visible, hidden: hidden)
     }
 }
 
@@ -190,7 +192,7 @@ public enum BorrowedHomeRejection: Error, Sendable, Equatable {
     public var message: String {
         switch self {
         case .notADirectory: "Choose an existing Codex folder."
-        case .isCLIDefault: "Use the CLI login row to track ~/.codex."
+        case .isCLIDefault: "Use the CLI row to track the default Codex home."
         case .insidePacemarkStorage: "Choose a folder outside Pacemark’s account storage."
         case .alreadyTracked: "This folder is already listed in Codex accounts."
         case .atCapacity: "Remove an account before adding another folder."

@@ -37,7 +37,7 @@ struct UsageStoreTests {
         #expect(store.useEmailAsAccountName)
         for provider in [ProviderID.claude, .codex, .grok, .cursor] {
             let account = ProviderAccount.builtIn(for: provider)
-            #expect(store.desktopAccountName(for: account) == account.label)
+            #expect(store.desktopAccountName(for: account) == account.compactAccountName)
             store.snapshots[account.key] = UsageSnapshot(
                 providerID: provider, windows: [], planLabel: nil,
                 accountEmail: "\(provider.raw)@example.com", capturedAt: reset, freshness: .live
@@ -48,7 +48,7 @@ struct UsageStoreTests {
         #expect(!preferences.useEmailAsAccountName)
         for provider in [ProviderID.claude, .codex, .grok, .cursor] {
             let account = ProviderAccount.builtIn(for: provider)
-            #expect(store.desktopAccountName(for: account) == account.label)
+            #expect(store.desktopAccountName(for: account) == account.compactAccountName)
         }
         preferences.useEmailAsAccountName = true
         store.setUseEmailAsAccountName(false)
@@ -946,7 +946,7 @@ struct UsageStoreTests {
         let summary = store.menuBarMeters.first?.summary
         #expect(summary?.text == "20%")
         #expect(summary?.providerID == .codex)
-        #expect(summary?.detail == "Codex weekly")
+        #expect(summary?.detail == "Codex CLI weekly")
         #expect(summary?.isNeutral == false)
         #expect(summary?.severity == .low)         // 20% left -> amber, not healthy
         #expect(summary?.needsAttention == false)
@@ -1172,7 +1172,7 @@ struct UsageStoreTests {
         #expect(store.menuBarWindowChoice(for: .codex) == .fiveHour)
         #expect(store.menuBarReading(for: store.menuBarMeterRows[0], at: .now).selected?.value.window.kind == .fiveHour)
         #expect(store.menuBarMeters.first?.summary.text == "80%")
-        #expect(store.menuBarMeters.first?.summary.detail == "Codex 5-hour")
+        #expect(store.menuBarMeters.first?.summary.detail == "Codex CLI 5-hour")
     }
 
     @Test func threeProviderMenuBarSetUsesRegistryOrderAcrossReloads() async {
@@ -1365,7 +1365,7 @@ struct UsageStoreTests {
         #expect(store.menuBarWindowChoice(for: .claude) == .weekly)
         #expect(store.menuBarWindowChoice(for: .codex) == .fiveHour)
         #expect(store.menuBarMeters.map(\.summary.text) == ["40%", "75%"])
-        #expect(store.menuBarMeters.map(\.summary.detail) == ["Claude weekly", "Codex 5-hour"])
+        #expect(store.menuBarMeters.map(\.summary.detail) == ["Claude weekly", "Codex CLI 5-hour"])
     }
 
     @Test func usedModeAppliesToBothProviderMenuBarMeters() async {

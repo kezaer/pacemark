@@ -8,7 +8,7 @@ public struct AccountRowPolicy: Sendable, Equatable {
             switch self {
             case .cliLogin: "CLI login"
             case .pacemark: nil
-            case .t3(let name): "T3 Code · \(name)"
+            case .t3(let name): "\(name) (T3 Code)"
             case .folder: "CLI folder"
             }
         }
@@ -21,7 +21,7 @@ public struct AccountRowPolicy: Sendable, Equatable {
             switch self {
             case .deleteOwnedHome: "Pacemark will remove this account and its sign-in on this Mac."
             case .stopTrackingCLIDefault: "Pacemark will stop showing usage for this CLI login."
-            case .hideT3Home: "Pacemark will hide this account. Restore it from Hidden T3 Accounts."
+            case .hideT3Home: "Pacemark will hide this account. You can add it again from Accounts."
             case .forgetFolder: "Pacemark will remove this folder from your tracked accounts."
             }
         }
@@ -44,11 +44,11 @@ public struct AccountRowPolicy: Sendable, Equatable {
         case .borrowed(let home):
             switch home.source {
             case .t3Instance(let id, let name):
-                .init(badge: .t3(instanceName: name ?? id), offersPacemarkSignIn: false,
+                .init(badge: .t3(instanceName: name ?? id), offersPacemarkSignIn: account.providerID == .codex,
                       removal: .hideT3Home, showsPath: home.path)
             case .manual:
                 .init(badge: .folder(abbreviatedPath: home.path.abbreviated(userHome: userHome)),
-                      offersPacemarkSignIn: false, removal: .forgetFolder, showsPath: home.path)
+                      offersPacemarkSignIn: account.providerID == .codex, removal: .forgetFolder, showsPath: home.path)
             }
         }
     }

@@ -42,7 +42,6 @@ public final class UsageStore {
     public var codexHomesWithoutSignInFile: Set<AccountID> {
         Set(t3CodexHomes.filter { $0.hasSignInFile == false }.map { .borrowedHome($0.path) })
     }
-    public internal(set) var tracksCLIDefaultAlongsideT3: Bool
     public private(set) var usagePercentageMode: UsagePercentageMode
     public let accountTitleInk: AccountTitleInk = .neutral
     /// The normal app uses Ledger. An explicit override is available to fixture launches.
@@ -312,7 +311,9 @@ public final class UsageStore {
         var configuredProviders = providers
         if let accountRegistry, let providerFactory {
             let live = Set(providers.map(\.id))
-            for id in accountRegistry.stoppedCLISources.subtracting(live).sorted(by: { $0.raw < $1.raw }) {
+            var configurable = accountRegistry.stoppedCLISources
+            if accountRegistry.codexDefaultHome != nil { configurable.insert(.codex) }
+            for id in configurable.subtracting(live).sorted(by: { $0.raw < $1.raw }) {
                 configuredProviders.append(providerFactory(.builtIn(for: id)))
             }
         }
@@ -352,7 +353,6 @@ public final class UsageStore {
             ($0.id, .pending(providerID: $0.id, displayName: $0.displayName, periodLabel: preferences.apiSpendPeriod.label))
         })
         self.antigravitySourcePreference = preferences.antigravitySourcePreference
-        self.tracksCLIDefaultAlongsideT3 = accountRegistry?.tracksCLIDefaultAlongsideT3 ?? false
         var badges = preferences.menuBarAccountBadges
         for row in accountIndex[.codex] ?? [] where row.borrowedHome != nil {
             badges[row.key] = accountRegistry?.borrowedMenuBarBadge(for: row.id)
@@ -543,7 +543,7 @@ public final class UsageStore {
         requestFreshness(.popoverOpen)
     }
 
-    /// After See Go Plans or Open T3 Code, check the same account on the next popover open.
+    /// After external account recovery, check the same account on the next popover open.
     /// Arming again before that open still queues one check.
     public func armRecheckOnNextPopoverOpen(_ key: AccountKey) {
         popoverOpenRechecks.insert(key)
@@ -634,9 +634,13 @@ public final class UsageStore {
     public func desktopAccountName(for account: ProviderAccount) -> String {
         DesktopAccountIdentity(
             // `snapshot(for:)`, so a remembered row names itself by its last reading's email.
-            title: account.label, email: snapshot(for: account.key).accountEmail,
+            title: account.compactAccountName, email: snapshot(for: account.key).accountEmail,
             showsPersistentEmail: false, usesEmailAsName: useEmailAsAccountName
         ).title
+    }
+
+    public func accountSettingsName(for account: ProviderAccount) -> String {
+        account.hasCodexSourceName ? account.settingsAccountName : desktopAccountName(for: account)
     }
 
     public func setMeterStyle(_ style: MeterStyle) {
@@ -1321,6 +1325,8 @@ extension UsageStore: AccountProbeSchedulerHost {
               !removingAccounts.contains(key),
               let surface = UsageSurface.subscription(for: key.providerID)
         else { return false }
+        if key.providerID == .codex, let setupCoordinator,
+           setupCoordinator.state(for: key) == .preparing || setupCoordinator.hasActiveHandoff(for: key) { return false }
         return capturesAllAccounts || enabledSurfaces.contains(surface)
     }
 

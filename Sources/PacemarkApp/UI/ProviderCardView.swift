@@ -908,7 +908,7 @@ struct ProviderCardView: View {
     ) -> some View {
         let account = entry?.account ?? primaryAccount
         // The single-account card titles itself the way `accountIdentityRow` does.
-        let titled = isMultiAccount || anyProviderMultiAccount || useEmailAsAccountName
+        let titled = isMultiAccount || anyProviderMultiAccount || useEmailAsAccountName || account.hasCodexSourceName
         let identity = DesktopAccountIdentity(
             title: titled
                 ? rowTitle(for: account, in: providerAccounts, providerDisplayName: displayName)
@@ -1091,7 +1091,7 @@ struct ProviderCardView: View {
     private func accountIdentityRow(for entry: ProviderAccountEntry?) -> some View {
         let account = entry?.account ?? primaryAccount
         let providerAccounts = entries.map(\.account)
-        let rowName = anyProviderMultiAccount || useEmailAsAccountName
+        let rowName = anyProviderMultiAccount || useEmailAsAccountName || account.hasCodexSourceName
             ? rowTitle(for: account, in: providerAccounts, providerDisplayName: displayName)
             : displayName
         let persistentEmail = anyProviderMultiAccount

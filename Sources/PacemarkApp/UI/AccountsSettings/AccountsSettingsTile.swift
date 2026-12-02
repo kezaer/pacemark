@@ -11,7 +11,7 @@ func accountLabelFieldValue(
     draft: String?,
     focusedAccountKey: AccountKey?
 ) -> String {
-    focusedAccountKey == account.key ? (draft ?? account.label) : account.label
+    focusedAccountKey == account.key ? (draft ?? account.editableAccountName) : account.settingsAccountName
 }
 
 func acceptsAccountLabelDraftChange(
@@ -35,6 +35,7 @@ struct AccountsSettingsTile: View {
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.colorScheme) var colorScheme
     @State var addSource: AccountSourceSheetRequest?
+    @State var codexSourceDetails: ProviderAccount?
     @State var t3Sources = SharedT3AccountSources()
     @State var sourceActionError: String?
     @State private var labelDrafts: [AccountKey: String] = [:]
@@ -67,14 +68,24 @@ struct AccountsSettingsTile: View {
         .onAppear { providerOrder = store.enabledFirstSettingsOrder }
         .task { t3Sources = await SharedT3AccountSources.discover() }
         .sheet(item: $addSource) { request in
-            AddAccountSourceSheet(
-                providerID: request.id,
-                displayName: providerName(request.id),
-                store: store,
-                t3Sources: $t3Sources,
-                enableProvider: { enableProvider(request.id) },
-                addSeparateLogin: { addAccount(for: request.id) }
-            )
+            if request.id == .codex {
+                CodexAddSourceSheet(
+                    store: store, enableProvider: { enableProvider(.codex) },
+                    addSeparateLogin: { addAccount(for: .codex) }
+                )
+            } else {
+                AddAccountSourceSheet(
+                    providerID: request.id,
+                    displayName: providerName(request.id),
+                    store: store,
+                    t3Sources: $t3Sources,
+                    enableProvider: { enableProvider(request.id) },
+                    addSeparateLogin: { addAccount(for: request.id) }
+                )
+            }
+        }
+        .sheet(item: $codexSourceDetails) { account in
+            CodexSourceDetailSheet(account: account, store: store)
         }
         .alert("Couldn’t Stop Tracking", isPresented: Binding(
             get: { sourceActionError != nil },

@@ -132,9 +132,7 @@ struct IdentityRefusalTests {
         #expect(store.userRefreshRun?.entries[probe.accountKey]?.outcome == .live)
     }
 
-    /// A stale snapshot during a handoff reads as retry exhaustion, and a handoff is when
-    /// the identity file is being rewritten. The refusal never reaches the session.
-    @Test func aRefusedReadingDuringASignInHandoffDoesNotFailTheSetupSession() async {
+    @Test func codexDoesNotReadDuringSignInAndARefusedReadingDoesNotSettleVerification() async {
         let clock = MutableDateSource(t0)
         let account = ProviderAccount.builtIn(for: .codex)
         let probe = LaneProbe(id: .codex, accountID: .primary, lane: .concurrent, order: ProbeOrder(),
@@ -155,8 +153,14 @@ struct IdentityRefusalTests {
 
         await store.refreshAll()
 
-        #expect(probe.fetchCount == 2)
+        #expect(probe.fetchCount == 0)
         #expect(coordinator.state(for: account.key) == .waiting(attempt: 0))
+
+        coordinator.handoffDidEnd(account.key, completion: .succeeded)
+        await store.refreshAll()
+
+        #expect(probe.fetchCount == 2)
+        #expect(coordinator.state(for: account.key) == .verifying)
     }
 
     @Test func aSecondRefusalInsideOneUserRefreshIsNotQueuedAgain() async {

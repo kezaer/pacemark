@@ -299,7 +299,7 @@ struct AccountsSettingsInteractionTests {
         #expect(BuiltInSignInConfirmation.confirmLabel(for: .setup) == "Sign In")
     }
 
-    @Test func manualCodexStagesTheExactHomeAndExecutableWhileManagedCodexOpensT3() async throws {
+    @Test func borrowedCodexStagesTheExactHomeAndExecutableForBothSources() async throws {
         let files = FileManager.default
         let root = files.temporaryDirectory.appendingPathComponent("pacemark-codex-\(UUID())", isDirectory: true)
         let home = root.appendingPathComponent("Work's Codex")
@@ -314,29 +314,68 @@ struct AccountsSettingsInteractionTests {
             borrowing: .init(path: path, source: .t3Instance(instanceID: "fixture", displayName: nil)),
             providerID: .codex, label: "Managed"
         )
-        let result = await SetupSessions.prepareHandoff(
-            for: manual, mode: .standard, builtInClaudeWorkspace: root.appendingPathComponent("ClaudeProbe"),
-            borrowedCodexExecutableResolver: { _ in executable }
-        )
-        guard case .success(let handoff) = result else {
-            Issue.record("Manual Codex login could not be staged")
-            return
+        for account in [manual, t3] {
+            let result = await SetupSessions.prepareHandoff(
+                for: account, mode: .standard, builtInClaudeWorkspace: root.appendingPathComponent("ClaudeProbe"),
+                borrowedCodexExecutableResolver: { _ in executable }
+            )
+            guard case .success(let handoff) = result else {
+                Issue.record("Codex folder login could not be staged")
+                return
+            }
+            let staged = try #require(SetupSessions.stagedHandoff(for: account.key))
+            let escapedHome = path.rawPath.replacingOccurrences(of: "'", with: "'\\''")
+            let escapedExecutable = executable.replacingOccurrences(of: "'", with: "'\\''")
+            #expect(staged.manualCommand == "CODEX_HOME='\(escapedHome)' '\(escapedExecutable)' login")
+            let script = try String(contentsOf: staged.scriptURL, encoding: .utf8)
+            #expect(script.contains("export CODEX_HOME='\(escapedHome)'"))
+            #expect(script.contains("'\(escapedExecutable)' login"))
+            #expect(!script.contains(CodexCLI.fileStoreOverride))
+            await SetupSessions.discardPreparedHandoff(handoff)
         }
-        let staged = try #require(SetupSessions.stagedHandoff(for: manual.key))
-        let escapedHome = path.rawPath.replacingOccurrences(of: "'", with: "'\\''")
-        let escapedExecutable = executable.replacingOccurrences(of: "'", with: "'\\''")
-        #expect(staged.manualCommand == "CODEX_HOME='\(escapedHome)' '\(escapedExecutable)' login")
-        let script = try String(contentsOf: staged.scriptURL, encoding: .utf8)
-        #expect(script.contains("export CODEX_HOME='\(escapedHome)'"))
-        #expect(script.contains("'\(escapedExecutable)' login"))
-        #expect(!script.contains(CodexCLI.fileStoreOverride))
-        await SetupSessions.discardPreparedHandoff(handoff)
 
         #expect(SetupSessions.recoveryRoute(for: .connectCodex, account: manual) == .setup(.standard))
-        #expect(SetupSessions.recoveryRoute(for: .connectCodex, account: t3) == .openT3Code)
+        #expect(SetupSessions.recoveryRoute(for: .connectCodex, account: t3) == .setup(.standard))
         let presentation = ProviderSetupOutcome.codexAPIKeyHome.recoveryPresentation(for: t3)
-        #expect(presentation.primaryLabel == "Open T3 Code")
-        #expect(presentation.primaryAction == .openT3Code)
+        #expect(presentation.primaryLabel == "Sign In")
+        #expect(presentation.primaryAction == .connectCodex)
+    }
+
+    @Test func defaultCodexHandoffPinsItsHomeAndCleansUpIfTerminalRejectsIt() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("pacemark-codex-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let home = root.appendingPathComponent("Default's Codex", isDirectory: true)
+        let account = ProviderAccount.builtIn(for: .codex)
+        let executable = "/fixture/codex"
+        let result = await SetupSessions.prepareHandoff(
+            for: account, mode: .standard, builtInClaudeWorkspace: root.appendingPathComponent("ClaudeProbe"),
+            codexExecutableResolver: { executable }, codexDefaultHome: home
+        )
+        guard case .success(let handoff) = result else { Issue.record("Could not stage CLI login"); return }
+        let staged = try #require(SetupSessions.stagedHandoff(for: account.key))
+        #expect(staged.manualCommand == CodexCLI.accountLoginCommand(codexHome: home.path, executablePath: executable))
+        var copied: String?
+        let terminal = URL(fileURLWithPath: "/fixture/Terminal.app", isDirectory: true)
+        let opened = await SetupSessions.openPreparedHandoff(
+            handoff,
+            resolveTerminalApplication: { bundleID in
+                #expect(bundleID == "com.apple.Terminal")
+                return terminal
+            },
+            openScript: { script, application in
+                #expect(script == staged.scriptURL)
+                #expect(application == terminal)
+                return false
+            },
+            copy: { copied = $0; return true }
+        )
+        guard case .failure(.terminalRejected) = opened else {
+            Issue.record("Expected Terminal rejection")
+            return
+        }
+        #expect(copied == staged.manualCommand)
+        #expect(!FileManager.default.fileExists(atPath: staged.scriptURL.path))
+        #expect(!AccountStorage.setupHandoffIsActive(marker: staged.completionMarker))
     }
 
     @Test func confirmationUsesOnlyVisibleWindows() {
@@ -387,6 +426,10 @@ struct AccountsSettingsInteractionTests {
             #expect(coordinator.state(for: account.key) == .waiting(attempt: 0))
             #expect(harness.preparedKeys == [account.key])
             #expect(harness.openedKeys == [account.key])
+            if providerID == .codex {
+                coordinator.handoffDidEnd(account.key, completion: .succeeded)
+                #expect(coordinator.state(for: account.key) == .verifying)
+            }
 
             coordinator.receive(
                 .init(
@@ -1247,6 +1290,38 @@ struct AccountsSettingsInteractionTests {
         #expect(actions?.usesSecondLine == false)
         #expect(actions?.primaryLabel == "Check Now")
         #expect(actions?.secondaryAction == nil)
+    }
+
+    @Test func catalogExplainsBlockedSignInAndCanContinueOrCancel() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let fixture = try RealShapeFixture(home: home)
+        let store = try fixture.store(preferences: .init(defaults: DemoMemoryDefaults()))
+        let local = try #require(store.availableCodexLogins().first { $0.label == "Local" })
+        let active = ProviderAccount.builtIn(for: .codex).key
+        let coordinator = SetupSessionCoordinator(
+            prepare: { _, _, _ in .failure(.stagingFailed) },
+            open: { _ in .failure(.stagingFailed) },
+            accountExists: { $0 == active || $0 == local.key },
+            requestRefresh: { _ in }
+        )
+
+        SetupSessions.withCoordinator(coordinator) {
+            coordinator.restoreActiveHandoff(active)
+            SetupSessions.openSetup(for: local, onRetry: {})
+            #expect(codexCatalogStatus(for: local, signedIn: false) == "Waiting to continue sign-in")
+            #expect(!coordinator.acceptsNewStart(for: local.key, purpose: .setup))
+
+            SetupSessions.cancel(for: local)
+            #expect(codexCatalogStatus(for: local, signedIn: false) == "Signed out")
+            SetupSessions.openSetup(for: local, onRetry: {})
+            coordinator.handoffDidEnd(active)
+            SetupSessions.continueSetup(for: local)
+            #expect(coordinator.state(for: local.key) == .preparing)
+            #expect(codexCatalogStatus(for: local, signedIn: false) == "Waiting for sign-in")
+            coordinator.forceCancel(local.key)
+            coordinator.forceCancel(active)
+        }
     }
 
     private func makeFixture(

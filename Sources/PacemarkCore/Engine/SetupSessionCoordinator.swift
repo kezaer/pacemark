@@ -69,6 +69,7 @@ public enum SetupWaitingPolicy: String, Sendable, Equatable, CaseIterable {
         purpose: SetupHandoffPurpose,
         claudeScriptKind: ClaudeSetupScriptKind?
     ) -> Self {
+        if providerID == .codex { return .exitSignalled }
         if let policy = exitSignalledOpenCode(providerID: providerID, purpose: purpose) { return policy }
         if let policy = exitSignalledAntigravity(providerID: providerID, purpose: purpose) { return policy }
         guard providerID == .claude else { return .retryLadder }
@@ -80,6 +81,7 @@ public enum SetupWaitingPolicy: String, Sendable, Equatable, CaseIterable {
     /// survives in the marker, and a `.setup` handoff on a current CLI is overwhelmingly
     /// the sign-in script; `.trust` is always the interactive launch.
     public static func restored(providerID: ProviderID, purpose: SetupHandoffPurpose) -> Self {
+        if providerID == .codex { return .exitSignalled }
         if let policy = exitSignalledOpenCode(providerID: providerID, purpose: purpose) { return policy }
         if let policy = exitSignalledAntigravity(providerID: providerID, purpose: purpose) { return policy }
         guard providerID == .claude else { return .retryLadder }
@@ -266,6 +268,7 @@ public final class SetupSessionCoordinator {
     @ObservationIgnored private var waitingTimeoutTasks: [AccountKey: any SetupRetryCancellation] = [:]
     @ObservationIgnored private var waitingPolicies: [AccountKey: SetupWaitingPolicy] = [:]
     @ObservationIgnored private var verificationStopLossTasks: [AccountKey: any SetupRetryCancellation] = [:]
+    @ObservationIgnored private var connectedPayoffTasks: [AccountKey: any SetupRetryCancellation] = [:]
     @ObservationIgnored private var activeLogins: [ProviderID: AccountKey] = [:]
     @ObservationIgnored private var activeHandoffs: Set<AccountKey> = []
     @ObservationIgnored private var handoffsAwaitingFinalRefresh: [AccountKey: SetupHandoffCompletion] = [:]
@@ -520,6 +523,7 @@ public final class SetupSessionCoordinator {
         // handoff and completion marker until the wrapper exits.
         if activeHandoffs.contains(key) {
             retryTasks.removeValue(forKey: key)?.cancel()
+            waitingTimeoutTasks.removeValue(forKey: key)?.cancel()
             states[key] = .blockedByOpenHandoff
             return
         }
@@ -543,7 +547,7 @@ public final class SetupSessionCoordinator {
         if key.providerID == .antigravity {
             antigravityHandoffSelections[key] = .setup(intent.antigravityTarget)
         }
-        if key.providerID == .antigravity || intent.purpose == .reset {
+        if key.providerID == .codex || key.providerID == .antigravity || intent.purpose == .reset {
             // Reject pre-start probes while preserving the reading during staging.
             handoffBoundary(key)
         }
@@ -682,6 +686,18 @@ public final class SetupSessionCoordinator {
         )
     }
 
+    /// The popover normally settles after four seconds. A bounded fallback also lets
+    /// a Settings-only sign-in release the merge and reset gates. A late claim gets
+    /// its own window to show the payoff.
+    public func deferConnectedPayoffSettlement(_ token: SetupConnectedPayoffToken) {
+        let key = token.accountKey
+        guard key.providerID == .codex, token == connectedPayoffToken(for: key) else { return }
+        connectedPayoffTasks.removeValue(forKey: key)?.cancel()
+        connectedPayoffTasks[key] = scheduler.schedule(after: .seconds(8)) { [weak self] in
+            self?.settleConnected(key, token: token)
+        }
+    }
+
     /// QA1: the delayed Connected chip may finish after a reset has already started. Require the
     /// generation captured when the chip appeared so that stale presentation work cannot
     /// settle the newer session.
@@ -693,6 +709,7 @@ public final class SetupSessionCoordinator {
         guard token.accountKey == key,
               token.generation == generations[key] ?? 0,
               state(for: key) == .connected else { return false }
+        connectedPayoffTasks.removeValue(forKey: key)?.cancel()
         states[key] = .idle
         sessionModes.removeValue(forKey: key)
         return true
@@ -721,7 +738,8 @@ public final class SetupSessionCoordinator {
         }
         // KTD8: the policy is the one saved when the handoff opened. Only a handoff from a
         // build that wrote no record falls back, and then by purpose alone.
-        let restoredPolicy = policy ?? .restored(providerID: key.providerID, purpose: purpose)
+        let restoredPolicy = key.providerID == .codex ? .exitSignalled
+            : policy ?? .restored(providerID: key.providerID, purpose: purpose)
         waitingPolicies[key] = restoredPolicy
         guard state(for: key) == .idle else { return }
         guard restoredPolicy != .retryLadder else {
@@ -759,13 +777,20 @@ public final class SetupSessionCoordinator {
             sessionPurposes[key] = purpose
             blockedIntents.removeValue(forKey: key)
         }
+        let wasOpeningCodex = key.providerID == .codex && state(for: key) == .preparing && activeHandoffs.contains(key)
         activeHandoffs.remove(key)
         if activeLogins[key.providerID] == key { activeLogins.removeValue(forKey: key.providerID) }
         switch state(for: key) {
         // KTD7: the bounded wait's own failure joins `.retryExhausted` here, so a sign-in
         // that finishes after the timeout still verifies with no user action (R9).
+        case .preparing where wasOpeningCodex:
+            fallthrough
         case .idle, .waiting, .blockedByOpenHandoff, .failed(.retryExhausted),
              .failed(.waitingTimedOut):
+            guard key.providerID != .codex || accountExists(key) else {
+                forceCancel(key)
+                return
+            }
             // KTD9: the boundary is crossed before the refresh below, so that refresh
             // carries the new generation and only checks launched after the exit can
             // settle this verification.
@@ -778,6 +803,36 @@ public final class SetupSessionCoordinator {
             requestRefresh(key)
         default:
             break
+        }
+    }
+
+    /// A successful Codex handoff can belong to a folder whose tracking is off.
+    public func finishCatalogVerification(_ key: AccountKey) {
+        guard key.providerID == .codex, handoffsAwaitingFinalRefresh[key] != nil else { return }
+        waitingPolicies.removeValue(forKey: key)
+        sessionModes.removeValue(forKey: key)
+        sessionPurposes.removeValue(forKey: key)
+        invalidateWork(for: key, finalState: .idle, releaseLoginSlot: true)
+    }
+
+    /// Keep an inconclusive Codex check within the existing final verification deadline.
+    public func retryCodexVerification(_ key: AccountKey) {
+        guard key.providerID == .codex, handoffsAwaitingFinalRefresh[key] != nil else { return }
+        guard accountExists(key) else {
+            forceCancel(key)
+            return
+        }
+        let generation = generations[key] ?? 0
+        retryTasks.removeValue(forKey: key)?.cancel()
+        retryTasks[key] = scheduler.schedule(after: polledCheckDelay) { [weak self] in
+            guard let self, self.isCurrent(key, generation: generation),
+                  self.handoffsAwaitingFinalRefresh[key] != nil else { return }
+            guard self.accountExists(key) else {
+                self.forceCancel(key)
+                return
+            }
+            self.retryTasks.removeValue(forKey: key)
+            self.requestRefresh(key)
         }
     }
 
@@ -809,6 +864,7 @@ public final class SetupSessionCoordinator {
 
     public func receive(_ snapshot: UsageSnapshot, for key: AccountKey) {
         guard state(for: key) != .removed, state(for: key) != .cancelled else { return }
+        if key.providerID == .codex, activeHandoffs.contains(key) { return }
         if key.providerID == .antigravity {
             // Only a post-exit check gets the Connected payoff. A settled read can
             // replace an old unknown-target failure with recovery for the configured source.
@@ -841,11 +897,18 @@ public final class SetupSessionCoordinator {
             }
             activeHandoffs.remove(key)
             invalidateWork(for: key, finalState: .connected, releaseLoginSlot: true)
+            if key.providerID == .codex, let token = connectedPayoffToken(for: key) {
+                deferConnectedPayoffSettlement(token)
+            }
             return
         }
         guard case .stale(let reason) = snapshot.freshness else { return }
         rearmPolledCheckIfWaiting(key)
         if let completion = handoffsAwaitingFinalRefresh[key] {
+            if key.providerID == .codex, !reason.isPermanent {
+                retryCodexVerification(key)
+                return
+            }
             let failure: SetupSessionFailure
             if let outcome = reason.providerSetupOutcome {
                 if outcome == .claudeLoginRequired || outcome == .opencodeSignedOut
@@ -854,7 +917,7 @@ public final class SetupSessionCoordinator {
                     // KTD10: whatever status the wrapper recorded, the account is still
                     // signed out, so the window closed before sign-in finished (R11).
                     failure = .closedBeforeSignIn
-                } else if outcome == .codexAuthAbsent || outcome == .codexSignedOutInFolder {
+                } else if outcome == .codexAuthAbsent || outcome == .codexSignedOutInFolder || outcome == .codexSignedOutInT3 {
                     failure = .provider(
                         completion == .succeeded
                             ? .codexStorageMismatch
@@ -973,9 +1036,12 @@ public final class SetupSessionCoordinator {
         waitingTimeoutTasks[key] = scheduler.schedule(after: delay) { [weak self] in
             guard let self,
                   self.isCurrent(key, generation: generation),
-                  self.accountExists(key),
                   case .waiting = self.state(for: key)
             else { return }
+            guard self.accountExists(key) else {
+                self.forceCancel(key)
+                return
+            }
             self.fail(key, failure: .waitingTimedOut, generation: generation)
         }
     }
@@ -985,10 +1051,13 @@ public final class SetupSessionCoordinator {
         verificationStopLossTasks[key] = scheduler.schedule(after: verificationStopLoss) { [weak self] in
             guard let self,
                   self.isCurrent(key, generation: generation),
-                  self.accountExists(key),
                   self.state(for: key) == .verifying,
                   self.handoffsAwaitingFinalRefresh[key] != nil
             else { return }
+            guard self.accountExists(key) else {
+                self.forceCancel(key)
+                return
+            }
             let failure = self.verificationCapabilityFailures[key]
                 .map(SetupSessionFailure.providerCapability)
                 ?? .retryExhausted
@@ -1007,7 +1076,7 @@ public final class SetupSessionCoordinator {
     }
 
     private func isCurrent(_ key: AccountKey, generation: Int) -> Bool {
-        generations[key] == generation && !Task.isCancelled
+        (generations[key] ?? 0) == generation && !Task.isCancelled
     }
 
     private func invalidateWork(
@@ -1020,6 +1089,7 @@ public final class SetupSessionCoordinator {
         retryTasks.removeValue(forKey: key)?.cancel()
         waitingTimeoutTasks.removeValue(forKey: key)?.cancel()
         verificationStopLossTasks.removeValue(forKey: key)?.cancel()
+        connectedPayoffTasks.removeValue(forKey: key)?.cancel()
         handoffsAwaitingFinalRefresh.removeValue(forKey: key)
         verificationCapabilityFailures.removeValue(forKey: key)
         if let finalState {

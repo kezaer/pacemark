@@ -4,11 +4,11 @@ import Foundation
 public enum BorrowedHomePaths {
     /// Resolve filesystem metadata only. An empty folder can be signed into later by its owner.
     public static func canonicalize(
-        _ url: URL, userHome: URL, accountsBase: URL
+        _ url: URL, userHome: URL, accountsBase: URL, codexDefaultHome: URL? = nil
     ) -> Result<CanonicalHomePath, BorrowedHomeRejection> {
         guard let canonical = existingDirectory(url) else { return .failure(.notADirectory) }
         let path = canonical.rawPath
-        let cli = referencePath(userHome.appendingPathComponent(".codex"))
+        let cli = referencePath(codexDefaultHome ?? userHome.appendingPathComponent(".codex"))
         guard path != cli else { return .failure(.isCLIDefault) }
         let owned = referencePath(accountsBase)
         guard path != owned, !path.hasPrefix(owned + "/") else { return .failure(.insidePacemarkStorage) }
@@ -43,11 +43,23 @@ public enum BorrowedHomePaths {
 public struct BorrowedHomeEnvironment: Sendable {
     public let scanT3: @Sendable () -> T3CodexScan
     public let canonicalize: @Sendable (URL) -> Result<CanonicalHomePath, BorrowedHomeRejection>
+    let userHome: URL?
 
-    public static func live(t3: T3Installation) -> Self {
-        Self(scanT3: t3.scanCodexHomes, canonicalize: {
-            BorrowedHomePaths.canonicalize($0, userHome: t3.userHome, accountsBase: t3.accountsBase)
-        })
+    init(
+        scanT3: @escaping @Sendable () -> T3CodexScan,
+        canonicalize: @escaping @Sendable (URL) -> Result<CanonicalHomePath, BorrowedHomeRejection>,
+        userHome: URL? = nil
+    ) {
+        self.scanT3 = scanT3
+        self.canonicalize = canonicalize
+        self.userHome = userHome
+    }
+
+    public static func live(t3: T3Installation, codexDefaultHome: URL? = nil) -> Self {
+        Self(scanT3: { t3.scanCodexHomes(codexDefaultHome: codexDefaultHome) }, canonicalize: {
+            BorrowedHomePaths.canonicalize($0, userHome: t3.userHome, accountsBase: t3.accountsBase,
+                                          codexDefaultHome: codexDefaultHome)
+        }, userHome: BorrowedHomePaths.existingDirectory(t3.userHome)?.url ?? t3.userHome)
     }
 
     public static let inert = Self(scanT3: { .unreadable }, canonicalize: { _ in .failure(.unsupportedProvider) })

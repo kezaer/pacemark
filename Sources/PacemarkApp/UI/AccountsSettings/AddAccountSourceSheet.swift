@@ -49,12 +49,10 @@ struct AddAccountSourceSheet: View {
     @State private var step = Step.choose
     @State private var status: String?
     @State private var busy = false
-    @State private var folderPath = ""
-    @State private var folderLabel = ""
 
     private var defaultPath: String { AccountsSettingsInteractions.defaultCLIPath(for: providerID) ?? "" }
     private var builtIn: ProviderAccount? { store.accounts(for: providerID).first(where: \.isBuiltIn) }
-    private var showsT3: Bool { [.codex, .claude, .antigravity].contains(providerID) }
+    private var showsT3: Bool { sharesBuiltIn }
     private var sharesBuiltIn: Bool { providerID == .claude || providerID == .antigravity }
     private var builtInSource: AccountSourceKind { t3Sources.builtInSource(for: providerID, in: store) }
     private var tracksSharedT3: Bool { builtInSource == .t3Code }
@@ -141,50 +139,17 @@ struct AddAccountSourceSheet: View {
     }
 
     private var t3Selector: some View {
-        let homes = providerID == .codex ? store.discoveredT3CodexAccounts() : []
-        let disabledInT3 = providerID == .codex ? store.codexHomesDisabledInT3 : []
-        let missingSignIn = providerID == .codex ? store.codexHomesWithoutSignInFile : []
-        return VStack(alignment: .leading, spacing: PDS.Space.s) {
-            SettingsHelpText(text: "Select a T3 Code login to start or stop tracking it.")
-            let catalog =
-                VStack(spacing: .zero) {
-                    if providerID == .codex, !homes.isEmpty {
-                        ForEach(homes) { account in
-                            let tracked = store.accounts(for: .codex).contains { $0.key == account.key }
-                            let path = account.borrowedHome?.path.abbreviated(userHome: NSHomeDirectory()) ?? ""
-                            let snapshot = store.snapshot(for: account.key)
-                            let plan = PlanLabelPresentation.displayName(snapshot.planLabel, provider: .codex)
-                            let detail: String? = if snapshot.freshness == .stale(.providerSetup(.codexHomeMissing)) {
-                                "Codex folder missing"
-                            } else if !tracked && missingSignIn.contains(account.id) {
-                                "Not signed in"
-                            } else if disabledInT3.contains(account.id) {
-                                "Off in T3 Code"
-                            } else {
-                                nil
-                            }
-                            trackingChoice(plan.map { "\(account.label) · Codex \($0)" } ?? account.label,
-                                           path: path, detail: detail, tracked: tracked) {
-                                toggleT3Codex(account, tracked: tracked)
-                            }
-                            .disabled(busy || (!tracked && !store.canAddAccount(for: .codex)))
-                        }
-                    } else if providerID == .claude, let name = t3Sources.claudeName {
-                        sharedT3Choice(name, path: defaultPath)
-                    } else if providerID == .antigravity, let path = t3Sources.antigravityPath {
-                        sharedT3Choice("Antigravity", path: path)
-                    } else {
-                        SettingsHelpText(text: "No T3 Code \(displayName) logins found.")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(PDS.Space.s)
-                    }
+        VStack(alignment: .leading, spacing: PDS.Space.s) {
+            SettingsLedgerTile("Logins") {
+                if providerID == .claude, let name = t3Sources.claudeName {
+                    sharedT3Choice(name, path: defaultPath)
+                } else if providerID == .antigravity, let path = t3Sources.antigravityPath {
+                    sharedT3Choice("Antigravity", path: path)
+                } else {
+                    SettingsHelpText(text: "No T3 Code \(displayName) logins found.")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(PDS.Space.s)
                 }
-            if providerID == .codex, homes.count > 5 {
-                SettingsLedgerTile("Logins") {
-                    ScrollView { catalog }.frame(height: 250)
-                }
-            } else {
-                SettingsLedgerTile("Logins") { catalog }
             }
             if providerID == .claude, t3Sources.claudeName != nil {
                 SettingsHelpText(text: "T3 Code and Terminal share the same ~/.claude login.")
@@ -217,23 +182,7 @@ struct AddAccountSourceSheet: View {
                 .disabled(busy || !canChangeBuiltIn)
             }
 
-            Text("Or track another CLI configuration folder")
-                .font(SettingsType.help)
-                .foregroundStyle(PDS.Ink.inkSecondary)
-            HStack {
-                TextField("~/path/to/folder", text: $folderPath)
-                    .accessibilityLabel("CLI configuration folder path")
-                    .onChange(of: folderPath) { status = nil }
-                Button("Choose Folder…", action: chooseFolder)
-            }
-            TextField("Label (optional)", text: $folderLabel)
-            if providerID != .codex {
-                SettingsHelpText(text: "Pacemark supports only the default \(displayName) CLI folder here.")
-            } else if !store.canAddAccount(for: providerID) {
-                SettingsHelpText(text: "Stop tracking an account to add another folder.")
-            }
         }
-        .textFieldStyle(.roundedBorder)
     }
 
     private func trackingChoice(
@@ -294,10 +243,6 @@ struct AddAccountSourceSheet: View {
                     .keyboardShortcut(.defaultAction)
             } else if step == .cli {
                 Button("Done", role: .cancel) { dismiss() }
-                Button("Add Folder", action: addFolder)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(busy || providerID != .codex || !store.canAddAccount(for: providerID)
-                              || folderPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             } else {
                 Button("Cancel", role: .cancel) { dismiss() }
                 if step == .separate, store.accountCapacity(for: providerID) > 1, store.canAddAccount(for: providerID) {
@@ -323,26 +268,9 @@ struct AddAccountSourceSheet: View {
         }
         busy = true
         Task { @MainActor in
-            let summary = providerID == .codex ? store.rescanBorrowedHomes() : nil
             t3Sources = await SharedT3AccountSources.discover()
             busy = false
-            if let summary, !summary.read {
-                status = "Couldn’t read T3 Code settings. Kept your current accounts."
-            } else {
-                status = "Rescanned T3 Code settings."
-            }
-        }
-    }
-
-    private func toggleT3Codex(_ account: ProviderAccount, tracked: Bool) {
-        if tracked {
-            stop(account)
-        } else if store.restoreBorrowedAccount(account.key) {
-            enableProvider()
-            store.refreshAccountNow(account.key)
-            status = nil
-        } else {
-            status = BorrowedHomeRejection.atCapacity.message
+            status = "Rescanned T3 Code settings."
         }
     }
 
@@ -352,9 +280,7 @@ struct AddAccountSourceSheet: View {
             if providerID == .claude { store.setTracksT3Claude(useT3) }
             else { store.setAntigravitySourcePreference(useT3 ? .t3Managed : .systemCLI) }
         }
-        if providerID == .codex {
-            store.setTracksCLIDefaultAlongsideT3(true)
-        } else if builtIn == nil {
+        if builtIn == nil {
             store.resumeTrackingBuiltInAccount(for: providerID)
         }
         guard let builtIn else {
@@ -380,6 +306,211 @@ struct AddAccountSourceSheet: View {
         }
     }
 
+}
+private struct AccountSourceOptionStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var hovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(Color.primary.opacity(isEnabled && (hovering || configuration.isPressed) ? 0.06 : 0))
+            .opacity(isEnabled ? 1 : 0.55)
+            .onHover { hovering = $0 }
+    }
+}
+
+private func codexSourceName(_ account: ProviderAccount) -> String {
+    if let home = account.borrowedHome { return home.source.isT3 ? "T3 Code" : "Folder" }
+    return account.isBuiltIn ? "CLI" : "Separate"
+}
+
+extension AccountsSettingsTile {
+    @ViewBuilder func codexSourceLabel(for row: DisplayAccount) -> some View {
+        let source = row.isRemembered ? "CLI" : codexSourceName(row.account)
+        if store.displayProjection(for: .codex).mergeMap.values.contains(row.key) {
+            Button("\(source) + CLI") { codexSourceDetails = row.account }
+                .buttonStyle(SetupChipButtonStyle(size: .small))
+                .accessibilityLabel("View sources for \(row.account.settingsAccountName)")
+                .accessibilityIdentifier("accounts.codex.mergedSources")
+        } else {
+            PDSChip(text: source)
+        }
+    }
+
+    func codexAvailableAccountRow(_ account: ProviderAccount) -> some View {
+        let status = codexCatalogStatus(for: account, signedIn: store.codexHasSignIn(for: account))
+        return AccountsColumns {
+            VStack(alignment: .leading, spacing: PDS.Space.xs) {
+                Text(account.settingsAccountName).font(PopoverLedgerType.name)
+                HStack(spacing: PDS.Space.xs) {
+                    Text(status)
+                    if let path = store.codexFolderPath(for: account) {
+                        Text("·").accessibilityHidden(true)
+                        Text(path).truncationMode(.middle).help(path)
+                    }
+                }
+                .font(PDS.Typography.secondary)
+                .foregroundStyle(PDS.Ink.inkSecondary)
+                .lineLimit(1)
+            }
+            .padding(.leading, MenuBarMeterGlyph.defaultSize + PDS.Space.xs)
+        } source: {
+            PDSChip(text: codexSourceName(account))
+        } plan: {
+            EmptyView()
+        } lastRead: {
+            Color.clear.accessibilityHidden(true)
+        } actions: {
+            Color.clear.accessibilityHidden(true)
+        }
+        .overlay(alignment: .trailing) {
+            CodexCatalogActions(account: account, store: store, enableProvider: { enableProvider(.codex) })
+        }
+        .padding(.vertical, PDS.Space.s)
+    }
+}
+
+@MainActor
+func codexCatalogStatus(for account: ProviderAccount, signedIn: Bool?) -> String {
+    if case .blockedByProviderLogin = SetupSessions.state(for: account) { return "Waiting to continue sign-in" }
+    if SetupSessions.isWaiting(for: account) { return "Waiting for sign-in" }
+    if let failure = SetupSessions.failureMessage(for: account) { return failure }
+    return signedIn == false ? "Signed out" : "Not tracked"
+}
+
+private struct CodexCatalogActions: View {
+    let account: ProviderAccount
+    let store: UsageStore
+    let enableProvider: () -> Void
+    var inSheet = false
+
+    var body: some View {
+        let name = account.settingsAccountName
+        let active = SetupSessions.hasActiveHandoff(for: account)
+        let state = SetupSessions.state(for: account)
+        HStack(spacing: PDS.Space.xs) {
+            if case .blockedByProviderLogin = state {
+                Button("Continue Setup") { SetupSessions.continueSetup(for: account) }
+                    .buttonStyle(SetupChipButtonStyle(size: .small))
+                    .accessibilityLabel("Continue setup for \(name)")
+                Button("Cancel") { SetupSessions.cancel(for: account) }
+                    .buttonStyle(SetupChipButtonStyle(size: .small))
+                    .accessibilityLabel("Cancel setup for \(name)")
+            } else if active || SetupSessions.isWaiting(for: account) {
+                if state == .failed(.waitingTimedOut) {
+                    Button("Try Again") { SetupSessions.tryAgain(for: account, onRetry: {}) }
+                        .buttonStyle(SetupChipButtonStyle(size: .small))
+                } else if active {
+                    Button("Show Terminal") { SetupSessions.showTerminal(for: account) }
+                        .buttonStyle(SetupChipButtonStyle(size: .small))
+                }
+                StopWaitingButton(account: account, onStop: {
+                    AccountsSettingsInteractions.stopWaiting(for: $0, in: store)
+                })
+            } else {
+                if store.codexHasSignIn(for: account) != true {
+                    Button("Sign In") {
+                        SetupSessions.openSetup(for: account, onRetry: {})
+                    }
+                    .buttonStyle(SetupChipButtonStyle(size: .small))
+                    .accessibilityLabel("Sign In for \(name)")
+                    .accessibilityIdentifier(inSheet ? "accounts.codex.sheet.signIn" : "accounts.codex.signIn")
+                }
+                Button("Add") {
+                    if store.addAvailableCodexLogin(account) { enableProvider() }
+                }
+                .buttonStyle(SetupChipButtonStyle(size: .small))
+                .accessibilityLabel("Add \(name)")
+                .accessibilityIdentifier(inSheet ? "accounts.codex.sheet.add" : "accounts.codex.add")
+                .disabled(!account.isBuiltIn && !store.canAddAccount(for: .codex))
+            }
+        }
+    }
+}
+
+struct CodexAddSourceSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let store: UsageStore
+    let enableProvider: () -> Void
+    let addSeparateLogin: () -> Bool
+    @State private var folderPath = ""
+    @State private var folderLabel = ""
+    @State private var status: String?
+
+    var body: some View {
+        let available = store.availableCodexLogins()
+        VStack(alignment: .leading, spacing: PDS.Space.m) {
+            HStack(spacing: PDS.Space.xs) {
+                ProviderLogoView(providerID: .codex, size: 16)
+                Text("Add a Codex source").font(PDS.Typography.rowTitle)
+            }
+            if !available.isEmpty {
+                SettingsLedgerTile("Available logins") {
+                    if available.count > 4 {
+                        // Keep the folder controls visible when discovery returns many sources.
+                        ScrollView { logins(available) }.frame(height: 200)
+                    } else {
+                        logins(available)
+                    }
+                }
+            }
+            SettingsLedgerTile("Codex folder") {
+                PDSRow {
+                    TextField("Folder path", text: $folderPath, prompt: Text("~/path/to/folder"))
+                        .accessibilityLabel("Codex folder path")
+                } trailing: {
+                    Button("Choose Folder…", action: chooseFolder)
+                }
+                PDSRow {
+                    TextField("Name (optional)", text: $folderLabel)
+                } trailing: {
+                    Button("Add Folder", action: addFolder)
+                        .disabled(folderPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || atCapacity)
+                }
+            }
+            .textFieldStyle(.roundedBorder)
+
+            SettingsLedgerHelp("Sign In opens Terminal and runs codex login for the selected folder.")
+            if let status { SettingsHelpText(text: status) }
+            HStack(spacing: PDS.Space.s) {
+                Button("Rescan") {
+                    status = store.rescanBorrowedHomes().read
+                        ? nil : "Couldn’t read T3 Code settings. Kept your current sources."
+                }
+                Button("Create Separate Login…") {
+                    if addSeparateLogin() { dismiss() }
+                    else { status = "Pacemark couldn’t create a separate login. Try again." }
+                }
+                .disabled(atCapacity)
+                Spacer()
+                Button("Done") { dismiss() }
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("accounts.codex.sourceDone")
+            }
+        }
+        .padding(PDS.Space.l)
+        // The folder path and actions share a row in the Settings sheet.
+        .frame(width: 460)
+    }
+
+    private var atCapacity: Bool { !store.canAddAccount(for: .codex) }
+
+    private func logins(_ accounts: [ProviderAccount]) -> some View {
+        VStack(spacing: .zero) {
+            ForEach(accounts) { account in
+                PDSRow {
+                    VStack(alignment: .leading, spacing: PDS.Space.xs) {
+                        Text(account.settingsAccountName)
+                            .font(PopoverLedgerType.name)
+                        SettingsHelpText(text: codexCatalogStatus(for: account, signedIn: store.codexHasSignIn(for: account)))
+                    }
+                } trailing: {
+                    CodexCatalogActions(account: account, store: store, enableProvider: enableProvider, inSheet: true)
+                }
+            }
+        }
+    }
+
     private func chooseFolder() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
@@ -392,29 +523,61 @@ struct AddAccountSourceSheet: View {
     }
 
     private func addFolder() {
-        let path = (folderPath.trimmingCharacters(in: .whitespacesAndNewlines) as NSString).expandingTildeInPath
+        let input = folderPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        let path = (input as NSString).expandingTildeInPath
         guard path.hasPrefix("/") else {
             status = "Enter an absolute path or choose a folder."
             return
         }
-        switch store.addExternalCodexHome(at: URL(fileURLWithPath: path, isDirectory: true), label: folderLabel) {
+        switch store.addExternalCodexHome(at: URL(fileURLWithPath: path, isDirectory: true),
+                                         label: folderLabel, allowSignedOut: false) {
         case .success(let account):
-            enableProvider()
-            store.refreshAccountNow(account.key)
-            dismiss()
+            if !store.availableCodexLogins().contains(where: { $0.key == account.key }) {
+                enableProvider()
+                dismiss()
+            } else {
+                folderPath = ""
+                folderLabel = ""
+                status = nil
+            }
         case .failure(let reason):
             status = reason.message
         }
     }
 }
-private struct AccountSourceOptionStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-    @State private var hovering = false
 
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(Color.primary.opacity(isEnabled && (hovering || configuration.isPressed) ? 0.06 : 0))
-            .opacity(isEnabled ? 1 : 0.55)
-            .onHover { hovering = $0 }
+struct CodexSourceDetailSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let account: ProviderAccount
+    let store: UsageStore
+
+    var body: some View {
+        let projection = store.displayProjection(for: .codex)
+        let sources = [account] + store.accounts(for: .codex).filter { projection.mergeMap[$0.key] == account.key }
+        VStack(alignment: .leading, spacing: PDS.Space.m) {
+            Text("Sources for \(account.settingsAccountName)").font(PDS.Typography.rowTitle)
+            SettingsLedgerHelp("These folders are signed in to the same ChatGPT account.")
+            SettingsLedgerTile("Codex folders") {
+                ForEach(sources) { source in
+                    PDSRow {
+                        VStack(alignment: .leading, spacing: PDS.Space.xs) {
+                            Text(source.settingsAccountName).font(PopoverLedgerType.name)
+                            if let path = store.codexFolderPath(for: source) { SettingsHelpText(text: path) }
+                        }
+                    } trailing: {
+                        EmptyView()
+                    }
+                }
+            }
+            HStack {
+                Spacer()
+                Button("Done") { dismiss() }
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("accounts.codex.detailDone")
+            }
+        }
+        .padding(PDS.Space.l)
+        // Match the width of Add Source so both Codex sheets align with the parent card.
+        .frame(width: 460)
     }
 }
