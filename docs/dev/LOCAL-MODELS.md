@@ -303,14 +303,9 @@ Scripts/build-app.sh debug
 Scripts/qa/ui-pass.sh .build/qa/real-shape --real-shape
 ```
 
-The Codex-source prototype uses the same fixture builder. Its isolated demo shows the merged
-default and T3 Code login, an off T3 instance, a signed-out login and an attached folder.
-
-```sh
-Scripts/build-app.sh demo-codex-sources
-PACEMARK_QA_SOURCE_APP="$PWD/.build/Pacemark Codex Sources Demo.app" \
-  Scripts/qa/ui-pass.sh .build/qa/codex-sources --codex-sources
-```
+The same fixture covers the default CLI merged into T3 **100**, T3 **200** switched off,
+unsigned **Local**, an owned login, and an attached folder. The virtual pass also
+opens merged source details and Add Source, then exercises adding a signed-out login.
 
 To refresh the fixture's structure, inspect only the T3 settings JSON with the account owner's authorization. Record the field names, value types, presence of optional fields, driver kinds, and enabled or disabled flags. Retype the shape using invented instance IDs, names, and fixture-relative directories. Use an empty sign-in marker for each synthetic signed-in T3 home. Keep real paths, identifiers, names, emails, environment values and settings dumps out of the repository and evidence. Do not open any auth, token or session files. Use synthetic usage, reset times and credit counts for the Codex readings.
 

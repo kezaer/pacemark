@@ -6,16 +6,16 @@ if [[ ${1:-} != --run-pass ]]; then
     exit
 fi
 shift
-usage='Usage: ui-pass.sh output-directory [--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states|--use-reset|--t3-codex-homes|--real-shape|--codex-sources]'
+usage='Usage: ui-pass.sh output-directory [--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states|--use-reset|--t3-codex-homes|--real-shape]'
 out=${1:?$usage}
 mode=${2:-}
 case "$mode" in
-    ''|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states|--use-reset|--t3-codex-homes|--real-shape|--codex-sources) ;;
+    ''|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states|--use-reset|--t3-codex-homes|--real-shape) ;;
     *) echo "$usage" >&2; exit 64 ;;
 esac
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
-if [[ "$mode" == --codex-sources ]]; then
+if [[ "$mode" == --real-shape ]]; then
     export PACEMARK_QA_BASELINE_DIR="${PACEMARK_QA_BASELINE_DIR:-$out/baseline}"
 fi
 if [[ -e "$out/index.html" || -e "$out/session.log" ]]; then
@@ -612,17 +612,18 @@ ledger_states() {
     done
 }
 for look in light dark; do
-    if [[ "$mode" == --codex-sources ]]; then
-        launch_fixture --scenario menubar --appearance "$look" --popover --codex-sources
+    if [[ "$mode" == --real-shape ]]; then
+        launch_fixture --scenario menubar --appearance "$look" --popover --real-shape
         tree="$out/popover-$look.ax.txt"
         "$qa" ax tree --window popover > "$tree"
         grep -Fq 'Studio' "$tree"
         grep -Fq '100 account' "$tree"
         grep -Fq '200 account' "$tree"
         forbid '\(T3 Code\)|Local|needs? sign-in' "$tree"
-        shot popover popover
+        [[ $(grep -c 'AXButton ledger.bankedResets .*Use a reset, 3 left' "$tree") -ge 3 ]]
+        shot real-shape-popover popover
 
-        launch_fixture --scenario menubar --appearance "$look" --pane accounts --codex-sources
+        launch_fixture --scenario menubar --appearance "$look" --pane accounts --real-shape
         tree="$out/accounts-$look.ax.txt"
         "$qa" ax tree --window settings > "$tree"
         grep -Fq 'View sources for 100 (T3 Code)' "$tree"
@@ -630,7 +631,7 @@ for look in light dark; do
         grep -Fq 'Off in T3' "$tree"
         grep -Fq 'Sign In for Local (T3 Code)' "$tree"
         forbid 'Account name for CLI|Account name for Local' "$tree"
-        shot accounts settings
+        shot real-shape-accounts settings
 
         "$qa" ax press accounts.codex.mergedSources --window settings
         sleep 0.5
@@ -654,18 +655,11 @@ for look in light dark; do
         printf '<figure><img src="add-%s.png" alt="Add a Codex source"><figcaption>Add or sign in (%s)</figcaption></figure>\n' \
             "$look" "$look" >> "$out/index.html"
 
-        if [[ "$look" == light ]]; then
-            "$qa" ax press accounts.codex.sheet.signIn --window settings
-            "$qa" ax press accounts.codex.sourceDone --window settings
-            "$qa" ax tree --window settings > "$out/signed-in.ax.txt"
-            grep -Fq 'Account name for Local (T3 Code)' "$out/signed-in.ax.txt"
-        else
-            "$qa" ax press accounts.codex.sheet.add --window settings
-            "$qa" ax press accounts.codex.sourceDone --window settings
-            "$qa" ax tree --window settings > "$out/added.ax.txt"
-            grep -Fq 'Account name for Local (T3 Code)' "$out/added.ax.txt"
-            grep -Fq 'Sign In for Local (T3 Code)' "$out/added.ax.txt"
-        fi
+        "$qa" ax press accounts.codex.sheet.add --window settings
+        "$qa" ax press accounts.codex.sourceDone --window settings
+        "$qa" ax tree --window settings > "$out/added-$look.ax.txt"
+        grep -Fq 'Account name for Local (T3 Code)' "$out/added-$look.ax.txt"
+        grep -Fq 'Sign In for Local (T3 Code)' "$out/added-$look.ax.txt"
         continue
     fi
     if [[ "$mode" == --t3-codex-homes ]]; then
@@ -774,24 +768,6 @@ for status in ("Off in T3", "Signed out"):
     fi
     if [[ "$mode" == --always-open ]]; then
         always_open
-        continue
-    fi
-    if [[ "$mode" == --real-shape ]]; then
-        launch_fixture --scenario menubar --appearance "$look" --popover --real-shape
-        tree="$out/real-shape-popover-$look.ax.txt"
-        "$qa" ax tree --window popover > "$tree"
-        for label in 'Fixture Owned' 'Fixture Shadow' 'Fixture Folder'; do
-            grep -Fq "$label" "$tree"
-        done
-        [[ $(grep -c 'AXButton ledger.bankedResets .*Use a reset, 3 left' "$tree") -ge 3 ]]
-        shot real-shape-popover popover
-        launch_fixture --scenario menubar --appearance "$look" --pane accounts --real-shape
-        tree="$out/real-shape-accounts-$look.ax.txt"
-        "$qa" ax tree --window settings > "$tree"
-        for label in 'Fixture Shadow' 'Fixture Shadow Off' 'Fixture Folder'; do
-            grep -Fq "$label" "$tree"
-        done
-        shot real-shape-accounts settings
         continue
     fi
     if [[ "$mode" == --use-reset ]]; then

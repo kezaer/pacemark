@@ -385,27 +385,37 @@ private struct CodexCatalogActions: View {
 
     var body: some View {
         let name = account.settingsAccountName
-        let waiting = SetupSessions.hasActiveHandoff(for: account) || SetupSessions.isWaiting(for: account)
+        let active = SetupSessions.hasActiveHandoff(for: account)
+        let state = SetupSessions.state(for: account)
         HStack(spacing: PDS.Space.xs) {
-            if waiting {
+            if active || SetupSessions.isWaiting(for: account) {
+                if state == .failed(.waitingTimedOut) {
+                    Button("Try Again") { SetupSessions.tryAgain(for: account, onRetry: {}) }
+                        .buttonStyle(SetupChipButtonStyle(size: .small))
+                } else if active {
+                    Button("Show Terminal") { SetupSessions.showTerminal(for: account) }
+                        .buttonStyle(SetupChipButtonStyle(size: .small))
+                }
                 StopWaitingButton(account: account, onStop: {
                     AccountsSettingsInteractions.stopWaiting(for: $0, in: store)
                 })
-            } else if store.codexHasSignIn(for: account) != true {
-                Button("Sign In") {
-                    SetupSessions.openSetup(for: account, onRetry: { store.rescanBorrowedHomes() })
+            } else {
+                if store.codexHasSignIn(for: account) != true {
+                    Button("Sign In") {
+                        SetupSessions.openSetup(for: account, onRetry: {})
+                    }
+                    .buttonStyle(SetupChipButtonStyle(size: .small))
+                    .accessibilityLabel("Sign In for \(name)")
+                    .accessibilityIdentifier(inSheet ? "accounts.codex.sheet.signIn" : "accounts.codex.signIn")
+                }
+                Button("Add") {
+                    if store.addAvailableCodexLogin(account) { enableProvider() }
                 }
                 .buttonStyle(SetupChipButtonStyle(size: .small))
-                .accessibilityLabel("Sign In for \(name)")
-                .accessibilityIdentifier(inSheet ? "accounts.codex.sheet.signIn" : "accounts.codex.signIn")
+                .accessibilityLabel("Add \(name)")
+                .accessibilityIdentifier(inSheet ? "accounts.codex.sheet.add" : "accounts.codex.add")
+                .disabled(!account.isBuiltIn && !store.canAddAccount(for: .codex))
             }
-            Button("Add") {
-                if store.addAvailableCodexLogin(account) { enableProvider() }
-            }
-            .buttonStyle(SetupChipButtonStyle(size: .small))
-            .accessibilityLabel("Add \(name)")
-            .accessibilityIdentifier(inSheet ? "accounts.codex.sheet.add" : "accounts.codex.add")
-            .disabled(waiting || (!account.isBuiltIn && !store.canAddAccount(for: .codex)))
         }
     }
 }
@@ -452,9 +462,7 @@ struct CodexAddSourceSheet: View {
             }
             .textFieldStyle(.roundedBorder)
 
-            SettingsLedgerHelp(CodexSourcesDemo.isActive
-                ? "Sign In simulates Terminal sign-in in this demo."
-                : "Sign In opens Terminal and runs codex login for the selected folder.")
+            SettingsLedgerHelp("Sign In opens Terminal and runs codex login for the selected folder.")
             if let status { SettingsHelpText(text: status) }
             HStack(spacing: PDS.Space.s) {
                 Button("Rescan") {
@@ -496,10 +504,6 @@ struct CodexAddSourceSheet: View {
     }
 
     private func chooseFolder() {
-        if CodexSourcesDemo.isActive {
-            folderPath = "~/.codex-extra"
-            return
-        }
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
@@ -512,7 +516,7 @@ struct CodexAddSourceSheet: View {
 
     private func addFolder() {
         let input = folderPath.trimmingCharacters(in: .whitespacesAndNewlines)
-        let path = CodexSourcesDemo.folderPath(input) ?? (input as NSString).expandingTildeInPath
+        let path = (input as NSString).expandingTildeInPath
         guard path.hasPrefix("/") else {
             status = "Enter an absolute path or choose a folder."
             return

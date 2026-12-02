@@ -56,7 +56,7 @@ public struct BorrowedHomeEnvironment: Sendable {
     }
 
     public static func live(t3: T3Installation, codexDefaultHome: URL? = nil) -> Self {
-        Self(scanT3: t3.scanCodexHomes, canonicalize: {
+        Self(scanT3: { t3.scanCodexHomes(codexDefaultHome: codexDefaultHome) }, canonicalize: {
             BorrowedHomePaths.canonicalize($0, userHome: t3.userHome, accountsBase: t3.accountsBase,
                                           codexDefaultHome: codexDefaultHome)
         }, userHome: BorrowedHomePaths.existingDirectory(t3.userHome)?.url ?? t3.userHome)

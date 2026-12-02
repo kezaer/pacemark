@@ -550,21 +550,48 @@ extension UsageStore {
     }
 
     public func codexFolderPath(for account: ProviderAccount) -> String? {
-        let url = account.borrowedHome?.path.url ?? (account.isBuiltIn ? accountRegistry?.codexDefaultHome : nil)
-        guard let url else { return nil }
+        guard let url = codexLoginHome(for: account) else { return nil }
         let home = borrowedHomes?.userHome?.path ?? NSHomeDirectory()
         let path = account.borrowedHome?.path.rawPath ?? BorrowedHomePaths.referencePath(url)
         return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
     }
 
     public func codexHasSignIn(for account: ProviderAccount) -> Bool? {
-        if account.isBuiltIn, let home = accountRegistry?.codexDefaultHome {
-            return CodexCLI.hasFileSignIn(in: home)
-        }
+        guard let home = codexLoginHome(for: account) else { return nil }
+        if account.isBuiltIn { return CodexCLI.hasFileSignIn(in: home) }
         if account.borrowedHome?.source.isT3 == true {
             return t3CodexHomes.first { AccountID.borrowedHome($0.path) == account.id }?.hasSignInFile
         }
-        return false
+        return T3Installation.codexSignInFileStatus(in: home)
+    }
+
+    private func codexLoginHome(for account: ProviderAccount) -> URL? {
+        account.borrowedHome?.path.url ?? (account.isBuiltIn ? accountRegistry?.codexDefaultHome : nil)
+    }
+
+    public enum CodexSignInVerification: Equatable {
+        case readUsage, signedOut, signedInWithoutUsageRead, undetermined
+    }
+
+    /// Rescan after Terminal exits. Setup for a stopped source or a disabled surface
+    /// can complete without reviving it or reading its usage.
+    public func rescanAfterCodexSignIn(
+        _ key: AccountKey, completion: SetupHandoffCompletion
+    ) -> CodexSignInVerification {
+        guard key.providerID == .codex else { return .undetermined }
+        rescanBorrowedHomes()
+        let tracked = accounts(for: .codex).first { $0.key == key }
+        if tracked != nil, schedulerIsEligible(key) { return .readUsage }
+        let available = tracked ?? availableCodexLogins().first { $0.key == key }
+        guard let available, let home = codexLoginHome(for: available) else { return .undetermined }
+
+        // T3's settings may be unreadable even though the home is still available.
+        // Consult filesystem metadata directly before using the cached catalog status.
+        let signedIn = available.isBuiltIn ? CodexCLI.hasFileSignIn(in: home)
+            : T3Installation.codexSignInFileStatus(in: home)
+        if signedIn == false { return .signedOut }
+        if signedIn == true || completion == .succeeded { return .signedInWithoutUsageRead }
+        return .undetermined
     }
 
     public func availableCodexLogins() -> [ProviderAccount] {

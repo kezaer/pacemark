@@ -28,10 +28,12 @@ public struct AccountRegistry: @unchecked Sendable { // UserDefaults is thread-s
     private static let primaryAccountsKey = "primaryAccounts.v1"
 
     let codexDefaultHome: URL?
+    private let canonicalCodexDefaultPath: String?
 
     public init(defaults: UserDefaults = .standard, codexDefaultHome: URL? = nil) {
         self.defaults = defaults
         self.codexDefaultHome = codexDefaultHome
+        canonicalCodexDefaultPath = codexDefaultHome.map(BorrowedHomePaths.referencePath)
     }
 
     /// Accounts for one provider, with the selected primary first and the remaining
@@ -66,10 +68,18 @@ public struct AccountRegistry: @unchecked Sendable { // UserDefaults is thread-s
         }
         let roster = providerID == .codex ? borrowedRoster() : nil
         let extras = owned + (roster?.visible.filter { seen.insert($0.id).inserted } ?? [])
+        let extraCapacity = max(0, capacity - 1)
+        var selectedExtras = Array(extras.prefix(extraCapacity))
+        // Preserve the existing reserved T3 slot when an older catalog filled its owned slots.
+        if providerID == .codex, extraCapacity > 0,
+           !selectedExtras.contains(where: { $0.borrowedHome?.source.isT3 == true }),
+           let t3 = extras.first(where: { $0.borrowedHome?.source.isT3 == true }) {
+            selectedExtras = Array(selectedExtras.dropLast()) + [t3]
+        }
         // The tombstone hides the built-in row only while an extra exists — a torn
         // write or manual defaults edit can never leave a provider with zero rows.
         if stoppedCLISources.contains(providerID) {
-            return Array(extras.prefix(max(0, capacity - 1)))
+            return selectedExtras
         }
         let hidden = hiddenBuiltIns()
         if hidden.contains(providerID) {
@@ -81,13 +91,13 @@ public struct AccountRegistry: @unchecked Sendable { // UserDefaults is thread-s
                 // torn state — the ordinary read path stays write-free.
                 saveHiddenBuiltIns(hidden.subtracting([providerID]))
             } else {
-                return Array(extras.prefix(max(0, capacity - 1)))
+                return selectedExtras
             }
         }
         if providerID == .codex, let codexDefaultHome, !codexDefaultIsTracked(in: codexDefaultHome) {
-            return Array(extras.prefix(max(0, capacity - 1)))
+            return selectedExtras
         }
-        return Array(([builtIn] + extras).prefix(max(0, capacity)))
+        return capacity > 0 ? [builtIn] + selectedExtras : []
     }
 
     public func canAddAccount(for providerID: ProviderID, capacity: Int = AccountRegistry.testedEnvelope) -> Bool {
@@ -185,7 +195,7 @@ public struct AccountRegistry: @unchecked Sendable { // UserDefaults is thread-s
 
     /// Includes suppressed built-ins, accounts over the current capacity and hidden discovered homes.
     var configuredAccountKeys: Set<AccountKey> {
-        let roster = borrowedRoster()
+        let roster = borrowedRoster(includingCLIHome: true)
         return Set((load() + roster.visible + roster.hidden).map(\.key))
     }
 
@@ -369,26 +379,37 @@ extension AccountRegistry {
         return tracked
     }
 
-    private func borrowedRoster(decisions: BorrowedHomeDecisions? = nil) -> BorrowedHomeRoster.Resolved {
-        BorrowedHomeRoster.resolve(
+    private func borrowedRoster(
+        decisions: BorrowedHomeDecisions? = nil, includingCLIHome: Bool = false
+    ) -> BorrowedHomeRoster.Resolved {
+        let roster = BorrowedHomeRoster.resolve(
             discovered: t3DiscoveryCache.load(), decisions: decisions ?? borrowedDecisions()
+        )
+        guard !includingCLIHome, let canonicalCodexDefaultPath else { return roster }
+        // A saved folder or T3 path can become the CLI home when CODEX_HOME changes.
+        // Keep its tracking metadata and use one slot for the physical home.
+        return .init(
+            visible: roster.visible.filter { $0.borrowedHome?.path.rawPath != canonicalCodexDefaultPath },
+            hidden: roster.hidden.filter { $0.borrowedHome?.path.rawPath != canonicalCodexDefaultPath }
         )
     }
 
     private func codexDefaultIsTracked(in home: URL) -> Bool {
         let decisions = borrowedDecisions()
         if decisions.explicitlyTracked?.contains(.primary) == true
-            || decisions.legacyDefaultWasTracked || decisions.observedDefaultSignIn == true { return true }
-        return CodexCLI.hasFileSignIn(in: home) || codexLoginEvidence().contains(.primary)
+            || decisions.legacyDefaultWasTracked
+            || decisions.observedDefaultHome == canonicalCodexDefaultPath { return true }
+        if CodexCLI.hasFileSignIn(in: home) { return true }
+        return decisions.observedDefaultHome == nil && codexLoginEvidence().contains(.primary)
     }
 
-    /// Remember the choice once a default login is present, so a later sign-out
-    /// still belongs to the account Pacemark was tracking.
+    /// Preserve a tracked default through a later sign-out in that same home.
     func recordCodexDefaultIfSignedIn() {
-        guard let codexDefaultHome, CodexCLI.hasFileSignIn(in: codexDefaultHome) else { return }
+        guard let codexDefaultHome, let canonicalCodexDefaultPath,
+              CodexCLI.hasFileSignIn(in: codexDefaultHome) else { return }
         var decisions = borrowedDecisions()
-        guard decisions.observedDefaultSignIn != true else { return }
-        decisions.observedDefaultSignIn = true
+        guard decisions.observedDefaultHome != canonicalCodexDefaultPath else { return }
+        decisions.observedDefaultHome = canonicalCodexDefaultPath
         saveBorrowedDecisions(decisions)
     }
 
@@ -425,6 +446,7 @@ extension AccountRegistry {
         awaitsSignIn: Bool = false
     ) -> Result<ProviderAccount, BorrowedHomeRejection> {
         guard providerID == .codex else { return .failure(.unsupportedProvider) }
+        guard path.rawPath != canonicalCodexDefaultPath else { return .failure(.isCLIDefault) }
         let key = AccountKey(providerID: providerID, accountID: .borrowedHome(path))
         let roster = borrowedRoster()
         guard !(roster.visible + roster.hidden).contains(where: { $0.key == key })

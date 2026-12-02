@@ -341,6 +341,43 @@ struct AccountsSettingsInteractionTests {
         #expect(presentation.primaryAction == .connectCodex)
     }
 
+    @Test func defaultCodexHandoffPinsItsHomeAndCleansUpIfTerminalRejectsIt() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("pacemark-codex-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let home = root.appendingPathComponent("Default's Codex", isDirectory: true)
+        let account = ProviderAccount.builtIn(for: .codex)
+        let executable = "/fixture/codex"
+        let result = await SetupSessions.prepareHandoff(
+            for: account, mode: .standard, builtInClaudeWorkspace: root.appendingPathComponent("ClaudeProbe"),
+            codexExecutableResolver: { executable }, codexDefaultHome: home
+        )
+        guard case .success(let handoff) = result else { Issue.record("Could not stage CLI login"); return }
+        let staged = try #require(SetupSessions.stagedHandoff(for: account.key))
+        #expect(staged.manualCommand == CodexCLI.accountLoginCommand(codexHome: home.path, executablePath: executable))
+        var copied: String?
+        let terminal = URL(fileURLWithPath: "/fixture/Terminal.app", isDirectory: true)
+        let opened = await SetupSessions.openPreparedHandoff(
+            handoff,
+            resolveTerminalApplication: { bundleID in
+                #expect(bundleID == "com.apple.Terminal")
+                return terminal
+            },
+            openScript: { script, application in
+                #expect(script == staged.scriptURL)
+                #expect(application == terminal)
+                return false
+            },
+            copy: { copied = $0; return true }
+        )
+        guard case .failure(.terminalRejected) = opened else {
+            Issue.record("Expected Terminal rejection")
+            return
+        }
+        #expect(copied == staged.manualCommand)
+        #expect(!FileManager.default.fileExists(atPath: staged.scriptURL.path))
+        #expect(!AccountStorage.setupHandoffIsActive(marker: staged.completionMarker))
+    }
+
     @Test func confirmationUsesOnlyVisibleWindows() {
         let a = UUID(), b = UUID(), c = UUID()
         typealias Candidate = BuiltInSignInConfirmation.PresenterCandidate

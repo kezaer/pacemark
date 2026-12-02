@@ -104,8 +104,12 @@ matches the default and one other login, one row shows both sources and opens th
 
 T3 Code supplies folder paths and names. **Sign In** opens Terminal and runs the official
 `codex login` for the selected `CODEX_HOME`. Attached homes use the CLI’s configured credential
-store and Pacemark reads their usage through the official app-server. Stopping tracking leaves
-the folder in place.
+store and Pacemark reads their usage through the official app-server. Pacemark rescans when
+Terminal exits and prompts you after five minutes if sign-in is still open. **Stop Waiting**
+ends the handoff in Pacemark. You can close Terminal yourself.
+
+Stopping tracking leaves the folder in place. When two source paths resolve to the same
+directory as the effective CLI home, Pacemark uses the CLI slot for that directory.
 
 A newly found signed-out login stays in Settings with **Sign In** and **Add** until you sign in
 or choose to track it. It doesn’t appear in the popover or count toward its sign-in notice.

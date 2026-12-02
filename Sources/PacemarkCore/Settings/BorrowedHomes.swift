@@ -105,7 +105,7 @@ public struct BorrowedHomeDecisions: Sendable, Equatable, Codable {
     public var menuBarBadges: [AccountID: String] = [:]
     public var hidden: Set<AccountID> = []
     var explicitlyTracked: Set<AccountID>?
-    var observedDefaultSignIn: Bool?
+    var observedDefaultHome: String?
     private var tracksCLIDefaultAlongsideT3: Bool?
     var legacyDefaultWasTracked: Bool { tracksCLIDefaultAlongsideT3 == true }
 
@@ -192,7 +192,7 @@ public enum BorrowedHomeRejection: Error, Sendable, Equatable {
     public var message: String {
         switch self {
         case .notADirectory: "Choose an existing Codex folder."
-        case .isCLIDefault: "Use the CLI login row to track ~/.codex."
+        case .isCLIDefault: "Use the CLI row to track the default Codex home."
         case .insidePacemarkStorage: "Choose a folder outside Pacemark’s account storage."
         case .alreadyTracked: "This folder is already listed in Codex accounts."
         case .atCapacity: "Remove an account before adding another folder."

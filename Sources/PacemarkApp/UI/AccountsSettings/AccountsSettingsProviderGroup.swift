@@ -27,7 +27,7 @@ extension AccountsSettingsTile {
         let surface = UsageSurface.subscription(for: providerID)
         let presentation = AccountsSettingsInteractions.providerGroupPresentation(
             providerDisplayName: displayName,
-            accounts: accounts,
+            accounts: accounts + available,
             isSurfaceEnabled: surface.map { store.isSurfaceEnabled($0) } ?? true
         )
         let allCapability = capabilityRecoveryPresentation(

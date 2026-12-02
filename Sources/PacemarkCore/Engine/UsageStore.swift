@@ -1325,6 +1325,8 @@ extension UsageStore: AccountProbeSchedulerHost {
               !removingAccounts.contains(key),
               let surface = UsageSurface.subscription(for: key.providerID)
         else { return false }
+        if key.providerID == .codex, let setupCoordinator,
+           setupCoordinator.state(for: key) == .preparing || setupCoordinator.hasActiveHandoff(for: key) { return false }
         return capturesAllAccounts || enabledSurfaces.contains(surface)
     }
 

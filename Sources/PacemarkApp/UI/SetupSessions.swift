@@ -180,7 +180,9 @@ enum SetupSessions {
             completionTasks.removeValue(forKey: key)?.cancel()
             checkNowTasks.removeValue(forKey: key)?.cancel()
             preparedScripts.removeValue(forKey: key)
-            activeScripts.removeValue(forKey: key)
+            if let staged = activeScripts.removeValue(forKey: key) {
+                try? FileManager.default.removeItem(at: staged.scriptURL)
+            }
             handoffTerminalApps.removeValue(forKey: key)
             handoffInteractiveReasons.removeValue(forKey: key)
             requestedTrustReasons.removeValue(forKey: key)
@@ -332,15 +334,18 @@ enum SetupSessions {
                     || (key.providerID == .codex && store.availableCodexLogins().contains { $0.key == key })
             },
             requestRefresh: { key in
-                if key.providerID == .codex {
-                    store.rescanBorrowedHomes()
-                    // An untracked folder has no provider to verify an unsuccessful handoff.
-                    if self.coordinator?.state(for: key) == .verifying,
-                       let available = store.availableCodexLogins().first(where: { $0.key == key }),
-                       store.codexHasSignIn(for: available) == false {
-                        self.coordinator?.receive(
-                            .stale(for: .codex, reason: .providerSetup(.codexSignedOutInFolder)), for: key
-                        )
+                if key.providerID == .codex, let coordinator = SetupSessions.coordinator,
+                   let completion = coordinator.finalVerificationCompletion(for: key) {
+                    switch store.rescanAfterCodexSignIn(key, completion: completion) {
+                    case .readUsage: break
+                    case .signedOut:
+                        coordinator.receive(.stale(for: .codex, reason: .providerSetup(.codexSignedOutInFolder)), for: key)
+                        return
+                    case .signedInWithoutUsageRead:
+                        coordinator.finishCatalogVerification(key)
+                        return
+                    case .undetermined:
+                        coordinator.retryCodexVerification(key)
                         return
                     }
                 }
@@ -448,7 +453,6 @@ enum SetupSessions {
         fromNotification: Bool = false,
         presentStandaloneConfirmation: ((SetupHandoffPurpose) -> Bool)? = nil
     ) {
-        if let store, CodexSourcesDemo.simulateSignIn(for: account, in: store) { return }
         guard let setup = SetupCapableAccount(account),
               confirmed || !requestsBuiltInSignInConfirmation(
                 for: account, purpose: .setup, onRetry: onRetry, prefersStandalone: fromNotification,
@@ -1083,7 +1087,9 @@ enum SetupSessions {
         openCodeVersionReader: @escaping OpenCodeVersionReading = readOpenCodeVersion,
         antigravityTarget: AntigravitySignInTarget? = nil,
         antigravityLaunchResolver: AntigravityLaunchResolver = AntigravityLaunchResolver(t3: T3Installation()),
-        borrowedCodexExecutableResolver: @escaping @Sendable (BorrowedHome) -> String? = CodexAppServerProvider.defaultExecutable
+        borrowedCodexExecutableResolver: @escaping @Sendable (BorrowedHome) -> String? = CodexAppServerProvider.defaultExecutable,
+        codexExecutableResolver: @escaping @Sendable () -> String? = { CodexCLI.resolveExecutable() },
+        codexDefaultHome: URL = CodexCLI.defaultHome()
     ) async -> SetupPreparationResult {
         guard let setup = SetupCapableAccount(account) else { return .failure(.stagingFailed) }
         guard purpose != .reset || SetupSessionCoordinator.supportsReset(for: account.providerID)
@@ -1186,8 +1192,8 @@ enum SetupSessions {
                         executable = borrowedCodexExecutableResolver(borrowed)
                         home = borrowed.path.rawPath
                     } else {
-                        executable = CodexCLI.resolveExecutable()
-                        home = account.isBuiltIn ? CodexCLI.defaultHome().path : configuration.codexHomeDirectory?.path
+                        executable = codexExecutableResolver()
+                        home = account.isBuiltIn ? codexDefaultHome.path : configuration.codexHomeDirectory?.path
                     }
                     guard executable != nil else { return .failure(.executableMissing) }
                     script = CodexCLI.loginScript(
@@ -1503,7 +1509,7 @@ enum SetupSessions {
                 generation: generation
             )
         } catch {
-            if prepared.antigravityTarget != nil {
+            if prepared.antigravityTarget != nil || handoff.accountKey.providerID == .codex {
                 AccountStorage.clearPreparedSetupCompletionMarker(prepared.completionMarker)
                 try? FileManager.default.removeItem(at: prepared.scriptURL)
                 return .failure(.stagingFailed)

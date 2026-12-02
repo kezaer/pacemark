@@ -282,7 +282,7 @@ import Testing
     @Test func forceCancelWaitingHandoffMakesPendingRetryInert() async {
         let harness = SetupCoordinatorHarness()
         let coordinator = harness.makeCoordinator()
-        let account = ProviderAccount(id: AccountID("codex-extra"), providerID: .codex, label: "Work", isBuiltIn: false)
+        let account = ProviderAccount(id: AccountID("grok-extra"), providerID: .grok, label: "Work", isBuiltIn: false)
 
         coordinator.begin(for: account)
         await settleTasks()
@@ -301,7 +301,7 @@ import Testing
     /// KTD6/R13: Stop Waiting also has to reach a *Claude* wait, under both of the policies
     /// KTD6 introduced — the exit-signalled sign-in, which arms only its timeout, and the
     /// polled interactive launch, which arms a check beside it. Neither may leave a timer
-    /// behind. The test above pins the same guarantee for the ladder Codex still runs.
+    /// behind. The test above pins the same guarantee for the ladder Grok still runs.
     @Test func forceCancelDuringAClaudeWaitCancelsEveryTimerItsPolicyArmed() async {
         for kind in [ClaudeSetupScriptKind.signIn, .interactive] {
             let harness = SetupCoordinatorHarness()
@@ -530,21 +530,20 @@ import Testing
         #expect(coordinator.state(for: account.key) == .connected)
     }
 
-    /// KTD6 made a Claude reset exit-signalled, so the ladder failure this pins is now a
-    /// ladder provider's. The retained-purpose rule it asserts is provider-independent.
-    @Test func retryFailureKeepsResetPurposeWhileWrapperCanStillRescueSession() async {
+    /// A timed-out Codex reset can still finish when its Terminal wrapper exits.
+    @Test func waitingTimeoutKeepsResetPurposeWhileWrapperCanStillRescueSession() async {
         let harness = SetupCoordinatorHarness()
-        let coordinator = harness.makeCoordinator(retryDelays: [.seconds(1)])
+        let coordinator = harness.makeCoordinator(waitingTimeout: .seconds(1))
         let account = ProviderAccount.builtIn(for: .codex)
 
         coordinator.beginReset(for: account)
         await settleTasks()
         harness.scheduler.fireNext()
 
-        #expect(coordinator.state(for: account.key) == .failed(.retryExhausted))
+        #expect(coordinator.state(for: account.key) == .failed(.waitingTimedOut))
         #expect(coordinator.sessionPurpose(for: account.key) == .reset)
         coordinator.receive(.live(.codex, windows: []), for: account.key)
-        #expect(coordinator.state(for: account.key) == .failed(.retryExhausted))
+        #expect(coordinator.state(for: account.key) == .failed(.waitingTimedOut))
 
         coordinator.handoffDidEnd(account.key, completion: .succeeded)
         coordinator.receive(.live(.codex, windows: []), for: account.key)
@@ -642,7 +641,7 @@ import Testing
     @Test func retriesUseVirtualSchedulerAndStopAfterLive() async {
         let harness = SetupCoordinatorHarness()
         let coordinator = harness.makeCoordinator(retryDelays: [.seconds(1), .seconds(2)])
-        let account = ProviderAccount(id: AccountID("codex-extra"), providerID: .codex, label: "Work", isBuiltIn: false)
+        let account = ProviderAccount(id: AccountID("grok-extra"), providerID: .grok, label: "Work", isBuiltIn: false)
 
         coordinator.begin(for: account)
         await settleTasks()
@@ -652,7 +651,7 @@ import Testing
         #expect(harness.refreshCalls == [account.key])
         #expect(harness.scheduler.pendingCount == 1)
 
-        coordinator.receive(.init(providerID: .codex, windows: [], planLabel: nil, capturedAt: Date(), freshness: .live), for: account.key)
+        coordinator.receive(.init(providerID: .grok, windows: [], planLabel: nil, capturedAt: Date(), freshness: .live), for: account.key)
         #expect(coordinator.state(for: account.key) == .connected)
         #expect(harness.scheduler.pendingCount == 0)
     }
@@ -664,6 +663,7 @@ import Testing
 
         coordinator.begin(for: account)
         await settleTasks()
+        coordinator.handoffDidEnd(account.key, completion: .succeeded)
         coordinator.receive(.init(providerID: .codex, windows: [], planLabel: nil, capturedAt: Date(), freshness: .live), for: account.key)
 
         #expect(coordinator.state(for: account.key) == .connected)
@@ -766,23 +766,23 @@ import Testing
         #expect(coordinator.state(for: account.key) == .failed(.pasteboardFailed))
     }
 
-    @Test func retryExhaustionDoesNotReopenOverActiveHandoffAndExitChecksOnce() async {
+    @Test func timeoutDoesNotReopenOverActiveCodexHandoffAndExitChecksOnce() async {
         let harness = SetupCoordinatorHarness()
-        let coordinator = harness.makeCoordinator(retryDelays: [.seconds(1)])
+        let coordinator = harness.makeCoordinator(waitingTimeout: .seconds(1))
         let account = ProviderAccount(id: AccountID("codex-extra"), providerID: .codex, label: "Work", isBuiltIn: false)
 
         coordinator.begin(for: account)
         await settleTasks()
         harness.scheduler.fireNext()
-        #expect(coordinator.state(for: account.key) == .failed(.retryExhausted))
-        #expect(harness.refreshCalls == [account.key])
+        #expect(coordinator.state(for: account.key) == .failed(.waitingTimedOut))
+        #expect(harness.refreshCalls.isEmpty)
 
         coordinator.begin(for: account)
         await settleTasks()
         #expect(harness.prepareCalls.count == 1)
 
         coordinator.handoffDidEnd(account.key)
-        #expect(harness.refreshCalls == [account.key, account.key])
+        #expect(harness.refreshCalls == [account.key])
         coordinator.receive(.stale(for: .codex, reason: .providerSetup(.codexAuthAbsent)), for: account.key)
         #expect(coordinator.state(for: account.key) == .failed(.provider(.codexCallbackIncomplete)))
         coordinator.begin(for: account)
@@ -802,6 +802,28 @@ import Testing
 
         coordinator.receive(.stale(for: .claude, reason: .transient("redacted")), for: account.key)
         #expect(coordinator.state(for: account.key) == .failed(.retryExhausted))
+    }
+
+    @Test func codexRetriesAnInconclusiveVerificationAndCancellationStopsIt() async {
+        let harness = SetupCoordinatorHarness()
+        let coordinator = harness.makeCoordinator()
+        let account = ProviderAccount.builtIn(for: .codex)
+        coordinator.begin(for: account)
+        await settleTasks()
+        #expect(coordinator.waitingPolicy(for: account.key) == .exitSignalled)
+        #expect(harness.refreshCalls.isEmpty)
+
+        coordinator.handoffDidEnd(account.key, completion: .succeeded)
+        coordinator.receive(.stale(for: .codex, reason: .providerSetup(.codexAppServerUnavailable)), for: account.key)
+        #expect(coordinator.state(for: account.key) == .verifying)
+        #expect(harness.scheduler.fire(after: .seconds(10)))
+        #expect(harness.refreshCalls == [account.key, account.key])
+
+        coordinator.receive(.stale(for: .codex, reason: .providerSetup(.codexAppServerUnavailable)), for: account.key)
+        coordinator.forceCancel(account.key)
+        harness.scheduler.fire(after: .seconds(10), includingCancelled: true)
+        #expect(coordinator.state(for: account.key) == .cancelled)
+        #expect(harness.refreshCalls == [account.key, account.key])
     }
 
     @Test func successfulCodexLoginWithoutReadableFileBecomesStorageMismatch() async {
@@ -1202,14 +1224,12 @@ import Testing
         #expect(harness.scheduler.pendingDelays == [.seconds(300), .seconds(10)])
     }
 
-    /// Other providers keep today's ladder and its exhaustion exactly, and the Claude
-    /// timeout never joins it.
-    @Test func codexHandoffKeepsItsLadderAndItsExhaustion() async {
+    @Test func grokHandoffKeepsItsLadderAndItsExhaustion() async {
         let harness = SetupCoordinatorHarness()
         let coordinator = harness.makeCoordinator(retryDelays: [.seconds(3), .seconds(7)])
         let account = ProviderAccount(
-            id: AccountID("codex-extra"),
-            providerID: .codex,
+            id: AccountID("grok-extra"),
+            providerID: .grok,
             label: "Work",
             isBuiltIn: false
         )
@@ -1456,19 +1476,18 @@ import Testing
         #expect(coordinator.waitingPolicy(for: trustKey) == .polled)
     }
 
-    /// Other providers keep today's restore exactly: no ladder is resumed and no timeout
-    /// is armed for a handoff that outlived the launch which opened it.
-    @Test func restoredCodexHandoffSchedulesNothingAsBefore() {
+    @Test func restoredCodexHandoffReplacesItsOldLadderWithATimeout() {
         let harness = SetupCoordinatorHarness()
         let coordinator = harness.makeCoordinator()
         let key = AccountKey(providerID: .codex, accountID: .primary)
         harness.existingAccounts.insert(key)
 
-        coordinator.restoreActiveHandoff(key)
+        coordinator.restoreActiveHandoff(key, policy: .retryLadder)
 
         #expect(coordinator.state(for: key) == .waiting(attempt: 0))
-        #expect(coordinator.waitingPolicy(for: key) == .retryLadder)
-        #expect(harness.scheduler.pendingCount == 0)
+        #expect(coordinator.waitingPolicy(for: key) == .exitSignalled)
+        #expect(harness.scheduler.pendingDelays == [.seconds(300)])
+        #expect(harness.refreshCalls.isEmpty)
     }
 
     // MARK: - KTD9/KTD10: the exit boundary and the closed-early failure
@@ -1505,7 +1524,7 @@ import Testing
         await settleTasks()
         coordinator.handoffDidEnd(codex.key, completion: .failed)
 
-        #expect(harness.handoffBoundaryCalls == [claude.key, claude.key, codex.key])
+        #expect(harness.handoffBoundaryCalls == [claude.key, claude.key, codex.key, codex.key])
         #expect(harness.resetBoundaryCalls == [claude.key, claude.key])
     }
 

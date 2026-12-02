@@ -25,8 +25,9 @@ def report(now):
         "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "expectedExamples": examples,
         "resetChips": {"owned": True, "shadow": True, "folder": True},
-        "t3Logins": {"Fixture Shadow": False, "Fixture Shadow Off": True},
-        "expiringResetRows": ["Fixture Owned", "Fixture Shadow (T3 Code)"],
+        "t3Logins": {"100": False, "200": True, "Local": False},
+        "cliMergedInto100": True, "localAvailableAndUntracked": True,
+        "expiringResetRows": ["Fixture Owned", "100 (T3 Code)"],
         "logs": {"file": "run.test/callout.log", "livePosts": 2, "startedExamples": True,
                  "orderedLivePanels": 2, "orderedExamples": len(examples)},
         "baselines": {
@@ -104,6 +105,8 @@ class ReleaseEvidenceTests(unittest.TestCase):
             ("expectedExamples", self.record["expectedExamples"][:-1], "full example roster"),
             ("baselines", {}, "baselines are required"),
             ("expiringResetRows", ["Fixture Owned"], "Expiring Resets pane did not show the T3 login"),
+            ("cliMergedInto100", False, "CLI must merge"),
+            ("localAvailableAndUntracked", False, "Local must be available and untracked"),
             ("resetChips", {"owned": 1, "shadow": True, "folder": True}, "reset chips"),
         ):
             with self.subTest(field=field):
