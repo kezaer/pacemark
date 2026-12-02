@@ -476,14 +476,14 @@ extension AccountRegistry {
         if legacyCatalogTracksCodexDefault(decisions: decisions, roster: roster, hasPersistedDefault: hasPersistedDefault) {
             return true
         }
-        if CodexCLI.hasFileSignIn(in: home) { return true }
+        if CodexCLI.codexSignInFileStatus(in: home) != false { return true }
         return decisions.observedDefaultHome == nil && codexLoginEvidence().contains(.primary)
     }
 
     /// Preserve a tracked default through a later sign-out in that same home.
     func recordCodexDefaultIfSignedIn() {
         guard let codexDefaultHome, let canonicalCodexDefaultPath,
-              CodexCLI.hasFileSignIn(in: codexDefaultHome) else { return }
+              CodexCLI.codexSignInFileStatus(in: codexDefaultHome) == true else { return }
         var decisions = borrowedDecisions()
         guard decisions.observedDefaultHome != canonicalCodexDefaultPath else { return }
         decisions.observedDefaultHome = canonicalCodexDefaultPath
@@ -513,7 +513,7 @@ extension AccountRegistry {
         let updated = decisions.manualHomes.map { home in
             guard remaining > 0, home.awaitsSignIn == true, home.path.rawPath != canonicalCodexDefaultPath,
                   !decisions.hidden.contains(.borrowedHome(home.path)),
-                  T3Installation.codexSignInFileStatus(in: home.path.url) == true else { return home }
+                  CodexCLI.codexSignInFileStatus(in: home.path.url) == true else { return home }
             remaining -= 1
             return BorrowedHomeDecisions.ManualHome(path: home.path, addedAt: home.addedAt)
         }

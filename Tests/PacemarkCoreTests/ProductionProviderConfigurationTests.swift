@@ -23,7 +23,7 @@ import Testing
         #expect(claude.claudeConfigDirectory == nil)
         #expect(claude.claudeWorkspaceDirectory == workspace)
         #expect(codex.accountKey == AccountKey(providerID: .codex, accountID: .primary))
-        #expect(codex.codexHomeDirectory == nil)
+        #expect(codex.codexHomeDirectory?.path == "/Users/test/.codex")
         #expect(codex.codexAuthFile?.path == "/Users/test/.codex/auth.json")
         #expect(grok.accountKey == AccountKey(providerID: .grok, accountID: .primary))
         #expect(grok.grokHomeDirectory == nil)

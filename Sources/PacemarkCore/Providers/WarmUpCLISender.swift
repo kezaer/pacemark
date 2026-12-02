@@ -19,7 +19,7 @@ public struct WarmUpCLISender: WarmUpSender {
         self.init(
             claudeLocator: claudeLocator, userHome: FileManager.default.homeDirectoryForCurrentUser,
             accountsBase: AccountStorage.baseDirectoryURL, antigravity: antigravity,
-            configuredCodexHome: ProcessInfo.processInfo.environment["CODEX_HOME"]
+            configuredCodexHome: CodexCLI.configuredHome
         )
     }
 
@@ -195,9 +195,8 @@ struct WarmUpCLICommand: Sendable {
             homeOverrides = [:]
             arguments = AntigravityWarmUpCommand.gemini.arguments
         case .codex:
-            let home = configuration.borrowedCodexHome?.path.rawPath ?? configuration.codexHomeDirectory?.path
-            guard account.isBuiltIn || home != nil else { return nil }
-            homeOverrides = home.map { ["CODEX_HOME": $0] } ?? [:]
+            guard let home = configuration.codexHome else { return nil }
+            homeOverrides = home.environment
             arguments = [
                 "exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral",
                 "--ignore-user-config", "--ignore-rules", "--model", "gpt-6-luna",

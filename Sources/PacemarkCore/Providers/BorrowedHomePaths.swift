@@ -8,7 +8,7 @@ public enum BorrowedHomePaths {
     ) -> Result<CanonicalHomePath, BorrowedHomeRejection> {
         guard let canonical = existingDirectory(url) else { return .failure(.notADirectory) }
         let path = canonical.rawPath
-        let cli = referencePath(codexDefaultHome ?? userHome.appendingPathComponent(".codex"))
+        let cli = referencePath(codexDefaultHome ?? CodexCLI.defaultHome(userHome: userHome, configuredHome: nil))
         guard path != cli else { return .failure(.isCLIDefault) }
         let owned = referencePath(accountsBase)
         guard path != owned, !path.hasPrefix(owned + "/") else { return .failure(.insidePacemarkStorage) }

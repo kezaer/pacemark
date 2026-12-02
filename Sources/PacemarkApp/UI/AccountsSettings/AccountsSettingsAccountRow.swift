@@ -135,7 +135,7 @@ extension AccountsSettingsTile {
         if row.isRemembered { return (.existingCLI, nil) }
         if !account.isBuiltIn {
             let path = AccountStorage.accountDirectoryURL(for: account).path
-            return (.separateLogin, (path as NSString).abbreviatingWithTildeInPath)
+            return (.separateLogin, store.codexFolderPath(for: account) ?? (path as NSString).abbreviatingWithTildeInPath)
         }
         let kind = t3Sources.builtInSource(for: account.providerID, in: store)
         if account.providerID == .antigravity, kind == .t3Code {

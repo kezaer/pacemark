@@ -30,13 +30,11 @@ enum CodexSetupSession {
         set { setOpenedSetupAt(newValue, for: .primary) }
     }
 
-    /// `CODEX_HOME` for an extra account; nil for the built-in (default `~/.codex`).
-    static func codexHome(for setup: SetupCapableAccount) -> String? {
-        setup.ownedHome.map { AccountStorage.codexHomeDirectoryURL(for: $0.account).path }
-    }
-
     static func loginCommand(for account: SetupCapableAccount = .builtIn(for: .codex)) -> String {
-        CodexCLI.accountLoginCommand(codexHome: codexHome(for: account))
+        let home = CodexHome.resolve(for: account.account)
+        return CodexCLI.accountLoginCommand(
+            codexHome: home?.directory.path, usesConfiguredCredentialStore: home?.borrowedHome != nil
+        )
     }
 
     /// R2M9: reports whether the write landed, so the copy button only confirms a copy that
@@ -59,7 +57,7 @@ enum CodexSetupSession {
             if let owned = setup.ownedHome {
                 guard (try? AccountStorage.ensureDirectories(for: owned)) != nil else { return }
             }
-            let codexHome = codexHome(for: setup)
+            guard let home = CodexHome.resolve(for: account) else { return }
             // Per-account filename — see ClaudeSetupSession.openSetup (script-overwrite race).
             let scriptName = account.isBuiltIn
                 ? "Open Codex Login.command"
@@ -67,13 +65,22 @@ enum CodexSetupSession {
             let preparation = await Task.detached(priority: .userInitiated) { () -> (scriptURL: URL, hasExecutable: Bool)? in
                 let supportDirectory = ClaudeUsageWorkspace.defaultDirectoryURL.deletingLastPathComponent()
                 let scriptURL = supportDirectory.appendingPathComponent(scriptName)
-                let executablePath = CodexCLI.resolveExecutable()
+                let executablePath: String?
+                if let borrowed = home.borrowedHome {
+                    guard BorrowedHomePaths.existingDirectory(home.directory) == borrowed.path else { return nil }
+                    executablePath = CodexAppServerProvider.defaultExecutable(borrowed)
+                } else {
+                    executablePath = CodexCLI.resolveExecutable()
+                }
                 do {
                     try FileManager.default.createDirectory(
                         at: supportDirectory,
                         withIntermediateDirectories: true
                     )
-                    try CodexCLI.loginScript(executablePath: executablePath, codexHome: codexHome)
+                    try CodexCLI.loginScript(
+                        executablePath: executablePath, codexHome: home.directory.path,
+                        usesConfiguredCredentialStore: home.borrowedHome != nil
+                    )
                         .write(to: scriptURL, atomically: true, encoding: .utf8)
                     try FileManager.default.setAttributes(
                         [.posixPermissions: 0o755],

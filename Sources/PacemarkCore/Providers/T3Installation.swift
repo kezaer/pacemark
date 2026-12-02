@@ -55,7 +55,7 @@ public struct T3Installation: Sendable {
                 return T3CodexHome(
                     instanceID: instance.id, displayName: instance.displayName, path: path,
                     binaryPath: instance.binaryPath, isEnabledInT3: instance.enabled,
-                    hasSignInFile: Self.codexSignInFileStatus(in: path.url)
+                    hasSignInFile: CodexCLI.codexSignInFileStatus(in: path.url)
                 )
             }
             return .found(BorrowedHomeRoster.preferredT3Homes(homes))
@@ -64,26 +64,6 @@ public struct T3Installation: Sendable {
         } catch {
             return .unreadable
         }
-    }
-
-    static func codexSignInFileStatus(in directory: URL) -> Bool? {
-        if CodexCLI.hasFileSignIn(in: directory) { return true }
-        let files = FileManager.default
-
-        let config = directory.appendingPathComponent("config.toml")
-        guard files.fileExists(atPath: config.path) else { return false }
-        let resolved = config.resolvingSymlinksInPath()
-        guard resolved.lastPathComponent == "config.toml",
-              (try? resolved.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
-              let text = try? String(contentsOf: resolved, encoding: .utf8)
-        else { return nil }
-
-        // Codex defines this setting at the root, before any TOML table headers.
-        let rootEntries = text.split(whereSeparator: \.isNewline).prefix {
-            !$0.trimmingCharacters(in: .whitespaces).hasPrefix("[")
-        }
-        let keychain = /[ \t]*(?:cli_auth_credentials_store|"cli_auth_credentials_store"|'cli_auth_credentials_store')[ \t]*=[ \t]*(?:"(?:keyring|auto)"|'(?:keyring|auto)')[ \t]*(?:#.*)?/
-        return rootEntries.contains { $0.wholeMatch(of: keychain) != nil } ? nil : false
     }
 
     /// T3 Claude uses the default Claude CLI login, shared with Terminal.

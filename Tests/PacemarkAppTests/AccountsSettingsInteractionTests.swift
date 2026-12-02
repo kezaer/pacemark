@@ -391,6 +391,43 @@ struct AccountsSettingsInteractionTests {
         #expect(!AccountStorage.setupHandoffIsActive(marker: staged.completionMarker))
     }
 
+    @Test func codexFixtureSignInStagesTheSameHomesAsUsageIncludingUntrackedLocal() async throws {
+        let temp = try #require(BorrowedHomePaths.existingDirectory(FileManager.default.temporaryDirectory))
+        let root = temp.url.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fixture = try RealShapeFixture(home: root)
+        let store = try fixture.store(preferences: .init(defaults: DemoMemoryDefaults()))
+        let configuredHome = root.appendingPathComponent(".codex").path
+        let builtInHome = CodexCLI.defaultHome(userHome: root, configuredHome: configuredHome)
+        let accounts = store.accounts(for: .codex) + store.availableCodexLogins()
+        let expectedFolders = ["Main": ".codex", "100": ".codex-t3/pro100", "200": ".codex-t3/pro200", "Local": ".codex-local"]
+        for (label, folder) in expectedFolders {
+            let account = try #require(accounts.first { $0.label == label })
+            let expected = root.appendingPathComponent(folder).path
+            let configuration = ProviderAccountConfiguration.make(
+                for: account, userHome: root, configuredCodexHome: configuredHome
+            )
+            let usageHome = try #require(configuration.codexHomeDirectory)
+            #expect(BorrowedHomePaths.existingDirectory(usageHome)?.rawPath == expected)
+            let result = await SetupSessions.prepareHandoff(
+                for: account, mode: .standard, builtInClaudeWorkspace: root.appendingPathComponent("ClaudeProbe"),
+                borrowedCodexExecutableResolver: { _ in "/fixture/bin/codex" },
+                codexExecutableResolver: { "/fixture/bin/codex" }, codexDefaultHome: builtInHome
+            )
+            guard case .success(let handoff) = result else {
+                Issue.record("Could not stage fixture sign-in for \(label)")
+                continue
+            }
+            let staged = SetupSessions.stagedHandoff(for: account.key)
+            #expect(staged?.manualCommand.hasPrefix("CODEX_HOME='\(usageHome.path)' ") == true)
+            if let staged {
+                let script = try String(contentsOf: staged.scriptURL, encoding: .utf8)
+                #expect(script.contains("export CODEX_HOME='\(usageHome.path)'"))
+            }
+            await SetupSessions.discardPreparedHandoff(handoff)
+        }
+    }
+
     @Test func confirmationUsesOnlyVisibleWindows() {
         let a = UUID(), b = UUID(), c = UUID()
         typealias Candidate = BuiltInSignInConfirmation.PresenterCandidate

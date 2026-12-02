@@ -146,11 +146,6 @@ public enum AccountStorage {
         accountDirectoryURL(for: account).appendingPathComponent("workspace", isDirectory: true)
     }
 
-    /// `CODEX_HOME` for an extra Codex account; `auth.json` lives directly inside.
-    public static func codexHomeDirectoryURL(for account: ProviderAccount) -> URL {
-        accountDirectoryURL(for: account)
-    }
-
     /// `GROK_HOME` for an extra Grok account; `auth.json` lives directly inside.
     public static func grokHomeDirectoryURL(for account: ProviderAccount) -> URL {
         accountDirectoryURL(for: account)
@@ -871,7 +866,7 @@ public struct DefaultAccountStorage: AccountStorageManaging {
         self.builtInClaudeWorkspace = builtInClaudeWorkspace
     }
     public func codexHome(for home: PacemarkOwnedHome) -> URL? {
-        AccountStorage.codexHomeDirectoryURL(for: home.account)
+        AccountStorage.accountDirectoryURL(for: home.account)
     }
     public func ensureDirectories(for home: PacemarkOwnedHome) -> Result<Void, AccountStorageFailure> {
         do {

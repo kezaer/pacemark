@@ -37,10 +37,10 @@ extension UsageStore {
         }
         let key = row.key
         let date = now()
-        let merged = mergedBuiltIn(shownBy: key)
-        let dates = expiringResetDates(for: key, after: date) + (merged.map { expiringResetDates(for: $0, after: date) } ?? [])
+        let group = expiringResetRefreshKeys(for: key)
+        let dates = group.flatMap { expiringResetDates(for: $0, after: date) }
         return .init(id: row.key, label: title, status: .supported(expiringResets.activity(
-            owner: warmUpAccountIdentity(for: key) ?? merged.flatMap { warmUpAccountIdentity(for: $0) },
+            owner: group.lazy.compactMap { self.strongAccountIdentity(for: $0) }.first,
             fallbackDates: dates.sorted(), now: date
         )))
     }
@@ -50,7 +50,7 @@ extension UsageStore {
             let key = account.key
             guard schedulerIsEligible(key),
                   setupCoordinator?.state(for: key).holdsDisplayMerge != true,
-                  let owner = warmUpAccountIdentity(for: key)
+                  let owner = strongAccountIdentity(for: key)
             else { return nil }
             return .init(account: account, owner: owner, generation: schedulerAttachmentGeneration(for: key))
         }
@@ -105,9 +105,8 @@ extension UsageStore {
     }
 
     private func expiringResetRefreshKeys(for key: AccountKey) -> [AccountKey] {
-        if let shown = displayMergeMaps[key.providerID]?[key] { return [shown, key] }
-        if let hidden = mergedBuiltIn(shownBy: key) { return [key, hidden] }
-        return [key]
+        let shown = displayKey(for: key)
+        return [shown] + displayGroupKeys(for: key).filter { $0 != shown }
     }
 
     func updateExpiringResetCacheLead(_ lead: ExpiringResetLeadTime?) async {
@@ -118,7 +117,7 @@ extension UsageStore {
 
     func notifyExpiringReset(target: ExpiringResetAutomation.Target, eventID: UUID, used: Bool, failure: String? = nil) {
         let key = target.account.key
-        let display = displayMergeMaps[key.providerID]?[key] ?? key
+        let display = displayKey(for: key)
         let rows = displayAccounts(for: key.providerID)
         let outcome: NotificationContent.ResetOutcome = used ? .expiringUsed : .expiringFailed
         let label = rows.count > 1 ? rows.first(where: { $0.key == display })?.label : nil
