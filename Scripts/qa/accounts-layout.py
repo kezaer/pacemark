@@ -34,6 +34,16 @@ required_accounts = required_sheet | {
     "Sign in with a ChatGPT subscription to see Codex usage",
 }
 failures = []
+for text, cell in (
+    ("Needs action", "lastRead"),
+    ("SuperGrok Enterprise Research Preview", "source"),
+    ("0.37.123-rc.20261203 (Grok CLI)", "source"),
+):
+    if not any(
+        item["text"] == text and item["cell"] == cell and item["fits"] and not item["inSheet"]
+        for capture in accounts for item in capture["accountsText"]
+    ):
+        failures.append(f"{name} Accounts: {text!r} did not fit in a visible {cell} cell")
 for surface, required, visible in (
     ("Accounts", required_accounts, visible_accounts),
     ("Add Source", required_sheet, visible_sheet),

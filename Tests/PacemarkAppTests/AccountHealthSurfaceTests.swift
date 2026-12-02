@@ -1,3 +1,7 @@
+#if SWIFT_PACKAGE
+import PacemarkSharedUI
+#endif
+import AppKit
 import Foundation
 import Testing
 @testable import Pacemark
@@ -7,6 +11,31 @@ import Testing
 @Suite(.sharedAppState)
 struct AccountHealthSurfaceTests {
     private let now = DemoFixture.now
+
+    @Test func accountsColumnsFitTheirWidestSingleLineLabels() {
+        let headingFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
+        let actionFont = NSFont.systemFont(ofSize: 11, weight: .semibold)
+        let chipFont = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
+        func width(_ label: String, in font: NSFont) -> CGFloat {
+            ceil((label as NSString).size(withAttributes: [.font: font]).width)
+        }
+
+        let sourcePadding = 2 * SetupChipButtonStyle.Size.small.horizontalPadding
+        for label in ["T3 Code + CLI", "Separate + CLI", "\(AccountRegistry.testedEnvelope) sources"] {
+            #expect(width(label, in: actionFont) + sourcePadding <= AccountsSettingsMetrics.sourceColumnWidth)
+        }
+        #expect(width("Source and plan", in: headingFont) <= AccountsSettingsMetrics.sourceColumnWidth)
+
+        let lastReadStatuses: [AccountHealth] = [
+            .transientStale(.transient("Offline")), .signedOut(.notLoggedIn("Sign in")),
+            .needsAction(.reading(.scopeDenied("Usage access denied"))),
+        ]
+        for status in lastReadStatuses {
+            #expect(status.showsLastReadStatus)
+            #expect(width(status.shortLabel, in: chipFont) + 2 * PDS.Space.xs <= AccountsSettingsMetrics.lastReadColumnWidth)
+        }
+        #expect(width("Last read", in: headingFont) <= AccountsSettingsMetrics.lastReadColumnWidth)
+    }
 
     @Test(arguments: DemoFixture.registeredProviderOrder, [DisplayAccountKind.engine, .remembered])
     func allProviderOutcomesReachLedgerAccountsAndMenuBar(provider: ProviderID, kind: DisplayAccountKind) async throws {

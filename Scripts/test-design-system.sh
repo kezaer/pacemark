@@ -80,3 +80,82 @@ if "$fixture/Scripts/check-design-system.sh" > "$fixture/errors" 2>&1; then
     exit 1
 fi
 test "$(grep -c 'account-health:' "$fixture/errors")" = 11
+
+rm "$ui/Unclassified.swift"
+shared="$fixture/Sources/PacemarkSharedUI"
+mkdir -p "$shared"
+cat > "$shared/Accepted.swift" <<'SWIFT'
+PDSHelpText("Choose a folder.")
+PDSStatusLine(result)
+Text("Loading").foregroundStyle(PDS.Ink.inkSecondary)
+cell("source", width: Metrics.sourceWidth)
+// RoundedRectangle(cornerRadius: 17)
+let sample = "cell(width: 42)"
+ForEach(draftWindows) { row in WindowName(row) }
+SWIFT
+cat > "$ui/Baseline.swift" <<'SWIFT'
+Toggle("Enabled", isOn: $enabled).toggleStyle(.switch)
+sourceCell(width: 108)
+SWIFT
+allowlist="$fixture/Scripts/design-system-allowlist.txt"
+spacing="$fixture/Scripts/design-system-spacing-allowlist.txt"
+printf '%s\n' 'Sources/PacemarkApp/UI/Baseline.swift|raw-switch|1|Uses native chrome.' > "$allowlist"
+printf 'Sources/PacemarkApp/UI/Baseline.swift\tsourceCell.width\t108\t1\tMeasured cell.\n' > "$spacing"
+"$fixture/Scripts/check-design-system.sh"
+
+cat >> "$ui/Baseline.swift" <<'SWIFT'
+Toggle("Another", isOn: $another).toggleStyle(.switch)
+sourceCell(width: 108)
+SWIFT
+cat > "$shared/Bypasses.swift" <<'SWIFT'
+VStack(spacing: 14) { cell("source", width: 108) }
+widget(height: 0x24, cornerRadius: 2 * Scale.base, radius: 0.5)
+GenericWidget<Int>(width: 24)
+Text("Item").foregroundStyle(
+    Ink.primary, .tertiary
+)
+PDSHelpText("Pacemark couldn’t read this source.")
+PDSHelpText(renamed)
+SettingsHelpText(text: state.message)
+SettingsLedgerHelp("Details: \(renamed)")
+SettingsLedgerHelp(enabled ? "No accounts yet." : "Couldn’t read accounts.")
+let values =
+    snapshot
+        .windows
+let rows = values
+ForEach(rows) { item in Cell(item) }
+ForEach(untypedData, content: { item in Text(item.resetsAt.formatted()) })
+ForEach(otherData) { item in
+    ForEach(labels) { label in Text(label) }
+    MeterGauge(recipe: item)
+}
+ForEach(accounts) { account in
+    ForEach(account.windows) { item in Cell(item) }
+}
+SWIFT
+cat > "$fixture/Sources/PacemarkApp/PacemarkImportNotice.swift" <<'SWIFT'
+VStack(spacing: 14) { Text("Welcome").foregroundStyle(SwiftUI.HierarchicalShapeStyle.secondary) }
+SWIFT
+if "$fixture/Scripts/check-design-system.sh" > "$fixture/errors" 2>&1; then
+    echo 'The design-system bypass fixtures unexpectedly passed.' >&2
+    exit 1
+fi
+grep -F 'Baseline.swift:3: raw-switch:' "$fixture/errors"
+grep -F 'Baseline.swift:4: spacing: sourceCell.width' "$fixture/errors"
+for argument in spacing cell.width widget.height widget.cornerRadius widget.radius width; do
+    grep -F "spacing: $argument uses" "$fixture/errors"
+done
+test "$(grep -c 'PacemarkImportNotice.swift:1:' "$fixture/errors")" = 2
+test "$(grep -c 'system-ink:' "$fixture/errors")" = 2
+test "$(grep -c 'help-as-error:' "$fixture/errors")" = 5
+test "$(grep -c 'quota-layout:' "$fixture/errors")" = 4
+test "$(wc -l < "$fixture/errors" | tr -d ' ')" = 20
+
+rm "$ui/Baseline.swift" "$shared/Bypasses.swift" "$fixture/Sources/PacemarkApp/PacemarkImportNotice.swift"
+if "$fixture/Scripts/check-design-system.sh" > "$fixture/errors" 2>&1; then
+    echo 'The unused exceptions unexpectedly passed.' >&2
+    exit 1
+fi
+grep -F "remove 1 unused exception(s) for Sources/PacemarkApp/UI/Baseline.swift raw-switch" "$fixture/errors"
+grep -F "remove 1 unused exception(s) for Sources/PacemarkApp/UI/Baseline.swift sourceCell.width '108'" "$fixture/errors"
+test "$(wc -l < "$fixture/errors" | tr -d ' ')" = 2

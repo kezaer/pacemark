@@ -36,11 +36,22 @@ and `PDSToggleRow` centre controls and share a divider. `PDSColumns` aligns
 text to the leading edge and tabular numbers to the trailing edge. A menu column
 has a fixed width, a leading truncated value and a trailing chevron. Its header
 uses the same width. Use `PDSChip` for metadata, `PDSHelpText` for explanations,
-`PDSHoverTip` for delayed panel help and `PDSSidebarRow` for navigation.
+`PDSStatusLine` for action results and errors, `PDSHoverTip` for delayed panel help,
+and `PDSSidebarRow` for navigation.
+
+`PDSCheckboxCell` centers a native checkbox with a named accessibility label in a
+table column. `PDSEmptyState` places one sentence and an optional action in a
+standard row. Style its action with `SetupChipButtonStyle(size: .small)`.
+`PDSSheetFooter` places Back and Rescan on the leading edge and Cancel and the
+commit action on the trailing edge. The sheet supplies each button’s keyboard
+shortcut and disabled state.
 
 Run `swift run Pacemark --render-design-system <directory>` for both gallery sheets.
-`Scripts/check-design-system.sh` checks Mac UI and shared views in CI. Document
-measured renderer exceptions in `Scripts/design-system-allowlist.txt`.
+`Scripts/check-design-system.sh` checks Mac UI, the first-launch import notice,
+and shared views in CI. Both design-system allowlists record an occurrence count
+and a reason for each exception. The check fails when the source adds or removes
+an occurrence. Computed help copy is audited at its call site because it can
+carry errors from another layer.
 Add a token when an existing role cannot express a need shared by multiple views.
 
 ## Rules
@@ -233,7 +244,7 @@ native control as described, and add the component once a second view needs it (
 | One of more than 12, or a long numeric range | Pop-up with curated presets, or a number field with stepper | PDS pop-up; `PDSNumberField` | A menu of every value |
 | One choice inside a dense table cell | Borderless cell menu showing a checkmark on the current value | `PDSMenuValue` + `.pdsCellMenu()` around a `Picker` | A `Menu` of `Button`s with no current-value mark |
 | One choice shown as a picture | Swatch or thumbnail group | `PDSSwatchGroup`, `SettingsSwatchButtonStyle`, `.selectionChrome` | Custom selection borders |
-| Several of up to 4 | Inline checkboxes or choice chips in one row | Native checkboxes (missing: `PDSCheckboxGroup`) or `PDSChoiceChipStyle` for short labels | A pop-up with checkmarks |
+| Several of up to 4 | Inline checkboxes or choice chips in one row | `PDSCheckboxCell` in tables, native labelled checkboxes or `PDSChoiceChipStyle` for short labels | A pop-up with checkmarks |
 | Several of 5 or more, or a list that grows (accounts, limits) | Pop-up-style button whose title is a summary ("3 of 5 accounts"), opening a popover with a checkbox list, Select All / Select None at its foot | `PDSCheckboxPopover` | An `NSMenu` or `Menu` with checkmarks: it closes on every click |
 | Ordered numeric range where feel matters (tolerance, size) | Slider with the current value shown in tabular figures beside it | `PDSSliderRow` | A slider with no value; a segmented row of numbers |
 | Exact number with small steps (minutes, percent, count) | Rounded-border number field plus stepper; commit on Return or focus loss, clamp on commit | `PDSNumberField` | A slider; a pop-up of every number |
@@ -251,10 +262,10 @@ native control as described, and add the component once a second view needs it (
 | Destructive action | Chip or menu item with `role: .destructive`, then a confirmation | `SetupChipButtonStyle` + `.confirmationDialog` | Acting on first click when the loss can't be undone |
 | Confirm a small action next to its trigger | Popover anchored to the trigger, Cancel default | `PDSConfirm` | An app-modal alert |
 | Confirm an action with wider effect | Confirmation dialog on the window | `.confirmationDialog`; `NSAlert` only with no window | A popover |
-| Multi-step or input-heavy task | Sheet with a footer | Native `.sheet`; footer missing (`PDSSheetFooter`) | A popover; a separate window |
+| Multi-step or input-heavy task | Sheet with a footer | Native `.sheet` with `PDSSheetFooter` | A popover; a separate window |
 | Problem the user must know about now and can't see inline | Alert | `.alert` | An alert for a row that is still on screen |
 | Inline status or error under a control or row | Status line with severity ink and symbol | Popover: `StatusSentence` + `StatusSentenceSeverity`; Settings: `PDSStatusLine` | `PDSHelpText` for errors |
-| Nothing to show yet | Empty state: one sentence, plus one action when the user can fix it | Popover: `LedgerEmptyTile`; Settings missing (`PDSEmptyState`) | "Click X to…" copy pointing at another control |
+| Nothing to show yet | Empty state: one sentence, plus one action when the user can fix it | `PDSEmptyState` in Settings and `LedgerEmptyTile` in the popover | "Click X to…" copy pointing at another control |
 | Banked reset the user can spend | Reset chip as a button, opening a confirm popover | `LedgerChip` + `LedgerResetChipStyle` (promote: `PDSActionChip`) | A chip that acts with no confirmation |
 | Restore defaults | "Reset to Default", "Reset Colors", "Reset Order" chip | `SetupChipButtonStyle(.small)` | `.link`; a menu item |
 | Alerts from Pacemark | Menu-bar callout | `MenuBarCallout` | System notifications; buttons inside the callout |

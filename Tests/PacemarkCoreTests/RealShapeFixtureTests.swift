@@ -4,6 +4,24 @@ import Testing
 
 @MainActor
 struct RealShapeFixtureTests {
+    @Test func accountsLayoutIncludesLongCLIFieldsAndAnActionableReading() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let fixture = try RealShapeFixture(home: home, layoutMerge: .t3)
+        let store = try fixture.store(preferences: .init(defaults: DemoMemoryDefaults()))
+        let rows = store.displayAccounts(for: .grok)
+
+        let builtIn = try #require(rows.first { $0.account.isBuiltIn })
+        let snapshot = store.appDisplaySnapshot(for: builtIn.key)
+        #expect(snapshot.planLabel == RealShapeFixture.longGrokPlan)
+        #expect(store.observedCLIVersions[builtIn.key] == RealShapeFixture.longGrokVersion)
+
+        let restricted = try #require(rows.first { !$0.account.isBuiltIn })
+        let health = store.appDisplaySnapshot(for: restricted.key).readingHealth.status
+        #expect(health.showsLastReadStatus)
+        #expect(health.shortLabel == "Needs action")
+    }
+
     @Test func codexPathsAndSignInChecksRejectOtherProvidersWithAConfiguredDefault() throws {
         let temp = try #require(BorrowedHomePaths.existingDirectory(FileManager.default.temporaryDirectory))
         let userHome = temp.url.appendingPathComponent(UUID().uuidString)

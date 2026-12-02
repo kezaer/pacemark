@@ -99,6 +99,28 @@ public struct PDSBlankCell: View {
   }
 }
 
+/// An icon-only native checkbox within a table column.
+public struct PDSCheckboxCell: View {
+  private static let outlineRadius: CGFloat = 3
+  private let label: String
+  @Binding private var isOn: Bool
+
+  public init(_ label: String, isOn: Binding<Bool>) {
+    self.label = label
+    _isOn = isOn
+  }
+
+  public var body: some View {
+    Toggle(label, isOn: $isOn).toggleStyle(.checkbox).labelsHidden()
+      .overlay {
+        RoundedRectangle(cornerRadius: Self.outlineRadius)
+          .strokeBorder(PDS.Ink.disabledText)
+          .allowsHitTesting(false)
+          .accessibilityHidden(true)
+      }
+  }
+}
+
 private extension ContainerValues {
   @Entry var ownsFormPadding = false
   @Entry var startsTable = false
@@ -757,6 +779,40 @@ public struct PDSHelpText: View {
   public var body: some View {
     Text(text).font(PDS.Typography.secondary).foregroundStyle(enabled ? PDS.Ink.inkSecondary : PDS.Ink.disabledText).fixedSize(
       horizontal: false, vertical: true)
+  }
+}
+
+/// A short empty-state sentence with an optional action for the current surface.
+public struct PDSEmptyState<Action: View>: View {
+  private let message: String
+  private let action: Action
+
+  public init(_ message: String, @ViewBuilder action: () -> Action = { EmptyView() }) {
+    self.message = message
+    self.action = action()
+  }
+
+  public var body: some View {
+    PDSRow { PDSHelpText(message) } trailing: { action }
+  }
+}
+
+/// A sheet's secondary actions lead, with Cancel and the commit action trailing.
+public struct PDSSheetFooter<Leading: View, Trailing: View>: View {
+  private let leading: Leading
+  private let trailing: Trailing
+
+  public init(@ViewBuilder leading: () -> Leading = { EmptyView() }, @ViewBuilder trailing: () -> Trailing) {
+    self.leading = leading()
+    self.trailing = trailing()
+  }
+
+  public var body: some View {
+    HStack(spacing: PDS.Space.s) {
+      leading
+      Spacer()
+      trailing
+    }
   }
 }
 

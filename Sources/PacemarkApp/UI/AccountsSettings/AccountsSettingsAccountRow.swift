@@ -6,6 +6,8 @@ import AppKit
 import PacemarkCore
 
 extension AccountsSettingsTile {
+    private static let nameEditorRadius: CGFloat = 4
+
     func accountRow(
         _ row: DisplayAccount,
         capability: CapabilityRecoveryPresentation?,
@@ -213,7 +215,8 @@ extension AccountsSettingsTile {
                     .help(tooltip)
                     .accessibilityLabel("Account name for \(name)")
             }
-            .background(Color.primary.opacity(isHighlighted ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 4))
+            .background(Color.primary.opacity(isHighlighted ? 0.06 : 0),
+                        in: RoundedRectangle(cornerRadius: Self.nameEditorRadius))
             .onHover { hovering in
                 hoveredLabel = hovering ? account.key : (hoveredLabel == account.key ? nil : hoveredLabel)
             }
@@ -227,7 +230,7 @@ extension AccountsSettingsTile {
         if !hidesStatus, health.showsLastReadStatus {
             LedgerChip(text: health.shortLabel, outlined: true)
                 .fixedSize()
-                .accessibilityIdentifier("accounts.row.badge")
+                .accessibilityIdentifier("accounts.row.lastReadChip")
         } else {
             TimelineView(.periodic(from: .now, by: 60)) { context in
                 let readAt = row.isRemembered ? row.lastReadAt : snapshot.capturedAt

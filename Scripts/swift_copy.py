@@ -1,4 +1,4 @@
-"""Find em dashes in Swift string text, including strings inside interpolation."""
+"""Find copy punctuation in Swift strings, including strings inside interpolation."""
 
 import re
 
@@ -7,9 +7,19 @@ RAW_OPENER = re.compile(r'(#+)(?="|/)')
 BARE_REGEX = re.compile(r'/(?:\\[^\n]|[^/\\\n])+/')
 BLOCK_COMMENT_TOKEN = re.compile(r'/\*|\*/')
 UNICODE_DASH = re.compile(r'u\{0*2014\}')
+EM_DASH = re.compile('—')
+DISPLAY_PUNCTUATION = re.compile(r"(?<=\w)'(?=\w|\s|[.,!?]|$)|\.\.\.")
 
 
 def em_dash_offsets(source):
+    return punctuation_offsets(source, EM_DASH, UNICODE_DASH)
+
+
+def display_punctuation_offsets(source):
+    return punctuation_offsets(source, DISPLAY_PUNCTUATION)
+
+
+def punctuation_offsets(source, punctuation, unicode_escape=None):
     offsets = []
 
     def skip_block_comment(index):
@@ -33,13 +43,13 @@ def em_dash_offsets(source):
                 if source.startswith('(', escaped):
                     index = scan_code(escaped + 1, interpolation=True)
                     continue
-                if UNICODE_DASH.match(source, escaped):
+                if unicode_escape and unicode_escape.match(source, escaped):
                     offsets.append(index)
                 # A recognized escape consumes the next character, including a quote.
                 if not hashes or source[escaped:escaped + 1] in ('"', '\\', '0', 'n', 'r', 't', 'u', '\n'):
                     index = escaped + 1
                     continue
-            if source[index] == '—':
+            if punctuation.match(source, index):
                 offsets.append(index)
             index += 1
         return index
@@ -108,3 +118,13 @@ def check_scanner():
         wanted = [source.rindex(dash) for dash in expected]
         if actual != wanted:
             raise AssertionError(f'{source!r}: expected offsets {wanted}, got {actual}')
+    for source, expected in [
+        ('let text = "Don’t worry…"; let range = 1...3 // Don\'t...', []),
+        ('let text = "Users\' settings"; let message = "Don\'t wait..."', ["'", "'", "..."]),
+        (r'''let raw = #"Couldn’t read \#(fallback("can't load..."))"#''', ["'", "..."]),
+        ('let raw = #"Loading..."# /* "Don\'t" */; let regex = #/[\'...]/#', ["..."]),
+    ]:
+        actual = [source[offset:offset + (3 if source[offset] == '.' else 1)]
+                  for offset in display_punctuation_offsets(source)]
+        if actual != expected:
+            raise AssertionError(f'{source!r}: expected {expected}, got {actual}')

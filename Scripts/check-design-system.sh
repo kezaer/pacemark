@@ -8,12 +8,14 @@ from pathlib import Path
 import re
 import sys
 
-allow = []
-for entry in Path("Scripts/design-system-allowlist.txt").read_text().splitlines():
+allowlist = Path("Scripts/design-system-allowlist.txt")
+allow = Counter()
+for entry in allowlist.read_text().splitlines():
     if entry and not entry.startswith("#"):
-        path, rule, reason = entry.split("|")
-        assert reason.strip() and "*" not in path + rule
-        allow.append((path, rule))
+        path, rule, count, reason = entry.split("|", 3)
+        key = (path, rule)
+        assert reason.strip() and int(count) > 0 and key not in allow, entry
+        allow[key] = int(count)
 
 spacing_allowlist = Path("Scripts/design-system-spacing-allowlist.txt")
 spacing_allow = Counter()
@@ -24,20 +26,16 @@ for entry in spacing_allowlist.read_text().splitlines():
         assert reason.strip() and int(count) > 0 and key not in spacing_allow, entry
         spacing_allow[key] = int(count)
 
-number = r"-?(?!0(?:\.0+)?\b(?!\.))\d+(?:\.\d+)?"
 dimension_number = re.compile(
     r"(?<![\w.])(?:0[xX][\da-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|"
     r"\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d[\d_]*)?)(?![\w.])"
 )
 swift_call = re.compile(r"(?P<name>\.?\b[A-Za-z_]\w*)\s*\(")
 spacing_labels = {"spacing", "horizontalSpacing", "verticalSpacing"}
-frame_dimensions = {"width", "height", "minWidth", "idealWidth", "maxWidth",
-                    "minHeight", "idealHeight", "maxHeight"}
+dimension_labels = {"width", "height", "cornerRadius", "radius"}
+frame_dimensions = {"minWidth", "idealWidth", "maxWidth", "minHeight", "idealHeight", "maxHeight"}
 checks = {
     "font": r"(?:\bFont|\.font\(\s*)\.system\(\s*size:\s*[^,)]+",
-    "padding": r"\.padding\(\s*(?:(?:\.\w+|\[[^\]]+\]),\s*)?" + number +
-               r"|\bEdgeInsets\([^)]*?\b(?:top|leading|bottom|trailing):\s*" + number,
-    "spacing": r"\b(?:spacing|horizontalSpacing|verticalSpacing):\s*" + number,
     "colour": r"\bColor\(\s*(?:red|white):",
     "divider": r"\b(?:LedgerDivider|PDSDivider)\s*\(",
     "native-divider": r"\bDivider\s*\(",
@@ -81,6 +79,7 @@ def argument_end(code, start):
 
 
 def spacing_arguments(code):
+    labelled_dimensions = set()
     for match in swift_call.finditer(code):
         name = match["name"]
         start = match.end()
@@ -93,13 +92,21 @@ def spacing_arguments(code):
                 argument = label[1]
                 if argument in spacing_labels:
                     yield argument, start + label.end(), end
-                elif ((name == ".frame" and argument in frame_dimensions)
+                elif (argument in dimension_labels
+                      or (name == ".frame" and argument in frame_dimensions)
                       or (name.lstrip(".") == "Spacer" and argument == "minLength")
                       or (name.lstrip(".") == "EdgeInsets" and argument in {"top", "leading", "bottom", "trailing"})):
+                    labelled_dimensions.add(start + label.end())
                     yield f"{name.lstrip('.')}.{argument}", start + label.end(), end
             if code[end:end + 1] != ",":
                 break
             start = end + 1
+
+    # Generic initializers and calls through a value or subscript also take dimension labels.
+    labels = "|".join(sorted(dimension_labels))
+    for match in re.finditer(rf"[(,]\s*({labels})\s*:", code):
+        if match.end() not in labelled_dimensions:
+            yield match[1], match.end(), argument_end(code, match.end())
 
 
 def modifiers(code, start):
@@ -113,16 +120,69 @@ def modifiers(code, start):
             start = group_end(code, start)
 
 
+quota_collection = re.compile(r"\.(?:windows|detailWindows|placedWindows)\b")
+quota_type = r"(?:UsageWindow|LedgerRowRecipe\.Window)"
+quota_fields = re.compile(r"\.(?:utilization|resetsAt)\b")
+quota_keypath = re.compile(r"\bid\s*:\s*\\[^,)]*\.window\.kind\b")
+quota_renderer = re.compile(r"\b(?:UsageBarView|MeterGauge|LedgerPaceBar|detailRow)\s*\(")
+for_each = re.compile(r"\bForEach\s*\(")
+
+
+def loop_end(code, arguments_end):
+    closure = after_space(code, arguments_end)
+    return group_end(code, closure) if code[closure:closure + 1] == "{" else arguments_end
+
+
+def without_nested_loops(code):
+    pieces = []
+    position = 0
+    while nested := for_each.search(code, position):
+        pieces.append(code[position:nested.start()])
+        position = loop_end(code, group_end(code, nested.end() - 1))
+    return " ".join([*pieces, code[position:]])
+
+
 def quota_layouts(code):
-    collections = r"\b(?:\w*[Ww]indows|\w*[Qq]uotas|\w*[Ll]imits)\b"
-    for match in re.finditer(r"\bForEach\s*\(", code):
+    aliases = set(re.findall(rf"\b(\w+)\s*:\s*\[\s*{quota_type}\s*\]", code))
+    assignments = r"\b(?:let|var)\s+(\w+)(?:\s*:[^\n=]+)?\s*=\s*([^\n;{}]+(?:\n[ \t]*\.[^\n;{}]+)*)"
+    for binding in re.finditer(assignments, code):
+        name, definition = binding.groups()
+        names = set(re.findall(r"\b\w+\b", definition))
+        if quota_collection.search(definition) or names & aliases:
+            aliases.add(name)
+
+    for match in for_each.finditer(code):
         start = match.end()
         end = group_end(code, start - 1)
         collection = code[start:argument_end(code, start)]
-        closure = after_space(code, end)
-        body = code[closure + 1:group_end(code, closure) - 1] if code[closure:closure + 1] == "{" else ""
-        if re.search(collections, collection) or re.search(r"\b(?:UsageBarView|detailRow)\s*\(", body):
+        arguments = code[start + len(collection):end]
+        body = without_nested_loops(code[start + len(collection):loop_end(code, end)])
+        names = set(re.findall(r"\b\w+\b", collection))
+        if (quota_collection.search(collection) or quota_fields.search(body) or quota_keypath.search(arguments)
+                or re.search(rf"\b{quota_type}\b", body) or quota_renderer.search(body) or names & aliases):
             yield match, re.sub(r"\s+", "", collection)
+
+
+help_call = re.compile(r"\b(?:PDSHelpText|SettingsLedgerHelp|SettingsHelpText)\s*\(")
+help_string = re.compile(r'"(?:\\.|[^"\\\n])*"')
+error_copy = re.compile(r"\b(?:couldn[’']t|can[’']t|failed|paused)\b", re.I)
+
+
+def help_errors(code, literals):
+    for match in help_call.finditer(code):
+        start = match.end()
+        end = argument_end(code, start)
+        argument = re.sub(r"^\s*text:\s*", "", literals[start:end]).strip()
+        if any(error_copy.search(string[0]) for string in tokens.finditer(argument)):
+            yield "help-as-error", match
+            continue
+        if help_string.fullmatch(argument) and not re.search(r"\\\(", argument):
+            continue
+        if argument:
+            # Computed text can contain errors from outside the view. Audit the
+            # explanatory value at its call site, regardless of the variable's name.
+            expression = re.sub(r"\s+", "", code[start:end]) or argument
+            yield f"help-as-error:{expression}", match
 
 
 destructive_title = re.compile(r"^(?:Forget|Remove|Delete|Erase|Sign Out|Use Reset)\b", re.I)
@@ -239,9 +299,7 @@ def controls(code, literals):
     for item in re.finditer(r"\b(?:let|var)\s+(\w+)\s*=\s*NSMenuItem\s*\(", code):
         for match in re.finditer(rf"\b{item[1]}\.state\s*=(?!=)", code):
             yield "menu-multiselect", match
-    for match in re.finditer(r'(?:\b(?:PDSHelpText|SettingsLedgerHelp|SettingsHelpText)\(\s*(?:text:\s*)?)"([^"\n]*)', literals):
-        if re.search(r"^(?:Couldn[’']t|Can[’']t|Failed)\b|\bpaused\b", match[1], re.I):
-            yield "help-as-error", match
+    yield from help_errors(code, literals)
     for match in re.finditer(r'"chevron\.right"[^\n]*(?:\n[^\n]*){0,3}\.rotationEffect\(', literals):
         yield "raw-disclosure", match
     small_words = {"a", "an", "and", "as", "at", "by", "for", "in", "of", "on", "or", "the", "to", "with"}
@@ -293,66 +351,71 @@ def raw_account_health_branches(code, path):
         yield match
 
 
-errors = []
-spacing_seen = Counter()
-confirmation_exceptions = Counter((path, rule) for path, rule in allow if rule.startswith("destructive-confirm:"))
-for folder in ("Sources/PacemarkApp/UI", "Sources/PacemarkSharedUI"):
-    for path in sorted(Path(folder).rglob("*.swift")):
-        source = path.read_text()
-        blank = lambda match: re.sub(r"[^\n]", " ", match[0])
-        code = tokens.sub(blank, source)
-        for match in raw_account_health_branches(code, path):
-            n = code.count("\n", 0, match.start()) + 1
-            errors.append(f"{path}:{n}: account-health: use PacemarkCore AccountHealth")
-        if path.stem in heading_files:
-            for match in re.finditer(heading_transforms, code):
-                n = code.count("\n", 0, match.start()) + 1
-                errors.append(f"{path}:{n}: use sentence-case headings with default tracking")
-        if path.name == "PDS.swift":
+def system_ink(code):
+    style = re.compile(
+        r"(?<![\w.])(?:(?:SwiftUI\s*\.\s*)?(?:Color|HierarchicalShapeStyle)\s*)?\.\s*(?:secondary|tertiary)\b"
+    )
+    for match in re.finditer(r"\.foregroundStyle\s*\(", code):
+        end = group_end(code, match.end() - 1)
+        if style.search(code[match.end():end]):
+            yield match
+
+
+def violations(path, code, literals):
+    for match in raw_account_health_branches(code, path):
+        yield "account-health", match, "use PacemarkCore AccountHealth"
+    if path.stem in heading_files:
+        for match in re.finditer(heading_transforms, code):
+            yield "heading-case", match, "use sentence-case headings with default tracking"
+    for match in system_ink(code):
+        yield "system-ink", match, "use PDS ink or ProviderStyle text ink"
+    for match, collection in quota_layouts(code):
+        yield f"quota-layout:{collection}", match, "use LedgerAccountPresentation for account quota layout"
+    for rule, pattern in checks.items():
+        if rule == "help" and "Ledger" not in path.parts and path.stem not in popover and not path.stem.startswith("Popover"):
             continue
-        if folder == "Sources/PacemarkApp/UI":
-            for match, collection in quota_layouts(code):
-                if (str(path), f"quota-layout:{collection}") not in allow:
-                    n = code.count("\n", 0, match.start()) + 1
-                    errors.append(f"{path}:{n}: quota-layout: use LedgerAccountPresentation for account quota layout")
-            for argument, start, end in spacing_arguments(code):
-                start = after_space(code, start)
-                expression = code[start:end].strip()
-                if not dimension_number.search(expression):
-                    continue
-                key = str(path), argument, re.sub(r"\s+", "", expression)
-                spacing_seen[key] += 1
-                if spacing_seen[key] > spacing_allow[key]:
-                    n = code.count("\n", 0, start) + 1
-                    snippet = " ".join(expression.split())
-                    errors.append(f"{path}:{n}: spacing: {argument} uses {snippet!r}. Use a layout token.")
-        for rule, pattern in checks.items():
-            if folder == "Sources/PacemarkApp/UI" and rule in {"padding", "spacing"}:
-                continue
-            if rule == "help" and "Ledger" not in path.parts and path.stem not in popover and not path.stem.startswith("Popover"):
-                continue
-            for match in re.finditer(pattern, code):
-                if (str(path), rule) in allow:
-                    continue
-                if (str(path), "scaled-font") in allow and rule == "font" and re.search(r"size:\s*(?:[a-zA-Z]|\d+ \* scale)", match[0]):
-                    continue
-                n = code.count("\n", 0, match.start()) + 1
-                errors.append(f"{path}:{n}: {rule}: {match[0].strip()}")
-        literals = tokens.sub(lambda match: match[0] if match[0].startswith('"') else blank(match), source)
-        for rule, match in controls(code, literals):
-            key = str(path), rule
-            if key in confirmation_exceptions:
-                confirmation_exceptions[key] -= 1
-                if confirmation_exceptions[key] >= 0:
-                    continue
-            if key not in allow or rule.startswith("destructive-confirm:"):
-                n = code.count("\n", 0, match.start()) + 1
-                detail = rule.partition(":")[2] or match[0].splitlines()[0].strip()
-                errors.append(f"{path}:{n}: {rule.partition(':')[0]}: {detail}")
+        for match in re.finditer(pattern, code):
+            actual_rule = rule
+            if rule == "font" and re.search(r"size:\s*(?:[a-zA-Z]|\d+ \* scale)", match[0]):
+                actual_rule = "scaled-font"
+            yield actual_rule, match, match[0].strip()
+    for rule, match in controls(code, literals):
+        detail = rule.partition(":")[2] or match[0].splitlines()[0].strip()
+        yield rule, match, detail
+
+
+errors = []
+seen = Counter()
+spacing_seen = Counter()
+paths = [Path("Sources/PacemarkApp/PacemarkImportNotice.swift")]
+for folder in ("Sources/PacemarkApp/UI", "Sources/PacemarkSharedUI"):
+    paths.extend(Path(folder).rglob("*.swift"))
+for path in sorted(path for path in paths if path.is_file()):
+    source = path.read_text()
+    blank = lambda match: re.sub(r"[^\n]", " ", match[0])
+    code = tokens.sub(blank, source)
+    literals = tokens.sub(lambda match: match[0] if match[0].startswith('"') else blank(match), source)
+    for rule, match, detail in violations(path, code, literals):
+        key = str(path), rule
+        seen[key] += 1
+        if seen[key] > allow[key]:
+            n = code.count("\n", 0, match.start()) + 1
+            errors.append(f"{path}:{n}: {rule.partition(':')[0]}: {detail}")
+    for argument, start, end in spacing_arguments(code):
+        start = after_space(code, start)
+        expression = code[start:end].strip()
+        if not dimension_number.search(expression):
+            continue
+        key = str(path), argument, re.sub(r"\s+", "", expression)
+        spacing_seen[key] += 1
+        if spacing_seen[key] > spacing_allow[key]:
+            n = code.count("\n", 0, start) + 1
+            snippet = " ".join(expression.split())
+            errors.append(f"{path}:{n}: spacing: {argument} uses {snippet!r}. Use a layout token.")
 for (path, argument, expression), count in (spacing_allow - spacing_seen).items():
     errors.append(f"{spacing_allowlist}: remove {count} unused exception(s) for {path} {argument} {expression!r}")
-for (path, rule), count in (+confirmation_exceptions).items():
-    errors.append(f"Scripts/design-system-allowlist.txt: remove {count} unused exception(s) for {path} {rule}")
+for (path, rule), count in (allow - seen).items():
+    errors.append(f"{allowlist}: remove {count} unused exception(s) for {path} {rule}")
 if errors:
     sys.exit("\n".join(errors))
 print("Design system checks passed.")

@@ -77,7 +77,8 @@ func measureAccountLayout(_ nodes: [AccountLayoutNode]) -> [AccountTextMeasureme
         case ("accounts.row.path", "AXStaticText"), ("accounts.row.receipt", "AXStaticText"):
             text = node.title; style = .receipt
         case ("accounts.row.badge", "AXStaticText"): text = node.title; style = .badge
-        case ("accounts.row.sourceChip", "AXStaticText"): text = node.title; style = .sourceChip
+        case ("accounts.row.sourceChip", "AXStaticText"), ("accounts.row.lastReadChip", "AXStaticText"):
+            text = node.title; style = .singleLineChip
         case ("accounts.button.chip", _): text = node.title; style = .chipButton
         case ("accounts.button.native", _): text = node.title; style = .nativeButton
         case ("accounts.row.menu", _): text = "Account actions"; style = .glyph
@@ -126,7 +127,7 @@ func measureAccountLayout(_ nodes: [AccountLayoutNode]) -> [AccountTextMeasureme
 }
 
 private enum AccountTextStyle {
-    case name, heading, secondary, source, receipt, badge, sourceChip, chipButton, nativeButton, glyph
+    case name, heading, secondary, source, receipt, badge, singleLineChip, chipButton, nativeButton, glyph
 
     func fits(_ text: String, in frame: CGRect) -> Bool {
         let font: NSFont
@@ -136,7 +137,7 @@ private enum AccountTextStyle {
         case .secondary: font = .systemFont(ofSize: 11)
         case .source: font = .systemFont(ofSize: 13)
         case .receipt: font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-        case .badge, .sourceChip: font = .monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
+        case .badge, .singleLineChip: font = .monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
         case .nativeButton: font = .systemFont(ofSize: NSFont.systemFontSize(for: .small))
         case .glyph: return true
         }
@@ -144,7 +145,7 @@ private enum AccountTextStyle {
         let attributes: [NSAttributedString.Key: Any] = [.font: font]
         let intrinsic = label.size(withAttributes: attributes)
         switch self {
-        case .heading, .sourceChip, .chipButton, .nativeButton:
+        case .heading, .singleLineChip, .chipButton, .nativeButton:
             // A setup chip has 8pt of padding on each side. Native small buttons
             // expose their bezel frame, while static text exposes its glyph frame.
             let chrome: CGFloat = self == .chipButton ? 16 : 0

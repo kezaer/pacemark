@@ -55,6 +55,19 @@ struct AccountsLayoutTests {
         #expect(reading.problem == "missing or collapsed")
     }
 
+    @Test(arguments: [70.0, 50.0]) func measuresNeedsActionInTheLastReadColumn(width: CGFloat) throws {
+        let reading = try #require(measureAccountLayout([
+            window,
+            node("accounts.cell.lastRead", 450, 100, 82, 22, parent: 0),
+            node("accounts.bounds.lastRead", 450, 100, 82, 22, parent: 1),
+            node("accounts.row.lastReadChip", 450, 100, width, 16, parent: 1,
+                 role: "AXStaticText", title: "Needs action"),
+        ]).first)
+        #expect(reading.text == "Needs action")
+        #expect(reading.cell == "lastRead")
+        #expect((reading.problem == nil) == (width == 70))
+    }
+
     private var window: AccountLayoutNode { node("", 0, 0, 720, 600, parent: nil, role: "AXWindow") }
 
     private func node(

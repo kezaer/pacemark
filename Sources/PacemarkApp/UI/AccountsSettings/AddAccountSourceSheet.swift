@@ -39,6 +39,11 @@ struct SharedT3AccountSources: Sendable {
 
 struct AddAccountSourceSheet: View {
     private enum Step { case choose, t3, cli, separate }
+    private struct Feedback {
+        let text: String
+        var severity: PDSStatusLine.Severity = .attention
+    }
+    private static let sourceIconRadius: CGFloat = 7
     @Environment(\.dismiss) private var dismiss
     let providerID: ProviderID
     let displayName: String
@@ -47,7 +52,7 @@ struct AddAccountSourceSheet: View {
     let enableProvider: () -> Void
     let addSeparateLogin: () -> Bool
     @State private var step = Step.choose
-    @State private var status: String?
+    @State private var feedback: Feedback?
     @State private var busy = false
 
     private var defaultPath: String { AccountsSettingsInteractions.defaultCLIPath(for: providerID) ?? "" }
@@ -71,16 +76,6 @@ struct AddAccountSourceSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: PDS.Space.m) {
-            if step != .choose {
-                Button {
-                    navigate(to: .choose)
-                } label: {
-                    Label("Back", systemImage: "chevron.left")
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(PDS.Ink.inkSecondary)
-                .disabled(busy)
-            }
             HStack(spacing: PDS.Space.xs) {
                 ProviderLogoView(providerID: providerID, size: 16)
                 Text(title).font(PDS.Typography.rowTitle)
@@ -94,8 +89,8 @@ struct AddAccountSourceSheet: View {
             case .cli: existingCLI
             case .separate: separateLogin
             }
-            if let status {
-                SettingsHelpText(text: status)
+            if let feedback {
+                PDSStatusLine(feedback.text, severity: feedback.severity)
             }
             SettingsLedgerHelp("Sign-in always happens in the official CLI in Terminal. Pacemark never sees your credentials.")
             footer
@@ -111,6 +106,7 @@ struct AddAccountSourceSheet: View {
                     .accessibilityIdentifier("accounts.source.t3Code")
             }
             choice("Existing CLI", detail: "Default \(defaultPath) or another CLI folder", icon: "folder", destination: .cli)
+                .accessibilityIdentifier("accounts.source.existingCLI")
             choice("Separate login", detail: "Sign in with another account, kept separate from your CLI", icon: "terminal", destination: .separate)
         }
     }
@@ -122,10 +118,10 @@ struct AddAccountSourceSheet: View {
             HStack(spacing: PDS.Space.s) {
                 Image(systemName: icon)
                     .frame(width: 28, height: 28)
-                    .accountSettingsInset(radius: 7)
+                    .accountSettingsInset(radius: Self.sourceIconRadius)
                 VStack(alignment: .leading, spacing: PDS.Space.xs) {
                     Text(title).font(PopoverLedgerType.name)
-                    SettingsHelpText(text: detail)
+                    PDSHelpText(detail)
                 }
                 Spacer(minLength: 4)
                 Image(systemName: "chevron.right")
@@ -146,13 +142,13 @@ struct AddAccountSourceSheet: View {
                 } else if providerID == .antigravity, let path = t3Sources.antigravityPath {
                     sharedT3Choice("Antigravity", path: path)
                 } else {
-                    SettingsHelpText(text: "No T3 Code \(displayName) logins found.")
+                    PDSHelpText("No T3 Code \(displayName) logins found.")
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(PDS.Space.s)
                 }
             }
             if providerID == .claude, t3Sources.claudeName != nil {
-                SettingsHelpText(text: "T3 Code and Terminal share the same ~/.claude login.")
+                PDSHelpText("T3 Code and Terminal share the same ~/.claude login.")
             }
         }
     }
@@ -170,7 +166,7 @@ struct AddAccountSourceSheet: View {
 
     private var existingCLI: some View {
         VStack(alignment: .leading, spacing: PDS.Space.s) {
-            SettingsHelpText(text: "Track an existing CLI login without signing in again.")
+            PDSHelpText("Track an existing CLI login without signing in again.")
             SettingsLedgerTile("Logins") {
                 trackingChoice("Default CLI", path: defaultPath, tracked: tracksDefault) {
                     if tracksDefault, let builtIn {
@@ -199,7 +195,7 @@ struct AddAccountSourceSheet: View {
                         .truncationMode(.middle)
                         .help(path)
                     if let detail {
-                        SettingsHelpText(text: detail)
+                        PDSHelpText(detail)
                     }
                 }
                 Spacer(minLength: 4)
@@ -220,24 +216,30 @@ struct AddAccountSourceSheet: View {
     private var separateLogin: some View {
         VStack(alignment: .leading, spacing: PDS.Space.s) {
             if store.accountCapacity(for: providerID) == 1 {
-                SettingsHelpText(text: "\(displayName) supports one CLI account. Use Existing CLI to track that login.")
+                PDSHelpText("\(displayName) supports one CLI account. Use Existing CLI to track that login.")
             } else if !store.canAddAccount(for: providerID) {
-                SettingsHelpText(text: "Stop tracking an account to make room for a separate login.")
+                PDSHelpText("Stop tracking an account to make room for a separate login.")
             } else {
-                SettingsHelpText(text: "Pacemark creates a separate configuration folder and opens Terminal so you can sign in with the official \(displayName) CLI.")
+                PDSHelpText("Pacemark creates a separate configuration folder and opens Terminal so you can sign in with the official \(displayName) CLI.")
                 if let note = AccountsSettingsInteractions.providerGroupNote(for: providerID) {
-                    SettingsHelpText(text: note)
+                    PDSHelpText(note)
                 }
             }
         }
     }
 
     private var footer: some View {
-        HStack(spacing: PDS.Space.s) {
+        PDSSheetFooter {
+            if step != .choose {
+                Button("Back", systemImage: "chevron.left") { navigate(to: .choose) }
+                    .buttonStyle(SetupChipButtonStyle(size: .small))
+                    .accessibilityIdentifier("accounts.source.back")
+                    .disabled(busy)
+            }
             if step == .t3 {
                 Button("Rescan", systemImage: "arrow.clockwise", action: rescan).disabled(busy)
             }
-            Spacer()
+        } trailing: {
             if step == .t3 {
                 Button("Done") { dismiss() }
                     .keyboardShortcut(.defaultAction)
@@ -248,7 +250,7 @@ struct AddAccountSourceSheet: View {
                 if step == .separate, store.accountCapacity(for: providerID) > 1, store.canAddAccount(for: providerID) {
                     Button("Add Separate Login") {
                         if addSeparateLogin() { dismiss() }
-                        else { status = "Pacemark couldn’t create a separate login. Try again." }
+                        else { feedback = Feedback(text: "Pacemark couldn’t create a separate login. Try again.") }
                     }
                     .keyboardShortcut(.defaultAction)
                 }
@@ -257,20 +259,20 @@ struct AddAccountSourceSheet: View {
     }
 
     private func navigate(to destination: Step) {
-        status = nil
+        feedback = nil
         step = destination
     }
 
     private func rescan() {
         if store.isReplayingDemoCapture {
-            status = "Using captured T3 Code logins."
+            feedback = Feedback(text: "Using captured T3 Code logins.", severity: .success)
             return
         }
         busy = true
         Task { @MainActor in
             t3Sources = await SharedT3AccountSources.discover()
             busy = false
-            status = "Rescanned T3 Code settings."
+            feedback = Feedback(text: "Rescanned T3 Code settings.", severity: .success)
         }
     }
 
@@ -284,12 +286,12 @@ struct AddAccountSourceSheet: View {
             store.resumeTrackingBuiltInAccount(for: providerID)
         }
         guard let builtIn else {
-            status = "Pacemark couldn’t start tracking this login."
+            feedback = Feedback(text: "Pacemark couldn’t start tracking this login.")
             return
         }
         enableProvider()
         store.refreshAccountNow(builtIn.key)
-        status = nil
+        feedback = nil
     }
 
     private func stop(_ account: ProviderAccount) {
@@ -299,9 +301,9 @@ struct AddAccountSourceSheet: View {
             let result = await AccountsSettingsInteractions.stopTrackingSource(row, in: store)
             busy = false
             switch result {
-            case .removed: status = nil
-            case .setupActive: status = SetupSessionCopy.closeSetup
-            default: status = "Pacemark couldn’t stop tracking this source. Try again."
+            case .removed: feedback = nil
+            case .setupActive: feedback = Feedback(text: SetupSessionCopy.closeSetup)
+            default: feedback = Feedback(text: "Pacemark couldn’t stop tracking this source. Try again.")
             }
         }
     }
@@ -335,17 +337,25 @@ extension AccountsSettingsTile {
         let sources = row.isRemembered ? ["CLI"] : codexSourceAccounts(for: row.account, in: store).map(codexSourceName)
         let title = sources.joined(separator: " + ")
         if sources.count > 1 {
-            Button(title) { codexSourceDetails = row.account }
-                .buttonStyle(SetupChipButtonStyle(size: .small))
-                .fixedSize()
-                .accessibilityLabel("View sources for \(row.account.settingsAccountName)")
-                .accessibilityIdentifier("accounts.codex.mergedSources")
-                .accountsActionGuide(title)
+            ViewThatFits(in: .horizontal) {
+                codexSourceButton(title, account: row.account)
+                codexSourceButton("\(sources.count) sources", account: row.account)
+                    .help(title)
+            }
         } else {
             PDSChip(text: title)
                 .fixedSize()
                 .accessibilityIdentifier("accounts.row.sourceChip")
         }
+    }
+
+    private func codexSourceButton(_ title: String, account: ProviderAccount) -> some View {
+        Button(title) { codexSourceDetails = account }
+            .buttonStyle(SetupChipButtonStyle(size: .small))
+            .fixedSize()
+            .accessibilityLabel("View sources for \(account.settingsAccountName)")
+            .accessibilityIdentifier("accounts.codex.mergedSources")
+            .accountsActionGuide(title)
     }
 
     func codexAvailableAccountRow(_ account: ProviderAccount) -> some View {
@@ -510,8 +520,8 @@ struct CodexAddSourceSheet: View {
             .textFieldStyle(.roundedBorder)
 
             SettingsLedgerHelp("Sign In opens Terminal and runs codex login for the selected folder.")
-            if let status { SettingsHelpText(text: status) }
-            HStack(spacing: PDS.Space.s) {
+            if let status { PDSStatusLine(status) }
+            PDSSheetFooter {
                 Button("Rescan") {
                     status = store.rescanBorrowedHomes().read
                         ? nil : "Couldn’t read T3 Code settings. Kept your current sources."
@@ -521,7 +531,7 @@ struct CodexAddSourceSheet: View {
                     else { status = "Pacemark couldn’t create a separate login. Try again." }
                 }
                 .disabled(atCapacity)
-                Spacer()
+            } trailing: {
                 Button("Done") { dismiss() }
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("accounts.codex.sourceDone")
@@ -530,6 +540,8 @@ struct CodexAddSourceSheet: View {
         .padding(PDS.Space.l)
         // The folder path and actions share a row in the Settings sheet.
         .frame(width: 460)
+        .onChange(of: folderPath) { status = nil }
+        .onChange(of: folderLabel) { status = nil }
     }
 
     private var atCapacity: Bool { !store.canAddAccount(for: .codex) }
@@ -599,15 +611,14 @@ struct CodexSourceDetailSheet: View {
                     PDSRow {
                         VStack(alignment: .leading, spacing: PDS.Space.xs) {
                             Text(source.settingsAccountName).font(PopoverLedgerType.name)
-                            if let path = store.codexFolderPath(for: source) { SettingsHelpText(text: path) }
+                            if let path = store.codexFolderPath(for: source) { PDSHelpText(path) }
                         }
                     } trailing: {
                         EmptyView()
                     }
                 }
             }
-            HStack {
-                Spacer()
+            PDSSheetFooter {
                 Button("Done") { dismiss() }
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("accounts.codex.detailDone")

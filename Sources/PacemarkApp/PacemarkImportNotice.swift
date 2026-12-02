@@ -1,3 +1,6 @@
+#if SWIFT_PACKAGE
+import PacemarkSharedUI
+#endif
 import AppKit
 import PacemarkCore
 import SwiftUI
@@ -69,17 +72,19 @@ final class ImportLoginChoice {
 }
 
 struct PacemarkImportNotice: View {
+    // The one-time notice leaves room for its explanation and both actions.
+    private static let noticeWidth: CGFloat = 380
     let running: Bool
     @Bindable var loginChoice: ImportLoginChoice
     let finish: (Bool) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: PDS.Space.l) {
             SettingsAppIcon(size: 40)
             Text("Imported your settings and accounts from Headroom.")
             Toggle("Open Pacemark at login", isOn: $loginChoice.enabled).toggleStyle(.checkbox)
             Text("If Headroom opens at login, its login item stays until you remove it in System Settings.")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(PDS.Ink.inkSecondary)
             if running { Text("Headroom is running. Both apps will read the same accounts.") }
             HStack {
                 Spacer()
@@ -88,8 +93,8 @@ struct PacemarkImportNotice: View {
                     .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(20)
-        .frame(width: 380)
+        .padding(PDS.Space.xl)
+        .frame(width: Self.noticeWidth)
         .fixedSize(horizontal: false, vertical: true)
     }
 }

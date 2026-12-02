@@ -5,31 +5,6 @@ import SwiftUI
 import PacemarkCore
 
 
-struct SettingsHelpText: View {
-    private let text: AttributedString
-
-    init(text: String) {
-        self.text = AttributedString(text)
-    }
-
-    init(attributed text: AttributedString) {
-        self.text = text
-    }
-
-    var body: some View {
-        Text(text)
-            .font(SettingsType.help)
-            .lineSpacing(2)
-            .foregroundStyle(PDS.Ink.inkSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-            // W2A: cap the measure at ~75 characters (≈460pt at 11pt SF), the width a
-            // help line stays comfortably readable at. Without it these lines inherit
-            // the pane's 640 content cap, which stretches a two-line string until the
-            // second line is a one- or two-word orphan.
-            .frame(maxWidth: 460, alignment: .leading)
-    }
-}
-
 /// PB13: the window's one affirmative-state row — a check in a tinted disc beside a quiet
 /// 11pt label (T4: regular, the status role's weight). Only the checkmark carries the success
 /// treatment; the text stays quiet so this reads as status, not a celebratory badge
