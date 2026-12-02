@@ -2166,7 +2166,9 @@ private enum QALaunch {
                                now: { fixtureDate })
             store.showMenuBarLabels = true
         } else if argument("--pane") == SettingsPane.warmUp.rawValue && DemoFixture.scenarioRequest() == .multiAccount(.menubar) {
-            store = MenuBarRenderHarness.fixtureStore(preferences: preferences, warmUpSample: true)
+            store = MenuBarRenderHarness.fixtureStore(
+                preferences: preferences, warmUpSample: true, review: CommandLine.arguments.contains("--qa-paused-controls")
+            )
         } else if CommandLine.arguments.contains("--qa-t3-codex-homes") {
             let home = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("fixture-home")
             let t3 = T3Installation(userHome: home, accountsBase: home.appendingPathComponent("Pacemark/Accounts"))
@@ -2209,6 +2211,11 @@ private enum QALaunch {
         }
         if CommandLine.arguments.contains("--qa-reminders-enabled") {
             store.setUseItUpRemindersEnabled(true)
+        }
+        if CommandLine.arguments.contains("--qa-paused-controls"),
+           argument("--pane") == SettingsPane.expiringResets.rawValue {
+            store.setSurfaceEnabled(false, for: .codexSubscription)
+            store.setExpiringResetsEnabled(true)
         }
         controller.configure(store: store)
         let dark = argument("--appearance") == "dark"
@@ -2380,7 +2387,29 @@ private enum QALaunch {
             print("QA ready \(id)")
             fflush(nil)
         }
-        withExtendedLifetime((backdrop, panel, overflowPanel, examplesStatus, callouts, controller)) { app.run() }
+        let keyboard = panel.title == "QA Settings" ? observeSettingsKeys(in: panel, displayBounds: screen.frame) : nil
+        withExtendedLifetime((backdrop, panel, overflowPanel, examplesStatus, callouts, controller, keyboard)) { app.run() }
+    }
+
+    @MainActor
+    private static func observeSettingsKeys(in panel: NSPanel, displayBounds: CGRect) -> NSObjectProtocol {
+        DistributedNotificationCenter.default().addObserver(
+            forName: .init("org.pacemark.qa.settings-key"), object: String(getpid()), queue: .main
+        ) { [weak panel] note in
+            guard let key = note.userInfo?["key"] as? String, key == "return" || key == "escape" else { return }
+            MainActor.assumeIsolated {
+                guard let panel, displayBounds.contains(panel.frame) else { return }
+                let window = panel.attachedSheet ?? NSApp.keyWindow ?? panel
+                guard displayBounds.contains(window.frame) else { return }
+                let character = key == "return" ? "\r" : "\u{1b}"
+                guard let event = NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, characters: character,
+                    charactersIgnoringModifiers: character, isARepeat: false, keyCode: key == "return" ? 36 : 53
+                ) else { return }
+                if !window.performKeyEquivalent(with: event) { window.sendEvent(event) }
+            }
+        }
     }
 
     @MainActor

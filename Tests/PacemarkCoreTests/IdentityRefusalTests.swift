@@ -38,9 +38,11 @@ struct IdentityRefusalTests {
         clock: MutableDateSource,
         reliability: SessionReliabilityRecord? = nil
     ) -> UsageStore {
-        UsageStore(
+        let preferences = Preferences(defaults: defaults())
+        preferences.pollIntervalMinutes = 5
+        return UsageStore(
             providers: [probe],
-            preferences: Preferences(defaults: defaults()),
+            preferences: preferences,
             accounts: [.builtIn(for: probe.id)],
             sessionReliabilityRecord: reliability,
             now: clock.now

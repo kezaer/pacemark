@@ -32,19 +32,10 @@ struct GeneralSettingsPane: View {
                 isErasePending: store.isUsageHistoryErasePending
             )
             SettingsLedgerTile("Background activity") {
-                PDSRow {
-                    VStack(alignment: .leading, spacing: PDS.Space.xs) {
-                        Text("Refresh every").font(PDS.Typography.body)
-                        if slower.isEmpty { SettingsLedgerHelp("Pacemark reads each account every \(intervalMinutes == 1 ? "minute" : Countdown.spelledDuration("\(intervalMinutes)m")).") }
-                    }
-                } trailing: {
-                    Picker("Refresh every", selection: $intervalMinutes) {
-                        // Picker values use short words (DESIGN): "5 min", and "1 hour" at the top.
-                        ForEach(1...60, id: \.self) { Text($0 == 60 ? "1\u{00A0}hour" : "\($0)\u{00A0}min").tag($0) }
-                    }
-                    .pdsFormPicker().fixedSize()
-                    .accessibilityIdentifier("general.refreshInterval")
-                    .onChange(of: intervalMinutes) { _, minutes in onIntervalChange(minutes) }
+                let bounds = Preferences.minimumIntervalMinutes...Preferences.maximumIntervalMinutes
+                PDSPickerRow("Refresh every", help: "Choose an interval from \(bounds.lowerBound) to \(bounds.upperBound) minutes.") {
+                    PDSNumberField("Refresh every", unit: "min", value: refreshInterval,
+                                   in: bounds, identifier: "general.refreshInterval")
                 }
                 if !slower.isEmpty {
                     HStack {
@@ -76,6 +67,13 @@ struct GeneralSettingsPane: View {
                 SoftwareUpdatesTile(softwareUpdates: softwareUpdates)
             }
         }
+    }
+
+    private var refreshInterval: Binding<Int> {
+        Binding(get: { intervalMinutes }, set: { minutes in
+            intervalMinutes = minutes
+            onIntervalChange(minutes)
+        })
     }
 }
 

@@ -6,11 +6,11 @@ if [[ ${1:-} != --run-pass ]]; then
     exit
 fi
 shift
-usage='Usage: ui-pass.sh output-directory [--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states|--use-reset|--t3-codex-homes|--real-shape]'
+usage='Usage: ui-pass.sh output-directory [--controls|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states|--use-reset|--t3-codex-homes|--real-shape]'
 out=${1:?$usage}
 mode=${2:-}
 case "$mode" in
-    ''|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states|--use-reset|--t3-codex-homes|--real-shape) ;;
+    ''|--controls|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states|--use-reset|--t3-codex-homes|--real-shape) ;;
     *) echo "$usage" >&2; exit 64 ;;
 esac
 mkdir -p "$out"
@@ -164,6 +164,7 @@ pace_tolerance() {
     # L3: measured row height and rhythm against the card's footer.
     python3 Scripts/qa/history-row.py "$out/pace-tolerance-history-bottom-$look.check.json"
     "$qa" ax press general.forgetHistory --window settings
+    "$qa" ax press 'Forget History' --window settings
     sleep 0.5
     "$qa" ax tree --window settings > "$history"
     grep -Eq 'AXButton general[.]forgetHistory .*History Forgotten' "$history"
@@ -172,7 +173,10 @@ pace_tolerance() {
 
     # A1: an erase that cannot reach the disk is reported, with a way to try again.
     launch_fixture --scenario pace-states --appearance "$look" --pane general --history-erase-fails
+    "$qa" ax scroll settings.scroll bottom --window settings
+    sleep 0.4
     "$qa" ax press general.forgetHistory --window settings
+    "$qa" ax press 'Forget History' --window settings
     sleep 0.5
     "$qa" ax tree --window settings > "$history"
     grep -Fq 'Couldn’t erase usage history. Pacemark will keep trying.' "$history"
@@ -608,7 +612,109 @@ ledger_states() {
         shot "$pane-top" settings
     done
 }
+controls() {
+    local tree="$out/controls-$look.ax.txt"
+    launch_controls_pane general pace-states --history-erase-fails --key
+    "$qa" ax scroll settings.scroll bottom --window settings
+    sleep 1
+    "$qa" ax tree --window settings > "$tree"
+    grep -Eq 'AXTextField general[.]refreshInterval .* 1$' "$tree"
+    shot general-controls settings
+    "$qa" ax increment general.refreshInterval.stepper --window settings
+    "$qa" ax tree --window settings > "$tree"
+    grep -Eq 'AXTextField general[.]refreshInterval .* 2$' "$tree"
+    "$qa" ax press general.forgetHistory --window settings
+    sleep 0.4
+    "$qa" ax tree --window settings > "$tree"
+    grep -Fq 'Forget usage history?' "$tree"
+    capture_window "$out/forget-history-confirm-$look.png" settings
+    printf '<figure><img src="forget-history-confirm-%s.png"><figcaption>Forget History confirmation, %s</figcaption></figure>\n' "$look" "$look" >> "$out/index.html"
+    "$qa" ax press 'Cancel' --window settings
+    sleep 0.4
+    "$qa" ax tree --window settings > "$tree"
+    forbid 'Forget usage history?' "$tree"
+    forbid 'Try Again' "$tree"
+    "$qa" ax press general.forgetHistory --window settings
+    "$qa" ax press 'Forget History' --window settings
+    sleep 0.4
+    "$qa" ax tree --window settings > "$tree"
+    grep -Fq 'Couldn’t erase usage history.' "$tree"
+    shot status-history settings
+
+    launch_controls_pane menuBar single-account --labels off
+    "$qa" ax press menuBar.advanced --window settings
+    sleep 0.4
+    "$qa" ax scroll settings.scroll bottom --window settings
+    sleep 1
+    "$qa" ax tree --window settings > "$tree"
+    grep -Fq 'AXSlider menuBar.iconSize' "$tree"
+    grep -Fq 'AXSlider menuBar.strokeWidth' "$tree"
+    grep -Fq 'AXSlider menuBar.logoScale' "$tree"
+    shot menu-bar-style-advanced settings
+    "$qa" ax increment menuBar.strokeWidth --window settings
+    "$qa" ax increment menuBar.logoScale --window settings
+    sleep 0.4
+    "$qa" ax tree --window settings > "$tree"
+    grep -Eq 'AXSlider menuBar[.]strokeWidth .* 2 ' "$tree"
+    grep -Eq 'AXSlider menuBar[.]logoScale .* 2 ' "$tree"
+
+    launch_controls_pane warmUp menubar --paused-controls
+    "$qa" ax press 'Warm up idle limits' --window settings
+    sleep 0.4
+    "$qa" ax tree --window settings > "$tree"
+    grep -Fq 'Warm-up is paused' "$tree"
+    shot status-warm-up settings
+
+    launch_controls_pane expiringResets banked-resets --paused-controls
+    "$qa" ax tree --window settings > "$tree"
+    grep -Fq 'Turned off in Accounts.' "$tree"
+    shot status-expiring-resets settings
+
+    launch_controls_pane apiSpend spend-states --key
+    "$qa" ax press 'Remove Key' --window settings
+    check_remove_confirmation remove-key "Remove this key?" "Anthropic admin key saved"
+    "$qa" ax press 'Remove Key' --window settings
+    "$qa" ax press 'Remove Anthropic Key' --window settings
+    sleep 0.4
+    "$qa" ax tree --window settings > "$tree"
+    grep -Fq 'Couldn’t delete' "$tree"
+    shot status-api-key settings
+
+    launch_controls_pane accounts menubar --key
+    "$qa" ax press 'Actions for WORK' --window settings
+    "$qa" ax press 'Sign Out and Stop Tracking' --window settings
+    check_remove_confirmation remove-account "Sign out and stop tracking this account?" "Actions for WORK"
+}
+launch_controls_pane() {
+    local pane=$1 scenario=$2
+    shift 2
+    launch_fixture --scenario "$scenario" --appearance "$look" --pane "$pane" "$@"
+    "$qa" ax select-pane "$pane" --window settings
+    sleep 0.4
+}
+check_remove_confirmation() {
+    local name=$1 title=$2 retained=$3
+    local tree="$out/$name-$look.ax.txt"
+    sleep 0.4
+    "$qa" ax tree --window settings > "$tree"
+    grep -Fq "$title" "$tree"
+    "$qa" key return
+    sleep 0.4
+    "$qa" ax tree --window settings > "$tree"
+    if grep -Fq "$title" "$tree"; then
+        "$qa" key escape
+        sleep 0.4
+    fi
+    "$qa" ax tree --window settings > "$out/$name-$look-after-escape.ax.txt"
+    forbid "$title" "$out/$name-$look-after-escape.ax.txt"
+    grep -Fq "$retained" "$out/$name-$look-after-escape.ax.txt"
+    forbid 'Couldn’t delete' "$out/$name-$look-after-escape.ax.txt"
+}
 for look in light dark; do
+    if [[ "$mode" == --controls ]]; then
+        controls
+        continue
+    fi
     if [[ "$mode" == --t3-codex-homes ]]; then
         launch_fixture --scenario single-account --appearance "$look" --pane accounts --t3-codex-homes
         "$qa" ax press 'Add Codex source' --window settings

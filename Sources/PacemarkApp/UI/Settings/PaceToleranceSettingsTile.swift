@@ -199,29 +199,47 @@ private struct UsageHistoryRow: View {
     let hasHistorySinceForget: Bool
     let isErasePending: Bool
     @State private var phase = Phase.idle
+    @State private var confirming = false
 
     var body: some View {
         // L2: a failed erase that a later retry completed shows as forgotten.
         let settled = phase == .failed && !isErasePending ? Phase.forgotten : phase
         let shown = settled == .forgotten && hasHistorySinceForget ? .idle : settled
         HStack(spacing: PDS.Space.s) {
-            PDSHelpText(shown == .failed
-                ? "Couldn’t erase usage history. Pacemark will keep trying."
-                : "Usage history is kept on this Mac for two cycles.")
+            if shown == .failed {
+                PDSStatusLine("Couldn’t erase usage history. Pacemark will keep trying.")
+            } else {
+                PDSHelpText("Usage history is kept on this Mac for two cycles.")
+            }
             Spacer(minLength: 0)
             Button(title(for: shown)) {
-                phase = .erasing
-                Task { phase = await onForget() ? .forgotten : .failed }
+                if shown == .failed {
+                    eraseHistory()
+                } else {
+                    confirming = true
+                }
             }
             .buttonStyle(SetupChipButtonStyle(size: .small))
             .disabled(shown == .erasing || shown == .forgotten)
             .accessibilityIdentifier("general.forgetHistory")
+            .popover(isPresented: $confirming) {
+                PDSConfirm("Forget usage history?", message: "All usage history stored on this Mac will be erased.",
+                           confirmTitle: "Forget History", cancel: { confirming = false }) {
+                    confirming = false
+                    eraseHistory()
+                }
+            }
         }
+    }
+
+    private func eraseHistory() {
+        phase = .erasing
+        Task { phase = await onForget() ? .forgotten : .failed }
     }
 
     private func title(for phase: Phase) -> String {
         switch phase {
-        case .idle: "Forget History"
+        case .idle: "Forget History…"
         case .erasing: "Forgetting…"
         case .forgotten: "History Forgotten"
         case .failed: "Try Again"

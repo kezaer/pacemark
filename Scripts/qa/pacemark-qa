@@ -77,6 +77,7 @@ def launch(arguments, display):
     parser.add_argument('--history-erase-fails', action='store_true')
     parser.add_argument('--reminders-expanded', action='store_true')
     parser.add_argument('--reminders-enabled', action='store_true')
+    parser.add_argument('--paused-controls', action='store_true')
     options = parser.parse_args(arguments)
     if options.short_popover and not options.popover:
         parser.error('--short-popover requires --popover')
@@ -100,6 +101,8 @@ def launch(arguments, display):
         args.append('--qa-midgrey')
     if options.history_erase_fails:
         args.append('--qa-history-erase-fails')
+    if options.paused_controls:
+        args.append('--qa-paused-controls')
     if options.reminders_enabled:
         args.append('--qa-reminders-enabled')
     if options.reminders_expanded:

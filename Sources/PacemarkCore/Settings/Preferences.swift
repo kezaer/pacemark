@@ -74,15 +74,18 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         static func surfaceEnabled(_ surface: UsageSurface) -> String { "surfaceEnabled.\(surface.rawValue)" }
     }
 
-    public static let defaultIntervalMinutes = 5
+    public static let defaultIntervalMinutes = 1
     public static let minimumIntervalMinutes = 1
+    public static let maximumIntervalMinutes = 60
 
     public var pollIntervalMinutes: Int {
         get {
             let v = defaults.integer(forKey: Key.interval)
-            return v > 0 ? min(60, max(Self.minimumIntervalMinutes, v)) : Self.defaultIntervalMinutes
+            return v > 0 ? min(Self.maximumIntervalMinutes, max(Self.minimumIntervalMinutes, v)) : Self.defaultIntervalMinutes
         }
-        nonmutating set { defaults.set(min(60, max(Self.minimumIntervalMinutes, newValue)), forKey: Key.interval) }
+        nonmutating set {
+            defaults.set(min(Self.maximumIntervalMinutes, max(Self.minimumIntervalMinutes, newValue)), forKey: Key.interval)
+        }
     }
 
     public var appearancePreference: AppearancePreference {

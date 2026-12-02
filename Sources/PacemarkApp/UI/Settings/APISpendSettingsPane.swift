@@ -5,13 +5,18 @@ import AppKit
 import SwiftUI
 import PacemarkCore
 
+struct APIKeyStatus: Equatable {
+    let text: String
+    let severity: PDSStatusLine.Severity
+}
+
 struct APISpendSettingsPane: View {
     @Environment(\.colorScheme) private var linkScheme
     let store: UsageStore
     @Binding var apiSpendPeriod: APISpendPeriod
     @Binding var apiKeyDrafts: [APIKeyProvider: String]
     @Binding var replacingKeyProviders: Set<APIKeyProvider>
-    @Binding var credentialMessages: [APIKeyProvider: String]
+    @Binding var credentialMessages: [APIKeyProvider: APIKeyStatus]
     let savedKeyProviders: Set<APIKeyProvider>
     let surfaceBinding: (UsageSurface) -> Binding<Bool>
     let onSaveKey: (String, APIKeyProvider) -> Void
@@ -82,7 +87,7 @@ struct APISpendSettingsPane: View {
                 .padding(.vertical, PDS.Space.s)
             }
             if store.isSurfaceEnabled(surface), let message = credentialMessages[provider] {
-                SettingsLedgerHelp(message)
+                PDSStatusLine(message.text, severity: message.severity)
                     .transition(.settingsReveal(reduceMotion: reduceMotion))
             }
         }

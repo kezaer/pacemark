@@ -142,9 +142,9 @@ struct PollPhasingStoreTests {
     }
 
     private func isolatedPreferences() -> Preferences {
-        let defaults = DemoMemoryDefaults()
-
-        return Preferences(defaults: defaults)
+        let preferences = Preferences(defaults: DemoMemoryDefaults())
+        preferences.pollIntervalMinutes = 5
+        return preferences
     }
 
 }

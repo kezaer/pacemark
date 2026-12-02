@@ -473,6 +473,128 @@ public struct PDSCheckboxPopover<ID: Hashable>: View {
   }
 }
 
+/// A whole number edited on Return or focus loss, with a native one-step control.
+public struct PDSNumberField: View {
+  let title: String
+  let unit: String
+  let range: ClosedRange<Int>
+  let identifier: String
+  @Binding private var value: Int
+  @FocusState private var isEditing: Bool
+  @State private var draft: String?
+
+  public init(_ title: String, unit: String, value: Binding<Int>, in range: ClosedRange<Int>, identifier: String) {
+    self.title = title
+    self.unit = unit
+    self.range = range
+    self.identifier = identifier
+    _value = value
+  }
+
+  public var body: some View {
+    HStack(spacing: PDS.Space.xs) {
+      TextField(title, text: Binding(get: { draft ?? String(value) }, set: { draft = $0 }))
+        .labelsHidden()
+        .textFieldStyle(.roundedBorder)
+        .font(PDS.Typography.body.monospacedDigit())
+        .multilineTextAlignment(.trailing)
+        // Leave room for the bounds and an insertion caret at the standard row height.
+        .frame(width: 2 * PDS.Metrics.control)
+        .accessibilityLabel("\(title), \(unit)")
+        .accessibilityIdentifier(identifier)
+        .focused($isEditing)
+        .onSubmit { commit() }
+      Text(unit).font(PDS.Typography.body).accessibilityHidden(true)
+      Stepper(title, value: Binding(get: { editedValue }, set: { commit($0) }), in: range)
+        .labelsHidden()
+        .accessibilityLabel("\(title), \(unit)")
+        .accessibilityIdentifier("\(identifier).stepper")
+    }
+    .onChange(of: isEditing) { _, focused in
+      if !focused { commit() }
+    }
+    .onDisappear {
+      if draft != nil { commit() }
+    }
+  }
+
+  private var editedValue: Int {
+    let parsed = draft.flatMap { Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+    return min(range.upperBound, max(range.lowerBound, parsed ?? value))
+  }
+
+  private func commit(_ steppedValue: Int? = nil) {
+    let next = steppedValue ?? editedValue
+    draft = nil
+    if next != value { value = next }
+  }
+}
+
+/// An ordered set of supported values. Each native slider step selects one value.
+public struct PDSSliderRow<Value: Equatable>: View {
+  let title: String
+  let help: String?
+  let identifier: String
+  let values: [Value]
+  let displayedValue: (Value) -> String
+  @Binding private var selection: Value
+  @Environment(\.isEnabled) private var enabled
+
+  public init(_ title: String, help: String? = nil, identifier: String, selection: Binding<Value>,
+              values: [Value], displayedValue: @escaping (Value) -> String) {
+    precondition(!values.isEmpty)
+    self.title = title
+    self.help = help
+    self.identifier = identifier
+    self.values = values
+    self.displayedValue = displayedValue
+    _selection = selection
+  }
+
+  public var body: some View {
+    let index = values.firstIndex(of: selection) ?? 0
+    let label = displayedValue(values[index])
+    PDSPickerRow(title, help: help) {
+      HStack(spacing: PDS.Space.s) {
+        Slider(value: Binding(get: { Double(index) }, set: { select(Int($0.rounded())) }),
+               in: 0...Double(max(1, values.count - 1)), step: 1) { Text(title) }
+          .labelsHidden()
+          .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
+            select(index + (press.key == .rightArrow ? 1 : -1))
+            return .handled
+          }
+          .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: select(index + 1)
+            case .decrement: select(index - 1)
+            @unknown default: break
+            }
+          }
+          .accessibilityValue(label)
+          .accessibilityIdentifier(identifier)
+          // Match the pace slider track and leave room for the label in a narrow pane.
+          .frame(width: 160)
+        ZStack(alignment: .trailing) {
+          ForEach(values.indices, id: \.self) { Text(displayedValue(values[$0])).hidden() }
+          Text(label)
+        }
+        .font(PDS.Typography.body.monospacedDigit())
+        .foregroundStyle(enabled && values.count > 1 ? PDS.Ink.ink : PDS.Ink.disabledText)
+        .fixedSize()
+        // Keep the tracks aligned across rows whose short values use different units.
+        .frame(minWidth: 2 * PDS.Space.xl, alignment: .trailing)
+        .accessibilityHidden(true)
+      }
+      .disabled(values.count == 1)
+      .pdsColumnGuide("pds.form.control")
+    }
+  }
+
+  private func select(_ index: Int) {
+    selection = values[min(values.count - 1, max(0, index))]
+  }
+}
+
 /// The selected swatch and its group title always share this vertical gutter.
 public struct PDSSwatchGroup<Content: View>: View {
   let title: String
@@ -604,6 +726,88 @@ public struct PDSHelpText: View {
   public var body: some View {
     Text(text).font(PDS.Typography.secondary).foregroundStyle(enabled ? PDS.Ink.inkSecondary : PDS.Ink.disabledText).fixedSize(
       horizontal: false, vertical: true)
+  }
+}
+
+/// Settings feedback with a symbol that carries the meaning alongside the ink.
+public struct PDSStatusLine: View {
+  public enum Severity: Equatable { case attention, critical, success }
+
+  let text: String
+  let severity: Severity
+  @Environment(\.colorScheme) private var scheme
+
+  public init(_ text: String, severity: Severity = .attention) {
+    self.text = text
+    self.severity = severity
+  }
+
+  public var body: some View {
+    HStack(alignment: .firstTextBaseline, spacing: PDS.Space.xs) {
+      Image(systemName: symbol).accessibilityHidden(true)
+      Text(text).fixedSize(horizontal: false, vertical: true)
+    }
+    .font(PDS.Typography.secondary)
+    .foregroundStyle(ink)
+  }
+
+  private var symbol: String {
+    switch severity {
+    case .attention: "exclamationmark.triangle"
+    case .critical: "exclamationmark.octagon"
+    case .success: "checkmark.circle"
+    }
+  }
+
+  private var ink: Color {
+    switch severity {
+    case .attention: PDS.Ink.paceWarning(scheme)
+    case .critical: ProviderStyle.statusCriticalText(scheme: scheme)
+    case .success: PDS.Ink.inkSecondary
+    }
+  }
+}
+
+/// The content of an anchored destructive confirmation. Return and Escape both cancel.
+public struct PDSConfirm: View {
+  let title: String
+  let message: String
+  let confirmTitle: String
+  let cancel: () -> Void
+  let confirm: () -> Void
+
+  public init(_ title: String, message: String, confirmTitle: String,
+              cancel: @escaping () -> Void, confirm: @escaping () -> Void) {
+    self.title = title
+    self.message = message
+    self.confirmTitle = confirmTitle
+    self.cancel = cancel
+    self.confirm = confirm
+  }
+
+  public var body: some View {
+    VStack(alignment: .leading, spacing: PDS.Space.s) {
+      Text(title).font(PDS.Typography.rowTitle).accessibilityAddTraits(.isHeader)
+      PDSHelpText(message)
+      HStack(spacing: PDS.Space.s) {
+        Spacer()
+        Button(confirmTitle, role: .destructive, action: confirm)
+        Button("Cancel", action: cancel).keyboardShortcut(.defaultAction)
+      }
+    }
+    .padding(PDS.Space.m)
+    // Keep the explanation readable and both buttons on one line in a small popover.
+    .frame(width: 12 * PDS.Space.xl, alignment: .leading)
+    .fixedSize(horizontal: false, vertical: true)
+    .background {
+      // SwiftUI registers one keyboard shortcut per button.
+      Button(action: cancel) { EmptyView() }
+        .keyboardShortcut(.cancelAction)
+        .frame(width: 0, height: 0)
+        .opacity(0)
+        .accessibilityHidden(true)
+    }
+    .accessibilityElement(children: .contain)
   }
 }
 

@@ -2,7 +2,7 @@ import AppKit
 import PacemarkCore
 import SwiftUI
 
-struct MenuBarMeterTuning {
+struct MenuBarMeterTuning: Equatable {
     enum LabelWeight: String, CaseIterable {
         case regular, semibold, bold
 
@@ -84,6 +84,16 @@ struct MenuBarMeterControls: DynamicProperty {
     @AppStorage(markScaleKey) var markScale = MenuBarMeterTuning.defaults.markScale
     @AppStorage(iconSizeKey) var iconSize = MenuBarMeterTuning.defaults.iconSize
     @AppStorage(textSizeKey) var textSize = MenuBarMeterTuning.defaults.textSize
+
+    func saveChanges(from previous: MenuBarMeterTuning, to updated: MenuBarMeterTuning) {
+        if previous.showNumber != updated.showNumber { showNumber = updated.showNumber }
+        if previous.labelWeight != updated.labelWeight { labelWeight = updated.labelWeight }
+        if previous.showPaceTick != updated.showPaceTick { showPaceTick = updated.showPaceTick }
+        if previous.ringLineWidth != updated.ringLineWidth { ringLineWidth = updated.ringLineWidth }
+        if previous.markScale != updated.markScale { markScale = updated.markScale }
+        if previous.iconSize != updated.iconSize { iconSize = updated.iconSize }
+        if previous.textSize != updated.textSize { textSize = updated.textSize }
+    }
 
     var tuning: MenuBarMeterTuning {
         let defaults = MenuBarMeterTuning.defaults

@@ -239,6 +239,16 @@ func run() async throws {
     guard let owner = NSRunningApplication(processIdentifier: pid),
           owner.bundleIdentifier == "org.pacemark.qa.fixture",
           owner.bundleURL?.lastPathComponent == "QA Fixture.app" else { throw Failure("PID is not a QA fixture") }
+    if args.first == "key" {
+        guard args.count == 2, ["return", "escape"].contains(args[1]) else {
+            throw Failure("Expected key return or key escape")
+        }
+        // The inactive fixture dispatches the keystroke inside AppKit. Global focus stays put.
+        DistributedNotificationCenter.default().postNotificationName(
+            .init("org.pacemark.qa.settings-key"), object: String(pid), userInfo: ["key": args[1]], deliverImmediately: true
+        )
+        return
+    }
     var window: String?
     if let i = args.firstIndex(of: "--window") {
         guard i + 1 < args.count,

@@ -263,7 +263,7 @@ struct PreferencesTests {
 
     @Test func intervalPersistsAndDefaults() {
         let prefs = Preferences(defaults: freshDefaults())
-        #expect(prefs.pollIntervalMinutes == Preferences.defaultIntervalMinutes) // unset default
+        #expect(prefs.pollIntervalMinutes == 1) // unset default
         prefs.pollIntervalMinutes = 12
         #expect(prefs.pollIntervalMinutes == 12)
         for (input, expected) in [(0, 1), (-3, 1), (61, 60)] {
@@ -275,8 +275,10 @@ struct PreferencesTests {
 
         // Persisted values from older builds are clamped on read as well as write.
         let defaults = freshDefaults()
-        defaults.set(1, forKey: "pollIntervalMinutes")
-        #expect(Preferences(defaults: defaults).pollIntervalMinutes == Preferences.minimumIntervalMinutes)
+        defaults.set(5, forKey: "pollIntervalMinutes")
+        #expect(Preferences(defaults: defaults).pollIntervalMinutes == 5)
+        defaults.set(61, forKey: "pollIntervalMinutes")
+        #expect(Preferences(defaults: defaults).pollIntervalMinutes == Preferences.maximumIntervalMinutes)
     }
 
     @Test func pollingEngineUsesTheSameTwoMinuteFloor() {
