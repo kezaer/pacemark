@@ -2,8 +2,8 @@ import SwiftUI
 import PacemarkCore
 
 /// KTD3: places the popover's card fragments into the columns `PopoverPlanModel` resolved.
-/// Which column a fragment reads in is the plan's decision, carried on each subview as
-/// `PopoverColumn`; this layout only stacks each column at the card width.
+/// Ledger renders the fixed placement directly. Compatibility cards stack measured subviews
+/// in the columns carried on their layout values.
 struct PopoverColumnsLayout: Layout {
     var columnCount: Int
     var metrics: AccountColumnsMetrics = .popover
@@ -44,7 +44,7 @@ struct PopoverColumnsLayout: Layout {
     private func stacked(_ subviews: Subviews, cache: inout Cache) -> [Column] {
         if let columns = cache.columns, cache.fixedFragments == fixedFragments,
            cache.columnCount == columnCount, cache.metrics == metrics { return columns }
-        let columns = stack(subviews)
+        let columns = fixedFragments.flatMap { fixedColumns($0, subviewCount: subviews.count) } ?? stack(subviews)
         cache.columnCount = columnCount
         cache.metrics = metrics
         cache.columns = columns
@@ -58,6 +58,17 @@ struct PopoverColumnsLayout: Layout {
         var height: CGFloat = 0
     }
 
+    private func fixedColumns(_ fragments: [PopoverCardFragment], subviewCount: Int) -> [Column]? {
+        guard !fragments.isEmpty, fragments.count == subviewCount else { return nil }
+        var columns = (0..<columnCount).map { Column(index: $0) }
+        for (index, fragment) in fragments.enumerated() {
+            guard let bounds = fragment.fixedBounds else { return nil }
+            columns[fragment.column].tops.append((index, CGFloat(bounds.lowerBound)))
+            columns[fragment.column].height = CGFloat(bounds.upperBound)
+        }
+        return columns
+    }
+
     /// Each column top to bottom, using the card gaps from the planner. A subview with no height (the spend card
     /// when no API surface is on) takes no gap.
     private func stack(_ subviews: Subviews) -> [Column] {
@@ -65,7 +76,7 @@ struct PopoverColumnsLayout: Layout {
         var columns = (0..<count).map { Column(index: $0) }
         let card = ProposedViewSize(width: metrics.columnWidth, height: nil)
         for (index, subview) in subviews.enumerated() {
-            let height = subview[PopoverFixedCardHeight.self] ?? subview.sizeThatFits(card).height
+            let height = subview.sizeThatFits(card).height
             guard height > 0 else { continue }
             let column = min(max(subview[PopoverColumn.self], 0), count - 1)
             let gap = metrics.gap(beforeSpend: subview[PopoverSpendCard.self])
@@ -75,10 +86,6 @@ struct PopoverColumnsLayout: Layout {
         }
         return columns
     }
-}
-
-struct PopoverFixedCardHeight: LayoutValueKey {
-    static let defaultValue: CGFloat? = nil
 }
 
 struct PopoverColumn: LayoutValueKey {

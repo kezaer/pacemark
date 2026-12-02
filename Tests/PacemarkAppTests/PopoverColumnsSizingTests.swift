@@ -41,9 +41,18 @@ struct PopoverColumnsSizingTests {
             ("API Spend gap", CGFloat(metrics.gap(beforeSpend: true)), 8),
             ("Gap between columns", CGFloat(metrics.columnX(1) - metrics.columnWidth), 8),
             ("Horizontal card padding", PDS.Metrics.cardHorizontalInset, 12),
-            ("Total vertical card padding", CGFloat(2 * metrics.cardPadding), 4),
+            ("Popover top to first card", LedgerMetrics.margin, 12),
+            ("Summary to provider cards", LedgerMetrics.summaryToCards, 8),
+            ("Header to first account", LedgerMetrics.headerToFirstAccount, 0),
+            ("Account to account", CGFloat(metrics.accountGap), 17),
+            ("Detail row to detail row", LedgerMetrics.detailGap, 0),
+            ("Last account to card bottom", CGFloat(2 * metrics.cardPadding), 12),
+            ("Last card to footer", LedgerMetrics.cardToFooter, 8),
+            ("Footer content height", LedgerMetrics.footerContentHeight, 24),
+            ("Footer to popover bottom", LedgerMetrics.footerToBottom, 8),
             ("Row height", LedgerMetrics.rowHeight, 28),
-            ("Padded row height", LedgerMetrics.paddedRowHeight, 36),
+            ("Account name line", LedgerMetrics.accountContentHeight, 20),
+            ("API spend row", LedgerMetrics.spendRowHeight, 22),
             ("Row gap", LedgerMetrics.rowGap, 8),
             ("Banked chip to pace gap", LedgerMetrics.bankedChipPaceGap, 12),
             ("Summary strip height", LedgerMetrics.summaryHeight, 91),
@@ -208,8 +217,10 @@ struct PopoverColumnsSizingTests {
                         let reading = LedgerAccountPresentation(recipe: recipe, hidden: Set(windowIDs.dropFirst(visibleCount)),
                                                                 recovery: .init(message: recoveryMessage))
                         let context = "\(provider.id) with \(visibleCount) visible: \(freshness), \(recoveryMessage ?? "no recovery")"
-                        let message = recoveryMessage ?? (freshness == .live ? nil : "Sign in again")
-                        let showsHelpLine = visibleCount <= 1
+                        let hasRetainedReading = freshness != .live && visibleCount > 0
+                        let signInMessage = hasRetainedReading ? "Signed out · showing last reading" : "Sign in again"
+                        let message = recoveryMessage ?? (freshness == .live ? nil : signInMessage)
+                        let showsHelpLine = visibleCount <= 1 || hasRetainedReading
                         #expect(reading.shownWindows.map(\.value.window.kind.persistentID) == Array(windowIDs.prefix(visibleCount)), Comment(rawValue: context))
                         #expect((reading.inlineWindow != nil) == (visibleCount == 1), Comment(rawValue: context))
                         #expect(reading.detailWindows.count == (visibleCount > 1 ? visibleCount : 0), Comment(rawValue: context))
@@ -255,12 +266,12 @@ struct PopoverColumnsSizingTests {
                                               now: DemoFixture.now, paceTolerance: .default)
         let ids = recipe.windows.map(\.value.window.kind.persistentID)
         let cases: [(visible: Int, message: String?, height: Double, rule: ClosedRange<CGFloat>?)] = [
-            (0, nil, 36, nil),
-            (0, "Sign in again", 58, nil),
-            (1, nil, 36, nil),
-            (1, "Sign in again", 58, nil),
-            (2, nil, 80, 24.5...59.5),
-            (3, "Sign in again", 102, 24.5...81.5),
+            (0, nil, 20, nil),
+            (0, "Sign in again", 42, nil),
+            (1, nil, 20, nil),
+            (1, "Sign in again", 42, nil),
+            (2, nil, 64, 24.5...59.5),
+            (3, "Sign in again", 86, 24.5...81.5),
         ]
         for (visible, message, height, rule) in cases {
             let reading = LedgerAccountPresentation(recipe: recipe, hidden: Set(ids.dropFirst(visible)),
@@ -293,10 +304,10 @@ struct PopoverColumnsSizingTests {
                                         capability: nil, percentageMode: .remaining, now: now, paceTolerance: .default,
                                         readings: readings)
         let slots = LedgerSectionView.slots(provider: .claude, entries: [main, entry], readings: readings)
-        #expect(slots.map(\.fixedHeight) == [102, 58])
+        #expect(slots.map(\.fixedHeight) == [86, 42])
         let width = CGFloat(LedgerMetrics.columns.columnWidth)
         let height = NSHostingView(rootView: section.frame(width: width)).fittingSize.height
-        #expect(height == PDS.Metrics.cardHeader + 102 + 58 + PDS.Metrics.dividerSlot + LedgerMetrics.sectionBottom)
+        #expect(height == PDS.Metrics.cardHeader + 86 + 42 + 17 + 12)
 
         let row = LedgerAccountRow(entry: entry, identity: LedgerSectionView.identity(for: entry, usesEmailAsName: false),
                                    presentation: inline,
@@ -362,12 +373,10 @@ struct PopoverColumnsSizingTests {
         #expect(abs(providerGap - 6) <= 0.5, "Provider gap was \(providerGap) pt")
         #expect(abs(spendGap - 8) <= 0.5, "Gap from capability card to API Spend was \(spendGap) pt")
 
-        let heights = bounds.map { CGFloat($0.upperBound - $0.lowerBound) }
         let stack = PopoverColumnsLayout(columnCount: 1, metrics: metrics, fixedFragments: fragments) {
-            first.layoutValue(key: PopoverFixedCardHeight.self, value: heights[0])
-            recovery.layoutValue(key: PopoverFixedCardHeight.self, value: heights[1])
-            spend.layoutValue(key: PopoverFixedCardHeight.self, value: heights[2])
-                .layoutValue(key: PopoverSpendCard.self, value: true)
+            first
+            recovery
+            spend
         }
         let rendered = NSHostingView(rootView: stack).fittingSize.height
         let expected = firstHeight + recoveryHeight + spendHeight + 6 + 8
@@ -387,7 +396,7 @@ struct PopoverColumnsSizingTests {
         #expect(slots.map(\.fragmentHeader) == [
             Double(LedgerMetrics.capabilityHeaderHeight), Double(PDS.Metrics.cardHeader), Double(PDS.Metrics.cardHeader),
         ])
-        #expect(slots.allSatisfy { $0.fixedHeight == Double(LedgerMetrics.paddedRowHeight) })
+        #expect(slots.allSatisfy { $0.fixedHeight == Double(LedgerMetrics.accountContentHeight) })
     }
 
     @Test func apiSpendSummaryLeavesTheAmountBlankWithoutComparableLivePeriodSpend() {
@@ -423,7 +432,7 @@ struct PopoverColumnsSizingTests {
         let model = PopoverPlanModel(cap: 640)
         model.setLayout(.ledger)
         let full = (0..<8).map {
-            PopoverColumnSlot(id: "ledger:claude/\($0)", providerID: .claude, fixedHeight: 102)
+            PopoverColumnSlot(id: "ledger:claude/\($0)", providerID: .claude, fixedHeight: 86)
         }
         model.update(slots: full)
         #expect(model.plan?.columnCount == 2)
@@ -431,7 +440,7 @@ struct PopoverColumnsSizingTests {
 
         let shortened = full.map { slot in
             var slot = slot
-            slot.fixedHeight = 58
+            slot.fixedHeight = 42
             slot.hiddenWindowIDs = ["weekly", "other:Weekly (Fable)"]
             return slot
         }
@@ -712,13 +721,7 @@ struct PopoverColumnsSizingTests {
         let hosting = NSHostingView(rootView: AnyView(PopoverView(
             store: store, onOpenSettings: { _ in }, visibleScreenHeightOverride: visibleScreenHeight
         )))
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 800, height: 1100),
-            styleMask: [.borderless], backing: .buffered, defer: false
-        )
-        window.isReleasedWhenClosed = false
-        window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
-        window.collectionBehavior = [.transient, .ignoresCycle, .stationary]
+        let window = TestHostWindow(size: NSSize(width: 800, height: 1100))
         window.contentView = hosting
         window.orderFrontRegardless()
         let hosted = Hosted(hosting: hosting, window: window)
@@ -792,7 +795,7 @@ struct PopoverColumnsSizingTests {
         await hosted.settle()
         let accountOnly = try #require(hosted.scroll)
         #expect(abs(full.content - accountOnly.content - 3 * LedgerMetrics.detailRowHeight) < 0.5)
-        #expect(accountOnly.content >= LedgerMetrics.paddedRowHeight)
+        #expect(accountOnly.content >= LedgerMetrics.accountContentHeight)
     }
 
     @Test func sevenClaudeAndOneCodexTakeTwoColumnsWithoutScrolling() async {

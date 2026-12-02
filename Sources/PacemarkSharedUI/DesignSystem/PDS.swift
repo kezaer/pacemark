@@ -111,21 +111,40 @@ public extension EnvironmentValues {
   @Entry var pdsCardDrawsDividers = true
 }
 
+/// Explicit rhythm for cards whose rows already supply their content heights.
+public struct PDSCardRhythm: Sendable {
+  public let headerHeight: CGFloat
+  public let headerGap: CGFloat
+  public let rowGap: CGFloat
+  public let topInset: CGFloat
+  public let bottomInset: CGFloat
+
+  public init(headerHeight: CGFloat, headerGap: CGFloat, rowGap: CGFloat, topInset: CGFloat = 0, bottomInset: CGFloat) {
+    self.headerHeight = headerHeight
+    self.headerGap = headerGap
+    self.rowGap = rowGap
+    self.topInset = topInset
+    self.bottomInset = bottomInset
+  }
+}
+
 /// The section surface, including the header gutter and border.
 public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
   private static var isQAFixture: Bool { ProcessInfo.processInfo.arguments.contains("--qa-display") }
   let title: String?
   let titleAccessibilityLabel: String?
+  let rhythm: PDSCardRhythm?
   let mark: Mark
   let accessory: Accessory
   let content: Content
   public init(
-    _ title: String? = nil, titleAccessibilityLabel: String? = nil,
+    _ title: String? = nil, titleAccessibilityLabel: String? = nil, rhythm: PDSCardRhythm? = nil,
     @ViewBuilder mark: () -> Mark = { EmptyView() }, @ViewBuilder accessory: () -> Accessory,
     @ViewBuilder content: () -> Content
   ) {
     self.title = title
     self.titleAccessibilityLabel = titleAccessibilityLabel
+    self.rhythm = rhythm
     self.mark = mark()
     self.accessory = accessory()
     self.content = content()
@@ -134,28 +153,33 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
   public var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       if let title {
-        HStack(spacing: PDS.Space.xs) {
+        let header = HStack(spacing: PDS.Space.xs) {
           mark
           PDSSectionHeader(title)
             .accessibilityLabel(titleAccessibilityLabel ?? title)
+            .accessibilityIdentifier("pds.card.title", isEnabled: rhythm != nil)
           Spacer(minLength: 0)
           accessory
         }
         .controlSize(.small)
-        .padding(.vertical, PDS.Space.s)
-        .frame(minHeight: PDS.Metrics.cardHeader)
-
+        if let rhythm {
+          header.frame(height: rhythm.headerHeight)
+          Color.clear.frame(height: rhythm.headerGap)
+        } else {
+          header.padding(.vertical, PDS.Space.s).frame(minHeight: PDS.Metrics.cardHeader)
+        }
       }
       Group(subviews: content) { rows in
         ForEach(rows) { row in
           if row.id != rows.first?.id && !row.containerValues.startsTable {
+            let gap = rhythm?.rowGap ?? PDS.Metrics.dividerSlot
             if drawsDividers {
-              PDSDivider().frame(height: PDS.Metrics.dividerSlot)
+              PDSDivider().frame(height: gap)
             } else {
-              Color.clear.frame(height: PDS.Metrics.dividerSlot)
+              Color.clear.frame(height: gap)
             }
           }
-          row.padding(.vertical, row.containerValues.ownsFormPadding ? 0 : PDS.Space.s)
+          row.padding(.vertical, rhythm != nil || row.containerValues.ownsFormPadding ? 0 : PDS.Space.s)
             .background {
               if Self.isQAFixture {
                 Color.clear.accessibilityElement(children: .ignore)
@@ -167,8 +191,8 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.horizontal, PDS.Metrics.cardHorizontalInset)
-    .padding(.top, title == nil ? PDS.Metrics.cardVerticalInset : .zero)
-    .padding(.bottom, PDS.Metrics.cardVerticalInset)
+    .padding(.top, rhythm?.topInset ?? (title == nil ? PDS.Metrics.cardVerticalInset : .zero))
+    .padding(.bottom, rhythm?.bottomInset ?? PDS.Metrics.cardVerticalInset)
     .modifier(PDSCardSurface())
     .environment(\.insidePDSCard, true)
     .accessibilityElement(children: .contain)

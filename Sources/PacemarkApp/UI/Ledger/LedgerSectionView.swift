@@ -81,7 +81,8 @@ struct LedgerSectionView: View {
             }, paceLeading: paceLeading, hasBankedChips: banked.contains { $0 != nil },
             nameInset: LedgerMetrics.nameInset(for: provider)
         )
-        PDSCard(name, titleAccessibilityLabel: PDSSectionHeader.accountLabel(name, count: entries.count), mark: {
+        PDSCard(name, titleAccessibilityLabel: PDSSectionHeader.accountLabel(name, count: entries.count),
+                rhythm: LedgerMetrics.cardRhythm(hasCapabilityRecovery: capability != nil && !entries.isEmpty), mark: {
             ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark,
                              measuresLeadingEdge: CommandLine.arguments.contains("--qa-display"))
         }, accessory: {
@@ -112,7 +113,7 @@ struct LedgerSectionView: View {
                 .id(entry.account.key)
             }
         }
-        // Names and limit rules group each account, so accounts need no divider between them.
+        // Names and limit rules group each account, so reserve the gap with no divider.
         .environment(\.pdsCardDrawsDividers, false)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
@@ -121,6 +122,7 @@ struct LedgerSectionView: View {
         let recovery = capability.recovery
         return HStack(spacing: LedgerMetrics.rowGap) {
             Text(capabilityMessage ?? recovery.status)
+                .accessibilityIdentifier("ledger.capabilityRecovery")
                 .font(PopoverLedgerType.sentence).foregroundStyle(PDS.Ink.inkSecondary)
                 .lineLimit(1).pdsHoverTip(recovery.status)
             recoveryButton(recovery.primaryLabel, action: recovery.primaryAction,
@@ -167,8 +169,8 @@ struct LedgerSectionView: View {
 
     /// The reset column becomes Read only when every row shows at least one stale reading's age.
     static func showsReadAge(_ accounts: [(ProviderAccountEntry, LedgerAccountPresentation)]) -> Bool {
-        !accounts.isEmpty && accounts.allSatisfy { entry, presentation in
-            presentation.shownWindows.contains { LedgerAccountRow.readAt($0, entry: entry) != nil }
+        !accounts.isEmpty && accounts.allSatisfy { _, presentation in
+            presentation.shownWindows.contains { $0.readAt != nil }
         }
     }
 
@@ -195,11 +197,10 @@ struct LedgerSectionView: View {
             let key = entry.account.key
             let reading = readings[key]
             let extraRows = (reading?.supplementalRowCount ?? 0) + (accountsWithResetFeedback.contains(key) ? 1 : 0)
-            let headerHeight = index == 0 && hasCapabilityRecovery
-                ? LedgerMetrics.capabilityHeaderHeight : PDS.Metrics.cardHeader
+            let headerHeight = LedgerMetrics.heightBeforeFirstAccount(hasCapabilityRecovery: index == 0 && hasCapabilityRecovery)
             return PopoverColumnSlot(id: "ledger:\(key.description)", providerID: provider,
                                      fragmentHeader: Double(headerHeight),
-                                     fixedHeight: Double(LedgerMetrics.paddedRowHeight + CGFloat(extraRows) * LedgerMetrics.detailRowHeight),
+                                     fixedHeight: Double(LedgerMetrics.accountHeight(supplementalRows: extraRows)),
                                      hiddenWindowIDs: reading?.hiddenWindowIDs ?? [])
         }
     }

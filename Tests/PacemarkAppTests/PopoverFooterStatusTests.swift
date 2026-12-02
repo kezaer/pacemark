@@ -250,11 +250,8 @@ struct PopoverFooterShortcutTests {
         let hosting: NSHostingView<AnyView>
 
         init<Content: View>(_ view: Content) {
-            let frame = NSRect(x: -20_000, y: -20_000, width: 384, height: 360)
             hosting = NSHostingView(rootView: AnyView(view))
-            window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
+            window = TestHostWindow(size: NSSize(width: 384, height: 360))
             window.contentView = hosting
             window.orderFrontRegardless()
         }

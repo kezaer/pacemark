@@ -6,22 +6,33 @@ import PacemarkCore
 
 enum LedgerMetrics {
     static let margin: CGFloat = PDS.Space.m
+    static let summaryToCards = PDS.Space.s
+    static let cardToFooter = PDS.Space.s
+    static let footerContentHeight = PDS.Space.xl
+    static let footerToBottom = PDS.Space.s
     static let corner: CGFloat = 16
     static let summaryValueHeight: CGFloat = 21
     static let summaryCaptionHeight: CGFloat = 13
     // The 13pt header follows the natural section label line. PDSCard adds the outer insets.
     static let summaryContentHeight = 2 * PDS.Space.s + 13 + summaryValueHeight
         + PDS.Space.s + summaryCaptionHeight + 3 * PDS.Space.xs
-    static let summaryHeight = summaryContentHeight + 2 * PDS.Metrics.cardVerticalInset
+    static let summaryInset = PDS.Metrics.cardVerticalInset
+    static let summaryHeight = summaryContentHeight + 2 * summaryInset
+    static let summaryRhythm = PDSCardRhythm(headerHeight: .zero, headerGap: .zero, rowGap: .zero,
+                                           topInset: summaryInset, bottomInset: summaryInset)
     static let sectionHeaderHeight = PDS.Metrics.sectionHeader
-    // A titled PDSCard has padding only below its rows.
-    static let sectionBottom = PDS.Metrics.cardVerticalInset
     static let capabilityHeaderContentHeight = PDS.Metrics.row
     static let capabilityHeaderHeight = capabilityHeaderContentHeight + 2 * PDS.Space.s
+    static let headerToFirstAccount: CGFloat = .zero
+    // Keep the former row insets and divider slot between accounts.
+    static let accountGap = 2 * PDS.Space.s + PDS.Metrics.dividerSlot
+    static let detailGap: CGFloat = .zero
+    static let sectionBottom = PDS.Space.m
     static let rowHeight: CGFloat = PDS.Metrics.row
     static let accountContentHeight = rowHeight - PDS.Space.s
-    static let paddedRowHeight = accountContentHeight + 2 * PDS.Space.s
     static let detailRowHeight: CGFloat = 22
+    // The API spend recovery button needs the same space as an account help row.
+    static let spendRowHeight = detailRowHeight
     /// A multi-limit account groups its limit rows with a rounded vertical rule, quieter
     /// than a hairline. It sits under a reference "M" of the name so every account shares
     /// one x, and overhangs the first and last label centres by about half a line box.
@@ -48,9 +59,23 @@ enum LedgerMetrics {
     // The count chip used to add 2pt to each header. Keep the visible 1.2 provider spacing.
     static let providerCardGap: CGFloat = 6
 
+    static func cardRhythm(hasCapabilityRecovery: Bool = false) -> PDSCardRhythm {
+        PDSCardRhythm(headerHeight: hasCapabilityRecovery ? capabilityHeaderHeight : PDS.Metrics.cardHeader,
+                      headerGap: headerToFirstAccount, rowGap: accountGap, bottomInset: sectionBottom)
+    }
+
+    static func heightBeforeFirstAccount(hasCapabilityRecovery: Bool = false) -> CGFloat {
+        let rhythm = cardRhythm(hasCapabilityRecovery: hasCapabilityRecovery)
+        return rhythm.headerHeight + rhythm.headerGap
+    }
+
+    static func accountHeight(supplementalRows: Int) -> CGFloat {
+        accountContentHeight + CGFloat(supplementalRows) * (detailGap + detailRowHeight)
+    }
+
     static let columns = AccountColumnsMetrics(
         cardPadding: Double(sectionBottom / 2), cardGap: Double(providerCardGap),
-        accountGap: Double(PDS.Metrics.dividerSlot), columnWidth: 360,
+        accountGap: Double(accountGap), columnWidth: 360,
         horizontalGap: Double(columnGap), spendGap: Double(PDS.Space.s)
     )
 

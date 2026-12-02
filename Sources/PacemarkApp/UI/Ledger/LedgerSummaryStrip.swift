@@ -76,7 +76,7 @@ struct LedgerSummaryTile: View {
     }
 
     private func card(spendAmount: String? = nil) -> some View {
-        PDSCard(accessory: { EmptyView() }) {
+        PDSCard(rhythm: LedgerMetrics.summaryRhythm, accessory: { EmptyView() }) {
             VStack(alignment: .leading, spacing: PDS.Space.xs) {
                 HStack(alignment: .firstTextBaseline, spacing: PDS.Space.xs) {
                     PDSSectionHeader(tile.slot == .tightest ? "Tightest" : tile.slot.label).fixedSize()

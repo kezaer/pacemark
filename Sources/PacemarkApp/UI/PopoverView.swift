@@ -184,7 +184,8 @@ struct PopoverView: View {
             let fragments = PopoverCardFragment.fragments(slots: columnSlots, plan: columnPlan)
             let fixedCardsHeight = fragments.compactMap { $0.fixedBounds?.upperBound }.max().map { CGFloat($0) }
             let summary = ledgerSummary(slots: summarySlots, spend: ledgerSpend, now: now)
-            let knownContentHeight = summary.tiles.isEmpty ? fixedCardsHeight : nil
+            let summaryHeight = summary.tiles.isEmpty ? .zero : LedgerMetrics.summaryHeight + LedgerMetrics.summaryToCards
+            let knownContentHeight = fixedCardsHeight.map { $0 + summaryHeight }
             let contentHeight = knownContentHeight ?? cardsHeight
             // "Scroll vertically" has no second column to spill into, so the list grows to the
             // screen before it scrolls instead of stopping at the two-column cap.
@@ -217,11 +218,13 @@ struct PopoverView: View {
                 }
             )
             // Optional summary tiles scroll with the provider cards. Only the footer stays pinned.
-            VStack(spacing: isLedger ? .zero : tuning.values.cardGap) {
+            VStack(spacing: isLedger ? LedgerMetrics.cardToFooter : tuning.values.cardGap) {
                 ScrollView(.vertical) {
-                    VStack(spacing: PDS.Space.s) {
+                    VStack(spacing: LedgerMetrics.summaryToCards) {
                         if !summary.tiles.isEmpty {
                             summaryStrip(summary, now: now, scrollProxy: scrollProxy)
+                                .accessibilityElement(children: .contain)
+                                .accessibilityIdentifier("ledger.summary")
                                 .id("popover.summary")
                         }
                         PopoverColumnsLayout(
@@ -263,8 +266,6 @@ struct PopoverView: View {
                                 }
                                 .layoutValue(key: PopoverColumn.self, value: fragment.column)
                                 .layoutValue(key: PopoverSpendCard.self, value: fragment.isSpend)
-                                .layoutValue(key: PopoverFixedCardHeight.self,
-                                             value: fragment.fixedBounds.map { CGFloat($0.upperBound - $0.lowerBound) })
                                 // VoiceOver reads down the first column, then the second (R5).
                                 .accessibilityIdentifier("popover.card.\(fragment.id)")
                                 .accessibilitySortPriority(Double(fragments.count - index))
@@ -356,7 +357,7 @@ struct PopoverView: View {
                         settingsShortcut: openSettingsDismissingPopover
                     )
                 }
-                .anchorPreference(key: PopoverFooterAnchorKey.self, value: .bounds) { $0 }
+                .transformAnchorPreference(key: PopoverFooterAnchorKey.self, value: .bounds) { $0[.content] = $1 }
                 .zIndex(1)
             }
             // M9C (Sep 2026): no entrance motion at all, not even on the first open. Kyle
@@ -365,7 +366,7 @@ struct PopoverView: View {
             // 19pt inset / 20pt tile gap / 384pt overall — tuned in the onboarding HTML
             // mockup (Jul 2026); roomier than the original concentric 12pt scheme.
             .padding([.horizontal, .top], shellMargin)
-            .padding(.bottom, isLedger ? .zero : shellMargin)
+            .padding(.bottom, isLedger ? LedgerMetrics.footerToBottom : shellMargin)
             // KTD4 / KTD5: pinned from the stored plan, never animated (R7).
             .frame(width: shellWidth(columns: columnPlan.columnCount))
             // KTD2: set metrics before a new set of fixed or measured slots resolves.
@@ -389,11 +390,10 @@ struct PopoverView: View {
                 if let popoverWindow { planVerticalCardsHeight(under: popoverWindow) }
                 let nextPlan = columns.drawnPlan(for: columnSlots)
                 fitPopoverWindow(columns: nextPlan.columnCount)
-                if isLedger, fitsMenuBarWindowHeight, let fixedCardsHeight {
+                if isLedger, fitsMenuBarWindowHeight, fixedCardsHeight != nil {
                     let nextFragments = PopoverCardFragment.fragments(slots: columnSlots, plan: nextPlan)
                     let nextHeight = nextFragments.compactMap { $0.fixedBounds?.upperBound }.max() ?? 0
                     let nextCap = store.expandAccountsHorizontally ? cardsCap : plannedVerticalCardsHeightCap ?? cardsCap
-                    let summaryHeight = max(0, contentHeight - fixedCardsHeight)
                     heightFitter.fitWhenClosed(adjustingBy:
                         min(CGFloat(nextHeight) + summaryHeight, nextCap) - min(contentHeight, cardsCap)
                     )
