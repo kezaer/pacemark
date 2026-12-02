@@ -339,7 +339,7 @@ extension UsageStore {
         }
         let remembered = rememberedPreferenceRecord(for: key)?.reminders.hiddenPopoverWindows ?? []
         // Stored choices for the displayed slot come last when combining a merged pair.
-        let others = displayPreferenceKeys(for: key).subtracting([key]).sorted { $0.description < $1.description }
+        let others = displayGroupKeys(for: key).subtracting([key]).sorted { $0.description < $1.description }
         let combined = remembered + (others + [key]).flatMap { popoverHiddenWindows[$0] ?? [] }
         return PopoverWindowVisibility.bounded(combined)
     }
@@ -355,7 +355,7 @@ extension UsageStore {
             commitDefaultLogin(state)
             if remembered.key == key { return }
         }
-        writePopoverWindowIDs(hidden, for: displayPreferenceKeys(for: key))
+        writePopoverWindowIDs(hidden, for: displayGroupKeys(for: key))
     }
 
     func writePopoverWindowIDs(_ windows: [String], for keys: Set<AccountKey>) {

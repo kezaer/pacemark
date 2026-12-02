@@ -108,6 +108,12 @@ store and Pacemark reads their usage through the official app-server. Pacemark r
 Terminal exits and prompts you after five minutes if sign-in is still open. **Stop Waiting**
 ends the handoff in Pacemark. You can close Terminal yourself.
 
+Codex uses the same account folder for usage, reset actions, Warm-up and Terminal sign-in.
+The built-in account honors an absolute `CODEX_HOME` from Pacemark’s launch environment
+and otherwise uses `~/.codex`. Local sign-in verification and usage reads require the
+login file. For an attached home configured for Keychain-capable storage, a missing
+login file leaves sign-in unverified.
+
 Stopping tracking leaves the folder in place. When two source paths resolve to the same
 directory as the effective CLI home, Pacemark uses the CLI slot for that directory.
 

@@ -324,11 +324,17 @@ private func codexSourceName(_ account: ProviderAccount) -> String {
     return account.isBuiltIn ? "CLI" : "Separate"
 }
 
+@MainActor
+private func codexSourceAccounts(for account: ProviderAccount, in store: UsageStore) -> [ProviderAccount] {
+    let otherKeys = store.displayGroupKeys(for: account.key).subtracting([account.key])
+    return [account] + store.accounts(for: .codex).filter { otherKeys.contains($0.key) }
+}
+
 extension AccountsSettingsTile {
     @ViewBuilder func codexSourceLabel(for row: DisplayAccount) -> some View {
-        let source = row.isRemembered ? "CLI" : codexSourceName(row.account)
-        if store.displayProjection(for: .codex).mergeMap.values.contains(row.key) {
-            let title = "\(source) + CLI"
+        let sources = row.isRemembered ? ["CLI"] : codexSourceAccounts(for: row.account, in: store).map(codexSourceName)
+        let title = sources.joined(separator: " + ")
+        if sources.count > 1 {
             Button(title) { codexSourceDetails = row.account }
                 .buttonStyle(SetupChipButtonStyle(size: .small))
                 .fixedSize()
@@ -336,7 +342,7 @@ extension AccountsSettingsTile {
                 .accessibilityIdentifier("accounts.codex.mergedSources")
                 .accountsActionGuide(title)
         } else {
-            PDSChip(text: source)
+            PDSChip(text: title)
                 .fixedSize()
                 .accessibilityIdentifier("accounts.row.sourceChip")
         }
@@ -584,8 +590,7 @@ struct CodexSourceDetailSheet: View {
     let store: UsageStore
 
     var body: some View {
-        let projection = store.displayProjection(for: .codex)
-        let sources = [account] + store.accounts(for: .codex).filter { projection.mergeMap[$0.key] == account.key }
+        let sources = codexSourceAccounts(for: account, in: store)
         VStack(alignment: .leading, spacing: PDS.Space.m) {
             Text("Sources for \(account.settingsAccountName)").font(PDS.Typography.rowTitle)
             SettingsLedgerHelp("These folders are signed in to the same ChatGPT account.")

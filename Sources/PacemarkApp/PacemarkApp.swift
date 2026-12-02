@@ -332,7 +332,8 @@ enum Entry {
                     return
                 }
                 let url = URL(fileURLWithPath: CommandLine.arguments[index + 1], isDirectory: true)
-                switch BorrowedHomeEnvironment.live(t3: T3Installation()).canonicalize(url) {
+                let homes = BorrowedHomeEnvironment.live(t3: T3Installation(), codexDefaultHome: CodexCLI.defaultHome())
+                switch homes.canonicalize(url) {
                 case .failure(let reason):
                     print("RESULT: \(reason.message)")
                     return
@@ -1404,15 +1405,15 @@ enum AppComposition {
             return demoStore()
         }
         let credentials = CredentialStore()
-        let registry = AccountRegistry(defaults: launchDefaults,
-                                       codexDefaultHome: usesIsolatedServices() ? nil : CodexCLI.defaultHome())
+        let codexDefaultHome = usesIsolatedServices() ? nil : CodexCLI.defaultHome()
+        let registry = AccountRegistry(defaults: launchDefaults, codexDefaultHome: codexDefaultHome)
         let borrowedHomes: BorrowedHomeEnvironment?
-        if usesIsolatedServices() {
-            borrowedHomes = nil
-        } else {
-            let live = BorrowedHomeEnvironment.live(t3: t3Installation, codexDefaultHome: CodexCLI.defaultHome())
+        if let codexDefaultHome {
+            let live = BorrowedHomeEnvironment.live(t3: t3Installation, codexDefaultHome: codexDefaultHome)
             registry.recordT3CodexScan(live.scanT3())
             borrowedHomes = live
+        } else {
+            borrowedHomes = nil
         }
         return UsageStore(
             providers: providers(credentials: credentials, registry: registry),
@@ -2163,7 +2164,8 @@ private enum QALaunch {
             let t3 = T3Installation(userHome: home, accountsBase: home.appendingPathComponent("Pacemark/Accounts"))
             let borrowed = BorrowedHomeEnvironment.live(t3: t3)
             let defaults = DemoMemoryDefaults()
-            let registry = AccountRegistry(defaults: defaults, codexDefaultHome: home.appendingPathComponent(".codex"))
+            let registry = AccountRegistry(defaults: defaults,
+                                           codexDefaultHome: CodexCLI.defaultHome(userHome: home, configuredHome: nil))
             registry.recordT3CodexScan(borrowed.scanT3())
             let accounts = registry.accounts(for: .codex)
             let factory: @MainActor (ProviderAccount) -> any UsageProvider = { account in

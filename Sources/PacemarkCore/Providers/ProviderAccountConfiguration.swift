@@ -12,12 +12,13 @@ public struct ProviderAccountConfiguration: Sendable, Equatable {
     public let accountKey: AccountKey
     public let claudeConfigDirectory: URL?
     public let claudeWorkspaceDirectory: URL?
-    public let codexHomeDirectory: URL?
-    public let codexAuthFile: URL?
-    public private(set) var borrowedCodexHome: BorrowedHome? = nil
+    public private(set) var codexHome: CodexHome? = nil
+
+    public var codexHomeDirectory: URL? { codexHome?.directory }
+    public var codexAuthFile: URL? { codexHome?.authFile }
 
     public var codexTransport: CodexTransport? {
-        if let borrowedCodexHome { return .appServer(borrowedCodexHome) }
+        if let home = codexHome?.borrowedHome { return .appServer(home) }
         return codexAuthFile.map(CodexTransport.authFile)
     }
 
@@ -43,13 +44,16 @@ public struct ProviderAccountConfiguration: Sendable, Equatable {
         userHome: URL = FileManager.default.homeDirectoryForCurrentUser,
         accountsBase: URL = AccountStorage.baseDirectoryURL,
         builtInClaudeWorkspace: URL = ClaudeUsageWorkspace.defaultDirectoryURL,
-        configuredCodexHome: String? = ProcessInfo.processInfo.environment["CODEX_HOME"]
+        configuredCodexHome: String? = CodexCLI.configuredHome
     ) -> ProviderAccountConfiguration {
-        if let home = account.borrowedHome {
+        if account.providerID == .codex || account.borrowedHome != nil {
+            let home = CodexHome.resolve(
+                for: account, defaultHome: CodexCLI.defaultHome(userHome: userHome, configuredHome: configuredCodexHome),
+                ownedHome: { AccountStorage.accountDirectoryURL(for: $0.account, baseDirectoryURL: accountsBase) }
+            )
             return .init(
                 accountKey: account.key, claudeConfigDirectory: nil, claudeWorkspaceDirectory: nil,
-                codexHomeDirectory: nil, codexAuthFile: nil,
-                borrowedCodexHome: account.providerID == .codex ? home : nil,
+                codexHome: home,
                 grokHomeDirectory: nil, grokAuthFile: nil
             )
         }
@@ -60,8 +64,6 @@ public struct ProviderAccountConfiguration: Sendable, Equatable {
                     accountKey: account.key,
                     claudeConfigDirectory: nil,
                     claudeWorkspaceDirectory: builtInClaudeWorkspace,
-                    codexHomeDirectory: nil,
-                    codexAuthFile: nil,
                     grokHomeDirectory: nil,
                     grokAuthFile: nil
                 )
@@ -71,32 +73,6 @@ public struct ProviderAccountConfiguration: Sendable, Equatable {
                 accountKey: account.key,
                 claudeConfigDirectory: root.appendingPathComponent("config", isDirectory: true),
                 claudeWorkspaceDirectory: root.appendingPathComponent("workspace", isDirectory: true),
-                codexHomeDirectory: nil,
-                codexAuthFile: nil,
-                grokHomeDirectory: nil,
-                grokAuthFile: nil
-            )
-        case .codex:
-            if account.isBuiltIn {
-                let home = CodexCLI.defaultHome(userHome: userHome, configuredHome: configuredCodexHome)
-                let standardHome = CodexCLI.defaultHome(userHome: userHome, configuredHome: nil)
-                return .init(
-                    accountKey: account.key,
-                    claudeConfigDirectory: nil,
-                    claudeWorkspaceDirectory: nil,
-                    codexHomeDirectory: home == standardHome ? nil : home,
-                    codexAuthFile: home.appendingPathComponent("auth.json"),
-                    grokHomeDirectory: nil,
-                    grokAuthFile: nil
-                )
-            }
-            let root = AccountStorage.accountDirectoryURL(for: account, baseDirectoryURL: accountsBase)
-            return .init(
-                accountKey: account.key,
-                claudeConfigDirectory: nil,
-                claudeWorkspaceDirectory: nil,
-                codexHomeDirectory: root,
-                codexAuthFile: root.appendingPathComponent("auth.json"),
                 grokHomeDirectory: nil,
                 grokAuthFile: nil
             )
@@ -106,8 +82,6 @@ public struct ProviderAccountConfiguration: Sendable, Equatable {
                     accountKey: account.key,
                     claudeConfigDirectory: nil,
                     claudeWorkspaceDirectory: nil,
-                    codexHomeDirectory: nil,
-                    codexAuthFile: nil,
                     grokHomeDirectory: nil,
                     grokAuthFile: userHome.appendingPathComponent(".grok/auth.json")
                 )
@@ -117,8 +91,6 @@ public struct ProviderAccountConfiguration: Sendable, Equatable {
                 accountKey: account.key,
                 claudeConfigDirectory: nil,
                 claudeWorkspaceDirectory: nil,
-                codexHomeDirectory: nil,
-                codexAuthFile: nil,
                 grokHomeDirectory: root,
                 grokAuthFile: root.appendingPathComponent("auth.json")
             )
@@ -127,8 +99,6 @@ public struct ProviderAccountConfiguration: Sendable, Equatable {
                 accountKey: account.key,
                 claudeConfigDirectory: nil,
                 claudeWorkspaceDirectory: nil,
-                codexHomeDirectory: nil,
-                codexAuthFile: nil,
                 grokHomeDirectory: nil,
                 grokAuthFile: nil,
                 opencodeHome: AccountStorage.opencodeAccountHome(for: account, baseDirectoryURL: accountsBase)
@@ -138,8 +108,6 @@ public struct ProviderAccountConfiguration: Sendable, Equatable {
                 accountKey: account.key,
                 claudeConfigDirectory: nil,
                 claudeWorkspaceDirectory: nil,
-                codexHomeDirectory: nil,
-                codexAuthFile: nil,
                 grokHomeDirectory: nil,
                 grokAuthFile: nil
             )

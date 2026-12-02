@@ -43,7 +43,7 @@ struct BorrowedHomesTests {
         defaults.set(try JSONEncoder().encode(release), forKey: "providerAccounts.v1")
         #expect(registry.accounts(for: .codex) == [cli, owned])
         let config = ProviderAccountConfiguration.make(for: borrowed)
-        #expect(config.codexAuthFile == nil && config.codexHomeDirectory == nil)
+        #expect(config.codexAuthFile == nil && config.codexHomeDirectory?.path == borrowed.borrowedHome?.path.rawPath)
         #expect(config.codexTransport == borrowed.borrowedHome.map(CodexTransport.appServer))
 
         for invalid in ["relative", "/path/../other", "/path//other", "/path/", "/path/./other", "/"] {

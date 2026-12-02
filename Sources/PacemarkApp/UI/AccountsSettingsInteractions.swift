@@ -400,9 +400,9 @@ enum AccountsSettingsInteractions {
     /// KTD11: the built-in row the one-row merge hides, if any. Its row shows through the
     /// extra that reads the same account, so its own actions move to the provider header.
     static func mergedBuiltIn(for providerID: ProviderID, in store: UsageStore) -> ProviderAccount? {
-        let merged = store.displayProjection(for: providerID).mergeMap.keys
-        guard !merged.isEmpty else { return nil }
-        return store.accounts(for: providerID).first { $0.isBuiltIn && merged.contains($0.key) }
+        guard let builtIn = store.accounts(for: providerID).first(where: \.isBuiltIn),
+              store.isMergedAway(builtIn.key) else { return nil }
+        return builtIn
     }
 
     /// U10: what the provider header offers for a merged built-in. `.unavailable` when

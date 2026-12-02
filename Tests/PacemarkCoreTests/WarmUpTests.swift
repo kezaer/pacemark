@@ -460,6 +460,7 @@ struct WarmUpCLICommandTests {
         #expect(primary.arguments.contains("--ignore-user-config"))
         #expect(environment(primary) == [
             "HOME": "/fixtures/user", "PATH": "/usr/bin", "PWD": "/fixture-run", "LANG": "en_US.UTF-8",
+            "CODEX_HOME": "/fixtures/user/.codex",
         ])
         #expect(environment(studio)["CODEX_HOME"] == "/fixtures/accounts/codex/studio")
         #expect(environment(borrowed)["CODEX_HOME"] == "/fixtures/shadow")

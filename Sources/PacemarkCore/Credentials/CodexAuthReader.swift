@@ -75,9 +75,7 @@ public struct CodexAuthFileReader: CodexAuthReading {
             AccountStorage.credentialFilePermissionsAreSafe(at: $0)
         }
     ) {
-        self.path = path
-            ?? FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent(".codex/auth.json")
+        self.path = path ?? CodexCLI.authFile(in: CodexCLI.defaultHome())
         self.readData = readData
         self.permissionsAreSafe = permissionsAreSafe
     }

@@ -26,6 +26,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: xcodebuild -version && swift --version
       - run: ./Scripts/check-pacemark-copy.sh
+      - run: ./Scripts/check-codex-home.sh
       - run: ./Scripts/check-design-system.sh
       - run: ./Scripts/test-design-system.sh
       - run: ./Scripts/test-clean-test-preferences.sh
