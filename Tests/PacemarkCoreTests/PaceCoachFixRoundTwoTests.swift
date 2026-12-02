@@ -232,6 +232,30 @@ struct PaceCoachFixRoundTwoTests {
 
     // MARK: M4 exclusions by login
 
+    @Test func togglingEitherVisibleRowPersistsAnExclusionForTheirSharedLogin() async throws {
+        let rig = DefaultLoginRig(extraLabels: ["Work", "Studio"])
+        for extra in rig.extras { extra.set(rig.reading("shared")) }
+        await rig.read(rig.reading("personal"))
+
+        let keys = rig.store.paceSelectableAccounts.map(\.key)
+        let sharedKeys = rig.extras.map(\.accountKey)
+        try #require(sharedKeys.allSatisfy(keys.contains))
+        let token = try #require(rig.store.paceAccountTokens(for: sharedKeys[0]).first)
+        try #require(rig.store.paceAccountTokens(for: sharedKeys[1]) == [token])
+
+        for key in sharedKeys {
+            let included = Set(keys.filter(rig.store.isPaceAccountIncluded))
+            rig.store.setPaceAccountSelection(included.subtracting([key]), among: keys)
+            #expect(Preferences(defaults: rig.defaults).paceExcludedAccounts == [token])
+            #expect(sharedKeys.allSatisfy { !rig.store.isPaceAccountIncluded($0) })
+
+            let remaining = Set(keys.filter(rig.store.isPaceAccountIncluded))
+            rig.store.setPaceAccountSelection(remaining.union([key]), among: keys)
+            #expect(Preferences(defaults: rig.defaults).paceExcludedAccounts.isEmpty)
+            #expect(sharedKeys.allSatisfy(rig.store.isPaceAccountIncluded))
+        }
+    }
+
     @Test func anExclusionOfAnUnboundRowDoesNotReachItsLaterLogin() async {
         let harness = PaceCoachHarness()
         harness.store.setPaceAccount(harness.keys[0], included: false)

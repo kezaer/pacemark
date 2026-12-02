@@ -430,7 +430,7 @@ public struct PDSCheckboxPopover<ID: Hashable>: View {
             .accessibilityLabel("Select all")
             .disabled(selectedCount == choices.count)
           Button("None") { setAll(false) }
-            .accessibilityLabel("Clear selection")
+            .accessibilityLabel("Select none")
             .disabled(selectedCount == 0)
         }
         .controlSize(.small)
