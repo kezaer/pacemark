@@ -400,7 +400,10 @@ struct ExpiringResetTests {
         let store = await rig.store(extra: [attached])
         store.snapshots[rig.account.key] = .pending(for: .codex)
         store.snapshots[attached.key] = rig.provider.snapshot
-        if source.isT3 { store.codexHomesDisabledInT3 = [attached.id] }
+        if case .t3Instance(let id, let name) = source {
+            store.t3CodexHomes = [.init(instanceID: id, displayName: name, path: path, binaryPath: nil,
+                                        isEnabledInT3: false, hasSignInFile: true)]
+        }
 
         #expect(store.expiringResetTargets().map(\.account.key) == [attached.key])
         let row = try #require(store.expiringResetRows.first { $0.id == attached.key })

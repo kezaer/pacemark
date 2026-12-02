@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import OSLog
 
-/// Read-only discovery. The Antigravity token is checked using metadata alone.
+/// Read-only discovery. Sign-in files are checked using filesystem metadata alone.
 public struct T3Installation: Sendable {
     public enum Architecture: String, Sendable {
         case arm64, x64
@@ -39,14 +39,23 @@ public struct T3Installation: Sendable {
             }
             let homes: [T3CodexHome] = instances.compactMap { instance in
                 guard instance.driver == "codex",
-                      let rawPath = instance.shadowHomePath ?? instance.homePath, rawPath.hasPrefix("/"),
-                      case .success(let path) = BorrowedHomePaths.canonicalize(
-                          URL(fileURLWithPath: rawPath), userHome: userHome, accountsBase: accountsBase
-                      )
+                      let rawPath = instance.shadowHomePath ?? instance.homePath
                 else { return nil }
+                let directory: URL
+                if rawPath.hasPrefix("/") {
+                    directory = URL(fileURLWithPath: rawPath)
+                } else if rawPath.hasPrefix("~/") {
+                    directory = userHome.appendingPathComponent(String(rawPath.dropFirst(2)))
+                } else {
+                    return nil
+                }
+                guard case .success(let path) = BorrowedHomePaths.canonicalize(
+                    directory, userHome: userHome, accountsBase: accountsBase
+                ) else { return nil }
                 return T3CodexHome(
                     instanceID: instance.id, displayName: instance.displayName, path: path,
-                    binaryPath: instance.binaryPath, isEnabledInT3: instance.enabled
+                    binaryPath: instance.binaryPath, isEnabledInT3: instance.enabled,
+                    hasSignInFile: Self.codexSignInFileStatus(in: path.url)
                 )
             }
             return .found(BorrowedHomeRoster.preferredT3Homes(homes))
@@ -55,6 +64,30 @@ public struct T3Installation: Sendable {
         } catch {
             return .unreadable
         }
+    }
+
+    private static func codexSignInFileStatus(in directory: URL) -> Bool? {
+        let authFile = directory.appendingPathComponent("auth.json")
+        var isDirectory: ObjCBool = false
+        let files = FileManager.default
+        if files.fileExists(atPath: authFile.path, isDirectory: &isDirectory), !isDirectory.boolValue {
+            return true
+        }
+
+        let config = directory.appendingPathComponent("config.toml")
+        guard files.fileExists(atPath: config.path) else { return false }
+        let resolved = config.resolvingSymlinksInPath()
+        guard resolved.lastPathComponent == "config.toml",
+              (try? resolved.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+              let text = try? String(contentsOf: resolved, encoding: .utf8)
+        else { return nil }
+
+        // Codex defines this setting at the root, before any TOML table headers.
+        let rootEntries = text.split(whereSeparator: \.isNewline).prefix {
+            !$0.trimmingCharacters(in: .whitespaces).hasPrefix("[")
+        }
+        let keychain = /[ \t]*(?:cli_auth_credentials_store|"cli_auth_credentials_store"|'cli_auth_credentials_store')[ \t]*=[ \t]*(?:"(?:keyring|auto)"|'(?:keyring|auto)')[ \t]*(?:#.*)?/
+        return rootEntries.contains { $0.wholeMatch(of: keychain) != nil } ? nil : false
     }
 
     /// T3 Claude uses the default Claude CLI login, shared with Terminal.

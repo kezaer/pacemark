@@ -22,6 +22,9 @@ public struct RealShapeFixture {
         for directory in [settings.deletingLastPathComponent(), enabled, disabled, folder] {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         }
+        for directory in [enabled, disabled] {
+            try Data().write(to: directory.appendingPathComponent("auth.json"))
+        }
         let instances: [String: [String: Any]] = [
             Self.enabledInstance: [
                 "driver": "codex", "displayName": Self.shadowLabel, "enabled": true,
@@ -50,9 +53,9 @@ public struct RealShapeFixture {
         registry.seed([owned])
         T3DiscoveryCache(defaults: defaults).record(environment.scanT3())
         let path = try environment.canonicalize(folder).get()
-        let attached = try registry.addBorrowedHome(path, label: Self.folderLabel, for: .codex,
-                                         capacity: AccountRegistry.testedEnvelope).get()
-        let roster = [owned] + registry.discoveredT3CodexAccounts() + [attached]
+        _ = try registry.addBorrowedHome(path, label: Self.folderLabel, for: .codex,
+                                        capacity: AccountRegistry.testedEnvelope).get()
+        let roster = registry.accounts(for: .codex)
         let makeProvider: @Sendable (ProviderAccount) -> DemoUsageProvider = { account in
             let snapshot = UsageSnapshot(
                 providerID: .codex,

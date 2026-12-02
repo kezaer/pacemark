@@ -501,14 +501,13 @@ extension UsageStore {
     @discardableResult
     public func rescanBorrowedHomes() -> BorrowedHomeScanSummary {
         let scan = borrowedHomes?.scanT3() ?? .unreadable
-        let cache = accountRegistry?.t3DiscoveryCache
-        if let cache, cache.record(scan) {
+        if let accountRegistry, accountRegistry.recordT3CodexScan(scan) {
+            t3CodexHomes = accountRegistry.t3DiscoveryCache.load()
             reconcileAccounts(for: .codex)
-            codexHomesDisabledInT3 = cache.disabledAccounts()
         }
         let visible = accounts(for: .codex).filter { $0.borrowedHome?.source.isT3 == true }.count
         let hidden = hiddenBorrowedAccounts(for: .codex).count
-        let installed = scan != .notInstalled && (scan != .unreadable || cache?.load().isEmpty == false)
+        let installed = scan != .notInstalled && (scan != .unreadable || !t3CodexHomes.isEmpty)
         let summary = BorrowedHomeScanSummary(
             t3Installed: installed, visibleT3Homes: visible, hiddenT3Homes: hidden, read: scan != .unreadable
         )
@@ -533,6 +532,7 @@ extension UsageStore {
 
     public func discoveredT3CodexAccounts() -> [ProviderAccount] {
         _ = accounts(for: .codex)
+        _ = t3CodexHomes
         return accountRegistry?.discoveredT3CodexAccounts() ?? []
     }
 

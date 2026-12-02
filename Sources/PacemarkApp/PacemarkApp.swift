@@ -1410,7 +1410,7 @@ enum AppComposition {
             borrowedHomes = nil
         } else {
             let live = BorrowedHomeEnvironment.live(t3: t3Installation)
-            T3DiscoveryCache(defaults: launchDefaults).record(live.scanT3())
+            registry.recordT3CodexScan(live.scanT3())
             borrowedHomes = live
         }
         return UsageStore(
@@ -2172,10 +2172,12 @@ private enum QALaunch {
             let borrowed = BorrowedHomeEnvironment.live(t3: t3)
             let defaults = DemoMemoryDefaults()
             let registry = AccountRegistry(defaults: defaults)
-            T3DiscoveryCache(defaults: defaults).record(borrowed.scanT3())
+            registry.recordT3CodexScan(borrowed.scanT3())
             let accounts = registry.accounts(for: .codex)
             let factory: @MainActor (ProviderAccount) -> any UsageProvider = { account in
-                DemoUsageProvider(id: .codex, displayName: "Codex", snapshot: DemoFixture.codexSnapshot,
+                let snapshot: UsageSnapshot = account.label == "Local"
+                    ? .stale(for: .codex, reason: .providerSetup(.codexSignedOutInT3)) : DemoFixture.codexSnapshot
+                return DemoUsageProvider(id: .codex, displayName: "Codex", snapshot: snapshot,
                                   accountID: account.id)
             }
             store = UsageStore(

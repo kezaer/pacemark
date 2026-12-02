@@ -576,15 +576,25 @@ for look in light dark; do
         "$qa" ax tree --window settings > "$tree"
         grep -Eq 'pro100.*Tracked' "$tree"
         grep -Eq 'pro200.*Off in T3 Code.*Tracked' "$tree"
+        grep -Eq 'Local.*\.codex-local.*Not signed in.*Add' "$tree"
         shot t3-codex-homes settings
         Tools/PacemarkQA/.build/debug/PacemarkQA words-fast "$out/t3-codex-homes-$look.png" | python3 -c '
 import json
 import sys
 
 words = " ".join(word["text"] for word in json.load(sys.stdin))
-if "Off in T3 Code" not in words:
-    sys.exit("The screenshot is missing the disabled login status.")
+for status in ("Off in T3 Code", "Not signed in"):
+    if status not in words:
+        sys.exit(f"The screenshot is missing the {status} status.")
 '
+        launch_fixture --scenario single-account --appearance "$look" --popover --t3-codex-homes
+        tree="$out/t3-codex-popover-$look.ax.txt"
+        "$qa" ax tree --window popover > "$tree"
+        grep -Fq 'Weekly' "$tree"
+        if grep -Eq 'Local|needs? sign-in' "$tree"; then
+            echo 'The untracked T3 login appeared in the popover.' >&2
+            exit 1
+        fi
         continue
     fi
     if [[ "$mode" == --warm-up ]]; then

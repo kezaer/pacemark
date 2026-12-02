@@ -35,7 +35,13 @@ public final class UsageStore {
     }
     internal var menuBarBadgeOverrides: [AccountKey: String]
     public internal(set) var borrowedHomeScanSummary: BorrowedHomeScanSummary?
-    public internal(set) var codexHomesDisabledInT3: Set<AccountID>
+    var t3CodexHomes: [T3CodexHome]
+    public var codexHomesDisabledInT3: Set<AccountID> {
+        Set(t3CodexHomes.filter(\.isDisabledInT3).map { .borrowedHome($0.path) })
+    }
+    public var codexHomesWithoutSignInFile: Set<AccountID> {
+        Set(t3CodexHomes.filter { $0.hasSignInFile == false }.map { .borrowedHome($0.path) })
+    }
     public internal(set) var tracksCLIDefaultAlongsideT3: Bool
     public private(set) var usagePercentageMode: UsagePercentageMode
     public let accountTitleInk: AccountTitleInk = .neutral
@@ -286,7 +292,7 @@ public final class UsageStore {
         preferences.defaults.set(showsLabels, forKey: "menuBarMeters.showLabels")
         self.preferences = preferences
         self.accountRegistry = accountRegistry
-        self.codexHomesDisabledInT3 = accountRegistry?.t3DiscoveryCache.disabledAccounts() ?? []
+        self.t3CodexHomes = accountRegistry?.t3DiscoveryCache.load() ?? []
         self.accountStorage = accountStorage
         self.borrowedHomes = borrowedHomes
         self.providerFactory = providerFactory

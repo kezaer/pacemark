@@ -14,7 +14,8 @@ import Testing
     let account = try #require(AccountRegistry(defaults: source).addAccount(for: .claude))
     let path = try #require(CanonicalHomePath(trustedCanonical: "/tmp/example-codex"))
     let home = T3CodexHome(instanceID: "example", displayName: "Discovered", path: path, binaryPath: nil)
-    T3DiscoveryCache(defaults: source).record(.found([home]))
+    let discovery = T3DiscoveryCache(defaults: source)
+    #expect(discovery.record(.found([home])))
     var decisions = BorrowedHomeDecisions()
     decisions.labels[.borrowedHome(path)] = "Custom"
     source.set(try JSONEncoder().encode(decisions), forKey: BorrowedHomeDecisions.storageKey)
@@ -28,7 +29,7 @@ import Testing
     #expect(defaults.integer(forKey: "existing") == 1)
     let imported = try #require(AccountRegistry(defaults: defaults).accounts(for: .claude).last)
     #expect(imported == account)
-    #expect(T3DiscoveryCache(defaults: defaults).load() == [home])
+    #expect(T3DiscoveryCache(defaults: defaults).load() == discovery.load())
     #expect(AccountRegistry(defaults: defaults).accounts(for: .codex).contains {
         $0.borrowedHome?.path == path && $0.label == "Custom"
     })
