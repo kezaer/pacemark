@@ -332,7 +332,8 @@ enum Entry {
                     return
                 }
                 let url = URL(fileURLWithPath: CommandLine.arguments[index + 1], isDirectory: true)
-                switch BorrowedHomeEnvironment.live(t3: T3Installation()).canonicalize(url) {
+                let homes = BorrowedHomeEnvironment.live(t3: T3Installation(), codexDefaultHome: CodexCLI.defaultHome())
+                switch homes.canonicalize(url) {
                 case .failure(let reason):
                     print("RESULT: \(reason.message)")
                     return

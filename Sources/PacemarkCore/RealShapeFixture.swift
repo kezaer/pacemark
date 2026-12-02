@@ -23,9 +23,9 @@ public struct RealShapeFixture: Sendable {
     private let defaultHome: URL
     private let layoutMerge: LayoutMerge?
 
-    public init(home: URL, layoutMerge: LayoutMerge? = nil) throws {
+    public init(home: URL, layoutMerge: LayoutMerge? = nil, configuredCodexHome: String? = nil) throws {
         self.layoutMerge = layoutMerge
-        defaultHome = CodexCLI.defaultHome(userHome: home, configuredHome: nil)
+        defaultHome = CodexCLI.defaultHome(userHome: home, configuredHome: configuredCodexHome)
         let settings = home.appendingPathComponent(".t3/userdata/settings.json")
         let shadowRoot = home.appendingPathComponent(".codex-t3")
         let enabled = shadowRoot.appendingPathComponent("pro100")

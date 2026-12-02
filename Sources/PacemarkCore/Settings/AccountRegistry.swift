@@ -476,14 +476,14 @@ extension AccountRegistry {
         if legacyCatalogTracksCodexDefault(decisions: decisions, roster: roster, hasPersistedDefault: hasPersistedDefault) {
             return true
         }
-        if CodexCLI.codexSignInFileStatus(in: home) != false { return true }
+        if CodexCLI.hasAuthFile(in: home) { return true }
         return decisions.observedDefaultHome == nil && codexLoginEvidence().contains(.primary)
     }
 
     /// Preserve a tracked default through a later sign-out in that same home.
     func recordCodexDefaultIfSignedIn() {
         guard let codexDefaultHome, let canonicalCodexDefaultPath,
-              CodexCLI.codexSignInFileStatus(in: codexDefaultHome) == true else { return }
+              CodexCLI.hasAuthFile(in: codexDefaultHome) else { return }
         var decisions = borrowedDecisions()
         guard decisions.observedDefaultHome != canonicalCodexDefaultPath else { return }
         decisions.observedDefaultHome = canonicalCodexDefaultPath

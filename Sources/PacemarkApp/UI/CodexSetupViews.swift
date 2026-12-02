@@ -30,8 +30,10 @@ enum CodexSetupSession {
         set { setOpenedSetupAt(newValue, for: .primary) }
     }
 
-    static func loginCommand(for account: SetupCapableAccount = .builtIn(for: .codex)) -> String {
-        let home = CodexHome.resolve(for: account.account)
+    static func loginCommand(
+        for account: SetupCapableAccount = .builtIn(for: .codex), codexDefaultHome: URL = CodexCLI.defaultHome()
+    ) -> String {
+        let home = CodexHome.resolve(for: account.account, defaultHome: codexDefaultHome)
         return CodexCLI.accountLoginCommand(
             codexHome: home?.directory.path, usesConfiguredCredentialStore: home?.borrowedHome != nil
         )
@@ -42,12 +44,14 @@ enum CodexSetupSession {
     /// there is nothing better to offer them if the pasteboard refuses.
     @discardableResult
     static func copyCommand(for account: SetupCapableAccount) -> Bool {
-        NSPasteboard.general.clearContents()
-        return NSPasteboard.general.setString(loginCommand(for: account), forType: .string)
+        copyCommand(loginCommand(for: account))
     }
 
     @discardableResult
-    static func copyCommand() -> Bool { copyCommand(for: .builtIn(for: .codex)) }
+    static func copyCommand(_ command: String) -> Bool {
+        NSPasteboard.general.clearContents()
+        return NSPasteboard.general.setString(command, forType: .string)
+    }
 
     static func openSetup(for setup: SetupCapableAccount, onRetry: @escaping () -> Void) {
         let account = setup.account
@@ -368,14 +372,15 @@ struct CodexManualCommandDisclosure: View {
             .buttonStyle(HoverButtonStyle(horizontalPadding: 5, verticalPadding: 3))
             .accessibilityLabel(open ? "Hide manual Codex login command" : "Show manual Codex login command")
             if open {
+                let command = CodexSetupSession.loginCommand()
                 HStack(alignment: .top, spacing: PDS.Space.s) {
-                    Text(CodexCLI.accountLoginCommand(codexHome: nil))
+                    Text(command)
                         .font(PDS.Typography.code)
                         .foregroundStyle(ProviderStyle.secondaryText(scheme: scheme))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .textSelection(.enabled)
                     CopyFeedbackButton(
-                        copy: { CodexSetupSession.copyCommand() },
+                        copy: { CodexSetupSession.copyCommand(command) },
                         label: "Copy Codex login command"
                     )
                 }

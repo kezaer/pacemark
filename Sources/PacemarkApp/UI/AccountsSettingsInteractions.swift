@@ -401,7 +401,7 @@ enum AccountsSettingsInteractions {
     /// extra that reads the same account, so its own actions move to the provider header.
     static func mergedBuiltIn(for providerID: ProviderID, in store: UsageStore) -> ProviderAccount? {
         guard let builtIn = store.accounts(for: providerID).first(where: \.isBuiltIn),
-              store.displayGroupKeys(for: builtIn.key).count > 1 else { return nil }
+              store.isMergedAway(builtIn.key) else { return nil }
         return builtIn
     }
 

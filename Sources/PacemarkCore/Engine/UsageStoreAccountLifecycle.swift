@@ -37,7 +37,7 @@ extension UsageStore {
 
     /// True for an engine row the one-row merge hides: a built-in whose account an extra
     /// row reads. It is still probed; it never reminds and never shows (KTD11).
-    func isMergedAway(_ key: AccountKey) -> Bool {
+    public func isMergedAway(_ key: AccountKey) -> Bool {
         displayKey(for: key) != key
     }
 
@@ -581,7 +581,7 @@ extension UsageStore {
         if home.borrowedHome?.source.isT3 == true {
             return t3CodexHomes.first { AccountID.borrowedHome($0.path) == account.id }?.hasSignInFile
         }
-        return CodexCLI.codexSignInFileStatus(in: home.directory)
+        return home.signInFileStatus
     }
 
     private func codexHome(for account: ProviderAccount) -> CodexHome? {
@@ -602,15 +602,17 @@ extension UsageStore {
         guard key.providerID == .codex else { return .undetermined }
         rescanBorrowedHomes()
         let tracked = accounts(for: .codex).first { $0.key == key }
-        if tracked != nil, schedulerIsEligible(key) { return .readUsage }
         let available = tracked ?? availableCodexLogins().first { $0.key == key }
         guard let available else { return .missing }
-        guard let home = codexHome(for: available) else { return .undetermined }
+        let canReadUsage = tracked != nil && schedulerIsEligible(key)
+        guard let home = codexHome(for: available) else { return canReadUsage ? .readUsage : .undetermined }
+        if canReadUsage, home.borrowedHome != nil { return .readUsage }
 
-        // T3's settings may be unreadable even though the home is still available.
-        // Consult filesystem metadata directly before using the cached catalog status.
-        let signedIn = CodexCLI.codexSignInFileStatus(in: home.directory)
+        // Local usage requires the login file. A catalog-only attached home may
+        // use the CLI's configured store, so absence can be inconclusive.
+        let signedIn = home.signInFileStatus
         if signedIn == false { return .signedOut }
+        if canReadUsage { return .readUsage }
         if signedIn == true || completion == .succeeded { return .signedInWithoutUsageRead }
         return .undetermined
     }

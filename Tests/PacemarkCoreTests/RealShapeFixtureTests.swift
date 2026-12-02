@@ -21,7 +21,7 @@ struct RealShapeFixtureTests {
     }
 
     @Test(arguments: ["keyring", "auto", "file"])
-    func builtInRegistrationAndVerificationRespectCredentialStorage(_ storage: String) throws {
+    func builtInRegistrationAndVerificationRequireTheAuthFile(_ storage: String) throws {
         let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: home) }
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
@@ -31,32 +31,34 @@ struct RealShapeFixtureTests {
         let account = ProviderAccount.builtIn(for: .codex)
         let defaults = DemoMemoryDefaults()
         let registry = AccountRegistry(defaults: defaults, codexDefaultHome: home)
+        #expect(registry.accounts(for: .codex).isEmpty)
         let environment = BorrowedHomeEnvironment.live(
-            t3: .init(userHome: home.deletingLastPathComponent()), codexDefaultHome: home
+            t3: .init(userHome: home), codexDefaultHome: home
         )
         let store = UsageStore(
-            providers: [DemoUsageProvider(id: .codex, displayName: "Codex", snapshot: .pending(for: .codex))],
-            preferences: .init(defaults: defaults), accounts: [account], accountRegistry: registry,
+            providers: [], preferences: .init(defaults: defaults), accountRegistry: registry,
             accountStorage: DemoAccountStorage(), borrowedHomes: environment
         )
         store.setSurfaceEnabled(false, for: .codexSubscription)
-        let canUseKeychain = storage != "file"
-        #expect(registry.accounts(for: .codex).contains(account) == canUseKeychain)
-        #expect(store.codexHasSignIn(for: account) == (canUseKeychain ? nil : false))
-        #expect(store.rescanAfterCodexSignIn(account.key, completion: .failed)
-                == (canUseKeychain ? .undetermined : .signedOut))
+        #expect(store.availableCodexLogins().contains(account))
+        #expect(store.codexHasSignIn(for: account) == false)
+        for completion: SetupHandoffCompletion in [.succeeded, .failed, .unknown] {
+            #expect(store.rescanAfterCodexSignIn(account.key, completion: completion) == .signedOut)
+        }
+        #expect(registry.accounts(for: .codex).isEmpty)
     }
 
-    @Test func usageResetAndWarmUpPinEachFixtureAccountToItsOwnHome() async throws {
+    @Test(arguments: [".codex", ".codex-custom"])
+    func usageResetAndWarmUpPinEachFixtureAccountToItsOwnHome(defaultFolder: String) async throws {
         let temp = try #require(BorrowedHomePaths.existingDirectory(FileManager.default.temporaryDirectory))
         let userHome = temp.url.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: userHome) }
-        let fixture = try RealShapeFixture(home: userHome)
+        let configuredDefaultPath = userHome.appendingPathComponent(defaultFolder).path
+        let fixture = try RealShapeFixture(home: userHome, configuredCodexHome: configuredDefaultPath)
         let store = try fixture.store(preferences: .init(defaults: DemoMemoryDefaults()))
         let accountsBase = fixture.installation.accountsBase
-        let configuredDefault = userHome.appendingPathComponent(".codex")
         let expectedFolders = [
-            "Main": ".codex", RealShapeFixture.shadowLabel: ".codex-t3/pro100",
+            "Main": defaultFolder, RealShapeFixture.shadowLabel: ".codex-t3/pro100",
             RealShapeFixture.disabledLabel: ".codex-t3/pro200", RealShapeFixture.localLabel: ".codex-local",
             RealShapeFixture.folderLabel: ".codex-studio", RealShapeFixture.ownedLabel: "owned/codex/fixture-owned",
         ]
@@ -70,9 +72,10 @@ struct RealShapeFixtureTests {
         #expect(store.strongAccountIdentity(for: builtIn) == store.strongAccountIdentity(for: merged))
 
         let resolve: @Sendable (ProviderAccount) -> CodexHome? = { account in
-            CodexHome.resolve(for: account, defaultHome: configuredDefault, ownedHome: {
-                AccountStorage.accountDirectoryURL(for: $0.account, baseDirectoryURL: accountsBase)
-            })
+            CodexHome.resolve(
+                for: account, defaultHome: CodexCLI.defaultHome(userHome: userHome, configuredHome: configuredDefaultPath),
+                ownedHome: { AccountStorage.accountDirectoryURL(for: $0.account, baseDirectoryURL: accountsBase) }
+            )
         }
         let owner = try #require(AccountIdentity.codex(accountID: "routing-fixture"))
         let automaticOperation = CodexResetOperation(event: .init(owner: owner, expiry: .distantFuture)) { _, _ in
@@ -84,8 +87,11 @@ struct RealShapeFixtureTests {
             let expected = userHome.appendingPathComponent(suffix).path
             try FileManager.default.createDirectory(atPath: expected, withIntermediateDirectories: true)
             let configuration = ProviderAccountConfiguration.make(
-                for: account, userHome: userHome, accountsBase: accountsBase, configuredCodexHome: configuredDefault.path
+                for: account, userHome: userHome, accountsBase: accountsBase, configuredCodexHome: configuredDefaultPath
             )
+            if account.isBuiltIn || account.borrowedHome != nil {
+                #expect(store.codexFolderPath(for: account) == "~/" + suffix)
+            }
             let command = try #require(WarmUpCLICommand(account: account, configuration: configuration))
             let warmUpEnvironment = command.environment(
                 userHome: userHome.path, loginPath: "/fixture/bin", workingDirectory: "/tmp"
@@ -104,7 +110,6 @@ struct RealShapeFixtureTests {
                     conversation: conversation, now: { .distantPast }
                 )
                 _ = await provider.fetchResult()
-                #expect(store.codexFolderPath(for: account) == "~/" + suffix)
             }
             let manual = CodexManualResetTransport(
                 conversation: conversation, loginPath: { $0 }, resolveHome: resolve, resolveExecutable: { _ in "/fixture/bin/codex" }
@@ -220,25 +225,48 @@ struct RealShapeFixtureTests {
         #expect(!store.availableCodexLogins().contains(local))
     }
 
-    @Test func ownedCodexLoginVerifiesItsOwnFileWithFetchingOff() throws {
+    @Test func ownedCodexLoginRequiresItsOwnFileBeforeRequestingUsage() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let account = ProviderAccount(id: AccountID("fixture-owned"), providerID: .codex, label: "Owned")
         let home = AccountStorage.accountDirectoryURL(for: account, baseDirectoryURL: root)
         let marker = home.appendingPathComponent("auth.json")
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        try #"cli_auth_credentials_store = "keyring""#.write(
+            to: home.appendingPathComponent("config.toml"), atomically: true, encoding: .utf8
+        )
         let provider = DemoUsageProvider(id: .codex, displayName: "Codex",
                                          snapshot: .pending(for: .codex), accountID: account.id)
         let store = UsageStore(
             providers: [provider], preferences: .init(defaults: DemoMemoryDefaults()),
             accounts: [account], accountStorage: CodexFixtureAccountStorage(root: root)
         )
-        store.setSurfaceEnabled(false, for: .codexSubscription)
-
-        #expect(store.rescanAfterCodexSignIn(account.key, completion: .failed) == .signedOut)
+        store.setSurfaceEnabled(true, for: .codexSubscription)
+        #expect(store.schedulerIsEligible(account.key))
+        for completion: SetupHandoffCompletion in [.succeeded, .failed, .unknown] {
+            #expect(store.rescanAfterCodexSignIn(account.key, completion: completion) == .signedOut)
+        }
         try Data().write(to: marker)
         #expect(store.codexHasSignIn(for: account) == true)
+        #expect(store.rescanAfterCodexSignIn(account.key, completion: .succeeded) == .readUsage)
+        store.setSurfaceEnabled(false, for: .codexSubscription)
         #expect(store.rescanAfterCodexSignIn(account.key, completion: .succeeded) == .signedInWithoutUsageRead)
+    }
+
+    @Test func attachedKeychainHomeRemainsInconclusiveWithFetchingOff() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fixture = try RealShapeFixture(home: root)
+        let store = try fixture.store(preferences: .init(defaults: DemoMemoryDefaults()))
+        let local = try #require(store.availableCodexLogins().first { $0.label == RealShapeFixture.localLabel })
+        let directory = try #require(local.borrowedHome?.path.url)
+        try #"cli_auth_credentials_store = "auto""#.write(
+            to: directory.appendingPathComponent("config.toml"), atomically: true, encoding: .utf8
+        )
+        store.setSurfaceEnabled(false, for: .codexSubscription)
+        #expect(store.rescanAfterCodexSignIn(local.key, completion: .failed) == .undetermined)
+        #expect(store.codexHasSignIn(for: local) == nil)
+        #expect(store.rescanAfterCodexSignIn(local.key, completion: .succeeded) == .signedInWithoutUsageRead)
     }
 
     @Test func defaultMigrationRespectsChoicesAndDeduplicatesTheEffectiveHome() async throws {

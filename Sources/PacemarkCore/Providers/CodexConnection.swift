@@ -33,6 +33,13 @@ public enum CodexHome: Sendable, Equatable {
         guard case .local(let directory) = self else { return nil }
         return CodexCLI.authFile(in: directory)
     }
+
+    var signInFileStatus: Bool? {
+        switch self {
+        case .local(let directory): CodexCLI.hasAuthFile(in: directory)
+        case .attached(let home): CodexCLI.codexSignInFileStatus(in: home.path.url)
+        }
+    }
 }
 
 /// The official Codex CLI handoff owned by Pacemark. Keeping the executable and
@@ -71,13 +78,17 @@ public enum CodexCLI {
         home.appendingPathComponent("auth.json")
     }
 
+    static func hasAuthFile(in directory: URL) -> Bool {
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: authFile(in: directory).path, isDirectory: &isDirectory)
+            && !isDirectory.boolValue
+    }
+
     /// True when the login file exists, false for confirmed absence, and nil when
     /// file metadata cannot establish sign-in (including Keychain-backed homes).
     static func codexSignInFileStatus(in directory: URL) -> Bool? {
-        var isDirectory: ObjCBool = false
+        if hasAuthFile(in: directory) { return true }
         let files = FileManager.default
-        if files.fileExists(atPath: authFile(in: directory).path, isDirectory: &isDirectory),
-           !isDirectory.boolValue { return true }
 
         let config = directory.appendingPathComponent("config.toml")
         guard files.fileExists(atPath: config.path) else { return false }

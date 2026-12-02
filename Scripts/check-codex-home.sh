@@ -10,9 +10,9 @@ import re
 import sys
 
 path_or_override = re.compile(
-    r'"(?:[^"]*/)?auth\.json"|"(?:[^"]*/)?\.codex(?:/[^"]*)?"'
+    r'"(?:[^"\n]*/)?(?:auth\.json|config\.toml)"|"(?:[^"\n]*/)?\.codex(?:/[^"\n]*)?"'
     r'|"CODEX_HOME"|\b(?:CODEX_HOME=|(?:unset|env -u) CODEX_HOME\b)'
-    r'|\bCodexCLI\.authFile\b'
+    r'|\bCodexCLI\.authFile\b|\bcodexHome:\s*nil\b'
 )
 allowed = {
     ("Sources/PacemarkApp/PacemarkApp.swift", 'authPath = home.appendingPathComponent("auth.json")'),
@@ -30,9 +30,11 @@ unexpected = []
 for path in sorted(Path("Sources").rglob("*.swift")):
     if path == Path("Sources/PacemarkCore/Providers/CodexConnection.swift"):
         continue
-    for number, line in enumerate(path.read_text().splitlines(), start=1):
-        code = line.strip()
-        if not code.startswith("//") and path_or_override.search(code) and (str(path), code) not in allowed:
+    lines = [line.strip() for line in path.read_text().splitlines()]
+    source = "\n".join("" if line.startswith("//") else line for line in lines)
+    for match in path_or_override.finditer(source):
+        number = source.count("\n", 0, match.start()) + 1
+        if (str(path), lines[number - 1]) not in allowed:
             unexpected.append(f"{path}:{number}: resolve Codex home and auth paths through CodexCLI")
 if unexpected:
     sys.exit("\n".join(unexpected))
