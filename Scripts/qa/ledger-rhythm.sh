@@ -21,22 +21,44 @@ trap '"$qa" display down' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 status=0
-fixtures=(ledger-solo ledger-rhythm ledger-groups ledger-single-detail)
+fixtures=(ledger-solo ledger-rhythm ledger-groups ledger-single-detail banked-connected capability-failure sign-in spend-states reset-feedback)
+geometry=(python3 -B Scripts/qa/ledger-geometry.py)
 for fixture in "${fixtures[@]}"; do
     summary=(off off)
     if [[ "$fixture" == ledger-groups ]]; then summary=(tightest nextReset); fi
+    scenario=$fixture
+    long_lists=scroll
+    extra=()
+    if [[ "$fixture" == banked-connected ]]; then long_lists=columns; fi
+    if [[ "$fixture" == reset-feedback ]]; then
+        scenario=banked-resets
+        extra=(--use-reset)
+    fi
     for appearance in light dark; do
         name="$fixture-$appearance"
-        "$qa" launch --scenario "$fixture" --appearance "$appearance" --account-layout ledger \
-            --popover --long-lists scroll --summary-slots "${summary[@]}"
-        "$qa" check --window popover > "$out/$name.ax.json"
-        python3 -B Scripts/qa/ledger-geometry.py "$out/$name.ax.json" > "$out/$name.geometry.json"
+        "$qa" launch --scenario "$scenario" --appearance "$appearance" --account-layout ledger \
+            --popover --long-lists "$long_lists" --summary-slots "${summary[@]}" ${extra[@]+"${extra[@]}"}
+        if [[ "$fixture" == reset-feedback ]]; then
+            "$qa" ax press ledger.bankedResets --window popover
+            sleep 0.5
+            "$qa" ax press ledger.resetConfirm --window popover
+            for _ in {1..20}; do
+                "$qa" ax tree --window popover > "$out/$name.ax.txt"
+                if grep -Fq 'ledger.resetError' "$out/$name.ax.txt"; then break; fi
+                sleep 0.25
+            done
+        fi
+        if ! "$qa" check --window popover > "$out/$name.ax.json"; then
+            echo "Ledger QA checks failed for $name. See $out/$name.ax.json" >&2
+            exit 1
+        fi
+        "${geometry[@]}" "$out/$name.ax.json" --fixture "$fixture" > "$out/$name.geometry.json"
         if [[ "$mode" != --record ]]; then
-            diff -u "$reference/$fixture.geometry.json" "$out/$name.geometry.json" || status=1
+            "${geometry[@]}" "$out/$name.geometry.json" --compare "$reference/$fixture.geometry.json" || status=1
         fi
     done
     if [[ "$mode" == --record ]]; then
-        diff -u "$out/$fixture-light.geometry.json" "$out/$fixture-dark.geometry.json" || status=1
+        "${geometry[@]}" "$out/$fixture-dark.geometry.json" --compare "$out/$fixture-light.geometry.json" || status=1
     fi
 done
 if [[ "$mode" == --record && "$status" == 0 ]]; then

@@ -1,16 +1,21 @@
 """Snapshot adjacent vertical gaps from the Ledger's rendered accessibility frames."""
 
 from collections import defaultdict
+import argparse
 import json
 from pathlib import Path
 import sys
+from layout_rules import card_header_spacing
 
 
 def bottom(node):
     return node["y"] + node["h"]
 
+def right(node):
+    return node["x"] + node["w"]
 
-def snapshot(nodes):
+
+def snapshot(nodes, fixture):
     children = defaultdict(list)
     for index, node in enumerate(nodes):
         children[node["parent"]].append(index)
@@ -21,7 +26,10 @@ def snapshot(nodes):
             yield from descendants(child)
 
     def find(identifier):
-        return next(node for node in nodes if node["id"] == identifier)
+        node = next((node for node in nodes if node["id"] == identifier), None)
+        if node is None:
+            raise ValueError(f"Missing {identifier} in {fixture}")
+        return node
 
     gaps = {}
 
@@ -32,7 +40,8 @@ def snapshot(nodes):
         record(label, lower["y"] - bottom(upper))
 
     window = nodes[0]
-    footer = find("popover.footer")
+    viewport = find("popover.cards")
+    footer = find("popover.footer.content")
     footer_text = find("popover.footer.status")
     cards = [(i, n) for i, n in enumerate(nodes) if n["id"].startswith("popover.card.")]
     if not cards:
@@ -43,6 +52,22 @@ def snapshot(nodes):
     summary = next((node for node in nodes if node["id"] == "ledger.summary"), None)
     if summary:
         record("Popover top → summary", summary["y"] - window["y"])
+        record("Summary height", summary["h"])
+    if fixture == "ledger-groups" and not summary:
+        raise ValueError("Missing summary strip")
+    if fixture == "banked-connected":
+        if len(columns) != 2:
+            raise ValueError("Expected two Ledger columns")
+        left, right_column = [pieces[0][1] for _, pieces in sorted(columns.items())]
+        record("Horizontal column gap", right_column["x"] - right(left))
+    if fixture == "reset-feedback":
+        find("ledger.resetError")
+    if fixture == "capability-failure":
+        find("ledger.capabilityRecovery")
+    if fixture == "sign-in" and not any(n["id"] == "ledger.account.status" and n["h"] > 14.5 for n in nodes):
+        raise ValueError("Expected a wrapped no-reading sign-in row")
+
+    signed_out_actions = 0
     for column, (_, pieces) in enumerate(sorted(columns.items()), 1):
         previous = None
         for piece, (index, card) in enumerate(sorted(pieces, key=lambda pair: pair[1]["y"])):
@@ -57,6 +82,14 @@ def snapshot(nodes):
 
             leaves = list(descendants(index))
             header = next(node for _, node in leaves if node["id"] == "pds.card.title")
+            spacing = card_header_spacing(card, [nodes[i] for i in children[index]])
+            if not spacing:
+                raise ValueError(f"{name}: missing B9 header padding measurement")
+            _, above, below = spacing
+            record(f"{name}: padding above header (B9)", above)
+            record(f"{name}: padding below header (B9)", below)
+            if min(above, below) < 7.5 or abs(above - below) > 1:
+                raise ValueError(f"{name}: uneven or cramped header padding ({above:g}, {below:g} pt)")
             if piece == 0:
                 record(f"Column {column}: popover top → first header", header["y"] - window["y"])
             record(f"{name}: card top → header", header["y"] - card["y"])
@@ -69,25 +102,69 @@ def snapshot(nodes):
                 prefix = f"{name}: row {row_number}"
                 adjacent(prefix + (" after header" if row_number == 1 else " after previous row"), last, row)
                 last = row
-                items = [node for _, node in descendants(row_index) if node["role"] == "AXStaticText"]
+                row_children = [node for _, node in descendants(row_index)]
+                items = [node for node in row_children if node["role"] == "AXStaticText"]
                 identity = items[0]
                 if row_number == 1:
                     record(f"{name}: header → first name (line centres)",
                            identity["y"] + identity["h"] / 2 - header["y"] - header["h"] / 2)
                 last_line = identity
-                detail = [node for node in items if node["id"] in ("ledger.account.detailLabel", "ledger.account.helpLine")]
+                detail = [node for node in items if node["id"] in (
+                    "ledger.account.detailLabel", "ledger.account.helpLine", "ledger.resetError"
+                )]
+                status = next((node for node in items if node["id"] == "ledger.account.status"), None)
+                if status:
+                    record(f"{prefix}: status height", status["h"])
+                    record(f"{prefix}: row top → status", status["y"] - row["y"])
                 for line_number, line in enumerate(sorted(detail, key=lambda n: n["y"]), 1):
                     adjacent(f"{prefix}: line {line_number} after previous line", last_line, line)
                     last_line = line
+                    if line["title"] == "Signed out · showing last reading":
+                        actions = [node for node in row_children if node["role"] in ("AXButton", "AXMenuButton")
+                                   and node["y"] < bottom(line) and bottom(node) > line["y"]]
+                        if actions:
+                            signed_out_actions += 1
+                            gap = min(node["x"] for node in actions) - right(line)
+                            record(f"{prefix}: signed-out message → first action", gap)
+                            if gap < 3.5:
+                                raise ValueError(f"{prefix}: signed-out message has only {gap:g} pt of action clearance")
                 record(f"{prefix}: last line → row bottom", bottom(row) - bottom(last_line))
             record(f"{name}: last row → card bottom", bottom(card) - bottom(last))
-        adjacent(f"Column {column}: last card → footer", previous, footer)
-        adjacent(f"Column {column}: last card → footer text", previous, footer_text)
+        if bottom(previous) > bottom(viewport) + 0.5:
+            record(f"Column {column}: content below viewport", bottom(previous) - bottom(viewport))
+        else:
+            adjacent(f"Column {column}: last card → footer", previous, footer)
+            adjacent(f"Column {column}: last card → footer text", previous, footer_text)
+    adjacent("Card viewport → footer content", viewport, footer)
     record("Footer top → text", footer_text["y"] - footer["y"])
+    record("Footer content height", footer["h"])
     record("Footer bottom → popover bottom", bottom(window) - bottom(footer))
+    for identifier in ("refresh", "settings", "quit"):
+        control = find(f"popover.footer.{identifier}")
+        record(f"Footer {identifier} hit height", control["h"])
+        record(f"Footer {identifier} centre relative to content", control["y"] + control["h"] / 2 - footer["y"])
+    if fixture == "ledger-rhythm" and signed_out_actions == 0:
+        raise ValueError("Expected recovery actions alongside the signed-out message")
     return gaps
 
 
+def compare(expected, actual):
+    failures = [f"Missing measurement: {label}" for label in expected if label not in actual]
+    failures += [f"Unexpected measurement: {label}" for label in actual if label not in expected]
+    failures += [f"{label}: expected {value:g} pt, measured {actual[label]:g} pt"
+                 for label, value in expected.items() if label in actual and abs(value - actual[label]) > 0.5]
+    for failure in failures:
+        print(failure, file=sys.stderr)
+    return bool(failures)
+
+
 if __name__ == "__main__":
-    report = json.loads(Path(sys.argv[1]).read_text())
-    print(json.dumps(snapshot(report["geometry"]), indent=2, ensure_ascii=False))
+    args = argparse.ArgumentParser()
+    args.add_argument("report", type=Path)
+    args.add_argument("--fixture")
+    args.add_argument("--compare", type=Path)
+    options = args.parse_args()
+    report = json.loads(options.report.read_text())
+    if options.compare:
+        sys.exit(compare(json.loads(options.compare.read_text()), report))
+    print(json.dumps(snapshot(report["geometry"], options.fixture), indent=2, ensure_ascii=False))

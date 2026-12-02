@@ -24,6 +24,20 @@ def capture_words(path):
         payload = subprocess.check_output([helper, "words-fast", str(path)], text=True, timeout=30)
     return json.loads(payload)
 
+def card_header_spacing(card, children):
+    first_item = next((n for n in children if n["id"] == "pds.item"), None)
+    if first_item is None:
+        return None
+    header = [
+        n for n in children if n["y"] < first_item["y"]
+        and n["role"] in ("AXHeading", "AXStaticText", "AXButton", "AXCheckBox", "AXMenuButton")
+    ]
+    if not header:
+        return None
+    above = min(n["y"] for n in header) - card["y"]
+    below = first_item["y"] - max(n["y"] + n["h"] for n in header)
+    return header, above, below
+
 
 def check(path, report):
     nodes = report["geometry"]
@@ -82,17 +96,9 @@ def check(path, report):
         if card["id"] != "pds.card" and not card["id"].startswith("popover.card."):
             continue
         children = [nodes[j] for j in groups[i]]
-        items = [n for n in children if n["id"] == "pds.item"]
-        header = [
-            n
-            for n in children
-            if items
-            and n["y"] < items[0]["y"]
-            and n["role"] in ("AXHeading", "AXStaticText", "AXButton", "AXCheckBox", "AXMenuButton")
-        ]
-        if header and all(visible(n) for n in header) and card["y"] >= 0:
-            above = min(n["y"] for n in header) - card["y"]
-            below = items[0]["y"] - max(bottom(n) for n in header)
+        header_spacing = card_header_spacing(card, children)
+        if header_spacing and all(visible(n) for n in header_spacing[0]) and card["y"] >= 0:
+            header, above, below = header_spacing
             record(
                 "B9",
                 header[0]["title"] + " header padding difference (pt)",
@@ -157,7 +163,7 @@ def check(path, report):
                         else ("form with help" if len(labels) > 1 else "form single line")
                     )
                     heights[kind].append((labels[0]["title"], marker["h"]))
-        for item in items:
+        for item in (n for n in children if n["id"] == "pds.item"):
             if not visible(item):
                 continue
             members = [

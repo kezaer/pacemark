@@ -7,15 +7,19 @@ import PacemarkCore
 enum LedgerMetrics {
     static let margin: CGFloat = PDS.Space.m
     static let summaryToCards = PDS.Space.s
-    static let cardToFooter: CGFloat = .zero
-    static let footerToBottom: CGFloat = .zero
+    static let cardToFooter = PDS.Space.s
+    static let footerContentHeight = PDS.Space.xl
+    static let footerToBottom = PDS.Space.s
     static let corner: CGFloat = 16
     static let summaryValueHeight: CGFloat = 21
     static let summaryCaptionHeight: CGFloat = 13
     // The 13pt header follows the natural section label line. PDSCard adds the outer insets.
     static let summaryContentHeight = 2 * PDS.Space.s + 13 + summaryValueHeight
         + PDS.Space.s + summaryCaptionHeight + 3 * PDS.Space.xs
-    static let summaryHeight = summaryContentHeight + 2 * PDS.Metrics.cardVerticalInset
+    static let summaryInset = PDS.Metrics.cardVerticalInset
+    static let summaryHeight = summaryContentHeight + 2 * summaryInset
+    static let summaryRhythm = PDSCardRhythm(headerHeight: .zero, headerGap: .zero, rowGap: .zero,
+                                           topInset: summaryInset, bottomInset: summaryInset)
     static let sectionHeaderHeight = PDS.Metrics.sectionHeader
     static let capabilityHeaderContentHeight = PDS.Metrics.row
     static let capabilityHeaderHeight = capabilityHeaderContentHeight + 2 * PDS.Space.s
@@ -27,6 +31,8 @@ enum LedgerMetrics {
     static let rowHeight: CGFloat = PDS.Metrics.row
     static let accountContentHeight = rowHeight - PDS.Space.s
     static let detailRowHeight: CGFloat = 22
+    // The API spend recovery button needs the same space as an account help row.
+    static let spendRowHeight = detailRowHeight
     /// A multi-limit account groups its limit rows with a rounded vertical rule, quieter
     /// than a hairline. It sits under a reference "M" of the name so every account shares
     /// one x, and overhangs the first and last label centres by about half a line box.

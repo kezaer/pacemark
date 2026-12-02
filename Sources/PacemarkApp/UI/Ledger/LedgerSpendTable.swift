@@ -50,14 +50,14 @@ struct LedgerSpendTable: View {
                     .fixedSize()
             }
         }
-        .frame(height: LedgerMetrics.accountContentHeight)
+        .frame(height: LedgerMetrics.spendRowHeight)
         .pdsHoverTip([snapshot.displayName, amount, status.message].compactMap { $0 }.joined(separator: "\n"))
     }
 
     static func slot(sourceCount: Int) -> PopoverColumnSlot {
         PopoverColumnSlot(id: PopoverColumnSlot.spendID, providerID: nil,
                           fragmentHeader: Double(LedgerMetrics.heightBeforeFirstAccount()),
-                          fixedHeight: Double(LedgerMetrics.accountContentHeight) * Double(sourceCount)
+                          fixedHeight: Double(LedgerMetrics.spendRowHeight) * Double(sourceCount)
                             + Double(max(0, sourceCount - 1)) * Double(LedgerMetrics.accountGap))
     }
 }

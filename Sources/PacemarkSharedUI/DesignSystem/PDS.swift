@@ -112,16 +112,18 @@ public extension EnvironmentValues {
 }
 
 /// Explicit rhythm for cards whose rows already supply their content heights.
-public struct PDSCardRhythm {
+public struct PDSCardRhythm: Sendable {
   public let headerHeight: CGFloat
   public let headerGap: CGFloat
   public let rowGap: CGFloat
+  public let topInset: CGFloat
   public let bottomInset: CGFloat
 
-  public init(headerHeight: CGFloat, headerGap: CGFloat, rowGap: CGFloat, bottomInset: CGFloat) {
+  public init(headerHeight: CGFloat, headerGap: CGFloat, rowGap: CGFloat, topInset: CGFloat = 0, bottomInset: CGFloat) {
     self.headerHeight = headerHeight
     self.headerGap = headerGap
     self.rowGap = rowGap
+    self.topInset = topInset
     self.bottomInset = bottomInset
   }
 }
@@ -179,7 +181,7 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
           }
           row.padding(.vertical, rhythm != nil || row.containerValues.ownsFormPadding ? 0 : PDS.Space.s)
             .background {
-              if Self.isQAFixture && rhythm == nil {
+              if Self.isQAFixture {
                 Color.clear.accessibilityElement(children: .ignore)
                   .accessibilityLabel("Card item").accessibilityIdentifier("pds.item")
               }
@@ -189,7 +191,7 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.horizontal, PDS.Metrics.cardHorizontalInset)
-    .padding(.top, title == nil ? PDS.Metrics.cardVerticalInset : .zero)
+    .padding(.top, rhythm?.topInset ?? (title == nil ? PDS.Metrics.cardVerticalInset : .zero))
     .padding(.bottom, rhythm?.bottomInset ?? PDS.Metrics.cardVerticalInset)
     .modifier(PDSCardSurface())
     .environment(\.insidePDSCard, true)

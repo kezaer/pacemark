@@ -87,7 +87,7 @@ struct PopoverFooter: View {
     let anchors: FreshnessStamp.Anchors
     let now: Date
     let setup: PopoverSetupStatus
-    /// Ledger adds the freshness prefix, the stale accounts, and divider. The other layouts use
+    /// Ledger adds the freshness prefix and the stale accounts. The other layouts use
     /// the same status slot and controls with their original compact receipts.
     let ledgerStaleNames: [String]?
     let openGeneralSettings: () -> Void
@@ -139,17 +139,22 @@ struct PopoverFooter: View {
                 isRefreshing: work.isInFlight, refresh: { store.refreshNow() },
                 openGeneralSettings: openGeneralSettings, settingsShortcut: settingsShortcut
             )
+            .frame(height: footerHeight)
         }
-        .frame(height: PopoverFooterActions.hitSize)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("popover.footer")
-        .overlay(alignment: .top) {
-            if ledgerStaleNames != nil {
-                Rectangle().fill(.primary.opacity(0.09)).frame(height: 0.5)
-                    .padding(.horizontal, -LedgerMetrics.margin)
+        .frame(height: footerHeight)
+        .background {
+            if ledgerStaleNames != nil && CommandLine.arguments.contains("--qa-display") {
+                Color.clear.accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Footer content").accessibilityIdentifier("popover.footer.content")
             }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("popover.footer")
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var footerHeight: CGFloat {
+        ledgerStaleNames == nil ? PopoverFooterActions.hitSize : LedgerMetrics.footerContentHeight
     }
 
     private enum StatusPhase {
@@ -185,7 +190,7 @@ struct PopoverFooter: View {
         shown: [ProviderAccountEntry], providerName: (ProviderID) -> String,
         title: (ProviderAccountEntry) -> String
     ) -> [String] {
-        shown.filter(LedgerAccountRow.showsStaleAge).map { entry in
+        shown.filter(LedgerAccountRow.isTransientlyStale).map { entry in
             let provider = entry.account.providerID
             let name = providerName(provider)
             let label = title(entry)

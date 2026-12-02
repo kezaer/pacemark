@@ -122,6 +122,7 @@ struct LedgerSectionView: View {
         let recovery = capability.recovery
         return HStack(spacing: LedgerMetrics.rowGap) {
             Text(capabilityMessage ?? recovery.status)
+                .accessibilityIdentifier("ledger.capabilityRecovery")
                 .font(PopoverLedgerType.sentence).foregroundStyle(PDS.Ink.inkSecondary)
                 .lineLimit(1).pdsHoverTip(recovery.status)
             recoveryButton(recovery.primaryLabel, action: recovery.primaryAction,
@@ -168,8 +169,8 @@ struct LedgerSectionView: View {
 
     /// The reset column becomes Read only when every row shows at least one stale reading's age.
     static func showsReadAge(_ accounts: [(ProviderAccountEntry, LedgerAccountPresentation)]) -> Bool {
-        !accounts.isEmpty && accounts.allSatisfy { entry, presentation in
-            presentation.shownWindows.contains { LedgerAccountRow.readAt($0, entry: entry) != nil }
+        !accounts.isEmpty && accounts.allSatisfy { _, presentation in
+            presentation.shownWindows.contains { $0.readAt != nil }
         }
     }
 

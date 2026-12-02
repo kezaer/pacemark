@@ -1,5 +1,6 @@
 import Foundation
 import PacemarkCore
+import SwiftUI
 import Testing
 @testable import Pacemark
 
@@ -45,7 +46,7 @@ struct LedgerStaleRowTests {
         let readAt = now.addingTimeInterval(-2 * 3_600)
         let read = entry(windows: windows(readAt: readAt), freshness: offline, capturedAt: readAt)
         #expect(readHeading([read]))
-        #expect(LedgerAccountRow.readAt(presentation(read).shownWindows[0], entry: read) == readAt)
+        #expect(presentation(read).shownWindows[0].readAt == readAt)
 
         // First poll failed: stale, but nothing was ever read.
         #expect(!readHeading([entry(windows: [], freshness: offline)]))
@@ -70,15 +71,17 @@ struct LedgerStaleRowTests {
         }
         let remembered = entry(.claude, label: "Personal", windows: windows(), freshness: offline,
                                capturedAt: readAt, kind: .remembered)
-        #expect(LedgerAccountRow.dimsName(remembered, presentation: presentation(remembered)))
+        #expect(!LedgerAccountRow.dimsName(remembered, presentation: presentation(remembered)))
     }
 
-    @Test(arguments: DemoFixture.registeredProviderOrder, [false, true])
-    func signedOutAccountsLabelAndMuteTheirRetainedReadings(provider: ProviderID, needsReauth: Bool) async throws {
+    @Test(arguments: DemoFixture.registeredProviderOrder, [
+        nil, FailureReason.needsReauth("Sign in again"), .notLoggedIn("Sign in to begin"),
+    ])
+    func signedOutAccountsLabelAndMuteTheirRetainedReadings(provider: ProviderID, genericReason: FailureReason?) async throws {
         let fixture = DemoFixture.multiFixture(for: .signIn)
         let client = try #require(fixture.providers.first { $0.id == provider })
         let signedOut = await client.fetchSnapshot()
-        let freshness: Freshness = needsReauth ? .stale(.needsReauth("Sign in again")) : signedOut.freshness
+        let freshness = genericReason.map(Freshness.stale) ?? signedOut.freshness
         #expect(freshness.needsSignIn)
         let readAt = now.addingTimeInterval(-600)
         let retained = entry(provider, windows: windows(readAt: readAt), freshness: freshness, capturedAt: readAt)
@@ -86,7 +89,7 @@ struct LedgerStaleRowTests {
                                               now: now, paceTolerance: .default)
         let recovery = LedgerAccountRow.recovery(for: retained, capabilityMessage: nil)
         #expect(recovery.isSignInPrompt)
-        if !needsReauth { #expect(!recovery.chips.isEmpty) }
+        if genericReason == nil { #expect(!recovery.chips.isEmpty) }
         let ids = Set(recipe.windows.map(\.value.window.kind.persistentID))
         for hidden in [Set<String>(), Set(ids.prefix(1))] {
             let shown = LedgerAccountPresentation(recipe: recipe, hidden: hidden, recovery: recovery)
@@ -96,7 +99,7 @@ struct LedgerStaleRowTests {
             #expect(shown.recovery.chips == recovery.chips)
             #expect(shown.shownWindows.allSatisfy { recipe.dimsReading($0) && $0.pace == nil })
             #expect(shown.shownWindows.allSatisfy { $0.countdown == nil && $0.resetDeadline == nil })
-            #expect(shown.shownWindows.allSatisfy { LedgerAccountRow.readAt($0, entry: retained) == readAt })
+            #expect(shown.shownWindows.allSatisfy { $0.readAt == readAt })
             #expect(LedgerSectionView.showsReadAge([(retained, shown)]))
         }
         let hidden = LedgerAccountPresentation(recipe: recipe, hidden: ids, recovery: recovery)
@@ -113,6 +116,41 @@ struct LedgerStaleRowTests {
         #expect(undatedRow.showsSignedOutReading)
         #expect(!LedgerSectionView.showsReadAge([(undated, undatedRow)]))
         #expect(undatedRow.shownWindows.allSatisfy { $0.countdown == nil && $0.resetDeadline == nil })
+        #expect(undatedRow.shownWindows.allSatisfy { $0.spokenTime(at: now) == "last reading time unknown" })
+    }
+
+    @Test(arguments: [
+        FailureReason.providerSetup(.codexUnsafePermissions), .providerSetup(.codexMalformedAuth),
+        .providerSetup(.codexAPIKeyHome), .providerSetup(.opencodeConsoleSignInRequired),
+        .providerSetup(.claudeTrustRequired), .scopeDenied("Usage access is limited"),
+    ])
+    func retainedReadingsKeepTheirSpecificRecoveryMessage(reason: FailureReason) {
+        let readAt = now.addingTimeInterval(-600)
+        let provider: ProviderID = switch reason.providerSetupOutcome {
+        case .opencodeConsoleSignInRequired: .opencode
+        case .claudeTrustRequired, nil: .claude
+        default: .codex
+        }
+        let retained = entry(provider, windows: windows(readAt: readAt), freshness: .stale(reason), capturedAt: readAt)
+        let recovery = LedgerAccountRow.recovery(for: retained, capabilityMessage: nil)
+        let recipe = LedgerSectionView.recipe(for: retained, percentageMode: .remaining, now: now, paceTolerance: .default)
+        let row = LedgerAccountPresentation(recipe: recipe, recovery: recovery)
+        #expect(!recipe.confirmsSignOut)
+        #expect(!recovery.isSignInPrompt)
+        #expect(row.helpLineMessage == recovery.message)
+        #expect(row.helpLineMessage != "Signed out · showing last reading")
+        #expect(!LedgerAccountRow.dimsName(retained, presentation: row))
+        #expect(row.shownWindows.allSatisfy { recipe.dimsReading($0) && $0.countdown == nil && $0.readAt == readAt })
+        #expect(row.shownWindows.allSatisfy { $0.spokenTime(at: now) == "last read 10 minutes ago" })
+    }
+
+    @Test func summaryStripUsesItsPlannedHeight() {
+        let recipe = PopoverSummaryRecipe(slots: [.apiSpend], candidates: [],
+                                         spend: [DemoFixture.anthropicSpend], now: now)
+        let strip = LedgerSummaryStrip(recipe: recipe, period: .currentMonth, mode: .remaining, now: now,
+                                       onAccount: { _ in }, onSpend: {})
+        #expect(!recipe.tiles.isEmpty)
+        #expect(NSHostingView(rootView: strip.frame(width: 360)).fittingSize.height == LedgerMetrics.summaryHeight)
     }
 
     @Test func theFooterNamesStaleAccountsByTheRowsEachCardShows() {

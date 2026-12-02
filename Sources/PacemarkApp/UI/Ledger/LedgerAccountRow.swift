@@ -37,23 +37,13 @@ struct LedgerAccountRow: View {
     private var nameInset: CGFloat { LedgerMetrics.nameInset(for: account.providerID) }
     /// A transiently stale account keeps its last reading, dimmed, with the reading's age.
     /// Its name keeps full ink so every account name reads at one weight.
-    private var showsStaleAge: Bool { Self.showsStaleAge(entry) }
-
-    static func showsStaleAge(_ entry: ProviderAccountEntry) -> Bool {
+    static func isTransientlyStale(_ entry: ProviderAccountEntry) -> Bool {
         !entry.isRemembered && providerCardHasTransientStaleState(entry.snapshot)
     }
 
-    /// Only a remembered row's name dims. A transiently stale name keeps full ink with or
-    /// without a reading, and a recovery message keeps it readable beside the status.
+    /// Keep names readable beside any status sentence and throughout transient failures.
     static func dimsName(_ entry: ProviderAccountEntry, presentation: LedgerAccountPresentation) -> Bool {
-        presentation.recipe.isDimmed && presentation.recovery.message == nil && !showsStaleAge(entry)
-    }
-
-    /// When the shown reading was taken, if the reset column should show its age.
-    static func readAt(_ window: LedgerRowRecipe.Window, entry: ProviderAccountEntry) -> Date? {
-        guard !entry.isRemembered, window.value.displayedPercentage != nil,
-              showsStaleAge(entry) || entry.snapshot.freshness.needsSignIn else { return nil }
-        return window.value.window.observedAt ?? entry.snapshot.capturedAt
+        presentation.recipe.isDimmed && presentation.message == nil && !isTransientlyStale(entry)
     }
 
     /// The rule's leading edge, on the pixel grid SwiftUI rasterizes the name on, so
@@ -69,6 +59,7 @@ struct LedgerAccountRow: View {
     }
 
     private var staleTip: String? {
+        if presentation.showsSignedOutReading { return "Last reading" }
         guard !entry.isRemembered,
               let reason = snapshot.staleReadingFailure(at: now, pollInterval: pollInterval) else { return nil }
         return "Stale reading\n\(reason.message)"
@@ -282,6 +273,7 @@ struct LedgerAccountRow: View {
             .minimumScaleFactor(0.82)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityLabel(spoken)
+            .accessibilityIdentifier("ledger.account.status", isEnabled: wraps)
     }
 
     private func recoveryActions(_ recovery: Recovery) -> some View {
@@ -413,7 +405,7 @@ struct LedgerAccountRow: View {
         let rateHint = muted || liveWindow.behavior == .rolling ? nil : recentRateHints[liveWindow.kind.persistentID]
         let spokenReading = [
             window.spokenLabel, amount, tier?.label.lowercased(),
-            staleAge(window) ?? window.countdown.map(Countdown.spokenReset) ?? "reset time unavailable",
+            window.spokenTime(at: now),
             window.bankedResets.map { BankedCreditDetails.tip(count: $0, details: snapshot.bankedCreditDetails, now: now) },
             rateHint
         ].compactMap { $0 }.joined(separator: ", ")
@@ -447,16 +439,10 @@ struct LedgerAccountRow: View {
         .accessibilityLabel(spokenReading)
     }
 
-    private func readAt(_ window: LedgerRowRecipe.Window) -> Date? { Self.readAt(window, entry: entry) }
-
-    private func staleAge(_ window: LedgerRowRecipe.Window) -> String? {
-        Countdown.lastReadLabel(capturedAt: readAt(window), now: now).map { Countdown.spokenAge($0.lowercased()) }
-    }
-
     /// A stale reading shows its age in place of the reset countdown it can no longer vouch for.
     @ViewBuilder
     private func resetCell(_ window: LedgerRowRecipe.Window) -> some View {
-        let age = Countdown.readAgeLabel(capturedAt: readAt(window), now: now)
+        let age = Countdown.readAgeLabel(capturedAt: window.readAt, now: now)
         Group {
             if let label = age ?? window.countdown {
                 let text = Text(label == "resets now" ? "now" : label)
@@ -543,7 +529,7 @@ struct LedgerAccountRow: View {
         )
         return Recovery(message: message, fullMessage: message == fullMessage ? nil : fullMessage, chips: chips,
                         canStop: setupSessionOffersStopWaiting(for: account),
-                        isSignInPrompt: failure == nil && plan == nil && snapshot.freshness.needsSignIn)
+                        isSignInPrompt: failure == nil && plan == nil && snapshot.freshness.confirmsSignOut)
     }
 
     private func perform(_ chip: SetupRowChip) {
@@ -561,16 +547,17 @@ struct LedgerAccountPresentation {
     let hiddenWindowIDs: Set<String>
     let bankedCount: Int?
 
-    var showsSignedOutReading: Bool {
-        recipe.needsSignIn && shownWindows.contains { $0.value.displayedPercentage != nil }
-    }
+    private var hasRetainedReading: Bool { shownWindows.contains(where: \.isRetainedReading) }
+    var showsSignedOutReading: Bool { recipe.confirmsSignOut && hasRetainedReading }
     var message: String? {
         if showsSignedOutReading && (recovery.isSignInPrompt || recovery.message == nil) {
             return "Signed out · showing last reading"
         }
         return recovery.message ?? recipe.message
     }
-    private var putsMessageBelowName: Bool { inlineWindow != nil || hidesAllWindows || showsSignedOutReading }
+    private var putsMessageBelowName: Bool {
+        inlineWindow != nil || hidesAllWindows || hasRetainedReading
+    }
     var nameLineMessage: String? { putsMessageBelowName ? nil : message }
     var helpLineMessage: String? { putsMessageBelowName ? message : nil }
     var supplementalRowCount: Int { detailWindows.count + (helpLineMessage == nil ? 0 : 1) }

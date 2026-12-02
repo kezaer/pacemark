@@ -184,7 +184,8 @@ struct PopoverView: View {
             let fragments = PopoverCardFragment.fragments(slots: columnSlots, plan: columnPlan)
             let fixedCardsHeight = fragments.compactMap { $0.fixedBounds?.upperBound }.max().map { CGFloat($0) }
             let summary = ledgerSummary(slots: summarySlots, spend: ledgerSpend, now: now)
-            let knownContentHeight = summary.tiles.isEmpty ? fixedCardsHeight : nil
+            let summaryHeight = summary.tiles.isEmpty ? .zero : LedgerMetrics.summaryHeight + LedgerMetrics.summaryToCards
+            let knownContentHeight = fixedCardsHeight.map { $0 + summaryHeight }
             let contentHeight = knownContentHeight ?? cardsHeight
             // "Scroll vertically" has no second column to spill into, so the list grows to the
             // screen before it scrolls instead of stopping at the two-column cap.
@@ -389,11 +390,10 @@ struct PopoverView: View {
                 if let popoverWindow { planVerticalCardsHeight(under: popoverWindow) }
                 let nextPlan = columns.drawnPlan(for: columnSlots)
                 fitPopoverWindow(columns: nextPlan.columnCount)
-                if isLedger, fitsMenuBarWindowHeight, let fixedCardsHeight {
+                if isLedger, fitsMenuBarWindowHeight, fixedCardsHeight != nil {
                     let nextFragments = PopoverCardFragment.fragments(slots: columnSlots, plan: nextPlan)
                     let nextHeight = nextFragments.compactMap { $0.fixedBounds?.upperBound }.max() ?? 0
                     let nextCap = store.expandAccountsHorizontally ? cardsCap : plannedVerticalCardsHeightCap ?? cardsCap
-                    let summaryHeight = max(0, contentHeight - fixedCardsHeight)
                     heightFitter.fitWhenClosed(adjustingBy:
                         min(CGFloat(nextHeight) + summaryHeight, nextCap) - min(contentHeight, cardsCap)
                     )
