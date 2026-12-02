@@ -10,6 +10,28 @@ def report(pose):
     return json.loads((Path(directory) / f"{name}-{pose}.check.json").read_text())
 
 
+def check_sheet(pose, required):
+    capture = report(pose)
+    fitted = {(item["text"], item["cell"]) for item in capture["accountsText"] if item["inSheet"] and item["fits"]}
+    failures = [f"{name} {pose}: {text!r} did not fit in {cell}" for text, cell in sorted(required - fitted)]
+    if abs(capture["geometry"][0]["w"] - int(width)) > 1:
+        failures.append(f"{name} {pose}: unexpected settings window width")
+    return failures
+
+
+if source == "claude":
+    failures = check_sheet("add-source", {
+        ("Add a Claude source", "sheetTitle"), ("Existing CLI", "sheetChoice"),
+        ("Separate login", "sheetChoice"), ("Cancel", "sheetFooter"),
+    }) + check_sheet("existing-cli", {
+        ("Existing CLI · Claude", "sheetTitle"), ("Default CLI", "sheetChoice"),
+        ("Back", "sheetFooter"), ("Done", "sheetFooter"),
+    })
+    if failures:
+        sys.exit("\n".join(failures))
+    sys.exit(0)
+
+
 accounts = [report(pose) for pose in ("top", "0.33", "0.66", "bottom")]
 sheet = report("add-source")
 visible_accounts = {

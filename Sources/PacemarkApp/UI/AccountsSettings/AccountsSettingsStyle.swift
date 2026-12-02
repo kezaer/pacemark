@@ -11,22 +11,6 @@ enum AccountsSettingsMetrics {
     static let lastReadColumnWidth: CGFloat = 82
 }
 
-extension View {
-    /// R2C21: one control language in the Accounts action column. The `•••` menus get the
-    /// same chrome as the `arrow.clockwise` and `trash` glyphs beside them — `.button` menu
-    /// style routed through `HoverButtonStyle`, so one hover pill, one press, and one ~38pt
-    /// target serve all three. `.borderlessButton` gave the menus no hover, no press, a bare
-    /// 22pt target, and an AppKit `⌄` the glyph set has nowhere else.
-    func accountActionsMenuChrome() -> some View {
-        self
-            .menuStyle(.button)
-            .buttonStyle(HoverButtonStyle(horizontalPadding: 2, verticalPadding: 2))
-            .foregroundStyle(PDS.Ink.ink)
-            .menuIndicator(.hidden)
-            .fixedSize()
-    }
-}
-
 struct AccountsColumns<Identity: View, Source: View, LastRead: View, Actions: View>: View {
     @ViewBuilder let identity: () -> Identity
     @ViewBuilder let source: () -> Source

@@ -2,17 +2,22 @@
 set -eu
 cd "$(dirname "$0")/.."
 exec python3 - <<'PY'
-from collections import Counter
+from bisect import bisect_right
+from collections import Counter, defaultdict
 from pathlib import Path
 
 import re
 import sys
 
+sys.path.insert(0, "Scripts")
+from swift_copy import swift_lexemes
+
 allowlist = Path("Scripts/design-system-allowlist.txt")
 allow = Counter()
 for entry in allowlist.read_text().splitlines():
     if entry and not entry.startswith("#"):
-        path, rule, count, reason = entry.split("|", 3)
+        path, rest = entry.split("|", 1)
+        rule, count, reason = rest.rsplit("|", 2)
         key = (path, rule)
         assert reason.strip() and int(count) > 0 and key not in allow, entry
         allow[key] = int(count)
@@ -27,13 +32,17 @@ for entry in spacing_allowlist.read_text().splitlines():
         spacing_allow[key] = int(count)
 
 dimension_number = re.compile(
-    r"(?<![\w.])(?:0[xX][\da-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|"
-    r"\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d[\d_]*)?)(?![\w.])"
+    r"[+-]?\s*(?:0[xX][\da-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|"
+    r"\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d[\d_]*)?)"
 )
-swift_call = re.compile(r"(?P<name>\.?\b[A-Za-z_]\w*)\s*\(")
+swift_call = re.compile(r"(?P<name>\.?\b[A-Za-z_]\w*)(?:<(?:[^<>{}=\n()]|<[^<>{}=\n()]+>)+>)?[?!]?\s*\(")
+swift_signature = re.compile(
+    r"\bfunc\s+" + swift_call.pattern + r"|(?<![\w.])(?:init|subscript)[?!]?\s*\("
+)
 spacing_labels = {"spacing", "horizontalSpacing", "verticalSpacing"}
 dimension_labels = {"width", "height", "cornerRadius", "radius"}
 frame_dimensions = {"minWidth", "idealWidth", "maxWidth", "minHeight", "idealHeight", "maxHeight"}
+uneven_radii = {"topLeadingRadius", "topTrailingRadius", "bottomLeadingRadius", "bottomTrailingRadius"}
 checks = {
     "font": r"(?:\bFont|\.font\(\s*)\.system\(\s*size:\s*[^,)]+",
     "colour": r"\bColor\(\s*(?:red|white):",
@@ -78,35 +87,63 @@ def argument_end(code, start):
     return end
 
 
-def spacing_arguments(code):
-    labelled_dimensions = set()
-    for match in swift_call.finditer(code):
-        name = match["name"]
-        start = match.end()
-        while start < len(code) and code[start] != ")":
-            end = argument_end(code, start)
-            label = re.match(r"\s*(\w+)\s*:", code[start:end])
-            if name == ".padding":
-                yield "padding", start, end
-            elif label:
-                argument = label[1]
-                if argument in spacing_labels:
-                    yield argument, start + label.end(), end
-                elif (argument in dimension_labels
-                      or (name == ".frame" and argument in frame_dimensions)
-                      or (name.lstrip(".") == "Spacer" and argument == "minLength")
-                      or (name.lstrip(".") == "EdgeInsets" and argument in {"top", "leading", "bottom", "trailing"})):
-                    labelled_dimensions.add(start + label.end())
-                    yield f"{name.lstrip('.')}.{argument}", start + label.end(), end
-            if code[end:end + 1] != ",":
-                break
-            start = end + 1
+def call_arguments(code, start):
+    while start < len(code) and code[start] != ")":
+        end = argument_end(code, start)
+        label = re.match(r"\s*(\w+)\s*:", code[start:end])
+        yield (label[1], start + label.end(), end) if label else (None, start, end)
+        if code[end:end + 1] != ",":
+            break
+        start = end + 1
 
-    # Generic initializers and calls through a value or subscript also take dimension labels.
-    labels = "|".join(sorted(dimension_labels))
-    for match in re.finditer(rf"[(,]\s*({labels})\s*:", code):
-        if match.end() not in labelled_dimensions:
-            yield match[1], match.end(), argument_end(code, match.end())
+
+def case_patterns(code):
+    for case in re.finditer(r"\bcase\s+", code):
+        start = end = case.end()
+        while end < len(code) and code[end] not in ":={\n":
+            if code.startswith(" where ", end):
+                break
+            end = group_end(code, end) if code[end] in "([" else end + 1
+        yield start, end
+
+
+def spacing_arguments(code):
+    non_calls = [*case_patterns(code)]
+    non_calls.extend((signature.start(), group_end(code, signature.end() - 1))
+                     for signature in swift_signature.finditer(code))
+    calls = sorted(
+        [*swift_call.finditer(code), *re.finditer(r"(?P<name>[\])])\s*\(", code)],
+        key=lambda match: match.start(),
+    )
+    seen = set()
+    for match in calls:
+        name = match["name"]
+        owner = name.lstrip(".")
+        if any(start <= match.start() < end for start, end in non_calls):
+            continue
+        for label, start, end in call_arguments(code, match.end()):
+            if start in seen:
+                continue
+            if name == ".padding":
+                argument = "padding"
+            elif label in spacing_labels:
+                argument = label
+            elif (label in dimension_labels
+                    or (name == ".frame" and label in frame_dimensions)
+                    or (owner == "Spacer" and label == "minLength")
+                    or (owner == "EdgeInsets" and label in {"top", "leading", "bottom", "trailing"})
+                    or (owner in {"UnevenRoundedRectangle", "RectangleCornerRadii"} and label in uneven_radii)):
+                argument = label if name in {"]", ")"} else f"{owner}.{label}"
+            else:
+                continue
+            seen.add(start)
+            yield argument, start, end
+
+
+def is_dimension_literal(expression):
+    while expression.startswith("(") and expression.endswith(")") and group_end(expression, 0) == len(expression):
+        expression = expression[1:-1].strip()
+    return dimension_number.fullmatch(expression) is not None
 
 
 def modifiers(code, start):
@@ -143,13 +180,72 @@ def without_nested_loops(code):
 
 
 def quota_layouts(code):
-    aliases = set(re.findall(rf"\b(\w+)\s*:\s*\[\s*{quota_type}\s*\]", code))
-    assignments = r"\b(?:let|var)\s+(\w+)(?:\s*:[^\n=]+)?\s*=\s*([^\n;{}]+(?:\n[ \t]*\.[^\n;{}]+)*)"
-    for binding in re.finditer(assignments, code):
-        name, definition = binding.groups()
-        names = set(re.findall(r"\b\w+\b", definition))
-        if quota_collection.search(definition) or names & aliases:
-            aliases.add(name)
+    # Record lexical scopes once. A binding in a sibling or child block cannot
+    # classify a collection at the current call site.
+    scope_starts, scopes, parents = [-1], [0], [None]
+    current = 0
+    for brace in re.finditer(r"[{}]", code):
+        if brace[0] == "{":
+            parents.append(current)
+            current = len(parents) - 1
+        else:
+            current = parents[current] or 0
+        scope_starts.append(brace.start())
+        scopes.append(current)
+
+    def scope_at(offset):
+        return scopes[bisect_right(scope_starts, offset) - 1]
+
+    type_scopes = {
+        scope_at(declaration.end() - 1)
+        for declaration in re.finditer(r"\b(?:actor|class|enum|extension|struct)\s+\w+[^{}\n]*\{", code)
+    }
+    bindings = defaultdict(dict)
+    declarations = re.compile(
+        r"\b(?:let|var)\s+(\w+)(?:\s*:\s*([^=\n;{}]+))?"
+        r"(?:\s*=\s*([^\n;{}]+(?:\n[ \t]*\.[^\n;{}]+)*))?"
+    )
+    conditionals = {
+        conditional.end()
+        for conditional in re.finditer(r"\b(?:if|while)\s+(?=(?:let|var)\s+)", code)
+    }
+    for binding in declarations.finditer(code):
+        name, annotation, value = binding.groups()
+        scope = scope_at(binding.start())
+        if binding.start() in conditionals:
+            body = after_space(code, binding.end())
+            if code[body:body + 1] == "{":
+                scope = scope_at(body)
+        bindings[scope][name] = (annotation or "", value or "")
+    for function in re.finditer(r"\b(?:func\s+\w+|init)\s*\(", code):
+        end = group_end(code, function.end() - 1)
+        body = re.match(r"[^{}\n]*\{", code[end:])
+        if body:
+            local = bindings[scope_at(end + body.end() - 1)]
+            for parameter in re.finditer(r"\b(\w+)\s*:\s*(\[[^\]\n]+\]|\w+)", code[function.end():end]):
+                local.setdefault(parameter[1], (parameter[2], ""))
+
+    def uses_quota_data(expression, scope, visited):
+        if quota_collection.search(expression):
+            return True
+        reference = re.fullmatch(r"(self\s*\.\s*)?(\w+)", expression.strip())
+        if not reference:
+            return False
+        member, name = reference.groups()
+        if member:
+            while scope is not None and scope not in type_scopes:
+                scope = parents[scope]
+            if scope is None or name not in bindings[scope]:
+                return False
+        while scope is not None and name not in bindings[scope]:
+            scope = parents[scope]
+        key = scope, name
+        if scope is None or key in visited:
+            return False
+        annotation, value = bindings[scope][name]
+        return bool(re.fullmatch(rf"\s*\[\s*{quota_type}\s*\]\s*", annotation)) or uses_quota_data(
+            value, scope, visited | {key}
+        )
 
     for match in for_each.finditer(code):
         start = match.end()
@@ -157,32 +253,34 @@ def quota_layouts(code):
         collection = code[start:argument_end(code, start)]
         arguments = code[start + len(collection):end]
         body = without_nested_loops(code[start + len(collection):loop_end(code, end)])
-        names = set(re.findall(r"\b\w+\b", collection))
-        if (quota_collection.search(collection) or quota_fields.search(body) or quota_keypath.search(arguments)
-                or re.search(rf"\b{quota_type}\b", body) or quota_renderer.search(body) or names & aliases):
+        if (uses_quota_data(collection, scope_at(match.start()), set()) or quota_fields.search(body)
+                or quota_keypath.search(arguments) or re.search(rf"\b{quota_type}\b", body)
+                or quota_renderer.search(body)):
             yield match, re.sub(r"\s+", "", collection)
 
 
-help_call = re.compile(r"\b(?:PDSHelpText|SettingsLedgerHelp|SettingsHelpText)\s*\(")
-help_string = re.compile(r'"(?:\\.|[^"\\\n])*"')
+help_call = re.compile(r"\b(PDS\w+|SettingsLedgerHelp|SettingsHelpText)\s*\(")
+positional_help = {"PDSHelpText", "PDSEmptyState", "SettingsLedgerHelp", "SettingsHelpText"}
 error_copy = re.compile(r"\b(?:couldn[’']t|can[’']t|failed|paused)\b", re.I)
 
 
 def help_errors(code, literals):
     for match in help_call.finditer(code):
-        start = match.end()
-        end = argument_end(code, start)
-        argument = re.sub(r"^\s*text:\s*", "", literals[start:end]).strip()
-        if any(error_copy.search(string[0]) for string in tokens.finditer(argument)):
-            yield "help-as-error", match
-            continue
-        if help_string.fullmatch(argument) and not re.search(r"\\\(", argument):
-            continue
-        if argument:
-            # Computed text can contain errors from outside the view. Audit the
-            # explanatory value at its call site, regardless of the variable's name.
-            expression = re.sub(r"\s+", "", code[start:end]) or argument
-            yield f"help-as-error:{expression}", match
+        for index, (label, start, end) in enumerate(call_arguments(code, match.end())):
+            if label not in {"help", "message"} and not (
+                    index == 0 and match[1] in positional_help and label in {None, "text"}):
+                continue
+            argument = literals[start:end].strip()
+            if not argument or argument in {"nil", ".none"}:
+                continue
+            lexemes = swift_lexemes(argument, nested=True)
+            if any(error_copy.search(argument[low:high]) for literal in lexemes for low, high in literal.parts):
+                yield "help-as-error", match
+            elif not (len(lexemes) == 1 and lexemes[0].parts and not lexemes[0].interpolated
+                      and lexemes[0].start == 0 and lexemes[0].end == len(argument)):
+                # Computed text can carry errors from another layer.
+                expression = re.sub(r"\s+", "", code[start:end]) or " ".join(argument.split())
+                yield f"help-as-error:{expression}", match
 
 
 destructive_title = re.compile(r"^(?:Forget|Remove|Delete|Erase|Sign Out|Use Reset)\b", re.I)
@@ -352,13 +450,11 @@ def raw_account_health_branches(code, path):
 
 
 def system_ink(code):
-    style = re.compile(
-        r"(?<![\w.])(?:(?:SwiftUI\s*\.\s*)?(?:Color|HierarchicalShapeStyle)\s*)?\.\s*(?:secondary|tertiary)\b"
-    )
-    for match in re.finditer(r"\.foregroundStyle\s*\(", code):
-        end = group_end(code, match.end() - 1)
-        if style.search(code[match.end():end]):
-            yield match
+    style = re.compile(r"\s*(?:(?:SwiftUI\s*\.\s*)?(?:Color|HierarchicalShapeStyle)\s*)?\.\s*(?:secondary|tertiary)\s*")
+    for match in re.finditer(r"\.foreground(?:Style|Color)\s*\(", code):
+        for _, start, end in call_arguments(code, match.end()):
+            if style.fullmatch(code[start:end]):
+                yield match
 
 
 def violations(path, code, literals):
@@ -392,9 +488,13 @@ for folder in ("Sources/PacemarkApp/UI", "Sources/PacemarkSharedUI"):
     paths.extend(Path(folder).rglob("*.swift"))
 for path in sorted(path for path in paths if path.is_file()):
     source = path.read_text()
-    blank = lambda match: re.sub(r"[^\n]", " ", match[0])
-    code = tokens.sub(blank, source)
-    literals = tokens.sub(lambda match: match[0] if match[0].startswith('"') else blank(match), source)
+    code, literals = list(source), list(source)
+    for lexeme in swift_lexemes(source):
+        blank = re.sub(r"[^\n]", " ", source[lexeme.start:lexeme.end])
+        code[lexeme.start:lexeme.end] = blank
+        if not lexeme.parts:
+            literals[lexeme.start:lexeme.end] = blank
+    code, literals = "".join(code), "".join(literals)
     for rule, match, detail in violations(path, code, literals):
         key = str(path), rule
         seen[key] += 1
@@ -404,7 +504,7 @@ for path in sorted(path for path in paths if path.is_file()):
     for argument, start, end in spacing_arguments(code):
         start = after_space(code, start)
         expression = code[start:end].strip()
-        if not dimension_number.search(expression):
+        if not is_dimension_literal(expression):
             continue
         key = str(path), argument, re.sub(r"\s+", "", expression)
         spacing_seen[key] += 1

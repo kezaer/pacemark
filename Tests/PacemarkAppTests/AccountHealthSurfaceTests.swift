@@ -12,23 +12,25 @@ import Testing
 struct AccountHealthSurfaceTests {
     private let now = DemoFixture.now
 
-    @Test func accountsColumnsFitTheirWidestSingleLineLabels() {
-        let headingFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
-        let actionFont = NSFont.systemFont(ofSize: 11, weight: .semibold)
-        let chipFont = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
+    @Test func accountsColumnsFitTheirWidestSingleLineLabels() throws {
+        let headingFont = NSFont.monospacedDigitSystemFont(ofSize: PDS.Typography.secondarySize, weight: .semibold)
+        let actionFont = NSFont.systemFont(ofSize: PDS.SetupChip.fontSize, weight: .semibold)
+        let chipFont = NSFont.monospacedDigitSystemFont(ofSize: PDS.Typography.smallControlSize, weight: .semibold)
         func width(_ label: String, in font: NSFont) -> CGFloat {
             ceil((label as NSString).size(withAttributes: [.font: font]).width)
         }
 
-        let sourcePadding = 2 * SetupChipButtonStyle.Size.small.horizontalPadding
+        let sourcePadding = 2 * PDS.SetupChip.smallHorizontalPadding
         for label in ["T3 Code + CLI", "Separate + CLI", "\(AccountRegistry.testedEnvelope) sources"] {
             #expect(width(label, in: actionFont) + sourcePadding <= AccountsSettingsMetrics.sourceColumnWidth)
         }
         #expect(width("Source and plan", in: headingFont) <= AccountsSettingsMetrics.sourceColumnWidth)
 
+        let noPlan = try #require(UsageSnapshot.PlanStatus.noActivePlan.recoveryPresentation(for: .opencode))
         let lastReadStatuses: [AccountHealth] = [
             .transientStale(.transient("Offline")), .signedOut(.notLoggedIn("Sign in")),
             .needsAction(.reading(.scopeDenied("Usage access denied"))),
+            .planStatus(noPlan),
         ]
         for status in lastReadStatuses {
             #expect(status.showsLastReadStatus)

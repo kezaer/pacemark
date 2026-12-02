@@ -79,7 +79,9 @@ struct AddAccountSourceSheet: View {
             HStack(spacing: PDS.Space.xs) {
                 ProviderLogoView(providerID: providerID, size: 16)
                 Text(title).font(PDS.Typography.rowTitle)
+                    .accessibilityIdentifier("accounts.sheet.title")
             }
+            .accountsCell("sheetTitle")
             if step == .choose {
                 SettingsLedgerHelp("Choose where Pacemark should read \(displayName) usage from.")
             }
@@ -93,7 +95,7 @@ struct AddAccountSourceSheet: View {
                 PDSStatusLine(feedback.text, severity: feedback.severity)
             }
             SettingsLedgerHelp("Sign-in always happens in the official CLI in Terminal. Pacemark never sees your credentials.")
-            footer
+            footer.accountsCell("sheetFooter")
         }
         .padding(PDS.Space.l)
         .frame(width: 440)
@@ -109,6 +111,7 @@ struct AddAccountSourceSheet: View {
                 .accessibilityIdentifier("accounts.source.existingCLI")
             choice("Separate login", detail: "Sign in with another account, kept separate from your CLI", icon: "terminal", destination: .separate)
         }
+        .accountsCell("sheetChoice")
     }
 
     private func choice(_ title: String, detail: String, icon: String, destination: Step) -> some View {
@@ -121,7 +124,8 @@ struct AddAccountSourceSheet: View {
                     .accountSettingsInset(radius: Self.sourceIconRadius)
                 VStack(alignment: .leading, spacing: PDS.Space.xs) {
                     Text(title).font(PopoverLedgerType.name)
-                    PDSHelpText(detail)
+                        .pdsColumnGuide("accounts.sheet.choice", label: title)
+                    PDSHelpText(detail, readableMeasure: true)
                 }
                 Spacer(minLength: 4)
                 Image(systemName: "chevron.right")
@@ -142,13 +146,13 @@ struct AddAccountSourceSheet: View {
                 } else if providerID == .antigravity, let path = t3Sources.antigravityPath {
                     sharedT3Choice("Antigravity", path: path)
                 } else {
-                    PDSHelpText("No T3 Code \(displayName) logins found.")
+                    PDSHelpText("No T3 Code \(displayName) logins found.", readableMeasure: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(PDS.Space.s)
                 }
             }
             if providerID == .claude, t3Sources.claudeName != nil {
-                PDSHelpText("T3 Code and Terminal share the same ~/.claude login.")
+                PDSHelpText("T3 Code and Terminal share the same ~/.claude login.", readableMeasure: true)
             }
         }
     }
@@ -166,7 +170,7 @@ struct AddAccountSourceSheet: View {
 
     private var existingCLI: some View {
         VStack(alignment: .leading, spacing: PDS.Space.s) {
-            PDSHelpText("Track an existing CLI login without signing in again.")
+            PDSHelpText("Track an existing CLI login without signing in again.", readableMeasure: true)
             SettingsLedgerTile("Logins") {
                 trackingChoice("Default CLI", path: defaultPath, tracked: tracksDefault) {
                     if tracksDefault, let builtIn {
@@ -177,7 +181,7 @@ struct AddAccountSourceSheet: View {
                 }
                 .disabled(busy || !canChangeBuiltIn)
             }
-
+            .accountsCell("sheetChoice")
         }
     }
 
@@ -188,6 +192,7 @@ struct AddAccountSourceSheet: View {
             HStack(spacing: PDS.Space.s) {
                 VStack(alignment: .leading, spacing: PDS.Space.xs) {
                     Text(title).font(PopoverLedgerType.name)
+                        .pdsColumnGuide("accounts.sheet.choice", label: title)
                     Text(path)
                         .font(PDS.Typography.numberSmall)
                         .foregroundStyle(PDS.Ink.inkSecondary)
@@ -195,7 +200,7 @@ struct AddAccountSourceSheet: View {
                         .truncationMode(.middle)
                         .help(path)
                     if let detail {
-                        PDSHelpText(detail)
+                        PDSHelpText(detail, readableMeasure: true)
                     }
                 }
                 Spacer(minLength: 4)
@@ -216,13 +221,13 @@ struct AddAccountSourceSheet: View {
     private var separateLogin: some View {
         VStack(alignment: .leading, spacing: PDS.Space.s) {
             if store.accountCapacity(for: providerID) == 1 {
-                PDSHelpText("\(displayName) supports one CLI account. Use Existing CLI to track that login.")
+                PDSHelpText("\(displayName) supports one CLI account. Use Existing CLI to track that login.", readableMeasure: true)
             } else if !store.canAddAccount(for: providerID) {
-                PDSHelpText("Stop tracking an account to make room for a separate login.")
+                PDSHelpText("Stop tracking an account to make room for a separate login.", readableMeasure: true)
             } else {
-                PDSHelpText("Pacemark creates a separate configuration folder and opens Terminal so you can sign in with the official \(displayName) CLI.")
+                PDSHelpText("Pacemark creates a separate configuration folder and opens Terminal so you can sign in with the official \(displayName) CLI.", readableMeasure: true)
                 if let note = AccountsSettingsInteractions.providerGroupNote(for: providerID) {
-                    PDSHelpText(note)
+                    PDSHelpText(note, readableMeasure: true)
                 }
             }
         }
@@ -232,9 +237,9 @@ struct AddAccountSourceSheet: View {
         PDSSheetFooter {
             if step != .choose {
                 Button("Back", systemImage: "chevron.left") { navigate(to: .choose) }
-                    .buttonStyle(SetupChipButtonStyle(size: .small))
                     .accessibilityIdentifier("accounts.source.back")
                     .disabled(busy)
+                    .pdsColumnGuide("accounts.sheet.button", label: "Back")
             }
             if step == .t3 {
                 Button("Rescan", systemImage: "arrow.clockwise", action: rescan).disabled(busy)
@@ -245,8 +250,11 @@ struct AddAccountSourceSheet: View {
                     .keyboardShortcut(.defaultAction)
             } else if step == .cli {
                 Button("Done", role: .cancel) { dismiss() }
+                    .pdsColumnGuide("accounts.sheet.button", label: "Done")
             } else {
                 Button("Cancel", role: .cancel) { dismiss() }
+                    .accessibilityIdentifier("accounts.source.cancel")
+                    .pdsColumnGuide("accounts.sheet.button", label: "Cancel")
                 if step == .separate, store.accountCapacity(for: providerID) > 1, store.canAddAccount(for: providerID) {
                     Button("Add Separate Login") {
                         if addSeparateLogin() { dismiss() }
@@ -611,7 +619,7 @@ struct CodexSourceDetailSheet: View {
                     PDSRow {
                         VStack(alignment: .leading, spacing: PDS.Space.xs) {
                             Text(source.settingsAccountName).font(PopoverLedgerType.name)
-                            if let path = store.codexFolderPath(for: source) { PDSHelpText(path) }
+                            if let path = store.codexFolderPath(for: source) { PDSHelpText(path, readableMeasure: true) }
                         }
                     } trailing: {
                         EmptyView()

@@ -72,6 +72,8 @@ final class ImportLoginChoice {
 }
 
 struct PacemarkImportNotice: View {
+    private static let contentSpacing: CGFloat = 14
+    private static let contentInset: CGFloat = 20
     // The one-time notice leaves room for its explanation and both actions.
     private static let noticeWidth: CGFloat = 380
     let running: Bool
@@ -79,7 +81,7 @@ struct PacemarkImportNotice: View {
     let finish: (Bool) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PDS.Space.l) {
+        VStack(alignment: .leading, spacing: Self.contentSpacing) {
             SettingsAppIcon(size: 40)
             Text("Imported your settings and accounts from Headroom.")
             Toggle("Open Pacemark at login", isOn: $loginChoice.enabled).toggleStyle(.checkbox)
@@ -93,7 +95,7 @@ struct PacemarkImportNotice: View {
                     .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(PDS.Space.xl)
+        .padding(Self.contentInset)
         .frame(width: Self.noticeWidth)
         .fixedSize(horizontal: false, vertical: true)
     }

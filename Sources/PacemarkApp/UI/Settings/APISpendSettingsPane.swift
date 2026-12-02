@@ -223,7 +223,7 @@ struct APISpendSettingsPane: View {
                 }
             }
             VStack(alignment: .leading, spacing: SettingsMetrics.labelToControl) {
-                PDSHelpText(guidance.text)
+                PDSHelpText(guidance.text, readableMeasure: true)
                 Link(guidance.linkLabel, destination: guidance.url)
                     .foregroundStyle(PDS.Ink.link(linkScheme))
                     .font(SettingsType.help)

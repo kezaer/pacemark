@@ -165,7 +165,7 @@ struct WarmUpSettingsTile: View {
                         PDSCheckboxCell("\(account.providerID.displayName), \(title), \(label)", isOn: Binding(
                             get: { selections.contains { $0.windowID == kind.persistentID } },
                             set: { store.setWarmUpEnabled($0, for: key, window: kind) }
-                        ))
+                        ), outlined: true)
                         .disabled(!canEdit)
                         .accessibilityIdentifier("warmUp.\(account.providerID.displayName).\(title).\(kind.spokenName)")
                     } else {

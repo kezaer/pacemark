@@ -102,13 +102,14 @@ struct PopoverColumnsSizingTests {
         let identity = LedgerBankedColumnLayout.Identity(title: title, plan: "Pro Lite", bankedChipWidth: chipWidth,
                                                          showsStatus: false, badge: .connected)
         // With the 12 pt clearance, the shorter name still fits beside the full badge.
-        let card = LedgerBankedColumnLayout(identities: [identity], paceLeading: 359 - 2 * PDS.Space.m - LedgerMetrics.readingWidth,
+        let paceLeading = LedgerMetrics.columnWidth(for: 2) - 2 * PDS.Space.m - LedgerMetrics.readingWidth
+        let card = LedgerBankedColumnLayout(identities: [identity], paceLeading: paceLeading,
                                             hasBankedChips: true, nameInset: inset)
         #expect(card.presentations.map(\.badge) == [title == "100" ? .connectedTextOnly : .connected])
         // One point short of the checkmark, the badge drops to text.
-        let paceLeading = identity.nameWidth(inset: inset) + LedgerIdentityBadge.connected.widthWithGap - 1
+        let justTooNarrow = identity.nameWidth(inset: inset) + LedgerIdentityBadge.connected.widthWithGap - 1
             + chipWidth + LedgerMetrics.rowGap + LedgerMetrics.bankedChipPaceGap
-        let layout = LedgerBankedColumnLayout(identities: [identity], paceLeading: paceLeading,
+        let layout = LedgerBankedColumnLayout(identities: [identity], paceLeading: justTooNarrow,
                                               hasBankedChips: true, nameInset: inset)
         let column = try #require(layout.column)
         #expect(layout.presentations.map(\.badge) == [.connectedTextOnly])
@@ -163,7 +164,7 @@ struct PopoverColumnsSizingTests {
         let chipWidth = LedgerSectionView.bankedWidth(100)
         let identity = LedgerBankedColumnLayout.Identity(title: "Release", plan: "Pro Lite", bankedChipWidth: chipWidth,
                                                          showsStatus: false, badge: .connected)
-        let paceLeading = 359 - 2 * PDS.Space.m - LedgerMetrics.readingWidth
+        let paceLeading = LedgerMetrics.columnWidth(for: 2) - 2 * PDS.Space.m - LedgerMetrics.readingWidth
         let layout = LedgerBankedColumnLayout(identities: [identity], paceLeading: paceLeading, hasBankedChips: true, nameInset: inset)
         let available = try #require(layout.column).identityWidth(chipWidth: chipWidth)
         #expect(LedgerSectionView.bankedLabel(100) == "99+")

@@ -2,8 +2,6 @@
 Sources/PacemarkApp/UI/AccountsSettings/AccountsSettingsAccountRow.swift	frame.minHeight	30	1	PR #55 owns the Accounts row layout and its existing inset.
 Sources/PacemarkApp/UI/AccountsSettings/AccountsSettingsProviderGroup.swift	frame.height	1	1	PR #55 owns this collapsed Accounts row and its separator.
 Sources/PacemarkApp/UI/AccountsSettings/AccountsSettingsProviderGroup.swift	frame.minHeight	22	1	PR #55 owns this collapsed Accounts row and its separator.
-Sources/PacemarkApp/UI/AccountsSettings/AccountsSettingsRowActions.swift	frame.height	22	1	The existing Accounts ellipsis uses a square native menu target. PR #55 owns this row.
-Sources/PacemarkApp/UI/AccountsSettings/AccountsSettingsRowActions.swift	frame.width	22	1	The existing Accounts ellipsis uses a square native menu target. PR #55 owns this row.
 Sources/PacemarkApp/UI/AccountsSettings/AddAccountSourceSheet.swift	Spacer.minLength	4	2	PR #55 owns these sheet dimensions and the catalog viewport.
 Sources/PacemarkApp/UI/AccountsSettings/AddAccountSourceSheet.swift	frame.height	200	1	The Codex catalog viewport keeps the folder controls visible.
 Sources/PacemarkApp/UI/AccountsSettings/AddAccountSourceSheet.swift	frame.height	28	1	PR #55 owns these sheet dimensions and the catalog viewport.
@@ -36,104 +34,47 @@ Sources/PacemarkApp/UI/CompactAccountRow.swift	frame.height	16	1	The compatibili
 Sources/PacemarkApp/UI/CopyFeedbackButton.swift	frame.height	22	1	The copy glyph has a fixed square target separate from the Settings rows.
 Sources/PacemarkApp/UI/CopyFeedbackButton.swift	frame.width	22	1	The copy glyph has a fixed square target separate from the Settings rows.
 Sources/PacemarkApp/UI/Ledger/LedgerAccountRow.swift	RoundedRectangle.cornerRadius	5	1	Keeps the quota cell’s optical corners and capsule radius.
-Sources/PacemarkApp/UI/Ledger/LedgerAccountRow.swift	RoundedRectangle.cornerRadius	width / 2	1	Keeps the quota cell’s optical corners and capsule radius.
 Sources/PacemarkApp/UI/Ledger/LedgerAccountRow.swift	frame.height	1	1	The reading column uses a positive-height placeholder for its overlay.
-Sources/PacemarkApp/UI/Ledger/LedgerAccountRow.swift	frame.height	20	1	Status actions share the existing glyph target height.
-Sources/PacemarkApp/UI/Ledger/LedgerAccountRow.swift	frame.width	18	1	Status actions share the existing glyph target width.
-Sources/PacemarkApp/UI/Ledger/LedgerPaceBar.swift	frame.height	height + (height < 4 ? 3 : 5)	1	The pace marker uses optical stroke width and overhang for each supported bar thickness.
 Sources/PacemarkApp/UI/Ledger/LedgerPaceBar.swift	frame.width	1.5	1	The pace marker uses optical stroke width and overhang for each supported bar thickness.
-Sources/PacemarkApp/UI/MenuBarCallout.swift	CGSize.height	height + 2 * verticalPadding + CalloutOutline.caretHeight	1	Sizes the callout’s content and preserves its panel shadow.
-Sources/PacemarkApp/UI/MenuBarCallout.swift	CGSize.width	min(maximumWidth, max(minimumWidth, width + 2 * horizontalPadding))	1	Sizes the callout’s content and preserves its panel shadow.
 Sources/PacemarkApp/UI/MenuBarCallout.swift	shadow.radius	5	1	Sizes the callout’s content and preserves its panel shadow.
-Sources/PacemarkApp/UI/MenuBarGaugeRenderer.swift	NSRect.height	height - 1	1	Fits the status artwork, side insets and label overhang in raster pixels.
-Sources/PacemarkApp/UI/MenuBarGaugeRenderer.swift	NSRect.width	cell.width + 2 * sideInset	1	Fits the status artwork, side insets and label overhang in raster pixels.
-Sources/PacemarkApp/UI/MenuBarGaugeRenderer.swift	NSRect.width	cell.width + 4	1	Fits the status artwork, side insets and label overhang in raster pixels.
-Sources/PacemarkApp/UI/MenuBarGaugeRenderer.swift	NSSize.width	ceil(content.width + 2 * sideInset)	1	Fits the status artwork, side insets and label overhang in raster pixels.
 Sources/PacemarkApp/UI/MenuBarGaugeRenderer.swift	Piece.width	0	1	Allows the layout to collapse without reserving space.
-Sources/PacemarkApp/UI/MenuBarGaugeRenderer.swift	Piece.width	max(geometry.artworkWidth, ceil(label.width) + 1)	1	Fits the status artwork, side insets and label overhang in raster pixels.
 Sources/PacemarkApp/UI/MiniPill.swift	CGRect.height	0.65	1	Fits the vessel’s wall and interior and scales the ripple within them.
 Sources/PacemarkApp/UI/MiniPill.swift	CGSize.height	11	1	Fits the vessel’s wall and interior and scales the ripple within them.
 Sources/PacemarkApp/UI/MiniPill.swift	CGSize.width	7	1	Fits the vessel’s wall and interior and scales the ripple within them.
-Sources/PacemarkApp/UI/MiniPill.swift	Path.cornerRadius	MiniPillPose.inner.width / 2	1	Fits the vessel’s wall and interior and scales the ripple within them.
-Sources/PacemarkApp/UI/MiniPill.swift	Path.cornerRadius	MiniPillPose.wall.width / 2	1	Fits the vessel’s wall and interior and scales the ripple within them.
 Sources/PacemarkApp/UI/MiniPillPreviewHarness.swift	frame.height	90	1	Offscreen diagnostic uses fixed menu bar preview dimensions.
 Sources/PacemarkApp/UI/MiniPillPreviewHarness.swift	frame.width	230	1	Offscreen diagnostic uses fixed menu bar preview dimensions.
 Sources/PacemarkApp/UI/MiniPillPreviewHarness.swift	padding	18	1	Offscreen diagnostic uses fixed menu bar preview dimensions.
 Sources/PacemarkApp/UI/MiniPillPreviewHarness.swift	spacing	15	1	Offscreen diagnostic uses fixed menu bar preview dimensions.
 Sources/PacemarkApp/UI/MiniPillPreviewHarness.swift	spacing	6	1	Offscreen diagnostic uses fixed menu bar preview dimensions.
 Sources/PacemarkApp/UI/NotificationsSettingsPane.swift	frame.minHeight	22	1	The reminder table header keeps the existing compact heading height.
-Sources/PacemarkApp/UI/PopoverColumnsLayout.swift	CGSize.height	columns.map(\.height).max() ?? 0	1	SwiftUI layout arithmetic gives empty columns zero size and counts gaps between rows.
-Sources/PacemarkApp/UI/PopoverColumnsLayout.swift	CGSize.height	sizes.map(\.height).reduce(0, +) + spacing * CGFloat(sizes.count - 1)	1	SwiftUI layout arithmetic gives empty columns zero size and counts gaps between rows.
-Sources/PacemarkApp/UI/PopoverColumnsLayout.swift	CGSize.width	proposal.width ?? sizes.map(\.width).max() ?? 0	1	SwiftUI layout arithmetic gives empty columns zero size and counts gaps between rows.
-Sources/PacemarkApp/UI/PopoverPlanModel.swift	AccountColumnsItem.height	fixedHeight ?? 0	1	A planned item with no measured height contributes zero to the layout.
 Sources/PacemarkApp/UI/ProviderCardIdentityRows.swift	frame.height	1	1	The compatibility status row uses a positive-height empty slot.
 Sources/PacemarkApp/UI/ProviderCardView.swift	RoundedRectangle.cornerRadius	6	1	Keeps the Standard compatibility layout’s compact detail chrome.
 Sources/PacemarkApp/UI/ProviderCardView.swift	frame.height	1	2	The compatibility card uses positive-height status slots and a fixed glyph box.
-Sources/PacemarkApp/UI/ProviderCardView.swift	frame.height	12	1	The compatibility card uses positive-height status slots and a fixed glyph box.
-Sources/PacemarkApp/UI/ProviderCardView.swift	frame.width	12	1	The compatibility card uses positive-height status slots and a fixed glyph box.
-Sources/PacemarkApp/UI/RaisedTile.swift	raisedTile.cornerRadius	CGFloat = 12	1	Preserves the default radius of the legacy tile API.
 Sources/PacemarkApp/UI/ReminderRuleRow.swift	NSSize.width	76	1	The native editor reserves space for a reminder value.
 Sources/PacemarkApp/UI/ReminderRuleRow.swift	frame.height	22	1	The remove glyph uses the reminder editor's existing native square target.
 Sources/PacemarkApp/UI/ReminderRuleRow.swift	frame.width	22	1	The remove glyph uses the reminder editor's existing native square target.
 Sources/PacemarkApp/UI/Settings/APISpendSettingsPane.swift	frame.minHeight	32	1	The readout fits the hero amount and the editor reserves enough width for key entry.
 Sources/PacemarkApp/UI/Settings/APISpendSettingsPane.swift	frame.minWidth	160	1	The readout fits the hero amount and the editor reserves enough width for key entry.
-Sources/PacemarkApp/UI/Settings/MenuBarMeterTable.swift	CGSize.width	proposal.width ?? subviews.first?.sizeThatFits(.unspecified).width ?? 0	1	The table proposal uses zero when it has no measured width.
-Sources/PacemarkApp/UI/Settings/MenuBarMeterTable.swift	frame.width	windowWidth + (store.showMenuBarLabels ? labelWidth + PDS.Space.xs : .zero) + nowWidth + actionWidth + 2 * PDS.Space.xs	1	The remembered span includes the two gutters between its adjacent cells.
 Sources/PacemarkApp/UI/Settings/MenuBarPreviewStrip.swift	frame.height	44	1	The preview well fits the tallest supported status item plus its insets.
-Sources/PacemarkApp/UI/Settings/PaceToleranceSettingsTile.swift	CGRect.height	bar.height + 2 * pinWidth	1	Draws the preview bar seams and centers the pin around the bar.
-Sources/PacemarkApp/UI/Settings/PaceToleranceSettingsTile.swift	CGRect.width	seams[index + 1] - seams[index]	1	Draws the preview bar seams and centers the pin around the bar.
-Sources/PacemarkApp/UI/Settings/PaceToleranceSettingsTile.swift	Path.cornerRadius	bar.height / 2	1	Draws the preview bar seams and centers the pin around the bar.
 Sources/PacemarkApp/UI/Settings/PopoverPane.swift	LedgerPaceBar.width	32	1	The meter specimen uses a preview-specific length.
 Sources/PacemarkApp/UI/Settings/PopoverPane.swift	frame.height	36	1	The preview and swatches use their measured specimen dimensions.
 Sources/PacemarkApp/UI/Settings/PopoverPane.swift	frame.width	142	1	The preview and swatches use their measured specimen dimensions.
-Sources/PacemarkApp/UI/Settings/PopoverPane.swift	frame.width	5 * PDS.Space.xl	1	The preview and swatches use their measured specimen dimensions.
-Sources/PacemarkApp/UI/Settings/WarmUpSettingsTile.swift	frame.height	PDS.Metrics.control + 2 * PDS.Space.s	1	The stepper row reserves one control height and one inset on each side.
-Sources/PacemarkApp/UI/SettingsRows.swift	blur.radius	active ? 1.5 : 0	1	Uses the swatch selection’s current optical blur.
-Sources/PacemarkApp/UI/SettingsRows.swift	blur.radius	active ? 3 : 0	1	Uses the swatch selection’s current optical blur.
 Sources/PacemarkApp/UI/SettingsRows.swift	frame.height	16	1	Settings help uses a readable line length and the checkmark sits in its fixed disc.
 Sources/PacemarkApp/UI/SettingsRows.swift	frame.width	16	1	Settings help uses a readable line length and the checkmark sits in its fixed disc.
 Sources/PacemarkApp/UI/SettingsSidebar.swift	RoundedRectangle.cornerRadius	7	1	Preserves the native sidebar selection corner.
 Sources/PacemarkApp/UI/SettingsSidebar.swift	frame.height	36	1	The native list contributes its own inset. The update action uses its own height.
-Sources/PacemarkApp/UI/SettingsSidebar.swift	padding	Self.navigationGap - 10	1	The native list contributes its own inset. The update action uses its own height.
 Sources/PacemarkApp/UI/SettingsView.swift	PopoverSurfaceModifier.cornerRadius	0	1	Allows the layout to collapse without reserving space.
 Sources/PacemarkApp/UI/SettingsView.swift	frame.width	216	1	The navigation split uses the measured sidebar width.
-Sources/PacemarkApp/UI/VesselGlyph.swift	NSRect.height	inner.height * 0.35	1	The status-item startup glyph keeps its raster size and liquid height.
 Sources/PacemarkApp/UI/VesselGlyph.swift	NSSize.height	18	1	The status-item startup glyph keeps its raster size and liquid height.
 Sources/PacemarkApp/UI/VesselGlyph.swift	NSSize.width	11	1	The status-item startup glyph keeps its raster size and liquid height.
 Sources/PacemarkSharedUI/APISpendRow.swift	Spacer.minLength	0	6	Allows the layout to collapse without reserving space.
 Sources/PacemarkSharedUI/APISpendRow.swift	frame.height	1	1	Keeps the one-point spend row separator.
 Sources/PacemarkSharedUI/DesignSystem/PDS.swift	Spacer.minLength	0	2	Allows the layout to collapse without reserving space.
 Sources/PacemarkSharedUI/DesignSystem/PDS.swift	frame.height	0	2	Allows the layout to collapse without reserving space.
-Sources/PacemarkSharedUI/DesignSystem/PDS.swift	frame.height	1 / displayScale	1	Implements measured component geometry and pixel-aligned shared chrome.
-Sources/PacemarkSharedUI/DesignSystem/PDS.swift	frame.height	CGFloat(min(choices.count, 9)) * PDS.Metrics.control	1	Implements measured component geometry and pixel-aligned shared chrome.
-Sources/PacemarkSharedUI/DesignSystem/PDS.swift	frame.height	compact ? 13 : 16	1	Implements measured component geometry and pixel-aligned shared chrome.
-Sources/PacemarkSharedUI/DesignSystem/PDS.swift	frame.maxWidth	min(260, maximumWidth)	1	Implements measured component geometry and pixel-aligned shared chrome.
 Sources/PacemarkSharedUI/DesignSystem/PDS.swift	frame.minHeight	20	1	Implements measured component geometry and pixel-aligned shared chrome.
-Sources/PacemarkSharedUI/DesignSystem/PDS.swift	frame.minWidth	2 * PDS.Space.xl	1	Implements measured component geometry and pixel-aligned shared chrome.
 Sources/PacemarkSharedUI/DesignSystem/PDS.swift	frame.width	0	2	Allows the layout to collapse without reserving space.
-Sources/PacemarkSharedUI/DesignSystem/PDS.swift	frame.width	10 * PDS.Space.xl	1	Implements measured component geometry and pixel-aligned shared chrome.
-Sources/PacemarkSharedUI/DesignSystem/PDS.swift	frame.width	12 * PDS.Space.xl	1	Implements measured component geometry and pixel-aligned shared chrome.
-Sources/PacemarkSharedUI/DesignSystem/PDS.swift	frame.width	2 * PDS.Metrics.control	1	Implements measured component geometry and pixel-aligned shared chrome.
-Sources/PacemarkSharedUI/DesignSystem/PDS.swift	padding	rhythm != nil || row.containerValues.ownsFormPadding ? 0 : PDS.Space.s	1	Implements measured component geometry and pixel-aligned shared chrome.
 Sources/PacemarkSharedUI/DesignSystem/PDS.swift	shadow.radius	3	1	Implements measured component geometry and pixel-aligned shared chrome.
 Sources/PacemarkSharedUI/DesignSystem/PDS.swift	spacing	0	1	Allows the layout to collapse without reserving space.
-Sources/PacemarkSharedUI/HalftoneVesselView.swift	CGRect.height	2 * radius	1	Defines the default vessel size and derives its rounded and circular geometry.
-Sources/PacemarkSharedUI/HalftoneVesselView.swift	CGRect.width	2 * radius	1	Defines the default vessel size and derives its rounded and circular geometry.
-Sources/PacemarkSharedUI/HalftoneVesselView.swift	Path.cornerRadius	bounds.width / 2	1	Defines the default vessel size and derives its rounded and circular geometry.
-Sources/PacemarkSharedUI/HalftoneVesselView.swift	Path.cornerRadius	inner.width / 2	1	Defines the default vessel size and derives its rounded and circular geometry.
-Sources/PacemarkSharedUI/HalftoneVesselView.swift	init.height	CGFloat = 22	1	Defines the default vessel size and derives its rounded and circular geometry.
-Sources/PacemarkSharedUI/HalftoneVesselView.swift	init.width	CGFloat = 14	1	Defines the default vessel size and derives its rounded and circular geometry.
-Sources/PacemarkSharedUI/IdentityRow.swift	Spacer.minLength	6 * scale	1	Keeps the scaled identity mark’s existing inset.
-Sources/PacemarkSharedUI/MeterGauge.swift	RoundedRectangle.cornerRadius	gaugeHeight / 2	1	Fits rounded gauges, an optical fill tip and the raster tick.
-Sources/PacemarkSharedUI/MeterGauge.swift	frame.height	index == lit - 1 ? tipHeight : gaugeHeight	1	Fits rounded gauges, an optical fill tip and the raster tick.
-Sources/PacemarkSharedUI/MeterGauge.swift	frame.height	max(0, size.height - 4 * scale)	1	Fits rounded gauges, an optical fill tip and the raster tick.
 Sources/PacemarkSharedUI/MeterGauge.swift	frame.width	1	1	Fits rounded gauges, an optical fill tip and the raster tick.
-Sources/PacemarkSharedUI/PlanCapsule.swift	frame.height	4 * scale	1	Reserves the scaled plan-status dot’s square bounds.
-Sources/PacemarkSharedUI/PlanCapsule.swift	frame.width	4 * scale	1	Reserves the scaled plan-status dot’s square bounds.
-Sources/PacemarkSharedUI/Settings/MeterStyleTile.swift	frame.height	labelLines > 1 ? metrics.twoLineLabelHeight : nil	1	The swatch grid reserves extra height only when the label wraps.
-Sources/PacemarkSharedUI/SkeletonMeter.swift	RoundedRectangle.cornerRadius	4 * scale	2	Matches the scaled meter geometry while the first reading loads.
-Sources/PacemarkSharedUI/SkeletonMeter.swift	Spacer.minLength	6 * scale	2	Matches the scaled meter geometry while the first reading loads.
-Sources/PacemarkSharedUI/SkeletonMeter.swift	frame.height	13 * scale	2	Matches the scaled meter geometry while the first reading loads.
-Sources/PacemarkSharedUI/StatusSentence.swift	padding	indented ? IdentityRowMetrics.meterContentInset * scale : 0	1	Indents a status sentence to the adjacent meter content when requested.
 Sources/PacemarkSharedUI/UsageBarView.swift	Spacer.minLength	0	2	Allows the layout to collapse without reserving space.
 Sources/PacemarkSharedUI/UsageBarView.swift	frame.width	0	1	Allows the layout to collapse without reserving space.

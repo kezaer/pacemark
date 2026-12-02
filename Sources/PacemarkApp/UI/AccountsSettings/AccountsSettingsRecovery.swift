@@ -153,7 +153,7 @@ extension AccountsSettingsTile {
             .help(health.sentence(for: provider))
         case .needsAction(.reading(.scopeDenied)):
             PDSStatusLine(text ?? health.shortLabel, severity: .critical)
-        case .signedOut, .needsAction(.reading), .needsAction(.setupFailed), .needsAction(.removalFailed):
+        case .signedOut, .needsAction:
             PDSStatusLine(text ?? health.shortLabel)
         default:
             Text(text ?? health.shortLabel)

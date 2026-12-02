@@ -11,12 +11,14 @@ public enum PDS {
   }
   public enum Typography {
     public static let paneTitle = Font.system(size: 20, weight: .semibold)
-    public static let sectionLabel = Font.system(size: 11, weight: .semibold)
-    public static let smallControl = Font.system(size: 10, weight: .semibold)
+    public static let secondarySize: CGFloat = 11
+    public static let smallControlSize: CGFloat = 10
+    public static let sectionLabel = Font.system(size: secondarySize, weight: .semibold)
+    public static let smallControl = Font.system(size: smallControlSize, weight: .semibold)
     public static let rowTitleSize: CGFloat = 13
     public static let rowTitle = Font.system(size: rowTitleSize, weight: .semibold)
     public static let body = Font.system(size: 13)
-    public static let secondary = Font.system(size: 11)
+    public static let secondary = Font.system(size: secondarySize)
     public static let calloutSize: CGFloat = 12
     public static let callout = Font.system(size: calloutSize)
     // Tabular figures: any value that updates in place or sits in a column (percentages,
@@ -28,6 +30,12 @@ public enum PDS {
     public static let chipNumber = smallControl.monospacedDigit()
     /// Commands and paths shown for copying, in the system monospaced face.
     public static let code = Font.system(size: 10.5, design: .monospaced)
+  }
+  public enum SetupChip {
+    public static let fontSize = Typography.secondarySize
+    public static let font = Font.system(size: fontSize, weight: .semibold)
+    public static let smallHorizontalPadding = Space.s
+    public static let smallVerticalPadding = Space.xs
   }
   public enum Ink {
     public static let ink = Color.primary, inkSecondary = Color.primary.opacity(0.89),
@@ -58,6 +66,8 @@ public enum PDS {
     public static let sectionHeader: CGFloat = 26
     public static let cardHeader = sectionHeader + Space.xs
     public static let rowMark: CGFloat = 12, providerMark: CGFloat = 14
+    // A compact, square hover plate for glyph actions in dense rows.
+    public static let compactGlyphTarget: CGFloat = 22
   }
 }
 
@@ -103,20 +113,24 @@ public struct PDSBlankCell: View {
 public struct PDSCheckboxCell: View {
   private static let outlineRadius: CGFloat = 3
   private let label: String
+  private let outlined: Bool
   @Binding private var isOn: Bool
 
-  public init(_ label: String, isOn: Binding<Bool>) {
+  public init(_ label: String, isOn: Binding<Bool>, outlined: Bool = false) {
     self.label = label
+    self.outlined = outlined
     _isOn = isOn
   }
 
   public var body: some View {
     Toggle(label, isOn: $isOn).toggleStyle(.checkbox).labelsHidden()
       .overlay {
-        RoundedRectangle(cornerRadius: Self.outlineRadius)
-          .strokeBorder(PDS.Ink.disabledText)
-          .allowsHitTesting(false)
-          .accessibilityHidden(true)
+        if outlined {
+          RoundedRectangle(cornerRadius: Self.outlineRadius)
+            .strokeBorder(PDS.Ink.disabledText)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
       }
   }
 }
@@ -773,12 +787,27 @@ public struct PDSChoiceChipStyle: ToggleStyle {
 
 /// Secondary explanatory text that wraps to its available width.
 public struct PDSHelpText: View {
+  // At 11 pt this keeps long instructions to roughly 75 characters per line.
+  private static let readableWidth: CGFloat = 460
+  private static let readableLineSpacing: CGFloat = 2
   @Environment(\.isEnabled) private var enabled
   let text: String
-  public init(_ text: String) { self.text = text }
+  private let readableMeasure: Bool
+
+  public init(_ text: String, readableMeasure: Bool = false) {
+    self.text = text
+    self.readableMeasure = readableMeasure
+  }
+
   public var body: some View {
-    Text(text).font(PDS.Typography.secondary).foregroundStyle(enabled ? PDS.Ink.inkSecondary : PDS.Ink.disabledText).fixedSize(
-      horizontal: false, vertical: true)
+    let label = Text(text).font(PDS.Typography.secondary)
+      .foregroundStyle(enabled ? PDS.Ink.inkSecondary : PDS.Ink.disabledText)
+    if readableMeasure {
+      label.lineSpacing(Self.readableLineSpacing).fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: Self.readableWidth, alignment: .leading)
+    } else {
+      label.fixedSize(horizontal: false, vertical: true)
+    }
   }
 }
 
@@ -855,19 +884,51 @@ public struct PDSStatusLine: View {
   }
 }
 
+#if os(macOS)
+/// A compact row-actions menu with the shared glyph hover and press treatment.
+public struct PDSOverflowMenu<Content: View>: View {
+  let label: String
+  let content: Content
+
+  public init(_ label: String, @ViewBuilder content: () -> Content) {
+    self.label = label
+    self.content = content()
+  }
+
+  public var body: some View {
+    Menu {
+      content
+    } label: {
+      Image(systemName: "ellipsis")
+        .font(PDS.Typography.secondary)
+        .frame(width: PDS.Metrics.compactGlyphTarget, height: PDS.Metrics.compactGlyphTarget)
+    }
+    .menuStyle(.button)
+    .buttonStyle(HoverButtonStyle(horizontalPadding: .zero, verticalPadding: .zero))
+    .foregroundStyle(PDS.Ink.ink)
+    .menuIndicator(.hidden)
+    .fixedSize()
+    .accessibilityLabel(label)
+  }
+}
+#endif
+
 /// The content of an anchored destructive confirmation. Return and Escape both cancel.
 public struct PDSConfirm: View {
   let title: String
   let message: String
   let confirmTitle: String
+  let accessibilityIDPrefix: String?
   let cancel: () -> Void
   let confirm: () -> Void
 
   public init(_ title: String, message: String, confirmTitle: String,
+              accessibilityIDPrefix: String? = nil,
               cancel: @escaping () -> Void, confirm: @escaping () -> Void) {
     self.title = title
     self.message = message
     self.confirmTitle = confirmTitle
+    self.accessibilityIDPrefix = accessibilityIDPrefix
     self.cancel = cancel
     self.confirm = confirm
   }
@@ -878,8 +939,10 @@ public struct PDSConfirm: View {
       PDSHelpText(message)
       HStack(spacing: PDS.Space.s) {
         Spacer()
-        Button(confirmTitle, role: .destructive, action: confirm)
         Button("Cancel", action: cancel).keyboardShortcut(.defaultAction)
+          .accessibilityIdentifier((accessibilityIDPrefix ?? "") + "Cancel", isEnabled: accessibilityIDPrefix != nil)
+        Button(confirmTitle, role: .destructive, action: confirm)
+          .accessibilityIdentifier((accessibilityIDPrefix ?? "") + "Confirm", isEnabled: accessibilityIDPrefix != nil)
       }
     }
     .padding(PDS.Space.m)
@@ -895,6 +958,7 @@ public struct PDSConfirm: View {
         .accessibilityHidden(true)
     }
     .accessibilityElement(children: .contain)
+    .accessibilityIdentifier((accessibilityIDPrefix ?? "") + "Confirmation", isEnabled: accessibilityIDPrefix != nil)
   }
 }
 

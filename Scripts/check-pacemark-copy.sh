@@ -44,7 +44,7 @@ for target in ('PacemarkApp', 'PacemarkCore', 'PacemarkSharedUI'):
                     continue
                 number = source.count('\n', 0, offset) + 1
                 raise SystemExit(f'{path}:{number}: use sentence punctuation or leave an empty cell blank')
-        if ('UI' in path.parts or path.name in {'AboutLinks.swift', 'PacemarkImportNotice.swift'}
+        if (target == 'PacemarkSharedUI' or 'UI' in path.parts or path.name in {'AboutLinks.swift', 'PacemarkImportNotice.swift'}
                 or (target == 'PacemarkCore' and path.parts[2] in core_copy_folders)):
             for offset in display_punctuation_offsets(source):
                 number = source.count('\n', 0, offset) + 1

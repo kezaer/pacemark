@@ -765,13 +765,20 @@ accounts_layout() {
     grep -Fq 'Cancel' "$tree"
     capture_accounts_layout "$look-claude-add-source"
     "$qa" ax press accounts.source.existingCLI --window settings
-    "$qa" ax tree --window settings > "$tree"
-    grep -Fq 'Existing CLI · Claude' "$tree"
-    grep -Fq 'Done' "$tree"
+    sleep 0.4
+    local cli_tree="$out/$look-claude-existing-cli.ax.txt"
+    "$qa" ax tree --window settings > "$cli_tree"
+    grep -Fq 'Existing CLI · Claude' "$cli_tree"
+    grep -Fq 'Done' "$cli_tree"
     capture_accounts_layout "$look-claude-existing-cli"
+    python3 Scripts/qa/accounts-layout.py "$out" "$look-claude" 800 claude || checks_pass=0
     "$qa" ax press accounts.source.back --window settings
+    sleep 0.4
     "$qa" ax tree --window settings | grep -F 'Add a Claude source'
-    "$qa" ax press 'Cancel' --window settings
+    "$qa" ax press accounts.source.cancel --window settings
+    sleep 0.5
+    "$qa" ax tree --window settings > "$out/$look-claude-closed.ax.txt"
+    forbid 'Add a Claude source' "$out/$look-claude-closed.ax.txt"
 }
 for look in light dark; do
     if [[ "$mode" == --accounts-layout ]]; then
@@ -953,7 +960,7 @@ for status in ("Off in T3", "Signed out"):
         "$qa" ax tree --window popover > "$out/reset-confirmation-$look.ax.txt"
         grep -Fq 'Use a reset?' "$out/reset-confirmation-$look.ax.txt"
         grep -Fq 'Refill eligible limits with one banked reset.' "$out/reset-confirmation-$look.ax.txt"
-        grep -F 'ledger.resetConfirm ' "$out/reset-confirmation-$look.ax.txt" | grep -Fq 'Use reset'
+        grep -F 'ledger.resetConfirm ' "$out/reset-confirmation-$look.ax.txt" | grep -Fq 'Use Reset'
         capture_window "$out/reset-confirmation-$look.png" reset-confirmation
         printf '<figure><img src="reset-confirmation-%s.png" alt="Use a reset confirmation"><figcaption>Confirmation (%s)</figcaption></figure>\n' \
             "$look" "$look" >> "$out/index.html"
@@ -1007,7 +1014,7 @@ PY
             message="Refill eligible limits for $account with one banked reset."
             "$qa" ax tree --window popover > "$confirmation.ax.txt"
             grep -Fq "$message" "$confirmation.ax.txt"
-            grep -F 'ledger.resetConfirm ' "$confirmation.ax.txt" | grep -Fq 'Use reset'
+            grep -F 'ledger.resetConfirm ' "$confirmation.ax.txt" | grep -Fq 'Use Reset'
             capture_window "$confirmation.png" reset-confirmation
             printf '<figure><img src="%s" alt="Attached Codex reset confirmation"><figcaption>%s confirmation (%s)</figcaption></figure>\n' \
                 "${confirmation##*/}.png" "$account" "$look" >> "$out/index.html"

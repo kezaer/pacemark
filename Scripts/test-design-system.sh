@@ -4,7 +4,7 @@ scripts=$(cd "$(dirname "$0")" && pwd)
 fixture=$(mktemp -d)
 trap 'rm -rf "$fixture"' EXIT
 mkdir -p "$fixture/Scripts" "$fixture/Sources/PacemarkApp/UI"
-cp "$scripts/check-design-system.sh" "$fixture/Scripts/"
+cp "$scripts/check-design-system.sh" "$scripts/swift_copy.py" "$fixture/Scripts/"
 touch "$fixture/Scripts/design-system-allowlist.txt" "$fixture/Scripts/design-system-spacing-allowlist.txt"
 ui="$fixture/Sources/PacemarkApp/UI"
 
@@ -86,12 +86,51 @@ shared="$fixture/Sources/PacemarkSharedUI"
 mkdir -p "$shared"
 cat > "$shared/Accepted.swift" <<'SWIFT'
 PDSHelpText("Choose a folder.")
+PDSHelpText(#"A plain "quoted" explanation."#)
+PDSHelpText("""
+    Choose a folder.
+    It will be tracked here.
+    """)
+PDSToggleRow(title: "Switch", help: "Enables readings.", isOn: $enabled)
+PDSRow(help: nil)
+PDSRow(help: selected || focused ? firstHelp : secondHelp)
 PDSStatusLine(result)
 Text("Loading").foregroundStyle(PDS.Ink.inkSecondary)
+Text("Role").foregroundStyle(role == .secondary ? Color.primary : Color.secondary.opacity(0.8))
+Text("Role").foregroundColor(guarded(.tertiary))
 cell("source", width: Metrics.sourceWidth)
+cell("source", width: count > 1 ? Metrics.wide : Metrics.compact)
+cell("source", height: options[2].height, radius: 2 * Scale.base)
+GenericWidget<Int>(spacing: Metrics.gap)
+UnevenRoundedRectangle(topLeadingRadius: Metrics.radius)
+func cell(width: CGFloat = 20, height: CGFloat = Size(width: 30).height) {}
+struct Fixture {
+    init?(height: CGFloat = 20) {}
+}
+if case .size(width: 20, height: 40) = event { consume(event) }
+switch event {
+case .size(width: 20, height: 40): consume(event)
+default: break
+}
 // RoundedRectangle(cornerRadius: 17)
 let sample = "cell(width: 42)"
 ForEach(draftWindows) { row in WindowName(row) }
+struct First {
+    let rows: [UsageWindow] = snapshots.windows
+}
+struct Second {
+    let rows = accounts
+    func unrelated() {
+        if let rows = selection.windows { consume(rows) }
+        ForEach(rows) { item in Cell(item) }
+        ForEach(records(named: "rows")) { item in Cell(item) }
+    }
+    func matchingParameter(rows: [Account]) {
+        ForEach(rows) { item in Cell(item) }
+    }
+}
+let readings: [UsageWindow] = snapshot.windows
+ForEach(catalog(readings: names)) { item in Cell(item) }
 SWIFT
 cat > "$ui/Baseline.swift" <<'SWIFT'
 Toggle("Enabled", isOn: $enabled).toggleStyle(.switch)
@@ -100,6 +139,7 @@ SWIFT
 allowlist="$fixture/Scripts/design-system-allowlist.txt"
 spacing="$fixture/Scripts/design-system-spacing-allowlist.txt"
 printf '%s\n' 'Sources/PacemarkApp/UI/Baseline.swift|raw-switch|1|Uses native chrome.' > "$allowlist"
+printf '%s\n' 'Sources/PacemarkSharedUI/Accepted.swift|help-as-error:selected||focused?firstHelp:secondHelp|1|Explains the current selection.' >> "$allowlist"
 printf 'Sources/PacemarkApp/UI/Baseline.swift\tsourceCell.width\t108\t1\tMeasured cell.\n' > "$spacing"
 "$fixture/Scripts/check-design-system.sh"
 
@@ -109,16 +149,30 @@ sourceCell(width: 108)
 SWIFT
 cat > "$shared/Bypasses.swift" <<'SWIFT'
 VStack(spacing: 14) { cell("source", width: 108) }
-widget(height: 0x24, cornerRadius: 2 * Scale.base, radius: 0.5)
-GenericWidget<Int>(width: 24)
+widget(height: 0x24, cornerRadius: 7, radius: 0.5)
+GenericWidget<Pair<Int, String>>(width: 24, spacing: 9)
+UnevenRoundedRectangle(topLeadingRadius: 12, bottomTrailingRadius: 7)
+RectangleCornerRadii(bottomLeadingRadius: 6, topTrailingRadius: 7)
+cell("source", width: (36))
 Text("Item").foregroundStyle(
     Ink.primary, .tertiary
 )
+Text("Item").foregroundColor(Color.secondary)
+Text("Item").foregroundColor(.tertiary)
 PDSHelpText("Pacemark couldn’t read this source.")
 PDSHelpText(renamed)
 SettingsHelpText(text: state.message)
 SettingsLedgerHelp("Details: \(renamed)")
 SettingsLedgerHelp(enabled ? "No accounts yet." : "Couldn’t read accounts.")
+PDSHelpText("""
+    Couldn’t read the folder.
+    """)
+PDSHelpText(#"Setup failed"#)
+PDSHelpText("See \(instruction(fallback: "Couldn’t read the folder."))")
+PDSHelpText(#"See \#(instruction(fallback: "Couldn’t read the folder."))"#)
+PDSEmptyState(message: status)
+PDSToggleRow(title: "Switch", help: #"Setup failed"#, isOn: $enabled)
+PDSRow(help: status)
 let values =
     snapshot
         .windows
@@ -132,6 +186,19 @@ ForEach(otherData) { item in
 ForEach(accounts) { account in
     ForEach(account.windows) { item in Cell(item) }
 }
+struct Later {
+    var body: some View {
+        ForEach(output) { item in Cell(item) }
+        let input = accounts
+        ForEach(self.input) { item in Cell(item) }
+    }
+    let output = middle
+    let middle = input
+    let input: [UsageWindow] = usage
+}
+func typed(values: [UsageWindow]) {
+    ForEach(values) { item in Cell(item) }
+}
 SWIFT
 cat > "$fixture/Sources/PacemarkApp/PacemarkImportNotice.swift" <<'SWIFT'
 VStack(spacing: 14) { Text("Welcome").foregroundStyle(SwiftUI.HierarchicalShapeStyle.secondary) }
@@ -142,14 +209,14 @@ if "$fixture/Scripts/check-design-system.sh" > "$fixture/errors" 2>&1; then
 fi
 grep -F 'Baseline.swift:3: raw-switch:' "$fixture/errors"
 grep -F 'Baseline.swift:4: spacing: sourceCell.width' "$fixture/errors"
-for argument in spacing cell.width widget.height widget.cornerRadius widget.radius width; do
+for argument in spacing cell.width widget.height widget.cornerRadius widget.radius GenericWidget.width UnevenRoundedRectangle.topLeadingRadius RectangleCornerRadii.bottomLeadingRadius; do
     grep -F "spacing: $argument uses" "$fixture/errors"
 done
 test "$(grep -c 'PacemarkImportNotice.swift:1:' "$fixture/errors")" = 2
-test "$(grep -c 'system-ink:' "$fixture/errors")" = 2
-test "$(grep -c 'help-as-error:' "$fixture/errors")" = 5
-test "$(grep -c 'quota-layout:' "$fixture/errors")" = 4
-test "$(wc -l < "$fixture/errors" | tr -d ' ')" = 20
+test "$(grep -c 'system-ink:' "$fixture/errors")" = 4
+test "$(grep -c 'help-as-error:' "$fixture/errors")" = 12
+test "$(grep -c 'quota-layout:' "$fixture/errors")" = 7
+test "$(wc -l < "$fixture/errors" | tr -d ' ')" = 38
 
 rm "$ui/Baseline.swift" "$shared/Bypasses.swift" "$fixture/Sources/PacemarkApp/PacemarkImportNotice.swift"
 if "$fixture/Scripts/check-design-system.sh" > "$fixture/errors" 2>&1; then

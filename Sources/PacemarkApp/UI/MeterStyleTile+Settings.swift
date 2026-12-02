@@ -29,7 +29,7 @@ struct MacSettingsMeterStyleChrome: MeterStyleTileChrome {
     }
 
     func help(_ text: String) -> some View {
-        PDSHelpText(text)
+        PDSHelpText(text, readableMeasure: true)
     }
 
     func selection(isSelected: Bool) -> MacSwatchSelection {
