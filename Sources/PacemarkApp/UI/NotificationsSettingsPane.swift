@@ -52,8 +52,6 @@ struct NotificationsPanePresentation: Equatable {
     let settingsAreDefault: Bool
     /// R9: the slowest effective interval, in whole minutes (`PollCadencePresentation`).
     let latenessMinutes: Int
-    let accountCount: Int
-    let excludedCount: Int
 
     @MainActor
     init(store: UsageStore, latenessMinutes: Int) {
@@ -71,9 +69,6 @@ struct NotificationsPanePresentation: Equatable {
         self.ruleCount = store.reminderRules.count
         self.settingsAreDefault = store.reminderRulesAreDefault
         self.latenessMinutes = latenessMinutes
-        let accounts = NotificationsPanePresentation.paceAccounts(store)
-        self.accountCount = accounts.count
-        self.excludedCount = accounts.filter { !store.isPaceAccountIncluded($0.key) }.count
     }
 
     var cards: [Card] { masterEnabled ? Card.allCases : [.master] }
@@ -96,10 +91,10 @@ struct NotificationsPanePresentation: Equatable {
         }
     }
 
-    var accountsSummary: String {
-        if excludedCount == 0 { return "All accounts" }
-        if excludedCount == accountCount { return "No accounts" }
-        return "\(accountCount - excludedCount) of \(accountCount) accounts"
+    static func accountsSummary(includedCount: Int, accountCount: Int) -> String {
+        if includedCount == 0 { return "None" }
+        if includedCount == accountCount { return "All accounts" }
+        return includedCount == 1 ? "1 account" : "\(includedCount) accounts"
     }
 
     /// R9: the firing guarantees, with the lateness figure bound to the slowest lane.
@@ -191,7 +186,8 @@ struct NotificationsSettingsPane: View {
                 .accessibilityIdentifier("notifications.signOut")
             if presentation.showsAccountControls {
                 PDSPickerRow("Accounts") {
-                    accountsMenu(presentation)
+                    accountsPicker
+                        .accessibilityIdentifier("notifications.accounts")
                 }
                 .transition(.settingsReveal(reduceMotion: reduceMotion))
             }
@@ -326,24 +322,18 @@ struct NotificationsSettingsPane: View {
         .fixedSize(horizontal: true, vertical: false)
     }
 
-    private func accountsMenu(_ presentation: NotificationsPanePresentation) -> some View {
+    var accountsPicker: PDSCheckboxPopover<AccountKey> {
         let accounts = NotificationsPanePresentation.paceAccounts(store)
-        var items = accounts.map { account in
-            SettingsPopUpMenu.Item(id: account.key.description, title: account.title,
-                                   isOn: store.isPaceAccountIncluded(account.key))
-        }
-        if presentation.excludedCount > 0 { items.append(.init(id: "all", title: "Include all accounts")) }
-        return SettingsPopUpMenu(
-            items: items, summary: presentation.accountsSummary, accessibilityLabel: "Accounts",
-            identifier: "notifications.accounts"
-        ) { id in
-            if id == "all" {
-                store.setPaceExcludedAccounts([])
-            } else if let key = accounts.first(where: { $0.key.description == id })?.key {
-                store.setPaceAccount(key, included: !store.isPaceAccountIncluded(key))
-            }
-        }
-        .fixedSize()
+        let keys = accounts.map(\.key)
+        return PDSCheckboxPopover(
+            "Accounts",
+            choices: accounts.map { .init(id: $0.key, title: $0.title) },
+            selection: Binding(
+                get: { Set(keys.filter { store.isPaceAccountIncluded($0) }) },
+                set: { store.setPaceAccountSelection($0, among: keys) }
+            ),
+            summary: NotificationsPanePresentation.accountsSummary
+        )
     }
 
     // MARK: Bindings and motion

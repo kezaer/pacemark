@@ -173,9 +173,19 @@ extension UsageStore {
     /// Settings › Notifications › Accounts. Applies to every moment in the Pace section,
     /// the reminders included.
     public func setPaceAccount(_ key: AccountKey, included: Bool) {
+        setPaceAccountSelection(included ? [key] : [], among: [key])
+    }
+
+    /// Updates the displayed choices in one write, keeping exclusions for accounts outside the list.
+    public func setPaceAccountSelection(_ included: Set<AccountKey>, among keys: [AccountKey]) {
+        // Visible rows can share a login token. Skip unchanged rows so they cannot undo an edit.
+        let current = Set(keys.filter(isPaceAccountIncluded))
         var next = paceExcludedAccounts
-        let tokens = paceAccountTokens(for: key)
-        if included { next.subtract(tokens) } else if let token = tokens.first { next.insert(token) }
+        for key in keys where included.contains(key) != current.contains(key) {
+            let tokens = paceAccountTokens(for: key)
+            if included.contains(key) { next.subtract(tokens) }
+            else if let token = tokens.first { next.insert(token) }
+        }
         setPaceExcludedAccounts(next)
     }
 
