@@ -396,6 +396,7 @@ private struct StoredTierState: Codable {
 
     var green: Int
     var yellow: Int
+    var above: PaceTolerance.Limits?
     var confirmed: StoredTier
     var candidate: Candidate?
     var stint: Stint?
@@ -403,8 +404,9 @@ private struct StoredTierState: Codable {
     var exhaustionObserved: Bool
 
     init(_ state: PaceTierState) {
-        green = state.tolerance.greenLimit
-        yellow = state.tolerance.yellowLimit
+        green = state.tolerance.below.greenLimit
+        yellow = state.tolerance.below.yellowLimit
+        above = state.tolerance.above
         confirmed = StoredTier(state.confirmed)
         candidate = state.candidate.map {
             Candidate(tier: StoredTier($0.tier), since: $0.since, lastObservedAt: $0.lastObservedAt, observations: $0.observations)
@@ -425,8 +427,9 @@ private struct StoredTierState: Codable {
             candidateValue = PaceTierState.Candidate(tier: tier, since: candidate.since,
                                                      lastObservedAt: candidate.lastObservedAt, observations: candidate.observations)
         }
+        let below = PaceTolerance.Limits(greenLimit: green, yellowLimit: yellow)
         return PaceTierState(
-            tolerance: PaceTolerance(greenLimit: green, yellowLimit: yellow),
+            tolerance: PaceTolerance(below: below, above: above ?? below),
             confirmed: confirmed,
             candidate: candidateValue,
             stint: stint.map {

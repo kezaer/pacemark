@@ -59,9 +59,12 @@ Add a token when an existing role cannot express a need shared by multiple views
 4. **One meaning per colour.** The Ledger and menu bar compare displayed remaining quota
    with the pace tick for live windows with a known future reset and duration. Either
    direction uses green within 10 percentage points, yellow up to 20 points, and red beyond
-   20 points by default. Settings › General lets users adjust both inclusive limits and
-   choose an sRGB color for On Pace, Off Pace, and Far Off Pace. Each choice applies in
-   both appearances. Restoring the colors brings back the appearance-specific palette.
+   20 points by default. Settings › General links both sides initially. Turning off
+   Same on both sides shows separate inclusive limits and colors for Below pace and
+   Above pace, with one shared On pace color. Linking applies the Below pace choices to
+   both sides and keeps the separate Above pace choices for when the user unlinks them.
+   Colors use sRGB and apply in both appearances.
+   Restoring the colors brings back the appearance-specific palette and links the sides.
    A custom fill keeps its chosen color. Pace numerals use the normal text ink when a
    custom color has insufficient contrast for small text.
    Without pace evidence, green means above 50% left, yellow means above 15%

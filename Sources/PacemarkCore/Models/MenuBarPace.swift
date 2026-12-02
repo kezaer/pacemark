@@ -14,8 +14,10 @@ public struct MenuBarPace: Sendable, Equatable {
         public var band: PaceColors.Band {
             switch self {
             case .onPace: .onPace
-            case .offPace: .offPace
-            case .farOffPace: .farOffPace
+            case .offPace(.fast): .below
+            case .farOffPace(.fast): .farBelow
+            case .offPace(.slow): .above
+            case .farOffPace(.slow): .farAbove
             }
         }
 
@@ -96,12 +98,7 @@ public struct MenuBarPace: Sendable, Equatable {
         let delta = Int((displayed.percentRemaining * 10).rounded())
             - Int((expected.percentRemaining * 10).rounded())
         deviationTenths = delta
-        let direction: Direction = delta < 0 ? .fast : .slow
-        switch abs(delta) {
-        case ...(paceTolerance.greenLimit * 10): tier = .onPace
-        case ...(paceTolerance.yellowLimit * 10): tier = .offPace(direction)
-        default: tier = .farOffPace(direction)
-        }
+        tier = paceTolerance.tier(for: delta)
     }
 
     public init?(window: UsageWindow, now: Date, paceTolerance: PaceTolerance = .default) {

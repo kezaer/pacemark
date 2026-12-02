@@ -29,10 +29,10 @@ struct PaceTierMachineTests {
 
     @Test func hIsTheSmallestOfTwoHalfTheGreenAndHalfTheYellowBand() {
         #expect(PaceTierMachine.hysteresisTenths(.default) == 20)
-        #expect(PaceTierMachine.hysteresisTenths(PaceTolerance(greenLimit: 3, yellowLimit: 20)) == 15)
-        #expect(PaceTierMachine.hysteresisTenths(PaceTolerance(greenLimit: 10, yellowLimit: 13)) == 15)
+        #expect(PaceTierMachine.hysteresisTenths(PaceTolerance.Limits(greenLimit: 3, yellowLimit: 20)) == 15)
+        #expect(PaceTierMachine.hysteresisTenths(PaceTolerance.Limits(greenLimit: 10, yellowLimit: 13)) == 15)
         // R4: the legal minimum tolerance, 1/2, gives h = 0.5.
-        #expect(PaceTierMachine.hysteresisTenths(PaceTolerance(greenLimit: 1, yellowLimit: 2)) == 5)
+        #expect(PaceTierMachine.hysteresisTenths(PaceTolerance.Limits(greenLimit: 1, yellowLimit: 2)) == 5)
     }
 
     @Test func theConfirmationSpanScalesWithTheWindow() {
@@ -59,6 +59,22 @@ struct PaceTierMachineTests {
         #expect(PaceTierMachine.effectiveTier(deviationTenths: -181, tolerance: tolerance, confirmed: .red(.fast)) == .red(.fast))
         #expect(PaceTierMachine.effectiveTier(deviationTenths: -180, tolerance: tolerance, confirmed: .red(.fast)) == .yellow(.fast))
         #expect(PaceTierMachine.effectiveTier(deviationTenths: -50, tolerance: tolerance, confirmed: .red(.fast)) == .green)
+    }
+
+    @Test func eachSideUsesItsOwnWarningAndRecoveryThresholds() {
+        let tolerance = PaceTolerance(below: .init(greenLimit: 3, yellowLimit: 5),
+                                      above: .init(greenLimit: 10, yellowLimit: 20))
+        for (delta, confirmed, expected) in [
+            (-30, PaceCoachTier.green, PaceCoachTier.green), (-31, .green, .yellow(.fast)),
+            (-50, .green, .yellow(.fast)), (-51, .green, .red(.fast)),
+            (100, .green, .green), (101, .green, .yellow(.slow)),
+            (200, .green, .yellow(.slow)), (201, .green, .red(.slow)),
+            (-41, .red(.fast), .red(.fast)), (-40, .red(.fast), .yellow(.fast)),
+            (181, .red(.slow), .red(.slow)), (180, .red(.slow), .yellow(.slow)),
+            (190, .red(.fast), .yellow(.slow)), (-45, .red(.slow), .yellow(.fast)),
+        ] {
+            #expect(PaceTierMachine.effectiveTier(deviationTenths: delta, tolerance: tolerance, confirmed: confirmed) == expected)
+        }
     }
 
     @Test func theLegalOneTwoToleranceUsesHalfAPoint() {

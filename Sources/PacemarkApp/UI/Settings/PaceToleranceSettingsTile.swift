@@ -6,10 +6,10 @@ import SwiftUI
 import PacemarkCore
 
 struct PaceToleranceSettingsTile: View {
-    @Binding var tolerance: PaceTolerance
-    @Binding var colors: PaceColors
+    @Binding var settings: PaceSettings
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// P3/P4 R13.1 and A1: erases the shared usage history; true once the erase is durable.
     var onForgetHistory: @MainActor () async -> Bool = { true }
     /// S1: a reading was recorded since the last Forget, so the row offers Forget again.
@@ -17,48 +17,109 @@ struct PaceToleranceSettingsTile: View {
     /// L2: an erase still waiting for the disk; when an automatic retry succeeds the failed
     /// state turns into "History Forgotten".
     var isErasePending = false
-    private let scale = Double(PaceTolerance.greenRange.lowerBound)...Double(PaceTolerance.yellowRange.upperBound)
+    private let scale = Double(PaceTolerance.Limits.greenRange.lowerBound)...Double(PaceTolerance.Limits.yellowRange.upperBound)
+
+    private var rowAnimation: Animation? {
+        PacemarkMotion.resolved(PacemarkMotion.settle, .movement, reduceMotion: reduceMotion)
+    }
 
     var body: some View {
         SettingsLedgerTile("Pace tolerance") {
-            limitRow("On pace within", id: "general.paceGreenLimit", range: PaceTolerance.greenRange,
-                     points: Binding(get: { tolerance.greenLimit }, set: { tolerance = tolerance.settingGreenLimit($0) }))
-            limitRow("Warn up to", id: "general.paceYellowLimit", range: PaceTolerance.yellowRange,
-                     points: Binding(get: { tolerance.yellowLimit }, set: { tolerance = tolerance.settingYellowLimit($0) }),
-                     help: "Far off pace beyond \(tolerance.yellowLimit) points.")
-            PaceToleranceExample(tolerance: $tolerance, paceColors: colors)
-            PDSSectionHeader("Colors")
-            ForEach(PaceColors.Band.allCases, id: \.self) { band in
-                SettingsLedgerControlRow(title: band.title) {
-                    ColorPicker("\(band.title) color", selection: selection(for: band), supportsOpacity: false)
-                        .labelsHidden()
-                        .accessibilityIdentifier("general.paceColor.\(band.rawValue)")
-                }
+            SettingsLedgerSwitch(title: "Same on both sides", isOn: $settings.sameOnBothSides)
+                .accessibilityIdentifier("general.samePaceOnBothSides")
+            if settings.sameOnBothSides {
+                sliders()
+            } else {
+                sideGroup("Below pace", direction: .fast)
+                    .transition(.settingsReveal(reduceMotion: reduceMotion))
+                sideGroup("Above pace", direction: .slow)
+                    .transition(.settingsReveal(reduceMotion: reduceMotion))
             }
-            Button("Reset Colors") { colors = .default }
+            PaceToleranceExample(settings: $settings)
+            if settings.sameOnBothSides { PDSSectionHeader("Colors") }
+            colorRow("On pace", band: .onPace)
+            if settings.sameOnBothSides {
+                colorRow("Off pace", band: .below, id: "offPace")
+                colorRow("Far off pace", band: .farBelow, id: "farOffPace")
+            }
+            Button("Reset Colors") { settings.resetColors() }
                 .buttonStyle(SetupChipButtonStyle(size: .small))
-                .disabled(colors == .default)
+                .disabled(settings.colors == .default && settings.sameOnBothSides)
                 .accessibilityIdentifier("general.restorePaceColors")
                 .frame(maxWidth: .infinity, alignment: .trailing)
             UsageHistoryRow(onForget: onForgetHistory, hasHistorySinceForget: hasHistorySinceForget,
                             isErasePending: isErasePending)
         }
+        .animation(rowAnimation, value: settings.sameOnBothSides)
+    }
+
+    private func sideGroup(_ title: String, direction: MenuBarPace.Direction) -> some View {
+        let off = MenuBarPace.Tier.offPace(direction)
+        let farOff = MenuBarPace.Tier.farOffPace(direction)
+        return VStack(alignment: .leading, spacing: 0) {
+            PDSSectionHeader(title)
+            sliders(direction: direction, side: title)
+            PDSRow {
+                Text("Colors").font(PDS.Typography.body)
+            } trailing: {
+                HStack(spacing: PDS.Space.m) {
+                    sideColor(off, side: title)
+                    sideColor(farOff, side: title)
+                }
+                .frame(minHeight: PDS.Metrics.control)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func sliders(direction: MenuBarPace.Direction? = nil, side: String? = nil) -> some View {
+        let limits = Binding(get: { settings.tolerance.limits(for: direction ?? .fast) },
+                             set: { settings.setLimits($0, for: direction) })
+        let idSuffix = direction == .fast ? ".below" : direction == .slow ? ".above" : ""
+        limitRow("On pace within", id: "general.paceGreenLimit\(idSuffix)", side: side,
+                 range: PaceTolerance.Limits.greenRange,
+                 points: Binding(get: { limits.wrappedValue.greenLimit },
+                                 set: { limits.wrappedValue = limits.wrappedValue.settingGreenLimit($0) }))
+        limitRow("Warn up to", id: "general.paceYellowLimit\(idSuffix)", side: side,
+                 range: PaceTolerance.Limits.yellowRange,
+                 points: Binding(get: { limits.wrappedValue.yellowLimit },
+                                 set: { limits.wrappedValue = limits.wrappedValue.settingYellowLimit($0) }),
+                 help: side == nil ? "Far off pace beyond \(limits.wrappedValue.yellowLimit) points." : nil)
+    }
+
+    private func colorRow(_ title: String, band: PaceColors.Band, id: String? = nil) -> some View {
+        SettingsLedgerControlRow(title: title) {
+            colorWell("\(title) color", band: band, id: id)
+        }
+    }
+
+    private func sideColor(_ tier: MenuBarPace.Tier, side: String) -> some View {
+        HStack(spacing: PDS.Space.xs) {
+            Text(tier.label).font(PDS.Typography.body).accessibilityHidden(true)
+            colorWell("\(side), \(tier.label.lowercased()) color", band: tier.band)
+        }
+    }
+
+    private func colorWell(_ label: String, band: PaceColors.Band, id: String? = nil) -> some View {
+        ColorPicker(label, selection: selection(for: band), supportsOpacity: false)
+            .labelsHidden()
+            .accessibilityIdentifier("general.paceColor.\(id ?? band.rawValue)")
     }
 
     private func selection(for band: PaceColors.Band) -> Binding<Color> {
         Binding {
-            let fill = colors.fill(for: band, dark: scheme == .dark, increasedContrast: contrast == .increased)
+            let fill = settings.colors.fill(for: band, dark: scheme == .dark, increasedContrast: contrast == .increased)
             return Color(nsColor: fill.menuBarColor)
         } set: { selection in
             guard let rgb = NSColor(selection).usingColorSpace(.sRGB),
                   let swatch = PaceColors.Swatch(rgb: .init(red: rgb.redComponent, green: rgb.greenComponent,
                                                            blue: rgb.blueComponent)) else { return }
-            colors[band] = swatch
+            settings.setSwatch(swatch, for: band)
         }
     }
 
     private func limitRow(
-        _ title: String, id: String, range: ClosedRange<Int>, points: Binding<Int>, help: String? = nil
+        _ title: String, id: String, side: String?, range: ClosedRange<Int>, points: Binding<Int>, help: String? = nil
     ) -> some View {
         let value = points.wrappedValue
         let spokenValue = value == 1 ? "1 point" : "\(value) points"
@@ -70,7 +131,7 @@ struct PaceToleranceSettingsTile: View {
             .fixedSize(horizontal: true, vertical: false)
         } trailing: {
             HStack(spacing: PDS.Space.s) {
-                slider(title, range: range, points: points)
+                slider(side.map { "\($0), \(title.lowercased())" } ?? title, range: range, points: points)
                     .labelsHidden()
                     .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
                         points.wrappedValue += press.key == .rightArrow ? 1 : -1
@@ -87,7 +148,7 @@ struct PaceToleranceSettingsTile: View {
                     .accessibilityIdentifier(id)
                     // Keep both tracks aligned and leave space for row labels at the minimum pane width.
                     .frame(width: 160)
-                Text("\(PaceTolerance.yellowRange.upperBound) points")
+                Text("\(PaceTolerance.Limits.yellowRange.upperBound) points")
                     .hidden()
                     .fixedSize()
                     .overlay(alignment: .trailing) { Text(spokenValue).fixedSize() }
@@ -167,20 +228,20 @@ private struct UsageHistoryRow: View {
 }
 
 private struct PaceToleranceExample: View {
-    @Binding var tolerance: PaceTolerance
-    let paceColors: PaceColors
+    @Binding var settings: PaceSettings
 
     var body: some View {
-        let greenStart = 50 - tolerance.greenLimit
-        let greenEnd = 50 + tolerance.greenLimit
+        let tolerance = settings.effectiveTolerance
+        let greenStart = 50 - tolerance.below.greenLimit
+        let greenEnd = 50 + tolerance.above.greenLimit
         VStack(alignment: .leading, spacing: PDS.Space.xs) {
-            PaceToleranceDiagram(tolerance: tolerance, paceColors: paceColors)
+            PaceToleranceDiagram(tolerance: tolerance, paceColors: settings.effectiveColors)
             HStack(spacing: PDS.Space.s) {
                 PDSHelpText("Halfway through a cycle, \(greenStart)–\(greenEnd)% left is on pace.")
                 Spacer(minLength: 0)
-                Button("Reset to Default") { tolerance = .default }
+                Button("Reset to Default") { settings.resetTolerance() }
                     .buttonStyle(SetupChipButtonStyle(size: .small))
-                    .disabled(tolerance == .default)
+                    .disabled(settings.tolerance == .default && settings.sameOnBothSides)
                     .accessibilityIdentifier("general.resetPaceTolerance")
             }
         }
@@ -215,10 +276,10 @@ struct PaceToleranceDiagram: View {
 
     var edges: [Edge] {
         [
-            Edge(percent: 50 - tolerance.yellowLimit, isAbove: false),
-            Edge(percent: 50 - tolerance.greenLimit, isAbove: true),
-            Edge(percent: 50 + tolerance.greenLimit, isAbove: true),
-            Edge(percent: 50 + tolerance.yellowLimit, isAbove: false),
+            Edge(percent: 50 - tolerance.below.yellowLimit, isAbove: false),
+            Edge(percent: 50 - tolerance.below.greenLimit, isAbove: true),
+            Edge(percent: 50 + tolerance.above.greenLimit, isAbove: true),
+            Edge(percent: 50 + tolerance.above.yellowLimit, isAbove: false),
         ]
     }
 
@@ -228,8 +289,7 @@ struct PaceToleranceDiagram: View {
             let seams = [bar.minX] + edges.map { $0.seamX(width: bar.width) } + [bar.maxX]
             var bands = context
             bands.clip(to: Path(roundedRect: bar, cornerRadius: bar.height / 2))
-            let tiers: [PaceColors.Band] = [.farOffPace, .offPace, .onPace, .offPace, .farOffPace]
-            for (index, tier) in tiers.enumerated() {
+            for (index, tier) in PaceColors.Band.allCases.enumerated() {
                 let rect = CGRect(x: seams[index], y: bar.minY, width: seams[index + 1] - seams[index], height: bar.height)
                 let color = paceColors.fill(for: tier, dark: scheme == .dark, increasedContrast: contrast == .increased)
                 bands.fill(Path(rect), with: .color(Color(nsColor: color.menuBarColor)))

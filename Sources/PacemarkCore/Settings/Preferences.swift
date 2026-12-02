@@ -38,7 +38,7 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         static let meterFill = "meterFill"
         static let paceGreenLimit = "paceGreenLimit"
         static let paceYellowLimit = "paceYellowLimit"
-        static func paceColor(_ band: PaceColors.Band) -> String { "paceColors.\(band.rawValue)" }
+        static let paceSettings = "paceSettings.v1"
         static let menuBarFillSource = "menuBarFillSource"
         static let menuBarFillProviders = "menuBarFillProviders"
         static let menuBarProviderOrder = "menuBarProviderOrder"
@@ -215,8 +215,12 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         }
     }
 
-    public var paceTolerance: PaceTolerance {
+    public var paceSettings: PaceSettings {
         get {
+            if let data = defaults.data(forKey: Key.paceSettings),
+               let settings = try? JSONDecoder().decode(PaceSettings.self, from: data) {
+                return settings
+            }
             func limit(forKey key: String, fallback: Int) -> Int {
                 // NSNumber's Swift bridge also accepts CFBoolean and whole-valued floating-point numbers.
                 guard let number = defaults.object(forKey: key) as? NSNumber,
@@ -226,35 +230,21 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
                 default: return number as? Int ?? fallback
                 }
             }
-            return PaceTolerance(
-                greenLimit: limit(forKey: Key.paceGreenLimit, fallback: PaceTolerance.default.greenLimit),
-                yellowLimit: limit(forKey: Key.paceYellowLimit, fallback: PaceTolerance.default.yellowLimit)
+            let limits = PaceTolerance.Limits.legacy(
+                greenLimit: limit(forKey: Key.paceGreenLimit, fallback: PaceTolerance.Limits.default.greenLimit),
+                yellowLimit: limit(forKey: Key.paceYellowLimit, fallback: PaceTolerance.Limits.default.yellowLimit)
             )
+            let legacySwatches = ["onPace", "offPace", "farOffPace"].compactMap { name in
+                (defaults.object(forKey: "paceColors.\(name)") as? String).map { (name, $0) }
+            }
+            var settings = PaceSettings()
+            settings.tolerance = PaceTolerance(mirroring: limits)
+            settings.colors = PaceColors(legacySwatches: Dictionary(uniqueKeysWithValues: legacySwatches))
+            return settings
         }
         nonmutating set {
-            defaults.set(newValue.greenLimit, forKey: Key.paceGreenLimit)
-            defaults.set(newValue.yellowLimit, forKey: Key.paceYellowLimit)
-        }
-    }
-
-    public var paceColors: PaceColors {
-        get {
-            var colors = PaceColors.default
-            for band in PaceColors.Band.allCases {
-                let hex = defaults.object(forKey: Key.paceColor(band)) as? String
-                colors[band] = hex.flatMap(PaceColors.Swatch.init(hex:))
-            }
-            return colors
-        }
-        nonmutating set {
-            for band in PaceColors.Band.allCases {
-                let key = Key.paceColor(band)
-                if let swatch = newValue[band] {
-                    defaults.set(swatch.hex, forKey: key)
-                } else {
-                    defaults.removeObject(forKey: key)
-                }
-            }
+            guard let data = try? JSONEncoder().encode(newValue) else { return }
+            defaults.set(data, forKey: Key.paceSettings)
         }
     }
 

@@ -9,42 +9,43 @@ struct PreferencesTests {
         DemoMemoryDefaults()
     }
 
-    @Test func paceToleranceRoundTripsAndDefaultsEachMissingKey() {
+    @Test func legacyLimitsAndColorsLoadUnchangedOnBothSides() {
         let defaults = freshDefaults()
         let preferences = Preferences(defaults: defaults)
-        let custom = PaceTolerance(greenLimit: 3, yellowLimit: 8)
-        #expect(preferences.paceTolerance == .default)
-        preferences.paceTolerance = custom
-        #expect(Preferences(defaults: defaults).paceTolerance == custom)
+        #expect(preferences.paceSettings == PaceSettings())
+        defaults.set(3, forKey: "paceGreenLimit")
+        defaults.set(8, forKey: "paceYellowLimit")
+        defaults.set("#087FCE", forKey: "paceColors.onPace")
+        defaults.set("#67409A", forKey: "paceColors.offPace")
+        defaults.set("#FFA4CD", forKey: "paceColors.farOffPace")
+
+        let migrated = preferences.paceSettings
+        #expect(migrated.sameOnBothSides)
+        #expect(migrated.tolerance == PaceTolerance(greenLimit: 3, yellowLimit: 8))
+        #expect(migrated.colors == DemoFixture.customPaceColors)
+
         defaults.removeObject(forKey: "paceYellowLimit")
-        #expect(preferences.paceTolerance == PaceTolerance(greenLimit: 3, yellowLimit: 20))
+        #expect(preferences.paceSettings.tolerance == PaceTolerance(greenLimit: 3, yellowLimit: 20))
         defaults.set(50, forKey: "paceYellowLimit")
         defaults.removeObject(forKey: "paceGreenLimit")
-        #expect(preferences.paceTolerance == PaceTolerance(greenLimit: 10, yellowLimit: 50))
+        #expect(preferences.paceSettings.tolerance == PaceTolerance(greenLimit: 10, yellowLimit: 50))
         defaults.set(40, forKey: "paceGreenLimit")
         defaults.set(0, forKey: "paceYellowLimit")
-        #expect(preferences.paceTolerance == PaceTolerance(greenLimit: 30, yellowLimit: 31))
+        #expect(preferences.paceSettings.tolerance == PaceTolerance(greenLimit: 30, yellowLimit: 31))
     }
 
-    @Test func paceColorsRoundTripAsHexStrings() throws {
+    @Test func asymmetricSettingsRoundTripAsOneRecordWithHexSwatches() throws {
         let defaults = freshDefaults()
+        defaults.set("#FFFFFF", forKey: "paceColors.offPace")
         let preferences = Preferences(defaults: defaults)
-        #expect(preferences.paceColors == .default)
-
-        let onPace = try #require(PaceColors.Swatch(hex: "#087fce"))
-        let purple = PacemarkRGBColor(red: 169.0 / 255, green: 104.0 / 255, blue: 219.0 / 255)
-        let offPace = try #require(PaceColors.Swatch(rgb: purple))
-        let farOffPace = try #require(PaceColors.Swatch(hex: "#C34E83"))
-        var colors = PaceColors()
-        colors[.onPace] = onPace
-        colors[.offPace] = offPace
-        colors[.farOffPace] = farOffPace
-        preferences.paceColors = colors
-
-        #expect(Preferences(defaults: defaults).paceColors == colors)
-        #expect(defaults.string(forKey: "paceColors.onPace") == "#087FCE")
-        #expect(defaults.string(forKey: "paceColors.offPace") == "#A968DB")
-        #expect(defaults.string(forKey: "paceColors.farOffPace") == "#C34E83")
+        let settings = DemoFixture.asymmetricPaceSettings
+        preferences.paceSettings = settings
+        #expect(Preferences(defaults: defaults).paceSettings == settings)
+        let data = try #require(defaults.data(forKey: "paceSettings.v1"))
+        let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let colors = try #require(object["colors"] as? [String: String])
+        #expect(colors == ["onPace": "#087FCE", "below": "#67409A", "farBelow": "#FFA4CD",
+                           "above": "#106958", "farAbove": "#73DCC0"])
     }
 
     @Test func malformedPaceColorsFallBackIndependently() throws {
@@ -54,36 +55,102 @@ struct PreferencesTests {
         defaults.set(0xA968DB, forKey: "paceColors.offPace")
         for invalid in ["OFF", "#ab12", "#01234G", "#+12345", "#FF00FF33", " #012345"] {
             defaults.set(invalid, forKey: "paceColors.farOffPace")
-            #expect(preferences.paceColors[.farOffPace] == nil)
+            #expect(preferences.paceSettings.colors[.farBelow] == nil)
         }
-        #expect(preferences.paceColors[.offPace] == nil)
+        #expect(preferences.paceSettings.colors[.below] == nil)
         let expected = try #require(PaceColors.Swatch(hex: "#087FCE"))
-        #expect(preferences.paceColors[.onPace] == expected)
+        #expect(preferences.paceSettings.colors[.onPace] == expected)
         for dark in [false, true] {
             for increasedContrast in [false, true] {
-                #expect(preferences.paceColors.fill(for: .farOffPace, dark: dark, increasedContrast: increasedContrast)
+                #expect(preferences.paceSettings.colors.fill(for: .farBelow, dark: dark, increasedContrast: increasedContrast)
                         == PacemarkSeverityColorValues.criticalFill(dark: dark, increasedContrast: increasedContrast))
-                #expect(preferences.paceColors.fill(for: .onPace, dark: dark, increasedContrast: increasedContrast) == expected.rgb)
+                #expect(preferences.paceSettings.colors.fill(for: .onPace, dark: dark, increasedContrast: increasedContrast) == expected.rgb)
             }
         }
     }
 
-    @MainActor @Test func restoringPaceColorsClearsOverridesAndKeepsTolerance() {
+    @MainActor @Test func linkingAndUnlinkingRestoresTheIndependentChoices() {
         let defaults = freshDefaults()
         let preferences = Preferences(defaults: defaults)
-        preferences.paceTolerance = PaceTolerance(greenLimit: 3, yellowLimit: 8)
-        preferences.paceColors = DemoFixture.customPaceColors
+        let asymmetric = DemoFixture.asymmetricPaceSettings
+        preferences.paceSettings = asymmetric
         let store = UsageStore(providers: [], preferences: preferences)
-        #expect(store.paceColors == DemoFixture.customPaceColors)
+        let originalRevision = store.pacePreferenceRevision
 
-        store.setPaceColors(.default)
+        var settings = store.paceSettings
+        settings.sameOnBothSides = true
+        store.setPaceSettings(settings)
+        #expect(store.paceTolerance.below == store.paceTolerance.above)
+        #expect(store.paceColors[.below] == store.paceColors[.above])
+        #expect(store.paceColors[.farBelow] == store.paceColors[.farAbove])
+        #expect(store.pacePreferenceRevision != originalRevision)
+        #expect(preferences.paceSettings == settings)
 
+        settings = preferences.paceSettings
+        settings.sameOnBothSides = false
+        store.setPaceSettings(settings)
+        #expect(store.paceSettings == asymmetric)
+        #expect(store.paceColors[.above] != store.paceColors[.below])
+        #expect(store.paceTolerance.above != store.paceTolerance.below)
+    }
+
+    @Test func linkedEditsApplyToBothSidesAndUnlinkedEditsStayOnOneSide() {
+        var settings = PaceSettings()
+        let limits = PaceTolerance.Limits(greenLimit: 3, yellowLimit: 8)
+        let swatch = DemoFixture.customPaceColors[.below]
+        settings.setLimits(limits, for: nil)
+        settings.setSwatch(swatch, for: .below)
+        settings.sameOnBothSides = false
+        #expect(settings.tolerance.below == limits)
+        #expect(settings.tolerance.above == limits)
+        #expect(settings.colors[.below] == swatch)
+        #expect(settings.colors[.above] == swatch)
+        settings.setLimits(.default, for: .slow)
+        settings.setSwatch(nil, for: .above)
+        #expect(settings.tolerance.below == limits)
+        #expect(settings.tolerance.above == .default)
+        #expect(settings.colors[.below] == swatch)
+        #expect(settings.colors[.above] == nil)
+    }
+
+    @Test func sharedEditsRetainTheHiddenIndependentChoices() {
+        let original = DemoFixture.asymmetricPaceSettings
+        var settings = original
+        settings.sameOnBothSides = true
+        settings.setLimits(.default, for: nil)
+        settings.setSwatch(nil, for: .below)
+        #expect(settings.effectiveTolerance == .default)
+        #expect(settings.effectiveColors[.above] == nil)
+        settings.sameOnBothSides = false
+        #expect(settings.effectiveTolerance.above == original.tolerance.above)
+        #expect(settings.effectiveColors[.above] == original.colors[.above])
+    }
+
+    @MainActor @Test func eachResetLinksBothSidesAndResetsItsOwnSetting() {
+        let defaults = freshDefaults()
+        let preferences = Preferences(defaults: defaults)
+        let asymmetric = DemoFixture.asymmetricPaceSettings
+        defaults.set("#FFFFFF", forKey: "paceColors.offPace")
+        preferences.paceSettings = asymmetric
+        let store = UsageStore(providers: [], preferences: preferences)
+
+        var settings = store.paceSettings
+        settings.resetColors()
+        store.setPaceSettings(settings)
+        #expect(preferences.paceSettings.sameOnBothSides)
+        #expect(preferences.paceSettings.colors == .default)
+        #expect(preferences.paceSettings.tolerance == asymmetric.tolerance)
         #expect(store.paceColors == .default)
-        #expect(Preferences(defaults: defaults).paceColors == .default)
-        #expect(store.paceTolerance == PaceTolerance(greenLimit: 3, yellowLimit: 8))
-        for band in PaceColors.Band.allCases {
-            #expect(defaults.object(forKey: "paceColors.\(band.rawValue)") == nil)
-        }
+        #expect(store.paceTolerance.above == asymmetric.tolerance.below)
+
+        settings = asymmetric
+        settings.resetTolerance()
+        store.setPaceSettings(settings)
+        #expect(preferences.paceSettings.sameOnBothSides)
+        #expect(preferences.paceSettings.tolerance == .default)
+        #expect(preferences.paceSettings.colors == asymmetric.colors)
+        #expect(store.paceTolerance == .default)
+        #expect(store.paceColors[.above] == asymmetric.colors[.below])
     }
 
     @Test func paceSwatchClampsAndRoundsSRGBComponents() throws {
@@ -117,15 +184,15 @@ struct PreferencesTests {
 
         defaults.set(true, forKey: "paceGreenLimit")
         defaults.set(false, forKey: "paceYellowLimit")
-        #expect(preferences.paceTolerance == .default)
+        #expect(preferences.paceSettings.tolerance == .default)
 
         defaults.set(8, forKey: "paceGreenLimit")
         defaults.set(26.5, forKey: "paceYellowLimit")
-        #expect(preferences.paceTolerance == PaceTolerance(greenLimit: 8, yellowLimit: 20))
+        #expect(preferences.paceSettings.tolerance == PaceTolerance(greenLimit: 8, yellowLimit: 20))
 
         defaults.set("3", forKey: "paceGreenLimit")
         defaults.set(25, forKey: "paceYellowLimit")
-        #expect(preferences.paceTolerance == PaceTolerance(greenLimit: 10, yellowLimit: 25))
+        #expect(preferences.paceSettings.tolerance == PaceTolerance(greenLimit: 10, yellowLimit: 25))
     }
 
     @Test func persistedPaceTolerancePreservesIntegerAndBooleanTypes() throws {
@@ -134,7 +201,7 @@ struct PreferencesTests {
             defaults.set(true, forKey: "paceYellowLimit")
             #expect(defaults.synchronize())
             let reopened = try #require(UserDefaults(suiteName: domain))
-            #expect(Preferences(defaults: reopened).paceTolerance == PaceTolerance(greenLimit: 3, yellowLimit: 20))
+            #expect(Preferences(defaults: reopened).paceSettings.tolerance == PaceTolerance(greenLimit: 3, yellowLimit: 20))
         }
     }
 

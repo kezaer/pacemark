@@ -61,8 +61,9 @@ public final class UsageStore {
     public private(set) var expandAccountsHorizontally: Bool
     public private(set) var useEmailAsAccountName: Bool
     public private(set) var meterStyle: MeterStyle
-    public private(set) var paceTolerance: PaceTolerance
-    public private(set) var paceColors: PaceColors
+    public private(set) var paceSettings: PaceSettings
+    public var paceTolerance: PaceTolerance { paceSettings.effectiveTolerance }
+    public var paceColors: PaceColors { paceSettings.effectiveColors }
     @ObservationIgnored private var didLoadMenuBarSelection = false
     public var showMenuBarLabels: Bool {
         didSet { preferences.defaults.set(showMenuBarLabels, forKey: "menuBarMeters.showLabels") }
@@ -366,8 +367,7 @@ public final class UsageStore {
         self.expandAccountsHorizontally = preferences.expandAccountsHorizontally
         self.useEmailAsAccountName = preferences.useEmailAsAccountName
         self.meterStyle = preferences.meterStyle
-        self.paceTolerance = preferences.paceTolerance
-        self.paceColors = preferences.paceColors
+        self.paceSettings = preferences.paceSettings
         self.composedProviderOrder = configuredProviders.map(\.id).uniqued()
         self.showsAntigravityOtherModels = preferences.showsAntigravityOtherModels
         preferences.migrateCalloutPreferences()
@@ -646,17 +646,13 @@ public final class UsageStore {
     }
 
 
-    public func setPaceTolerance(_ tolerance: PaceTolerance) {
-        guard paceTolerance != tolerance else { return }
-        preferences.paceTolerance = tolerance
-        paceTolerance = tolerance
-        pacePreferenceRevision &+= 1
-    }
-
-    public func setPaceColors(_ colors: PaceColors) {
-        guard paceColors != colors else { return }
-        preferences.paceColors = colors
-        paceColors = colors
+    public func setPaceSettings(_ settings: PaceSettings) {
+        guard paceSettings != settings else { return }
+        if paceTolerance != settings.effectiveTolerance {
+            pacePreferenceRevision &+= 1
+        }
+        preferences.paceSettings = settings
+        paceSettings = settings
     }
 
     public func setShowsAntigravityOtherModels(_ enabled: Bool) {

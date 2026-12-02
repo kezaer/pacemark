@@ -14,8 +14,7 @@ struct DemoCaptureTests {
         let preferences = Preferences(defaults: defaults)
         preferences.menuBarFillSource = .codex
         preferences.showMenuBarPercentage = true
-        preferences.paceTolerance = PaceTolerance(greenLimit: 3, yellowLimit: 8)
-        preferences.paceColors = DemoFixture.customPaceColors
+        preferences.paceSettings = DemoFixture.asymmetricPaceSettings
         preferences.menuBarProviderOrder = [.codex, .claude]
         preferences.menuBarIconStyle = .providerIcons
         preferences.setMenuBarWindowChoice(.fiveHour, for: .codex)
@@ -72,8 +71,7 @@ struct DemoCaptureTests {
         #expect(store.observedCLIVersions[row.key] == "1.2.3")
         #expect(store.menuBarBadge(for: row.key) == "ST")
         #expect(store.preferences.showMenuBarPercentage)
-        #expect(store.paceTolerance == PaceTolerance(greenLimit: 3, yellowLimit: 8))
-        #expect(store.paceColors == DemoFixture.customPaceColors)
+        #expect(store.paceSettings == DemoFixture.asymmetricPaceSettings)
         #expect(store.preferences.menuBarProviderOrder == [.codex, .claude])
         #expect(store.menuBarWindowChoice(for: .codex) == .fiveHour)
         let snapshot = store.snapshot(for: row.key)
@@ -97,7 +95,7 @@ struct DemoCaptureTests {
         var json = try captureJSON(original)
         var settings = try #require(json["settings"] as? [String: Any])
         for key in ["showMenuBarPercentage", "menuBarProviderOrder", "menuBarIconStyle", "enabledSurfaces",
-                    "paceGreenLimit", "paceYellowLimit", "paceColors"] {
+                    "paceSettings"] {
             settings.removeValue(forKey: key)
         }
         var providers = try #require(settings["providerSettings"] as? [[String: Any]])
@@ -130,6 +128,24 @@ struct DemoCaptureTests {
         #expect(!decoded.hasT3Claude)
         #expect(!decoded.accounts[tracked].isRemembered)
         #expect(!decoded.accounts[tracked].mergesBuiltIn)
+    }
+
+    @Test func legacyCaptureMirrorsLimitsAndSwatches() async throws {
+        let original = await capture()
+        var json = try captureJSON(original)
+        var settings = try #require(json["settings"] as? [String: Any])
+        settings.removeValue(forKey: "paceSettings")
+        settings["paceGreenLimit"] = 3
+        settings["paceYellowLimit"] = 8
+        settings["paceColors"] = ["offPace": "#67409A", "farOffPace": "#FFA4CD"]
+        json["settings"] = settings
+        let data = try JSONSerialization.data(withJSONObject: json)
+        let decoded = try JSONDecoder().decode(DemoCapture.self, from: data)
+        let store = decoded.makeReplayStore(defaults: DemoMemoryDefaults(), at: captureDate)
+        #expect(store.paceSettings.sameOnBothSides)
+        #expect(store.paceTolerance == PaceTolerance(greenLimit: 3, yellowLimit: 8))
+        #expect(store.paceColors[.above] == DemoFixture.customPaceColors[.below])
+        #expect(store.paceColors[.farAbove] == DemoFixture.customPaceColors[.farBelow])
     }
 
     @Test func ignoresUnknownFields() async throws {
