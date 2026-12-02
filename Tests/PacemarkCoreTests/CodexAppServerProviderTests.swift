@@ -278,11 +278,12 @@ struct CodexAppServerProviderTests {
         #expect(usageLaunch.environment["CODEX_HOME"] == path.rawPath)
         let key = UUID()
         let transport = CodexManualResetTransport(
-            conversation: Conversation(usageLaunch: usageLaunch, key: key), loginPath: loginPath
-        ) {
-            #expect($0 == home)
-            return $0.preferredExecutable
-        }
+            conversation: Conversation(usageLaunch: usageLaunch, key: key), loginPath: loginPath,
+            resolveExecutable: {
+                #expect($0 == home)
+                return $0.preferredExecutable
+            }
+        )
         #expect(await transport.consume(account: account, key: key) == .success(.reset))
 
         let automatic = CodexConversationFixture(.init(redemptionResult: .declined))

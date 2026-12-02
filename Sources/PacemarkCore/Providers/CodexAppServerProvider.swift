@@ -648,12 +648,12 @@ struct CodexResetOperation: Sendable {
     }
 }
 
-private extension CodexTransport {
+private extension CodexHome {
     var resetHome: BorrowedHome? {
         switch self {
-        case .appServer(let home): return home
-        case .authFile(let authFile):
-            return BorrowedHomePaths.existingDirectory(authFile.deletingLastPathComponent()).map {
+        case .attached(let home): return home
+        case .local(let directory):
+            return BorrowedHomePaths.existingDirectory(directory).map {
                 BorrowedHome(path: $0, source: .manual)
             }
         }
@@ -668,23 +668,25 @@ public struct CodexManualResetTransport: Sendable {
     private let conversation: any CodexResetConsuming
     private let loginPath: @Sendable (String) -> String
     private let resolveExecutable: @Sendable (BorrowedHome) -> String?
+    private let resolveHome: @Sendable (ProviderAccount) -> CodexHome?
 
     public init() { self.init(conversation: CodexAppServerProcessConversation()) }
 
     init(
         conversation: any CodexResetConsuming,
         loginPath: @escaping @Sendable (String) -> String = { CLIExecutableResolver.resolveLoginPath(fallback: $0) },
+        resolveHome: @escaping @Sendable (ProviderAccount) -> CodexHome? = { CodexHome.resolve(for: $0) },
         resolveExecutable: @escaping @Sendable (BorrowedHome) -> String? = CodexAppServerProvider.defaultExecutable
     ) {
         self.conversation = conversation
         self.loginPath = loginPath
         self.resolveExecutable = resolveExecutable
+        self.resolveHome = resolveHome
     }
 
     public func consume(account: ProviderAccount, key: UUID) async -> Result<Outcome, FailureReason> {
         let deadline = ContinuousClock.now.advanced(by: .seconds(20))
-        guard account.providerID == .codex,
-              let home = ProviderAccountConfiguration.make(for: account).codexTransport?.resetHome
+        guard let home = resolveHome(account)?.resetHome
         else { return .failure(.notLoggedIn("Codex login is unavailable")) }
 
         guard let launch = await CodexAppServerProvider.makeLaunch(
@@ -738,24 +740,25 @@ public struct CodexExpiringResetTransport: Sendable {
     private let conversation: any CodexAppServerConversing
     private let loginPath: @Sendable (String) -> String
     private let resolveExecutable: @Sendable (BorrowedHome) -> String?
+    private let resolveHome: @Sendable (ProviderAccount) -> CodexHome?
 
     public init() { self.init(conversation: CodexAppServerProcessConversation()) }
 
     init(
         conversation: any CodexAppServerConversing,
         loginPath: @escaping @Sendable (String) -> String = { CLIExecutableResolver.resolveLoginPath(fallback: $0) },
-        resolveExecutable: @escaping @Sendable (BorrowedHome) -> String? = CodexAppServerProvider.defaultExecutable
+        resolveExecutable: @escaping @Sendable (BorrowedHome) -> String? = CodexAppServerProvider.defaultExecutable,
+        resolveHome: @escaping @Sendable (ProviderAccount) -> CodexHome? = { CodexHome.resolve(for: $0) }
     ) {
         self.conversation = conversation
         self.loginPath = loginPath
         self.resolveExecutable = resolveExecutable
+        self.resolveHome = resolveHome
     }
 
     func attempt(_ operation: CodexResetOperation, account: ProviderAccount) async -> ExpiringResetResult {
-        guard account.providerID == .codex,
-              let transport = ProviderAccountConfiguration.make(for: account).codexTransport
-        else { return .declined }
-        guard let home = transport.resetHome, BorrowedHomePaths.existingDirectory(home.path.url) == home.path
+        guard let resolved = resolveHome(account) else { return .declined }
+        guard let home = resolved.resetHome, BorrowedHomePaths.existingDirectory(home.path.url) == home.path
         else { return .stopped(.signIn) }
         guard var launch = await CodexAppServerProvider.makeLaunch(
             home: home, locate: resolveExecutable, loginPath: loginPath
@@ -830,7 +833,7 @@ public struct CodexAppServerProvider: UsageProvider, CodexResetDetailsRefreshing
         else { return nil }
         var environment = ProcessInfo.processInfo.environment
         for name in CodexAppServerLaunch.strippedEnvironment { environment.removeValue(forKey: name) }
-        environment["CODEX_HOME"] = home.path.rawPath
+        environment.merge(CodexHome.attached(home).environment) { _, selected in selected }
         let fallbackPath = environment["PATH"] ?? "/usr/bin:/bin"
         environment["PATH"] = await CLIProcessThread.run { loginPath(fallbackPath) }
         let cwd = AccountStorage.baseDirectoryURL.deletingLastPathComponent()

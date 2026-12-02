@@ -33,9 +33,8 @@ extension UsageStore {
     public func manualResetStatus(for key: AccountKey) -> ManualResetStatus? {
         guard consumeManualReset != nil, manualResetAccount(for: key) != nil else { return nil }
         if let sending = expiringResets.sendingAccount {
-            if let owner = expiringResets.sendingOwner, warmUpAccountIdentity(for: key) == owner { return .automatic }
-            let map = displayMergeMaps[.codex] ?? [:]
-            if (map[sending] ?? sending) == (map[key] ?? key) { return .automatic }
+            if let owner = expiringResets.sendingOwner, strongAccountIdentity(for: key) == owner { return .automatic }
+            if displayGroupKeys(for: key).contains(sending) { return .automatic }
         }
         if let attempt = manualResetAttempts[key] {
             if attempt.phase == .consuming { return .using }
@@ -205,7 +204,7 @@ extension UsageStore {
     private func postManualResetCallout(_ offer: ManualResetOffer, idempotencyKey: UUID) {
         guard notificationsEnabled else { return }
         let key = offer.account
-        let visible = displayMergeMaps[.codex]?[key] ?? key
+        let visible = displayKey(for: key)
         notificationCoordinator?.postResetOutcome(.manualUsed, account: visible, id: idempotencyKey) { [weak self] in
             guard let self else { return false }
             return self.notificationsEnabled && self.isCurrentManualReset(offer) && self.manualResetAccount(for: key) != nil

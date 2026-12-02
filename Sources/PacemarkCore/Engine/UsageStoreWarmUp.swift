@@ -1,33 +1,20 @@
 import Foundation
 
 extension UsageStore {
-    public func warmUpAccountIdentity(for key: AccountKey) -> AccountIdentity? {
-        guard let identity = snapshots[key]?.identity?.identity,
-              identity.strength == .strong, identity.providerID == key.providerID
-        else { return nil }
-        return identity
-    }
-
     public func canEditWarmUp(for key: AccountKey) -> Bool {
         accounts(for: key.providerID).contains { $0.key == key }
-            && (warmUp.isInert || key.providerID == .antigravity || warmUpAccountIdentity(for: key) != nil)
-    }
-
-    private func warmUpConsentKeys(for key: AccountKey) -> Set<AccountKey> {
-        let mergeMap = displayMergeMaps[key.providerID] ?? [:]
-        let visible = mergeMap[key] ?? key
-        return Set(mergeMap.lazy.filter { $0.value == visible }.map(\.key)).union([visible])
+            && (warmUp.isInert || key.providerID == .antigravity || strongAccountIdentity(for: key) != nil)
     }
 
     public func warmUpSelections(for key: AccountKey) -> Set<WarmUpSettings.Selection> {
-        let keys = warmUpConsentKeys(for: key)
-        let identity = warmUpAccountIdentity(for: key)
+        let keys = displayGroupKeys(for: key)
+        let identity = strongAccountIdentity(for: key)
         return warmUp.settings.enabled.filter { keys.contains($0.account) && $0.identity == identity }
     }
 
     public func lastWarmUpAttempt(for key: AccountKey) -> WarmUpLedger.Attempt? {
-        let keys = warmUpConsentKeys(for: key)
-        let identity = warmUpAccountIdentity(for: key)
+        let keys = displayGroupKeys(for: key)
+        let identity = strongAccountIdentity(for: key)
         return warmUp.ledger?.attempts.last { keys.contains($0.account) && $0.identity == identity }
     }
 
@@ -35,9 +22,9 @@ extension UsageStore {
         guard WarmUpCapability.forProvider(key.providerID) == .supported,
               WarmUpSettings.windows(for: key.providerID).contains(window), canEditWarmUp(for: key)
         else { return }
-        let visible = displayMergeMaps[key.providerID]?[key] ?? key
+        let visible = displayKey(for: key)
         if enabled {
-            warmUp.enable(.init(account: visible, window: window, identity: warmUpAccountIdentity(for: visible)))
+            warmUp.enable(.init(account: visible, window: window, identity: strongAccountIdentity(for: visible)))
         } else {
             warmUp.disable(warmUpSelections(for: key).filter { $0.windowID == window.persistentID })
         }
@@ -62,10 +49,10 @@ extension UsageStore {
         for provider in registeredProviderOrder {
             for account in accounts(for: provider) {
                 let key = account.key
-                guard !isMergedAway(key), !keys.isDisjoint(with: warmUpConsentKeys(for: key)) else { continue }
+                guard !isMergedAway(key), !keys.isDisjoint(with: displayGroupKeys(for: key)) else { continue }
                 let limits = idleWarmUpDeadlines(for: key, ledger: ledger, at: date)
                 guard !limits.isEmpty, let attempt = warmUp.reserve(
-                    key, identity: warmUpAccountIdentity(for: key), at: date
+                    key, identity: strongAccountIdentity(for: key), at: date
                 ) else { continue }
                 return WarmUpRequest(
                     account: account, attempt: attempt, windowIDs: Set(limits.keys),
@@ -89,7 +76,7 @@ extension UsageStore {
         }
         return WarmUpPlanner.idleDeadlines(
             for: key, snapshot: snapshot, settings: warmUp.settings, ledger: ledger, now: date,
-            consentingAccounts: warmUpConsentKeys(for: key), excludingAttemptID: excludingAttemptID
+            consentingAccounts: displayGroupKeys(for: key), excludingAttemptID: excludingAttemptID
         )
     }
 
@@ -100,7 +87,7 @@ extension UsageStore {
               let reservation = ledger.lastAttempt(for: key, identity: request.attempt.identity),
               reservation.id == request.attempt.id, reservation.outcome == .reserved,
               request.attachmentGeneration == schedulerAttachmentGeneration(for: key),
-              request.attempt.identity == warmUpAccountIdentity(for: key)
+              request.attempt.identity == strongAccountIdentity(for: key)
         else { return false }
         let deadlines = idleWarmUpDeadlines(for: key, ledger: ledger, at: now(), excludingAttemptID: request.attempt.id)
             .filter { request.windowIDs.contains($0.key) }
@@ -113,7 +100,7 @@ extension UsageStore {
         warmUp.finish(request.attempt, outcome: outcome, at: now())
         let key = request.account.key
         guard outcome.ranClient, request.attachmentGeneration == schedulerAttachmentGeneration(for: key) else { return }
-        let visible = displayMergeMaps[key.providerID]?[key] ?? key
+        let visible = displayKey(for: key)
         scheduler.requestPostAccountAction(visible)
     }
 }

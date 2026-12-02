@@ -37,8 +37,27 @@ extension UsageStore {
 
     /// True for an engine row the one-row merge hides: a built-in whose account an extra
     /// row reads. It is still probed; it never reminds and never shows (KTD11).
-    func isMergedAway(_ key: AccountKey) -> Bool {
-        displayMergeMaps[key.providerID]?[key] != nil
+    public func isMergedAway(_ key: AccountKey) -> Bool {
+        displayKey(for: key) != key
+    }
+
+    func displayKey(for key: AccountKey) -> AccountKey {
+        displayMergeMaps[key.providerID]?[key] ?? key
+    }
+
+    /// Both engine slots of a merged display row, or the single unmerged key.
+    public func displayGroupKeys(for key: AccountKey) -> Set<AccountKey> {
+        let shown = displayKey(for: key)
+        let hidden = displayMergeMaps[key.providerID]?.keys.filter { displayKey(for: $0) == shown } ?? []
+        return Set(hidden).union([shown])
+    }
+
+    /// Evidence from this engine slot's snapshot, without substituting another merged slot.
+    public func strongAccountIdentity(for key: AccountKey) -> AccountIdentity? {
+        guard let identity = snapshots[key]?.identity?.identity,
+              identity.strength == .strong, identity.providerID == key.providerID
+        else { return nil }
+        return identity
     }
 
     func refreshDisplayMerge(for providerID: ProviderID) {
@@ -103,7 +122,8 @@ extension UsageStore {
 
     /// A2: the hidden built-in a shown row stands for, while the merge still holds.
     func mergedBuiltIn(shownBy key: AccountKey) -> AccountKey? {
-        displayMergeMaps[key.providerID]?.first { $0.value == key }?.key
+        guard !isMergedAway(key) else { return nil }
+        return displayGroupKeys(for: key).first { $0 != key }
     }
 
     /// The gate inputs, read only once the built-in holds a strong Known identity: for a
@@ -518,7 +538,7 @@ extension UsageStore {
         return borrowedHomes.canonicalize(url).flatMap { path in
             let result = accountRegistry.addBorrowedHome(
                 path, label: label, for: .codex, capacity: accountCapacity(for: .codex),
-                awaitsSignIn: !allowSignedOut && T3Installation.codexSignInFileStatus(in: path.url) == false
+                awaitsSignIn: !allowSignedOut && CodexCLI.codexSignInFileStatus(in: path.url) == false
             )
             if case .success(let account) = result {
                 reconcileAccounts(for: .codex)
@@ -550,25 +570,24 @@ extension UsageStore {
     }
 
     public func codexFolderPath(for account: ProviderAccount) -> String? {
-        guard let url = codexLoginHome(for: account) else { return nil }
+        guard let codexHome = codexHome(for: account) else { return nil }
         let home = borrowedHomes?.userHome?.path ?? NSHomeDirectory()
-        let path = account.borrowedHome?.path.rawPath ?? BorrowedHomePaths.referencePath(url)
+        let path = codexHome.borrowedHome?.path.rawPath ?? BorrowedHomePaths.referencePath(codexHome.directory)
         return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
     }
 
     public func codexHasSignIn(for account: ProviderAccount) -> Bool? {
-        guard let home = codexLoginHome(for: account) else { return nil }
-        if account.borrowedHome == nil { return CodexCLI.hasFileSignIn(in: home) }
-        if account.borrowedHome?.source.isT3 == true {
+        guard let home = codexHome(for: account) else { return nil }
+        if home.borrowedHome?.source.isT3 == true {
             return t3CodexHomes.first { AccountID.borrowedHome($0.path) == account.id }?.hasSignInFile
         }
-        return T3Installation.codexSignInFileStatus(in: home)
+        return home.signInFileStatus
     }
 
-    private func codexLoginHome(for account: ProviderAccount) -> URL? {
-        if let borrowed = account.borrowedHome { return borrowed.path.url }
-        if account.isBuiltIn { return accountRegistry?.codexDefaultHome }
-        return PacemarkOwnedHome(account).flatMap { accountStorage.codexHome(for: $0) }
+    private func codexHome(for account: ProviderAccount) -> CodexHome? {
+        CodexHome.resolve(for: account, defaultHome: accountRegistry?.codexDefaultHome, ownedHome: {
+            accountStorage.codexHome(for: $0)
+        })
     }
 
     public enum CodexSignInVerification: Equatable {
@@ -583,16 +602,17 @@ extension UsageStore {
         guard key.providerID == .codex else { return .undetermined }
         rescanBorrowedHomes()
         let tracked = accounts(for: .codex).first { $0.key == key }
-        if tracked != nil, schedulerIsEligible(key) { return .readUsage }
         let available = tracked ?? availableCodexLogins().first { $0.key == key }
         guard let available else { return .missing }
-        guard let home = codexLoginHome(for: available) else { return .undetermined }
+        let canReadUsage = tracked != nil && schedulerIsEligible(key)
+        guard let home = codexHome(for: available) else { return canReadUsage ? .readUsage : .undetermined }
+        if canReadUsage, home.borrowedHome != nil { return .readUsage }
 
-        // T3's settings may be unreadable even though the home is still available.
-        // Consult filesystem metadata directly before using the cached catalog status.
-        let signedIn = available.borrowedHome == nil ? CodexCLI.hasFileSignIn(in: home)
-            : T3Installation.codexSignInFileStatus(in: home)
+        // Local usage requires the login file. A catalog-only attached home may
+        // use the CLI's configured store, so absence can be inconclusive.
+        let signedIn = home.signInFileStatus
         if signedIn == false { return .signedOut }
+        if canReadUsage { return .readUsage }
         if signedIn == true || completion == .succeeded { return .signedInWithoutUsageRead }
         return .undetermined
     }

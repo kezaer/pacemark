@@ -746,7 +746,7 @@ public final class UsageStore {
         // KTD8: titled the way the popover titles its rows, remembered rows included.
         let accounts = displayAccounts(for: key.providerID).map(\.account)
         // U10: a merged built-in's probe lands under the row that shows it.
-        let shown = displayMergeMaps[key.providerID]?[key] ?? key
+        let shown = displayKey(for: key)
         return RefreshReceiptPresentation.title(
             providerName: displayNames[key.providerID] ?? key.providerID.raw,
             accountTitle: accounts.first(where: { $0.key == shown }).map { desktopAccountName(for: $0) },

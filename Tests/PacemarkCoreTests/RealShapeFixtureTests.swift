@@ -4,6 +4,126 @@ import Testing
 
 @MainActor
 struct RealShapeFixtureTests {
+    @Test func codexPathsAndSignInChecksRejectOtherProvidersWithAConfiguredDefault() throws {
+        let temp = try #require(BorrowedHomePaths.existingDirectory(FileManager.default.temporaryDirectory))
+        let userHome = temp.url.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: userHome) }
+        let fixture = try RealShapeFixture(home: userHome)
+        let store = try fixture.store(preferences: .init(defaults: DemoMemoryDefaults()))
+        let codex = ProviderAccount.builtIn(for: .codex)
+        #expect(store.codexFolderPath(for: codex) == "~/.codex")
+        #expect(store.codexHasSignIn(for: codex) == true)
+        for provider in [ProviderID.claude, .grok, .cursor, .antigravity, .copilot, .opencode] {
+            let account = ProviderAccount.builtIn(for: provider)
+            #expect(store.codexFolderPath(for: account) == nil)
+            #expect(store.codexHasSignIn(for: account) == nil)
+        }
+    }
+
+    @Test(arguments: ["keyring", "auto", "file"])
+    func builtInRegistrationAndVerificationRequireTheAuthFile(_ storage: String) throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        try "cli_auth_credentials_store = \"\(storage)\"".write(
+            to: home.appendingPathComponent("config.toml"), atomically: true, encoding: .utf8
+        )
+        let account = ProviderAccount.builtIn(for: .codex)
+        let defaults = DemoMemoryDefaults()
+        let registry = AccountRegistry(defaults: defaults, codexDefaultHome: home)
+        #expect(registry.accounts(for: .codex).isEmpty)
+        let environment = BorrowedHomeEnvironment.live(
+            t3: .init(userHome: home), codexDefaultHome: home
+        )
+        let store = UsageStore(
+            providers: [], preferences: .init(defaults: defaults), accountRegistry: registry,
+            accountStorage: DemoAccountStorage(), borrowedHomes: environment
+        )
+        store.setSurfaceEnabled(false, for: .codexSubscription)
+        #expect(store.availableCodexLogins().contains(account))
+        #expect(store.codexHasSignIn(for: account) == false)
+        for completion: SetupHandoffCompletion in [.succeeded, .failed, .unknown] {
+            #expect(store.rescanAfterCodexSignIn(account.key, completion: completion) == .signedOut)
+        }
+        #expect(registry.accounts(for: .codex).isEmpty)
+    }
+
+    @Test(arguments: [".codex", ".codex-custom"])
+    func usageResetAndWarmUpPinEachFixtureAccountToItsOwnHome(defaultFolder: String) async throws {
+        let temp = try #require(BorrowedHomePaths.existingDirectory(FileManager.default.temporaryDirectory))
+        let userHome = temp.url.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: userHome) }
+        let configuredDefaultPath = userHome.appendingPathComponent(defaultFolder).path
+        let fixture = try RealShapeFixture(home: userHome, configuredCodexHome: configuredDefaultPath)
+        let store = try fixture.store(preferences: .init(defaults: DemoMemoryDefaults()))
+        let accountsBase = fixture.installation.accountsBase
+        let expectedFolders = [
+            "Main": defaultFolder, RealShapeFixture.shadowLabel: ".codex-t3/pro100",
+            RealShapeFixture.disabledLabel: ".codex-t3/pro200", RealShapeFixture.localLabel: ".codex-local",
+            RealShapeFixture.folderLabel: ".codex-studio", RealShapeFixture.ownedLabel: "owned/codex/fixture-owned",
+        ]
+        let accounts = store.accounts(for: .codex) + store.availableCodexLogins()
+        #expect(Set(accounts.map(\.label)) == Set(expectedFolders.keys))
+        let builtIn = ProviderAccount.builtIn(for: .codex).key
+        let merged = try #require(accounts.first { $0.label == RealShapeFixture.shadowLabel }?.key)
+        #expect(store.displayGroupKeys(for: builtIn) == [builtIn, merged])
+        #expect(store.displayGroupKeys(for: merged) == [builtIn, merged])
+        #expect(store.strongAccountIdentity(for: builtIn) != nil)
+        #expect(store.strongAccountIdentity(for: builtIn) == store.strongAccountIdentity(for: merged))
+
+        let resolve: @Sendable (ProviderAccount) -> CodexHome? = { account in
+            CodexHome.resolve(
+                for: account, defaultHome: CodexCLI.defaultHome(userHome: userHome, configuredHome: configuredDefaultPath),
+                ownedHome: { AccountStorage.accountDirectoryURL(for: $0.account, baseDirectoryURL: accountsBase) }
+            )
+        }
+        let owner = try #require(AccountIdentity.codex(accountID: "routing-fixture"))
+        let automaticOperation = CodexResetOperation(event: .init(owner: owner, expiry: .distantFuture)) { _, _ in
+            Issue.record("A routing fixture should never authorize a reset")
+            return .resolved(.declined)
+        }
+        for account in accounts {
+            let suffix = try #require(expectedFolders[account.label])
+            let expected = userHome.appendingPathComponent(suffix).path
+            try FileManager.default.createDirectory(atPath: expected, withIntermediateDirectories: true)
+            let configuration = ProviderAccountConfiguration.make(
+                for: account, userHome: userHome, accountsBase: accountsBase, configuredCodexHome: configuredDefaultPath
+            )
+            if account.isBuiltIn || account.borrowedHome != nil {
+                #expect(store.codexFolderPath(for: account) == "~/" + suffix)
+            }
+            let command = try #require(WarmUpCLICommand(account: account, configuration: configuration))
+            let warmUpEnvironment = command.environment(
+                userHome: userHome.path, loginPath: "/fixture/bin", workingDirectory: "/tmp"
+            )
+            let warmUpHome = try #require(warmUpEnvironment["CODEX_HOME"])
+            #expect(BorrowedHomePaths.existingDirectory(URL(fileURLWithPath: warmUpHome))?.rawPath == expected)
+
+            let conversation = CodexRoutingConversation(expectedHome: expected)
+            switch try #require(configuration.codexTransport) {
+            case .authFile(let file):
+                #expect(file.lastPathComponent == "auth.json")
+                #expect(BorrowedHomePaths.existingDirectory(file.deletingLastPathComponent())?.rawPath == expected)
+            case .appServer(let borrowed):
+                let provider = CodexAppServerProvider(
+                    accountID: account.id, home: borrowed, resolveExecutable: { _ in "/fixture/bin/codex" },
+                    conversation: conversation, now: { .distantPast }
+                )
+                _ = await provider.fetchResult()
+            }
+            let manual = CodexManualResetTransport(
+                conversation: conversation, loginPath: { $0 }, resolveHome: resolve, resolveExecutable: { _ in "/fixture/bin/codex" }
+            )
+            #expect(await manual.consume(account: account, key: UUID()) == .success(.nothingToReset))
+            let automatic = CodexExpiringResetTransport(
+                conversation: conversation, loginPath: { $0 }, resolveExecutable: { _ in "/fixture/bin/codex" }, resolveHome: resolve
+            )
+            #expect(await automatic.attempt(automaticOperation, account: account) == .declined)
+            let expectedCalls = account.borrowedHome == nil ? 2 : 3
+            #expect(await conversation.launches == expectedCalls)
+        }
+    }
+
     @MainActor @Test(arguments: [RealShapeFixture.LayoutMerge.t3, .separate])
     func layoutFixtureExposesTheRequestedMergedSourceAndLongMetadata(merge: RealShapeFixture.LayoutMerge) throws {
         let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -105,25 +225,48 @@ struct RealShapeFixtureTests {
         #expect(!store.availableCodexLogins().contains(local))
     }
 
-    @Test func ownedCodexLoginVerifiesItsOwnFileWithFetchingOff() throws {
+    @Test func ownedCodexLoginRequiresItsOwnFileBeforeRequestingUsage() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let account = ProviderAccount(id: AccountID("fixture-owned"), providerID: .codex, label: "Owned")
         let home = AccountStorage.accountDirectoryURL(for: account, baseDirectoryURL: root)
         let marker = home.appendingPathComponent("auth.json")
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        try #"cli_auth_credentials_store = "keyring""#.write(
+            to: home.appendingPathComponent("config.toml"), atomically: true, encoding: .utf8
+        )
         let provider = DemoUsageProvider(id: .codex, displayName: "Codex",
                                          snapshot: .pending(for: .codex), accountID: account.id)
         let store = UsageStore(
             providers: [provider], preferences: .init(defaults: DemoMemoryDefaults()),
             accounts: [account], accountStorage: CodexFixtureAccountStorage(root: root)
         )
-        store.setSurfaceEnabled(false, for: .codexSubscription)
-
-        #expect(store.rescanAfterCodexSignIn(account.key, completion: .failed) == .signedOut)
+        store.setSurfaceEnabled(true, for: .codexSubscription)
+        #expect(store.schedulerIsEligible(account.key))
+        for completion: SetupHandoffCompletion in [.succeeded, .failed, .unknown] {
+            #expect(store.rescanAfterCodexSignIn(account.key, completion: completion) == .signedOut)
+        }
         try Data().write(to: marker)
         #expect(store.codexHasSignIn(for: account) == true)
+        #expect(store.rescanAfterCodexSignIn(account.key, completion: .succeeded) == .readUsage)
+        store.setSurfaceEnabled(false, for: .codexSubscription)
         #expect(store.rescanAfterCodexSignIn(account.key, completion: .succeeded) == .signedInWithoutUsageRead)
+    }
+
+    @Test func attachedKeychainHomeRemainsInconclusiveWithFetchingOff() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fixture = try RealShapeFixture(home: root)
+        let store = try fixture.store(preferences: .init(defaults: DemoMemoryDefaults()))
+        let local = try #require(store.availableCodexLogins().first { $0.label == RealShapeFixture.localLabel })
+        let directory = try #require(local.borrowedHome?.path.url)
+        try #"cli_auth_credentials_store = "auto""#.write(
+            to: directory.appendingPathComponent("config.toml"), atomically: true, encoding: .utf8
+        )
+        store.setSurfaceEnabled(false, for: .codexSubscription)
+        #expect(store.rescanAfterCodexSignIn(local.key, completion: .failed) == .undetermined)
+        #expect(store.codexHasSignIn(for: local) == nil)
+        #expect(store.rescanAfterCodexSignIn(local.key, completion: .succeeded) == .signedInWithoutUsageRead)
     }
 
     @Test func defaultMigrationRespectsChoicesAndDeduplicatesTheEffectiveHome() async throws {
@@ -183,6 +326,29 @@ struct RealShapeFixtureTests {
         store.rescanBorrowedHomes()
         #expect(store.availableCodexLogins().isEmpty)
         #expect(store.accounts(for: .codex).map(\.id) == [.primary, candidate.id])
+    }
+}
+
+private actor CodexRoutingConversation: CodexAppServerConversing, CodexResetConsuming {
+    let expectedHome: String
+    private(set) var launches = 0
+
+    init(expectedHome: String) { self.expectedHome = expectedHome }
+
+    private func record(_ launch: CodexAppServerLaunch) {
+        launches += 1
+        #expect(launch.home.rawPath == expectedHome)
+        #expect(launch.environment["CODEX_HOME"] == expectedHome)
+    }
+
+    func converse(_ launch: CodexAppServerLaunch) async -> CodexAppServerTranscript {
+        record(launch)
+        return .init(redemptionResult: .declined)
+    }
+
+    func consume(_ launch: CodexAppServerLaunch, idempotencyKey: UUID) async -> CodexAppServerTranscript {
+        record(launch)
+        return .init(consumeReply: Data(#"{"result":{"outcome":"nothingToReset"}}"#.utf8))
     }
 }
 

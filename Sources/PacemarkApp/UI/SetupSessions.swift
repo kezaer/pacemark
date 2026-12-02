@@ -1189,31 +1189,30 @@ enum SetupSessions {
                     }
                     manualCommand = resolved
                 case .codex:
-                    let configuration = ProviderAccountConfiguration.make(for: account)
+                    guard let home = CodexHome.resolve(for: account, defaultHome: codexDefaultHome) else {
+                        return .failure(.stagingFailed)
+                    }
                     let executable: String?
-                    let home: String?
-                    if let borrowed = configuration.borrowedCodexHome {
+                    if let borrowed = home.borrowedHome {
                         guard BorrowedHomePaths.existingDirectory(borrowed.path.url) == borrowed.path else {
                             return .failure(.provider(.codexHomeMissing))
                         }
                         executable = borrowedCodexExecutableResolver(borrowed)
-                        home = borrowed.path.rawPath
                     } else {
                         executable = codexExecutableResolver()
-                        home = account.isBuiltIn ? codexDefaultHome.path : configuration.codexHomeDirectory?.path
                     }
                     guard executable != nil else { return .failure(.executableMissing) }
                     script = CodexCLI.loginScript(
                         executablePath: executable,
-                        codexHome: home,
+                        codexHome: home.directory.path,
                         mode: mode,
                         completionMarker: completionMarker,
-                        usesConfiguredCredentialStore: configuration.borrowedCodexHome != nil
+                        usesConfiguredCredentialStore: home.borrowedHome != nil
                     )
                     manualCommand = CodexCLI.accountLoginCommand(
-                        codexHome: home,
+                        codexHome: home.directory.path,
                         mode: mode,
-                        usesConfiguredCredentialStore: configuration.borrowedCodexHome != nil,
+                        usesConfiguredCredentialStore: home.borrowedHome != nil,
                         executablePath: executable
                     )
                 case .grok:

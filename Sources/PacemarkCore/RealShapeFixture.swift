@@ -23,9 +23,9 @@ public struct RealShapeFixture: Sendable {
     private let defaultHome: URL
     private let layoutMerge: LayoutMerge?
 
-    public init(home: URL, layoutMerge: LayoutMerge? = nil) throws {
+    public init(home: URL, layoutMerge: LayoutMerge? = nil, configuredCodexHome: String? = nil) throws {
         self.layoutMerge = layoutMerge
-        defaultHome = home.appendingPathComponent(".codex")
+        defaultHome = CodexCLI.defaultHome(userHome: home, configuredHome: configuredCodexHome)
         let settings = home.appendingPathComponent(".t3/userdata/settings.json")
         let shadowRoot = home.appendingPathComponent(".codex-t3")
         let enabled = shadowRoot.appendingPathComponent("pro100")
@@ -37,7 +37,7 @@ public struct RealShapeFixture: Sendable {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         }
         for directory in [defaultHome, enabled, disabled, folder] {
-            try Data().write(to: directory.appendingPathComponent("auth.json"))
+            try Data().write(to: CodexCLI.authFile(in: directory))
         }
         var instances: [String: [String: Any]] = [
             Self.enabledInstance: [
@@ -94,7 +94,7 @@ public struct RealShapeFixture: Sendable {
         let mergedLabel = layoutMerge == .separate ? Self.ownedLabel : Self.shadowLabel
         let makeSnapshot: @Sendable (ProviderAccount) -> UsageSnapshot = { account in
             let directory = account.borrowedHome?.path.url
-            if let directory, !CodexCLI.hasFileSignIn(in: directory) {
+            if let directory, CodexCLI.codexSignInFileStatus(in: directory) == false {
                 return .stale(for: .codex, reason: .providerSetup(.codexSignedOutInFolder))
             }
             let sample = switch account.label {

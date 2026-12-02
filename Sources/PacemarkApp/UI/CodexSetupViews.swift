@@ -30,13 +30,13 @@ enum CodexSetupSession {
         set { setOpenedSetupAt(newValue, for: .primary) }
     }
 
-    /// `CODEX_HOME` for an extra account; nil for the built-in (default `~/.codex`).
-    static func codexHome(for setup: SetupCapableAccount) -> String? {
-        setup.ownedHome.map { AccountStorage.codexHomeDirectoryURL(for: $0.account).path }
-    }
-
-    static func loginCommand(for account: SetupCapableAccount = .builtIn(for: .codex)) -> String {
-        CodexCLI.accountLoginCommand(codexHome: codexHome(for: account))
+    static func loginCommand(
+        for account: SetupCapableAccount = .builtIn(for: .codex), codexDefaultHome: URL = CodexCLI.defaultHome()
+    ) -> String {
+        let home = CodexHome.resolve(for: account.account, defaultHome: codexDefaultHome)
+        return CodexCLI.accountLoginCommand(
+            codexHome: home?.directory.path, usesConfiguredCredentialStore: home?.borrowedHome != nil
+        )
     }
 
     /// R2M9: reports whether the write landed, so the copy button only confirms a copy that
@@ -44,12 +44,14 @@ enum CodexSetupSession {
     /// there is nothing better to offer them if the pasteboard refuses.
     @discardableResult
     static func copyCommand(for account: SetupCapableAccount) -> Bool {
-        NSPasteboard.general.clearContents()
-        return NSPasteboard.general.setString(loginCommand(for: account), forType: .string)
+        copyCommand(loginCommand(for: account))
     }
 
     @discardableResult
-    static func copyCommand() -> Bool { copyCommand(for: .builtIn(for: .codex)) }
+    static func copyCommand(_ command: String) -> Bool {
+        NSPasteboard.general.clearContents()
+        return NSPasteboard.general.setString(command, forType: .string)
+    }
 
     static func openSetup(for setup: SetupCapableAccount, onRetry: @escaping () -> Void) {
         let account = setup.account
@@ -59,7 +61,7 @@ enum CodexSetupSession {
             if let owned = setup.ownedHome {
                 guard (try? AccountStorage.ensureDirectories(for: owned)) != nil else { return }
             }
-            let codexHome = codexHome(for: setup)
+            guard let home = CodexHome.resolve(for: account) else { return }
             // Per-account filename — see ClaudeSetupSession.openSetup (script-overwrite race).
             let scriptName = account.isBuiltIn
                 ? "Open Codex Login.command"
@@ -67,13 +69,22 @@ enum CodexSetupSession {
             let preparation = await Task.detached(priority: .userInitiated) { () -> (scriptURL: URL, hasExecutable: Bool)? in
                 let supportDirectory = ClaudeUsageWorkspace.defaultDirectoryURL.deletingLastPathComponent()
                 let scriptURL = supportDirectory.appendingPathComponent(scriptName)
-                let executablePath = CodexCLI.resolveExecutable()
+                let executablePath: String?
+                if let borrowed = home.borrowedHome {
+                    guard BorrowedHomePaths.existingDirectory(home.directory) == borrowed.path else { return nil }
+                    executablePath = CodexAppServerProvider.defaultExecutable(borrowed)
+                } else {
+                    executablePath = CodexCLI.resolveExecutable()
+                }
                 do {
                     try FileManager.default.createDirectory(
                         at: supportDirectory,
                         withIntermediateDirectories: true
                     )
-                    try CodexCLI.loginScript(executablePath: executablePath, codexHome: codexHome)
+                    try CodexCLI.loginScript(
+                        executablePath: executablePath, codexHome: home.directory.path,
+                        usesConfiguredCredentialStore: home.borrowedHome != nil
+                    )
                         .write(to: scriptURL, atomically: true, encoding: .utf8)
                     try FileManager.default.setAttributes(
                         [.posixPermissions: 0o755],
@@ -361,14 +372,15 @@ struct CodexManualCommandDisclosure: View {
             .buttonStyle(HoverButtonStyle(horizontalPadding: 5, verticalPadding: 3))
             .accessibilityLabel(open ? "Hide manual Codex login command" : "Show manual Codex login command")
             if open {
+                let command = CodexSetupSession.loginCommand()
                 HStack(alignment: .top, spacing: PDS.Space.s) {
-                    Text(CodexCLI.accountLoginCommand(codexHome: nil))
+                    Text(command)
                         .font(PDS.Typography.code)
                         .foregroundStyle(ProviderStyle.secondaryText(scheme: scheme))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .textSelection(.enabled)
                     CopyFeedbackButton(
-                        copy: { CodexSetupSession.copyCommand() },
+                        copy: { CodexSetupSession.copyCommand(command) },
                         label: "Copy Codex login command"
                     )
                 }
