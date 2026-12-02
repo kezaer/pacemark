@@ -95,7 +95,11 @@ extension UsageStore {
             await (schedulerProvider(for: currentVisible) as? any CodexResetDetailsRefreshing)?.invalidateResetCreditDetails()
         }
         guard isCurrentExpiringResetTarget(target) else { return }
-        scheduler.requestPostAccountAction(displayMergeMaps[key.providerID]?[key] ?? key)
+        let log = CodexResetLog.automatic
+        let started = log.refreshStarted()
+        scheduler.requestPostAccountAction(displayMergeMaps[key.providerID]?[key] ?? key) { _ in
+            log.refreshEnded(since: started)
+        }
         notifyExpiringReset(target: target, eventID: eventID, used: true)
     }
 

@@ -339,6 +339,7 @@ struct LedgerAccountRow: View {
             let help = switch resetStatus {
             case .available: tip
             case .using: "Using a reset…"
+            case .updating: "Updating usage…"
             case .automatic: "Pacemark is using a reset"
             }
             Button { resetConfirmation = offer } label: { chip }

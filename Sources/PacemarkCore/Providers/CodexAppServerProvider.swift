@@ -1,5 +1,85 @@
 import Foundation
+import OSLog
 import Synchronization
+
+enum CodexResetLog: String {
+    case manual, automatic
+
+    private static let logger = Logger(subsystem: "com.kezaer.pacemark", category: "reset")
+
+    func attemptStarted() -> ContinuousClock.Instant {
+        let started = ContinuousClock.now
+        Self.logger.info("\(rawValue, privacy: .public) reset attempt started")
+        return started
+    }
+
+    func versionGate(passed: Bool) {
+        Self.logger.debug("\(rawValue, privacy: .public) reset CLI version gate \(passed ? "passed" : "failed", privacy: .public)")
+    }
+
+    func consumeSent() {
+        Self.logger.info("\(rawValue, privacy: .public) reset consume sent")
+    }
+
+    func attemptEnded(_ result: Result<CodexManualResetTransport.Outcome, FailureReason>, since start: ContinuousClock.Instant) {
+        logOutcome(Self.outcomeLabel(result), since: start)
+    }
+
+    func attemptEnded(_ result: ExpiringResetResult, since start: ContinuousClock.Instant) {
+        logOutcome(Self.outcomeLabel(result), since: start)
+    }
+
+    func refreshStarted() -> ContinuousClock.Instant {
+        let started = ContinuousClock.now
+        Self.logger.info("\(rawValue, privacy: .public) reset usage refresh started")
+        return started
+    }
+
+    func refreshEnded(since start: ContinuousClock.Instant) {
+        Self.logger.info("\(rawValue, privacy: .public) reset usage refresh ended elapsed_ms=\(Self.milliseconds(since: start), privacy: .public)")
+    }
+
+    // Only fixed outcome names reach the public log. Associated failure messages can contain user data.
+    static func outcomeLabel(_ result: Result<CodexManualResetTransport.Outcome, FailureReason>) -> String {
+        switch result {
+        case .success(let outcome): outcome.rawValue
+        case .failure(let reason): failureLabel(reason)
+        }
+    }
+
+    static func outcomeLabel(_ result: ExpiringResetResult) -> String {
+        switch result {
+        case .used: "used"
+        case .gone: "gone"
+        case .expired: "expired"
+        case .declined: "declined"
+        case .waitingForEligibleLimit: "waitingForEligibleLimit"
+        case .retry(let reason): "retry.\(failureLabel(reason))"
+        case .unconfirmed(let reason): "unconfirmed.\(failureLabel(reason))"
+        case .stopped(let stop): "stopped.\(stop.rawValue)"
+        }
+    }
+
+    private static func failureLabel(_ reason: FailureReason) -> String {
+        switch reason {
+        case .transient: "transient"
+        case .needsReauth: "needsReauth"
+        case .scopeDenied: "scopeDenied"
+        case .decode: "decode"
+        case .notLoggedIn: "notLoggedIn"
+        case .providerSetup(let outcome): outcome.rawValue
+        }
+    }
+
+    private func logOutcome(_ label: String, since start: ContinuousClock.Instant) {
+        Self.logger.info("\(rawValue, privacy: .public) reset outcome=\(label, privacy: .public) elapsed_ms=\(Self.milliseconds(since: start), privacy: .public)")
+    }
+
+    private static func milliseconds(since start: ContinuousClock.Instant) -> Int64 {
+        let elapsed = start.duration(to: .now).components
+        return elapsed.seconds * 1_000 + elapsed.attoseconds / 1_000_000_000_000_000
+    }
+}
 
 enum CodexAppServerMessage: CaseIterable, Sendable {
     case initialize, initialized, accountRead, rateLimitsRead
@@ -168,14 +248,20 @@ struct CodexAppServerProcessConversation: CodexAppServerConversing, CodexResetCo
             if step == .initialize, !process.writeWithoutBlocking(CodexAppServerMessage.initialized.line()) {
                 return transcript
             }
+            if step == .initialize, redemption != nil {
+                CodexResetLog.automatic.versionGate(passed: CodexAppServerClassifier.cliVersion(from: transcript)?.supportsTargetedReset == true)
+            }
             if step == .initialize, let manualResetKey {
-                guard CodexAppServerClassifier.cliVersion(from: transcript)?.supportsManualReset == true,
-                      monotonicNow() < end else { return transcript }
+                let log = CodexResetLog.manual
+                let supported = CodexAppServerClassifier.cliVersion(from: transcript)?.supportsManualReset == true
+                log.versionGate(passed: supported)
+                guard supported, monotonicNow() < end else { return transcript }
                 let request = CodexAppServerMessage.line([
                     "id": CodexAppServerStep.consumeReplyID, "method": "account/rateLimitResetCredit/consume",
                     "params": ["idempotencyKey": manualResetKey.uuidString],
                 ])
                 guard process.writeAtomicallyWithoutBlocking(request) else { return transcript }
+                log.consumeSent()
                 transcript.consumeSent = true
                 transcript.consumeReply = readReply(id: CodexAppServerStep.consumeReplyID, until: end)
                 return transcript
@@ -193,6 +279,7 @@ struct CodexAppServerProcessConversation: CodexAppServerConversing, CodexResetCo
                 guard process.writeAtomicallyWithoutBlocking(request) else {
                     return .resolved(.retry(.transient("Codex app-server disconnected")))
                 }
+                CodexResetLog.automatic.consumeSent()
                 return .sent
             }
             switch decision {
