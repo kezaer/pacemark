@@ -230,7 +230,7 @@ Run `Scripts/qa/ui-pass.sh <output-directory> --popover-footer` to capture and m
 
 Run `Scripts/qa/ui-pass.sh <output-directory> --banked-connected` to measure rendered account names, banked-reset gaps, and remembered status alignment in both appearances. The 359 pt Codex card includes two text-only Connected badges and two rows where the badge yields to the name.
 
-Run `Scripts/qa/ui-pass.sh <output-directory> --t3-codex-homes` to rescan and capture the T3 Code · Codex sheet in both appearances. The QA controller writes fictional T3 settings with two empty Codex homes and one disabled instance.
+Run `Scripts/qa/ui-pass.sh <output-directory> --t3-codex-homes` to rescan and capture the T3 Code · Codex sheet in both appearances. The fixture has two Codex homes with empty sign-in marker files, including a disabled instance, and one signed-out home. The pass checks that the signed-out home is available in the sheet and absent from the popover and its sign-in count.
 
 Run `Scripts/qa/ui-pass.sh <output-directory> --use-reset` to capture the Codex reset chip,
 confirmation, spinner, and inline error in light and dark. The fixture uses a fake consume
@@ -302,6 +302,6 @@ Scripts/build-app.sh debug
 Scripts/qa/ui-pass.sh .build/qa/real-shape --real-shape
 ```
 
-To refresh the fixture's structure, inspect only the T3 settings JSON with the account owner's authorization. Record the field names, value types, presence of optional fields, driver kinds, and enabled or disabled flags. Retype the shape using invented instance IDs, names, and fixture-relative directories. Use empty homes. Keep real paths, identifiers, names, emails, environment values and settings dumps out of the repository and evidence. Do not open any auth, token or session files. Use synthetic usage, reset times and credit counts for the Codex readings.
+To refresh the fixture's structure, inspect only the T3 settings JSON with the account owner's authorization. Record the field names, value types, presence of optional fields, driver kinds, and enabled or disabled flags. Retype the shape using invented instance IDs, names, and fixture-relative directories. Use an empty sign-in marker for each synthetic signed-in T3 home. Keep real paths, identifiers, names, emails, environment values and settings dumps out of the repository and evidence. Do not open any auth, token or session files. Use synthetic usage, reset times and credit counts for the Codex readings.
 
 Run `Scripts/qa/live-smoke.sh` for the native status item and callout checks. See [the release guide](../RELEASING.md#verification-tiers) for the main-screen prerequisites and evidence.

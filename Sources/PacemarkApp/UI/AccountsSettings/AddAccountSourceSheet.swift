@@ -143,6 +143,7 @@ struct AddAccountSourceSheet: View {
     private var t3Selector: some View {
         let homes = providerID == .codex ? store.discoveredT3CodexAccounts() : []
         let disabledInT3 = providerID == .codex ? store.codexHomesDisabledInT3 : []
+        let missingSignIn = providerID == .codex ? store.codexHomesWithoutSignInFile : []
         return VStack(alignment: .leading, spacing: PDS.Space.s) {
             SettingsHelpText(text: "Select a T3 Code login to start or stop tracking it.")
             let catalog =
@@ -155,6 +156,8 @@ struct AddAccountSourceSheet: View {
                             let plan = PlanLabelPresentation.displayName(snapshot.planLabel, provider: .codex)
                             let detail: String? = if snapshot.freshness == .stale(.providerSetup(.codexHomeMissing)) {
                                 "Codex folder missing"
+                            } else if !tracked && missingSignIn.contains(account.id) {
+                                "Not signed in"
                             } else if disabledInT3.contains(account.id) {
                                 "Off in T3 Code"
                             } else {

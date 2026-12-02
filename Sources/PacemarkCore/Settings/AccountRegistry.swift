@@ -209,6 +209,7 @@ public struct AccountRegistry: @unchecked Sendable { // UserDefaults is thread-s
                     saveJSON(stoppedCLISources.union([key.providerID]), key: Self.stoppedCLISourcesKey)
                 }
                 decisions.hidden.insert(key.accountID)
+                decisions.explicitlyTracked?.remove(key.accountID)
             } else {
                 decisions.manualHomes.removeAll { $0.path == home.path }
                 decisions.labels.removeValue(forKey: key.accountID)
@@ -342,6 +343,20 @@ extension AccountRegistry {
 
     var t3DiscoveryCache: T3DiscoveryCache { T3DiscoveryCache(defaults: defaults) }
 
+    @discardableResult
+    public func recordT3CodexScan(_ scan: T3CodexScan) -> Bool {
+        t3DiscoveryCache.record(scan) {
+            // Keep older homes with a user choice or a retained usage reading.
+            let decisions = borrowedDecisions()
+            let readings = UsageContinuityCache(defaults: defaults).load()
+            var tracked = Set(readings.keys.filter { $0.providerID == .codex }.map(\.accountID))
+            tracked.formUnion(decisions.labels.keys)
+            tracked.formUnion(decisions.menuBarBadges.keys)
+            if let main = primaryAccounts()[.codex] { tracked.insert(main) }
+            return tracked
+        }
+    }
+
     private func borrowedRoster(decisions: BorrowedHomeDecisions? = nil) -> BorrowedHomeRoster.Resolved {
         BorrowedHomeRoster.resolve(
             discovered: t3DiscoveryCache.load(), decisions: decisions ?? borrowedDecisions()
@@ -393,6 +408,7 @@ extension AccountRegistry {
         else { return false }
         var decisions = borrowedDecisions()
         decisions.hidden.remove(key.accountID)
+        decisions.explicitlyTracked = (decisions.explicitlyTracked ?? []).union([key.accountID])
         saveBorrowedDecisions(decisions)
         return true
     }

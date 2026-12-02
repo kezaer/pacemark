@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import OSLog
 
-/// Read-only discovery. The Antigravity token is checked using metadata alone.
+/// Read-only discovery. Sign-in files are checked using filesystem metadata alone.
 public struct T3Installation: Sendable {
     public enum Architecture: String, Sendable {
         case arm64, x64
@@ -39,14 +39,26 @@ public struct T3Installation: Sendable {
             }
             let homes: [T3CodexHome] = instances.compactMap { instance in
                 guard instance.driver == "codex",
-                      let rawPath = instance.shadowHomePath ?? instance.homePath, rawPath.hasPrefix("/"),
-                      case .success(let path) = BorrowedHomePaths.canonicalize(
-                          URL(fileURLWithPath: rawPath), userHome: userHome, accountsBase: accountsBase
-                      )
+                      let rawPath = instance.shadowHomePath ?? instance.homePath
                 else { return nil }
+                let directory: URL
+                if rawPath.hasPrefix("/") {
+                    directory = URL(fileURLWithPath: rawPath)
+                } else if rawPath.hasPrefix("~/") {
+                    directory = userHome.appendingPathComponent(String(rawPath.dropFirst(2)))
+                } else {
+                    return nil
+                }
+                guard case .success(let path) = BorrowedHomePaths.canonicalize(
+                    directory, userHome: userHome, accountsBase: accountsBase
+                ) else { return nil }
+                let authFile = path.url.appendingPathComponent("auth.json")
+                var isDirectory: ObjCBool = false
+                let hasSignInFile = FileManager.default.fileExists(atPath: authFile.path, isDirectory: &isDirectory)
+                    && !isDirectory.boolValue
                 return T3CodexHome(
                     instanceID: instance.id, displayName: instance.displayName, path: path,
-                    binaryPath: instance.binaryPath, isEnabledInT3: instance.enabled
+                    binaryPath: instance.binaryPath, isEnabledInT3: instance.enabled, hasSignInFile: hasSignInFile
                 )
             }
             return .found(BorrowedHomeRoster.preferredT3Homes(homes))

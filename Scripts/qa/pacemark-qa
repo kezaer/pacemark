@@ -139,10 +139,17 @@ def launch(arguments, display):
         for name, enabled in [('100', True), ('200', False)]:
             shadow = FIXTURE_HOME / '.codex-t3' / f'pro{name}'
             shadow.mkdir(parents=True, exist_ok=True)
+            (shadow / 'auth.json').touch()  # Sign-in presence marker for the fixture.
             instances[f'codex_pro{name}'] = {
                 'driver': 'codex', 'displayName': name, 'enabled': enabled,
                 'config': {'shadowHomePath': str(shadow)},
             }
+        local = FIXTURE_HOME / '.codex-local'
+        local.mkdir(parents=True, exist_ok=True)
+        instances['codex_local'] = {
+            'driver': 'codex', 'displayName': 'Local', 'enabled': True,
+            'config': {'homePath': '~/.codex-local'},
+        }
         settings.write_text(json.dumps({'providerInstances': instances}))
         args.append('--qa-t3-codex-homes')
     if options.minimum_settings_size:

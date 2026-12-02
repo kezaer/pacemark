@@ -8,18 +8,22 @@ public struct T3CodexHome: Sendable, Hashable, Codable {
     private enum Status: String, Codable { case disabled, unlisted }
     // Older caches omit status, which represents an enabled, listed instance.
     private var status: Status?
+    let hasSignInFile: Bool?
+    // A missing value identifies a home cached before sign-in was checked.
+    fileprivate(set) var requiresTrackingChoice: Bool?
 
     var isDisabledInT3: Bool { status == .disabled }
     var isListedInT3: Bool { status != .unlisted }
 
     init(
         instanceID: String, displayName: String?, path: CanonicalHomePath, binaryPath: String?,
-        isEnabledInT3: Bool = true
+        isEnabledInT3: Bool = true, hasSignInFile: Bool? = nil
     ) {
         self.instanceID = instanceID
         self.displayName = displayName
         self.path = path
         self.binaryPath = binaryPath
+        self.hasSignInFile = hasSignInFile
         status = isEnabledInT3 ? nil : .disabled
     }
 
@@ -48,12 +52,12 @@ public struct T3DiscoveryCache: @unchecked Sendable {
         return (try? JSONDecoder().decode([T3CodexHome].self, from: data)) ?? []
     }
 
-    func disabledAccounts() -> Set<AccountID> {
-        Set(load().filter(\.isDisabledInT3).map { .borrowedHome($0.path) })
-    }
-
     @discardableResult
     public func record(_ scan: T3CodexScan) -> Bool {
+        record(scan, preservingLegacyTracking: { [] })
+    }
+
+    func record(_ scan: T3CodexScan, preservingLegacyTracking: () -> Set<AccountID>) -> Bool {
         let homes: [T3CodexHome]
         switch scan {
         case .unreadable: return false
@@ -61,8 +65,24 @@ public struct T3DiscoveryCache: @unchecked Sendable {
         case .found(let found): homes = found
         }
         let previous = load()
+        let cachedByPath = Dictionary(previous.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
+        let upgradingSignedOutHomes = homes.contains { home in
+            guard let cached = cachedByPath[home.path] else { return false }
+            return cached.requiresTrackingChoice == nil && home.hasSignInFile == false
+        }
+        let previouslyTracked = upgradingSignedOutHomes ? preservingLegacyTracking() : []
+        let listed = homes.map { home in
+            var home = home
+            if let requiresChoice = cachedByPath[home.path]?.requiresTrackingChoice {
+                home.requiresTrackingChoice = requiresChoice
+            } else if let hasSignInFile = home.hasSignInFile {
+                home.requiresTrackingChoice = !hasSignInFile
+                    && (cachedByPath[home.path] == nil || !previouslyTracked.contains(.borrowedHome(home.path)))
+            }
+            return home
+        }
         // Prefer fresh metadata for the same folder, including when T3 renames its instance.
-        let updated = BorrowedHomeRoster.preferredT3Homes(homes + previous.map(\.unlisted))
+        let updated = BorrowedHomeRoster.preferredT3Homes(listed + previous.map(\.unlisted))
         guard updated != previous,
               let data = try? JSONEncoder().encode(updated)
         else { return false }
@@ -81,6 +101,7 @@ public struct BorrowedHomeDecisions: Sendable, Equatable, Codable {
     public var labels: [AccountID: String] = [:]
     public var menuBarBadges: [AccountID: String] = [:]
     public var hidden: Set<AccountID> = []
+    var explicitlyTracked: Set<AccountID>?
     public var tracksCLIDefaultAlongsideT3 = false
 
     static let storageKey = "borrowedCodexHomes.v1"
@@ -111,10 +132,17 @@ public enum BorrowedHomeRoster {
 
     public static func resolve(discovered: [T3CodexHome], decisions: BorrowedHomeDecisions) -> Resolved {
         let manualPaths = Set(decisions.manualHomes.map(\.path))
-        let t3 = preferredT3Homes(discovered).compactMap { home -> BorrowedHome? in
+        let t3Homes = preferredT3Homes(discovered)
+        let availablePaths = Set(t3Homes.filter { home in
+            let id = AccountID.borrowedHome(home.path)
+            let chosen = decisions.explicitlyTracked?.contains(id) == true || manualPaths.contains(home.path)
+            return home.requiresTrackingChoice == true && !chosen
+        }.map(\.path))
+        let t3 = t3Homes.compactMap { home -> BorrowedHome? in
             // Keep tracking an unlisted home, but let a stopped home be attached manually.
-            guard home.isListedInT3 || (!decisions.hidden.contains(.borrowedHome(home.path))
-                && !manualPaths.contains(home.path)) else { return nil }
+            let id = AccountID.borrowedHome(home.path)
+            guard home.isListedInT3 || (!decisions.hidden.contains(id) && !manualPaths.contains(home.path)
+                && !availablePaths.contains(home.path)) else { return nil }
             return BorrowedHome(
                 path: home.path, source: .t3Instance(instanceID: home.instanceID, displayName: home.displayName),
                 preferredExecutable: home.binaryPath
@@ -136,7 +164,7 @@ public enum BorrowedHomeRoster {
                 label: decisions.labels[id] ?? AccountRegistry.normalizedLabel(sourceLabel)
                     ?? home.path.url.lastPathComponent
             )
-            if decisions.hidden.contains(id) {
+            if decisions.hidden.contains(id) || (home.source.isT3 && availablePaths.contains(home.path)) {
                 if home.source.isT3 { hidden.append(row) }
             } else {
                 visible.append(row)
