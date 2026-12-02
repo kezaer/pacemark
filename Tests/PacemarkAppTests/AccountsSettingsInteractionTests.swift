@@ -299,6 +299,19 @@ struct AccountsSettingsInteractionTests {
         #expect(BuiltInSignInConfirmation.confirmLabel(for: .setup) == "Sign In")
     }
 
+    @Test func builtInResetAlertTreatsEscapeAsCancelAndHasNoReturnActionAfterLayout() throws {
+        let (alert, confirmation) = BuiltInSignInConfirmation.makeAlert(for: .reset)
+        alert.layout()
+        let cancel = try #require(alert.buttons.first)
+        let reset = try #require(alert.buttons.dropFirst().first)
+        #expect(cancel.title == "Cancel")
+        #expect(cancel.keyEquivalent == "\u{1b}")
+        #expect(alert.window.defaultButtonCell == nil)
+        #expect(reset.keyEquivalent.isEmpty)
+        #expect(reset.hasDestructiveAction)
+        #expect(confirmation == .alertSecondButtonReturn)
+    }
+
     @Test func borrowedCodexStagesTheExactHomeAndExecutableForBothSources() async throws {
         let files = FileManager.default
         let root = files.temporaryDirectory.appendingPathComponent("pacemark-codex-\(UUID())", isDirectory: true)

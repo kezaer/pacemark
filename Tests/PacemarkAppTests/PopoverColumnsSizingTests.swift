@@ -277,6 +277,36 @@ struct PopoverColumnsSizingTests {
         }
     }
 
+    @Test func aSingleQuotaFitsItsNameLineInAMixedCardWithAHelpLine() throws {
+        let now = DemoFixture.now
+        let account = ProviderAccount(id: AccountID("studio"), providerID: .claude, label: "Studio")
+        let main = ProviderAccountEntry(account: .builtIn(for: .claude), snapshot: DemoFixture.claudeSnapshot,
+                                        kind: .engine, lastReadAt: nil)
+        let entry = ProviderAccountEntry(account: account, snapshot: DemoFixture.claudeSnapshot,
+                                         kind: .engine, lastReadAt: nil)
+        let recipe = LedgerSectionView.recipe(for: entry, percentageMode: .remaining, now: now, paceTolerance: .default)
+        let hidden = Set(recipe.windows.dropFirst().map(\.value.window.kind.persistentID))
+        let inline = LedgerAccountPresentation(recipe: recipe, hidden: hidden, recovery: .init(message: "Sign in again"))
+        let grouped = LedgerAccountPresentation(recipe: recipe)
+        let readings = [account.key: inline, main.account.key: grouped]
+        let section = LedgerSectionView(provider: .claude, name: "Claude", entries: [main, entry], fragment: nil,
+                                        capability: nil, percentageMode: .remaining, now: now, paceTolerance: .default,
+                                        readings: readings)
+        let slots = LedgerSectionView.slots(provider: .claude, entries: [main, entry], readings: readings)
+        #expect(slots.map(\.fixedHeight) == [102, 58])
+        let width = CGFloat(LedgerMetrics.columns.columnWidth)
+        let height = NSHostingView(rootView: section.frame(width: width)).fittingSize.height
+        #expect(height == PDS.Metrics.cardHeader + 102 + 58 + PDS.Metrics.dividerSlot + LedgerMetrics.sectionBottom)
+
+        let row = LedgerAccountRow(entry: entry, identity: LedgerSectionView.identity(for: entry, usesEmailAsName: false),
+                                   presentation: inline,
+                                   identityFit: .init(title: "Studio", plan: nil, badge: nil, available: width, nameInset: inset),
+                                   bankedColumn: nil, bankedCount: nil, percentageMode: .remaining, now: now,
+                                   actions: nil, connected: .constant(false))
+        let window = try #require(inline.inlineWindow)
+        #expect(NSHostingView(rootView: row.inlineQuota(window)).fittingSize.height <= LedgerMetrics.accountContentHeight)
+    }
+
     @Test func capabilityCardHeightMatchesTheFirstFragmentBudget() throws {
         let entry = ProviderAccountEntry(account: .builtIn(for: .claude), snapshot: .pending(for: .claude),
                                          kind: .engine, lastReadAt: nil)

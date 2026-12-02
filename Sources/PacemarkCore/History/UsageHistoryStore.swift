@@ -64,20 +64,14 @@ public final class UsageHistoryStore: UsageHistoryReading {
     public private(set) var isBlocked: Bool
     /// A Forget History whose erase has not reached the disk yet (A1). Every flush retries it
     /// before anything else is written.
-    public private(set) var pendingErase: UInt64? {
-        didSet { if (oldValue == nil) != (pendingErase == nil) { onErasePendingChange?(pendingErase != nil) } }
-    }
-    /// L2: told when an erase becomes pending or finally reaches the disk, so Settings can
-    /// clear its failure message after an automatic retry succeeds.
-    public var onErasePendingChange: (@MainActor (Bool) -> Void)?
+    public private(set) var pendingErase: UInt64?
     /// M9: the erase already queued on the writer, so a second flush does not queue the same
     /// generation's erase again behind a newer snapshot write.
     private var queuedErase: UInt64?
     /// R1 (fix round 3): the newest generation an erase or a write actually put on disk. A
     /// Forget superseded by a newer one reports success only if this covers it.
     private var durableGeneration: UInt64
-    /// False for a store that exists only so Settings can offer Forget History (QA fixtures);
-    /// it never records.
+    /// A fixture can disable recording while exercising persistence.
     public let acceptsRecordings: Bool
     /// Replay harness and tests: called after each observation is recorded.
     public var didRecord: (@MainActor (HistorySeriesRef, HistoryObservation, HistoryRecordOutcome) -> Void)?

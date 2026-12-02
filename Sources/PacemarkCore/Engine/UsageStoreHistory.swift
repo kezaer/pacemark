@@ -64,7 +64,6 @@ extension UsageStore {
         }
         guard !observations.isEmpty else { return nil }
         let outcomes = usageHistory.record(observations, for: ref)
-        if outcomes.contains(where: \.recorded), !hasUsageHistorySinceForget { hasUsageHistorySinceForget = true }
         return RecordedHistory(ref: ref, entries: zip(observations, outcomes).filter { $0.1.recorded })
     }
 
@@ -109,15 +108,11 @@ extension UsageStore {
 
     // MARK: Public surface
 
-    /// The history behind Settings' Forget History row; nil when the launch keeps none
-    /// (demos, harnesses, tests).
+    /// Whether this launch keeps history and needs to flush it on quit.
     public var keepsUsageHistory: Bool { usageHistory != nil }
 
-    /// Settings › General: "Usage history is kept on this Mac for two cycles. [Forget history]".
-    /// A1: true only once the erase is durable; false keeps it pending and retried. A launch
-    /// that keeps no history has nothing to erase.
-    public func forgetUsageHistory() async -> Bool {
-        hasUsageHistorySinceForget = false
+    /// Clears the recorded history and recent-rate hints. A failed erase is retried on flush.
+    func forgetUsageHistory() async -> Bool {
         if !recentRateHints.isEmpty { recentRateHints = [:] }
         guard let usageHistory else { return true }
         return await usageHistory.forgetAll()

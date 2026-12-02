@@ -344,6 +344,7 @@ def check(path, report):
             ("antigravity#0 Main account", 0, 42),
             ("claude#0 Work account", 2, 64),
             ("claude#0 Main account", 3, 86),
+            ("claude#0 Studio account", 0, 42),
         ]:
             record("L2", f"{account} quota fixture row present", int(account in quota_fixture), account in quota_fixture)
             if account not in quota_fixture:
@@ -358,11 +359,15 @@ def check(path, report):
                 if inline:
                     delta = inline[0]["y"] + inline[0]["h"] / 2 - name["y"] - name["h"] / 2
                     record("L2", f"{account} inline reading to name center (pt)", delta, abs(delta) <= 0.5)
+                    record("L2", f"{account} inline reading height (pt)", inline[0]["h"], inline[0]["h"] <= 20)
                 if help_line:
                     gap = help_line["y"] - bottom(name)
                     record("L2", f"{account} help line sits below the name", gap, gap >= 0)
                     delta = help_line["x"] - name["x"]
                     record("L2", f"{account} help line to name leading edge (pt)", delta, abs(delta) <= 0.5)
+                    if inline:
+                        gap = help_line["y"] - bottom(inline[0])
+                        record("L2", f"{account} inline reading to help line gap (pt)", gap, gap >= 0)
     if pose.startswith("ledger-groups-"):
         cards = sorted(
             (n for n in nodes if n["id"].startswith("popover.card.") and n["id"] != "popover.card.spend#0"),

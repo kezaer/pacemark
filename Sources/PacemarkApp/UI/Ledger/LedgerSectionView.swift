@@ -57,7 +57,6 @@ struct LedgerSectionView: View {
         let column = kinds.count == 1 ? shownWindows.first?.column : nil
         let paceHeading = hasDetailRows ? "Pace" : column.map { "Pace · \($0)" } ?? "Pace"
         let hasReading = presentations.contains { $0.hasReading }
-        let showsPrimaryLabel = hasDetailRows || kinds.count > 1
         let identities = rows.map { Self.identity(for: $0, usesEmailAsName: usesEmailAsName) }
         let banked = accounts.map { entry, presentation in
             presentation.displayedBankedCount(isRemembered: entry.isRemembered)
@@ -97,7 +96,6 @@ struct LedgerSectionView: View {
                     entry: entry, identity: identities[index],
                     presentation: presentations[index], identityFit: columnLayout.presentations[index],
                     bankedColumn: columnLayout.column, bankedCount: banked[index],
-                    showsPrimaryLabel: showsPrimaryLabel,
                     percentageMode: percentageMode, now: now, actions: actions,
                     pollInterval: pollInterval,
                     connected: Binding(

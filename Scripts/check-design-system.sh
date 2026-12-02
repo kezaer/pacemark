@@ -125,6 +125,74 @@ def quota_layouts(code):
             yield match, re.sub(r"\s+", "", collection)
 
 
+destructive_title = re.compile(r"^(?:Forget|Remove|Delete|Erase|Sign Out|Use Reset)\b", re.I)
+button_title = r'"((?:\\.|[^"\\\n])*)"'
+
+
+def destructive_actions(code, literals):
+    actions = []
+    bindings = set()
+    scopes = [(m.end() - 1, group_end(code, m.end() - 1)) for m in
+              re.finditer(r"\b(?:func\s+\w+|var\s+\w+\s*:\s*some\s+View\b)[^{}]*\{", code)]
+
+    def scope_at(offset):
+        return next((start for start, end in reversed(scopes) if start < offset < end), None)
+
+    for modal in re.finditer(r"\.(alert|confirmationDialog|popover)\s*\(", code):
+        end = group_end(code, modal.end() - 1)
+        start = after_space(code, end)
+        label = re.match(r"actions:\s*", code[start:])
+        if label:
+            start += label.end()
+        if code[start:start + 1] != "{":
+            continue
+        finish = group_end(code, start)
+        if modal[1] == "popover":
+            if not re.match(r"\s*PDSConfirm\s*\(", code[start + 1:finish - 1]):
+                continue
+        else:
+            actions.append((start, finish))
+        binding = re.search(r"\b(isPresented|item):\s*\$([\w.]+)", code[modal.end():end])
+        if binding and (scope := scope_at(modal.start())) is not None:
+            bindings.add((binding[1], binding[2], scope))
+
+    for button in re.finditer(r"\bButton\s*(?=[({])", code):
+        start = button.end()
+        end = group_end(code, start)
+        title = re.match(r"\s*" + button_title, literals[start + 1:end]) if code[start] == "(" else None
+        arguments = code[start + 1:end - 1] if code[start] == "(" else ""
+        action = start if code[start] == "{" else after_space(code, end)
+        body_end = group_end(code, action) if code[action:action + 1] == "{" else end
+        if not title:
+            label = re.match(r"\s*label:\s*\{\s*(?:Label|Text)\(\s*" + button_title, literals[body_end:])
+            title = label
+        title = title[1] if title else ""
+        if not destructive_title.match(title) and not re.search(r"\brole:\s*\.destructive\b", arguments):
+            continue
+        if re.search(r"\brole:\s*\.destructive\b", arguments) and any(start < button.start() < end for start, end in actions):
+            continue
+        body = code[action + 1:body_end - 1] if code[action:action + 1] == "{" else ""
+        scope = scope_at(button.start())
+        if any(owner == scope and re.fullmatch(
+            rf"\s*(?:self\.)?{re.escape(name)}\s*=\s*"
+            + (r"true" if kind == "isPresented" else r"(?!nil\b)\w+(?:\.\w+)*") + r"\s*;?\s*", body
+        ) for kind, name, owner in bindings):
+            continue
+        yield f"destructive-confirm:{title}" if title else "destructive-confirm", button
+
+    for button in re.finditer(r'\.addButton\(\s*withTitle:\s*' + button_title, literals):
+        if not destructive_title.match(button[1]):
+            continue
+        end = group_end(code, code.index("(", button.start()))
+        if re.match(r"\s*\.hasDestructiveAction\s*=\s*true\b", code[end:]):
+            continue
+        line = code[code.rfind("\n", 0, button.start()) + 1:button.start()]
+        binding = re.fullmatch(r"\s*(?:let|var)\s+(\w+)\s*=\s*\w+", line)
+        if binding and re.match(rf"\s*{binding[1]}\.hasDestructiveAction\s*=\s*true\b", code[end:]):
+            continue
+        yield "nsalert-destructive", button
+
+
 def controls(code, literals):
     pds_picker_styles = {"pdsSegmented", "pdsFormPicker", "pdsCellMenu"}
     for match in re.finditer(r"\b(Picker|Menu|SettingsPopUpMenu)\s*([({])", code):
@@ -177,8 +245,6 @@ def controls(code, literals):
     for match in re.finditer(r'"chevron\.right"[^\n]*(?:\n[^\n]*){0,3}\.rotationEffect\(', literals):
         yield "raw-disclosure", match
     small_words = {"a", "an", "and", "as", "at", "by", "for", "in", "of", "on", "or", "the", "to", "with"}
-    destructive = re.compile(r"^(?:Forget|Remove|Delete|Erase|Sign Out|Use Reset)\b", re.I)
-    confirmation = re.compile(r"\.confirmationDialog\b|\.alert\b|\bNSAlert\b|\b\w*Confirmation\w*\b|\bPDSConfirm\b")
     for match in re.finditer(r'\b(Button|addButton|Label)\(\s*(?:withTitle:\s*)?"((?:\\.|[^"\\\n])*)"', literals):
         kind, title = match.groups()
         # A Label can be read-only. Inspect literal labels only within a simple Button closure.
@@ -187,12 +253,7 @@ def controls(code, literals):
         words = title.split()
         if any(word[0].islower() and word.rstrip("…?") not in small_words for word in words[1:]):
             yield "button-title-case", match
-        if kind != "addButton" and destructive.match(title) and not confirmation.search(code):
-            yield "destructive-confirm", match
-    if re.search(r"\bNSAlert\s*\(", code) and not re.search(r"\.hasDestructiveAction\s*=\s*true", code):
-        first = re.search(r'\.addButton\(\s*withTitle:\s*"([^"]+)"', literals)
-        if first and destructive.match(first[1]):
-            yield "nsalert-destructive", first
+    yield from destructive_actions(code, literals)
     for string in tokens.finditer(literals):
         if string[0].startswith('"') and re.search(r"\bClick [A-Z]", string[0]):
             yield "click-copy", string
@@ -200,6 +261,7 @@ def controls(code, literals):
 
 errors = []
 spacing_seen = Counter()
+confirmation_exceptions = Counter((path, rule) for path, rule in allow if rule.startswith("destructive-confirm:"))
 for folder in ("Sources/PacemarkApp/UI", "Sources/PacemarkSharedUI"):
     for path in sorted(Path(folder).rglob("*.swift")):
         source = path.read_text()
@@ -241,11 +303,19 @@ for folder in ("Sources/PacemarkApp/UI", "Sources/PacemarkSharedUI"):
                 errors.append(f"{path}:{n}: {rule}: {match[0].strip()}")
         literals = tokens.sub(lambda match: match[0] if match[0].startswith('"') else blank(match), source)
         for rule, match in controls(code, literals):
-            if (str(path), rule) not in allow:
+            key = str(path), rule
+            if key in confirmation_exceptions:
+                confirmation_exceptions[key] -= 1
+                if confirmation_exceptions[key] >= 0:
+                    continue
+            if key not in allow or rule.startswith("destructive-confirm:"):
                 n = code.count("\n", 0, match.start()) + 1
-                errors.append(f"{path}:{n}: {rule}: {match[0].splitlines()[0].strip()}")
+                detail = rule.partition(":")[2] or match[0].splitlines()[0].strip()
+                errors.append(f"{path}:{n}: {rule.partition(':')[0]}: {detail}")
 for (path, argument, expression), count in (spacing_allow - spacing_seen).items():
     errors.append(f"{spacing_allowlist}: remove {count} unused exception(s) for {path} {argument} {expression!r}")
+for (path, rule), count in (+confirmation_exceptions).items():
+    errors.append(f"Scripts/design-system-allowlist.txt: remove {count} unused exception(s) for {path} {rule}")
 if errors:
     sys.exit("\n".join(errors))
 print("Design system checks passed.")

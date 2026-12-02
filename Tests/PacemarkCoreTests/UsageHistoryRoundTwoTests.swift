@@ -1,5 +1,4 @@
 import Foundation
-import Observation
 import Testing
 @testable import PacemarkCore
 
@@ -273,40 +272,6 @@ struct UsageHistoryRoundTwoOwnershipTests {
         expectRoundTrips(rig.history.state)
     }
 
-    /// Regression (probe `forgottenStateRearmsOnlyAfterAcceptedReading`): passes on d05f9ac too;
-    /// kept so a failed poll can never re-arm Forget history.
-    @Test func theForgottenStateRearmsOnlyAfterAnAcceptedReading() async {
-        let rig = DefaultLoginRig()
-        await rig.read(rig.reading("a", weeklyUsed: 10))
-        #expect(await rig.store.forgetUsageHistory())
-        #expect(!rig.store.hasUsageHistorySinceForget)
-        rig.advance(120)
-        await rig.read(rig.blip)
-        #expect(!rig.store.hasUsageHistorySinceForget)
-        rig.advance(120)
-        await rig.read(rig.reading("a", weeklyUsed: 12))
-        #expect(rig.store.hasUsageHistorySinceForget)
-    }
-
-    /// L2: an automatic retry that finally erases is observable, so Settings clears its
-    /// failure message.
-    @Test func aRetriedEraseIsObservableOnTheStore() async {
-        let rig = DefaultLoginRig()
-        await rig.read(rig.reading("a", weeklyUsed: 10))
-        await rig.history.flushAndWait()
-        rig.historyPersistence.failsWrites = true
-        rig.historyPersistence.failsRemoval = true
-        #expect(await rig.store.forgetUsageHistory() == false)
-        #expect(rig.store.isUsageHistoryErasePending)
-        final class Flag: @unchecked Sendable { var changed = false }
-        let flag = Flag()
-        withObservationTracking { _ = rig.store.isUsageHistoryErasePending } onChange: { flag.changed = true }
-        rig.historyPersistence.failsWrites = false
-        rig.historyPersistence.failsRemoval = false
-        await rig.store.flushUsageHistory()
-        #expect(!rig.store.isUsageHistoryErasePending)
-        #expect(flag.changed)
-    }
 }
 
 extension UsageHistoryOwnershipTests {

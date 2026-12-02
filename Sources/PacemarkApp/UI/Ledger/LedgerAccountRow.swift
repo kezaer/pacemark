@@ -11,7 +11,6 @@ struct LedgerAccountRow: View {
     let identityFit: LedgerBankedColumnLayout.Presentation
     let bankedColumn: LedgerBankedColumnLayout.Column?
     let bankedCount: Int?
-    let showsPrimaryLabel: Bool
     let percentageMode: UsagePercentageMode
     let now: Date
     let actions: LedgerAccountActions?
@@ -93,8 +92,7 @@ struct LedgerAccountRow: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     readingColumn {
                         if let window = presentation.inlineWindow {
-                            quotaReading(window, showsLabel: showsPrimaryLabel, showsInlineReset: false)
-                                .accessibilityIdentifier("ledger.account.inlineReading")
+                            inlineQuota(window)
                         } else if let message = presentation.hiddenWindowsMessage {
                             statusText(Text(message), spoken: message)
                                 .frame(width: LedgerMetrics.readingWidth)
@@ -111,7 +109,7 @@ struct LedgerAccountRow: View {
                 helpLine { recoveryLine(message, beneathName: true) }
             }
             if let resetFeedback {
-                helpLine { PDSHelpText(resetFeedback).accessibilityIdentifier("ledger.resetError") }
+                helpLine { PDSHelpText(resetFeedback).lineLimit(1).accessibilityIdentifier("ledger.resetError") }
             }
         }
         .overlay(alignment: .topLeading) {
@@ -157,6 +155,11 @@ struct LedgerAccountRow: View {
                     .accessibilityHidden(true)
             }
         }
+    }
+
+    func inlineQuota(_ window: LedgerRowRecipe.Window) -> some View {
+        quotaReading(window, showsInlineReset: false)
+            .accessibilityIdentifier("ledger.account.inlineReading")
     }
 
     /// Groups a multi-limit account's rows. Decorative: hidden from VoiceOver, which reads
@@ -331,14 +334,14 @@ struct LedgerAccountRow: View {
                 .lineLimit(1).minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("ledger.account.detailLabel")
-            readingColumn { quotaReading(window, showsLabel: false) }
+            readingColumn { quotaReading(window) }
         }
         .padding(.leading, limitLabelLeading)
         .frame(height: LedgerMetrics.detailRowHeight)
     }
 
     @ViewBuilder private func quotaReading(
-        _ window: LedgerRowRecipe.Window, showsLabel: Bool, showsInlineReset: Bool = true
+        _ window: LedgerRowRecipe.Window, showsInlineReset: Bool = true
     ) -> some View {
         if let passedReset = window.passedReset {
             Text(passedReset)
@@ -346,7 +349,7 @@ struct LedgerAccountRow: View {
                 .foregroundStyle(PDS.Ink.inkSecondary)
                 .lineLimit(1)
         } else {
-            reading(window, showsLabel: showsLabel, showsInlineReset: showsInlineReset)
+            reading(window, showsInlineReset: showsInlineReset)
         }
     }
 
@@ -399,7 +402,7 @@ struct LedgerAccountRow: View {
         .overlay(alignment: .trailing, content: content)
     }
 
-    private func reading(_ window: LedgerRowRecipe.Window, showsLabel: Bool, showsInlineReset: Bool = true) -> some View {
+    private func reading(_ window: LedgerRowRecipe.Window, showsInlineReset: Bool) -> some View {
         let muted = recipe.isDimmed || !window.value.window.freshness.isLive
         let percentage = window.value.displayedPercentage
         let tier = window.pace?.tier
@@ -415,17 +418,7 @@ struct LedgerAccountRow: View {
         ].compactMap { $0 }.joined(separator: ", ")
         return HStack(spacing: LedgerMetrics.rowGap) {
             HStack(spacing: LedgerMetrics.rowGap) {
-                if showsLabel {
-                    VStack(spacing: PDS.Space.xs) {
-                        Text(window.column).font(PDS.Typography.sectionLabel)
-                            .foregroundStyle(PDS.Ink.inkTertiary)
-                            .lineLimit(1).minimumScaleFactor(0.66)
-                            .frame(width: LedgerMetrics.paceWidth, alignment: .leading)
-                        paceBar(window, dimmed: muted)
-                    }
-                } else {
-                    paceBar(window, dimmed: muted)
-                }
+                paceBar(window, dimmed: muted)
                 Group {
                     if let percentage {
                         Text("\(percentage)%")

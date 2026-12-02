@@ -63,23 +63,31 @@ final class BuiltInSignInConfirmation {
     }
 
     static func runAlert(for purpose: SetupHandoffPurpose) -> Bool {
+        let (alert, confirmResponse) = makeAlert(for: purpose)
+        NSApp.activate(ignoringOtherApps: true)
+        return alert.runModal() == confirmResponse
+    }
+
+    static func makeAlert(for purpose: SetupHandoffPurpose) -> (NSAlert, NSApplication.ModalResponse) {
         let alert = NSAlert()
         alert.messageText = title(for: purpose)
         alert.informativeText = message(for: purpose)
         let confirmResponse: NSApplication.ModalResponse
         if purpose == .reset {
             let cancel = alert.addButton(withTitle: "Cancel")
-            alert.addButton(withTitle: confirmLabel(for: purpose)).hasDestructiveAction = true
+            let confirm = alert.addButton(withTitle: confirmLabel(for: purpose))
+            confirm.hasDestructiveAction = true
+            alert.layout()
+            alert.window.defaultButtonCell = nil
+            confirm.keyEquivalent = ""
             cancel.keyEquivalent = "\u{1b}"
-            alert.window.defaultButtonCell = cancel.cell as? NSButtonCell
             confirmResponse = .alertSecondButtonReturn
         } else {
             alert.addButton(withTitle: confirmLabel(for: purpose))
             alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
             confirmResponse = .alertFirstButtonReturn
         }
-        NSApp.activate(ignoringOtherApps: true)
-        return alert.runModal() == confirmResponse
+        return (alert, confirmResponse)
     }
 
     /// Give the dialog to the visible key window, or another visible surface.

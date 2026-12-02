@@ -3,6 +3,9 @@
 Status: approved. The current rules live in [DESIGN.md](../../DESIGN.md#controls-which-control-for-which-job).
 Audit base: `origin/main` at `141f285`. PR #57 subsequently resolved A1.
 
+PR #59 resolved A8 by removing the Forget History control and its help text. The audit
+below records the original finding.
+
 DESIGN.md covers copy, type, spacing, colour and layout, but it never says which control
 fits which job. Agents reach for whatever SwiftUI makes easy. The clearest case is
 Settings › Notifications › Accounts: a multi-select built as a pop-up menu with checkmarks.
@@ -251,8 +254,8 @@ small brace matcher sketched below; the rest are single regexes in the existing 
 | `link-action` | `.buttonStyle(.link)` (in-app actions are chips; URLs use `Link`) | `\.buttonStyle\(\s*\.link\s*\)` | A10 |
 | `bare-button-style` | `.plain`, `.borderless` or `.bordered` on a `Button` | `\.buttonStyle\(\s*\.(plain\|borderless\|bordered)\s*\)` | A12, A16, A20, A21, A23, A32, plus row-sized buttons to allowlist (About rows, IdentityRow, hidden shortcut buttons) |
 | `button-title-case` | A literal `Button("…")`, `Label("…", systemImage:)` in a button, or `addButton(withTitle:)` whose second or later word starts lowercase, outside a small-word list (a, an, and, as, at, by, for, in, of, on, or, the, to, with) | Read the raw string literals before masking | A28 |
-| `destructive-confirm` | A button titled Forget, Remove, Delete, Erase, Sign Out or Use Reset in a file with no `.confirmationDialog`, `.alert`, `NSAlert` or `Confirmation` | Raw literal title + file-level search | A8 |
-| `nsalert-destructive` | `NSAlert()` whose first button matches the destructive verbs and the file never sets `hasDestructiveAction` | File-level search | A24 |
+| `destructive-confirm` | A button with a destructive title or role outside its confirmation flow | Check each button against a confirmation action or its specific presentation binding. Review exceptions by button title. | A8, A24 |
+| `nsalert-destructive` | An AppKit button with a destructive title whose own `hasDestructiveAction` flag is unset | Check each button individually. | A24 |
 | `help-as-error` | `PDSHelpText(`, `SettingsLedgerHelp(` or `SettingsHelpText(` given a literal that starts with Couldn’t, Can’t, Failed, or contains "paused" | Raw literal inside the call | A9, A18 |
 | `click-copy` | UI copy telling the user to click a control | Literal matching `\bClick [A-Z]` | A22 |
 

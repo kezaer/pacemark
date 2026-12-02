@@ -1509,23 +1509,9 @@ enum AppComposition {
             preferences: prefs,
             accountStorage: DemoAccountStorage(),
             defaultLoginRecords: DemoDefaultLoginRecordStore(),
-            usageHistory: demoUsageHistoryStore(),
             now: { DemoFixture.now },
             previewAccountLayout: prefs.accountLayout
         )
-    }
-
-    /// QA only (fix round 1, A1): `--qa-history-erase-fails` gives a demo store an in-memory
-    /// history whose writes and removals fail, so the live-window pass can capture Forget
-    /// History's failed state. It never records and never touches a file. Every other demo
-    /// launch keeps no history at all.
-    @MainActor
-    static func demoUsageHistoryStore(arguments: [String] = CommandLine.arguments) -> UsageHistoryStore? {
-        guard arguments.contains("--qa-history-erase-fails") else { return nil }
-        let persistence = InMemoryUsageHistoryPersistence()
-        persistence.failsWrites = true
-        persistence.failsRemoval = true
-        return UsageHistoryStore(persistence: persistence, acceptsRecordings: false)
     }
 
     @MainActor
@@ -1599,7 +1585,6 @@ enum AppComposition {
             // `defaultLoginRecords.v1`. Fixture providers carry no identity, so no reader runs.
             defaultLoginRecords: fixture.makeDefaultLoginRecordStore(),
             bankedResetAcknowledgements: BankedResetAcknowledgements(defaults: prefsDefaults),
-            usageHistory: demoUsageHistoryStore(),
             consumeManualReset: resetFixture ? fixtureManualReset : nil,
             now: { [clock = controller?.clock] in paceDate ?? clock?.now() ?? Date() },
             previewAccountLayout: prefs.accountLayout
@@ -2386,6 +2371,15 @@ private enum QALaunch {
                 exit(65)
             }
             guard !CommandLine.arguments.contains("--qa-key") || panel.isKeyWindow else { exit(65) }
+            if CommandLine.arguments.contains("--qa-built-in-reset-alert") {
+                let (alert, destructiveResponse) = BuiltInSignInConfirmation.makeAlert(for: .reset)
+                alert.beginSheetModal(for: panel) { response in
+                    withExtendedLifetime(alert) {
+                        let result = response == destructiveResponse ? "confirmed" : "cancelled"
+                        FileHandle.standardError.write(Data("QA reset \(result)\n".utf8))
+                    }
+                }
+            }
             print("QA ready \(id)")
             fflush(nil)
         }

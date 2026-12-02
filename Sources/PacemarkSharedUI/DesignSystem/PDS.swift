@@ -593,8 +593,9 @@ public struct PDSSliderRow<Value: Equatable>: View {
     }
   }
 
-  private func select(_ index: Int) {
-    selection = values[min(values.count - 1, max(0, index))]
+  func select(_ index: Int) {
+    let next = values[min(values.count - 1, max(0, index))]
+    if next != selection { selection = next }
   }
 }
 

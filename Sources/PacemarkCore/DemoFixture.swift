@@ -945,15 +945,20 @@ extension DemoFixture {
             pairs.append(builtInProviderPair(provider: .antigravity, snapshot: antigravity, label: "Main"))
         case .ledgerSingleDetail:
             let work = ProviderAccount(id: AccountID("work"), providerID: .claude, label: "Work")
+            let studio = ProviderAccount(id: AccountID("studio"), providerID: .claude, label: "Studio")
             let workSnapshot = UsageSnapshot(providerID: .claude,
                 windows: claudeSnapshot.windows.filter { $0.kind == .fiveHour || $0.kind == .weekly },
                 planLabel: "Pro", capturedAt: now, freshness: .live)
+            let studioSnapshot = UsageSnapshot(providerID: .claude,
+                windows: claudeSnapshot.windows.filter { $0.kind == .fiveHour },
+                planLabel: nil, capturedAt: now, freshness: .stale(.needsReauth("Sign in again")))
             let antigravity = UsageSnapshot(providerID: .antigravity,
                 windows: [UsageWindow(kind: .weekly, utilization: 58, resetsAt: soon(days: 3))],
                 planLabel: nil, capturedAt: now, freshness: .stale(.needsReauth("Sign in again")))
             pairs = [
                 builtInProviderPair(provider: .claude, snapshot: claudeSnapshot, label: "Main"),
                 (work, DemoUsageProvider(id: .claude, displayName: "Claude", snapshot: workSnapshot, accountID: work.id)),
+                (studio, DemoUsageProvider(id: .claude, displayName: "Claude", snapshot: studioSnapshot, accountID: studio.id)),
                 builtInProviderPair(provider: .antigravity, snapshot: antigravity, label: "Main"),
             ]
         case .menubar:

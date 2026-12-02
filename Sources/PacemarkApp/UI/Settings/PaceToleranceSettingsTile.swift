@@ -10,13 +10,6 @@ struct PaceToleranceSettingsTile: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// P3/P4 R13.1 and A1: erases the shared usage history; true once the erase is durable.
-    var onForgetHistory: @MainActor () async -> Bool = { true }
-    /// S1: a reading was recorded since the last Forget, so the row offers Forget again.
-    var hasHistorySinceForget = true
-    /// L2: an erase still waiting for the disk; when an automatic retry succeeds the failed
-    /// state turns into "History Forgotten".
-    var isErasePending = false
     private let scale = Double(PaceTolerance.Limits.greenRange.lowerBound)...Double(PaceTolerance.Limits.yellowRange.upperBound)
 
     private var rowAnimation: Animation? {
@@ -49,8 +42,6 @@ struct PaceToleranceSettingsTile: View {
                 .disabled(!settings.canResetColors)
                 .accessibilityIdentifier("general.restorePaceColors")
                 .frame(maxWidth: .infinity, alignment: .trailing)
-            UsageHistoryRow(onForget: onForgetHistory, hasHistorySinceForget: hasHistorySinceForget,
-                            isErasePending: isErasePending)
         }
         .animation(rowAnimation, value: settings.linked)
     }
@@ -182,67 +173,6 @@ struct PaceToleranceSettingsTile: View {
         } else {
             // Sequoia's stepped slider would mark every point. The binding still rounds each edit.
             Slider(value: value, in: scale) { Text(title) }
-        }
-    }
-}
-
-/// P3/P4 §1, R13.1 and fix round 1 (A1, S1): the one visible part of the usage history. The
-/// sentence says where the history lives and how long; the action erases it and reports
-/// success only once the erase is on disk. A failed erase says so and offers to try again
-/// (the store also retries on its own). The forgotten state lasts until a new reading is
-/// recorded. Laid out like the tolerance example's footer (help text and a small chip) so the
-/// sliders keep the card's shared trailing edge and row height.
-private struct UsageHistoryRow: View {
-    enum Phase { case idle, erasing, forgotten, failed }
-
-    let onForget: @MainActor () async -> Bool
-    let hasHistorySinceForget: Bool
-    let isErasePending: Bool
-    @State private var phase = Phase.idle
-    @State private var confirming = false
-
-    var body: some View {
-        // L2: a failed erase that a later retry completed shows as forgotten.
-        let settled = phase == .failed && !isErasePending ? Phase.forgotten : phase
-        let shown = settled == .forgotten && hasHistorySinceForget ? .idle : settled
-        HStack(spacing: PDS.Space.s) {
-            if shown == .failed {
-                PDSStatusLine("Couldn’t erase usage history. Pacemark will keep trying.")
-            } else {
-                PDSHelpText("Usage history is kept on this Mac for two cycles.")
-            }
-            Spacer(minLength: .zero)
-            Button(title(for: shown)) {
-                if shown == .failed {
-                    eraseHistory()
-                } else {
-                    confirming = true
-                }
-            }
-            .buttonStyle(SetupChipButtonStyle(size: .small))
-            .disabled(shown == .erasing || shown == .forgotten)
-            .accessibilityIdentifier("general.forgetHistory")
-            .popover(isPresented: $confirming) {
-                PDSConfirm("Forget usage history?", message: "All usage history stored on this Mac will be erased.",
-                           confirmTitle: "Forget History", cancel: { confirming = false }) {
-                    confirming = false
-                    eraseHistory()
-                }
-            }
-        }
-    }
-
-    private func eraseHistory() {
-        phase = .erasing
-        Task { phase = await onForget() ? .forgotten : .failed }
-    }
-
-    private func title(for phase: Phase) -> String {
-        switch phase {
-        case .idle: "Forget History…"
-        case .erasing: "Forgetting…"
-        case .forgotten: "History Forgotten"
-        case .failed: "Try Again"
         }
     }
 }

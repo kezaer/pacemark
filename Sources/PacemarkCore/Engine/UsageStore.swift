@@ -196,12 +196,6 @@ public final class UsageStore {
     /// P3/P4 package 1: the shared usage history. Nil in demos, harnesses and tests that do
     /// not inject one, which leaves recording inert (R13.1).
     let usageHistory: UsageHistoryStore?
-    /// S1: false from Forget History until the next recorded reading, so Settings can show
-    /// "History forgotten" only while it is true. Changes at most twice per Forget.
-    public internal(set) var hasUsageHistorySinceForget = true
-    /// L2: a Forget history erase that has not reached the disk yet. Observed by Settings, so
-    /// an automatic retry that succeeds clears the failure message.
-    public internal(set) var isUsageHistoryErasePending = false
     public let warmUp: WarmUpAutomation
     public let expiringResets: ExpiringResetAutomation
     let consumeManualReset: ManualResetConsumer?
@@ -420,9 +414,6 @@ public final class UsageStore {
         menuBarMeterSelection = selection
         if selection != migratedSelection { preferences.menuBarMeterSelection = selection }
         didLoadMenuBarSelection = true
-        usageHistory?.onErasePendingChange = { [weak self] pending in
-            if self?.isUsageHistoryErasePending != pending { self?.isUsageHistoryErasePending = pending }
-        }
     }
 
     static func restoredSnapshot(

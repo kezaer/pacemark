@@ -27,10 +27,7 @@ struct GeneralSettingsPane: View {
                 linked: store.paceSettings.linked
             )
             PaceToleranceSettingsTile(
-                settings: Binding(get: { store.paceSettings }, set: store.setPaceSettings),
-                onForgetHistory: { await store.forgetUsageHistory() },
-                hasHistorySinceForget: store.hasUsageHistorySinceForget,
-                isErasePending: store.isUsageHistoryErasePending
+                settings: Binding(get: { store.paceSettings }, set: store.setPaceSettings)
             )
             SettingsLedgerTile("Background activity") {
                 let bounds = Preferences.minimumIntervalMinutes...Preferences.maximumIntervalMinutes

@@ -326,7 +326,7 @@ struct PreferencesTests {
         #expect(Preferences(defaults: defaults).pollIntervalMinutes == Preferences.maximumIntervalMinutes)
     }
 
-    @Test func pollingEngineUsesTheSameTwoMinuteFloor() {
+    @Test func pollingEngineUsesTheSameOneMinuteFloor() {
         #expect(PollingEngine.clampedIntervalMinutes(1) == Preferences.minimumIntervalMinutes)
         #expect(PollingEngine.clampedIntervalMinutes(5) == 5)
     }

@@ -263,13 +263,13 @@ native control as described, and add the component once a second view needs it (
 6. **Time and colour stay native.** Times use the stepper-field `DatePicker` in the
    user's time zone. Free colours use the native well without opacity; fixed palettes use
    swatches.
-7. **Destructive actions confirm when the loss can't be undone** (erase history, remove a
-   key, delete a login, sign out, spend a banked reset). The trigger names the action
-   ("Forget History…", "Remove Key"). The confirmation names it again in the title as a
-   question ("Forget usage history?"), says what is lost in one sentence, uses the same
-   verb on the confirming button with `role: .destructive`, and makes **Cancel the
-   default** (Return and Escape both cancel). Actions that only hide something, or that
-   the user can redo in one click (remove a reminder row, hide a meter), act at once.
+7. **Destructive actions confirm when the loss can't be undone** (remove a key, delete a
+   login, sign out, spend a banked reset). The trigger names the action ("Remove Key"). The
+   confirmation names it again as a question ("Remove this key?"), says what is lost in one
+   sentence, and uses the same verb on the confirming button with `role: .destructive`.
+   Escape cancels. Return cancels or leaves the confirmation open. Actions that only hide
+   something, or that the user can redo in one click (remove a reminder row, hide a meter),
+   act at once.
 8. **Popover, sheet or alert.** A popover confirms or edits one small thing beside its
    trigger and closes on an outside click. A confirmation dialog confirms an action that
    reaches beyond the row. A sheet holds a multi-step or multi-field task and has a
@@ -284,11 +284,11 @@ native control as described, and add the component once a second view needs it (
     the user edits the control it is about.
 11. **Button placement.** In a form row the action is the trailing control. Card-wide
     actions sit trailing at the card's foot. Dialog and sheet footers put Cancel before
-    the default button, the default button rightmost with Return; a secondary action
-    (Rescan, Back) sits leading. Show at most one primary action per card.
+    the rightmost action. Return can invoke that action when it is safe to commit. A
+    secondary action (Rescan, Back) sits leading. Show at most one primary action per card.
 12. **Button titles use title case** ("Use Reset", "Show Full Name", "Reset to Default"),
     as do menu items and dialog buttons. Add an ellipsis when the button asks for more
-    input before acting ("Add Source…", "Forget History…", "Check for Updates…"). Labels,
+    input before acting ("Add Source…", "Check for Updates…"). Labels,
     switches, checkboxes, segments, pop-up values, chips, section headers and help use
     sentence case.
 13. **Empty states** say what will appear here in one sentence ("No reminders.") and, when

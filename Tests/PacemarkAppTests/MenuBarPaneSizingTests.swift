@@ -48,6 +48,19 @@ struct MenuBarPaneSizingTests {
         #expect(renderer.effectiveIconSize == .plus30)
     }
 
+    @Test func aSliderAtItsClampedUpperBoundDoesNotOverwriteTheSavedIconSize() {
+        var saved = MenuBarMeterTuning.IconSize.plus30
+        let slider = PDSSliderRow("Icon size", identifier: "menuBar.iconSize", selection: Binding(
+            get: { saved.rawValue > MenuBarMeterTuning.IconSize.plus10.rawValue ? .plus10 : saved },
+            set: { saved = $0 }
+        ), values: [.base, .plus10], displayedValue: \.title)
+        slider.select(1)
+        slider.select(2)
+        #expect(saved == .plus30)
+        slider.select(0)
+        #expect(saved == .base)
+    }
+
     @Test func captionWidthIncludesHalfAMeterGapAtEachEnd() {
         let meter = MenuBarMeter(summary: .init(text: "75%", providerID: .claude, detail: nil, isNeutral: false), fill: 0.75)
         let renderer = MenuBarGaugeRenderer(palette: .init(isDarkMenuBar: false), tuning: .defaults, heightLimit: 39)

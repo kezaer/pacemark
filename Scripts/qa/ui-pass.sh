@@ -158,34 +158,6 @@ pace_tolerance() {
     "$qa" ax press general.resetPaceTolerance --window settings
     check_pace_limits pace-tolerance-reset 10 20
 
-    # P3/P4 R13.1: the usage-history row and its one action, driven through Accessibility.
-    local history="$out/pace-tolerance-history-$look.ax.txt"
-    "$qa" ax tree --window settings > "$history"
-    grep -Fq 'Usage history is kept on this Mac for two cycles.' "$history"
-    grep -Eq 'AXButton general[.]forgetHistory .*Forget History' "$history"
-    bottom settings.scroll pace-tolerance-history settings
-    # L3: measured row height and rhythm against the card's footer.
-    python3 Scripts/qa/history-row.py "$out/pace-tolerance-history-bottom-$look.check.json"
-    "$qa" ax press general.forgetHistory --window settings
-    "$qa" ax press 'Forget History' --window settings
-    sleep 0.5
-    "$qa" ax tree --window settings > "$history"
-    grep -Eq 'AXButton general[.]forgetHistory .*History Forgotten' "$history"
-    bottom settings.scroll pace-tolerance-history-forgotten settings
-    python3 Scripts/qa/history-row.py "$out/pace-tolerance-history-forgotten-bottom-$look.check.json"
-
-    # A1: an erase that cannot reach the disk is reported, with a way to try again.
-    launch_fixture --scenario pace-states --appearance "$look" --pane general --history-erase-fails
-    "$qa" ax scroll settings.scroll bottom --window settings
-    sleep 0.4
-    "$qa" ax press general.forgetHistory --window settings
-    "$qa" ax press 'Forget History' --window settings
-    sleep 0.5
-    "$qa" ax tree --window settings > "$history"
-    grep -Fq 'Couldn’t erase usage history. Pacemark will keep trying.' "$history"
-    grep -Eq 'AXButton general[.]forgetHistory .*Try Again' "$history"
-    bottom settings.scroll pace-tolerance-history-failed settings
-    python3 Scripts/qa/history-row.py "$out/pace-tolerance-history-failed-bottom-$look.check.json"
 }
 
 pace_sides() {
@@ -640,33 +612,17 @@ ledger_states() {
 }
 controls() {
     local tree="$out/controls-$look.ax.txt"
-    launch_controls_pane general pace-states --history-erase-fails --key
+    launch_controls_pane general pace-states --key
     "$qa" ax scroll settings.scroll bottom --window settings
     sleep 1
     "$qa" ax tree --window settings > "$tree"
     grep -Eq 'AXTextField general[.]refreshInterval .* 1$' "$tree"
+    forbid 'general.forgetHistory' "$tree"
+    forbid 'Usage history is kept' "$tree"
     shot general-controls settings
     "$qa" ax increment general.refreshInterval.stepper --window settings
     "$qa" ax tree --window settings > "$tree"
     grep -Eq 'AXTextField general[.]refreshInterval .* 2$' "$tree"
-    "$qa" ax press general.forgetHistory --window settings
-    sleep 0.4
-    "$qa" ax tree --window settings > "$tree"
-    grep -Fq 'Forget usage history?' "$tree"
-    capture_window "$out/forget-history-confirm-$look.png" settings-confirmation
-    printf '<figure><img src="forget-history-confirm-%s.png"><figcaption>Forget History confirmation, %s</figcaption></figure>\n' "$look" "$look" >> "$out/index.html"
-    "$qa" ax press 'Cancel' --window settings
-    sleep 0.4
-    "$qa" ax tree --window settings > "$tree"
-    forbid 'Forget usage history?' "$tree"
-    forbid 'Try Again' "$tree"
-    "$qa" ax press general.forgetHistory --window settings
-    "$qa" ax press 'Forget History' --window settings
-    sleep 0.4
-    "$qa" ax tree --window settings > "$tree"
-    grep -Fq 'Couldn’t erase usage history.' "$tree"
-    shot status-history settings
-
     launch_controls_pane menuBar single-account --labels off
     "$qa" ax press menuBar.advanced --window settings
     sleep 0.4
@@ -712,6 +668,28 @@ controls() {
     "$qa" ax press 'Actions for WORK' --window settings
     "$qa" ax press 'Sign Out and Stop Tracking' --window settings
     check_remove_confirmation remove-account "Sign out and stop tracking this account?" "Actions for WORK"
+
+    launch_fixture --scenario pace-states --appearance "$look" --pane general --key --built-in-reset-alert
+    "$qa" ax tree --window settings > "$tree"
+    grep -Fq 'Sign out and set up again?' "$tree"
+    capture_window "$out/built-in-reset-alert-$look.png" settings-confirmation
+    printf '<figure><img src="built-in-reset-alert-%s.png"><figcaption>OpenCode confirmation, %s</figcaption></figure>\n' "$look" "$look" >> "$out/index.html"
+    local cancellations
+    cancellations=$(grep -Fc 'QA reset cancelled' "$PACEMARK_QA_PASS_LOG" || true)
+    "$qa" key return
+    sleep 0.8
+    "$qa" ax tree --window settings > "$out/built-in-reset-return-$look.ax.txt"
+    if ! grep -Fq 'Sign out and set up again?' "$out/built-in-reset-return-$look.ax.txt"; then
+        cancellations=$((cancellations + 1))
+        [[ $(grep -Fc 'QA reset cancelled' "$PACEMARK_QA_PASS_LOG" || true) == "$cancellations" ]]
+        launch_fixture --scenario pace-states --appearance "$look" --pane general --key --built-in-reset-alert
+    fi
+    "$qa" key escape
+    sleep 0.8
+    "$qa" ax tree --window settings > "$out/built-in-reset-escape-$look.ax.txt"
+    forbid 'Sign out and set up again?' "$out/built-in-reset-escape-$look.ax.txt"
+    [[ $(grep -Fc 'QA reset cancelled' "$PACEMARK_QA_PASS_LOG" || true) == "$((cancellations + 1))" ]]
+    forbid 'QA reset confirmed' "$PACEMARK_QA_PASS_LOG"
 }
 launch_controls_pane() {
     local pane=$1 scenario=$2
