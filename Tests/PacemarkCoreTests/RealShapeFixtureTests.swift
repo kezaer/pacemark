@@ -4,6 +4,22 @@ import Testing
 
 @MainActor
 struct RealShapeFixtureTests {
+    @MainActor @Test(arguments: [RealShapeFixture.LayoutMerge.t3, .separate])
+    func layoutFixtureExposesTheRequestedMergedSourceAndLongMetadata(merge: RealShapeFixture.LayoutMerge) throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let fixture = try RealShapeFixture(home: home, layoutMerge: merge)
+        let store = try fixture.store(preferences: Preferences(defaults: DemoMemoryDefaults()))
+        let projection = store.displayProjection(for: .codex)
+        let builtIn = AccountKey(providerID: .codex, accountID: .primary)
+        let merged = try #require(projection.rows.first { $0.key == projection.mergeMap[builtIn] })
+        #expect(merged.label == (merge == .t3 ? RealShapeFixture.shadowLabel : RealShapeFixture.ownedLabel))
+        let longAccount = try #require(projection.rows.first { $0.label == RealShapeFixture.longOwnedLabel })
+        #expect(store.snapshot(for: longAccount.key).accountEmail == RealShapeFixture.longEmail)
+        let available = try #require(store.availableCodexLogins().first { $0.label == RealShapeFixture.longAvailableLabel })
+        #expect(store.codexFolderPath(for: available) == "~/" + RealShapeFixture.longFolder)
+    }
+
     @Test func accountsAndPopoverOfferResetAcrossHomeSources() async throws {
         let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: home) }

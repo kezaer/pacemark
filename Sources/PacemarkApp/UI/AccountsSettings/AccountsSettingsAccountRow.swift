@@ -97,16 +97,14 @@ extension AccountsSettingsTile {
                 accountMenu(row, source: source.kind, setupState: setupState)
             }
             if !row.isRemembered, showsStatus || status.isSetupState || recoveryActions != nil {
-                HStack(spacing: PDS.Space.xs) {
+                AccountRecoveryLine {
                     if showsStatus {
                         accountStatus(
                             capabilityRow, status: status, setupFailure: setupFailure,
                             setupSentence: setupSentence, account: account
                         )
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("accounts.row.secondary")
                     }
-                    Spacer(minLength: 4)
+                } actions: {
                     if removalState == nil, accountCapability == nil {
                         recoveryButtons(
                             for: account, status: status, setupState: setupState,
@@ -213,13 +211,15 @@ extension AccountsSettingsTile {
         let isFocused = focusedLabel == account.key
         let isHighlighted = isFocused || hoveredLabel == account.key
         let title = label.wrappedValue.isEmpty ? "Account name" : label.wrappedValue
+        let tooltip = "\(title)\nClick to rename this account"
         // Reserve the wrapped display height while keeping a single-line editor and Return to save.
-        return AccountsRowName(title)
-            .padding(.trailing, PDS.Space.xs)
+        return AccountsRowName(title, tooltip: tooltip)
             .contentShape(Rectangle())
             .onTapGesture { focusedLabel = account.key }
             .opacity(isFocused ? 0 : 1)
             .accessibilityHidden(true)
+            .pdsColumnGuide("accounts.displayName")
+            .padding(.trailing, PDS.Space.xs)
             .overlay(alignment: .topLeading) {
                 TextField("Account name", text: label, prompt: Text("Account name")
                     .foregroundStyle(isFocused ? PDS.Ink.inkSecondary : Color.clear))
@@ -228,15 +228,14 @@ extension AccountsSettingsTile {
                     .foregroundStyle(isFocused ? PDS.Ink.ink : Color.clear)
                     .focused($focusedLabel, equals: account.key)
                     .onSubmit { commitLabel(for: row); focusedLabel = nil }
-                    .help("\(title)\nClick to rename this account")
+                    .help(tooltip)
                     .accessibilityLabel("Account name for \(name)")
             }
             .background(Color.primary.opacity(isHighlighted ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 4))
             .onHover { hovering in
                 hoveredLabel = hovering ? account.key : (hoveredLabel == account.key ? nil : hoveredLabel)
             }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("accounts.row.nameEditor")
+            .accountsCell("nameEditor")
     }
 
     @ViewBuilder

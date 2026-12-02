@@ -1038,11 +1038,11 @@ public extension View {
   func pdsTableStart() -> some View { containerValue(\.startsTable, true) }
 
   /// Preserve the text's own frame when SwiftUI coalesces the enclosing control for VoiceOver.
-  func pdsColumnGuide(_ id: String) -> some View {
+  func pdsColumnGuide(_ id: String, label: String = "Column guide") -> some View {
     background {
       if ProcessInfo.processInfo.arguments.contains("--qa-display") {
         Color.clear.accessibilityElement(children: .ignore)
-          .accessibilityLabel("Column guide").accessibilityIdentifier(id)
+          .accessibilityLabel(label).accessibilityIdentifier(id)
       }
     }
   }

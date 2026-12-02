@@ -328,13 +328,17 @@ extension AccountsSettingsTile {
     @ViewBuilder func codexSourceLabel(for row: DisplayAccount) -> some View {
         let source = row.isRemembered ? "CLI" : codexSourceName(row.account)
         if store.displayProjection(for: .codex).mergeMap.values.contains(row.key) {
-            Button("\(source) + CLI") { codexSourceDetails = row.account }
+            let title = "\(source) + CLI"
+            Button(title) { codexSourceDetails = row.account }
                 .buttonStyle(SetupChipButtonStyle(size: .small))
+                .fixedSize()
                 .accessibilityLabel("View sources for \(row.account.settingsAccountName)")
                 .accessibilityIdentifier("accounts.codex.mergedSources")
+                .accountsActionGuide(title)
         } else {
             PDSChip(text: source)
-                .accessibilityIdentifier("accounts.row.badge")
+                .fixedSize()
+                .accessibilityIdentifier("accounts.row.sourceChip")
         }
     }
 
@@ -342,9 +346,11 @@ extension AccountsSettingsTile {
         PDSRow {
             CodexAvailableIdentity(account: account, store: store, showsPath: true)
                 .padding(.leading, MenuBarMeterGlyph.defaultSize + PDS.Space.xs)
+                .accountsCell("identity")
         } trailing: {
             CodexCatalogActions(account: account, store: store, enableProvider: { enableProvider(.codex) })
                 .fixedSize()
+                .accountsCell("actions")
         }
     }
 }
@@ -361,7 +367,7 @@ private struct CodexAvailableIdentity: View {
                 status
                 if showsPath {
                     PDSChip(text: codexSourceName(account)).fixedSize()
-                        .accessibilityIdentifier("accounts.row.badge")
+                        .accessibilityIdentifier("accounts.row.sourceChip")
                 }
             }
             if showsPath, let path = store.codexFolderPath(for: account) {
@@ -386,9 +392,15 @@ private struct CodexAvailableIdentity: View {
 
 @MainActor
 func codexCatalogStatus(for account: ProviderAccount, signedIn: Bool?) -> String {
-    if case .blockedByProviderLogin = SetupSessions.state(for: account) { return "Waiting to continue sign-in" }
-    if SetupSessions.isWaiting(for: account) { return "Waiting for sign-in" }
-    if let failure = SetupSessions.failureMessage(for: account) { return failure }
+    let blocked = if case .blockedByProviderLogin = SetupSessions.state(for: account) { true } else { false }
+    return codexCatalogStatus(signedIn: signedIn, waiting: SetupSessions.isWaiting(for: account), blocked: blocked,
+                              failure: SetupSessions.failureMessage(for: account))
+}
+
+func codexCatalogStatus(signedIn: Bool?, waiting: Bool = false, blocked: Bool = false, failure: String? = nil) -> String {
+    if blocked { return "Waiting to continue sign-in" }
+    if waiting { return "Waiting for sign-in" }
+    if let failure { return failure }
     return signedIn == false ? "Signed out" : "Not tracked"
 }
 
@@ -407,20 +419,25 @@ private struct CodexCatalogActions: View {
                 Button("Continue Setup") { SetupSessions.continueSetup(for: account) }
                     .buttonStyle(SetupChipButtonStyle(size: .small))
                     .accessibilityLabel("Continue setup for \(name)")
+                    .accountsActionGuide("Continue Setup")
                 Button("Cancel") { SetupSessions.cancel(for: account) }
                     .buttonStyle(SetupChipButtonStyle(size: .small))
                     .accessibilityLabel("Cancel setup for \(name)")
+                    .accountsActionGuide("Cancel")
             } else if active || SetupSessions.isWaiting(for: account) {
                 if state == .failed(.waitingTimedOut) {
                     Button("Try Again") { SetupSessions.tryAgain(for: account, onRetry: {}) }
                         .buttonStyle(SetupChipButtonStyle(size: .small))
+                        .accountsActionGuide("Try Again")
                 } else if active {
                     Button("Show Terminal") { SetupSessions.showTerminal(for: account) }
                         .buttonStyle(SetupChipButtonStyle(size: .small))
+                        .accountsActionGuide("Show Terminal")
                 }
                 StopWaitingButton(account: account, onStop: {
                     AccountsSettingsInteractions.stopWaiting(for: $0, in: store)
                 })
+                .accountsActionGuide("Stop Waiting", native: true)
             } else {
                 if store.codexHasSignIn(for: account) != true {
                     Button("Sign In") {
@@ -429,6 +446,7 @@ private struct CodexCatalogActions: View {
                     .buttonStyle(SetupChipButtonStyle(size: .small))
                     .accessibilityLabel("Sign In for \(name)")
                     .accessibilityIdentifier(inSheet ? "accounts.codex.sheet.signIn" : "accounts.codex.signIn")
+                    .accountsActionGuide("Sign In")
                 }
                 Button("Add") {
                     if store.addAvailableCodexLogin(account) { enableProvider() }
@@ -437,6 +455,7 @@ private struct CodexCatalogActions: View {
                 .accessibilityLabel("Add \(name)")
                 .accessibilityIdentifier(inSheet ? "accounts.codex.sheet.add" : "accounts.codex.add")
                 .disabled(!account.isBuiltIn && !store.canAddAccount(for: .codex))
+                .accountsActionGuide("Add")
             }
         }
     }
@@ -514,9 +533,11 @@ struct CodexAddSourceSheet: View {
             ForEach(accounts) { account in
                 PDSRow {
                     CodexAvailableIdentity(account: account, store: store)
+                        .accountsCell("identity")
                 } trailing: {
                     CodexCatalogActions(account: account, store: store, enableProvider: enableProvider, inSheet: true)
                         .fixedSize()
+                        .accountsCell("actions")
                 }
             }
         }

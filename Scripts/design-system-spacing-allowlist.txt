@@ -1,5 +1,4 @@
 # File<TAB>argument<TAB>expression<TAB>count<TAB>justification
-Sources/PacemarkApp/UI/AccountsSettings/AccountsSettingsAccountRow.swift	Spacer.minLength	4	1	PR #55 owns the Accounts row layout and its existing inset.
 Sources/PacemarkApp/UI/AccountsSettings/AccountsSettingsAccountRow.swift	frame.minHeight	30	1	PR #55 owns the Accounts row layout and its existing inset.
 Sources/PacemarkApp/UI/AccountsSettings/AccountsSettingsProviderGroup.swift	frame.height	1	1	PR #55 owns this collapsed Accounts row and its separator.
 Sources/PacemarkApp/UI/AccountsSettings/AccountsSettingsProviderGroup.swift	frame.minHeight	22	1	PR #55 owns this collapsed Accounts row and its separator.

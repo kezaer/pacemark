@@ -75,6 +75,7 @@ jobs:
       - run: PYTHONDONTWRITEBYTECODE=1 python3 Scripts/qa/test-display-session.py
       - run: Scripts/qa/test-display-smoke.sh
       - run: Scripts/qa/test-ui-pass.sh
+      - run: Scripts/check-test-preferences.sh swift test --package-path Tools/PacemarkQA
       - run: Scripts/check-test-preferences.sh python3 -B Scripts/qa/test-live-smoke.py
       - name: Connect and disconnect the fixed display twice
         run: |

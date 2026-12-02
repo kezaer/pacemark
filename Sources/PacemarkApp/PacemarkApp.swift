@@ -2129,7 +2129,7 @@ private enum QALaunch {
             let home = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("fixture-home")
             do {
                 store = try RealShapeFixture(
-                    home: home, includeLongNames: CommandLine.arguments.contains("--qa-long-account-names")
+                    home: home, layoutMerge: argument("--qa-accounts-layout").flatMap(RealShapeFixture.LayoutMerge.init)
                 ).store(preferences: preferences, now: fixtureDate)
             } catch {
                 exit(EX_IOERR)
@@ -2287,11 +2287,7 @@ private enum QALaunch {
                 .defaultAppStorage(AppComposition.launchDefaults)
                 .environment(\.loadingDate, fixtureDate)
                 .environment(\.openURL, OpenURLAction { _ in .discarded })
-            if CommandLine.arguments.contains("--qa-largest-text") {
-                panel = CapturePanel(contentViewController: NSHostingController(rootView: view.dynamicTypeSize(.accessibility5)))
-            } else {
-                panel = CapturePanel(contentViewController: NSHostingController(rootView: view))
-            }
+            panel = CapturePanel(contentViewController: NSHostingController(rootView: view))
             panel.styleMask = [.titled, .closable, .resizable, .nonactivatingPanel, .fullSizeContentView]
             panel.titleVisibility = .hidden
             panel.titlebarAppearsTransparent = true

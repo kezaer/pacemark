@@ -723,50 +723,37 @@ check_remove_confirmation() {
     return 1
 }
 capture_accounts_layout() {
-    local name=$1 surface=$2 width=$3 status=0
+    local name=$1 status=0
     "$qa" placement
     capture_window "$out/$name.png" settings
     "$qa" check --accounts --window settings > "$out/$name.check.json" || status=$?
     if [[ $status != 0 && $status != 2 ]]; then return "$status"; fi
-    python3 - "$out/$name.check.json" "$surface" "$width" <<'PY'
-import json, sys
-
-with open(sys.argv[1]) as stream:
-    report = json.load(stream)
-required = {"Local (T3 Code)", "Shared Infrastructure and Quality (T3 Code)", "Signed out"}
-if sys.argv[2] == "accounts":
-    required |= {
-        "Fixture Owned", "International Research and Development", "100 (T3 Code)", "200 (T3 Code)",
-        "Off in T3", "first@example.com", "second@example.com", "~/.codex-local",
-    }
-measured = {item["text"] for item in report["accountsText"] if item["inSheet"] == (sys.argv[2] == "sheet")}
-failures = report["violations"]
-if missing := required - measured:
-    failures.append("Unmeasured fixture text: " + ", ".join(sorted(missing)))
-if abs(report["geometry"][0]["w"] - int(sys.argv[3])) > 1:
-    failures.append("Settings window width differs from the requested fixture size")
-if failures:
-    sys.exit("\n".join(failures))
-PY
     printf '<figure><img src="%s.png" alt="%s"><figcaption>%s</figcaption></figure>\n' \
         "$name" "$name" "$name" >> "$out/index.html"
 }
 accounts_layout() {
-    local width text name
+    local width source name position
     local -a size_flags
     for width in 800 720; do
-        for text in default largest; do
-            size_flags=()
-            if [[ $width == 720 ]]; then size_flags+=(--minimum-settings-size); fi
-            if [[ $text == largest ]]; then size_flags+=(--largest-text); fi
-            launch_fixture --scenario menubar --appearance "$look" --pane accounts --real-shape --long-account-names \
-                ${size_flags[@]+"${size_flags[@]}"}
-            name="$look-$width-$text"
-            capture_accounts_layout "$name-accounts" accounts "$width"
+        size_flags=()
+        if [[ $width == 720 ]]; then size_flags+=(--minimum-settings-size); fi
+        for source in t3 separate; do
+            launch_fixture --scenario menubar --appearance "$look" --pane accounts --real-shape \
+                --accounts-layout "$source" ${size_flags[@]+"${size_flags[@]}"}
+            name="$look-$width-$source"
+            capture_accounts_layout "$name-top"
+            for position in 0.33 0.66 bottom; do
+                "$qa" ax scroll settings.scroll "$position" --window settings
+                sleep 0.4
+                capture_accounts_layout "$name-$position"
+            done
+            "$qa" ax scroll settings.scroll top --window settings
+            sleep 0.4
             "$qa" ax press 'Add Codex source' --window settings
             sleep 0.5
             "$qa" ax tree --window settings | grep -F 'Add a Codex source'
-            capture_accounts_layout "$name-add-source" sheet "$width"
+            capture_accounts_layout "$name-add-source"
+            python3 Scripts/qa/accounts-layout.py "$out" "$name" "$width" "$source" || checks_pass=0
         done
     done
 }
