@@ -21,7 +21,7 @@ public struct NotificationEvaluationContext: Sendable, Equatable {
 /// even if delivery is disabled. A banner's UUID identifies that episode after relaunch.
 enum SignOutNotificationState: Codable, Equatable, Sendable {
     case armed
-    case signedOut(outcome: ProviderSetupOutcome, episode: UUID)
+    case signedOut(outcome: ProviderSetupOutcome?, episode: UUID)
 }
 
 /// KTD1: runs both evaluators on each fresh live merge and posts through the injected
@@ -111,16 +111,15 @@ public final class NotificationCoordinator {
     }
 
     func receiveSignInObservation(
-        _ freshness: Freshness, for account: AccountKey, accountLabel: String?, namesAccount: Bool = true,
+        _ health: AccountHealth, for account: AccountKey, accountLabel: String?, namesAccount: Bool = true,
         canDeliver: @escaping @MainActor () -> Bool
     ) {
-        if freshness == .live {
+        if health.confirmsSignIn {
             withdrawSignOutCallout(for: account)
             signOutStates[account] = .armed
             return
         }
-        guard let outcome = freshness.signInOutcome, outcome.confirmsSignOut,
-              signOutStates[account] == .armed else { return }
+        guard case .signedOut(let reason) = health, signOutStates[account] == .armed else { return }
 
         guard let accountLabel, canDeliver() else {
             // An excluded or disabled account still consumes the edge.
@@ -128,10 +127,10 @@ public final class NotificationCoordinator {
             return
         }
         let episode = UUID()
-        let state = SignOutNotificationState.signedOut(outcome: outcome, episode: episode)
+        let state = SignOutNotificationState.signedOut(outcome: reason.providerSetupOutcome, episode: episode)
         signOutStates[account] = state
         let content = SignOutCallout.content(for: account, accountLabel: namesAccount ? accountLabel : nil,
-                                            outcome: outcome, episode: episode)
+                                            health: health, episode: episode)
         post(content, canDeliver: { self.signOutStates[account] == state && canDeliver() }) { accepted in
             guard !accepted, self.signOutStates[account] == state else { return }
             self.signOutStates[account] = nil

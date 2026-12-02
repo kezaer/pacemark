@@ -66,14 +66,9 @@ struct MenuBarStatusArtwork {
         image = displayed.strip.image
         geometry = .init(width: image.size.width, meters: meters, ranges: displayed.strip.ranges)
 
-        let signInRequired = store.providerOrder.contains { provider in
-            store.displayAccounts(for: provider).contains { row in
-                !row.isRemembered && store.snapshot(for: row.key).freshness.needsSignIn
-            }
-        }
         let description = meters.compactMap(\.accessibilityReading).joined(separator: ". ")
         let readings = description.isEmpty ? "Pacemark" : description
-        accessibilityLabel = signInRequired ? "\(readings). Account sign-in required" : readings
+        accessibilityLabel = store.menuBarNeedsSignIn ? "\(readings). Account sign-in required" : readings
     }
 }
 

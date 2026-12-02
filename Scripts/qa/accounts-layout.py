@@ -25,12 +25,12 @@ required_accounts = required_sheet | {
     "~/Library/Application Support/Shared Infrastructure/International Research and Development/Codex",
     "T3 Code + CLI" if source == "t3" else "Separate + CLI",
     "Checking usage…", "Waiting for sign-in…", "Stale", "Sign in to Codex for this folder",
-    "Another GitHub Copilot sign-in is open", "Removing…", "Close setup, then try again", "Couldn’t remove",
+    "Another Codex sign-in is open", "Removing…", "Close setup, then try again", "Couldn’t remove",
     "Terminal didn’t open, and the recovery command couldn’t be copied. Try again.",
-    "Not tracked", "Waiting for sign-in", "Waiting to continue sign-in", "Continue Setup", "Show Terminal",
+    "Not tracked", "Continue Setup", "Show Terminal",
     "Opening Terminal…", "Waiting for device code…", "Waiting for approval…", "Waiting for Claude Code…",
     "Checking sign-in…", "Confirming sign-in…", "Checking approval…", "Confirming approval…",
-    "Checking Claude Code…", "Confirming…", "Last reading retained",
+    "Checking Claude Code…", "Confirming…", "Last reading",
     "Sign in with a ChatGPT subscription to see Codex usage",
 }
 failures = []

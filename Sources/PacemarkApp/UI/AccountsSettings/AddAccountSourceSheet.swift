@@ -398,10 +398,10 @@ func codexCatalogStatus(for account: ProviderAccount, signedIn: Bool?) -> String
 }
 
 func codexCatalogStatus(signedIn: Bool?, waiting: Bool = false, blocked: Bool = false, failure: String? = nil) -> String {
-    if blocked { return "Waiting to continue sign-in" }
-    if waiting { return "Waiting for sign-in" }
+    if blocked { return SetupSessionCopy.blockedByProviderLogin(.codex) }
+    if waiting { return SetupSessionCopy.waitingForSignIn }
     if let failure { return failure }
-    return signedIn == false ? "Signed out" : "Not tracked"
+    return signedIn == false ? AccountHealth.signedOutLabel : "Not tracked"
 }
 
 private struct CodexCatalogActions: View {
@@ -416,10 +416,10 @@ private struct CodexCatalogActions: View {
         let state = SetupSessions.state(for: account)
         HStack(spacing: PDS.Space.xs) {
             if case .blockedByProviderLogin = state {
-                Button("Continue Setup") { SetupSessions.continueSetup(for: account) }
+                Button(SetupSessionCopy.continueSetup) { SetupSessions.continueSetup(for: account) }
                     .buttonStyle(SetupChipButtonStyle(size: .small))
                     .accessibilityLabel("Continue setup for \(name)")
-                    .accountsActionGuide("Continue Setup")
+                    .accountsActionGuide(SetupSessionCopy.continueSetup)
                 Button("Cancel") { SetupSessions.cancel(for: account) }
                     .buttonStyle(SetupChipButtonStyle(size: .small))
                     .accessibilityLabel("Cancel setup for \(name)")
@@ -430,9 +430,9 @@ private struct CodexCatalogActions: View {
                         .buttonStyle(SetupChipButtonStyle(size: .small))
                         .accountsActionGuide("Try Again")
                 } else if active {
-                    Button("Show Terminal") { SetupSessions.showTerminal(for: account) }
+                    Button(SetupSessionCopy.showTerminal) { SetupSessions.showTerminal(for: account) }
                         .buttonStyle(SetupChipButtonStyle(size: .small))
-                        .accountsActionGuide("Show Terminal")
+                        .accountsActionGuide(SetupSessionCopy.showTerminal)
                 }
                 StopWaitingButton(account: account, onStop: {
                     AccountsSettingsInteractions.stopWaiting(for: $0, in: store)

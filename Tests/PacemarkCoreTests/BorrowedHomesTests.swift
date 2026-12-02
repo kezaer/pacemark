@@ -468,7 +468,7 @@ struct BorrowedHomesTests {
             providerFactory: provider
         )
         func needsSignIn() -> Int {
-            store.displayAccounts(for: .codex).count { store.snapshot(for: $0.key).freshness.needsSignIn }
+            store.displayAccounts(for: .codex).count { store.snapshot(for: $0.key).accountHealth.needsSignIn }
         }
 
         #expect(store.rescanBorrowedHomes().visibleT3Homes == 2)

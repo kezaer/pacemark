@@ -114,7 +114,7 @@ public struct CompactAccountRowRecipe: Sendable, Equatable {
     public var rowStateLabel: String? {
         guard content == .meters else { return nil }
         if isRemembered { return lastReadLabel }
-        return isDimmed ? "Stale" : nil
+        return isDimmed ? AccountHealth.staleLabel : nil
     }
 
     /// - Parameters:
@@ -141,8 +141,9 @@ public struct CompactAccountRowRecipe: Sendable, Equatable {
         timeZone: TimeZone = .current,
         locale: Locale = .current
     ) {
+        let health = AccountHealth(snapshot: snapshot, isRemembered: isRemembered)
         self.meterStyle = Self.microTwin(of: meterStyle)
-        self.isDimmed = snapshot.freshness != .live
+        self.isDimmed = health != .live
         self.isRemembered = isRemembered
         self.lastReadLabel = isRemembered
             ? Countdown.lastReadLabel(capturedAt: lastReadAt ?? snapshot.capturedAt, now: now)
@@ -165,11 +166,7 @@ public struct CompactAccountRowRecipe: Sendable, Equatable {
         }
 
         let content = Self.content(
-            freshness: snapshot.freshness,
-            hasWindows: !windows.isEmpty,
-            // KTD7 (OpenCode plan): the no-plan row's See Go Plans is an action Compact
-            // cannot draw, so it keeps the Standard section like any other recovery row.
-            requiresStandardSection: requiresStandardSection || snapshot.planStatusRecovery != nil
+            health: health, hasWindows: !windows.isEmpty, requiresStandardSection: requiresStandardSection
         )
         guard content == .meters else {
             self.content = content
@@ -248,25 +245,20 @@ public struct CompactAccountRowRecipe: Sendable, Equatable {
     }
 
     private static func content(
-        freshness: Freshness,
+        health: AccountHealth,
         hasWindows: Bool,
         requiresStandardSection: Bool
     ) -> Content {
         if requiresStandardSection { return .standardFallback }
-        switch freshness {
+        switch health {
         case .pending:
             // `AccountSectionView.sessionOwnedRow`: with no session owning it, a pending row
             // is the skeleton. A session-owned pending row arrives with the app flag set.
             return .skeleton
-        case .stale(let reason) where reason.isPermanent:
-            // `AccountSectionView.stateContent` → `signInContent`: a sign-in sentence and
-            // recovery chips (Connect, Sign In Again, Install, Approve…).
+        case .signedOut, .needsAction, .planStatus, .transientStale(.providerSetup):
+            // Recovery controls need the Standard row.
             return .standardFallback
-        case .stale(.providerSetup):
-            // The single-account card's `providerSetupOutcome` branch renders a recovery row
-            // for every typed outcome, transient ones included (Check Now, Open Guided Setup).
-            return .standardFallback
-        case .live, .stale:
+        case .live, .transientStale, .remembered:
             // Standard's "No usage data" line has no Compact equivalent to draw.
             return hasWindows ? .meters : .standardFallback
         }

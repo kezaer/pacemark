@@ -11,7 +11,7 @@ struct SettingsAccountLoadingState {
     let level: Double
 
     static func resolve(
-        status: AccountsSettingsTile.AccountStatus,
+        health: AccountHealth,
         waitingForClaudeCode: Bool = false,
         phase: SetupWaitingPhase?,
         isProbing: Bool,
@@ -22,10 +22,10 @@ struct SettingsAccountLoadingState {
         if exitProgress > 0, !reduceMotion {
             return Self(showsPill: true, mode: .drain(progress: exitProgress), level: level)
         }
-        if status == .removalFailed {
+        if health == .needsAction(.removalFailed) {
             return Self(showsPill: true, mode: .still, level: level)
         }
-        if status == .removing {
+        if health == .pending(.removing) {
             return Self(showsPill: true, mode: reduceMotion ? .still : .slosh, level: level)
         }
         if waitingForClaudeCode {
@@ -37,7 +37,7 @@ struct SettingsAccountLoadingState {
                                             reduceMotion: reduceMotion, rowDripApproved: true)
             return Self(showsPill: true, mode: setup.motion.miniPillMode, level: setup.level)
         }
-        if status == .fetching || status == .waiting {
+        if health == .pending(.checkingUsage) || health == .pending(.setup) {
             return Self(showsPill: true, mode: isProbing && !reduceMotion ? .slosh : .still, level: level)
         }
         return Self(showsPill: false, mode: .still, level: level)
@@ -71,7 +71,7 @@ private extension EnvironmentValues {
 struct SettingsAccountWaitPill: View {
     let store: UsageStore
     let account: ProviderAccount
-    let status: AccountsSettingsTile.AccountStatus
+    let health: AccountHealth
     let waitingForClaudeCode: Bool
     let showsStatus: Bool
     let level: Double
@@ -79,7 +79,7 @@ struct SettingsAccountWaitPill: View {
     @Environment(\.settingsAccountExitProgress) private var exitProgress
 
     var body: some View {
-        let loading = SettingsAccountLoadingState.resolve(status: status,
+        let loading = SettingsAccountLoadingState.resolve(health: health,
             waitingForClaudeCode: waitingForClaudeCode, phase: SetupSessions.waitingPhase(for: account),
             isProbing: store.probingAccounts.contains(account.key), level: level,
             reduceMotion: reduceMotion, exitProgress: exitProgress)

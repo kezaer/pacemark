@@ -99,7 +99,7 @@ struct CodexRegistryUpgradeTests {
         #expect(store.codexHasSignIn(for: account) == false)
         #expect(!store.availableCodexLogins().map(\.id).contains(.primary))
         await store.refreshAccount(account.key)
-        #expect(store.snapshot(for: account.key).freshness.needsSignIn)
+        #expect(store.snapshot(for: account.key).accountHealth.needsSignIn)
     }
 
     @Test(arguments: LegacyCatalog.Shape.allCases)

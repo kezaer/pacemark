@@ -10,10 +10,10 @@ import Testing
 struct PresentedSetupOutcomeTests {
     @Test func theAddAccountPresetBorrowsItsProvidersNeverSignedInOutcome() {
         let preset = FailureReason.notLoggedIn(UsageStore.finishSignInMessage)
-        #expect(presentedSetupOutcome(for: preset, providerID: .claude) == .claudeLoginRequired)
-        #expect(presentedSetupOutcome(for: preset, providerID: .codex) == .codexAuthAbsent)
-        #expect(presentedSetupOutcome(for: preset, providerID: .grok) == .grokAuthAbsent)
-        #expect(presentedSetupOutcome(for: preset, providerID: .cursor) == .cursorAuthAbsent)
+        #expect(AccountHealth.recoveryOutcome(for: preset, provider: .claude) == .claudeLoginRequired)
+        #expect(AccountHealth.recoveryOutcome(for: preset, provider: .codex) == .codexAuthAbsent)
+        #expect(AccountHealth.recoveryOutcome(for: preset, provider: .grok) == .grokAuthAbsent)
+        #expect(AccountHealth.recoveryOutcome(for: preset, provider: .cursor) == .cursorAuthAbsent)
     }
 
     /// Every borrowed outcome is one Core already calls "never signed in", so the row cannot
@@ -21,7 +21,7 @@ struct PresentedSetupOutcomeTests {
     @Test func everyBorrowedOutcomeIsANeverSignedInOne() {
         let preset = FailureReason.notLoggedIn(UsageStore.finishSignInMessage)
         for providerID in [ProviderID.claude, .codex, .grok, .cursor] {
-            let outcome = presentedSetupOutcome(for: preset, providerID: providerID)
+            let outcome = AccountHealth.recoveryOutcome(for: preset, provider: providerID)
             #expect(outcome?.isNeverSignedIn == true)
         }
     }
@@ -31,7 +31,7 @@ struct PresentedSetupOutcomeTests {
     /// "Sign In".
     @Test func theBorrowedOutcomeSuppliesBothSentenceAndRecovery() {
         let preset = FailureReason.notLoggedIn(UsageStore.finishSignInMessage)
-        let outcome = presentedSetupOutcome(for: preset, providerID: .claude)
+        let outcome = AccountHealth.recoveryOutcome(for: preset, provider: .claude)
         #expect(outcome?.message == ProviderSetupOutcome.claudeLoginRequired.message)
         #expect(outcome?.message != UsageStore.finishSignInMessage)
         let recovery = outcome?.recoveryPresentation
@@ -44,23 +44,23 @@ struct PresentedSetupOutcomeTests {
     /// keeps its own message and gets no invented recovery.
     @Test func anUnrelatedUntypedFailureIsLeftAlone() {
         let other = FailureReason.notLoggedIn("Not logged in")
-        #expect(presentedSetupOutcome(for: other, providerID: .claude) == nil)
-        #expect(presentedSetupOutcome(for: .transient("Timed out"), providerID: .claude) == nil)
+        #expect(AccountHealth.recoveryOutcome(for: other, provider: .claude) == nil)
+        #expect(AccountHealth.recoveryOutcome(for: .transient("Timed out"), provider: .claude) == nil)
     }
 
     /// Anything Core already typed passes straight through — the substitution never
     /// overwrites a diagnosis.
     @Test func typedOutcomesPassThroughUntouched() {
         let typed = FailureReason.providerSetup(.codexRejectedAuth)
-        #expect(presentedSetupOutcome(for: typed, providerID: .codex) == .codexRejectedAuth)
+        #expect(AccountHealth.recoveryOutcome(for: typed, provider: .codex) == .codexRejectedAuth)
         // Even when the provider disagrees with the outcome's own family.
-        #expect(presentedSetupOutcome(for: typed, providerID: .claude) == .codexRejectedAuth)
+        #expect(AccountHealth.recoveryOutcome(for: typed, provider: .claude) == .codexRejectedAuth)
     }
 
     /// An unknown provider gets nothing rather than a Claude-flavoured guess.
     @Test func anUnknownProviderBorrowsNothing() {
         let preset = FailureReason.notLoggedIn(UsageStore.finishSignInMessage)
-        #expect(presentedSetupOutcome(for: preset, providerID: ProviderID("gemini")) == nil)
+        #expect(AccountHealth.recoveryOutcome(for: preset, provider: ProviderID("gemini")) == nil)
     }
 }
 
@@ -74,7 +74,7 @@ struct SetupRowChipTests {
     /// the Stop Waiting chip the section renders beside it.
     @MainActor @Test func noWaitingOrConfirmingRowOffersCheckNow() {
         for providerID in providers {
-            guard let outcome = neverSignedInOutcome(for: providerID) else {
+            guard let outcome = AccountHealth.neverSignedInOutcome(for: providerID) else {
                 Issue.record("\(providerID) has no never-signed-in outcome")
                 continue
             }
@@ -553,7 +553,7 @@ struct RememberedRowPresentationTests {
         #expect(shown.resetNotReadLines.isEmpty)
         #expect(shown.showsWindowState)
         #expect(shown.dimsWholeRow == false)
-        #expect(AccountSectionContent(freshness: entry(.engine).snapshot.freshness, kind: .engine) == .meters)
+        #expect(AccountSectionContent(health: entry(.engine).snapshot.accountHealth) == .meters)
     }
 
     /// Mock dl-a2: the whole remembered row reads as secondary — labels and countdowns too,
@@ -572,7 +572,7 @@ struct RememberedRowPresentationTests {
             .stale(.needsReauth("Sign in again")),
         ]
         for freshness in states {
-            #expect(AccountSectionContent(freshness: freshness, kind: .remembered) == .meters)
+            #expect(AccountSectionContent(health: health(freshness, remembered: true)) == .meters)
         }
     }
 
@@ -605,25 +605,27 @@ struct RememberedRowPresentationTests {
         #expect(!asked.contains(remembered.account.key))
     }
 
-    /// The engine row's branches are unchanged.
-    @Test func anEngineRowKeepsItsSetupBodies() {
-        #expect(AccountSectionContent(freshness: .pending, kind: .engine) == .sessionOwned)
-        #expect(AccountSectionContent(freshness: .stale(.needsReauth("Sign in again")), kind: .engine) == .signIn(.needsReauth("Sign in again")))
-        #expect(AccountSectionContent(freshness: .stale(.transient("x")), kind: .engine) == .meters)
-        #expect(AccountSectionContent(freshness: .live, kind: .engine) == .meters)
+    private func health(_ freshness: Freshness, remembered: Bool = false, noPlan: Bool = false) -> AccountHealth {
+        AccountHealth(snapshot: UsageSnapshot(providerID: .opencode, windows: [], planLabel: nil,
+                                             capturedAt: nil, freshness: freshness, planStatus: noPlan ? .noActivePlan : nil),
+                      isRemembered: remembered)
     }
 
-    /// KTD7/D2 (OpenCode plan): the no-plan row draws its sentence and button, no meters; a
-    /// permanent failure still wins, and a remembered row has no live control to offer.
+    @Test func anEngineRowKeepsItsSetupBodies() {
+        #expect(AccountSectionContent(health: health(.pending)) == .sessionOwned)
+        #expect(AccountSectionContent(health: health(.stale(.needsReauth("Sign in again")))) == .signIn(.needsReauth("Sign in again")))
+        #expect(AccountSectionContent(health: health(.stale(.transient("x")))) == .meters)
+        #expect(AccountSectionContent(health: health(.live)) == .meters)
+    }
+
     @Test func theNoPlanRowDrawsTheActionNotTheMeters() throws {
         let presentation = try #require(UsageSnapshot.PlanStatus.noActivePlan.recoveryPresentation(for: .opencode))
-        #expect(AccountSectionContent(freshness: .live, kind: .engine, planRecovery: presentation)
+        #expect(AccountSectionContent(health: health(.live, noPlan: true)) == .planStatus(presentation))
+        #expect(AccountSectionContent(health: health(.stale(.providerSetup(.opencodeTransientCapture)), noPlan: true))
             == .planStatus(presentation))
-        #expect(AccountSectionContent(freshness: .stale(.providerSetup(.opencodeTransientCapture)), kind: .engine,
-                                      planRecovery: presentation) == .planStatus(presentation))
-        #expect(AccountSectionContent(freshness: .stale(.providerSetup(.opencodeSignedOut)), kind: .engine,
-                                      planRecovery: presentation) == .signIn(.providerSetup(.opencodeSignedOut)))
-        #expect(AccountSectionContent(freshness: .live, kind: .remembered, planRecovery: presentation) == .meters)
+        #expect(AccountSectionContent(health: health(.stale(.providerSetup(.opencodeSignedOut)), noPlan: true))
+            == .signIn(.providerSetup(.opencodeSignedOut)))
+        #expect(AccountSectionContent(health: health(.live, remembered: true, noPlan: true)) == .meters)
     }
 
     /// D2: the approved row shows what the click does, after the sentence.

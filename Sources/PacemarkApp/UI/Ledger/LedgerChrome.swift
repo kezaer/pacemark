@@ -190,10 +190,10 @@ struct PopoverFooter: View {
     /// The stale accounts the footer names: "Grok", or "Claude Work" when the provider's card
     /// shows more than one row (remembered rows included), and never "Claude Claude".
     static func staleNames(
-        shown: [ProviderAccountEntry], providerName: (ProviderID) -> String,
+        shown: [ProviderAccountEntry], readings: [AccountKey: LedgerAccountPresentation], providerName: (ProviderID) -> String,
         title: (ProviderAccountEntry) -> String
     ) -> [String] {
-        shown.filter(LedgerAccountRow.isTransientlyStale).map { entry in
+        shown.filter { readings[$0.account.key]?.showsStaleBadge == true }.map { entry in
             let provider = entry.account.providerID
             let name = providerName(provider)
             let label = title(entry)

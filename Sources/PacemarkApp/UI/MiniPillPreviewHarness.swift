@@ -36,7 +36,7 @@ enum MiniPillPreviewHarness {
 
     private static func preview(dark: Bool, date: Date) -> some View {
         VStack(alignment: .leading, spacing: 15) {
-            Text("Waiting for sign-in")
+            Text(SetupSessionCopy.waitingForSignIn)
                 .font(.system(size: 12, weight: .medium))
             HStack(spacing: 6) {
                 MiniPill(mode: .drip)

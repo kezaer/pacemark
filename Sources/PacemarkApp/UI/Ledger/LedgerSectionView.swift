@@ -15,7 +15,6 @@ struct LedgerSectionView: View {
     let paceTolerance: PaceTolerance
     var usesEmailAsName = false
     var capabilityMessage: String?
-    var pollInterval = LaneSchedule.chosenInterval(minutes: Preferences.defaultIntervalMinutes)
     var actions: LedgerAccountActions?
     var retryProvider: () -> Void = {}
     var readings: [AccountKey: LedgerAccountPresentation] = [:]
@@ -64,7 +63,7 @@ struct LedgerSectionView: View {
         let badges = accounts.enumerated().map { index, pair in
             let (entry, presentation) = pair
             let pinsPayoff = Self.pinsConnected && (banked[index] != nil || presentation.message != nil)
-            return LedgerIdentityBadge.resolve(showsStale: presentation.recipe.isDimmed && presentation.message == nil,
+            return LedgerIdentityBadge.resolve(showsStale: presentation.showsStaleBadge,
                                                connected: pinsPayoff || connectedAccounts.contains(entry.account.key))
         }
         let paceLeading = width - 2 * PDS.Space.m - LedgerMetrics.readingWidth
@@ -98,7 +97,6 @@ struct LedgerSectionView: View {
                     presentation: presentations[index], identityFit: columnLayout.presentations[index],
                     bankedColumn: columnLayout.column, bankedCount: banked[index],
                     percentageMode: percentageMode, now: now, actions: actions,
-                    pollInterval: pollInterval,
                     connected: Binding(
                         get: { connectedAccounts.contains(entry.account.key) },
                         set: { connected in
@@ -164,7 +162,7 @@ struct LedgerSectionView: View {
         return Button(label) { SetupSessions.performRecovery(action, for: account, onRetry: retryProvider) }
             .buttonStyle(SetupChipButtonStyle(size: .small))
             .disabled(state != .enabled)
-            .pdsHoverTip(state == .enabled ? recovery.recovery.status : "Close setup, then try again")
+            .pdsHoverTip(state == .enabled ? recovery.recovery.status : SetupSessionCopy.closeSetup)
     }
 
     /// The reset column becomes Read only when every row shows at least one stale reading's age.
@@ -180,11 +178,12 @@ struct LedgerSectionView: View {
     }
 
     nonisolated static func recipe(
-        for entry: ProviderAccountEntry, percentageMode: UsagePercentageMode, now: Date, paceTolerance: PaceTolerance
+        for entry: ProviderAccountEntry, percentageMode: UsagePercentageMode, now: Date, paceTolerance: PaceTolerance,
+        health: AccountHealth? = nil
     ) -> LedgerRowRecipe {
         LedgerRowRecipe(
             snapshot: entry.snapshot, percentageMode: percentageMode, now: now, paceTolerance: paceTolerance,
-            isRemembered: entry.isRemembered, lastReadAt: entry.lastReadAt
+            isRemembered: entry.isRemembered, lastReadAt: entry.lastReadAt, health: health
         )
     }
 
@@ -216,7 +215,7 @@ enum LedgerIdentityBadge: Equatable {
 
     var title: String {
         switch self {
-        case .stale: "Stale"
+        case .stale: AccountHealth.staleLabel
         case .connected, .connectedTextOnly: "Connected"
         }
     }

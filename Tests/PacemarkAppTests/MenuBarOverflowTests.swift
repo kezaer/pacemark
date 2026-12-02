@@ -411,7 +411,7 @@ struct MenuBarOverflowTests {
         let full = MenuBarStatusArtwork(store: store, renderer: renderer, presentation: .full)
         #expect(full.meters.map(\.sourceAccountKey) == [claude.key, grok.key])
         #expect(full.image.size == renderer.image(meters: full.meters).size)
-        #expect(full.accessibilityLabel.contains("Grok, no reading"))
+        #expect(full.accessibilityLabel.contains("Grok, signed out"))
         #expect(full.accessibilityLabel.hasSuffix("Account sign-in required"))
 
         let signedOut = try #require(full.meters.last)

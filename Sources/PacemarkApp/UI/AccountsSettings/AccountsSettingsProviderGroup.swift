@@ -11,15 +11,6 @@ extension AccountsSettingsTile {
         let accounts = store.accounts(for: providerID)
         let rows = store.displayAccounts(for: providerID)
         let available = providerID == .codex ? store.availableCodexLogins() : []
-        // U8: one read per provider, and only when a remembered row needs its last-read time.
-        let lastReadAt: [AccountKey: Date] = rows.contains(where: \.isRemembered)
-            ? Dictionary(
-                store.rememberedAccounts(for: providerID).compactMap { summary in
-                    summary.lastReadAt.map { (summary.key, $0) }
-                },
-                uniquingKeysWith: { first, _ in first }
-            )
-            : [:]
         let capacity = store.accountCapacity(for: providerID)
         let atCapacity = accounts.count >= capacity
         let capabilityState = store.providerCapabilities[providerID]?.state
@@ -119,7 +110,7 @@ extension AccountsSettingsTile {
                     .frame(minHeight: 22)
                     .pdsTableStart()
                     ForEach(rows) { row in
-                        accountRow(row, lastReadAt: lastReadAt[row.key], capability: capability,
+                        accountRow(row, capability: capability,
                                    presentation: presentation)
                             .transition(SettingsAccountExit.transition(reduceMotion: reduceMotion))
                     }

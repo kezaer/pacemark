@@ -1322,7 +1322,7 @@ struct AccountsSettingsInteractionTests {
         SetupSessions.withCoordinator(coordinator) {
             coordinator.restoreActiveHandoff(active)
             SetupSessions.openSetup(for: local, onRetry: {})
-            #expect(codexCatalogStatus(for: local, signedIn: false) == "Waiting to continue sign-in")
+            #expect(codexCatalogStatus(for: local, signedIn: false) == "Another Codex sign-in is open")
             #expect(!coordinator.acceptsNewStart(for: local.key, purpose: .setup))
 
             SetupSessions.cancel(for: local)
@@ -1331,7 +1331,7 @@ struct AccountsSettingsInteractionTests {
             coordinator.handoffDidEnd(active)
             SetupSessions.continueSetup(for: local)
             #expect(coordinator.state(for: local.key) == .preparing)
-            #expect(codexCatalogStatus(for: local, signedIn: false) == "Waiting for sign-in")
+            #expect(codexCatalogStatus(for: local, signedIn: false) == "Waiting for sign-in…")
             coordinator.forceCancel(local.key)
             coordinator.forceCancel(active)
         }
@@ -1829,14 +1829,7 @@ private final class GrokDeviceCodeSetupHarness {
             account: account,
             setupState: setupState
         )
-        let status = AccountsSettingsTile.AccountStatus(
-            snapshot: snapshot,
-            waiting: false,
-            blocked: false,
-            blockedByOpenHandoff: true,
-            setupFailed: false,
-            removalState: nil
-        )
+        let status = AccountsSettingsTile.AccountStatus(health: AccountHealth(snapshot: snapshot, setup: setupState))
 
         #expect(setupHandoffRefusalMessage(for: setupState) == "Close setup, then try again")
         #expect(recoveryActions == nil)
@@ -1849,19 +1842,13 @@ private final class GrokDeviceCodeSetupHarness {
     /// "Checking usage…" for the whole browser login.
     @Test func blankedRowWithAnOpenSessionReadsWaitingNotFetching() {
         func status(waiting: Bool) -> AccountsSettingsTile.AccountStatus {
-            AccountsSettingsTile.AccountStatus(
-                snapshot: .pending(for: .claude),
-                waiting: waiting,
-                blocked: false,
-                blockedByOpenHandoff: false,
-                setupFailed: false,
-                removalState: nil
-            )
+            let setup: SetupSessionState = waiting ? .waiting(attempt: 0) : .idle
+            return AccountsSettingsTile.AccountStatus(health: AccountHealth(snapshot: .pending(for: .claude), setup: setup))
         }
 
-        #expect(status(waiting: true) == .waiting)
+        #expect(status(waiting: true).health == .pending(.setup))
         #expect(status(waiting: true).isSetupState)
-        #expect(status(waiting: false) == .fetching)
+        #expect(status(waiting: false).health == .pending(.checkingUsage))
     }
 }
 

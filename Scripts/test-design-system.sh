@@ -58,3 +58,19 @@ for title in 'Delete Login' 'Sign Out'; do
     grep -F "nsalert-destructive: .addButton(withTitle: \"$title\"" "$fixture/errors"
 done
 test "$(wc -l < "$fixture/errors" | tr -d ' ')" = 6
+
+rm "$ui/Bypasses.swift"
+cat > "$ui/Unclassified.swift" <<'SWIFT'
+func check(_ snapshot: UsageSnapshot, reason: FailureReason) {
+    let readingState = snapshot.freshness
+    switch readingState { default: break }
+    switch snapshot.freshness { default: break }
+    switch reason { default: break }
+    if case .stale(let failure) = snapshot.freshness { print(failure) }
+}
+SWIFT
+if "$fixture/Scripts/check-design-system.sh" > "$fixture/errors" 2>&1; then
+    echo 'Account health branching unexpectedly passed.' >&2
+    exit 1
+fi
+test "$(grep -c 'account-health:' "$fixture/errors")" = 4

@@ -259,6 +259,28 @@ def controls(code, literals):
             yield "click-copy", string
 
 
+def raw_account_health_branches(code, path):
+    """Catch switches on snapshot freshness and branches that unpack raw failures."""
+    bindings = re.findall(
+        r"\b(\w+)\s*(?::\s*(?:Freshness|FailureReason)\b|=\s*[^\n{}]+\.freshness\b)", code
+    )
+    raw_value = r"(?:Freshness|FailureReason)\b|\.freshness\b"
+    if bindings:
+        raw_value += r"|\b(?:" + "|".join(map(re.escape, sorted(set(bindings)))) + r")\b"
+    for match in re.finditer(r"\bswitch\s+([^{}]+)\{", code):
+        subject = match[1].strip()
+        if path.name == "UsageBarView.swift" and subject == "window.freshness":
+            continue  # Per-window provenance is a separate display input.
+        if re.search(raw_value, subject):
+            yield match
+    yield from re.finditer(
+        r"\bcase\s+(?:(?:Freshness|FailureReason)?\.)"
+        r"(?:notLoggedIn|needsReauth|scopeDenied|decode|providerSetup|transient)\b"
+        r"|\bcase\s+\.stale\s*(?:\([^\n]*?\))?\s*=\s*[^\n{}]+\.freshness\b",
+        code,
+    )
+
+
 errors = []
 spacing_seen = Counter()
 confirmation_exceptions = Counter((path, rule) for path, rule in allow if rule.startswith("destructive-confirm:"))
@@ -267,6 +289,9 @@ for folder in ("Sources/PacemarkApp/UI", "Sources/PacemarkSharedUI"):
         source = path.read_text()
         blank = lambda match: re.sub(r"[^\n]", " ", match[0])
         code = tokens.sub(blank, source)
+        for match in raw_account_health_branches(code, path):
+            n = code.count("\n", 0, match.start()) + 1
+            errors.append(f"{path}:{n}: account-health: use PacemarkCore AccountHealth")
         if path.stem in heading_files:
             for match in re.finditer(heading_transforms, code):
                 n = code.count("\n", 0, match.start()) + 1

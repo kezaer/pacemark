@@ -40,6 +40,11 @@ public struct MenuBarPalette: Sendable, Equatable {
             : PacemarkTint(color: .black, opacity: 0.85)
     }
 
+    /// Retained percentages stay legible but use less ink than a current reading.
+    public var retainedReadingInk: PacemarkTint {
+        PacemarkTint(color: ink.color, opacity: ink.opacity * 0.68)
+    }
+
     /// Liquid for a vessel with no severity to report (automatic fill, or no data yet): the
     /// ink knocked back to 0.62 so the level reads as decoration rather than as status.
     public var neutralLiquid: PacemarkTint {

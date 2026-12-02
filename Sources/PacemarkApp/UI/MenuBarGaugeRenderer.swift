@@ -119,7 +119,13 @@ struct MenuBarGaugeRenderer {
         let number = tuning.showNumber && !meter.summary.isNeutral ? meter.summary.text : nil
         let dotted = meter.awaitingFirstReading || meter.summary.needsAttention
         let isCritical = meter.isLiveReading && !dotted && severity == .critical
-        let numeralInk = isCritical ? palette.severityInk(for: severity, paceBand: meter.pace?.colorBand).menuBarColor : ink
+        let numeralInk = if !meter.isLiveReading {
+            palette.retainedReadingInk.menuBarColor
+        } else if isCritical {
+            palette.severityInk(for: severity, paceBand: meter.pace?.colorBand).menuBarColor
+        } else {
+            ink
+        }
         return gaugeArtwork(meter, layout: layout, kind: kind, fill: fill, color: gaugeFill(for: meter),
                             number: number, numeralInk: numeralInk, dotted: dotted)
     }

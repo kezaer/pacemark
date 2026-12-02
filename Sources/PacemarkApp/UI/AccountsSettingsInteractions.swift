@@ -17,7 +17,7 @@ struct CapabilityRecoveryPresentation: Equatable {
         guard hasActiveSetupSession else { return .enabled }
         switch action {
         case .checkNow, .openClaudeSetup:
-            return .refused("Close setup, then try again")
+            return .refused(SetupSessionCopy.closeSetup)
         default:
             return .enabled
         }
@@ -228,10 +228,11 @@ enum AccountsSettingsInteractions {
 
     nonisolated static func recoveryRowActions(
         snapshot: UsageSnapshot,
-        account: ProviderAccount
+        account: ProviderAccount,
+        health: AccountHealth? = nil
     ) -> RecoveryRowActions? {
-        guard case .stale(let reason) = snapshot.freshness,
-              let presentation = presentedSetupOutcome(for: reason, providerID: account.providerID)?.recoveryPresentation(for: account)
+        let health = health ?? snapshot.accountHealth
+        guard let presentation = health.planRecovery ?? health.recoveryOutcome(for: account.providerID)?.recoveryPresentation
         else { return nil }
         return RecoveryRowActions(presentation: presentation, accountLabel: account.settingsAccountName)
     }
