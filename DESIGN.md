@@ -118,6 +118,20 @@ The Ledger aligns the trailing edge of each banked-reset chip 12 pt before the p
 
 In General’s Reading a meter diagram, the three numbered callouts share a row above the artwork. The legend sits to the right, centred alongside the diagram.
 
+### Spacing checks
+
+Use `PDS.Space`, `PDS.Metrics`, or named surface dimensions such as `LedgerMetrics` for layout.
+Use `.zero` when a view needs no gap. `Scripts/check-design-system.sh` rejects numeric literals
+in stack and grid spacing, padding and edge insets, frame dimensions, and spacer minimum
+lengths under `Sources/PacemarkApp/UI`. It also checks expressions that mix tokens and literals.
+A justified exception belongs in [the spacing allowlist](Scripts/design-system-spacing-allowlist.txt)
+with its file, argument, expression, occurrence count, and reason. Remove the entry when its last use goes away.
+
+[`ledgerGeometrySnapshot`](Tests/PacemarkAppTests/PopoverColumnsSizingTests.swift) pins the Ledger
+card gaps and padding, row heights and spacing, banked-chip clearance, and summary strip height
+in points. Update its expected values in the same PR as an intentional geometry change.
+The rendered layout test and virtual display checks verify how those dimensions appear on screen.
+
 ## Where tokens live
 
 All paths are under `Sources/`.

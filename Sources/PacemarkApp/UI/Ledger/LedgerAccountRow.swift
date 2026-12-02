@@ -416,7 +416,7 @@ struct LedgerAccountRow: View {
                             .animation(PacemarkMotion.resolved(PacemarkMotion.valueSpring, .movement, reduceMotion: reduceMotion),
                                        value: percentage)
                     } else {
-                        Color.clear.frame(height: 0)
+                        Color.clear.frame(height: .zero)
                     }
                 }
                 .frame(width: LedgerMetrics.percentageWidth, alignment: .trailing)
@@ -425,7 +425,7 @@ struct LedgerAccountRow: View {
             if showsInlineReset {
                 resetCell(window)
             } else {
-                Color.clear.frame(width: LedgerMetrics.resetWidth, height: 0)
+                Color.clear.frame(width: LedgerMetrics.resetWidth, height: .zero)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -453,7 +453,7 @@ struct LedgerAccountRow: View {
                     text.ledgerResetHelp(deadline: window.resetDeadline, window: window.value.window, now: now)
                 }
             } else {
-                Color.clear.frame(height: 0)
+                Color.clear.frame(height: .zero)
             }
         }
         .frame(width: LedgerMetrics.resetWidth, alignment: .trailing)
@@ -643,7 +643,7 @@ struct LedgerResetConfirmation: View {
             // SwiftUI registers one keyboard shortcut per button. Keep Escape on the same action.
             Button(action: cancel) { EmptyView() }
                 .keyboardShortcut(.cancelAction)
-                .frame(width: 0, height: 0)
+                .frame(width: .zero, height: .zero)
                 .opacity(0)
                 .accessibilityHidden(true)
         }

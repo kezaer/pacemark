@@ -2,6 +2,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 exec python3 - <<'PY'
+from collections import Counter
 from pathlib import Path
 
 import re
@@ -14,7 +15,24 @@ for entry in Path("Scripts/design-system-allowlist.txt").read_text().splitlines(
         assert reason.strip() and "*" not in path + rule
         allow.append((path, rule))
 
+spacing_allowlist = Path("Scripts/design-system-spacing-allowlist.txt")
+spacing_allow = Counter()
+for entry in spacing_allowlist.read_text().splitlines():
+    if entry and not entry.startswith("#"):
+        path, argument, expression, count, reason = entry.split("\t")
+        key = (path, argument, re.sub(r"\s+", "", expression))
+        assert reason.strip() and int(count) > 0 and key not in spacing_allow, entry
+        spacing_allow[key] = int(count)
+
 number = r"-?(?!0(?:\.0+)?\b(?!\.))\d+(?:\.\d+)?"
+dimension_number = re.compile(
+    r"(?<![\w.])(?:0[xX][\da-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|"
+    r"\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d[\d_]*)?)(?![\w.])"
+)
+swift_call = re.compile(r"(?P<name>\.?\b[A-Za-z_]\w*)\s*\(")
+spacing_labels = {"spacing", "horizontalSpacing", "verticalSpacing"}
+frame_dimensions = {"width", "height", "minWidth", "idealWidth", "maxWidth",
+                    "minHeight", "idealHeight", "maxHeight"}
 checks = {
     "font": r"(?:\bFont|\.font\(\s*)\.system\(\s*size:\s*[^,)]+",
     "padding": r"\.padding\(\s*(?:(?:\.\w+|\[[^\]]+\]),\s*)?" + number +
@@ -52,6 +70,36 @@ def group_end(code, start):
 
 def after_space(code, start):
     return start + len(code[start:]) - len(code[start:].lstrip())
+
+
+def argument_end(code, start):
+    """Stop at the next argument boundary, skipping nested calls and collections."""
+    end = start
+    while end < len(code) and code[end] not in ",)":
+        end = group_end(code, end) if code[end] in "({[" else end + 1
+    return end
+
+
+def spacing_arguments(code):
+    for match in swift_call.finditer(code):
+        name = match["name"]
+        start = match.end()
+        while start < len(code) and code[start] != ")":
+            end = argument_end(code, start)
+            label = re.match(r"\s*(\w+)\s*:", code[start:end])
+            if name == ".padding":
+                yield "padding", start, end
+            elif label:
+                argument = label[1]
+                if argument in spacing_labels:
+                    yield argument, start + label.end(), end
+                elif ((name == ".frame" and argument in frame_dimensions)
+                      or (name.lstrip(".") == "Spacer" and argument == "minLength")
+                      or (name.lstrip(".") == "EdgeInsets" and argument in {"top", "leading", "bottom", "trailing"})):
+                    yield f"{name.lstrip('.')}.{argument}", start + label.end(), end
+            if code[end:end + 1] != ",":
+                break
+            start = end + 1
 
 
 def modifiers(code, start):
@@ -139,6 +187,7 @@ def controls(code, literals):
 
 
 errors = []
+spacing_seen = Counter()
 for folder in ("Sources/PacemarkApp/UI", "Sources/PacemarkSharedUI"):
     for path in sorted(Path(folder).rglob("*.swift")):
         source = path.read_text()
@@ -150,7 +199,21 @@ for folder in ("Sources/PacemarkApp/UI", "Sources/PacemarkSharedUI"):
                 errors.append(f"{path}:{n}: use sentence-case headings with default tracking")
         if path.name == "PDS.swift":
             continue
+        if folder == "Sources/PacemarkApp/UI":
+            for argument, start, end in spacing_arguments(code):
+                start = after_space(code, start)
+                expression = code[start:end].strip()
+                if not dimension_number.search(expression):
+                    continue
+                key = str(path), argument, re.sub(r"\s+", "", expression)
+                spacing_seen[key] += 1
+                if spacing_seen[key] > spacing_allow[key]:
+                    n = code.count("\n", 0, start) + 1
+                    snippet = " ".join(expression.split())
+                    errors.append(f"{path}:{n}: spacing: {argument} uses {snippet!r}. Use a layout token.")
         for rule, pattern in checks.items():
+            if folder == "Sources/PacemarkApp/UI" and rule in {"padding", "spacing"}:
+                continue
             if rule == "help" and "Ledger" not in path.parts and path.stem not in popover and not path.stem.startswith("Popover"):
                 continue
             for match in re.finditer(pattern, code):
@@ -165,6 +228,8 @@ for folder in ("Sources/PacemarkApp/UI", "Sources/PacemarkSharedUI"):
             if (str(path), rule) not in allow:
                 n = code.count("\n", 0, match.start()) + 1
                 errors.append(f"{path}:{n}: {rule}: {match[0].splitlines()[0].strip()}")
+for (path, argument, expression), count in (spacing_allow - spacing_seen).items():
+    errors.append(f"{spacing_allowlist}: remove {count} unused exception(s) for {path} {argument} {expression!r}")
 if errors:
     sys.exit("\n".join(errors))
 print("Design system checks passed.")

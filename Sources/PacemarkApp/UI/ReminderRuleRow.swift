@@ -138,7 +138,7 @@ struct ReminderRuleRow: View {
             }
             // Takes the offered width whatever its content asks for, so the measurement below
             // is the room there is, not the room the one-line row wants.
-            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            .frame(minWidth: .zero, maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { availableWidth = $0 }
             removeButton
         }

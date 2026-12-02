@@ -77,9 +77,9 @@ struct HoverButtonStyle: ButtonStyle {
                 // layout so neighbouring controls don't shift — SwiftUI's equivalent of a
                 // hit-area pseudo-element. The visible chip is unchanged; only the
                 // invisible interaction region grows.
-                .padding(insideCard ? 0 : PDS.Space.s)
+                .padding(insideCard ? .zero : PDS.Space.s)
                 .contentShape(Rectangle())
-                .padding(insideCard ? 0 : -PDS.Space.s)
+                .padding(insideCard ? .zero : -PDS.Space.s)
                 // Tactile press: PB12's one `pressScale` for every button style in the app.
                 // S2A: scaling is movement, so Reduce Motion drops it outright while the
                 // pill above still cross-fades — still input-driven, no idle motion, so it

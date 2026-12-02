@@ -81,7 +81,7 @@ struct SettingsSidebar: View {
     /// Identity block replacing the removed window title and Done footer (KD3). Text only:
     /// its leading edge is the navigation glyphs' edge, so it reads as the list's heading.
     private var header: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: .zero) {
             VStack(alignment: .leading, spacing: PDS.Space.xs) {
                 Text("Pacemark")
                     .font(PDS.Typography.rowTitle)
@@ -96,7 +96,7 @@ struct SettingsSidebar: View {
                         .foregroundStyle(PDS.Ink.inkSecondary)
                 }
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: .zero)
         }
         // SF Symbols paint about 1 pt inside their frame; nudge the text so its ink starts
         // where the navigation glyphs' ink starts (measured by the B13 QA rule).

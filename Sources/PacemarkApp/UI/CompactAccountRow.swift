@@ -71,7 +71,7 @@ struct CompactAccountRow: View {
                     .fixedSize()
             }
             // The stack's own 6pt on each side is the minimum gap before the cells.
-            Spacer(minLength: 0)
+            Spacer(minLength: .zero)
             cells
         }
         .frame(height: Self.height)
@@ -205,7 +205,7 @@ struct CompactCardHeader: View {
                 Text(providerName)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                Spacer(minLength: 0)
+                Spacer(minLength: .zero)
                 HStack(spacing: CompactAccountRow.cellGap) {
                     ForEach(Array(columns.enumerated()), id: \.offset) { _, kind in
                         Text("\(CompactAccountRowRecipe.shortLabel(for: kind)) \(percentageMode.term)")
@@ -221,7 +221,7 @@ struct CompactCardHeader: View {
             .overlay(alignment: .bottom) {
                 Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 1)
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: .zero)
         }
         .frame(height: Self.height)
         // The rows' own VoiceOver values already name each window and say left or used.

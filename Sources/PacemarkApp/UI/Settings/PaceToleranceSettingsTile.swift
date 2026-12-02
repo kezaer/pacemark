@@ -58,7 +58,7 @@ struct PaceToleranceSettingsTile: View {
     private func sideGroup(_ title: String, direction: MenuBarPace.Direction) -> some View {
         let off = MenuBarPace.Tier.offPace(direction)
         let farOff = MenuBarPace.Tier.farOffPace(direction)
-        return VStack(alignment: .leading, spacing: 0) {
+        return VStack(alignment: .leading, spacing: .zero) {
             PDSSectionHeader(title)
             sliders(direction: direction, side: title)
             PDSRow {
@@ -149,7 +149,7 @@ struct PaceToleranceSettingsTile: View {
                     .accessibilityValue(spokenValue)
                     .accessibilityIdentifier(id)
                     // Keep both tracks aligned and leave space for row labels at the minimum pane width.
-                    .frame(width: 160)
+                    .frame(width: PDS.Metrics.sliderTrackWidth)
                 Text("\(PaceTolerance.Limits.yellowRange.upperBound) points")
                     .hidden()
                     .fixedSize()
@@ -211,7 +211,7 @@ private struct UsageHistoryRow: View {
             } else {
                 PDSHelpText("Usage history is kept on this Mac for two cycles.")
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: .zero)
             Button(title(for: shown)) {
                 if shown == .failed {
                     eraseHistory()
@@ -258,7 +258,7 @@ private struct PaceToleranceExample: View {
             PaceToleranceDiagram(tolerance: tolerance, paceColors: settings.colors)
             HStack(spacing: PDS.Space.s) {
                 PDSHelpText("Halfway through a cycle, \(greenStart)–\(greenEnd)% left is on pace.")
-                Spacer(minLength: 0)
+                Spacer(minLength: .zero)
                 Button("Reset to Default") { settings.resetTolerance() }
                     .buttonStyle(SetupChipButtonStyle(size: .small))
                     .disabled(!settings.canResetTolerance)

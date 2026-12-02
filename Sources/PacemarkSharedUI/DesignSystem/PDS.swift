@@ -48,6 +48,9 @@ public enum PDS {
   }
   public enum Metrics {
     public static let row: CGFloat = 28, rowCompact: CGFloat = 24, control: CGFloat = 24
+    public static let sliderTrackWidth: CGFloat = 160
+    public static let cardHorizontalInset = Space.m
+    public static let cardVerticalInset = Space.xs
     public static let sidebarRow: CGFloat = 28, sidebarIcon: CGFloat = 16
     public static let nativeSidebarRowInset: CGFloat = 16
     public static let sidebarLabelGap = Space.s
@@ -163,9 +166,9 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
-    .padding(.horizontal, PDS.Space.m)
-    .padding(.top, title == nil ? PDS.Space.xs : .zero)
-    .padding(.bottom, PDS.Space.xs)
+    .padding(.horizontal, PDS.Metrics.cardHorizontalInset)
+    .padding(.top, title == nil ? PDS.Metrics.cardVerticalInset : .zero)
+    .padding(.bottom, PDS.Metrics.cardVerticalInset)
     .modifier(PDSCardSurface())
     .environment(\.insidePDSCard, true)
     .accessibilityElement(children: .contain)
@@ -573,7 +576,7 @@ public struct PDSSliderRow<Value: Equatable>: View {
           .accessibilityValue(label)
           .accessibilityIdentifier(identifier)
           // Match the pace slider track and leave room for the label in a narrow pane.
-          .frame(width: 160)
+          .frame(width: PDS.Metrics.sliderTrackWidth)
         ZStack(alignment: .trailing) {
           ForEach(values.indices, id: \.self) { Text(displayedValue(values[$0])).hidden() }
           Text(label)

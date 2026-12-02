@@ -162,7 +162,7 @@ struct APISpendSettingsPane: View {
     private func configuredAPIKeyRow(provider: APIKeyProvider, title: String) -> some View {
         HStack(spacing: PDS.Space.s) {
             LedgerChip(text: "\(title) saved", icon: "checkmark", outlined: true)
-            Spacer(minLength: 8)
+            Spacer(minLength: PDS.Space.s)
             Button("Replace Key") {
                 credentialMessages[provider] = nil
                 cancelMessageDismissal(provider)

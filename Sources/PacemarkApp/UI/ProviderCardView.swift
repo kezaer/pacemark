@@ -573,7 +573,7 @@ struct ProviderCardView: View {
                             // the second column has no header (R9), so its rows keep the mark.
                             showsMark: !isFirstFragment
                         )
-                        .padding(.vertical, isCompact ? Self.compactFallbackInset : 0)
+                        .padding(.vertical, isCompact ? Self.compactFallbackInset : .zero)
                         .layoutValue(key: ColumnItemID.self, value: entry.account.key.description)
                     }
                 }
@@ -857,7 +857,7 @@ struct ProviderCardView: View {
                             )
                             // R15: a Standard section among Compact rows keeps the full 26pt
                             // account gap from a neighbouring section, and 15pt from a row.
-                            .padding(.vertical, isCompact ? Self.compactFallbackInset : 0)
+                            .padding(.vertical, isCompact ? Self.compactFallbackInset : .zero)
                         }
                     }
                     .layoutValue(key: ColumnItemID.self, value: entry.account.key.description)
@@ -1663,7 +1663,7 @@ struct CardRowStatusLine<Leading: View, Trailing: View>: View {
                     .foregroundStyle(severity.ink(scheme: scheme))
                     .lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
+                Spacer(minLength: .zero)
             }
             .padding(.leading, CardRowMetrics.leadingPadding)
             .padding(.vertical, CardRowMetrics.verticalPadding)
@@ -1814,7 +1814,7 @@ struct CardRowButtonStyle: ButtonStyle {
                     .lineSpacing(2)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
+                Spacer(minLength: .zero)
                 if showsArrow {
                     Image(systemName: "arrow.up.forward")
                         .font(PDS.Typography.smallControl)

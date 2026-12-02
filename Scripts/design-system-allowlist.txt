@@ -1,7 +1,5 @@
 # File | rule | justification
 Sources/PacemarkApp/UI/MiniPillPreviewHarness.swift|font|Offscreen diagnostic replicates fixed menu bar dimensions.
-Sources/PacemarkApp/UI/MiniPillPreviewHarness.swift|padding|Offscreen diagnostic uses the status item inset.
-Sources/PacemarkApp/UI/MiniPillPreviewHarness.swift|spacing|Offscreen diagnostic replicates fixed menu bar dimensions.
 Sources/PacemarkSharedUI/MeterGauge.swift|colour|Uses sampled RGB values from the continuous brand ramp.
 Sources/PacemarkSharedUI/APISpendRow.swift|scaled-font|Spend rows measure their optical type.
 Sources/PacemarkSharedUI/IdentityRow.swift|scaled-font|Identity text follows the row scale.

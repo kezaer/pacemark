@@ -24,7 +24,7 @@ struct MenuBarSettingsPane: View {
         let presentation = overflow?.reportedPresentation ?? .full
         ScrollViewReader { scroll in
             SettingsPaneScaffold(SettingsPane.menuBar.label) {
-                VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: .zero) {
                     MenuBarPreviewStrip(
                         store: store, date: date, tuning: tuning, highlightedAccount: hoveredAccount, presentation: presentation,
                         previewAppearance: pinnedDate == nil ? nil : scheme,

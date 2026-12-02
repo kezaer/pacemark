@@ -80,7 +80,7 @@ struct LedgerSummaryTile: View {
             VStack(alignment: .leading, spacing: PDS.Space.xs) {
                 HStack(alignment: .firstTextBaseline, spacing: PDS.Space.xs) {
                     PDSSectionHeader(tile.slot == .tightest ? "Tightest" : tile.slot.label).fixedSize()
-                    Spacer(minLength: 0)
+                    Spacer(minLength: .zero)
                     switch tile {
                     case .tightest(let reading), .nextReset(let reading):
                         ProviderLogoView(providerID: reading.candidate.key.providerID, size: PDS.Metrics.rowMark)
@@ -116,7 +116,7 @@ struct LedgerSummaryTile: View {
                 }
             }
             .lineLimit(1)
-            .frame(height: LedgerMetrics.summaryHeight - 2 * PDS.Space.xs)
+            .frame(height: LedgerMetrics.summaryContentHeight)
         }
     }
 
@@ -150,14 +150,14 @@ struct LedgerSummaryTile: View {
                 Color.clear.accessibilityHidden(true)
             }
         }
-        .frame(height: 21, alignment: .leading)
+        .frame(height: LedgerMetrics.summaryValueHeight, alignment: .leading)
     }
 
     private func footnote(_ text: String) -> some View {
         Text(text).font(PopoverLedgerType.status)
             .foregroundStyle(PDS.Ink.inkSecondary)
             .lineLimit(1).truncationMode(.tail)
-            .frame(height: 13, alignment: .leading)
+            .frame(height: LedgerMetrics.summaryCaptionHeight, alignment: .leading)
     }
 }
 

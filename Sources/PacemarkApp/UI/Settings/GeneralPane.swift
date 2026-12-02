@@ -44,7 +44,7 @@ struct GeneralSettingsPane: View {
                         PDSSectionHeader("Effective interval")
                     }
                     .padding(.top, PDS.Space.xs)
-                    .frame(minHeight: 24)
+                    .frame(minHeight: PDS.Metrics.rowCompact)
                     ForEach(slower, id: \.providerID) { row in
                         HStack(spacing: PDS.Space.xs) {
                             ProviderLogoView(providerID: row.providerID, size: 14)
@@ -115,7 +115,7 @@ struct SoftwareUpdatesTile: View {
             .buttonStyle(SetupChipButtonStyle(size: .small))
             .controlSize(.small)
             .disabled(!softwareUpdates.presentation.canCheckForUpdates)
-            Spacer(minLength: 12)
+            Spacer(minLength: PDS.Space.m)
             // Sparkle's date isn't observable, so the line re-reads it on a slow tick and
             // picks up a check made while the pane is open.
             TimelineView(.periodic(from: .now, by: 15)) { _ in

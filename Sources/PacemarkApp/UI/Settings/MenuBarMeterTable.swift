@@ -179,7 +179,7 @@ struct MenuBarMeterTable: View {
                 SettingsLedgerHelp("Remembered · not shown in the menu bar")
                     .lineLimit(1)
                     .help("Remembered accounts never appear in the menu bar.")
-                    .frame(width: windowWidth + (store.showMenuBarLabels ? labelWidth + PDS.Space.xs : 0) + nowWidth + actionWidth + 2 * PDS.Space.xs,
+                    .frame(width: windowWidth + (store.showMenuBarLabels ? labelWidth + PDS.Space.xs : .zero) + nowWidth + actionWidth + 2 * PDS.Space.xs,
                            alignment: .trailing)
             } else {
                 windowMenu(for: row, reading: reading).frame(width: windowWidth, alignment: .leading).padding(.trailing, PDS.Space.xs)
