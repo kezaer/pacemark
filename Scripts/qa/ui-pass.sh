@@ -627,7 +627,7 @@ controls() {
     sleep 0.4
     "$qa" ax tree --window settings > "$tree"
     grep -Fq 'Forget usage history?' "$tree"
-    capture_window "$out/forget-history-confirm-$look.png" settings
+    capture_window "$out/forget-history-confirm-$look.png" settings-confirmation
     printf '<figure><img src="forget-history-confirm-%s.png"><figcaption>Forget History confirmation, %s</figcaption></figure>\n' "$look" "$look" >> "$out/index.html"
     "$qa" ax press 'Cancel' --window settings
     sleep 0.4

@@ -61,7 +61,11 @@ func drive(_ pid: pid_t, _ args: [String], _ window: String?) throws {
     guard AXIsProcessTrusted() else { throw permission("Accessibility") }
     let app = AXUIElementCreateApplication(pid)
     let windows = value(app, kAXWindowsAttribute) as? [AXUIElement] ?? []
-    let windowTitle = window == "reset-confirmation" ? "QA Popover" : "QA \(window?.capitalized ?? "Settings")"
+    let windowTitle = switch window {
+    case "reset-confirmation": "QA Popover"
+    case "settings-confirmation": "QA Settings"
+    default: "QA \(window?.capitalized ?? "Settings")"
+    }
     guard let fixture = windows.first(where: {
         let title = string($0, kAXTitleAttribute)
         return title == windowTitle || (window == nil && title == "QA Popover")
@@ -252,7 +256,8 @@ func run() async throws {
     var window: String?
     if let i = args.firstIndex(of: "--window") {
         guard i + 1 < args.count,
-              ["settings", "popover", "gallery", "status", "callout", "comparison", "reset-confirmation"].contains(args[i + 1])
+              ["settings", "popover", "gallery", "status", "callout", "comparison",
+               "reset-confirmation", "settings-confirmation"].contains(args[i + 1])
         else { throw Failure("Invalid window") }
         window = args[i+1]
         args.removeSubrange(i...i+1)
@@ -270,6 +275,7 @@ func run() async throws {
         let targetTitle = switch window {
         case "comparison": "QA Callout"
         case "reset-confirmation": "QA Popover"
+        case "settings-confirmation": "QA Settings"
         default: "QA \(window.capitalized)"
         }
         let target = try content.windows.first {
@@ -278,7 +284,7 @@ func run() async throws {
         // A desktop-independent capture loses the backdrop sampled by Liquid Glass
         // and includes the shadow child outside the panel. Capture the composited panel.
         var bounds = target.frame
-        if window == "reset-confirmation" {
+        if window == "reset-confirmation" || window == "settings-confirmation" {
             for child in content.windows where child.owningApplication?.processID == pid
                 && child.windowID != target.windowID && (child.title?.isEmpty ?? true)
                 && display.frame.contains(child.frame) && target.frame.intersects(child.frame) {
