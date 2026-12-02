@@ -673,6 +673,8 @@ controls() {
     launch_controls_pane apiSpend spend-states --key
     "$qa" ax press 'Remove Key' --window settings
     check_remove_confirmation remove-key "Remove this key?" "Anthropic admin key saved"
+    # Measure the status at the fixture's usual inactive appearance, with no sheet transition.
+    launch_controls_pane apiSpend spend-states
     "$qa" ax press 'Remove Key' --window settings
     "$qa" ax press 'Remove Anthropic Key' --window settings
     sleep 0.4
