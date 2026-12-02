@@ -200,10 +200,18 @@ pace_sides() {
     grep -Eq 'AXSlider general[.]paceYellowLimit[.]below .*Below pace, warn up to 18 18 points$' "$tree"
     grep -Eq 'AXSlider general[.]paceGreenLimit[.]above .*Above pace, on pace within 12 12 points$' "$tree"
     grep -Eq 'AXSlider general[.]paceYellowLimit[.]above .*Above pace, warn up to 25 25 points$' "$tree"
-    for label in 'Below pace, using fast color' 'Below pace, using very fast color' \
-                 'Above pace, using slowly color' 'Above pace, using very slowly color' 'On pace color'; do
+    for label in 'Below pace, off pace color' 'Below pace, far off pace color' \
+                 'Above pace, off pace color' 'Above pace, far off pace color' 'On pace color'; do
         grep -Fq "$label rgb" "$tree"
     done
+    awk '
+        /AXCheckBox .*Same on both sides/ { toggle = NR }
+        /AXColorWell .*On pace color/ { shared = NR }
+        /AXSlider general[.]paceGreenLimit[.]below / { below = NR }
+        /AXSlider general[.]paceGreenLimit[.]above / { above = NR }
+        /Halfway through a cycle/ { diagram = NR }
+        END { exit !(toggle && toggle < shared && shared < below && below < above && above < diagram) }
+    ' "$tree"
     shot pace-sides-unlinked settings
     "$qa" ax set general.paceGreenLimit.above 9 --window settings
     "$qa" ax set general.paceYellowLimit.above 18 --window settings

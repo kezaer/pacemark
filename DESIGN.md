@@ -61,7 +61,9 @@ Add a token when an existing role cannot express a need shared by multiple views
    direction uses green within 10 percentage points, yellow up to 20 points, and red beyond
    20 points by default. Settings › General links both sides initially. Turning off
    Same on both sides shows separate inclusive limits and colors for Below pace and
-   Above pace, with one shared On pace color. Linking applies the Below pace choices to
+   Above pace. Under the switch, show the shared On pace color first, followed by Below pace,
+   Above pace, and the bar diagram. Label each side’s color wells Off pace and Far off pace.
+   Linking applies the Below pace choices to
    both sides and keeps the separate Above pace choices for when the user unlinks them.
    Colors use sRGB and apply in both appearances.
    Restoring the colors brings back the appearance-specific palette and links the sides.

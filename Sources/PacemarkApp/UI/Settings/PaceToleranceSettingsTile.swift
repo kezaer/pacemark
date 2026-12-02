@@ -32,15 +32,16 @@ struct PaceToleranceSettingsTile: View {
             if settings.linked {
                 sliders()
             } else {
+                colorRow("On pace", band: .onPace)
                 sideGroup("Below pace", direction: .fast)
                     .transition(.settingsReveal(reduceMotion: reduceMotion))
                 sideGroup("Above pace", direction: .slow)
                     .transition(.settingsReveal(reduceMotion: reduceMotion))
             }
             PaceToleranceExample(settings: $settings)
-            if settings.linked { PDSSectionHeader("Colors") }
-            colorRow("On pace", band: .onPace)
             if settings.linked {
+                PDSSectionHeader("Colors")
+                colorRow("On pace", band: .onPace)
                 colorRow("Off pace", band: .below, id: "offPace")
                 colorRow("Far off pace", band: .farBelow, id: "farOffPace")
             }
@@ -65,8 +66,8 @@ struct PaceToleranceSettingsTile: View {
                 Text("Colors").font(PDS.Typography.body)
             } trailing: {
                 HStack(spacing: PDS.Space.m) {
-                    sideColor(off, side: title)
-                    sideColor(farOff, side: title)
+                    sideColor("Off pace", band: off.band, side: title)
+                    sideColor("Far off pace", band: farOff.band, side: title)
                 }
                 .frame(minHeight: PDS.Metrics.control)
             }
@@ -95,10 +96,10 @@ struct PaceToleranceSettingsTile: View {
         }
     }
 
-    private func sideColor(_ tier: MenuBarPace.Tier, side: String) -> some View {
+    private func sideColor(_ title: String, band: PaceColors.Band, side: String) -> some View {
         HStack(spacing: PDS.Space.xs) {
-            Text(tier.label).font(PDS.Typography.body).accessibilityHidden(true)
-            colorWell("\(side), \(tier.label.lowercased()) color", band: tier.band)
+            Text(title).font(PDS.Typography.body).accessibilityHidden(true)
+            colorWell("\(side), \(title.lowercased()) color", band: band)
         }
     }
 
