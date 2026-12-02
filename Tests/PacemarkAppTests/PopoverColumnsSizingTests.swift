@@ -258,6 +258,53 @@ struct PopoverColumnsSizingTests {
         #expect(abs(rendered.height - planned) <= 0.5, "Rendered \(rendered.height) pt, planned \(planned) pt")
     }
 
+    @Test func ledgerKeepsTheRenderedProviderAndSpendGaps() throws {
+        let claude = ProviderAccountEntry(account: .builtIn(for: .claude), snapshot: .pending(for: .claude),
+                                          kind: .engine, lastReadAt: nil)
+        let grok = ProviderAccountEntry(account: .builtIn(for: .grok), snapshot: .pending(for: .grok),
+                                        kind: .engine, lastReadAt: nil)
+        let capability = try #require(capabilityRecoveryPresentation(
+            state: .confirmedAbsent, hasActiveSetupSession: false
+        ))
+        let first = LedgerSectionView(
+            provider: .claude, name: "Claude", entries: [claude], fragment: nil, capability: nil,
+            percentageMode: .remaining, now: DemoFixture.now, paceTolerance: .default
+        )
+        let recovery = LedgerSectionView(
+            provider: .grok, name: "Grok", entries: [grok], fragment: nil, capability: capability,
+            percentageMode: .remaining, now: DemoFixture.now, paceTolerance: .default
+        )
+        let spend = LedgerSpendTable(snapshots: [DemoFixture.anthropicSpend], period: "Current month", onOpenSettings: {})
+        let slots = LedgerSectionView.slots(provider: .claude, entries: [claude], readings: [:])
+            + LedgerSectionView.slots(provider: .grok, entries: [grok], readings: [:], hasCapabilityRecovery: true)
+            + [LedgerSpendTable.slot(sourceCount: 1)]
+        let metrics = LedgerMetrics.columns
+        let plan = AccountColumnsPlanner.plan(items: slots.map(\.placeholderItem), cap: 640,
+                                              generation: 0, previous: nil, metrics: metrics)
+        let fragments = PopoverCardFragment.fragments(slots: slots, plan: plan)
+        let bounds = fragments.compactMap(\.fixedBounds)
+        try #require(bounds.count == 3)
+
+        let firstHeight = NSHostingView(rootView: first.frame(width: metrics.columnWidth)).fittingSize.height
+        let recoveryHeight = NSHostingView(rootView: recovery.frame(width: metrics.columnWidth)).fittingSize.height
+        let spendHeight = NSHostingView(rootView: spend.frame(width: metrics.columnWidth)).fittingSize.height
+        let providerGap = bounds[1].lowerBound - bounds[0].lowerBound - Double(firstHeight)
+        let spendGap = bounds[2].lowerBound - bounds[1].lowerBound - Double(recoveryHeight)
+        #expect(abs(providerGap - 6) <= 0.5, "Provider gap was \(providerGap) pt")
+        #expect(abs(spendGap - 8) <= 0.5, "Gap from capability card to API Spend was \(spendGap) pt")
+
+        let heights = bounds.map { CGFloat($0.upperBound - $0.lowerBound) }
+        let stack = PopoverColumnsLayout(columnCount: 1, metrics: metrics, fixedFragments: fragments) {
+            first.layoutValue(key: PopoverFixedCardHeight.self, value: heights[0])
+            recovery.layoutValue(key: PopoverFixedCardHeight.self, value: heights[1])
+            spend.layoutValue(key: PopoverFixedCardHeight.self, value: heights[2])
+                .layoutValue(key: PopoverSpendCard.self, value: true)
+        }
+        let rendered = NSHostingView(rootView: stack).fittingSize.height
+        let expected = firstHeight + recoveryHeight + spendHeight + 6 + 8
+        #expect(abs(rendered - expected) <= 0.5, "Stack height was \(rendered) pt, expected \(expected) pt")
+    }
+
     @Test func onlyTheFirstAccountSlotBudgetsForTheCapabilityHeader() {
         let entries = (1...3).map { index in
             ProviderAccountEntry(

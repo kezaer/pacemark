@@ -262,6 +262,7 @@ struct PopoverView: View {
                                     }
                                 }
                                 .layoutValue(key: PopoverColumn.self, value: fragment.column)
+                                .layoutValue(key: PopoverSpendCard.self, value: fragment.isSpend)
                                 .layoutValue(key: PopoverFixedCardHeight.self,
                                              value: fragment.fixedBounds.map { CGFloat($0.upperBound - $0.lowerBound) })
                                 // VoiceOver reads down the first column, then the second (R5).

@@ -334,6 +334,14 @@ def check(path, report):
                 else:
                     record("L3", f"{account} painted rule to M centre (pt)", stroke - glyph, abs(stroke - glyph) <= 0.5)
     if Path(path).stem.startswith("ledger-groups-"):
+        cards = sorted(
+            (n for n in nodes if n["id"].startswith("popover.card.") and n["id"] != "popover.card.spend#0"),
+            key=lambda n: (n["x"], n["y"]),
+        )
+        for upper, lower in zip(cards, cards[1:]):
+            if upper["x"] == lower["x"]:
+                gap = lower["y"] - bottom(upper)
+                record("Ledger", f"{upper['id']} to {lower['id']} gap (pt)", gap, abs(gap - 6) <= 0.5)
         footer = next((n["title"] for n in nodes if n["id"] == "popover.footer.status"), "")
         record("L5", f"footer names the stale accounts: {footer!r}", 0,
                footer.replace("1 minute ago", "1m ago") in ("Updated 1m ago · Grok, Cursor stale", "Updated 1m ago · 2 stale"))

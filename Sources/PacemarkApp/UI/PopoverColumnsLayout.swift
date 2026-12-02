@@ -3,8 +3,7 @@ import PacemarkCore
 
 /// KTD3: places the popover's card fragments into the columns `PopoverPlanModel` resolved.
 /// Which column a fragment reads in is the plan's decision, carried on each subview as
-/// `PopoverColumn`; this layout only stacks each column at the card width. One column is
-/// exactly today's `VStack(spacing: 20)`, so the container is never swapped (KTD3).
+/// `PopoverColumn`; this layout only stacks each column at the card width.
 struct PopoverColumnsLayout: Layout {
     var columnCount: Int
     var metrics: AccountColumnsMetrics = .popover
@@ -59,7 +58,7 @@ struct PopoverColumnsLayout: Layout {
         var height: CGFloat = 0
     }
 
-    /// Each column top to bottom, 20pt between cards. A subview with no height (the spend card
+    /// Each column top to bottom, using the card gaps from the planner. A subview with no height (the spend card
     /// when no API surface is on) takes no gap.
     private func stack(_ subviews: Subviews) -> [Column] {
         let count = max(columnCount, 1)
@@ -69,7 +68,8 @@ struct PopoverColumnsLayout: Layout {
             let height = subview[PopoverFixedCardHeight.self] ?? subview.sizeThatFits(card).height
             guard height > 0 else { continue }
             let column = min(max(subview[PopoverColumn.self], 0), count - 1)
-            let y = columns[column].tops.isEmpty ? 0 : columns[column].height + metrics.cardGap
+            let gap = metrics.gap(beforeSpend: subview[PopoverSpendCard.self])
+            let y = columns[column].tops.isEmpty ? 0 : columns[column].height + gap
             columns[column].tops.append((index, y))
             columns[column].height = y + height
         }
@@ -83,6 +83,10 @@ struct PopoverFixedCardHeight: LayoutValueKey {
 
 struct PopoverColumn: LayoutValueKey {
     static let defaultValue = 0
+}
+
+struct PopoverSpendCard: LayoutValueKey {
+    static let defaultValue = false
 }
 
 /// KTD3 / KTD10: a provider card's account stack — a leading-aligned `VStack` — that reports

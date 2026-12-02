@@ -40,9 +40,13 @@ enum LedgerMetrics {
     static let readingWidth = paceWidth + percentageWidth + resetWidth + 2 * rowGap
     static let sectionCorner: CGFloat = PDS.Radius.card
     static let columnGap = PDS.Space.s
+    // The count chip used to add 2pt to each header. Keep the visible 1.2 provider spacing.
+    static let providerCardGap: CGFloat = 6
 
     static let columns = AccountColumnsMetrics(
-        cardPadding: Double(sectionBottom / 2), cardGap: Double(PDS.Space.s), accountGap: Double(PDS.Metrics.dividerSlot), columnWidth: 360, horizontalGap: Double(columnGap)
+        cardPadding: Double(sectionBottom / 2), cardGap: Double(providerCardGap),
+        accountGap: Double(PDS.Metrics.dividerSlot), columnWidth: 360,
+        horizontalGap: Double(columnGap), spendGap: Double(PDS.Space.s)
     )
 
     static func width(for columns: Int) -> CGFloat { columns == 2 ? 750 : 384 }
