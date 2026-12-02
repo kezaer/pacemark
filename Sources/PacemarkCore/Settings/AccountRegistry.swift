@@ -26,6 +26,7 @@ public struct AccountRegistry: @unchecked Sendable { // UserDefaults is thread-s
     private static let stoppedCLISourcesKey = "stoppedCLISources.v1"
     private static let hiddenBuiltInsKey = "hiddenBuiltInAccounts.v1"
     private static let primaryAccountsKey = "primaryAccounts.v1"
+    private static let trackedCodexExtrasKey = "trackedCodexExtras.v1"
 
     let codexDefaultHome: URL?
     private let canonicalCodexDefaultPath: String?
@@ -50,6 +51,12 @@ public struct AccountRegistry: @unchecked Sendable { // UserDefaults is thread-s
         for providerID: ProviderID,
         capacity: Int = AccountRegistry.testedEnvelope
     ) -> [ProviderAccount] {
+        storedOrderAccounts(for: providerID, capacity: capacity, discovered: nil)
+    }
+
+    private func storedOrderAccounts(
+        for providerID: ProviderID, capacity: Int, discovered: [T3CodexHome]?
+    ) -> [ProviderAccount] {
         let stored = load().filter { $0.providerID == providerID }
         // Treat persisted metadata as untrusted input: older builds, manual defaults
         // edits, or a torn write must not create duplicate rows or multiple built-ins.
@@ -66,22 +73,24 @@ public struct AccountRegistry: @unchecked Sendable { // UserDefaults is thread-s
             else { return nil }
             return account
         }
-        let roster = providerID == .codex ? borrowedRoster() : nil
+        let decisions = providerID == .codex ? borrowedDecisions() : nil
+        let roster = decisions.map { borrowedRoster(decisions: $0, discovered: discovered) }
         let extras = owned + (roster?.visible.filter { seen.insert($0.id).inserted } ?? [])
         let extraCapacity = max(0, capacity - 1)
-        var selectedExtras = Array(extras.prefix(extraCapacity))
-        // Preserve the existing reserved T3 slot when an older catalog filled its owned slots.
-        if providerID == .codex, extraCapacity > 0,
-           !selectedExtras.contains(where: { $0.borrowedHome?.source.isT3 == true }),
-           let t3 = extras.first(where: { $0.borrowedHome?.source.isT3 == true }) {
-            selectedExtras = Array(selectedExtras.dropLast()) + [t3]
+        let stopped = stoppedCLISources.contains(providerID)
+        let hidden = hiddenBuiltIns()
+        let selectedExtras: [ProviderAccount]
+        if let decisions, extras.count > extraCapacity {
+            selectedExtras = selectCodexExtras(
+                extras, capacity: extraCapacity, decisions: decisions,
+                hadCLITombstone: stopped || hidden.contains(providerID)
+            )
+        } else {
+            selectedExtras = Array(extras.prefix(extraCapacity))
         }
-        // The tombstone hides the built-in row only while an extra exists — a torn
-        // write or manual defaults edit can never leave a provider with zero rows.
-        if stoppedCLISources.contains(providerID) {
+        if stopped {
             return selectedExtras
         }
-        let hidden = hiddenBuiltIns()
         if hidden.contains(providerID) {
             if extras.isEmpty {
                 // Orphaned tombstone (e.g. a crash between removeAccount's catalog
@@ -94,7 +103,9 @@ public struct AccountRegistry: @unchecked Sendable { // UserDefaults is thread-s
                 return selectedExtras
             }
         }
-        if providerID == .codex, let codexDefaultHome, !codexDefaultIsTracked(in: codexDefaultHome) {
+        if let decisions, let roster, let codexDefaultHome,
+           !codexDefaultIsTracked(in: codexDefaultHome, decisions: decisions, roster: roster,
+                                  hasPersistedDefault: persistedBuiltIn != nil) {
             return selectedExtras
         }
         return capacity > 0 ? [builtIn] + selectedExtras : []
@@ -119,7 +130,9 @@ public struct AccountRegistry: @unchecked Sendable { // UserDefaults is thread-s
             providerID: providerID,
             label: normalizedLabel(label) ?? defaultLabel(existing: visible)
         )
-        save(allWithSeeds(for: providerID) + [account])
+        // A separate Codex login does not establish that the CLI source was ever tracked.
+        let catalog = providerID == .codex ? load() : allWithSeeds(for: providerID)
+        save(catalog + [account])
         return account
     }
 
@@ -353,9 +366,9 @@ extension AccountRegistry {
 
     @discardableResult
     public func recordT3CodexScan(_ scan: T3CodexScan) -> Bool {
+        recordCodexTrackingBeforeScan()
         recordCodexDefaultIfSignedIn()
-        recordSignedInFolders()
-        return t3DiscoveryCache.record(scan) {
+        let changed = t3DiscoveryCache.record(scan, preservingLegacyTracking: {
             // Keep older homes with a user choice or a retained usage reading.
             let decisions = borrowedDecisions()
             var tracked = codexLoginEvidence()
@@ -363,7 +376,56 @@ extension AccountRegistry {
             tracked.formUnion(decisions.menuBarBadges.keys)
             if let main = primaryAccounts()[.codex] { tracked.insert(main) }
             return tracked
+        }, keepingDeferredHomes: trackedCodexExtras ?? [], deferringAtCapacity: { homes in
+            let admitted = Set(storedOrderAccounts(for: .codex, capacity: Self.testedEnvelope, discovered: homes).map(\.id))
+            return Set(borrowedRoster(discovered: homes).visible.compactMap { account in
+                guard !admitted.contains(account.id), let home = account.borrowedHome, home.source.isT3 else { return nil }
+                return home.path
+            })
+        })
+        recordSignedInFolders()
+        return changed
+    }
+
+    private func selectCodexExtras(
+        _ extras: [ProviderAccount], capacity: Int, decisions: BorrowedHomeDecisions, hadCLITombstone: Bool
+    ) -> [ProviderAccount] {
+        if let tracked = trackedCodexExtras {
+            // Admit existing accounts first, then keep canonical order for display.
+            let preferred = extras.filter { tracked.contains($0.id) }
+            let remaining = extras.filter { !tracked.contains($0.id) }
+            let admitted = Set((preferred + remaining).prefix(capacity).map(\.id))
+            return extras.filter { admitted.contains($0.id) }
         }
+        let prefix = extras.prefix(capacity)
+        // 1.3.1 reserved a T3 slot only when T3 suppressed the CLI default.
+        if capacity > 0, !hadCLITombstone, !decisions.legacyDefaultWasTracked,
+           !prefix.contains(where: { $0.borrowedHome?.source.isT3 == true }),
+           let t3 = extras.first(where: { $0.borrowedHome?.source.isT3 == true }) {
+            return Array(prefix.dropLast()) + [t3]
+        }
+        return Array(prefix)
+    }
+
+    /// Nil until the first scan records the pre-discovery roster.
+    private var trackedCodexExtras: Set<AccountID>? {
+        loadJSON(Set<AccountID>.self, key: Self.trackedCodexExtrasKey)
+    }
+
+    private func recordCodexTrackingBeforeScan() {
+        var decisions = borrowedDecisions()
+        let tracked = storedOrderAccounts(for: .codex)
+        let extras = Set(tracked.filter { !$0.isBuiltIn }.map(\.id))
+        guard trackedCodexExtras != extras else { return }
+        if let canonicalCodexDefaultPath, tracked.contains(where: \.isBuiltIn),
+           legacyCatalogTracksCodexDefault(
+               decisions: decisions, roster: borrowedRoster(decisions: decisions),
+               hasPersistedDefault: load().contains { $0.providerID == .codex && ($0.isBuiltIn || $0.id == .primary) }
+           ) {
+            decisions.observedDefaultHome = canonicalCodexDefaultPath
+            saveBorrowedDecisions(decisions)
+        }
+        saveJSON(extras, key: Self.trackedCodexExtrasKey)
     }
 
     private func codexLoginEvidence() -> Set<AccountID> {
@@ -380,10 +442,10 @@ extension AccountRegistry {
     }
 
     private func borrowedRoster(
-        decisions: BorrowedHomeDecisions? = nil, includingCLIHome: Bool = false
+        decisions: BorrowedHomeDecisions? = nil, includingCLIHome: Bool = false, discovered: [T3CodexHome]? = nil
     ) -> BorrowedHomeRoster.Resolved {
         let roster = BorrowedHomeRoster.resolve(
-            discovered: t3DiscoveryCache.load(), decisions: decisions ?? borrowedDecisions()
+            discovered: discovered ?? t3DiscoveryCache.load(), decisions: decisions ?? borrowedDecisions()
         )
         guard !includingCLIHome, let canonicalCodexDefaultPath else { return roster }
         // A saved folder or T3 path can become the CLI home when CODEX_HOME changes.
@@ -394,11 +456,26 @@ extension AccountRegistry {
         )
     }
 
-    private func codexDefaultIsTracked(in home: URL) -> Bool {
-        let decisions = borrowedDecisions()
+    private func legacyCatalogTracksCodexDefault(
+        decisions: BorrowedHomeDecisions, roster: BorrowedHomeRoster.Resolved, hasPersistedDefault: Bool
+    ) -> Bool {
+        guard trackedCodexExtras == nil, decisions.observedDefaultHome == nil else { return false }
+        // A saved catalog, legacy preference or T3 cache distinguishes an older install.
+        guard hasPersistedDefault || decisions.hasLegacyCLIChoice || roster.hidden.contains(where: {
+            $0.borrowedHome?.source.isT3 == true
+        }) else { return false }
+        return !roster.visible.contains { $0.borrowedHome?.source.isT3 == true }
+    }
+
+    private func codexDefaultIsTracked(
+        in home: URL, decisions: BorrowedHomeDecisions, roster: BorrowedHomeRoster.Resolved, hasPersistedDefault: Bool
+    ) -> Bool {
         if decisions.explicitlyTracked?.contains(.primary) == true
             || decisions.legacyDefaultWasTracked
             || decisions.observedDefaultHome == canonicalCodexDefaultPath { return true }
+        if legacyCatalogTracksCodexDefault(decisions: decisions, roster: roster, hasPersistedDefault: hasPersistedDefault) {
+            return true
+        }
         if CodexCLI.hasFileSignIn(in: home) { return true }
         return decisions.observedDefaultHome == nil && codexLoginEvidence().contains(.primary)
     }
@@ -429,11 +506,15 @@ extension AccountRegistry {
             ?? .builtIn(for: .codex)
     }
 
-    func recordSignedInFolders() {
+    private func recordSignedInFolders() {
         var decisions = borrowedDecisions()
+        var remaining = Self.testedEnvelope - countIncludingHidden(accounts(for: .codex))
+        guard remaining > 0 else { return }
         let updated = decisions.manualHomes.map { home in
-            guard home.awaitsSignIn == true, T3Installation.codexSignInFileStatus(in: home.path.url) == true
-            else { return home }
+            guard remaining > 0, home.awaitsSignIn == true, home.path.rawPath != canonicalCodexDefaultPath,
+                  !decisions.hidden.contains(.borrowedHome(home.path)),
+                  T3Installation.codexSignInFileStatus(in: home.path.url) == true else { return home }
+            remaining -= 1
             return BorrowedHomeDecisions.ManualHome(path: home.path, addedAt: home.addedAt)
         }
         guard updated != decisions.manualHomes else { return }
