@@ -1,4 +1,10 @@
 # File | rule | justification
+Sources/PacemarkApp/UI/Ledger/LedgerAccountRow.swift|quota-layout:presentation.detailWindows|Renders quota rows assigned by LedgerAccountPresentation.
+Sources/PacemarkApp/UI/CompactAccountRow.swift|quota-layout:Array(recipe.placedWindows(columns:columns).enumerated())|Historical Compact layout, selected by demo and QA tooling only.
+Sources/PacemarkApp/UI/ProviderCardView.swift|quota-layout:Array(keyedRows.enumerated())|Historical Standard meter stack, selected by demo and QA tooling only.
+Sources/PacemarkApp/UI/Settings/MenuBarMeterTable.swift|quota-layout:reading.ledger.windows|Settings table for selecting menu-bar meters.
+Sources/PacemarkApp/UI/Settings/PopoverPane.swift|quota-layout:windows|Settings checklist includes all quotas so hidden ones can be shown again.
+Sources/PacemarkApp/UI/Settings/WarmUpSettingsTile.swift|quota-layout:WarmUpSettings.windows(for:key.providerID)|Settings controls for selecting which quotas can warm up.
 Sources/PacemarkApp/UI/MiniPillPreviewHarness.swift|font|Offscreen diagnostic replicates fixed menu bar dimensions.
 Sources/PacemarkSharedUI/MeterGauge.swift|colour|Uses sampled RGB values from the continuous brand ramp.
 Sources/PacemarkSharedUI/APISpendRow.swift|scaled-font|Spend rows measure their optical type.

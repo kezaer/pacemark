@@ -509,7 +509,7 @@ always_open() {
     grep -Fq 'Fable' "$tree"
     grep -Fq '100 account' "$tree"
     grep -Fq '200 account' "$tree"
-    [[ $(grep -c 'AXStaticText    5h$' "$tree") == 2 ]]
+    [[ $(grep -c 'AXStaticText ledger.account.detailLabel   5h$' "$tree") == 2 ]]
     [[ $(grep -c 'AXStaticText    Weekly$' "$tree") == 2 ]]
     forbid 'Shows all quota windows' "$tree"
     shot always-open-default popover
@@ -545,7 +545,7 @@ PYTHON
     "$qa" ax tree --window popover > "$tree"
     forbid 'Fable' "$tree"
     grep -Fq 'Limits hidden' "$tree"
-    [[ $(grep -c 'AXStaticText    5h$' "$tree") == 1 ]]
+    [[ $(grep -c 'AXStaticText ledger.account.detailLabel   5h$' "$tree") == 1 ]]
     shot always-open-claude-hidden popover
 
     launch_fixture --scenario popover-windows --appearance "$look" --popover --popover-hidden-windows codex-main
@@ -595,7 +595,7 @@ warm_up() {
 }
 ledger_popovers() {
     local scene
-    for scene in multi-mixed sign-in capability-failure window-unavailable; do
+    for scene in multi-mixed sign-in capability-failure window-unavailable ledger-single-detail; do
         launch_fixture --scenario "$scene" --appearance "$look" --popover
         shot "$scene" popover
     done

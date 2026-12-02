@@ -113,6 +113,18 @@ def modifiers(code, start):
             start = group_end(code, start)
 
 
+def quota_layouts(code):
+    collections = r"\b(?:\w*[Ww]indows|\w*[Qq]uotas|\w*[Ll]imits)\b"
+    for match in re.finditer(r"\bForEach\s*\(", code):
+        start = match.end()
+        end = group_end(code, start - 1)
+        collection = code[start:argument_end(code, start)]
+        closure = after_space(code, end)
+        body = code[closure + 1:group_end(code, closure) - 1] if code[closure:closure + 1] == "{" else ""
+        if re.search(collections, collection) or re.search(r"\b(?:UsageBarView|detailRow)\s*\(", body):
+            yield match, re.sub(r"\s+", "", collection)
+
+
 def controls(code, literals):
     pds_picker_styles = {"pdsSegmented", "pdsFormPicker", "pdsCellMenu"}
     for match in re.finditer(r"\b(Picker|Menu|SettingsPopUpMenu)\s*([({])", code):
@@ -200,6 +212,10 @@ for folder in ("Sources/PacemarkApp/UI", "Sources/PacemarkSharedUI"):
         if path.name == "PDS.swift":
             continue
         if folder == "Sources/PacemarkApp/UI":
+            for match, collection in quota_layouts(code):
+                if (str(path), f"quota-layout:{collection}") not in allow:
+                    n = code.count("\n", 0, match.start()) + 1
+                    errors.append(f"{path}:{n}: quota-layout: use LedgerAccountPresentation for account quota layout")
             for argument, start, end in spacing_arguments(code):
                 start = after_space(code, start)
                 expression = code[start:end].strip()

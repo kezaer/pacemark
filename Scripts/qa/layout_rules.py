@@ -280,9 +280,9 @@ def check(path, report):
             return None
         return sum((x + .5) * w for x, w in zip(range(left, right_edge), weights)) / (sum(weights) * scale)
 
-    # Ledger accounts: names start at the header mark's painted edge; a multi-limit account
-    # groups its sentence-case limit labels with one rounded rule; accounts need no divider.
+    # Ledger accounts: names align to provider marks and a rule groups multi-quota accounts.
     rule_offsets = []
+    quota_fixture = {}
     for i, card in enumerate(nodes):
         # A card can run past the viewport (the bottom card of a scrolled list). Its
         # visible account rows are still measured.
@@ -307,9 +307,12 @@ def check(path, report):
             account = f"{label} {row['title']}"
             record("L1", f"{account} name to header mark leading edge (pt)", name["x"] - mark["x"],
                    abs(name["x"] - mark["x"]) <= 0.5)
-            limits = [n for n in texts[1:] if n["id"] != "ledger.resetError"
-                      and n["y"] >= bottom(name) - 1 and n["x"] < card["x"] + card["w"] / 2]
+            limits = [n for n in leaves if n["id"] == "ledger.account.detailLabel"]
+            inline = [n for n in leaves if n["id"] == "ledger.account.inlineReading"]
+            help_line = next((n for n in leaves if n["id"] == "ledger.account.helpLine"), None)
             rules = [n for n in leaves if n["id"] == "ledger.account.limitRule"]
+            quota_fixture[account] = (row, name, limits, inline, help_line)
+            record("L2", f"{account} detail rows are grouped", len(limits), len(limits) != 1 and not (limits and inline))
             record("L2", f"{account} limit rules for {len(limits)} limits", len(rules), len(rules) == int(len(limits) > 1))
             if limits:
                 edge = limits[0]["x"]
@@ -320,6 +323,8 @@ def check(path, report):
             rule, first, last = rules[0], limits[0], limits[-1]
             top = first["y"] + first["h"] / 2 - rule["y"]
             below = bottom(rule) - last["y"] - last["h"] / 2
+            covered = sum(rule["y"] <= n["y"] + n["h"] / 2 <= bottom(rule) for n in limits)
+            record("L2", f"{account} limit label centers covered by rule", covered, covered == len(limits))
             record("L2", f"{account} rule width (pt)", rule["w"], abs(rule["w"] - 1.5) <= 0.25)
             record("L2", f"{account} rule overhang above first limit (pt)", top, abs(top - 6.5) <= 0.5)
             record("L2", f"{account} rule overhang below last limit (pt)", below, abs(below - 6.5) <= 0.5)
@@ -333,7 +338,32 @@ def check(path, report):
                     violations.append(f"L3 {account}: painted M or rule not found")
                 else:
                     record("L3", f"{account} painted rule to M centre (pt)", stroke - glyph, abs(stroke - glyph) <= 0.5)
-    if Path(path).stem.startswith("ledger-groups-"):
+    pose = Path(path).stem
+    if pose.startswith("ledger-single-detail-"):
+        for account, detail_count, content_height in [
+            ("antigravity#0 Main account", 0, 42),
+            ("claude#0 Work account", 2, 64),
+            ("claude#0 Main account", 3, 86),
+        ]:
+            record("L2", f"{account} quota fixture row present", int(account in quota_fixture), account in quota_fixture)
+            if account not in quota_fixture:
+                continue
+            row, name, limits, inline, help_line = quota_fixture[account]
+            record("L2", f"{account} fixture detail count", len(limits), len(limits) == detail_count)
+            record("L2", f"{account} fixture inline count", len(inline), len(inline) == int(detail_count == 0))
+            record("L2", f"{account} fixture row height (pt)", row["h"], abs(row["h"] - content_height) <= 0.5)
+            if detail_count == 0:
+                record("L2", f"{account} keeps its recovery message", int(help_line is not None),
+                       help_line is not None and help_line["title"] == "Sign in again")
+                if inline:
+                    delta = inline[0]["y"] + inline[0]["h"] / 2 - name["y"] - name["h"] / 2
+                    record("L2", f"{account} inline reading to name center (pt)", delta, abs(delta) <= 0.5)
+                if help_line:
+                    gap = help_line["y"] - bottom(name)
+                    record("L2", f"{account} help line sits below the name", gap, gap >= 0)
+                    delta = help_line["x"] - name["x"]
+                    record("L2", f"{account} help line to name leading edge (pt)", delta, abs(delta) <= 0.5)
+    if pose.startswith("ledger-groups-"):
         cards = sorted(
             (n for n in nodes if n["id"].startswith("popover.card.") and n["id"] != "popover.card.spend#0"),
             key=lambda n: (n["x"], n["y"]),
@@ -365,7 +395,6 @@ def check(path, report):
             record("L3", f"{account} rule x from its mark vs {rule_offsets[0][0]} (pt)", offset - reference,
                    abs(offset - reference) <= 0.5)
 
-    pose = Path(path).stem
     if pose.startswith("capability-failure-"):
         claude = next((n for n in nodes if n["id"] == "popover.card.claude#0"), None)
         spend = next((n for n in nodes if n["id"] == "popover.card.spend#0"), None)

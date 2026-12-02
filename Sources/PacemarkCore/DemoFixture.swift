@@ -471,6 +471,7 @@ extension DemoFixture {
         /// a transiently stale Grok account read two hours ago, a Cursor account whose first
         /// read failed (stale without a reading), and Antigravity.
         case ledgerGroups = "ledger-groups"
+        case ledgerSingleDetail = "ledger-single-detail"
         case paceStates = "pace-states"
         case paceColors = "pace-colors"
         case paceSides = "pace-sides"
@@ -941,6 +942,19 @@ extension DemoFixture {
                 pairs.append(builtInProviderPair(provider: .cursor, snapshot: cursor, label: "Main"))
             }
             pairs.append(builtInProviderPair(provider: .antigravity, snapshot: antigravity, label: "Main"))
+        case .ledgerSingleDetail:
+            let work = ProviderAccount(id: AccountID("work"), providerID: .claude, label: "Work")
+            let workSnapshot = UsageSnapshot(providerID: .claude,
+                windows: claudeSnapshot.windows.filter { $0.kind == .fiveHour || $0.kind == .weekly },
+                planLabel: "Pro", capturedAt: now, freshness: .live)
+            let antigravity = UsageSnapshot(providerID: .antigravity,
+                windows: [UsageWindow(kind: .weekly, utilization: 58, resetsAt: soon(days: 3))],
+                planLabel: nil, capturedAt: now, freshness: .stale(.needsReauth("Sign in again")))
+            pairs = [
+                builtInProviderPair(provider: .claude, snapshot: claudeSnapshot, label: "Main"),
+                (work, DemoUsageProvider(id: .claude, displayName: "Claude", snapshot: workSnapshot, accountID: work.id)),
+                builtInProviderPair(provider: .antigravity, snapshot: antigravity, label: "Main"),
+            ]
         case .menubar:
             let now = DemoFixture.now
             pairs = menuBarComparisonReadings.map { reading, _ in

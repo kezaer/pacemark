@@ -191,27 +191,37 @@ struct PopoverColumnsSizingTests {
         #expect(noCreditWidth <= column.rememberedIdentityWidth)
     }
 
-    /// Only an account with two or more limit rows under its name draws the grouping rule,
-    /// including when hidden windows leave a single row.
-    @Test func onlyMultiLimitAccountsGroupTheirLimits() {
+    @Test func everyProviderUsesTheVisibleQuotaCountForItsAccountLayout() async throws {
         let now = DemoFixture.now
-        let windows = [
-            UsageWindow(kind: .fiveHour, utilization: 20, resetsAt: now.addingTimeInterval(3600)),
-            UsageWindow(kind: .weekly, utilization: 40, resetsAt: now.addingTimeInterval(86_400)),
-            UsageWindow(kind: .other("Weekly (Fable)"), utilization: 40, resetsAt: now.addingTimeInterval(86_400)),
-        ]
-        func presentation(_ windows: [UsageWindow], hidden: Set<String> = []) -> LedgerAccountPresentation {
-            let snapshot = UsageSnapshot(providerID: .claude, windows: windows, planLabel: "Max",
-                                         capturedAt: now, freshness: .live)
-            return LedgerAccountPresentation(recipe: LedgerRowRecipe(snapshot: snapshot, percentageMode: .remaining, now: now),
-                                             hidden: hidden)
+        let providers = DemoFixture.multiFixture(for: .sixProviders).providers
+        #expect(Set(providers.map(\.id)) == Set(DemoFixture.registeredProviderOrder))
+        for provider in providers {
+            let snapshot = await provider.fetchSnapshot()
+            for freshness: Freshness in [.live, .stale(.needsReauth("Sign in again"))] {
+                let snapshot = UsageSnapshot(providerID: provider.id, windows: snapshot.windows,
+                                             planLabel: snapshot.planLabel, capturedAt: now, freshness: freshness)
+                let recipe = LedgerRowRecipe(snapshot: snapshot, percentageMode: .remaining, now: now)
+                let windowIDs = recipe.windows.map(\.value.window.kind.persistentID)
+                try #require(!windowIDs.isEmpty, "Missing demo quotas for \(provider.id)")
+                for recoveryMessage in [nil, "Continue setup"] as [String?] {
+                    for visibleCount in 0...windowIDs.count {
+                        let reading = LedgerAccountPresentation(recipe: recipe, hidden: Set(windowIDs.dropFirst(visibleCount)),
+                                                                recovery: .init(message: recoveryMessage))
+                        let context = "\(provider.id) with \(visibleCount) visible: \(freshness), \(recoveryMessage ?? "no recovery")"
+                        let message = recoveryMessage ?? (freshness == .live ? nil : "Sign in again")
+                        let showsHelpLine = visibleCount <= 1
+                        #expect(reading.shownWindows.map(\.value.window.kind.persistentID) == Array(windowIDs.prefix(visibleCount)), Comment(rawValue: context))
+                        #expect((reading.inlineWindow != nil) == (visibleCount == 1), Comment(rawValue: context))
+                        #expect(reading.detailWindows.count == (visibleCount > 1 ? visibleCount : 0), Comment(rawValue: context))
+                        #expect(reading.groupsLimits == (visibleCount > 1), Comment(rawValue: context))
+                        #expect(reading.helpLineMessage == (showsHelpLine ? message : nil), Comment(rawValue: context))
+                        #expect(reading.nameLineMessage == (showsHelpLine ? nil : message), Comment(rawValue: context))
+                        let hiddenCopy = windowIDs.count == 1 ? "Limit hidden" : "Limits hidden"
+                        #expect(reading.hiddenWindowsMessage == (visibleCount == 0 ? hiddenCopy : nil), Comment(rawValue: context))
+                    }
+                }
+            }
         }
-        let ids = windows.map(\.kind.persistentID)
-        #expect(presentation(windows).groupsLimits)
-        #expect(presentation(Array(windows.prefix(2))).groupsLimits)
-        #expect(!presentation(Array(windows.prefix(1))).groupsLimits)
-        #expect(!presentation(windows, hidden: Set(ids.dropFirst())).groupsLimits)
-        #expect(!presentation(windows, hidden: Set(ids)).groupsLimits)
         #expect(LedgerMetrics.limitLabelInset >= LedgerMetrics.nameInset(for: .claude)
                 + LedgerMetrics.limitRuleGlyphCenter + LedgerMetrics.limitRuleWidth / 2 + PDS.Space.s)
     }
@@ -237,24 +247,33 @@ struct PopoverColumnsSizingTests {
         #expect(LedgerSectionView.bankedLabel(100) == "99+")
     }
 
-    @Test func thePlannerCountsEveryVisibleDetailAndKeepsAnAccountWithAllWindowsHidden() throws {
+    @Test func ledgerQuotaRowGeometry() throws {
         let account = ProviderAccount.builtIn(for: .claude)
         let snapshot = DemoFixture.claudeSnapshot
         let entry = ProviderAccountEntry(account: account, snapshot: snapshot, kind: .engine, lastReadAt: nil)
         let recipe = LedgerSectionView.recipe(for: entry, percentageMode: .remaining,
                                               now: DemoFixture.now, paceTolerance: .default)
-        let hidden = Set(recipe.windows.map(\.value.window.kind.persistentID))
-        for (hidden, details) in [([], 3), (["other:Weekly (Fable)"], 2), (hidden.subtracting(["weekly"]), 1), (hidden, 0)] {
-            let reading = LedgerAccountPresentation(recipe: recipe, hidden: hidden)
-            #expect(reading.inlineWindow == nil)
-            #expect(reading.detailWindows.count == details)
-            #expect(reading.hidesAllWindows == (details == 0))
-            #expect(reading.hasReading == (details > 0))
-            #expect(reading.hiddenWindowsMessage == (details == 0 ? "Limits hidden" : nil))
-            #expect(reading.message == nil)
+        let ids = recipe.windows.map(\.value.window.kind.persistentID)
+        let cases: [(visible: Int, message: String?, height: Double, rule: ClosedRange<CGFloat>?)] = [
+            (0, nil, 36, nil),
+            (0, "Sign in again", 58, nil),
+            (1, nil, 36, nil),
+            (1, "Sign in again", 58, nil),
+            (2, nil, 80, 24.5...59.5),
+            (3, "Sign in again", 102, 24.5...81.5),
+        ]
+        for (visible, message, height, rule) in cases {
+            let reading = LedgerAccountPresentation(recipe: recipe, hidden: Set(ids.dropFirst(visible)),
+                                                    recovery: .init(message: message))
             let slot = try #require(LedgerSectionView.slots(provider: .claude, entries: [entry],
                                                             readings: [account.key: reading]).first)
-            #expect(slot.fixedHeight == Double(LedgerMetrics.paddedRowHeight + CGFloat(details) * LedgerMetrics.detailRowHeight))
+            #expect(slot.fixedHeight == height)
+            #expect(reading.limitRuleSpan == rule)
+            if let span = reading.limitRuleSpan {
+                let centers: [CGFloat] = [31, 53, 75]
+                #expect(centers.filter(span.contains) == Array(centers.prefix(visible)))
+            }
+            #expect(reading.hasReading == (visible > 0))
         }
     }
 
