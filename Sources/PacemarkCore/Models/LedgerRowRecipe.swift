@@ -114,21 +114,19 @@ public struct LedgerRowRecipe: Sendable, Equatable {
     public let message: String?
     public let accessibilityHint: String?
     public let isDimmed: Bool
-    public let health: AccountHealth
+    public let readingHealth: ReadingHealth
+    public var health: AccountHealth { readingHealth.status }
     public var confirmsSignOut: Bool { health.confirmsSignOut }
 
     public init(
         snapshot: UsageSnapshot, percentageMode: UsagePercentageMode, now: Date,
         paceTolerance: PaceTolerance = .default, windowChoice: MenuBarWindowChoice = .weekly,
         attention: String? = nil, showsCodexSparkCounters: Bool = false,
-        showsAntigravityFiveHourWindows: Bool = true, isRemembered: Bool = false, lastReadAt: Date? = nil,
-        health: AccountHealth? = nil
+        showsAntigravityFiveHourWindows: Bool = true, isRemembered: Bool = false, lastReadAt: Date? = nil
     ) {
-        let health = health ?? AccountHealth(snapshot: snapshot, isRemembered: isRemembered)
-        self.health = health
-        let isRemembered = health == .remembered
-        let hasStaleSnapshot = if case .stale = snapshot.freshness { true } else { false }
-        let staleAccount = hasStaleSnapshot || (snapshot.freshness == .live && health != .live && health.planRecovery == nil)
+        let readingHealth = ReadingHealth(snapshot: snapshot, isRemembered: isRemembered)
+        self.readingHealth = readingHealth
+        let staleAccount = readingHealth.failure != nil
         let dimmed = isRemembered || staleAccount
         isDimmed = dimmed
         let visible = CompactAccountRowRecipe.visibleWindows(
@@ -153,7 +151,7 @@ public struct LedgerRowRecipe: Sendable, Equatable {
         windows = cells
         primary = Self.preferredWindow(in: cells, providerID: snapshot.providerID, choice: windowChoice)
         let lastRead = isRemembered ? Countdown.lastReadLabel(capturedAt: lastReadAt ?? snapshot.capturedAt, now: now) : nil
-        message = Self.status(provider: snapshot.providerID, health: health, attention: attention,
+        message = Self.status(provider: snapshot.providerID, health: readingHealth.status, attention: attention,
                               lastRead: lastRead, hasReading: cells.contains { $0.value.displayedPercentage != nil })
         // VoiceOver hears the age in words ("Last good read 42 minutes ago").
         let age = dimmed && !isRemembered ? Countdown.updatedLabel(capturedAt: snapshot.capturedAt, now: now)

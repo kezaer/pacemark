@@ -33,7 +33,7 @@ public enum APISpendRowMetrics {
         if let amount {
             parts.append("\(amount) \(APISpendPresentation.directionTerm(kind: snapshot.kind))")
         }
-        if snapshot.freshness != .live {
+        if !snapshot.isLive {
             if let badge = status.badge { parts.append(badge) }
             if let message = status.message { parts.append(message) }
         }
@@ -124,14 +124,14 @@ public struct APISpendRow<Mark: View, Waiting: View, AmountDecoration: ViewModif
             // The live "Updated N min ago" sub-line is dropped — the popover footer
             // already carries one consolidated stamp. Non-live states keep their
             // status line because it carries information the footer does not (U2).
-            if snapshot.freshness != .live, let message = status.message {
+            if !snapshot.isLive, let message = status.message {
                 // S2B: the account rows' own sentence, not a local copy of its recipe —
                 // `StatusSentenceSeverity` carries the spend card's quiet and neutral inks
                 // too. X5 (Kyle): `indented` is the leading on the content axis, and the
                 // trailing inset stays 0, so the sentence runs to the card edge and wraps on
                 // measure instead of tearing at 155pt.
                 Group {
-                    if snapshot.freshness == .pending {
+                    if snapshot.isPending {
                         waitingLine(message)
                     } else {
                         StatusSentence(text: message, severity: StatusSentenceSeverity.forSpendTone(status.tone), scale: scale)
@@ -346,7 +346,7 @@ public struct APISpendRow<Mark: View, Waiting: View, AmountDecoration: ViewModif
         HStack(spacing: MeterSuffixColumn.gap * scale) {
             Text(amount ?? "")
                 .font(.system(size: APISpendRowMetrics.amountSize * scale, weight: .semibold).monospacedDigit())
-                .foregroundStyle(snapshot.freshness == .live && !dimmed ? .primary : .secondary)
+                .foregroundStyle(snapshot.isLive && !dimmed ? .primary : .secondary)
                 .lineLimit(1)
                 // M1A: the total rolls to its new value on the same spring the meters use.
                 .contentTransition(

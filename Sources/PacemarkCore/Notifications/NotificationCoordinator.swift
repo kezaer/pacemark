@@ -111,15 +111,15 @@ public final class NotificationCoordinator {
     }
 
     func receiveSignInObservation(
-        _ health: AccountHealth, for account: AccountKey, accountLabel: String?, namesAccount: Bool = true,
+        _ reading: ReadingHealth, for account: AccountKey, accountLabel: String?, namesAccount: Bool = true,
         canDeliver: @escaping @MainActor () -> Bool
     ) {
-        if health.confirmsSignIn {
+        if reading.isLive {
             withdrawSignOutCallout(for: account)
             signOutStates[account] = .armed
             return
         }
-        guard case .signedOut(let reason) = health, signOutStates[account] == .armed else { return }
+        guard case .signedOut(let reason) = reading.status, signOutStates[account] == .armed else { return }
 
         guard let accountLabel, canDeliver() else {
             // An excluded or disabled account still consumes the edge.
@@ -130,7 +130,7 @@ public final class NotificationCoordinator {
         let state = SignOutNotificationState.signedOut(outcome: reason.providerSetupOutcome, episode: episode)
         signOutStates[account] = state
         let content = SignOutCallout.content(for: account, accountLabel: namesAccount ? accountLabel : nil,
-                                            health: health, episode: episode)
+                                            health: reading.status, episode: episode)
         post(content, canDeliver: { self.signOutStates[account] == state && canDeliver() }) { accepted in
             guard !accepted, self.signOutStates[account] == state else { return }
             self.signOutStates[account] = nil

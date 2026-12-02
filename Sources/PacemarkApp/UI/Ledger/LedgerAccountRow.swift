@@ -193,7 +193,7 @@ struct LedgerAccountRow: View {
         return HStack(spacing: LedgerMetrics.rowGap) {
             accountName(dimmed: dimmed)
                 .ledgerHoverTip(presentation.showsStaleBadge || presentation.showsSignedOutReading
-                    ? presentation.health.retainedReadingTip : nil)
+                    ? presentation.recipe.health.retainedReadingTip : nil)
                 .frame(maxWidth: showsStatus && column == nil ? LedgerMetrics.statusIdentityWidth : .infinity, alignment: .leading)
                 .frame(width: identityWidth, alignment: .leading)
             if let count {
@@ -244,8 +244,9 @@ struct LedgerAccountRow: View {
                 let elapsed = max(0, (pinnedDate ?? tick.date).timeIntervalSince(start))
                 // Only the clock run takes tabular figures; the sentence stays proportional.
                 let clock = Text(LedgerStatusClock.text(elapsed)).font(PopoverLedgerType.status)
-                statusText(Text("\(message) · \(clock)"),
-                           spoken: "\(message), \(PopoverSetupStatusText.spokenClock(elapsed))")
+                let label = message.hasSuffix("…") ? String(message.dropLast()) : message
+                statusText(Text("\(label) · \(clock)"),
+                           spoken: "\(label), \(PopoverSetupStatusText.spokenClock(elapsed))")
             }
         } else {
             statusText(Text(message), spoken: Countdown.spokenAge(message), wraps: wraps)
@@ -425,7 +426,7 @@ struct LedgerAccountRow: View {
     }
 
     private func resetCell(_ window: LedgerRowRecipe.Window) -> some View {
-        LedgerReadingTimeCell(window: window, health: presentation.health, now: now)
+        LedgerReadingTimeCell(window: window, health: recipe.health, now: now)
     }
 
     private func paceBar(_ window: LedgerRowRecipe.Window, dimmed: Bool) -> some View {
@@ -517,8 +518,8 @@ struct LedgerAccountPresentation {
     let hiddenWindowIDs: Set<String>
     let bankedCount: Int?
 
-    var health: AccountHealth { recipe.health }
-    var showsStaleBadge: Bool { health.isTransientlyStale }
+    let health: AccountHealth
+    var showsStaleBadge: Bool { recipe.health.isTransientlyStale }
     var needsSetupAttention: Bool { health.needsSetupAttention }
 
     private var hasRetainedReading: Bool { shownWindows.contains(where: \.isRetainedReading) }
@@ -558,8 +559,22 @@ struct LedgerAccountPresentation {
         return recipe.windows.count == 1 ? "Limit hidden" : "Limits hidden"
     }
 
-    init(recipe: LedgerRowRecipe, hidden: Set<String> = [], recovery: LedgerAccountRow.Recovery = .init()) {
+    @MainActor
+    init(entry: ProviderAccountEntry, store: UsageStore, now: Date, capabilityMessage: String? = nil) {
+        let recipe = LedgerSectionView.recipe(
+            for: entry, percentageMode: store.usagePercentageMode, now: now, paceTolerance: store.paceTolerance
+        )
+        let health = store.accountHealth(for: entry.account.key, reading: recipe.readingHealth)
+        self.init(recipe: recipe, health: health, hidden: store.hiddenPopoverWindowIDs(for: entry.account.key),
+                  recovery: LedgerAccountRow.recovery(for: entry, health: health, capabilityMessage: capabilityMessage))
+    }
+
+    init(
+        recipe: LedgerRowRecipe, health: AccountHealth? = nil, hidden: Set<String> = [],
+        recovery: LedgerAccountRow.Recovery = .init()
+    ) {
         self.recipe = recipe
+        self.health = health ?? recipe.health
         self.recovery = recovery
         hiddenWindowIDs = hidden
         let windows = recipe.windows.filter { !hidden.contains($0.value.window.kind.persistentID) }
@@ -690,7 +705,8 @@ struct LedgerReadingTimeCell: View {
                     text.ledgerResetHelp(deadline: window.resetDeadline, window: window.value.window, now: now)
                 }
             } else if showsBlankCell {
-                PDSBlankCell(window?.spokenTime(at: now) ?? "No reading, reset time unavailable")
+                let time = window?.spokenTime(at: now) ?? "reset time unavailable"
+                PDSBlankCell(window?.value.displayedPercentage == nil ? "No reading, \(time)" : time)
             } else {
                 Color.clear.frame(height: .zero)
             }

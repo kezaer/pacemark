@@ -487,7 +487,7 @@ struct ProviderCardView: View {
         entries: [ProviderAccountEntry],
         presentation: CapabilityRecoveryPresentation?
     ) -> [ProviderAccountEntry] {
-        presentation == nil ? entries : entries.filter { $0.snapshot.freshness != .pending }
+        presentation == nil ? entries : entries.filter { !$0.snapshot.readingHealth.isPending }
     }
 
     private static func splitsByAccount(
@@ -970,7 +970,7 @@ struct ProviderCardView: View {
     /// so two observers cannot acknowledge a credit with no capsule opening (KTD8).
     private func evaluateBankedResetReveal() {
         guard !isMultiAccount else { return }
-        guard case .live = snapshot.freshness else {
+        guard snapshot.readingHealth.isLive else {
             endBankedResetReveal()
             return
         }
@@ -1013,7 +1013,7 @@ struct ProviderCardView: View {
     /// nondeterministically (code-review finding).
     private func evaluateConnectedPayoff() {
         guard !isMultiAccount else { return }
-        guard case .live = snapshot.freshness else { return }
+        guard snapshot.readingHealth.isLive else { return }
         // Per-account, not per-view: a card rebuilt by the meter-style crossfade must not
         // replay a payoff that is already running for this connection.
         guard let payoffClaim = SetupSessions.claimConnectedPayoff(for: primaryAccount) else { return }
@@ -1150,7 +1150,7 @@ struct ProviderCardView: View {
     }
 
     private var isLive: Bool {
-        snapshot.freshness == .live
+        snapshot.readingHealth.isLive
     }
 
     private var permanentFailure: FailureReason? {

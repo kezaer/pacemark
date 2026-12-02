@@ -968,6 +968,9 @@ public struct APISpendSnapshot: Sendable, Equatable {
     public let capturedAt: Date?
     public let freshness: Freshness
 
+    public var isLive: Bool { freshness == .live }
+    public var isPending: Bool { freshness == .pending }
+
     public init(
         providerID: ProviderID,
         displayName: String,

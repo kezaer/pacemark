@@ -367,7 +367,7 @@ struct AccountSectionView: View {
     }
 
     private var sectionContent: AccountSectionContent {
-        AccountSectionContent(health: AccountHealth(snapshot: snapshot, isRemembered: entry.isRemembered))
+        AccountSectionContent(health: ReadingHealth(snapshot: snapshot, isRemembered: entry.isRemembered).status)
     }
 
     /// SL1: live and transient stale are one branch, so a live ↔ stale flip repaints the rows
@@ -401,7 +401,7 @@ struct AccountSectionView: View {
             case .meters:
                 VStack(alignment: .leading, spacing: tuning.identityToMetersGap) {
                     UsageLimitSentenceView(snapshot: snapshot, now: now)
-                    bars(dimmed: kind.dimsWholeRow || snapshot.freshness != .live, kind: kind)
+                    bars(dimmed: kind.dimsWholeRow || !snapshot.readingHealth.isLive, kind: kind)
                 }
                 .transition(PacemarkMotion.fade(PacemarkMotion.valueSpring, reduceMotion: reduceMotion))
             }
@@ -612,7 +612,7 @@ struct AccountSectionView: View {
     /// This chip used to call `onRetry` directly, which was the row alone skipping that search.
     /// Opens the plan capsule once when this row first sees a higher live count (KTD8).
     private func evaluateBankedResetReveal() {
-        guard case .live = snapshot.freshness else {
+        guard snapshot.readingHealth.isLive else {
             endBankedResetReveal()
             return
         }
@@ -650,7 +650,7 @@ struct AccountSectionView: View {
 
     /// Account-scoped setup payoff: the chip belongs to the row whose login completed.
     private func evaluateConnectedPayoff() {
-        guard case .live = snapshot.freshness else { return }
+        guard snapshot.readingHealth.isLive else { return }
         guard !showsConnectedChip else { return }
         guard let payoffClaim = SetupSessions.claimConnectedPayoff(for: account) else { return }
         // M8A/S2A: as in `ProviderCardView` — the transition owns the scale, so this stays

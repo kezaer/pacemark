@@ -1907,7 +1907,7 @@ private final class GrokDeviceCodeSetupHarness {
             account: account,
             setupState: setupState
         )
-        let status = AccountsSettingsTile.AccountStatus(health: AccountHealth(snapshot: snapshot, setup: setupState))
+        let status = AccountsSettingsTile.AccountStatus(health: AccountHealth(reading: snapshot.readingHealth, setup: setupState))
 
         #expect(setupHandoffRefusalMessage(for: setupState) == "Close setup, then try again")
         #expect(recoveryActions == nil)
@@ -1921,7 +1921,7 @@ private final class GrokDeviceCodeSetupHarness {
     @Test func blankedRowWithAnOpenSessionReadsWaitingNotFetching() {
         func status(waiting: Bool) -> AccountsSettingsTile.AccountStatus {
             let setup: SetupSessionState = waiting ? .waiting(attempt: 0) : .idle
-            return AccountsSettingsTile.AccountStatus(health: AccountHealth(snapshot: .pending(for: .claude), setup: setup))
+            return AccountsSettingsTile.AccountStatus(health: AccountHealth(reading: UsageSnapshot.pending(for: .claude).readingHealth, setup: setup))
         }
 
         #expect(status(waiting: true).health == .pending(.setup))

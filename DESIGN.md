@@ -90,7 +90,9 @@ Add a token when an existing role cannot express a need shared by multiple views
    second `.glassEffect` (glass is only for the shell and controls).
 
 9. **Use Core account health.** Build account status from the display snapshot and
-   `AccountHealth`, including remembered and setup state. The Ledger row, section and
+   `AccountHealth`. Derive `ReadingHealth` from the snapshot and remembered state.
+   Use reading health for quota, pace, and sign-out callouts. Setup, removal and
+   discovery affect status copy and recovery controls. The Ledger row, section and
    footer use the same `LedgerAccountPresentation` for stale and setup indicators.
    Settings and the menu bar share the Ledger’s value ink and reset/read-age cell.
    `check-design-system.sh` rejects UI branching on raw account `Freshness` or

@@ -47,7 +47,7 @@ struct SettingsAccountLoadingState {
     /// the provider's main meter would drain the wrong account. Missing data is decorative.
     static func displayedLevel(snapshot: UsageSnapshot, mode: UsagePercentageMode,
                                choice: MenuBarWindowChoice) -> Double {
-        guard snapshot.freshness != .pending else { return LoadingMotionConstants.decorativeLevel }
+        guard !snapshot.readingHealth.isPending else { return LoadingMotionConstants.decorativeLevel }
         let candidates = snapshot.windows.filter { !$0.freshness.isUnavailable }
         let window = candidates.first(where: { choice.matches($0.kind) })
             ?? candidates.min(by: { $0.percentRemaining < $1.percentRemaining })

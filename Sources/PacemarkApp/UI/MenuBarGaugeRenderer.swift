@@ -117,7 +117,7 @@ struct MenuBarGaugeRenderer {
         let kind = meter.summary.providerID.map(MenuBarGlyphKind.providerMark) ?? meter.glyph
         let fill = min(1, max(0, meter.fill ?? 0))
         let number = tuning.showNumber && !meter.summary.isNeutral ? meter.summary.text : nil
-        let dotted = meter.awaitingFirstReading || meter.summary.needsAttention
+        let dotted = meter.drawsDottedGauge
         let isCritical = meter.isLiveReading && !dotted && severity == .critical
         let numeralInk = if !meter.isLiveReading {
             palette.retainedReadingInk.menuBarColor

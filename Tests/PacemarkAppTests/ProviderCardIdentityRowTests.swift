@@ -606,9 +606,9 @@ struct RememberedRowPresentationTests {
     }
 
     private func health(_ freshness: Freshness, remembered: Bool = false, noPlan: Bool = false) -> AccountHealth {
-        AccountHealth(snapshot: UsageSnapshot(providerID: .opencode, windows: [], planLabel: nil,
+        ReadingHealth(snapshot: UsageSnapshot(providerID: .opencode, windows: [], planLabel: nil,
                                              capturedAt: nil, freshness: freshness, planStatus: noPlan ? .noActivePlan : nil),
-                      isRemembered: remembered)
+                      isRemembered: remembered).status
     }
 
     @Test func anEngineRowKeepsItsSetupBodies() {

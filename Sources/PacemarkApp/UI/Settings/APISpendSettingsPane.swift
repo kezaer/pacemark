@@ -121,7 +121,7 @@ struct APISpendSettingsPane: View {
             if let amount {
                 Text(amount)
                     .font(PopoverLedgerType.hero)
-                    .foregroundStyle(snapshot.freshness == .live ? PDS.Ink.ink : PDS.Ink.inkSecondary)
+                    .foregroundStyle(snapshot.isLive ? PDS.Ink.ink : PDS.Ink.inkSecondary)
             }
             SettingsLedgerHelp(context)
                 .accessibilityLabel(amount == nil ? "\(context), unavailable" : context)

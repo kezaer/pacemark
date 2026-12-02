@@ -128,15 +128,10 @@ struct PopoverView: View {
             let summarySlots = isLedger ? [store.popoverSummarySlot1, store.popoverSummarySlot2] : []
             let ledgerReadings: [AccountKey: LedgerAccountPresentation] = isLedger ? Dictionary(
                 uniqueKeysWithValues: entriesByProvider.flatMap { provider, entries in
-                    let capabilityMessage = ledgerCapabilityMessage(for: provider)
-                    return entries.map { entry in
-                        let key = entry.account.key
-                        let health = store.accountHealth(for: key, snapshot: entry.snapshot, isRemembered: entry.isRemembered)
-                        let recipe = LedgerSectionView.recipe(for: entry, percentageMode: store.usagePercentageMode,
-                                                              now: now, paceTolerance: paceTolerance, health: health)
-                        return (key, LedgerAccountPresentation(
-                            recipe: recipe, hidden: store.hiddenPopoverWindowIDs(for: entry.account.key),
-                            recovery: LedgerAccountRow.recovery(for: entry, health: health, capabilityMessage: capabilityMessage)
+                    entries.map { entry in
+                        (entry.account.key, LedgerAccountPresentation(
+                            entry: entry, store: store, now: now,
+                            capabilityMessage: ledgerCapabilityMessage(for: provider)
                         ))
                     }
                 }

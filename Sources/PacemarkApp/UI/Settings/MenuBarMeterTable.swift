@@ -264,6 +264,7 @@ struct MenuBarMeterTable: View {
             }
             LedgerReadingTimeCell(window: reading.selected, health: reading.ledger.health, now: date, showsBlankCell: true)
         }
+        .ledgerHoverTip(reading.selected?.pace?.tier?.label)
     }
 
     @ViewBuilder

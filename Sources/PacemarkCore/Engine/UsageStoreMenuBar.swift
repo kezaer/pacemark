@@ -178,24 +178,22 @@ extension UsageStore {
 
     private func menuBarReading(
         for account: DisplayAccount, choice: MenuBarMeterWindow, at date: Date,
-        snapshot: UsageSnapshot? = nil, health: AccountHealth? = nil
+        snapshot: UsageSnapshot? = nil
     ) -> MenuBarWindowResolver {
         let snapshot = snapshot ?? appDisplaySnapshot(for: account.key)
         return MenuBarWindowResolver(
             snapshot: snapshot, choice: choice, ledgerChoice: menuBarWindowChoice(for: account.key.providerID),
             percentageMode: usagePercentageMode, now: date,
             showsCodexSparkCounters: false, showsAntigravityFiveHourWindows: true, paceTolerance: paceTolerance,
-            health: health ?? accountHealth(for: account, snapshot: snapshot), lastReadAt: account.lastReadAt
+            isRemembered: account.isRemembered, lastReadAt: account.lastReadAt
         )
     }
 
     public func summaryCandidates(at date: Date) -> [PopoverSummaryRecipe.Candidate] {
         providerOrder.flatMap { id in
             displayAccounts(for: id).flatMap { row -> [PopoverSummaryRecipe.Candidate] in
-                guard !row.isRemembered,
-                      setupCoordinator?.state(for: row.key).holdsDisplayMerge != true else { return [] }
                 let reading = menuBarReading(for: row, choice: .auto, at: date)
-                guard reading.ledger.health == .live else { return [] }
+                guard reading.ledger.readingHealth.isLive else { return [] }
                 return PopoverSummaryRecipe.Candidate.readings(
                     key: row.key, title: desktopAccountName(for: row.account), row: reading.ledger)
             }
@@ -233,41 +231,45 @@ extension UsageStore {
             candidates: summaryCandidates(at: date), now: date, paceTolerance: paceTolerance
         ), let row = rows.first(where: { $0.key == reading.candidate.key }) {
             let resolved = menuBarReading(for: row.account, choice: .limit(reading.candidate.window.kind.persistentID), at: date)
-            return makeMenuBarMeter(for: row, cell: resolved.selected, health: resolved.ledger.health, showsLabel: showsLabel)
+            return makeMenuBarMeter(for: row, cell: resolved.selected, readingHealth: resolved.ledger.readingHealth, showsLabel: showsLabel)
         }
         return tightestFallback(in: rows, at: date, showsLabel: showsLabel)
     }
 
     public func popoverMeter(
-        for account: DisplayAccount, at date: Date, snapshot: UsageSnapshot? = nil, health: AccountHealth? = nil
+        for account: DisplayAccount, at date: Date, snapshot: UsageSnapshot? = nil
     ) -> MenuBarMeter {
         let item = MenuBarMeterSelection.Item(account: account.key)
         let row = MenuBarMeterResolver.ResolvedMeter(account: account, item: item, isShown: false)
-        let reading = menuBarReading(for: account, choice: .auto, at: date, snapshot: snapshot, health: health)
+        let reading = menuBarReading(for: account, choice: .auto, at: date, snapshot: snapshot)
         return makeMenuBarMeter(for: row, cell: reading.ledger.primary,
-                                health: reading.ledger.health, showsLabel: showMenuBarLabels)
+                                readingHealth: reading.ledger.readingHealth, showsLabel: showMenuBarLabels)
     }
 
     private func tightestFallback(
         in rows: [MenuBarMeterResolver.ResolvedMeter], at date: Date, showsLabel: Bool
     ) -> MenuBarMeter? {
-        let accounts = rows.filter { !$0.account.isRemembered }.map { row in
-            (row: row, reading: menuBarReading(for: row, at: date))
+        let accounts = rows.filter { !$0.account.isRemembered }.compactMap { row
+            -> (row: MenuBarMeterResolver.ResolvedMeter, reading: MenuBarWindowResolver, status: AccountHealth)? in
+            let reading = menuBarReading(for: row, at: date)
+            let status = accountHealth(for: row.key, reading: reading.ledger.readingHealth)
+            guard status != .pending(.setup) else { return nil }
+            return (row: row, reading: reading, status: status)
         }
-        let stale = accounts.flatMap { row, reading in
+        let stale = accounts.flatMap { row, reading, _ in
             reading.ledger.windows.filter(\.isRetainedReading).map {
-                (row: row, cell: $0, health: reading.ledger.health)
+                (row: row, cell: $0, readingHealth: reading.ledger.readingHealth)
             }
         }.min { $0.cell.value.window.percentRemaining < $1.cell.value.window.percentRemaining }
         if let stale {
-            return makeMenuBarMeter(for: stale.row, cell: stale.cell, health: stale.health, showsLabel: showsLabel)
+            return makeMenuBarMeter(for: stale.row, cell: stale.cell, readingHealth: stale.readingHealth, showsLabel: showsLabel)
         }
-        let fallback = accounts.first { _, reading in
-            reading.ledger.health == .pending(.checkingUsage) || reading.ledger.health.needsSetupAttention
+        let fallback = accounts.first { _, reading, status in
+            reading.ledger.readingHealth.isPending || status.needsSetupAttention
         }
         guard let account = fallback ?? accounts.first else { return nil }
         return makeMenuBarMeter(for: account.row, cell: fallback?.reading.selected,
-                                health: account.reading.ledger.health, showsLabel: showsLabel)
+                                readingHealth: account.reading.ledger.readingHealth, showsLabel: showsLabel)
     }
 
     public var menuBarNeedsSignIn: Bool {
@@ -281,14 +283,15 @@ extension UsageStore {
     public func menuBarMeter(
         for row: MenuBarMeterResolver.ResolvedMeter, reading: MenuBarWindowResolver
     ) -> MenuBarMeter {
-        makeMenuBarMeter(for: row, cell: reading.selected, health: reading.ledger.health, showsLabel: showMenuBarLabels)
+        makeMenuBarMeter(for: row, cell: reading.selected, readingHealth: reading.ledger.readingHealth, showsLabel: showMenuBarLabels)
     }
 
     private func makeMenuBarMeter(
         for row: MenuBarMeterResolver.ResolvedMeter, cell: LedgerRowRecipe.Window?,
-        health: AccountHealth, showsLabel: Bool
+        readingHealth: ReadingHealth, showsLabel: Bool
     ) -> MenuBarMeter {
         let key = row.key
+        let health = accountHealth(for: key, reading: readingHealth)
         let reading = cell.map { UsageMeterReading(window: $0.value.window) }
         let number = reading?.roundedPercentage(for: usagePercentageMode)
         let windowName = cell.map { " \($0.value.window.kind.menuBarTerm)" } ?? ""
@@ -304,8 +307,8 @@ extension UsageStore {
                                     detail: name + windowName, isNeutral: number == nil,
                                     percentageMode: usagePercentageMode, severity: reading?.severity ?? .healthy,
                                     needsAttention: health.needsSetupAttention),
-            fill: number == nil ? nil : reading?.fraction(for: usagePercentageMode), awaitingFirstReading: health == .pending(.checkingUsage) || health == .pending(.setup),
-            isLiveReading: cell?.isDimmed == false, health: health,
+            fill: number == nil ? nil : reading?.fraction(for: usagePercentageMode), awaitingFirstReading: readingHealth.isPending,
+            isLiveReading: readingHealth.isLive && cell?.isDimmed == false, health: health, readingHealth: readingHealth,
             sourceAccountKey: key, sourceWindowID: cell?.value.window.kind.persistentID,
             glyph: .providerMark(key.providerID), badge: badge, pace: cell?.pace, countdown: cell?.countdown
         )

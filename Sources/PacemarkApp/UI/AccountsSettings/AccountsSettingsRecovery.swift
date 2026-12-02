@@ -6,7 +6,6 @@ import PacemarkCore
 
 @MainActor
 func settingsRecoveryActions(
-    health: AccountHealth? = nil,
     snapshot: UsageSnapshot,
     account: ProviderAccount,
     setupState: SetupSessionState
@@ -19,28 +18,41 @@ func settingsRecoveryActions(
     guard setupRowRecovery(for: setupState) == .outcomeRecovery else { return nil }
     return AccountsSettingsInteractions.recoveryRowActions(
         snapshot: snapshot,
-        account: account,
-        health: health == .needsAction(.setupFailed) ? snapshot.accountHealth : health
+        account: account
     )
 }
 
 extension AccountsSettingsTile {
-    @ViewBuilder func accountStatus(
+    func accountStatusLabel(
         _ capabilityRow: AccountsSettingsInteractions.CapabilityRowPresentation,
         status: AccountStatus,
         account: ProviderAccount
     ) -> some View {
-        // Provider discovery has its own banner. Account-level recovery takes priority
-        // when this row has a separate explanation, such as a confirmed sign-out.
-        if status.health == .live, capabilityRow == .retainedUsage {
-            Text(AccountHealth.lastReadingLabel)
-                .font(SettingsType.help)
-                .foregroundStyle(PDS.Ink.inkSecondary)
-        } else {
-            statusLabel(
-                status.health, provider: account.providerID,
-                setupDetail: SetupSessions.failureMessage(for: account) ?? SetupSessions.waitingPhase(for: account)?.copy.title
-            )
+        statusLabel(status.health, provider: account.providerID, text: Self.accountStatus(
+            capabilityRow, status: status, account: account
+        ))
+    }
+
+    static func accountStatus(
+        _ capabilityRow: AccountsSettingsInteractions.CapabilityRowPresentation,
+        status: AccountStatus,
+        account: ProviderAccount
+    ) -> String? {
+        switch status.health {
+        case .pending(.setup):
+            return SetupSessions.waitingPhase(for: account)?.copy.title ?? status.health.shortLabel
+        case .needsAction(.setupFailed):
+            return SetupSessions.failureMessage(for: account) ?? status.health.sentence(for: account.providerID)
+        case .needsAction(.capability) where capabilityRow == .waitingForClaudeCode:
+            return SetupSessionCopy.waitingForClaudeCode
+        case .live:
+            return capabilityRow == .retainedUsage ? AccountHealth.lastReadingLabel : nil
+        case .remembered:
+            return nil
+        case .transientStale:
+            return status.health.shortLabel
+        default:
+            return status.health.sentence(for: account.providerID)
         }
     }
 
@@ -126,26 +138,26 @@ extension AccountsSettingsTile {
             }
         }
     }
-    @ViewBuilder private func statusLabel(_ health: AccountHealth, provider: ProviderID, setupDetail: String? = nil) -> some View {
+    @ViewBuilder private func statusLabel(_ health: AccountHealth, provider: ProviderID, text: String?) -> some View {
         switch health {
-        case .live, .remembered:
+        case _ where text == nil:
             EmptyView()
         case .transientStale:
             HStack(spacing: PDS.Space.xs) {
                 Image(systemName: "clock")
                     .font(PDS.Typography.smallControl)
-                Text(health.shortLabel)
+                Text(text ?? health.shortLabel)
                     .font(SettingsType.help)
             }
             .foregroundStyle(PDS.Ink.inkSecondary)
             .help(health.sentence(for: provider))
         case .signedOut, .needsAction(.reading), .planStatus:
-            Text(health.sentence(for: provider))
+            Text(text ?? health.shortLabel)
                 .font(SettingsType.help)
                 .foregroundStyle(ProviderStyle.meterLabelInk(scheme: colorScheme))
                 .multilineTextAlignment(.leading)
         default:
-            Text(setupDetail ?? health.sentence(for: provider))
+            Text(text ?? health.shortLabel)
                 .font(SettingsType.help)
                 .foregroundStyle(PDS.Ink.inkSecondary)
         }
@@ -169,12 +181,12 @@ extension AccountsSettingsTile {
             ForEach(examples.indices, id: \.self) { index in
                 let health = examples[index]
                 statusExample {
-                    statusLabel(health, provider: .codex, setupDetail: health == .needsAction(.setupFailed) ? failure : nil)
+                    statusLabel(health, provider: .codex, text: health == .needsAction(.setupFailed) ? failure : health.sentence(for: .codex))
                 }
             }
             ForEach(waitingTitles, id: \.self) { title in
                 statusExample {
-                    statusLabel(.pending(.setup), provider: .codex, setupDetail: title)
+                    statusLabel(.pending(.setup), provider: .codex, text: title)
                 }
             }
             statusExample {
@@ -212,6 +224,14 @@ extension AccountsSettingsTile {
 
     struct AccountStatus: Equatable {
         let health: AccountHealth
+
+        init(health: AccountHealth) {
+            self.health = health
+        }
+
+        @MainActor init(row: DisplayAccount, snapshot: UsageSnapshot, store: UsageStore) {
+            self.init(health: store.accountHealth(for: row, snapshot: snapshot))
+        }
 
         var canContinue: Bool {
             if case .needsAction(.blockedByProviderLogin) = health { return true }

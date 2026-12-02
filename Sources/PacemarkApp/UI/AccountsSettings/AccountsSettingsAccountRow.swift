@@ -17,8 +17,8 @@ extension AccountsSettingsTile {
         let snapshot = store.appDisplaySnapshot(for: account.key)
         let removalState = store.accountRemovalStates[account.key]
         let setupState = SetupSessions.state(for: account)
-        let health = store.accountHealth(for: row, snapshot: snapshot)
-        let status = AccountStatus(health: health)
+        let status = AccountStatus(row: row, snapshot: snapshot, store: store)
+        let health = status.health
         let accountCapability = health.needsSignIn || status.isSetupState ? nil : capability
         let capabilityRow = AccountsSettingsInteractions.capabilityRowPresentation(
             snapshot: snapshot,
@@ -30,7 +30,6 @@ extension AccountsSettingsTile {
         let recoveryActions = presentation.hidesFetchRecovery || !offersRecovery
             ? nil
             : settingsRecoveryActions(
-                health: health,
                 snapshot: snapshot,
                 account: account,
                 setupState: setupState
@@ -44,7 +43,7 @@ extension AccountsSettingsTile {
             AccountsColumns {
                 HStack(spacing: PDS.Space.xs) {
                     MenuBarMeterGlyph(
-                        meter: store.popoverMeter(for: row, at: fixtureDate ?? Date(), snapshot: snapshot, health: health),
+                        meter: store.popoverMeter(for: row, at: fixtureDate ?? Date(), snapshot: snapshot),
                         tuning: .defaults
                     )
                     accountIdentity(row, email: email, path: email == nil ? source.path : nil)
@@ -80,12 +79,12 @@ extension AccountsSettingsTile {
                 lastReadCell(row, snapshot: snapshot, health: health,
                              hidesStatus: presentation.hidesAccountStatus(isSetupState: status.isSetupState))
             } actions: {
-                accountMenu(row, source: source.kind, setupState: setupState, health: health)
+                accountMenu(row, source: source.kind, setupState: setupState, reading: snapshot.readingHealth)
             }
             if !row.isRemembered, showsStatus || status.isSetupState || recoveryActions != nil {
                 AccountRecoveryLine {
                     if showsStatus {
-                        accountStatus(capabilityRow, status: status, account: account)
+                        accountStatusLabel(capabilityRow, status: status, account: account)
                     }
                 } actions: {
                     if removalState == nil, accountCapability == nil {

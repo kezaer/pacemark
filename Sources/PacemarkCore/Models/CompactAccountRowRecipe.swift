@@ -141,9 +141,9 @@ public struct CompactAccountRowRecipe: Sendable, Equatable {
         timeZone: TimeZone = .current,
         locale: Locale = .current
     ) {
-        let health = AccountHealth(snapshot: snapshot, isRemembered: isRemembered)
+        let reading = ReadingHealth(snapshot: snapshot, isRemembered: isRemembered)
         self.meterStyle = Self.microTwin(of: meterStyle)
-        self.isDimmed = health != .live
+        self.isDimmed = !reading.isLive
         self.isRemembered = isRemembered
         self.lastReadLabel = isRemembered
             ? Countdown.lastReadLabel(capturedAt: lastReadAt ?? snapshot.capturedAt, now: now)
@@ -166,7 +166,7 @@ public struct CompactAccountRowRecipe: Sendable, Equatable {
         }
 
         let content = Self.content(
-            health: health, hasWindows: !windows.isEmpty, requiresStandardSection: requiresStandardSection
+            health: reading.status, hasWindows: !windows.isEmpty, requiresStandardSection: requiresStandardSection
         )
         guard content == .meters else {
             self.content = content

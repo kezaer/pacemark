@@ -3,6 +3,7 @@ public enum SetupSessionCopy {
     public static let continueSetup = "Continue Setup"
     public static let closeSetup = "Close setup, then try again"
     public static let waitingForSignIn = "Waiting for sign-in…"
+    public static let waitingForClaudeCode = "Waiting for Claude Code…"
     public static let waitingForDeviceCode = "Waiting for device code…"
 
     public static func blockedByProviderLogin(_ provider: ProviderID) -> String {

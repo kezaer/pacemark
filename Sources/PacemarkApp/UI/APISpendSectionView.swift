@@ -62,7 +62,7 @@ struct APISpendSectionView: View {
     /// SP1: the card's 13pt padding between bare one-line rows; the accounts' 26pt block gap
     /// once any row carries a status sentence under it.
     private static func rowGap(for models: [SpendRowModel]) -> CGFloat {
-        let hasSentence = models.contains { $0.snapshot.freshness != .live && $0.status.message != nil }
+        let hasSentence = models.contains { !$0.snapshot.isLive && $0.status.message != nil }
         return hasSentence ? 26 : 13
     }
 
@@ -169,7 +169,7 @@ struct APISpendSectionView: View {
     /// CMM10: one sentence for the tooltip on both the amount and the glyph.
     private func topUpHelp(for model: SpendRowModel) -> String? {
         let snapshot = model.snapshot
-        let offersTopUp = snapshot.freshness == .live || !model.status.keyNeedsAttention
+        let offersTopUp = snapshot.isLive || !model.status.keyNeedsAttention
         guard APISpendPresentation.addCreditsURL(for: snapshot.providerID) != nil, offersTopUp else { return nil }
         return "Opens \(snapshot.displayName) billing to add API funds"
     }
@@ -177,7 +177,7 @@ struct APISpendSectionView: View {
     @ViewBuilder private func topUpGlyph(_ model: SpendRowModel, revealed: Bool) -> some View {
         let snapshot = model.snapshot
         // X5 (Kyle): a rejected or unscoped key has no balance to top up, so there is no glyph.
-        let offersTopUp = snapshot.freshness == .live || !model.status.keyNeedsAttention
+        let offersTopUp = snapshot.isLive || !model.status.keyNeedsAttention
         if let url = APISpendPresentation.addCreditsURL(for: snapshot.providerID), offersTopUp {
             Button {
                 NSWorkspace.shared.open(url)

@@ -300,7 +300,7 @@ struct AddAccountSourceSheet: View {
             busy = false
             switch result {
             case .removed: status = nil
-            case .setupActive: status = "Finish or stop the sign-in in progress, then try again."
+            case .setupActive: status = SetupSessionCopy.closeSetup
             default: status = "Pacemark couldn’t stop tracking this source. Try again."
             }
         }

@@ -178,12 +178,11 @@ struct LedgerSectionView: View {
     }
 
     nonisolated static func recipe(
-        for entry: ProviderAccountEntry, percentageMode: UsagePercentageMode, now: Date, paceTolerance: PaceTolerance,
-        health: AccountHealth? = nil
+        for entry: ProviderAccountEntry, percentageMode: UsagePercentageMode, now: Date, paceTolerance: PaceTolerance
     ) -> LedgerRowRecipe {
         LedgerRowRecipe(
             snapshot: entry.snapshot, percentageMode: percentageMode, now: now, paceTolerance: paceTolerance,
-            isRemembered: entry.isRemembered, lastReadAt: entry.lastReadAt, health: health
+            isRemembered: entry.isRemembered, lastReadAt: entry.lastReadAt
         )
     }
 

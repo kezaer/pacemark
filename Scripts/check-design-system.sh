@@ -260,7 +260,7 @@ def controls(code, literals):
 
 
 def raw_account_health_branches(code, path):
-    """Catch switches on snapshot freshness and branches that unpack raw failures."""
+    """Catch branches on raw account freshness and failure policy."""
     bindings = re.findall(
         r"\b(\w+)\s*(?::\s*(?:Freshness|FailureReason)\b|=\s*[^\n{}]+\.freshness\b)", code
     )
@@ -274,11 +274,23 @@ def raw_account_health_branches(code, path):
         if re.search(raw_value, subject):
             yield match
     yield from re.finditer(
-        r"\bcase\s+(?:(?:Freshness|FailureReason)?\.)"
+        r"\bcase\s+(?:(?:let|var)\s+)?(?:Freshness|FailureReason)?\."
         r"(?:notLoggedIn|needsReauth|scopeDenied|decode|providerSetup|transient)\b"
-        r"|\bcase\s+\.stale\s*(?:\([^\n]*?\))?\s*=\s*[^\n{}]+\.freshness\b",
+        r"|\bFreshness\.stale\b|\.isPermanent\b",
         code,
     )
+    states = r"(?:Freshness)?\.(?:live|pending|stale)\b"
+    freshness = r"\b(?:[\w.]+(?:\([^\n{}]*?\))?\.)?freshness\b"
+    if bindings:
+        freshness += r"|\b(?:" + "|".join(map(re.escape, sorted(set(bindings)))) + r")\b"
+    for match in re.finditer(
+        rf"(?:{freshness})\s*[!=]=\s*{states}|{states}\s*[!=]=\s*(?:{freshness})"
+        rf"|\bcase\s+(?:(?:let|var)\s+)?{states}(?:\([^\n]*?\))?\s*=\s*(?:{freshness})",
+        code,
+    ):
+        if path.name == "UsageBarView.swift" and match[0] == "case .stale = freshness":
+            continue  # Per-window provenance.
+        yield match
 
 
 errors = []

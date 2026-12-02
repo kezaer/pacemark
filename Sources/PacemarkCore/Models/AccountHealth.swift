@@ -22,10 +22,10 @@ public enum AccountHealth: Sendable, Equatable {
     case planStatus(ProviderRecoveryPresentation)
 
     public init(
-        snapshot: UsageSnapshot, isRemembered: Bool = false, setup: SetupSessionState = .idle,
+        reading: ReadingHealth, setup: SetupSessionState = .idle,
         removal: AccountRemovalState? = nil, capability: ProviderCapabilityState? = nil
     ) {
-        if isRemembered { self = .remembered; return }
+        if reading.isRemembered { self = .remembered; return }
         switch removal {
         case .removing: self = .pending(.removing); return
         case .setupActive: self = .needsAction(.setupOpen); return
@@ -46,34 +46,10 @@ public enum AccountHealth: Sendable, Equatable {
         case .removalFailed:
             self = .needsAction(.removalFailed)
         case .idle, .connected, .cancelled, .removed:
-            let reading = Self.reading(snapshot)
-            if reading == .pending(.checkingUsage), let capability, capability.recoveryPresentation != nil {
+            if reading.isPending, let capability, capability.recoveryPresentation != nil {
                 self = .needsAction(.capability(capability))
             } else {
-                self = reading
-            }
-        }
-    }
-
-    private static func reading(_ snapshot: UsageSnapshot) -> Self {
-        let plan = snapshot.planStatus?.recoveryPresentation(for: snapshot.providerID)
-        switch snapshot.freshness {
-        case .pending:
-            return .pending(.checkingUsage)
-        case .live:
-            return plan.map(Self.planStatus) ?? .live
-        case .stale(let failure):
-            switch failure {
-            case .notLoggedIn, .needsReauth:
-                return .signedOut(failure)
-            case .providerSetup(let outcome) where outcome.confirmsSignOut:
-                return .signedOut(failure)
-            case .providerSetup(.opencodeFormatChanged), .providerSetup(.antigravityFormatChanged),
-                 .providerSetup(.antigravitySignInTargetUnknown):
-                return .needsAction(.reading(failure))
-            default:
-                if failure.isPermanent { return .needsAction(.reading(failure)) }
-                return plan.map(Self.planStatus) ?? .transientStale(failure)
+                self = reading.status
             }
         }
     }
@@ -156,13 +132,6 @@ public enum AccountHealth: Sendable, Equatable {
         return false
     }
 
-    var confirmsSignIn: Bool {
-        switch self {
-        case .live, .planStatus: true
-        default: false
-        }
-    }
-
     public var readingFailure: FailureReason? {
         switch self {
         case .transientStale(let failure), .signedOut(let failure), .needsAction(.reading(let failure)): failure
@@ -200,8 +169,53 @@ public enum AccountHealth: Sendable, Equatable {
     }
 }
 
+/// The reading and its provenance. Session state cannot change what a probe observed.
+public struct ReadingHealth: Sendable, Equatable {
+    public let status: AccountHealth
+    private let freshness: Freshness
+    public let isRemembered: Bool
+
+    public init(snapshot: UsageSnapshot, isRemembered: Bool = false) {
+        self.isRemembered = isRemembered
+        freshness = snapshot.freshness
+        status = isRemembered ? .remembered : Self.status(for: snapshot)
+    }
+
+    public var isLive: Bool { !isRemembered && freshness == .live }
+    public var isPending: Bool { !isRemembered && freshness == .pending }
+    public var failure: FailureReason? {
+        guard !isRemembered, case .stale(let reason) = freshness else { return nil }
+        return reason
+    }
+    public var needsLoginReset: Bool { failure?.isPermanent == true }
+
+    private static func status(for snapshot: UsageSnapshot) -> AccountHealth {
+        let plan = snapshot.planStatus?.recoveryPresentation(for: snapshot.providerID)
+        switch snapshot.freshness {
+        case .pending:
+            return .pending(.checkingUsage)
+        case .live:
+            return plan.map(AccountHealth.planStatus) ?? .live
+        case .stale(let failure):
+            switch failure {
+            case .notLoggedIn, .needsReauth:
+                return .signedOut(failure)
+            case .providerSetup(let outcome) where outcome.confirmsSignOut:
+                return .signedOut(failure)
+            case .providerSetup(.opencodeFormatChanged), .providerSetup(.antigravityFormatChanged),
+                 .providerSetup(.antigravitySignInTargetUnknown):
+                return .needsAction(.reading(failure))
+            default:
+                if failure.isPermanent { return .needsAction(.reading(failure)) }
+                return plan.map(AccountHealth.planStatus) ?? .transientStale(failure)
+            }
+        }
+    }
+}
+
 public extension UsageSnapshot {
-    var accountHealth: AccountHealth { AccountHealth(snapshot: self) }
+    var readingHealth: ReadingHealth { ReadingHealth(snapshot: self) }
+    var accountHealth: AccountHealth { readingHealth.status }
 
     var planStatusRecovery: ProviderRecoveryPresentation? { accountHealth.planRecovery }
 }
@@ -212,9 +226,12 @@ public extension UsageStore {
     }
 
     func accountHealth(for key: AccountKey, snapshot: UsageSnapshot, isRemembered: Bool = false) -> AccountHealth {
+        accountHealth(for: key, reading: ReadingHealth(snapshot: snapshot, isRemembered: isRemembered))
+    }
+
+    func accountHealth(for key: AccountKey, reading: ReadingHealth) -> AccountHealth {
         AccountHealth(
-            snapshot: snapshot, isRemembered: isRemembered,
-            setup: setupCoordinator?.state(for: key) ?? .idle,
+            reading: reading, setup: setupCoordinator?.state(for: key) ?? .idle,
             removal: accountRemovalStates[key],
             capability: providerCapabilities[key.providerID]?.state
         )

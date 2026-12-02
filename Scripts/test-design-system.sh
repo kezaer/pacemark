@@ -67,10 +67,16 @@ func check(_ snapshot: UsageSnapshot, reason: FailureReason) {
     switch snapshot.freshness { default: break }
     switch reason { default: break }
     if case .stale(let failure) = snapshot.freshness { print(failure) }
+    if snapshot.freshness == .live { return }
+    guard .pending != snapshot.freshness else { return }
+    guard case .live = readingState else { return }
+    if case Freshness.stale(let failure) = readingState { print(failure) }
+    if reason.isPermanent { return }
+    guard case .pending = store.snapshot(for: account).freshness else { return }
 }
 SWIFT
 if "$fixture/Scripts/check-design-system.sh" > "$fixture/errors" 2>&1; then
     echo 'Account health branching unexpectedly passed.' >&2
     exit 1
 fi
-test "$(grep -c 'account-health:' "$fixture/errors")" = 4
+test "$(grep -c 'account-health:' "$fixture/errors")" = 11

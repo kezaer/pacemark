@@ -228,10 +228,9 @@ enum AccountsSettingsInteractions {
 
     nonisolated static func recoveryRowActions(
         snapshot: UsageSnapshot,
-        account: ProviderAccount,
-        health: AccountHealth? = nil
+        account: ProviderAccount
     ) -> RecoveryRowActions? {
-        let health = health ?? snapshot.accountHealth
+        let health = snapshot.readingHealth.status
         guard let presentation = health.planRecovery ?? health.recoveryOutcome(for: account.providerID)?.recoveryPresentation
         else { return nil }
         return RecoveryRowActions(presentation: presentation, accountLabel: account.settingsAccountName)

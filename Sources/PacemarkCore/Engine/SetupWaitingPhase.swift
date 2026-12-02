@@ -114,7 +114,7 @@ public enum SetupWaitingPhase: Sendable, Equatable {
         case .startupQuestion:
             // No token: Pacemark never answers the question, so it names no option to pick.
             .init(
-                title: "Waiting for Claude Code…",
+                title: SetupSessionCopy.waitingForClaudeCode,
                 body: "Answer Claude Code’s question in Terminal. Pacemark continues as soon as Claude Code is ready."
             )
         case .deviceCode:

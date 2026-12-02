@@ -100,23 +100,23 @@ struct NotificationCoordinatorTests {
         for (reason, confirmsSignOut) in cases {
             let snapshot = UsageSnapshot(providerID: provider, windows: fixtureSnapshot.windows, planLabel: nil,
                                          capturedAt: now, freshness: .stale(reason))
-            let health = AccountHealth(snapshot: snapshot, isRemembered: remembered)
+            let reading = ReadingHealth(snapshot: snapshot, isRemembered: remembered)
             let ledger = LedgerRowRecipe(snapshot: snapshot, percentageMode: .remaining, now: now, isRemembered: remembered)
             let poster = RecordingNotificationPoster()
             let coordinator = NotificationCoordinator(poster: poster)
             // Start with an armed episode so a remembered or needs-action row cannot
             // pass merely because there was no live reading to arm the account.
-            coordinator.receiveSignInObservation(.live, for: key, accountLabel: "Main", canDeliver: { true })
-            coordinator.receiveSignInObservation(health, for: key, accountLabel: "Main", canDeliver: { true })
+            coordinator.receiveSignInObservation(dueWeekly(key.providerID).readingHealth, for: key, accountLabel: "Main", canDeliver: { true })
+            coordinator.receiveSignInObservation(reading, for: key, accountLabel: "Main", canDeliver: { true })
             await coordinator.waitForPendingPosts()
 
             let shouldPost = confirmsSignOut && !remembered
             let detail = Comment(rawValue: "\(provider.raw), remembered: \(remembered), \(reason)")
-            #expect(ledger.health == health, detail)
+            #expect(ledger.readingHealth == reading, detail)
             #expect(ledger.confirmsSignOut == shouldPost, detail)
             #expect(poster.posted.count == (shouldPost ? 1 : 0), detail)
             if shouldPost {
-                #expect(poster.posted.first?.body == health.sentence(for: provider), detail)
+                #expect(poster.posted.first?.body == reading.status.sentence(for: provider), detail)
             }
         }
     }
@@ -233,9 +233,9 @@ struct NotificationCoordinatorTests {
         let defaults = DemoMemoryDefaults()
         let poster = RecordingNotificationPoster()
         let key = codexBuiltIn
-        let stale = AccountHealth.signedOut(reason)
+        let stale = UsageSnapshot.stale(for: key.providerID, reason: reason).readingHealth
         let before = NotificationCoordinator(poster: poster, defaults: defaults)
-        before.receiveSignInObservation(.live, for: key, accountLabel: "Main", canDeliver: { true })
+        before.receiveSignInObservation(dueWeekly(key.providerID).readingHealth, for: key, accountLabel: "Main", canDeliver: { true })
         before.receiveSignInObservation(stale, for: key, accountLabel: "Main", canDeliver: { true })
         await before.waitForPendingPosts()
         let identifier = try #require(poster.posted.first?.identifier)

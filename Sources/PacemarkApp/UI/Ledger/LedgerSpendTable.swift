@@ -46,7 +46,7 @@ struct LedgerSpendTable: View {
             if let amount {
                 Text(snapshot.kind == .balance ? "\(amount) left" : amount)
                     .font(PopoverLedgerType.value)
-                    .foregroundStyle(snapshot.freshness == .live ? Color.primary : ProviderStyle.tertiaryText(scheme: scheme))
+                    .foregroundStyle(snapshot.isLive ? Color.primary : ProviderStyle.tertiaryText(scheme: scheme))
                     .fixedSize()
             }
         }
