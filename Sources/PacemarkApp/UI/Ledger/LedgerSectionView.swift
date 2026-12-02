@@ -115,22 +115,27 @@ struct LedgerSectionView: View {
 
     private func capabilityHeader(_ capability: CapabilityRecoveryPresentation, account: ProviderAccount) -> some View {
         let recovery = capability.recovery
+        let rowID = "capability:\(provider.raw)"
         return HStack(spacing: LedgerMetrics.rowGap) {
             Text(capabilityMessage ?? recovery.status)
                 .accessibilityIdentifier("ledger.capabilityRecovery")
                 .font(PopoverLedgerType.sentence).foregroundStyle(PDS.Ink.inkSecondary)
                 .lineLimit(1).pdsHoverTip(recovery.status)
+                .ledgerFrame(.capabilityStatus, in: rowID)
             recoveryButton(recovery.primaryLabel, action: recovery.primaryAction,
                            recovery: capability, account: account)
                 .fixedSize()
+                .ledgerFrame(.capabilityAction, in: rowID)
             if let action = recovery.secondaryAction, let label = recovery.secondaryLabel,
                capability.state(for: action) == .enabled {
                 CardRowGlyphButton(label: label, systemImage: "ellipsis", accountLabel: nil) {
                     SetupSessions.performRecovery(action, for: account, onRetry: retryProvider)
                 }
+                .ledgerFrame(.capabilitySecondary, in: rowID)
             }
         }
         .frame(height: LedgerMetrics.capabilityHeaderContentHeight)
+        .ledgerFrame(.capabilityLine, in: rowID)
     }
 
     private func readingHeadings(paceHeading: String, showsReadAge: Bool) -> some View {

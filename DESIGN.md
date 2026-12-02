@@ -143,8 +143,10 @@ with its file, argument, expression, occurrence count, and reason. Remove the en
 Ledger parents own the vertical gaps in `LedgerMetrics`. Headers, account rows, the summary and
 the footer provide their own content heights. Their containers place them with the shared gaps.
 The column planner provides the Ledger card bounds directly to the renderer, including the
-height used to pin the footer. Account presentations reserve 22 pt for a name line with
-a two-line status or an overflow menu, and count visible reset feedback as a detail row.
+height used to pin the footer. Account presentations budget the tallest element on the
+name line. Two lines of 11 pt status text occupy 28 pt using the system font's rounded
+line metrics. Small setup chips and compact glyph actions occupy 22 pt. Visible reset
+feedback counts as a detail row.
 The 91 pt summary strip contributes its fixed height and the gap below it to the viewport.
 The footer has 24 pt of content with an 8 pt gap above and below.
 The controls' 40 pt hit areas extend into those gaps.
@@ -158,10 +160,10 @@ distances to 25 pt and 13 pt while keeping the established spacing between accou
 
 [`ledgerGeometrySnapshot`](Tests/PacemarkAppTests/PopoverColumnsSizingTests.swift) pins the design
 dimensions in points. [Hosted Ledger geometry tests](Tests/PacemarkAppTests/LedgerHostedGeometryTests.swift)
-compare the rendered card frames with the planner in one and two columns. The virtual-display Ledger
-snapshot walks each rendered card and row in both appearances and records adjacent gaps through the
-footer. Update both expectations with an
-intentional geometry change. Run `Scripts/qa/ledger-rhythm.sh --record` on an unlocked QA
+compare rendered card frames with the planner in one and two columns, and check that each
+status and action fits its row. The virtual-display Ledger snapshot walks each rendered card
+and row in both appearances and records adjacent gaps through the footer. Update both
+expectations with an intentional geometry change. Run `Scripts/qa/ledger-rhythm.sh --record` on an unlocked QA
 display session to update the geometry tables. Repeated captures of the unchanged
 single-provider panel differed by as much as 0.18% at an 8/255 channel threshold,
 so the smoke compares geometry in points.

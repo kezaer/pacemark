@@ -114,6 +114,8 @@ def snapshot(nodes, fixture):
                 )]
                 status = next((node for node in items if node["id"] == "ledger.account.status"), None)
                 if status:
+                    if status["y"] < row["y"] - 0.5 or bottom(status) > bottom(row) + 0.5:
+                        raise ValueError(f"{prefix}: status extends outside its row")
                     record(f"{prefix}: status height", status["h"])
                     record(f"{prefix}: row top → status", status["y"] - row["y"])
                 for line_number, line in enumerate(sorted(detail, key=lambda n: n["y"]), 1):

@@ -66,8 +66,8 @@ public enum PDS {
     public static let sectionHeader: CGFloat = 26
     public static let cardHeader = sectionHeader + Space.xs
     public static let rowMark: CGFloat = 12, providerMark: CGFloat = 14
-    // A compact, square hover plate for row overflow menus.
-    public static let overflowMenu: CGFloat = 22
+    // A compact, square hover plate for glyph actions in dense rows.
+    public static let compactGlyphTarget: CGFloat = 22
   }
 }
 
@@ -826,7 +826,7 @@ public struct PDSOverflowMenu<Content: View>: View {
     } label: {
       Image(systemName: "ellipsis")
         .font(PDS.Typography.secondary)
-        .frame(width: PDS.Metrics.overflowMenu, height: PDS.Metrics.overflowMenu)
+        .frame(width: PDS.Metrics.compactGlyphTarget, height: PDS.Metrics.compactGlyphTarget)
     }
     .menuStyle(.button)
     .buttonStyle(HoverButtonStyle(horizontalPadding: .zero, verticalPadding: .zero))

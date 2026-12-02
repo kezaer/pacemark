@@ -70,7 +70,7 @@ struct LedgerAccountRow: View {
                         if let window = presentation.inlineWindow {
                             inlineQuota(window)
                         } else if let message = presentation.hiddenWindowsMessage {
-                            statusText(Text(message), spoken: message)
+                            statusText(Text(message), spoken: message, part: .hiddenStatus)
                                 .frame(width: LedgerMetrics.readingWidth)
                         }
                     }
@@ -78,14 +78,21 @@ struct LedgerAccountRow: View {
                 }
             }
             .frame(height: presentation.nameLineHeight)
+            .ledgerFrame(.nameLine, in: account.key.description)
             ForEach(presentation.detailWindows, id: \.value.window.kind) { window in
                 detailRow(window)
             }
             if let message = presentation.helpLineMessage {
                 helpLine { recoveryLine(message, beneathName: true) }
+                    .ledgerFrame(.helpLine, in: account.key.description)
             }
             if let resetFeedback = presentation.resetFeedback {
-                helpLine { PDSHelpText(resetFeedback).lineLimit(1).accessibilityIdentifier("ledger.resetError") }
+                helpLine {
+                    PDSHelpText(resetFeedback).lineLimit(1)
+                        .accessibilityIdentifier("ledger.resetError")
+                        .ledgerFrame(.resetFeedback, in: account.key.description)
+                }
+                .ledgerFrame(.resetLine, in: account.key.description)
             }
         }
         .overlay(alignment: .topLeading) {
@@ -168,6 +175,7 @@ struct LedgerAccountRow: View {
                     .lineLimit(1)
                     .accessibilityLabel(Countdown.spokenAge(message))
                     .accessibilityIdentifier("ledger.account.helpLine")
+                    .ledgerFrame(.status, in: account.key.description)
                     .ledgerHoverTip(recovery.fullMessage ?? recovery.message ?? message)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
@@ -215,13 +223,14 @@ struct LedgerAccountRow: View {
                 .truncationMode(fit.truncationMode(isEmailTitle: identity.isEmailTitle, hasBankedChip: bankedCount != nil))
                 .lineLimit(1)
                 .minimumScaleFactor(presentation.health.needsSignIn && !identity.isEmailTitle ? 0.9 : 1)
+                .ledgerFrame(.name, in: account.key.description)
                 .layoutPriority(identity.isEmailTitle ? 0 : 1)
             if let badge = fit.badge {
                 LedgerChip(text: badge.title, icon: badge.icon, outlined: badge.isConnected)
-                    .fixedSize().layoutPriority(3)
+                    .fixedSize().ledgerFrame(.badge, in: account.key.description).layoutPriority(3)
             }
             if fit.showsPlan, let plan {
-                LedgerChip(text: plan).fixedSize().layoutPriority(2)
+                LedgerChip(text: plan).fixedSize().ledgerFrame(.plan, in: account.key.description).layoutPriority(2)
             }
         }
         .accessibilityElement(children: .combine)
@@ -250,7 +259,9 @@ struct LedgerAccountRow: View {
         }
     }
 
-    @ViewBuilder private func statusText(_ text: Text, spoken: String, wraps: Bool = false) -> some View {
+    @ViewBuilder private func statusText(
+        _ text: Text, spoken: String, wraps: Bool = false, part: LedgerFramePart = .status
+    ) -> some View {
         let label = text
             .font(PopoverLedgerType.sentence)
             .foregroundStyle(PDS.Ink.inkTertiary)
@@ -262,6 +273,7 @@ struct LedgerAccountRow: View {
             if wraps { label.fixedSize(horizontal: false, vertical: true) }
             else { label }
         }
+        .ledgerFrame(part, in: account.key.description)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -271,15 +283,18 @@ struct LedgerAccountRow: View {
                 Button(actionLabel(first)) { perform(first) }
                     .buttonStyle(SetupChipButtonStyle(size: .small))
                     .accessibilityLabel(first.label)
+                    .ledgerFrame(.recoveryChip, in: account.key.description)
                     .pdsHoverTip(first.label)
             }
             if recovery.canContinue {
                 Button(SetupSessionCopy.continueSetup) { SetupSessions.continueSetup(for: account) }
                     .buttonStyle(SetupChipButtonStyle(size: .small))
+                    .ledgerFrame(.continueSetup, in: account.key.description)
             }
             if recovery.canOpenTerminal {
                 Button(SetupSessionCopy.showTerminal) { _ = SetupSessions.showTerminal(for: account) }
                     .buttonStyle(SetupChipButtonStyle(size: .small))
+                    .ledgerFrame(.showTerminal, in: account.key.description)
             }
             if recovery.chips.count > 1 {
                 PDSOverflowMenu("More actions for \(identity.title)") {
@@ -287,8 +302,12 @@ struct LedgerAccountRow: View {
                         Button(chip.label) { perform(chip) }
                     }
                 }
+                .ledgerFrame(.overflow, in: account.key.description)
             }
-            if recovery.canStop { StopWaitingButton(account: account, style: .glyph) }
+            if recovery.canStop {
+                StopWaitingButton(account: account, style: .glyph, glyphTarget: PDS.Metrics.compactGlyphTarget)
+                    .ledgerFrame(.stopWaiting, in: account.key.description)
+            }
         }
         .lineLimit(1)
         .fixedSize(horizontal: true, vertical: false)
@@ -348,6 +367,7 @@ struct LedgerAccountRow: View {
                 .accessibilityLabel(offer == nil ? "Banked resets, \(count)." : "Use a reset, \(count) left")
                 .accessibilityValue(offer == nil ? help : "")
                 .accessibilityIdentifier("ledger.bankedResets")
+                .ledgerFrame(.resetButton, in: account.key.description)
                 .pdsHoverTip(help, pinned: pinsCreditTip)
                 .popover(isPresented: Binding(
                     get: { resetConfirmation != nil },
@@ -366,6 +386,7 @@ struct LedgerAccountRow: View {
         } else {
             chip.accessibilityElement(children: .combine)
                 .accessibilityIdentifier("ledger.bankedResets")
+                .ledgerFrame(.bankedChip, in: account.key.description)
                 .pdsHoverTip(tip, pinned: pinsCreditTip)
         }
     }
@@ -538,9 +559,13 @@ struct LedgerAccountPresentation {
         nameLineMessage != nil && recovery.waitingStart == nil && (health.needsSignIn || recovery.wrapsStatus)
     }
     var nameLineHeight: CGFloat {
-        let textHeight = wrapsNameLineMessage ? LedgerMetrics.wrappedStatusHeight : LedgerMetrics.accountContentHeight
-        let menuHeight = nameLineMessage != nil && recovery.chips.count > 1 ? PDS.Metrics.overflowMenu : .zero
-        return max(textHeight, menuHeight)
+        guard nameLineMessage != nil else { return LedgerMetrics.accountContentHeight }
+        let hasTextAction = !recovery.chips.isEmpty || recovery.canContinue || recovery.canOpenTerminal
+        let hasGlyphAction = recovery.chips.count > 1 || recovery.canStop
+        return max(LedgerMetrics.accountContentHeight,
+                   wrapsNameLineMessage ? LedgerMetrics.wrappedStatusHeight : .zero,
+                   hasTextAction ? LedgerMetrics.setupChipHeight : .zero,
+                   hasGlyphAction ? PDS.Metrics.compactGlyphTarget : .zero)
     }
     var supplementalRowCount: Int {
         detailWindows.count + (helpLineMessage == nil ? 0 : 1) + (resetFeedback == nil ? 0 : 1)
