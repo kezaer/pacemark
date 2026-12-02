@@ -1,6 +1,3 @@
-#if SWIFT_PACKAGE
-import PacemarkSharedUI
-#endif
 import SwiftUI
 
 /// A quiet button style that finally makes the popover's controls *feel* clickable
@@ -11,7 +8,7 @@ import SwiftUI
 ///
 /// Use this for glyph controls such as the popover footer buttons and disclosure
 /// chevrons. Text actions use a resting container such as `SetupChipButtonStyle`.
-struct HoverButtonStyle: ButtonStyle {
+public struct HoverButtonStyle: ButtonStyle {
     /// R2B3: one radius *ratio*, not one radius. The five call sites pad the same style to
     /// pills between 18×18 and 32×32, so a fixed 7pt corner read as 0.39 of the small pill
     /// and 0.22 of the large one — the same object with two different roundnesses. Deriving
@@ -19,11 +16,17 @@ struct HoverButtonStyle: ButtonStyle {
     /// keeps it that way when a call site changes its padding.
     static let pillRadiusRatio: CGFloat = 0.30
 
-    var horizontalPadding: CGFloat = 8
-    var verticalPadding: CGFloat = 3
-    var hoverForegroundColor: Color? = nil
+    private let horizontalPadding: CGFloat
+    private let verticalPadding: CGFloat
+    private let hoverForegroundColor: Color?
 
-    func makeBody(configuration: Configuration) -> some View {
+    public init(horizontalPadding: CGFloat = 8, verticalPadding: CGFloat = 3, hoverForegroundColor: Color? = nil) {
+        self.horizontalPadding = horizontalPadding
+        self.verticalPadding = verticalPadding
+        self.hoverForegroundColor = hoverForegroundColor
+    }
+
+    public func makeBody(configuration: Configuration) -> some View {
         HoverButtonBody(configuration: configuration,
                         horizontalPadding: horizontalPadding,
                         verticalPadding: verticalPadding,

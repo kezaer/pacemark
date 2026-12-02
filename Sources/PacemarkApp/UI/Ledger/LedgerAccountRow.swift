@@ -17,8 +17,6 @@ struct LedgerAccountRow: View {
     @Binding var connected: Bool
     /// R6: this row's recent-rate hints by window id, from its own history.
     var recentRateHints: [String: String] = [:]
-    var resetStatus: UsageStore.ManualResetStatus?
-    var resetFeedback: String?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
@@ -79,14 +77,14 @@ struct LedgerAccountRow: View {
                     .layoutPriority(1)
                 }
             }
-            .frame(height: LedgerMetrics.accountContentHeight)
+            .frame(height: presentation.nameLineHeight)
             ForEach(presentation.detailWindows, id: \.value.window.kind) { window in
                 detailRow(window)
             }
             if let message = presentation.helpLineMessage {
                 helpLine { recoveryLine(message, beneathName: true) }
             }
-            if let resetFeedback {
+            if let resetFeedback = presentation.resetFeedback {
                 helpLine { PDSHelpText(resetFeedback).lineLimit(1).accessibilityIdentifier("ledger.resetError") }
             }
         }
@@ -174,8 +172,7 @@ struct LedgerAccountRow: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 status(message, waitingStart: recovery.waitingStart,
-                       wraps: !beneathName && (presentation.health.needsSignIn
-                           || SetupSessions.state(for: account) == .failed(.antigravityManagedHomeUnavailable)))
+                       wraps: !beneathName && presentation.wrapsNameLineMessage)
                     .ledgerHoverTip(recovery.fullMessage)
             }
             recoveryActions(recovery)
@@ -253,15 +250,19 @@ struct LedgerAccountRow: View {
         }
     }
 
-    private func statusText(_ text: Text, spoken: String, wraps: Bool = false) -> some View {
-        text
+    @ViewBuilder private func statusText(_ text: Text, spoken: String, wraps: Bool = false) -> some View {
+        let label = text
             .font(PopoverLedgerType.sentence)
             .foregroundStyle(PDS.Ink.inkTertiary)
             .lineLimit(wraps ? 2 : 1)
             .minimumScaleFactor(0.82)
-            .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityLabel(spoken)
             .accessibilityIdentifier("ledger.account.status", isEnabled: wraps)
+        Group {
+            if wraps { label.fixedSize(horizontal: false, vertical: true) }
+            else { label }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func recoveryActions(_ recovery: Recovery) -> some View {
@@ -281,17 +282,11 @@ struct LedgerAccountRow: View {
                     .buttonStyle(SetupChipButtonStyle(size: .small))
             }
             if recovery.chips.count > 1 {
-                Menu {
+                PDSOverflowMenu("More actions for \(identity.title)") {
                     ForEach(recovery.chips.dropFirst()) { chip in
                         Button(chip.label) { perform(chip) }
                     }
-                } label: {
-                    Image(systemName: "ellipsis").frame(width: 18, height: 20)
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .accessibilityLabel("More actions for \(identity.title)")
             }
             if recovery.canStop { StopWaitingButton(account: account, style: .glyph) }
         }
@@ -336,10 +331,10 @@ struct LedgerAccountRow: View {
 
     @ViewBuilder private func bankedChip(_ count: Int) -> some View {
         let tip = BankedCreditDetails.tip(count: count, details: snapshot.bankedCreditDetails, now: now)
-        let isUsing = resetStatus == .using
+        let isUsing = presentation.resetStatus == .using
         let chip = LedgerChip(text: LedgerSectionView.bankedLabel(count), icon: "arrow.counterclockwise",
                               outlined: true, compact: true, isLoading: isUsing).fixedSize()
-        if let resetStatus, let actions, !entry.isRemembered {
+        if let resetStatus = presentation.resetStatus, let actions {
             let offer: UsageStore.ManualResetOffer? = if case .available(let offer) = resetStatus { offer } else { nil }
             let help = switch resetStatus {
             case .available: tip
@@ -446,6 +441,7 @@ struct LedgerAccountRow: View {
         var canOpenTerminal = false
         var canStop = false
         var isSignInPrompt = false
+        var wrapsStatus = false
     }
 
     static func recovery(for entry: ProviderAccountEntry, health: AccountHealth, capabilityMessage: String?) -> Recovery {
@@ -500,7 +496,8 @@ struct LedgerAccountRow: View {
             state: state, presentation: recovery, hasFailureMessage: failure != nil
         )
         return Recovery(message: message, fullMessage: message == fullMessage ? nil : fullMessage, chips: chips,
-                        canStop: canStop, isSignInPrompt: health.confirmsSignOut)
+                        canStop: canStop, isSignInPrompt: health.confirmsSignOut,
+                        wrapsStatus: state == .failed(.antigravityManagedHomeUnavailable))
     }
 
     private func perform(_ chip: SetupRowChip) {
@@ -517,6 +514,8 @@ struct LedgerAccountPresentation {
     let hidesAllWindows: Bool
     let hiddenWindowIDs: Set<String>
     let bankedCount: Int?
+    private let manualResetStatus: UsageStore.ManualResetStatus?
+    private let manualResetFeedback: String?
 
     let health: AccountHealth
     var showsStaleBadge: Bool { recipe.health.isTransientlyStale }
@@ -535,7 +534,25 @@ struct LedgerAccountPresentation {
     }
     var nameLineMessage: String? { putsMessageBelowName ? nil : message }
     var helpLineMessage: String? { putsMessageBelowName ? message : nil }
-    var supplementalRowCount: Int { detailWindows.count + (helpLineMessage == nil ? 0 : 1) }
+    var wrapsNameLineMessage: Bool {
+        nameLineMessage != nil && recovery.waitingStart == nil && (health.needsSignIn || recovery.wrapsStatus)
+    }
+    var nameLineHeight: CGFloat {
+        let textHeight = wrapsNameLineMessage ? LedgerMetrics.wrappedStatusHeight : LedgerMetrics.accountContentHeight
+        let menuHeight = nameLineMessage != nil && recovery.chips.count > 1 ? PDS.Metrics.overflowMenu : .zero
+        return max(textHeight, menuHeight)
+    }
+    var supplementalRowCount: Int {
+        detailWindows.count + (helpLineMessage == nil ? 0 : 1) + (resetFeedback == nil ? 0 : 1)
+    }
+    var height: CGFloat {
+        LedgerMetrics.accountHeight(nameLineHeight: nameLineHeight, supplementalRows: supplementalRowCount)
+    }
+    var resetStatus: UsageStore.ManualResetStatus? {
+        guard !recipe.readingHealth.isRemembered, displayedBankedCount(isRemembered: false) != nil else { return nil }
+        return manualResetStatus
+    }
+    var resetFeedback: String? { resetStatus == nil ? nil : manualResetFeedback }
     func displayedBankedCount(isRemembered: Bool) -> Int? {
         message == nil || isRemembered ? bankedCount : nil
     }
@@ -543,7 +560,7 @@ struct LedgerAccountPresentation {
     var groupsLimits: Bool { detailWindows.count > 1 }
     var limitRuleSpan: ClosedRange<CGFloat>? {
         guard groupsLimits else { return nil }
-        let first = LedgerMetrics.accountContentHeight + LedgerMetrics.detailGap + LedgerMetrics.detailRowHeight / 2
+        let first = nameLineHeight + LedgerMetrics.detailGap + LedgerMetrics.detailRowHeight / 2
         let last = first + CGFloat(detailWindows.count - 1) * (LedgerMetrics.detailGap + LedgerMetrics.detailRowHeight)
         let overhang = LedgerMetrics.limitRuleOverhang
         return (first - overhang)...(last + overhang)
@@ -566,16 +583,21 @@ struct LedgerAccountPresentation {
         )
         let health = store.accountHealth(for: entry.account.key, reading: recipe.readingHealth)
         self.init(recipe: recipe, health: health, hidden: store.hiddenPopoverWindowIDs(for: entry.account.key),
-                  recovery: LedgerAccountRow.recovery(for: entry, health: health, capabilityMessage: capabilityMessage))
+                  recovery: LedgerAccountRow.recovery(for: entry, health: health, capabilityMessage: capabilityMessage),
+                  resetStatus: store.manualResetStatus(for: entry.account.key),
+                  resetFeedback: store.manualResetFeedback(for: entry.account.key))
     }
 
     init(
         recipe: LedgerRowRecipe, health: AccountHealth? = nil, hidden: Set<String> = [],
-        recovery: LedgerAccountRow.Recovery = .init()
+        recovery: LedgerAccountRow.Recovery = .init(),
+        resetStatus: UsageStore.ManualResetStatus? = nil, resetFeedback: String? = nil
     ) {
         self.recipe = recipe
         self.health = health ?? recipe.health
         self.recovery = recovery
+        manualResetStatus = resetStatus
+        manualResetFeedback = resetFeedback
         hiddenWindowIDs = hidden
         let windows = recipe.windows.filter { !hidden.contains($0.value.window.kind.persistentID) }
         hidesAllWindows = !recipe.windows.isEmpty && windows.isEmpty
@@ -613,8 +635,6 @@ struct LedgerAccountActions {
     let canMakeMain: (AccountKey) -> Bool
     let makeMain: (AccountKey) -> Void
     let settings: () -> Void
-    var resetStatus: (AccountKey) -> UsageStore.ManualResetStatus? = { _ in nil }
-    var resetFeedback: (AccountKey) -> String? = { _ in nil }
     var useReset: (UsageStore.ManualResetOffer) async -> Void = { _ in }
 }
 
@@ -633,31 +653,8 @@ struct LedgerResetConfirmation: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PDS.Space.s) {
-            Text("Use a reset?").font(PDS.Typography.body.weight(.semibold))
-            PDSHelpText(message)
-            HStack(spacing: PDS.Space.s) {
-                Spacer()
-                Button("Cancel", action: cancel)
-                    .keyboardShortcut(.defaultAction)
-                    .accessibilityIdentifier("ledger.resetCancel")
-                Button("Use reset", action: confirm)
-                    .accessibilityIdentifier("ledger.resetConfirm")
-            }
-        }
-        .padding(PDS.Space.m)
-        .frame(width: PopoverCardMetrics.cardWidth, alignment: .leading)
-        .fixedSize(horizontal: false, vertical: true)
-        .background {
-            // SwiftUI registers one keyboard shortcut per button. Keep Escape on the same action.
-            Button(action: cancel) { EmptyView() }
-                .keyboardShortcut(.cancelAction)
-                .frame(width: .zero, height: .zero)
-                .opacity(0)
-                .accessibilityHidden(true)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("ledger.resetConfirmation")
+        PDSConfirm("Use a reset?", message: message, confirmTitle: "Use Reset",
+                   accessibilityIDPrefix: "ledger.reset", cancel: cancel, confirm: confirm)
     }
 }
 

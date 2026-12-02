@@ -167,6 +167,7 @@
 		8FC9643CDDC6F7DBCC6822AB /* NotificationsSettingsPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC17A47B10E883367A608BBD /* NotificationsSettingsPane.swift */; };
 		90072A214DCD490E952EE808 /* AddAccountSourceSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6D32DA39E337F87E7F57C5F /* AddAccountSourceSheet.swift */; };
 		90794AC6F1D22E61E6552250 /* ProviderID.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EED396DE5DEB3CC4EF04D03 /* ProviderID.swift */; };
+		90EBF0CE5900A3B5EF296E01 /* LedgerHostedGeometryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A46BC971B354B0717C7FF864 /* LedgerHostedGeometryTests.swift */; };
 		9233E44EAF168886EA2B2791 /* UsageStoreDefaultLogin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8314642B24CAA965E9FB39B3 /* UsageStoreDefaultLogin.swift */; };
 		9241B341D986480101707C55 /* CodexAuthReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8ABE8954AB361468294336FB /* CodexAuthReader.swift */; };
 		92BA20AF556403EDBCEB2C0B /* UsageBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1FCDDB8E796B190070BB392A /* UsageBarView.swift */; };
@@ -258,6 +259,7 @@
 		CE67F6D6C04B7AEFD898F3FF /* DemoLaunchTokenTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34A4AFBB05227AA74F5A6813 /* DemoLaunchTokenTests.swift */; };
 		CF0664D5916B1002AC5F0F20 /* PopoverWindowFit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74ED3D18232ACDEEDBCFC144 /* PopoverWindowFit.swift */; };
 		D2A1CF7582BB6A2C2F5CE3FF /* AccountProbeScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = FECF906B67392B2B6B573F1C /* AccountProbeScheduler.swift */; };
+		D2CC48CA67464EA1EE55C07E /* HoverButtonStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = F62FA112C306F3EB84F5A4B7 /* HoverButtonStyle.swift */; };
 		D32F6E8F37C37666EDCE449C /* SoftwareUpdateController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81A6C36CE84EA2EF0C129BF2 /* SoftwareUpdateController.swift */; };
 		D3582580F24D8D70F797AA57 /* SetupWaitingPhase.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2939F060F325EF96CB077221 /* SetupWaitingPhase.swift */; };
 		D402A998770D6417C29B1FAF /* NotificationsSettingsPaneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42DE5CCE03BF23E2F3FF3EDF /* NotificationsSettingsPaneTests.swift */; };
@@ -266,7 +268,6 @@
 		D69C4735C9679C9202164374 /* FontMetrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41D60EEC99B2891B3721C73C /* FontMetrics.swift */; };
 		D6AEE0B3EA528A0B71A71A1B /* AccountsSettingsRecovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40B945E54003CC1F0B267F79 /* AccountsSettingsRecovery.swift */; };
 		D6C21ABCBADB539DFB1D5AAA /* ProviderCapabilityPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD638B399855B8B770BCF32F /* ProviderCapabilityPresentation.swift */; };
-		D6D09AEF971C67A08A59CA39 /* HoverButtonStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7904316555A5972FFBDD2A7 /* HoverButtonStyle.swift */; };
 		D84CC0A97205EEB00D258EDE /* UseItUpLedger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EABD7599852494625CDBE5A /* UseItUpLedger.swift */; };
 		D9649B520CB7F23E9AAA6A01 /* RealShapeFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABEC5E39C37D7F0CCD51B54B /* RealShapeFixture.swift */; };
 		D9D2132A451B3AFB0F5BE425 /* AntigravityUsageSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F7C394CD5FC787C977F09F4 /* AntigravityUsageSource.swift */; };
@@ -590,6 +591,7 @@
 		A22B1170F68CBFF4A6FB6E2F /* RefreshReceiptTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RefreshReceiptTests.swift; sourceTree = "<group>"; };
 		A2A040A5487F4C239284A029 /* ProviderLogoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderLogoView.swift; sourceTree = "<group>"; };
 		A31F8D5BDFCE5344A0195CC6 /* UsageStorePaceCoach.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageStorePaceCoach.swift; sourceTree = "<group>"; };
+		A46BC971B354B0717C7FF864 /* LedgerHostedGeometryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgerHostedGeometryTests.swift; sourceTree = "<group>"; };
 		A51C224BE8F3511CB30E8A4F /* copilot-dark.svg */ = {isa = PBXFileReference; path = "copilot-dark.svg"; sourceTree = "<group>"; };
 		A60DE0CFB124C0E578CCF166 /* AboutLinks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutLinks.swift; sourceTree = "<group>"; };
 		A69C3087D6AB909944CC04D9 /* GeneralPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeneralPane.swift; sourceTree = "<group>"; };
@@ -622,7 +624,6 @@
 		C524175299E2EB9A5C6578F3 /* MenuBarPreviewStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarPreviewStrip.swift; sourceTree = "<group>"; };
 		C6DF8239F4ED691267A9E5F7 /* MenuBarPace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarPace.swift; sourceTree = "<group>"; };
 		C70BAA73C98849771D2CE395 /* DefaultLoginRecords.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DefaultLoginRecords.swift; sourceTree = "<group>"; };
-		C7904316555A5972FFBDD2A7 /* HoverButtonStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HoverButtonStyle.swift; sourceTree = "<group>"; };
 		C80897FB7EF5E08486F549AB /* FreshnessStamp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FreshnessStamp.swift; sourceTree = "<group>"; };
 		C817443C8E9D03680B47A71F /* PacemarkTuning.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PacemarkTuning.swift; sourceTree = "<group>"; };
 		C8A8B028FC79B3836F73F001 /* DemoSettingsDependencies.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoSettingsDependencies.swift; sourceTree = "<group>"; };
@@ -678,6 +679,7 @@
 		F32910119F61DCB142ACBBBA /* cursor-dark.svg */ = {isa = PBXFileReference; path = "cursor-dark.svg"; sourceTree = "<group>"; };
 		F367BBF23D6ED8D99B8AA463 /* OpticalLeadingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpticalLeadingTests.swift; sourceTree = "<group>"; };
 		F49BE4AF03AF5F3980E77725 /* AccountsSettingsAccountRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountsSettingsAccountRow.swift; sourceTree = "<group>"; };
+		F62FA112C306F3EB84F5A4B7 /* HoverButtonStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HoverButtonStyle.swift; sourceTree = "<group>"; };
 		F6D9203F9C48F0EEA7B8B3F1 /* PaceCoachRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaceCoachRules.swift; sourceTree = "<group>"; };
 		F7785EBAAB70493CCE17A1E6 /* AntigravityCompositionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntigravityCompositionTests.swift; sourceTree = "<group>"; };
 		F813EDB2A354152714E5546F /* OpenCodeCompositionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenCodeCompositionTests.swift; sourceTree = "<group>"; };
@@ -897,6 +899,7 @@
 				9CC8B770B96AA7F16456C646 /* APISpendRow.swift */,
 				41D60EEC99B2891B3721C73C /* FontMetrics.swift */,
 				8AF9ECA98492CD5826FEFB2F /* HalftoneVesselView.swift */,
+				F62FA112C306F3EB84F5A4B7 /* HoverButtonStyle.swift */,
 				06B29105FB9379779AE77FAA /* IdentityCapsule.swift */,
 				FD6757A551CE56A83FAA0218 /* IdentityRow.swift */,
 				62DE8F841E9DA3AC81BB410E /* LoadingClockEnvironment.swift */,
@@ -1009,7 +1012,6 @@
 				D2FC333DB8473CC29C606AF3 /* CodexSetupViews.swift */,
 				3D936584D6F5DEB265DE0074 /* CompactAccountRow.swift */,
 				A21B2020F52565AC148BE2E4 /* CopyFeedbackButton.swift */,
-				C7904316555A5972FFBDD2A7 /* HoverButtonStyle.swift */,
 				D6810755B4A6922D009F67F6 /* MacFeedback.swift */,
 				6E45577B7036FF49588DF5B9 /* MenuBarCallout.swift */,
 				273F162B2637B6446BBBB6FC /* MenuBarGaugeRenderer.swift */,
@@ -1112,6 +1114,7 @@
 				34A4AFBB05227AA74F5A6813 /* DemoLaunchTokenTests.swift */,
 				982073D918D03B5450F13214 /* FeedbackCompositionTests.swift */,
 				487951298F8F0EA4752F728A /* IdentityRowAccessoryTests.swift */,
+				A46BC971B354B0717C7FF864 /* LedgerHostedGeometryTests.swift */,
 				AD15A87ACF4DE6425BDD6950 /* LedgerStaleRowTests.swift */,
 				8F42D51231B1D679C0D14A26 /* LoadingDemoTests.swift */,
 				A96F7E19E9AF4521F29DCB6D /* MenuBarCalloutTests.swift */,
@@ -1587,7 +1590,7 @@
 				D69C4735C9679C9202164374 /* FontMetrics.swift in Sources */,
 				A1401AD17FB305CACB346FED /* GeneralPane.swift in Sources */,
 				4BFECCC76365A6684F251B96 /* HalftoneVesselView.swift in Sources */,
-				D6D09AEF971C67A08A59CA39 /* HoverButtonStyle.swift in Sources */,
+				D2CC48CA67464EA1EE55C07E /* HoverButtonStyle.swift in Sources */,
 				196760441D17F7DD8F56925E /* IdentityCapsule.swift in Sources */,
 				36894FAB7CDB24DA7DB01D00 /* IdentityRow.swift in Sources */,
 				E32571DFA239F49D6E672E31 /* LedgerAccountRow.swift in Sources */,
@@ -1681,6 +1684,7 @@
 				CE67F6D6C04B7AEFD898F3FF /* DemoLaunchTokenTests.swift in Sources */,
 				FFF6513937265E2EB4F30A64 /* FeedbackCompositionTests.swift in Sources */,
 				3B13C5D4C55386CD41B93423 /* IdentityRowAccessoryTests.swift in Sources */,
+				90EBF0CE5900A3B5EF296E01 /* LedgerHostedGeometryTests.swift in Sources */,
 				17C5948EAC03F4A7BDADB85B /* LedgerStaleRowTests.swift in Sources */,
 				F8B23A26AC2932831285EAAC /* LoadingDemoTests.swift in Sources */,
 				0ABB74F346F3BB7DE44707A6 /* MenuBarCalloutTests.swift in Sources */,

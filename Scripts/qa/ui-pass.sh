@@ -934,7 +934,7 @@ for status in ("Off in T3", "Signed out"):
         "$qa" ax tree --window popover > "$out/reset-confirmation-$look.ax.txt"
         grep -Fq 'Use a reset?' "$out/reset-confirmation-$look.ax.txt"
         grep -Fq 'Refill eligible limits with one banked reset.' "$out/reset-confirmation-$look.ax.txt"
-        grep -F 'ledger.resetConfirm ' "$out/reset-confirmation-$look.ax.txt" | grep -Fq 'Use reset'
+        grep -F 'ledger.resetConfirm ' "$out/reset-confirmation-$look.ax.txt" | grep -Fq 'Use Reset'
         capture_window "$out/reset-confirmation-$look.png" reset-confirmation
         printf '<figure><img src="reset-confirmation-%s.png" alt="Use a reset confirmation"><figcaption>Confirmation (%s)</figcaption></figure>\n' \
             "$look" "$look" >> "$out/index.html"
@@ -988,7 +988,7 @@ PY
             message="Refill eligible limits for $account with one banked reset."
             "$qa" ax tree --window popover > "$confirmation.ax.txt"
             grep -Fq "$message" "$confirmation.ax.txt"
-            grep -F 'ledger.resetConfirm ' "$confirmation.ax.txt" | grep -Fq 'Use reset'
+            grep -F 'ledger.resetConfirm ' "$confirmation.ax.txt" | grep -Fq 'Use Reset'
             capture_window "$confirmation.png" reset-confirmation
             printf '<figure><img src="%s" alt="Attached Codex reset confirmation"><figcaption>%s confirmation (%s)</figcaption></figure>\n' \
                 "${confirmation##*/}.png" "$account" "$look" >> "$out/index.html"

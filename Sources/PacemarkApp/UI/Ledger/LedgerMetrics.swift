@@ -30,6 +30,8 @@ enum LedgerMetrics {
     static let sectionBottom = PDS.Space.m
     static let rowHeight: CGFloat = PDS.Metrics.row
     static let accountContentHeight = rowHeight - PDS.Space.s
+    // Two lines of the Ledger's 11pt status face need 22pt, even with no quota.
+    static let wrappedStatusHeight: CGFloat = 22
     static let detailRowHeight: CGFloat = 22
     // The API spend recovery button needs the same space as an account help row.
     static let spendRowHeight = detailRowHeight
@@ -69,17 +71,27 @@ enum LedgerMetrics {
         return rhythm.headerHeight + rhythm.headerGap
     }
 
-    static func accountHeight(supplementalRows: Int) -> CGFloat {
-        accountContentHeight + CGFloat(supplementalRows) * (detailGap + detailRowHeight)
+    static func accountHeight(nameLineHeight: CGFloat, supplementalRows: Int) -> CGFloat {
+        nameLineHeight + CGFloat(supplementalRows) * (detailGap + detailRowHeight)
     }
 
     static let columns = AccountColumnsMetrics(
         cardPadding: Double(sectionBottom / 2), cardGap: Double(providerCardGap),
-        accountGap: Double(accountGap), columnWidth: 360,
+        accountGap: Double(accountGap), columnWidth: Double(columnWidth(for: 1)),
         horizontalGap: Double(columnGap), spendGap: Double(PDS.Space.s)
     )
 
     static func width(for columns: Int) -> CGFloat { columns == 2 ? 750 : 384 }
+
+    static func columnWidth(for columns: Int) -> CGFloat {
+        (width(for: columns) - 2 * margin - CGFloat(columns - 1) * columnGap) / CGFloat(columns)
+    }
+
+    static func columnMetrics(for count: Int) -> AccountColumnsMetrics {
+        var metrics = columns
+        metrics.columnWidth = Double(columnWidth(for: count))
+        return metrics
+    }
 
     /// Account names start at the provider mark's painted leading edge in the card header.
     static func nameInset(for provider: ProviderID) -> CGFloat {

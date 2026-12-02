@@ -33,7 +33,7 @@ extension AccountsSettingsTile {
         let needsReset = reading.needsLoginReset
         let merged = AccountsSettingsInteractions.mergedBuiltIn(for: account.providerID, in: store)
         let showsMerged = merged.map { store.displayProjection(for: account.providerID).mergeMap[$0.key] == row.key } ?? false
-        return Menu {
+        return PDSOverflowMenu("Actions for \(store.accountSettingsName(for: account))") {
             if AccountsSettingsInteractions.promotionState(for: row, in: store) == .available {
                 Button("Make Main") { makeMain(account) }
             }
@@ -53,14 +53,8 @@ extension AccountsSettingsTile {
                     stopTracking(row)
                 }
             }
-        } label: {
-            Image(systemName: "ellipsis")
-                .font(SettingsType.help)
-                .frame(width: 22, height: 22)
         }
-        .accountActionsMenuChrome()
         .focused($focusedRemovalAction, equals: account.key)
-        .accessibilityLabel("Actions for \(store.accountSettingsName(for: account))")
         .accessibilityIdentifier("accounts.row.menu")
         .disabled(setupRowRecovery(for: setupState) == .sessionOnly && SetupSessions.hasActiveHandoff(for: account))
     }

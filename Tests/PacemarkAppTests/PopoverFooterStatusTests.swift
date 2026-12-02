@@ -239,7 +239,7 @@ struct PopoverFooterShortcutTests {
         let ideal = NSHostingView(rootView: long).fittingSize
         let proposed = NSHostingController(rootView: long).sizeThatFits(in: short)
 
-        #expect(ideal.width == PopoverCardMetrics.cardWidth)
+        #expect(ideal.width == short.width)
         #expect(ideal.height > short.height)
         #expect(proposed == ideal)
     }

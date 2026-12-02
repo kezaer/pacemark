@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import PacemarkSharedUI
 
 struct AccountLayoutNode {
     let id: String
@@ -131,12 +132,13 @@ private enum AccountTextStyle {
     func fits(_ text: String, in frame: CGRect) -> Bool {
         let font: NSFont
         switch self {
-        case .name: font = .systemFont(ofSize: 13, weight: .semibold)
-        case .heading, .chipButton: font = .systemFont(ofSize: 11, weight: .semibold)
-        case .secondary: font = .systemFont(ofSize: 11)
-        case .source: font = .systemFont(ofSize: 13)
-        case .receipt: font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-        case .badge, .sourceChip: font = .monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
+        case .name: font = .systemFont(ofSize: PDS.Typography.rowTitleSize, weight: .semibold)
+        case .heading: font = .systemFont(ofSize: PDS.Typography.secondarySize, weight: .semibold)
+        case .secondary: font = .systemFont(ofSize: PDS.Typography.secondarySize)
+        case .source: font = .systemFont(ofSize: PDS.Typography.rowTitleSize)
+        case .receipt: font = .monospacedDigitSystemFont(ofSize: PDS.Typography.secondarySize, weight: .regular)
+        case .badge, .sourceChip: font = .monospacedDigitSystemFont(ofSize: PDS.Typography.smallControlSize, weight: .semibold)
+        case .chipButton: font = .systemFont(ofSize: PDS.SetupChip.fontSize, weight: .semibold)
         case .nativeButton: font = .systemFont(ofSize: NSFont.systemFontSize(for: .small))
         case .glyph: return true
         }
@@ -145,10 +147,9 @@ private enum AccountTextStyle {
         let intrinsic = label.size(withAttributes: attributes)
         switch self {
         case .heading, .sourceChip, .chipButton, .nativeButton:
-            // A setup chip has 8pt of padding on each side. Native small buttons
-            // expose their bezel frame, while static text exposes its glyph frame.
-            let chrome: CGFloat = self == .chipButton ? 16 : 0
-            let verticalChrome: CGFloat = self == .chipButton ? 8 : 0
+            // Native small buttons expose their bezel frame, while static text exposes its glyph frame.
+            let chrome = self == .chipButton ? 2 * PDS.SetupChip.smallHorizontalPadding : 0
+            let verticalChrome = self == .chipButton ? 2 * PDS.SetupChip.smallVerticalPadding : 0
             return intrinsic.width + chrome <= frame.width + 1.5
                 && intrinsic.height + verticalChrome <= frame.height + 2
         default:

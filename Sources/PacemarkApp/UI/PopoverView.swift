@@ -136,14 +136,9 @@ struct PopoverView: View {
                     }
                 }
             ) : [:]
-            let visibleManualResetChips = Set((entriesByProvider[.codex] ?? []).compactMap { entry -> AccountKey? in
-                let key = entry.account.key
-                guard !entry.isRemembered,
-                      ledgerReadings[key]?.displayedBankedCount(isRemembered: false) != nil,
-                      store.manualResetStatus(for: key) != nil else { return nil }
-                return key
+            let visibleManualResetChips = Set(ledgerReadings.compactMap { key, reading in
+                reading.resetStatus == nil ? nil : key
             })
-            let resetFeedbackAccounts = Set(visibleManualResetChips.filter { store.manualResetFeedback(for: $0) != nil })
             let spendSlots: [PopoverColumnSlot] = if isLedger {
                 ledgerSpend.isEmpty || summarySlots.contains(.apiSpend)
                     ? [] : [LedgerSpendTable.slot(sourceCount: ledgerSpend.count)]
@@ -156,8 +151,7 @@ struct PopoverView: View {
                     let entries = entriesByProvider[id] ?? []
                     let hasRecovery = store.providerCapabilities[id]?.state.recoveryPresentation != nil
                     return LedgerSectionView.slots(provider: id, entries: entries, readings: ledgerReadings,
-                                                   hasCapabilityRecovery: hasRecovery,
-                                                   accountsWithResetFeedback: id == .codex ? resetFeedbackAccounts : [])
+                                                   hasCapabilityRecovery: hasRecovery)
                 }
                 return ProviderCardView.columnSlots(
                     providerID: id,
@@ -169,6 +163,7 @@ struct PopoverView: View {
             let columnPlan = columns.drawnPlan(
                 for: columnSlots, allowsHorizontalExpansion: store.expandAccountsHorizontally
             )
+            let metrics = columnMetrics(for: columnPlan.columnCount)
             let fragments = PopoverCardFragment.fragments(slots: columnSlots, plan: columnPlan)
             let fixedCardsHeight = fragments.compactMap { $0.fixedBounds?.upperBound }.max().map { CGFloat($0) }
             let summary = ledgerSummary(slots: summarySlots, spend: ledgerSpend, now: now)
@@ -216,7 +211,7 @@ struct PopoverView: View {
                                 .id("popover.summary")
                         }
                         PopoverColumnsLayout(
-                            columnCount: columnPlan.columnCount, metrics: columnMetrics(for: columnPlan.columnCount),
+                            columnCount: columnPlan.columnCount, metrics: metrics,
                             fixedFragments: isLedger ? fragments : nil
                         ) {
                             if isLedger && fragments.isEmpty {
@@ -228,7 +223,7 @@ struct PopoverView: View {
                                 Group {
                                     if let id = fragment.providerID, isLedger {
                                         ledgerSection(fragment, provider: id, entries: entriesByProvider[id] ?? [],
-                                                      now: now, readings: ledgerReadings)
+                                                      now: now, readings: ledgerReadings, width: metrics.columnWidth)
                                     } else if let id = fragment.providerID {
                                         cardFragment(
                                             fragment,
@@ -416,7 +411,7 @@ struct PopoverView: View {
 
     private func ledgerSection(
         _ fragment: PopoverCardFragment, provider: ProviderID, entries: [ProviderAccountEntry], now: Date,
-        readings: [AccountKey: LedgerAccountPresentation]
+        readings: [AccountKey: LedgerAccountPresentation], width: CGFloat
     ) -> some View {
         let capabilityState = store.providerCapabilities[provider]?.state
         let capability = capabilityState.flatMap { state in
@@ -435,13 +430,12 @@ struct PopoverView: View {
             actions: LedgerAccountActions(
                 retry: { store.refreshAccountNow($0) }, canMakeMain: { store.canPromoteAccount($0) },
                 makeMain: { _ = store.promoteAccount($0) }, settings: openSettingsDismissingPopover,
-                resetStatus: store.manualResetStatus,
-                resetFeedback: store.manualResetFeedback,
                 useReset: store.useManualReset
             ),
             retryProvider: { store.refreshProviderNow(provider) },
             readings: readings,
-            recentRateHints: store.validRecentRateHints
+            recentRateHints: store.validRecentRateHints,
+            width: width
         )
     }
 
@@ -567,12 +561,7 @@ struct PopoverView: View {
 
     /// The column layout's card width and gap, from the same tuning values as the shell.
     private func columnMetrics(for columns: Int) -> AccountColumnsMetrics {
-        if isLedger {
-            var metrics = LedgerMetrics.columns
-            let total = LedgerMetrics.width(for: columns) - 2 * LedgerMetrics.margin
-            metrics.columnWidth = Double((total - CGFloat(columns - 1) * LedgerMetrics.columnGap) / CGFloat(columns))
-            return metrics
-        }
+        if isLedger { return LedgerMetrics.columnMetrics(for: columns) }
         let values = tuning.values
         var metrics = AccountColumnsMetrics.popover
         metrics.columnWidth = values.shellWidth - 2 * values.shellMargin
