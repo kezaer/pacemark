@@ -255,9 +255,11 @@ public enum PaceCoachDecision: Sendable, Equatable {
 
 /// The per-limit tier state machine (§3.1 as replaced by R4). Pure.
 public enum PaceTierMachine {
-    /// h = min(2, G/2, (Y − G)/2) points, in tenths. Hysteresis applies to recovery only.
-    public static func hysteresisTenths(_ tolerance: PaceTolerance) -> Int {
-        min(20, tolerance.greenLimit * 5, (tolerance.yellowLimit - tolerance.greenLimit) * 5)
+    /// Recovery margin in tenths of a point. A warning band, when present, adds a half-width cap.
+    static func hysteresisTenths(_ limits: PaceTolerance.Limits) -> Int {
+        let margin = min(20, limits.greenLimit * 5)
+        let warningWidth = limits.yellowLimit - limits.greenLimit
+        return warningWidth > 0 ? min(margin, warningWidth * 5) : margin
     }
 
     /// R4: two distinct live observations spanning min(30 min, max(4 min, 1% of D)).
@@ -273,17 +275,12 @@ public enum PaceTierMachine {
         deviationTenths: Int, tolerance: PaceTolerance, confirmed: PaceCoachTier?
     ) -> PaceCoachTier {
         let direction: MenuBarPace.Direction = deviationTenths < 0 ? .fast : .slow
-        let magnitude = abs(deviationTenths)
-        func classify(margin: Int) -> PaceCoachTier {
-            if magnitude <= tolerance.greenLimit * 10 - margin { return .green }
-            if magnitude <= tolerance.yellowLimit * 10 - margin { return .yellow(direction) }
-            return .red(direction)
-        }
-        let raw = classify(margin: 0)
+        let raw = PaceCoachTier(tolerance.tier(for: deviationTenths))
         guard let confirmed, raw.rank < confirmed.rank, confirmed.direction == direction || deviationTenths == 0 else {
             return raw
         }
-        return classify(margin: hysteresisTenths(tolerance))
+        let margin = hysteresisTenths(tolerance.limits(for: direction))
+        return PaceCoachTier(tolerance.tier(for: deviationTenths, recoveryMargin: margin))
     }
 
     /// Advances `state` by one live reading and returns what happened, in order.

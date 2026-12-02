@@ -500,7 +500,7 @@ public enum PaceReplay {
                 preferences.setSurfaceEnabled(true, for: surface)
             }
             let clock = self.clock
-            preferences.paceTolerance = script.tolerance
+            preferences.paceSettings = PaceSettings(linked: false, tolerance: script.tolerance)
             preferences.reminderScope = Set(ReminderScope.allCases)
             // Keep the replay timeline focused on pace banners.
             preferences.useItUpRemindersEnabled = false
@@ -575,7 +575,7 @@ public enum PaceReplay {
                     endQuiet()
                     lines.append("            -- tolerance \(describe(tolerance)) → \(describe(next))")
                     tolerance = next
-                    store.setPaceTolerance(next)
+                    store.setPaceSettings(PaceSettings(linked: false, tolerance: next))
                 case .note(let text):
                     endQuiet()
                     lines.append("            -- \(text)")
@@ -789,7 +789,11 @@ public enum PaceReplay {
         }
 
         private func describe(_ tolerance: PaceTolerance) -> String {
-            "green \(tolerance.greenLimit) / yellow \(tolerance.yellowLimit)"
+            func describeLimits(_ limits: PaceTolerance.Limits) -> String {
+                "green \(limits.greenLimit) / yellow \(limits.yellowLimit)"
+            }
+            if tolerance.below == tolerance.above { return describeLimits(tolerance.below) }
+            return "below: \(describeLimits(tolerance.below)), above: \(describeLimits(tolerance.above))"
         }
 
         private func time(_ offset: TimeInterval) -> String {

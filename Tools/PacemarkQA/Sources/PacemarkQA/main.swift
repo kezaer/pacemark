@@ -114,12 +114,15 @@ func drive(_ pid: pid_t, _ args: [String], _ window: String?) throws {
         let newValue: CFTypeRef = value(match, kAXValueAttribute) is NSNumber
             ? NSNumber(value: try Double(args[2]).unwrap("Expected numeric AX value")) : args[2] as NSString
         result = AXUIElementSetAttributeValue(match, kAXValueAttribute as CFString, newValue)
-    case ("scroll", 3) where ["top", "bottom"].contains(args[2]):
-        if target == "popover.cards" {
+    case ("scroll", 3):
+        let edge = ["top": 0.0, "bottom": 1.0][args[2]]
+        guard let fraction = edge ?? Double(args[2]), (0...1).contains(fraction) else {
+            throw Failure("Expected top, bottom or a scroll fraction from 0 to 1")
+        }
+        if target == "popover.cards", edge != nil {
             result = try performAction(named: "QA scroll " + args[2], on: match)
         } else if let bar = value(match, kAXVerticalScrollBarAttribute) {
-            result = AXUIElementSetAttributeValue(bar as! AXUIElement, kAXValueAttribute as CFString,
-                NSNumber(value: args[2] == "top" ? 0.0 : 1.0))
+            result = AXUIElementSetAttributeValue(bar as! AXUIElement, kAXValueAttribute as CFString, NSNumber(value: fraction))
         } else {
             if string(match, kAXRoleAttribute) == kAXScrollAreaRole,
                (value(match, kAXChildrenAttribute) as? [AXUIElement]) != nil { return }

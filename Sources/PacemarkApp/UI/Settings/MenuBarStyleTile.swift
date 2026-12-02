@@ -236,37 +236,41 @@ struct MenuBarMeterLegend: View {
     }
 
     private var paceSamples: some View {
-        let green = tolerance.greenLimit
-        let yellow = tolerance.yellowLimit
+        let fast = tolerance.below.greenLimit
+        let slow = tolerance.above.greenLimit
+        let fastPoints = fast == 1 ? "1 point" : "\(fast) points"
+        let slowPoints = slow == 1 ? "1 point" : "\(slow) points"
+        let onPace = fast == slow ? "Within \(fastPoints) of even use." : "Up to \(fastPoints) fast or \(slowPoints) slow."
+        return HStack(spacing: PDS.Space.l) {
+            sample(Sample(label: MenuBarPace.Tier.onPace.label, meaning: onPace, used: 0.50))
+                .frame(maxWidth: .infinity)
+            paceSamples(for: .fast)
+            paceSamples(for: .slow)
+        }
+    }
+
+    private func paceSamples(for direction: MenuBarPace.Direction) -> some View {
+        let limits = tolerance.limits(for: direction)
+        let green = limits.greenLimit
+        let yellow = limits.yellowLimit
         let warningGap = Double(green + yellow) / 200
         let criticalGap = Double(yellow + 5) / 100
         // Keep a visible arc in both critical specimens by moving their ticks at wide tolerances.
         let criticalOffset = max(0, criticalGap - 0.4)
-        let greenPoints = green == 1 ? "1 point" : "\(green) points"
-        return HStack(spacing: PDS.Space.l) {
-            sample(Sample(label: MenuBarPace.Tier.onPace.label, meaning: "Within \(greenPoints) of even use.", used: 0.50))
-                .frame(maxWidth: .infinity)
-            VStack(spacing: PDS.Space.m) {
-                sample(Sample(label: MenuBarPace.Tier.offPace(.fast).label,
-                              meaning: "\(green)–\(yellow) points faster than even use.", used: 0.5 + warningGap),
-                       reservesDescriptionSpace: true)
-                sample(Sample(label: MenuBarPace.Tier.farOffPace(.fast).label,
-                              meaning: "Over \(yellow) points faster than even use.", used: min(0.9, 0.5 + criticalGap),
-                              expectedRemaining: 0.5 + criticalOffset),
+        let comparison = direction == .fast ? "faster" : "slower"
+        let sign = direction == .fast ? 1.0 : -1.0
+        return VStack(spacing: PDS.Space.m) {
+            if yellow > green {
+                sample(Sample(label: MenuBarPace.Tier.offPace(direction).label,
+                              meaning: "\(green)–\(yellow) points \(comparison) than even use.", used: 0.5 + sign * warningGap),
                        reservesDescriptionSpace: true)
             }
-            .frame(maxWidth: .infinity)
-            VStack(spacing: PDS.Space.m) {
-                sample(Sample(label: MenuBarPace.Tier.offPace(.slow).label,
-                              meaning: "\(green)–\(yellow) points slower than even use.", used: 0.5 - warningGap),
-                       reservesDescriptionSpace: true)
-                sample(Sample(label: MenuBarPace.Tier.farOffPace(.slow).label,
-                              meaning: "Over \(yellow) points slower than even use.", used: max(0.1, 0.5 - criticalGap),
-                              expectedRemaining: 0.5 - criticalOffset),
-                       reservesDescriptionSpace: true)
-            }
-            .frame(maxWidth: .infinity)
+            sample(Sample(label: MenuBarPace.Tier.farOffPace(direction).label,
+                          meaning: "Over \(yellow) points \(comparison) than even use.",
+                          used: 0.5 + sign * min(0.4, criticalGap), expectedRemaining: 0.5 + sign * criticalOffset),
+                   reservesDescriptionSpace: true)
         }
+        .frame(maxWidth: .infinity)
     }
 
     private var readingStates: some View {

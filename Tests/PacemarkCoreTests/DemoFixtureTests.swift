@@ -171,8 +171,10 @@ struct DemoFixtureTests {
         #expect(windows.allSatisfy { MenuBarPace(window: $0, now: DemoFixture.paceStatesDate)?.expectedRemaining == 0.5 })
 
         let custom = PaceTolerance(greenLimit: 3, yellowLimit: 8)
-        store.setPaceTolerance(custom)
-        #expect(preferences.paceTolerance == custom)
+        var settings = store.paceSettings
+        settings.setLimits(custom.below, for: .fast)
+        store.setPaceSettings(settings)
+        #expect(preferences.paceSettings.tolerance == custom)
         #expect(store.menuBarMeters.map { $0.pace?.tier } == [
             .onPace, .farOffPace(.fast), .farOffPace(.slow), .farOffPace(.fast), .farOffPace(.slow),
         ])

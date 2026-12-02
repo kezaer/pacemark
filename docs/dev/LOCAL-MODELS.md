@@ -58,9 +58,10 @@ and a limit-reached sentence beside a critical pace meter. Increase Contrast use
 debug builds. Headless checks use `--render-popover <dir> --render-scenario pace-states` and
 `--render-menubar <dir> --render-scenario pace-states`.
 
-For just the General pane at 10/20, 3/8, and 30/50 in both appearances, run
-`Scripts/qa/ui-pass.sh .build/qa-pace-tolerance --pace-tolerance`. Accessibility drives one-point
-adjustment, both slider crossovers, and Reset.
+Run `Scripts/qa/ui-pass.sh .build/qa-pace-tolerance --pace-tolerance` for linked and separate
+pace settings in both appearances. The pass captures the `pace-sides` fixture in General,
+the popover and the status item. Accessibility drives the link switch, one-point adjustment,
+both slider crossovers, and the reset buttons.
 
 Omit `--pane` from a fixture launch to capture the General opening pane. Use
 `--pane menuBar` to verify that a deep link opens Menu bar directly and that Style shows

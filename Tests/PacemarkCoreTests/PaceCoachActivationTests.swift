@@ -100,9 +100,11 @@ struct PaceCoachActivationTests {
         #expect(bumped())
         store.setPaceAccount(AccountKey(providerID: .codex, accountID: .primary), included: false)
         #expect(bumped())
-        store.setPaceTolerance(PaceTolerance(greenLimit: 5, yellowLimit: 15))
+        var settings = store.paceSettings
+        settings.setLimits(.init(greenLimit: 5, yellowLimit: 15), for: .fast)
+        store.setPaceSettings(settings)
         #expect(bumped())
-        store.setPaceTolerance(PaceTolerance(greenLimit: 5, yellowLimit: 15))
+        store.setPaceSettings(settings)
         #expect(!bumped(), "no change, no bump")
     }
 

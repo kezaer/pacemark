@@ -256,7 +256,9 @@ struct PaceCoachFixRoundOneTests {
         let harness = PaceCoachHarness(accepts: false)
         await harness.read(at: 0) { $0.reading(weeklyUsed: 0) }
         await harness.read(at: 20) { $0.reading(weeklyUsed: 100) }
-        harness.store.setPaceTolerance(PaceTolerance(greenLimit: 5, yellowLimit: 15))
+        var settings = harness.store.paceSettings
+        settings.setLimits(.init(greenLimit: 5, yellowLimit: 15), for: .fast)
+        harness.store.setPaceSettings(settings)
         await harness.read(at: 21) { $0.reading(weeklyUsed: 100) }
         harness.poster.setAccepts(true)
         await harness.read(at: 22) { $0.reading(weeklyUsed: 100) }
