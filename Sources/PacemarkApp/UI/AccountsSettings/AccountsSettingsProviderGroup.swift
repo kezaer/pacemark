@@ -33,6 +33,7 @@ extension AccountsSettingsTile {
         let announcedCapability = presentation.hidesCapabilityBanner ? nil : capabilityState
         let enabled = !presentation.dimsAccountRows
         let expanded = enabled || expandedOffProviders.contains(providerID)
+        let showsEmptyState = expanded && rows.isEmpty && available.isEmpty
         SettingsLedgerTile(accountsProvider: displayName, provider: providerID, titleAccessibilityLabel:
             PDSSectionHeader.accountLabel(displayName, count: accounts.count, capacity: capacity)
         ) {
@@ -47,11 +48,9 @@ extension AccountsSettingsTile {
                 .foregroundStyle(PDS.Ink.inkSecondary)
                 .accessibilityHint(expanded ? "Hide account management" : "Show account management")
             }
-            if capacity > 1 {
+            if capacity > 1, !showsEmptyState {
                 Button("Add Source…") {
-                    commitPendingLabels()
-                    focusedLabel = nil
-                    addSource = AccountSourceSheetRequest(id: providerID)
+                    openSourceSheet(for: providerID)
                 }
                 .buttonStyle(SetupChipButtonStyle(size: .small))
                 .accessibilityLabel("Add \(displayName) source")
@@ -93,9 +92,13 @@ extension AccountsSettingsTile {
                 .transition(PacemarkMotion.fade(PacemarkMotion.settle, reduceMotion: reduceMotion))
             }
             if expanded {
-                if rows.isEmpty && available.isEmpty {
-                    SettingsLedgerHelp("No \(displayName) accounts. Click Add Source to track one.")
-                        .padding(.vertical, PDS.Space.s)
+                if showsEmptyState {
+                    PDSEmptyState("No \(displayName) accounts.") {
+                        Button("Add Source…") { openSourceSheet(for: providerID) }
+                            .buttonStyle(SetupChipButtonStyle(size: .small))
+                            .accessibilityLabel("Add \(displayName) source")
+                            .disabled(providerID != .codex && atCapacity)
+                    }
                 } else {
                     AccountsColumns {
                         SettingsTableHeading("Account").accessibilityIdentifier("accounts.row.heading")
@@ -137,6 +140,12 @@ extension AccountsSettingsTile {
         .onChange(of: capabilityState) {
             SetupSessions.announceCapabilityIfNeeded(announcedCapability, for: providerID)
         }
+    }
+
+    private func openSourceSheet(for providerID: ProviderID) {
+        commitPendingLabels()
+        focusedLabel = nil
+        addSource = AccountSourceSheetRequest(id: providerID)
     }
 
     func providerName(_ id: ProviderID) -> String {

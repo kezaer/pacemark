@@ -220,7 +220,9 @@ struct SettingsView: View {
         case .warmUp:
             WarmUpSettingsTile(store: store)
         case .expiringResets:
-            ExpiringResetsSettingsPane(store: store)
+            ExpiringResetsSettingsPane(store: store, onOpenAccounts: {
+                navigation.select(.accounts, instantly: false)
+            })
         case .notifications:
             NotificationsSettingsPane(
                 store: store,

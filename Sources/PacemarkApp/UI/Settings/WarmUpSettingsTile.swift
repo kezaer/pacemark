@@ -162,16 +162,11 @@ struct WarmUpSettingsTile: View {
                 let label = AntigravityOtherModels.displayLabel(for: kind, showsOtherModels: store.showsAntigravityOtherModels) ?? kind.spokenName
                 Group {
                     if available.contains(kind) {
-                        Toggle(label, isOn: Binding(
+                        PDSCheckboxCell("\(account.providerID.displayName), \(title), \(label)", isOn: Binding(
                             get: { selections.contains { $0.windowID == kind.persistentID } },
                             set: { store.setWarmUpEnabled($0, for: key, window: kind) }
-                        ))
-                        .toggleStyle(.checkbox).labelsHidden()
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 3).strokeBorder(PDS.Ink.disabledText).allowsHitTesting(false)
-                        }
+                        ), outlined: true)
                         .disabled(!canEdit)
-                        .accessibilityLabel("\(account.providerID.displayName), \(title), \(label)")
                         .accessibilityIdentifier("warmUp.\(account.providerID.displayName).\(title).\(kind.spokenName)")
                     } else {
                         PDSBlankCell("\(account.providerID.displayName), \(title), \(label), unavailable", height: PDS.Metrics.control)

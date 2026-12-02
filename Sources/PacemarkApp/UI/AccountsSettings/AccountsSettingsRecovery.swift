@@ -151,11 +151,10 @@ extension AccountsSettingsTile {
             }
             .foregroundStyle(PDS.Ink.inkSecondary)
             .help(health.sentence(for: provider))
-        case .signedOut, .needsAction(.reading), .planStatus:
-            Text(text ?? health.shortLabel)
-                .font(SettingsType.help)
-                .foregroundStyle(ProviderStyle.meterLabelInk(scheme: colorScheme))
-                .multilineTextAlignment(.leading)
+        case .needsAction(.reading(.scopeDenied)):
+            PDSStatusLine(text ?? health.shortLabel, severity: .critical)
+        case .signedOut, .needsAction:
+            PDSStatusLine(text ?? health.shortLabel)
         default:
             Text(text ?? health.shortLabel)
                 .font(SettingsType.help)

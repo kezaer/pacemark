@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 
 sys.path.insert(0, "Scripts")
-from swift_copy import check_scanner, em_dash_offsets
+from swift_copy import check_scanner, display_punctuation_offsets, em_dash_offsets
 
 check_scanner()
 
@@ -29,6 +29,7 @@ diagnostic_files = {'UIBenchHarness.swift', 'PaceReplay.swift'}
 diagnostic_prints = (
     'print("bundle id:', 'print("RESULT: login required', 'print("key source: file', 'print("RESULT: stale',
 )
+core_copy_folders = {"Models", "Notifications"}
 for target in ('PacemarkApp', 'PacemarkCore', 'PacemarkSharedUI'):
     for path in (Path('Sources') / target).rglob('*.swift'):
         source = path.read_text()
@@ -43,6 +44,11 @@ for target in ('PacemarkApp', 'PacemarkCore', 'PacemarkSharedUI'):
                     continue
                 number = source.count('\n', 0, offset) + 1
                 raise SystemExit(f'{path}:{number}: use sentence punctuation or leave an empty cell blank')
+        if (target == 'PacemarkSharedUI' or 'UI' in path.parts or path.name in {'AboutLinks.swift', 'PacemarkImportNotice.swift'}
+                or (target == 'PacemarkCore' and path.parts[2] in core_copy_folders)):
+            for offset in display_punctuation_offsets(source):
+                number = source.count('\n', 0, offset) + 1
+                raise SystemExit(f'{path}:{number}: use a curly apostrophe or ellipsis in display copy')
         for match in tokens.finditer(source):
             literal = match.group(1) or match.group(2)
             if literal and '&' in literal and path.name not in shell_command_files:
@@ -53,10 +59,6 @@ for target in ('PacemarkApp', 'PacemarkCore', 'PacemarkSharedUI'):
             ):
                 number = source.count('\n', 0, match.start()) + 1
                 raise SystemExit(f'{path}:{number}: omit the standalone popover title and live count')
-            if literal and ('UI' in path.parts or path.name == 'AboutLinks.swift'):
-                if re.search(r"\w'\w|\.\.\.", literal):
-                    number = source.count('\n', 0, match.start()) + 1
-                    raise SystemExit(f'{path}:{number}: use a curly apostrophe or ellipsis in display copy')
 import subprocess
 
 credit = "Pacemark by Nikolai Fateev is a GPL-3.0 modified version of Headroom by Kyle Zantos."

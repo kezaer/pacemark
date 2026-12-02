@@ -78,7 +78,11 @@ func measureAccountLayout(_ nodes: [AccountLayoutNode]) -> [AccountTextMeasureme
         case ("accounts.row.path", "AXStaticText"), ("accounts.row.receipt", "AXStaticText"):
             text = node.title; style = .receipt
         case ("accounts.row.badge", "AXStaticText"): text = node.title; style = .badge
-        case ("accounts.row.sourceChip", "AXStaticText"): text = node.title; style = .sourceChip
+        case ("accounts.row.sourceChip", "AXStaticText"), ("accounts.row.lastReadChip", "AXStaticText"):
+            text = node.title; style = .singleLineChip
+        case ("accounts.sheet.title", "AXStaticText"), ("accounts.sheet.choice", _):
+            text = node.title; style = .name
+        case ("accounts.sheet.button", _): text = node.title; style = .sheetButton
         case ("accounts.button.chip", _): text = node.title; style = .chipButton
         case ("accounts.button.native", _): text = node.title; style = .nativeButton
         case ("accounts.row.menu", _): text = "Account actions"; style = .glyph
@@ -127,7 +131,7 @@ func measureAccountLayout(_ nodes: [AccountLayoutNode]) -> [AccountTextMeasureme
 }
 
 private enum AccountTextStyle {
-    case name, heading, secondary, source, receipt, badge, sourceChip, chipButton, nativeButton, glyph
+    case name, heading, secondary, source, receipt, badge, singleLineChip, chipButton, nativeButton, sheetButton, glyph
 
     func fits(_ text: String, in frame: CGRect) -> Bool {
         let font: NSFont
@@ -137,16 +141,17 @@ private enum AccountTextStyle {
         case .secondary: font = .systemFont(ofSize: PDS.Typography.secondarySize)
         case .source: font = .systemFont(ofSize: PDS.Typography.rowTitleSize)
         case .receipt: font = .monospacedDigitSystemFont(ofSize: PDS.Typography.secondarySize, weight: .regular)
-        case .badge, .sourceChip: font = .monospacedDigitSystemFont(ofSize: PDS.Typography.smallControlSize, weight: .semibold)
+        case .badge, .singleLineChip: font = .monospacedDigitSystemFont(ofSize: PDS.Typography.smallControlSize, weight: .semibold)
         case .chipButton: font = .systemFont(ofSize: PDS.SetupChip.fontSize, weight: .semibold)
         case .nativeButton: font = .systemFont(ofSize: NSFont.systemFontSize(for: .small))
+        case .sheetButton: font = .systemFont(ofSize: NSFont.systemFontSize(for: .regular))
         case .glyph: return true
         }
         let label = text as NSString
         let attributes: [NSAttributedString.Key: Any] = [.font: font]
         let intrinsic = label.size(withAttributes: attributes)
         switch self {
-        case .heading, .sourceChip, .chipButton, .nativeButton:
+        case .heading, .singleLineChip, .chipButton, .nativeButton, .sheetButton:
             // Native small buttons expose their bezel frame, while static text exposes its glyph frame.
             let chrome = self == .chipButton ? 2 * PDS.SetupChip.smallHorizontalPadding : 0
             let verticalChrome = self == .chipButton ? 2 * PDS.SetupChip.smallVerticalPadding : 0

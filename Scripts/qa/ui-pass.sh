@@ -756,6 +756,29 @@ accounts_layout() {
             python3 Scripts/qa/accounts-layout.py "$out" "$name" "$width" "$source" || checks_pass=0
         done
     done
+    launch_fixture --scenario single-account --appearance "$look" --pane accounts
+    "$qa" ax press 'Add Claude source' --window settings
+    sleep 0.5
+    local tree="$out/$look-claude-add-source.ax.txt"
+    "$qa" ax tree --window settings > "$tree"
+    grep -Fq 'Add a Claude source' "$tree"
+    grep -Fq 'Cancel' "$tree"
+    capture_accounts_layout "$look-claude-add-source"
+    "$qa" ax press accounts.source.existingCLI --window settings
+    sleep 0.4
+    local cli_tree="$out/$look-claude-existing-cli.ax.txt"
+    "$qa" ax tree --window settings > "$cli_tree"
+    grep -Fq 'Existing CLI · Claude' "$cli_tree"
+    grep -Fq 'Done' "$cli_tree"
+    capture_accounts_layout "$look-claude-existing-cli"
+    python3 Scripts/qa/accounts-layout.py "$out" "$look-claude" 800 claude || checks_pass=0
+    "$qa" ax press accounts.source.back --window settings
+    sleep 0.4
+    "$qa" ax tree --window settings | grep -F 'Add a Claude source'
+    "$qa" ax press accounts.source.cancel --window settings
+    sleep 0.5
+    "$qa" ax tree --window settings > "$out/$look-claude-closed.ax.txt"
+    forbid 'Add a Claude source' "$out/$look-claude-closed.ax.txt"
 }
 for look in light dark; do
     if [[ "$mode" == --accounts-layout ]]; then
@@ -914,10 +937,13 @@ for status in ("Off in T3", "Signed out"):
         launch_fixture --scenario copilot-no-reading --appearance "$look" --pane expiringResets
         tree="$out/expiring-resets-no-codex-$look.ax.txt"
         "$qa" ax tree --window settings > "$tree"
-        grep -Fq 'Add a Codex account to use expiring resets.' "$tree"
-        forbid 'AXGroup pds.card' "$tree"
+        grep -Fq 'No Codex accounts for expiring resets.' "$tree"
+        grep -Fq 'Open Accounts' "$tree"
         forbid 'Use resets before they expire' "$tree"
-        shot expiring-resets-no-codex settings --expect-no-cards
+        shot expiring-resets-no-codex settings
+        "$qa" ax press expiringResets.openAccounts --window settings
+        sleep 0.4
+        "$qa" ax tree --window settings | grep -F 'accounts.'
         continue
     fi
     if [[ "$mode" == --always-open ]]; then

@@ -6,6 +6,7 @@ import SwiftUI
 
 struct ExpiringResetsSettingsPane: View {
     let store: UsageStore
+    let onOpenAccounts: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -15,7 +16,13 @@ struct ExpiringResetsSettingsPane: View {
         let rows = store.expiringResetRows
         SettingsPaneScaffold(SettingsPane.expiringResets.label) {
             if rows.isEmpty {
-                PDSHelpText("Add a Codex account to use expiring resets.")
+                SettingsLedgerTile {
+                    PDSEmptyState("No Codex accounts for expiring resets.") {
+                        Button("Open Accounts", action: onOpenAccounts)
+                            .buttonStyle(SetupChipButtonStyle(size: .small))
+                            .accessibilityIdentifier("expiringResets.openAccounts")
+                    }
+                }
             } else {
                 SettingsLedgerTile {
                     PDSToggleRow(

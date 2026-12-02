@@ -4,6 +4,13 @@ import PacemarkSharedUI
 import SwiftUI
 import PacemarkCore
 
+enum AccountsSettingsMetrics {
+    // Leave room for the merged-source chip and its resting padding.
+    static let sourceColumnWidth: CGFloat = 108
+    // Leave room for the longest Last read status chip, “Needs action”.
+    static let lastReadColumnWidth: CGFloat = 82
+}
+
 struct AccountsColumns<Identity: View, Source: View, LastRead: View, Actions: View>: View {
     @ViewBuilder let identity: () -> Identity
     @ViewBuilder let source: () -> Source
@@ -13,9 +20,9 @@ struct AccountsColumns<Identity: View, Source: View, LastRead: View, Actions: Vi
     var body: some View {
         HStack(spacing: PDS.Space.s) {
             identity().frame(maxWidth: .infinity, alignment: .leading).accountsCell("identity")
-            // The longest merged source button is 97pt including its chrome.
-            cell("source", width: 108, minHeight: PDS.Metrics.control, alignment: .leading, content: source)
-            cell("lastRead", width: 82, alignment: .trailing, content: lastRead)
+            cell("source", width: AccountsSettingsMetrics.sourceColumnWidth, minHeight: PDS.Metrics.control,
+                 alignment: .leading, content: source)
+            cell("lastRead", width: AccountsSettingsMetrics.lastReadColumnWidth, alignment: .trailing, content: lastRead)
             cell("actions", width: PDS.Metrics.sectionHeader, alignment: .center, content: actions)
         }
     }

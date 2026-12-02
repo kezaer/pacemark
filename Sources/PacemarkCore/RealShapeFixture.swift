@@ -13,6 +13,8 @@ public struct RealShapeFixture: Sendable {
     public static let longAvailableLabel = "Shared Infrastructure and Quality"
     public static let longEmail = "international.research.and.development@workspace.accounts.example.com"
     public static let longFolder = "Library/Application Support/Shared Infrastructure/International Research and Development/Codex"
+    public static let longGrokPlan = "SuperGrok Enterprise Research Preview"
+    public static let longGrokVersion = "0.37.123-rc.20261203 (Grok CLI)"
 
     public enum LayoutMerge: String, Sendable {
         case t3, separate
@@ -81,18 +83,31 @@ public struct RealShapeFixture: Sendable {
         let defaults = DemoMemoryDefaults()
         let registry = AccountRegistry(defaults: defaults, codexDefaultHome: defaultHome)
         let owned = ProviderAccount(id: AccountID("fixture-owned"), providerID: .codex, label: Self.ownedLabel)
+        let grokAccounts: [ProviderAccount] = layoutMerge == nil ? [] : [
+            .builtIn(for: .grok),
+            .init(id: AccountID("fixture-grok-access"), providerID: .grok, label: "Restricted Usage"),
+        ]
         var ownedAccounts = [owned]
         if layoutMerge != nil {
             ownedAccounts.append(.init(id: AccountID("fixture-long"), providerID: .codex, label: Self.longOwnedLabel))
         }
-        registry.seed(ownedAccounts)
+        registry.seed(ownedAccounts + grokAccounts.filter { !$0.isBuiltIn })
         registry.recordT3CodexScan(environment.scanT3())
         let path = try environment.canonicalize(folder).get()
         _ = try registry.addBorrowedHome(path, label: Self.folderLabel,
                                         for: .codex, capacity: AccountRegistry.testedEnvelope).get()
-        let roster = registry.accounts(for: .codex)
+        let roster = registry.accounts(for: .codex) + grokAccounts
         let mergedLabel = layoutMerge == .separate ? Self.ownedLabel : Self.shadowLabel
         let makeSnapshot: @Sendable (ProviderAccount) -> UsageSnapshot = { account in
+            if account.providerID == .grok {
+                if !account.isBuiltIn {
+                    return .stale(for: .grok, reason: .scopeDenied("Grok refused access to usage."))
+                }
+                return UsageSnapshot(
+                    providerID: .grok, windows: [.init(kind: .fiveHour, utilization: 20, resetsAt: now.addingTimeInterval(7_200))],
+                    planLabel: Self.longGrokPlan, capturedAt: now, freshness: .live
+                )
+            }
             let directory = account.borrowedHome?.path.url
             if let directory, CodexCLI.codexSignInFileStatus(in: directory) == false {
                 return .stale(for: .codex, reason: .providerSetup(.codexSignedOutInFolder))
@@ -121,12 +136,15 @@ public struct RealShapeFixture: Sendable {
             )
         }
         let makeProvider: @Sendable (ProviderAccount) -> any UsageProvider = { account in
-            CodexFixtureProvider(accountID: account.id, reading: { makeSnapshot(account) })
+            RealShapeFixtureProvider(id: account.providerID, accountID: account.id, reading: { makeSnapshot(account) })
         }
         let providers = roster.map(makeProvider)
         preferences.accountLayout = .ledger
         preferences.menuBarMeterSelection = .init(items: [.init(account: .init(providerID: .codex, accountID: .primary))])
         preferences.setSurfaceEnabled(true, for: .codexSubscription)
+        if !grokAccounts.isEmpty {
+            preferences.setSurfaceEnabled(true, for: .grokSubscription)
+        }
         let store = UsageStore(
             providers: providers, preferences: preferences, accounts: roster,
             accountRegistry: registry, accountStorage: DemoAccountStorage(), borrowedHomes: environment,
@@ -137,18 +155,19 @@ public struct RealShapeFixture: Sendable {
             now: { now }
         )
         for account in roster {
-            _ = store.schedulerMerge(key: account.key, result: .init(snapshot: makeSnapshot(account)),
+            let cliVersion = account.providerID == .grok && account.isBuiltIn ? Self.longGrokVersion : nil
+            _ = store.schedulerMerge(key: account.key, result: .init(snapshot: makeSnapshot(account), cliVersion: cliVersion),
                                      attachmentGeneration: 0)
         }
         return store
     }
 }
 
-private struct CodexFixtureProvider: UsageProvider {
-    let id = ProviderID.codex
-    let displayName = "Codex"
+private struct RealShapeFixtureProvider: UsageProvider {
+    let id: ProviderID
     let accountID: AccountID
     let reading: @Sendable () -> UsageSnapshot
+    var displayName: String { id.displayName }
 
     func fetchSnapshot() async -> UsageSnapshot { reading() }
 }

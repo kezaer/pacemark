@@ -87,13 +87,11 @@ extension AccountsSettingsTile {
                     _ = await AccountsSettingsInteractions.removeAccount(row, from: store)
                 }
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .accountsActionGuide("Try Again", native: true)
+            .buttonStyle(SetupChipButtonStyle(size: .small))
+            .accountsActionGuide("Try Again")
             Button("Cancel") { store.cancelAccountRemoval(account.key) }
-                .buttonStyle(.borderless)
-                .controlSize(.small)
-                .accountsActionGuide("Cancel", native: true)
+                .buttonStyle(SetupChipButtonStyle(size: .small))
+                .accountsActionGuide("Cancel")
         }
     }
     /// Create the account and immediately open its official-CLI sign-in so the add

@@ -80,11 +80,10 @@ struct PopoverSettingsPane: View {
             .pdsHoverTip("\(key.providerID.displayName) · \(title)"),
             window: Text(window.detailLabel).font(PopoverLedgerType.sentence).lineLimit(1)
                 .pdsHoverTip(window.spokenLabel).pdsColumnGuide("pds.cell.text.window"),
-            shown: Toggle("Show \(name) in popover", isOn: Binding(
+            shown: PDSCheckboxCell("Show \(name) in popover", isOn: Binding(
                 get: { !store.hiddenPopoverWindowIDs(for: key).contains(windowID) },
                 set: { store.setPopoverWindowShown($0, for: key, windowID: windowID) }
             ))
-            .toggleStyle(.checkbox).labelsHidden()
             .accessibilityIdentifier("popoverSettings.show.\(key.description).\(windowID)")
         )
         .frame(height: PDS.Metrics.row)
