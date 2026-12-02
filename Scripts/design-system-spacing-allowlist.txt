@@ -1,0 +1,56 @@
+# File<TAB>argument<TAB>expression<TAB>count<TAB>justification
+Sources/PacemarkApp/UI/AccountsSettings/AccountsSettingsAccountRow.swift	Spacer.minLength	4	1	PR #55 owns the Accounts row layout and its existing inset.
+Sources/PacemarkApp/UI/AccountsSettings/AccountsSettingsAccountRow.swift	frame.minHeight	30	1	PR #55 owns the Accounts row layout and its existing inset.
+Sources/PacemarkApp/UI/AccountsSettings/AccountsSettingsProviderGroup.swift	frame.height	1	1	PR #55 owns this collapsed Accounts row and its separator.
+Sources/PacemarkApp/UI/AccountsSettings/AccountsSettingsProviderGroup.swift	frame.minHeight	22	1	PR #55 owns this collapsed Accounts row and its separator.
+Sources/PacemarkApp/UI/AccountsSettings/AccountsSettingsRowActions.swift	frame.height	22	1	The existing Accounts ellipsis uses a square native menu target. PR #55 owns this row.
+Sources/PacemarkApp/UI/AccountsSettings/AccountsSettingsRowActions.swift	frame.width	22	1	The existing Accounts ellipsis uses a square native menu target. PR #55 owns this row.
+Sources/PacemarkApp/UI/AccountsSettings/AddAccountSourceSheet.swift	Spacer.minLength	4	2	PR #55 owns these sheet dimensions and the catalog viewport.
+Sources/PacemarkApp/UI/AccountsSettings/AddAccountSourceSheet.swift	frame.height	200	1	The Codex catalog viewport keeps the folder controls visible.
+Sources/PacemarkApp/UI/AccountsSettings/AddAccountSourceSheet.swift	frame.height	28	1	PR #55 owns these sheet dimensions and the catalog viewport.
+Sources/PacemarkApp/UI/AccountsSettings/AddAccountSourceSheet.swift	frame.minHeight	44	2	PR #55 owns these sheet dimensions and the catalog viewport.
+Sources/PacemarkApp/UI/AccountsSettings/AddAccountSourceSheet.swift	frame.width	28	1	PR #55 owns these sheet dimensions and the catalog viewport.
+Sources/PacemarkApp/UI/AccountsSettings/AddAccountSourceSheet.swift	frame.width	440	1	PR #55 owns these sheet dimensions and the catalog viewport.
+Sources/PacemarkApp/UI/AccountsSettings/AddAccountSourceSheet.swift	frame.width	460	2	The two Codex source sheets share the width needed for folder entry.
+Sources/PacemarkApp/UI/ClaudeSetupViews.swift	frame.height	1	1	The CLI setup card uses a separate separator and recovery glyph treatment.
+Sources/PacemarkApp/UI/ClaudeSetupViews.swift	frame.height	18	1	The CLI setup card uses a separate separator and recovery glyph treatment.
+Sources/PacemarkApp/UI/ClaudeSetupViews.swift	frame.width	18	1	The CLI setup card uses a separate separator and recovery glyph treatment.
+Sources/PacemarkApp/UI/CodexSetupViews.swift	frame.height	1	1	The CLI setup card uses a separate separator and recovery glyph treatment.
+Sources/PacemarkApp/UI/CodexSetupViews.swift	frame.height	18	1	The CLI setup card uses a separate separator and recovery glyph treatment.
+Sources/PacemarkApp/UI/CodexSetupViews.swift	frame.width	18	1	The CLI setup card uses a separate separator and recovery glyph treatment.
+Sources/PacemarkApp/UI/CompactAccountRow.swift	frame.height	1	3	The compatibility layout uses its existing compact placeholders, header line, and hairline.
+Sources/PacemarkApp/UI/CompactAccountRow.swift	frame.height	16	1	The compatibility layout uses its existing compact placeholders, header line, and hairline.
+Sources/PacemarkApp/UI/CopyFeedbackButton.swift	frame.height	22	1	The copy glyph has a fixed square target separate from the Settings rows.
+Sources/PacemarkApp/UI/CopyFeedbackButton.swift	frame.width	22	1	The copy glyph has a fixed square target separate from the Settings rows.
+Sources/PacemarkApp/UI/Ledger/LedgerAccountRow.swift	frame.height	1	1	The reading column uses a positive-height placeholder for its overlay.
+Sources/PacemarkApp/UI/Ledger/LedgerAccountRow.swift	frame.height	20	1	Status actions share the existing glyph target height.
+Sources/PacemarkApp/UI/Ledger/LedgerAccountRow.swift	frame.width	18	1	Status actions share the existing glyph target width.
+Sources/PacemarkApp/UI/Ledger/LedgerChrome.swift	frame.height	0.5	1	The footer uses a half-point rule to match a physical pixel at 2x.
+Sources/PacemarkApp/UI/Ledger/LedgerPaceBar.swift	frame.height	height + (height < 4 ? 3 : 5)	1	The pace marker uses optical stroke width and overhang for each supported bar thickness.
+Sources/PacemarkApp/UI/Ledger/LedgerPaceBar.swift	frame.width	1.5	1	The pace marker uses optical stroke width and overhang for each supported bar thickness.
+Sources/PacemarkApp/UI/MiniPillPreviewHarness.swift	frame.height	90	1	Offscreen diagnostic uses fixed menu bar preview dimensions.
+Sources/PacemarkApp/UI/MiniPillPreviewHarness.swift	frame.width	230	1	Offscreen diagnostic uses fixed menu bar preview dimensions.
+Sources/PacemarkApp/UI/MiniPillPreviewHarness.swift	padding	18	1	Offscreen diagnostic uses fixed menu bar preview dimensions.
+Sources/PacemarkApp/UI/MiniPillPreviewHarness.swift	spacing	15	1	Offscreen diagnostic uses fixed menu bar preview dimensions.
+Sources/PacemarkApp/UI/MiniPillPreviewHarness.swift	spacing	6	1	Offscreen diagnostic uses fixed menu bar preview dimensions.
+Sources/PacemarkApp/UI/NotificationsSettingsPane.swift	frame.minHeight	22	1	The reminder table header keeps the existing compact heading height.
+Sources/PacemarkApp/UI/ProviderCardIdentityRows.swift	frame.height	1	1	The compatibility status row uses a positive-height empty slot.
+Sources/PacemarkApp/UI/ProviderCardView.swift	frame.height	1	2	The compatibility card uses positive-height status slots and a fixed glyph box.
+Sources/PacemarkApp/UI/ProviderCardView.swift	frame.height	12	1	The compatibility card uses positive-height status slots and a fixed glyph box.
+Sources/PacemarkApp/UI/ProviderCardView.swift	frame.width	12	1	The compatibility card uses positive-height status slots and a fixed glyph box.
+Sources/PacemarkApp/UI/ReminderRuleRow.swift	frame.height	22	1	The remove glyph uses the reminder editor's existing native square target.
+Sources/PacemarkApp/UI/ReminderRuleRow.swift	frame.width	22	1	The remove glyph uses the reminder editor's existing native square target.
+Sources/PacemarkApp/UI/Settings/APISpendSettingsPane.swift	frame.minHeight	32	1	The readout fits the hero amount and the editor reserves enough width for key entry.
+Sources/PacemarkApp/UI/Settings/APISpendSettingsPane.swift	frame.minWidth	160	1	The readout fits the hero amount and the editor reserves enough width for key entry.
+Sources/PacemarkApp/UI/Settings/MenuBarMeterTable.swift	frame.width	windowWidth + (store.showMenuBarLabels ? labelWidth + PDS.Space.xs : .zero) + nowWidth + actionWidth + 2 * PDS.Space.xs	1	The remembered span includes the two gutters between its adjacent cells.
+Sources/PacemarkApp/UI/Settings/MenuBarPreviewStrip.swift	frame.height	44	1	The preview well fits the tallest supported status item plus its insets.
+Sources/PacemarkApp/UI/Settings/PopoverPane.swift	frame.height	36	1	The preview and swatches use their measured specimen dimensions.
+Sources/PacemarkApp/UI/Settings/PopoverPane.swift	frame.width	142	1	The preview and swatches use their measured specimen dimensions.
+Sources/PacemarkApp/UI/Settings/PopoverPane.swift	frame.width	5 * PDS.Space.xl	1	The preview and swatches use their measured specimen dimensions.
+Sources/PacemarkApp/UI/Settings/WarmUpSettingsTile.swift	frame.height	PDS.Metrics.control + 2 * PDS.Space.s	1	The stepper row reserves one control height and one inset on each side.
+Sources/PacemarkApp/UI/SettingsRows.swift	frame.height	16	1	Settings help uses a readable line length and the checkmark sits in its fixed disc.
+Sources/PacemarkApp/UI/SettingsRows.swift	frame.maxWidth	460	1	Settings help uses a readable line length and the checkmark sits in its fixed disc.
+Sources/PacemarkApp/UI/SettingsRows.swift	frame.width	16	1	Settings help uses a readable line length and the checkmark sits in its fixed disc.
+Sources/PacemarkApp/UI/SettingsSidebar.swift	frame.height	36	1	The native list contributes its own inset. The update action uses its own height.
+Sources/PacemarkApp/UI/SettingsSidebar.swift	padding	Self.navigationGap - 10	1	The native list contributes its own inset. The update action uses its own height.
+Sources/PacemarkApp/UI/SettingsView.swift	frame.width	216	1	The navigation split uses the measured sidebar width.

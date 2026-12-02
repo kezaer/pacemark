@@ -1509,23 +1509,9 @@ enum AppComposition {
             preferences: prefs,
             accountStorage: DemoAccountStorage(),
             defaultLoginRecords: DemoDefaultLoginRecordStore(),
-            usageHistory: demoUsageHistoryStore(),
             now: { DemoFixture.now },
             previewAccountLayout: prefs.accountLayout
         )
-    }
-
-    /// QA only (fix round 1, A1): `--qa-history-erase-fails` gives a demo store an in-memory
-    /// history whose writes and removals fail, so the live-window pass can capture Forget
-    /// History's failed state. It never records and never touches a file. Every other demo
-    /// launch keeps no history at all.
-    @MainActor
-    static func demoUsageHistoryStore(arguments: [String] = CommandLine.arguments) -> UsageHistoryStore? {
-        guard arguments.contains("--qa-history-erase-fails") else { return nil }
-        let persistence = InMemoryUsageHistoryPersistence()
-        persistence.failsWrites = true
-        persistence.failsRemoval = true
-        return UsageHistoryStore(persistence: persistence, acceptsRecordings: false)
     }
 
     @MainActor
@@ -1599,7 +1585,6 @@ enum AppComposition {
             // `defaultLoginRecords.v1`. Fixture providers carry no identity, so no reader runs.
             defaultLoginRecords: fixture.makeDefaultLoginRecordStore(),
             bankedResetAcknowledgements: BankedResetAcknowledgements(defaults: prefsDefaults),
-            usageHistory: demoUsageHistoryStore(),
             consumeManualReset: resetFixture ? fixtureManualReset : nil,
             now: { [clock = controller?.clock] in paceDate ?? clock?.now() ?? Date() },
             previewAccountLayout: prefs.accountLayout
@@ -1616,7 +1601,8 @@ enum AppComposition {
         for scenario: DemoFixture.MultiAccountScenario
     ) -> [any APISpendProvider] {
         switch scenario {
-        case .paceStates, .paceColors, .paceSides, .popoverWindows, .ledgerGroups, .popoverSetup, .signIn, .signInT3, .empty:
+        case .paceStates, .paceColors, .paceSides, .popoverWindows, .ledgerGroups, .ledgerSingleDetail,
+             .popoverSetup, .signIn, .signInT3, .empty:
             []
         case .spendStates:
             [
@@ -2050,7 +2036,7 @@ private enum QALaunch {
                                       severity: reading.severity ?? .healthy)
                         Text("\(reading.roundedPercentage(for: .remaining) ?? 0)%")
                             .font(PopoverLedgerType.value)
-                            .foregroundStyle(LedgerInk.usage(pace?.tier, fallback: reading.severity, scheme: scheme,
+                            .foregroundStyle(LedgerInk.usage(pace, fallback: reading.severity, scheme: scheme,
                                                              paceColors: paceColors))
                         if let tier = pace?.tier { PDSHelpText(tier.label) }
                     }
@@ -2167,7 +2153,9 @@ private enum QALaunch {
                                now: { fixtureDate })
             store.showMenuBarLabels = true
         } else if argument("--pane") == SettingsPane.warmUp.rawValue && DemoFixture.scenarioRequest() == .multiAccount(.menubar) {
-            store = MenuBarRenderHarness.fixtureStore(preferences: preferences, warmUpSample: true)
+            store = MenuBarRenderHarness.fixtureStore(
+                preferences: preferences, warmUpSample: true, review: CommandLine.arguments.contains("--qa-paused-controls")
+            )
         } else if CommandLine.arguments.contains("--qa-t3-codex-homes") {
             let home = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("fixture-home")
             let t3 = T3Installation(userHome: home, accountsBase: home.appendingPathComponent("Pacemark/Accounts"))
@@ -2210,6 +2198,11 @@ private enum QALaunch {
         }
         if CommandLine.arguments.contains("--qa-reminders-enabled") {
             store.setUseItUpRemindersEnabled(true)
+        }
+        if CommandLine.arguments.contains("--qa-paused-controls"),
+           argument("--pane") == SettingsPane.expiringResets.rawValue {
+            store.setSurfaceEnabled(false, for: .codexSubscription)
+            store.setExpiringResetsEnabled(true)
         }
         controller.configure(store: store)
         let dark = argument("--appearance") == "dark"
@@ -2378,10 +2371,41 @@ private enum QALaunch {
                 exit(65)
             }
             guard !CommandLine.arguments.contains("--qa-key") || panel.isKeyWindow else { exit(65) }
+            if CommandLine.arguments.contains("--qa-built-in-reset-alert") {
+                let (alert, destructiveResponse) = BuiltInSignInConfirmation.makeAlert(for: .reset)
+                alert.beginSheetModal(for: panel) { response in
+                    withExtendedLifetime(alert) {
+                        let result = response == destructiveResponse ? "confirmed" : "cancelled"
+                        FileHandle.standardError.write(Data("QA reset \(result)\n".utf8))
+                    }
+                }
+            }
             print("QA ready \(id)")
             fflush(nil)
         }
-        withExtendedLifetime((backdrop, panel, overflowPanel, examplesStatus, callouts, controller)) { app.run() }
+        let keyboard = panel.title == "QA Settings" ? observeSettingsKeys(in: panel, displayBounds: screen.frame) : nil
+        withExtendedLifetime((backdrop, panel, overflowPanel, examplesStatus, callouts, controller, keyboard)) { app.run() }
+    }
+
+    @MainActor
+    private static func observeSettingsKeys(in panel: NSPanel, displayBounds: CGRect) -> NSObjectProtocol {
+        DistributedNotificationCenter.default().addObserver(
+            forName: .init("org.pacemark.qa.settings-key"), object: String(getpid()), queue: .main
+        ) { [weak panel] note in
+            guard let key = note.userInfo?["key"] as? String, key == "return" || key == "escape" else { return }
+            MainActor.assumeIsolated {
+                guard let panel, displayBounds.contains(panel.frame) else { return }
+                let window = panel.attachedSheet ?? NSApp.keyWindow ?? panel
+                guard displayBounds.contains(window.frame) else { return }
+                let character = key == "return" ? "\r" : "\u{1b}"
+                guard let event = NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, characters: character,
+                    charactersIgnoringModifiers: character, isARepeat: false, keyCode: key == "return" ? 36 : 53
+                ) else { return }
+                if !window.performKeyEquivalent(with: event) { window.sendEvent(event) }
+            }
+        }
     }
 
     @MainActor

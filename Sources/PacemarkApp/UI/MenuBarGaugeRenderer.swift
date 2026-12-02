@@ -107,7 +107,7 @@ struct MenuBarGaugeRenderer {
     private func gaugeFill(for meter: MenuBarMeter) -> NSColor {
         let tier = meter.pace?.tier
         return meter.isLiveReading
-            ? palette.liquid(for: tier?.severity ?? meter.summary.severity, paceBand: tier?.band).menuBarColor
+            ? palette.liquid(for: tier?.severity ?? meter.summary.severity, paceBand: meter.pace?.colorBand).menuBarColor
             : PacemarkColorValues.staleNeutralFill(dark: palette.isDarkMenuBar).menuBarColor
     }
 
@@ -119,7 +119,7 @@ struct MenuBarGaugeRenderer {
         let number = tuning.showNumber && !meter.summary.isNeutral ? meter.summary.text : nil
         let dotted = meter.awaitingFirstReading || meter.summary.needsAttention
         let isCritical = meter.isLiveReading && !dotted && severity == .critical
-        let numeralInk = isCritical ? palette.severityInk(for: severity, paceBand: tier?.band).menuBarColor : ink
+        let numeralInk = isCritical ? palette.severityInk(for: severity, paceBand: meter.pace?.colorBand).menuBarColor : ink
         return gaugeArtwork(meter, layout: layout, kind: kind, fill: fill, color: gaugeFill(for: meter),
                             number: number, numeralInk: numeralInk, dotted: dotted)
     }

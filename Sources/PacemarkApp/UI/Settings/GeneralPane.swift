@@ -23,28 +23,17 @@ struct GeneralSettingsPane: View {
         )
         SettingsPaneScaffold(SettingsPane.general.label) {
             MenuBarMeterLegend(
-                tuning: controls.tuning, date: pinnedDate ?? Date(), tolerance: store.paceTolerance
+                tuning: controls.tuning, date: pinnedDate ?? Date(), tolerance: store.paceTolerance,
+                linked: store.paceSettings.linked
             )
             PaceToleranceSettingsTile(
-                settings: Binding(get: { store.paceSettings }, set: store.setPaceSettings),
-                onForgetHistory: { await store.forgetUsageHistory() },
-                hasHistorySinceForget: store.hasUsageHistorySinceForget,
-                isErasePending: store.isUsageHistoryErasePending
+                settings: Binding(get: { store.paceSettings }, set: store.setPaceSettings)
             )
             SettingsLedgerTile("Background activity") {
-                PDSRow {
-                    VStack(alignment: .leading, spacing: PDS.Space.xs) {
-                        Text("Refresh every").font(PDS.Typography.body)
-                        if slower.isEmpty { SettingsLedgerHelp("Pacemark reads each account every \(intervalMinutes == 1 ? "minute" : Countdown.spelledDuration("\(intervalMinutes)m")).") }
-                    }
-                } trailing: {
-                    Picker("Refresh every", selection: $intervalMinutes) {
-                        // Picker values use short words (DESIGN): "5 min", and "1 hour" at the top.
-                        ForEach(1...60, id: \.self) { Text($0 == 60 ? "1\u{00A0}hour" : "\($0)\u{00A0}min").tag($0) }
-                    }
-                    .pdsFormPicker().fixedSize()
-                    .accessibilityIdentifier("general.refreshInterval")
-                    .onChange(of: intervalMinutes) { _, minutes in onIntervalChange(minutes) }
+                let bounds = Preferences.minimumIntervalMinutes...Preferences.maximumIntervalMinutes
+                PDSPickerRow("Refresh every", help: "Choose an interval from \(bounds.lowerBound) to \(bounds.upperBound) minutes.") {
+                    PDSNumberField("Refresh every", unit: "min", value: refreshInterval,
+                                   in: bounds, identifier: "general.refreshInterval")
                 }
                 if !slower.isEmpty {
                     HStack {
@@ -53,7 +42,7 @@ struct GeneralSettingsPane: View {
                         PDSSectionHeader("Effective interval")
                     }
                     .padding(.top, PDS.Space.xs)
-                    .frame(minHeight: 24)
+                    .frame(minHeight: PDS.Metrics.rowCompact)
                     ForEach(slower, id: \.providerID) { row in
                         HStack(spacing: PDS.Space.xs) {
                             ProviderLogoView(providerID: row.providerID, size: 14)
@@ -76,6 +65,13 @@ struct GeneralSettingsPane: View {
                 SoftwareUpdatesTile(softwareUpdates: softwareUpdates)
             }
         }
+    }
+
+    private var refreshInterval: Binding<Int> {
+        Binding(get: { intervalMinutes }, set: { minutes in
+            intervalMinutes = minutes
+            onIntervalChange(minutes)
+        })
     }
 }
 
@@ -117,7 +113,7 @@ struct SoftwareUpdatesTile: View {
             .buttonStyle(SetupChipButtonStyle(size: .small))
             .controlSize(.small)
             .disabled(!softwareUpdates.presentation.canCheckForUpdates)
-            Spacer(minLength: 12)
+            Spacer(minLength: PDS.Space.m)
             // Sparkle's date isn't observable, so the line re-reads it on a slow tick and
             // picks up a check made while the pane is open.
             TimelineView(.periodic(from: .now, by: 15)) { _ in

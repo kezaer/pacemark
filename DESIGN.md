@@ -61,8 +61,10 @@ Add a token when an existing role cannot express a need shared by multiple views
    direction uses green within 10 percentage points, yellow up to 20 points, and red beyond
    20 points by default. Settings › General links both sides initially. Turning off
    Same on both sides shows separate inclusive limits and colors for Below pace and
-   Above pace, with one shared On pace color. Linking applies the Below pace choices to
-   both sides and keeps the separate Above pace choices for when the user unlinks them.
+   Above pace. Each group has On pace, Off pace, and Far off pace wells in that order.
+   The diagram splits the on-pace band at the pace mark. A reading exactly on the mark
+   uses the Below pace on-pace color. Linking uses the Below pace choices for both sides
+   and restores the saved Above pace choices when the user unlinks them.
    Colors use sRGB and apply in both appearances.
    Restoring the colors brings back the appearance-specific palette and links the sides.
    A custom fill keeps its chosen color. Pace numerals use the normal text ink when a
@@ -93,7 +95,9 @@ Add a token when an existing role cannot express a need shared by multiple views
 - Use a bordered native pop-up for form choices. Reserve the borderless menu and chevron for dense table cells. Use the PDS scheme-specific link ink on translucent cards.
 - Use `PDSCheckboxPopover` for multiple choices behind a summary button. Save each change as it is made and keep the checklist open for the next choice.
 - In Settings tables, align account names with their provider heading text, inset past the provider mark. Align numeric headings with the trailing edge of their values. Leave 12 pt between adjacent reading headers and truncate long headings at the tail.
-- In the Ledger, account names start at the card header mark's painted leading edge, at one weight and full ink, stale accounts included. Limit rows sit under the name in sentence case ("5h", "Weekly", "Fable"), secondary ink, past the mark slot. An account with two or more limit rows groups them with a 1.5 pt rounded rule in the grouping-rule ink (separator at 55%). The rule is centred under a reference "M" of the name font, so every account shares one x, and overhangs the first and last label centres by 6.5 pt. It is decorative and hidden from VoiceOver, which reads the name and then each limit in order. Single-limit accounts keep their reading on the name line. Accounts in a card have no divider; the divider slot stays, so spacing is unchanged.
+- In the Ledger, account names start at the card header mark's painted leading edge, at one weight and full ink, stale accounts included. One visible quota sits on the name line. Put its accompanying status and recovery actions on a help line below the name, aligned to its leading edge. With all quotas hidden, show “Limit hidden” or “Limits hidden” on the name line and keep any accompanying status below it.
+- Two or more visible quotas each get a detail row. Put sentence-case labels (“5h”, “Weekly”, “Fable”) in secondary ink past the mark slot. Group the rows with a 1.5 pt rounded rule in separator ink at 55%. Centre the rule under a reference “M” of the name font and extend it 6.5 pt beyond the centres of the first and last labels. VoiceOver reads the name and then each limit in order. Accounts in a card retain the divider slot for spacing.
+- `LedgerAccountPresentation` decides quota placement for every provider. Count only the quotas visible in the popover after user settings and provider-specific filters. The row renderer and column planner both consume that presentation. `Scripts/check-design-system.sh` flags separate quota loops in the UI. The geometry tests and live-window QA cover inline and grouped rows.
 - A transiently stale account keeps its last readings, dimmed, with a Stale badge. Its reset column shows the reading's age ("2h ago"), and a card whose every account is stale heads that column Read. The footer names up to two stale accounts ("Updated 1m ago · Grok stale", with the account name when the provider shows several) and falls back to a count ("3 stale") when more are stale or the names do not fit. Setup and sign-in status ("1 needs sign-in") replace the whole line.
 - The Settings header mark fits the navigation glyph column. The title and version share the navigation labels' leading edge. Leave 12 pt between the header and list.
 - Beside percentages use a font size equal to half the rendered ring diameter. Label size controls only the label band. Reserve at least 2 pt above and below labeled status-item artwork.
@@ -103,6 +107,8 @@ Popover window choices stay saved through partial readings and temporary account
 Each account keeps its 32 most recent hidden window choices.
 
 A menu-bar strip reserves one shared label band whenever any meter has a label. Unlabelled gauges in that strip share the labelled gauge’s baseline.
+
+Ledger provider cards have 6 pt of vertical clearance. Leave 8 pt before API Spend and between columns.
 A signed-out account uses a dotted ring in its configured meter. The status item’s
 accessibility label announces when an account needs sign-in.
 
@@ -116,6 +122,20 @@ The Ledger aligns the trailing edge of each banked-reset chip 12 pt before the p
 
 In General’s Reading a meter diagram, the three numbered callouts share a row above the artwork. The legend sits to the right, centred alongside the diagram.
 
+### Spacing checks
+
+Use `PDS.Space`, `PDS.Metrics`, or named surface dimensions such as `LedgerMetrics` for layout.
+Use `.zero` when a view needs no gap. `Scripts/check-design-system.sh` rejects numeric literals
+in stack and grid spacing, padding and edge insets, frame dimensions, and spacer minimum
+lengths under `Sources/PacemarkApp/UI`. It also checks expressions that mix tokens and literals.
+A justified exception belongs in [the spacing allowlist](Scripts/design-system-spacing-allowlist.txt)
+with its file, argument, expression, occurrence count, and reason. Remove the entry when its last use goes away.
+
+[`ledgerGeometrySnapshot`](Tests/PacemarkAppTests/PopoverColumnsSizingTests.swift) pins the Ledger
+card gaps and padding, row heights and spacing, banked-chip clearance, and summary strip height
+in points. Update its expected values in the same PR as an intentional geometry change.
+The rendered layout test and virtual display checks verify how those dimensions appear on screen.
+
 ## Where tokens live
 
 All paths are under `Sources/`.
@@ -128,7 +148,7 @@ All paths are under `Sources/`.
 | Popover shell | `PopoverCardMetrics` (`PopoverView.swift`) | Shell width 384, margin 19, card width derived from them. `shellWidth(columns:)` is 384 for one column and 750 for two (two cards plus the 20pt gap); `cardsHeightCap` 640 is where one column becomes two, and where two columns scroll. With Scroll vertically, `verticalCardsHeightCap` scrolls at the screen's free height less `popoverChromeHeight`, at most 900 (a 300 guard covers a bad screen reading). The chrome budget covers footer, spacing and screen clearance. |
 | Popover columns | Core `AccountColumnsPlanner` (`Models/AccountColumnsPlan.swift`) → `PopoverPlanModel` → `PopoverColumnsLayout` | Card pad 13, card gap 20, account gap 26 (Standard) or 4 (Compact). Never more than two columns. |
 | Compact account row | `PacemarkApp/UI/CompactAccountRow.swift` (`CompactAccountRow`, `CompactCardHeader`), decided by Core `CompactAccountRowRecipe` | Approved 2026-10-13: row 26, rows 4 apart, title 13 semibold, cells 84 wide and 12 apart, cell numeral 15 semibold, no per-cell label. One `CompactCardHeader` per card (26pt: 11pt tertiary "5h left"/"wk used" right-aligned over each number column, the provider name over the account names, one hairline) repeats in each column a split card occupies. Meters draw as the Micro twin of the user's style. A Standard section among Compact rows sits 11pt further out each side. |
-| Ledger account row and summary | `PacemarkApp/UI/Ledger/`: `LedgerMetrics`, `PopoverLedgerType`, `LedgerAccountRow`, `LedgerSummaryStrip`. Decisions in Core `LedgerRowRecipe` and `PopoverSummaryRecipe`. | 36pt rows with a 70pt pace bar and monospaced percentage and reset columns. Multi-window accounts list every shown window under the identity line in 22pt sentence-case rows grouped by the limit rule (`LedgerMetrics.limitRule*`). A single reading can sit on the identity line when there is no status message. Settings › Popover uses a shared table with a checkbox per account window. Hiding every window keeps the account’s identity and status visible. Optional summaries use the shown windows and the same pace bar for quota. Pace numerals use `PDS.Ink` warning and critical tokens. Ledger sections use `PDSCard`. Fixed-height summary tiles share `PDSCardSurface`. |
+| Ledger account row and summary | `PacemarkApp/UI/Ledger/`: `LedgerMetrics`, `PopoverLedgerType`, `LedgerAccountRow`, `LedgerAccountPresentation`, `LedgerSummaryStrip`. Reading recipes in Core `LedgerRowRecipe` and `PopoverSummaryRecipe`. | 36pt rows with a 70pt pace bar and monospaced percentage and reset columns. Multiple visible quotas get 22pt detail rows and a grouping rule. A single visible quota shares the name line, with any status in its own 22pt help line. Settings › Popover uses a shared table with a checkbox per account window. Hiding every window keeps the account’s identity and status visible. Optional summaries use the shown windows and the same pace bar for quota. Pace numerals use `PDS.Ink` warning and critical tokens. Ledger sections use `PDSCard`. Fixed-height summary tiles share `PDSCardSurface`. |
 | Provider card | `PacemarkApp/UI/ProviderCardView.swift`, `PacemarkSharedUI/IdentityRow.swift`, `PacemarkSharedUI/IdentityCapsule.swift` (`IdentityRowMetrics`) | Card: `.padding(13)` + `.raisedTile(cornerRadius: 10)`. Identity row: mark slot 15, gap 6, title 15 semibold / −0.15 kern, capsule height 18, capsule label 10.5 medium / +0.2 kern. |
 | Capsules & chips | `PacemarkSharedUI/IdentityCapsule.swift`: `IdentityCapsuleStyle`, `.identityCapsule(fill:horizontalPadding:border:)` | Metadata fill 0.12, stale fill 0.18, state border 0.35 @ 1pt. |
 | Setup cards | `SetupCardMetrics`, `ClaudeSetupStyle`, `CodexSetupStyle` | Gaps 6 / 12 / 20. Body 12.5, notes 11. The two provider enums stay decoupled by design; their numbers live in `PacemarkBrandRamp`. |
@@ -170,6 +190,117 @@ All paths are under `Sources/`.
 | Revealing a Settings sub-option | `.transition(.settingsReveal)` | Ad-hoc slide/scale |
 
 The footer’s former multi-vessel Refresh animation and its reprint recipe are retired. The loading fixture still captures active refresh receipts, account checks, spend, and guided setup.
+
+## Controls: which control for which job
+
+Pick the control from the job, not from what SwiftUI makes easy. If no row fits, ask
+before inventing a control. "Missing" means there is no PDS component yet: use the
+native control as described, and add the component once a second view needs it (rule 2).
+
+| Job | Use | PDS component | Not |
+|---|---|---|---|
+| On/off setting in a form row, takes effect at once | Switch, trailing | `PDSToggleRow` | Raw `Toggle` + `Text`; a checkbox in a form row |
+| On/off per item in a table or list | Checkbox in its column | Native `.toggleStyle(.checkbox)` (missing: `PDSCheckboxCell`) | A switch per row; +/- glyphs |
+| On/off inside a dialog, sheet or callout | Checkbox, label on the right | Native `.toggleStyle(.checkbox)` | A switch |
+| One of 2–4 short options | Segmented control | `PDSPickerRow` + `.pdsSegmented()` | A pop-up; segments for actions |
+| One of 5–12 options | Pop-up button | `PDSPickerRow` + one PDS pop-up (today `.pdsFormPicker()`; see A2) | A segmented control past 4 segments |
+| One of more than 12, or a long numeric range | Pop-up with curated presets, or a number field with stepper | PDS pop-up; `PDSNumberField` | A menu of every value |
+| One choice inside a dense table cell | Borderless cell menu showing a checkmark on the current value | `PDSMenuValue` + `.pdsCellMenu()` around a `Picker` | A `Menu` of `Button`s with no current-value mark |
+| One choice shown as a picture | Swatch or thumbnail group | `PDSSwatchGroup`, `SettingsSwatchButtonStyle`, `.selectionChrome` | Custom selection borders |
+| Several of up to 4 | Inline checkboxes or choice chips in one row | Native checkboxes (missing: `PDSCheckboxGroup`) or `PDSChoiceChipStyle` for short labels | A pop-up with checkmarks |
+| Several of 5 or more, or a list that grows (accounts, limits) | Pop-up-style button whose title is a summary ("3 of 5 accounts"), opening a popover with a checkbox list, Select All / Select None at its foot | `PDSCheckboxPopover` | An `NSMenu` or `Menu` with checkmarks: it closes on every click |
+| Ordered numeric range where feel matters (tolerance, size) | Slider with the current value shown in tabular figures beside it | `PDSSliderRow` | A slider with no value; a segmented row of numbers |
+| Exact number with small steps (minutes, percent, count) | Rounded-border number field plus stepper; commit on Return or focus loss, clamp on commit | `PDSNumberField` | A slider; a pop-up of every number |
+| Time of day | `DatePicker(.hourAndMinute)` in `.stepperField` style, as "From [time] to [time]" | Missing (`PDSTimeRange`; pattern in `WarmUpSettingsTile`) | Free text; two pop-ups |
+| Colour, free choice | Native colour well, no opacity | Missing (`PDSColorWell`; pattern in `PaceToleranceSettingsTile.colorWell`) | A hex text field; custom pickers |
+| Colour from a fixed palette | Swatch group | `PDSSwatchGroup` | A colour well |
+| Free text (names, labels, keys) | Rounded-border field; secret values in `SecureField`; commit on Return or focus loss | Native | Committing on every keystroke |
+| Optional or advanced options in a form | Collapsible group | `PDSDisclosureGroup` | Native `DisclosureGroup`; hand-built chevron buttons |
+| Optional detail inside a setup card ("Rather run it yourself?") | Small inline disclosure | Missing (`PDSInlineDisclosure`) | A second hand-built chevron button |
+| Primary action (one per card) | Filled button | `ClaudePrimaryButtonStyle` / `CodexPrimaryButtonStyle` | A second primary; custom filled buttons |
+| Any other text action | Chip button | `SetupChipButtonStyle` (`.small` in Settings and account rows) | `.bordered`, `.borderless`, `.link` or `.plain` on a word |
+| Glyph-only action (refresh, +, -, …, copy, trash) | Glyph button with hover plate, tooltip and accessibility label | `HoverButtonStyle` | `.plain` or `.borderless` glyphs |
+| Overflow actions for a row | Ellipsis menu | `accountActionsMenuChrome()` (promote to PDS: `pdsOverflowMenu()`) | A second ellipsis chrome |
+| Link to a web page | `Link` with the PDS link ink and an up-right arrow | `PDS.Ink.link` | `.buttonStyle(.link)` on an in-app action |
+| Destructive action | Chip or menu item with `role: .destructive`, then a confirmation | `SetupChipButtonStyle` + `.confirmationDialog` | Acting on first click when the loss can't be undone |
+| Confirm a small action next to its trigger | Popover anchored to the trigger, Cancel default | `PDSConfirm` | An app-modal alert |
+| Confirm an action with wider effect | Confirmation dialog on the window | `.confirmationDialog`; `NSAlert` only with no window | A popover |
+| Multi-step or input-heavy task | Sheet with a footer | Native `.sheet`; footer missing (`PDSSheetFooter`) | A popover; a separate window |
+| Problem the user must know about now and can't see inline | Alert | `.alert` | An alert for a row that is still on screen |
+| Inline status or error under a control or row | Status line with severity ink and symbol | Popover: `StatusSentence` + `StatusSentenceSeverity`; Settings: `PDSStatusLine` | `PDSHelpText` for errors |
+| Nothing to show yet | Empty state: one sentence, plus one action when the user can fix it | Popover: `LedgerEmptyTile`; Settings missing (`PDSEmptyState`) | "Click X to…" copy pointing at another control |
+| Banked reset the user can spend | Reset chip as a button, opening a confirm popover | `LedgerChip` + `LedgerResetChipStyle` (promote: `PDSActionChip`) | A chip that acts with no confirmation |
+| Restore defaults | "Reset to Default", "Reset Colors", "Reset Order" chip | `SetupChipButtonStyle(.small)` | `.link`; a menu item |
+| Alerts from Pacemark | Menu-bar callout | `MenuBarCallout` | System notifications; buttons inside the callout |
+
+### Rules
+
+1. **Switch or checkbox.** A switch is a form row's one trailing control and acts at once
+   (`PDSToggleRow`). Use a checkbox when the on/off sits in a table column, in a group of
+   related options, or inside a dialog, sheet or popover. Never put a switch in a table
+   row. A provider card header may carry one small switch beside Add Source, as DESIGN
+   already allows.
+2. **Single choice by count.** 2–4 short options (each about 12 characters or fewer) use
+   a segmented control. 5–12 use a pop-up button. More than 12 use curated presets in a
+   pop-up, or a number field with a stepper when any value in the range is valid. Count
+   the options at their largest, including options that only appear on some displays.
+   A pop-up placed inside a sentence (the reminder unit) may have 2–4 options.
+   General’s Refresh every uses a number field and stepper for 1–60 minutes, with a
+   default of 1 minute until the user saves a choice.
+3. **Every single-choice menu marks the current value** with a checkmark. Build it as a
+   `Picker` so the mark comes for free. A `Menu` of `Button`s is for actions only.
+4. **Multi-select never lives in a menu.** Menus close on each click. Use inline checkboxes
+   or choice chips for up to 4 options, and a checkbox list in a popover for more or for
+   lists that grow.
+   The button's title summarises the selection ("All accounts", "3 of 5 accounts"). The
+   popover stays open until the user clicks outside it or presses Escape.
+5. **Sliders show their value.** A slider sits with its value in tabular figures beside
+   it, reserved at its widest ("50 points"), and accepts arrow keys and VoiceOver
+   increment. Use a slider when the range is ordered and the exact value matters less than
+   the feel. Use a number field with a stepper when the user has a number in mind.
+   Menu Bar › Style uses sliders for Icon size, Stroke width and Logo scale. They
+   snap to the supported values and update the preview live.
+6. **Time and colour stay native.** Times use the stepper-field `DatePicker` in the
+   user's time zone. Free colours use the native well without opacity; fixed palettes use
+   swatches.
+7. **Destructive actions confirm when the loss can't be undone** (remove a key, delete a
+   login, sign out, spend a banked reset). The trigger names the action ("Remove Key"). The
+   confirmation names it again as a question ("Remove this key?"), says what is lost in one
+   sentence, and uses the same verb on the confirming button with `role: .destructive`.
+   Escape cancels. Return cancels or leaves the confirmation open. Actions that only hide
+   something, or that the user can redo in one click (remove a reminder row, hide a meter),
+   act at once.
+8. **Popover, sheet or alert.** A popover confirms or edits one small thing beside its
+   trigger and closes on an outside click. A confirmation dialog confirms an action that
+   reaches beyond the row. A sheet holds a multi-step or multi-field task and has a
+   footer. An alert is for a problem the user can't see inline. Never stack them.
+9. **Disclosure.** Optional and advanced options sit in a `PDSDisclosureGroup`, collapsed
+   by default, titled with a noun ("Advanced") or a summary ("3 reminders"). Values inside
+   are kept while it is collapsed. Never build a disclosure from a chevron and a button.
+10. **Inline errors and status.** Show a problem on the row or control it concerns, as one
+    sentence in sentence punctuation with severity ink and a symbol: attention
+    (`exclamationmark.triangle`) for "paused" or "couldn't", critical for "refused". Help
+    text (`PDSHelpText`) is for explanations only, never for errors. Clear the message when
+    the user edits the control it is about.
+11. **Button placement.** In a form row the action is the trailing control. Card-wide
+    actions sit trailing at the card's foot. Dialog and sheet footers put Cancel before
+    the rightmost action. Return can invoke that action when it is safe to commit. A
+    secondary action (Rescan, Back) sits leading. Show at most one primary action per card.
+12. **Button titles use title case** ("Use Reset", "Show Full Name", "Reset to Default"),
+    as do menu items and dialog buttons. Add an ellipsis when the button asks for more
+    input before acting ("Add Source…", "Check for Updates…"). Labels,
+    switches, checkboxes, segments, pop-up values, chips, section headers and help use
+    sentence case.
+13. **Empty states** say what will appear here in one sentence ("No reminders.") and, when
+    the user can fix it, offer one chip button that does it ("Add Reminder", "Open
+    Accounts"). Don't tell the user to click a control elsewhere on the screen.
+14. **Menu-bar callouts** carry one short reading and no controls. A click dismisses the
+    callout; VoiceOver gets **Dismiss Alert**. Anything the user must decide goes to the
+    popover or Settings.
+15. **The reset chip is a button only when it can act.** A banked-reset chip with an offer
+    has a button trait, a hover plate, the label "Use a reset, N left", and opens a
+    confirm popover (rule 7). Without an offer it is a plain state chip with a tooltip and
+    no hover plate.
 
 ## Verifying a UI change
 

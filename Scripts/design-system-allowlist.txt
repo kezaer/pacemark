@@ -1,7 +1,11 @@
 # File | rule | justification
+Sources/PacemarkApp/UI/Ledger/LedgerAccountRow.swift|quota-layout:presentation.detailWindows|Renders quota rows assigned by LedgerAccountPresentation.
+Sources/PacemarkApp/UI/CompactAccountRow.swift|quota-layout:Array(recipe.placedWindows(columns:columns).enumerated())|Historical Compact layout, selected by demo and QA tooling only.
+Sources/PacemarkApp/UI/ProviderCardView.swift|quota-layout:Array(keyedRows.enumerated())|Historical Standard meter stack, selected by demo and QA tooling only.
+Sources/PacemarkApp/UI/Settings/MenuBarMeterTable.swift|quota-layout:reading.ledger.windows|Settings table for selecting menu-bar meters.
+Sources/PacemarkApp/UI/Settings/PopoverPane.swift|quota-layout:windows|Settings checklist includes all quotas so hidden ones can be shown again.
+Sources/PacemarkApp/UI/Settings/WarmUpSettingsTile.swift|quota-layout:WarmUpSettings.windows(for:key.providerID)|Settings controls for selecting which quotas can warm up.
 Sources/PacemarkApp/UI/MiniPillPreviewHarness.swift|font|Offscreen diagnostic replicates fixed menu bar dimensions.
-Sources/PacemarkApp/UI/MiniPillPreviewHarness.swift|padding|Offscreen diagnostic uses the status item inset.
-Sources/PacemarkApp/UI/MiniPillPreviewHarness.swift|spacing|Offscreen diagnostic replicates fixed menu bar dimensions.
 Sources/PacemarkSharedUI/MeterGauge.swift|colour|Uses sampled RGB values from the continuous brand ramp.
 Sources/PacemarkSharedUI/APISpendRow.swift|scaled-font|Spend rows measure their optical type.
 Sources/PacemarkSharedUI/IdentityRow.swift|scaled-font|Identity text follows the row scale.
@@ -9,3 +13,28 @@ Sources/PacemarkSharedUI/UsageBarView.swift|scaled-font|Meter text follows its m
 Sources/PacemarkSharedUI/StatusSentence.swift|scaled-font|Status text follows the row scale.
 Sources/PacemarkApp/UI/SettingsView.swift|native-divider|Native vertical split between sidebar and detail
 Sources/PacemarkApp/UI/Settings/MenuBarMeterTable.swift|native-divider|Native window-choice menu section separator
+Sources/PacemarkApp/UI/Settings/APISpendSettingsPane.swift|segment-count|APISpendPeriod has two options.
+Sources/PacemarkApp/UI/Settings/MenuBarStyleTile.swift|segment-count|The shared picker serves only label size (four options) and weight (three).
+Sources/PacemarkApp/UI/Settings/MenuBarMeterTable.swift|action-menu-choice|A13: the limit cell still uses an action menu.
+Sources/PacemarkApp/UI/Settings/MenuBarStyleTile.swift|raw-disclosure|A7: Advanced still uses the native disclosure.
+Sources/PacemarkApp/UI/NotificationsSettingsPane.swift|link-action|A10: reset reminders still uses link styling.
+Sources/PacemarkApp/UI/Settings/APISpendSettingsPane.swift|raw-switch|A14: the API spend toggle is scheduled to move to PDSToggleRow.
+Sources/PacemarkApp/UI/AccountsSettings/AccountsSettingsProviderGroup.swift|raw-switch|The provider-wide switch is allowed in the card header beside Add Source.
+Sources/PacemarkApp/UI/ClaudeSetupViews.swift|raw-disclosure|A31: the setup disclosure is pending a shared inline component.
+Sources/PacemarkApp/UI/CodexSetupViews.swift|raw-disclosure|A31: the setup disclosure is pending a shared inline component.
+Sources/PacemarkApp/UI/Settings/SettingsLedgerChrome.swift|raw-switch|A33: the unused standalone switch is pending removal.
+Sources/PacemarkApp/UI/AccountsSettings/AccountsSettingsProviderGroup.swift|bare-button-style|A21: the disabled-account disclosure is pending migration.
+Sources/PacemarkApp/UI/AccountsSettings/AccountsSettingsProviderGroup.swift|click-copy|A22: the account empty state is being rebuilt.
+Sources/PacemarkApp/UI/AccountsSettings/AccountsSettingsRowActions.swift|bare-button-style|A23: removal recovery buttons are being rebuilt.
+Sources/PacemarkApp/UI/AccountsSettings/AddAccountSourceSheet.swift|bare-button-style|The in-flight Add Source sheet owns its Back button.
+Sources/PacemarkApp/UI/Ledger/LedgerAccountRow.swift|button-title-case|A28: rename the Ledger confirmation button when migrating it.
+Sources/PacemarkApp/UI/Ledger/LedgerAccountRow.swift|destructive-confirm:Use reset|The button is inside LedgerResetConfirmation, already shown in a dedicated popover. A29 tracks its migration.
+Sources/PacemarkApp/UI/AccountsSettings/AccountsSettingsRowActions.swift|destructive-confirm:Sign Out and Set Up Again|requestReset opens AccountsSettingsTile's reset confirmation across views.
+Sources/PacemarkApp/UI/Ledger/LedgerChrome.swift|bare-button-style|The button is hidden and only registers the Settings shortcut.
+Sources/PacemarkApp/UI/ProviderCardView.swift|bare-button-style|The compatibility popover retains its native small Stop Waiting button.
+Sources/PacemarkApp/UI/Settings/APISpendSettingsPane.swift|bare-button-style|A16: the key editor footer awaits chip styling.
+Sources/PacemarkApp/UI/Settings/AboutPane.swift|bare-button-style|The full-width About links use custom row and tile hover surfaces.
+Sources/PacemarkApp/UI/Settings/MenuBarMeterTable.swift|bare-button-style|A12: the meter visibility buttons await the shared glyph style.
+Sources/PacemarkApp/UI/Settings/WarmUpSettingsTile.swift|bare-button-style|A20: the Warm-Up glyph awaits migration.
+Sources/PacemarkApp/UI/SettingsSidebar.swift|bare-button-style|A32: the update action awaits a shared button style.
+Sources/PacemarkSharedUI/IdentityRow.swift|bare-button-style|Plan capsules and truncated titles retain the existing identity row chrome.

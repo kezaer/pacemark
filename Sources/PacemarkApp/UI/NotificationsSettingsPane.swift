@@ -263,7 +263,7 @@ struct NotificationsSettingsPane: View {
             HStack(spacing: ReminderRuleRow.spacing) {
                 SettingsTableHeading("Lead time").frame(width: ReminderRuleRow.leadColumnWidth, alignment: .leading)
                 SettingsTableHeading("Percent left")
-                Spacer(minLength: 0)
+                Spacer(minLength: .zero)
             }
             .frame(minHeight: 22)
             // V6: one hairline under the column headings (DESIGN: one divider below a table's headings).

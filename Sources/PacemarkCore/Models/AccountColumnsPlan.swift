@@ -5,12 +5,14 @@ import Foundation
 public struct AccountColumnsMetrics: Sendable, Equatable {
     /// Applied to the top and the bottom of every card, and of every fragment of a split card.
     public var cardPadding: Double
-    /// Between cards (or fragments) in a column, and between the two columns.
+    /// Between cards (or fragments) in a column.
     public var cardGap: Double
     /// Between accounts inside one card; dropped where a card is split across columns.
     public var accountGap: Double
     /// Overrides the horizontal gap when it differs from the vertical card gap.
     public var horizontalGap: Double?
+    /// Overrides the gap before the API Spend card.
+    public var spendGap: Double?
     /// One card's width.
     public var columnWidth: Double
 
@@ -18,13 +20,17 @@ public struct AccountColumnsMetrics: Sendable, Equatable {
         cardPadding: 13, cardGap: 20, accountGap: 26, columnWidth: 346
     )
 
-    public init(cardPadding: Double, cardGap: Double, accountGap: Double, columnWidth: Double, horizontalGap: Double? = nil) {
+    public init(cardPadding: Double, cardGap: Double, accountGap: Double, columnWidth: Double,
+                horizontalGap: Double? = nil, spendGap: Double? = nil) {
         self.cardPadding = cardPadding
         self.cardGap = cardGap
         self.accountGap = accountGap
         self.columnWidth = columnWidth
         self.horizontalGap = horizontalGap
+        self.spendGap = spendGap
     }
+
+    public func gap(beforeSpend isSpend: Bool) -> Double { isSpend ? spendGap ?? cardGap : cardGap }
 
     /// n·card width + (n−1)·gap; the popover shell adds its own insets.
     public func gridWidth(columns: Int) -> Double {
@@ -167,7 +173,8 @@ public enum AccountColumnsPlanner {
         var split = bestSplit(items: items, through: lastSplit, metrics: metrics)
         // At the viewport foot, keep a new section's heading with its first complete row.
         for run in runs(items, in: 0..<split) where run.lowerBound > 0 {
-            let top = columnHeight(items, 0..<run.lowerBound, metrics) + metrics.cardGap
+            let top = columnHeight(items, 0..<run.lowerBound, metrics)
+                + metrics.gap(beforeSpend: items[run.lowerBound].isSpend)
             let firstRowBottom = top + metrics.cardPadding + items[run.lowerBound].fragmentHeader + items[run.lowerBound].height
             if top < cap && firstRowBottom > cap && items[run.lowerBound].fragmentHeader > 0 {
                 split = run.lowerBound
@@ -198,7 +205,8 @@ public enum AccountColumnsPlanner {
         for (column, range) in ranges.enumerated() {
             var bottom = 0.0
             for run in runs(items, in: range) {
-                let y = run.lowerBound == range.lowerBound ? 0 : bottom + metrics.cardGap
+                let y = run.lowerBound == range.lowerBound
+                    ? 0 : bottom + metrics.gap(beforeSpend: items[run.lowerBound].isSpend)
                 let height = fragmentHeight(items, run, metrics)
                 fragments.append(AccountColumnsFragment(
                     groupID: items[run.lowerBound].groupID,
@@ -274,10 +282,10 @@ public enum AccountColumnsPlanner {
 
     private static func columnHeight(_ items: [AccountColumnsItem], _ range: Range<Int>,
                                      _ metrics: AccountColumnsMetrics) -> Double {
-        let cards = runs(items, in: range)
-        guard !cards.isEmpty else { return 0 }
-        return cards.reduce(0) { $0 + fragmentHeight(items, $1, metrics) }
-            + Double(cards.count - 1) * metrics.cardGap
+        runs(items, in: range).reduce(0) { height, run in
+            let gap = run.lowerBound == range.lowerBound ? 0 : metrics.gap(beforeSpend: items[run.lowerBound].isSpend)
+            return height + gap + fragmentHeight(items, run, metrics)
+        }
     }
 
     private static func fragmentHeight(_ items: [AccountColumnsItem], _ run: Range<Int>,

@@ -6,34 +6,40 @@ import SwiftUI
 import PacemarkCore
 
 struct MenuBarStyleTile: View {
-    let controls: MenuBarMeterControls
+    @Binding var tuning: MenuBarMeterTuning
     @Binding var showLabels: Bool
     @State private var heightLimit = MenuBarGaugeRenderer.statusItemHeight
     @State private var showAdvanced = false
 
     var body: some View {
         SettingsLedgerTile("Style") {
-            let renderer = MenuBarGaugeRenderer(palette: MenuBarPalette(isDarkMenuBar: true), tuning: controls.tuning, heightLimit: heightLimit)
-            segmented("Icon size", selection: Binding(get: { renderer.effectiveIconSize }, set: { controls.iconSize = $0 }),
-                      options: MenuBarMeterTuning.IconSize.allCases.filter(renderer.supports), title: \.title)
-                .help("Available sizes depend on the menu bar’s height.")
-            toggle("Show percentage next to each icon", selection: controls.$showNumber)
+            let renderer = MenuBarGaugeRenderer(palette: MenuBarPalette(isDarkMenuBar: true), tuning: tuning, heightLimit: heightLimit)
+            PDSSliderRow("Icon size", help: "Available sizes depend on the menu bar’s height.",
+                         identifier: "menuBar.iconSize",
+                         selection: Binding(get: { renderer.effectiveIconSize }, set: { tuning.iconSize = $0 }),
+                         values: MenuBarMeterTuning.IconSize.allCases.filter(renderer.supports), displayedValue: \.title)
+            toggle("Show percentage next to each icon", selection: $tuning.showNumber)
             PDSToggleRow(title: "Show labels", help: "Shows the text you typed under each meter.", isOn: $showLabels)
             if showLabels {
-                segmented("Label size", selection: controls.$textSize, options: MenuBarMeterTuning.TextSize.allCases, title: \.title)
+                segmented("Label size", selection: $tuning.textSize, options: MenuBarMeterTuning.TextSize.allCases, title: \.title)
             }
-            toggle("Show pace tick", selection: controls.$showPaceTick)
+            toggle("Show pace tick", selection: $tuning.showPaceTick)
             DisclosureGroup("Advanced", isExpanded: $showAdvanced) {
-                segmented("Stroke width", selection: controls.$ringLineWidth, options: MenuBarMeterTuning.ringWidths,
-                          title: { $0.formatted(.number.precision(.fractionLength(0...2))) })
+                PDSSliderRow("Stroke width", identifier: "menuBar.strokeWidth",
+                             selection: $tuning.ringLineWidth, values: MenuBarMeterTuning.ringWidths) {
+                    $0.formatted(.number.precision(.fractionLength(0...2)))
+                }
                 if showLabels {
-                    segmented("Label weight", selection: controls.$labelWeight, options: MenuBarMeterTuning.LabelWeight.allCases,
+                    segmented("Label weight", selection: $tuning.labelWeight, options: MenuBarMeterTuning.LabelWeight.allCases,
                           title: { $0.rawValue.capitalized })
                 }
-                segmented("Logo scale", selection: controls.$markScale, options: MenuBarMeterTuning.markScales,
-                          title: { $0.formatted(.percent) })
+                PDSSliderRow("Logo scale", identifier: "menuBar.logoScale",
+                             selection: $tuning.markScale, values: MenuBarMeterTuning.markScales) {
+                    $0.formatted(.percent)
+                }
             }
             .font(PDS.Typography.body)
+            .accessibilityIdentifier("menuBar.advanced")
             .padding(.vertical, PDS.Space.xs)
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
@@ -149,6 +155,7 @@ struct MenuBarMeterLegend: View {
     let tuning: MenuBarMeterTuning
     let date: Date
     let tolerance: PaceTolerance
+    var linked = true
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -241,9 +248,11 @@ struct MenuBarMeterLegend: View {
         let fastPoints = fast == 1 ? "1 point" : "\(fast) points"
         let slowPoints = slow == 1 ? "1 point" : "\(slow) points"
         let onPace = fast == slow ? "Within \(fastPoints) of even use." : "Up to \(fastPoints) fast or \(slowPoints) slow."
-        return HStack(spacing: PDS.Space.l) {
-            sample(Sample(label: MenuBarPace.Tier.onPace.label, meaning: onPace, used: 0.50))
-                .frame(maxWidth: .infinity)
+        return HStack(alignment: linked ? .center : .top, spacing: PDS.Space.l) {
+            if linked {
+                sample(Sample(label: MenuBarPace.Tier.onPace.label, meaning: onPace, used: 0.50))
+                    .frame(maxWidth: .infinity)
+            }
             paceSamples(for: .fast)
             paceSamples(for: .slow)
         }
@@ -260,6 +269,12 @@ struct MenuBarMeterLegend: View {
         let comparison = direction == .fast ? "faster" : "slower"
         let sign = direction == .fast ? 1.0 : -1.0
         return VStack(spacing: PDS.Space.m) {
+            if !linked {
+                let points = green == 1 ? "1 point" : "\(green) points"
+                sample(Sample(label: MenuBarPace.Tier.onPace.label,
+                              meaning: "Up to \(points) \(comparison) than even use.",
+                              used: 0.5 + sign * Double(green) / 200), reservesDescriptionSpace: true)
+            }
             if yellow > green {
                 sample(Sample(label: MenuBarPace.Tier.offPace(direction).label,
                               meaning: "\(green)–\(yellow) points \(comparison) than even use.", used: 0.5 + sign * warningGap),

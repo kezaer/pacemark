@@ -33,6 +33,26 @@ struct PopoverColumnsSizingTests {
         }
     }
 
+    @Test func ledgerGeometrySnapshot() {
+        // Expected points are fixed here on purpose. Update this table with an approved geometry change.
+        let metrics = LedgerMetrics.columns
+        let snapshot: [(dimension: String, actual: CGFloat, expected: CGFloat)] = [
+            ("Provider card gap", CGFloat(metrics.cardGap), 6),
+            ("API Spend gap", CGFloat(metrics.gap(beforeSpend: true)), 8),
+            ("Gap between columns", CGFloat(metrics.columnX(1) - metrics.columnWidth), 8),
+            ("Horizontal card padding", PDS.Metrics.cardHorizontalInset, 12),
+            ("Total vertical card padding", CGFloat(2 * metrics.cardPadding), 4),
+            ("Row height", LedgerMetrics.rowHeight, 28),
+            ("Padded row height", LedgerMetrics.paddedRowHeight, 36),
+            ("Row gap", LedgerMetrics.rowGap, 8),
+            ("Banked chip to pace gap", LedgerMetrics.bankedChipPaceGap, 12),
+            ("Summary strip height", LedgerMetrics.summaryHeight, 91),
+        ]
+        for (dimension, actual, expected) in snapshot {
+            #expect(actual == expected, "\(dimension): expected \(expected) pt, got \(actual) pt")
+        }
+    }
+
     @Test func differentBankedChipWidthsShareTheSameGapToTheMeter() throws {
         let first = LedgerBankedColumnLayout.Identity(title: "100", plan: "Pro Lite", bankedChipWidth: 30, showsStatus: false)
         let second = LedgerBankedColumnLayout.Identity(title: "200", plan: "Pro", bankedChipWidth: 36, showsStatus: false)
@@ -171,27 +191,37 @@ struct PopoverColumnsSizingTests {
         #expect(noCreditWidth <= column.rememberedIdentityWidth)
     }
 
-    /// Only an account with two or more limit rows under its name draws the grouping rule,
-    /// including when hidden windows leave a single row.
-    @Test func onlyMultiLimitAccountsGroupTheirLimits() {
+    @Test func everyProviderUsesTheVisibleQuotaCountForItsAccountLayout() async throws {
         let now = DemoFixture.now
-        let windows = [
-            UsageWindow(kind: .fiveHour, utilization: 20, resetsAt: now.addingTimeInterval(3600)),
-            UsageWindow(kind: .weekly, utilization: 40, resetsAt: now.addingTimeInterval(86_400)),
-            UsageWindow(kind: .other("Weekly (Fable)"), utilization: 40, resetsAt: now.addingTimeInterval(86_400)),
-        ]
-        func presentation(_ windows: [UsageWindow], hidden: Set<String> = []) -> LedgerAccountPresentation {
-            let snapshot = UsageSnapshot(providerID: .claude, windows: windows, planLabel: "Max",
-                                         capturedAt: now, freshness: .live)
-            return LedgerAccountPresentation(recipe: LedgerRowRecipe(snapshot: snapshot, percentageMode: .remaining, now: now),
-                                             hidden: hidden)
+        let providers = DemoFixture.multiFixture(for: .sixProviders).providers
+        #expect(Set(providers.map(\.id)) == Set(DemoFixture.registeredProviderOrder))
+        for provider in providers {
+            let snapshot = await provider.fetchSnapshot()
+            for freshness: Freshness in [.live, .stale(.needsReauth("Sign in again"))] {
+                let snapshot = UsageSnapshot(providerID: provider.id, windows: snapshot.windows,
+                                             planLabel: snapshot.planLabel, capturedAt: now, freshness: freshness)
+                let recipe = LedgerRowRecipe(snapshot: snapshot, percentageMode: .remaining, now: now)
+                let windowIDs = recipe.windows.map(\.value.window.kind.persistentID)
+                try #require(!windowIDs.isEmpty, "Missing demo quotas for \(provider.id)")
+                for recoveryMessage in [nil, "Continue setup"] as [String?] {
+                    for visibleCount in 0...windowIDs.count {
+                        let reading = LedgerAccountPresentation(recipe: recipe, hidden: Set(windowIDs.dropFirst(visibleCount)),
+                                                                recovery: .init(message: recoveryMessage))
+                        let context = "\(provider.id) with \(visibleCount) visible: \(freshness), \(recoveryMessage ?? "no recovery")"
+                        let message = recoveryMessage ?? (freshness == .live ? nil : "Sign in again")
+                        let showsHelpLine = visibleCount <= 1
+                        #expect(reading.shownWindows.map(\.value.window.kind.persistentID) == Array(windowIDs.prefix(visibleCount)), Comment(rawValue: context))
+                        #expect((reading.inlineWindow != nil) == (visibleCount == 1), Comment(rawValue: context))
+                        #expect(reading.detailWindows.count == (visibleCount > 1 ? visibleCount : 0), Comment(rawValue: context))
+                        #expect(reading.groupsLimits == (visibleCount > 1), Comment(rawValue: context))
+                        #expect(reading.helpLineMessage == (showsHelpLine ? message : nil), Comment(rawValue: context))
+                        #expect(reading.nameLineMessage == (showsHelpLine ? nil : message), Comment(rawValue: context))
+                        let hiddenCopy = windowIDs.count == 1 ? "Limit hidden" : "Limits hidden"
+                        #expect(reading.hiddenWindowsMessage == (visibleCount == 0 ? hiddenCopy : nil), Comment(rawValue: context))
+                    }
+                }
+            }
         }
-        let ids = windows.map(\.kind.persistentID)
-        #expect(presentation(windows).groupsLimits)
-        #expect(presentation(Array(windows.prefix(2))).groupsLimits)
-        #expect(!presentation(Array(windows.prefix(1))).groupsLimits)
-        #expect(!presentation(windows, hidden: Set(ids.dropFirst())).groupsLimits)
-        #expect(!presentation(windows, hidden: Set(ids)).groupsLimits)
         #expect(LedgerMetrics.limitLabelInset >= LedgerMetrics.nameInset(for: .claude)
                 + LedgerMetrics.limitRuleGlyphCenter + LedgerMetrics.limitRuleWidth / 2 + PDS.Space.s)
     }
@@ -217,25 +247,64 @@ struct PopoverColumnsSizingTests {
         #expect(LedgerSectionView.bankedLabel(100) == "99+")
     }
 
-    @Test func thePlannerCountsEveryVisibleDetailAndKeepsAnAccountWithAllWindowsHidden() throws {
+    @Test func ledgerQuotaRowGeometry() throws {
         let account = ProviderAccount.builtIn(for: .claude)
         let snapshot = DemoFixture.claudeSnapshot
         let entry = ProviderAccountEntry(account: account, snapshot: snapshot, kind: .engine, lastReadAt: nil)
         let recipe = LedgerSectionView.recipe(for: entry, percentageMode: .remaining,
                                               now: DemoFixture.now, paceTolerance: .default)
-        let hidden = Set(recipe.windows.map(\.value.window.kind.persistentID))
-        for (hidden, details) in [([], 3), (["other:Weekly (Fable)"], 2), (hidden.subtracting(["weekly"]), 1), (hidden, 0)] {
-            let reading = LedgerAccountPresentation(recipe: recipe, hidden: hidden)
-            #expect(reading.inlineWindow == nil)
-            #expect(reading.detailWindows.count == details)
-            #expect(reading.hidesAllWindows == (details == 0))
-            #expect(reading.hasReading == (details > 0))
-            #expect(reading.hiddenWindowsMessage == (details == 0 ? "Limits hidden" : nil))
-            #expect(reading.message == nil)
+        let ids = recipe.windows.map(\.value.window.kind.persistentID)
+        let cases: [(visible: Int, message: String?, height: Double, rule: ClosedRange<CGFloat>?)] = [
+            (0, nil, 36, nil),
+            (0, "Sign in again", 58, nil),
+            (1, nil, 36, nil),
+            (1, "Sign in again", 58, nil),
+            (2, nil, 80, 24.5...59.5),
+            (3, "Sign in again", 102, 24.5...81.5),
+        ]
+        for (visible, message, height, rule) in cases {
+            let reading = LedgerAccountPresentation(recipe: recipe, hidden: Set(ids.dropFirst(visible)),
+                                                    recovery: .init(message: message))
             let slot = try #require(LedgerSectionView.slots(provider: .claude, entries: [entry],
                                                             readings: [account.key: reading]).first)
-            #expect(slot.fixedHeight == Double(LedgerMetrics.paddedRowHeight + CGFloat(details) * LedgerMetrics.detailRowHeight))
+            #expect(slot.fixedHeight == height)
+            #expect(reading.limitRuleSpan == rule)
+            if let span = reading.limitRuleSpan {
+                let centers: [CGFloat] = [31, 53, 75]
+                #expect(centers.filter(span.contains) == Array(centers.prefix(visible)))
+            }
+            #expect(reading.hasReading == (visible > 0))
         }
+    }
+
+    @Test func aSingleQuotaFitsItsNameLineInAMixedCardWithAHelpLine() throws {
+        let now = DemoFixture.now
+        let account = ProviderAccount(id: AccountID("studio"), providerID: .claude, label: "Studio")
+        let main = ProviderAccountEntry(account: .builtIn(for: .claude), snapshot: DemoFixture.claudeSnapshot,
+                                        kind: .engine, lastReadAt: nil)
+        let entry = ProviderAccountEntry(account: account, snapshot: DemoFixture.claudeSnapshot,
+                                         kind: .engine, lastReadAt: nil)
+        let recipe = LedgerSectionView.recipe(for: entry, percentageMode: .remaining, now: now, paceTolerance: .default)
+        let hidden = Set(recipe.windows.dropFirst().map(\.value.window.kind.persistentID))
+        let inline = LedgerAccountPresentation(recipe: recipe, hidden: hidden, recovery: .init(message: "Sign in again"))
+        let grouped = LedgerAccountPresentation(recipe: recipe)
+        let readings = [account.key: inline, main.account.key: grouped]
+        let section = LedgerSectionView(provider: .claude, name: "Claude", entries: [main, entry], fragment: nil,
+                                        capability: nil, percentageMode: .remaining, now: now, paceTolerance: .default,
+                                        readings: readings)
+        let slots = LedgerSectionView.slots(provider: .claude, entries: [main, entry], readings: readings)
+        #expect(slots.map(\.fixedHeight) == [102, 58])
+        let width = CGFloat(LedgerMetrics.columns.columnWidth)
+        let height = NSHostingView(rootView: section.frame(width: width)).fittingSize.height
+        #expect(height == PDS.Metrics.cardHeader + 102 + 58 + PDS.Metrics.dividerSlot + LedgerMetrics.sectionBottom)
+
+        let row = LedgerAccountRow(entry: entry, identity: LedgerSectionView.identity(for: entry, usesEmailAsName: false),
+                                   presentation: inline,
+                                   identityFit: .init(title: "Studio", plan: nil, badge: nil, available: width, nameInset: inset),
+                                   bankedColumn: nil, bankedCount: nil, percentageMode: .remaining, now: now,
+                                   actions: nil, connected: .constant(false))
+        let window = try #require(inline.inlineWindow)
+        #expect(NSHostingView(rootView: row.inlineQuota(window)).fittingSize.height <= LedgerMetrics.accountContentHeight)
     }
 
     @Test func capabilityCardHeightMatchesTheFirstFragmentBudget() throws {
@@ -256,6 +325,53 @@ struct PopoverColumnsSizingTests {
         let planned = AccountColumnsPlanner.singleColumnHeight(items: slots.map(\.placeholderItem),
                                                                metrics: LedgerMetrics.columns)
         #expect(abs(rendered.height - planned) <= 0.5, "Rendered \(rendered.height) pt, planned \(planned) pt")
+    }
+
+    @Test func ledgerKeepsTheRenderedProviderAndSpendGaps() throws {
+        let claude = ProviderAccountEntry(account: .builtIn(for: .claude), snapshot: .pending(for: .claude),
+                                          kind: .engine, lastReadAt: nil)
+        let grok = ProviderAccountEntry(account: .builtIn(for: .grok), snapshot: .pending(for: .grok),
+                                        kind: .engine, lastReadAt: nil)
+        let capability = try #require(capabilityRecoveryPresentation(
+            state: .confirmedAbsent, hasActiveSetupSession: false
+        ))
+        let first = LedgerSectionView(
+            provider: .claude, name: "Claude", entries: [claude], fragment: nil, capability: nil,
+            percentageMode: .remaining, now: DemoFixture.now, paceTolerance: .default
+        )
+        let recovery = LedgerSectionView(
+            provider: .grok, name: "Grok", entries: [grok], fragment: nil, capability: capability,
+            percentageMode: .remaining, now: DemoFixture.now, paceTolerance: .default
+        )
+        let spend = LedgerSpendTable(snapshots: [DemoFixture.anthropicSpend], period: "Current month", onOpenSettings: {})
+        let slots = LedgerSectionView.slots(provider: .claude, entries: [claude], readings: [:])
+            + LedgerSectionView.slots(provider: .grok, entries: [grok], readings: [:], hasCapabilityRecovery: true)
+            + [LedgerSpendTable.slot(sourceCount: 1)]
+        let metrics = LedgerMetrics.columns
+        let plan = AccountColumnsPlanner.plan(items: slots.map(\.placeholderItem), cap: 640,
+                                              generation: 0, previous: nil, metrics: metrics)
+        let fragments = PopoverCardFragment.fragments(slots: slots, plan: plan)
+        let bounds = fragments.compactMap(\.fixedBounds)
+        try #require(bounds.count == 3)
+
+        let firstHeight = NSHostingView(rootView: first.frame(width: metrics.columnWidth)).fittingSize.height
+        let recoveryHeight = NSHostingView(rootView: recovery.frame(width: metrics.columnWidth)).fittingSize.height
+        let spendHeight = NSHostingView(rootView: spend.frame(width: metrics.columnWidth)).fittingSize.height
+        let providerGap = bounds[1].lowerBound - bounds[0].lowerBound - Double(firstHeight)
+        let spendGap = bounds[2].lowerBound - bounds[1].lowerBound - Double(recoveryHeight)
+        #expect(abs(providerGap - 6) <= 0.5, "Provider gap was \(providerGap) pt")
+        #expect(abs(spendGap - 8) <= 0.5, "Gap from capability card to API Spend was \(spendGap) pt")
+
+        let heights = bounds.map { CGFloat($0.upperBound - $0.lowerBound) }
+        let stack = PopoverColumnsLayout(columnCount: 1, metrics: metrics, fixedFragments: fragments) {
+            first.layoutValue(key: PopoverFixedCardHeight.self, value: heights[0])
+            recovery.layoutValue(key: PopoverFixedCardHeight.self, value: heights[1])
+            spend.layoutValue(key: PopoverFixedCardHeight.self, value: heights[2])
+                .layoutValue(key: PopoverSpendCard.self, value: true)
+        }
+        let rendered = NSHostingView(rootView: stack).fittingSize.height
+        let expected = firstHeight + recoveryHeight + spendHeight + 6 + 8
+        #expect(abs(rendered - expected) <= 0.5, "Stack height was \(rendered) pt, expected \(expected) pt")
     }
 
     @Test func onlyTheFirstAccountSlotBudgetsForTheCapabilityHeader() {

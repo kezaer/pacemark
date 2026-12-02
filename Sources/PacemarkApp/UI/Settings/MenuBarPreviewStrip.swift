@@ -46,7 +46,7 @@ struct MenuBarPreviewStrip: View {
                 GeometryReader { proxy in
                     let prefix = fittingPrefix(meters: meters, renderer: renderer, width: proxy.size.width)
                     HStack(spacing: PDS.Space.s) {
-                        Spacer(minLength: 0)
+                        Spacer(minLength: .zero)
                         if specimen != nil {
                             if prefix.count > 0 { Image(nsImage: prefix.image).fixedSize() }
                             if prefix.count < meters.count {
@@ -118,7 +118,7 @@ struct MenuBarPreviewStrip: View {
         HStack(spacing: PDS.Space.s) {
             if apple { Image(systemName: "apple.logo").opacity(0.55) }
             if menus { Text("File     Edit     View").fixedSize() }
-            Spacer(minLength: 0)
+            Spacer(minLength: .zero)
             if let strip { Image(nsImage: strip) }
             Image(systemName: "wifi")
             Image(systemName: "battery.75percent")

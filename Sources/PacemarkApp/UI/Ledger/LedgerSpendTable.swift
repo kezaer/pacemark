@@ -35,7 +35,7 @@ struct LedgerSpendTable: View {
                 .font(PopoverLedgerType.name).lineLimit(1)
                 .accessibilityLabel(amount == nil ? "\(snapshot.displayName), amount unavailable" : snapshot.displayName)
             if let badge = status.shortBadge { LedgerChip(text: badge) }
-            Spacer(minLength: 0)
+            Spacer(minLength: .zero)
             if let label = status.callToAction, status.showsCTA(hasAmount: amount != nil) {
                 Button(label, action: onOpenSettings)
                     .buttonStyle(SetupChipButtonStyle(size: .small))

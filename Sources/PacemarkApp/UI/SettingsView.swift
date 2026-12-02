@@ -36,7 +36,7 @@ struct SettingsView: View {
     @State private var apiKeyDrafts: [APIKeyProvider: String] = [:]
     @State private var savedKeyProviders: Set<APIKeyProvider> = []
     @State private var replacingKeyProviders: Set<APIKeyProvider> = []
-    @State private var credentialMessages: [APIKeyProvider: String] = [:]
+    @State private var credentialMessages: [APIKeyProvider: APIKeyStatus] = [:]
     @State private var messageDismissals: [APIKeyProvider: Task<Void, Never>] = [:]
     @State private var removalCandidate: APIKeyProvider?
     /// KTD3: hoisted off `AccountsSettingsTile` so leaving and re-entering Accounts
@@ -328,7 +328,7 @@ struct SettingsView: View {
                 AccessibilityNotification.Announcement("\(provider.adminKeyTitle) saved").post()
                 store.refreshAPISpendNow()
             case .failure(let reason):
-                showCredentialMessage(reason.message, for: provider, autoDismiss: false)
+                showCredentialMessage("\(reason.message).", for: provider, severity: .attention)
             }
         }
     }
@@ -340,10 +340,10 @@ struct SettingsView: View {
                 clearField(for: provider)
                 savedKeyProviders.remove(provider)
                 replacingKeyProviders.remove(provider)
-                showCredentialMessage("\(provider.adminKeyTitle) removed", for: provider, autoDismiss: true)
+                showCredentialMessage("\(provider.adminKeyTitle) removed.", for: provider, severity: .success)
                 store.refreshAPISpendNow()
             case .failure(let reason):
-                showCredentialMessage(reason.message, for: provider, autoDismiss: false)
+                showCredentialMessage("\(reason.message).", for: provider, severity: .attention)
             }
         }
     }
@@ -354,11 +354,11 @@ struct SettingsView: View {
 
     /// Success feedback auto-dismisses on the popover's Connected-chip cadence (4s).
     /// Failures stay until the next edit or retry so a Keychain problem is not hidden.
-    private func showCredentialMessage(_ message: String, for provider: APIKeyProvider, autoDismiss: Bool) {
-        credentialMessages[provider] = message
+    private func showCredentialMessage(_ message: String, for provider: APIKeyProvider, severity: PDSStatusLine.Severity) {
+        credentialMessages[provider] = APIKeyStatus(text: message, severity: severity)
         AccessibilityNotification.Announcement(message).post()
         messageDismissals[provider]?.cancel()
-        guard autoDismiss else { return }
+        guard severity == .success else { return }
         messageDismissals[provider] = Task { @MainActor in
             try? await Task.sleep(for: .seconds(4))
             guard !Task.isCancelled else { return }

@@ -217,7 +217,7 @@ struct PopoverView: View {
                 }
             )
             // Optional summary tiles scroll with the provider cards. Only the footer stays pinned.
-            VStack(spacing: isLedger ? 0 : tuning.values.cardGap) {
+            VStack(spacing: isLedger ? .zero : tuning.values.cardGap) {
                 ScrollView(.vertical) {
                     VStack(spacing: PDS.Space.s) {
                         if !summary.tiles.isEmpty {
@@ -262,6 +262,7 @@ struct PopoverView: View {
                                     }
                                 }
                                 .layoutValue(key: PopoverColumn.self, value: fragment.column)
+                                .layoutValue(key: PopoverSpendCard.self, value: fragment.isSpend)
                                 .layoutValue(key: PopoverFixedCardHeight.self,
                                              value: fragment.fixedBounds.map { CGFloat($0.upperBound - $0.lowerBound) })
                                 // VoiceOver reads down the first column, then the second (R5).
@@ -335,11 +336,11 @@ struct PopoverView: View {
                 // height when the window is shorter than the popover (`PopoverTopPinnedLayout`), so
                 // the footer stays whole.
                 .frame(
-                    minHeight: forcedCardsHeight ?? 0,
+                    minHeight: forcedCardsHeight ?? .zero,
                     idealHeight: forcedCardsHeight ?? min(contentHeight, cardsCap),
                     maxHeight: forcedCardsHeight ?? min(contentHeight, cardsCap)
                 )
-                VStack(spacing: 0) {
+                VStack(spacing: .zero) {
                     let entries = store.providerOrder.flatMap { entriesByProvider[$0] ?? [] }.filter { !$0.isRemembered }
                     let snapshots = entries.map(\.snapshot)
                     let anchors = FreshnessStamp.Anchors(snapshots: snapshots)
@@ -364,7 +365,7 @@ struct PopoverView: View {
             // 19pt inset / 20pt tile gap / 384pt overall — tuned in the onboarding HTML
             // mockup (Jul 2026); roomier than the original concentric 12pt scheme.
             .padding([.horizontal, .top], shellMargin)
-            .padding(.bottom, isLedger ? 0 : shellMargin)
+            .padding(.bottom, isLedger ? .zero : shellMargin)
             // KTD4 / KTD5: pinned from the stored plan, never animated (R7).
             .frame(width: shellWidth(columns: columnPlan.columnCount))
             // KTD2: set metrics before a new set of fixed or measured slots resolves.
@@ -993,8 +994,8 @@ private struct PopoverScrollFeather: View {
             .frame(height: Self.featherHeight)
         }
         .padding(.horizontal, -bleed)
-        .padding(.top, model.continuesAbove ? 0 : -bleed)
-        .padding(.bottom, fadesOut ? 0 : -bleed)
+        .padding(.top, model.continuesAbove ? .zero : -bleed)
+        .padding(.bottom, fadesOut ? .zero : -bleed)
     }
 }
 

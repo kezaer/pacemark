@@ -11,9 +11,9 @@ struct AccountProbeSchedulerTests {
     private let t0 = Date(timeIntervalSince1970: 2_000_000_000)
 
     private func preferences() -> Preferences {
-        let defaults = DemoMemoryDefaults()
-
-        return Preferences(defaults: defaults)
+        let preferences = Preferences(defaults: DemoMemoryDefaults())
+        preferences.pollIntervalMinutes = 5
+        return preferences
     }
 
     private func settle(until condition: () -> Bool) async {

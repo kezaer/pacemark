@@ -68,11 +68,6 @@ Omit `--pane` from a fixture launch to capture the General opening pane. Use
 Base selected for Icon size in a fresh defaults domain. Use `--status-item` to capture
 the production status artwork at that size.
 
-The pace-tolerance pass also finds the usage-history row through Accessibility, presses Forget
-history and captures it before and after, then relaunches the fixture with
-`--history-erase-fails` (an in-memory history whose writes fail) and captures the failed state
-("Couldn’t erase usage history. Pacemark will keep trying." with Try Again).
-
 ### Menu bar overflow
 
 Run the overflow pass after assembling the debug bundle.
@@ -145,8 +140,7 @@ meter, reopen Pacemark from Spotlight or Finder to reach Menu Bar settings tempo
 The shared usage history records only from `UsageStore.merge` on a fresh live reading, for live
 windows with a known length, under the owner token of the login the row's default-login slot is
 bound to (OpenCode and Antigravity under the row's hashed key). It is written at most once a
-minute, on sleep and on quit; Forget History erases it and returns only once the erase is on
-disk, otherwise the erase stays pending and is retried on every flush. Demo, render, bench,
+minute, on sleep and on quit. The recorder keeps at most two cycles per window. Demo, render, bench,
 replay and XCTest-host launches keep no history.
 
 `swift run Pacemark --replay-pace <scenario>` prints the pace coach's decision timeline for a
@@ -194,19 +188,6 @@ revealed the bar. A notched display can keep the menu-bar window and the top ins
 while the bar is hidden. Pacemark loads the read-only SkyLight Space and reveal
 queries at runtime. Remote callouts wait for a confirmed anchor, and the reading
 timer runs only while the panel is on screen.
-
-To verify an erase on a real build, one time:
-
-```bash
-file="$HOME/Library/Application Support/Pacemark/usage-history.v1.bin"
-# 1. Launch the installed app, wait for one refresh, then quit it.
-stat -f '%Sp %z' "$file"     # -rw------- and more than 32 bytes
-# 2. Launch again, open Settings › General › Pace tolerance, press Forget History and wait for
-#    "History Forgotten", then quit.
-stat -f '%z' "$file"          # 32: an empty envelope (or no file if the replacement failed)
-# 3. Launch again and quit before the next refresh: the file is still 32 bytes, so nothing
-#    erased came back.
-```
 
 Open the resulting `index.html` to inspect the captured windows. To drive a single fixture, use the checkout's controller.
 

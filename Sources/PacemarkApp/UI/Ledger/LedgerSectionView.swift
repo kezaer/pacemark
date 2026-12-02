@@ -57,7 +57,6 @@ struct LedgerSectionView: View {
         let column = kinds.count == 1 ? shownWindows.first?.column : nil
         let paceHeading = hasDetailRows ? "Pace" : column.map { "Pace · \($0)" } ?? "Pace"
         let hasReading = presentations.contains { $0.hasReading }
-        let showsPrimaryLabel = hasDetailRows || kinds.count > 1
         let identities = rows.map { Self.identity(for: $0, usesEmailAsName: usesEmailAsName) }
         let banked = accounts.map { entry, presentation in
             presentation.displayedBankedCount(isRemembered: entry.isRemembered)
@@ -76,7 +75,7 @@ struct LedgerSectionView: View {
                     title: identities[index].title,
                     plan: PlanLabelPresentation.displayName(pair.0.snapshot.planLabel, provider: provider),
                     bankedChipWidth: banked[index].map(Self.bankedWidth),
-                    showsStatus: pair.1.message != nil, badge: badges[index],
+                    showsStatus: pair.1.nameLineMessage != nil, badge: badges[index],
                     alignsRememberedStatus: pair.0.isRemembered
                 )
             }, paceLeading: paceLeading, hasBankedChips: banked.contains { $0 != nil },
@@ -97,7 +96,6 @@ struct LedgerSectionView: View {
                     entry: entry, identity: identities[index],
                     presentation: presentations[index], identityFit: columnLayout.presentations[index],
                     bankedColumn: columnLayout.column, bankedCount: banked[index],
-                    showsPrimaryLabel: showsPrimaryLabel,
                     percentageMode: percentageMode, now: now, actions: actions,
                     pollInterval: pollInterval,
                     connected: Binding(
@@ -196,8 +194,7 @@ struct LedgerSectionView: View {
         entries.enumerated().map { index, entry in
             let key = entry.account.key
             let reading = readings[key]
-            let details = reading?.detailWindows.count ?? 0
-            let extraRows = details + (accountsWithResetFeedback.contains(key) ? 1 : 0)
+            let extraRows = (reading?.supplementalRowCount ?? 0) + (accountsWithResetFeedback.contains(key) ? 1 : 0)
             let headerHeight = index == 0 && hasCapabilityRecovery
                 ? LedgerMetrics.capabilityHeaderHeight : PDS.Metrics.cardHeader
             return PopoverColumnSlot(id: "ledger:\(key.description)", providerID: provider,

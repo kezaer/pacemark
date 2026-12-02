@@ -11,7 +11,6 @@ struct LedgerAccountRow: View {
     let identityFit: LedgerBankedColumnLayout.Presentation
     let bankedColumn: LedgerBankedColumnLayout.Column?
     let bankedCount: Int?
-    let showsPrimaryLabel: Bool
     let percentageMode: UsagePercentageMode
     let now: Date
     let actions: LedgerAccountActions?
@@ -80,28 +79,20 @@ struct LedgerAccountRow: View {
 
     var body: some View {
         let _ = BenchCounters.hit("LedgerAccountRow")
-        let recovery = presentation.recovery
-        let message = presentation.message
         VStack(spacing: .zero) {
             HStack(spacing: LedgerMetrics.rowGap) {
-                if let message {
+                if let message = presentation.nameLineMessage {
                     identityColumn(dimmed: Self.dimsName(entry, presentation: presentation),
                                    showsStatus: true, count: entry.isRemembered ? bankedCount : nil)
-                    HStack(spacing: PDS.Space.xs) {
-                        status(message, waitingStart: recovery.waitingStart,
-                               wraps: snapshot.freshness.needsSignIn
-                                   || SetupSessions.state(for: account) == .failed(.antigravityManagedHomeUnavailable))
-                            .ledgerHoverTip(recovery.fullMessage)
-                        recoveryActions(recovery)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    recoveryLine(message)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                 } else {
                     identityColumn(dimmed: Self.dimsName(entry, presentation: presentation),
                                    showsStatus: false, count: bankedCount)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     readingColumn {
                         if let window = presentation.inlineWindow {
-                            reading(window, showsLabel: showsPrimaryLabel, showsInlineReset: false)
+                            inlineQuota(window)
                         } else if let message = presentation.hiddenWindowsMessage {
                             statusText(Text(message), spoken: message)
                                 .frame(width: LedgerMetrics.readingWidth)
@@ -114,16 +105,15 @@ struct LedgerAccountRow: View {
             ForEach(presentation.detailWindows, id: \.value.window.kind) { window in
                 detailRow(window)
             }
+            if let message = presentation.helpLineMessage {
+                helpLine { recoveryLine(message, beneathName: true) }
+            }
             if let resetFeedback {
-                PDSHelpText(resetFeedback)
-                    .padding(.leading, nameInset)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .frame(height: LedgerMetrics.detailRowHeight)
-                    .accessibilityIdentifier("ledger.resetError")
+                helpLine { PDSHelpText(resetFeedback).lineLimit(1).accessibilityIdentifier("ledger.resetError") }
             }
         }
         .overlay(alignment: .topLeading) {
-            if presentation.groupsLimits { limitRule }
+            if let span = presentation.limitRuleSpan { limitRule(span) }
         }
         .contentShape(Rectangle())
         .background(.primary.opacity(hovering ? 0.055 : 0), in: RoundedRectangle(cornerRadius: 5))
@@ -159,7 +149,7 @@ struct LedgerAccountRow: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            if let window = presentation.inlineWindow {
+            if let window = presentation.inlineWindow, window.passedReset == nil {
                 resetCell(window)
                     .frame(height: LedgerMetrics.accountContentHeight)
                     .accessibilityHidden(true)
@@ -167,22 +157,51 @@ struct LedgerAccountRow: View {
         }
     }
 
+    func inlineQuota(_ window: LedgerRowRecipe.Window) -> some View {
+        quotaReading(window, showsInlineReset: false)
+            .accessibilityIdentifier("ledger.account.inlineReading")
+    }
+
     /// Groups a multi-limit account's rows. Decorative: hidden from VoiceOver, which reads
     /// the name and then each limit in order.
-    private var limitRule: some View {
-        let overhang = LedgerMetrics.limitRuleOverhang
-        let rows = CGFloat(presentation.detailWindows.count - 1) * LedgerMetrics.detailRowHeight
+    private func limitRule(_ span: ClosedRange<CGFloat>) -> some View {
         let width = LedgerMetrics.limitRuleWidth
         return RoundedRectangle(cornerRadius: width / 2)
             .fill(PDS.Ink.separator.opacity(LedgerMetrics.limitRuleOpacity))
-            .frame(width: width, height: rows + 2 * overhang)
+            .frame(width: width, height: span.upperBound - span.lowerBound)
             .allowsHitTesting(false)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Limit group rule")
             .accessibilityIdentifier("ledger.account.limitRule")
             .accessibilityHidden(!CommandLine.arguments.contains("--qa-display"))
-            .offset(x: limitRuleLeading,
-                    y: LedgerMetrics.accountContentHeight + LedgerMetrics.detailRowHeight / 2 - overhang)
+            .offset(x: limitRuleLeading, y: span.lowerBound)
+    }
+
+    private func helpLine<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        content()
+            .padding(.leading, nameInset)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: LedgerMetrics.detailRowHeight)
+    }
+
+    private func recoveryLine(_ message: String, beneathName: Bool = false) -> some View {
+        let recovery = presentation.recovery
+        return HStack(spacing: PDS.Space.xs) {
+            if beneathName, recovery.waitingStart == nil {
+                PDSHelpText(message)
+                    .lineLimit(1)
+                    .accessibilityLabel(Countdown.spokenAge(message))
+                    .accessibilityIdentifier("ledger.account.helpLine")
+                    .ledgerHoverTip(recovery.fullMessage ?? message)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                status(message, waitingStart: recovery.waitingStart,
+                       wraps: !beneathName && (snapshot.freshness.needsSignIn
+                           || SetupSessions.state(for: account) == .failed(.antigravityManagedHomeUnavailable)))
+                    .ledgerHoverTip(recovery.fullMessage)
+            }
+            recoveryActions(recovery)
+        }
     }
 
     private func identityColumn(dimmed: Bool, showsStatus: Bool, count: Int?) -> some View {
@@ -314,19 +333,24 @@ struct LedgerAccountRow: View {
                 .foregroundStyle(PDS.Ink.inkSecondary)
                 .lineLimit(1).minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if let passedReset = window.passedReset {
-                readingColumn {
-                    Text(passedReset)
-                        .font(PopoverLedgerType.sentence)
-                        .foregroundStyle(PDS.Ink.inkSecondary)
-                        .lineLimit(1)
-                }
-            } else {
-                reading(window, showsLabel: false)
-            }
+                .accessibilityIdentifier("ledger.account.detailLabel")
+            readingColumn { quotaReading(window) }
         }
         .padding(.leading, limitLabelLeading)
         .frame(height: LedgerMetrics.detailRowHeight)
+    }
+
+    @ViewBuilder private func quotaReading(
+        _ window: LedgerRowRecipe.Window, showsInlineReset: Bool = true
+    ) -> some View {
+        if let passedReset = window.passedReset {
+            Text(passedReset)
+                .font(PopoverLedgerType.sentence)
+                .foregroundStyle(PDS.Ink.inkSecondary)
+                .lineLimit(1)
+        } else {
+            reading(window, showsInlineReset: showsInlineReset)
+        }
     }
 
     @ViewBuilder private func bankedChip(_ count: Int) -> some View {
@@ -378,7 +402,7 @@ struct LedgerAccountRow: View {
         .overlay(alignment: .trailing, content: content)
     }
 
-    private func reading(_ window: LedgerRowRecipe.Window, showsLabel: Bool, showsInlineReset: Bool = true) -> some View {
+    private func reading(_ window: LedgerRowRecipe.Window, showsInlineReset: Bool) -> some View {
         let muted = recipe.isDimmed || !window.value.window.freshness.isLive
         let percentage = window.value.displayedPercentage
         let tier = window.pace?.tier
@@ -394,29 +418,19 @@ struct LedgerAccountRow: View {
         ].compactMap { $0 }.joined(separator: ", ")
         return HStack(spacing: LedgerMetrics.rowGap) {
             HStack(spacing: LedgerMetrics.rowGap) {
-                if showsLabel {
-                    VStack(spacing: PDS.Space.xs) {
-                        Text(window.column).font(PDS.Typography.sectionLabel)
-                            .foregroundStyle(PDS.Ink.inkTertiary)
-                            .lineLimit(1).minimumScaleFactor(0.66)
-                            .frame(width: LedgerMetrics.paceWidth, alignment: .leading)
-                        paceBar(window, dimmed: muted)
-                    }
-                } else {
-                    paceBar(window, dimmed: muted)
-                }
+                paceBar(window, dimmed: muted)
                 Group {
                     if let percentage {
                         Text("\(percentage)%")
                             .font(PopoverLedgerType.value)
                             .foregroundStyle(muted ? PDS.Ink.inkTertiary :
-                                LedgerInk.usage(tier, fallback: UsageMeterReading(window: window.value.window).severity,
+                                LedgerInk.usage(window.pace, fallback: UsageMeterReading(window: window.value.window).severity,
                                                 scheme: scheme, paceColors: paceColors))
                             .contentTransition(PacemarkMotion.numericText(value: Double(percentage), reduceMotion: reduceMotion))
                             .animation(PacemarkMotion.resolved(PacemarkMotion.valueSpring, .movement, reduceMotion: reduceMotion),
                                        value: percentage)
                     } else {
-                        Color.clear.frame(height: 0)
+                        Color.clear.frame(height: .zero)
                     }
                 }
                 .frame(width: LedgerMetrics.percentageWidth, alignment: .trailing)
@@ -425,7 +439,7 @@ struct LedgerAccountRow: View {
             if showsInlineReset {
                 resetCell(window)
             } else {
-                Color.clear.frame(width: LedgerMetrics.resetWidth, height: 0)
+                Color.clear.frame(width: LedgerMetrics.resetWidth, height: .zero)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -453,7 +467,7 @@ struct LedgerAccountRow: View {
                     text.ledgerResetHelp(deadline: window.resetDeadline, window: window.value.window, now: now)
                 }
             } else {
-                Color.clear.frame(height: 0)
+                Color.clear.frame(height: .zero)
             }
         }
         .frame(width: LedgerMetrics.resetWidth, alignment: .trailing)
@@ -545,11 +559,21 @@ struct LedgerAccountPresentation {
     let bankedCount: Int?
 
     var message: String? { recovery.message ?? recipe.message }
+    var nameLineMessage: String? { inlineWindow == nil && !hidesAllWindows ? message : nil }
+    var helpLineMessage: String? { inlineWindow != nil || hidesAllWindows ? message : nil }
+    var supplementalRowCount: Int { detailWindows.count + (helpLineMessage == nil ? 0 : 1) }
     func displayedBankedCount(isRemembered: Bool) -> Int? {
         message == nil || isRemembered ? bankedCount : nil
     }
     /// Two or more limit rows under the name share a grouping rule.
     var groupsLimits: Bool { detailWindows.count > 1 }
+    var limitRuleSpan: ClosedRange<CGFloat>? {
+        guard groupsLimits else { return nil }
+        let first = LedgerMetrics.accountContentHeight + LedgerMetrics.detailRowHeight / 2
+        let last = first + CGFloat(detailWindows.count - 1) * LedgerMetrics.detailRowHeight
+        let overhang = LedgerMetrics.limitRuleOverhang
+        return (first - overhang)...(last + overhang)
+    }
     /// The windows the row draws, on the name line or under it.
     var shownWindows: [LedgerRowRecipe.Window] { (inlineWindow.map { [$0] } ?? []) + detailWindows }
     var hasReading: Bool {
@@ -570,8 +594,7 @@ struct LedgerAccountPresentation {
         // Credits belong to the account. Keep their chip on the identity line when a
         // visible window can use them, including when the meters are on separate lines.
         bankedCount = windows.compactMap(\.bankedResets).first
-        // Keep the labels and placement of a multi-window account when one remains visible.
-        if recipe.windows.count == 1, recovery.message == nil, recipe.message == nil {
+        if windows.count == 1 {
             inlineWindow = windows.first
             detailWindows = []
         } else {
@@ -641,7 +664,7 @@ struct LedgerResetConfirmation: View {
             // SwiftUI registers one keyboard shortcut per button. Keep Escape on the same action.
             Button(action: cancel) { EmptyView() }
                 .keyboardShortcut(.cancelAction)
-                .frame(width: 0, height: 0)
+                .frame(width: .zero, height: .zero)
                 .opacity(0)
                 .accessibilityHidden(true)
         }
@@ -672,10 +695,10 @@ enum LedgerStatusClock {
 }
 
 enum LedgerInk {
-    static func usage(_ tier: MenuBarPace.Tier?, fallback: UsageSeverity?, scheme: ColorScheme,
+    static func usage(_ pace: MenuBarPace?, fallback: UsageSeverity?, scheme: ColorScheme,
                       paceColors: PaceColors, colorsHealthyValue: Bool = false) -> Color {
-        let severity = tier?.severity ?? fallback
-        if severity != .healthy || colorsHealthyValue, let band = tier?.band, let swatch = paceColors[band] {
+        let severity = pace?.tier?.severity ?? fallback
+        if severity != .healthy || colorsHealthyValue, let band = pace?.colorBand, let swatch = paceColors[band] {
             return swatch.isLegibleText(dark: scheme == .dark) ? Color(nsColor: swatch.rgb.menuBarColor) : .primary
         }
         return switch severity {

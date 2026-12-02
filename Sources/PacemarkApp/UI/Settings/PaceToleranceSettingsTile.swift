@@ -10,13 +10,6 @@ struct PaceToleranceSettingsTile: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// P3/P4 R13.1 and A1: erases the shared usage history; true once the erase is durable.
-    var onForgetHistory: @MainActor () async -> Bool = { true }
-    /// S1: a reading was recorded since the last Forget, so the row offers Forget again.
-    var hasHistorySinceForget = true
-    /// L2: an erase still waiting for the disk; when an automatic retry succeeds the failed
-    /// state turns into "History Forgotten".
-    var isErasePending = false
     private let scale = Double(PaceTolerance.Limits.greenRange.lowerBound)...Double(PaceTolerance.Limits.yellowRange.upperBound)
 
     private var rowAnimation: Animation? {
@@ -38,9 +31,9 @@ struct PaceToleranceSettingsTile: View {
                     .transition(.settingsReveal(reduceMotion: reduceMotion))
             }
             PaceToleranceExample(settings: $settings)
-            if settings.linked { PDSSectionHeader("Colors") }
-            colorRow("On pace", band: .onPace)
             if settings.linked {
+                PDSSectionHeader("Colors")
+                colorRow("On pace", band: .onPaceBelow, id: "onPace")
                 colorRow("Off pace", band: .below, id: "offPace")
                 colorRow("Far off pace", band: .farBelow, id: "farOffPace")
             }
@@ -49,24 +42,22 @@ struct PaceToleranceSettingsTile: View {
                 .disabled(!settings.canResetColors)
                 .accessibilityIdentifier("general.restorePaceColors")
                 .frame(maxWidth: .infinity, alignment: .trailing)
-            UsageHistoryRow(onForget: onForgetHistory, hasHistorySinceForget: hasHistorySinceForget,
-                            isErasePending: isErasePending)
         }
         .animation(rowAnimation, value: settings.linked)
     }
 
     private func sideGroup(_ title: String, direction: MenuBarPace.Direction) -> some View {
-        let off = MenuBarPace.Tier.offPace(direction)
-        let farOff = MenuBarPace.Tier.farOffPace(direction)
-        return VStack(alignment: .leading, spacing: 0) {
+        let isBelow = direction == .fast
+        return VStack(alignment: .leading, spacing: .zero) {
             PDSSectionHeader(title)
             sliders(direction: direction, side: title)
             PDSRow {
                 Text("Colors").font(PDS.Typography.body)
             } trailing: {
                 HStack(spacing: PDS.Space.m) {
-                    sideColor(off, side: title)
-                    sideColor(farOff, side: title)
+                    sideColor("On pace", band: isBelow ? .onPaceBelow : .onPaceAbove, side: title)
+                    sideColor("Off pace", band: isBelow ? .below : .above, side: title)
+                    sideColor("Far off pace", band: isBelow ? .farBelow : .farAbove, side: title)
                 }
                 .frame(minHeight: PDS.Metrics.control)
             }
@@ -95,10 +86,10 @@ struct PaceToleranceSettingsTile: View {
         }
     }
 
-    private func sideColor(_ tier: MenuBarPace.Tier, side: String) -> some View {
+    private func sideColor(_ title: String, band: PaceColors.Band, side: String) -> some View {
         HStack(spacing: PDS.Space.xs) {
-            Text(tier.label).font(PDS.Typography.body).accessibilityHidden(true)
-            colorWell("\(side), \(tier.label.lowercased()) color", band: tier.band)
+            Text(title).font(PDS.Typography.body).accessibilityHidden(true)
+            colorWell("\(side), \(title.lowercased()) color", band: band)
         }
     }
 
@@ -149,7 +140,7 @@ struct PaceToleranceSettingsTile: View {
                     .accessibilityValue(spokenValue)
                     .accessibilityIdentifier(id)
                     // Keep both tracks aligned and leave space for row labels at the minimum pane width.
-                    .frame(width: 160)
+                    .frame(width: PDS.Metrics.sliderTrackWidth)
                 Text("\(PaceTolerance.Limits.yellowRange.upperBound) points")
                     .hidden()
                     .fixedSize()
@@ -186,49 +177,6 @@ struct PaceToleranceSettingsTile: View {
     }
 }
 
-/// P3/P4 §1, R13.1 and fix round 1 (A1, S1): the one visible part of the usage history. The
-/// sentence says where the history lives and how long; the action erases it and reports
-/// success only once the erase is on disk. A failed erase says so and offers to try again
-/// (the store also retries on its own). The forgotten state lasts until a new reading is
-/// recorded. Laid out like the tolerance example's footer (help text and a small chip) so the
-/// sliders keep the card's shared trailing edge and row height.
-private struct UsageHistoryRow: View {
-    enum Phase { case idle, erasing, forgotten, failed }
-
-    let onForget: @MainActor () async -> Bool
-    let hasHistorySinceForget: Bool
-    let isErasePending: Bool
-    @State private var phase = Phase.idle
-
-    var body: some View {
-        // L2: a failed erase that a later retry completed shows as forgotten.
-        let settled = phase == .failed && !isErasePending ? Phase.forgotten : phase
-        let shown = settled == .forgotten && hasHistorySinceForget ? .idle : settled
-        HStack(spacing: PDS.Space.s) {
-            PDSHelpText(shown == .failed
-                ? "Couldn’t erase usage history. Pacemark will keep trying."
-                : "Usage history is kept on this Mac for two cycles.")
-            Spacer(minLength: 0)
-            Button(title(for: shown)) {
-                phase = .erasing
-                Task { phase = await onForget() ? .forgotten : .failed }
-            }
-            .buttonStyle(SetupChipButtonStyle(size: .small))
-            .disabled(shown == .erasing || shown == .forgotten)
-            .accessibilityIdentifier("general.forgetHistory")
-        }
-    }
-
-    private func title(for phase: Phase) -> String {
-        switch phase {
-        case .idle: "Forget History"
-        case .erasing: "Forgetting…"
-        case .forgotten: "History Forgotten"
-        case .failed: "Try Again"
-        }
-    }
-}
-
 private struct PaceToleranceExample: View {
     @Binding var settings: PaceSettings
 
@@ -240,7 +188,7 @@ private struct PaceToleranceExample: View {
             PaceToleranceDiagram(tolerance: tolerance, paceColors: settings.colors)
             HStack(spacing: PDS.Space.s) {
                 PDSHelpText("Halfway through a cycle, \(greenStart)–\(greenEnd)% left is on pace.")
-                Spacer(minLength: 0)
+                Spacer(minLength: .zero)
                 Button("Reset to Default") { settings.resetTolerance() }
                     .buttonStyle(SetupChipButtonStyle(size: .small))
                     .disabled(!settings.canResetTolerance)
@@ -288,7 +236,8 @@ struct PaceToleranceDiagram: View {
     var body: some View {
         Canvas { context, size in
             let bar = CGRect(x: 0, y: Self.labelHeight + Self.leaderHeight, width: size.width, height: Self.barHeight)
-            let seams = [bar.minX] + edges.map { $0.seamX(width: bar.width) } + [bar.maxX]
+            let limits = edges.map { $0.seamX(width: bar.width) }
+            let seams = [bar.minX, limits[0], limits[1], bar.midX, limits[2], limits[3], bar.maxX]
             var bands = context
             bands.clip(to: Path(roundedRect: bar, cornerRadius: bar.height / 2))
             for (index, tier) in PaceColors.Band.allCases.enumerated() {

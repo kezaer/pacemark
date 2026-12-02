@@ -458,9 +458,11 @@ struct ClaudeIdentityRefusalTests {
     }
 
     private func store(_ provider: ClaudeProvider, clock: MutableDateSource, reliability: SessionReliabilityRecord? = nil) -> UsageStore {
-        UsageStore(
+        let preferences = Preferences(defaults: defaults())
+        preferences.pollIntervalMinutes = 5
+        return UsageStore(
             providers: [provider],
-            preferences: Preferences(defaults: defaults()),
+            preferences: preferences,
             accounts: [.builtIn(for: .claude)],
             sessionReliabilityRecord: reliability,
             now: clock.now

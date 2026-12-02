@@ -139,7 +139,7 @@ struct AccountsSettingsTile: View {
             titleVisibility: .visible,
             presenting: resetCandidate
         ) { account in
-            Button("Sign Out and Set Up Again") {
+            Button("Sign Out and Set Up Again", role: .destructive) {
                 // D7 (OpenCode plan): this dialog is the built-in warning for a reset, so the
                 // start is already confirmed and must not ask a second time.
                 _ = AccountsSettingsInteractions.resetBuiltIn(
@@ -151,6 +151,7 @@ struct AccountsSettingsTile: View {
                 restoreRemovalFocus()
             }
             Button("Cancel", role: .cancel) { restoreRemovalFocus() }
+                .keyboardShortcut(.defaultAction)
         } message: { account in
             Text(AccountsSettingsInteractions.resetDialogMessage(
                 for: account,

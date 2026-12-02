@@ -98,16 +98,14 @@ public struct PaceSettings: Sendable, Equatable, Codable {
         if linked {
             savedAboveLimits = tolerance.above
             var aboveColors = PaceColors()
-            aboveColors[.above] = colors[.above]
-            aboveColors[.farAbove] = colors[.farAbove]
+            for band in PaceColors.Band.aboveBands { aboveColors[band] = colors[band] }
             savedAboveColors = aboveColors
             tolerance.above = tolerance.below
             colors = colors.mirroringBelow()
         } else {
             tolerance.above = savedAboveLimits ?? tolerance.above
             if let savedAboveColors {
-                colors[.above] = savedAboveColors[.above]
-                colors[.farAbove] = savedAboveColors[.farAbove]
+                for band in PaceColors.Band.aboveBands { colors[band] = savedAboveColors[band] }
             }
             savedAboveLimits = nil
             savedAboveColors = nil
@@ -122,15 +120,7 @@ public struct PaceSettings: Sendable, Equatable, Codable {
 
     public mutating func setSwatch(_ swatch: PaceColors.Swatch?, for band: PaceColors.Band) {
         colors[band] = swatch
-        if linked {
-            switch band {
-            case .below: colors[.above] = swatch
-            case .farBelow: colors[.farAbove] = swatch
-            case .above: colors[.below] = swatch
-            case .farAbove: colors[.farBelow] = swatch
-            case .onPace: break
-            }
-        }
+        if linked { colors[band.mirrored] = swatch }
     }
 
     public mutating func resetTolerance() {
@@ -158,6 +148,13 @@ public struct PaceSettings: Sendable, Equatable, Codable {
             if linked {
                 savedAboveLimits = try values.decodeIfPresent(PaceTolerance.Limits.self, forKey: .savedAboveLimits)
                 savedAboveColors = try values.decodeIfPresent(PaceColors.self, forKey: .savedAboveColors)
+                // Old linked records saved the independent warning colors while On pace was shared.
+                if savedAboveColors != nil {
+                    let storedColors = try values.decode([String: String].self, forKey: .colors)
+                    if let shared = PaceColors.legacyOnPace(in: storedColors) {
+                        savedAboveColors?[.onPaceAbove] = shared
+                    }
+                }
             }
         } else {
             let legacy = try decoder.container(keyedBy: LegacyLinkKey.self)

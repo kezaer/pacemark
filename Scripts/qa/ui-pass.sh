@@ -6,11 +6,11 @@ if [[ ${1:-} != --run-pass ]]; then
     exit
 fi
 shift
-usage='Usage: ui-pass.sh output-directory [--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states|--use-reset|--t3-codex-homes|--real-shape]'
+usage='Usage: ui-pass.sh output-directory [--controls|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states|--use-reset|--t3-codex-homes|--real-shape]'
 out=${1:?$usage}
 mode=${2:-}
 case "$mode" in
-    ''|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states|--use-reset|--t3-codex-homes|--real-shape) ;;
+    ''|--controls|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states|--use-reset|--t3-codex-homes|--real-shape) ;;
     *) echo "$usage" >&2; exit 64 ;;
 esac
 mkdir -p "$out"
@@ -158,37 +158,17 @@ pace_tolerance() {
     "$qa" ax press general.resetPaceTolerance --window settings
     check_pace_limits pace-tolerance-reset 10 20
 
-    # P3/P4 R13.1: the usage-history row and its one action, driven through Accessibility.
-    local history="$out/pace-tolerance-history-$look.ax.txt"
-    "$qa" ax tree --window settings > "$history"
-    grep -Fq 'Usage history is kept on this Mac for two cycles.' "$history"
-    grep -Eq 'AXButton general[.]forgetHistory .*Forget History' "$history"
-    bottom settings.scroll pace-tolerance-history settings
-    # L3: measured row height and rhythm against the card's footer.
-    python3 Scripts/qa/history-row.py "$out/pace-tolerance-history-bottom-$look.check.json"
-    "$qa" ax press general.forgetHistory --window settings
-    sleep 0.5
-    "$qa" ax tree --window settings > "$history"
-    grep -Eq 'AXButton general[.]forgetHistory .*History Forgotten' "$history"
-    bottom settings.scroll pace-tolerance-history-forgotten settings
-    python3 Scripts/qa/history-row.py "$out/pace-tolerance-history-forgotten-bottom-$look.check.json"
-
-    # A1: an erase that cannot reach the disk is reported, with a way to try again.
-    launch_fixture --scenario pace-states --appearance "$look" --pane general --history-erase-fails
-    "$qa" ax press general.forgetHistory --window settings
-    sleep 0.5
-    "$qa" ax tree --window settings > "$history"
-    grep -Fq 'Couldn’t erase usage history. Pacemark will keep trying.' "$history"
-    grep -Eq 'AXButton general[.]forgetHistory .*Try Again' "$history"
-    bottom settings.scroll pace-tolerance-history-failed settings
-    python3 Scripts/qa/history-row.py "$out/pace-tolerance-history-failed-bottom-$look.check.json"
 }
 
 pace_sides() {
-    local tree="$out/pace-sides-$look.ax.txt"
+    local tree="$out/pace-sides-$look.ax.txt" linked_tree="$out/pace-sides-linked-$look.ax.txt"
+    local below_rgb above_rgb
     launch_fixture --scenario pace-states --appearance "$look" --pane general
     "$qa" ax scroll settings.scroll bottom --window settings
     sleep 2
+    "$qa" ax tree --window settings > "$linked_tree"
+    grep -Eq 'AXColorWell general[.]paceColor[.]onPace +On pace color rgb ' "$linked_tree"
+    [[ $(grep -c 'AXColorWell general[.]paceColor[.]' "$linked_tree") == 3 ]]
     shot pace-sides-linked settings
 
     launch_fixture --scenario pace-sides --appearance "$look" --pane general
@@ -199,15 +179,32 @@ pace_sides() {
     grep -Eq 'AXSlider general[.]paceYellowLimit[.]below .*Below pace, warn up to 18 18 points$' "$tree"
     grep -Eq 'AXSlider general[.]paceGreenLimit[.]above .*Above pace, on pace within 12 12 points$' "$tree"
     grep -Eq 'AXSlider general[.]paceYellowLimit[.]above .*Above pace, warn up to 25 25 points$' "$tree"
-    for label in 'Below pace, using fast color' 'Below pace, using very fast color' \
-                 'Above pace, using slowly color' 'Above pace, using very slowly color' 'On pace color'; do
+    for label in 'Below pace, on pace color' 'Below pace, off pace color' 'Below pace, far off pace color' \
+                 'Above pace, on pace color' 'Above pace, off pace color' 'Above pace, far off pace color'; do
         grep -Fq "$label rgb" "$tree"
     done
+    awk '
+        BEGIN { split("onPaceBelow below farBelow onPaceAbove above farAbove", expected) }
+        /AXCheckBox .*Same on both sides/ { toggle = NR }
+        /AXSlider general[.]paceGreenLimit[.]below / { below = NR }
+        /AXSlider general[.]paceGreenLimit[.]above / { above = NR }
+        /AXColorWell general[.]paceColor[.]/ {
+            if ($2 != "general.paceColor." expected[++wells]) exit 1
+            order[wells] = NR
+        }
+        /Halfway through a cycle/ { diagram = NR }
+        END { exit !(wells == 6 && toggle && toggle < below && below < order[1] &&
+                     order[3] < above && above < order[4] && order[6] < diagram) }
+    ' "$tree"
+    below_rgb=$(sed -n 's/^.*Below pace, on pace color \(rgb .*\)$/\1/p' "$tree")
+    above_rgb=$(sed -n 's/^.*Above pace, on pace color \(rgb .*\)$/\1/p' "$tree")
+    [[ -n "$below_rgb" && -n "$above_rgb" && "$below_rgb" != "$above_rgb" ]]
     shot pace-sides-unlinked settings
     "$qa" ax set general.paceGreenLimit.above 9 --window settings
     "$qa" ax set general.paceYellowLimit.above 18 --window settings
     "$qa" ax press 'Same on both sides' --window settings
     check_pace_limits pace-sides-relinked 6 18
+    grep -Fq "On pace color $below_rgb" "$out/pace-sides-relinked-$look.ax.txt"
     for step in 7 8 9 10; do
         "$qa" ax set general.paceGreenLimit "$step" --window settings
     done
@@ -216,6 +213,8 @@ pace_sides() {
     "$qa" ax tree --window settings > "$out/pace-sides-unlinked-again-$look.ax.txt"
     grep -Eq 'AXSlider general[.]paceGreenLimit[.]above .*Above pace, on pace within 9 9 points$' \
         "$out/pace-sides-unlinked-again-$look.ax.txt"
+    grep -Fq "Below pace, on pace color $below_rgb" "$out/pace-sides-unlinked-again-$look.ax.txt"
+    grep -Fq "Above pace, on pace color $above_rgb" "$out/pace-sides-unlinked-again-$look.ax.txt"
     "$qa" ax press general.resetPaceTolerance --window settings
     check_pace_limits pace-sides-reset-tolerance 10 20
     "$qa" ax press 'Same on both sides' --window settings
@@ -497,7 +496,7 @@ always_open() {
     grep -Fq 'Fable' "$tree"
     grep -Fq '100 account' "$tree"
     grep -Fq '200 account' "$tree"
-    [[ $(grep -c 'AXStaticText    5h$' "$tree") == 2 ]]
+    [[ $(grep -c 'AXStaticText ledger.account.detailLabel   5h$' "$tree") == 2 ]]
     [[ $(grep -c 'AXStaticText    Weekly$' "$tree") == 2 ]]
     forbid 'Shows all quota windows' "$tree"
     shot always-open-default popover
@@ -533,7 +532,7 @@ PYTHON
     "$qa" ax tree --window popover > "$tree"
     forbid 'Fable' "$tree"
     grep -Fq 'Limits hidden' "$tree"
-    [[ $(grep -c 'AXStaticText    5h$' "$tree") == 1 ]]
+    [[ $(grep -c 'AXStaticText ledger.account.detailLabel   5h$' "$tree") == 1 ]]
     shot always-open-claude-hidden popover
 
     launch_fixture --scenario popover-windows --appearance "$look" --popover --popover-hidden-windows codex-main
@@ -583,7 +582,7 @@ warm_up() {
 }
 ledger_popovers() {
     local scene
-    for scene in multi-mixed sign-in capability-failure window-unavailable; do
+    for scene in multi-mixed sign-in capability-failure window-unavailable ledger-single-detail; do
         launch_fixture --scenario "$scene" --appearance "$look" --popover
         shot "$scene" popover
     done
@@ -611,7 +610,123 @@ ledger_states() {
         shot "$pane-top" settings
     done
 }
+controls() {
+    local tree="$out/controls-$look.ax.txt"
+    launch_controls_pane general pace-states --key
+    "$qa" ax scroll settings.scroll bottom --window settings
+    sleep 1
+    "$qa" ax tree --window settings > "$tree"
+    grep -Eq 'AXTextField general[.]refreshInterval .* 1$' "$tree"
+    forbid 'general.forgetHistory' "$tree"
+    forbid 'Usage history is kept' "$tree"
+    shot general-controls settings
+    "$qa" ax increment general.refreshInterval.stepper --window settings
+    "$qa" ax tree --window settings > "$tree"
+    grep -Eq 'AXTextField general[.]refreshInterval .* 2$' "$tree"
+    launch_controls_pane menuBar single-account --labels off
+    "$qa" ax press menuBar.advanced --window settings
+    sleep 0.4
+    "$qa" ax scroll settings.scroll bottom --window settings
+    sleep 1
+    "$qa" ax tree --window settings > "$tree"
+    grep -Fq 'AXSlider menuBar.iconSize' "$tree"
+    grep -Fq 'AXSlider menuBar.strokeWidth' "$tree"
+    grep -Fq 'AXSlider menuBar.logoScale' "$tree"
+    shot menu-bar-style-advanced settings
+    "$qa" ax increment menuBar.strokeWidth --window settings
+    "$qa" ax increment menuBar.logoScale --window settings
+    sleep 0.4
+    "$qa" ax tree --window settings > "$tree"
+    grep -Eq 'AXSlider menuBar[.]strokeWidth .* 2 ' "$tree"
+    grep -Eq 'AXSlider menuBar[.]logoScale .* 2 ' "$tree"
+
+    launch_controls_pane warmUp menubar --paused-controls
+    "$qa" ax press 'Warm up idle limits' --window settings
+    sleep 0.4
+    "$qa" ax tree --window settings > "$tree"
+    grep -Fq 'Warm-up is paused' "$tree"
+    shot status-warm-up settings
+
+    launch_controls_pane expiringResets banked-resets --paused-controls
+    "$qa" ax tree --window settings > "$tree"
+    grep -Fq 'Turned off in Accounts.' "$tree"
+    shot status-expiring-resets settings
+
+    launch_controls_pane apiSpend spend-states --key
+    "$qa" ax press 'Remove Key' --window settings
+    check_remove_confirmation remove-key "Remove this key?" "Anthropic admin key saved"
+    # Measure the status at the fixture's usual inactive appearance, with no sheet transition.
+    launch_controls_pane apiSpend spend-states
+    "$qa" ax press 'Remove Key' --window settings
+    "$qa" ax press 'Remove Anthropic Key' --window settings
+    sleep 0.4
+    "$qa" ax tree --window settings > "$tree"
+    grep -Fq 'Couldn’t delete' "$tree"
+    shot status-api-key settings
+
+    launch_controls_pane accounts menubar --key
+    "$qa" ax press 'Actions for WORK' --window settings
+    "$qa" ax press 'Sign Out and Stop Tracking' --window settings
+    check_remove_confirmation remove-account "Sign out and stop tracking this account?" "Actions for WORK"
+
+    launch_fixture --scenario pace-states --appearance "$look" --pane general --key --built-in-reset-alert
+    "$qa" ax tree --window settings > "$tree"
+    grep -Fq 'Sign out and set up again?' "$tree"
+    capture_window "$out/built-in-reset-alert-$look.png" settings-confirmation
+    printf '<figure><img src="built-in-reset-alert-%s.png"><figcaption>OpenCode confirmation, %s</figcaption></figure>\n' "$look" "$look" >> "$out/index.html"
+    local cancellations
+    cancellations=$(grep -Fc 'QA reset cancelled' "$PACEMARK_QA_PASS_LOG" || true)
+    "$qa" key return
+    sleep 0.8
+    "$qa" ax tree --window settings > "$out/built-in-reset-return-$look.ax.txt"
+    if ! grep -Fq 'Sign out and set up again?' "$out/built-in-reset-return-$look.ax.txt"; then
+        cancellations=$((cancellations + 1))
+        [[ $(grep -Fc 'QA reset cancelled' "$PACEMARK_QA_PASS_LOG" || true) == "$cancellations" ]]
+        launch_fixture --scenario pace-states --appearance "$look" --pane general --key --built-in-reset-alert
+    fi
+    "$qa" key escape
+    sleep 0.8
+    "$qa" ax tree --window settings > "$out/built-in-reset-escape-$look.ax.txt"
+    forbid 'Sign out and set up again?' "$out/built-in-reset-escape-$look.ax.txt"
+    [[ $(grep -Fc 'QA reset cancelled' "$PACEMARK_QA_PASS_LOG" || true) == "$((cancellations + 1))" ]]
+    forbid 'QA reset confirmed' "$PACEMARK_QA_PASS_LOG"
+}
+launch_controls_pane() {
+    local pane=$1 scenario=$2
+    shift 2
+    launch_fixture --scenario "$scenario" --appearance "$look" --pane "$pane" "$@"
+    "$qa" ax select-pane "$pane" --window settings
+    sleep 0.4
+}
+check_remove_confirmation() {
+    local name=$1 title=$2 retained=$3
+    local tree="$out/$name-$look.ax.txt" dismissed="$out/$name-$look-after-escape.ax.txt" attempt
+    sleep 0.4
+    "$qa" ax tree --window settings > "$tree"
+    grep -Fq "$title" "$tree"
+    "$qa" key return
+    sleep 0.8
+    "$qa" ax tree --window settings > "$tree"
+    if grep -Fq "$title" "$tree"; then
+        "$qa" key escape
+    fi
+    # A closing sheet can briefly leave the window with no accessibility children.
+    for attempt in 1 2 3; do
+        sleep 0.5
+        "$qa" ax tree --window settings > "$dismissed"
+        if grep -Fq "$retained" "$dismissed" && ! grep -Fq "$title" "$dismissed"; then
+            forbid 'Couldn’t delete' "$dismissed"
+            return 0
+        fi
+    done
+    echo "The $name fixture did not return to its previous state after Return and Escape." >&2
+    return 1
+}
 for look in light dark; do
+    if [[ "$mode" == --controls ]]; then
+        controls
+        continue
+    fi
     if [[ "$mode" == --real-shape ]]; then
         launch_fixture --scenario menubar --appearance "$look" --popover --real-shape
         tree="$out/popover-$look.ax.txt"

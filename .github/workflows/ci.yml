@@ -27,6 +27,7 @@ jobs:
       - run: xcodebuild -version && swift --version
       - run: ./Scripts/check-pacemark-copy.sh
       - run: ./Scripts/check-design-system.sh
+      - run: ./Scripts/test-design-system.sh
       - run: ./Scripts/test-clean-test-preferences.sh
       # The guard enforces the global inventory when CI=true.
       - run: swift build

@@ -30,9 +30,7 @@ struct WarmUpSettingsTile: View {
                         }
                     }
                     if settings.isEnabled, store.warmUp.ledger == nil {
-                        Label("Warm-up is paused because Pacemark couldn’t read its attempt history.", systemImage: "exclamationmark.triangle")
-                            .font(PopoverLedgerType.sentence)
-                            .foregroundStyle(StatusSentenceSeverity.attention.ink(scheme: scheme))
+                        PDSStatusLine("Warm-up is paused because Pacemark couldn’t read its attempt history.")
                     }
                 }
                 rules

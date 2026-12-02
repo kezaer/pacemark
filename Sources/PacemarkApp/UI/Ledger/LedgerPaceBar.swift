@@ -24,7 +24,7 @@ struct LedgerPaceBar: View {
                                      paceColors: paceColors)
         // The dimmed fill keeps 3:1 against the light card; dark already clears it at 30%.
         let fill = dimmed ? Color.primary.opacity(scheme == .dark ? 0.30 : 0.45)
-            : Color(nsColor: palette.liquid(for: severity, paceBand: pace?.tier?.band).menuBarColor)
+            : Color(nsColor: palette.liquid(for: severity, paceBand: pace?.colorBand).menuBarColor)
         let track = Color(nsColor: palette.ink.menuBarColor).opacity(0.16)
         ZStack(alignment: .leading) {
             Capsule().fill(track)

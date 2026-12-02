@@ -63,13 +63,31 @@ final class BuiltInSignInConfirmation {
     }
 
     static func runAlert(for purpose: SetupHandoffPurpose) -> Bool {
+        let (alert, confirmResponse) = makeAlert(for: purpose)
+        NSApp.activate(ignoringOtherApps: true)
+        return alert.runModal() == confirmResponse
+    }
+
+    static func makeAlert(for purpose: SetupHandoffPurpose) -> (NSAlert, NSApplication.ModalResponse) {
         let alert = NSAlert()
         alert.messageText = title(for: purpose)
         alert.informativeText = message(for: purpose)
-        alert.addButton(withTitle: confirmLabel(for: purpose))
-        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
-        NSApp.activate(ignoringOtherApps: true)
-        return alert.runModal() == .alertFirstButtonReturn
+        let confirmResponse: NSApplication.ModalResponse
+        if purpose == .reset {
+            let cancel = alert.addButton(withTitle: "Cancel")
+            let confirm = alert.addButton(withTitle: confirmLabel(for: purpose))
+            confirm.hasDestructiveAction = true
+            alert.layout()
+            alert.window.defaultButtonCell = nil
+            confirm.keyEquivalent = ""
+            cancel.keyEquivalent = "\u{1b}"
+            confirmResponse = .alertSecondButtonReturn
+        } else {
+            alert.addButton(withTitle: confirmLabel(for: purpose))
+            alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+            confirmResponse = .alertFirstButtonReturn
+        }
+        return (alert, confirmResponse)
     }
 
     /// Give the dialog to the visible key window, or another visible surface.
@@ -143,10 +161,16 @@ struct BuiltInSignInConfirmationModifier: ViewModifier {
                 titleVisibility: .visible,
                 presenting: request
             ) { request in
-                Button(BuiltInSignInConfirmation.confirmLabel(for: request.purpose)) {
+                Button(BuiltInSignInConfirmation.confirmLabel(for: request.purpose),
+                       role: request.purpose == .reset ? .destructive : nil) {
                     center.confirm(request)
                 }
-                Button("Cancel", role: .cancel) { center.cancel(request) }
+                if request.purpose == .reset {
+                    Button("Cancel", role: .cancel) { center.cancel(request) }
+                        .keyboardShortcut(.defaultAction)
+                } else {
+                    Button("Cancel", role: .cancel) { center.cancel(request) }
+                }
             } message: { request in
                 Text(BuiltInSignInConfirmation.message(for: request.purpose))
             }

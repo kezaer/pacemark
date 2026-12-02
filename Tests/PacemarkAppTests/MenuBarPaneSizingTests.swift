@@ -48,6 +48,19 @@ struct MenuBarPaneSizingTests {
         #expect(renderer.effectiveIconSize == .plus30)
     }
 
+    @Test func aSliderAtItsClampedUpperBoundDoesNotOverwriteTheSavedIconSize() {
+        var saved = MenuBarMeterTuning.IconSize.plus30
+        let slider = PDSSliderRow("Icon size", identifier: "menuBar.iconSize", selection: Binding(
+            get: { saved.rawValue > MenuBarMeterTuning.IconSize.plus10.rawValue ? .plus10 : saved },
+            set: { saved = $0 }
+        ), values: [.base, .plus10], displayedValue: \.title)
+        slider.select(1)
+        slider.select(2)
+        #expect(saved == .plus30)
+        slider.select(0)
+        #expect(saved == .base)
+    }
+
     @Test func captionWidthIncludesHalfAMeterGapAtEachEnd() {
         let meter = MenuBarMeter(summary: .init(text: "75%", providerID: .claude, detail: nil, isNeutral: false), fill: 0.75)
         let renderer = MenuBarGaugeRenderer(palette: .init(isDarkMenuBar: false), tuning: .defaults, heightLimit: 39)
@@ -60,15 +73,18 @@ struct MenuBarPaneSizingTests {
         }
     }
 
-    @Test(arguments: [false, true])
-    func gaugeRendersCustomPaceFillOnlyForClassifiedReadings(dark: Bool) throws {
-        let custom = try #require(PaceColors.Swatch(hex: "#FF00FF"))
+    @Test(arguments: [false, true], [MenuBarPace.Direction.fast, .slow])
+    func gaugeRendersCustomOnPaceFillOnlyForClassifiedReadings(dark: Bool, direction: MenuBarPace.Direction) throws {
+        let below = try #require(PaceColors.Swatch(hex: "#FF00FF"))
+        let above = try #require(PaceColors.Swatch(hex: "#00FFFF"))
         var colors = PaceColors()
-        colors[.onPace] = custom
+        colors[.onPaceBelow] = below
+        colors[.onPaceAbove] = above
+        let expected = (direction == .fast ? below : above).rgb
         let renderer = MenuBarGaugeRenderer(palette: .init(isDarkMenuBar: dark, paceColors: colors),
                                             tuning: .defaults, heightLimit: 24)
         let date = Date(timeIntervalSince1970: 1_800_000_000)
-        let pace = try #require(MenuBarPace(usedFraction: 0.5, duration: 100,
+        let pace = try #require(MenuBarPace(usedFraction: direction == .fast ? 0.54 : 0.46, duration: 100,
                                             reset: date.addingTimeInterval(50), now: date))
         let summary = MenuBarSummary(text: "50%", providerID: .claude, detail: nil, isNeutral: false)
         let livePace = MenuBarMeter(summary: summary, fill: 0.5, isLiveReading: true, pace: pace)
@@ -81,7 +97,9 @@ struct MenuBarPaneSizingTests {
                 for x in 0..<bitmap.pixelsWide {
                     guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
                           color.alphaComponent > 0.95 else { continue }
-                    if color.redComponent > 0.95, color.greenComponent < 0.05, color.blueComponent > 0.95 {
+                    if abs(color.redComponent - expected.red) < 0.05,
+                       abs(color.greenComponent - expected.green) < 0.05,
+                       abs(color.blueComponent - expected.blue) < 0.05 {
                         return true
                     }
                 }
@@ -98,7 +116,7 @@ struct MenuBarPaneSizingTests {
     func selectedGaugePlateUsesTheConfiguredPaceFillAndFades(dark: Bool) throws {
         let custom = try #require(PaceColors.Swatch(hex: "#FF00FF"))
         var colors = PaceColors()
-        colors[.onPace] = custom
+        colors[.onPaceBelow] = custom
         let palette = MenuBarPalette(isDarkMenuBar: dark, paceColors: colors)
         let renderer = MenuBarGaugeRenderer(palette: palette, tuning: .defaults, heightLimit: 24)
         let date = Date(timeIntervalSince1970: 1_800_000_000)
@@ -144,7 +162,7 @@ struct MenuBarPaneSizingTests {
         let used = direction == .fast ? 0.75 : 0.20
         let pace = try #require(MenuBarPace(usedFraction: used, duration: 100, reset: date.addingTimeInterval(50),
                                             now: date, paceTolerance: settings.tolerance))
-        #expect(pace.tier?.band == band)
+        #expect(pace.colorBand == band)
         let summary = MenuBarSummary(text: direction == .fast ? "25%" : "80%", providerID: .claude,
                                      detail: nil, isNeutral: false)
         let meter = MenuBarMeter(summary: summary, fill: pace.remaining, isLiveReading: true, pace: pace)
@@ -185,11 +203,19 @@ struct MenuBarPaneSizingTests {
     func ledgerNumeralsUseReadablePaceColorAndRetainUsageInkWithoutATier(
         dark: Bool, direction: MenuBarPace.Direction
     ) throws {
-        let colors = DemoFixture.asymmetricPaceSettings.colors
+        let settings = DemoFixture.asymmetricPaceSettings
+        let colors = settings.colors
         let scheme: ColorScheme = dark ? .dark : .light
-        let legible: MenuBarPace.Tier = dark ? .farOffPace(direction) : .offPace(direction)
-        let illegible: MenuBarPace.Tier = dark ? .offPace(direction) : .farOffPace(direction)
-        let swatch = try #require(colors[legible.band])
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let sign = direction == .fast ? 1.0 : -1.0
+        func pace(_ deviation: Double) throws -> MenuBarPace {
+            try #require(MenuBarPace(usedFraction: 0.5 + sign * deviation, duration: 100,
+                                    reset: now.addingTimeInterval(50), now: now, paceTolerance: settings.tolerance))
+        }
+        let legible = try pace(dark ? 0.35 : 0.15)
+        let illegible = try pace(dark ? 0.15 : 0.35)
+        let band = try #require(legible.colorBand)
+        let swatch = try #require(colors[band])
         var environment = EnvironmentValues()
         environment.colorScheme = scheme
 
@@ -201,15 +227,21 @@ struct MenuBarPaneSizingTests {
         #expect(usageOnly.resolve(in: environment) == PDS.Ink.paceWarning(scheme).resolve(in: environment))
     }
 
-    @Test(arguments: [MenuBarPace.Direction.fast, .slow])
-    func ledgerBarPaintsTheWarningColorForItsSide(direction: MenuBarPace.Direction) throws {
+    @Test(arguments: [MenuBarPace.Direction.fast, .slow], [false, true])
+    func ledgerBarPaintsThePaceColorForItsSide(direction: MenuBarPace.Direction, onPace: Bool) throws {
         let settings = DemoFixture.asymmetricPaceSettings
         let now = Date(timeIntervalSince1970: 1_800_000_000)
-        let used = direction == .fast ? 0.65 : 0.35
+        let deviation = onPace ? 0.04 : 0.15
+        let used = direction == .fast ? 0.5 + deviation : 0.5 - deviation
         let pace = try #require(MenuBarPace(usedFraction: used, duration: 100, reset: now.addingTimeInterval(50),
                                             now: now, paceTolerance: settings.tolerance))
-        let band: PaceColors.Band = direction == .fast ? .below : .above
-        #expect(pace.tier?.band == band)
+        let band: PaceColors.Band = switch (onPace, direction) {
+        case (true, .fast): .onPaceBelow
+        case (true, .slow): .onPaceAbove
+        case (false, .fast): .below
+        case (false, .slow): .above
+        }
+        #expect(pace.colorBand == band)
         let expected = try #require(settings.colors[band]).rgb
         let bar = LedgerPaceBar(remaining: pace.remaining, pace: pace, severity: .low, width: 100, height: 8)
             .environment(\.paceColors, settings.colors)
@@ -223,6 +255,32 @@ struct MenuBarPaneSizingTests {
         #expect(abs(pixel.redComponent - target.redComponent) < 0.025)
         #expect(abs(pixel.greenComponent - target.greenComponent) < 0.025)
         #expect(abs(pixel.blueComponent - target.blueComponent) < 0.025)
+    }
+
+    @Test(arguments: [ColorScheme.light, .dark])
+    func toleranceDiagramPaintsEachOnPaceColorUpToTheMark(scheme: ColorScheme) throws {
+        let settings = DemoFixture.asymmetricPaceSettings
+        let diagram = PaceToleranceDiagram(tolerance: settings.tolerance, paceColors: settings.colors)
+            .frame(width: 100)
+            .environment(\.colorScheme, scheme)
+        let renderer = ImageRenderer(content: diagram)
+        let image = try #require(renderer.cgImage)
+        let bitmap = NSBitmapImageRep(cgImage: image)
+        for (x, band) in [(48, PaceColors.Band.onPaceBelow), (52, .onPaceAbove)] {
+            let swatch = try #require(settings.colors[band])
+            // A Canvas reference shares the diagram's color-space conversion.
+            let reference = Canvas { context, size in
+                context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(nsColor: swatch.rgb.menuBarColor)))
+            }
+            .frame(width: 4, height: 4)
+            .environment(\.colorScheme, scheme)
+            let referenceBitmap = NSBitmapImageRep(cgImage: try #require(ImageRenderer(content: reference).cgImage))
+            let expected = try #require(referenceBitmap.colorAt(x: 2, y: 2)?.usingColorSpace(.sRGB))
+            let pixel = try #require(bitmap.colorAt(x: x, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.sRGB))
+            #expect(abs(pixel.redComponent - expected.redComponent) < 0.025)
+            #expect(abs(pixel.greenComponent - expected.greenComponent) < 0.025)
+            #expect(abs(pixel.blueComponent - expected.blueComponent) < 0.025)
+        }
     }
 
     @Test func cardHeaderCentresTallControls() throws {

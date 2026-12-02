@@ -57,7 +57,7 @@ struct PopoverFooterActions: View {
                 .focusEffectDisabled()
                 .allowsHitTesting(false)
                 .keyboardShortcut(",", modifiers: .command)
-                .frame(width: 0, height: 0)
+                .frame(width: .zero, height: .zero)
                 .opacity(0)
                 .accessibilityHidden(true)
         }
@@ -134,7 +134,7 @@ struct PopoverFooter: View {
                     .animation(transitionAnimation, value: phase)
                 }
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: .zero)
             PopoverFooterActions(
                 isRefreshing: work.isInFlight, refresh: { store.refreshNow() },
                 openGeneralSettings: openGeneralSettings, settingsShortcut: settingsShortcut
@@ -149,7 +149,7 @@ struct PopoverFooter: View {
                     .padding(.horizontal, -LedgerMetrics.margin)
             }
         }
-        .padding(.top, ledgerStaleNames == nil ? 0 : PDS.Space.xs)
+        .padding(.top, ledgerStaleNames == nil ? .zero : PDS.Space.xs)
         .fixedSize(horizontal: false, vertical: true)
     }
 

@@ -471,6 +471,7 @@ extension DemoFixture {
         /// a transiently stale Grok account read two hours ago, a Cursor account whose first
         /// read failed (stale without a reading), and Antigravity.
         case ledgerGroups = "ledger-groups"
+        case ledgerSingleDetail = "ledger-single-detail"
         case paceStates = "pace-states"
         case paceColors = "pace-colors"
         case paceSides = "pace-sides"
@@ -845,7 +846,7 @@ extension DemoFixture {
 
     public static let customPaceColors: PaceColors = {
         var colors = PaceColors()
-        colors[.onPace] = PaceColors.Swatch(hex: "#087FCE")
+        colors[.onPaceBelow] = PaceColors.Swatch(hex: "#087FCE")
         // The purple is legible as light-appearance text and the pink as dark-appearance text.
         colors[.below] = PaceColors.Swatch(hex: "#67409A")
         colors[.farBelow] = PaceColors.Swatch(hex: "#FFA4CD")
@@ -856,6 +857,7 @@ extension DemoFixture {
         let tolerance = PaceTolerance(below: .init(greenLimit: 6, yellowLimit: 18),
                                       above: .init(greenLimit: 12, yellowLimit: 25))
         var colors = customPaceColors
+        colors[.onPaceAbove] = PaceColors.Swatch(hex: "#D88725")
         colors[.above] = PaceColors.Swatch(hex: "#106958")
         colors[.farAbove] = PaceColors.Swatch(hex: "#73DCC0")
         return PaceSettings(linked: false, tolerance: tolerance, colors: colors)
@@ -941,6 +943,24 @@ extension DemoFixture {
                 pairs.append(builtInProviderPair(provider: .cursor, snapshot: cursor, label: "Main"))
             }
             pairs.append(builtInProviderPair(provider: .antigravity, snapshot: antigravity, label: "Main"))
+        case .ledgerSingleDetail:
+            let work = ProviderAccount(id: AccountID("work"), providerID: .claude, label: "Work")
+            let studio = ProviderAccount(id: AccountID("studio"), providerID: .claude, label: "Studio")
+            let workSnapshot = UsageSnapshot(providerID: .claude,
+                windows: claudeSnapshot.windows.filter { $0.kind == .fiveHour || $0.kind == .weekly },
+                planLabel: "Pro", capturedAt: now, freshness: .live)
+            let studioSnapshot = UsageSnapshot(providerID: .claude,
+                windows: claudeSnapshot.windows.filter { $0.kind == .fiveHour },
+                planLabel: nil, capturedAt: now, freshness: .stale(.needsReauth("Sign in again")))
+            let antigravity = UsageSnapshot(providerID: .antigravity,
+                windows: [UsageWindow(kind: .weekly, utilization: 58, resetsAt: soon(days: 3))],
+                planLabel: nil, capturedAt: now, freshness: .stale(.needsReauth("Sign in again")))
+            pairs = [
+                builtInProviderPair(provider: .claude, snapshot: claudeSnapshot, label: "Main"),
+                (work, DemoUsageProvider(id: .claude, displayName: "Claude", snapshot: workSnapshot, accountID: work.id)),
+                (studio, DemoUsageProvider(id: .claude, displayName: "Claude", snapshot: studioSnapshot, accountID: studio.id)),
+                builtInProviderPair(provider: .antigravity, snapshot: antigravity, label: "Main"),
+            ]
         case .menubar:
             let now = DemoFixture.now
             pairs = menuBarComparisonReadings.map { reading, _ in
@@ -961,7 +981,17 @@ extension DemoFixture {
                 let account = reading.account
                 let windows = reading.limits.map { kind, utilization in
                     let halfWindow = (MenuBarPace.duration(for: kind) ?? 0) / 2
-                    return UsageWindow(kind: kind, utilization: utilization,
+                    // The asymmetric demo shows an on-pace meter on either side of the tick.
+                    let used = if scenario == .paceSides && reading.account.isBuiltIn {
+                        switch (reading.account.providerID, kind) {
+                        case (.claude, .fiveHour): 54.0
+                        case (.codex, .weekly): 46.0
+                        default: utilization
+                        }
+                    } else {
+                        utilization
+                    }
+                    return UsageWindow(kind: kind, utilization: used,
                                        resetsAt: paceStatesDate.addingTimeInterval(halfWindow))
                 }
                 let snapshot = UsageSnapshot(providerID: account.providerID, windows: windows, planLabel: nil,

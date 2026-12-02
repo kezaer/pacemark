@@ -25,7 +25,7 @@ struct ExpiringResetsSettingsPane: View {
                     )
                     if enabled { leadTimePicker }
                     if store.expiringResets.journalUnavailable {
-                        PDSHelpText("Automatic resets are paused while Pacemark can’t read or save their history.")
+                        PDSStatusLine("Automatic resets are paused while Pacemark can’t read or save their history.")
                     }
                 }
                 if enabled { accountCard(rows) }
@@ -72,7 +72,7 @@ struct ExpiringResetsSettingsPane: View {
                                 .accessibilityLabel(Countdown.spokenAge(text))
                         }
                     case .paused(let message):
-                        Text(message).font(PDS.Typography.secondary).foregroundStyle(PDS.Ink.inkSecondary)
+                        PDSStatusLine("\(message).")
                     }
                 }
                 .onAppear { LiveSmoke.expiringResetRowAppeared(row) }
