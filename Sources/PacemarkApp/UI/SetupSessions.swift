@@ -328,9 +328,24 @@ enum SetupSessions {
             open: { handoff in await openPreparedHandoff(handoff) },
             discard: { handoff in await discardPreparedHandoff(handoff) },
             accountExists: { key in
-                store.accounts(for: key.providerID).contains(where: { $0.key == key })
+                store.accounts(for: key.providerID).contains { $0.key == key }
+                    || (key.providerID == .codex && store.availableCodexLogins().contains { $0.key == key })
             },
-            requestRefresh: { key in store.refreshAccountNow(key, origin: .setupCheck) },
+            requestRefresh: { key in
+                if key.providerID == .codex {
+                    store.rescanBorrowedHomes()
+                    // An untracked folder has no provider to verify an unsuccessful handoff.
+                    if self.coordinator?.state(for: key) == .verifying,
+                       let available = store.availableCodexLogins().first(where: { $0.key == key }),
+                       store.codexHasSignIn(for: available) == false {
+                        self.coordinator?.receive(
+                            .stale(for: .codex, reason: .providerSetup(.codexSignedOutInFolder)), for: key
+                        )
+                        return
+                    }
+                }
+                store.refreshAccountNow(key, origin: .setupCheck)
+            },
             resetBoundary: { key in store.invalidateUsageForAccountReset(key) },
             // KTD9 (2026-09-19 sign-in plan): a check already in flight when Terminal
             // exits must not settle the verification that follows it.
@@ -338,8 +353,9 @@ enum SetupSessions {
         )
         self.coordinator = coordinator
         store.attachSetupCoordinator(coordinator)
-        for providerID in store.providerOrder {
-            for account in store.accounts(for: providerID) {
+        for providerID in store.accountSettingsProviderOrder where providerID == .codex || store.providerOrder.contains(providerID) {
+            let available = providerID == .codex ? store.availableCodexLogins() : []
+            for account in store.accounts(for: providerID) + available {
                 guard let setup = SetupCapableAccount(account) else { continue }
                 let marker = completionMarker(
                     for: setup,
@@ -432,6 +448,7 @@ enum SetupSessions {
         fromNotification: Bool = false,
         presentStandaloneConfirmation: ((SetupHandoffPurpose) -> Bool)? = nil
     ) {
+        if let store, CodexSourcesDemo.simulateSignIn(for: account, in: store) { return }
         guard let setup = SetupCapableAccount(account),
               confirmed || !requestsBuiltInSignInConfirmation(
                 for: account, purpose: .setup, onRetry: onRetry, prefersStandalone: fromNotification,
@@ -443,6 +460,9 @@ enum SetupSessions {
             let target = account.providerID == .antigravity
                 ? antigravityTarget ?? coordinator.antigravitySignInTarget(for: account.key, fallback: store?.antigravitySignInTarget)
                 : nil
+            if account.providerID == .codex && store?.availableCodexLogins().contains(where: { $0.key == account.key }) == true {
+                coordinator.markReinstated(account.key)
+            }
             coordinator.begin(for: account, antigravityTarget: target)
             return
         }
@@ -603,8 +623,7 @@ enum SetupSessions {
     /// App-boundary routing for the complete typed recovery table. Keeping this pure makes the
     /// UI contract testable without opening Terminal, System Settings, or a browser.
     static func recoveryRoute(for action: SetupRecoveryAction, account: ProviderAccount) -> RecoveryRoute {
-        if action == .connectCodex, account.borrowedHome?.source.isT3 == true { return .openT3Code }
-        return recoveryRoute(for: action)
+        recoveryRoute(for: action)
     }
 
     static func recoveryRoute(for action: SetupRecoveryAction) -> RecoveryRoute {
@@ -1168,7 +1187,7 @@ enum SetupSessions {
                         home = borrowed.path.rawPath
                     } else {
                         executable = CodexCLI.resolveExecutable()
-                        home = configuration.codexHomeDirectory?.path
+                        home = account.isBuiltIn ? CodexCLI.defaultHome().path : configuration.codexHomeDirectory?.path
                     }
                     guard executable != nil else { return .failure(.executableMissing) }
                     script = CodexCLI.loginScript(

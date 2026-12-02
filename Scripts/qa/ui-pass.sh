@@ -6,11 +6,11 @@ if [[ ${1:-} != --run-pass ]]; then
     exit
 fi
 shift
-usage='Usage: ui-pass.sh output-directory [--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states|--use-reset|--t3-codex-homes|--real-shape]'
+usage='Usage: ui-pass.sh output-directory [--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states|--use-reset|--t3-codex-homes|--real-shape|--codex-sources]'
 out=${1:?$usage}
 mode=${2:-}
 case "$mode" in
-    ''|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states|--use-reset|--t3-codex-homes|--real-shape) ;;
+    ''|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states|--use-reset|--t3-codex-homes|--real-shape|--codex-sources) ;;
     *) echo "$usage" >&2; exit 64 ;;
 esac
 mkdir -p "$out"
@@ -565,25 +565,68 @@ ledger_states() {
     done
 }
 for look in light dark; do
-    if [[ "$mode" == --t3-codex-homes ]]; then
-        launch_fixture --scenario single-account --appearance "$look" --pane accounts --t3-codex-homes
+    if [[ "$mode" == --codex-sources ]]; then
+        launch_fixture --scenario menubar --appearance "$look" --popover --codex-sources
+        tree="$out/popover-$look.ax.txt"
+        "$qa" ax tree --window popover > "$tree"
+        grep -Fq 'Studio' "$tree"
+        grep -Fq '100' "$tree"
+        grep -Fq '200' "$tree"
+        forbid 'Local|needs? sign-in' "$tree"
+        shot popover popover
+
+        launch_fixture --scenario menubar --appearance "$look" --pane accounts --codex-sources
+        tree="$out/accounts-$look.ax.txt"
+        "$qa" ax tree --window settings > "$tree"
+        grep -Fq 'View sources for 100' "$tree"
+        grep -Fq 'Off in T3' "$tree"
+        grep -Fq 'Sign In for Local · T3 Code' "$tree"
+        forbid 'Account name for Main|Account name for Local' "$tree"
+        shot accounts settings
+
+        "$qa" ax press accounts.codex.mergedSources --window settings
+        sleep 0.5
+        tree="$out/merged-$look.ax.txt"
+        "$qa" ax tree --window settings > "$tree"
+        grep -Fq 'Sources for 100' "$tree"
+        grep -Fq '~/.codex-t3/pro100' "$tree"
+        grep -Fq 'Default CLI' "$tree"
+        capture_window "$out/merged-$look.png" settings
+        printf '<figure><img src="merged-%s.png" alt="Merged Codex sources"><figcaption>Merged sources (%s)</figcaption></figure>\n' \
+            "$look" "$look" >> "$out/index.html"
+        "$qa" ax press accounts.codex.detailDone --window settings
+
         "$qa" ax press 'Add Codex source' --window settings
         sleep 0.5
-        "$qa" ax press accounts.source.t3Code --window settings
-        "$qa" ax press 'Rescan' --window settings
-        sleep 0.5
+        tree="$out/add-$look.ax.txt"
+        "$qa" ax tree --window settings > "$tree"
+        grep -Fq 'Add a Codex source' "$tree"
+        grep -Fq 'accounts.codex.sheet.signIn' "$tree"
+        capture_window "$out/add-$look.png" settings
+        printf '<figure><img src="add-%s.png" alt="Add a Codex source"><figcaption>Add or sign in (%s)</figcaption></figure>\n' \
+            "$look" "$look" >> "$out/index.html"
+
+        "$qa" ax press accounts.codex.sheet.signIn --window settings
+        "$qa" ax press accounts.codex.sourceDone --window settings
+        "$qa" ax tree --window settings > "$out/signed-in-$look.ax.txt"
+        grep -Fq 'Account name for Local' "$out/signed-in-$look.ax.txt"
+        continue
+    fi
+    if [[ "$mode" == --t3-codex-homes ]]; then
+        launch_fixture --scenario single-account --appearance "$look" --pane accounts --t3-codex-homes
         tree="$out/t3-codex-homes-$look.ax.txt"
         "$qa" ax tree --window settings > "$tree"
-        grep -Eq 'pro100.*Tracked' "$tree"
-        grep -Eq 'pro200.*Off in T3 Code.*Tracked' "$tree"
-        grep -Eq 'Local.*\.codex-local.*Not signed in.*Add' "$tree"
+        grep -Fq 'Account name for 100' "$tree"
+        grep -Fq 'Account name for 200' "$tree"
+        grep -Fq 'Off in T3' "$tree"
+        grep -Fq 'Sign In for Local · T3 Code' "$tree"
         shot t3-codex-homes settings
         Tools/PacemarkQA/.build/debug/PacemarkQA words-fast "$out/t3-codex-homes-$look.png" | python3 -c '
 import json
 import sys
 
 words = " ".join(word["text"] for word in json.load(sys.stdin))
-for status in ("Off in T3 Code", "Not signed in"):
+for status in ("Off in T3", "Signed out"):
     if status not in words:
         sys.exit(f"The screenshot is missing the {status} status.")
 '

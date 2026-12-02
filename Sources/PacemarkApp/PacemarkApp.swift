@@ -10,6 +10,13 @@ enum Entry {
     static let dumpFailuresFlag = "--dump-failures"
 
     static func main() {
+        if Bundle.main.bundleIdentifier == CodexSourcesDemo.bundleID {
+            guard DemoFixture.scenarioRequest() == .multiAccount(.menubar),
+                  CommandLine.arguments.contains(CodexSourcesDemo.flag),
+                  !CommandLine.arguments.contains("--qa-display") else { exit(EX_USAGE) }
+            PacemarkApp.main()
+            return
+        }
         if LiveSmoke.requested {
             guard LiveSmoke.directory != nil else {
                 FileHandle.standardError.write(Data("Live smoke needs its isolated bundle and runner directory.\n".utf8))
@@ -717,7 +724,14 @@ struct PacemarkApp: App {
         let demoController = DemoFixture.isEnabled && !AppComposition.isTestHost()
             ? LoadingDemoController(loading: DemoFixture.scenarioRequest() == .multiAccount(.loading)) : nil
         let store: UsageStore
-        if let directory = LiveSmoke.directory {
+        if CodexSourcesDemo.isActive {
+            do {
+                store = try CodexSourcesDemo.store(preferences: preferences)
+            } catch {
+                FileHandle.standardError.write(Data("Could not create synthetic Codex sources.\n".utf8))
+                exit(EX_IOERR)
+            }
+        } else if let directory = LiveSmoke.directory {
             do {
                 store = try RealShapeFixture(home: directory.appendingPathComponent("fixture-home"))
                     .store(preferences: preferences)
@@ -1076,6 +1090,42 @@ struct PacemarkApp: App {
     }
 }
 
+enum CodexSourcesDemo {
+    static let bundleID = "org.pacemark.demo.codex-sources"
+    static let flag = "--demo-codex-sources"
+    @MainActor private static var fixtureHome: URL?
+
+    static var isActive: Bool {
+        CommandLine.arguments.contains(flag)
+            && (Bundle.main.bundleIdentifier == bundleID || Bundle.main.bundleIdentifier == "org.pacemark.qa.fixture")
+    }
+
+    @MainActor static func store(
+        preferences: Preferences, home: URL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("pacemark-codex-demo-\(UUID().uuidString)"), now: Date = .now
+    ) throws -> UsageStore {
+        let fixture = try RealShapeFixture(home: home, shape: .codexSources)
+        fixtureHome = BorrowedHomePaths.existingDirectory(home)?.url
+        return try fixture.store(preferences: preferences, now: now)
+    }
+
+    @MainActor static func folderPath(_ input: String) -> String? {
+        guard let fixtureHome, input.hasPrefix("~/") else { return nil }
+        return fixtureHome.appendingPathComponent(String(input.dropFirst(2))).path
+    }
+
+    @MainActor static func simulateSignIn(for account: ProviderAccount, in store: UsageStore) -> Bool {
+        guard let fixtureHome, account.providerID == .codex else { return false }
+        let home = account.borrowedHome?.path.url ?? (account.isBuiltIn ? fixtureHome.appendingPathComponent(".codex") : nil)
+        if let home, home.path.hasPrefix(fixtureHome.path + "/") {
+            try? Data().write(to: home.appendingPathComponent("auth.json"), options: .atomic)
+        }
+        store.rescanBorrowedHomes()
+        store.refreshAccountNow(account.key)
+        return true
+    }
+}
+
 /// Launch guard for looping examples under the native menu bar.
 enum DemoCallouts {
     static let flag = "--demo-callouts"
@@ -1404,12 +1454,13 @@ enum AppComposition {
             return demoStore()
         }
         let credentials = CredentialStore()
-        let registry = AccountRegistry(defaults: launchDefaults)
+        let registry = AccountRegistry(defaults: launchDefaults,
+                                       codexDefaultHome: usesIsolatedServices() ? nil : CodexCLI.defaultHome())
         let borrowedHomes: BorrowedHomeEnvironment?
         if usesIsolatedServices() {
             borrowedHomes = nil
         } else {
-            let live = BorrowedHomeEnvironment.live(t3: t3Installation)
+            let live = BorrowedHomeEnvironment.live(t3: t3Installation, codexDefaultHome: CodexCLI.defaultHome())
             registry.recordT3CodexScan(live.scanT3())
             borrowedHomes = live
         }
@@ -2137,7 +2188,16 @@ private enum QALaunch {
         let preferences = AppComposition.launchPreferences
         let overflow = CommandLine.arguments.contains("--qa-menu-bar-overflow") ? MenuBarOverflowMonitor() : nil
         let store: UsageStore
-        if CommandLine.arguments.contains("--qa-real-shape") {
+        if CodexSourcesDemo.isActive {
+            do {
+                let home = Bundle.main.bundleURL.deletingLastPathComponent()
+                    .appendingPathComponent("fixture-home").appendingPathComponent(UUID().uuidString)
+                store = try CodexSourcesDemo.store(preferences: preferences, home: home, now: fixtureDate)
+            } catch {
+                FileHandle.standardError.write(Data("Could not create the Codex QA fixture: \(error)\n".utf8))
+                exit(EX_IOERR)
+            }
+        } else if CommandLine.arguments.contains("--qa-real-shape") {
             let home = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("fixture-home")
             do {
                 store = try RealShapeFixture(home: home).store(preferences: preferences, now: fixtureDate)
@@ -2171,7 +2231,7 @@ private enum QALaunch {
             let t3 = T3Installation(userHome: home, accountsBase: home.appendingPathComponent("Pacemark/Accounts"))
             let borrowed = BorrowedHomeEnvironment.live(t3: t3)
             let defaults = DemoMemoryDefaults()
-            let registry = AccountRegistry(defaults: defaults)
+            let registry = AccountRegistry(defaults: defaults, codexDefaultHome: home.appendingPathComponent(".codex"))
             registry.recordT3CodexScan(borrowed.scanT3())
             let accounts = registry.accounts(for: .codex)
             let factory: @MainActor (ProviderAccount) -> any UsageProvider = { account in
@@ -2319,7 +2379,7 @@ private enum QALaunch {
         backdrop.ignoresMouseEvents = true
         backdrop.hidesOnDeactivate = false
         // A native sheet can reorder its inactive parent below the backdrop.
-        if CommandLine.arguments.contains("--qa-t3-codex-homes") {
+        if CodexSourcesDemo.isActive || CommandLine.arguments.contains("--qa-t3-codex-homes") {
             backdrop.level = NSWindow.Level(rawValue: NSWindow.Level.normal.rawValue - 1)
         }
         backdrop.setFrame(screen.frame, display: false)

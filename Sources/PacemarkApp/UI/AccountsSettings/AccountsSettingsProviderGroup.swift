@@ -10,6 +10,7 @@ extension AccountsSettingsTile {
         // the list draws the display rows, remembered ones after the engine rows (KTD8).
         let accounts = store.accounts(for: providerID)
         let rows = store.displayAccounts(for: providerID)
+        let available = providerID == .codex ? store.availableCodexLogins() : []
         // U8: one read per provider, and only when a remembered row needs its last-read time.
         let lastReadAt: [AccountKey: Date] = rows.contains(where: \.isRemembered)
             ? Dictionary(
@@ -64,7 +65,7 @@ extension AccountsSettingsTile {
                 .buttonStyle(SetupChipButtonStyle(size: .small))
                 .accessibilityLabel("Add \(displayName) source")
                 .help(atCapacity ? "All \(capacity) \(displayName) account slots are in use." : "Add a \(displayName) source")
-                .disabled(atCapacity)
+                .disabled(providerID != .codex && atCapacity)
             }
             if let surface {
                 subscriptionSwitch(surface, displayName: displayName, presentation: presentation.subscriptionSwitch)
@@ -101,7 +102,7 @@ extension AccountsSettingsTile {
                 .transition(PacemarkMotion.fade(PacemarkMotion.settle, reduceMotion: reduceMotion))
             }
             if expanded {
-                if rows.isEmpty {
+                if rows.isEmpty && available.isEmpty {
                     SettingsLedgerHelp("No \(displayName) accounts. Click Add Source to track one.")
                         .padding(.vertical, PDS.Space.s)
                 } else {
@@ -122,6 +123,9 @@ extension AccountsSettingsTile {
                         accountRow(row, lastReadAt: lastReadAt[row.key], capability: capability,
                                    presentation: presentation)
                             .transition(SettingsAccountExit.transition(reduceMotion: reduceMotion))
+                    }
+                    ForEach(available) { account in
+                        codexAvailableAccountRow(account)
                     }
                 }
                 AccountsProviderOptions(providerID: providerID, store: store)

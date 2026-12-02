@@ -314,29 +314,31 @@ struct AccountsSettingsInteractionTests {
             borrowing: .init(path: path, source: .t3Instance(instanceID: "fixture", displayName: nil)),
             providerID: .codex, label: "Managed"
         )
-        let result = await SetupSessions.prepareHandoff(
-            for: manual, mode: .standard, builtInClaudeWorkspace: root.appendingPathComponent("ClaudeProbe"),
-            borrowedCodexExecutableResolver: { _ in executable }
-        )
-        guard case .success(let handoff) = result else {
-            Issue.record("Manual Codex login could not be staged")
-            return
+        for account in [manual, t3] {
+            let result = await SetupSessions.prepareHandoff(
+                for: account, mode: .standard, builtInClaudeWorkspace: root.appendingPathComponent("ClaudeProbe"),
+                borrowedCodexExecutableResolver: { _ in executable }
+            )
+            guard case .success(let handoff) = result else {
+                Issue.record("Codex folder login could not be staged")
+                return
+            }
+            let staged = try #require(SetupSessions.stagedHandoff(for: account.key))
+            let escapedHome = path.rawPath.replacingOccurrences(of: "'", with: "'\\''")
+            let escapedExecutable = executable.replacingOccurrences(of: "'", with: "'\\''")
+            #expect(staged.manualCommand == "CODEX_HOME='\(escapedHome)' '\(escapedExecutable)' login")
+            let script = try String(contentsOf: staged.scriptURL, encoding: .utf8)
+            #expect(script.contains("export CODEX_HOME='\(escapedHome)'"))
+            #expect(script.contains("'\(escapedExecutable)' login"))
+            #expect(!script.contains(CodexCLI.fileStoreOverride))
+            await SetupSessions.discardPreparedHandoff(handoff)
         }
-        let staged = try #require(SetupSessions.stagedHandoff(for: manual.key))
-        let escapedHome = path.rawPath.replacingOccurrences(of: "'", with: "'\\''")
-        let escapedExecutable = executable.replacingOccurrences(of: "'", with: "'\\''")
-        #expect(staged.manualCommand == "CODEX_HOME='\(escapedHome)' '\(escapedExecutable)' login")
-        let script = try String(contentsOf: staged.scriptURL, encoding: .utf8)
-        #expect(script.contains("export CODEX_HOME='\(escapedHome)'"))
-        #expect(script.contains("'\(escapedExecutable)' login"))
-        #expect(!script.contains(CodexCLI.fileStoreOverride))
-        await SetupSessions.discardPreparedHandoff(handoff)
 
         #expect(SetupSessions.recoveryRoute(for: .connectCodex, account: manual) == .setup(.standard))
-        #expect(SetupSessions.recoveryRoute(for: .connectCodex, account: t3) == .openT3Code)
+        #expect(SetupSessions.recoveryRoute(for: .connectCodex, account: t3) == .setup(.standard))
         let presentation = ProviderSetupOutcome.codexAPIKeyHome.recoveryPresentation(for: t3)
-        #expect(presentation.primaryLabel == "Open T3 Code")
-        #expect(presentation.primaryAction == .openT3Code)
+        #expect(presentation.primaryLabel == "Sign In")
+        #expect(presentation.primaryAction == .connectCodex)
     }
 
     @Test func confirmationUsesOnlyVisibleWindows() {

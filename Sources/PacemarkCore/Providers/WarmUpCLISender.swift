@@ -12,23 +12,27 @@ public struct WarmUpCLISender: WarmUpSender {
     private let userHome: URL
     private let accountsBase: URL
     private let loginPathOverride: String?
+    private let configuredCodexHome: String?
     private let timeout: TimeInterval
 
     public init(claudeLocator: any CLIExecutableLocating, antigravity: AntigravityCLIUsageSource? = nil) {
         self.init(
             claudeLocator: claudeLocator, userHome: FileManager.default.homeDirectoryForCurrentUser,
-            accountsBase: AccountStorage.baseDirectoryURL, antigravity: antigravity
+            accountsBase: AccountStorage.baseDirectoryURL, antigravity: antigravity,
+            configuredCodexHome: ProcessInfo.processInfo.environment["CODEX_HOME"]
         )
     }
 
     init(
         claudeLocator: any CLIExecutableLocating, userHome: URL, accountsBase: URL,
-        loginPathOverride: String? = nil, timeout: TimeInterval = 60, antigravity: AntigravityCLIUsageSource? = nil
+        loginPathOverride: String? = nil, timeout: TimeInterval = 60, antigravity: AntigravityCLIUsageSource? = nil,
+        configuredCodexHome: String? = nil
     ) {
         self.claudeLocator = claudeLocator
         self.userHome = userHome
         self.accountsBase = accountsBase
         self.loginPathOverride = loginPathOverride
+        self.configuredCodexHome = configuredCodexHome
         self.timeout = timeout
         self.antigravity = antigravity
     }
@@ -37,7 +41,9 @@ public struct WarmUpCLISender: WarmUpSender {
         _ request: WarmUpRequest, mayLaunch: @MainActor @Sendable () -> Bool
     ) async -> WarmUpOutcome {
         let account = request.account
-        let configuration = ProviderAccountConfiguration.make(for: account, userHome: userHome, accountsBase: accountsBase)
+        let configuration = ProviderAccountConfiguration.make(
+            for: account, userHome: userHome, accountsBase: accountsBase, configuredCodexHome: configuredCodexHome
+        )
         guard let command = WarmUpCLICommand(account: account, configuration: configuration) else { return .skipped }
         if let borrowed = account.borrowedHome,
            BorrowedHomePaths.existingDirectory(borrowed.path.url) != borrowed.path { return .skipped }
@@ -101,7 +107,9 @@ public struct WarmUpCLISender: WarmUpSender {
 
     public func diagnostic(for provider: ProviderID) async -> [String]? {
         let account = ProviderAccount.builtIn(for: provider)
-        let configuration = ProviderAccountConfiguration.make(for: account, userHome: userHome, accountsBase: accountsBase)
+        let configuration = ProviderAccountConfiguration.make(
+            for: account, userHome: userHome, accountsBase: accountsBase, configuredCodexHome: configuredCodexHome
+        )
         let agy = provider == .antigravity ? try? await antigravity?.diagnosticLaunch() : nil
         guard let command = WarmUpCLICommand(account: account, configuration: configuration),
               let location = await location(for: account, agy: agy) else { return nil }

@@ -66,7 +66,11 @@ extension AccountsSettingsTile {
                 }
             } source: {
                 VStack(alignment: .leading, spacing: PDS.Space.xs) {
-                    Text(source.kind.rowLabel).font(PDS.Typography.body)
+                    if account.providerID == .codex {
+                        codexSourceLabel(for: row)
+                    } else {
+                        Text(source.kind.rowLabel).font(PDS.Typography.body)
+                    }
                     if let version = store.observedCLIVersions[row.key] {
                         Text(version).font(PopoverLedgerType.countdown)
                             .foregroundStyle(PDS.Ink.inkSecondary).lineLimit(1).help(version)
@@ -114,7 +118,7 @@ extension AccountsSettingsTile {
     private func accountSource(for row: DisplayAccount) -> (kind: AccountSourceKind, path: String?) {
         let account = row.account
         if let home = account.borrowedHome {
-            return (home.source.isT3 ? .t3Code : .externalCLI, home.path.abbreviated(userHome: NSHomeDirectory()))
+            return (home.source.isT3 ? .t3Code : .externalCLI, store.codexFolderPath(for: account))
         }
         if row.isRemembered { return (.existingCLI, nil) }
         if !account.isBuiltIn {
@@ -125,7 +129,8 @@ extension AccountsSettingsTile {
         if account.providerID == .antigravity, kind == .t3Code {
             return (kind, t3Sources.antigravityPath)
         }
-        return (kind, AccountsSettingsInteractions.defaultCLIPath(for: account.providerID))
+        return (kind, store.codexFolderPath(for: account)
+            ?? AccountsSettingsInteractions.defaultCLIPath(for: account.providerID))
     }
 
     private func metadataText(_ value: String) -> some View {
@@ -170,6 +175,9 @@ extension AccountsSettingsTile {
                                 .help("Click to rename this account")
                                 .accessibilityLabel("Account name for \(name)")
                         }
+                }
+                if account.providerID == .codex, store.codexHomesDisabledInT3.contains(account.id) {
+                    PDSChip(text: "Off in T3").help("Off in T3 Code. Pacemark still reads this login.")
                 }
                 if row.isRemembered {
                     LedgerChip(text: "Remembered", compact: true).fixedSize()

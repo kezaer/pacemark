@@ -581,9 +581,12 @@ def check(path, report):
             n.get("subrole") == "AXSwitch" or (24 < n["w"] <= 55) or n["w"] <= 24 and n["enabled"]
         ):
             continue
-        inset = (
-            3 if role in ("AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXButton", "AXTextField") else 0
-        )
+        # Account names are inline, borderless fields. Insetting these tight AX
+        # bounds clips the glyphs instead of removing a control outline.
+        inline_name = role == "AXTextField" and n["title"].startswith("Account name for ")
+        inset = 3 if not inline_name and role in (
+            "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXButton", "AXTextField"
+        ) else 0
         samples = []
         for y in range(round((n["y"] + inset) * scale), round((bottom(n) - inset) * scale)):
             for x in range(round((n["x"] + inset) * scale), round((right(n) - inset) * scale)):

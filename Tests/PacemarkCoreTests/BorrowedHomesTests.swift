@@ -29,7 +29,8 @@ struct BorrowedHomesTests {
             borrowing: .init(path: path, source: .t3Instance(instanceID: "fixture", displayName: nil)),
             providerID: .codex, label: "Managed"
         )
-        #expect(SetupCapableAccount(managed) == nil)
+        #expect(SetupCapableAccount(managed)?.account == managed)
+        #expect(SetupCapableAccount(managed)?.ownedHome == nil)
         #expect(PersistedAccount(borrowed) == nil)
 
         let defaults = try makeDefaults()
@@ -154,11 +155,12 @@ struct BorrowedHomesTests {
         #expect(store.snapshot(for: account.key).freshness == .live)
     }
 
-    @Test @MainActor func stoppingLastT3HomeKeepsSuppressedCodexCLIStopped() async throws {
+    @Test @MainActor func stoppingLastT3HomeKeepsExplicitlyStoppedCodexDefaultHidden() async throws {
         let defaults = try makeDefaults()
         let registry = AccountRegistry(defaults: defaults)
         let home = try t3Home("a", name: "Pro100")
         _ = T3DiscoveryCache(defaults: defaults).record(.found([home]))
+        #expect(registry.stopTrackingCLISource(for: .codex))
         let account = try #require(registry.accounts(for: .codex).first)
         let store = UsageStore(
             providers: [demoProvider(account)], preferences: Preferences(defaults: defaults),
@@ -170,7 +172,7 @@ struct BorrowedHomesTests {
         #expect(store.discoveredT3CodexAccounts().map(\.key) == [account.key])
         #expect(store.restoreBorrowedAccount(account.key))
         #expect(store.accounts(for: .codex).map(\.key) == [account.key])
-        store.setTracksCLIDefaultAlongsideT3(true)
+        store.resumeTrackingBuiltInAccount(for: .codex)
         #expect(store.accounts(for: .codex).contains { $0.isBuiltIn })
         await store.waitForAccountProbesToFinish()
     }
@@ -258,7 +260,7 @@ struct BorrowedHomesTests {
         #expect(store.observedCLIVersions[account.key] == "v0.171.0")
         #expect(await store.stopTrackingBuiltInAccount(for: .codex, allowingEmpty: true) == .removed)
         #expect(store.observedCLIVersions[account.key] == nil)
-        store.setTracksCLIDefaultAlongsideT3(true)
+        store.resumeTrackingBuiltInAccount(for: .codex)
         #expect(!store.schedulerMerge(key: account.key, result: reading, attachmentGeneration: 0))
         #expect(store.observedCLIVersions[account.key] == nil)
         await store.waitForAccountProbesToFinish()
@@ -332,7 +334,7 @@ struct BorrowedHomesTests {
         #expect(cache.record(.found([oldAlias, expected])))
         #expect(cache.load().map(\.instanceID) == [expected.instanceID])
         #expect(cache.load().first?.isDisabledInT3 == false)
-        let account = try #require(AccountRegistry(defaults: defaults).accounts(for: .codex).first)
+        let account = try #require(AccountRegistry(defaults: defaults).accounts(for: .codex).first { !$0.isBuiltIn })
         #expect(account.id == .borrowedHome(expected.path))
         #expect(account.label == "Pro100")
         #expect(account.borrowedHome?.preferredExecutable == "/fixture/bin/codex")
@@ -394,7 +396,7 @@ struct BorrowedHomesTests {
         guard case .found(let homes) = scan else { Issue.record("Expected a discovered home"); return }
         #expect(try #require(homes.first).hasSignInFile == nil)
         #expect(registry.recordT3CodexScan(scan))
-        #expect(registry.accounts(for: .codex).map(\.label) == ["Keychain"])
+        #expect(registry.accounts(for: .codex).filter { !$0.isBuiltIn }.map(\.label) == ["Keychain"])
 
         // A similarly named setting in a TOML table does not configure the credential store.
         try ("[mcp_servers.fixture]\n" + rootSetting).write(to: config, atomically: true, encoding: .utf8)
@@ -415,8 +417,8 @@ struct BorrowedHomesTests {
         #expect(!cache.record(.found([second, first, first])))
         #expect(!cache.record(.unreadable))
         #expect(defaults.data(forKey: T3DiscoveryCache.storageKey) == bytes)
-        let pro100 = try #require(registry.accounts(for: .codex).first)
-        #expect(!registry.accounts(for: .codex).contains { $0.isBuiltIn })
+        let pro100 = try #require(registry.accounts(for: .codex).first { $0.borrowedHome != nil })
+        #expect(registry.accounts(for: .codex).contains { $0.isBuiltIn })
         #expect(!registry.isBuiltInHidden(for: .codex))
         registry.renameAccount(pro100.key, to: "My plan")
         registry.setBorrowedMenuBarBadge("A", for: pro100.id)
@@ -427,11 +429,10 @@ struct BorrowedHomesTests {
             instanceID: "a", displayName: "New name", path: first.path, binaryPath: "/new/codex", isEnabledInT3: false
         )
         #expect(cache.record(.found([updated, second])))
-        #expect(registry.accounts(for: .codex).map(\.label) == ["Pro200"])
+        #expect(registry.accounts(for: .codex).filter { !$0.isBuiltIn }.map(\.label) == ["Pro200"])
         #expect(registry.hiddenBorrowedAccounts(for: .codex).map(\.label) == ["My plan"])
         #expect(registry.borrowedMenuBarBadge(for: pro100.id) == "A")
         #expect(registry.restoreBorrowedAccount(pro100.key))
-        registry.setTracksCLIDefaultAlongsideT3(true)
         #expect(registry.accounts(for: .codex).contains { $0.isBuiltIn })
         #expect(registry.accounts(for: .codex).first { $0.key == pro100.key }?.label == "My plan")
         #expect(cache.record(.notInstalled))
@@ -445,8 +446,6 @@ struct BorrowedHomesTests {
         let resolved = BorrowedHomeRoster.resolve(discovered: [first, second], decisions: decisions)
         #expect(resolved.visible.count == 2)
         #expect(resolved.visible.first?.borrowedHome?.source.isT3 == true)
-        #expect(resolved.suppressesCLIDefault)
-        #expect(!BorrowedHomeRoster.resolve(discovered: [], decisions: decisions).suppressesCLIDefault)
     }
 
     @Test @MainActor func onlyTrackedT3HomesContributeToDisplayAndSignInCounts() async throws {
@@ -462,7 +461,6 @@ struct BorrowedHomesTests {
                 ? .stale(for: .codex, reason: .providerSetup(.codexSignedOutInT3)) : DemoFixture.codexSnapshot
             return DemoUsageProvider(id: .codex, displayName: "Codex", snapshot: snapshot, accountID: account.id)
         }
-        registry.setTracksCLIDefaultAlongsideT3(true)
         let store = UsageStore(
             providers: registry.accounts(for: .codex).map(provider), preferences: Preferences(defaults: defaults),
             accountRegistry: registry, accountStorage: FailIfTouchedStorage(),
@@ -505,7 +503,7 @@ struct BorrowedHomesTests {
         #expect(registry.recordT3CodexScan(.found([signedOut])))
         #expect(registry.hiddenBorrowedAccounts(for: .codex).map(\.label) == ["Local"])
         #expect(registry.recordT3CodexScan(.found([signedIn])))
-        #expect(registry.accounts(for: .codex).map(\.label) == ["Local"])
+        #expect(registry.accounts(for: .codex).filter { !$0.isBuiltIn }.map(\.label) == ["Local"])
         #expect(registry.hiddenBorrowedAccounts(for: .codex).isEmpty)
     }
 
@@ -547,7 +545,7 @@ struct BorrowedHomesTests {
         let retainedKey = AccountKey(providerID: .codex, accountID: .borrowedHome(retained.path))
         #expect(registry.promote(chosenKey))
         UsageContinuityCache(defaults: defaults).save(DemoFixture.codexSnapshot, for: retainedKey)
-        #expect(Set(registry.accounts(for: .codex).map(\.label)) == ["100", "200", "Local", "Chosen", "Retained"])
+        #expect(Set(registry.accounts(for: .codex).filter { !$0.isBuiltIn }.map(\.label)) == ["100", "200", "Local", "Chosen", "Retained"])
         #expect(!registry.recordT3CodexScan(.unreadable))
         let scanned = try [
             t3Home("pro100", name: "100", hasSignInFile: true),
@@ -558,14 +556,14 @@ struct BorrowedHomesTests {
         ]
         #expect(registry.recordT3CodexScan(.found(scanned)))
         let kept: Set<String> = ["100", "200", "Chosen", "Retained"]
-        #expect(Set(registry.accounts(for: .codex).map(\.label)) == kept)
+        #expect(Set(registry.accounts(for: .codex).filter { !$0.isBuiltIn }.map(\.label)) == kept)
         #expect(registry.hiddenBorrowedAccounts(for: .codex).map(\.label) == ["Local"])
 
         let primary = try #require(registry.accounts(for: .codex).first { $0.label == "100" })
         #expect(registry.promote(primary.key))
         let signedInLocal = try t3Home("local", name: "Local", hasSignInFile: true)
         #expect(registry.recordT3CodexScan(.found(scanned.filter { $0.path != local.path } + [signedInLocal])))
-        #expect(Set(AccountRegistry(defaults: defaults).accounts(for: .codex).map(\.label)) == kept.union(["Local"]))
+        #expect(Set(registry.accounts(for: .codex).filter { !$0.isBuiltIn }.map(\.label)) == kept.union(["Local"]))
         #expect(registry.hiddenBorrowedAccounts(for: .codex).isEmpty)
     }
 
@@ -607,7 +605,7 @@ struct BorrowedHomesTests {
         }
         let store = launch()
         #expect(store.rescanBorrowedHomes().visibleT3Homes == 1)
-        #expect(store.accounts(for: .codex).map(\.key) == [key])
+        #expect(store.accounts(for: .codex).filter { !$0.isBuiltIn }.map(\.key) == [key])
         #expect(store.schedulerMerge(key: key, result: .init(snapshot: snapshot),
                                      attachmentGeneration: store.attachmentGenerations[key, default: 0]))
         #expect(store.defaultLoginState?.slot(for: key)?.binding == identity)
@@ -623,8 +621,8 @@ struct BorrowedHomesTests {
         )
         settings.scan = .found([disabled])
         #expect(store.rescanBorrowedHomes().visibleT3Homes == 1)
-        #expect(store.accounts(for: .codex).map(\.key) == [key])
-        #expect(store.accounts(for: .codex).first?.label == "My plan")
+        #expect(store.accounts(for: .codex).filter { !$0.isBuiltIn }.map(\.key) == [key])
+        #expect(store.accounts(for: .codex).first { $0.key == key }?.label == "My plan")
         #expect(store.codexHomesDisabledInT3 == [key.accountID])
         #expect(defaults.data(forKey: BorrowedHomeDecisions.storageKey) == decisions)
         await store.refreshAccount(key)
@@ -632,11 +630,11 @@ struct BorrowedHomesTests {
         #expect(!store.snapshot(for: key).windows.isEmpty)
         settings.scan = .unreadable
         #expect(!store.rescanBorrowedHomes().read)
-        #expect(store.accounts(for: .codex).map(\.key) == [key])
+        #expect(store.accounts(for: .codex).filter { !$0.isBuiltIn }.map(\.key) == [key])
         try FileManager.default.removeItem(at: folder)
         settings.scan = .found([])
         #expect(store.rescanBorrowedHomes().visibleT3Homes == 1)
-        #expect(store.accounts(for: .codex).map(\.key) == [key])
+        #expect(store.accounts(for: .codex).filter { !$0.isBuiltIn }.map(\.key) == [key])
         await store.refreshAccount(key)
         #expect(store.snapshot(for: key).freshness == .stale(.providerSetup(.codexHomeMissing)))
         #expect(!store.snapshot(for: key).windows.isEmpty)
@@ -646,7 +644,7 @@ struct BorrowedHomesTests {
         #expect(baseline.baselineCount(for: key) == 3)
 
         let relaunched = launch()
-        #expect(relaunched.accounts(for: .codex).first?.label == "My plan")
+        #expect(relaunched.accounts(for: .codex).first { $0.key == key }?.label == "My plan")
         #expect(relaunched.defaultLoginState?.slot(for: key)?.binding == identity)
         #expect(relaunched.snapshot(for: key).windows.first?.utilization == 20)
         #expect(relaunched.snapshot(for: key).windows.first?.observedAt == now)
@@ -703,10 +701,9 @@ struct BorrowedHomesTests {
             guard case .borrowed(let home) = origin else { return nil }
             return home.source
         } == [.manual, .t3Instance(instanceID: "x", displayName: "Changed")])
-        #expect(store.accounts(for: .codex).map(\.label) == ["Pro100"])
+        #expect(store.accounts(for: .codex).map(\.label) == ["Main", "Pro100"])
         #expect(store.snapshot(for: account.key) == reading)
         #expect(store.menuBarBadge(for: account.key) == "2K")
-        store.setTracksCLIDefaultAlongsideT3(true)
         #expect(store.accounts(for: .codex).count == 2)
         let borrowedMeter = try #require(store.menuBarMeterRows.first { $0.key == account.key })
         store.setMenuBarShown(false, for: borrowedMeter)
@@ -746,7 +743,7 @@ private struct FailIfTouchedStorage: AccountStorageManaging {
     }
 
     func setupHandoffIsActive(for setup: SetupCapableAccount) async -> Bool {
-        #expect(setup.account.borrowedHome?.source == .manual, "Only a manual borrowed home can own a login handoff")
+        #expect(setup.account.borrowedHome != nil, "Only borrowed homes use this fixture's handoff")
         return false
     }
 

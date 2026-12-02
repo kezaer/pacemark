@@ -227,8 +227,7 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
         case .claudeStartupQuestion: "Claude Code is waiting on a one-time question"
         case .claudeTransientCapture: "Couldn’t read Claude usage, retrying"
         case .codexCLIMissing: ProviderSignInCopy.cliMissing(for: .codex)
-        case .codexSignedOutInT3: "Sign in to this Codex provider in T3 Code"
-        case .codexSignedOutInFolder: "Sign in to Codex for this folder"
+        case .codexSignedOutInT3, .codexSignedOutInFolder: "Sign in to Codex for this folder"
         case .codexAppServerUnsupported: "Update the Codex CLI for this account to read usage"
         case .codexAPIKeyHome: "Sign in with a ChatGPT subscription to see Codex usage"
         case .codexHomeMissing: "Pacemark can’t find this Codex folder"
@@ -346,12 +345,7 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
     /// every surface. "Connect Codex", "Connect Grok", "Connect Cursor", "Reconnect …" and
     /// "Open Claude Setup" were five names for those two acts.
     public func recoveryPresentation(for account: ProviderAccount) -> ProviderRecoveryPresentation {
-        if self == .codexAPIKeyHome, account.borrowedHome?.source.isT3 == true {
-            return .init(status: "Sign in with a ChatGPT subscription in T3 Code",
-                         primaryLabel: "Open T3 Code", primaryAction: .openT3Code,
-                         secondaryLabel: "Check Now", secondaryAction: .checkNow)
-        }
-        return recoveryPresentation
+        recoveryPresentation
     }
 
     public var recoveryPresentation: ProviderRecoveryPresentation {
@@ -390,10 +384,7 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
                   secondaryLabel: "Open Guided Setup", secondaryAction: .openClaudeSetup)
         case .codexCLIMissing:
             .init(status: message, primaryLabel: "Install Codex CLI", primaryAction: .installCodexCLI)
-        case .codexSignedOutInT3:
-            .init(status: message, primaryLabel: "Open T3 Code", primaryAction: .openT3Code,
-                  secondaryLabel: "Check Now", secondaryAction: .checkNow)
-        case .codexSignedOutInFolder, .codexAPIKeyHome:
+        case .codexSignedOutInT3, .codexSignedOutInFolder, .codexAPIKeyHome:
             .init(status: message, primaryLabel: ProviderSignInCopy.button, primaryAction: .connectCodex,
                   secondaryLabel: "Check Now", secondaryAction: .checkNow,
                   automaticPolicy: .boundedChecksAfterHandoff)
@@ -504,7 +495,7 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
                   secondaryLabel: "Check Now", secondaryAction: .checkNow,
                   automaticPolicy: .boundedChecksAfterHandoff)
         case .antigravityManagedSourceUnavailable:
-            .init(status: message, primaryLabel: "Open T3 Code", primaryAction: .openT3Code,
+            .init(status: message, primaryLabel: "Manage T3 Source", primaryAction: .openT3Code,
                   secondaryLabel: "Check Now", secondaryAction: .checkNow)
         case .antigravityTransientCapture, .antigravitySignInTargetUnknown:
             .init(status: message, primaryLabel: "Check Now", primaryAction: .checkNow)

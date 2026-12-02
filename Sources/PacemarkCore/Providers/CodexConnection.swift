@@ -20,9 +20,24 @@ public enum CodexCLI {
         )
     }
 
-    /// The manual login command for an account. Extra accounts route the CLI at their
-    /// Pacemark-owned home via `CODEX_HOME`; the built-in account (nil home) is the
-    /// plain official command.
+    public static func defaultHome(
+        userHome: URL = FileManager.default.homeDirectoryForCurrentUser,
+        configuredHome: String? = ProcessInfo.processInfo.environment["CODEX_HOME"]
+    ) -> URL {
+        if let configuredHome, configuredHome.hasPrefix("/") {
+            return URL(fileURLWithPath: configuredHome, isDirectory: true).standardizedFileURL
+        }
+        return userHome.appendingPathComponent(".codex", isDirectory: true)
+    }
+
+    static func hasFileSignIn(in home: URL) -> Bool {
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: home.appendingPathComponent("auth.json").path,
+                                              isDirectory: &isDirectory) && !isDirectory.boolValue
+    }
+
+    /// The manual login command for an account. The caller can pin the CLI to the
+    /// account’s folder via `CODEX_HOME`.
     public static func accountLoginCommand(
         codexHome: String?,
         mode: SetupHandoffMode = .standard,
@@ -36,8 +51,7 @@ public enum CodexCLI {
     }
 
     /// Static, redaction-safe Terminal content. The only runtime values are an absolute
-    /// executable path returned by `CLIExecutableResolver` and a Pacemark-owned account
-    /// home directory, each quoted as one shell token.
+    /// executable path and the selected account home, each quoted as one shell token.
     public static func loginScript(
         executablePath: String?,
         codexHome: String? = nil,
@@ -47,8 +61,7 @@ public enum CodexCLI {
     ) -> String {
         let accountExport = codexHome.map { "export CODEX_HOME=\(shellQuoted($0))\n" } ?? "unset CODEX_HOME\n"
         let accountNote = codexHome == nil ? "" : """
-        echo "Sign in with the ChatGPT account you want to add."
-        echo "This login is kept separate from your main Codex CLI account."
+        echo "Sign in with the ChatGPT account for this Codex folder."
         echo
         """
         let flowTitle = mode == .deviceCode

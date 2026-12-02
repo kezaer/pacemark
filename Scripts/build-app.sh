@@ -13,20 +13,23 @@ CONFIG_INPUT="${1:-release}"
 DEPS_ONLY=0
 DEMO_BUNDLE=0
 LIVE_SMOKE_BUNDLE=0
+CODEX_SOURCES_DEMO=0
 case "${CONFIG_INPUT}" in
   --deps-only|prepare-deps) DEPS_ONLY=1; XCODE_CONFIG="Release" ;;
   demo) DEMO_BUNDLE=1; XCODE_CONFIG="Debug" ;;
+  demo-codex-sources) DEMO_BUNDLE=1; CODEX_SOURCES_DEMO=1; XCODE_CONFIG="Debug" ;;
   live-smoke) DEMO_BUNDLE=1; LIVE_SMOKE_BUNDLE=1; XCODE_CONFIG="Release" ;;
   debug|Debug) XCODE_CONFIG="Debug" ;;
   release|Release) XCODE_CONFIG="Release" ;;
   *)
-    echo "Usage: $0 [debug|release|demo|live-smoke|--deps-only]" >&2
+    echo "Usage: $0 [debug|release|demo|demo-codex-sources|live-smoke|--deps-only]" >&2
     exit 64
     ;;
 esac
 
 APP="Pacemark.app"
 if [[ "$DEMO_BUNDLE" == 1 ]]; then APP="Pacemark Demo.app"; fi
+if [[ "$CODEX_SOURCES_DEMO" == 1 ]]; then APP=".build/Pacemark Codex Sources Demo.app"; fi
 if [[ "$LIVE_SMOKE_BUNDLE" == 1 ]]; then
   APP=".build/live-smoke/Pacemark Live Smoke.app"
 fi
@@ -141,6 +144,10 @@ if [[ "$DEMO_BUNDLE" == 1 ]]; then
     plutil -replace CFBundleIdentifier -string org.pacemark.qa.live-smoke "$plist"
     plutil -replace CFBundleDisplayName -string "Pacemark Live Smoke" "$plist"
     plutil -replace CFBundleName -string "Pacemark Live Smoke" "$plist"
+  elif [[ "$CODEX_SOURCES_DEMO" == 1 ]]; then
+    plutil -replace CFBundleIdentifier -string org.pacemark.demo.codex-sources "$plist"
+    plutil -replace CFBundleDisplayName -string "Pacemark Codex Sources Demo" "$plist"
+    plutil -replace CFBundleName -string "Pacemark Codex Sources Demo" "$plist"
   else
     plutil -replace CFBundleIdentifier -string org.pacemark.demo.callouts "$plist"
     plutil -replace CFBundleDisplayName -string "Pacemark Demo" "$plist"
@@ -182,6 +189,8 @@ fi
 echo "✓ Built ${APP}"
 if [[ "$LIVE_SMOKE_BUNDLE" == 1 ]]; then
   exit 0
+elif [[ "$CODEX_SOURCES_DEMO" == 1 ]]; then
+  echo "  Launch:  open -n -g \"${PWD}/${APP}\" --args --demo menubar --demo-codex-sources"
 elif [[ "$DEMO_BUNDLE" == 1 ]]; then
   echo "  Launch:  open -n -g \"${PWD}/${APP}\" --args --demo menubar --demo-callouts"
 else

@@ -27,7 +27,12 @@ public struct AccountRegistry: @unchecked Sendable { // UserDefaults is thread-s
     private static let hiddenBuiltInsKey = "hiddenBuiltInAccounts.v1"
     private static let primaryAccountsKey = "primaryAccounts.v1"
 
-    public init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+    let codexDefaultHome: URL?
+
+    public init(defaults: UserDefaults = .standard, codexDefaultHome: URL? = nil) {
+        self.defaults = defaults
+        self.codexDefaultHome = codexDefaultHome
+    }
 
     /// Accounts for one provider, with the selected primary first and the remaining
     /// rows in canonical built-in/creation order. The built-in account is synthesized
@@ -79,15 +84,8 @@ public struct AccountRegistry: @unchecked Sendable { // UserDefaults is thread-s
                 return Array(extras.prefix(max(0, capacity - 1)))
             }
         }
-        if roster?.suppressesCLIDefault == true, capacity > 1 {
-            // Reserve a slot for the CLI default and guarantee one T3 row even when
-            // an existing installation has already filled its owned account slots.
-            let prefix = Array(extras.prefix(capacity - 1))
-            if !prefix.contains(where: { $0.borrowedHome?.source.isT3 == true }),
-               let firstT3 = extras.first(where: { $0.borrowedHome?.source.isT3 == true }) {
-                return Array(prefix.dropLast()) + [firstT3]
-            }
-            return prefix
+        if providerID == .codex, let codexDefaultHome, !codexDefaultIsTracked(in: codexDefaultHome) {
+            return Array(extras.prefix(max(0, capacity - 1)))
         }
         return Array(([builtIn] + extras).prefix(max(0, capacity)))
     }
@@ -345,23 +343,30 @@ extension AccountRegistry {
 
     @discardableResult
     public func recordT3CodexScan(_ scan: T3CodexScan) -> Bool {
-        t3DiscoveryCache.record(scan) {
+        recordCodexDefaultIfSignedIn()
+        recordSignedInFolders()
+        return t3DiscoveryCache.record(scan) {
             // Keep older homes with a user choice or a retained usage reading.
             let decisions = borrowedDecisions()
-            let readings = UsageContinuityCache(defaults: defaults).load()
-            var tracked = Set(readings.keys.filter { $0.providerID == .codex }.map(\.accountID))
-            // A lapsed slot can retain login evidence after continuity was removed.
-            let records = DefaultLoginRecordStore(defaults: defaults).read().flatMap(DefaultLoginRecordsCodec.decode)
-            for slot in records?.slots ?? [] where slot.key.providerID == .codex && slot.phase != .cleared {
-                if slot.binding != nil || slot.parked?.snapshot != nil || slot.lastAcceptedCapturedAt != nil {
-                    tracked.insert(slot.key.accountID)
-                }
-            }
+            var tracked = codexLoginEvidence()
             tracked.formUnion(decisions.labels.keys)
             tracked.formUnion(decisions.menuBarBadges.keys)
             if let main = primaryAccounts()[.codex] { tracked.insert(main) }
             return tracked
         }
+    }
+
+    private func codexLoginEvidence() -> Set<AccountID> {
+        let readings = UsageContinuityCache(defaults: defaults).load()
+        var tracked = Set(readings.keys.filter { $0.providerID == .codex }.map(\.accountID))
+        // A lapsed slot can retain login evidence after continuity was removed.
+        let records = DefaultLoginRecordStore(defaults: defaults).read().flatMap(DefaultLoginRecordsCodec.decode)
+        for slot in records?.slots ?? [] where slot.key.providerID == .codex && slot.phase != .cleared {
+            if slot.binding != nil || slot.parked?.snapshot != nil || slot.lastAcceptedCapturedAt != nil {
+                tracked.insert(slot.key.accountID)
+            }
+        }
+        return tracked
     }
 
     private func borrowedRoster(decisions: BorrowedHomeDecisions? = nil) -> BorrowedHomeRoster.Resolved {
@@ -370,17 +375,54 @@ extension AccountRegistry {
         )
     }
 
-    public var tracksCLIDefaultAlongsideT3: Bool { borrowedDecisions().tracksCLIDefaultAlongsideT3 }
+    private func codexDefaultIsTracked(in home: URL) -> Bool {
+        let decisions = borrowedDecisions()
+        if decisions.explicitlyTracked?.contains(.primary) == true
+            || decisions.legacyDefaultWasTracked || decisions.observedDefaultSignIn == true { return true }
+        return CodexCLI.hasFileSignIn(in: home) || codexLoginEvidence().contains(.primary)
+    }
 
-    public func setTracksCLIDefaultAlongsideT3(_ on: Bool) {
+    /// Remember the choice once a default login is present, so a later sign-out
+    /// still belongs to the account Pacemark was tracking.
+    func recordCodexDefaultIfSignedIn() {
+        guard let codexDefaultHome, CodexCLI.hasFileSignIn(in: codexDefaultHome) else { return }
         var decisions = borrowedDecisions()
-        guard decisions.tracksCLIDefaultAlongsideT3 != on else { return }
-        decisions.tracksCLIDefaultAlongsideT3 = on
+        guard decisions.observedDefaultSignIn != true else { return }
+        decisions.observedDefaultSignIn = true
+        saveBorrowedDecisions(decisions)
+    }
+
+    func addCodexDefault() {
+        var decisions = borrowedDecisions()
+        if decisions.explicitlyTracked?.contains(.primary) != true {
+            decisions.explicitlyTracked = (decisions.explicitlyTracked ?? []).union([.primary])
+            saveBorrowedDecisions(decisions)
+        }
+        resumeTrackingBuiltIn(for: .codex)
+    }
+
+    func availableCodexDefault() -> ProviderAccount? {
+        guard !accounts(for: .codex).contains(where: \.isBuiltIn) else { return nil }
+        let label = load().first { $0.providerID == .codex && $0.isBuiltIn }?.label
+        return label.map { ProviderAccount(id: .primary, providerID: .codex, label: $0, isBuiltIn: true) }
+            ?? .builtIn(for: .codex)
+    }
+
+    func recordSignedInFolders() {
+        var decisions = borrowedDecisions()
+        let updated = decisions.manualHomes.map { home in
+            guard home.awaitsSignIn == true, T3Installation.codexSignInFileStatus(in: home.path.url) == true
+            else { return home }
+            return BorrowedHomeDecisions.ManualHome(path: home.path, addedAt: home.addedAt)
+        }
+        guard updated != decisions.manualHomes else { return }
+        decisions.manualHomes = updated
         saveBorrowedDecisions(decisions)
     }
 
     public func addBorrowedHome(
-        _ path: CanonicalHomePath, label: String?, for providerID: ProviderID, capacity: Int
+        _ path: CanonicalHomePath, label: String?, for providerID: ProviderID, capacity: Int,
+        awaitsSignIn: Bool = false
     ) -> Result<ProviderAccount, BorrowedHomeRejection> {
         guard providerID == .codex else { return .failure(.unsupportedProvider) }
         let key = AccountKey(providerID: providerID, accountID: .borrowedHome(path))
@@ -391,9 +433,10 @@ extension AccountRegistry {
         var decisions = borrowedDecisions()
         decisions.hidden.remove(key.accountID)
         decisions.manualHomes.removeAll { $0.path == path }
-        decisions.manualHomes.append(.init(path: path, addedAt: Date()))
+        decisions.manualHomes.append(.init(path: path, addedAt: Date(), awaitsSignIn: awaitsSignIn ? true : nil))
         decisions.labels[key.accountID] = normalizedLabel(label)
-        guard let row = borrowedRoster(decisions: decisions).visible.first(where: { $0.key == key })
+        let updated = borrowedRoster(decisions: decisions)
+        guard let row = (updated.visible + updated.hidden).first(where: { $0.key == key })
         else { return .failure(.alreadyTracked(key)) }
         saveBorrowedDecisions(decisions)
         return .success(row)
@@ -415,6 +458,9 @@ extension AccountRegistry {
         else { return false }
         var decisions = borrowedDecisions()
         decisions.hidden.remove(key.accountID)
+        if let index = decisions.manualHomes.firstIndex(where: { AccountID.borrowedHome($0.path) == key.accountID }) {
+            decisions.manualHomes[index].awaitsSignIn = nil
+        }
         decisions.explicitlyTracked = (decisions.explicitlyTracked ?? []).union([key.accountID])
         saveBorrowedDecisions(decisions)
         return true

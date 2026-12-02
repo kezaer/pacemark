@@ -315,7 +315,7 @@ enum AccountsSettingsInteractions {
             return await store.stopTrackingBuiltInAccount(for: row.account.providerID, allowingEmpty: true)
         }
         if !row.isRemembered, row.account.borrowedHome != nil {
-            return await store.removeAccount(row.key, keepingCLISourceStopped: true)
+            return await store.removeAccount(row.key)
         }
         return await removeAccount(row, from: store)
     }

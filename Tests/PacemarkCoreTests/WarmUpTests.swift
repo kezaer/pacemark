@@ -469,7 +469,7 @@ struct WarmUpCLICommandTests {
         let configuration = ProviderAccountConfiguration.make(
             for: account, userHome: URL(filePath: "/fixtures/user"),
             accountsBase: URL(filePath: "/fixtures/accounts"),
-            builtInClaudeWorkspace: URL(filePath: "/fixtures/probe")
+            builtInClaudeWorkspace: URL(filePath: "/fixtures/probe"), configuredCodexHome: nil
         )
         return try #require(WarmUpCLICommand(account: account, configuration: configuration))
     }

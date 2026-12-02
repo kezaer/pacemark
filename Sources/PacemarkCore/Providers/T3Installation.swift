@@ -66,13 +66,9 @@ public struct T3Installation: Sendable {
         }
     }
 
-    private static func codexSignInFileStatus(in directory: URL) -> Bool? {
-        let authFile = directory.appendingPathComponent("auth.json")
-        var isDirectory: ObjCBool = false
+    static func codexSignInFileStatus(in directory: URL) -> Bool? {
+        if CodexCLI.hasFileSignIn(in: directory) { return true }
         let files = FileManager.default
-        if files.fileExists(atPath: authFile.path, isDirectory: &isDirectory), !isDirectory.boolValue {
-            return true
-        }
 
         let config = directory.appendingPathComponent("config.toml")
         guard files.fileExists(atPath: config.path) else { return false }

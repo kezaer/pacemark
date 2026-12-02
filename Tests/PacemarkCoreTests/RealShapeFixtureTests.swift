@@ -25,4 +25,55 @@ struct RealShapeFixtureTests {
             }
         }
     }
+
+    @Test func codexSourcesFixtureMergesDefaultAndKeepsLocalUntracked() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let fixture = try RealShapeFixture(home: home, shape: .codexSources)
+        let store = try fixture.store(preferences: .init(defaults: DemoMemoryDefaults()))
+        let projection = store.displayProjection(for: .codex)
+        let defaultKey = AccountKey(providerID: .codex, accountID: .primary)
+        #expect(store.accounts(for: .codex).count == 4)
+        #expect(projection.rows.map(\.label) == ["100", "200", "Studio"])
+        #expect(projection.mergeMap[defaultKey] == projection.rows.first?.key)
+        let local = try #require(store.availableCodexLogins().first)
+        #expect(local.label == "Local")
+        #expect(store.codexHasSignIn(for: local) == false)
+        #expect(store.codexFolderPath(for: local) == "~/.codex-local")
+        #expect(store.addAvailableCodexLogin(local))
+        await store.waitForAccountProbesToFinish()
+        #expect(store.snapshot(for: local.key).freshness.needsSignIn)
+    }
+
+    @Test func signedOutDefaultAndFolderAppearWithoutAProbe() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let cli = home.appendingPathComponent(".codex")
+        let folder = home.appendingPathComponent("attached")
+        for directory in [cli, folder] {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        let defaults = DemoMemoryDefaults()
+        let registry = AccountRegistry(defaults: defaults, codexDefaultHome: cli)
+        let environment = BorrowedHomeEnvironment.live(t3: .init(userHome: home, accountsBase: home.appendingPathComponent("owned")))
+        let store = UsageStore(
+            providers: [], preferences: .init(defaults: defaults), accountRegistry: registry,
+            accountStorage: DemoAccountStorage(), borrowedHomes: environment,
+            providerFactory: { account in
+                DemoUsageProvider(id: .codex, displayName: "Codex", snapshot: DemoFixture.codexSnapshot, accountID: account.id)
+            }
+        )
+        #expect(store.accountSettingsProviderIDs.contains(.codex))
+        #expect(store.availableCodexLogins().map(\.id) == [.primary])
+        let candidate = try store.addExternalCodexHome(at: folder, label: "Attached", allowSignedOut: false).get()
+        #expect(store.availableCodexLogins().map(\.id) == [.primary, candidate.id])
+        #expect(store.displayAccounts(for: .codex).isEmpty)
+
+        for directory in [cli, folder] {
+            try Data().write(to: directory.appendingPathComponent("auth.json"))
+        }
+        store.rescanBorrowedHomes()
+        #expect(store.availableCodexLogins().isEmpty)
+        #expect(store.accounts(for: .codex).map(\.id) == [.primary, candidate.id])
+    }
 }

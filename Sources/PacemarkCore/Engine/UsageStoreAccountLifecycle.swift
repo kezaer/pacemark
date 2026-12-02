@@ -383,11 +383,6 @@ extension UsageStore {
             ? accountRegistry.stopTrackingCLISource(for: providerID)
             : accountRegistry.stopTrackingBuiltIn(for: providerID)
         guard stopped else { return .notAllowed }
-        if providerID == .codex,
-           allowingEmpty || accounts(for: .codex).contains(where: { $0.borrowedHome?.source.isT3 == true }) {
-            accountRegistry.setTracksCLIDefaultAlongsideT3(false)
-            tracksCLIDefaultAlongsideT3 = false
-        }
         detachAccount(key)
         return .removed
     }
@@ -501,12 +496,14 @@ extension UsageStore {
     @discardableResult
     public func rescanBorrowedHomes() -> BorrowedHomeScanSummary {
         let scan = borrowedHomes?.scanT3() ?? .unreadable
-        if let accountRegistry, accountRegistry.recordT3CodexScan(scan) {
-            t3CodexHomes = accountRegistry.t3DiscoveryCache.load()
+        if let accountRegistry {
+            if accountRegistry.recordT3CodexScan(scan) {
+                t3CodexHomes = accountRegistry.t3DiscoveryCache.load()
+            }
             reconcileAccounts(for: .codex)
         }
         let visible = accounts(for: .codex).filter { $0.borrowedHome?.source.isT3 == true }.count
-        let hidden = hiddenBorrowedAccounts(for: .codex).count
+        let hidden = hiddenBorrowedAccounts(for: .codex).filter { $0.borrowedHome?.source.isT3 == true }.count
         let installed = scan != .notInstalled && (scan != .unreadable || !t3CodexHomes.isEmpty)
         let summary = BorrowedHomeScanSummary(
             t3Installed: installed, visibleT3Homes: visible, hiddenT3Homes: hidden, read: scan != .unreadable
@@ -515,12 +512,13 @@ extension UsageStore {
         return summary
     }
 
-    public func addExternalCodexHome(at url: URL, label: String?) -> Result<ProviderAccount, BorrowedHomeRejection> {
+    public func addExternalCodexHome(at url: URL, label: String?, allowSignedOut: Bool = true) -> Result<ProviderAccount, BorrowedHomeRejection> {
         guard let borrowedHomes, let accountRegistry, providerFactory != nil,
               accountSettingsProviderIDs.contains(.codex) else { return .failure(.unsupportedProvider) }
         return borrowedHomes.canonicalize(url).flatMap { path in
             let result = accountRegistry.addBorrowedHome(
-                path, label: label, for: .codex, capacity: accountCapacity(for: .codex)
+                path, label: label, for: .codex, capacity: accountCapacity(for: .codex),
+                awaitsSignIn: !allowSignedOut && T3Installation.codexSignInFileStatus(in: path.url) == false
             )
             if case .success(let account) = result {
                 reconcileAccounts(for: .codex)
@@ -551,12 +549,43 @@ extension UsageStore {
         return true
     }
 
-    public func setTracksCLIDefaultAlongsideT3(_ on: Bool) {
-        guard let accountRegistry else { return }
-        accountRegistry.setTracksCLIDefaultAlongsideT3(on)
-        if on { _ = accountRegistry.resumeTrackingBuiltIn(for: .codex) }
-        tracksCLIDefaultAlongsideT3 = on
-        if reconcileAccounts(for: .codex) { dispatchDueNow(for: .codex) }
+    public func codexFolderPath(for account: ProviderAccount) -> String? {
+        let url = account.borrowedHome?.path.url ?? (account.isBuiltIn ? accountRegistry?.codexDefaultHome : nil)
+        guard let url else { return nil }
+        let home = borrowedHomes?.userHome?.path ?? NSHomeDirectory()
+        let path = account.borrowedHome?.path.rawPath ?? BorrowedHomePaths.referencePath(url)
+        return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
+    }
+
+    public func codexHasSignIn(for account: ProviderAccount) -> Bool? {
+        if account.isBuiltIn, let home = accountRegistry?.codexDefaultHome {
+            return CodexCLI.hasFileSignIn(in: home)
+        }
+        if account.borrowedHome?.source.isT3 == true {
+            return t3CodexHomes.first { AccountID.borrowedHome($0.path) == account.id }?.hasSignInFile
+        }
+        return false
+    }
+
+    public func availableCodexLogins() -> [ProviderAccount] {
+        let tracked = Set(accounts(for: .codex).map(\.key))
+        guard let accountRegistry, borrowedHomes != nil else { return [] }
+        let defaultLogin = [accountRegistry.availableCodexDefault()].compactMap { $0 }
+        let borrowed = accountRegistry.discoveredT3CodexAccounts() + accountRegistry.hiddenBorrowedAccounts(for: .codex)
+        var seen = tracked
+        return (defaultLogin + borrowed).filter { seen.insert($0.key).inserted }
+    }
+
+    public func addAvailableCodexLogin(_ account: ProviderAccount) -> Bool {
+        guard availableCodexLogins().contains(where: { $0.key == account.key }),
+              let accountRegistry else { return false }
+        if account.isBuiltIn {
+            accountRegistry.addCodexDefault()
+            guard reconcileAccounts(for: .codex) else { return false }
+            refreshAccountNow(account.key)
+            return true
+        }
+        return restoreBorrowedAccount(account.key)
     }
 
     public func menuBarBadge(for key: AccountKey) -> String? {

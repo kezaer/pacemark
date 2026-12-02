@@ -21,8 +21,8 @@ public struct SetupCapableAccount: Sendable, Hashable {
     }
 
     public init?(_ account: ProviderAccount) {
-        let manualCodexHome = account.providerID == .codex && account.borrowedHome?.source == .manual
-        guard account.isBuiltIn || PacemarkOwnedHome(account) != nil || manualCodexHome else { return nil }
+        let borrowedCodexHome = account.providerID == .codex && account.borrowedHome != nil
+        guard account.isBuiltIn || PacemarkOwnedHome(account) != nil || borrowedCodexHome else { return nil }
         self.account = account
     }
 }

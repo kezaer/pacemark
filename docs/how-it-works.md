@@ -95,17 +95,20 @@ separate Pacemark-owned home would never receive.
 Antigravity is single-account because its CLI keeps sign-in in its own home and the Keychain;
 isolating another account has not been proven.
 
-An attached Codex home stays under its owner’s control. Pacemark reads its limits through the
-official app-server. **Open T3 Code** takes you to T3 Code to sign in to the provider that owns a
-managed home. For an attached folder, **Sign In** runs the official `codex login` with that
-folder as `CODEX_HOME` and uses the CLI’s configured credential store. Detaching leaves the
-folder in place.
+**Settings → Accounts → Codex** lists the default CLI login, T3 Code logins and added folders
+together. The default is `~/.codex` or the absolute `CODEX_HOME` path in Pacemark’s environment.
+Signed-in defaults track automatically. When a strong account ID matches the default and one
+other login, one row shows both sources and opens their folder details.
 
-Pacemark can keep reading T3 Code Codex homes when their provider instance is off in T3 Code.
-New discoveries with a Codex sign-in file or a Keychain-capable credential store start tracking
-automatically. A newly discovered signed-out home appears under **Settings → Accounts → Add Source
-→ T3 Code**. Add it there or sign in through T3 Code and rescan. An explicit stop-tracking choice
-still applies after sign-in.
+T3 Code supplies folder paths and names. **Sign In** opens Terminal and runs the official
+`codex login` for the selected `CODEX_HOME`. Attached homes use the CLI’s configured credential
+store and Pacemark reads their usage through the official app-server. Stopping tracking leaves
+the folder in place.
+
+A newly found signed-out login stays in Settings with **Sign In** and **Add** until you sign in
+or choose to track it. It doesn’t appear in the popover or count toward its sign-in notice.
+Pacemark can keep reading a signed-in home even when its instance is off in T3 Code. An explicit
+stop-tracking choice still applies after sign-in.
 Rescans keep known homes and your tracking choices. If a folder disappears, Pacemark shows the
 missing-folder status and keeps any readings that are still valid. T3 Code’s shared default
 Claude login and managed Antigravity source also stay available when their instance is off.
