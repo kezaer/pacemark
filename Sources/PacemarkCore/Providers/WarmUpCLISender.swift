@@ -66,9 +66,18 @@ public struct WarmUpCLISender: WarmUpSender {
             return .failed(.workspaceUnavailable)
         }
         defer { if agy == nil { try? FileManager.default.removeItem(at: directory) } }
+        let environment = command.environment(userHome: userHome.path, loginPath: location.path, workingDirectory: directory.path)
+            .merging(agy?.environmentOverrides ?? [:]) { _, selected in selected }
+        let model: String?
+        if let agy {
+            model = await antigravity?.warmUpModel(for: agy, environment: environment)
+        } else {
+            model = nil
+        }
+        guard let arguments = command.arguments(antigravityModel: model) else { return .failed(.noWarmUpModel) }
         switch await launch(
-            command, account: account, executable: location.executable, loginPath: location.path, agy: agy,
-            directory: directory, mayLaunch: mayLaunch
+            command, account: account, executable: location.executable, arguments: arguments,
+            environment: environment, directory: directory, mayLaunch: mayLaunch
         ) {
         case .declined(let outcome):
             return outcome
@@ -112,10 +121,11 @@ public struct WarmUpCLISender: WarmUpSender {
         )
         let agy = provider == .antigravity ? try? await antigravity?.diagnosticLaunch() : nil
         guard let command = WarmUpCLICommand(account: account, configuration: configuration),
-              let location = await location(for: account, agy: agy) else { return nil }
+              let location = await location(for: account, agy: agy),
+              let arguments = command.arguments(antigravityModel: "<Gemini selected from agy models>") else { return nil }
         let keys = command.environment(userHome: userHome.path, loginPath: location.path, workingDirectory: agy?.directory ?? "<temporary>")
             .merging(agy?.environmentOverrides ?? [:]) { _, selected in selected }.keys.sorted()
-        return ["Executable: " + location.executable, "Arguments: " + String(describing: command.arguments), "Environment keys: " + keys.joined(separator: ", ")]
+        return ["Executable: " + location.executable, "Arguments: " + String(describing: arguments), "Environment keys: " + keys.joined(separator: ", ")]
     }
 
     private func location(for account: ProviderAccount, agy: AntigravityCLIUsageSource.WarmUpLaunch?) async -> (executable: String, path: String)? {
@@ -153,15 +163,14 @@ public struct WarmUpCLISender: WarmUpSender {
     /// The usage and attachment checks share a main-actor turn with spawn.
     @MainActor
     private func launch(
-        _ command: WarmUpCLICommand, account: ProviderAccount, executable: String, loginPath: String, agy: AntigravityCLIUsageSource.WarmUpLaunch?,
-        directory: URL, mayLaunch: @MainActor @Sendable () -> Bool
+        _ command: WarmUpCLICommand, account: ProviderAccount, executable: String, arguments: [String],
+        environment: [String: String], directory: URL, mayLaunch: @MainActor @Sendable () -> Bool
     ) -> LaunchResult {
         guard mayLaunch(), command.selectedHomeExists,
               account.borrowedHome.map({ BorrowedHomePaths.existingDirectory($0.path.url) == $0.path }) != false
         else { return .declined(.skipped) }
         guard let child = StdioChildProcess.spawn(
-            path: executable, arguments: [executable] + command.arguments,
-            environment: command.environment(userHome: userHome.path, loginPath: loginPath, workingDirectory: directory.path).merging(agy?.environmentOverrides ?? [:]) { _, selected in selected },
+            path: executable, arguments: [executable] + arguments, environment: environment,
             workingDirectory: directory.path, stdin: .nullDevice, stdout: .discard, stderr: .watch
         ) else { return .declined(.failed(.launchFailed)) }
         return .started(child)
@@ -171,7 +180,7 @@ public struct WarmUpCLISender: WarmUpSender {
 struct WarmUpCLICommand: Sendable {
     private let providerID: ProviderID
     private let homeOverrides: [String: String]
-    let arguments: [String]
+    private let fixedArguments: [String]?
 
     init?(account: ProviderAccount, configuration: ProviderAccountConfiguration) {
         providerID = account.providerID
@@ -182,7 +191,7 @@ struct WarmUpCLICommand: Sendable {
             homeOverrides = config.map { ["CLAUDE_CONFIG_DIR": $0.path] } ?? [:]
             // The installed help omits the turn cap. Keep the cap from the CLI research
             // and let clients without it fail without sending.
-            arguments = [
+            fixedArguments = [
                 "--print", "--model", "haiku", "--max-turns", "1", "--no-session-persistence",
                 "--safe-mode", "--restricted", "--strict-mcp-config", "--tools", "",
                 "--disable-slash-commands", "--no-chrome", "--permission-prompts", "none",
@@ -193,11 +202,11 @@ struct WarmUpCLICommand: Sendable {
         case .antigravity:
             guard account.isBuiltIn else { return nil }
             homeOverrides = [:]
-            arguments = AntigravityWarmUpCommand.gemini.arguments
+            fixedArguments = nil
         case .codex:
             guard let home = configuration.codexHome else { return nil }
             homeOverrides = home.environment
-            arguments = [
+            fixedArguments = [
                 "exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral",
                 "--ignore-user-config", "--ignore-rules", "--model", "gpt-6-luna",
                 "-c", #"approval_policy="never""#, "-c", #"model_reasoning_effort="low""#,
@@ -207,6 +216,13 @@ struct WarmUpCLICommand: Sendable {
         default:
             return nil
         }
+    }
+
+    func arguments(antigravityModel: String? = nil) -> [String]? {
+        if let fixedArguments { return fixedArguments }
+        guard let antigravityModel else { return nil }
+        return ["-p", "Reply only with OK. Do not use tools.", "--model", antigravityModel,
+                "--output-format", "json", "--sandbox", "--disable-slash-commands"]
     }
 
     var selectedHomeExists: Bool {
@@ -226,16 +242,5 @@ struct WarmUpCLICommand: Sendable {
         }
         if providerID == .antigravity { return minimal.merging(["BROWSER": "/usr/bin/false", "AGY_CLI_DISABLE_AUTO_UPDATE": "true"]) { _, control in control } }
         return minimal.merging(homeOverrides, uniquingKeysWith: { _, selected in selected })
-    }
-}
-
-
-enum AntigravityWarmUpCommand {
-    case gemini
-
-    var arguments: [String] {
-        // Antigravity 1.5 rejects --effort for Gemini 3.8 Flash and exits before sending.
-        ["-p", "Reply only with OK. Do not use tools.", "--model", "Gemini 3.8 Flash",
-         "--output-format", "json", "--mode", "plan", "--sandbox", "--disable-slash-commands"]
     }
 }

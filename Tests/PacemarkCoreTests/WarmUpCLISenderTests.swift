@@ -3,6 +3,7 @@ import Foundation
 import Testing
 @testable import PacemarkCore
 
+@Suite(.serialized)
 struct WarmUpCLISenderTests {
     @Test func timeoutKillsTheGrandchildProcessGroup() async throws {
         let fake = try FakeWarmUpCLI("""
@@ -61,32 +62,25 @@ struct WarmUpCLISenderTests {
 
     @Test(arguments: [true, false])
     func antigravityUsesProtectedWorkspaceAndRecognizesOnlyItsSignInPrompt(prompt: Bool) async throws {
-        let version = try #require(Bundle.module.url(forResource: "antigravity-version-live", withExtension: "stdout"))
-        let usage = try #require(Bundle.module.url(forResource: "antigravity-usage-live", withExtension: "stdout"))
-        let fake = try FakeWarmUpCLI("""
-        case "$1:$2" in
-            --version:) cat '\(version.path)'; exit 0;;
-            -p:/usage) cat '\(usage.path)'; exit 0;;
-            -p:/credits) exit 1;;
-        esac
-        test "$USER" = fixture && test "$TMPDIR" = /fixture-tmp || exit 14
-        test "$BROWSER" = /usr/bin/false && test "$AGY_CLI_DISABLE_AUTO_UPDATE" = true || exit 10
-        test "$(readlink "$(command -v open)")" = /usr/bin/false || exit 11
-        test "$PWD" = "$HOME/work" || exit 12
-        test "$1" = -p && test "$3" = --model && test "$4" = 'Gemini 3.8 Flash' || exit 13
+        let fake = try FakeWarmUpCLI.antigravity("""
+        if [ "$1" = models ]; then
+            printf 'gemini-4-hydrogen-low\\tGemini 4 Hydrogen (Low)\\n'
+            exit 0
+        fi
+        test "$1" = -p && test "$3" = --model && test "$4" = 'Gemini 4 Hydrogen (Low)' || exit 13
         touch "$HOME/launched"
         echo '\(prompt ? "Authentication required" : "not logged in")' >&2
         \(prompt ? "sleep 15" : "exit 0")
         """)
         defer { fake.remove() }
-        let source = AntigravityCLIUsageSource(resolveExecutable: { fake.executable },
-            resolveLoginPath: { "/usr/bin:/bin" }, inheritedEnvironment: { ["USER": "fixture", "TMPDIR": "/fixture-tmp"] },
-            workingDirectory: fake.directory.appendingPathComponent("work").path)
+        let source = fake.antigravitySource()
         let sender = fake.sender(antigravity: source)
         let request = fake.request(.builtIn(for: .antigravity))
         let diagnostic = try #require(await sender.diagnostic(for: .antigravity))
+        #expect(diagnostic.contains { $0.contains("<Gemini selected from agy models>") })
         #expect(diagnostic.last == "Environment keys: AGY_CLI_DISABLE_AUTO_UPDATE, BROWSER, HOME, LANG, PATH, PWD, TMPDIR, USER")
         #expect(await sender.send(request) { true } == .skipped)
+        #expect(!fake.listedModels)
         #expect(!fake.launched)
         guard case .usage = await source.capture() else { Issue.record("Expected fixture usage"); return }
         #expect(await sender.send(request) { true } == (prompt ? .failed(.signedOut) : .sent))
@@ -94,6 +88,53 @@ struct WarmUpCLISenderTests {
         if !prompt { return }
         try FileManager.default.removeItem(at: fake.directory.appendingPathComponent("launched"))
         #expect(await sender.send(request) { true } == .failed(.signedOut))
+        #expect(!fake.launched)
+    }
+
+    @Test(arguments: [
+        ("gemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\ngemini-4-flash\tGemini 4 Flash", "Gemini 4 Flash"),
+        ("gemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)", "Gemini 4 Hydrogen (Low)"),
+        ("gemini-4-hydrogen-medium\tGemini 4 Hydrogen (Medium)", "Gemini 4 Hydrogen (High)"),
+    ])
+    func antigravityChoosesAGeminiModel(extraModel: String, expected: String) async throws {
+        let fake = try FakeWarmUpCLI.antigravity("""
+        if [ "$1" = models ]; then
+            cat <<'MODELS'
+        Fetching available models...
+        claude-flash\tClaude Flash (Low)
+        gemini-4-hydrogen-high\tGemini 4 Hydrogen (High)
+        \(extraModel)
+        MODELS
+            exit 0
+        fi
+        test "$1" = -p && test "$3" = --model && test "$4" = '\(expected)' || exit 13
+        touch "$HOME/launched"
+        """)
+        defer { fake.remove() }
+        let source = fake.antigravitySource()
+        guard case .usage = await source.capture() else { Issue.record("Expected fixture usage"); return }
+        #expect(!fake.listedModels)
+        let request = fake.request(.builtIn(for: .antigravity))
+        #expect(await fake.sender(antigravity: source).send(request) { true } == .sent)
+        #expect(fake.launched)
+    }
+
+    @Test(arguments: [true, false])
+    func antigravitySkipsPaidTurnWhenModelListHasNoGeminiOrFails(commandSucceeds: Bool) async throws {
+        let models = commandSucceeds ? "claude-sonnet\tClaude Sonnet (Low)\ngpt-flash\tGPT Flash" : "gemini-4-flash\tGemini 4 Flash"
+        let fake = try FakeWarmUpCLI.antigravity("""
+        if [ "$1" = models ]; then
+            printf '%s\\n' '\(models)'
+            exit \(commandSucceeds ? 0 : 1)
+        fi
+        touch "$HOME/launched"
+        """)
+        defer { fake.remove() }
+        let source = fake.antigravitySource()
+        guard case .usage = await source.capture() else { Issue.record("Expected fixture usage"); return }
+        let request = fake.request(.builtIn(for: .antigravity))
+        #expect(await fake.sender(antigravity: source).send(request) { true } == .failed(.noWarmUpModel))
+        #expect(fake.listedModels)
         #expect(!fake.launched)
     }
 
@@ -148,8 +189,36 @@ private struct FakeWarmUpCLI {
         }
     }
 
+    static func antigravity(_ body: String) throws -> Self {
+        let version = try #require(Bundle.module.url(forResource: "antigravity-version-live", withExtension: "stdout"))
+        let usage = try #require(Bundle.module.url(forResource: "antigravity-usage-live", withExtension: "stdout"))
+        return try Self("""
+        case "$1:$2" in
+            --version:) cat '\(version.path)'; exit 0;;
+            -p:/usage) cat '\(usage.path)'; exit 0;;
+            -p:/credits) exit 1;;
+        esac
+        test "$USER" = fixture && test "$TMPDIR" = /fixture-tmp || exit 14
+        test "$BROWSER" = /usr/bin/false && test "$AGY_CLI_DISABLE_AUTO_UPDATE" = true || exit 10
+        test "$(readlink "$(command -v open)")" = /usr/bin/false || exit 11
+        test "$PWD" = "$HOME/work" || exit 12
+        if [ "$1" = models ]; then touch "$HOME/listed-models"; fi
+        \(body)
+        """)
+    }
+
+    func antigravitySource() -> AntigravityCLIUsageSource {
+        AntigravityCLIUsageSource(resolveExecutable: { executable }, resolveLoginPath: { "/usr/bin:/bin" },
+            inheritedEnvironment: { ["USER": "fixture", "TMPDIR": "/fixture-tmp"] },
+            workingDirectory: directory.appendingPathComponent("work").path)
+    }
+
     var launched: Bool {
         FileManager.default.fileExists(atPath: directory.appendingPathComponent("launched").path)
+    }
+
+    var listedModels: Bool {
+        FileManager.default.fileExists(atPath: directory.appendingPathComponent("listed-models").path)
     }
 
     func sender(timeout: TimeInterval = 5, antigravity: AntigravityCLIUsageSource? = nil) -> WarmUpCLISender {
