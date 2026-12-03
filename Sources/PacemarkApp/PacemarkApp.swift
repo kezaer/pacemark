@@ -2317,10 +2317,8 @@ private enum QALaunch {
         backdrop.hasShadow = false
         backdrop.ignoresMouseEvents = true
         backdrop.hidesOnDeactivate = false
-        // A native sheet can reorder its inactive parent below the backdrop.
-        if CommandLine.arguments.contains("--qa-real-shape") || CommandLine.arguments.contains("--qa-t3-codex-homes") {
-            backdrop.level = NSWindow.Level(rawValue: NSWindow.Level.normal.rawValue - 1)
-        }
+        // A native sheet can reorder its inactive parent behind other windows at the same level.
+        backdrop.level = NSWindow.Level(rawValue: NSWindow.Level.normal.rawValue - 1)
         panel.appearance = appearance
         panel.hidesOnDeactivate = false
         panel.ignoresMouseEvents = true
