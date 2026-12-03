@@ -306,10 +306,11 @@ struct AntigravityUsageClassifierTests {
     }
 
     @Test func commandsAreTheClosedSet() {
-        #expect(AntigravityCommand.allCases.count == 3)
+        #expect(AntigravityCommand.allCases.count == 4)
         #expect(AntigravityCommand.version.arguments == ["--version"])
         #expect(AntigravityCommand.usage.arguments == ["-p", "/usage", "--output-format", "json"])
         #expect(AntigravityCommand.credits.arguments == ["-p", "/credits", "--output-format", "json"])
+        #expect(AntigravityCommand.models.arguments == ["models"])
         for command in AntigravityCommand.allCases {
             // Slash expansion is what routes the read to the no-turn answer.
             #expect(!command.arguments.contains("--disable-slash-commands"))
@@ -887,7 +888,7 @@ struct AntigravityUsageSourceProcessTests {
         let fake = try FakeAgy()
         defer { fake.remove() }
         _ = await fake.source().capture()
-        let allowed = Set(AntigravityCommand.allCases.map { $0.arguments.joined(separator: " ") })
+        let allowed = Set([AntigravityCommand.version, .usage, .credits].map { $0.arguments.joined(separator: " ") })
         #expect(Set(fake.argv) == allowed)
         func physical(_ path: String) -> String? {
             guard let resolved = realpath(path, nil) else { return nil }

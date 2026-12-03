@@ -140,19 +140,21 @@ enum AntigravityCommand: CaseIterable, Sendable {
     case version
     case usage
     case credits
+    case models
 
     var arguments: [String] {
         switch self {
         case .version: ["--version"]
         case .usage: ["-p", "/usage", "--output-format", "json"]
         case .credits: ["-p", "/credits", "--output-format", "json"]
+        case .models: ["models"]
         }
     }
 
     var sizeCap: Int {
         switch self {
         case .version: 4_096
-        case .usage, .credits: 64 * 1_024
+        case .usage, .credits, .models: 64 * 1_024
         }
     }
 }
@@ -819,6 +821,21 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
         return try prepareWarmUp(resolved)
     }
 
+    func warmUpModel(for launch: WarmUpLaunch, environment: [String: String]) async -> String? {
+        guard let output = await run(.models, executable: launch.executable, environment: environment),
+              output.exitCode == 0, !output.overflowed else { return nil }
+        let lines = String(decoding: output.stdout, as: UTF8.self).split(whereSeparator: \.isNewline)
+        let models = lines.compactMap { line -> String? in
+            let fields = line.split(separator: "\t", omittingEmptySubsequences: false)
+            guard fields.count == 2, fields[0].hasPrefix("gemini-") else { return nil }
+            let name = fields[1].trimmingCharacters(in: .whitespaces)
+            return name.hasPrefix("Gemini ") ? name : nil
+        }
+        return models.first { $0.localizedCaseInsensitiveContains("Flash") }
+            ?? models.first { $0.hasSuffix("(Low)") }
+            ?? models.first
+    }
+
     private func prepareWarmUp(_ resolved: ResolvedLaunch) throws -> WarmUpLaunch {
         guard let shim = prepareNoBrowserBinDirectory() else { throw PreparationError.shimUnavailable }
         let home = resolved.plan.signInHome
@@ -903,7 +920,11 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
     ) async -> AntigravityRunOutput? {
         let interpreter = interpreter
         let workingDirectory = workingDirectory
-        let deadline = command == .version ? versionDeadline : deadline
+        let timeout = switch command {
+        case .version: versionDeadline
+        // The model list is fetched over the network and takes about 3 s.
+        case .usage, .credits, .models: deadline
+        }
         return await CLIProcessThread.run {
             AntigravityProcessRunner.run(
                 command,
@@ -911,7 +932,7 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
                 interpreter: interpreter,
                 environment: environment,
                 workingDirectory: workingDirectory,
-                deadline: deadline
+                deadline: timeout
             )
         }
     }

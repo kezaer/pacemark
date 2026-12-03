@@ -200,9 +200,6 @@ struct WarmUpPlannerTests {
 
         for offset in [1_800.0, 3_600.0, 18_000.0] {
             let later = sentAt.addingTimeInterval(offset)
-            // Even a new full-horizon reset cannot reopen the warmed cycle.
-            let movedReset = window(kind: .weekly, reset: .scheduled(later.addingTimeInterval(Self.week)))
-            #expect(decide([movedReset], enabled: [.weekly], at: later, capturedAt: later, ledger: ledger).isEmpty)
             #expect(decide([window(kind: .weekly)], enabled: [.weekly], at: later, capturedAt: later, ledger: ledger).isEmpty)
         }
         let afterReset = deadline.addingTimeInterval(1)
@@ -211,6 +208,8 @@ struct WarmUpPlannerTests {
         for zero in [preResetZero, atResetZero] {
             #expect(decide([zero], enabled: [.weekly], at: afterReset, capturedAt: afterReset, ledger: ledger).isEmpty)
         }
+        let sameReset = window(kind: .weekly, reset: .scheduled(deadline))
+        #expect(decide([sameReset], enabled: [.weekly], at: afterReset, capturedAt: afterReset, ledger: ledger).isEmpty)
         #expect(decide([window(kind: .weekly, used: 1)], enabled: [.weekly],
                        at: afterReset, capturedAt: afterReset, ledger: ledger).isEmpty)
         #expect(decide([window(kind: .weekly)], enabled: [.weekly],
@@ -219,6 +218,39 @@ struct WarmUpPlannerTests {
         let afterCooldown = Self.now.addingTimeInterval(1_800)
         #expect(decide([window()], at: afterCooldown, capturedAt: afterCooldown,
                        ledger: ledger) == [WindowKind.fiveHour.persistentID])
+    }
+
+    @Test(arguments: [0.0, 600.0, 3_600.0])
+    func aDatedResetDecidesWithoutTheWarmedRecord(shift: TimeInterval) {
+        let weeklyID = WindowKind.weekly.persistentID
+        var ledger = WarmUpLedger()
+        let attempt = ledger.reserve(account, identity: nil, at: Self.now)
+        ledger.finish(attempt, outcome: .sent, resetDeadlines: [weeklyID: Self.now.addingTimeInterval(Self.week)])
+        // After the cooldown a cycle the send started is already past the margin, so only a newer
+        // idle cycle can qualify, whatever the recorded deadline says.
+        let now = Self.now.addingTimeInterval(1_800 + shift)
+        let started = window(kind: .weekly, reset: .scheduled(Self.now.addingTimeInterval(Self.week)))
+        #expect(decide([started], enabled: [.weekly], at: now, capturedAt: now, ledger: ledger).isEmpty)
+        let fresh = window(kind: .weekly, reset: .scheduled(now.addingTimeInterval(Self.week)))
+        #expect(decide([fresh], enabled: [.weekly], at: now, capturedAt: now, ledger: ledger) == [weeklyID])
+    }
+
+    @Test func everyRefreshThatShowsANewIdleCycleStartsItEvenTwiceAWeek() {
+        let week: TimeInterval = 7 * 86_400
+        var ledger = WarmUpLedger()
+        var sentAt = Self.now
+        for resetDay in [2.0, 4.0] {
+            let claim = ledger.reserve(account, identity: nil, at: sentAt)
+            ledger.finish(claim, outcome: .sent, resetDeadlines: [WindowKind.weekly.persistentID: sentAt.addingTimeInterval(week)])
+            let running = sentAt.addingTimeInterval(3_600)
+            #expect(decide([window(kind: .weekly, reset: .scheduled(sentAt.addingTimeInterval(week)))], enabled: [.weekly],
+                           at: running, capturedAt: running, ledger: ledger).isEmpty)
+            let refreshed = Self.now.addingTimeInterval(resetDay * 86_400)
+            let idle = window(kind: .weekly, reset: .scheduled(refreshed.addingTimeInterval(week)))
+            #expect(decide([idle], enabled: [.weekly], at: refreshed, capturedAt: refreshed, ledger: ledger)
+                    == [WindowKind.weekly.persistentID])
+            sentAt = refreshed
+        }
     }
 
     @Test func providerAndConsentIdentity() {
@@ -340,6 +372,7 @@ struct WarmUpPersistenceTests {
     @Test func failureWireFormat() throws {
         let cases: [(WarmUpFailure, String)] = [(.cliNotFound, "cliNotFound"), (.workspaceUnavailable, "workspaceUnavailable"),
             (.launchFailed, "launchFailed"), (.timedOut, "timedOut"), (.clientFailed, "clientFailed"),
+            (.noWarmUpModel, "noWarmUpModel"),
             (.signedOut, "signedOut"), (.rejectedArguments, "rejectedArguments"), (.exitedNonZero(19), "19")]
         for (failure, wire) in cases {
             let data = try JSONEncoder().encode(wire)
@@ -420,10 +453,12 @@ struct WarmUpPersistenceTests {
 }
 
 struct WarmUpCLICommandTests {
-    @Test func antigravityRequiresBuiltInAccountAndFixedArguments() throws {
+    @Test func antigravityRequiresBuiltInAccountAndSelectedModel() throws {
         let command = try make(.builtIn(for: .antigravity))
-        #expect(command.arguments == ["-p", "Reply only with OK. Do not use tools.", "--model", "Gemini 3.8 Flash",
-            "--output-format", "json", "--mode", "plan", "--sandbox", "--disable-slash-commands"])
+        #expect(command.arguments() == nil)
+        #expect(command.arguments(antigravityModel: "Gemini 4 Hydrogen (Low)") == [
+            "-p", "Reply only with OK. Do not use tools.", "--model", "Gemini 4 Hydrogen (Low)",
+            "--output-format", "json", "--sandbox", "--disable-slash-commands"])
         let extra = ProviderAccount(id: AccountID("extra"), providerID: .antigravity, label: "Extra")
         let configuration = ProviderAccountConfiguration.make(for: extra, userHome: URL(filePath: "/fixture"),
                                                               accountsBase: URL(filePath: "/fixture/accounts"))
@@ -433,14 +468,15 @@ struct WarmUpCLICommandTests {
     @Test func claudePrimaryAndOwnedHome() throws {
         let primary = try make(.builtIn(for: .claude))
         let work = try make(ProviderAccount(id: AccountID("work"), providerID: .claude, label: "Work"))
-        #expect(primary.arguments == work.arguments)
-        #expect(primary.arguments.starts(with: [
+        let arguments = try #require(primary.arguments())
+        #expect(arguments == work.arguments())
+        #expect(arguments.starts(with: [
             "--print", "--model", "haiku", "--max-turns", "1", "--no-session-persistence",
         ]))
-        let tools = try #require(primary.arguments.firstIndex(of: "--tools"))
-        #expect(primary.arguments[tools + 1] == "")
-        #expect(primary.arguments.contains("--strict-mcp-config"))
-        #expect(primary.arguments.last == "Reply with OK.")
+        let tools = try #require(arguments.firstIndex(of: "--tools"))
+        #expect(arguments[tools + 1] == "")
+        #expect(arguments.contains("--strict-mcp-config"))
+        #expect(arguments.last == "Reply with OK.")
         #expect(environment(primary) == [
             "HOME": "/fixtures/user", "PATH": "/usr/bin", "PWD": "/fixture-run", "LANG": "en_US.UTF-8",
             "CLAUDE_CODE_SKIP_PROMPT_HISTORY": "1", "USER": NSUserName(),
@@ -453,11 +489,12 @@ struct WarmUpCLICommandTests {
         let studio = try make(ProviderAccount(id: AccountID("studio"), providerID: .codex, label: "Studio"))
         let path = try #require(CanonicalHomePath(trustedCanonical: "/fixtures/shadow"))
         let borrowed = try make(.init(borrowing: BorrowedHome(path: path, source: .manual), providerID: .codex, label: "Borrowed"))
-        #expect(primary.arguments == studio.arguments)
-        #expect(primary.arguments == borrowed.arguments)
-        #expect(primary.arguments.starts(with: ["exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral"]))
-        #expect(primary.arguments.contains("gpt-6-luna"))
-        #expect(primary.arguments.contains("--ignore-user-config"))
+        let arguments = try #require(primary.arguments())
+        #expect(arguments == studio.arguments())
+        #expect(arguments == borrowed.arguments())
+        #expect(arguments.starts(with: ["exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral"]))
+        #expect(arguments.contains("gpt-6-luna"))
+        #expect(arguments.contains("--ignore-user-config"))
         #expect(environment(primary) == [
             "HOME": "/fixtures/user", "PATH": "/usr/bin", "PWD": "/fixture-run", "LANG": "en_US.UTF-8",
             "CODEX_HOME": "/fixtures/user/.codex",
@@ -551,6 +588,47 @@ struct WarmUpRunnerTests {
         #expect(await provider.fetchCount == 3)
         #expect(store.snapshot(for: account.key).windows.first?.utilization == 1)
         #expect(await sender.started == [account.key])
+    }
+
+    @Test func firstRefreshAfterAnEarlyCodexResetStartsAnotherWarmUp() async throws {
+        let account = ProviderAccount.builtIn(for: .codex)
+        let identity = try #require(AccountIdentity.codex(accountID: "early-reset-fixture"))
+        let sentAt = try Date("2026-12-02T12:49:00Z", strategy: .iso8601)
+        let oldReset = try Date("2026-12-09T12:45:00Z", strategy: .iso8601)
+        let refreshedAt = try Date("2026-12-03T12:00:00Z", strategy: .iso8601)
+        let clock = MutableDateSource(sentAt)
+        let provider = ScriptedAccountProvider(id: .codex)
+        let sender = GatedWarmUpSender()
+        let defaults = DemoMemoryDefaults()
+        let weeklyID = WindowKind.weekly.persistentID
+        WarmUpSettings(enabled: [.init(account: account.key, window: .weekly, identity: identity)],
+                       activeHours: .anyTime).save(to: defaults)
+        var ledger = WarmUpLedger()
+        let attempt = ledger.reserve(account.key, identity: identity, at: sentAt)
+        ledger.finish(attempt, outcome: .sent, resetDeadlines: [weeklyID: oldReset])
+        #expect(ledger.save(to: defaults))
+        let store = UsageStore(providers: [provider], preferences: Preferences(defaults: defaults),
+                               warmUp: WarmUpAutomation(defaults: defaults, sender: sender), now: clock.now)
+
+        provider.set(UsageSnapshot(providerID: .codex,
+            windows: [.init(kind: .weekly, utilization: 1, resetSchedule: .scheduled(oldReset))],
+            planLabel: nil, capturedAt: sentAt, freshness: .live, identity: .known(identity)))
+        await store.refreshAll()
+        #expect(await sender.started.isEmpty)
+
+        clock.set(refreshedAt)
+        let newReset = refreshedAt.addingTimeInterval(7 * 86_400)
+        provider.set(UsageSnapshot(providerID: .codex,
+            windows: [.init(kind: .weekly, utilization: 0, resetSchedule: .scheduled(newReset))],
+            planLabel: nil, capturedAt: refreshedAt, freshness: .live, identity: .known(identity)))
+        await store.refreshAll()
+        let timeout = ContinuousClock.now.advanced(by: .seconds(2))
+        while await sender.started.isEmpty, ContinuousClock.now < timeout {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(await sender.started == [account.key])
+        #expect(await sender.windowIDs == [[weeklyID]])
+        await sender.resume(account.key)
     }
 
     @Test func drainsOnceAcrossReentrantWakeAndMerge() async {
@@ -654,7 +732,7 @@ struct WarmUpLaunchGuardTests {
 
     @Test(arguments: [
         WarmUpOutcome.sent, .failed(.timedOut), .failed(.clientFailed), .failed(.signedOut), .failed(.rejectedArguments), .failed(.exitedNonZero(9)),
-        .failed(.cliNotFound), .failed(.workspaceUnavailable), .failed(.launchFailed), .skipped,
+        .failed(.cliNotFound), .failed(.workspaceUnavailable), .failed(.launchFailed), .failed(.noWarmUpModel), .skipped,
     ])
     func mergedPairSendsAndRefreshesThroughVisibleRowOnlyWhenTheClientRan(outcome: WarmUpOutcome) async throws {
         let fixture = try Fixture()

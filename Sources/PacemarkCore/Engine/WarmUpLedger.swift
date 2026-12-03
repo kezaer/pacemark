@@ -6,6 +6,7 @@ public enum WarmUpFailure: Codable, Sendable, Equatable {
     case launchFailed
     case timedOut
     case clientFailed
+    case noWarmUpModel
 
     case signedOut
     case rejectedArguments
@@ -20,6 +21,7 @@ public enum WarmUpFailure: Codable, Sendable, Equatable {
         case "launchFailed": self = .launchFailed
         case "timedOut": self = .timedOut
         case "clientFailed": self = .clientFailed
+        case "noWarmUpModel": self = .noWarmUpModel
         case "signedOut": self = .signedOut
         case "rejectedArguments": self = .rejectedArguments
         default:
@@ -36,6 +38,7 @@ public enum WarmUpFailure: Codable, Sendable, Equatable {
         case .launchFailed: "launchFailed"
         case .timedOut: "timedOut"
         case .clientFailed: "clientFailed"
+        case .noWarmUpModel: "noWarmUpModel"
         case .signedOut: "signedOut"
         case .rejectedArguments: "rejectedArguments"
         case .exitedNonZero(let code): String(code)
@@ -53,6 +56,7 @@ public enum WarmUpFailure: Codable, Sendable, Equatable {
         case .rejectedArguments: "CLI rejected the arguments"
         case .exitedNonZero(let code): "CLI exited with code \(code)"
         case .clientFailed: "CLI returned an error"
+        case .noWarmUpModel: "Could not find an available Gemini model"
         }
     }
 }
@@ -149,11 +153,15 @@ public struct WarmUpLedger: Codable, Sendable, Equatable {
     }
 
     func canWarm(
-        _ windowID: String, for account: AccountKey, identity: AccountIdentity?, now: Date, observedAt: Date
+        _ windowID: String, for account: AccountKey, identity: AccountIdentity?, now: Date, observedAt: Date,
+        observedReset: Date? = nil, resetTolerance: TimeInterval = 0
     ) -> Bool {
-        !warmedCycles.contains {
-            $0.matches(account, identity: identity, windowID: windowID)
-                && !(now > $0.resetDeadline && observedAt > $0.resetDeadline)
+        !warmedCycles.contains { cycle in
+            guard cycle.matches(account, identity: identity, windowID: windowID) else { return false }
+            if let observedReset {
+                return abs(observedReset.timeIntervalSince(cycle.resetDeadline)) <= resetTolerance
+            }
+            return !(now > cycle.resetDeadline && observedAt > cycle.resetDeadline)
         }
     }
 

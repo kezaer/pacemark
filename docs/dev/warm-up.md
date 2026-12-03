@@ -19,7 +19,7 @@ attempt ledger on the Mac and stores no prompt output, email address, or token.
 | --- | --- |
 | Claude | Official CLI print mode. Haiku, one turn, tools off, session persistence off. A separate login uses the same `CLAUDE_CONFIG_DIR` as its usage probe. |
 | Codex | Official `codex exec`. GPT-6 Luna, read-only sandbox and ephemeral session. Separate and attached logins use their selected `CODEX_HOME`. |
-| Antigravity | One Gemini 3.8 Flash prompt in the selected official CLI home, with the browser shim and sign-in guard from the usage probe. |
+| Antigravity | One Gemini prompt in the selected official CLI home, with the browser shim and sign-in guard from the usage probe. `agy models` selects the first Gemini Flash model, otherwise the first Gemini (Low) model, otherwise the first Gemini model listed. A failed lookup or empty Gemini list stops the attempt before sending. |
 | GitHub Copilot | Usage reads only. Its renewal follows a calendar period. |
 | OpenCode | Pending support for its isolated XDG homes. |
 | Grok | Messages cannot advance its billing periods. |
@@ -33,8 +33,10 @@ attempt ledger on the Mac and stores no prompt output, email address, or token.
   duration, with a maximum margin of 10 minutes. Invalid reset evidence is ineligible.
 - A successful send records a deadline for each eligible limit on the verified login.
   Pacemark uses the upcoming reset shown at launch or the send completion time plus the
-  full window duration when there is no upcoming reset. The limit becomes eligible again only after
-  that deadline passes and a newer reading shows it idle.
+  full window duration when there is no upcoming reset. Resets can arrive at any time, so an
+  upcoming scheduled reset decides on every refresh without the record: a cycle a send started is
+  past the margin once the 30-minute cooldown ends. The record only guards limits whose reset is
+  absent or elapsed, where a fresh idle reading must follow the recorded deadline.
 - Active hours default to **Any time** when no choice is stored. **Set hours** starts
   at 07:00–23:00 local time and remembers edits. The start is inclusive and the end
   is exclusive. Overnight schedules are supported.
@@ -60,7 +62,7 @@ The installed `claude --help` and `codex exec --help` were checked with temporar
 homes. Claude help omits `--max-turns`, which is included from the checked-in CLI
 research to enforce the turn cap. Neither listing confirms the chosen model is
 available on a particular plan. An unsupported option or unavailable model can fail
-the attempt. The sender has no fallback model.
+the attempt. The Claude and Codex senders use fixed models.
 
 A successful client exit records that the message completed. The next usage reading
 supplies the reset time. The idle heuristic, actual quota charge and reset movement
@@ -71,7 +73,8 @@ affect runtime behavior, and the login can change between the final usage check 
 client startup.
 
 To inspect the resolved command and environment key names without sending a message, run
-`swift run Pacemark --dry-run-warm-up <claude|codex|antigravity>`.
+`swift run Pacemark --dry-run-warm-up <claude|codex|antigravity>`. The Antigravity preview
+shows a model placeholder. The CLI model lookup runs during a warm-up attempt.
 
 To render the Warm-up pane with example opt-ins and outcomes, run
 `.build/debug/Pacemark --render-popover .build/warm-up-shots --warm-up-only`.
