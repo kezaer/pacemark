@@ -75,9 +75,7 @@ extension UsageStore {
     private var menuBarEnabledProviders: Set<ProviderID> { Set(providerOrder) }
 
     public var menuBarMeterRows: [MenuBarMeterResolver.ResolvedMeter] {
-        var selection = menuBarMeterSelection
-        selection.items = orderedMenuBarItems
-        return MenuBarMeterResolver.resolve(selection, projections: menuBarProjections, enabled: menuBarEnabledProviders)
+        MenuBarMeterResolver.resolve(menuBarMeterSelection, projections: menuBarProjections, enabled: menuBarEnabledProviders)
     }
 
     public func setMenuBarMode(_ mode: MenuBarMeterSelection.Mode) {
@@ -145,27 +143,15 @@ extension UsageStore {
         }
     }
 
+    /// The menu bar keeps its own order: resetting it uses the built-in provider order, not the cards.
     public func resetMenuBarOrder() {
-        let canonical = providerOrder.flatMap { displayAccounts(for: $0).filter { !$0.isRemembered }.map(\.key) }
+        let canonical = builtInProviderOrder(providerOrder).flatMap { displayAccounts(for: $0).filter { !$0.isRemembered }.map(\.key) }
         let grouped = Dictionary(grouping: menuBarMeterSelection.items) { item in
             displayKey(for: item.account)
         }
         let ordered = canonical.flatMap { grouped[$0] ?? [] }
         let orderedKeys = Set(ordered.map(\.account))
-        var selection = menuBarMeterSelection
-        selection.items = ordered + selection.items.filter { !orderedKeys.contains($0.account) }
-        selection.providerOrderOverride = nil
-        menuBarMeterSelection = selection
-    }
-
-    /// Derive the strip from the saved cards so a drop needs only one preference write.
-    private var orderedMenuBarItems: [MenuBarMeterSelection.Item] {
-        let items = menuBarMeterSelection.items
-        guard !savedProviderOrder.isEmpty, menuBarMeterSelection.providerOrderOverride != savedProviderOrder else { return items }
-        let order = accountSettingsProviderOrder
-        let known = Set(order)
-        let groups = Dictionary(grouping: items) { $0.account.providerID }
-        return order.flatMap { groups[$0] ?? [] } + items.filter { !known.contains($0.account.providerID) }
+        menuBarMeterSelection.items = ordered + menuBarMeterSelection.items.filter { !orderedKeys.contains($0.account) }
     }
 
     public func moveMenuBarMeter(_ key: AccountKey, by offset: Int) {
@@ -174,15 +160,12 @@ extension UsageStore {
               offset >= -origin, offset < visible.count - origin else { return }
         let keys = displayGroupKeys(for: visible[origin].key)
         let target = visible[origin + offset].item.account
-        var items = orderedMenuBarItems
+        var items = menuBarMeterSelection.items
         let moved = items.filter { keys.contains($0.account) }
         items.removeAll { keys.contains($0.account) }
         guard let destination = items.firstIndex(where: { $0.account == target }) else { return }
         items.insert(contentsOf: moved, at: offset > 0 ? destination + 1 : destination)
-        var selection = menuBarMeterSelection
-        selection.items = items
-        if key.providerID != target.providerID { selection.providerOrderOverride = savedProviderOrder }
-        menuBarMeterSelection = selection
+        menuBarMeterSelection.items = items
     }
 
     /// The saved provider default is used for legacy menu-bar selections.

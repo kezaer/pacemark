@@ -490,9 +490,12 @@ public final class UsageStore {
         guard updated != merged || savedProviderOrder.isEmpty else { return }
         preferences.subscriptionProviderOrder = updated
         savedProviderOrder = updated
-        if menuBarMeterSelection.providerOrderOverride != nil {
-            menuBarMeterSelection.providerOrderOverride = nil
-        }
+    }
+
+    /// `ids` in the composed order, ignoring the user's card order.
+    func builtInProviderOrder(_ ids: [ProviderID]) -> [ProviderID] {
+        let set = Set(ids)
+        return composedProviderOrder.filter(set.contains) + ids.filter { !composedProviderOrder.contains($0) }
     }
 
     public func moveProviderCard(_ provider: ProviderID, by offset: Int, in order: [ProviderID]) {
