@@ -68,8 +68,12 @@ public enum WarmUpPlanner {
                   isRecent(observedAt, now: now)
             else { continue }
             let margin = min(0.03 * duration, 10 * 60)
-            guard ledger.canWarm(windowID, for: account, identity: identity, now: now, observedAt: observedAt,
-                                 observedReset: window.resetSchedule.deadline, resetTolerance: margin) else { continue }
+            // A future reset tells a running cycle from an idle one on every refresh, and the
+            // 30-minute spacing covers the minutes after a send. Only undated resets need the record.
+            if !(window.resetSchedule.deadline.map { $0 > now } ?? false) {
+                guard ledger.canWarm(windowID, for: account, identity: identity, now: now, observedAt: observedAt,
+                                     observedReset: window.resetSchedule.deadline, resetTolerance: margin) else { continue }
+            }
             let deadline: WarmUpCycleDeadline
             switch window.resetSchedule {
             case .scheduled(let reset):

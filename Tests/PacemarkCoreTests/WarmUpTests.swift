@@ -220,20 +220,37 @@ struct WarmUpPlannerTests {
                        ledger: ledger) == [WindowKind.fiveHour.persistentID])
     }
 
-    @Test(arguments: [-601.0, -600.0, 0.0, 600.0, 601.0])
-    func onlyAScheduledResetBeyondTheMarginReopensAWarmedWeeklyCycle(shift: TimeInterval) {
+    @Test(arguments: [0.0, 600.0, 3_600.0])
+    func aDatedResetDecidesWithoutTheWarmedRecord(shift: TimeInterval) {
         let weeklyID = WindowKind.weekly.persistentID
-        let recordedReset = Self.now.addingTimeInterval(Self.week - 599)
         var ledger = WarmUpLedger()
-        let attempt = ledger.reserve(account, identity: nil, at: recordedReset.addingTimeInterval(-Self.week - 3_600))
-        ledger.finish(attempt, outcome: .sent, resetDeadlines: [weeklyID: recordedReset])
+        let attempt = ledger.reserve(account, identity: nil, at: Self.now)
+        ledger.finish(attempt, outcome: .sent, resetDeadlines: [weeklyID: Self.now.addingTimeInterval(Self.week)])
+        // After the cooldown a cycle the send started is already past the margin, so only a newer
+        // idle cycle can qualify, whatever the recorded deadline says.
+        let now = Self.now.addingTimeInterval(1_800 + shift)
+        let started = window(kind: .weekly, reset: .scheduled(Self.now.addingTimeInterval(Self.week)))
+        #expect(decide([started], enabled: [.weekly], at: now, capturedAt: now, ledger: ledger).isEmpty)
+        let fresh = window(kind: .weekly, reset: .scheduled(now.addingTimeInterval(Self.week)))
+        #expect(decide([fresh], enabled: [.weekly], at: now, capturedAt: now, ledger: ledger) == [weeklyID])
+    }
 
-        let reset = recordedReset.addingTimeInterval(shift)
-        // Each refresh reports the same remaining time, isolating the test of cycle matching.
-        let now = reset.addingTimeInterval(-Self.week + 600)
-        let idle = window(kind: .weekly, reset: .scheduled(reset))
-        let expected: Set<String> = abs(shift) > 600 ? [weeklyID] : []
-        #expect(decide([idle], enabled: [.weekly], at: now, capturedAt: now, ledger: ledger) == expected)
+    @Test func everyRefreshThatShowsANewIdleCycleStartsItEvenTwiceAWeek() {
+        let week: TimeInterval = 7 * 86_400
+        var ledger = WarmUpLedger()
+        var sentAt = Self.now
+        for resetDay in [2.0, 4.0] {
+            let claim = ledger.reserve(account, identity: nil, at: sentAt)
+            ledger.finish(claim, outcome: .sent, resetDeadlines: [WindowKind.weekly.persistentID: sentAt.addingTimeInterval(week)])
+            let running = sentAt.addingTimeInterval(3_600)
+            #expect(decide([window(kind: .weekly, reset: .scheduled(sentAt.addingTimeInterval(week)))], enabled: [.weekly],
+                           at: running, capturedAt: running, ledger: ledger).isEmpty)
+            let refreshed = Self.now.addingTimeInterval(resetDay * 86_400)
+            let idle = window(kind: .weekly, reset: .scheduled(refreshed.addingTimeInterval(week)))
+            #expect(decide([idle], enabled: [.weekly], at: refreshed, capturedAt: refreshed, ledger: ledger)
+                    == [WindowKind.weekly.persistentID])
+            sentAt = refreshed
+        }
     }
 
     @Test func providerAndConsentIdentity() {

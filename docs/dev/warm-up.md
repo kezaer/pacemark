@@ -33,10 +33,10 @@ attempt ledger on the Mac and stores no prompt output, email address, or token.
   duration, with a maximum margin of 10 minutes. Invalid reset evidence is ineligible.
 - A successful send records a deadline for each eligible limit on the verified login.
   Pacemark uses the upcoming reset shown at launch or the send completion time plus the
-  full window duration when there is no upcoming reset. An idle refresh with a scheduled reset
-  identifies a new cycle when that reset differs from the recorded deadline by more than the same
-  3% margin (up to 10 minutes). With no scheduled reset, a fresh idle reading must follow the
-  recorded deadline.
+  full window duration when there is no upcoming reset. Resets can arrive at any time, so an
+  upcoming scheduled reset decides on every refresh without the record: a cycle a send started is
+  past the margin once the 30-minute cooldown ends. The record only guards limits whose reset is
+  absent or elapsed, where a fresh idle reading must follow the recorded deadline.
 - Active hours default to **Any time** when no choice is stored. **Set hours** starts
   at 07:00–23:00 local time and remembers edits. The start is inclusive and the end
   is exclusive. Overnight schedules are supported.
