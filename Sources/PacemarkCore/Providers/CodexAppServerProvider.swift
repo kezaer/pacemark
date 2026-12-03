@@ -732,9 +732,9 @@ public struct CodexManualResetTransport: Sendable {
 public struct CodexExpiringResetTransport: Sendable {
     static let consumeDeadline: TimeInterval = 12
     static var expiryGrace: TimeInterval {
-        let launch = 2 * (CLIExecutableResolver.loginShellTimeout + CLIExecutableResolver.loginShellTerminationWait)
+        let launch = 2 * (CLIExecutableResolver.loginShellTimeout + CLIProcessGroups.maximumTerminationWait)
         let exchange = CodexAppServerLaunch.defaultDeadline + consumeDeadline
-        return launch + exchange + 2 * StdioChildProcess.terminationWait + 5
+        return launch + exchange + CLIProcessGroups.maximumTerminationWait + 5
     }
 
     private let conversation: any CodexAppServerConversing

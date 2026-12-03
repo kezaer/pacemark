@@ -216,7 +216,7 @@ private struct CopilotRPCClient {
         nextID += 1
         let request: [String: Any] = ["jsonrpc": "2.0", "id": id, "method": method, "params": params]
         guard let body = try? JSONSerialization.data(withJSONObject: request),
-              process.write(Data("Content-Length: \(body.count)\r\n\r\n".utf8) + body)
+              process.writeWithoutBlocking(Data("Content-Length: \(body.count)\r\n\r\n".utf8) + body)
         else { return nil }
 
         while Date() < deadline {

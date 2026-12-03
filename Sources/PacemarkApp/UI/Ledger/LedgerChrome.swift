@@ -40,7 +40,7 @@ struct PopoverFooterActions: View {
             .anchorPreference(key: PopoverFooterAnchorKey.self, value: .bounds) { [.settings: $0] }
 
             Button {
-                NSApp.terminate(nil)
+                QuitCleanup.requestQuit()
             } label: {
                 PopoverFooterGlyph(symbol: "power")
             }

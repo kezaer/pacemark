@@ -605,6 +605,12 @@ struct CodexAddSourceSheet: View {
     }
 
     private func chooseFolder() {
+        RunLoop.main.perform(inModes: [.default]) {
+            MainActor.assumeIsolated { runFolderPicker() }
+        }
+    }
+
+    private func runFolderPicker() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
