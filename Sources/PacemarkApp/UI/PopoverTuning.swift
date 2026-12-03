@@ -209,7 +209,8 @@ final class PopoverTuningModel: ObservableObject {
     func showPinnedPopover(store: UsageStore) {}
     #endif
     static func pinnedPanel(
-        store: UsageStore, fixtureDate: Date? = nil, qaIncreasedContrast: Bool = false, qaHeight: CGFloat? = nil
+        store: UsageStore, fixtureDate: Date? = nil, qaIncreasedContrast: Bool = false, qaHeight: CGFloat? = nil,
+        qaReduceMotion: Bool = false, qaSaveOrder: (() -> Void)? = nil
     ) -> NSPanel {
         // The pinned copy has no MenuBarExtra host, so it always draws the Pacemark shell;
         // judge "System glass" in the real menu-bar popover.
@@ -217,6 +218,8 @@ final class PopoverTuningModel: ObservableObject {
                                fitsMenuBarWindowHeight: qaHeight == nil)
             .environment(\.loadingDate, fixtureDate)
             .qaIncreasedContrast(qaIncreasedContrast)
+            .qaReducedMotion(qaReduceMotion)
+            .modifier(QAProviderOrderPersistence(store: store, save: qaSaveOrder))
             .defaultAppStorage(AppComposition.launchDefaults)
         let panel: NSPanel
         if let qaHeight {
@@ -255,7 +258,24 @@ final class PopoverTuningModel: ObservableObject {
 
 }
 
+struct QAProviderOrderPersistence: ViewModifier {
+    let store: UsageStore
+    let save: (() -> Void)?
+
+    func body(content: Content) -> some View {
+        content.onChange(of: save == nil ? [] : store.accountSettingsProviderOrder) { save?() }
+    }
+}
+
 extension View {
+    func qaReducedMotion(_ enabled: Bool) -> some View {
+        #if DEBUG
+        self.transformEnvironment(\._accessibilityReduceMotion) { if enabled { $0 = true } }
+        #else
+        self
+        #endif
+    }
+
     /// The isolated QA panel uses SwiftUI contrast in addition to its AppKit appearance.
     func qaIncreasedContrast(_ enabled: Bool) -> some View {
         #if DEBUG

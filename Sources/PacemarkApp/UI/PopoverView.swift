@@ -53,6 +53,7 @@ struct PopoverView: View {
     /// KTD3 / KTD10: the one- or two-column plan. Heights reach it outside observation; the
     /// body reads only the resolved plan.
     @State private var columns = PopoverPlanModel(cap: Double(PopoverCardMetrics.cardsHeightCap))
+    @State private var providerReorder = PopoverProviderReorder()
     /// Planned with the columns on close and kept for the next open.
     @State private var plannedVerticalCardsHeightCap: CGFloat?
     /// Ledger follows its live content height. The column plan still changes on close.
@@ -116,10 +117,7 @@ struct PopoverView: View {
             let anyProviderMultiAccount = surfaceUsesAccountRows(
                 accountsByProvider: accountsByVisibleProvider
             )
-            // M7A: the card stack's identity is provider order *and* each provider's
-            // account order, flattened. Make Main promotes a row inside one provider and
-            // leaves `providerOrder` untouched, so keying on the provider list alone would
-            // miss the only reorder this surface can actually show.
+            // Make Main changes account order within a provider without changing the provider list.
             let cardListIdentity = store.providerOrder.flatMap { id in
                 (accountsByVisibleProvider[id] ?? []).map(\.key)
             }
@@ -175,6 +173,7 @@ struct PopoverView: View {
             let cardsCap = store.expandAccountsHorizontally
                 ? PopoverCardMetrics.cardsHeightCap
                 : (plannedVerticalCardsHeightCap ?? PopoverCardMetrics.cardsHeightCap)
+            let viewportHeight = providerReorder.heldViewportHeight ?? min(contentHeight, cardsCap)
             // NB1 (2026-09-25 motion audit): what can change a card's height — each account's
             // freshness, its setup session, and its meter rows, the values the card's own
             // scopes key on. Those scopes reach only the card, so it grew on `valueSpring`
@@ -210,48 +209,32 @@ struct PopoverView: View {
                                 .accessibilityIdentifier("ledger.summary")
                                 .id("popover.summary")
                         }
-                        PopoverColumnsLayout(
-                            columnCount: columnPlan.columnCount, metrics: metrics,
-                            fixedFragments: isLedger ? fragments : nil
-                        ) {
-                            if isLedger && fragments.isEmpty {
-                                LedgerEmptyTile { pane in
-                                    openSettingsDismissingPopover { onOpenSettings(pane) }
-                                }
+                        if isLedger && fragments.isEmpty {
+                            LedgerEmptyTile { pane in
+                                openSettingsDismissingPopover { onOpenSettings(pane) }
                             }
-                            ForEach(Array(fragments.enumerated()), id: \.element.id) { index, fragment in
-                                Group {
-                                    if let id = fragment.providerID, isLedger {
-                                        ledgerSection(fragment, provider: id, entries: entriesByProvider[id] ?? [],
-                                                      now: now, readings: ledgerReadings, width: metrics.columnWidth)
-                                    } else if let id = fragment.providerID {
-                                        cardFragment(
-                                            fragment,
-                                            providerID: id,
-                                            entries: entriesByProvider[id] ?? [],
-                                            anyProviderMultiAccount: anyProviderMultiAccount,
-                                            now: now
-                                        )
-                                    } else if isLedger {
-                                        LedgerSpendTable(snapshots: ledgerSpend, period: store.apiSpendPeriod.displayLabel(now: now)) {
-                                            openSettingsDismissingPopover(action: onOpenAPISpend)
-                                        }
-                                    } else {
-                                        APISpendSectionView(store: store, now: now, onOpenSettings: openSettingsDismissingPopover)
-                                            // The planner counts content inside the card's 13pt padding.
-                                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [columns] in
-                                                columns.record(max($0 - 2 * tuning.values.cardPadding, 0), for: PopoverColumnSlot.spendID)
-                                            }
-                                            // S5A: the spend tile is a sibling card, so it arrives and
-                                            // leaves the same way the provider cards above it do.
-                                            .transition(.settingsReveal)
+                        } else {
+                            PopoverProviderGrid(baseSlots: columnSlots, basePlan: columnPlan, metrics: metrics,
+                                                viewportHeight: viewportHeight, reorder: providerReorder,
+                                                columns: columns, store: store) { fragment, headerDrag in
+                                if let id = fragment.providerID, isLedger {
+                                    ledgerSection(fragment, provider: id, entries: entriesByProvider[id] ?? [], now: now,
+                                                  readings: ledgerReadings, width: metrics.columnWidth, headerDrag: headerDrag)
+                                } else if let id = fragment.providerID {
+                                    cardFragment(fragment, providerID: id, entries: entriesByProvider[id] ?? [],
+                                                 anyProviderMultiAccount: anyProviderMultiAccount, now: now)
+                                } else if isLedger {
+                                    LedgerSpendTable(snapshots: ledgerSpend, period: store.apiSpendPeriod.displayLabel(now: now)) {
+                                        openSettingsDismissingPopover(action: onOpenAPISpend)
                                     }
+                                } else {
+                                    APISpendSectionView(store: store, now: now, onOpenSettings: openSettingsDismissingPopover)
+                                        // The planner counts content inside the card's padding.
+                                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [columns] in
+                                            columns.record(max($0 - 2 * tuning.values.cardPadding, 0), for: PopoverColumnSlot.spendID)
+                                        }
+                                        .transition(.settingsReveal)
                                 }
-                                .layoutValue(key: PopoverColumn.self, value: fragment.column)
-                                .layoutValue(key: PopoverSpendCard.self, value: fragment.isSpend)
-                                // VoiceOver reads down the first column, then the second (R5).
-                                .accessibilityIdentifier("popover.card.\(fragment.id)")
-                                .accessibilitySortPriority(Double(fragments.count - index))
                             }
                         }
                     }
@@ -321,9 +304,10 @@ struct PopoverView: View {
                 // the footer stays whole.
                 .frame(
                     minHeight: forcedCardsHeight ?? .zero,
-                    idealHeight: forcedCardsHeight ?? min(contentHeight, cardsCap),
-                    maxHeight: forcedCardsHeight ?? min(contentHeight, cardsCap)
+                    idealHeight: forcedCardsHeight ?? viewportHeight,
+                    maxHeight: forcedCardsHeight ?? viewportHeight
                 )
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { providerReorder.viewport = $0 }
                 VStack(spacing: .zero) {
                     let entries = store.providerOrder.flatMap { entriesByProvider[$0] ?? [] }.filter { !$0.isRemembered }
                     let snapshots = entries.map(\.snapshot)
@@ -367,6 +351,7 @@ struct PopoverView: View {
             // shows the old one for a pass. So the next open's plan is made here, from the
             // heights just drawn, and the hidden window takes its width before it reappears.
             .onDisappear {
+                providerReorder.close()
                 store.clearManualResetFeedback()
                 columns.update(slots: columnSlots)
                 columns.popoverDidClose()
@@ -378,7 +363,7 @@ struct PopoverView: View {
                     let nextHeight = nextFragments.compactMap { $0.fixedBounds?.upperBound }.max() ?? 0
                     let nextCap = store.expandAccountsHorizontally ? cardsCap : plannedVerticalCardsHeightCap ?? cardsCap
                     heightFitter.fitWhenClosed(adjustingBy:
-                        min(CGFloat(nextHeight) + summaryHeight, nextCap) - min(contentHeight, cardsCap)
+                        min(CGFloat(nextHeight) + summaryHeight, nextCap) - viewportHeight
                     )
                 }
             }
@@ -411,7 +396,7 @@ struct PopoverView: View {
 
     private func ledgerSection(
         _ fragment: PopoverCardFragment, provider: ProviderID, entries: [ProviderAccountEntry], now: Date,
-        readings: [AccountKey: LedgerAccountPresentation], width: CGFloat
+        readings: [AccountKey: LedgerAccountPresentation], width: CGFloat, headerDrag: PDSCardHeaderDrag?
     ) -> some View {
         let capabilityState = store.providerCapabilities[provider]?.state
         let capability = capabilityState.flatMap { state in
@@ -435,7 +420,8 @@ struct PopoverView: View {
             retryProvider: { store.refreshProviderNow(provider) },
             readings: readings,
             recentRateHints: store.validRecentRateHints,
-            width: width
+            width: width,
+            headerDrag: headerDrag
         )
     }
 
@@ -1249,12 +1235,7 @@ final class PopoverShadowWindow {
             byParent.removeValue(forKey: key)?.tearDown()
             return
         }
-        let style = Style(
-            cornerRadius: cornerRadius,
-            opacity: settings.customShadowOpacity,
-            blur: settings.customShadowRadius,
-            y: settings.customShadowY
-        )
+        let style = Style(settings: settings, cornerRadius: cornerRadius)
         if let existing = byParent[key] {
             existing.update(style)
         } else {
@@ -1269,6 +1250,13 @@ final class PopoverShadowWindow {
         var y: Double
         /// Room around the shell for the blur and offset to fall off before the window edge.
         var pad: CGFloat { CGFloat(blur * 2.5 + abs(y)) + 2 }
+
+        init(settings: PopoverSurfaceSettings, cornerRadius: CGFloat) {
+            self.cornerRadius = cornerRadius
+            opacity = settings.customShadowOpacity
+            blur = settings.customShadowRadius
+            y = settings.customShadowY
+        }
     }
 
     private weak var parent: NSWindow?

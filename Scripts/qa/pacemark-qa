@@ -59,6 +59,8 @@ def launch(arguments, display):
     parser.add_argument('--pace-status-comparison', action='store_true')
     parser.add_argument('--gallery', action='store_true')
     parser.add_argument('--popover', action='store_true')
+    parser.add_argument('--provider-reorder', action='store_true')
+    parser.add_argument('--reduce-motion', action='store_true')
     parser.add_argument('--minimum-popover-height', action='store_true')
     parser.add_argument('--popover-hidden-windows', choices=['fable', 'claude', 'codex-main'])
     parser.add_argument('--short-popover', action='store_true')
@@ -91,6 +93,11 @@ def launch(arguments, display):
         if not options.scenario.isalnum() and not options.scenario.replace('-', '').isalnum():
             raise ValueError('Invalid fixture name')
         args.append(options.scenario)
+    if options.provider_reorder:
+        FIXTURE_HOME.mkdir(exist_ok=True)
+        args.append('--qa-provider-reorder')
+    if options.reduce_motion:
+        args.append('--qa-reduce-motion')
     if options.summary_slots:
         for index, slot in enumerate(options.summary_slots, start=1):
             args.extend([f'-t3.popover.summarySlot{index}', slot])

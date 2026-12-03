@@ -120,8 +120,7 @@ public struct DemoCapture: Codable, Equatable, Sendable {
         version = Self.currentVersion
         capturedAt = date
         settings = DemoCaptureSettings(preferences, at: date)
-        providerOrder = store.registeredProviderOrder + store.accountSettingsProviderIDs
-            .subtracting(store.registeredProviderOrder).sorted { $0.raw < $1.raw }
+        providerOrder = store.accountSettingsProviderOrder
         self.hasT3Claude = hasT3Claude
         self.hasT3Antigravity = hasT3Antigravity
         capabilities = providerOrder.compactMap { id in

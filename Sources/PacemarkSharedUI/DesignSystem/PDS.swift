@@ -164,40 +164,81 @@ public struct PDSCardRhythm: Sendable {
   }
 }
 
+public struct PDSCardHeaderDrag {
+  public let isDragging: Bool
+  public let changed: (DragGesture.Value) -> Void
+  public let ended: (DragGesture.Value) -> Void
+
+  public init(isDragging: Bool, changed: @escaping (DragGesture.Value) -> Void,
+              ended: @escaping (DragGesture.Value) -> Void) {
+    self.isDragging = isDragging
+    self.changed = changed
+    self.ended = ended
+  }
+
+  @MainActor fileprivate func handle<Content: View>(_ content: Content) -> some View {
+    content.frame(maxHeight: .infinity).contentShape(Rectangle())
+      .pointerStyle(isDragging ? .grabActive : .grabIdle)
+      .gesture(DragGesture(minimumDistance: PDS.Space.xs, coordinateSpace: .global)
+        .onChanged(changed).onEnded(ended))
+  }
+}
+
 /// The section surface, including the header gutter and border.
 public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
   private static var isQAFixture: Bool { ProcessInfo.processInfo.arguments.contains("--qa-display") }
   let title: String?
   let titleAccessibilityLabel: String?
   let rhythm: PDSCardRhythm?
+  let headerDrag: PDSCardHeaderDrag?
+  let interactiveAccessory: Bool
   let mark: Mark
   let accessory: Accessory
   let content: Content
   public init(
     _ title: String? = nil, titleAccessibilityLabel: String? = nil, rhythm: PDSCardRhythm? = nil,
+    headerDrag: PDSCardHeaderDrag? = nil, interactiveAccessory: Bool = false,
     @ViewBuilder mark: () -> Mark = { EmptyView() }, @ViewBuilder accessory: () -> Accessory,
     @ViewBuilder content: () -> Content
   ) {
     self.title = title
     self.titleAccessibilityLabel = titleAccessibilityLabel
     self.rhythm = rhythm
+    self.headerDrag = headerDrag
+    self.interactiveAccessory = interactiveAccessory
     self.mark = mark()
     self.accessory = accessory()
     self.content = content()
   }
   @Environment(\.pdsCardDrawsDividers) private var drawsDividers
+
+  @ViewBuilder private func header(_ title: String) -> some View {
+    if let headerDrag, interactiveAccessory {
+      HStack(spacing: PDS.Space.xs) {
+        headerDrag.handle(HStack(spacing: PDS.Space.xs) { heading(title) })
+        accessory
+      }
+    } else {
+      let row = HStack(spacing: PDS.Space.xs) {
+        heading(title)
+        accessory
+      }
+      if let headerDrag { headerDrag.handle(row) } else { row }
+    }
+  }
+
+  @ViewBuilder private func heading(_ title: String) -> some View {
+    mark
+    PDSSectionHeader(title)
+      .accessibilityLabel(titleAccessibilityLabel ?? title)
+      .accessibilityIdentifier("pds.card.title", isEnabled: rhythm != nil)
+    Spacer(minLength: 0)
+  }
+
   public var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       if let title {
-        let header = HStack(spacing: PDS.Space.xs) {
-          mark
-          PDSSectionHeader(title)
-            .accessibilityLabel(titleAccessibilityLabel ?? title)
-            .accessibilityIdentifier("pds.card.title", isEnabled: rhythm != nil)
-          Spacer(minLength: 0)
-          accessory
-        }
-        .controlSize(.small)
+        let header = header(title).controlSize(.small)
         if let rhythm {
           header.frame(height: rhythm.headerHeight)
           Color.clear.frame(height: rhythm.headerGap)

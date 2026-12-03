@@ -31,6 +31,7 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         static let accountTitleInk = "accountTitleInk"
         static let accountLayout = "accountLayout"
         static let popoverHiddenWindows = "t3.popover.hiddenWindows"
+        static let subscriptionProviderOrder = "subscriptionProviderOrder.v1"
         static let expandAccountsHorizontally = "expandAccountsHorizontally"
         static let useEmailAsAccountName = "useEmailAsAccountName"
         static let meterFormat = "meterFormat"
@@ -124,6 +125,11 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
     }
 
     public var effectiveAccountLayout: AccountLayout { .ledger }
+
+    var subscriptionProviderOrder: [ProviderID] {
+        get { (defaults.stringArray(forKey: Key.subscriptionProviderOrder) ?? []).map(ProviderID.init) }
+        nonmutating set { defaults.set(newValue.map(\.raw), forKey: Key.subscriptionProviderOrder) }
+    }
 
     public var accountLayout: AccountLayout {
         get {
