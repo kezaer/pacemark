@@ -46,7 +46,7 @@ required_accounts = required_sheet | {
     "international.research.and.development@workspace.accounts.example.com",
     "~/Library/Application Support/Shared Infrastructure/International Research and Development/Codex",
     "T3 Code + CLI" if source == "t3" else "Separate + CLI",
-    "Checking usage…", "Waiting for sign-in…", "Offline", "Sign in to Codex for this folder",
+    "Checking usage…", "Waiting for sign-in…", "Stale", "Sign in to Codex for this folder",
     "Another Codex sign-in is open", "Removing…", "Close setup, then try again", "Couldn’t remove",
     "Terminal didn’t open, and the recovery command couldn’t be copied. Try again.",
     "Not tracked", "Continue Setup", "Show Terminal",
