@@ -50,25 +50,17 @@ struct AccountsSettingsTile: View {
 
     @State var expandedOffProviders: Set<ProviderID> = []
 
-    @State private var providerOrder: [ProviderID]
-
-    init(store: UsageStore, duplicateLoginLabels: [AccountKey: String], surfaceBinding: @escaping (UsageSurface) -> Binding<Bool>) {
-        self.store = store
-        self.duplicateLoginLabels = duplicateLoginLabels
-        self.surfaceBinding = surfaceBinding
-        _providerOrder = State(initialValue: store.enabledFirstSettingsOrder)
-    }
-
     var body: some View {
+        let providerOrder = store.enabledFirstSettingsOrder
         VStack(alignment: .leading, spacing: PDS.Space.m) {
             ForEach(providerOrder, id: \.self) { providerID in
                 providerGroup(providerID)
+                    .modifier(ProviderMoveActions(provider: providerID, order: providerOrder, store: store))
             }
             if CommandLine.arguments.contains("--qa-display"), CommandLine.arguments.contains("--qa-accounts-layout") {
                 accountsLayoutStatusExamples
             }
         }
-        .onAppear { providerOrder = store.enabledFirstSettingsOrder }
         .task { t3Sources = await SharedT3AccountSources.discover() }
         .sheet(item: $addSource) { request in
             if request.id == .codex {

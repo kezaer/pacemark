@@ -122,6 +122,10 @@ final class PopoverPlanModel {
         replanIfNeeded()
     }
 
+    func keepSplitForProviderReorder(_ reordered: AccountColumnsPlan) {
+        plan = reordered
+    }
+
     /// A different layout draws different heights and a different account gap, so it opens a new
     /// generation (KTD2). The heights stay: clearing them stranded the plan, because the spend
     /// card and whole cards report only when their height changes, so an unchanged one never

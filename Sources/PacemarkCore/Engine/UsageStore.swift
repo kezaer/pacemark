@@ -219,17 +219,21 @@ public final class UsageStore {
     @ObservationIgnored var attachmentGenerations: [AccountKey: UInt64] = [:]
     @ObservationIgnored var setupCoordinator: SetupSessionCoordinator?
     private let composedProviderOrder: [ProviderID]
+    private(set) var savedProviderOrder: [ProviderID]
     let composedAccountCapacities: [ProviderID: Int]
     public private(set) var tracksT3Claude: Bool
     public internal(set) var observedCLIVersions: [AccountKey: String] = [:]
 
     /// Popover order, including disabled providers and stopped CLI sources with zero rows.
     public var accountSettingsProviderOrder: [ProviderID] {
-        (composedProviderOrder + registeredProviderOrder).uniqued()
+        let available = (composedProviderOrder + providers.map(\.id)).uniqued()
+        let ids = Set(available)
+        return SubscriptionProviderOrder.merging(savedProviderOrder, with: available).filter(ids.contains)
     }
 
     public var enabledFirstSettingsOrder: [ProviderID] {
         let order = accountSettingsProviderOrder
+        guard savedProviderOrder.isEmpty else { return order }
         let enabled = Set(order.filter { id in
             UsageSurface.subscription(for: id).map(enabledSurfaces.contains) == true
         })
@@ -364,6 +368,7 @@ public final class UsageStore {
         self.meterStyle = preferences.meterStyle
         self.paceSettings = preferences.paceSettings
         self.composedProviderOrder = configuredProviders.map(\.id).uniqued()
+        self.savedProviderOrder = preferences.subscriptionProviderOrder
         self.showsAntigravityOtherModels = preferences.showsAntigravityOtherModels
         preferences.migrateCalloutPreferences()
         self.useItUpRemindersEnabled = preferences.useItUpRemindersEnabled
@@ -471,13 +476,27 @@ public final class UsageStore {
     }
 
     /// Every composed subscription provider, including surfaces currently switched off.
-    /// Settings/account management use this registry order; display surfaces use
-    /// `providerOrder`, which additionally applies the user's surface toggles.
+    /// `providerOrder` also applies the user's surface toggles.
     public var registeredProviderOrder: [ProviderID] {
-        let live = providers.map(\.id).uniqued()
-        let liveSet = Set(live)
-        return composedProviderOrder.filter(liveSet.contains)
-            + live.filter { !composedProviderOrder.contains($0) }
+        let registered = Set(providers.map(\.id))
+        return accountSettingsProviderOrder.filter(registered.contains)
+    }
+
+    public func reorderProviderCards(_ order: [ProviderID], from original: [ProviderID]) {
+        guard order != original, Set(order) == Set(original), order.count == original.count,
+              Set(original).isSubset(of: accountSettingsProviderIDs) else { return }
+        let merged = SubscriptionProviderOrder.merging(savedProviderOrder, with: accountSettingsProviderOrder)
+        let updated = SubscriptionProviderOrder.replacing(order, in: merged)
+        guard updated != merged || savedProviderOrder.isEmpty else { return }
+        preferences.subscriptionProviderOrder = updated
+        savedProviderOrder = updated
+        if menuBarMeterSelection.providerOrderOverride != nil {
+            menuBarMeterSelection.providerOrderOverride = nil
+        }
+    }
+
+    public func moveProviderCard(_ provider: ProviderID, by offset: Int, in order: [ProviderID]) {
+        reorderProviderCards(SubscriptionProviderOrder.moving(provider, by: offset, in: order), from: order)
     }
 
     public var apiSpendProviderOrder: [ProviderID] {

@@ -2127,6 +2127,25 @@ private enum QALaunch {
         let controller = LoadingDemoController(loading: DemoFixture.scenarioRequest() == .multiAccount(.loading),
                                                clock: LoadingDemoClock(pinned: fixtureDate))
         let preferences = AppComposition.launchPreferences
+        let orderFixture = CommandLine.arguments.contains("--qa-provider-reorder")
+            ? Bundle.main.bundleURL.deletingLastPathComponent().appending(path: "fixture-home/provider-order.plist") : nil
+        let demoDefaults = AppComposition.launchDefaults as? DemoMemoryDefaults
+        if let orderFixture, let data = try? Data(contentsOf: orderFixture),
+           let values = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] {
+            demoDefaults?.setPersistentDomain(values, forName: "provider-order-fixture")
+        }
+        let saveProviderOrder: (() -> Void)? = orderFixture.map { destination in
+            {
+                guard let demoDefaults else { return }
+                do {
+                    let data = try PropertyListSerialization.data(fromPropertyList: demoDefaults.dictionaryRepresentation(),
+                                                                  format: .binary, options: 0)
+                    try data.write(to: destination, options: .atomic)
+                } catch {
+                    FileHandle.standardError.write(Data("Could not save QA provider order: \(error.localizedDescription)\n".utf8))
+                }
+            }
+        }
         let overflow = CommandLine.arguments.contains("--qa-menu-bar-overflow") ? MenuBarOverflowMonitor() : nil
         let store: UsageStore
         if CommandLine.arguments.contains("--qa-real-shape") {
@@ -2272,7 +2291,8 @@ private enum QALaunch {
                 nil
             }
             panel = PopoverTuningModel.pinnedPanel(store: store, fixtureDate: fixtureDate,
-                                                  qaIncreasedContrast: increasedContrast, qaHeight: shortHeight)
+                qaIncreasedContrast: increasedContrast, qaHeight: shortHeight,
+                qaReduceMotion: CommandLine.arguments.contains("--qa-reduce-motion"), qaSaveOrder: saveProviderOrder)
             panel.title = "QA Popover"
         } else {
             guard let pane = SettingsPane(rawValue: argument("--pane") ?? SettingsPane.general.rawValue) else { exit(64) }
@@ -2292,6 +2312,7 @@ private enum QALaunch {
                 .defaultAppStorage(AppComposition.launchDefaults)
                 .environment(\.loadingDate, fixtureDate)
                 .environment(\.openURL, OpenURLAction { _ in .discarded })
+                .modifier(QAProviderOrderPersistence(store: store, save: saveProviderOrder))
             panel = CapturePanel(contentViewController: NSHostingController(rootView: view))
             panel.styleMask = [.titled, .closable, .resizable, .nonactivatingPanel, .fullSizeContentView]
             panel.titleVisibility = .hidden
@@ -2325,8 +2346,12 @@ private enum QALaunch {
         panel.appearance = appearance
         panel.hidesOnDeactivate = false
         panel.ignoresMouseEvents = true
-        panel.setFrameTopLeftPoint(NSPoint(x: screen.frame.minX + 24, y: screen.frame.maxY - 24))
-        guard screen.frame.contains(panel.frame) else { exit(65) }
+        let shadowPad = panel.title == "QA Popover" && CommandLine.arguments.contains("--popover")
+            ? PopoverShadowWindow.Style(settings: PopoverTuningModel.shared.surface, cornerRadius: 0).pad : 0
+        let fixtureBounds = screen.frame.insetBy(dx: shadowPad, dy: shadowPad)
+        let fixtureOrigin = NSPoint(x: fixtureBounds.minX + PDS.Space.l, y: fixtureBounds.maxY - PDS.Space.l)
+        panel.setFrameTopLeftPoint(fixtureOrigin)
+        guard fixtureBounds.contains(panel.frame) else { exit(65) }
         backdrop.setFrame(screen.frame, display: false)
         backdrop.orderFrontRegardless()
         panel.orderFrontRegardless()
@@ -2369,10 +2394,10 @@ private enum QALaunch {
             if let examplesStatus { orderCalloutStatus(examplesStatus, on: screen) }
             try? await Task.sleep(for: .milliseconds(500))
             // The hosting controller can resize around the old centre as fixtures settle.
-            let top = examplesStatus.map { $0.frame.minY - PDS.Space.m } ?? screen.frame.maxY - 24
-            panel.setFrameTopLeftPoint(NSPoint(x: screen.frame.minX + 24, y: top))
-            if screen.frame.contains(panel.frame), !panel.isVisible { panel.orderFrontRegardless() }
-            guard screen.frame.contains(panel.frame), panel.isVisible else {
+            let top = examplesStatus.map { $0.frame.minY - PDS.Space.m } ?? fixtureOrigin.y
+            panel.setFrameTopLeftPoint(NSPoint(x: fixtureOrigin.x, y: top))
+            if fixtureBounds.contains(panel.frame), !panel.isVisible { panel.orderFrontRegardless() }
+            guard fixtureBounds.contains(panel.frame), panel.isVisible else {
                 FileHandle.standardError.write(Data("QA fixture outside virtual display: \(panel.frame) in \(screen.frame)\n".utf8))
                 exit(65)
             }
@@ -2389,12 +2414,15 @@ private enum QALaunch {
             print("QA ready \(id)")
             fflush(nil)
         }
-        let keyboard = panel.title == "QA Settings" ? observeSettingsKeys(in: panel, displayBounds: screen.frame) : nil
-        withExtendedLifetime((backdrop, panel, overflowPanel, examplesStatus, callouts, controller, keyboard)) { app.run() }
+        let interactivePopover = orderFixture != nil && panel.title == "QA Popover"
+        let keyboard = panel.title == "QA Settings" || interactivePopover
+            ? observeFixtureKeys(in: panel, displayBounds: screen.frame) : nil
+        let mouse = interactivePopover ? observeFixtureMouse(in: panel, displayBounds: screen.frame) : nil
+        withExtendedLifetime((backdrop, panel, overflowPanel, examplesStatus, callouts, controller, keyboard, mouse)) { app.run() }
     }
 
     @MainActor
-    private static func observeSettingsKeys(in panel: NSPanel, displayBounds: CGRect) -> NSObjectProtocol {
+    private static func observeFixtureKeys(in panel: NSPanel, displayBounds: CGRect) -> NSObjectProtocol {
         DistributedNotificationCenter.default().addObserver(
             forName: .init("org.pacemark.qa.settings-key"), object: String(getpid()), queue: .main
         ) { [weak panel] note in
@@ -2409,7 +2437,36 @@ private enum QALaunch {
                     windowNumber: window.windowNumber, context: nil, characters: character,
                     charactersIgnoringModifiers: character, isARepeat: false, keyCode: key == "return" ? 36 : 53
                 ) else { return }
-                if !window.performKeyEquivalent(with: event) { window.sendEvent(event) }
+                if window.title == "QA Popover" { NSApp.sendEvent(event) }
+                else if !window.performKeyEquivalent(with: event) { window.sendEvent(event) }
+            }
+        }
+    }
+
+    @MainActor
+    private static func observeFixtureMouse(in panel: NSPanel, displayBounds: CGRect) -> NSObjectProtocol {
+        DistributedNotificationCenter.default().addObserver(
+            forName: .init("org.pacemark.qa.popover-mouse"), object: String(getpid()), queue: .main
+        ) { [weak panel] note in
+            guard let phase = note.userInfo?["phase"] as? String, let x = note.userInfo?["x"] as? Double,
+                  let y = note.userInfo?["y"] as? Double else { return }
+            MainActor.assumeIsolated {
+                guard let panel, panel.isVisible, displayBounds.contains(panel.frame) else { return }
+                let location = CGPoint(x: x, y: panel.frame.height - y)
+                guard displayBounds.contains(panel.convertPoint(toScreen: location)) else { return }
+                let types: [NSEvent.EventType] = switch phase {
+                case "down": [.leftMouseDown]
+                case "drag": [.leftMouseDragged]
+                case "up": [.leftMouseUp]
+                case "click": [.leftMouseDown, .leftMouseUp]
+                default: []
+                }
+                for type in types {
+                    if let event = NSEvent.mouseEvent(
+                        with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+                    ) { NSApp.postEvent(event, atStart: false) }
+                }
             }
         }
     }

@@ -61,6 +61,8 @@ public struct MenuBarMeterSelection: Codable, Equatable, Sendable {
 
     /// Missing in selections saved before label fields became explicit-only.
     var explicitLabels: Bool?
+    /// A manual meter move can override the current card order until the cards move again.
+    var providerOrderOverride: [ProviderID]?
     public var seenAccounts: Set<AccountKey>?
     public var mode: Mode
     public var items: [Item]

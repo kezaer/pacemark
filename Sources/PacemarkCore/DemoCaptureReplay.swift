@@ -55,6 +55,7 @@ extension DemoCapture {
     ) -> UsageStore {
         let preferences = Preferences(defaults: defaults)
         settings.apply(to: preferences, rebasedTo: date)
+        preferences.subscriptionProviderOrder = providerOrder
         let registry = AccountRegistry(defaults: defaults)
         let fixtures = accounts.enumerated().map { ReplayAccount(fixture: $0.element, index: $0.offset) }
         let tracked = fixtures.filter { !$0.fixture.isRemembered }

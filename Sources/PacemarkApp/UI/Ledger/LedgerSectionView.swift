@@ -21,6 +21,7 @@ struct LedgerSectionView: View {
     /// R6: the store's recent-rate hints (engine key → window id → text).
     var recentRateHints: [AccountKey: [String: String]] = [:]
     var width = LedgerMetrics.columnWidth(for: 1)
+    var headerDrag: PDSCardHeaderDrag?
 
     @State private var connectedAccounts: Set<AccountKey> = []
 
@@ -81,7 +82,8 @@ struct LedgerSectionView: View {
             nameInset: LedgerMetrics.nameInset(for: provider)
         )
         PDSCard(name, titleAccessibilityLabel: PDSSectionHeader.accountLabel(name, count: entries.count),
-                rhythm: LedgerMetrics.cardRhythm(hasCapabilityRecovery: capability != nil && !entries.isEmpty), mark: {
+                rhythm: LedgerMetrics.cardRhythm(hasCapabilityRecovery: capability != nil && !entries.isEmpty),
+                headerDrag: headerDrag, interactiveAccessory: capability != nil, mark: {
             ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark,
                              measuresLeadingEdge: CommandLine.arguments.contains("--qa-display"))
         }, accessory: {

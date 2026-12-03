@@ -271,6 +271,18 @@ func run() async throws {
         )
         return
     }
+    if args.first == "mouse" {
+        guard args.count == 4, ["down", "drag", "up", "click"].contains(args[1]),
+              let x = Double(args[2]), let y = Double(args[3]), x.isFinite, y.isFinite else {
+            throw Failure("Expected mouse down|drag|up|click x y, in points from the QA popover's top left")
+        }
+        // Dispatch only inside the fixture process. No WindowServer pointer events are posted.
+        DistributedNotificationCenter.default().postNotificationName(
+            .init("org.pacemark.qa.popover-mouse"), object: String(pid),
+            userInfo: ["phase": args[1], "x": x, "y": y], deliverImmediately: true
+        )
+        return
+    }
     var window: String?
     if let i = args.firstIndex(of: "--window") {
         guard i + 1 < args.count,
