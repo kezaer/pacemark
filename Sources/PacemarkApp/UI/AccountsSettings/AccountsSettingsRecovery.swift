@@ -180,7 +180,9 @@ extension AccountsSettingsTile {
             ForEach(examples.indices, id: \.self) { index in
                 let health = examples[index]
                 statusExample {
-                    statusLabel(health, provider: .codex, text: health == .needsAction(.setupFailed) ? failure : health.sentence(for: .codex))
+                    // Real rows choose their text through accountStatus; only the failure needs a session.
+                    statusLabel(health, provider: .codex, text: health == .needsAction(.setupFailed) ? failure
+                        : Self.accountStatus(.standard, status: .init(health: health), account: account))
                 }
             }
             ForEach(waitingTitles, id: \.self) { title in

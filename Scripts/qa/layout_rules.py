@@ -547,6 +547,10 @@ def check(path, report):
         if len(token) < 2 and not token.isdigit():
             continue
         box = {k: word[k] * (width if k in ("x", "w") else height) for k in ("x", "y", "w", "h")}
+        # A gauge tick or icon stroke can be recognized as a lone "1". Painted digits
+        # are wider than a quarter of their height, so a thinner box is artwork.
+        if len(token) == 1 and box["w"] < box["h"] / 4:
+            continue
         x, y = box["x"] + box["w"] / 2, box["y"] + box["h"] / 2
         containing = [n for n in visible_nodes if n["x"] <= x <= right(n) and n["y"] <= y <= bottom(n)]
         candidates = [
