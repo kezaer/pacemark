@@ -423,7 +423,7 @@ struct WarmUpCLICommandTests {
     @Test func antigravityRequiresBuiltInAccountAndFixedArguments() throws {
         let command = try make(.builtIn(for: .antigravity))
         #expect(command.arguments == ["-p", "Reply only with OK. Do not use tools.", "--model", "Gemini 3.8 Flash",
-            "--output-format", "json", "--mode", "plan", "--sandbox", "--disable-slash-commands", "--effort", "low"])
+            "--output-format", "json", "--mode", "plan", "--sandbox", "--disable-slash-commands"])
         let extra = ProviderAccount(id: AccountID("extra"), providerID: .antigravity, label: "Extra")
         let configuration = ProviderAccountConfiguration.make(for: extra, userHome: URL(filePath: "/fixture"),
                                                               accountsBase: URL(filePath: "/fixture/accounts"))
