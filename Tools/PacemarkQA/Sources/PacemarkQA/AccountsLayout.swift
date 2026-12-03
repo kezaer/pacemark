@@ -80,7 +80,7 @@ func measureAccountLayout(_ nodes: [AccountLayoutNode]) -> [AccountTextMeasureme
         case ("accounts.row.badge", "AXStaticText"): text = node.title; style = .badge
         case ("accounts.row.sourceChip", "AXStaticText"), ("accounts.row.lastReadChip", "AXStaticText"):
             text = node.title; style = .singleLineChip
-        case ("accounts.sheet.title", "AXStaticText"), ("accounts.sheet.choice", _):
+        case ("accounts.sheet.title", "AXStaticText"), ("accounts.sheet.choice", "AXUnknown"):
             text = node.title; style = .name
         case ("accounts.sheet.button", _): text = node.title; style = .sheetButton
         case ("accounts.button.chip", _): text = node.title; style = .chipButton

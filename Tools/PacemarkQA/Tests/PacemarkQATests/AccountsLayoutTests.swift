@@ -68,6 +68,23 @@ struct AccountsLayoutTests {
         #expect((reading.problem == nil) == (width == 70))
     }
 
+    @Test(arguments: [80.0, 24.0]) func measuresSheetChoiceTitleOutsideItsCombinedButton(width: CGFloat) throws {
+        let readings = measureAccountLayout([
+            window,
+            node("", 150, 100, 420, 360, parent: 0, role: "AXSheet"),
+            node("accounts.cell.sheetChoice", 165, 160, 390, 90, parent: 1),
+            node("accounts.bounds.sheetChoice", 165, 160, 390, 90, parent: 2),
+            node("accounts.sheet.choice", 210, 182, width, 16, parent: 2, title: "Existing CLI"),
+            node("accounts.sheet.choice", 175, 170, 370, 44, parent: 2,
+                 role: "AXButton", title: "Existing CLI, Default CLI or another folder"),
+        ])
+        #expect(readings.map(\.text) == ["Existing CLI"])
+        let reading = try #require(readings.first)
+        #expect(reading.inSheet)
+        #expect(reading.cell == "sheetChoice")
+        #expect((reading.problem == nil) == (width == 80))
+    }
+
     private var window: AccountLayoutNode { node("", 0, 0, 720, 600, parent: nil, role: "AXWindow") }
 
     private func node(

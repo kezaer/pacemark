@@ -9,6 +9,34 @@ struct AccountSourceSheetRequest: Identifiable {
     let id: ProviderID
 }
 
+private struct SourceChoiceTitleBounds: PreferenceKey {
+    static var defaultValue: [String: Anchor<CGRect>] { [:] }
+
+    static func reduce(value: inout [String: Anchor<CGRect>], nextValue: () -> [String: Anchor<CGRect>]) {
+        value.merge(nextValue(), uniquingKeysWith: { first, _ in first })
+    }
+}
+
+private extension View {
+    // Mark the title outside the button, whose accessibility label combines the entire row.
+    func sourceChoiceTitleGuides() -> some View {
+        backgroundPreferenceValue(SourceChoiceTitleBounds.self) { titles in
+            if !titles.isEmpty {
+                GeometryReader { proxy in
+                    ForEach(titles.keys.sorted(), id: \.self) { title in
+                        if let anchor = titles[title] {
+                            let frame = proxy[anchor]
+                            Color.clear.pdsColumnGuide("accounts.sheet.choice", label: title)
+                                .frame(width: frame.width, height: frame.height)
+                                .offset(x: frame.minX, y: frame.minY)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 struct SharedT3AccountSources: Sendable {
     var claudeName: String?
     var antigravityPath: String?
@@ -111,7 +139,15 @@ struct AddAccountSourceSheet: View {
                 .accessibilityIdentifier("accounts.source.existingCLI")
             choice("Separate login", detail: "Sign in with another account, kept separate from your CLI", icon: "terminal", destination: .separate)
         }
+        .sourceChoiceTitleGuides()
         .accountsCell("sheetChoice")
+    }
+
+    private func choiceTitle(_ title: String) -> some View {
+        Text(title).font(PopoverLedgerType.name)
+            .anchorPreference(key: SourceChoiceTitleBounds.self, value: .bounds) { bounds in
+                ProcessInfo.processInfo.arguments.contains("--qa-display") ? [title: bounds] : [:]
+            }
     }
 
     private func choice(_ title: String, detail: String, icon: String, destination: Step) -> some View {
@@ -123,8 +159,7 @@ struct AddAccountSourceSheet: View {
                     .frame(width: 28, height: 28)
                     .accountSettingsInset(radius: Self.sourceIconRadius)
                 VStack(alignment: .leading, spacing: PDS.Space.xs) {
-                    Text(title).font(PopoverLedgerType.name)
-                        .pdsColumnGuide("accounts.sheet.choice", label: title)
+                    choiceTitle(title)
                     PDSHelpText(detail, readableMeasure: true)
                 }
                 Spacer(minLength: 4)
@@ -181,6 +216,7 @@ struct AddAccountSourceSheet: View {
                 }
                 .disabled(busy || !canChangeBuiltIn)
             }
+            .sourceChoiceTitleGuides()
             .accountsCell("sheetChoice")
         }
     }
@@ -191,8 +227,7 @@ struct AddAccountSourceSheet: View {
         Button(action: action) {
             HStack(spacing: PDS.Space.s) {
                 VStack(alignment: .leading, spacing: PDS.Space.xs) {
-                    Text(title).font(PopoverLedgerType.name)
-                        .pdsColumnGuide("accounts.sheet.choice", label: title)
+                    choiceTitle(title)
                     Text(path)
                         .font(PDS.Typography.numberSmall)
                         .foregroundStyle(PDS.Ink.inkSecondary)
