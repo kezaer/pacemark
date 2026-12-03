@@ -922,8 +922,8 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
         let workingDirectory = workingDirectory
         let timeout = switch command {
         case .version: versionDeadline
-        case .models: min(deadline, 5)
-        case .usage, .credits: deadline
+        // The model list is fetched over the network and takes about 3 s.
+        case .usage, .credits, .models: deadline
         }
         return await CLIProcessThread.run {
             AntigravityProcessRunner.run(
