@@ -15,7 +15,7 @@ struct SubscriptionProviderOrderTests {
         #expect(preferences.subscriptionProviderOrder == [.claude, missing, .codex, .grok, .cursor, .antigravity, .copilot, .opencode])
     }
 
-    @Test func reenableAndRelaunchRestoreTheSlotAndMatchTheMenuBar() {
+    @Test func reenableAndRelaunchRestoreTheSlot() {
         let defaults = DemoMemoryDefaults()
         let preferences = Preferences(defaults: defaults)
         let store = makeStore(preferences)
@@ -34,7 +34,6 @@ struct SubscriptionProviderOrderTests {
         let reopened = makeStore(Preferences(defaults: reopenedDefaults), enableAll: false)
         reopened.setSurfaceEnabled(true, for: .claudeSubscription)
         #expect(Array(reopened.providerOrder.prefix(3)) == [.codex, .claude, .grok])
-        #expect(reopened.menuBarMeterRows.filter(\.isShown).map { $0.key.providerID } == reopened.providerOrder)
     }
 
     @Test func moveActionsStopAtEachEdge() {
@@ -51,16 +50,23 @@ struct SubscriptionProviderOrderTests {
         #expect(store.providerOrder == order)
     }
 
-    @Test func aCardMoveRealignsASeparatelyReorderedMenuBar() throws {
+    @Test func cardMovesLeaveTheMenuBarOrderAlone() throws {
         let preferences = Preferences(defaults: DemoMemoryDefaults())
         let store = makeStore(preferences)
-        store.moveProviderCard(.codex, by: -1, in: store.providerOrder)
-        let codex = try #require(store.menuBarMeterRows.first?.key)
-        store.moveMenuBarMeter(codex, by: 1)
+        let meters = store.menuBarMeterRows.filter(\.isShown).map(\.key)
+        store.moveProviderCard(.grok, by: -2, in: store.providerOrder)
+        #expect(store.menuBarMeterRows.filter(\.isShown).map(\.key) == meters)
+
+        let codex = try #require(meters.first { $0.providerID == .codex })
+        store.moveMenuBarMeter(codex, by: -1)
+        let moved = store.menuBarMeterRows.filter(\.isShown).map(\.key)
+        #expect(moved.first == codex)
+        store.moveProviderCard(.claude, by: 1, in: store.providerOrder)
         let reopened = makeStore(preferences)
-        #expect(reopened.menuBarMeterRows.first?.key.providerID == .claude)
-        reopened.moveProviderCard(.grok, by: -2, in: reopened.providerOrder)
-        #expect(reopened.menuBarMeterRows.filter(\.isShown).map { $0.key.providerID } == reopened.providerOrder)
+        #expect(reopened.menuBarMeterRows.filter(\.isShown).map(\.key) == moved)
+
+        reopened.resetMenuBarOrder()
+        #expect(reopened.menuBarMeterRows.filter(\.isShown).map(\.key) == meters)
     }
 
     private func makeStore(_ preferences: Preferences, enableAll: Bool = true) -> UsageStore {
