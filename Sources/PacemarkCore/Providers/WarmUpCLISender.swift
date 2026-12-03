@@ -234,7 +234,8 @@ enum AntigravityWarmUpCommand {
     case gemini
 
     var arguments: [String] {
+        // Antigravity 1.5 rejects --effort for Gemini 3.8 Flash and exits before sending.
         ["-p", "Reply only with OK. Do not use tools.", "--model", "Gemini 3.8 Flash",
-         "--output-format", "json", "--mode", "plan", "--sandbox", "--disable-slash-commands", "--effort", "low"]
+         "--output-format", "json", "--mode", "plan", "--sandbox", "--disable-slash-commands"]
     }
 }
