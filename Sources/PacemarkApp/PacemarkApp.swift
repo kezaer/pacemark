@@ -733,6 +733,7 @@ struct PacemarkApp: App {
         if !AppComposition.usesIsolatedServices() {
             AppComposition.systemWakeObserver.attach(to: store)
         }
+        AppDelegate.stopPolling = { store.stopPollingForTermination() }
         if store.keepsUsageHistory {
             AppDelegate.flushUsageHistory = { @MainActor in await store.flushUsageHistory() }
         }
@@ -875,7 +876,7 @@ struct PacemarkApp: App {
                         appDelegate.statusItemMenu.actions = .init(
                             canRefresh: { !store.visibleRefreshWork.isInFlight }, refresh: { store.refreshNow() },
                             openSettings: { openSettings() },
-                            quit: { NSApp.terminate(nil) }
+                            quit: QuitCleanup.requestQuit
                         )
                         appDelegate.statusItemMenu.install()
                         if Bundle.main.bundleURL.pathExtension == "app" { menuBarOverflow.start() }
@@ -1140,10 +1141,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var openedCalloutDemoSettings = false
     private(set) var finishedLaunching = false
     static var startUsageStore: (() -> Void)?
+    static var stopPolling: (@MainActor () -> Void)?
     static var stopDemo: (@MainActor () async -> Void)?
     /// P3/P4 §1: unsaved usage history is written before the process exits.
     static var flushUsageHistory: (@MainActor () async -> Void)?
-    private var terminationTask: Task<Void, Never>?
+    private let quitCleanup = QuitCleanup()
+    private var isTerminating = false
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         finishedLaunching = true
@@ -1183,22 +1186,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !isTerminating else { return .terminateLater }
+        isTerminating = true
+        Self.stopPolling?()
+        Self.stopPolling = nil
+        CLIProcessGroups.shared.stopForTermination()
         let stopDemo = Self.stopDemo
         let flushUsageHistory = Self.flushUsageHistory
+        Self.stopDemo = nil
+        Self.flushUsageHistory = nil
         guard stopDemo != nil || flushUsageHistory != nil else { return .terminateNow }
-        if terminationTask == nil {
-            terminationTask = Task {
-                if let stopDemo {
-                    await stopDemo()
-                    Self.stopDemo = nil
-                }
-                if let flushUsageHistory {
-                    await flushUsageHistory()
-                    Self.flushUsageHistory = nil
-                }
-                sender.reply(toApplicationShouldTerminate: true)
-            }
-        }
+        quitCleanup.start(cleanup: {
+            await flushUsageHistory?()
+            await stopDemo?()
+        }, reply: {
+            sender.reply(toApplicationShouldTerminate: true)
+        })
         return .terminateLater
     }
 }

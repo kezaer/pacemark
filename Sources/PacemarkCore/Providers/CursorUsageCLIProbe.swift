@@ -132,60 +132,17 @@ public struct CursorUsageCLIProbe: CursorUsageSource {
         timeout: TimeInterval,
         isSufficient: (Data) -> Bool = { _ in false }
     ) -> Data? {
-        var output = [Int32](repeating: -1, count: 2)
-        guard pipe(&output) == 0 else { return nil }
-        let devNull = open("/dev/null", O_RDWR)
-
-        var actions = posix_spawn_file_actions_t(bitPattern: 0)
-        posix_spawn_file_actions_init(&actions)
-        posix_spawn_file_actions_adddup2(&actions, output[1], STDOUT_FILENO)
-        if devNull >= 0 {
-            posix_spawn_file_actions_adddup2(&actions, devNull, STDIN_FILENO)
-            posix_spawn_file_actions_adddup2(&actions, devNull, STDERR_FILENO)
-        }
-        for fd in [output[0], output[1], devNull] where fd >= 0 {
-            posix_spawn_file_actions_addclose(&actions, fd)
-        }
-
-        var attributes = posix_spawnattr_t(bitPattern: 0)
-        posix_spawnattr_init(&attributes)
-        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID))
-
-        let arguments = [cursorPath, "status", "--format", "json"]
-        let environment = environment(workingDirectory: FileManager.default.currentDirectoryPath)
-        let cArguments = arguments.map { strdup($0) } + [nil]
-        let cEnvironment = environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
-        defer {
-            cArguments.forEach { free($0) }
-            cEnvironment.forEach { free($0) }
-            posix_spawn_file_actions_destroy(&actions)
-            posix_spawnattr_destroy(&attributes)
-        }
-
-        var pid: pid_t = 0
-        let spawnStatus = posix_spawn(&pid, cursorPath, &actions, &attributes, cArguments, cEnvironment)
-        close(output[1])
-        if devNull >= 0 { close(devNull) }
-        guard spawnStatus == 0 else {
-            close(output[0])
-            return nil
-        }
-        defer {
-            close(output[0])
-            terminateProcessGroup(pid)
-        }
+        let cwd = FileManager.default.currentDirectoryPath
+        guard let process = StdioChildProcess.spawn(
+            path: cursorPath, arguments: [cursorPath, "status", "--format", "json"],
+            environment: environment(workingDirectory: cwd), workingDirectory: cwd, stdin: .nullDevice
+        ) else { return nil }
+        defer { process.terminate() }
 
         let deadline = Date().addingTimeInterval(timeout)
         var data = Data()
-        var descriptor = pollfd(fd: output[0], events: Int16(POLLIN), revents: 0)
         while Date() < deadline {
-            let ready = poll(&descriptor, 1, 100)
-            guard ready >= 0 else { return nil }
-            guard ready > 0 else { continue }
-            var chunk = [UInt8](repeating: 0, count: 4_096)
-            let count = read(output[0], &chunk, chunk.count)
-            guard count > 0 else { return data }
-            data.append(contentsOf: chunk.prefix(count))
+            guard process.readOutput(into: &data, deadline: deadline) else { return data }
             if isSufficient(data) { return data }
         }
         return nil
@@ -216,7 +173,7 @@ public struct CursorUsageCLIProbe: CursorUsageSource {
 
         var attributes = posix_spawnattr_t(bitPattern: 0)
         posix_spawnattr_init(&attributes)
-        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID))
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT))
 
         // `--trust` covers only Pacemark's own empty, owner-only workspace, so it
         // approves nothing the user owns. Cursor Agent 2026.09.15 honours it in
@@ -238,14 +195,17 @@ public struct CursorUsageCLIProbe: CursorUsageSource {
         }
 
         var pid: pid_t = 0
-        let spawnStatus = posix_spawn(&pid, cursorPath, &actions, &attributes, cArguments, cEnvironment)
+        let spawnStatus = CLIProcessGroups.shared.spawn({ pid in
+            posix_spawn(&pid, cursorPath, &actions, &attributes, cArguments, cEnvironment)
+        }, pid: &pid)
         close(slave)
         guard spawnStatus == 0 else { close(master); return .transientCapture }
 
-        func teardown() {
-            terminateProcessGroup(pid)
+        defer {
             close(master)
+            CLIProcessGroups.shared.terminate(pid)
         }
+        guard fcntl(master, F_SETFL, O_NONBLOCK) != -1 else { return .transientCapture }
 
         var buffer = Data()
         // Ink asks the terminal for its background color before its first paint. A raw
@@ -275,20 +235,16 @@ public struct CursorUsageCLIProbe: CursorUsageSource {
         }
         let bootText = ANSI.strip(String(decoding: buffer, as: UTF8.self))
         if isLoginPrompt(bootText) {
-            teardown()
             return .loginRequired
         }
         if isWorkspaceTrustPrompt(bootText) {
-            teardown()
             return .workspaceTrustRequired
         }
         if isMCPApprovalPrompt(bootText) {
-            teardown()
             return .mcpApprovalRequired
         }
         guard isReadyPrompt(bootText)
         else {
-            teardown()
             return bootText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 ? .transientCapture : .unknownUI
         }
@@ -302,15 +258,12 @@ public struct CursorUsageCLIProbe: CursorUsageSource {
         drain(master: master, maxSeconds: 1.5, quiet: 1.5, into: &buffer)
         let settledText = ANSI.strip(String(decoding: buffer, as: UTF8.self))
         if isLoginPrompt(settledText) {
-            teardown()
             return .loginRequired
         }
         if isWorkspaceTrustPrompt(settledText) {
-            teardown()
             return .workspaceTrustRequired
         }
         if isMCPApprovalPrompt(settledText) {
-            teardown()
             return .mcpApprovalRequired
         }
         writeText("/usage", to: master)
@@ -323,7 +276,6 @@ public struct CursorUsageCLIProbe: CursorUsageSource {
         )
         let autocompleteText = ANSI.strip(String(decoding: autocompleteBuffer, as: UTF8.self))
         guard isUsageAutocompleteSelected(autocompleteText) else {
-            teardown()
             return .unknownUI
         }
         // `/usage` is registered by Cursor as autoExecuteOnAccept. One Enter invokes
@@ -342,7 +294,6 @@ public struct CursorUsageCLIProbe: CursorUsageSource {
         if panelAppeared {
             drain(master: master, maxSeconds: 2, quiet: 0.4, into: &panelBuffer)
         }
-        teardown()
 
         let captured = ANSI.strip(String(decoding: panelBuffer, as: UTF8.self))
         guard isUsagePanel(captured) else { return .transientCapture }
@@ -411,30 +362,6 @@ public struct CursorUsageCLIProbe: CursorUsageSource {
             String(line).trimmingCharacters(in: .whitespaces).firstMatch(
                 of: /^(?:Included|Auto|API)\s+\d+(?:\.\d+)?%\s+used\b/.ignoresCase()
             ) != nil
-        }
-    }
-
-    private static func terminateProcessGroup(_ pid: pid_t) {
-        guard pid > 0 else { return }
-        var status: Int32 = 0
-        let initial = waitpid(pid, &status, WNOHANG)
-        if initial == pid || (initial == -1 && errno == ECHILD) { return }
-
-        kill(-pid, SIGTERM)
-        let deadline = Date().addingTimeInterval(1)
-        while Date() < deadline {
-            let result = waitpid(pid, &status, WNOHANG)
-            if result == pid || (result == -1 && errno == ECHILD) { return }
-            usleep(20_000)
-        }
-        kill(-pid, SIGKILL)
-        // Cursor's bundled Node runtime can linger in Darwin's exiting state after
-        // SIGKILL. Never turn the probe's hard deadline into an unbounded reap.
-        let killDeadline = Date().addingTimeInterval(0.5)
-        while Date() < killDeadline {
-            let result = waitpid(pid, &status, WNOHANG)
-            if result == pid || (result == -1 && errno == ECHILD) { return }
-            usleep(20_000)
         }
     }
 

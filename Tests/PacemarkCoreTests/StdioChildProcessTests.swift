@@ -4,6 +4,43 @@ import Testing
 @testable import PacemarkCore
 
 struct StdioChildProcessTests {
+    @Test func collectingOutputDoesNotWaitForAWorkersOpenStdout() throws {
+        let process = try #require(StdioChildProcess.spawn(
+            path: "/bin/sh", arguments: ["sh", "-c", "printf 'report\\n'; sleep 30 & exit 0"],
+            environment: ["PATH": "/usr/bin:/bin"], workingDirectory: NSTemporaryDirectory()
+        ))
+        defer { process.terminate() }
+
+        let output = process.collectOutput(within: 2)
+
+        #expect(!output.timedOut)
+        #expect(String(decoding: output.data, as: UTF8.self) == "report\n")
+    }
+
+    @Test func quitKillsActiveGroupsAndClosesTheLaunchGate() async throws {
+        let groups = CLIProcessGroups()
+        func spawn() -> StdioChildProcess? {
+            StdioChildProcess.spawn(
+                path: "/bin/sh", arguments: ["sh", "-c", "sleep 30 & echo $!; wait"],
+                environment: ["PATH": "/usr/bin:/bin"], workingDirectory: NSTemporaryDirectory(), groups: groups
+            )
+        }
+        let process = try #require(spawn())
+        defer { process.terminate() }
+        var output = Data()
+        let deadline = Date().addingTimeInterval(2)
+        while !output.contains(UInt8(ascii: "\n")), Date() < deadline {
+            guard process.readOutput(into: &output, deadline: deadline) else { break }
+        }
+        let worker = try #require(pid_t(String(decoding: output, as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)))
+
+        groups.stopForTermination()
+
+        #expect(spawn() == nil)
+        #expect(await hasExited(worker))
+    }
+
     @Test func aWorkerThatIgnoresTermIsKilledAfterItsLeaderHasExited() async throws {
         let script = """
         sh -c 'trap "" TERM; echo $$; while :; do sleep 1; done' &

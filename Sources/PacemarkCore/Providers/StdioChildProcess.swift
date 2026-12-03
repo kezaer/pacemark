@@ -5,6 +5,7 @@ import Darwin
 /// hangs, or leaves workers behind, can be ended as one process group. Stderr is discarded
 /// unless a caller asks to watch it: nothing a CLI prints there may reach a log or an error.
 struct StdioChildProcess: Sendable {
+    private let groups: CLIProcessGroups
     private let pid: pid_t
     private let stdin: Int32
     private let stdout: Int32
@@ -38,7 +39,9 @@ struct StdioChildProcess: Sendable {
         workingDirectory: String,
         stdin stdinMode: Stdin = .pipe,
         stdout stdoutMode: Stdout = .pipe,
-        stderr stderrMode: Stderr = .discard
+        stderr stderrMode: Stderr = .discard,
+        groups: CLIProcessGroups = .shared,
+        onSpawnFailure: (Int32) -> Void = { _ in }
     ) -> StdioChildProcess? {
         var input = [Int32](repeating: -1, count: 2)
         var output = [Int32](repeating: -1, count: 2)
@@ -86,7 +89,7 @@ struct StdioChildProcess: Sendable {
 
         var attributes = posix_spawnattr_t(bitPattern: 0)
         posix_spawnattr_init(&attributes)
-        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID))
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT))
 
         let cEnvironment = environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
         let cArguments = arguments.map { strdup($0) } + [nil]
@@ -98,7 +101,9 @@ struct StdioChildProcess: Sendable {
         }
 
         var pid: pid_t = 0
-        let spawnStatus = posix_spawn(&pid, path, &actions, &attributes, cArguments, cEnvironment)
+        let spawnStatus = groups.spawn({ pid in
+            posix_spawn(&pid, path, &actions, &attributes, cArguments, cEnvironment)
+        }, pid: &pid)
         close(input[0])
         if output[1] >= 0 { close(output[1]) }
         if devNull >= 0 { close(devNull) }
@@ -107,9 +112,10 @@ struct StdioChildProcess: Sendable {
             if input[1] >= 0 { close(input[1]) }
             if output[0] >= 0 { close(output[0]) }
             if errorPipe[0] >= 0 { close(errorPipe[0]) }
+            onSpawnFailure(spawnStatus)
             return nil
         }
-        return StdioChildProcess(pid: pid, stdin: input[1], stdout: output[0], stderr: errorPipe[0])
+        return StdioChildProcess(groups: groups, pid: pid, stdin: input[1], stdout: output[0], stderr: errorPipe[0])
     }
 
     /// Bounded protocol replies must not hang if a child stops consuming stdin.
@@ -225,35 +231,36 @@ struct StdioChildProcess: Sendable {
         return nil
     }
 
+    /// Run-and-exit clients can leave a worker with stdout still open. Drain while
+    /// the leader runs, then take any buffered output without waiting for EOF.
+    func collectOutput(within seconds: TimeInterval) -> (data: Data, timedOut: Bool) {
+        var data = Data()
+        guard stdout >= 0, fcntl(stdout, F_SETFL, O_NONBLOCK) != -1 else { return (data, true) }
+        let deadline = ContinuousClock.now + .seconds(seconds)
+        // CLI reports and shell markers are small. Keep draining a noisy child's
+        // stdout for the deadline without retaining an unlimited amount of output.
+        let outputLimit = 1_048_576
+        var chunk = [UInt8](repeating: 0, count: 8_192)
+        var descriptor = pollfd(fd: stdout, events: Int16(POLLIN), revents: 0)
+        while ContinuousClock.now < deadline {
+            let exited = CLIProcessGroups.hasExited(pid)
+            let count = Darwin.read(stdout, &chunk, chunk.count)
+            if count > 0 {
+                data.append(contentsOf: chunk.prefix(min(count, outputLimit - data.count)))
+                continue
+            }
+            if count < 0, errno == EINTR { continue }
+            if exited { return (data, false) }
+            if count == 0 { usleep(10_000) }
+            else { _ = Darwin.poll(&descriptor, 1, 20) }
+        }
+        return (data, !CLIProcessGroups.hasExited(pid))
+    }
+
     func terminate() {
         if stdin >= 0 { close(stdin) }
         if stdout >= 0 { close(stdout) }
         if stderr >= 0 { close(stderr) }
-        Self.terminateProcessGroup(pid)
-    }
-
-    /// The group is signalled even when the leader has already exited, because a worker it
-    /// started can outlive it. Signalling before reaping keeps the group ID from being
-    /// reused, since an unreaped leader still holds its pid.
-    static let terminationWait: TimeInterval = 0.5
-
-    private static func terminateProcessGroup(_ pid: pid_t) {
-        guard pid > 0 else { return }
-        kill(-pid, SIGTERM)
-        if reapLeader(pid, within: terminationWait), kill(-pid, 0) != 0 { return }
-        kill(-pid, SIGKILL)
-        _ = reapLeader(pid, within: terminationWait)
-    }
-
-    /// True once the leader is reaped, or was already reaped elsewhere.
-    private static func reapLeader(_ pid: pid_t, within seconds: TimeInterval) -> Bool {
-        var status: Int32 = 0
-        let deadline = Date().addingTimeInterval(seconds)
-        repeat {
-            let result = waitpid(pid, &status, WNOHANG)
-            if result == pid || (result == -1 && errno == ECHILD) { return true }
-            usleep(20_000)
-        } while Date() < deadline
-        return false
+        groups.terminate(pid)
     }
 }

@@ -231,7 +231,7 @@ public struct GrokACPUsageSource: GrokUsageSource {
     private static func writeJSONLine(_ object: [String: Any], to process: StdioChildProcess) -> Bool {
         guard var data = try? JSONSerialization.data(withJSONObject: object) else { return false }
         data.append(0x0A)
-        return process.write(data)
+        return process.writeWithoutBlocking(data)
     }
 
     private static func readResponse(

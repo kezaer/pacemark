@@ -56,7 +56,14 @@ final class BuiltInSignInConfirmation {
         )
         if (prefersStandalone || request.presenter == nil), let presentStandalone {
             pending = nil
-            if presentStandalone(purpose) { confirm(request) }
+            let present: @MainActor @Sendable () -> Void = { [weak self] in
+                if presentStandalone(purpose) { self?.confirm(request) }
+            }
+            // A notification action can arrive on the main executor. The native alert
+            // must run outside that job so its modal loop can service other app work.
+            RunLoop.main.perform(inModes: [.default]) {
+                MainActor.assumeIsolated { present() }
+            }
         } else {
             pending = request
         }

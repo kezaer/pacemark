@@ -440,11 +440,7 @@ public struct ClaudeUsageCLIProbe: ClaudeUsageSource {
         return ClaudeUsageParser.parse(text).isEmpty ? .unavailable : .report(text)
     }
 
-    /// Spawn `claude` with pipes (no pty), enforce a hard deadline, and return stdout.
-    /// A timeout returns what the process had already written, tagged as such, so the
-    /// caller decides whether it is usable. Output is read after exit, which is safe
-    /// for these small reports; a pathological giant write would stall the child into
-    /// the deadline kill and degrade the same way.
+    /// A timeout can still carry a complete report printed before the CLI stalled.
     private static func runForOutput(
         claudePath: String,
         arguments: [String],
@@ -452,70 +448,25 @@ public struct ClaudeUsageCLIProbe: ClaudeUsageSource {
         workingDirectory: String? = nil,
         deadline seconds: TimeInterval
     ) -> ProcessOutputResult {
-        let process = Process()
-        let output = Pipe()
         let cwd = workingDirectory ?? FileManager.default.currentDirectoryPath
-        process.executableURL = URL(fileURLWithPath: claudePath)
-        process.arguments = arguments
-        process.currentDirectoryURL = URL(fileURLWithPath: cwd)
-        process.environment = environment(
+        let environment = environment(
             inherited: ProcessInfo.processInfo.environment,
             overrides: environmentOverrides,
             loginPath: loginPath(),
             workingDirectory: cwd
         )
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = output
-        process.standardError = FileHandle.nullDevice
-
-        do {
-            try process.run()
-        } catch {
-            let nsError = error as NSError
-            return (nsError.domain == NSPOSIXErrorDomain && nsError.code == Int(ENOENT))
-                || !FileManager.default.fileExists(atPath: claudePath)
-                ? .launchNotFound
-                : .failed
+        var spawnError: Int32?
+        guard let process = StdioChildProcess.spawn(
+            path: claudePath, arguments: [claudePath] + arguments, environment: environment,
+            workingDirectory: cwd, stdin: .nullDevice, onSpawnFailure: { spawnError = $0 }
+        ) else {
+            return spawnError == ENOENT || !FileManager.default.fileExists(atPath: claudePath)
+                ? .launchNotFound : .failed
         }
-
-        let deadline = Date().addingTimeInterval(seconds)
-        while process.isRunning, Date() < deadline { usleep(20_000) }
-        if process.isRunning {
-            process.terminate()
-            let terminationDeadline = Date().addingTimeInterval(1)
-            while process.isRunning, Date() < terminationDeadline { usleep(20_000) }
-            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
-            process.waitUntilExit()
-            return .timedOut(partial: drainWithoutBlocking(output.fileHandleForReading))
-        }
-        process.waitUntilExit()
-        return .data(drainWithoutBlocking(output.fileHandleForReading))
+        defer { process.terminate() }
+        let output = process.collectOutput(within: seconds)
+        return output.timedOut ? .timedOut(partial: output.data) : .data(output.data)
     }
-
-    /// Everything already in the pipe, without waiting for EOF. A process the CLI started
-    /// (a hook, an MCP server) can outlive it and keep the write end open, which would
-    /// block `readDataToEndOfFile()` past every deadline. Once the CLI has exited, all
-    /// of its own output is already buffered, so stopping at "would block" loses none.
-    static func drainWithoutBlocking(_ handle: FileHandle) -> Data {
-        let descriptor = handle.fileDescriptor
-        let flags = fcntl(descriptor, F_GETFL)
-        guard flags >= 0, fcntl(descriptor, F_SETFL, flags | O_NONBLOCK) == 0 else { return Data() }
-        var data = Data()
-        var chunk = [UInt8](repeating: 0, count: 65536)
-        while true {
-            let count = read(descriptor, &chunk, chunk.count)
-            if count > 0 {
-                data.append(contentsOf: chunk[0..<count])
-            } else if count < 0, errno == EINTR {
-                continue
-            } else {
-                break // EOF, or EAGAIN while another process holds the write end
-            }
-        }
-        return data
-    }
-
-    // MARK: pty mechanics
 
     private static func runBlocking(
         claudePath: String,
@@ -552,7 +503,7 @@ public struct ClaudeUsageCLIProbe: ClaudeUsageSource {
         posix_spawnattr_init(&attr)
         // New session so the child leads its own process group (clean group-kill) and
         // the pty becomes its controlling terminal — the TUI needs a tty to render.
-        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETSID))
+        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT))
 
         // Inherit the user's environment (so a node-based `claude` shim finds `node`),
         // augmenting PATH via the login shell, and force a real TERM for TUI rendering.
@@ -580,7 +531,9 @@ public struct ClaudeUsageCLIProbe: ClaudeUsageSource {
             posix_spawnattr_destroy(&attr)
         }
 
-        let spawnResult = posix_spawn(&pid, claudePath, &fileActions, &attr, cArgv, cEnv)
+        let spawnResult = CLIProcessGroups.shared.spawn({ pid in
+            posix_spawn(&pid, claudePath, &fileActions, &attr, cArgv, cEnv)
+        }, pid: &pid)
         close(slave)
         guard spawnResult == 0 else {
             close(master)
@@ -588,19 +541,12 @@ public struct ClaudeUsageCLIProbe: ClaudeUsageSource {
             return (spawnResult == ENOENT ? .launchNotFound : .result(.transientCapture), outcome)
         }
 
-        // Guaranteed teardown regardless of how we leave.
-        func teardown() {
-            _ = write(master, "\u{03}", 1) // Ctrl-C
-            kill(-pid, SIGTERM)
-            // Reap with a short grace period, then SIGKILL.
-            var status: Int32 = 0
-            for _ in 0..<50 {
-                if waitpid(pid, &status, WNOHANG) == pid { break }
-                usleep(20_000)
-            }
-            kill(-pid, SIGKILL)
-            waitpid(pid, &status, 0)
+        defer {
             close(master)
+            CLIProcessGroups.shared.terminate(pid)
+        }
+        guard fcntl(master, F_SETFL, O_NONBLOCK) != -1 else {
+            return (.result(.transientCapture), BootOutcome(stage: .noOutput))
         }
 
         var bootBuffer = Data()
@@ -610,20 +556,15 @@ public struct ClaudeUsageCLIProbe: ClaudeUsageSource {
         case .ready:
             break
         case .loginRequired:
-            teardown()
             return (.result(.loginRequired), BootOutcome(stage: .loginRequired))
         case .trustRequired:
-            teardown()
             return (.result(.workspaceTrustRequired), BootOutcome(stage: .trustRequired))
         case .startupQuestion:
-            teardown()
             return (.result(.startupQuestion), BootOutcome(stage: .startupQuestion))
         case .unknown:
-            teardown()
             let fingerprint = ClaudeBootFingerprint(rawByteCount: bootBuffer.count, strippedText: bootText)
             return (.result(.unknownUI), BootOutcome(stage: .unrecognized, fingerprint: fingerprint))
         case .noOutput:
-            teardown()
             return (.result(.transientCapture), BootOutcome(stage: .noOutput))
         }
         usleep(800_000) // let the input box settle before typing
@@ -642,7 +583,6 @@ public struct ClaudeUsageCLIProbe: ClaudeUsageSource {
         // went missing until the next poll. 4s bridges that settle pause.
         var panelBuffer = Data()
         drain(master: master, maxSeconds: panel, quiet: 4.0, into: &panelBuffer)
-        teardown()
 
         let captured = ANSI.strip(String(decoding: panelBuffer, as: UTF8.self))
         if isSignedOutOutput(captured) {
@@ -760,17 +700,17 @@ public struct ClaudeUsageCLIProbe: ClaudeUsageSource {
     /// Read from the pty until `quiet` seconds pass with no new bytes, or `maxSeconds`
     /// elapse — captures the panel across its several re-renders without hanging.
     private static func drain(master: Int32, maxSeconds: TimeInterval, quiet: TimeInterval, into buffer: inout Data) {
-        let deadline = Date().addingTimeInterval(maxSeconds)
-        var lastData = Date()
+        let deadline = ContinuousClock.now + .seconds(maxSeconds)
+        var lastData = ContinuousClock.now
         var pfd = pollfd(fd: master, events: Int16(POLLIN), revents: 0)
         var chunk = [UInt8](repeating: 0, count: 65536)
-        while Date() < deadline {
+        while ContinuousClock.now < deadline {
             let ready = poll(&pfd, 1, 200)
             if ready > 0, pfd.revents & Int16(POLLIN) != 0 {
                 let n = read(master, &chunk, chunk.count)
-                if n > 0 { buffer.append(contentsOf: chunk[0..<n]); lastData = Date() }
+                if n > 0 { buffer.append(contentsOf: chunk[0..<n]); lastData = ContinuousClock.now }
                 else { break } // EOF / EIO — child gone
-            } else if Date().timeIntervalSince(lastData) > quiet {
+            } else if lastData.duration(to: .now) > .seconds(quiet) {
                 break
             }
         }

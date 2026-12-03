@@ -48,7 +48,6 @@ public enum CLIExecutableResolver {
     /// Shell startup files and npm are both user-controlled; the whole search — direct
     /// lookup plus any supplemental query — shares this one deadline (R3, AE7).
     static let loginShellTimeout: TimeInterval = 5
-    static let loginShellTerminationWait: TimeInterval = 0.2
 
     public static func resolve(
         named executableName: String,
@@ -119,7 +118,7 @@ public enum CLIExecutableResolver {
         supplemental: CLIExecutableSupplementalStrategy = .none
     ) async -> CLIExecutableShellResult {
         guard isValidExecutableName(executableName) else { return .invalidOutput }
-        return await Task.detached(priority: .utility) {
+        return await CLIProcessThread.run {
             let shell = loginShellPath
             switch runLoginShell(
                 command: searchCommand(
@@ -140,7 +139,7 @@ public enum CLIExecutableResolver {
                     supplemental: supplemental
                 )
             }
-        }.value
+        }
     }
 
     /// One bounded shell operation gathers both sections. The shell cannot see the
@@ -290,37 +289,16 @@ public enum CLIExecutableResolver {
         shell: String = loginShellPath,
         timeout: TimeInterval = loginShellTimeout
     ) -> LoginShellResult {
-        let probe = Process()
-        probe.executableURL = URL(fileURLWithPath: shell)
-        probe.arguments = ["-lic", command]
-        let pipe = Pipe()
-        probe.standardOutput = pipe
-        probe.standardError = FileHandle.nullDevice
-
-        do {
-            try probe.run()
-            let deadline = Date().addingTimeInterval(timeout)
-            while probe.isRunning, Date() < deadline {
-                Thread.sleep(forTimeInterval: 0.02)
-            }
-            guard !probe.isRunning else {
-                probe.terminate()
-                let terminationDeadline = Date().addingTimeInterval(loginShellTerminationWait)
-                while probe.isRunning, Date() < terminationDeadline {
-                    Thread.sleep(forTimeInterval: 0.01)
-                }
-                if probe.isRunning {
-                    kill(probe.processIdentifier, SIGKILL)
-                    probe.waitUntilExit()
-                }
-                return .timedOut
-            }
-            return .completed(String(
-                data: pipe.fileHandleForReading.readDataToEndOfFile(),
-                encoding: .utf8
-            ) ?? "")
-        } catch {
-            return .spawnFailed
-        }
+        guard let process = StdioChildProcess.spawn(
+            path: shell,
+            arguments: [shell, "-lic", command],
+            environment: ProcessInfo.processInfo.environment,
+            workingDirectory: FileManager.default.currentDirectoryPath,
+            stdin: .nullDevice
+        ) else { return .spawnFailed }
+        defer { process.terminate() }
+        let output = process.collectOutput(within: timeout)
+        if output.timedOut { return .timedOut }
+        return .completed(String(data: output.data, encoding: .utf8) ?? "")
     }
 }

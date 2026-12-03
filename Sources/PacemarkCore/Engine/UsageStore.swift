@@ -205,6 +205,7 @@ public final class UsageStore {
     /// root (R13) and is injected so the store never names concrete provider types.
     let providerFactory: (@MainActor (ProviderAccount) -> any UsageProvider)?
     private(set) var engine: PollingEngine?
+    @ObservationIgnored private var isPreparingToQuit = false
     @ObservationIgnored var removingAccounts: Set<AccountKey> = []
     /// KTD7 (OpenCode plan): accounts whose no-plan row sent the user to the plans page. The
     /// next popover open re-checks each one once, so a plan bought there shows up without a
@@ -501,7 +502,7 @@ public final class UsageStore {
     /// second call (e.g. the popover re-appearing) does not restart the loop or
     /// reset the cadence.
     public func start() async {
-        guard engine == nil else { return }
+        guard engine == nil, !isPreparingToQuit else { return }
         // Schedule independently of the first full refresh. A slow launch probe or spend read
         // must not delay another account's next scheduled attempt.
         let engine = PollingEngine(
@@ -520,6 +521,13 @@ public final class UsageStore {
         engine.start()
         expiringResets.reconcile(self)
         await refreshAll()
+    }
+
+    /// Freeze polling and history merges before taking the final history snapshot.
+    public func stopPollingForTermination() {
+        isPreparingToQuit = true
+        engine?.stop()
+        engine = nil
     }
 
     /// Immediate off-cadence refresh — the Refresh button and other explicit user actions
@@ -787,6 +795,7 @@ public final class UsageStore {
     }
 
     public func refreshAll(origin: UserRefreshOrigin = .fullRefresh) async {
+        guard !isPreparingToQuit else { return }
         guard origin == .fullRefresh else {
             await performRefreshAll(origin: origin)
             return
@@ -939,6 +948,7 @@ public final class UsageStore {
     }
 
     private func refreshAPISpend() async {
+        guard !isPreparingToQuit else { return }
         let spendPeriod = preferences.apiSpendPeriod
         let spendResults = await withTaskGroup(of: (ProviderID, APISpendSnapshot).self) { group in
             for provider in apiSpendProviders {
@@ -1312,7 +1322,8 @@ extension UsageStore: AccountProbeSchedulerHost {
     }
 
     func schedulerIsEligible(_ key: AccountKey) -> Bool {
-        guard accounts(for: key.providerID).contains(where: { $0.key == key }),
+        guard !isPreparingToQuit,
+              accounts(for: key.providerID).contains(where: { $0.key == key }),
               !removingAccounts.contains(key),
               let surface = UsageSurface.subscription(for: key.providerID)
         else { return false }
@@ -1354,6 +1365,7 @@ extension UsageStore: AccountProbeSchedulerHost {
     }
 
     func schedulerMerge(key: AccountKey, result: UsageProviderFetchResult, attachmentGeneration: UInt64) -> Bool {
+        guard !isPreparingToQuit else { return false }
         if let probeFailureRecord, let stage = result.diagnosticFailureStage,
            acceptsResult(for: key, attachmentGeneration: attachmentGeneration),
            let account = accounts(for: key.providerID).first(where: { $0.key == key }) {

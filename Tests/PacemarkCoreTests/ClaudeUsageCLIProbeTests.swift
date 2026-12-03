@@ -307,17 +307,6 @@ struct ClaudeUsageCLIProbeTests {
         #expect(!lines.contains { $0.hasPrefix("argv:--settings") || $0 == "argv:" })
     }
 
-    @Test func pipeDrainReturnsBufferedOutputWhileTheWriteEndIsStillOpen() throws {
-        let pipe = Pipe()
-        defer { try? pipe.fileHandleForWriting.close() }
-        try pipe.fileHandleForWriting.write(contentsOf: Data("Current session: 10% used\n".utf8))
-        // The write end stays open, as when a hook or MCP server outlives the CLI. A
-        // read-to-EOF would wait forever here.
-        let drained = ClaudeUsageCLIProbe.drainWithoutBlocking(pipe.fileHandleForReading)
-        #expect(String(decoding: drained, as: UTF8.self) == "Current session: 10% used\n")
-        #expect(ClaudeUsageCLIProbe.drainWithoutBlocking(pipe.fileHandleForReading).isEmpty)
-    }
-
     @Test func retryThatAlsoTimesOutFallsThroughToThePTY() async throws {
         let fixture = try FakeClaude(script: """
         #!/bin/zsh

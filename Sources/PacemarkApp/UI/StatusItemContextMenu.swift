@@ -20,7 +20,7 @@ final class StatusItemContextMenu: NSObject, NSMenuItemValidation {
     private let present: @MainActor (NSMenu, NSView) -> Void
     private let cancelTracking: @MainActor (NSMenu) -> Void
     private var monitor: Any?
-    private var pendingPresentation: Task<Void, Never>?
+    private var pendingPresentation: UUID?
     private var trackingMenu: NSMenu?
     private var watchingAvailability: UUID?
 
@@ -45,7 +45,6 @@ final class StatusItemContextMenu: NSObject, NSMenuItemValidation {
     func uninstall() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
-        pendingPresentation?.cancel()
         pendingPresentation = nil
         watchingAvailability = nil
         if let trackingMenu { cancelTracking(trackingMenu) }
@@ -57,16 +56,19 @@ final class StatusItemContextMenu: NSObject, NSMenuItemValidation {
               let anchor = findAnchor(event) else { return event }
         if let trackingMenu {
             cancelTracking(trackingMenu)
-        } else if let pendingPresentation {
-            pendingPresentation.cancel()
-            self.pendingPresentation = nil
+        } else if pendingPresentation != nil {
+            pendingPresentation = nil
         } else {
-            // A pop-up menu runs a nested AppKit event loop. Let sendEvent finish before
-            // entering it, and keep one pending or tracking menu for this item.
-            pendingPresentation = Task { @MainActor [weak self, weak anchor] in
-                guard !Task.isCancelled, let self else { return }
-                self.pendingPresentation = nil
-                if let anchor { self.showMenu(at: anchor) }
+            // Let sendEvent return first. The nested menu loop must be free to run
+            // main-actor jobs, including when an action starts app termination.
+            let request = UUID()
+            pendingPresentation = request
+            RunLoop.main.perform(inModes: [.default, .eventTracking]) { [weak self, weak anchor] in
+                MainActor.assumeIsolated {
+                    guard let self, self.pendingPresentation == request else { return }
+                    self.pendingPresentation = nil
+                    if let anchor { self.showMenu(at: anchor) }
+                }
             }
         }
         return nil
