@@ -33,7 +33,13 @@ jobs:
       - run: ./Scripts/check-codex-home.sh
       - run: ./Scripts/check-design-system.sh
       - run: ./Scripts/test-design-system.sh
-      - run: ./Scripts/check-product-rules.sh "${{ github.event.pull_request.base.sha || github.event.before || 'origin/main' }}"
+      - name: Check product rules
+        run: |
+          base=origin/main
+          if [[ -n "${GITHUB_EVENT_PATH:-}" ]]; then
+            base=$(python3 -c 'import json, sys; event = json.load(sys.stdin); print(event.get("pull_request", {}).get("base", {}).get("sha") or event.get("before") or "origin/main")' < "$GITHUB_EVENT_PATH")
+          fi
+          ./Scripts/check-product-rules.sh "$base"
       - run: ./Scripts/check-product-lints.sh
       - run: ./Scripts/test-product-rules.sh
       - run: ./Scripts/test-clean-test-preferences.sh
