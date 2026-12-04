@@ -125,8 +125,9 @@ struct LedgerSectionView: View {
                 badge: badge, alignsRememberedStatus: entry.isRemembered
             )
         }
-        let paceLeading = width - 2 * PDS.Metrics.cardHorizontalInset - LedgerMetrics.readingWidth
-        return LedgerBankedColumnLayout(identities: inputs, paceLeading: paceLeading,
+        let readingInset = 2 * PDS.Metrics.cardHorizontalInset + LedgerMetrics.readingWidth
+        return LedgerBankedColumnLayout(identities: inputs, paceLeading: width - readingInset,
+                                       fittingPaceLeading: LedgerMetrics.fittingWidth(for: width) - readingInset,
                                        hasBankedChips: banked.contains { $0 != nil })
     }
 
@@ -369,17 +370,18 @@ struct LedgerBankedColumnLayout {
     let column: Column?
     let presentations: [Presentation]
 
-    init(identities: [Identity], paceLeading: CGFloat, hasBankedChips: Bool) {
-        let chipColumn = hasBankedChips ? Column(trailing: paceLeading - LedgerMetrics.bankedChipPaceGap) : nil
+    init(identities: [Identity], paceLeading: CGFloat, fittingPaceLeading: CGFloat? = nil, hasBankedChips: Bool) {
+        let fittingPaceLeading = fittingPaceLeading ?? paceLeading
+        let fittingColumn = hasBankedChips ? Column(trailing: fittingPaceLeading - LedgerMetrics.bankedChipPaceGap) : nil
         func available(for identity: Identity) -> CGFloat {
-            if let chipColumn {
-                if let width = identity.bankedChipWidth { return chipColumn.identityWidth(chipWidth: width) }
-                if identity.alignsRememberedStatus { return chipColumn.rememberedIdentityWidth }
+            if let fittingColumn {
+                if let width = identity.bankedChipWidth { return fittingColumn.identityWidth(chipWidth: width) }
+                if identity.alignsRememberedStatus { return fittingColumn.rememberedIdentityWidth }
             }
-            return identity.showsStatus ? LedgerMetrics.statusIdentityWidth : paceLeading - LedgerMetrics.rowGap
+            return identity.showsStatus ? LedgerMetrics.statusIdentityWidth : fittingPaceLeading - LedgerMetrics.rowGap
         }
 
-        column = chipColumn
+        column = hasBankedChips ? Column(trailing: paceLeading - LedgerMetrics.bankedChipPaceGap) : nil
         presentations = identities.map { identity in
             Presentation(title: identity.title, plan: identity.plan, badge: identity.badge,
                          available: available(for: identity))

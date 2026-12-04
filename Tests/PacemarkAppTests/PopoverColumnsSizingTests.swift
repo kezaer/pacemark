@@ -38,7 +38,11 @@ struct PopoverColumnsSizingTests {
             ("Provider card gap", CGFloat(metrics.cardGap), 6),
             ("API Spend gap", CGFloat(metrics.gap(beforeSpend: true)), 8),
             ("Gap between columns", CGFloat(metrics.columnX(1) - metrics.columnWidth), 8),
-            ("Popover top to first card", LedgerMetrics.margin, 12),
+            ("Popover top and side insets", LedgerMetrics.margin, 8),
+            ("One-column popover width", LedgerMetrics.width(for: 1), 384),
+            ("One-column card width", LedgerMetrics.columnWidth(for: 1), 368),
+            ("Two-column popover width", LedgerMetrics.width(for: 2), 750),
+            ("Two-column card width", LedgerMetrics.columnWidth(for: 2), 363),
             ("Summary to provider cards", LedgerMetrics.summaryToCards, 8),
             ("Header to first account", LedgerMetrics.headerToFirstAccount, 0),
             ("Account to account", CGFloat(metrics.accountGap), 17),
@@ -46,7 +50,6 @@ struct PopoverColumnsSizingTests {
             ("Optical card inset", PDS.Metrics.cardHorizontalInset, 12),
             ("Last card to footer", LedgerMetrics.cardToFooter, 0),
             ("Footer content height", LedgerMetrics.footerContentHeight, 24),
-            ("Footer to popover bottom", LedgerMetrics.footerToBottom, 8),
             ("Row height", LedgerMetrics.rowHeight, 28),
             ("Account name line", LedgerMetrics.accountContentHeight, 20),
             ("API spend row", LedgerMetrics.spendRowHeight, 22),
@@ -99,9 +102,11 @@ struct PopoverColumnsSizingTests {
         let chipWidth = LedgerSectionView.bankedWidth(4)
         let identity = LedgerBankedColumnLayout.Identity(title: title, plan: "Pro Lite", bankedChipWidth: chipWidth,
                                                          showsStatus: false, badge: .connected)
-        // With the 12 pt clearance, the shorter name still fits beside the full badge.
-        let paceLeading = LedgerMetrics.columnWidth(for: 2) - 2 * PDS.Space.m - LedgerMetrics.readingWidth
+        let cardWidth = LedgerMetrics.columnWidth(for: 2)
+        let readingInset = 2 * PDS.Metrics.cardHorizontalInset + LedgerMetrics.readingWidth
+        let paceLeading = cardWidth - readingInset
         let card = LedgerBankedColumnLayout(identities: [identity], paceLeading: paceLeading,
+                                            fittingPaceLeading: LedgerMetrics.fittingWidth(for: cardWidth) - readingInset,
                                             hasBankedChips: true)
         #expect(card.presentations.map(\.badge) == [title == "100" ? .connectedTextOnly : .connected])
         // One point short of the checkmark, the badge drops to text.

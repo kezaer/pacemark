@@ -289,7 +289,9 @@ struct PopoverView: View {
                     last: fragments.last?.id ?? emptyTileID
                 ))
                 .accessibilityIdentifier("popover.cards")
-                .scrollIndicators(.hidden)
+                // The system's Always setting can give a hidden legacy scroller a 17 pt gutter.
+                // This popover supplies its own indicator outside the card viewport.
+                .scrollIndicators(.never)
                 .scrollBounceBehavior(.basedOnSize)
                 // CS1 (2026-11-10): the viewport is exactly as wide as the cards, so its clip
                 // sliced every card's shadow at the card's own side edges and squared off the

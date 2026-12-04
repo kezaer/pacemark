@@ -39,15 +39,23 @@ struct PopoverWindowHeightFitTests {
             window.setFrame(NSRect(x: window.frame.minX, y: top - height, width: width, height: height), display: false)
         }
 
-        /// The cards' scroll viewport height.
-        var viewport: CGFloat? {
+        var scrollView: NSScrollView? {
             func find(_ view: NSView) -> NSScrollView? {
                 if let scroll = view as? NSScrollView { return scroll }
                 for child in view.subviews { if let found = find(child) { return found } }
                 return nil
             }
-            return find(hosting)?.contentView.bounds.height
+            return find(hosting)
         }
+
+        var viewportFrame: CGRect? {
+            guard let clip = scrollView?.contentView else { return nil }
+            let frame = clip.convert(clip.bounds, to: hosting)
+            return hosting.isFlipped ? frame : CGRect(x: frame.minX, y: hosting.bounds.maxY - frame.maxY,
+                                                      width: frame.width, height: frame.height)
+        }
+
+        var viewport: CGFloat? { viewportFrame?.height }
 
         func teardown() {
             window.orderOut(nil)
@@ -60,8 +68,10 @@ struct PopoverWindowHeightFitTests {
     /// the bottom (top edge kept, as under the status item). The hosting view's sizing options
     /// are cleared first so it can't push the window back to its fitting size: the
     /// `MenuBarExtra` window keeps whatever height its host gave it.
-    private func host(_ store: UsageStore, shortfall: CGFloat) async -> (Hosted, fitting: NSSize, viewport: CGFloat) {
-        let hosted = await hostInWindow(store, fitsWindow: false)
+    private func host(
+        _ store: UsageStore, shortfall: CGFloat, displayScale: CGFloat? = nil
+    ) async -> (Hosted, fitting: NSSize, viewport: CGFloat) {
+        let hosted = await hostInWindow(store, fitsWindow: false, displayScale: displayScale)
         await hosted.settle()
         let fitting = hosted.hosting.fittingSize
         hosted.hosting.sizingOptions = []
@@ -75,9 +85,10 @@ struct PopoverWindowHeightFitTests {
 
     /// The popover in a parked 800×900 window, inside a plain container: as a window's content
     /// view, a hosting view sizes the window to the content whatever its sizing options.
-    private func hostInWindow(_ store: UsageStore, fitsWindow: Bool) async -> Hosted {
+    private func hostInWindow(_ store: UsageStore, fitsWindow: Bool, displayScale: CGFloat? = nil) async -> Hosted {
         let probe = FooterProbe()
         let root = PopoverView(store: store, onOpenSettings: { _ in }, fitsMenuBarWindowHeight: fitsWindow)
+            .transformEnvironment(\.displayScale) { if let displayScale { $0 = displayScale } }
             .overlayPreferenceValue(PopoverFooterAnchorKey.self) { anchors in
                 GeometryReader { proxy in
                     let origin = proxy.frame(in: .global).origin
@@ -138,6 +149,23 @@ struct PopoverWindowHeightFitTests {
         return await store(Array(zip(fixture.accounts, fixture.providers)), layout: layout)
     }
 
+    @Test(arguments: [1.0, 2.0] as [CGFloat], [1, 2])
+    func ledgerCardViewportStartsEightPointsFromTheShell(scale: CGFloat, columns: Int) async throws {
+        let store = await multiSeven(layout: .ledger)
+        store.setExpandAccountsHorizontally(columns == 2)
+        let (hosted, fitting, _) = await host(store, shortfall: 0, displayScale: scale)
+        defer { hosted.teardown() }
+        let scrollView = try #require(hosted.scrollView)
+        let viewport = try #require(hosted.viewportFrame)
+        let width: CGFloat = columns == 2 ? 750 : 384
+        let pixel = 1 / scale
+        #expect(abs(fitting.width - width) <= pixel)
+        #expect(!scrollView.hasVerticalScroller)
+        #expect(abs(viewport.minX - 8) <= pixel, "Viewport \(viewport) in \(hosted.hosting.bounds)")
+        #expect(abs(width - viewport.maxX - 8) <= pixel, "Viewport \(viewport) in \(hosted.hosting.bounds)")
+        #expect(abs(viewport.minY - 8) <= pixel, "Viewport \(viewport) in \(hosted.hosting.bounds)")
+    }
+
     @Test(arguments: AccountLayout.allCases)
     func theFooterStaysInAWindowShorterThanItsContent(layout: AccountLayout) async throws {
         let store = await multiSeven(layout: layout)
@@ -154,12 +182,18 @@ struct PopoverWindowHeightFitTests {
         #expect(abs(bounds.maxY - footer.maxY - bottomInset) < 1)
         #expect(abs(footer.height - contentHeight) < 0.5)
         #expect(footer.minY >= bounds.minY)
+        let hitOffset = layout == .ledger ? LedgerMetrics.footerHitCenterOffset : .zero
+        var previousTarget: CGRect?
         for action in [PopoverFooterPart.refresh, .settings, .quit] {
             let target = try #require(hosted.footer.frames[action])
             #expect(target.width >= 40)
             #expect(target.height >= 40)
-            #expect(abs(target.midY - footer.midY) < 0.5)
+            #expect(abs(target.midY - footer.midY - hitOffset) <= pixel)
             #expect(bounds.insetBy(dx: -0.5, dy: -0.5).contains(target))
+            if let previousTarget {
+                #expect(abs(target.minX - previousTarget.maxX - PDS.Space.xs) <= pixel)
+            }
+            previousTarget = target
         }
         let viewport = try #require(hosted.viewport)
         #expect(viewport > 0)
@@ -293,10 +327,14 @@ struct PopoverWindowHeightFitTests {
         #expect(panel.frame == before)
         #expect(counter.heights == openingHeights)
 
-        let expectedGrowth = LedgerMetrics.summaryHeight + LedgerMetrics.summaryToCards
+        // AppKit can round each frame to either adjacent point. Derive the new height from
+        // the host's fitting size so rounding the old frame doesn't compound the error.
+        let expectedHeight = hosting.fittingSize.height + LedgerMetrics.summaryHeight + LedgerMetrics.summaryToCards
+        let allowedHeights = expectedHeight.rounded(.down)...expectedHeight.rounded(.up)
         store.popoverSummarySlot1 = .tightest
         await settle()
-        #expect(abs(panel.frame.height - before.height - expectedGrowth) <= 1)
+        #expect(allowedHeights.contains(panel.frame.height),
+                "Panel grew from \(before.height) to \(panel.frame.height)")
         #expect(panel.frame.origin.x == before.origin.x)
         #expect(panel.frame.maxY == anchor.minY)
 
