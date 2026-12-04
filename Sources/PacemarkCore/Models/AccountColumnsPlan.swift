@@ -64,13 +64,17 @@ public struct AccountColumnsItem: Sendable, Equatable {
     /// layout's column labels. Unlike a capability header it repeats in each column, so the
     /// planner adds it per fragment; the value is read from the fragment's first item.
     public let fragmentHeader: Double
+    /// Extra bottom inset contributed by the last item in this fragment.
+    public let fragmentFooter: Double
 
-    public init(id: String, groupID: String, height: Double, isSpend: Bool = false, fragmentHeader: Double = 0) {
+    public init(id: String, groupID: String, height: Double, isSpend: Bool = false,
+                fragmentHeader: Double = 0, fragmentFooter: Double = 0) {
         self.id = id
         self.groupID = groupID
         self.height = height
         self.isSpend = isSpend
         self.fragmentHeader = fragmentHeader
+        self.fragmentFooter = fragmentFooter
     }
 }
 
@@ -292,6 +296,7 @@ public enum AccountColumnsPlanner {
                                        _ metrics: AccountColumnsMetrics) -> Double {
         2 * metrics.cardPadding
             + max(items[run.lowerBound].fragmentHeader, 0)
+            + max(items[run.upperBound - 1].fragmentFooter, 0)
             + items[run].reduce(0) { $0 + max($1.height, 0) }
             + Double(run.count - 1) * metrics.accountGap
     }

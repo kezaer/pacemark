@@ -28,10 +28,10 @@ enum LedgerMetrics {
     // Keep the former row insets and divider slot between accounts.
     static let accountGap = 2 * PDS.Space.s + PDS.Metrics.dividerSlot
     static let detailGap: CGFloat = .zero
-    static let sectionBottom = PDS.Space.m
     static let rowHeight: CGFloat = PDS.Metrics.row
     static let accountContentHeight = rowHeight - PDS.Space.s
-    static let wrappedStatusHeight = 2 * lineBoxHeight(font: .systemFont(ofSize: PDS.Typography.secondarySize))
+    static var statusFont: NSFont { .systemFont(ofSize: PDS.Typography.secondarySize) }
+    static let wrappedStatusHeight = 2 * lineBoxHeight(font: statusFont)
     static let setupChipHeight = lineBoxHeight(font: .systemFont(ofSize: PDS.SetupChip.fontSize, weight: .semibold))
         + 2 * PDS.SetupChip.smallVerticalPadding
     // Detail, help and feedback rows share a baseline rhythm. Help can hold either recovery control.
@@ -46,7 +46,7 @@ enum LedgerMetrics {
     static let limitRuleOpacity = 0.55
     static let limitRuleGlyphCenter = OpticalLeading.firstGlyphInkCenter(
         in: "M", font: PopoverLedgerType.nameFont, kerning: PopoverLedgerType.nameKerning
-    ) ?? 0
+    ).map { $0 - PopoverLedgerType.nameBearing("M") } ?? 0
     static let paceWidth: CGFloat = 70
     static let percentageWidth: CGFloat = 42
     static let resetWidth: CGFloat = 52
@@ -64,14 +64,15 @@ enum LedgerMetrics {
     // The count chip used to add 2pt to each header. Keep the visible 1.2 provider spacing.
     static let providerCardGap: CGFloat = 6
 
-    static func cardRhythm(hasCapabilityRecovery: Bool = false) -> PDSCardRhythm {
-        PDSCardRhythm(headerHeight: hasCapabilityRecovery ? capabilityHeaderHeight : PDS.Metrics.cardHeader,
-                      headerGap: headerToFirstAccount, rowGap: accountGap, bottomInset: sectionBottom)
-    }
-
-    static func heightBeforeFirstAccount(hasCapabilityRecovery: Bool = false) -> CGFloat {
-        let rhythm = cardRhythm(hasCapabilityRecovery: hasCapabilityRecovery)
-        return rhythm.headerHeight + rhythm.headerGap
+    static func cardRhythm(capabilityControlHeight: CGFloat? = nil, lastRowBottomClearance: CGFloat) -> PDSCardRhythm {
+        let headingFont = NSFont.systemFont(ofSize: PDS.Typography.secondarySize, weight: .semibold)
+        let headerHeight = capabilityControlHeight == nil ? PDS.Metrics.cardHeader : capabilityHeaderHeight
+        let capTop = (headerHeight - lineBoxHeight(font: headingFont)) / 2
+            + ceil(headingFont.ascender) - headingFont.capHeight
+        let headerTopClearance = capabilityControlHeight.map { (headerHeight - $0) / 2 } ?? capTop
+        return PDSCardRhythm(headerHeight: headerHeight, headerTopClearance: headerTopClearance.rounded(),
+                             headerGap: headerToFirstAccount, rowGap: accountGap,
+                             lastRowBottomClearance: (lastRowBottomClearance * 2).rounded() / 2)
     }
 
     static func accountHeight(nameLineHeight: CGFloat, supplementalRows: Int) -> CGFloat {
@@ -79,7 +80,7 @@ enum LedgerMetrics {
     }
 
     static let columns = AccountColumnsMetrics(
-        cardPadding: Double(sectionBottom / 2), cardGap: Double(providerCardGap),
+        cardPadding: 0, cardGap: Double(providerCardGap),
         accountGap: Double(accountGap), columnWidth: Double(columnWidth(for: 1)),
         horizontalGap: Double(columnGap), spendGap: Double(PDS.Space.s)
     )
@@ -96,18 +97,23 @@ enum LedgerMetrics {
         ceil(font.ascender) + ceil(-font.descender) + ceil(font.leading)
     }
 
+    /// The reference text edge is the final baseline plus the font's natural descender.
+    /// Use it even for strings without descenders so the card does not move as readings tick.
+    static func textBottomClearance(in height: CGFloat, font: NSFont, lines: CGFloat = 1) -> CGFloat {
+        let lineBox = lineBoxHeight(font: font)
+        return (height - lines * lineBox) / 2 + lineBox - ceil(font.ascender) + font.descender
+    }
+
+    static func nameBottomClearance(in height: CGFloat) -> CGFloat {
+        // The plan/status pill and the name's descender share a visual edge to within 0.5 pt.
+        min(textBottomClearance(in: height, font: PopoverLedgerType.nameFont),
+            (height - PDS.Metrics.metadataChipHeight) / 2)
+    }
+
     static func columnMetrics(for count: Int) -> AccountColumnsMetrics {
         var metrics = columns
         metrics.columnWidth = Double(columnWidth(for: count))
         return metrics
-    }
-
-    /// Account names start at the provider mark's painted leading edge in the card header.
-    static func nameInset(for provider: ProviderID) -> CGFloat {
-        let slot = PDS.Metrics.providerMark
-        let mark = PacemarkBrandMark.markSize(for: provider.raw, slot: Double(slot))
-        // Some marks overhang their slots by less than half a point. Keep text inside the card inset.
-        return max(0, (slot - CGFloat(mark.width)) / 2)
     }
 }
 
@@ -116,6 +122,9 @@ enum PopoverLedgerType {
     static let name = PDS.Typography.rowTitle
     static let nameKerning: CGFloat = -0.1
     static var nameFont: NSFont { .systemFont(ofSize: PDS.Typography.rowTitleSize, weight: .semibold) }
+    static func nameBearing(_ title: String) -> CGFloat {
+        OpticalLeading.leadingInkBearing(for: title, size: PDS.Typography.rowTitleSize, weight: .semibold)
+    }
     static let sentence = PDS.Typography.secondary
     /// The figures inside secondary lines that update in place: a status clock, tile footnotes.
     static let status = PDS.Typography.numberSmall
@@ -128,6 +137,7 @@ typealias LedgerChip = PDSChip
 
 /// Optional frame reporting for the offscreen hosted Ledger tests.
 enum LedgerFramePart: String {
+    case cardMark, detailLabel, limitRule, spendName, spendMark
     case nameLine, name, badge, plan, status, hiddenStatus
     case recoveryChip, continueSetup, showTerminal, overflow, stopWaiting, helpLine
     case resetLine, resetFeedback, resetButton, bankedChip
@@ -149,6 +159,15 @@ final class LedgerFrameProbe {
 }
 
 extension View {
+    func ledgerHelpLeadingInk(_ text: String) -> some View {
+        padding(.leading, -OpticalLeading.leadingInkBearing(for: text, size: PDS.Typography.secondarySize, weight: .regular))
+    }
+
+    func ledgerTrailingInk(_ text: String, size: CGFloat = PDS.Typography.secondarySize) -> some View {
+        padding(.trailing, -OpticalLeading.trailingInkBearing(for: text, size: size, weight: .semibold))
+            .accessibilityIdentifier(size == PDS.Typography.secondarySize ? "ledger.trailing.label" : "ledger.trailing.value")
+    }
+
     func ledgerFrame(_ part: LedgerFramePart, in row: String) -> some View {
 #if DEBUG
         modifier(LedgerFrameReport(part: part, row: row))

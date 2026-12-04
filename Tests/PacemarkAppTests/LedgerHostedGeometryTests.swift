@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import SwiftUI
 import Testing
 @testable import Pacemark
@@ -38,8 +39,123 @@ struct LedgerHostedGeometryTests {
             host.layoutSubtreeIfNeeded()
 
             try #require(reading.wrapsNameLineMessage, "\(account.providerID) fixture should allow a wrapped status")
-            try checkAccount(frames, reading: reading, key: account.key)
+            try checkAccount(frames, reading: reading, key: account.key, name: account.compactAccountName)
         }
+    }
+
+    @Test func lastAccountRowKeepsTheOpticalCardInset() throws {
+        let inline = entry(DemoFixture.codexSnapshot, label: "Main")
+        let grouped = entry(DemoFixture.claudeSnapshot, label: "Work")
+        let stale = entry(DemoFixture.codexSnapshot.markedStale(.transient("Unavailable")), label: "Stale")
+        let signedOut = entry(.stale(for: .grok, reason: .providerSetup(.grokAuthAbsent)), label: "Grok")
+        let credit = entry(UsageSnapshot(
+            providerID: .codex, windows: inline.snapshot.windows, planLabel: "Prolite",
+            bankedResets: 4, capturedAt: now, freshness: .live
+        ), label: "100")
+        let reset = UsageStore.ManualResetStatus.available(.init(account: credit.account.key, generation: 0))
+        let capability = try #require(capabilityRecoveryPresentation(state: .confirmedAbsent, hasActiveSetupSession: false))
+        let setups = [
+            presentation(signedOut),
+            presentation(signedOut, recovery: .init(message: "Sign in", chips: [.tryAgain], wrapsStatus: true)),
+            presentation(signedOut, recovery: .init(message: "Sign in again", canContinue: true)),
+        ]
+        let examples: [(String, ProviderAccountEntry, LedgerAccountPresentation, [LedgerFramePart])] = [
+            ("one limit", inline, presentation(inline), [.name]),
+            ("grouped limits", grouped, presentation(grouped), [.detailLabel, .limitRule]),
+            ("stale reading", stale, presentation(stale), [.name, .badge]),
+            ("plan and banked reset", credit, presentation(credit), [.name, .plan, .bankedChip]),
+            ("banked reset feedback", credit, presentation(credit, resetStatus: reset, resetFeedback: "Try again."), [.resetFeedback]),
+            ("hidden limits", inline, presentation(inline, hidden: Set(inline.snapshot.windows.map(\.kind.persistentID))), [.name]),
+            ("help with action", inline, presentation(inline, recovery: .init(message: "Sign in again", canContinue: true)),
+             [.status, .continueSetup]),
+            ("wrapped sign-in", signedOut, setups[0], [.status, .recoveryChip, .overflow]),
+            ("short sign-in in a wrapping slot", signedOut, setups[1], [.status, .recoveryChip]),
+            ("setup", signedOut, setups[2], [.name, .status, .continueSetup]),
+            ("capability recovery", grouped, presentation(grouped), [.detailLabel, .limitRule]),
+        ]
+        for (label, entry, reading, parts) in examples {
+            let provider = entry.account.providerID
+            let recoveryInHeader = label == "capability recovery" ? capability : nil
+            let section = LedgerSectionView(
+                provider: provider, name: provider.displayName, entries: [entry], fragment: nil,
+                capability: recoveryInHeader, percentageMode: .remaining, now: now, paceTolerance: .default,
+                readings: [entry.account.key: reading]
+            )
+            let (card, rows) = hostedCard(section)
+            let mark = try #require(rows[provider.raw]?[.cardMark])
+            let row = try #require(rows[entry.account.key.description])
+            let name = try #require(row[.name])
+            let firstGlyph = NSAttributedString(string: String(entry.account.compactAccountName.prefix(1)),
+                                                 attributes: [.font: PopoverLedgerType.nameFont])
+            let inkBearing = CTLineGetBoundsWithOptions(CTLineCreateWithAttributedString(firstGlyph), .useGlyphPathBounds).minX
+            let leading = name.minX + inkBearing - card.minX
+            let top: CGFloat
+            if recoveryInHeader != nil {
+                top = try #require(rows["capability:\(provider.raw)"]?[.capabilitySecondary]).minY - card.minY
+            } else {
+                top = titleCapTop(center: mark.midY) - card.minY
+            }
+            let bottom = try opticalBottom(of: parts, in: row)
+            checkInsets(top: top, bottom: card.maxY - bottom, leading: leading, label: label)
+        }
+    }
+
+    @Test func lastSpendRowKeepsTheOpticalCardInset() throws {
+        for (snapshot, part) in [(DemoFixture.openAISpend, LedgerFramePart.spendName),
+                                 (DemoFixture.anthropicSpendKeyRejected, .spendAction)] {
+            let (card, rows) = hostedCard(LedgerSpendTable(snapshots: [snapshot], period: "Current month", onOpenSettings: {}))
+            let headerMark = try #require(rows[PopoverColumnSlot.spendID]?[.cardMark])
+            let row = try #require(rows["spend:\(snapshot.providerID.raw)"])
+            let mark = try #require(row[.spendMark])
+            let bottom = try opticalBottom(of: [part], in: row)
+            checkInsets(top: titleCapTop(center: headerMark.midY) - card.minY,
+                        bottom: card.maxY - bottom, leading: mark.minX - card.minX, label: snapshot.displayName)
+        }
+    }
+
+    private func hostedCard(_ view: some View) -> (CGRect, [String: [LedgerFramePart: CGRect]]) {
+        var card = CGRect.zero
+        var rows: [String: [LedgerFramePart: CGRect]] = [:]
+        let host = NSHostingView(rootView: view
+            .frame(width: LedgerMetrics.columnWidth(for: 1))
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { card = $0 }
+            .environment(\.ledgerFrameProbe, LedgerFrameProbe { key, part, frame in
+                if part != .detailLabel || frame.maxY > rows[key]?[part]?.maxY ?? 0 {
+                    rows[key, default: [:]][part] = frame
+                }
+            }))
+        host.frame.size = host.fittingSize
+        host.layoutSubtreeIfNeeded()
+        return (card, rows)
+    }
+
+    private func titleCapTop(center: CGFloat) -> CGFloat {
+        let font = NSFont.systemFont(ofSize: 11, weight: .semibold)
+        // SwiftUI reports a baseline at 11 in its centered 14 pt section-label line.
+        return center + (11 - 14 / 2) - font.capHeight
+    }
+
+    private func opticalBottom(of parts: [LedgerFramePart], in row: [LedgerFramePart: CGRect]) throws -> CGFloat {
+        let edges = try parts.map { part in
+            let frame = try #require(row[part], "Missing \(part)")
+            switch part {
+            case .name, .spendName:
+                return frame.maxY - 3 - NSFont.systemFont(ofSize: 13, weight: .semibold).descender
+            case .status, .resetFeedback, .detailLabel:
+                return frame.maxY - 3 - NSFont.systemFont(ofSize: 11).descender
+            default:
+                return frame.maxY
+            }
+        }
+        return try #require(edges.max())
+    }
+
+    private func checkInsets(top: CGFloat, bottom: CGFloat, leading: CGFloat, label: String) {
+        for (side, actual) in [("top", top), ("bottom", bottom), ("leading", leading)] {
+            #expect(abs(actual - 12) <= 0.5, "\(label) \(side) inset was \(actual) pt")
+        }
+        #expect(max(top, bottom, leading) - min(top, bottom, leading) <= 0.5,
+                "\(label) insets differ: top \(top), bottom \(bottom), leading \(leading)")
     }
 
     @Test(arguments: [nil, .claude, .cursor] as [ProviderID?])
@@ -99,8 +215,8 @@ struct LedgerHostedGeometryTests {
         let order: [ProviderID] = [.codex, .claude, .grok, .cursor, .opencode]
         let slots = order.flatMap { provider in
             LedgerSectionView.slots(provider: provider, entries: byProvider[provider] ?? [], readings: readings,
-                                    hasCapabilityRecovery: provider == .cursor)
-        } + [LedgerSpendTable.slot(sourceCount: spend.count)]
+                                    capability: provider == .cursor ? capability : nil)
+        } + [LedgerSpendTable.slot(snapshots: spend)]
         // Use a held split so both a quota card and a capability card are exercised in two pieces.
         let splitIndex = try splitProvider.map { provider in
             try #require(slots.firstIndex { $0.providerID == provider }) + 1
@@ -163,7 +279,8 @@ struct LedgerHostedGeometryTests {
         for entry in entries {
             let key = entry.account.key
             let reading = try #require(readings[key])
-            try checkAccount(try #require(rowFrames[key.description]), reading: reading, key: key)
+            try checkAccount(try #require(rowFrames[key.description]), reading: reading, key: key,
+                             name: LedgerSectionView.identity(for: entry, usesEmailAsName: true).title)
         }
         let wrappedStatus = try #require(rowFrames[wrapped.account.key.description]?[.status])
         #expect(abs(wrappedStatus.height - LedgerMetrics.wrappedStatusHeight) <= 0.5)
@@ -198,7 +315,13 @@ struct LedgerHostedGeometryTests {
                                          resetStatus: resetStatus, resetFeedback: resetFeedback)
     }
 
-    private func checkAccount(_ frames: [LedgerFramePart: CGRect], reading: LedgerAccountPresentation, key: AccountKey) throws {
+    private func checkAccount(_ frames: [LedgerFramePart: CGRect], reading: LedgerAccountPresentation,
+                              key: AccountKey, name: String) throws {
+        var frames = frames
+        if let frame = frames[.name] {
+            let bearing = PopoverLedgerType.nameBearing(name)
+            frames[.name] = CGRect(x: frame.minX + bearing, y: frame.minY, width: frame.width - bearing, height: frame.height)
+        }
         let nameParts: [LedgerFramePart] = [.name] + (reading.hidesAllWindows ? [.hiddenStatus] : [])
             + [.badge, .plan, .bankedChip].filter { frames[$0] != nil }
         try checkParts(nameParts, in: .nameLine, frames: frames, label: key.description)

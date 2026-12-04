@@ -139,7 +139,7 @@ struct PopoverView: View {
             })
             let spendSlots: [PopoverColumnSlot] = if isLedger {
                 ledgerSpend.isEmpty || summarySlots.contains(.apiSpend)
-                    ? [] : [LedgerSpendTable.slot(sourceCount: ledgerSpend.count)]
+                    ? [] : [LedgerSpendTable.slot(snapshots: ledgerSpend)]
             } else {
                 store.apiSpendProviderOrder.isEmpty ? [] : [.spend]
             }
@@ -147,9 +147,8 @@ struct PopoverView: View {
             let columnSlots = store.providerOrder.flatMap { id in
                 if isLedger {
                     let entries = entriesByProvider[id] ?? []
-                    let hasRecovery = store.providerCapabilities[id]?.state.recoveryPresentation != nil
                     return LedgerSectionView.slots(provider: id, entries: entries, readings: ledgerReadings,
-                                                   hasCapabilityRecovery: hasRecovery)
+                                                   capability: ledgerCapability(for: id, entries: entries))
                 }
                 return ProviderCardView.columnSlots(
                     providerID: id,
@@ -398,17 +397,10 @@ struct PopoverView: View {
         _ fragment: PopoverCardFragment, provider: ProviderID, entries: [ProviderAccountEntry], now: Date,
         readings: [AccountKey: LedgerAccountPresentation], width: CGFloat, headerDrag: PDSCardHeaderDrag?
     ) -> some View {
-        let capabilityState = store.providerCapabilities[provider]?.state
-        let capability = capabilityState.flatMap { state in
-            guard state.recoveryPresentation != nil else { return nil as CapabilityRecoveryPresentation? }
-            return capabilityRecoveryPresentation(
-                state: state, hasActiveSetupSession: providerCardHasActiveSetupSession(entries: entries),
-                hasRetainedReading: providerCardHasRetainedReading(entries: entries)
-            )
-        }
-        return LedgerSectionView(
+        LedgerSectionView(
             provider: provider, name: store.displayNames[provider] ?? provider.displayName,
-            entries: entries, fragment: fragment.accountRange, capability: fragment.isFirstFragment ? capability : nil,
+            entries: entries, fragment: fragment.accountRange,
+            capability: fragment.isFirstFragment ? ledgerCapability(for: provider, entries: entries) : nil,
             percentageMode: store.usagePercentageMode, now: now, paceTolerance: store.paceTolerance,
             usesEmailAsName: store.useEmailAsAccountName,
             capabilityMessage: ledgerCapabilityMessage(for: provider),
@@ -422,6 +414,14 @@ struct PopoverView: View {
             recentRateHints: store.validRecentRateHints,
             width: width,
             headerDrag: headerDrag
+        )
+    }
+
+    private func ledgerCapability(for provider: ProviderID, entries: [ProviderAccountEntry]) -> CapabilityRecoveryPresentation? {
+        guard let state = store.providerCapabilities[provider]?.state, state.recoveryPresentation != nil else { return nil }
+        return capabilityRecoveryPresentation(
+            state: state, hasActiveSetupSession: providerCardHasActiveSetupSession(entries: entries),
+            hasRetainedReading: providerCardHasRetainedReading(entries: entries)
         )
     }
 

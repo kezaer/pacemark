@@ -63,6 +63,25 @@ enum OpticalLeading {
         return quantised(unroundedCorrection(for: first, font: font))
     }
 
+    /// Align a glyph's painted edge to a fixed rail without optical overhang.
+    static func leadingInkBearing(for text: String, size: CGFloat, weight: NSFont.Weight) -> CGFloat {
+        guard let first = text.first else { return 0 }
+        return leadingBearingCache.value(for: Key(character: first, size: size, weight: weight.rawValue)) {
+            quantised(bearing(of: first, font: .systemFont(ofSize: size, weight: weight)))
+        }
+    }
+
+    static func trailingInkBearing(for text: String, size: CGFloat, weight: NSFont.Weight) -> CGFloat {
+        guard let last = text.last else { return 0 }
+        return trailingBearingCache.value(for: Key(character: last, size: size, weight: weight.rawValue)) {
+            let font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: String(last), attributes: [.font: font]))
+            let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+            guard !ink.isEmpty else { return 0 }
+            return quantised(CTLineGetTypographicBounds(line, nil, nil, nil) - ink.maxX)
+        }
+    }
+
     /// The raw `bearing + overhang × size` before quantisation. Exposed so tests can pin the
     /// measurement itself rather than the 0.25pt grid it lands on.
     static func unroundedCorrection(for text: String, font: NSFont) -> CGFloat {
@@ -128,6 +147,8 @@ enum OpticalLeading {
     }
 
     private static let cache = FontMetricCache<Key>()
+    private static let leadingBearingCache = FontMetricCache<Key>()
+    private static let trailingBearingCache = FontMetricCache<Key>()
 }
 
 /// OA1: CoreText's per-glyph metrics are cheap but not free, and this is on the render path

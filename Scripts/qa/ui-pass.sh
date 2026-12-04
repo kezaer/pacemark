@@ -54,6 +54,7 @@ can_shoot=1
 capture_window() {
     local error attempt
     for attempt in 1 2 3; do
+        "$qa" placement >/dev/null || return
         if error=$("$qa" shot "$1" --window "$2" 2>&1); then return 0; fi
         [[ "$error" == 'QA window missing or outside display' && $attempt -lt 3 ]] || break
         # ScreenCaptureKit can see the panel a turn after AppKit marks it ready.

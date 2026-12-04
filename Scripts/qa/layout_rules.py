@@ -311,8 +311,8 @@ def check(path, report):
                 continue
             name = texts[0]
             account = f"{label} {row['title']}"
-            record("L1", f"{account} name to header mark leading edge (pt)", name["x"] - mark["x"],
-                   abs(name["x"] - mark["x"]) <= 0.5)
+            delta = name.get("inkX", name["x"]) - mark["x"]
+            record("L1", f"{account} name to header mark leading edge (pt)", delta, abs(delta) <= 0.5)
             limits = [n for n in leaves if n["id"] == "ledger.account.detailLabel"]
             inline = [n for n in leaves if n["id"] == "ledger.account.inlineReading"]
             help_line = next((n for n in leaves if n["id"] == "ledger.account.helpLine"), None)
@@ -371,7 +371,7 @@ def check(path, report):
                 if help_line:
                     gap = help_line["y"] - bottom(name)
                     record("L2", f"{account} help line sits below the name", gap, gap >= 0)
-                    delta = help_line["x"] - name["x"]
+                    delta = help_line.get("inkX", help_line["x"]) - name.get("inkX", name["x"])
                     record("L2", f"{account} help line to name leading edge (pt)", delta, abs(delta) <= 0.5)
                     if inline:
                         gap = help_line["y"] - bottom(inline[0])

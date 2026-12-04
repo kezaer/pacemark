@@ -130,6 +130,11 @@ Each account keeps its 32 most recent hidden window choices.
 A menu-bar strip reserves one shared label band whenever any meter has a label. Unlabelled gauges in that strip share the labelled gauge’s baseline.
 
 Ledger provider cards have 6 pt of vertical clearance. Leave 8 pt before API Spend and between columns.
+Ledger provider, setup and API Spend cards share the 12 pt PDS card inset on all sides.
+Measure the top to the heading's cap-height edge (or the topmost recovery control),
+the bottom to the final line's descender edge or the lowest control or group rule,
+and the sides to the content rails. Account names and provider marks start at the
+painted leading rail. The inset follows the last row in each card fragment.
 A signed-out account uses a dotted ring in its configured meter. The status item’s
 accessibility label announces when an account needs sign-in.
 
@@ -155,7 +160,8 @@ with its file, argument, expression, occurrence count, and reason. Remove the en
 Ledger parents own the vertical gaps in `LedgerMetrics`. Headers, account rows, the summary and
 the footer provide their own content heights. Their containers place them with the shared gaps.
 The column planner provides the Ledger card bounds directly to the renderer, including the
-height used to pin the footer. Account presentations budget the tallest element on the
+height used to pin the footer. It adds the header and the final row's optical inset once per
+fragment. Account presentations budget the tallest element on the
 name line. Two lines of 11 pt status text occupy 28 pt using the system font's rounded
 line metrics. Small setup chips and compact glyph actions occupy 22 pt. Visible reset
 feedback counts as a detail row.

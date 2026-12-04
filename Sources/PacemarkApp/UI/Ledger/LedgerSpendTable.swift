@@ -11,12 +11,13 @@ struct LedgerSpendTable: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        PDSCard("API spend", rhythm: LedgerMetrics.cardRhythm(), mark: {
+        PDSCard("API spend", rhythm: Self.rhythm(snapshots: snapshots), mark: {
             Image(systemName: "creditcard").font(PDS.Typography.sectionLabel)
                 .frame(height: PDS.Metrics.providerMark)
                 .foregroundStyle(.secondary)
+                .ledgerFrame(.cardMark, in: PopoverColumnSlot.spendID)
         }, accessory: {
-            PDSSectionHeader(period)
+            PDSSectionHeader(period).ledgerTrailingInk(period)
         }) {
             ForEach(snapshots, id: \.providerID) { snapshot in
                 row(snapshot)
@@ -33,9 +34,11 @@ struct LedgerSpendTable: View {
                                                      displayName: snapshot.displayName, kind: snapshot.kind)
         let amount = APISpendPresentation.amountText(amount: snapshot.amount, currency: snapshot.currency)
         return HStack(spacing: PDS.Space.xs) {
-            ProviderLogoView(providerID: snapshot.providerID, size: 14)
+            ProviderLogoView(providerID: snapshot.providerID, size: PDS.Metrics.providerMark, alignment: .leading)
+                .ledgerFrame(.spendMark, in: rowID)
             Text(snapshot.displayName)
                 .font(PopoverLedgerType.name).lineLimit(1)
+                .ledgerFrame(.spendName, in: rowID)
                 .accessibilityLabel(amount == nil ? "\(snapshot.displayName), amount unavailable" : snapshot.displayName)
             if let badge = status.shortBadge { LedgerChip(text: badge) }
             Spacer(minLength: .zero)
@@ -46,10 +49,12 @@ struct LedgerSpendTable: View {
                     .ledgerFrame(.spendAction, in: rowID)
             }
             if let amount {
-                Text(snapshot.kind == .balance ? "\(amount) left" : amount)
+                let value = snapshot.kind == .balance ? "\(amount) left" : amount
+                Text(value)
                     .font(PopoverLedgerType.value)
                     .foregroundStyle(snapshot.isLive ? Color.primary : ProviderStyle.tertiaryText(scheme: scheme))
                     .fixedSize()
+                    .ledgerTrailingInk(value, size: PDS.Typography.rowTitleSize)
             }
         }
         .frame(height: LedgerMetrics.spendRowHeight)
@@ -57,10 +62,24 @@ struct LedgerSpendTable: View {
         .pdsHoverTip([snapshot.displayName, amount, status.message].compactMap { $0 }.joined(separator: "\n"))
     }
 
-    static func slot(sourceCount: Int) -> PopoverColumnSlot {
-        PopoverColumnSlot(id: PopoverColumnSlot.spendID, providerID: nil,
-                          fragmentHeader: Double(LedgerMetrics.heightBeforeFirstAccount()),
-                          fixedHeight: Double(LedgerMetrics.spendRowHeight) * Double(sourceCount)
-                            + Double(max(0, sourceCount - 1)) * Double(LedgerMetrics.accountGap))
+    private static func rhythm(snapshots: [APISpendSnapshot]) -> PDSCardRhythm {
+        let clearance = snapshots.last.map { snapshot in
+            let status = APISpendPresentation.rowStatus(freshness: snapshot.freshness, providerID: snapshot.providerID,
+                                                         displayName: snapshot.displayName, kind: snapshot.kind)
+            let hasAmount = APISpendPresentation.amountText(amount: snapshot.amount, currency: snapshot.currency) != nil
+            return status.callToAction != nil && status.showsCTA(hasAmount: hasAmount)
+                ? (LedgerMetrics.spendRowHeight - LedgerMetrics.setupChipHeight) / 2
+                : LedgerMetrics.nameBottomClearance(in: LedgerMetrics.spendRowHeight)
+        } ?? .zero
+        return LedgerMetrics.cardRhythm(lastRowBottomClearance: clearance)
+    }
+
+    static func slot(snapshots: [APISpendSnapshot]) -> PopoverColumnSlot {
+        let rhythm = rhythm(snapshots: snapshots)
+        return PopoverColumnSlot(id: PopoverColumnSlot.spendID, providerID: nil,
+                                 fragmentHeader: Double(rhythm.headerHeight + rhythm.headerGap),
+                                 fragmentFooter: Double(rhythm.bottomInset),
+                                 fixedHeight: Double(LedgerMetrics.spendRowHeight * CGFloat(snapshots.count)
+                                    + CGFloat(max(0, snapshots.count - 1)) * rhythm.rowGap))
     }
 }

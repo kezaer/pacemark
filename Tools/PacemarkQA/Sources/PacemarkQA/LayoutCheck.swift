@@ -1,5 +1,7 @@
 import AppKit
 import ApplicationServices
+import CoreText
+import PacemarkSharedUI
 
 private struct Element {
     let role: String
@@ -9,6 +11,32 @@ private struct Element {
     var isCard: Bool { id == "pds.card" || id.hasPrefix("popover.card.") }
     var description: String { "\(role) \(title) \(frame)" }
     let truncated: Bool
+
+    var hasOpticalLeadingInk: Bool {
+        id == "ledger.account.identity" || id == "ledger.account.helpLine" || id == "ledger.resetError"
+    }
+
+    var leadingInk: CGFloat {
+        guard hasOpticalLeadingInk, let first = title.first else { return frame.minX }
+        let font = id == "ledger.account.identity"
+            ? NSFont.systemFont(ofSize: PDS.Typography.rowTitleSize, weight: .semibold)
+            : NSFont.systemFont(ofSize: PDS.Typography.secondarySize)
+        let glyph = NSAttributedString(string: String(first), attributes: [.font: font])
+        let ink = CTLineGetBoundsWithOptions(CTLineCreateWithAttributedString(glyph), .useGlyphPathBounds)
+        return frame.minX + ink.minX
+    }
+
+    var hasOpticalTrailingInk: Bool { id.hasPrefix("ledger.trailing.") }
+
+    var trailingInk: CGFloat {
+        guard hasOpticalTrailingInk, let last = title.last else { return frame.maxX }
+        let size = id == "ledger.trailing.value" ? PDS.Typography.rowTitleSize : PDS.Typography.secondarySize
+        let font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: .semibold)
+        let glyph = NSAttributedString(string: String(last), attributes: [.font: font])
+        let line = CTLineCreateWithAttributedString(glyph)
+        let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+        return frame.maxX - (CTLineGetTypographicBounds(line, nil, nil, nil) - ink.maxX)
+    }
 }
 
 private func element(_ node: AXUIElement) -> Element? {
@@ -102,7 +130,12 @@ func checkLayout(_ root: AXUIElement, statusItem: Bool, expectNoCards: Bool, acc
         }
         for (i, item) in leaves.enumerated() {
             let f = item.frame
-            if measuresCardInsets && min(f.minX - card.frame.minX, card.frame.maxX - f.maxX) < 12 {
+            let inset = PDS.Metrics.cardHorizontalInset
+            let leading = item.leadingInk - card.frame.minX
+            let leadingTolerance = item.hasOpticalLeadingInk ? 0.5 : 0
+            let trailing = card.frame.maxX - item.trailingInk
+            let trailingTolerance = item.hasOpticalTrailingInk ? 0.5 : 0
+            if measuresCardInsets && (leading < inset - leadingTolerance || trailing < inset - trailingTolerance) {
                 violations.append("Card inset below 12pt: \(item.description) in \(card.frame)")
             }
             if item.truncated { violations.append("Truncated: \(item.title)") }
@@ -183,7 +216,7 @@ func checkLayout(_ root: AXUIElement, statusItem: Bool, expectNoCards: Bool, acc
                                  "value": textValue,
                                  "placeholder": string(node, kAXPlaceholderValueAttribute), "subrole": string(node, kAXSubroleAttribute),
                                  "x": e.frame.minX - window.minX, "y": e.frame.minY - window.minY,
-                                 "w": e.frame.width, "h": e.frame.height])
+                                 "w": e.frame.width, "h": e.frame.height, "inkX": e.leadingInk - window.minX])
             }
             for child in value(node, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
                 record(child, parent: owner, enabled: active)
