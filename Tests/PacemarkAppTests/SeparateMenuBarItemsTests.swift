@@ -61,6 +61,16 @@ struct SeparateMenuBarItemsTests {
         #expect(created.last == first.id)
         let reopened = SeparateMenuBarMeter.selected(in: fixture(preferences: prefs))
         #expect(Set(reopened.map(\.id.autosaveName)) == Set(initial.map(\.id.autosaveName)))
+        for _ in 0..<3 {
+            store.separateMenuBarItems = false
+            items.stop()
+            #expect(items.orderedIDs.isEmpty)
+            #expect(created.count == removed.count)
+
+            store.separateMenuBarItems = true
+            items.update(meters: SeparateMenuBarMeter.selected(in: store), appearance: appearance, actions: actions)
+            #expect(items.orderedIDs == reopened.map(\.id))
+        }
         store.separateMenuBarItems = false
         items.stop()
         #expect(items.orderedIDs.isEmpty)

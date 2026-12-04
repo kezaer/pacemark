@@ -6,6 +6,7 @@ import SwiftUI
 final class SeparateMeterPopoverPanel: NSPanel {
     private let anchor: CGRect
     private let availableFrame: CGRect
+    private var pendingFrame: NSRect?
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
@@ -27,12 +28,27 @@ final class SeparateMeterPopoverPanel: NSPanel {
         level = .popUpMenu
         collectionBehavior = [.transient, .ignoresCycle, .fullScreenAuxiliary]
         contentViewController = host
-        setFrame(Self.anchoredFrame(size: host.view.fittingSize, anchor: anchor,
-                                    availableFrame: availableFrame), display: false)
+        super.setFrame(Self.anchoredFrame(size: host.view.fittingSize, anchor: anchor,
+                                          availableFrame: availableFrame), display: false)
     }
 
-    override func setFrame(_ frameRect: NSRect, display flag: Bool) {
-        super.setFrame(constrainFrameRect(frameRect, to: nil), display: flag)
+    override func setFrame(_ frameRect: NSRect, display _: Bool) {
+        let requested = constrainFrameRect(frameRect, to: nil)
+        if pendingFrame != nil {
+            pendingFrame = requested
+            return
+        }
+        guard requested != frame else { return }
+        pendingFrame = requested
+        // NSHostingView requests a resize during window layout. Applying or displaying it
+        // here can re-enter SwiftUI's glass rendering before that layout finishes.
+        DispatchQueue.main.async { [weak self] in self?.applyPendingFrame() }
+    }
+
+    private func applyPendingFrame() {
+        guard let requested = pendingFrame else { return }
+        pendingFrame = nil
+        if requested != frame { super.setFrame(requested, display: false) }
     }
 
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
