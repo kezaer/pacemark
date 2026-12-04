@@ -57,6 +57,7 @@ struct MenuBarCalloutAnchor: Equatable {
         let span: CGRect
         let frame: CGRect
         var menuBarConfirmed = true
+        var artwork: MenuBarCalloutGeometry?
     }
 
     let display: UInt32
@@ -110,6 +111,18 @@ struct MenuBarCalloutAnchor: Equatable {
                     max(item.screen.minX + horizontalMargin, tipX - width / 2))
         return Self(display: item.display, frame: CGRect(x: x, y: y, width: width, height: size.height),
                     caretX: tipX - x, itemFrame: item.frame, pointsToMeter: meter != nil)
+    }
+
+    static func resolveSeparateItem(
+        items: [Item], preferredDisplay: UInt32?, target: NotificationContent.Target?, size: CGSize,
+        fallbackSize: CGSize? = nil
+    ) -> Self? {
+        let matches = items.filter { $0.artwork?.range(for: target) != nil }
+        let candidates = matches.isEmpty ? items : matches
+        guard let item = candidates.first(where: { $0.display == preferredDisplay }) ?? candidates.first,
+              let artwork = item.artwork else { return nil }
+        return resolve(items: [item], preferredDisplay: preferredDisplay, artworkWidth: artwork.width,
+                       meter: artwork.range(for: target), size: size, fallbackSize: fallbackSize)
     }
 }
 
@@ -423,20 +436,29 @@ final class MenuBarCalloutController: NotificationPosting {
         let mouse = NSEvent.mouseLocation
         let preferred = display ?? items.first(where: { $0.screen.contains(mouse) })?.display
         func target(for content: NotificationContent) -> NotificationContent.Target? {
-            if isShowingExamples { return artwork?.exampleTarget(matching: content.target) }
+            if isShowingExamples {
+                return items.lazy.compactMap { $0.artwork?.exampleTarget(matching: content.target) }.first
+                    ?? artwork?.exampleTarget(matching: content.target)
+            }
             return content.target.map(resolveTarget)
         }
         func anchor(for entry: MenuBarCalloutQueue.Entry?) -> MenuBarCalloutAnchor? {
-            guard let artwork, let entry else {
-                menuBarCalloutLog.debug("Anchor unavailable: artwork=\(self.artwork != nil, privacy: .public), content=\(entry != nil, privacy: .public)")
+            guard let entry else { return nil }
+            let content = entry.content
+            let target = target(for: content)
+            let fallback = MenuBarCalloutCopy(content: content, accountName: entry.accountName)
+            let size = CalloutLayout.size(for: content.calloutText)
+            let fallbackSize = CalloutLayout.size(for: fallback.text)
+            if items.contains(where: { $0.artwork != nil }) {
+                return .resolveSeparateItem(items: items, preferredDisplay: preferred, target: target,
+                                            size: size, fallbackSize: fallbackSize)
+            }
+            guard let artwork else {
+                menuBarCalloutLog.debug("Anchor unavailable: artwork is missing")
                 return nil
             }
-            let content = entry.content
-            let fallback = MenuBarCalloutCopy(content: content, accountName: entry.accountName)
             return .resolve(items: items, preferredDisplay: preferred, artworkWidth: artwork.width,
-                            meter: artwork.range(for: target(for: content)),
-                            size: CalloutLayout.size(for: content.calloutText),
-                            fallbackSize: CalloutLayout.size(for: fallback.text),
+                            meter: artwork.range(for: target), size: size, fallbackSize: fallbackSize,
                             fallbackAtLeadingEdge: !isShowingExamples && !artwork.meters.isEmpty)
         }
         let panelOnScreen = panel.map(environment.panelIsOnScreen) == true

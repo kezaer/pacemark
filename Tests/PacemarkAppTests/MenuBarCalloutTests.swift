@@ -341,6 +341,7 @@ struct MenuBarCalloutControllerTests {
         var pendingPlacement: CheckedContinuation<[MenuBarCalloutAnchor.Item], Never>?
         var announcements: [String] = []
         var accountNames: [AccountKey: String] = [:]
+        var usesSeparateItem = false
         var panels: [CalloutPanel] = []
         var entranceAlphas: [CGFloat] = []
 
@@ -373,12 +374,15 @@ struct MenuBarCalloutControllerTests {
                 .init(summary: .init(text: "40%", providerID: .claude, detail: nil, isNeutral: false),
                       fill: 0.4, sourceAccountKey: account, sourceWindowID: WindowKind.weekly.persistentID)
             ], ranges: [3..<43])
-            controller.configure(placement: { [weak self] in
+            controller.configure(placement: { [weak self, weak controller] in
                 guard let self else { return [] }
                 if self.waitForPlacement {
                     return await withCheckedContinuation { self.pendingPlacement = $0 }
                 }
-                return self.hasAnchor && !self.popoverOpen ? [self.item] : []
+                guard self.hasAnchor, !self.popoverOpen else { return [] }
+                var item = self.item
+                if self.usesSeparateItem { item.artwork = controller?.artwork }
+                return [item]
             }, resolveTarget: { $0 }, resolveAccountName: { [weak self] in self?.accountNames[$0.account] },
                mayDeliver: { [weak self] in self?.notificationsEnabled == true })
             return controller
@@ -416,8 +420,10 @@ struct MenuBarCalloutControllerTests {
     }
 
     // P9: no matching meter means the Pacemark anchor must name the exact source and limit.
-    @Test func sharedLimitTermsRemainDistinctAtThePacemarkAnchor() async {
+    @Test(arguments: [false, true])
+    func sharedLimitTermsRemainDistinctAtThePacemarkAnchor(separateItem: Bool) async {
         let rig = Rig()
+        rig.usesSeparateItem = separateItem
         let work = AccountKey(providerID: .claude, accountID: AccountID("work"))
         let personal = AccountKey(providerID: .claude, accountID: AccountID("personal"))
         rig.accountNames = [work: "Work", personal: "Personal"]
@@ -588,7 +594,8 @@ struct MenuBarCalloutControllerTests {
         rig.resolvePlacement([])
         await updating.value
         #expect(controller.meterSelection != nil)
-        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        // Same real-time fade as below; allow a loaded runner up to 10 s.
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
         while controller.meterSelection != nil, ContinuousClock.now < deadline {
             try? await Task.sleep(for: .milliseconds(20))
         }
@@ -815,7 +822,9 @@ struct MenuBarCalloutControllerTests {
         #expect(!controller.isShowingExamples)
         #expect(finalPanel.ignoresMouseEvents)
         #expect(controller.meterSelection != nil)
-        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        // The fade completes on real time; a loaded hosted runner can take longer than 2 s.
+        // The loop exits as soon as the selection clears.
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
         while controller.meterSelection != nil, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(20))
         }

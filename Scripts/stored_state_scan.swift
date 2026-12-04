@@ -92,6 +92,11 @@ final class StorageSyntax: SyntaxVisitor {
                 declare(name, value, in: node)
                 if typeName(node) == "Preferences.Key" { record("defaults", value, in: node) }
             }
+            if name == "autosaveName",
+               let getter = binding.accessorBlock?.accessors.as(CodeBlockItemListSyntax.self),
+               let value = getter.last?.item.as(ReturnStmtSyntax.self)?.expression ?? getter.last?.item.as(ExprSyntax.self) {
+                declare(name, value, in: node)
+            }
         }
         for element in node.attributes {
             guard let attribute = element.as(AttributeSyntax.self),
@@ -170,8 +175,12 @@ final class StorageSyntax: SyntaxVisitor {
     }
 
     override func visit(_ node: SequenceExprSyntax) -> SyntaxVisitorContinueKind {
-        // The setup handoff uses a validated generation suffix on these two paths.
         let parts = Array(node.elements)
+        if parts.count == 3, parts[1].is(AssignmentExprSyntax.self),
+           parts[0].as(MemberAccessExprSyntax.self)?.declName.baseName.text == "autosaveName" {
+            record("status-item", parts[2], in: node)
+        }
+        // The setup handoff uses a validated generation suffix on these two paths.
         if file == "AccountStorage.swift", let prefix = parts.first?.trimmedDescription,
            ["marker.pendingPath", "marker.completedPath"].contains(prefix), parts.count >= 3,
            parts[1].as(BinaryOperatorExprSyntax.self)?.operator.text == "+", parts[2].is(StringLiteralExprSyntax.self) {
@@ -336,6 +345,8 @@ for (kind, scope, value) in scanner.reads {
     for key in resolved {
         if kind == "support-field" {
             records.insert("field\tsettings.local.json.\(key)" + (arguments.contains("--types") ? "\tBool" : ""))
+        } else if kind == "status-item" {
+            records.insert("platform\tNSStatusItem Preferred Position \(key)")
         } else {
             records.insert("\(kind)\t\(key)")
         }

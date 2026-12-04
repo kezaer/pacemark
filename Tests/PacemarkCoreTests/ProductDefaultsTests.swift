@@ -24,6 +24,7 @@ struct ProductDefaultsTests {
             "popoverHiddenWindows": store.popoverHiddenWindows.count,
             "popoverCardOrderOverride": prefs.subscriptionProviderOrder.map(\.raw),
             "menuBarMode": store.menuBarMeterSelection.mode.rawValue,
+            "menuBarSeparateItems": store.separateMenuBarItems,
             "menuBarShowLabels": store.showMenuBarLabels,
             "menuBarShownMeters": store.menuBarMeterSelection.items.count,
             "menuBarHiddenMeters": store.menuBarMeterSelection.hidden.count,

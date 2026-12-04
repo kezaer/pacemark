@@ -141,6 +141,9 @@ def self_test(rows, scanner, directory):
     probe.write_text("""
 struct Probe {
     @AppStorage("probe.wrapper") var flag = false
+    func register(_ item: NSStatusItem) {
+        item.autosaveName = "probe.meter"
+    }
     func write(_ defaults: UserDefaults) {
         defaults.set(true, forKey: "probe.defaults")
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -157,6 +160,7 @@ struct Probe {
     expected_additions = {
         ("defaults", "probe.wrapper"), ("defaults", "probe.defaults"),
         ("support", "probe.json"), ("keychain", "probe.keychain"),
+        ("platform", "NSStatusItem Preferred Position probe.meter"),
         ("field", "MenuBarMeterSelection.Item.newField"), ("field", "MenuBarMeterSelection.Item.removedWindow"),
     }
     after = collect(scanner, root)

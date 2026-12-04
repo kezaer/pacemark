@@ -68,6 +68,17 @@ struct MenuBarMeterControls: DynamicProperty {
     private static let iconSizeKey = "t3.menuBar.iconSize"
     private static let textSizeKey = "t3.menuBar.textSize"
 
+    init(defaults: UserDefaults? = nil) {
+        let values = MenuBarMeterTuning.defaults
+        _showNumber = AppStorage(wrappedValue: values.showNumber, Self.showNumberKey, store: defaults)
+        _labelWeight = AppStorage(wrappedValue: values.labelWeight, Self.labelWeightKey, store: defaults)
+        _showPaceTick = AppStorage(wrappedValue: values.showPaceTick, "t3.menuBar.showPaceTick", store: defaults)
+        _ringLineWidth = AppStorage(wrappedValue: values.ringLineWidth, Self.ringLineWidthKey, store: defaults)
+        _markScale = AppStorage(wrappedValue: values.markScale, Self.markScaleKey, store: defaults)
+        _iconSize = AppStorage(wrappedValue: values.iconSize, Self.iconSizeKey, store: defaults)
+        _textSize = AppStorage(wrappedValue: values.textSize, Self.textSizeKey, store: defaults)
+    }
+
     static func seedMenuBarDemo(defaults: UserDefaults, showNumber: Bool = false) {
         defaults.set(showNumber, forKey: showNumberKey)
         defaults.set(MenuBarMeterTuning.LabelWeight.regular.rawValue, forKey: labelWeightKey)

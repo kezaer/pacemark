@@ -82,7 +82,9 @@ jobs:
   qa-display-smoke:
     name: QA display smoke
     runs-on: xcode-27
-    timeout-minutes: 15
+    # On the xcode-27 runners the timeout includes time queued for a machine, so allow
+    # the same 60 minutes as the app tests; a 15 minute limit cancelled the job unstarted.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - run: PYTHONDONTWRITEBYTECODE=1 python3 Scripts/qa/test-display-session.py
