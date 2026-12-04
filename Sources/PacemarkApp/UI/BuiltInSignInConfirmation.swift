@@ -92,6 +92,7 @@ final class BuiltInSignInConfirmation {
         } else {
             alert.addButton(withTitle: confirmLabel(for: purpose))
             alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+            alert.layout()
             confirmResponse = .alertFirstButtonReturn
         }
         return (alert, confirmResponse)
@@ -180,6 +181,7 @@ struct BuiltInSignInConfirmationModifier: ViewModifier {
                 }
             } message: { request in
                 Text(BuiltInSignInConfirmation.message(for: request.purpose))
+                    .fixedSize(horizontal: false, vertical: true)
             }
     }
 }

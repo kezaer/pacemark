@@ -1,6 +1,7 @@
 #if SWIFT_PACKAGE
 import PacemarkSharedUI
 #endif
+import AppKit
 import SwiftUI
 import PacemarkCore
 
@@ -61,6 +62,37 @@ enum ReminderRuleDraft {
     }
 }
 
+@MainActor
+enum ReminderEditorFit {
+    enum Track: Hashable, Sendable { case lead, threshold }
+
+    static let leadHeading = "Lead time"
+    static let thresholdHeading = "Percent left"
+    static let leadCopy = "before reset, if"
+    static let thresholdCopy = "% or more is left"
+    static let spacing = PDS.Space.xs
+    static let removeTrackWidth = PDS.Metrics.compactGlyphTarget + spacing
+
+    // Tabular fields include room for their bezel and the longest values, 48 and 100.
+    static let amountFieldWidth: CGFloat = 40
+    static let thresholdFieldWidth: CGFloat = 46
+    // The unit picker shares one native bezel width across its singular and plural titles.
+    static let unitWidth: CGFloat = 68
+    private static let stepperWidth = NSStepper().fittingSize.width
+
+    static func columns(scale: CGFloat, textScale: CGFloat = 1) -> PDSFittedColumns<Track> {
+        let body = PDSFittedText(font: .systemFont(ofSize: PDS.Typography.rowTitleSize))
+        let heading = PDSFittedText(font: .systemFont(ofSize: PDS.Typography.secondarySize, weight: .semibold))
+        // The clauses are also the minimum width of each row when it stacks.
+        let lead = amountFieldWidth + stepperWidth + unitWidth + 3 * spacing + body.width(leadCopy) * textScale
+        let threshold = thresholdFieldWidth + stepperWidth + 2 * spacing + body.width(thresholdCopy) * textScale
+        return PDSFittedColumns(columns: [
+            .init(.lead, .required(max(lead, heading.width(leadHeading) * textScale))),
+            .init(.threshold, .stack(max(threshold, heading.width(thresholdHeading) * textScale))),
+        ], spacing: spacing, scale: scale)
+    }
+}
+
 /// KTD15: one reminder rule — "[1][±] [days] before reset, if [50]%[±] or more is left [–]".
 /// Native controls only: `.roundedBorder` numeric fields with tabular digits, a `Stepper`
 /// beside each, a menu `Picker` for the unit, and the Accounts glyph-button remove idiom.
@@ -71,6 +103,7 @@ struct ReminderRuleRow: View {
     let rule: ReminderRule
     /// 1-based, for the per-row accessibility labels.
     let position: Int
+    let plan: PDSFittedColumns<ReminderEditorFit.Track>.Plan
     let onCommit: (ReminderRule) -> Void
     let onRemove: () -> Void
 
@@ -82,31 +115,17 @@ struct ReminderRuleRow: View {
     @State private var amountText: String
     @State private var thresholdText: String
     @FocusState private var focusedField: Field?
-    /// Measured widths behind the one-line/two-line choice in `body`.
-    @State private var availableWidth: CGFloat = 0
-    @State private var leadWidth: CGFloat = 0
-    @State private var thresholdWidth: CGFloat = 0
-
-    /// Field widths for the longest value each can hold — "48" and "100" in tabular digits
-    /// inside the rounded border. Measured on the harness render: the mockup's 34 clipped
-    /// "70", and 40 clipped "100".
-    private static let amountFieldWidth: CGFloat = 40
-    private static let thresholdFieldWidth: CGFloat = 46
-    /// The unit menu at its widest label ("hours"), so "before reset, if" starts on one
-    /// axis in every row instead of stepping with the unit's word length.
-    private static let unitWidth: CGFloat = 68
-    /// Reserve the same lead-clause column in the section header and every reminder row.
-    static let leadColumnWidth: CGFloat = 240
-    static let spacing = PDS.Space.xs
 
     init(
         rule: ReminderRule,
         position: Int,
+        plan: PDSFittedColumns<ReminderEditorFit.Track>.Plan,
         onCommit: @escaping (ReminderRule) -> Void,
         onRemove: @escaping () -> Void
     ) {
         self.rule = rule
         self.position = position
+        self.plan = plan
         self.onCommit = onCommit
         self.onRemove = onRemove
         _amountText = State(initialValue: String(rule.amount))
@@ -118,28 +137,18 @@ struct ReminderRuleRow: View {
     }
 
     var body: some View {
-        // One line when it fits, the lead clause over the threshold clause when it doesn't.
-        // At the 720pt window floor the one-line row is ~14pt wider than the well, and an
-        // HStack that cannot shrink pushed the whole split view past the window, clipping
-        // the sidebar (harness, 2026-09-26). `AnyLayout` keeps the fields' identity across
-        // the switch, so a resize mid-edit never drops focus or a draft.
-        let layout = fitsOnOneLine
-            ? AnyLayout(HStackLayout(alignment: .center, spacing: Self.spacing))
-            : AnyLayout(VStackLayout(alignment: .leading, spacing: Self.spacing))
-        HStack(spacing: Self.spacing) {
+        // Keep the controls mounted when the well changes layout so a resize preserves focus and drafts.
+        let layout = plan.hasStackedTracks
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: PDS.Space.s))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: ReminderEditorFit.spacing))
+        HStack(alignment: plan.hasStackedTracks ? .top : .center, spacing: ReminderEditorFit.spacing) {
             layout {
-                leadClause
-                    .fixedSize()
-                    .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { leadWidth = $0 }
-                    .frame(minWidth: Self.leadColumnWidth, alignment: .leading)
-                thresholdClause
-                    .fixedSize()
-                    .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { thresholdWidth = $0 }
+                clause(ReminderEditorFit.leadHeading) { leadClause }
+                    .frame(width: plan[.lead]?.width, alignment: .leading)
+                clause(ReminderEditorFit.thresholdHeading) { thresholdClause }
+                    .frame(width: plan[.threshold]?.width, alignment: .leading)
             }
-            // Takes the offered width whatever its content asks for, so the measurement below
-            // is the room there is, not the room the one-line row wants.
-            .frame(minWidth: .zero, maxWidth: .infinity, alignment: .leading)
-            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { availableWidth = $0 }
+            Spacer(minLength: .zero)
             removeButton
         }
         // R4: leaving a field commits it, the same as Return.
@@ -160,15 +169,16 @@ struct ReminderRuleRow: View {
         }
     }
 
-    private var fitsOnOneLine: Bool {
-        // Unmeasured reads as fitting, the common case at the default window width.
-        guard availableWidth > 0 else { return true }
-        return max(Self.leadColumnWidth, leadWidth) + Self.spacing + thresholdWidth <= availableWidth
+    private func clause<Content: View>(_ heading: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: PDS.Space.xs) {
+            if plan.hasStackedTracks { SettingsTableHeading(heading).fixedSize() }
+            content().fixedSize()
+        }
     }
 
     private var leadClause: some View {
-        HStack(spacing: Self.spacing) {
-            numberField($amountText, field: .amount, width: Self.amountFieldWidth, label: labels.leadTime)
+        HStack(spacing: ReminderEditorFit.spacing) {
+            numberField($amountText, field: .amount, width: ReminderEditorFit.amountFieldWidth, label: labels.leadTime)
             Stepper(
                 labels.leadTimeStepper,
                 onIncrement: { stepAmount(up: true) },
@@ -176,22 +186,22 @@ struct ReminderRuleRow: View {
             )
             .labelsHidden()
             ReminderUnitPicker(unit: unitBinding, singular: rule.amount == 1, label: labels.unit)
-                .frame(width: Self.unitWidth, height: PDS.Metrics.control)
-            connective("before reset, if")
+                .frame(width: ReminderEditorFit.unitWidth, height: PDS.Metrics.control)
+            connective(ReminderEditorFit.leadCopy)
         }
     }
 
     private var thresholdClause: some View {
         // V6: the stepper sits against its field, as in the lead clause: [50][^v] % or more is left.
-        HStack(spacing: Self.spacing) {
-            numberField($thresholdText, field: .threshold, width: Self.thresholdFieldWidth, label: labels.threshold)
+        HStack(spacing: ReminderEditorFit.spacing) {
+            numberField($thresholdText, field: .threshold, width: ReminderEditorFit.thresholdFieldWidth, label: labels.threshold)
             Stepper(
                 labels.thresholdStepper,
                 onIncrement: { stepThreshold(up: true) },
                 onDecrement: { stepThreshold(up: false) }
             )
             .labelsHidden()
-            connective("% or more is left")
+            connective(ReminderEditorFit.thresholdCopy)
         }
     }
 
@@ -227,6 +237,7 @@ struct ReminderRuleRow: View {
 
     private func connective(_ text: String) -> some View {
         Text(text)
+            .font(PDS.Typography.body)
             .foregroundStyle(PDS.Ink.inkSecondary)
             .lineLimit(1)
             .fixedSize()
