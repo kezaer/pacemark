@@ -61,7 +61,8 @@ def meter_targets(identity='Personal'):
         'meter-table.first-name': target(title=identity, role='AXStaticText', pick=0,
                                          fit={'size': 13, 'weight': 'semibold'}),
         'meter-table.first-limit': target(titlePrefix=f'Limit for {identity}, ', role='AXMenuButton', pick=0,
-                                          fit={'fullAfter': ', ', 'size': 11, 'reservedWidth': 12}),
+                                          fit={'fullAfter': ', ', 'compact': 'Runs out first', 'size': 11,
+                                               'reservedWidth': 12, 'reveal': 'hover and accessibility'}),
     }
 
 
@@ -70,7 +71,7 @@ def ledger_solo():
     return ledger('ledger-name-only', 'ledger-solo', width=384, targets={
         'copilot.card': target(**card),
         'copilot.heading': target(id='pds.card.title', inside=card,
-                                  fit={'full': 'Copilot', 'size': 11, 'weight': 'semibold'}),
+                                  fit={'full': 'Copilot', 'size': 11, 'weight': 'semibold', 'inkThreshold': 54}),
         'copilot.main': target(id='ledger.account.identity', title='Main', inside=card,
                                fit={'size': 13, 'weight': 'semibold'}),
         'popover.panel': target(role='AXWindow'),
@@ -216,7 +217,7 @@ def fixtures():
         yield settings(f'settings-menuBar-labels-{labels}', 'menuBar', 'menubar', '--labels', labels, minimum=True,
                        targets={**meter_targets('PRO'),
                                 **({'saved-label': target(role='AXTextField', value='WWWWWWWW', pick=0,
-                                                          fit={'size': 10.5, 'design': 'monospaced',
+                                                          fit={'size': 10, 'weight': 'semibold',
                                                                'reservedWidth': 6, 'nativeEditor': True, 'reveal': 'editor'})}
                                    if labels == 'wide' else {})})
     yield settings('settings-accounts-long', 'accounts', 'menubar', '--stress-identities', minimum=True)

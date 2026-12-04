@@ -300,7 +300,7 @@ def measure(image, capture, ax, pose, *, archived=False):
         card = next((nodes[p] for p in ancestor_indices(i)
                      if nodes[p]['id'] == 'pds.card' or nodes[p]['id'].startswith('popover.card.')), None)
         substrate = card['x'] + 7 if card and box[0] >= card['x'] + 9 and node['role'] not in CONTROLS else None
-        threshold = 30
+        threshold = spec.get('inkThreshold', 30)
         unpadded_edges = ()
         label_frame = node.get('labelFrame')
         if label_frame:
