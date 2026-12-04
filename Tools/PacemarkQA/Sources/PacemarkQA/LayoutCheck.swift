@@ -66,6 +66,14 @@ private func fixturePID(_ root: AXUIElement) throws -> pid_t {
     return pid
 }
 
+private func textLabelFrame(_ node: AXUIElement, control: Element) -> CGRect? {
+    guard !control.title.isEmpty,
+          let title = value(node, kAXTitleUIElementAttribute), CFGetTypeID(title) == AXUIElementGetTypeID(),
+          let label = element(title as! AXUIElement), label.role == kAXStaticTextRole,
+          label.title == control.title, label.frame != control.frame else { return nil }
+    return label.frame
+}
+
 func checkLayout(_ root: AXUIElement, statusItem: Bool, expectNoCards: Bool, accounts: Bool,
                  geometryOnly: Bool = false) throws {
     var violations: [String] = []
@@ -78,6 +86,8 @@ func checkLayout(_ root: AXUIElement, statusItem: Bool, expectNoCards: Bool, acc
     var cards = 0
     let controls = ["AXLink", "AXHeading", "AXStaticText", "AXButton", "AXPopUpButton", "AXCheckBox", "AXSwitch",
                     "AXRadioButton", "AXTextField", "AXDateTimeArea", "AXSlider"]
+    let labeledControls: Set = ["AXButton", "AXMenuButton", "AXPopUpButton", "AXCheckBox", "AXRadioButton", "AXSwitch",
+                                "AXDisclosureTriangle"]
     func inspect(_ node: AXUIElement, _ card: Element) {
         cards += 1
         var guides: [Element] = [], items: [Element] = [], leaves: [Element] = [], dividers: [Element] = [], rows: [(Element, [Element])] = []
@@ -225,6 +235,9 @@ func checkLayout(_ root: AXUIElement, statusItem: Bool, expectNoCards: Bool, acc
                                  "x": e.frame.minX - window.minX, "y": e.frame.minY - window.minY,
                                  "w": e.frame.width, "h": e.frame.height, "inkX": e.leadingInk - window.minX]
                 if let range = e.visibleRange { record["visibleCharacterRange"] = range }
+                if labeledControls.contains(e.role), let label = textLabelFrame(node, control: e) {
+                    record["labelFrame"] = [label.minX - window.minX, label.minY - window.minY, label.width, label.height]
+                }
                 geometry.append(record)
             }
             for child in value(node, kAXChildrenAttribute) as? [AXUIElement] ?? [] {

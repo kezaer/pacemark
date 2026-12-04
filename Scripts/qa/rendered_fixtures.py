@@ -228,7 +228,7 @@ def fixtures():
                    actions=[('ax', 'press', 'notifications.accounts', '--window', 'settings')],
                    targets={'checklist': target(role='AXPopover'),
                             'checklist.long-account': target(role='AXCheckBox', titlePrefix='Codex (مختبر',
-                                                             fit={'size': 13, 'reservedWidth': 18},
+                                                             fit={'size': 13, 'checkboxLabel': True},
                                                              inside={'role': 'AXPopover'})})
     yield settings('settings-warm-up-hours', 'warmUp', 'menubar', '--twelve-hour', minimum=True,
                    actions=[('ax', 'press', 'Warm up idle limits'), ('ax', 'press', 'Set hours')])

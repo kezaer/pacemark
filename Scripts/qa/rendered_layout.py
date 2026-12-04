@@ -16,6 +16,9 @@ TEXT = {'AXStaticText', 'AXHeading', 'AXLink', 'AXTextField', 'AXButton', 'AXMen
         'AXPopUpButton', 'AXCheckBox', 'AXRadioButton', 'AXSwitch'}
 CONTROLS = TEXT - {'AXStaticText', 'AXHeading', 'AXLink'}
 FADE_INSET = 12  # Ignore children behind the popover scroll fade when a viewport is clipped.
+# The regular macOS checkbox bezel occupies 16 pt. The adjacent space is 4 pt or more.
+CHECKBOX_BEZEL = 16
+CHECKBOX_GAP = 4
 
 
 def rect(node):
@@ -69,7 +72,7 @@ class Raster:
         left, top = max(0, math.floor(box[0] * scale)), max(0, math.floor(box[1] * scale))
         end, floor = min(self.width, math.ceil(right(box) * scale)), min(self.height, math.ceil(bottom(box) * scale))
         if end <= left or floor <= top:
-            return None
+            return None, []
         x0, x1, y0, y1 = end, left, floor, top
         columns = [0] * (end - left)
         for y in range(top, floor):
@@ -120,12 +123,35 @@ def typography(node, spec):
             'design': spec.get('design', 'system')}
 
 
-def crop_words(image, box, scale):
+def checkbox_label_frame(raster, frame):
+    """Split a combined AX checkbox at the gap beside its painted bezel."""
+    left, top, width, height = frame
+    inset = CHECKBOX_BEZEL + CHECKBOX_GAP / 2
+    pixel = 1 / raster.scale
+    if width <= 2 * inset:
+        return None
+    candidates = []
+    for side in ('left', 'right'):
+        bezel_x = left if side == 'left' else right(frame) - inset
+        gap_x = left + inset if side == 'left' else bezel_x
+        bezel, columns = raster.ink([bezel_x, top, inset, height], substrate=gap_x)
+        # A bezel is nearly square, with a bulk of pixels filling the rectangle.
+        # Inspect the pixels independently of the writing direction of the label.
+        if (bezel and abs(bezel[2] - CHECKBOX_BEZEL) <= pixel
+                and abs(bezel[3] - CHECKBOX_BEZEL) <= pixel
+                and sum(columns) >= bezel[2] * bezel[3] * raster.scale ** 2 * 0.65):
+            reserved = CHECKBOX_BEZEL + CHECKBOX_GAP
+            label_x = left + reserved if side == 'left' else left
+            candidates.append(([label_x, top, width - reserved, height], side, gap_x))
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def crop_words(image, box, scale, unpadded_edges=()):
     # Give Vision enough substrate to recover glyphs touching the AX box.
     padding = 2 * scale
-    left = max(0, math.floor(box[0] * scale) - padding)
+    left = max(0, math.floor(box[0] * scale) - (0 if 'left' in unpadded_edges else padding))
     top = max(0, math.floor(box[1] * scale) - padding)
-    width = math.ceil(right(box) * scale) - left + padding
+    width = math.ceil(right(box) * scale) - left + (0 if 'right' in unpadded_edges else padding)
     height = math.ceil(bottom(box) * scale) - top + padding
     with tempfile.TemporaryDirectory() as directory:
         crop = Path(directory) / 'text.png'
@@ -274,9 +300,27 @@ def measure(image, capture, ax, pose, *, archived=False):
         card = next((nodes[p] for p in ancestor_indices(i)
                      if nodes[p]['id'] == 'pds.card' or nodes[p]['id'].startswith('popover.card.')), None)
         substrate = card['x'] + 7 if card and box[0] >= card['x'] + 9 and node['role'] not in CONTROLS else None
-        width = box[2] - spec.get('reservedWidth', 0)
-        paint_box = [*box[:2], width, box[3]] if width > 0 else box
         threshold = 30
+        unpadded_edges = ()
+        label_frame = node.get('labelFrame')
+        if label_frame:
+            label_frame = [label_frame[0] + dx, label_frame[1] + dy, *label_frame[2:]]
+        if label_frame and contains(raster.points, label_frame, tolerance):
+            paint_box = label_frame
+            unpadded_edges = ('left', 'right')
+        elif spec.get('checkboxLabel'):
+            label = checkbox_label_frame(raster, box)
+            if label:
+                paint_box, accessory_side, substrate = label
+                unpadded_edges = (accessory_side,)
+                # Reject the low-contrast halo around text on dark popover material.
+                threshold = 64
+            else:
+                failures.append(f'{"/".join(targets_by_index[i])}: could not isolate the checkbox label from its bezel')
+                paint_box = [*box[:2], 0, box[3]]
+        else:
+            paint_box = [*box[:2], box[2] - spec.get('reservedWidth', 0), box[3]]
+        width = paint_box[2]
         if spec.get('nativeEditor'):
             # The small NSTextField's painted bezel is separate from its text.
             # Sample unused editor interior on the same scanline.
@@ -302,7 +346,7 @@ def measure(image, capture, ax, pose, *, archived=False):
         wide_enough = full_ink_width <= width + tolerance and line_fits
         if i in fit_specs and not any(exact) and (wide_enough or compact):
             try:
-                second_read = crop_words(image, paint_box, scale)
+                second_read = crop_words(image, paint_box, scale, unpadded_edges)
             except (subprocess.SubprocessError, ValueError):
                 second_read = ''
             second_match = [normalized(second_read) == normalized(form) for form in forms]
@@ -337,7 +381,8 @@ def measure(image, capture, ax, pose, *, archived=False):
         text[i] = {'fixtureID': paths[i], 'targets': targets_by_index.get(i, []), 'full': forms[0],
                    'axLabel': node['title'], 'compact': forms[1] if compact else None, 'font': {**font, 'name': shape['font']},
                    'advance': shape['advance'], 'compactAdvance': compact[0]['advance'] if compact else None,
-                   'allocatedWidth': width, 'frame': box, 'ink': ink, 'ocr': ocr, 'mode': mode, 'maskDistance': distance,
+                   'allocatedWidth': width, 'frame': box, 'textFrame': paint_box, 'ink': ink, 'ocr': ocr,
+                   'mode': mode, 'maskDistance': distance,
                    'capTop': base - painted_shape['capHeight'] if base is not None else None,
                    'baseline': base, 'reveal': reveal, 'checked': i in fit_specs, 'axVisibleRange': ax_range}
 

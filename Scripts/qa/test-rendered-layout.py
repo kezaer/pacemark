@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Regression cases for pixel evidence, scale and OCR stability."""
 from itertools import combinations
+import json
+import math
 from pathlib import Path
 import subprocess
 import tempfile
@@ -44,6 +46,61 @@ class RenderedLayoutTests(unittest.TestCase):
             result = measure(Path('synthetic.png'), capture, {'geometry': nodes}, pose, archived=True)
             self.assertEqual([item['mode'] for item in result['text']], ['fragment', 'fragment'])
             self.assertEqual(len(result['violations']), 2)
+
+    def measure_checkbox(self, title, *, mirrored, clip=0):
+        for scale in (1, 2):
+            with self.subTest(scale=scale), tempfile.TemporaryDirectory() as tmp:
+                probe = {'text': title, 'maskScale': scale, 'size': 13, 'weight': 'regular', 'design': 'system'}
+                shape, = run_tool('text-metrics', data=json.dumps([probe]))
+                projection = shape['columnCoverage']
+                row_width = math.ceil(shape['advance']) + 30
+                width, height = (row_width + 24) * scale, 40 * scale
+                pixels = bytearray([255]) * (width * height)
+
+                def paint(x, y, columns, ink_height=None):
+                    for dx, count in enumerate(columns):
+                        offset = ink_height - count if dx == 0 and ink_height is not None else 0
+                        for dy in range(count):
+                            pixels[(y + offset + dy) * width + x + dx] = 0
+
+                bezel_x = row_width - 4 if mirrored else 12
+                paint(bezel_x * scale, 12 * scale, [16 * scale] * (16 * scale))
+                # The label uses the native visual order, right-aligned when mirrored.
+                # A clipped label keeps its full AX value and frame.
+                actual = projection[clip * scale:] if mirrored else projection[:len(projection) - clip * scale]
+                x = (bezel_x - 5) * scale - len(actual) if mirrored else 33 * scale
+                paint(x, 13 * scale, actual, round(shape['ink'][3] * scale))
+                image = Path(tmp) / 'checkbox.png'
+                pgm = f'P5\n{width} {height}\n255\n'.encode() + pixels
+                subprocess.run(['magick', 'pgm:-', str(image)], input=pgm, check=True)
+                nodes = [
+                    {'id': '', 'role': 'AXWindow', 'title': '', 'parent': -1,
+                     'x': 0, 'y': 0, 'w': width / scale, 'h': height / scale},
+                    {'id': 'account', 'role': 'AXCheckBox', 'title': title, 'parent': 0,
+                     'x': 12, 'y': 12, 'w': row_width, 'h': 16},
+                ]
+                capture = {'scale': scale, 'captureSizePixels': [width, height]}
+                pose = {'targets': {'account': {'match': {'id': 'account'}, 'fit': {'checkboxLabel': True}}}}
+                with patch('rendered_layout.crop_words', return_value=''), patch('rendered_layout.run_tool') as helper:
+                    helper.side_effect = [[], [shape]]
+                    result = measure(image, capture, {'geometry': nodes}, pose, archived=True)
+                row, = result['text']
+                self.assertEqual(row['textFrame'], [12 if mirrored else 32, 12, row_width - 20, 16])
+                if clip:
+                    self.assertNotEqual(row['mode'], 'full (glyph mask)')
+                    self.assertEqual(len(result['violations']), 1)
+                else:
+                    self.assertEqual(row['mode'], 'full (glyph mask)', row)
+                    self.assertEqual(result['violations'], [])
+
+    def test_full_rtl_checkbox_label_passes(self):
+        self.measure_checkbox('مختبر الأبحاث · research.example.test', mirrored=True)
+
+    def test_clipped_rtl_checkbox_label_fails_with_full_ax_value(self):
+        self.measure_checkbox('مختبر الأبحاث · research.example.test', mirrored=True, clip=15)
+
+    def test_full_ltr_label_with_adjacent_checkbox_passes(self):
+        self.measure_checkbox('Personal research account', mirrored=False)
 
     def test_manifest_covers_all_tuning_pairs(self):
         cases = manifest()
