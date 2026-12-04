@@ -22,6 +22,81 @@ struct LedgerHostedGeometryTests {
         #expect(LedgerMetrics.columnWidth(for: 0) == LedgerMetrics.columnWidth(for: 1))
     }
 
+    @Test(arguments: [1, 2], UsagePercentageMode.allCases)
+    func readingHeadingsFitEveryDemoWindow(columns: Int, mode: UsagePercentageMode) async throws {
+        let fixture = DemoFixture.multiFixture(for: .sixProviders)
+        #expect(fixture.accounts.map(\.providerID) == DemoFixture.registeredProviderOrder)
+        let expectedLabels = [
+            "fiveHour": "5h", "weekly": "Week", "other:Weekly (Fable)": "Fable",
+            "billing:Weekly": "Week", "billing:Monthly": "Month",
+            "billing:Cursor Models": "Models", "billing:Other Models": "Models",
+            "other:Gemini 5h": "Gemini 5h", "other:Gemini weekly": "Gemini wk",
+            "other:Other 5h": "Other 5h", "other:Other weekly": "Other wk",
+        ]
+        var snapshots = [DemoFixture.claudeSnapshot]
+        for provider in fixture.providers {
+            snapshots.append(await provider.fetchSnapshot())
+        }
+        var checkedKinds = Set<String>()
+        for snapshot in snapshots {
+            if snapshot.windows.count > 1 {
+                try checkReadingHeadings(snapshot, pace: "Pace", columns: columns, mode: mode)
+            }
+            // Hiding sibling limits moves any of these labels into the card header.
+            for window in snapshot.windows {
+                let id = window.kind.persistentID
+                let label = try #require(expectedLabels[id], "Add a heading expectation for \(id)")
+                checkedKinds.insert(id)
+                try checkReadingHeadings(snapshot.replacingWindows([window]), pace: "Pace · \(label)",
+                                         columns: columns, mode: mode)
+            }
+        }
+        #expect(checkedKinds == Set(expectedLabels.keys))
+    }
+
+    @Test(arguments: [1, 2], UsagePercentageMode.allCases)
+    func unknownBillingPeriodAndLongNamesFit(columns: Int, mode: UsagePercentageMode) throws {
+        let snapshot = DemoFixture.grokSnapshot
+        let deadline = now.addingTimeInterval(3_600)
+        let period = BillingPeriodWindowClassifier.kind(periodType: nil, durationSeconds: nil)
+        let window = UsageWindow(kind: period, utilization: 44, resetsAt: deadline)
+        try checkReadingHeadings(snapshot.replacingWindows([window]), pace: "Pace · Period",
+                                 columns: columns, mode: mode)
+        try checkReadingHeadings(snapshot.replacingWindows([window], freshness: .stale(.transient("Retrying"))),
+                                 pace: "Pace · Period", columns: columns, mode: mode, reset: "Read")
+
+        let longName = WindowKind.other("A provider-supplied window name too long for the header")
+        let longWindow = UsageWindow(kind: longName, utilization: 44, resetsAt: deadline)
+        try checkReadingHeadings(snapshot.replacingWindows([longWindow]), pace: "Pace",
+                                 columns: columns, mode: mode)
+    }
+
+    private func checkReadingHeadings(
+        _ snapshot: UsageSnapshot, pace: String, columns: Int, mode: UsagePercentageMode, reset: String = "Resets"
+    ) throws {
+        let provider = snapshot.providerID
+        let entry = ProviderAccountEntry(account: .builtIn(for: provider), snapshot: snapshot)
+        let width = LedgerMetrics.columnWidth(for: columns)
+        let section = LedgerSectionView(provider: provider, name: provider.displayName,
+                                        entries: [entry], fragment: nil, capability: nil,
+                                        percentageMode: mode, now: now, paceTolerance: .default, width: width)
+        let (_, frames) = hostedCard(section, width: width)
+        let percentage = mode == .used ? "Used" : "Left"
+        let context = "\(provider.displayName), \(columns) columns, \(percentage), \(pace)"
+        let paceFrame = try #require(frames[pace]?[.paceHeading], "\(context) rendered \(frames.keys.sorted())")
+        let percentFrame = try #require(frames[percentage]?[.percentageHeading], "\(context)")
+        let resetFrame = try #require(frames[reset]?[.resetHeading], "\(context)")
+        let font = NSFont.systemFont(ofSize: PDS.Typography.secondarySize, weight: .semibold)
+        // The host can round to a whole point at 1x and a half point at 2x.
+        let pixel = 1 / max(NSScreen.main?.backingScaleFactor ?? 1, 1)
+        for (text, frame) in [(pace, paceFrame), (percentage, percentFrame), (reset, resetFrame)] {
+            let naturalWidth = (text as NSString).size(withAttributes: [.font: font]).width
+            #expect(frame.width + pixel >= naturalWidth, "\(context): \(text) has \(frame.width) pt, needs \(naturalWidth) pt")
+        }
+        #expect(percentFrame.minX - paceFrame.maxX + pixel >= PDS.Space.m, "\(context)")
+        #expect(resetFrame.minX - percentFrame.maxX + pixel >= LedgerMetrics.rowGap, "\(context)")
+    }
+
     @Test func signInFixtureStatusFitsEveryProvider() async throws {
         let fixture = DemoFixture.multiFixture(for: .signIn)
         for (account, provider) in zip(fixture.accounts, fixture.providers) {
@@ -139,11 +214,13 @@ struct LedgerHostedGeometryTests {
         }
     }
 
-    private func hostedCard(_ view: some View) -> (CGRect, [String: [LedgerFramePart: CGRect]]) {
+    private func hostedCard(
+        _ view: some View, width: CGFloat = LedgerMetrics.columnWidth(for: 1)
+    ) -> (CGRect, [String: [LedgerFramePart: CGRect]]) {
         var card = CGRect.zero
         var rows: [String: [LedgerFramePart: CGRect]] = [:]
         let host = NSHostingView(rootView: view
-            .frame(width: LedgerMetrics.columnWidth(for: 1))
+            .frame(width: width)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { card = $0 }
             .environment(\.ledgerFrameProbe, LedgerFrameProbe { key, part, frame in
                 if part != .detailLabel || frame.maxY > rows[key]?[part]?.maxY ?? 0 {

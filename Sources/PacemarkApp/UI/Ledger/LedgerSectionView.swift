@@ -54,7 +54,7 @@ struct LedgerSectionView: View {
         let hasDetailRows = presentations.contains { !$0.detailWindows.isEmpty }
         let shownWindows = presentations.compactMap(\.inlineWindow)
         let kinds = Set(shownWindows.map(\.value.window.kind.persistentID))
-        let column = kinds.count == 1 ? shownWindows.first?.column : nil
+        let column = kinds.count == 1 ? shownWindows.first.map(Self.paceColumn) : nil
         let paceHeading = hasDetailRows ? "Pace" : column.map { "Pace · \($0)" } ?? "Pace"
         let hasReading = presentations.contains { $0.hasReading }
         let identities = rows.map { Self.identity(for: $0, usesEmailAsName: usesEmailAsName) }
@@ -140,19 +140,47 @@ struct LedgerSectionView: View {
         .ledgerFrame(.capabilityLine, in: rowID)
     }
 
+    private static func paceColumn(_ window: LedgerRowRecipe.Window) -> String {
+        // Start with the whole name. The compact recipe can cut an arbitrary label mid-word.
+        let name = window.detailLabel
+        switch name {
+        case "Weekly": return "Week"
+        case "Monthly": return "Month"
+        case "Billing period": return "Period"
+        case "Other Models": return "Models"
+        default:
+            let compact = window.column
+            if compact == "Spark 5h" || compact == "Spark wk" { return compact }
+            return CompactAccountRowRecipe.antigravityShortLabel(name) ?? name
+        }
+    }
+
+    private func paceLabel(_ title: String) -> some View {
+        Text(title).fixedSize().ledgerFrame(.paceHeading, in: title)
+    }
+
     private func readingHeadings(paceHeading: String, showsReadAge: Bool) -> some View {
         let resetHeading = showsReadAge ? "Read" : "Resets"
+        let percentageHeading = percentageMode == .used ? "Used" : "Left"
+        // A longer heading can use the space before the pace bar while the numeric headings stay aligned.
+        let leadingRoom = PDS.Space.l
         return HStack(spacing: LedgerMetrics.rowGap) {
             HStack(spacing: .zero) {
-                Text(paceHeading)
-                    .lineLimit(1).allowsTightening(true).minimumScaleFactor(0.84)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text(percentageMode == .used ? "Used" : "Left").fixedSize().padding(.leading, PDS.Space.m)
+                ViewThatFits(in: .horizontal) {
+                    paceLabel(paceHeading).padding(.leading, leadingRoom)
+                    paceLabel(paceHeading)
+                    paceLabel("Pace").padding(.leading, leadingRoom)
+                        .accessibilityLabel(paceHeading).pdsHoverTip(paceHeading)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Text(percentageHeading).fixedSize()
+                    .ledgerFrame(.percentageHeading, in: percentageHeading)
+                    .padding(.leading, PDS.Space.m)
             }
-            .frame(width: LedgerMetrics.paceWidth + LedgerMetrics.rowGap + LedgerMetrics.percentageWidth, alignment: .trailing)
+            .frame(width: LedgerMetrics.paceWidth + LedgerMetrics.rowGap + LedgerMetrics.percentageWidth + leadingRoom)
             Text(resetHeading)
                 .lineLimit(1)
+                .ledgerFrame(.resetHeading, in: resetHeading)
                 .ledgerTrailingInk(resetHeading)
                 .frame(width: LedgerMetrics.resetWidth, alignment: .trailing)
         }
