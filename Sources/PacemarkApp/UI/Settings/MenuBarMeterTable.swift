@@ -109,13 +109,13 @@ struct MenuBarMeterTable: View {
     }
 
     private func headings(_ plan: Plan) -> some View {
-        PDSFittedRow(plan: plan, primaryHeight: MenuBarMeterColumns.headingHeight, secondaryHeight: MenuBarMeterColumns.headingHeight) {
+        PDSFittedRow(plan: plan, primaryHeight: MenuBarMeterColumns.headingHeight) {
             columnTitle(.account)
                 .pdsColumnGuide("pds.heading.text.account")
                 .padding(.leading, LedgerMetrics.accountNameInset)
                 .pdsFittedColumn(Column.account)
             columnTitle(.limit).pdsFittedColumn(Column.limit)
-            if plan[.label] != nil {
+            if plan[.label]?.isStacked == false {
                 columnTitle(.label).pdsFittedColumn(Column.label)
             }
             columnTitle(.left).pdsColumnGuide("pds.heading.number.left").pdsFittedColumn(Column.left)

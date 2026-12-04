@@ -53,7 +53,15 @@ struct MenuBarFittedColumnsTests {
                 #expect(action.x > resets.x && resets.x > left.x && limit.x > account.x)
                 #expect((plan[.label] != nil) == showLabels)
                 if let label = plan[.label] {
-                    #expect(label.width >= MenuBarMeterLabelField.width(saved: labels))
+                    let cell = NSTextFieldCell(textCell: "")
+                    cell.controlSize = .small
+                    cell.isBezeled = true
+                    cell.bezelStyle = .roundedBezel
+                    let bounds = CGRect(x: 0, y: 0, width: label.width, height: PDS.Metrics.control)
+                    let textWidth = cell.drawingRect(forBounds: bounds).width
+                    for text in labels + [MenuBarMeterLabelField.placeholder] {
+                        #expect(naturalTextWidth(text, font: PDS.Typography.smallControl) <= textWidth + pixel)
+                    }
                     if label.isStacked {
                         #expect(label.x == account.x + LedgerMetrics.accountNameInset)
                     }

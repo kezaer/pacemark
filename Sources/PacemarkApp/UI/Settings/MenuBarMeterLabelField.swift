@@ -9,8 +9,8 @@ struct MenuBarMeterLabelField: View {
     let value: String
     let accountLabel: String
     static let placeholder = "Add label"
-    // Same system monospaced face as PDS.Typography.code.
-    private static let font = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
+    // AppKit counterpart of PDS.Typography.smallControl for sizing the native field.
+    private static let font = NSFont.systemFont(ofSize: PDS.Typography.smallControlSize, weight: .semibold)
     private static let widestDraftSample = String(repeating: "🧑🏽‍💻", count: 8)
     let onCommit: (String?) -> Void
     @State private var draft = ""
@@ -18,7 +18,7 @@ struct MenuBarMeterLabelField: View {
 
     var body: some View {
         TextField("Label", text: $draft, prompt: Text(Self.placeholder).foregroundStyle(PDS.Ink.inkTertiary))
-            .font(Font(Self.font))
+            .font(PDS.Typography.smallControl)
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity)
             .controlSize(.small)
