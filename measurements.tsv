@@ -1,0 +1,113 @@
+build	fixture	appearance	card	top_pt	bottom_pt	leading_pt	trailing_pt	bottom_reference
+before	ledger-solo	light	popover.card.copilot#0	11.25	14.26	14.0	13.0	Main
+before	ledger-solo	dark	popover.card.copilot#0	11.25	14.26	14.0	13.0	Main
+before	ledger-groups	light	popover.card.claude#0	11.25	16.50	14.0	13.0	Limit group rule
+before	ledger-groups	light	popover.card.codex#0	11.25	14.00	13.0	13.0	200, Pro
+before	ledger-groups	light	popover.card.grok#0	11.25	14.00	13.0	13.0	Main, Stale
+before	ledger-groups	light	popover.card.cursor#0	11.25	12.00	14.5		Sign In
+before	ledger-groups	light	popover.card.antigravity#0	11.25	16.50	14.0	13.0	Limit group rule
+before	ledger-groups	dark	popover.card.claude#0	11.25	16.50	14.0	13.0	Limit group rule
+before	ledger-groups	dark	popover.card.codex#0	11.25	14.00	13.0	13.0	200, Pro
+before	ledger-groups	dark	popover.card.grok#0	11.25	14.00	13.0	13.0	Main, Stale
+before	ledger-groups	dark	popover.card.cursor#0	11.25	12.00	14.5		Sign In
+before	ledger-groups	dark	popover.card.antigravity#0	11.25	16.50	14.0	13.0	Limit group rule
+before	ledger-rhythm	light	popover.card.claude#0	11.25	16.50	14.0	13.0	Limit group rule
+before	ledger-rhythm	light	popover.card.antigravity#0	11.25	12.00	13.5	13.0	Sign In
+before	ledger-rhythm	light	popover.card.copilot#0	11.25	14.26	13.5	13.0	Copilot
+before	ledger-rhythm	light	popover.card.spend#0	11.25	15.26	13.0	13.0	OpenAI API
+before	ledger-rhythm	dark	popover.card.claude#0	11.25	16.50	14.0	13.0	Limit group rule
+before	ledger-rhythm	dark	popover.card.antigravity#0	11.25	12.00	13.5	13.0	Sign In
+before	ledger-rhythm	dark	popover.card.copilot#0	11.25	14.26	13.5	13.0	Copilot
+before	ledger-rhythm	dark	popover.card.spend#0	11.25	15.26	13.0	13.0	OpenAI API
+before	ledger-single-detail	light	popover.card.claude#0	11.25	12.00	14.0	13.0	Sign In
+before	ledger-single-detail	light	popover.card.antigravity#0	11.25	12.00	14.0	13.0	Sign In
+before	ledger-single-detail	dark	popover.card.claude#0	11.25	12.00	14.0	13.0	Sign In
+before	ledger-single-detail	dark	popover.card.antigravity#0	11.25	12.00	14.0	13.0	Sign In
+before	sign-in	light	popover.card.claude#0	11.25	12.68	13.5		Sign in with the official Claude CLI
+before	sign-in	light	popover.card.codex#0	11.25	12.68	13.0		Sign in with the official Codex CLI
+before	sign-in	light	popover.card.grok#0	11.25	12.68	12.5		Sign in with the official Grok Build CLI
+before	sign-in	light	popover.card.cursor#0	11.25	12.68	14.0		Sign in with the official Cursor Agent CLI
+before	sign-in	light	popover.card.antigravity#0	11.25	12.68	13.5		Sign in with the official Antigravity CLI
+before	sign-in	light	popover.card.copilot#0	11.25	12.68	13.5		Sign in with the official GitHub Copilot CLI
+before	sign-in	light	popover.card.opencode#0	11.25	12.68	14.5		Sign in with the official OpenCode CLI
+before	sign-in	dark	popover.card.claude#0	11.25	12.68	13.5		Sign in with the official Claude CLI
+before	sign-in	dark	popover.card.codex#0	11.25	12.68	13.0		Sign in with the official Codex CLI
+before	sign-in	dark	popover.card.grok#0	11.25	12.68	12.5		Sign in with the official Grok Build CLI
+before	sign-in	dark	popover.card.cursor#0	11.25	12.68	14.0		Sign in with the official Cursor Agent CLI
+before	sign-in	dark	popover.card.antigravity#0	11.25	12.68	13.5		Sign in with the official Antigravity CLI
+before	sign-in	dark	popover.card.copilot#0	11.25	12.68	13.5		Sign in with the official GitHub Copilot CLI
+before	sign-in	dark	popover.card.opencode#0	11.25	12.68	14.5		Sign in with the official OpenCode CLI
+before	popover-setup	light	popover.card.codex#0	11.25	12.68	13.0		Sign in with the official Codex CLI
+before	popover-setup	light	popover.card.grok#0	11.25	14.00	12.5	13.0	Grok, SuperGrok
+before	popover-setup	dark	popover.card.codex#0	11.25	12.68	13.0		Sign in with the official Codex CLI
+before	popover-setup	dark	popover.card.grok#0	11.25	14.00	12.5	13.0	Grok, SuperGrok
+before	capability-failure	light	popover.card.claude#0	9.00	14.26	14.0	12	Work
+before	capability-failure	light	popover.card.spend#0	11.25	15.26	13.0	13.0	OpenAI API
+before	capability-failure	dark	popover.card.claude#0	9.00	14.26	14.0	12	Work
+before	capability-failure	dark	popover.card.spend#0	11.25	15.26	13.0	13.0	OpenAI API
+before	spend-states	light	popover.card.claude#0	11.25	16.50	14.0	13.0	Limit group rule
+before	spend-states	light	popover.card.codex#0	11.25	16.50	13.5	13.0	Limit group rule
+before	spend-states	light	popover.card.grok#0	11.25	14.00	12.5	13.0	Grok, SuperGrok
+before	spend-states	light	popover.card.cursor#0	11.25	16.50	14.0	13.0	Limit group rule
+before	spend-states	light	popover.card.spend#0	11.25	15.26	13.0	13.0	Cursor on-demand
+before	spend-states	dark	popover.card.claude#0	11.25	16.50	14.0	13.0	Limit group rule
+before	spend-states	dark	popover.card.codex#0	11.25	16.50	13.5	13.0	Limit group rule
+before	spend-states	dark	popover.card.grok#0	11.25	14.00	12.5	13.0	Grok, SuperGrok
+before	spend-states	dark	popover.card.cursor#0	11.25	16.50	14.0	13.0	Limit group rule
+before	spend-states	dark	popover.card.spend#0	11.25	15.26	13.0	13.0	Cursor on-demand
+deliverable	ledger-solo	light	popover.card.copilot#0	12.25	12.26	12.0	12.5	Main
+deliverable	ledger-solo	dark	popover.card.copilot#0	12.25	12.26	12.0	12.5	Main
+deliverable	ledger-groups	light	popover.card.claude#0	12.25	12.00	12.0	12.5	Limit group rule
+deliverable	ledger-groups	light	popover.card.codex#0	12.25	12.00	12.0	12.5	200, Pro
+deliverable	ledger-groups	light	popover.card.grok#0	12.25	12.00	12.0	12.0	Main, Stale
+deliverable	ledger-groups	light	popover.card.cursor#0	12.25	12.00	12.0		Sign In
+deliverable	ledger-groups	light	popover.card.antigravity#0	12.25	12.00	12.0	12.5	Limit group rule
+deliverable	ledger-groups	dark	popover.card.claude#0	12.25	12.00	12.0	12.5	Limit group rule
+deliverable	ledger-groups	dark	popover.card.codex#0	12.25	12.00	12.0	12.5	200, Pro
+deliverable	ledger-groups	dark	popover.card.grok#0	12.25	12.00	12.0	12.0	Main, Stale
+deliverable	ledger-groups	dark	popover.card.cursor#0	12.25	12.00	12.0		Sign In
+deliverable	ledger-groups	dark	popover.card.antigravity#0	12.25	12.00	12.0	12.5	Limit group rule
+deliverable	ledger-rhythm	light	popover.card.claude#0	12.25	12.00	12.0	12.5	Limit group rule
+deliverable	ledger-rhythm	light	popover.card.antigravity#0	12.25	12.00	12.0	12.0	Sign In
+deliverable	ledger-rhythm	light	popover.card.copilot#0	12.25	12.26	12.0	12.5	Copilot
+deliverable	ledger-rhythm	light	popover.card.spend#0	12.25	12.26	12.0	12.0	OpenAI API
+deliverable	ledger-rhythm	dark	popover.card.claude#0	12.25	12.00	12.0	12.5	Limit group rule
+deliverable	ledger-rhythm	dark	popover.card.antigravity#0	12.25	12.00	12.0	12.0	Sign In
+deliverable	ledger-rhythm	dark	popover.card.copilot#0	12.25	12.26	12.0	12.5	Copilot
+deliverable	ledger-rhythm	dark	popover.card.spend#0	12.25	12.26	12.0	12.0	OpenAI API
+deliverable	ledger-single-detail	light	popover.card.claude#0	12.25	12.00	12.0	12.5	Sign In
+deliverable	ledger-single-detail	light	popover.card.antigravity#0	12.25	12.00	12.0	12.0	Sign In
+deliverable	ledger-single-detail	dark	popover.card.claude#0	12.25	12.00	12.0	12.5	Sign In
+deliverable	ledger-single-detail	dark	popover.card.antigravity#0	12.25	12.00	12.0	12.0	Sign In
+deliverable	sign-in	light	popover.card.claude#0	12.25	12.18	12.0		Sign in with the official Claude CLI
+deliverable	sign-in	light	popover.card.codex#0	12.25	12.18	12.0		Sign in with the official Codex CLI
+deliverable	sign-in	light	popover.card.grok#0	12.25	12.18	12.0		Sign in with the official Grok Build CLI
+deliverable	sign-in	light	popover.card.cursor#0	12.25	12.18	12.0		Sign in with the official Cursor Agent CLI
+deliverable	sign-in	light	popover.card.antigravity#0	12.25	12.18	12.0		Sign in with the official Antigravity CLI
+deliverable	sign-in	light	popover.card.copilot#0	12.25	12.18	12.0		Sign in with the official GitHub Copilot CLI
+deliverable	sign-in	light	popover.card.opencode#0	12.25	12.18	12.0		Sign in with the official OpenCode CLI
+deliverable	sign-in	dark	popover.card.claude#0	12.25	12.18	12.0		Sign in with the official Claude CLI
+deliverable	sign-in	dark	popover.card.codex#0	12.25	12.18	12.0		Sign in with the official Codex CLI
+deliverable	sign-in	dark	popover.card.grok#0	12.25	12.18	12.0		Sign in with the official Grok Build CLI
+deliverable	sign-in	dark	popover.card.cursor#0	12.25	12.18	12.0		Sign in with the official Cursor Agent CLI
+deliverable	sign-in	dark	popover.card.antigravity#0	12.25	12.18	12.0		Sign in with the official Antigravity CLI
+deliverable	sign-in	dark	popover.card.copilot#0	12.25	12.18	12.0		Sign in with the official GitHub Copilot CLI
+deliverable	sign-in	dark	popover.card.opencode#0	12.25	12.18	12.0		Sign in with the official OpenCode CLI
+deliverable	popover-setup	light	popover.card.codex#0	12.25	12.18	12.0		Sign in with the official Codex CLI
+deliverable	popover-setup	light	popover.card.grok#0	12.25	12.00	12.0	12.5	Grok, SuperGrok
+deliverable	popover-setup	dark	popover.card.codex#0	12.25	12.18	12.0		Sign in with the official Codex CLI
+deliverable	popover-setup	dark	popover.card.grok#0	12.25	12.00	12.0	12.5	Grok, SuperGrok
+deliverable	capability-failure	light	popover.card.claude#0	12.00	12.26	12.0	12	Work
+deliverable	capability-failure	light	popover.card.spend#0	12.25	12.26	12.0	12.0	OpenAI API
+deliverable	capability-failure	dark	popover.card.claude#0	12.00	12.26	12.0	12	Work
+deliverable	capability-failure	dark	popover.card.spend#0	12.25	12.26	12.0	12.0	OpenAI API
+deliverable	spend-states	light	popover.card.claude#0	12.25	12.00	12.0	12.5	Limit group rule
+deliverable	spend-states	light	popover.card.codex#0	12.25	12.00	12.0	12.5	Limit group rule
+deliverable	spend-states	light	popover.card.grok#0	12.25	12.00	12.0	12.5	Grok, SuperGrok
+deliverable	spend-states	light	popover.card.cursor#0	12.25	12.00	12.0	12.5	Limit group rule
+deliverable	spend-states	light	popover.card.spend#0	12.25	12.26	12.0	12.0	Cursor on-demand
+deliverable	spend-states	dark	popover.card.claude#0	12.25	12.00	12.0	12.5	Limit group rule
+deliverable	spend-states	dark	popover.card.codex#0	12.25	12.00	12.0	12.5	Limit group rule
+deliverable	spend-states	dark	popover.card.grok#0	12.25	12.00	12.0	12.5	Grok, SuperGrok
+deliverable	spend-states	dark	popover.card.cursor#0	12.25	12.00	12.0	12.5	Limit group rule
+deliverable	spend-states	dark	popover.card.spend#0	12.25	12.26	12.0	12.0	Cursor on-demand
