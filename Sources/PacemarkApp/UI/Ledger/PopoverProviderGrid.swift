@@ -130,13 +130,16 @@ struct PopoverProviderGrid<Card: View>: View {
             ForEach(Array(fragments.enumerated()), id: \.element.id) { index, fragment in
                 let dragged = preview?.fragmentID == fragment.id
                 let cardDrag = store.accountLayout == .ledger && original.count > 1
-                    && fragment.providerID != nil ? PDSCardDrag(isDragging: dragged) { value in
+                    && fragment.providerID != nil ? PDSCardDrag { value in
                         reorder.track(value, from: fragment.id, fragments: baseFragments, order: original, metrics: metrics)
                     } ended: { value in
                         drop(value, from: fragment.id, fragments: baseFragments, original: original)
                     } : nil
                 card(fragment, cardDrag)
                     .modifier(PopoverProviderLift(fragment: fragment, metrics: metrics, reorder: reorder, active: dragged))
+                    .transformAnchorPreference(key: PopoverCardCursorRegions.self, value: .bounds) { regions, bounds in
+                        if cardDrag != nil { regions.cards.append(bounds) }
+                    }
                     .layoutValue(key: PopoverColumn.self, value: fragment.column)
                     .layoutValue(key: PopoverSpendCard.self, value: fragment.isSpend)
                     .accessibilityIdentifier("popover.card.\(fragment.id)")

@@ -179,20 +179,13 @@ public struct PDSCardRhythm: Sendable {
 }
 
 public struct PDSCardDrag {
-  public let isDragging: Bool
   public let changed: (DragGesture.Value) -> Void
   public let ended: (DragGesture.Value) -> Void
 
-  public init(isDragging: Bool, changed: @escaping (DragGesture.Value) -> Void,
+  public init(changed: @escaping (DragGesture.Value) -> Void,
               ended: @escaping (DragGesture.Value) -> Void) {
-    self.isDragging = isDragging
     self.changed = changed
     self.ended = ended
-  }
-
-  @MainActor fileprivate func cursor<Content: View>(_ content: Content) -> some View {
-    content.frame(maxHeight: .infinity).contentShape(Rectangle())
-      .pointerStyle(isDragging ? .grabActive : .grabIdle)
   }
 
   @MainActor fileprivate func attach<Content: View>(to content: Content) -> some View {
@@ -209,13 +202,12 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
   let titleAccessibilityLabel: String?
   let rhythm: PDSCardRhythm?
   let cardDrag: PDSCardDrag?
-  let interactiveAccessory: Bool
   let mark: Mark
   let accessory: Accessory
   let content: Content
   public init(
     _ title: String? = nil, titleAccessibilityLabel: String? = nil, rhythm: PDSCardRhythm? = nil,
-    cardDrag: PDSCardDrag? = nil, interactiveAccessory: Bool = false,
+    cardDrag: PDSCardDrag? = nil,
     @ViewBuilder mark: () -> Mark = { EmptyView() }, @ViewBuilder accessory: () -> Accessory,
     @ViewBuilder content: () -> Content
   ) {
@@ -223,34 +215,21 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
     self.titleAccessibilityLabel = titleAccessibilityLabel
     self.rhythm = rhythm
     self.cardDrag = cardDrag
-    self.interactiveAccessory = interactiveAccessory
     self.mark = mark()
     self.accessory = accessory()
     self.content = content()
   }
   @Environment(\.pdsCardDrawsDividers) private var drawsDividers
 
-  @ViewBuilder private func header(_ title: String) -> some View {
-    if let cardDrag, interactiveAccessory {
-      HStack(spacing: PDS.Space.xs) {
-        cardDrag.cursor(HStack(spacing: PDS.Space.xs) { heading(title) })
-        accessory
-      }
-    } else {
-      let row = HStack(spacing: PDS.Space.xs) {
-        heading(title)
-        accessory
-      }
-      if let cardDrag { cardDrag.cursor(row) } else { row }
+  private func header(_ title: String) -> some View {
+    HStack(spacing: PDS.Space.xs) {
+      mark
+      PDSSectionHeader(title)
+        .accessibilityLabel(titleAccessibilityLabel ?? title)
+        .accessibilityIdentifier("pds.card.title", isEnabled: rhythm != nil)
+      Spacer(minLength: 0)
+      accessory
     }
-  }
-
-  @ViewBuilder private func heading(_ title: String) -> some View {
-    mark
-    PDSSectionHeader(title)
-      .accessibilityLabel(titleAccessibilityLabel ?? title)
-      .accessibilityIdentifier("pds.card.title", isEnabled: rhythm != nil)
-    Spacer(minLength: 0)
   }
 
   public var body: some View {

@@ -77,6 +77,25 @@ struct LedgerHostedGeometryTests {
         #expect(hosted.retryCount == 0)
     }
 
+    @Test func thePopoverRegistersCursorRegionsForRenderedCardsAndControls() async throws {
+        let hosted = try await hostedReorder()
+        defer { hosted.close() }
+        await hosted.mount(PopoverView(store: hosted.store, onOpenSettings: { _ in }))
+        let cursor = try #require(hosted.window.contentView.flatMap(PopoverCardCursorTrackingView.find(in:)))
+        let body = try hosted.frame(.detailLabel, provider: .claude)
+        let button = try hosted.frame(.recoveryChip, provider: .grok)
+        let status = try hosted.frame(.status, provider: .grok)
+
+        func cursorFor(_ frame: CGRect) -> PopoverCardCursorPolicy.Cursor {
+            let location = CGPoint(x: frame.midX, y: hosted.window.frame.height - frame.midY)
+            return cursor.cursor(at: cursor.convert(location, from: nil))
+        }
+
+        #expect(cursorFor(body) == .openHand)
+        #expect(cursorFor(button) == .arrow)
+        #expect(cursorFor(status) == .openHand)
+    }
+
     private func hostedReorder() async throws -> HostedReorder {
         let claude = entry(DemoFixture.claudeSnapshot)
         let grok = entry(.stale(for: .grok, reason: .providerSetup(.grokTransientCapture)))
@@ -129,6 +148,7 @@ struct LedgerHostedGeometryTests {
         func mount(_ view: some View) async {
             let size = window.frame.size
             reorder.viewport = CGRect(origin: .zero, size: size)
+            frames.removeAll()
             window.contentView = NSHostingView(rootView: view
                 .frame(width: size.width, height: size.height, alignment: .topLeading)
                 .transaction { $0.disablesAnimations = true }

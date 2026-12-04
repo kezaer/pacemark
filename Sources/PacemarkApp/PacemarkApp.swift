@@ -2564,13 +2564,27 @@ private enum QALaunch {
         DistributedNotificationCenter.default().addObserver(
             forName: .init("org.pacemark.qa.popover-mouse"), object: String(getpid()), queue: .main
         ) { [weak panel] note in
-            guard let phase = note.userInfo?["phase"] as? String, let x = note.userInfo?["x"] as? Double,
-                  let y = note.userInfo?["y"] as? Double else { return }
+            guard let phase = note.userInfo?["phase"] as? String else { return }
+            let x = note.userInfo?["x"] as? Double
+            let y = note.userInfo?["y"] as? Double
             MainActor.assumeIsolated {
                 guard let panel, panel.isVisible, displayBounds.contains(panel.frame) else { return }
+                if phase == "cursor" {
+                    let cursor = NSCursor.current
+                    let name = if cursor === NSCursor.openHand { "openHand" }
+                        else if cursor === NSCursor.closedHand { "closedHand" }
+                        else if cursor === NSCursor.arrow { "arrow" }
+                        else { "other" }
+                    FileHandle.standardError.write(Data("QA cursor: \(name)\n".utf8))
+                    return
+                }
+                guard let x, let y else { return }
                 let location = CGPoint(x: x, y: panel.frame.height - y)
                 guard displayBounds.contains(panel.convertPoint(toScreen: location)) else { return }
+                let tracker = panel.contentView.flatMap(PopoverCardCursorTrackingView.find(in:))
+                tracker?.fixtureLocation = location
                 let types: [NSEvent.EventType] = switch phase {
+                case "move": [.mouseMoved]
                 case "down": [.leftMouseDown]
                 case "drag": [.leftMouseDragged]
                 case "up": [.leftMouseUp]
@@ -2581,7 +2595,10 @@ private enum QALaunch {
                     if let event = NSEvent.mouseEvent(
                         with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                         windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
-                    ) { NSApp.postEvent(event, atStart: false) }
+                    ) {
+                        if type == .mouseMoved { tracker?.mouseMoved(with: event) }
+                        else { NSApp.postEvent(event, atStart: false) }
+                    }
                 }
             }
         }
