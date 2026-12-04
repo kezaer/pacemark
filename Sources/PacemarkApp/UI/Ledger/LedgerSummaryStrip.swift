@@ -62,11 +62,12 @@ struct LedgerSummaryTile: View {
             let spoken = [
                 tile.slot == .tightest ? "Tightest" : tile.slot.label,
                 reading.candidate.key.providerID.displayName, reading.candidate.title,
-                window.displayLabel ?? LedgerRowRecipe.column(for: window.kind),
+                window.displayLabel ?? window.kind.spokenName,
                 amount.map { "\($0) percent \(unit)" } ?? "No reading", reading.pace.tier?.label.lowercased(),
                 reading.countdown.map(Countdown.spokenReset) ?? "Reset time unavailable", reading.projection?.emptyLine
             ].compactMap { $0 }.joined(separator: ", ")
             card().accessibilityElement(children: .ignore).accessibilityLabel(spoken)
+                .pdsHoverTip("\(reading.candidate.title)\n\(tile.slot == .tightest ? reading.tightestCaption : reading.nextResetCaption)")
         case .apiSpend(let snapshots):
             let amount = Self.spendAmount(snapshots)
             card(spendAmount: amount)
@@ -77,21 +78,28 @@ struct LedgerSummaryTile: View {
 
     private func card(spendAmount: String? = nil) -> some View {
         PDSCard(rhythm: LedgerMetrics.summaryRhythm, accessory: { EmptyView() }) {
-            VStack(alignment: .leading, spacing: PDS.Space.xs) {
+            VStack(alignment: .leading, spacing: .zero) {
                 HStack(alignment: .firstTextBaseline, spacing: PDS.Space.xs) {
-                    PDSSectionHeader(tile.slot == .tightest ? "Tightest" : tile.slot.label).fixedSize()
+                    PDSSectionHeader(tile.slot == .tightest ? "Tightest" : tile.slot.label)
+                        .fixedSize()
+                        .ledgerFrame(.summaryHeading, in: tile.slot.rawValue)
                     Spacer(minLength: .zero)
                     switch tile {
                     case .tightest(let reading), .nextReset(let reading):
                         ProviderLogoView(providerID: reading.candidate.key.providerID, size: PDS.Metrics.rowMark)
                             .accessibilityLabel(reading.candidate.key.providerID.displayName)
-                        Text(reading.candidate.title)
+                        Text(reading.candidate.title).lineLimit(1)
+                            .truncationMode(.middle)
                     case .apiSpend:
-                        Text(period.displayLabel(now: now))
+                        ViewThatFits(in: .horizontal) {
+                            Text(period.displayLabel(now: now)).fixedSize()
+                            Text(period.label).fixedSize()
+                        }
                     }
                 }
                 .font(PDS.Typography.sectionLabel)
                 .foregroundStyle(PDS.Ink.inkSecondary)
+                .frame(height: LedgerMetrics.headingText.lineHeight)
                 switch tile {
                 case .tightest(let reading):
                     let window = reading.candidate.window
@@ -101,21 +109,20 @@ struct LedgerSummaryTile: View {
                                               paceColors: paceColors, colorsHealthyValue: true)
                     value(amount.map { "\($0)%" }, unit: mode == .used ? "used" : "left", ink: ink)
                     paceBar(reading, mode: mode)
-                    footnote(reading.tightestCaption)
+                    footnote(reading.tightestCaption, compact: reading.tightestDetail)
                         .ledgerResetHelp(deadline: window.resetSchedule.deadline, window: window, now: now)
                 case .nextReset(let reading):
                     value(reading.countdown)
                         .ledgerResetHelp(deadline: reading.candidate.window.resetSchedule.deadline,
                                          window: reading.candidate.window, now: now)
                     paceBar(reading, mode: .remaining)
-                    footnote(reading.nextResetCaption)
+                    footnote(reading.nextResetCaption, compact: reading.nextResetDetail)
                 case .apiSpend:
                     value(spendAmount)
                     Color.clear.frame(height: PDS.Space.s)
                     footnote(period.label)
                 }
             }
-            .lineLimit(1)
             .frame(height: LedgerMetrics.summaryContentHeight)
         }
     }
@@ -141,9 +148,14 @@ struct LedgerSummaryTile: View {
         Group {
             if let amount {
                 HStack(alignment: .firstTextBaseline, spacing: PDS.Space.xs) {
-                    Text(amount).font(PopoverLedgerType.hero).foregroundStyle(ink).lineLimit(1).truncationMode(.tail)
+                    ViewThatFits(in: .horizontal) {
+                        Text(amount).font(PopoverLedgerType.hero).fixedSize()
+                        Text(amount).font(PopoverLedgerType.value).lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                    .foregroundStyle(ink)
+                    .ledgerFrame(.summaryValue, in: tile.slot.rawValue)
                     if let unit {
-                        Text(unit).font(PopoverLedgerType.unit).foregroundStyle(PDS.Ink.inkSecondary)
+                        Text(unit).font(PopoverLedgerType.unit).foregroundStyle(PDS.Ink.inkSecondary).fixedSize()
                     }
                 }
             } else {
@@ -153,11 +165,16 @@ struct LedgerSummaryTile: View {
         .frame(height: LedgerMetrics.summaryValueHeight, alignment: .leading)
     }
 
-    private func footnote(_ text: String) -> some View {
-        Text(text).font(PopoverLedgerType.status)
+    private func footnote(_ text: String, compact: String? = nil) -> some View {
+        ViewThatFits(in: .vertical) {
+            Text(text).fixedSize(horizontal: false, vertical: true)
+            Text(compact ?? text).fixedSize(horizontal: false, vertical: true)
+        }
+            .font(PopoverLedgerType.status)
             .foregroundStyle(PDS.Ink.inkSecondary)
-            .lineLimit(1).truncationMode(.tail)
-            .frame(height: LedgerMetrics.summaryCaptionHeight, alignment: .leading)
+            .ledgerFrame(.summaryCaption, in: tile.slot.rawValue)
+            .frame(height: LedgerMetrics.summaryCaptionHeight, alignment: .bottomLeading)
+            .padding(.top, LedgerMetrics.summaryCaptionGap)
     }
 }
 

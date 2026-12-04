@@ -43,6 +43,7 @@
 		196760441D17F7DD8F56925E /* IdentityCapsule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06B29105FB9379779AE77FAA /* IdentityCapsule.swift */; };
 		19D819FE98D9733B6A59CECC /* APISpendSettingsPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61BFF242BA0706808F4816AB /* APISpendSettingsPane.swift */; };
 		1B8BC796E4F05E44B0380E8B /* GrokConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F0F9F8DA1621F70EE65A663 /* GrokConnection.swift */; };
+		1C5C00AC108D8C4B0861D216 /* PDSOpticalLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = F61907B0044465E28F6B73E0 /* PDSOpticalLayout.swift */; };
 		1E23884A6D9895EBBE7EAB77 /* OpticalLeadingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F367BBF23D6ED8D99B8AA463 /* OpticalLeadingTests.swift */; };
 		1EA314960EF5BA2E8E84AA5E /* PaceCoachRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6D9203F9C48F0EEA7B8B3F1 /* PaceCoachRules.swift */; };
 		208B31682B038480BBD7897C /* ClaudeProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE5B5AAA7091A4C0C874E169 /* ClaudeProvider.swift */; };
@@ -689,6 +690,7 @@
 		F32910119F61DCB142ACBBBA /* cursor-dark.svg */ = {isa = PBXFileReference; path = "cursor-dark.svg"; sourceTree = "<group>"; };
 		F367BBF23D6ED8D99B8AA463 /* OpticalLeadingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpticalLeadingTests.swift; sourceTree = "<group>"; };
 		F49BE4AF03AF5F3980E77725 /* AccountsSettingsAccountRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountsSettingsAccountRow.swift; sourceTree = "<group>"; };
+		F61907B0044465E28F6B73E0 /* PDSOpticalLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDSOpticalLayout.swift; sourceTree = "<group>"; };
 		F62FA112C306F3EB84F5A4B7 /* HoverButtonStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HoverButtonStyle.swift; sourceTree = "<group>"; };
 		F6D9203F9C48F0EEA7B8B3F1 /* PaceCoachRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaceCoachRules.swift; sourceTree = "<group>"; };
 		F7785EBAAB70493CCE17A1E6 /* AntigravityCompositionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntigravityCompositionTests.swift; sourceTree = "<group>"; };
@@ -1220,6 +1222,7 @@
 			isa = PBXGroup;
 			children = (
 				80EEB62D107A104CB65FC5BB /* PDS.swift */,
+				F61907B0044465E28F6B73E0 /* PDSOpticalLayout.swift */,
 			);
 			path = DesignSystem;
 			sourceTree = "<group>";
@@ -1641,6 +1644,7 @@
 				8FC9643CDDC6F7DBCC6822AB /* NotificationsSettingsPane.swift in Sources */,
 				C6DDF131A44E9F7A03E8AEC3 /* OpticalLeading.swift in Sources */,
 				9A4C66C922643779FCE3F38E /* PDS.swift in Sources */,
+				1C5C00AC108D8C4B0861D216 /* PDSOpticalLayout.swift in Sources */,
 				92BE9BDD418DA09AAC65FE2E /* PaceReplayCommand.swift in Sources */,
 				8214E2BC550B3AFF121F1543 /* PaceToleranceSettingsTile.swift in Sources */,
 				C593388FE5800CF558307239 /* PacemarkApp.swift in Sources */,

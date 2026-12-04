@@ -311,6 +311,8 @@ public enum UtilizationQuantum {
 public struct UsageWindow: Sendable, Equatable {
     /// Optional presentation override on display snapshots. Window identity remains in kind.
     public internal(set) var displayLabel: String?
+    /// Compact heading supplied alongside a provider's display override.
+    var ledgerHeadingLabel: String?
     public let kind: WindowKind
     public let utilization: Double
     public let resetSchedule: ResetSchedule
@@ -427,6 +429,7 @@ public struct UsageWindow: Sendable, Equatable {
             declaredDuration: declaredDuration
         )
         copy.displayLabel = displayLabel
+        copy.ledgerHeadingLabel = ledgerHeadingLabel
         return copy
     }
 }

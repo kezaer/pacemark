@@ -116,7 +116,7 @@ Add a token when an existing role cannot express a need shared by multiple views
 - Use `PDSCheckboxPopover` for multiple choices behind a summary button. Save each change as it is made and keep the checklist open for the next choice.
 - In Settings tables, align account names with their provider heading text, inset past the provider mark. Align numeric headings with the trailing edge of their values. Leave 12 pt between adjacent reading headers and truncate long headings at the tail.
 - In the Ledger, account names start at the card header mark's painted leading edge, at one weight and full ink, stale accounts included. One visible quota sits on the name line. Put its accompanying status and recovery actions on a help line below the name, aligned to its leading edge. With all quotas hidden, show “Limit hidden” or “Limits hidden” on the name line and keep any accompanying status below it.
-- Drag a provider header to move its card. The grab cursor marks the handle, and the card uses the raised-tile shadow while held. Neighbors move with the reorder spring. With Reduce Motion they move immediately. Release over the cards to save, or press Escape or release outside the list to cancel. VoiceOver offers Move Up and Move Down on provider groups in the Ledger and Accounts settings. The menu-bar meters keep their own order, arranged in the Menu Bar settings; moving a card never moves a meter. Account order within a provider uses Make Main.
+- Drag anywhere on a Ledger provider card to move it, including from a button once the pointer moves 4 pt. A click still activates the button. The header shows the grab cursor, and the card uses the raised-tile shadow while held. Neighbors move with the reorder spring. With Reduce Motion they move immediately. Release over the cards to save, or press Escape or release outside the list to cancel. VoiceOver offers Move Up and Move Down on provider groups in the Ledger and Accounts settings. The menu-bar meters keep their own order, arranged in the Menu Bar settings. Account order within a provider uses Make Main.
 - Two or more visible quotas each get a detail row. Put sentence-case labels (“5h”, “Weekly”, “Fable”) in secondary ink past the mark slot. Group the rows with a 1.5 pt rounded rule in separator ink at 55%. Centre the rule under a reference “M” of the name font and extend it 6.5 pt beyond the centres of the first and last labels. VoiceOver reads the name and then each limit in order. Accounts in a card retain the divider slot for spacing.
 - `LedgerAccountPresentation` decides quota placement for every provider. Count only the quotas visible in the popover after user settings and provider-specific filters. The row renderer and column planner both consume that presentation. `Scripts/check-design-system.sh` flags separate quota loops in the UI. The geometry tests and live-window QA cover inline and grouped rows.
 - A stale account keeps its last readings in muted ink, with their ages in place of reset countdowns. A reading without a timestamp leaves that cell blank. Transient failures show a Stale badge. Confirmed sign-out and reauthentication show “Signed out · showing last reading” beside the recovery action. Other recovery states keep their specific sentences. A card whose every account shows an age heads that column Read. The footer names up to two stale accounts ("Updated 1m ago · Grok stale", with the account name when the provider shows several) and falls back to a count ("3 stale") when more are stale or the names do not fit. Setup and sign-in status ("1 needs sign-in") replace the whole line.
@@ -168,9 +168,10 @@ fragment. Account presentations budget the tallest element on the
 name line. Two lines of 11 pt status text occupy 28 pt using the system font's rounded
 line metrics. Small setup chips and compact glyph actions occupy 22 pt. Visible reset
 feedback counts as a detail row.
-The 91 pt summary strip contributes its fixed height and the gap below it to the viewport.
-The footer has 24 pt of content with an 8 pt gap above and below.
-The controls' 40 pt hit areas extend into those gaps.
+The summary strip reserves two caption lines and contributes its fixed height and gap
+to the viewport. The empty tile supplies its height on the first layout pass.
+The Ledger footer has 24 pt of content. Its optical spacing includes the resting
+symbols and status text, and its controls keep separate 40 pt hit areas.
 
 The same demo on v1.2.0, v1.3.1 and d30edff measured 34, 33 and 33 pt from the header text
 center to the first account text center. The footer text started 17 pt after the last card
@@ -217,6 +218,14 @@ All paths are under `Sources/`.
   card code, and if you add a second use of a value, promote it (rule 2).
 
 ## Components — which one for which job
+
+Use `PDSOpticalLayout` for measured card and chrome insets. Give the band a cap rail
+for first-line text, a final text baseline, the visible bounds of controls, and the
+end of any group rule that reaches the edge. The highest cap or control sets the top.
+The lowest baseline, control or rule sets the bottom. Derive text rails from the
+production font and the layout baseline so digits and descenders leave the same inset.
+Keep interaction bounds separate. A Ledger fragment takes its header and bottom insets
+from the same rhythm used to place it, including during a drag.
 
 | Job | Use | Not |
 |---|---|---|
