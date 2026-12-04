@@ -163,7 +163,9 @@ struct PopoverWindowHeightFitTests {
         }
         let viewport = try #require(hosted.viewport)
         #expect(viewport > 0)
-        #expect(abs(viewport - (fullViewport - shortfall)) < 1)
+        // Both heights snap to the backing grid. The half-point Ledger footer can put them
+        // a whole point apart at 1x (hosted runners), one pixel beyond the 2x bound.
+        #expect(abs(viewport - (fullViewport - shortfall)) <= max(pixel, 0.5) + 0.5)
     }
 
     /// The macOS 15 path, forced on: the fitter shrinks a too-tall window to the content and
