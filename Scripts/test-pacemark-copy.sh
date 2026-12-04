@@ -61,7 +61,22 @@ fi
 grep -F 'unexpected legacy reference' "$fixture/errors"
 
 rm "$models/ProductName.swift"
-mkdir -p "$fixture/Sources/PacemarkApp/UI"
+mkdir -p "$fixture/Sources/PacemarkApp/UI/Settings"
+notice="$fixture/Sources/PacemarkApp/PacemarkImportNotice.swift"
+about="$fixture/Sources/PacemarkApp/UI/Settings/AboutPane.swift"
+printf '%s\n' 'let sourceID = "com.kylezan''tos.head''room"' 'Text("Imported your settings from your previous app.")' > "$notice"
+printf '%s\n' 'Text("Based on Head''room by Kyle Zan''tos.")' > "$about"
+git -C "$fixture" add "$notice" "$about"
+"$fixture/Scripts/check-pacemark-copy.sh"
+
+printf '%s\n' 'Button("Quit Head''room") {}' >> "$notice"
+if "$fixture/Scripts/check-pacemark-copy.sh" > "$fixture/errors" 2>&1; then
+    echo 'Legacy import button copy unexpectedly passed.' >&2
+    exit 1
+fi
+grep -F 'PacemarkImportNotice.swift:3: unexpected legacy reference' "$fixture/errors"
+rm "$notice"
+
 printf '%s\n' 'Text("Open the mobile widget")' > "$fixture/Sources/PacemarkApp/UI/Unsupported.swift"
 if "$fixture/Scripts/check-pacemark-copy.sh" > "$fixture/errors" 2>&1; then
     echo 'Unsupported product feature copy unexpectedly passed.' >&2

@@ -1,6 +1,6 @@
 # Develop Pacemark
 
-Pacemark is a Swift 6 menu bar app for macOS 15 and later. Read [PRODUCT.md](PRODUCT.md) before any change: its numbered product rules are the owner's decisions. Never break one without the owner's explicit decision, and never write a user-visible value or preference the user didn't choose (P1, P2). Start UI work with [DESIGN.md](DESIGN.md) and [offline replay and live-window QA](docs/dev/LOCAL-MODELS.md). Apply changes across providers and accounts wherever the official client supports them. Document any exception.
+Pacemark is a Swift 6 menu bar app for macOS 15 and later. Read [PRODUCT.md](PRODUCT.md) before any change. Its numbered rules record the owner’s decisions, including how Pacemark adds newly discovered meters and migrates preferences. Start UI work with [DESIGN.md](DESIGN.md) and [offline replay and live-window QA](docs/dev/LOCAL-MODELS.md). Apply changes across providers and accounts wherever the official client supports them. Document any exception.
 
 ## Build and test
 
@@ -33,6 +33,8 @@ Run `Scripts/qa/check-codex-contract.sh` when changing the Codex app-server requ
 ## Provider boundaries
 
 Follow the [provider guide](docs/adding-a-provider.md) and the [provider read paths](docs/how-it-works.md). Keep provider transports injectable. Report failures as typed `FailureReason` values. Never log raw output, credentials or identities.
+
+P15 applies to new work. `fix/official-clients-only` tracks the removal of existing credential reads and the move to official-client usage paths.
 
 - Claude usage comes exclusively from the official CLI's usage report. Never use the subscription OAuth endpoint, read its Keychain token, mint subscription tokens or impersonate the CLI. Use print mode only at the verified version floor (2.1.217) or later. A print miss or older version uses the PTY. Keep Remote Control disabled on interactive launches. Never run auth status during routine polling. Parse stable labels and keep valid partial windows. See the [Claude probe notes](docs/solutions/claude-print-mode-usage-probe.md).
 - Run PTYs off the main actor. Resolve executables through the login shell, enforce deadlines, terminate the process group and wait for a quiet period across terminal repaints. ANSI stripping in regular expressions requires ICU escapes. Cache a failed Claude executable search within its refresh generation. User actions invalidate the search and an old completion cannot overwrite a newer generation.

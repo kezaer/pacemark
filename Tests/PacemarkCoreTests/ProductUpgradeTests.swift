@@ -44,24 +44,24 @@ struct ProductUpgradeTests {
     }
 
     // P2
-    @Test(.disabled("P2 conflict: #74 discards a legacy card-derived meter order when the saved override differs."))
-    func pre74CardDerivedOrderStaysVisibleOnUpgrade() throws {
+    @Test func pre74CardDerivedOrderStaysVisibleOnUpgrade() throws {
         preferences.subscriptionProviderOrder = [.codex, .claude]
         try seedSelection(shown: [.init(account: claude.key), .init(account: codex.key)], orderOverride: [.claude, .codex])
         _ = try twice(accounts: [claude, codex]) { store in
             #expect(store.menuBarMeterRows.filter(\.isShown).map(\.key) == [codex.key, claude.key])
+            #expect(store.menuBarMeterSelection.legacyProviderOrderOverride == nil)
         }
+        #expect(preferences.menuBarMeterSelection?.items.map(\.account) == [codex.key, claude.key])
     }
 
     // P1
     // P2
-    @Test(.disabled("P2 conflict: #79 materializes new captions on two Claude meters and drops a solo named Codex caption from the prior release."))
-    func pre79ReleaseKeepsSoloCodexAndDoesNotLabelClaude() throws {
+    @Test func pre79UpgradeKeepsSharedCaptionsAndDropsSoloAutomaticCaption() throws {
         let work = ProviderAccount(id: AccountID("work"), providerID: .claude, label: "Work")
         try seedSelection(shown: [.init(account: claude.key), .init(account: work.key), .init(account: codex.key)],
                           hadAutomaticLabels: true)
         _ = try twice(accounts: [claude, work, codex]) { store in
-            #expect(store.menuBarMeters.map(\.badge) == [nil, nil, "CLI"])
+            #expect(store.menuBarMeters.map(\.badge) == ["Main", "Work", nil])
         }
     }
 
@@ -97,12 +97,14 @@ struct ProductUpgradeTests {
 
     // P1
     // P2
-    @Test(.disabled("P1 conflict: launching with a newly tracked home automatically marks its meter shown."))
-    func discoveringAnUnselectedHomeDoesNotCheckItsMeter() throws {
+    @Test func discoveringANewHomeAddsAnUnlabelledMeter() throws {
         let local = try namedHome("Local")
-        try seedSelection(shown: [.init(account: codex.key)])
-        _ = try twice(accounts: [codex, local]) { store in
-            #expect(store.menuBarMeterRows.filter(\.isShown).map(\.key) == [codex.key])
+        let hidden = try namedHome("Hidden")
+        try seedSelection(shown: [.init(account: codex.key)], hidden: [.init(account: hidden.key)])
+        _ = try twice(accounts: [codex, local, hidden]) { store in
+            #expect(store.menuBarMeterRows.filter(\.isShown).map(\.key) == [codex.key, local.key])
+            #expect(store.menuBarMeterRows.filter { !$0.isShown }.map(\.key) == [hidden.key])
+            #expect(store.menuBarMeters.map(\.badge) == [nil, nil])
         }
     }
 

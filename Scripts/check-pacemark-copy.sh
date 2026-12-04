@@ -65,14 +65,11 @@ for target in ('PacemarkApp', 'PacemarkCore', 'PacemarkSharedUI'):
                 raise SystemExit(f'{path}:{number}: omit the standalone popover title and live count')
 import subprocess
 
-# P16 Pacemark is the only product name in current app copy and identifiers.
+# P16 Visible copy uses Pacemark. Attribution and legacy storage identifiers may use the old name.
 credit = "Pacemark by Nikolai Fateev is a GPL-3.0 modified version of Headroom by Kyle Zantos."
 allowed = {
-    "PRODUCT.md": ("No Headroom names, no widget or mobile references.",),
-    "Sources/PacemarkApp/PacemarkImportNotice.swift": (
-        '"com.kylezantos.headroom"', '"Quit Headroom"', '"Imported your settings and accounts from Headroom."',
-        '"If Headroom opens at login, its login item stays until you remove it in System Settings."',
-        '"Headroom is running. Both apps will read the same accounts."',),
+    "PRODUCT.md": ("No Headroom names in anything a user can see, and no widget or mobile references.",),
+    "Sources/PacemarkApp/PacemarkImportNotice.swift": ('"com.kylezantos.headroom"',),
     "Sources/PacemarkApp/UI/Settings/AboutPane.swift": ('"Based on Headroom by Kyle Zantos."',),
     "project.yml": ('"Copyright © 2026 Nikolai Fateev. Based on Headroom by Kyle Zantos. GPL-3.0."',),
     "Pacemark.xcodeproj/project.pbxproj": ('"Copyright © 2026 Nikolai Fateev. Based on Headroom by Kyle Zantos. GPL-3.0."',),

@@ -221,6 +221,17 @@ struct GrokProviderTests {
         #expect(credential.userID == "user")
     }
 
+    // P15
+    @Test(.disabled("P15: migration in progress (fix/official-clients-only)"))
+    func missingOfficialGrokUsageDoesNotTryToReadACredential() async {
+        let source = GrokFallbackUsageSource(
+            primary: MockGrokSource(result: .methodUnavailable),
+            fallback: GrokHTTPUsageSource(authReader: UnreadableGrokCredential(),
+                                          http: MockFetcher(status: 200, body: "{}"))
+        )
+        #expect(await source.fetchUsage() == .methodUnavailable)
+    }
+
     @Test func malformedAuthNeverFallsBackToArbitraryScope() {
         let data = Data("""
         {"https://enterprise.invalid::client":{"auth_mode":"oidc","key":"secret","user_id":"user"}}
@@ -259,6 +270,10 @@ struct GrokProviderTests {
 
         #expect(await GrokACPUsageSource(grokPath: executable.path).fetchUsage() == .cliNotFound)
     }
+}
+
+private struct UnreadableGrokCredential: GrokAuthReading {
+    func readGrokCredential() throws -> GrokCredential { throw CredentialError.notLoggedIn }
 }
 
 private struct ScriptedGrok {

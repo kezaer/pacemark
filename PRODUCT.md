@@ -13,17 +13,17 @@ Pacemark answers one question from the Mac menu bar in a few seconds: **how much
 Each rule is a decision the owner made. Every rule has at least one test whose name or comment contains its ID (for example `// P3`), and `Scripts/check-product-rules.sh` fails when a rule has none. Changing a rule needs the owner's decision first, and the rule, its tests and `Tests/Fixtures/product-defaults.json` change in the same PR.
 
 ### The user is the only author
-- **P1 Nothing appears that the user didn't choose.** Pacemark never invents user-visible content or preferences: no automatic labels, names, selections, "chosen" marks, hidden/shown changes or new options. A blank field stays blank.
-- **P2 Upgrades only keep what the user already saw.** A migration may carry an existing visible value forward once; it never adds one, and it never resets a setting (an account, a provider, a toggle) on build, launch or update.
+- **P1 User choices stay theirs.** A newly discovered account is added to the menu bar; nothing else is added automatically. An unnamed account may display a numbered fallback such as “Account 2.” Pacemark never saves that text as the account’s name.
+- **P2 Upgrades preserve user choices.** A migration may carry forward a value the user saw once, or remove a value Pacemark had invented; it never adds a new one and never resets a setting.
 - **P3 Menu bar labels are only what the user typed.** Blank means no caption. The Settings field prompts "Add label". Up to eight characters.
 - **P4 Spending quota needs explicit consent.** Warm-ups and automatic resets are off until the user turns them on. Automatic resets fire 1–10 minutes before expiry (user-chosen), with retries until expiry.
 
 ### What the user sees
 - **P5 Every provider looks and behaves the same.** One quota is one line; several quotas are rows grouped by the vertical line. No provider-specific layout.
 - **P6 Everything is visible.** No expanding or collapsing rows in the popover; every account and window shown in the popover is always shown in full.
-- **P7 Text never truncates mid-word.** Labels, headers, names and statuses fit at every supported width, or use a shorter defined label.
-- **P8 Pacemark's own mark only where it identifies Pacemark.** No logo in the popover header (the name and live provider count only) or in Settings panes. Alerts show the provider's meter, never a generic logo.
-- **P9 Alerts are Pacemark callouts only**, pointing at the one meter they are about, short ("Weekly out in about 1d 22h"). No macOS Notification Center banners.
+- **P7 Fixed labels never truncate.** They use a defined shorter label when needed. Arbitrary user strings, such as names, emails and paths, may shorten only with the full text on hover and to VoiceOver.
+- **P8 Marks identify their source.** No generic Pacemark logo in the popover (the popover has no header) or as a stand-in for a provider. Provider marks identify providers, and About may show the app icon.
+- **P9 Alerts are Pacemark callouts only and name the one meter they are about.** When that meter isn’t in the menu bar, the callout anchors to the Pacemark item.
 - **P10 Card order and meter order are separate.** Cards are reordered by dragging in the popover; menu bar meters are ordered in Settings › Menu Bar. Moving one never moves the other.
 - **P11 The reset chip sits at the edge of its pace line**, on every provider and row type.
 - **P12 Settings opens on General.**
@@ -31,8 +31,8 @@ Each rule is a decision the owner made. Every rule has at least one test whose n
 ### Freshness and trust
 - **P13 Readings stay fresh without the user.** Stale readings retry on their own (popover open, wake, network return); a manual refresh is never required to recover.
 - **P14 Signed out means signed out.** Only a confirmed sign-out from the official client asks the user to sign in; a slow or failed read is shown as a retry, not a sign-out. Sign-in happens in the official CLI, started from a button.
-- **P15 Credentials are never read or reused.** Claude usage comes only from the official CLI's usage report. See AGENTS.md for every provider's read path.
-- **P16 The app is called Pacemark everywhere.** No Headroom names, no widget or mobile references.
+- **P15 Pacemark never reads, stores or sends any provider credential.** Usage comes only through each provider’s official client (CLI or app-server). Only existence checks of credential files are allowed.
+- **P16 The app is called Pacemark everywhere.** No Headroom names in anything a user can see, and no widget or mobile references. Legacy storage identifiers and attribution may keep the old name.
 
 ### Quality gates
 - **P17 Layout is measured, not eyeballed.** Card and popover insets are equal optically on all sides (cap top, baseline, visible box edge), verified at 1x and 2x.

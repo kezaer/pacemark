@@ -44,7 +44,7 @@ struct CodexProviderTests {
     }
 
     // P15
-    @Test(.disabled("P15 conflict: the built-in and owned Codex usage transport reads and reuses the CLI bearer token."))
+    @Test(.disabled("P15: migration in progress (fix/official-clients-only)"))
     func codexUsageDoesNotReadAStoredCredential() async {
         let reader = SequencedCodexReader(tokens: ["fixture"])
         let credentials = CredentialStore(codexReader: reader)

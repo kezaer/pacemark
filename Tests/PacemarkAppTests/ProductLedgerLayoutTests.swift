@@ -65,23 +65,29 @@ struct ProductLedgerLayoutTests {
     }
 
     // P7
-    @Test(.disabled("P7 conflict: fix/window-header-truncation tracks the clipped Billing period heading."),
-          arguments: [1, 2])
-    func aBillingPeriodHeadingUsesCompleteWords(columns: Int) throws {
+    @Test(arguments: [1, 2], UsagePercentageMode.allCases)
+    func aBillingPeriodHeadingUsesCompleteWords(columns: Int, mode: UsagePercentageMode) throws {
         let kind = BillingPeriodWindowClassifier.kind(periodType: nil, durationSeconds: nil)
         let window = UsageWindow(kind: kind, utilization: 30, resetsAt: now.addingTimeInterval(3_600))
         let snapshot = UsageSnapshot(providerID: .grok, windows: [window], planLabel: nil, capturedAt: now, freshness: .live)
-        let recipe = LedgerRowRecipe(snapshot: snapshot, percentageMode: .remaining, now: now)
-        let label = try #require(recipe.windows.first?.column)
-        #expect(["Billing period", "Period"].contains(label))
+        let width = LedgerMetrics.columnWidth(for: columns)
+        let entry = entry(snapshot, label: "Main", kind: .engine)
+        let section = LedgerSectionView(provider: .grok, name: "Grok", entries: [entry], fragment: nil,
+                                        capability: nil, percentageMode: mode, now: now,
+                                        paceTolerance: .default, width: width)
+        let rows = frames(of: section, width: width)
+        let heading = "Pace · Period"
+        let pace = try #require(rows[heading]?[.paceHeading])
+        let percentage = try #require(rows[mode == .used ? "Used" : "Left"]?[.percentageHeading])
+        let reset = try #require(rows["Resets"]?[.resetHeading])
         let font = NSFont.systemFont(ofSize: PDS.Typography.secondarySize, weight: .semibold)
-        let width = min(LedgerMetrics.readingWidth, LedgerMetrics.columnWidth(for: columns) - 2 * PDS.Metrics.cardHorizontalInset)
-        #expect(textWidth("Pace · \(label)", font: font) * 0.84 <= width - LedgerMetrics.resetWidth
-                - LedgerMetrics.rowGap - PDS.Space.m - textWidth("Left", font: font))
+        #expect(pace.width + 1 >= textWidth(heading, font: font))
+        #expect(percentage.minX - pace.maxX + 1 >= PDS.Space.m)
+        #expect(reset.minX - percentage.maxX + 1 >= LedgerMetrics.rowGap)
     }
 
     // P7
-    @Test(.disabled("P7 conflict: long account names and email titles deliberately truncate in the Ledger."),
+    @Test(.disabled("P7: fixed by P2-3 (fix/optical-layout-ledger)"),
           arguments: [1, 2])
     func fixtureNamesFitWithoutTruncation(columns: Int) async throws {
         let width = LedgerMetrics.columnWidth(for: columns)

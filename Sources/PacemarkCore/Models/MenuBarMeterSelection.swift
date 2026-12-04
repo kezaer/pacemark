@@ -62,10 +62,28 @@ public struct MenuBarMeterSelection: Codable, Equatable, Sendable {
     var explicitLabels: Bool?
     /// Missing in selections saved while blank labels on meters sharing a mark showed the account name.
     var materializedAutomaticLabels: Bool?
+    /// The card order at the last manual meter move, saved before the orders became independent.
+    var legacyProviderOrderOverride: [ProviderID]?
     public var seenAccounts: Set<AccountKey>?
     public var mode: Mode
     public var items: [Item]
     public var hidden: [Item]
+
+    private enum CodingKeys: String, CodingKey {
+        case explicitLabels, materializedAutomaticLabels, seenAccounts, mode, items, hidden
+        case legacyProviderOrderOverride = "providerOrderOverride"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        explicitLabels = try values.decodeIfPresent(Bool.self, forKey: .explicitLabels)
+        materializedAutomaticLabels = try values.decodeIfPresent(Bool.self, forKey: .materializedAutomaticLabels)
+        legacyProviderOrderOverride = try? values.decode([ProviderID].self, forKey: .legacyProviderOrderOverride)
+        seenAccounts = try values.decodeIfPresent(Set<AccountKey>.self, forKey: .seenAccounts)
+        mode = try values.decode(Mode.self, forKey: .mode)
+        items = try values.decode([Item].self, forKey: .items)
+        hidden = try values.decode([Item].self, forKey: .hidden)
+    }
 
     public init(mode: Mode = .chosen, items: [Item] = [], hidden: [Item] = []) {
         explicitLabels = true
@@ -88,6 +106,17 @@ public struct MenuBarMeterSelection: Codable, Equatable, Sendable {
         known.formUnion(items.map(\.account) + hidden.map(\.account))
         items.append(contentsOf: accounts.filter { known.insert($0).inserted }.map { Item(account: $0) })
         seenAccounts = known
+    }
+
+    /// Before the orders became independent, changing the cards after a manual meter move
+    /// made the strip follow the cards again. Save the order that strip was showing.
+    mutating func preserveLegacyMeterOrder(savedCardOrder: [ProviderID], cardOrder: [ProviderID]) {
+        guard let override = legacyProviderOrderOverride else { return }
+        legacyProviderOrderOverride = nil
+        guard !savedCardOrder.isEmpty, override != savedCardOrder else { return }
+        let groups = Dictionary(grouping: items, by: \.account.providerID)
+        let known = Set(cardOrder)
+        items = cardOrder.flatMap { groups[$0] ?? [] } + items.filter { !known.contains($0.account.providerID) }
     }
 
     /// Labels used to fall back to the account name when shown meters shared a provider mark.

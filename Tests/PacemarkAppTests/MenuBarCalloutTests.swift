@@ -123,12 +123,16 @@ struct MenuBarCalloutTests {
 
     // P8
     // P9
-    @Test(.disabled("P8 conflict: alerts can point to the Pacemark mark when the target meter and strip are absent."))
-    func aLiveAlertWithoutItsMeterDoesNotFallBackToTheAppMark() {
-        #expect(MenuBarCalloutAnchor.resolve(items: [item()], preferredDisplay: nil, artworkWidth: 0,
-                                            meter: nil, size: size) == nil)
+    @Test func aLiveAlertWithoutItsMeterAnchorsToThePacemarkItem() throws {
+        let placement = item()
+        let anchor = try #require(MenuBarCalloutAnchor.resolve(
+            items: [placement], preferredDisplay: nil, artworkWidth: 0, meter: nil, size: size
+        ))
+        #expect(!anchor.pointsToMeter)
+        #expect(anchor.frame.minX + anchor.caretX == placement.frame.midX)
     }
 
+    // P9
     @Test func aMissingLimitInAVisibleStripPointsToTheStartOfItsArtwork() throws {
         let placement = item()
         let anchor = try #require(MenuBarCalloutAnchor.resolve(
