@@ -11,8 +11,8 @@ shell-mark	Sources/PacemarkApp/UI/Settings/APISpendSettingsPane.swift	ProviderLo
 shell-mark	Sources/PacemarkApp/UI/Settings/AboutPane.swift	SettingsAppIcon(size: 38)	About identifies Pacemark (P8).
 shell-mark	Sources/PacemarkApp/UI/Settings/ExpiringResetsSettingsPane.swift	ProviderLogoView(providerID: .codex, size: PDS.Metrics.providerMark)	Provider-specific content or table row inside the pane.
 shell-mark	Sources/PacemarkApp/UI/Settings/GeneralPane.swift	ProviderLogoView(providerID: row.providerID, size: 14)	Provider-specific content or table row inside the pane.
-shell-mark	Sources/PacemarkApp/UI/Settings/MenuBarMeterTable.swift	ProviderLogoView(providerID: row.key.providerID, size: PDS.Metrics.providerMark)	Provider-specific content or table row inside the pane.
-user-name-write	Sources/PacemarkApp/UI/Settings/MenuBarMeterTable.swift	) { store.setMeterLabel($0 ?? "", for: row) }	User commits the label field.
+shell-mark	Sources/PacemarkApp/UI/Settings/MenuBarMeterTable.swift	ProviderLogoView(providerID: meter.key.providerID, size: PDS.Metrics.providerMark)	Provider-specific content or table row inside the pane.
+user-name-write	Sources/PacemarkApp/UI/Settings/MenuBarMeterTable.swift	store.setMeterLabel($0 ?? "", for: row)	User commits the label field.
 shell-mark	Sources/PacemarkApp/UI/Settings/PopoverPane.swift	ProviderLogoView(providerID: key.providerID, size: PDS.Metrics.providerMark)	Provider-specific content or table row inside the pane.
 shell-mark	Sources/PacemarkApp/UI/Settings/SettingsLedgerChrome.swift	if let provider { ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark) }	Provider-specific content or table row inside the pane.
 shell-mark	Sources/PacemarkApp/UI/Settings/WarmUpSettingsTile.swift	ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark)	Provider-specific content or table row inside the pane.
