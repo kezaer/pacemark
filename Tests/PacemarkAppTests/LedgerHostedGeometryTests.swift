@@ -296,7 +296,7 @@ struct LedgerHostedGeometryTests {
         let snapshot = DemoFixture.claudeSnapshot.replacingWindows([second, window])
         let entry = entry(snapshot, label: "Work")
         let reading = presentation(entry)
-        let row = try #require(reading.detailRows.first { $0.window.detailLabel == label })
+        let row = try #require(reading.detailWindows.first { $0.window.detailLabel == label })
         #expect(row.lines == 2)
         let width = LedgerMetrics.columnWidth(for: columns)
         let section = LedgerSectionView(provider: .claude, name: "Claude", entries: [entry],

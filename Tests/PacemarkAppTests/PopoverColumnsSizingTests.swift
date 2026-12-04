@@ -51,7 +51,7 @@ struct PopoverColumnsSizingTests {
             ("API spend row", LedgerMetrics.spendRowHeight, 22),
             ("Row gap", LedgerMetrics.rowGap, 8),
             ("Banked chip to pace gap", LedgerMetrics.bankedChipPaceGap, 12),
-            ("Summary strip height on a 2x display", (LedgerMetrics.summaryHeight * 2).rounded() / 2, 101),
+            ("Summary strip height on a 2x display", (LedgerMetrics.summaryHeight * 2).rounded() / 2, 91),
         ]
         for (dimension, actual, expected) in snapshot {
             #expect(actual == expected, "\(dimension): expected \(expected) pt, got \(actual) pt")

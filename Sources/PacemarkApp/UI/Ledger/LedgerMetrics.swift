@@ -28,8 +28,9 @@ enum LedgerMetrics {
     static let corner: CGFloat = 16
     static let summaryValueHeight: CGFloat = 21
     static let summaryCaptionHeight = 2 * statusText.lineHeight
+    static let summaryCaptionGap = PDS.Space.xs / 2
     static let summaryContentHeight = headingText.lineHeight + summaryValueHeight
-        + PDS.Space.s + summaryCaptionHeight + 3 * PDS.Space.xs
+        + PDS.Space.s + summaryCaptionHeight + summaryCaptionGap
     static let summaryOptics = PDSOpticalLayout.Band(height: summaryContentHeight, edges: [
         headingText.capRail(firstBaseline: headingText.baseline(in: headingText.lineHeight)),
         .textBaseline(summaryContentHeight - summaryCaptionHeight

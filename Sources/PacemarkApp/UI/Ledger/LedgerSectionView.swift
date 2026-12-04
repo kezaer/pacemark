@@ -56,7 +56,7 @@ struct LedgerSectionView: View {
             ))
         }
         let accounts = zip(rows, presentations)
-        let hasDetailRows = presentations.contains { !$0.detailRows.isEmpty }
+        let hasDetailRows = presentations.contains { !$0.detailWindows.isEmpty }
         let shownWindows = presentations.compactMap(\.inlineWindow)
         let kinds = Set(shownWindows.map(\.value.window.kind.persistentID))
         let names = Set(shownWindows.map(\.column))
