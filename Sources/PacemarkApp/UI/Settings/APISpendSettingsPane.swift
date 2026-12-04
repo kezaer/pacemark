@@ -65,12 +65,7 @@ struct APISpendSettingsPane: View {
                 PDSSectionHeader(provider.displayName)
             }
             .padding(.vertical, PDS.Space.s)
-            PDSPickerRow("Track spending") {
-                Toggle(surface.displayName, isOn: apiSurfaceBinding(surface, provider: provider))
-                    .toggleStyle(.switch)
-                    .controlSize(.regular)
-                    .labelsHidden()
-            }
+            PDSToggleRow(title: "Track spending", isOn: apiSurfaceBinding(surface, provider: provider))
             if store.isSurfaceEnabled(surface) {
                 if saved { spendReadout(for: provider) }
                 ZStack(alignment: .topLeading) {
@@ -274,9 +269,7 @@ struct APISpendSettingsPane: View {
                     cancelMessageDismissal(provider)
                     replacingKeyProviders.remove(provider)
                 }
-                .buttonStyle(.borderless)
-                .controlSize(.small)
-                .foregroundStyle(PDS.Ink.inkSecondary)
+                    .buttonStyle(SetupChipButtonStyle(size: .small))
             }
         }
     }

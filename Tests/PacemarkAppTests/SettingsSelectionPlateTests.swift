@@ -2,6 +2,9 @@ import AppKit
 import Foundation
 import SwiftUI
 import Testing
+#if SWIFT_PACKAGE
+import PacemarkSharedUI
+#endif
 @testable import Pacemark
 
 /// SP1: on macOS 15 the Settings window terminated whenever a swatch row's selection plate
@@ -127,6 +130,103 @@ struct SettingsSelectionPlateTests {
                 instead, or re-run the macOS 15 VM matrix in \
                 docs/solutions/ui/settings-matched-geometry-crash-macos15.md first.
                 """)
+        }
+    }
+}
+
+@MainActor
+@Suite(.sharedAppState)
+struct SettingsPaneLayoutTests {
+    enum CardContent: CaseIterable {
+        case text, control, specimen
+
+        var hasTitle: Bool { self != .specimen }
+    }
+
+    @Test(arguments: [1.0, 2.0], CardContent.allCases)
+    func cardInsetsFollowTheCapBaselineAndBox(scale: CGFloat, content: CardContent) throws {
+        let renderer = ImageRenderer(content: PDSCard(content.hasTitle ? "HH" : nil, accessory: { EmptyView() }) {
+            switch content {
+            case .text:
+                Text("HH")
+                    .font(PDS.Typography.body)
+                    .foregroundStyle(.blue)
+            case .control:
+                PDSRow {
+                    Text("HH").font(PDS.Typography.body)
+                } trailing: {
+                    Color.blue.frame(width: 20, height: 23).pdsOpticalBox()
+                }
+            case .specimen:
+                Color.blue.frame(height: 31).pdsOpticalBox()
+            }
+        }
+        .frame(width: 200)
+        .environment(\.pdsSettingsCardInsets, true)
+        .environment(\.displayScale, scale)
+        .environment(\.colorScheme, .light)
+        .background(.white))
+        renderer.scale = scale
+        let image = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+        var capTop = image.pixelsHigh
+        var blueTop = image.pixelsHigh
+        var blueBottom = 0
+        for y in 0..<image.pixelsHigh {
+            for x in 0..<image.pixelsWide {
+                guard let pixel = image.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
+                if pixel.redComponent < 0.45 && pixel.blueComponent < 0.45 { capTop = min(capTop, y) }
+                if pixel.blueComponent - pixel.redComponent > 0.45 {
+                    blueTop = min(blueTop, y)
+                    blueBottom = max(blueBottom, y + 1)
+                }
+            }
+        }
+        try #require(blueBottom > blueTop)
+        let inset = PDS.Metrics.cardHorizontalInset * scale
+        #expect(abs(CGFloat(content.hasTitle ? capTop : blueTop) - inset) <= 1)
+        #expect(abs(CGFloat(image.pixelsHigh - blueBottom) - inset) <= 1)
+    }
+
+    @Test(arguments: [1.0, 2.0], [720.0, 800.0])
+    func sharedTableRailsFitAtAdjacentDevicePixels(scale: CGFloat, windowWidth: CGFloat) throws {
+        let statuses = ["Verification required", "Started Weekly · 11:05 PM",
+                        "Failed: Pacemark couldn’t start the warm-up. Verify this account in Settings and try again."]
+        let limits = ["5h", "Gemini weekly", "Billing period"]
+        for offset in [-1 / scale, 0, 1 / scale] {
+            let detailWidth = windowWidth + offset - SettingsView.sidebarWidth - PDS.Metrics.dividerSlot
+            let width = SettingsPaneScaffold<EmptyView>.cardContentWidth(in: detailWidth)
+            let popover = PopoverSettingsPane.limitTracks(labels: limits, scale: scale).resolve(width: width)
+            let warmUp = WarmUpSettingsTile.accountTracks(first: "Gemini 5h", second: "Gemini weekly",
+                                                           statuses: statuses, hasTurnOff: true, scale: scale)
+                .resolve(width: width)
+
+            let visibility = try #require(popover[.visibility])
+            let limit = try #require(popover[.limit])
+            let attempt = try #require(warmUp[.attempt])
+            let weekly = try #require(warmUp[.weekly])
+            #expect(limit.width >= limits.map { SettingsTableText.caption.width($0) }.max() ?? 0)
+            #expect(visibility.width >= SettingsTableText.heading.width("Show in popover"))
+            #expect(weekly.width >= SettingsTableText.heading.width("Gemini weekly"))
+            #expect(attempt.width >= SettingsTableText.heading.width("Last attempt"))
+            #expect(attempt.width >= SettingsTableText.number.width("Verification") + PDS.Metrics.compactGlyphTarget)
+            #expect(visibility.x + visibility.width <= width)
+            #expect(attempt.x + attempt.width <= width)
+            #expect(warmUp[.account]?.width ?? 0 >= SettingsTableText.identityMinimum)
+        }
+    }
+
+    @Test func formPickersUseOnlyTheirNativeChrome() throws {
+        let file = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/PacemarkSharedUI/DesignSystem/PDS.swift")
+        let source = try String(contentsOf: file, encoding: .utf8)
+        for (modifier, style) in [("pdsFormPicker", "menu"), ("pdsSegmented", "segmented")] {
+            let start = try #require(source.range(of: "func \(modifier)() -> some View {"))
+            let end = try #require(source[start.upperBound...].firstIndex(of: "}"))
+            let body = source[start.upperBound..<end]
+            #expect(body.contains("pickerStyle(.\(style))"))
+            #expect(!body.contains(".background"))
+            #expect(!body.contains(".overlay"))
         }
     }
 }

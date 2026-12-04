@@ -60,10 +60,7 @@ Sources/PacemarkApp/UI/Settings/PopoverPane.swift	frame.height	36	1	The preview 
 Sources/PacemarkApp/UI/Settings/PopoverPane.swift	frame.width	142	1	The preview and swatches use their measured specimen dimensions.
 Sources/PacemarkApp/UI/SettingsRows.swift	frame.height	16	1	Settings help uses a readable line length and the checkmark sits in its fixed disc.
 Sources/PacemarkApp/UI/SettingsRows.swift	frame.width	16	1	Settings help uses a readable line length and the checkmark sits in its fixed disc.
-Sources/PacemarkApp/UI/SettingsSidebar.swift	RoundedRectangle.cornerRadius	7	1	Preserves the native sidebar selection corner.
-Sources/PacemarkApp/UI/SettingsSidebar.swift	frame.height	36	1	The native list contributes its own inset. The update action uses its own height.
 Sources/PacemarkApp/UI/SettingsView.swift	PopoverSurfaceModifier.cornerRadius	0	1	Allows the layout to collapse without reserving space.
-Sources/PacemarkApp/UI/SettingsView.swift	frame.width	216	1	The navigation split uses the measured sidebar width.
 Sources/PacemarkApp/UI/VesselGlyph.swift	NSSize.height	18	1	The status-item startup glyph keeps its raster size and liquid height.
 Sources/PacemarkApp/UI/VesselGlyph.swift	NSSize.width	11	1	The status-item startup glyph keeps its raster size and liquid height.
 Sources/PacemarkSharedUI/APISpendRow.swift	Spacer.minLength	0	6	Allows the layout to collapse without reserving space.
