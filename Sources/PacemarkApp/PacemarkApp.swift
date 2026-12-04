@@ -2381,7 +2381,9 @@ private enum QALaunch {
                 let host = NSHostingView(rootView: view)
                 host.sizingOptions = []
                 host.frame = rect
-                host.autoresizingMask = [.width, .height]
+                host.autoresizingMask = [.height]
+                host.wantsLayer = true
+                host.layer?.masksToBounds = true
                 let container = NSView(frame: rect)
                 container.addSubview(host)
                 panel = CapturePanel(contentRect: rect, styleMask: style, backing: .buffered, defer: false)
@@ -2485,7 +2487,15 @@ private enum QALaunch {
                 }
             }
             guard panel.backingScaleFactor == CGFloat(scale) else { exit(65) }
-            print("QA ready \(id) \(scale)x \(panel.effectiveAppearance.name.rawValue)")
+            let requestedWidthProbe = popoverWidth != nil || (widthDelta != 0 && panel.title == "QA Settings")
+            let contentWidth: String
+            if requestedWidthProbe {
+                guard let host = panel.contentView?.subviews.first, host.frame.width > 0 else { exit(65) }
+                contentWidth = " width=\(host.frame.width)"
+            } else {
+                contentWidth = ""
+            }
+            print("QA ready \(id) \(scale)x \(panel.effectiveAppearance.name.rawValue)\(contentWidth)")
             fflush(nil)
         }
         let interactivePopover = orderFixture != nil && panel.title == "QA Popover"

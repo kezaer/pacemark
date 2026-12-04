@@ -328,7 +328,9 @@ complete Vision match or matching glyph coverage. An AX string alone cannot
 pass. Named optical rules derive cap tops and baselines from the sampled ink and
 the shaped glyph bounds. Like edges get one device pixel of tolerance. The
 popover width probes straddle the shipped fixed panel widths and expose clipping
-at those edges. Settings width probes resize the native layout host.
+at those edges. Settings width probes resize the layout host. At 2×, the
+fixture keeps the exact half-point width in the hosting view and crops the
+capture to it when AppKit rounds the outer panel up.
 
 A run with exit 77 records an infrastructure result. Complete live capture on a
 graphical worker when the hosted runner cannot use its display. The offscreen

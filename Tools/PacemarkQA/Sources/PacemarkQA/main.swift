@@ -355,6 +355,13 @@ func run() async throws {
     }
     if args.first == "check" || args == ["geometry"] { try drive(pid, args, window); return }
     if args.first == "ax" { try drive(pid, Array(args.dropFirst()), window); return }
+    var contentWidth: CGFloat?
+    if let i = args.firstIndex(of: "--content-width") {
+        guard args.indices.contains(i + 1), let parsed = Double(args[i + 1]), parsed.isFinite, parsed > 0,
+              window == "settings" || window == "popover" else { throw Failure("Invalid fixture content width") }
+        contentWidth = CGFloat(parsed)
+        args.removeSubrange(i...i + 1)
+    }
     guard args.count == 2, args[0] == "shot" else { throw Failure("Expected shot or ax") }
     guard CGPreflightScreenCaptureAccess() else { throw permission("Screen Recording") }
     let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
@@ -387,6 +394,14 @@ func run() async throws {
         // and includes the shadow child outside the panel. Capture the composited panel.
         bounds = target.frame
         targetFrame = target.frame
+        if let contentWidth {
+            // AppKit rounds the native panel to a full point. The fixture's
+            // hosting view retains the exact half-point proposal at 2x.
+            guard contentWidth <= bounds.width, bounds.width - contentWidth < 1 else {
+                throw Failure("Fixture content width does not match the panel")
+            }
+            bounds.size.width = contentWidth
+        }
         if window == "reset-confirmation" || window == "settings-confirmation" {
             for child in content.windows where child.owningApplication?.processID == pid
                 && child.windowID != target.windowID && (child.title?.isEmpty ?? true)
@@ -428,6 +443,7 @@ func run() async throws {
                                    "captureSizePixels": [image.width, image.height],
                                    "sourcePoints": rectValues(source), "fixtureWindows": windows,
                                    "desktopOrigin": [capturedOrigin.x, capturedOrigin.y]]
+    if let contentWidth { metadata["contentWidthPoints"] = contentWidth }
     if let targetFrame {
         metadata["panelPoints"] = rectValues(targetFrame.offsetBy(dx: -capturedOrigin.x, dy: -capturedOrigin.y))
     }

@@ -179,8 +179,11 @@ def measure(image, capture, ax, pose, *, archived=False):
     expected_width = pose.get('width')
     if expected_width is not None:
         requested = expected_width + pose.get('widthStep', 0) * tolerance
-        if abs(bounds[2] - requested) > 0.01:
-            failures.append(f'panel width: expected {requested:g} pt, measured {bounds[2]:g} pt')
+        measured_width = capture.get('contentWidthPoints', bounds[2])
+        if abs(measured_width - requested) > 0.01:
+            failures.append(f'content width: expected {requested:g} pt, measured {measured_width:g} pt')
+        if 'contentWidthPoints' in capture and abs(raster.points[2] - measured_width) > 0.01:
+            failures.append(f'capture width {raster.points[2]:g} pt differs from the measured content width')
 
     def ancestor_indices(index):
         while (index := nodes[index]['parent']) >= 0:

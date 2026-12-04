@@ -231,7 +231,11 @@ final class PopoverTuningModel: ObservableObject {
                                                         height: qaHeight ?? ideal.height))
             hosting.sizingOptions = []
             hosting.frame = rect
-            hosting.autoresizingMask = [.width, .height]
+            hosting.autoresizingMask = qaWidth == nil ? [.width, .height] : [.height]
+            if qaWidth != nil {
+                hosting.wantsLayer = true
+                hosting.layer?.masksToBounds = true
+            }
             let container = NSView(frame: rect)
             container.addSubview(hosting)
             panel = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel],

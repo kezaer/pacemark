@@ -269,12 +269,15 @@ def serve(server, scale):
                             prefix = f'QA ready {display_id} {scale}x '
                             if not message.startswith(prefix):
                                 raise RuntimeError('Unexpected QA placement: ' + message)
-                            appearance = message.removeprefix(prefix)
+                            appearance, _, content_width = message.removeprefix(prefix).partition(' width=')
                             message += ' PID ' + str(app.pid)
                         else:
                             if app is None or app.poll() is not None:
                                 raise RuntimeError('No live QA fixture')
                             command = [HELPER, str(app.pid), display_id, *args, '--scale', str(scale)]
+                            if (args[0] == 'shot' and content_width and '--window' in args
+                                    and args[args.index('--window') + 1:] in (['settings'], ['popover'])):
+                                command.extend(['--content-width', content_width])
                             result = subprocess.run(command, capture_output=True, text=True, timeout=45)
                             if result.returncode:
                                 raise RuntimeError(result.stderr.strip())
