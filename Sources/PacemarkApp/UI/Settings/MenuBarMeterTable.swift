@@ -1,6 +1,7 @@
 #if SWIFT_PACKAGE
 import PacemarkSharedUI
 #endif
+import AppKit
 import SwiftUI
 import PacemarkCore
 
@@ -16,14 +17,28 @@ struct MenuBarMeterTable: View {
     @Environment(\.menuBarOverflow) private var overflow
     @Environment(\.separateMenuBarController) private var separateController
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.displayScale) private var displayScale
     @GestureState private var drag: Drag?
-    private let rowHeight = PDS.Metrics.control + 2 * PDS.Space.s
-    private let gripWidth: CGFloat = 15
-    private let glyphWidth: CGFloat = 24
-    private let windowWidth: CGFloat = 142
-    private let labelWidth = 5 * PDS.Space.l - PDS.Space.s
-    private let nowWidth: CGFloat = 104
-    private let actionWidth: CGFloat = 20
+    @State private var tableWidth: CGFloat?
+
+    private typealias Column = MenuBarMeterColumns.Column
+    private typealias Plan = MenuBarMeterColumns.Plan
+    private typealias Limit = MenuBarMeterColumns.Limit
+
+    private struct Meter {
+        let row: MenuBarMeterResolver.ResolvedMeter
+        let reading: MenuBarWindowResolver
+        let name: String
+        let limit: Limit?
+
+        var key: AccountKey { row.key }
+
+        func sizing(at date: Date) -> MenuBarMeterColumns.Content {
+            MenuBarMeterColumns.Content(account: name, limit: limit, label: row.item.label,
+                left: reading.selected?.value.displayedPercentage.map { "\($0)%" },
+                resets: reading.selected?.visibleTime(at: date))
+        }
+    }
 
     private struct Drag {
         let key: AccountKey
@@ -34,9 +49,18 @@ struct MenuBarMeterTable: View {
     private var showLabelFields: Bool { store.showMenuBarLabels || labelFocus != nil }
 
     var body: some View {
-        let rows = store.menuBarMeterRows
-        let shown = rows.filter(\.isShown)
-        let hidden = rows.filter { !$0.isShown }
+        let scale = displayScale
+        let meters = store.menuBarMeterRows.map { row in
+            let reading = store.menuBarReading(for: row, at: date)
+            return Meter(row: row, reading: reading, name: store.desktopAccountName(for: row.account.account),
+                         limit: row.account.isRemembered ? nil : limitTitle(for: row, reading: reading))
+        }
+        let shown = meters.filter { $0.row.isShown }
+        let hidden = meters.filter { !$0.row.isShown }
+        let columns = MenuBarMeterColumns(rows: meters.map { $0.sizing(at: date) },
+                                          showLabels: showLabelFields, scale: scale).columns
+        let plan = columns.resolve(width: tableWidth ?? columns.minimumWidth(for: .compactStacked))
+        let primaryHeight = primaryHeight(for: plan, meters: meters)
         SettingsLedgerTile(title: "Meters") {
             PDSSectionHeader(isCompact ? "Selected \(shown.count)" : "In menu bar \(shown.count)")
         } content: {
@@ -58,7 +82,7 @@ struct MenuBarMeterTable: View {
                 PDSRow { PDSHelpText("Arrange meters by ⌘-dragging them in the menu bar") } trailing: { EmptyView() }
             }
             VStack(alignment: .leading, spacing: .zero) {
-                headings
+                headings(plan)
                 if shown.isEmpty {
                     HStack {
                         if store.usesSeparateMenuBarItems {
@@ -70,7 +94,8 @@ struct MenuBarMeterTable: View {
                         Spacer()
                         Button("Add Main Accounts", action: store.addMainMenuBarAccounts)
                             .buttonStyle(SetupChipButtonStyle(size: .small))
-                            .disabled(!hidden.contains { !$0.account.isRemembered })
+                            .fixedSize()
+                            .disabled(!hidden.contains { !$0.row.account.isRemembered })
                     }
                     .padding(.vertical, PDS.Space.xs)
                 } else if store.usesSeparateMenuBarItems {
@@ -80,81 +105,105 @@ struct MenuBarMeterTable: View {
                     let placedAccounts = Set(order)
                     let unplaced = shown.filter { !placedAccounts.contains($0.key) }
                     PDSTableRows(followsHeadings: true) {
-                        ForEach(placed + unplaced, id: \.key) { row in meterRow(row) }
+                        ForEach(placed + unplaced, id: \.key) { meter in
+                            meterRow(meter, plan: plan, primaryHeight: primaryHeight) { EmptyView() }
+                        }
                     }
                 } else {
-                    shownRows(shown)
+                    shownRows(shown, plan: plan, primaryHeight: primaryHeight)
                 }
                 if !hidden.isEmpty {
                     PDSSectionHeader("Not shown \(hidden.count)")
                         .frame(height: LedgerMetrics.sectionHeaderHeight, alignment: .leading)
                     PDSTableRows {
-                        ForEach(hidden, id: \.key) { row in meterRow(row) }
+                        ForEach(hidden, id: \.key) { meter in
+                            meterRow(meter, plan: plan, primaryHeight: primaryHeight) { EmptyView() }
+                        }
                     }
                 }
                 disabledProviders
             }
+            .frame(minWidth: .zero, maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                floor(proxy.size.width * scale) / scale
+            } action: { tableWidth = $0 }
             .pdsTableStart()
             .opacity(store.menuBarMeterSelection.mode == .tightest ? 0.72 : 1)
         }
     }
 
-    private var headings: some View {
-        HStack(spacing: PDS.Space.xs) {
-            Color.clear.frame(width: gripWidth + glyphWidth + PDS.Space.xs)
-            columnTitle("Account").pdsColumnGuide("pds.heading.text.account").padding(.leading, PDS.Metrics.providerMark + LedgerMetrics.nameGap).frame(maxWidth: .infinity, alignment: .leading)
-            PDSColumns.menu(width: windowWidth).cell(columnTitle("Limit")).padding(.trailing, PDS.Space.xs)
-            if showLabelFields { columnTitle("Label").frame(width: labelWidth, alignment: .leading) }
-            HStack(spacing: PDS.Space.m) {
-                columnTitle("Left").pdsColumnGuide("pds.heading.number.left")
-                columnTitle("Resets").pdsColumnGuide("pds.heading.number.resets").frame(width: LedgerMetrics.resetWidth, alignment: .trailing)
-            }.frame(width: nowWidth, alignment: .trailing)
-            Color.clear.frame(width: actionWidth)
+    private func headings(_ plan: Plan) -> some View {
+        PDSFittedRow(plan: plan, primaryHeight: MenuBarMeterColumns.headingHeight) {
+            columnTitle(.account)
+                .pdsColumnGuide("pds.heading.text.account")
+                .padding(.leading, LedgerMetrics.accountNameInset)
+                .pdsFittedColumn(Column.account)
+            columnTitle(.limit).pdsFittedColumn(Column.limit)
+            if plan[.label]?.isStacked == false {
+                columnTitle(.label).pdsFittedColumn(Column.label)
+            }
+            columnTitle(.left).pdsColumnGuide("pds.heading.number.left").pdsFittedColumn(Column.left)
+            columnTitle(.resets).pdsColumnGuide("pds.heading.number.resets").pdsFittedColumn(Column.resets)
         }
-        .padding(.vertical, PDS.Space.s)
     }
 
-    private func columnTitle(_ text: String) -> some View {
-        Text(text).font(PDS.Typography.sectionLabel)
+    private func columnTitle(_ column: Column) -> some View {
+        Text(column.title).font(PDS.Typography.sectionLabel)
             .foregroundStyle(PDS.Ink.inkTertiary)
+            .fixedSize()
     }
 
-    private func shownRows(_ rows: [MenuBarMeterResolver.ResolvedMeter]) -> some View {
+    private func primaryHeight(for plan: Plan, meters: [Meter]) -> CGFloat {
+        guard plan.mode == .wrapped, let track = plan[.limit] else { return MenuBarMeterColumns.primaryHeight }
+        let width = track.width - PDSFittedMenuMetrics.horizontalChrome
+        let labelHeight = meters.compactMap(\.limit).map { limit in
+            let title = limit.visible(width: track.width)
+            return NSHostingController(rootView: Text(title).font(PopoverLedgerType.sentence))
+                .sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        }.max() ?? 0
+        return max(MenuBarMeterColumns.primaryHeight, ceil(labelHeight) + 2 * PDS.Space.s)
+    }
+
+    private func shownRows(_ rows: [Meter], plan: Plan, primaryHeight: CGFloat) -> some View {
+        let rowHeight = primaryHeight + (plan.hasStackedTracks ? MenuBarMeterColumns.secondaryHeight : 0)
         let origin = drag.flatMap { drag in rows.firstIndex { $0.key == drag.key } }
         let offset = drag?.offset ?? 0
-        let destination = origin.map { landing(from: $0, offset: offset, count: rows.count) }
+        let destination = origin.map { landing(from: $0, offset: offset, count: rows.count, rowHeight: rowHeight) }
         return MeterRowsLayout(height: rowHeight, dragOrigin: origin, destination: destination, offset: offset) {
             PDSTableRows(followsHeadings: true) {
-                ForEach(Array(rows.enumerated()), id: \.element.key) { index, row in
-                    meterRow(row) {
-                        grip(for: row, index: index, count: rows.count)
+                ForEach(Array(rows.enumerated()), id: \.element.key) { index, meter in
+                    meterRow(meter, plan: plan, primaryHeight: primaryHeight) {
+                        grip(for: meter.row, name: meter.name, index: index, count: rows.count,
+                             rowHeight: rowHeight, primaryHeight: primaryHeight)
                     }
-                    .zIndex(drag?.key == row.key ? 1 : 0)
+                    .zIndex(drag?.key == meter.key ? 1 : 0)
                 }
             }
         }
     }
 
-    private func landing(from origin: Int, offset: CGFloat, count: Int) -> Int {
+    private func landing(from origin: Int, offset: CGFloat, count: Int, rowHeight: CGFloat) -> Int {
         min(count - 1, max(0, origin + Int((offset / rowHeight).rounded())))
     }
 
-    private func grip(for row: MenuBarMeterResolver.ResolvedMeter, index: Int, count: Int) -> some View {
+    private func grip(for row: MenuBarMeterResolver.ResolvedMeter, name: String, index: Int, count: Int,
+                      rowHeight: CGFloat, primaryHeight: CGFloat) -> some View {
         Image(systemName: "line.3.horizontal")
             .font(PDS.Typography.smallControl)
             .foregroundStyle(PDS.Ink.inkSecondary)
-            .frame(width: gripWidth, height: rowHeight)
+            .frame(width: MenuBarMeterColumns.grip, height: primaryHeight)
             .contentShape(Rectangle())
             .gesture(DragGesture(coordinateSpace: .global).updating($drag) { value, state, _ in
                 state = Drag(key: row.key, offset: value.translation.height)
             }.onEnded { value in
-                store.moveMenuBarMeter(row.key, by: landing(from: index, offset: value.translation.height, count: count) - index)
+                let destination = landing(from: index, offset: value.translation.height, count: count, rowHeight: rowHeight)
+                store.moveMenuBarMeter(row.key, by: destination - index)
             })
             .focusable()
             .onKeyPress(keys: [.upArrow, .downArrow]) { press in
                 move(row.key, by: press.key == .upArrow ? -1 : 1, modifiers: press.modifiers)
             }
-            .accessibilityLabel("Reorder \(row.account.account.compactAccountName)")
+            .accessibilityLabel("Reorder \(name)")
             .accessibilityAction(named: "Move Up") { store.moveMenuBarMeter(row.key, by: -1) }
             .accessibilityAction(named: "Move Down") { store.moveMenuBarMeter(row.key, by: 1) }
             .help("Drag to reorder, or press Option-Command-Up Arrow or Option-Command-Down Arrow.")
@@ -166,55 +215,33 @@ struct MenuBarMeterTable: View {
         return .handled
     }
 
-    private func meterRow(_ row: MenuBarMeterResolver.ResolvedMeter) -> some View {
-        meterRow(row) { Color.clear.frame(width: gripWidth) }
-    }
-
     private func meterRow<Grip: View>(
-        _ row: MenuBarMeterResolver.ResolvedMeter, @ViewBuilder grip: () -> Grip
+        _ meter: Meter, plan: Plan, primaryHeight: CGFloat, @ViewBuilder grip: () -> Grip
     ) -> some View {
-        let reading = store.menuBarReading(for: row, at: date)
-        let meter = store.menuBarMeter(for: row, reading: reading)
-        let account = row.account.account
-        let accountName = store.desktopAccountName(for: account)
-        return HStack(spacing: PDS.Space.xs) {
-            grip()
-            // Let the mark shrink inside this fixed slot so the pace arc keeps its proportional stroke.
-            MenuBarMeterGlyph(meter: meter, tuning: tuning, reservesMinimumLogoSize: false)
-                .frame(width: glyphWidth)
+        let row = meter.row
+        return PDSFittedRow(plan: plan, primaryHeight: primaryHeight,
+                            secondaryHeight: row.account.isRemembered ? 0 : MenuBarMeterColumns.secondaryHeight) {
+            grip().pdsFittedColumn(Column.grip)
+            // Keep the arc and mark proportions inside the specimen's own slot.
+            MenuBarMeterGlyph(meter: store.menuBarMeter(for: row, reading: meter.reading),
+                             tuning: tuning, reservesMinimumLogoSize: false)
+                .frame(width: MenuBarMeterColumns.meter)
                 .opacity(row.isShown ? 1 : 0.55)
-            HStack(spacing: LedgerMetrics.nameGap) {
-                ProviderLogoView(providerID: row.key.providerID, size: PDS.Metrics.providerMark)
-                let name = Text(accountName).font(PopoverLedgerType.name).lineLimit(1).truncationMode(.tail).pdsColumnGuide("pds.cell.text.account")
-                ViewThatFits(in: .horizontal) {
-                    if let plan = PlanLabelPresentation.displayName(store.appDisplaySnapshot(for: row.key).planLabel, provider: row.key.providerID) {
-                        HStack(spacing: LedgerMetrics.nameGap) {
-                            name
-                            LedgerChip(text: plan).pdsColumnGuide("pds.table.chip")
-                        }.fixedSize()
+                .pdsFittedColumn(Column.meter)
+            accountCell(meter, width: plan[.account]?.width ?? 0).pdsFittedColumn(Column.account)
+            if let limit = meter.limit, let track = plan[.limit] {
+                windowMenu(for: meter, limit: limit, width: track.width)
+                    .pdsFittedColumn(Column.limit)
+                if plan[.label] != nil {
+                    MenuBarMeterLabelField(value: row.item.label ?? "", accountLabel: meter.name,
+                                           focusRequest: labelFocus?.account == row.key ? labelFocus?.request : nil) {
+                        store.setMeterLabel($0 ?? "", for: row)
                     }
-                    name
+                    .pdsFittedColumn(Column.label)
                 }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.trailing, PDS.Space.xs)
-            .help("\(row.key.providerID.displayName) · \(accountName)")
-            if row.account.isRemembered {
-                SettingsLedgerHelp("Remembered · not shown in the menu bar")
-                    .lineLimit(1)
-                    .help("Remembered accounts never appear in the menu bar.")
-                    .frame(width: windowWidth + (showLabelFields ? labelWidth + PDS.Space.xs : .zero) + nowWidth + actionWidth + 2 * PDS.Space.xs,
-                           alignment: .trailing)
-            } else {
-                windowMenu(for: row, reading: reading).frame(width: windowWidth, alignment: .leading).padding(.trailing, PDS.Space.xs)
-                if showLabelFields {
-                    MenuBarMeterLabelField(
-                        value: row.item.label ?? "", accountLabel: accountName,
-                        focusRequest: labelFocus?.account == row.key ? labelFocus?.request : nil
-                    ) { store.setMeterLabel($0 ?? "", for: row) }
-                        .frame(width: labelWidth, alignment: .leading)
-                }
-                nowReading(reading).frame(width: nowWidth, alignment: .trailing)
+                percentage(meter.reading).pdsFittedColumn(Column.left)
+                resetTime(meter.reading, width: plan[.resets]?.width ?? LedgerMetrics.resetWidth)
+                    .pdsFittedColumn(Column.resets)
                 Button {
                     store.setMenuBarShown(!row.isShown, for: row)
                 } label: {
@@ -222,12 +249,17 @@ struct MenuBarMeterTable: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(PDS.Ink.inkSecondary)
-                .frame(width: actionWidth, alignment: .trailing)
-                .help(row.isShown ? "Hide \(accountName) from the menu bar" : "Show \(accountName) in the menu bar")
-                .accessibilityLabel(row.isShown ? "Hide \(accountName) from the menu bar" : "Show \(accountName) in the menu bar")
+                .help(row.isShown ? "Hide \(meter.name) from the menu bar" : "Show \(meter.name) in the menu bar")
+                .accessibilityLabel(row.isShown ? "Hide \(meter.name) from the menu bar" : "Show \(meter.name) in the menu bar")
+                .pdsFittedColumn(Column.action)
+            } else if let track = plan[.limit] {
+                SettingsLedgerHelp("Remembered · not shown in the menu bar")
+                    .help("Remembered accounts never appear in the menu bar.")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(width: plan.width - track.x, alignment: .trailing)
+                    .pdsFittedColumn(Column.limit)
             }
         }
-        .frame(height: rowHeight)
         .id(row.key)
         .background {
             Rectangle().fill(.primary.opacity(hoveredAccount == row.key ? 0.05 : 0))
@@ -238,22 +270,57 @@ struct MenuBarMeterTable: View {
         }
     }
 
-    private func windowMenu(for row: MenuBarMeterResolver.ResolvedMeter, reading: MenuBarWindowResolver) -> some View {
-        let automatic = reading.selected.map { "Runs out first · \($0.column)" } ?? "Runs out first"
-        let title = switch row.item.window {
-        case .auto: automatic
-        case .limit(let id):
-            if let reported = reading.reportedLimit {
-                reported.detailLabel + (reading.isMissingLimit ? " (unavailable)" : "")
-            } else {
-                (WindowKind(persistentID: id).map { kind in
-                    AntigravityOtherModels.displayLabel(for: kind, showsOtherModels: store.showsAntigravityOtherModels) ?? LedgerRowRecipe.column(for: kind)
-                } ?? "Limit") + " (not reported)"
+    private func accountCell(_ meter: Meter, width: CGFloat) -> some View {
+        let visibleName = MenuBarMeterColumns.name.elided(meter.name, to: width - LedgerMetrics.accountNameInset)
+        return HStack(spacing: LedgerMetrics.nameGap) {
+            ProviderLogoView(providerID: meter.key.providerID, size: PDS.Metrics.providerMark)
+            ViewThatFits(in: .horizontal) {
+                if visibleName == meter.name,
+                   let plan = PlanLabelPresentation.displayName(store.appDisplaySnapshot(for: meter.key).planLabel,
+                                                                provider: meter.key.providerID) {
+                    HStack(spacing: LedgerMetrics.nameGap) {
+                        accountName(visibleName, full: meter.name)
+                        LedgerChip(text: plan).pdsColumnGuide("pds.table.chip")
+                    }.fixedSize()
+                }
+                accountName(visibleName, full: meter.name)
             }
         }
+        .help("\(meter.key.providerID.displayName) · \(meter.name)")
+    }
+
+    private func accountName(_ visible: String, full: String) -> some View {
+        Text(verbatim: visible)
+            .font(PopoverLedgerType.name)
+            .fixedSize()
+            .accessibilityLabel(full)
+            .pdsColumnGuide("pds.cell.text.account")
+    }
+
+    private func limitTitle(for row: MenuBarMeterResolver.ResolvedMeter, reading: MenuBarWindowResolver) -> Limit {
+        switch row.item.window {
+        case .auto:
+            // Use the whole provider term, including any source display override.
+            Limit(automaticName: reading.selected?.detailLabel)
+        case .limit(let id):
+            if let reported = reading.reportedLimit {
+                Limit(reported.detailLabel + (reading.isMissingLimit ? " (unavailable)" : ""))
+            } else {
+                Limit((WindowKind(persistentID: id).map { kind in
+                    AntigravityOtherModels.displayLabel(for: kind, showsOtherModels: store.showsAntigravityOtherModels) ?? kind.compactName
+                } ?? "Limit") + " (not reported)")
+            }
+        }
+    }
+
+    private func windowMenu(for meter: Meter, limit: Limit, width: CGFloat) -> some View {
+        let row = meter.row
+        let reading = meter.reading
+        let visible = limit.visible(width: width)
+        let wraps = !Limit.fits(visible, width: width)
         return Menu {
             Button { store.setMenuBarWindow(.auto, for: row) } label: {
-                Text("Runs out first")
+                Text(Limit.automatic)
                 Text("Empties soonest at your pace")
             }
             if !reading.ledger.windows.isEmpty {
@@ -265,51 +332,77 @@ struct MenuBarMeterTable: View {
                 }
             }
         } label: {
-            PDSMenuValue(width: windowWidth) {
-                if row.item.window == .auto, let cell = reading.selected {
-                    Text("Runs out first \(Text("· \(cell.column)").foregroundStyle(PDS.Ink.inkSecondary))")
-                } else { Text(title) }
-            }.font(PopoverLedgerType.sentence)
+            PDSFittedMenuLabel {
+                Text(verbatim: visible)
+                    .font(PopoverLedgerType.sentence)
+                    .fixedSize(horizontal: !wraps, vertical: true)
+            }
+            .frame(width: width, alignment: .leading)
         }
         .pdsCellMenu()
-        .help(row.item.window == .auto ? reading.selected.map { "Runs out first · \($0.detailLabel)" } ?? title : title)
-        .accessibilityLabel("Limit for \(row.account.account.compactAccountName), \(title)")
+        .help(limit.full)
+        .accessibilityLabel("Limit for \(meter.name), \(limit.full)")
     }
 
-    private func nowReading(_ reading: MenuBarWindowResolver) -> some View {
-        HStack(spacing: PDS.Space.m) {
-            if let cell = reading.selected, let percentage = cell.value.displayedPercentage {
-                Text("\(percentage)%")
-                    .font(PopoverLedgerType.value).fixedSize()
-                    .foregroundStyle(LedgerInk.reading(cell, scheme: scheme, paceColors: store.paceColors))
-                    .pdsColumnGuide("pds.cell.number.left")
-                    .accessibilityLabel(cell.isRetainedReading
-                        ? "\(AccountHealth.lastReadingLabel), \(percentage) percent" : "\(percentage) percent")
+    @ViewBuilder
+    private func percentage(_ reading: MenuBarWindowResolver) -> some View {
+        if let cell = reading.selected, let percentage = cell.value.displayedPercentage {
+            Text("\(percentage)%")
+                .font(PopoverLedgerType.value).fixedSize()
+                .foregroundStyle(LedgerInk.reading(cell, scheme: scheme, paceColors: store.paceColors))
+                .pdsColumnGuide("pds.cell.number.left")
+                .accessibilityLabel(cell.isRetainedReading
+                    ? "\(AccountHealth.lastReadingLabel), \(percentage) percent" : "\(percentage) percent")
+                .ledgerHoverTip(cell.pace?.tier?.label)
+        }
+    }
+
+    @ViewBuilder
+    private func resetTime(_ reading: MenuBarWindowResolver, width: CGFloat) -> some View {
+        // The usual reading shares the Ledger cell and its help. Very long ages
+        // or countdowns can use the wider fitted track without narrowing the font.
+        if let window = reading.selected, let label = window.visibleTime(at: date),
+           MenuBarMeterColumns.time.width(label) > LedgerMetrics.resetWidth {
+            let time = Text(label).font(PopoverLedgerType.countdown).fixedSize()
+                .foregroundStyle(window.isDimmed ? PDS.Ink.disabledText : PDS.Ink.inkTertiary)
+                .accessibilityLabel(window.spokenTime(at: date))
+                .pdsColumnGuide("pds.cell.number.resets")
+                .frame(width: width, alignment: .trailing)
+            if window.isRetainedReading {
+                time.ledgerHoverTip(reading.ledger.health.retainedReadingTip)
+            } else {
+                time.ledgerResetHelp(deadline: window.resetDeadline, window: window.value.window, now: date)
             }
+        } else {
             LedgerReadingTimeCell(window: reading.selected, health: reading.ledger.health, now: date, showsBlankCell: true)
         }
-        .ledgerHoverTip(reading.selected?.pace?.tier?.label)
     }
 
     @ViewBuilder
     private var disabledProviders: some View {
         let enabled = Set(store.providerOrder)
         let off = store.registeredProviderOrder.filter { !enabled.contains($0) }
-        HStack {
-            SettingsLedgerHelp("Hidden meters still show in the popover.")
-            if !off.isEmpty {
-                SettingsLedgerHelp(off.map(\.displayName).formatted(.list(type: .and)) + (off.count == 1 ? " is off." : " are off."))
+        HStack(spacing: PDS.Space.s) {
+            VStack(alignment: .leading, spacing: PDS.Space.xs) {
+                SettingsLedgerHelp("Hidden meters still show in the popover.")
+                if !off.isEmpty {
+                    SettingsLedgerHelp(off.map(\.displayName).formatted(.list(type: .and)) + (off.count == 1 ? " is off." : " are off."))
+                }
             }
+            .fixedSize(horizontal: false, vertical: true)
             Spacer()
-            if !store.usesSeparateMenuBarItems {
-                Button("Reset Order", action: store.resetMenuBarOrder)
-                    .buttonStyle(SetupChipButtonStyle(size: .small))
-                    .disabled(store.menuBarMeterRows.filter(\.isShown).count < 2)
+            HStack(spacing: PDS.Space.s) {
+                if !store.usesSeparateMenuBarItems {
+                    Button("Reset Order", action: store.resetMenuBarOrder)
+                        .buttonStyle(SetupChipButtonStyle(size: .small))
+                        .disabled(store.menuBarMeterRows.filter(\.isShown).count < 2)
+                }
+                if !off.isEmpty {
+                    Button("Turn On in Accounts", action: onOpenAccounts)
+                        .buttonStyle(SetupChipButtonStyle(size: .small))
+                }
             }
-            if !off.isEmpty {
-                Button("Turn On in Accounts", action: onOpenAccounts)
-                    .buttonStyle(SetupChipButtonStyle(size: .small))
-            }
+            .fixedSize()
         }
         .padding(.vertical, PDS.Space.xs)
     }

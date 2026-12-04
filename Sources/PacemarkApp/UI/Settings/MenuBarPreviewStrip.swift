@@ -39,7 +39,8 @@ struct MenuBarPreviewStrip: View {
                 .font(PopoverLedgerType.sentence.monospacedDigit())
                 .foregroundStyle(mayHide || presentation.usesCompactStrip
                                  ? PDS.Ink.paceWarning(previewAppearance ?? scheme) : PDS.Ink.inkSecondary)
-                .lineLimit(1)
+                .multilineTextAlignment(.trailing)
+                .fixedSize(horizontal: false, vertical: true)
         } content: {
             ViewThatFits(in: .horizontal) {
                 bar(specimen, apple: true, menus: true)
@@ -52,16 +53,10 @@ struct MenuBarPreviewStrip: View {
                         if specimen != nil {
                             if prefix.count > 0 { Image(nsImage: prefix.image).fixedSize() }
                             if !separate && prefix.count < meters.count {
-                                Text("+\(meters.count - prefix.count)").font(PDS.Typography.chipNumber)
-                                    .fixedSize(horizontal: true, vertical: false)
-                                    .padding(.horizontal, PDS.Space.xs).background(.quaternary, in: Capsule())
+                                Self.overflowCount(meters.count - prefix.count)
                             }
                         }
-                        if proxy.size.width >= Self.statusReserve {
-                            Image(systemName: "wifi")
-                            Image(systemName: "battery.75percent")
-                            Text("Wed 9:41").fixedSize()
-                        }
+                        if proxy.size.width >= Self.statusWidth { StatusIcons() }
                     }.frame(height: proxy.size.height)
                 }
             }
@@ -99,19 +94,44 @@ struct MenuBarPreviewStrip: View {
         }
     }
 
-    private static let statusReserve: CGFloat = 172
+    private struct StatusIcons: View {
+        var body: some View {
+            HStack(spacing: PDS.Space.s) {
+                Image(systemName: "wifi")
+                Image(systemName: "battery.75percent")
+                Text("Wed 9:41")
+            }
+            .fixedSize()
+            .font(PDS.Typography.rowTitle)
+        }
+    }
+
+    private static let statusWidth = NSHostingView(rootView: StatusIcons()).fittingSize.width
+
+    private static func overflowCount(_ count: Int) -> some View {
+        Text("+\(count)").font(PDS.Typography.chipNumber)
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, PDS.Space.xs)
+            .background(.quaternary, in: Capsule())
+    }
 
     private func fittingPrefix(
         meters: [MenuBarMeter], renderer: MenuBarGaugeRenderer, width: CGFloat
     ) -> (count: Int, image: NSImage) {
-        // Reserve space for the overflow count and the status icons at the trailing edge.
-        var low = 0, high = max(0, meters.count - 1)
+        // Use the full strip's shared label band and reserve the widest possible
+        // overflow count so adding a meter always increases the measured width.
+        let layout = renderer.uniformRingLayout(meters: meters)
+        let countFont = PDSFittedText(font: .monospacedDigitSystemFont(ofSize: PDS.Typography.smallControlSize, weight: .semibold))
+        let overflow = ceil(countFont.width("+\(meters.count)")) + 2 * PDS.Space.xs
+        let status = width >= Self.statusWidth ? Self.statusWidth + PDS.Space.s : 0
+        let reserve = overflow + status + 2 * PDS.Space.s
         func image(_ count: Int) -> NSImage {
-            renderer.image(meters: Array(meters.prefix(count)), highlighting: highlightedAccount)
+            renderer.image(meters: Array(meters.prefix(count)), highlighting: highlightedAccount, layout: layout)
         }
+        var low = 0, high = max(0, meters.count - 1)
         while low < high {
-            let mid = (low + high + 1) / 2
-            if image(mid).size.width + Self.statusReserve <= width { low = mid } else { high = mid - 1 }
+            let count = (low + high + 1) / 2
+            if image(count).size.width + reserve <= width { low = count } else { high = count - 1 }
         }
         return (low, image(low))
     }
@@ -122,9 +142,7 @@ struct MenuBarPreviewStrip: View {
             if menus { Text("File     Edit     View").fixedSize() }
             Spacer(minLength: .zero)
             if let strip { Image(nsImage: strip) }
-            Image(systemName: "wifi")
-            Image(systemName: "battery.75percent")
-            Text("Wed 9:41")
+            StatusIcons()
         }
     }
 
