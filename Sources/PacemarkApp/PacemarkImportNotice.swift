@@ -72,30 +72,42 @@ final class ImportLoginChoice {
 }
 
 struct PacemarkImportNotice: View {
-    private static let contentSpacing: CGFloat = 14
     private static let contentInset: CGFloat = 20
     // The one-time notice leaves room for its explanation and both actions.
     private static let noticeWidth: CGFloat = 380
+    private static let iconSize: CGFloat = 40
+    static let footerBand = PDSOpticalLayout.Band(height: PDS.Metrics.control, edges: [
+        // The final row centers the regular native buttons in the control band.
+        PDSOpticalLayout.centeredControl(
+            height: NSButton(title: "OK", target: nil, action: nil).fittingSize.height,
+            in: PDS.Metrics.control
+        ),
+    ])
+    static let footerInset = PDSOpticalLayout.insets(for: footerBand, target: contentInset).bottom
     let running: Bool
     @Bindable var loginChoice: ImportLoginChoice
     let finish: (Bool) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Self.contentSpacing) {
-            SettingsAppIcon(size: 40)
+        VStack(alignment: .leading, spacing: PDS.Space.m) {
+            SettingsAppIcon(size: Self.iconSize)
             Text("Imported your settings and accounts from your previous app.")
             Toggle("Open Pacemark at login", isOn: $loginChoice.enabled).toggleStyle(.checkbox)
             Text("If your previous app opens at login, its login item stays until you remove it in System Settings.")
                 .foregroundStyle(PDS.Ink.inkSecondary)
             if running { Text("Your previous app is running. Both apps will read the same accounts.") }
-            HStack {
-                Spacer()
+            PDSSheetFooter {
                 if running { Button("Quit Previous App") { finish(true) } }
                 Button(running ? "Keep Both" : "OK") { finish(false) }
                     .keyboardShortcut(.defaultAction)
             }
+            .controlSize(.regular)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minHeight: PDS.Metrics.control)
         }
-        .padding(Self.contentInset)
+        .padding(.horizontal, Self.contentInset)
+        .padding(.top, Self.contentInset)
+        .padding(.bottom, Self.footerInset)
         .frame(width: Self.noticeWidth)
         .fixedSize(horizontal: false, vertical: true)
     }

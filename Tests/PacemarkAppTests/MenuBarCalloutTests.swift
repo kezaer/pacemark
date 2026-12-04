@@ -1,10 +1,28 @@
 import AppKit
 import PacemarkCore
+import SwiftUI
 import Testing
 @testable import Pacemark
 
 struct MenuBarCalloutTests {
     private let size = CGSize(width: 300, height: 60)
+
+    // P7: the panel encloses the SwiftUI text when the copy grows beyond one line.
+    @MainActor @Test func calloutAccommodatesWrappedCopy() {
+        let standard = NotificationContent.unusedResetText(percent: 100, kind: .weekly)
+        let long = NotificationContent.unusedResetText(
+            percent: 100, kind: .other("Advanced workspace weekly quota with a shared reset")
+        )
+        #expect(CalloutLayout.size(for: long).height > CalloutLayout.size(for: standard).height)
+        let content = NotificationContent(identifier: "test", threadIdentifier: "test", title: long, body: "")
+        let panel = CalloutLayout.size(for: long)
+        let innerWidth = panel.width - 2 * CalloutLayout.horizontalPadding
+        let textSize = NSHostingController(rootView: CalloutReading(content: content))
+            .sizeThatFits(in: CGSize(width: innerWidth, height: panel.height))
+        #expect(textSize.width <= innerWidth)
+        #expect(textSize.height <= panel.height - CalloutLayout.verticalInsets.top
+            - CalloutLayout.verticalInsets.bottom - CalloutOutline.caretHeight)
+    }
 
     private func item(
         id: UInt32 = 1, screenX: CGFloat = 0, screenY: CGFloat = 0, itemX: CGFloat = 920, notch: Bool = false,

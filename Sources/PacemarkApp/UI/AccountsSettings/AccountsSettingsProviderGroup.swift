@@ -43,6 +43,7 @@ extension AccountsSettingsTile {
                 } label: {
                     Label("Off · not read", systemImage: expanded ? "chevron.down" : "chevron.right")
                         .font(PopoverLedgerType.sentence)
+                        .fixedSize()
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(PDS.Ink.inkSecondary)
@@ -53,6 +54,7 @@ extension AccountsSettingsTile {
                     openSourceSheet(for: providerID)
                 }
                 .buttonStyle(SetupChipButtonStyle(size: .small))
+                .fixedSize()
                 .accessibilityLabel("Add \(displayName) source")
                 .help(atCapacity ? "All \(capacity) \(displayName) account slots are in use." : "Add a \(displayName) source")
                 .disabled(providerID != .codex && atCapacity)
@@ -101,12 +103,15 @@ extension AccountsSettingsTile {
                     }
                 } else {
                     AccountsColumns {
-                        SettingsTableHeading("Account").accessibilityIdentifier("accounts.row.heading")
+                        SettingsTableHeading(AccountsSettingsMetrics.accountHeading).fixedSize()
+                            .accessibilityIdentifier("accounts.row.heading")
                             .padding(.leading, MenuBarMeterGlyph.defaultSize + PDS.Space.xs)
                     } source: {
-                        SettingsTableHeading("Source and plan").accessibilityIdentifier("accounts.row.heading")
+                        SettingsTableHeading(AccountsSettingsMetrics.sourceHeading).fixedSize()
+                            .accessibilityIdentifier("accounts.row.heading")
                     } lastRead: {
-                        SettingsTableHeading("Last read").accessibilityIdentifier("accounts.row.heading")
+                        SettingsTableHeading(AccountsSettingsMetrics.readHeading).fixedSize()
+                            .accessibilityIdentifier("accounts.row.heading")
                     } actions: {
                         Color.clear.frame(height: 1).accessibilityHidden(true)
                     }
