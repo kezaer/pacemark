@@ -119,6 +119,7 @@ public final class PaceCoachCoordinator {
 
     public let ledger: PaceCoachLedger
     public var liveState: (@MainActor () -> LiveState)?
+    var hasUseItUpReminder: (@MainActor (PaceCoachMember) -> Bool)?
     /// Replay harness and tests: every evaluation and every banner outcome.
     public var didEvaluate: (@MainActor (PaceLimitRef, PaceCoachReading, [PaceCoachDecision]) -> Void)?
     public var didComplete: (@MainActor (NotificationContent, Bool) -> Void)?
@@ -133,7 +134,7 @@ public final class PaceCoachCoordinator {
     private var reserved: [PaceCoachCategory: Int] = [:]
     /// A6: W1 banners in flight per limit, counted against its cooldown and allowance.
     private var reservedVeryFast: [HistorySeriesKey: [Date]] = [:]
-    private var inFlight: Set<String> = []
+    private var inFlight: [String: PaceCoachMember] = [:]
     private var pendingPosts: [UUID: Task<Void, Never>] = [:]
     /// Fix round 4 (M6): the sweep in flight, and whether another was asked for meanwhile.
     private var sweeping = false
@@ -217,7 +218,7 @@ public final class PaceCoachCoordinator {
             providerName: context.providerName, accountLabel: context.accountLabel, reading: reading,
             direction: owed.direction, revision: context.settings.revision
         )
-        guard !inFlight.contains(member.id) else { return }
+        guard inFlight[member.id] == nil else { return }
         pending[ref.seriesKey] = member
     }
 
@@ -260,13 +261,27 @@ public final class PaceCoachCoordinator {
               PaceCoachRules.holds(member.moment, current: current, at: now, tolerance: live.settings.tolerance),
               member.revision == live.settings.revision,
               live.settings.allows(member.moment, kind: member.kind, slot: member.ref.slot),
-              !inFlight.contains(member.id),
+              inFlight[member.id] == nil,
               let record = ledger.record(for: member.ref.seriesKey), record.lifetime == member.lifetime,
               record.cycleIndex == member.cycleIndex,
               let owed = record.owed.first(where: { $0.moment == member.moment && $0.stintStartedAt == member.stintStartedAt })
         else { return false }
+        if member.moment == .usingVerySlowly, hasUseItUpReminder?(member.withReading(current)) == true { return false }
         return PaceCoachRules.isProposable(owed, in: record, now: now,
                                            reservedVeryFast: reservedVeryFast[member.ref.seriesKey] ?? [])
+    }
+
+    /// Give a nudge time to stand on its own without spending any of the user's reminder rules.
+    func delaysUseItUp(for key: HistorySeriesKey, deadline: Date, precision: ResetPrecision, now: Date) -> Bool {
+        if inFlight.values.contains(where: {
+            $0.moment == .usingVerySlowly && $0.ref.seriesKey == key
+                && Self.sameCycle($0.reading.deadline, deadline, precision: precision)
+        }) { return true }
+        guard let record = ledger.record(for: key),
+              Self.sameCycle(record.cycleDeadline, deadline, precision: precision),
+              let delivered = record.cycleDeliveries[.usingVerySlowly]?.last
+        else { return false }
+        return now < delivered.addingTimeInterval(min(3_600, record.duration / 7))
     }
 
     static func sameCycle(_ a: Date?, _ b: Date?, precision: ResetPrecision) -> Bool {
@@ -284,8 +299,7 @@ public final class PaceCoachCoordinator {
             members, now: now, timeZone: calendar.timeZone, locale: locale
         )
         reserved[category, default: 0] += 1
-        let ids = Set(members.map(\.id))
-        inFlight.formUnion(ids)
+        for member in members { inFlight[member.id] = member }
         for member in members where member.moment == .usingVeryFast {
             reservedVeryFast[member.ref.seriesKey, default: []].append(now)
         }
@@ -294,17 +308,17 @@ public final class PaceCoachCoordinator {
         // Main-actor isolated, so the body cannot run before this assignment lands.
         pendingPosts[id] = Task { @MainActor in
             let accepted = await poster.postPace(content, individual: individual)
-            self.complete(members, ids: ids, category: category, content: content, submittedAt: now, accepted: accepted)
+            self.complete(members, category: category, content: content, submittedAt: now, accepted: accepted)
             self.pendingPosts[id] = nil
         }
     }
 
     private func complete(
-        _ members: [PaceCoachMember], ids: Set<String>, category: PaceCoachCategory, content: NotificationContent,
+        _ members: [PaceCoachMember], category: PaceCoachCategory, content: NotificationContent,
         submittedAt: Date, accepted: Bool
     ) {
         reserved[category, default: 1] -= 1
-        inFlight.subtract(ids)
+        for member in members { inFlight.removeValue(forKey: member.id) }
         for member in members where member.moment == .usingVeryFast {
             if var dates = reservedVeryFast[member.ref.seriesKey], let index = dates.firstIndex(of: submittedAt) {
                 dates.remove(at: index)
@@ -315,13 +329,16 @@ public final class PaceCoachCoordinator {
             // Against the original owner and record lifetime (R2, A5), in one update (N1). H3:
             // a delivery dates from its submission, the same origin as its reservation, so the
             // cooldown never restarts when a slow poster finally answers.
+            let acceptedAt = now()
             ledger.commitAcceptance(
-                category, at: now(), calendar: calendar,
+                category, at: acceptedAt, calendar: calendar,
                 deliveries: members.map { member in
                     (member.ref.seriesKey, member.lifetime, { record in
                         guard record.cycleIndex == member.cycleIndex else { return }
-                        PaceCoachRules.commitDelivery(&record, moment: member.moment, stint: member.stintStartedAt,
-                                                      at: submittedAt)
+                        PaceCoachRules.commitDelivery(
+                            &record, moment: member.moment, stint: member.stintStartedAt,
+                            at: member.moment == .usingVerySlowly ? acceptedAt : submittedAt
+                        )
                     })
                 }
             )
@@ -329,7 +346,7 @@ public final class PaceCoachCoordinator {
         didComplete?(content, accepted)
         // M6: a banner accepted while one of its limits was being muted goes right away.
         if accepted { reconcileQueuedPaceCallouts() }
-        recheck(Set(members.map(\.ref.seriesKey)), excluding: ids)
+        recheck(Set(members.map(\.ref.seriesKey)), excluding: Set(members.map(\.id)))
     }
 
     /// H3: once a submission settles, the limits it held back are proposed again from their

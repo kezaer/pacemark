@@ -430,7 +430,7 @@ notifications_master() {
     grep -Eq 'AXCheckBox +Allow notifications 0$' "$tree"
     grep -F 'notifications.examples' "$tree" | grep -Fq 'Show Examples'
     local hidden
-    for hidden in notifications.signOut notifications.paceWarnings notifications.pacePraise \
+    for hidden in notifications.signOut notifications.paceWarnings notifications.paceUnderPace notifications.pacePraise \
         notifications.unusedReset notifications.bankedResets 'Account activity' 'Applies to'; do
         forbid "$hidden" "$tree"
     done
@@ -459,10 +459,13 @@ callout_examples() {
     "$qa" ax press 'Allow notifications' --window settings
     "$qa" ax press notifications.examples --window settings
     local example tree spoken attempt
-    for example in weekly five-hour; do
+    for example in weekly five-hour under-pace; do
         tree="$out/example-$example-$look.ax.txt"
-        if [[ "$example" == weekly ]]; then spoken='Weekly runs out in about 1 day 22 hours'
-        else spoken='5 hours runs out in about 2 hours 10 minutes'; fi
+        case "$example" in
+            weekly) spoken='Weekly runs out in about 1 day 22 hours' ;;
+            five-hour) spoken='5 hours runs out in about 2 hours 10 minutes' ;;
+            under-pace) spoken='Weekly: 99% left, half the week gone' ;;
+        esac
         for attempt in 1 2 3 4 5; do
             if "$qa" ax tree --window callout > "$tree" 2>/dev/null \
                 && grep -F 'callout.content' "$tree" | grep -Fq "$spoken"; then break; fi
@@ -472,7 +475,7 @@ callout_examples() {
         capture_window "$out/example-$example-$look.png" callout
         printf '<figure><img src="example-%s-%s.png" alt=""><figcaption>%s example</figcaption></figure>\n' \
             "$example" "$look" "$example" >> "$out/index.html"
-        if [[ "$example" == weekly ]]; then
+        if [[ "$example" != under-pace ]]; then
             "$qa" ax action callout.content 'Skip Example' --window callout
         fi
     done

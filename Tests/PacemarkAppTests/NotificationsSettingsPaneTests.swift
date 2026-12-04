@@ -40,6 +40,7 @@ struct NotificationsSettingsPaneTests {
         let state = presentation(fixture.store)
 
         #expect(state.useItUpEnabled)
+        #expect(state.paceUnderPaceEnabled)
         #expect(state.bankedResetsEnabled)
         #expect(state.showsReminderControls)
         #expect(state.reminderSummary == "3 reminders")
@@ -50,6 +51,7 @@ struct NotificationsSettingsPaneTests {
     @Test func masterSwitchHidesDeliveryChoicesAndKeepsTheirValues() {
         let fixture = makeFixture()
         let store = fixture.store
+        store.setNotificationEnabled(.paceUnderPace, false)
         store.setPacePraiseEnabled(false)
         let enabled = presentation(store)
         #expect(enabled.cards == [.master, .accountActivity, .pace, .codex])
@@ -67,6 +69,7 @@ struct NotificationsSettingsPaneTests {
         #expect(!stored.notificationsEnabled)
         #expect(stored.signOutNotificationsEnabled)
         #expect(stored.paceWarningsEnabled)
+        #expect(!stored.paceUnderPaceEnabled)
         #expect(!stored.pacePraiseEnabled)
         #expect(stored.useItUpRemindersEnabled)
         #expect(stored.bankedResetNotificationsEnabled)

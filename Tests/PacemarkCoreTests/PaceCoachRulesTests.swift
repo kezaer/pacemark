@@ -91,6 +91,42 @@ struct PaceCoachRulesTests {
         #expect(moments(resumed).isEmpty)
     }
 
+    // MARK: W2
+
+    @Test func underPaceUsesTheMetersSlowToleranceAndWaitsForConfirmation() {
+        let narrowSlow = PaceTolerance(below: .init(greenLimit: 15, yellowLimit: 30),
+                                       above: .init(greenLimit: 3, yellowLimit: 5))
+        let wideSlow = PaceTolerance(below: narrowSlow.above, above: narrowSlow.below)
+        let cases: [(PaceTolerance, [PaceCoachMoment])] = [(narrowSlow, [.usingVerySlowly]), (wideSlow, [])]
+        for (tolerance, expected) in cases {
+            var record = fresh()
+            for hour in 83...86 {
+                PaceCoachRules.advance(&record, with: reading(Double(hour), used: 45.5), tolerance: tolerance,
+                                       evaluationGap: 10_800)
+                if hour < 86 { #expect(moments(record).isEmpty) }
+            }
+            #expect(moments(record) == expected)
+        }
+    }
+
+    @Test func underPaceBaselinesSilentlyOnFirstReadingNewCycleAndToleranceChange() {
+        var record = fresh()
+        PaceCoachRules.advance(&record, with: reading(85, used: 1), tolerance: .default, evaluationGap: 10_800)
+        #expect(record.tier?.confirmed == .red(.slow))
+        #expect(moments(record).isEmpty)
+
+        PaceCoachRules.advance(&record, with: reading(86, used: 1),
+                               tolerance: .init(greenLimit: 5, yellowLimit: 10), evaluationGap: 10_800)
+        #expect(record.tier?.confirmed == .red(.slow))
+        #expect(moments(record).isEmpty)
+
+        PaceCoachRules.advance(&record, with: reading(255, used: 0, newCycle: .refill, deadline: 2 * week),
+                               tolerance: .default, evaluationGap: 10_800)
+        #expect(record.cycleIndex == 1)
+        #expect(record.tier?.confirmed == .red(.slow))
+        #expect(moments(record).isEmpty)
+    }
+
     // MARK: W3
 
     @Test func outOfQuotaIsOwedOnceAndReplacesVeryFast() {
@@ -289,8 +325,9 @@ struct PaceCoachContentTests {
         #expect(session.calloutText == "5h runs out in about 2h 10m")
         #expect(session.calloutAnnouncement == "5 hours runs out in about 2 hours 10 minutes")
 
-        let fable = banner([member(.usingVerySlowly, used: 20, kind: .other("Weekly (Fable)"), label: "Work")])
-        #expect(fable.calloutText == "Fable is barely used")
+        let fable = banner([member(.usingVerySlowly, used: 1, kind: .other("Weekly (Fable)"), label: "Work",
+                                   elapsed: 84 * 3_600)])
+        #expect(fable.calloutText == "Fable: 99% left, half the week gone")
         #expect(banner([member(.backOnPace, used: 19)]).calloutText == "Weekly is back on pace")
         #expect(banner([member(.outOfQuotaEarly, used: 100, limited: true)]).calloutText == "Weekly limit reached")
         #expect(banner([member(.outOfQuotaEarly, used: 100)]).calloutText == "Weekly reports 0% left")

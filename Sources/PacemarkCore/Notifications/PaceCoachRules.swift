@@ -9,6 +9,7 @@ import Foundation
 /// before a change is dropped at flush (R2).
 public struct PaceCoachSettings: Sendable, Equatable {
     public var warningsEnabled: Bool
+    public var underPaceEnabled: Bool
     public var praiseEnabled: Bool
     public var scope: Set<ReminderScope>
     public var excludedAccounts: Set<AccountKey>
@@ -16,10 +17,12 @@ public struct PaceCoachSettings: Sendable, Equatable {
     public var revision: UInt64
 
     public init(
-        warningsEnabled: Bool, praiseEnabled: Bool, scope: Set<ReminderScope>, excludedAccounts: Set<AccountKey> = [],
+        warningsEnabled: Bool, underPaceEnabled: Bool = true, praiseEnabled: Bool,
+        scope: Set<ReminderScope>, excludedAccounts: Set<AccountKey> = [],
         tolerance: PaceTolerance = .default, revision: UInt64 = 0
     ) {
         self.warningsEnabled = warningsEnabled
+        self.underPaceEnabled = underPaceEnabled
         self.praiseEnabled = praiseEnabled
         self.scope = scope
         self.excludedAccounts = excludedAccounts
@@ -27,10 +30,11 @@ public struct PaceCoachSettings: Sendable, Equatable {
         self.revision = revision
     }
 
-    /// N2: each moment has its own switch. Package 2 ships the warnings and praise switches.
+    /// N2: delivery switches apply independently of the category caps.
     public func isEnabled(_ moment: PaceCoachMoment) -> Bool {
         switch moment {
-        case .usingVeryFast, .outOfQuotaEarly, .usingVerySlowly: warningsEnabled
+        case .usingVeryFast, .outOfQuotaEarly: warningsEnabled
+        case .usingVerySlowly: underPaceEnabled
         case .backOnPace: praiseEnabled
         }
     }
@@ -209,6 +213,7 @@ public enum PaceCoachRules {
             return
         }
         let quotaDelivered = record.outOfQuotaDelivered
+        let underPaceDelivered = record.underPaceDelivered
         record.owed.removeAll { owed in
             if ineligible { return true }
             switch owed.moment {
@@ -221,7 +226,7 @@ public enum PaceCoachRules {
                 return confirmed != .green || exhausted
                     || !(reading.observedAt < owed.evidenceAt.addingTimeInterval(praiseLifetime))
             case .usingVerySlowly:
-                return true
+                return reading.breaksContinuity || confirmed != .red(.slow) || exhausted || underPaceDelivered
             }
         }
         guard !ineligible else { return }
@@ -257,6 +262,12 @@ public enum PaceCoachRules {
                 continue
             }
         }
+        // A previous build may already have opened the slow gate without delivering it.
+        if confirmed == .red(.slow), stint?.openedGates.contains(.usingVerySlowly) == true,
+           !exhausted, !underPaceDelivered, !record.owes(.usingVerySlowly, stint: nil),
+           !reading.breaksContinuity || decisions.contains(.gateOpened(.usingVerySlowly, elapsed: elapsed)) {
+            record.owed.append(PaceCoachOwed(moment: .usingVerySlowly, stintStartedAt: nil, evidenceAt: reading.observedAt))
+        }
     }
 
     /// Whether an owed moment may be proposed now: §3.2 limits (W1 cooldown D/7 and two per
@@ -279,7 +290,7 @@ public enum PaceCoachRules {
         case .backOnPace:
             return now < owed.evidenceAt.addingTimeInterval(praiseLifetime)
         case .usingVerySlowly:
-            return false
+            return !record.underPaceDelivered
         }
     }
 
@@ -301,7 +312,10 @@ public enum PaceCoachRules {
             guard !exhausted, let deviation = reading.pace(tolerance)?.deviationTenths else { return false }
             return PaceTierMachine.effectiveTier(deviationTenths: deviation, tolerance: tolerance, confirmed: .green) == .green
         case .usingVerySlowly:
-            return false
+            guard !exhausted, !(elapsed < PaceTierMachine.underPaceEarliestElapsed),
+                  let deviation = reading.pace(tolerance)?.deviationTenths
+            else { return false }
+            return PaceTierMachine.effectiveTier(deviationTenths: deviation, tolerance: tolerance, confirmed: .red(.slow)) == .red(.slow)
         }
     }
 

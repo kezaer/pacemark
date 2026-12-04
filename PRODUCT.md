@@ -24,6 +24,7 @@ Each rule is a decision the owner made. Every rule has at least one test whose n
 - **P7 Fixed labels never truncate.** They use a defined shorter label when needed. Arbitrary user strings, such as names, emails and paths, may shorten only with the full text on hover and to VoiceOver.
 - **P8 Marks identify their source.** No generic Pacemark logo in the popover (the popover has no header) or as a stand-in for a provider. Provider marks identify providers, and About may show the app icon.
 - **P9 Alerts are Pacemark callouts only and name the one meter they are about.** When that meter isn’t in the menu bar, the callout anchors to a visible Pacemark item. Its text names the provider and account as well as the limit, when the alert concerns a limit.
+  The Under pace switch starts on and covers limits that are far below pace at least halfway through a cycle.
 - **P10 Card order and meter order are separate.** Drag cards in the popover and arrange the combined menu bar meters in Settings › Menu Bar. With the experimental Separate menu bar items setting on, meters are arranged by ⌘-dragging them in the menu bar; Settings mirrors that order. Moving a card never moves a meter, and moving a meter never moves a card.
 - **P11 The reset chip sits at the edge of its pace line**, on every provider and row type.
 - **P12 Settings opens on General.**

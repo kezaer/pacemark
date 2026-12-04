@@ -638,6 +638,10 @@ struct MenuBarCalloutControllerTests {
         let contents = MenuBarCalloutExample.all.map(\.content)
         #expect(Set(contents.map(\.identifier)).count == contents.count)
         #expect(Set(contents.compactMap(\.calloutPaceMoment)) == Set(PaceCoachMoment.shipped))
+        let underPace = contents.filter { $0.calloutPaceMoment == .usingVerySlowly }
+        #expect(underPace.map(\.calloutText) == ["Weekly: 99% left, half the week gone"])
+        #expect(underPace.map { MenuBarCalloutCopy(content: $0, accountName: "Work").text } ==
+                ["Claude (Work): Weekly: 99% left, half the week gone"])
         #expect(contents.filter { $0.calloutPaceMoment == nil }.map(\.calloutText) == [
             NotificationContent.unusedResetText(percent: 50, kind: .weekly),
             NotificationContent.bankedResetText(count: 2),

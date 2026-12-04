@@ -52,6 +52,7 @@ struct ProductDefaultsTests {
             "reminderRules": store.reminderRules.map { [$0.leadMinutes, $0.threshold] },
             "reminderScope": store.reminderScope.map(\.rawValue).sorted(),
             "paceWarningsEnabled": store.paceWarningsEnabled,
+            "paceUnderPaceEnabled": store.paceUnderPaceEnabled,
             "pacePraiseEnabled": store.pacePraiseEnabled,
             "paceExcludedAccounts": store.paceExcludedAccounts.sorted(),
             "warmUpEnabled": warmUp.isEnabled,
@@ -75,6 +76,7 @@ struct ProductDefaultsTests {
         for (key, fixtureKey) in [
             ("menuBarMeters.showLabels", "menuBarShowLabels"),
             ("paceWarningsEnabled", "paceWarningsEnabled"),
+            ("paceUnderPaceEnabled", "paceUnderPaceEnabled"),
             ("pacePraiseEnabled", "pacePraiseEnabled"),
         ] {
             #expect(defaults.object(forKey: key) as? Bool == expected[fixtureKey] as? Bool)

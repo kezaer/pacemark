@@ -52,6 +52,7 @@ extension UsageStore {
     var paceCoachSettings: PaceCoachSettings {
         PaceCoachSettings(
             warningsEnabled: notificationsEnabled && paceWarningsEnabled,
+            underPaceEnabled: notificationsEnabled && paceUnderPaceEnabled,
             praiseEnabled: notificationsEnabled && pacePraiseEnabled, scope: reminderScope,
             excludedAccounts: Set(providers.map(\.accountKey).filter { !isPaceAccountIncluded($0) }),
             tolerance: paceTolerance, revision: pacePreferenceRevision
@@ -122,6 +123,13 @@ extension UsageStore {
         guard paceWarningsEnabled != enabled else { return }
         preferences.paceWarningsEnabled = enabled
         paceWarningsEnabled = enabled
+        pacePreferenceRevision &+= 1
+    }
+
+    public func setPaceUnderPaceEnabled(_ enabled: Bool) {
+        guard paceUnderPaceEnabled != enabled else { return }
+        preferences.paceUnderPaceEnabled = enabled
+        paceUnderPaceEnabled = enabled
         pacePreferenceRevision &+= 1
     }
 
@@ -204,6 +212,7 @@ extension UsageStore {
 
     public enum NotificationPreference: CaseIterable, Sendable {
         case paceWarnings
+        case paceUnderPace
         case pacePraise
         case signOut
         case useItUp
@@ -213,6 +222,7 @@ extension UsageStore {
     public func setNotificationEnabled(_ preference: NotificationPreference, _ enabled: Bool) {
         switch preference {
         case .paceWarnings: setPaceWarningsEnabled(enabled)
+        case .paceUnderPace: setPaceUnderPaceEnabled(enabled)
         case .pacePraise: setPacePraiseEnabled(enabled)
         case .signOut: setSignOutNotificationsEnabled(enabled)
         case .useItUp: setUseItUpRemindersEnabled(enabled)

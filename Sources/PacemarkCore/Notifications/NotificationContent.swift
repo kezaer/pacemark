@@ -147,7 +147,8 @@ public struct NotificationContent: Sendable, Equatable {
     public static func reminderSample(rule: ReminderRule, kind: WindowKind, account: AccountKey, now: Date) -> NotificationContent {
         let deadline = now.addingTimeInterval(rule.leadInterval)
         let entry = UseItUpLedgerEntry(account: account, windowID: kind.persistentID, deadline: deadline, firedKeys: [rule.firingKey])
-        let proposal = UseItUpProposal(account: account, kind: kind, deadline: deadline, percentLeft: rule.threshold,
+        let proposal = UseItUpProposal(account: account, kind: kind, deadline: deadline, resetPrecision: .exact,
+                                       percentLeft: rule.threshold,
                                        dueRules: [rule], ledgerEntry: entry)
         return useItUp(proposal, providerName: account.providerID.displayName, accountLabel: nil, now: now)
     }

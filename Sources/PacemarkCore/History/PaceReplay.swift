@@ -36,7 +36,7 @@ public enum PaceReplayScenario: String, CaseIterable, Sendable {
         switch self {
         case .fastThenRecoverWeek: "A weekly limit used fast for two days, then idle until back on pace."
         case .boundaryHover: "Readings hovering at the green limit: confirmation and recovery-only hysteresis."
-        case .idleAccount: "An account that never uses its weekly limit: red slow, but W2 never opens and the next cycle is unknown."
+        case .idleAccount: "An unused weekly limit earns one under-pace nudge and the next cycle is unknown."
         case .gapOverSleep: "A candidate broken by sleep: wake, gap, a failed poll that records nothing, and a split plateau."
         case .fiveHourWindow: "A 5-hour window with 5-minute polls, then a refill into the next window."
         case .openCodeRolling: "OpenCode's rolling 5-hour window beside its scheduled weekly, recorded under the account key."
@@ -51,7 +51,7 @@ public enum PaceReplayScenario: String, CaseIterable, Sendable {
         case .nonMonotoneMidCycle: "A weekly value falls mid-cycle with the same deadline: the cycle is marked non-monotone."
         case .grokBillingResolution: "Grok's billing month: an omitted zero proves nothing (whole %), used ÷ limit is fractional."
         case .outOfQuotaWeek: "A weekly limit used very fast until the source reports it limited on day 4: W1, then W3 once."
-        case .slowThenBackOnPace: "A weekly limit barely used for three days, then caught up: red slow, then P2 once (W2 ships later)."
+        case .slowThenBackOnPace: "A weekly limit barely used for three days, then caught up: an under-pace nudge, then praise."
         case .secondVeryFast: "Three red stints in one week: W1, a second W1 held by the D/7 cooldown, then none (two per cycle)."
         case .lateExhaustion: "On pace all week, then 100% with less than a tenth of the window left: no W3 (e > 0.90)."
         case .yellowOnlyDip: "A day a little fast (yellow), then back on pace: no warning and no praise."
@@ -164,7 +164,6 @@ public enum PaceReplay {
             var steps = stride(from: 0.0, through: 7 * 24 - 1, by: 1).map { hours -> Step in
                 .read(at: hours * hour, account: "idle", windows: [Window(kind: .weekly, value: .used(0), deadline: week)])
             }
-            steps.append(.note("W2 needs at least 1 point used, so an idle account never opens it"))
             steps.append(.note("The deadline moves a week on, but 0% → 0% is no refill evidence"))
             steps += (0..<3).map { index in
                 .read(at: week + Double(index) * hour, account: "idle",
