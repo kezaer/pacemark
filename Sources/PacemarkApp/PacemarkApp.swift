@@ -2616,7 +2616,18 @@ private enum QALaunch {
                 nativeReference = showNativeCalloutReference(content, beside: status, appearance: appearance)
             }
             try? await Task.sleep(for: .milliseconds(500))
-            guard callouts.fixtureIsVisible(on: displayID, pointsToMeter: pose != "fallback") else { exit(65) }
+            let pointsToMeter = pose != "fallback"
+            let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+            // The first callout update can precede the status view's artwork report.
+            // Wait for the intended anchor through the controller's next update.
+            while ContinuousClock.now < deadline,
+                  !callouts.fixtureIsVisible(on: displayID, pointsToMeter: pointsToMeter) {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            guard callouts.fixtureIsVisible(on: displayID, pointsToMeter: pointsToMeter) else {
+                FileHandle.standardError.write(Data("QA callout did not reach its expected anchor on the QA display.\n".utf8))
+                exit(65)
+            }
             if let nativeReference,
                nativeReference.popover.contentViewController?.view.window?.screen != screen { exit(65) }
             guard status.backingScaleFactor == screen.backingScaleFactor else { exit(65) }
