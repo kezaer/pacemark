@@ -57,6 +57,7 @@ struct MenuBarCalloutAnchor: Equatable {
         let span: CGRect
         let frame: CGRect
         var menuBarConfirmed = true
+        var artwork: MenuBarCalloutGeometry?
     }
 
     let display: UInt32
@@ -108,6 +109,17 @@ struct MenuBarCalloutAnchor: Equatable {
                     max(item.screen.minX + horizontalMargin, tipX - width / 2))
         return Self(display: item.display, frame: CGRect(x: x, y: y, width: width, height: size.height),
                     caretX: tipX - x, itemFrame: item.frame, pointsToMeter: meter != nil)
+    }
+
+    static func resolveSeparateItem(
+        items: [Item], preferredDisplay: UInt32?, target: NotificationContent.Target?, size: CGSize
+    ) -> Self? {
+        let matches = items.filter { $0.artwork?.range(for: target) != nil }
+        let candidates = matches.isEmpty ? items : matches
+        guard let item = candidates.first(where: { $0.display == preferredDisplay }) ?? candidates.first,
+              let artwork = item.artwork else { return nil }
+        return resolve(items: [item], preferredDisplay: preferredDisplay, artworkWidth: artwork.width,
+                       meter: artwork.range(for: target), size: size)
     }
 }
 
@@ -405,10 +417,17 @@ final class MenuBarCalloutController: NotificationPosting {
         let mouse = NSEvent.mouseLocation
         let preferred = display ?? items.first(where: { $0.screen.contains(mouse) })?.display
         func target(for content: NotificationContent) -> NotificationContent.Target? {
-            if isShowingExamples { return artwork?.exampleTarget(matching: content.target) }
+            if isShowingExamples {
+                return items.lazy.compactMap { $0.artwork?.exampleTarget(matching: content.target) }.first
+                    ?? artwork?.exampleTarget(matching: content.target)
+            }
             return content.target.map(resolveTarget)
         }
         func anchor(for content: NotificationContent?) -> MenuBarCalloutAnchor? {
+            if let content, items.contains(where: { $0.artwork != nil }) {
+                return .resolveSeparateItem(items: items, preferredDisplay: preferred, target: target(for: content),
+                                            size: CalloutLayout.size(for: content.calloutText))
+            }
             guard let artwork, let content else {
                 menuBarCalloutLog.debug("Anchor unavailable: artwork=\(self.artwork != nil, privacy: .public), content=\(content != nil, privacy: .public)")
                 return nil

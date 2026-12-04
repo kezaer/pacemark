@@ -67,6 +67,15 @@ public final class UsageStore {
     public var showMenuBarLabels: Bool {
         didSet { preferences.defaults.set(showMenuBarLabels, forKey: "menuBarMeters.showLabels") }
     }
+    public var separateMenuBarItems: Bool {
+        didSet {
+            if separateMenuBarItems != oldValue { preferences.separateMenuBarItems = separateMenuBarItems }
+        }
+    }
+
+    public var usesSeparateMenuBarItems: Bool {
+        separateMenuBarItems && menuBarMeterSelection.mode == .chosen
+    }
 
     public internal(set) var menuBarMeterSelection = MenuBarMeterSelection() {
         didSet {
@@ -288,6 +297,7 @@ public final class UsageStore {
             ?? preferences.defaults.string(forKey: "t3.menuBar.accountLabels")
         let showsLabels = preferences.defaults.object(forKey: "menuBarMeters.showLabels") as? Bool ?? (labelMode != "off")
         showMenuBarLabels = showsLabels
+        separateMenuBarItems = preferences.separateMenuBarItems
         preferences.defaults.set(showsLabels, forKey: "menuBarMeters.showLabels")
         self.preferences = preferences
         self.accountRegistry = accountRegistry

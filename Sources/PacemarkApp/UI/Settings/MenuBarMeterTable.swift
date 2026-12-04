@@ -11,8 +11,10 @@ struct MenuBarMeterTable: View {
     @Binding var hoveredAccount: AccountKey?
     let onOpenAccounts: () -> Void
     var modeFocused: AccessibilityFocusState<Bool>.Binding
+    var labelFocus: SettingsNavigation.MenuBarLabelFocus?
 
     @Environment(\.menuBarOverflow) private var overflow
+    @Environment(\.separateMenuBarController) private var separateController
     @Environment(\.colorScheme) private var scheme
     @GestureState private var drag: Drag?
     private let rowHeight = PDS.Metrics.control + 2 * PDS.Space.s
@@ -28,7 +30,8 @@ struct MenuBarMeterTable: View {
         let offset: CGFloat
     }
 
-    private var isCompact: Bool { overflow?.reportedPresentation.usesCompactStrip == true }
+    private var isCompact: Bool { !store.usesSeparateMenuBarItems && overflow?.reportedPresentation.usesCompactStrip == true }
+    private var showLabelFields: Bool { store.showMenuBarLabels || labelFocus != nil }
 
     var body: some View {
         let rows = store.menuBarMeterRows
@@ -48,18 +51,37 @@ struct MenuBarMeterTable: View {
                 .accessibilityFocused(modeFocused)
                 .fixedSize()
             }
+            PDSToggleRow(title: "Separate menu bar items", help: "Experimental", isOn: Binding(
+                get: { store.separateMenuBarItems }, set: { store.separateMenuBarItems = $0 }
+            ))
+            if store.usesSeparateMenuBarItems {
+                PDSRow { PDSHelpText("Arrange meters by ⌘-dragging them in the menu bar") } trailing: { EmptyView() }
+            }
             VStack(alignment: .leading, spacing: .zero) {
                 headings
                 if shown.isEmpty {
                     HStack {
-                        SettingsLedgerHelp(store.menuBarMeterSelection.mode == .chosen
-                            ? "No meters. The menu bar shows the Pacemark mark." : "No meters are chosen.")
+                        if store.usesSeparateMenuBarItems {
+                            SettingsLedgerHelp("No meters are chosen.")
+                        } else {
+                            SettingsLedgerHelp(store.menuBarMeterSelection.mode == .chosen
+                                ? "No meters. The menu bar shows the Pacemark mark." : "No meters are chosen.")
+                        }
                         Spacer()
                         Button("Add Main Accounts", action: store.addMainMenuBarAccounts)
                             .buttonStyle(SetupChipButtonStyle(size: .small))
                             .disabled(!hidden.contains { !$0.account.isRemembered })
                     }
                     .padding(.vertical, PDS.Space.xs)
+                } else if store.usesSeparateMenuBarItems {
+                    let order = separateController?.visibleOrder ?? []
+                    let byAccount = Dictionary(uniqueKeysWithValues: shown.map { ($0.key, $0) })
+                    let placed = order.compactMap { byAccount[$0] }
+                    let placedAccounts = Set(order)
+                    let unplaced = shown.filter { !placedAccounts.contains($0.key) }
+                    PDSTableRows(followsHeadings: true) {
+                        ForEach(placed + unplaced, id: \.key) { row in meterRow(row) }
+                    }
                 } else {
                     shownRows(shown)
                 }
@@ -82,7 +104,7 @@ struct MenuBarMeterTable: View {
             Color.clear.frame(width: gripWidth + glyphWidth + PDS.Space.xs)
             columnTitle("Account").pdsColumnGuide("pds.heading.text.account").padding(.leading, PDS.Metrics.providerMark + LedgerMetrics.nameGap).frame(maxWidth: .infinity, alignment: .leading)
             PDSColumns.menu(width: windowWidth).cell(columnTitle("Limit")).padding(.trailing, PDS.Space.xs)
-            if store.showMenuBarLabels { columnTitle("Label").frame(width: labelWidth, alignment: .leading) }
+            if showLabelFields { columnTitle("Label").frame(width: labelWidth, alignment: .leading) }
             HStack(spacing: PDS.Space.m) {
                 columnTitle("Left").pdsColumnGuide("pds.heading.number.left")
                 columnTitle("Resets").pdsColumnGuide("pds.heading.number.resets").frame(width: LedgerMetrics.resetWidth, alignment: .trailing)
@@ -181,13 +203,14 @@ struct MenuBarMeterTable: View {
                 SettingsLedgerHelp("Remembered · not shown in the menu bar")
                     .lineLimit(1)
                     .help("Remembered accounts never appear in the menu bar.")
-                    .frame(width: windowWidth + (store.showMenuBarLabels ? labelWidth + PDS.Space.xs : .zero) + nowWidth + actionWidth + 2 * PDS.Space.xs,
+                    .frame(width: windowWidth + (showLabelFields ? labelWidth + PDS.Space.xs : .zero) + nowWidth + actionWidth + 2 * PDS.Space.xs,
                            alignment: .trailing)
             } else {
                 windowMenu(for: row, reading: reading).frame(width: windowWidth, alignment: .leading).padding(.trailing, PDS.Space.xs)
-                if store.showMenuBarLabels {
+                if showLabelFields {
                     MenuBarMeterLabelField(
-                        value: row.item.label ?? "", accountLabel: accountName
+                        value: row.item.label ?? "", accountLabel: accountName,
+                        focusRequest: labelFocus?.account == row.key ? labelFocus?.request : nil
                     ) { store.setMeterLabel($0 ?? "", for: row) }
                         .frame(width: labelWidth, alignment: .leading)
                 }
@@ -205,6 +228,7 @@ struct MenuBarMeterTable: View {
             }
         }
         .frame(height: rowHeight)
+        .id(row.key)
         .background {
             Rectangle().fill(.primary.opacity(hoveredAccount == row.key ? 0.05 : 0))
         }
@@ -277,9 +301,11 @@ struct MenuBarMeterTable: View {
                 SettingsLedgerHelp(off.map(\.displayName).formatted(.list(type: .and)) + (off.count == 1 ? " is off." : " are off."))
             }
             Spacer()
-            Button("Reset Order", action: store.resetMenuBarOrder)
-                .buttonStyle(SetupChipButtonStyle(size: .small))
-                .disabled(store.menuBarMeterRows.filter(\.isShown).count < 2)
+            if !store.usesSeparateMenuBarItems {
+                Button("Reset Order", action: store.resetMenuBarOrder)
+                    .buttonStyle(SetupChipButtonStyle(size: .small))
+                    .disabled(store.menuBarMeterRows.filter(\.isShown).count < 2)
+            }
             if !off.isEmpty {
                 Button("Turn On in Accounts", action: onOpenAccounts)
                     .buttonStyle(SetupChipButtonStyle(size: .small))

@@ -78,21 +78,9 @@ enum MenuBarRenderHarness {
     }
 
     static func rasterize(_ image: NSImage, scale: Int) throws -> NSBitmapImageRep {
-        let size = image.size
-        guard let bitmap = NSBitmapImageRep(
-            bitmapDataPlanes: nil,
-            pixelsWide: Int(size.width) * scale, pixelsHigh: Int(size.height) * scale,
-            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
-        ), let context = NSGraphicsContext(bitmapImageRep: bitmap) else {
+        guard let bitmap = MenuBarGaugeRenderer.rasterize(image, scale: scale) else {
             throw CocoaError(.fileWriteUnknown)
         }
-        bitmap.size = size
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = context
-        context.cgContext.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
-        image.draw(in: NSRect(origin: .zero, size: size))
-        NSGraphicsContext.restoreGraphicsState()
         return bitmap
     }
 

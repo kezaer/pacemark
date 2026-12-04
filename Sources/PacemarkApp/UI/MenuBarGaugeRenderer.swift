@@ -49,6 +49,23 @@ struct MenuBarGaugeRenderer {
         strip(meters: meters, highlighting: key, layout: suppliedLayout).image
     }
 
+    static func rasterize(_ image: NSImage, scale: Int) -> NSBitmapImageRep? {
+        let size = image.size
+        guard let bitmap = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: Int(size.width) * scale, pixelsHigh: Int(size.height) * scale,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ), let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return nil }
+        bitmap.size = size
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = context
+        context.cgContext.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+        image.draw(in: NSRect(origin: .zero, size: size))
+        return bitmap
+    }
+
     func strip(meters: [MenuBarMeter], highlighting key: AccountKey? = nil,
                selection: MenuBarCalloutSelection? = nil,
                layout suppliedLayout: UniformRingLayout? = nil) -> (image: NSImage, ranges: [Range<CGFloat>]) {
@@ -236,7 +253,7 @@ struct MenuBarGaugeRenderer {
         NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
     }
 
-    struct UniformRingLayout {
+    struct UniformRingLayout: Equatable {
         let geometry: MenuBarRingLayout
         let fontSize: CGFloat
     }

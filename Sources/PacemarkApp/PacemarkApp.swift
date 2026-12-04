@@ -707,6 +707,7 @@ struct PacemarkApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     private let preferences: Preferences
     private let demoController: LoadingDemoController?
+    private let separateMeterControls = MenuBarMeterControls(defaults: AppComposition.menuBarControlDefaults)
 
     @MainActor
     init() {
@@ -755,7 +756,8 @@ struct PacemarkApp: App {
         if hasNativeMenuBar {
             let callouts = AppComposition.menuBarCallouts
             callouts.configure(
-                placement: { [weak callouts] in
+                placement: { [weak callouts, weak appDelegate] in
+                    if store.usesSeparateMenuBarItems { return await appDelegate?.separateItems.calloutItems() ?? [] }
                     guard let width = callouts?.artwork?.width else {
                         menuBarCalloutLog.debug("Placement waiting for menu bar artwork")
                         return []
@@ -825,7 +827,12 @@ struct PacemarkApp: App {
     // Mirror a change to what this body reads or builds into the stand-in before measuring it.
     var body: some Scene {
         let paceDate = DemoFixture.scenarioRequest().pinnedPaceDate
-        MenuBarExtra {
+        let separate = !AppComposition.isTestHost() && store.usesSeparateMenuBarItems
+        let callouts = AppComposition.menuBarCallouts
+        let appearance: SeparateMenuBarItems.Appearance? = separate
+            ? .init(tuning: separateMeterControls.tuning, colors: store.paceColors, selection: callouts.meterSelection) : nil
+        let meters = separate ? SeparateMenuBarMeter.selected(in: store, at: paceDate) : []
+        menuBarExtra(separate: separate) {
             PopoverView(store: store, onOpenSettings: openSettings(pane:),
                         onOpenAPISpend: { openSettings(pane: .apiSpend) },
                         onResolvePopoverWindow: { appDelegate.statusItemMenu.popoverWindow = $0 },
@@ -866,20 +873,9 @@ struct PacemarkApp: App {
                 // a dark wallpaper still gets a dark menu bar, which is exactly the case the old
                 // dark pin got right by accident and a system-appearance check would get wrong.
                 .task {
-                    AppDelegate.reopenSettings = {
-                        let overflow = menuBarOverflow.reportedPresentation.usesCompactStrip
-                        menuBarOverflow.recoverOnReopen()
-                        openSettings(pane: overflow ? .menuBar : nil)
-                    }
-                    MenuBarAppearanceMonitor.shared.start()
+                    guard !(store.usesSeparateMenuBarItems && !AppComposition.isTestHost()) else { return }
+                    installCombinedMenuBar()
                     if !AppComposition.isTestHost() {
-                        appDelegate.statusItemMenu.actions = .init(
-                            canRefresh: { !store.visibleRefreshWork.isInFlight }, refresh: { store.refreshNow() },
-                            openSettings: { openSettings() },
-                            quit: QuitCleanup.requestQuit
-                        )
-                        appDelegate.statusItemMenu.install()
-                        if Bundle.main.bundleURL.pathExtension == "app" { menuBarOverflow.start() }
                         if DemoCallouts.opensSettings, !appDelegate.openedCalloutDemoSettings {
                             appDelegate.openedCalloutDemoSettings = true
                             // The label can appear before the delegate selects accessory mode.
@@ -938,6 +934,7 @@ struct PacemarkApp: App {
                 duplicateDetector: AppComposition.settingsDuplicateDetector
             )
             .environment(\.menuBarOverflow, menuBarOverflow)
+            .environment(\.separateMenuBarController, appDelegate.separateItems)
             .defaultAppStorage(AppComposition.menuBarControlDefaults)
             .environment(\.loadingDate, paceDate)
             .modifier(CapturedDemoLinks(isReplaying: store.isReplayingDemoCapture))
@@ -959,6 +956,84 @@ struct PacemarkApp: App {
         .windowResizability(.contentSize)
         .defaultSize(width: SettingsView.windowWidth, height: SettingsView.windowHeight)
         .defaultPosition(.center)
+        .onChange(of: appearance, initial: true) {
+            syncSeparateMeters(meters, appearance: appearance, paceDate: paceDate)
+        }
+        .onChange(of: meters) {
+            syncSeparateMeters(meters, appearance: appearance, paceDate: paceDate)
+        }
+    }
+
+    private func menuBarExtra<Content: View, Label: View>(
+        separate: Bool, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label
+    ) -> MenuBarExtra<Label, Content> {
+        if !separate { return MenuBarExtra(content: content, label: label) }
+        return MenuBarExtra(isInserted: .constant(false), content: content, label: label)
+    }
+
+    private func installCombinedMenuBar() {
+        AppDelegate.reopenSettings = {
+            let overflow = menuBarOverflow.reportedPresentation.usesCompactStrip
+            menuBarOverflow.recoverOnReopen()
+            openSettings(pane: overflow ? .menuBar : nil)
+        }
+        MenuBarAppearanceMonitor.shared.start()
+        guard !AppComposition.isTestHost() else { return }
+        appDelegate.statusItemMenu.actions = .init(
+            canRefresh: { !store.visibleRefreshWork.isInFlight }, refresh: { store.refreshNow() },
+            openSettings: { openSettings() }, quit: QuitCleanup.requestQuit
+        )
+        appDelegate.statusItemMenu.install()
+        if Bundle.main.bundleURL.pathExtension == "app" { menuBarOverflow.start() }
+    }
+
+    private func syncSeparateMeters(_ meters: [SeparateMenuBarMeter], appearance: SeparateMenuBarItems.Appearance?,
+                                    paceDate: Date?) {
+        let controller = appDelegate.separateItems
+        let callouts = AppComposition.menuBarCallouts
+        guard let appearance else {
+            if controller.isActive {
+                controller.stop()
+                callouts.suspendPresentation()
+                installCombinedMenuBar()
+            }
+            return
+        }
+        if !controller.isActive {
+            menuBarOverflow.stop()
+            appDelegate.statusItemMenu.uninstall()
+            callouts.suspendPresentation()
+            AppDelegate.reopenSettings = { openSettings(pane: .menuBar) }
+        }
+        controller.update(meters: meters, appearance: appearance, actions: .init(
+            hide: { account in
+                if let row = store.menuBarMeterRows.first(where: { $0.key == account }) {
+                    store.setMenuBarShown(false, for: row)
+                }
+            },
+            changeLabel: { account in
+                openSettings(pane: .menuBar)
+                appDelegate.settingsNavigation.requestMenuBarLabelFocus(account)
+            },
+            settings: { openSettings(pane: .menuBar) },
+            quit: QuitCleanup.requestQuit,
+            refresh: { store.refreshNow() },
+            keyboardSettings: { openSettings(pane: .general) },
+            openPopover: { [columns = controller.popoverColumns] anchor, visibleFrame in
+                let root = PopoverView(store: store, onOpenSettings: openSettings(pane:),
+                                       onOpenAPISpend: { openSettings(pane: .apiSpend) },
+                                       fitsMenuBarWindowHeight: true, sharedColumnPlan: columns)
+                    .defaultAppStorage(AppComposition.menuBarControlDefaults)
+                    .environment(\.loadingDate, paceDate)
+                    .modifier(CapturedDemoLinks(isReplaying: store.isReplayingDemoCapture))
+                    .task {
+                        await store.start()
+                        store.refreshOnPopoverOpen()
+                    }
+                return SeparateMeterPopoverPanel(anchor: anchor, availableFrame: visibleFrame, rootView: root)
+            },
+            popoverVisibilityChanged: { open in if open { callouts.suspendPresentation() } }
+        ))
     }
 
     /// Open (or re-focus) the Settings window. An accessory / `LSUIElement` app is not
@@ -1138,6 +1213,7 @@ enum SingleInstance {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let settingsNavigation = SettingsNavigation()
     let statusItemMenu = StatusItemContextMenu()
+    let separateItems = SeparateMenuBarItems()
     var openedCalloutDemoSettings = false
     private(set) var finishedLaunching = false
     static var startUsageStore: (() -> Void)?
@@ -1158,6 +1234,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         statusItemMenu.uninstall()
+        if separateItems.isActive { separateItems.stop() }
+        separateItems.stop()
     }
 
     @objc func settingsClosing(_ notification: Notification) {
@@ -2254,6 +2332,31 @@ private enum QALaunch {
 
         let callouts = MenuBarCalloutController(environment: .init(date: { fixtureDate }))
         let panel: NSPanel
+        if CommandLine.arguments.contains("--qa-separate-menu-bar-items") { store.separateMenuBarItems = true }
+        let meterPrototype = argument("--qa-separate-meter-popover").flatMap(Int.init)
+        let meterPrototypeAnchor = meterPrototype.map { index in
+            CGRect(x: screen.frame.minX + (index == 0 ? 224 : 816), y: screen.frame.maxY - 94,
+                   width: 50, height: 30)
+        }
+        let meterPrototypeStatus = meterPrototypeAnchor.map { anchor in
+            let status = CapturePanel(contentRect: anchor, styleMask: [.borderless, .nonactivatingPanel],
+                                      backing: .buffered, defer: true)
+            let renderer = MenuBarGaugeRenderer(
+                palette: .init(isDarkMenuBar: dark, increasedContrast: increasedContrast, paceColors: store.paceColors),
+                tuning: .defaults
+            )
+            let meters = store.menuBarMeters(at: fixtureDate)
+            let index = (meterPrototype ?? 0) == 0 ? 0 : min(1, meters.count - 1)
+            let selected = meters.indices.contains(index) ? [meters[index]] : []
+            let image = renderer.image(meters: selected, layout: renderer.uniformRingLayout(meters: meters))
+            status.contentView = NSHostingView(rootView: Image(nsImage: image))
+            status.setFrame(anchor, display: false)
+            status.appearance = appearance
+            status.backgroundColor = dark ? .black : .white
+            status.hasShadow = false
+            status.title = "QA Status"
+            return status
+        }
         if CommandLine.arguments.contains("--qa-pace-status-comparison") {
             let comparison = PaceStatusComparison(date: fixtureDate, paceTolerance: store.paceTolerance,
                                                   paceColors: store.paceColors)
@@ -2289,9 +2392,18 @@ private enum QALaunch {
             } else {
                 nil
             }
-            panel = PopoverTuningModel.pinnedPanel(store: store, fixtureDate: fixtureDate,
-                qaIncreasedContrast: increasedContrast, qaHeight: shortHeight,
-                qaReduceMotion: CommandLine.arguments.contains("--qa-reduce-motion"), qaSaveOrder: saveProviderOrder)
+            if let anchor = meterPrototypeAnchor {
+                let root = PopoverView(store: store, onOpenSettings: { _ in }, fitsMenuBarWindowHeight: true)
+                    .environment(\.loadingDate, fixtureDate)
+                    .defaultAppStorage(AppComposition.launchDefaults)
+                let pad = PopoverShadowWindow.Style(settings: PopoverTuningModel.shared.surface, cornerRadius: 0).pad
+                panel = SeparateMeterPopoverPanel(anchor: anchor, availableFrame: screen.frame.insetBy(dx: pad, dy: pad),
+                                                  rootView: root)
+            } else {
+                panel = PopoverTuningModel.pinnedPanel(store: store, fixtureDate: fixtureDate,
+                    qaIncreasedContrast: increasedContrast, qaHeight: shortHeight,
+                    qaReduceMotion: CommandLine.arguments.contains("--qa-reduce-motion"), qaSaveOrder: saveProviderOrder)
+            }
             panel.title = "QA Popover"
         } else {
             guard let pane = SettingsPane(rawValue: argument("--pane") ?? SettingsPane.general.rawValue) else { exit(64) }
@@ -2349,10 +2461,12 @@ private enum QALaunch {
             ? PopoverShadowWindow.Style(settings: PopoverTuningModel.shared.surface, cornerRadius: 0).pad : 0
         let fixtureBounds = screen.frame.insetBy(dx: shadowPad, dy: shadowPad)
         let fixtureOrigin = NSPoint(x: fixtureBounds.minX + PDS.Space.l, y: fixtureBounds.maxY - PDS.Space.l)
-        panel.setFrameTopLeftPoint(fixtureOrigin)
+        if meterPrototypeAnchor == nil { panel.setFrameTopLeftPoint(fixtureOrigin) }
         guard fixtureBounds.contains(panel.frame) else { exit(65) }
+        if let status = meterPrototypeStatus, !screen.frame.contains(status.frame) { exit(65) }
         backdrop.setFrame(screen.frame, display: false)
         backdrop.orderFrontRegardless()
+        meterPrototypeStatus?.orderFrontRegardless()
         panel.orderFrontRegardless()
         if CommandLine.arguments.contains("--qa-key") { panel.makeKey() }
         let overflowPanel = overflow.map { monitor in
@@ -2394,7 +2508,7 @@ private enum QALaunch {
             try? await Task.sleep(for: .milliseconds(500))
             // The hosting controller can resize around the old centre as fixtures settle.
             let top = examplesStatus.map { $0.frame.minY - PDS.Space.m } ?? fixtureOrigin.y
-            panel.setFrameTopLeftPoint(NSPoint(x: fixtureOrigin.x, y: top))
+            if meterPrototypeAnchor == nil { panel.setFrameTopLeftPoint(NSPoint(x: fixtureOrigin.x, y: top)) }
             if fixtureBounds.contains(panel.frame), !panel.isVisible { panel.orderFrontRegardless() }
             guard fixtureBounds.contains(panel.frame), panel.isVisible else {
                 FileHandle.standardError.write(Data("QA fixture outside virtual display: \(panel.frame) in \(screen.frame)\n".utf8))
@@ -2417,7 +2531,8 @@ private enum QALaunch {
         let keyboard = panel.title == "QA Settings" || interactivePopover
             ? observeFixtureKeys(in: panel, displayBounds: screen.frame) : nil
         let mouse = interactivePopover ? observeFixtureMouse(in: panel, displayBounds: screen.frame) : nil
-        withExtendedLifetime((backdrop, panel, overflowPanel, examplesStatus, callouts, controller, keyboard, mouse)) { app.run() }
+        withExtendedLifetime((backdrop, panel, overflowPanel, examplesStatus, callouts, controller, keyboard, mouse,
+                              meterPrototypeStatus)) { app.run() }
     }
 
     @MainActor
