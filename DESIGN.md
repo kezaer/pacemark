@@ -134,8 +134,9 @@ Settings field always prompts “Add label”. Pacemark never invents a caption.
 Ledger provider cards have 6 pt of vertical clearance. Leave 8 pt before API Spend and between columns.
 Ledger provider, setup and API Spend cards share the 12 pt PDS card inset on all sides.
 Measure the top to the heading's cap-height edge (or the topmost recovery control),
-the bottom to the final line's descender edge or the lowest control or group rule,
-and the sides to the content rails. Account names and provider marks start at the
+the bottom to the lowest of the final text baseline, the visible edge of a chip or
+control, and the end of a group rule, and the sides to the content rails.
+Account names and provider marks start at the
 painted leading rail. The inset follows the last row in each card fragment.
 A signed-out account uses a dotted ring in its configured meter. The status item’s
 accessibility label announces when an account needs sign-in.
@@ -144,7 +145,7 @@ Fresh Settings windows open on General unless the action specifies a pane. A sta
 Settings action brings a visible window forward on its current pane. New menu-bar
 configurations use Base for Icon size, and existing selections retain their saved size.
 
-The popover starts with the scrollable card list at the shell’s top inset. Optional summary tiles scroll with the cards. The footer stays visible as the window shortens. It shows setup status in place of the freshness stamp while a card needs input. Refresh, Settings and Quit have 40 pt hit areas and 4 pt gaps in every layout. The card viewport starts at the same inset above and beside the cards. Refresh shows activity and disables itself while a user refresh runs. The sliders button closes the popover and opens Settings on General, including when the window is already open. The popover handles ⌘, and ⌘R. When macOS limits the menu bar item, reopening Pacemark from Spotlight or Finder still takes users directly to Menu Bar settings.
+The popover starts with the scrollable card list at the shell’s top inset. Optional summary tiles scroll with the cards. The footer stays visible as the window shortens. It shows setup status in place of the freshness stamp while a card needs input. Refresh, Settings and Quit have 40 pt hit areas and 4 pt gaps in every layout. The card viewport starts at the same inset above and beside the cards. In Ledger, the gaps above and below the footer match that side inset. Measure to the status cap top and baseline or the outermost visible icon edge. Refresh shows activity and disables itself while a user refresh runs. The sliders button closes the popover and opens Settings on General, including when the window is already open. The popover handles ⌘, and ⌘R. When macOS limits the menu bar item, reopening Pacemark from Spotlight or Finder still takes users directly to Menu Bar settings.
 
 The Ledger aligns the trailing edge of each banked-reset chip 12 pt before the pace bar. Reserve the status badge before fitting the full name and plan, and drop the plan first. Remembered rows share a status start, and rows without a chip can use that space for their identity.
 

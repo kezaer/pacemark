@@ -8,9 +8,18 @@ import PacemarkCore
 enum LedgerMetrics {
     static let margin: CGFloat = PDS.Space.m
     static let summaryToCards = PDS.Space.s
-    static let cardToFooter = PDS.Space.s
     static let footerContentHeight = PDS.Space.xl
-    static let footerToBottom = PDS.Space.s
+    // The resting 13 pt symbols reach these edges inside their centered 24 pt line.
+    // Their 40 pt interaction areas extend beyond the visible footer content.
+    private static let footerGlyphTopClearance: CGFloat = 5.5
+    private static let footerGlyphBottomClearance: CGFloat = 5
+    private static let footerOpticalBottomPadding = margin - min(footerGlyphBottomClearance,
+        textBottomClearance(in: footerContentHeight, font: statusFont))
+    static let footerToBottom = max(footerOpticalBottomPadding, PopoverFooterActions.hitPadding)
+    // Keep the targets inside the popover and shift the ink independently of their bounds.
+    static let footerInkOffset = footerToBottom - footerOpticalBottomPadding
+    static let cardToFooter = margin - footerInkOffset - min(footerGlyphTopClearance,
+        textCapTopClearance(in: footerContentHeight, font: statusFont))
     static let corner: CGFloat = 16
     static let summaryValueHeight: CGFloat = 21
     static let summaryCaptionHeight: CGFloat = 13
@@ -67,8 +76,7 @@ enum LedgerMetrics {
     static func cardRhythm(capabilityControlHeight: CGFloat? = nil, lastRowBottomClearance: CGFloat) -> PDSCardRhythm {
         let headingFont = NSFont.systemFont(ofSize: PDS.Typography.secondarySize, weight: .semibold)
         let headerHeight = capabilityControlHeight == nil ? PDS.Metrics.cardHeader : capabilityHeaderHeight
-        let capTop = (headerHeight - lineBoxHeight(font: headingFont)) / 2
-            + ceil(headingFont.ascender) - headingFont.capHeight
+        let capTop = textCapTopClearance(in: headerHeight, font: headingFont)
         let headerTopClearance = capabilityControlHeight.map { (headerHeight - $0) / 2 } ?? capTop
         return PDSCardRhythm(headerHeight: headerHeight, headerTopClearance: headerTopClearance.rounded(),
                              headerGap: headerToFirstAccount, rowGap: accountGap,
@@ -97,17 +105,27 @@ enum LedgerMetrics {
         ceil(font.ascender) + ceil(-font.descender) + ceil(font.leading)
     }
 
-    /// The reference text edge is the final baseline plus the font's natural descender.
-    /// Use it even for strings without descenders so the card does not move as readings tick.
+    private static func textCapTopClearance(in height: CGFloat, font: NSFont) -> CGFloat {
+        (height - lineBoxHeight(font: font)) / 2 + ceil(font.ascender) - font.capHeight
+    }
+
+    /// The final baseline stays fixed as the text changes.
     static func textBottomClearance(in height: CGFloat, font: NSFont, lines: CGFloat = 1) -> CGFloat {
         let lineBox = lineBoxHeight(font: font)
-        return (height - lines * lineBox) / 2 + lineBox - ceil(font.ascender) + font.descender
+        return (height - lines * lineBox) / 2 + lineBox - ceil(font.ascender)
     }
 
     static func nameBottomClearance(in height: CGFloat) -> CGFloat {
-        // The plan/status pill and the name's descender share a visual edge to within 0.5 pt.
-        min(textBottomClearance(in: height, font: PopoverLedgerType.nameFont),
-            (height - PDS.Metrics.metadataChipHeight) / 2)
+        textBottomClearance(in: height, font: PopoverLedgerType.nameFont) - nameBaselineOffset
+    }
+
+    // Align a chip's bottom to the name baseline without moving it above the shortest name row.
+    // The baseline stays in place when a badge or plan appears or disappears.
+    static let nameBaselineOffset = max(.zero, PDS.Metrics.metadataChipHeight - accountContentHeight
+        + textBottomClearance(in: accountContentHeight, font: PopoverLedgerType.nameFont))
+
+    static func nameChipOffset(height: CGFloat) -> CGFloat {
+        -nameBottomClearance(in: height)
     }
 
     static func columnMetrics(for count: Int) -> AccountColumnsMetrics {

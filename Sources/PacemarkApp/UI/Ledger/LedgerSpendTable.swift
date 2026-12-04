@@ -39,8 +39,12 @@ struct LedgerSpendTable: View {
             Text(snapshot.displayName)
                 .font(PopoverLedgerType.name).lineLimit(1)
                 .ledgerFrame(.spendName, in: rowID)
+                .offset(y: LedgerMetrics.nameBaselineOffset)
                 .accessibilityLabel(amount == nil ? "\(snapshot.displayName), amount unavailable" : snapshot.displayName)
-            if let badge = status.shortBadge { LedgerChip(text: badge) }
+            if let badge = status.shortBadge {
+                LedgerChip(text: badge)
+                    .offset(y: LedgerMetrics.nameChipOffset(height: PDS.Metrics.metadataChipHeight))
+            }
             Spacer(minLength: .zero)
             if let label = status.callToAction, status.showsCTA(hasAmount: amount != nil) {
                 Button(label, action: onOpenSettings)
@@ -54,6 +58,7 @@ struct LedgerSpendTable: View {
                     .font(PopoverLedgerType.value)
                     .foregroundStyle(snapshot.isLive ? Color.primary : ProviderStyle.tertiaryText(scheme: scheme))
                     .fixedSize()
+                    .offset(y: LedgerMetrics.nameBaselineOffset)
                     .ledgerTrailingInk(value, size: PDS.Typography.rowTitleSize)
             }
         }

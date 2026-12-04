@@ -69,11 +69,15 @@ struct LedgerHostedGeometryTests {
         #expect(action.maxY <= status.minY)
     }
 
-    @Test func lastAccountRowKeepsTheOpticalCardInset() throws {
+    @Test(arguments: [1.0, 2.0] as [CGFloat])
+    func lastAccountRowKeepsTheOpticalCardInset(scale: CGFloat) throws {
         let inline = entry(DemoFixture.codexSnapshot, label: "Main")
+        let nameOnly = entry(.pending(for: .antigravity), label: "Main")
+        let grok = entry(.stale(for: .grok, reason: .providerSetup(.grokTransientCapture)), label: "Main")
         let grouped = entry(DemoFixture.claudeSnapshot, label: "Work")
         let stale = entry(DemoFixture.codexSnapshot.markedStale(.transient("Unavailable")), label: "Stale")
         let signedOut = entry(.stale(for: .grok, reason: .providerSetup(.grokAuthAbsent)), label: "Grok")
+        let returning = entry(.stale(for: .grok, reason: .providerSetup(.grokRejectedAuth)), label: "Main")
         let credit = entry(UsageSnapshot(
             providerID: .codex, windows: inline.snapshot.windows, planLabel: "Prolite",
             bankedResets: 4, capturedAt: now, freshness: .live
@@ -85,9 +89,17 @@ struct LedgerHostedGeometryTests {
             presentation(signedOut, recovery: .init(message: "Sign in", chips: [.tryAgain], wrapsStatus: true)),
             presentation(signedOut, recovery: .init(message: "Sign in again", canContinue: true)),
         ]
+        // An empty status leaves only the name painted in the row.
+        let nameOnlyReading = presentation(nameOnly, recovery: .init(message: ""))
+        let grokReading = presentation(grok)
+        try #require(grokReading.nameLineMessage == ProviderSetupOutcome.grokTransientCapture.message)
+        try #require(grokReading.recovery.chips.map(\.label) == ["Check Now"])
         let examples: [(String, ProviderAccountEntry, LedgerAccountPresentation, [LedgerFramePart])] = [
+            ("name only", nameOnly, nameOnlyReading, [.name]),
+            ("Grok Check Now", grok, grokReading, [.name, .status, .badge, .recoveryChip]),
             ("one limit", inline, presentation(inline), [.name]),
             ("grouped limits", grouped, presentation(grouped), [.detailLabel, .limitRule]),
+            ("last detail line", returning, presentation(returning), [.status]),
             ("stale reading", stale, presentation(stale), [.name, .badge]),
             ("plan and banked reset", credit, presentation(credit), [.name, .plan, .bankedChip]),
             ("banked reset feedback", credit, presentation(credit, resetStatus: reset, resetFeedback: "Try again."), [.resetFeedback]),
@@ -107,7 +119,7 @@ struct LedgerHostedGeometryTests {
                 capability: recoveryInHeader, percentageMode: .remaining, now: now, paceTolerance: .default,
                 readings: [entry.account.key: reading]
             )
-            let (card, rows) = hostedCard(section)
+            let (card, rows) = hostedCard(section, scale: scale)
             let mark = try #require(rows[provider.raw]?[.cardMark])
             let row = try #require(rows[entry.account.key.description])
             let name = try #require(row[.name])
@@ -122,28 +134,31 @@ struct LedgerHostedGeometryTests {
                 top = titleCapTop(center: mark.midY) - card.minY
             }
             let bottom = try opticalBottom(of: parts, in: row)
-            checkInsets(top: top, bottom: card.maxY - bottom, leading: leading, label: label)
+            checkInsets(top: top, bottom: card.maxY - bottom, leading: leading, scale: scale, label: label)
         }
     }
 
-    @Test func lastSpendRowKeepsTheOpticalCardInset() throws {
+    @Test(arguments: [1.0, 2.0] as [CGFloat])
+    func lastSpendRowKeepsTheOpticalCardInset(scale: CGFloat) throws {
         for (snapshot, part) in [(DemoFixture.openAISpend, LedgerFramePart.spendName),
                                  (DemoFixture.anthropicSpendKeyRejected, .spendAction)] {
-            let (card, rows) = hostedCard(LedgerSpendTable(snapshots: [snapshot], period: "Current month", onOpenSettings: {}))
+            let (card, rows) = hostedCard(LedgerSpendTable(snapshots: [snapshot], period: "Current month", onOpenSettings: {}),
+                                          scale: scale)
             let headerMark = try #require(rows[PopoverColumnSlot.spendID]?[.cardMark])
             let row = try #require(rows["spend:\(snapshot.providerID.raw)"])
             let mark = try #require(row[.spendMark])
             let bottom = try opticalBottom(of: [part], in: row)
             checkInsets(top: titleCapTop(center: headerMark.midY) - card.minY,
-                        bottom: card.maxY - bottom, leading: mark.minX - card.minX, label: snapshot.displayName)
+                        bottom: card.maxY - bottom, leading: mark.minX - card.minX, scale: scale, label: snapshot.displayName)
         }
     }
 
-    private func hostedCard(_ view: some View) -> (CGRect, [String: [LedgerFramePart: CGRect]]) {
+    private func hostedCard(_ view: some View, scale: CGFloat = 2) -> (CGRect, [String: [LedgerFramePart: CGRect]]) {
         var card = CGRect.zero
         var rows: [String: [LedgerFramePart: CGRect]] = [:]
         let host = NSHostingView(rootView: view
             .frame(width: LedgerMetrics.columnWidth(for: 1))
+            .environment(\.displayScale, scale)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { card = $0 }
             .environment(\.ledgerFrameProbe, LedgerFrameProbe { key, part, frame in
                 if part != .detailLabel || frame.maxY > rows[key]?[part]?.maxY ?? 0 {
@@ -165,10 +180,9 @@ struct LedgerHostedGeometryTests {
         let edges = try parts.map { part in
             let frame = try #require(row[part], "Missing \(part)")
             switch part {
-            case .name, .spendName:
-                return frame.maxY - 3 - NSFont.systemFont(ofSize: 13, weight: .semibold).descender
-            case .status, .resetFeedback, .detailLabel:
-                return frame.maxY - 3 - NSFont.systemFont(ofSize: 11).descender
+            case .name, .spendName, .status, .resetFeedback, .detailLabel:
+                // These SwiftUI text roles leave three points below their final baseline.
+                return frame.maxY - 3
             default:
                 return frame.maxY
             }
@@ -176,12 +190,34 @@ struct LedgerHostedGeometryTests {
         return try #require(edges.max())
     }
 
-    private func checkInsets(top: CGFloat, bottom: CGFloat, leading: CGFloat, label: String) {
+    private func checkInsets(top: CGFloat, bottom: CGFloat, leading: CGFloat, scale: CGFloat, label: String) {
+        let pixel = 1 / scale
         for (side, actual) in [("top", top), ("bottom", bottom), ("leading", leading)] {
-            #expect(abs(actual - 12) <= 0.5, "\(label) \(side) inset was \(actual) pt")
+            #expect(abs(actual - 12) <= pixel, "\(label) \(side) inset was \(actual) pt at \(scale)x")
         }
-        #expect(max(top, bottom, leading) - min(top, bottom, leading) <= 0.5,
-                "\(label) insets differ: top \(top), bottom \(bottom), leading \(leading)")
+        #expect(abs(top - bottom) <= pixel, "\(label) top \(top) pt and bottom \(bottom) pt at \(scale)x")
+    }
+
+    @Test(arguments: [1.0, 2.0] as [CGFloat])
+    func footerIconInsetsMatchTheSideMargin(scale: CGFloat) throws {
+        let glyphs = HStack(spacing: 0) {
+            ForEach(PopoverFooterGlyph.Symbol.allCases, id: \.self) {
+                PopoverFooterGlyph(symbol: $0, inkOffset: LedgerMetrics.footerInkOffset)
+            }
+        }
+        let renderer = ImageRenderer(content: glyphs.background(.white).environment(\.colorScheme, .light))
+        renderer.scale = scale
+        let image = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+        let inkRows = (0..<image.pixelsHigh).filter { y in
+            (0..<image.pixelsWide).contains { x in
+                (image.colorAt(x: x, y: y)?.usingColorSpace(.deviceGray)?.whiteComponent ?? 1) < 0.65
+            }
+        }
+        let first = try #require(inkRows.first)
+        let last = try #require(inkRows.last)
+        let top = LedgerMetrics.cardToFooter + CGFloat(first) / scale
+        let bottom = LedgerMetrics.footerToBottom + CGFloat(image.pixelsHigh - 1 - last) / scale
+        checkInsets(top: top, bottom: bottom, leading: LedgerMetrics.margin, scale: scale, label: "footer")
     }
 
     @Test(arguments: [nil, .claude, .cursor] as [ProviderID?])
