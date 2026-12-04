@@ -253,7 +253,7 @@ struct PopoverWindowHeightFitTests {
         let anchor = CGRect(x: available.minX + 100, y: available.maxY, width: 35, height: 30)
         let counter = PanelResizeCounter()
         let panel = SeparateMeterPopoverPanel(anchor: anchor, availableFrame: available, rootView:
-            PopoverView(store: store, onOpenSettings: { _ in }, fitsMenuBarWindowHeight: true))
+            PopoverView(store: store, onOpenSettings: { _ in }))
         defer { panel.close() }
         panel.delegate = counter
         let hosting = try #require(panel.contentView)

@@ -10,6 +10,9 @@ final class SeparateMeterPopoverPanel: NSPanel {
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+    var maximumContentHeight: CGFloat {
+        Self.anchoredFrame(size: availableFrame.size, anchor: anchor, availableFrame: availableFrame).height
+    }
 
     init<Content: View>(anchor: CGRect, availableFrame: CGRect, rootView: Content) {
         self.anchor = anchor

@@ -999,7 +999,7 @@ struct PacemarkApp: App {
             openPopover: { [columns = controller.popoverColumns] anchor, visibleFrame in
                 let root = PopoverView(store: store, onOpenSettings: openSettings(pane:),
                                        onOpenAPISpend: { openSettings(pane: .apiSpend) },
-                                       fitsMenuBarWindowHeight: true, sharedColumnPlan: columns)
+                                       sharedColumnPlan: columns)
                     .defaultAppStorage(AppComposition.menuBarControlDefaults)
                     .environment(\.loadingDate, paceDate)
                     .modifier(CapturedDemoLinks(isReplaying: store.isReplayingDemoCapture))
@@ -2333,7 +2333,7 @@ private enum QALaunch {
                 nil
             }
             if let anchor = meterPrototypeAnchor {
-                let root = PopoverView(store: store, onOpenSettings: { _ in }, fitsMenuBarWindowHeight: true)
+                let root = PopoverView(store: store, onOpenSettings: { _ in })
                     .environment(\.loadingDate, fixtureDate)
                     .defaultAppStorage(AppComposition.launchDefaults)
                 let pad = PopoverShadowWindow.Style(settings: PopoverTuningModel.shared.surface, cornerRadius: 0).pad
