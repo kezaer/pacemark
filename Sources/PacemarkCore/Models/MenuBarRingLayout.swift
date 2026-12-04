@@ -1,7 +1,7 @@
 import Foundation
 
 /// Geometry for one row of proportionally sized menu bar gauges. Measurements are in points.
-public struct MenuBarRingLayout: Sendable {
+public struct MenuBarRingLayout: Sendable, Equatable {
     public static let baseDiameter = 20.5
     private static let inset = 0.5
     private static let labeledInset = 2.0
