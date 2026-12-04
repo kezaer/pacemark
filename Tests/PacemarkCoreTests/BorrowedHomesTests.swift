@@ -44,8 +44,8 @@ struct BorrowedHomesTests {
         defaults.set(try JSONEncoder().encode(release), forKey: "providerAccounts.v1")
         #expect(registry.accounts(for: .codex) == [cli, owned])
         let config = ProviderAccountConfiguration.make(for: borrowed)
-        #expect(config.codexAuthFile == nil && config.codexHomeDirectory?.path == borrowed.borrowedHome?.path.rawPath)
-        #expect(config.codexTransport == borrowed.borrowedHome.map(CodexTransport.appServer))
+        #expect(config.codexHomeDirectory?.path == borrowed.borrowedHome?.path.rawPath)
+        #expect(config.codexHome == borrowed.borrowedHome.map(CodexHome.attached))
 
         for invalid in ["relative", "/path/../other", "/path//other", "/path/", "/path/./other", "/"] {
             #expect(CanonicalHomePath(trustedCanonical: invalid) == nil)
@@ -376,7 +376,7 @@ struct BorrowedHomesTests {
     }
 
     @Test(arguments: ["\"keyring\"", "'auto'"])
-    func keychainCapableHomesAreTrackedWithoutAnAuthFile(configValue: String) throws {
+    func configuredHomesAreTrackedWithoutReadingTheConfig(configValue: String) throws {
         let root = try fixtureDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
         let settings = root.appendingPathComponent(".t3/userdata/settings.json")
@@ -399,11 +399,11 @@ struct BorrowedHomesTests {
         #expect(registry.recordT3CodexScan(scan))
         #expect(registry.accounts(for: .codex).filter { !$0.isBuiltIn }.map(\.label) == ["Keychain"])
 
-        // A similarly named setting in a TOML table does not configure the credential store.
+        // Discovery leaves storage interpretation to the official client.
         try ("[mcp_servers.fixture]\n" + rootSetting).write(to: config, atomically: true, encoding: .utf8)
         let otherRegistry = AccountRegistry(defaults: DemoMemoryDefaults())
         #expect(otherRegistry.recordT3CodexScan(installation.scanCodexHomes()))
-        #expect(otherRegistry.hiddenBorrowedAccounts(for: .codex).map(\.label) == ["Keychain"])
+        #expect(otherRegistry.accounts(for: .codex).filter { !$0.isBuiltIn }.map(\.label) == ["Keychain"])
     }
 
     @Test func discoveryIsIdempotentAndUserDecisionsSurviveRescans() throws {

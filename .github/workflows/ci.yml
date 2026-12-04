@@ -31,6 +31,8 @@ jobs:
       - run: ./Scripts/check-pacemark-copy.sh
       - run: ./Scripts/test-pacemark-copy.sh
       - run: ./Scripts/check-codex-home.sh
+      - run: ./Scripts/check-no-credential-reads.sh --self-test
+      - run: ./Scripts/check-no-credential-reads.sh
       - run: ./Scripts/check-design-system.sh
       - run: ./Scripts/test-design-system.sh
       - run: ./Scripts/check-product-rules.sh "${{ github.event.pull_request.base.sha || github.event.before || 'origin/main' }}"

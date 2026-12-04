@@ -771,8 +771,7 @@ enum PopoverRenderHarness {
             preferences: preferences,
             // The unsigned debug binary's Keychain reads raise a SecurityAgent prompt that
             // blocks the whole run; the diagnostic never needs real keys.
-            credentialStore: CredentialStore(codexReader: DemoCodexAuthReader(),
-                                             apiKeyStore: SettingsRenderKeyStore(hasSavedKey: pane == .apiSpend)),
+            credentialStore: CredentialStore(apiKeyStore: SettingsRenderKeyStore(hasSavedKey: pane == .apiSpend)),
             launchControl: DemoLaunchAtLogin(),
             duplicateDetector: AppComposition.makeSettingsDuplicateDetector(isDemo: true),
             frameHeightOverride: height
@@ -797,6 +796,7 @@ enum PopoverRenderHarness {
 
     struct SettingsRenderKeyStore: APIKeyStoring {
         let hasSavedKey: Bool
+        func hasAPIKey(for provider: APIKeyProvider) throws -> Bool { hasSavedKey && provider == .anthropic }
         func readAPIKey(for provider: APIKeyProvider) throws -> String {
             guard hasSavedKey, provider == .anthropic else { throw CredentialError.notLoggedIn }
             return "fixture-only"

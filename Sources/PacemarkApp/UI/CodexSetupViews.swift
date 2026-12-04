@@ -35,7 +35,7 @@ enum CodexSetupSession {
     ) -> String {
         let home = CodexHome.resolve(for: account.account, defaultHome: codexDefaultHome)
         return CodexCLI.accountLoginCommand(
-            codexHome: home?.directory.path, usesConfiguredCredentialStore: home?.borrowedHome != nil
+            codexHome: home?.directory.path
         )
     }
 
@@ -82,8 +82,7 @@ enum CodexSetupSession {
                         withIntermediateDirectories: true
                     )
                     try CodexCLI.loginScript(
-                        executablePath: executablePath, codexHome: home.directory.path,
-                        usesConfiguredCredentialStore: home.borrowedHome != nil
+                        executablePath: executablePath, codexHome: home.directory.path
                     )
                         .write(to: scriptURL, atomically: true, encoding: .utf8)
                     try FileManager.default.setAttributes(

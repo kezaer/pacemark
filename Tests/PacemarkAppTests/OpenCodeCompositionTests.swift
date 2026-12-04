@@ -18,8 +18,7 @@ struct OpenCodeCompositionTests {
         for registration in registry {
             let provider = AppComposition.provider(
                 for: .builtIn(for: registration.id),
-                credentials: CredentialStore(),
-                builtInClaudeWorkspace: workspace
+                    builtInClaudeWorkspace: workspace
             )
             #expect(provider.accountCapacity == registration.accountCapacity, "\(registration.id)")
         }
@@ -29,7 +28,7 @@ struct OpenCodeCompositionTests {
 
     @Test func extraOpenCodeAccountsGetTheirOwnProviderOnTheOpenCodeLane() {
         let extra = ProviderAccount(id: AccountID("work"), providerID: .opencode, label: "Work")
-        let provider = AppComposition.provider(for: extra, credentials: CredentialStore())
+        let provider = AppComposition.provider(for: extra)
         #expect(provider is OpenCodeProvider)
         #expect(provider.accountKey == extra.key)
         #expect(provider.pollingLane == .serial("opencode-cli"))

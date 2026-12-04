@@ -9,7 +9,6 @@ struct APISpendProviderTests {
         var keys: [APIKeyProvider: String] = [:]
         if let key { keys[provider] = key }
         return CredentialStore(
-            codexReader: MockCodexReader(credential: nil),
             apiKeyStore: MockAPIKeyStore(keys: keys)
         )
     }
@@ -18,7 +17,6 @@ struct APISpendProviderTests {
     @Test(arguments: APIKeyProvider.allCases)
     func spendKeysGoOnlyToTheirOfficialReportingEndpoints(keyProvider: APIKeyProvider) async {
         let credentials = CredentialStore(
-            codexReader: MockCodexReader(credential: nil),
             apiKeyStore: MockAPIKeyStore(keys: [
                 .openAI: "openai-fixture", .anthropic: "anthropic-fixture", .xAI: "xai-fixture",
             ])
@@ -361,7 +359,6 @@ struct APISpendProviderTests {
     @Test func xAITeamCacheIsInvalidatedWhenManagementKeyChanges() async {
         let keyStore = MockAPIKeyStore(keys: [.xAI: "first-key"])
         let credentials = CredentialStore(
-            codexReader: MockCodexReader(credential: nil),
             apiKeyStore: keyStore
         )
         let fetcher = MockFetcher([
@@ -438,7 +435,6 @@ struct APISpendProviderTests {
     /// wording produced "Add a Anthropic…" and asked xAI for the wrong kind of key.
     @Test func missingKeyFailureNamesTheDeclaredCredential() async {
         let credentials = CredentialStore(
-            codexReader: MockCodexReader(credential: nil),
             apiKeyStore: MockAPIKeyStore(keys: [:])
         )
 

@@ -454,7 +454,7 @@ private struct CodexAvailableIdentity: View {
     }
 
     private var status: some View {
-        Text(codexCatalogStatus(for: account, signedIn: store.codexHasSignIn(for: account)))
+        Text(codexCatalogStatus(for: account))
             .font(PDS.Typography.secondary)
             .foregroundStyle(PDS.Ink.inkSecondary)
             .fixedSize(horizontal: false, vertical: true)
@@ -463,17 +463,17 @@ private struct CodexAvailableIdentity: View {
 }
 
 @MainActor
-func codexCatalogStatus(for account: ProviderAccount, signedIn: Bool?) -> String {
+func codexCatalogStatus(for account: ProviderAccount) -> String {
     let blocked = if case .blockedByProviderLogin = SetupSessions.state(for: account) { true } else { false }
-    return codexCatalogStatus(signedIn: signedIn, waiting: SetupSessions.isWaiting(for: account), blocked: blocked,
+    return codexCatalogStatus(waiting: SetupSessions.isWaiting(for: account), blocked: blocked,
                               failure: SetupSessions.failureMessage(for: account))
 }
 
-func codexCatalogStatus(signedIn: Bool?, waiting: Bool = false, blocked: Bool = false, failure: String? = nil) -> String {
+func codexCatalogStatus(waiting: Bool = false, blocked: Bool = false, failure: String? = nil) -> String {
     if blocked { return SetupSessionCopy.blockedByProviderLogin(.codex) }
     if waiting { return SetupSessionCopy.waitingForSignIn }
     if let failure { return failure }
-    return signedIn == false ? AccountHealth.signedOutLabel : "Not tracked"
+    return "Not tracked"
 }
 
 private struct CodexCatalogActions: View {

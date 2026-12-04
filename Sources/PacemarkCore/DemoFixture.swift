@@ -1555,6 +1555,7 @@ extension DemoFixture {
 /// every rebuild.
 public struct DemoAPIKeyStore: APIKeyStoring {
     public init() {}
+    public func hasAPIKey(for provider: APIKeyProvider) throws -> Bool { false }
     public func readAPIKey(for provider: APIKeyProvider) throws -> String { throw CredentialError.notLoggedIn }
     public func saveAPIKey(_ key: String, for provider: APIKeyProvider) throws { throw CredentialError.notLoggedIn }
     public func deleteAPIKey(for provider: APIKeyProvider) throws { throw CredentialError.notLoggedIn }

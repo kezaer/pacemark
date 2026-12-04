@@ -1,54 +1,16 @@
 import Foundation
 import Security
 
-/// Codex credential access (U3). Claude no longer flows through here — it reads the
-/// official `/usage` panel via the CLI (see `ClaudeProvider`), so the only remaining
-/// credential is Codex's `~/.codex/auth.json` token. An `actor` for data-race-free
-/// access under Swift 6 strict concurrency (KTD10).
+/// Owns the reporting keys users enter in API Spend Settings.
 public actor CredentialStore {
-    private let codexReader: CodexAuthReading
     private let apiKeyStore: APIKeyStoring
 
-    public init(
-        codexReader: CodexAuthReading = CodexAuthFileReader(),
-        apiKeyStore: APIKeyStoring = KeychainAPIKeyStore()
-    ) {
-        self.codexReader = codexReader
+    public init(apiKeyStore: APIKeyStoring = KeychainAPIKeyStore()) {
         self.apiKeyStore = apiKeyStore
     }
 
-    public func codexAccessToken() async -> Result<String, FailureReason> {
-        await codexSession().map(\.accessToken)
-    }
-
-    /// Token plus the signed-in account's email. Same typed failure mapping as
-    /// `codexAccessToken()` — the email rides along so the provider doesn't have to read
-    /// `auth.json` a second time just for identity.
-    public func codexSession() async -> Result<CodexSession, FailureReason> {
-        do {
-            let credential = try codexReader.readCodexCredential()
-            return .success(
-                CodexSession(
-                    accessToken: credential.accessToken,
-                    accountEmail: credential.email,
-                    identity: AccountIdentity.codex(accountID: credential.accountID)
-                )
-            )
-        } catch CredentialError.notLoggedIn {
-            return .failure(.providerSetup(.codexAuthAbsent))
-        } catch CredentialError.permissionDenied {
-            return .failure(.providerSetup(.codexPermissionDenied))
-        } catch CredentialError.unsafePermissions {
-            return .failure(.providerSetup(.codexUnsafePermissions))
-        } catch CredentialError.malformed {
-            return .failure(.providerSetup(.codexMalformedAuth))
-        } catch CredentialError.ioFailure {
-            return .failure(.providerSetup(.codexCredentialIO))
-        } catch CredentialError.keychainStatus {
-            return .failure(.providerSetup(.codexCredentialIO))
-        } catch {
-            return .failure(.providerSetup(.codexCredentialIO))
-        }
+    public func hasAPIKey(for provider: APIKeyProvider) async -> Bool {
+        (try? apiKeyStore.hasAPIKey(for: provider)) == true
     }
 
     public func apiKey(for provider: APIKeyProvider) async -> Result<String, FailureReason> {
@@ -109,14 +71,22 @@ extension APIKeyProvider {
 public struct KeychainAPIKeyStore: APIKeyStoring {
     public init() {}
 
+    public func hasAPIKey(for provider: APIKeyProvider) throws -> Bool {
+        var query = Self.itemQuery(for: provider)
+        // Settings needs to see the item without requesting its password data.
+        query[kSecReturnAttributes as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var attributes: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &attributes)
+        if status == errSecItemNotFound { return false }
+        guard status == errSecSuccess else { throw CredentialError.keychainStatus(status) }
+        return true
+    }
+
     public func readAPIKey(for provider: APIKeyProvider) throws -> String {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: provider.keychainService,
-            kSecAttrAccount as String: provider.rawValue,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
+        var query = Self.itemQuery(for: provider)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
         guard status != errSecItemNotFound else { throw CredentialError.notLoggedIn }
@@ -129,11 +99,7 @@ public struct KeychainAPIKeyStore: APIKeyStoring {
 
     public func saveAPIKey(_ key: String, for provider: APIKeyProvider) throws {
         let data = Data(key.utf8)
-        let base: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: provider.keychainService,
-            kSecAttrAccount as String: provider.rawValue,
-        ]
+        let base = Self.itemQuery(for: provider)
         let update: [String: Any] = [kSecValueData as String: data]
         let status = SecItemUpdate(base as CFDictionary, update as CFDictionary)
         if status == errSecSuccess { return }
@@ -147,14 +113,18 @@ public struct KeychainAPIKeyStore: APIKeyStoring {
     }
 
     public func deleteAPIKey(for provider: APIKeyProvider) throws {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: provider.keychainService,
-            kSecAttrAccount as String: provider.rawValue,
-        ]
+        let query = Self.itemQuery(for: provider)
         let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw CredentialError.keychainStatus(status)
         }
+    }
+
+    private static func itemQuery(for provider: APIKeyProvider) -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: provider.keychainService,
+            kSecAttrAccount as String: provider.rawValue,
+        ]
     }
 }

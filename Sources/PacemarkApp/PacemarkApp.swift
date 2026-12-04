@@ -342,7 +342,7 @@ enum Entry {
                     provider = CodexAppServerProvider(accountID: .borrowedHome(path), home: home)
                 }
             } else {
-                provider = CodexProvider(credentials: CredentialStore())
+                provider = CodexAppServerProvider(accountID: .primary, home: .local(CodexCLI.defaultHome()))
             }
             let snapshot = await provider.fetchSnapshot()
             switch snapshot.freshness {
@@ -367,57 +367,31 @@ enum Entry {
     private static func runGrokProbe() {
         let semaphore = DispatchSemaphore(value: 0)
         Task {
+            defer { semaphore.signal() }
             var overrides: [String: String] = [:]
-            var authPath: URL?
             if let index = CommandLine.arguments.firstIndex(of: "--grok-home"),
                CommandLine.arguments.indices.contains(index + 1) {
                 let home = URL(fileURLWithPath: CommandLine.arguments[index + 1], isDirectory: true)
                 overrides["GROK_HOME"] = home.path
-                authPath = home.appendingPathComponent("auth.json")
                 print("account home: isolated")
             } else {
                 print("account home: built-in")
             }
 
-            let source = GrokFallbackUsageSource(
-                cli: GrokACPUsageSource(environmentOverrides: overrides),
-                authReader: GrokAuthFileReader(path: authPath)
-            )
-            let result = await source.fetchUsage()
-            switch result {
-            case .payload(let data, let transport):
-                let snapshot = await GrokProvider(
-                    source: CapturedGrokUsageSource(data: data, transport: transport),
-                    // Identity from the same isolated auth.json the billing call used —
-                    // never the built-in home when --grok-home targets another account.
-                    emailSource: GrokCredentialEmailReader(
-                        authReader: GrokAuthFileReader(path: authPath)
-                    )
-                ).fetchSnapshot()
-                guard snapshot.freshness == .live else {
-                    print("RESULT: Grok payload could not be parsed")
-                    semaphore.signal()
-                    return
-                }
-                print("RESULT: live Grok snapshot via \(transport.rawValue), parsed \(snapshot.windows.count) window(s):")
+            let provider = GrokProvider(cli: GrokACPUsageSource(environmentOverrides: overrides))
+            let snapshot = await provider.fetchSnapshot()
+            switch snapshot.freshness {
+            case .pending:
+                print("RESULT: pending")
+            case .stale(let reason):
+                print("RESULT: Grok probe failed: \(reason.message)")
+            case .live:
+                print("RESULT: live Grok snapshot, parsed \(snapshot.windows.count) window(s):")
                 if let plan = snapshot.planLabel { print("  plan: \(plan)") }
                 for window in snapshot.windows {
                     print("  • \(window.kind.shortLabel)  \(Int(window.percentUsed.rounded()))% used  \(ResetDiagnostic.line(for: window.resetSchedule, observedAt: window.observedAt ?? snapshot.capturedAt, now: Date()))")
                 }
-            case .methodUnavailable:
-                print("RESULT: Grok billing method unavailable and fallback was not attempted")
-            case .cliNotFound:
-                print("RESULT: Grok Build CLI not found")
-            case .authAbsent:
-                print("RESULT: login required")
-            case .authPermissionDenied, .authUnsafePermissions, .authMalformed, .authIOFailure:
-                print("RESULT: Grok sign-in file is unavailable")
-            case .rejectedAuth:
-                print("RESULT: Grok sign-in expired")
-            case .failure(let reason):
-                print("RESULT: Grok probe failed: \(reason.message)")
             }
-            semaphore.signal()
         }
         semaphore.wait()
     }
@@ -1306,7 +1280,7 @@ enum AppComposition {
         /// KTD10 (2026-09-19 polling plan): the registry is read before any provider instance
         /// exists, so the capacity that truncates it lives here and must match the provider's.
         let accountCapacity: Int
-        let factory: @MainActor (ProviderAccount, CredentialStore, URL) -> any UsageProvider
+        let factory: @MainActor (ProviderAccount, URL) -> any UsageProvider
     }
 
     private static let cursorUsageSource = CursorUsageCaptureCache(source: CursorUsageCLIProbe())
@@ -1488,7 +1462,6 @@ enum AppComposition {
             }
             return demoStore()
         }
-        let credentials = CredentialStore()
         let codexDefaultHome = usesIsolatedServices() ? nil : CodexCLI.defaultHome()
         let registry = AccountRegistry(defaults: launchDefaults, codexDefaultHome: codexDefaultHome)
         let borrowedHomes: BorrowedHomeEnvironment?
@@ -1500,12 +1473,12 @@ enum AppComposition {
             borrowedHomes = nil
         }
         return UsageStore(
-            providers: providers(credentials: credentials, registry: registry),
-            apiSpendProviders: apiSpendProviders(credentials: credentials),
+            providers: providers(registry: registry),
+            apiSpendProviders: apiSpendProviders(credentials: settingsCredentialStore),
             preferences: preferences,
             accountRegistry: registry,
             borrowedHomes: borrowedHomes,
-            providerFactory: { account in provider(for: account, credentials: credentials) },
+            providerFactory: { account in provider(for: account) },
             continuityCache: UsageContinuityCache(),
             defaultLoginRecords: makeDefaultLoginRecordStore(isDemo: DemoFixture.isEnabled),
             signOutRecord: signOutRecord,
@@ -1747,10 +1720,10 @@ enum AppComposition {
 
     /// One provider instance per configured account, in registry order (built-in first).
     @MainActor
-    private static func providers(credentials: CredentialStore, registry: AccountRegistry) -> [any UsageProvider] {
+    private static func providers(registry: AccountRegistry) -> [any UsageProvider] {
         subscriptionProviderRegistry.flatMap { registration in
             registry.accounts(for: registration.id, capacity: registration.accountCapacity)
-                .map { provider(for: $0, credentials: credentials) }
+                .map { provider(for: $0) }
         }
     }
 
@@ -1762,36 +1735,28 @@ enum AppComposition {
     @MainActor
     static func provider(
         for account: ProviderAccount,
-        credentials: CredentialStore,
         builtInClaudeWorkspace: URL = ClaudeUsageWorkspace.defaultDirectoryURL
     ) -> any UsageProvider {
         guard let registration = subscriptionProviderRegistry.first(where: { $0.id == account.providerID }) else {
             return UnavailableAccountProvider(account: account)
         }
-        return registration.factory(account, credentials, builtInClaudeWorkspace)
+        return registration.factory(account, builtInClaudeWorkspace)
     }
 
     @MainActor
     private static func makeCodexProvider(
         account: ProviderAccount,
-        credentials _: CredentialStore,
         builtInClaudeWorkspace _: URL
     ) -> any UsageProvider {
-        switch ProviderAccountConfiguration.make(for: account).codexTransport {
-        case .authFile(let url):
-            let credentials = CredentialStore(codexReader: CodexAuthFileReader(path: url))
-            return CodexProvider(credentials: credentials, accountID: account.id)
-        case .appServer(let home):
-            return CodexAppServerProvider(accountID: account.id, home: home)
-        case nil:
+        guard let home = ProviderAccountConfiguration.make(for: account).codexHome else {
             return UnavailableAccountProvider(account: account)
         }
+        return CodexAppServerProvider(accountID: account.id, home: home)
     }
 
     @MainActor
     private static func makeClaudeProvider(
         account: ProviderAccount,
-        credentials _: CredentialStore,
         builtInClaudeWorkspace: URL
     ) -> any UsageProvider {
         let configuration = ProviderAccountConfiguration.make(
@@ -1845,25 +1810,11 @@ enum AppComposition {
     @MainActor
     private static func makeGrokProvider(
         account: ProviderAccount,
-        credentials _: CredentialStore,
         builtInClaudeWorkspace _: URL
     ) -> any UsageProvider {
         let configuration = ProviderAccountConfiguration.make(for: account)
-        guard let authFile = configuration.grokAuthFile else {
-            return UnavailableAccountProvider(account: account)
-        }
         let overrides = configuration.grokHomeDirectory.map { ["GROK_HOME": $0.path] } ?? [:]
-        // One reader for this account's `auth.json`: the billing fallback takes the token
-        // from it, the email source takes the identity from the same record. No second
-        // path resolution.
-        let authReader = GrokAuthFileReader(path: authFile)
-        return GrokProvider(
-            source: GrokFallbackUsageSource(
-                cli: GrokACPUsageSource(environmentOverrides: overrides), authReader: authReader
-            ),
-            accountID: account.id,
-            emailSource: GrokCredentialEmailReader(authReader: authReader)
-        )
+        return GrokProvider(cli: GrokACPUsageSource(environmentOverrides: overrides), accountID: account.id)
     }
 
     /// KTD10: the built-in account reads the default home (all four XDG variables unset); an
@@ -1872,7 +1823,6 @@ enum AppComposition {
     @MainActor
     private static func makeOpenCodeProvider(
         account: ProviderAccount,
-        credentials _: CredentialStore,
         builtInClaudeWorkspace _: URL
     ) -> any UsageProvider {
         guard let home = ProviderAccountConfiguration.make(for: account).opencodeHome else {
@@ -1884,7 +1834,6 @@ enum AppComposition {
     @MainActor
     private static func makeCursorProvider(
         account: ProviderAccount,
-        credentials _: CredentialStore,
         builtInClaudeWorkspace _: URL
     ) -> any UsageProvider {
         guard account.isBuiltIn else { return UnavailableAccountProvider(account: account) }
@@ -1901,7 +1850,6 @@ enum AppComposition {
     @MainActor
     private static func makeCopilotProvider(
         account: ProviderAccount,
-        credentials _: CredentialStore,
         builtInClaudeWorkspace _: URL
     ) -> any UsageProvider {
         guard account.isBuiltIn else { return UnavailableAccountProvider(account: account) }
@@ -1915,7 +1863,6 @@ enum AppComposition {
     @MainActor
     private static func makeAntigravityProvider(
         account: ProviderAccount,
-        credentials _: CredentialStore,
         builtInClaudeWorkspace _: URL
     ) -> any UsageProvider {
         guard account.isBuiltIn else { return UnavailableAccountProvider(account: account) }
@@ -1937,10 +1884,7 @@ enum AppComposition {
         environment["XCTestConfigurationFilePath"] != nil
     }
 
-    /// The Settings window's key store, one per launch rather than one per scene-body pass.
-    /// Demo runs stay off the real Keychain: the unsigned debug binary would otherwise raise
-    /// one prompt per API-key provider every time Settings opens.
-    static let settingsCredentialStore = makeSettingsCredentialStore(isDemo: DemoFixture.isEnabled)
+    static let settingsCredentialStore = makeSettingsCredentialStore(isDemo: usesIsolatedServices())
 
     @MainActor static let menuBarCallouts = MenuBarCalloutController()
 
@@ -2053,21 +1997,14 @@ struct InertOpenCodeUsageSource: OpenCodeUsageSource {
     func capture(home _: OpenCodeAccountHome) async -> OpenCodeCapture { .failed(.transient(.spawnFailed)) }
 }
 
-private struct CapturedGrokUsageSource: GrokUsageSource {
-    let data: Data
-    let transport: GrokUsageTransport
-
-    func fetchUsage() async -> GrokUsageSourceResult {
-        .payload(data, transport: transport)
-    }
-}
-
-/// Diagnostic-only key store: serves one in-memory key for one provider so `--probe-xai`
+/// Diagnostic-only key store: serves one in-memory key for one provider so `--probe-spend`
 /// can validate a raw management key without persisting it to the Keychain. Save/delete are
 /// intentionally unsupported — the probe never writes.
 private struct SingleAPIKeyStore: APIKeyStoring {
     let key: String
     let provider: APIKeyProvider
+
+    func hasAPIKey(for provider: APIKeyProvider) throws -> Bool { provider == self.provider }
 
     func readAPIKey(for provider: APIKeyProvider) throws -> String {
         guard provider == self.provider else { throw CredentialError.notLoggedIn }
@@ -2412,8 +2349,7 @@ private enum QALaunch {
             guard let pane = SettingsPane(rawValue: argument("--pane") ?? SettingsPane.general.rawValue) else { exit(64) }
             let navigation = SettingsNavigation(pane: pane)
             let credentialStore = if pane == .apiSpend && DemoFixture.scenarioRequest() == .multiAccount(.spendStates) {
-                CredentialStore(codexReader: DemoCodexAuthReader(),
-                                apiKeyStore: PopoverRenderHarness.SettingsRenderKeyStore(hasSavedKey: true))
+                CredentialStore(apiKeyStore: PopoverRenderHarness.SettingsRenderKeyStore(hasSavedKey: true))
             } else {
                 AppComposition.settingsCredentialStore
             }

@@ -44,6 +44,89 @@ struct CodexAppServerProviderTests {
         }
     }
 
+    // P15
+    @Test(arguments: [AccountID.primary, AccountID("owned-codex")])
+    func codexUsageDoesNotReadAStoredCredential(accountID: AccountID) async throws {
+        let directory = try fixtureDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let home = directory.appendingPathComponent("account", isDirectory: true)
+        // An installed client can use its own store without any local sign-in file.
+        let fixture = CodexConversationFixture(transcript(plan: "pro"))
+        let provider = CodexAppServerProvider(
+            accountID: accountID, home: .local(home),
+            resolveExecutable: { _ in "/fixture/bin/codex" }, conversation: fixture, now: { .distantPast }
+        )
+        let snapshot = await provider.fetchSnapshot()
+        #expect(snapshot.freshness == .live)
+        #expect(snapshot.accountEmail == "pacemark@example.com")
+        #expect(snapshot.planLabel == "pro")
+        #expect(snapshot.bankedResets == 2)
+        #expect(snapshot.windows.count == 3)
+        #expect(await fixture.launches.first?.environment["CODEX_HOME"] == home.path)
+        #expect(!FileManager.default.fileExists(atPath: home.path))
+    }
+
+    @Test func missingCodexCLIUsesTheInstallStateEvenBeforeTheDefaultHomeExists() async throws {
+        let directory = try fixtureDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let fixture = CodexConversationFixture(.init())
+        let provider = CodexAppServerProvider(
+            accountID: .primary, home: .local(directory.appendingPathComponent("missing-home")),
+            resolveExecutable: { _ in nil }, conversation: fixture, now: { .distantPast }
+        )
+        let snapshot = await provider.fetchSnapshot()
+        #expect(snapshot.freshness == .stale(.providerSetup(.codexCLIMissing)))
+        #expect(!snapshot.accountHealth.needsSignIn)
+        #expect(await fixture.launches.isEmpty)
+    }
+
+    @Test func appServerFailureRetriesUntilTheOfficialClientConfirmsSignOut() async throws {
+        let directory = try fixtureDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var failed = transcript(plan: "pro")
+        failed.replies[.rateLimits] = Data(#"{"error":{"code":-32603,"data":{"status":401}}}"#.utf8)
+        let fixture = CodexConversationFixture(failed)
+        let provider = CodexAppServerProvider(
+            accountID: .primary, home: .local(directory),
+            resolveExecutable: { _ in "/fixture/bin/codex" }, conversation: fixture, now: { .distantPast }
+        )
+
+        let unavailable = await provider.fetchSnapshot()
+        #expect(unavailable.freshness == .stale(.providerSetup(.codexAppServerUnavailable)))
+        #expect(!unavailable.accountHealth.needsSignIn)
+        await fixture.replace(with: transcript(plan: "pro"))
+        #expect(await provider.fetchSnapshot().freshness == .live)
+
+        failed.replies[.accountBefore] = reply(#"{"account":null,"requiresOpenaiAuth":true}"#)
+        await fixture.replace(with: failed)
+        let signedOut = await provider.fetchSnapshot()
+        #expect(signedOut.freshness == .stale(.providerSetup(.codexAuthAbsent)))
+        #expect(signedOut.accountHealth.needsSignIn)
+    }
+
+    @Test func olderServerWithNoWorkspaceIDKeepsValidPartialUsage() async throws {
+        let directory = try fixtureDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var reading = transcript(plan: "pro")
+        let account = reply(#"{"account":{"type":"chatgpt","email":" Person@EXAMPLE.COM ","planType":"pro"},"requiresOpenaiAuth":true}"#)
+        reading.replies[.accountBefore] = account
+        reading.replies[.accountAfter] = account
+        reading.replies[.rateLimits] = reply(#"""
+        {"rateLimits":{"planType":"plus","primary":{"usedPercent":"invalid"},
+         "secondary":{"usedPercent":15,"windowDurationMins":10080,"resetsAt":2000000000}}}
+        """#)
+        let provider = CodexAppServerProvider(
+            accountID: .primary, home: .local(directory), resolveExecutable: { _ in "/fixture/bin/codex" },
+            conversation: CodexConversationFixture(reading), now: { .distantPast }
+        )
+        let snapshot = await provider.fetchSnapshot()
+        #expect(snapshot.freshness == .live)
+        #expect(snapshot.identity == .absent)
+        #expect(snapshot.accountEmail == "person@example.com")
+        #expect(snapshot.planLabel == "pro")
+        #expect(snapshot.windows.map(\.kind) == [.weekly])
+    }
+
     @Test func accountChangesAcrossTheUsageReadAreRefused() async throws {
         let home = try fixtureDirectory()
         defer { try? FileManager.default.removeItem(at: home) }
@@ -196,7 +279,7 @@ struct CodexAppServerProviderTests {
             case .unknown: .stopped(.unexpectedReply)
             case .methodMissing, .invalidParams: .stopped(.updateCodex)
             case .busy: .retry(.transient("Codex app-server is busy"))
-            case .auth: .stopped(.signIn)
+            case .auth: .retry(.transient("Codex reset service is temporarily unavailable"))
             case .timeout: .unconfirmed(.transient("Codex reset service is temporarily unavailable"))
             case .lost: .unconfirmed(.transient("Codex reset reply was interrupted"))
             }
@@ -237,8 +320,6 @@ struct CodexAppServerProviderTests {
             switch response {
             case .methodMissing, .invalidParams:
                 #expect(result == .failure(.providerSetup(.codexAppServerUnsupported)))
-            case .auth:
-                #expect(result == .failure(.needsReauth("Sign in to Codex")))
             default:
                 guard case .failure(let reason) = result else { Issue.record("Expected a failure"); return }
                 #expect(!reason.isPermanent)
@@ -315,7 +396,7 @@ struct CodexAppServerProviderTests {
             Issue.record("Non-Codex account reached executable resolution")
             return nil
         })
-        #expect(await transport.consume(account: .builtIn(for: .claude), key: UUID()) == .failure(.notLoggedIn("Codex login is unavailable")))
+        #expect(await transport.consume(account: .builtIn(for: .claude), key: UUID()) == .failure(.transient("Codex app-server is unavailable")))
     }
 
     enum HomeChange: CaseIterable {
@@ -368,8 +449,8 @@ struct CodexAppServerProviderTests {
             )
             let owner = try #require(AccountIdentity.codex(accountID: "workspace-test"))
             let operation = CodexResetOperation(event: .init(owner: owner, expiry: .distantFuture)) { _, _ in .resolved(.declined) }
-            #expect(await transport.attempt(operation, account: account) == .stopped(.signIn))
-            #expect(await transport.attempt(operation, account: account) == .stopped(.signIn))
+            #expect(await transport.attempt(operation, account: account) == .stopped(.couldNotStart))
+            #expect(await transport.attempt(operation, account: account) == .stopped(.couldNotStart))
             #expect(await fixture.launches.isEmpty)
         } else {
             let transport = CodexManualResetTransport(
@@ -554,6 +635,22 @@ struct CodexAppServerProviderTests {
             return ["anyOf", "allOf"].flatMap { node[$0] as? [[String: Any]] ?? [] }
                 .contains { $0["$ref"] as? String == "#/definitions/\(name)" }
         }
+        let account = try object(Data(contentsOf: schema.appendingPathComponent("v2/GetAccountResponse.json")))
+        let accountFields = try #require(account["properties"] as? [String: [String: Any]])
+        let accountTypes = try #require(account["definitions"] as? [String: [String: Any]])
+        #expect(hasReference(accountFields["account"], to: "Account"))
+        #expect(hasReference(accountFields["workspaceRouting"], to: "WorkspaceRouting"))
+        #expect(accountFields["requiresOpenaiAuth"]?["type"] as? String == "boolean")
+        #expect(Set(accountFields["userId"]?["type"] as? [String] ?? []) == ["string", "null"])
+        let routing = try #require(accountTypes["WorkspaceRouting"]?["properties"] as? [String: [String: Any]])
+        #expect(routing["chatgptAccountId"]?["type"] as? String == "string")
+        let types = try #require(accountTypes["Account"]?["oneOf"] as? [[String: Any]])
+        let chatGPT = try #require(types.compactMap { $0["properties"] as? [String: [String: Any]] }.first {
+            $0["type"]?["enum"] as? [String] == ["chatgpt"]
+        })
+        #expect(Set(chatGPT["email"]?["type"] as? [String] ?? []) == ["string", "null"])
+        #expect(hasReference(chatGPT["planType"], to: "PlanType"))
+
         #expect(limits["required"] as? [String] == ["rateLimits"])
         #expect(hasReference(fields["rateLimits"], to: "RateLimitSnapshot"))
         #expect(hasReference(fields["rateLimitsByLimitId"]?["additionalProperties"] as? [String: Any],
@@ -709,13 +806,15 @@ struct CodexAppServerProviderTests {
 }
 
 private actor CodexConversationFixture: CodexAppServerConversing {
-    let fixture: CodexAppServerTranscript
+    private var fixture: CodexAppServerTranscript
     private(set) var launches: [CodexAppServerLaunch] = []
     let details: CodexAppServerTranscript?
     init(_ fixture: CodexAppServerTranscript, details: CodexAppServerTranscript? = nil) {
         self.fixture = fixture
         self.details = details
     }
+
+    func replace(with transcript: CodexAppServerTranscript) { fixture = transcript }
 
     func converse(_ launch: CodexAppServerLaunch) -> CodexAppServerTranscript {
         launches.append(launch)
