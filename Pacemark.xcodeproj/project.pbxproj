@@ -47,6 +47,7 @@
 		1C5C00AC108D8C4B0861D216 /* PDSOpticalLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = F61907B0044465E28F6B73E0 /* PDSOpticalLayout.swift */; };
 		1E23884A6D9895EBBE7EAB77 /* OpticalLeadingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F367BBF23D6ED8D99B8AA463 /* OpticalLeadingTests.swift */; };
 		1EA314960EF5BA2E8E84AA5E /* PaceCoachRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6D9203F9C48F0EEA7B8B3F1 /* PaceCoachRules.swift */; };
+		1F587A535AB462C56738F9ED /* PopoverCardCursor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93D8A79541FEFE07A9AE7797 /* PopoverCardCursor.swift */; };
 		208B31682B038480BBD7897C /* ClaudeProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE5B5AAA7091A4C0C874E169 /* ClaudeProvider.swift */; };
 		20BCB245F169332C59453EB9 /* AboutPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEFEE9C14B5CB5390C0C655C /* AboutPane.swift */; };
 		20C6E43E559255B6A15BF4BB /* SettingsPreviewFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F36A7BEC09E8EA7669EB019 /* SettingsPreviewFixtures.swift */; };
@@ -184,6 +185,7 @@
 		92D93F71ADD672BDDB48422A /* MenuBarPace.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6DF8239F4ED691267A9E5F7 /* MenuBarPace.swift */; };
 		9328A7EDA01B7A94CE3FECA3 /* AccountsProviderOptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DB6D8160C500BD658231E03 /* AccountsProviderOptions.swift */; };
 		9348E0A48118C7F8A2F6165E /* PaceCoachContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAF9077EF15C598CA18F1730 /* PaceCoachContent.swift */; };
+		939332839F2A3A5C27872FFE /* PopoverCardCursorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BAE691C6139F3226C1B1154 /* PopoverCardCursorTests.swift */; };
 		94076C4840A4B79ABD3CDBBD /* UsageSeverityColorValues.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34164BDA36BA0B8A48FEC2F5 /* UsageSeverityColorValues.swift */; };
 		966C089DFA6B0CCB35594F52 /* DevCaptureCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D75186501D95E3246348591 /* DevCaptureCommand.swift */; };
 		97119369193D8C5C0ED41A12 /* UsageLimitSentence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B2148D45434F815D0B15A7A /* UsageLimitSentence.swift */; };
@@ -403,6 +405,7 @@
 		184C27060C4547B8404B4648 /* PaceTolerance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaceTolerance.swift; sourceTree = "<group>"; };
 		18F7C7E09BE036F6BCAA1E63 /* MiniPillPreviewHarness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPillPreviewHarness.swift; sourceTree = "<group>"; };
 		1B3FB3A080AF6C2FFFC24011 /* UsageMeterReading.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageMeterReading.swift; sourceTree = "<group>"; };
+		1BAE691C6139F3226C1B1154 /* PopoverCardCursorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopoverCardCursorTests.swift; sourceTree = "<group>"; };
 		1C3EBCA33E29B3641F391769 /* claude-color.svg */ = {isa = PBXFileReference; path = "claude-color.svg"; sourceTree = "<group>"; };
 		1C818BECF6192EECB689BD2A /* CursorUsageCLIProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CursorUsageCLIProbe.swift; sourceTree = "<group>"; };
 		1CA1E85B2436A942478DE94C /* AntigravityRowLabels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntigravityRowLabels.swift; sourceTree = "<group>"; };
@@ -586,6 +589,7 @@
 		8FB8390E2D6C61D1175F6423 /* DemoAccountStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoAccountStorage.swift; sourceTree = "<group>"; };
 		9114B5AEDE21D5FDC3571832 /* WarmUpCLISender.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WarmUpCLISender.swift; sourceTree = "<group>"; };
 		927C9527B6872EA0461E0263 /* SubscriptionProviderOrder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubscriptionProviderOrder.swift; sourceTree = "<group>"; };
+		93D8A79541FEFE07A9AE7797 /* PopoverCardCursor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopoverCardCursor.swift; sourceTree = "<group>"; };
 		9588A0DB8F7FC82FA2028B52 /* MenuBarMeterLabelField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarMeterLabelField.swift; sourceTree = "<group>"; };
 		9818AB5C5C3F8DF0C4DC239D /* PopoverSummaryRecipe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopoverSummaryRecipe.swift; sourceTree = "<group>"; };
 		982073D918D03B5450F13214 /* FeedbackCompositionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedbackCompositionTests.swift; sourceTree = "<group>"; };
@@ -986,6 +990,7 @@
 				7B594EEBCCB5F949DDDC839E /* LedgerSectionView.swift */,
 				24BE86927CC0D2F8DEE8BFF6 /* LedgerSpendTable.swift */,
 				E8BC8BE059CF8E6EB646B62E /* LedgerSummaryStrip.swift */,
+				93D8A79541FEFE07A9AE7797 /* PopoverCardCursor.swift */,
 				4DC4248C2AA5E41D0FD1A733 /* PopoverProviderGrid.swift */,
 			);
 			path = Ledger;
@@ -1156,6 +1161,7 @@
 				F813EDB2A354152714E5546F /* OpenCodeCompositionTests.swift */,
 				F367BBF23D6ED8D99B8AA463 /* OpticalLeadingTests.swift */,
 				B000F7E9EEEB51C66130CF4D /* PacemarkMotionTests.swift */,
+				1BAE691C6139F3226C1B1154 /* PopoverCardCursorTests.swift */,
 				2088DBA863224494E6C755A9 /* PopoverColumnsSizingTests.swift */,
 				A8A4D8566054C17F73F0AB47 /* PopoverFooterStatusTests.swift */,
 				CCC252D29C8604309BB62496 /* PopoverHostBackdropTests.swift */,
@@ -1672,6 +1678,7 @@
 				0606655A589D01ECF1C7D6A3 /* PacemarkMotion.swift in Sources */,
 				F1DDD836BE1CB903F4B1D841 /* PacemarkTuning.swift in Sources */,
 				F09AF6B88632F0A6F42B8BD2 /* PlanCapsule.swift in Sources */,
+				1F587A535AB462C56738F9ED /* PopoverCardCursor.swift in Sources */,
 				47D53B91EDA9ECFD1B819A73 /* PopoverColumnsLayout.swift in Sources */,
 				B4FB6A636B6815E9650B1CA0 /* PopoverLoadingRenderHarness.swift in Sources */,
 				604426428BA7D58C359B8E9C /* PopoverPane.swift in Sources */,
@@ -1742,6 +1749,7 @@
 				1E23884A6D9895EBBE7EAB77 /* OpticalLeadingTests.swift in Sources */,
 				398BE00453368526A34F056F /* PacemarkMotionTests.swift in Sources */,
 				99F8D9D5AB87544E39F9613A /* PersistentDefaultsFixture.swift in Sources */,
+				939332839F2A3A5C27872FFE /* PopoverCardCursorTests.swift in Sources */,
 				76BD5E0BB384174A914AB04C /* PopoverColumnsSizingTests.swift in Sources */,
 				F61DF0EB5575C38FEC11CDFD /* PopoverFooterStatusTests.swift in Sources */,
 				6C920349B25276EB8C20B4A2 /* PopoverHostBackdropTests.swift in Sources */,

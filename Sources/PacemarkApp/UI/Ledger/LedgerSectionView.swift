@@ -76,7 +76,7 @@ struct LedgerSectionView: View {
         PDSCard(name, titleAccessibilityLabel: PDSSectionHeader.accountLabel(name, count: entries.count),
                 rhythm: Self.rhythm(capability: rows.isEmpty ? nil : capability, lastRow: presentations.last,
                                     nameChipHeight: lastChipHeight),
-                cardDrag: cardDrag, interactiveAccessory: capability != nil, mark: {
+                cardDrag: cardDrag, mark: {
             ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark,
                              measuresLeadingEdge: CommandLine.arguments.contains("--qa-display"), alignment: .leading)
                 .ledgerFrame(.cardMark, in: Self.headerFrameID(provider: provider, fragment: fragment))
@@ -168,6 +168,7 @@ struct LedgerSectionView: View {
                 CardRowGlyphButton(label: secondary.label, systemImage: "ellipsis", accountLabel: nil) {
                     SetupSessions.performRecovery(secondary.action, for: account, onRetry: retryProvider)
                 }
+                .ledgerCardControlCursor()
                 .ledgerFrame(.capabilitySecondary, in: rowID)
             }
         }
@@ -215,6 +216,7 @@ struct LedgerSectionView: View {
         let state = recovery.state(for: action)
         return Button(label) { SetupSessions.performRecovery(action, for: account, onRetry: retryProvider) }
             .buttonStyle(SetupChipButtonStyle(size: .small))
+            .ledgerCardControlCursor()
             .disabled(state != .enabled)
             .pdsHoverTip(state == .enabled ? recovery.recovery.status : SetupSessionCopy.closeSetup)
     }

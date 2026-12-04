@@ -324,6 +324,7 @@ struct PopoverView: View {
                     maxHeight: forcedCardsHeight ?? viewportHeight
                 )
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { providerReorder.viewport = $0 }
+                .transformAnchorPreference(key: PopoverCardCursorRegions.self, value: .bounds) { $0.viewport = $1 }
                 VStack(spacing: .zero) {
                     let entries = store.providerOrder.flatMap { entriesByProvider[$0] ?? [] }.filter { !$0.isRemembered }
                     let snapshots = entries.map(\.snapshot)
@@ -396,6 +397,11 @@ struct PopoverView: View {
                 settings: surface,
                 forceSolid: forceSolidSurface
             ))
+            .overlayPreferenceValue(PopoverCardCursorRegions.self) { regions in
+                if !regions.cards.isEmpty {
+                    PopoverCardCursorOverlay(regions: regions, reorder: providerReorder)
+                }
+            }
             // Capture the popover's hosting window so opening Settings can dismiss it.
             .background(WindowAccessor(surface: surface, cornerRadius: shellCorner) {
                 configurePopoverWindow($0, from: $1)
