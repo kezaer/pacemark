@@ -217,7 +217,7 @@ def fixtures():
                        targets={**meter_targets('PRO'),
                                 **({'saved-label': target(role='AXTextField', value='WWWWWWWW', pick=0,
                                                           fit={'size': 10.5, 'design': 'monospaced',
-                                                               'reservedWidth': 6, 'reveal': 'editor'})}
+                                                               'reservedWidth': 6, 'nativeEditor': True, 'reveal': 'editor'})}
                                    if labels == 'wide' else {})})
     yield settings('settings-accounts-long', 'accounts', 'menubar', '--stress-identities', minimum=True)
     yield settings('settings-reminder-editor', 'notifications', 'multi-20', '--reminders-enabled',

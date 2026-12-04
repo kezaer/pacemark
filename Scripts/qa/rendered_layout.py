@@ -121,9 +121,12 @@ def typography(node, spec):
 
 
 def crop_words(image, box, scale):
-    left, top = math.floor(box[0] * scale), math.floor(box[1] * scale)
-    width = math.ceil(right(box) * scale) - left
-    height = math.ceil(bottom(box) * scale) - top
+    # Give Vision enough substrate to recover glyphs touching the AX box.
+    padding = 2 * scale
+    left = max(0, math.floor(box[0] * scale) - padding)
+    top = max(0, math.floor(box[1] * scale) - padding)
+    width = math.ceil(right(box) * scale) - left + padding
+    height = math.ceil(bottom(box) * scale) - top + padding
     with tempfile.TemporaryDirectory() as directory:
         crop = Path(directory) / 'text.png'
         subprocess.run(['magick', str(image), '-crop', f'{width}x{height}{left:+d}{top:+d}',
@@ -273,7 +276,14 @@ def measure(image, capture, ax, pose, *, archived=False):
         substrate = card['x'] + 7 if card and box[0] >= card['x'] + 9 and node['role'] not in CONTROLS else None
         width = box[2] - spec.get('reservedWidth', 0)
         paint_box = [*box[:2], width, box[3]] if width > 0 else box
-        ink, projection = raster.ink(paint_box, substrate)
+        threshold = 30
+        if spec.get('nativeEditor'):
+            # The small NSTextField's painted bezel is separate from its text.
+            # Sample unused editor interior on the same scanline.
+            paint_box = [box[0] + 4, box[1] + 3, width - 4, box[3] - 6]
+            substrate = right(box) - 10
+            threshold = 45
+        ink, projection = raster.ink(paint_box, substrate, threshold)
         ocr = recognized(paint_box, words)
         reveal = spec.get('reveal', 'none')
         ax_range = node.get('visibleCharacterRange')
@@ -306,7 +316,7 @@ def measure(image, capture, ax, pose, *, archived=False):
               and box[3] <= max_height and full_ink_width <= width + tolerance):
             mode = 'full (painted extent)'
         elif (distance is not None and distance <= 0.25 and ink_matches and ax_complete
-              and box[3] <= max_height and full_ink_width <= width + tolerance):
+              and line_fits and full_ink_width <= width + tolerance):
             mode = 'full (glyph mask)'
         elif not ink:
             mode = 'unpainted'
