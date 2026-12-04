@@ -33,6 +33,8 @@ struct PopoverView: View {
     /// SQ1: set by the `MenuBarExtra` scene only, so harness windows (which pad and size the
     /// popover themselves) are never refitted.
     var fitsMenuBarWindowHeight: Bool = false
+    /// The separate status items recreate the window at each anchor and carry the column plan across openings.
+    var sharedColumnPlan: PopoverPlanModel? = nil
     /// Hosted sizing tests supply a fixed screen height.
     var visibleScreenHeightOverride: CGFloat? = nil
 
@@ -52,7 +54,7 @@ struct PopoverView: View {
     @State private var cardsHeight: CGFloat = 0
     /// KTD3 / KTD10: the one- or two-column plan. Heights reach it outside observation; the
     /// body reads only the resolved plan.
-    @State private var columns = PopoverPlanModel(cap: Double(PopoverCardMetrics.cardsHeightCap))
+    @State private var localColumnPlan = PopoverPlanModel(cap: Double(PopoverCardMetrics.cardsHeightCap))
     @State private var providerReorder = PopoverProviderReorder()
     @State private var connectedLedgerAccounts: Set<AccountKey> = []
     /// Planned with the columns on close and kept for the next open.
@@ -100,6 +102,7 @@ struct PopoverView: View {
     }
 
     private var isLedger: Bool { store.accountLayout == .ledger }
+    private var columns: PopoverPlanModel { sharedColumnPlan ?? localColumnPlan }
     private var shellMargin: CGFloat { isLedger ? LedgerMetrics.margin : tuning.values.shellMargin }
     private var shellCorner: CGFloat { isLedger ? LedgerMetrics.corner : tuning.values.shellCornerRadius }
 
