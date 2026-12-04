@@ -174,6 +174,11 @@ def baseline(ink, shape, tolerance):
     return (via_top + via_bottom) / 2
 
 
+def matches_ink_extent(ink, shape, tolerance):
+    return (ink and shape['ink'] and abs(ink[2] - shape['ink'][2]) <= 2 * tolerance
+            and baseline(ink, shape, tolerance) is not None)
+
+
 def run_tool(*args, data=None, timeout=20):
     return json.loads(subprocess.check_output([HELPER, *args], input=data, text=True, timeout=timeout))
 
@@ -336,9 +341,9 @@ def measure(image, capture, ax, pose, *, archived=False):
         single_line = spec.get('singleLine', True)
         max_height = math.ceil(font['size'] * 1.27) + tolerance
         full_ink_width = shape['ink'][2] if shape['ink'] else 0
-        ink_matches = (ink and abs(ink[2] - full_ink_width) <= 2 * tolerance
-                       and baseline(ink, shape, tolerance) is not None)
+        ink_matches = matches_ink_extent(ink, shape, tolerance)
         distance = mask_distance(projection, shape.get('columnCoverage'))
+        compact_distance = mask_distance(projection, compact[0].get('columnCoverage')) if compact else None
         # Ask the slower reader only for targets whose allocation could fit.
         # Poses with severely truncated paint still produce diagnostics promptly.
         measured_height = ink[3] if node['role'] in CONTROLS and ink else box[3]
@@ -362,6 +367,9 @@ def measure(image, capture, ax, pose, *, archived=False):
         elif (distance is not None and distance <= 0.25 and ink_matches and ax_complete
               and line_fits and full_ink_width <= width + tolerance):
             mode = 'full (glyph mask)'
+        elif (compact_distance is not None and compact_distance <= 0.25 and line_fits
+              and matches_ink_extent(ink, compact[0], tolerance) and compact[0]['ink'][2] <= width + tolerance):
+            mode = 'compact (glyph mask)'
         elif not ink:
             mode = 'unpainted'
         elif not ax_complete or (single_line and box[3] > max_height and node['role'] not in CONTROLS):
@@ -370,19 +378,19 @@ def measure(image, capture, ax, pose, *, archived=False):
             mode = 'fragment'
         else:
             mode = 'unverified'
-        if i in fit_specs and mode not in {'full', 'compact', 'full (glyph mask)'}:
+        if i in fit_specs and mode not in {'full', 'compact', 'full (glyph mask)', 'compact (glyph mask)'}:
             # A tooltip assertion cannot be inferred from an AX title.
             failures.append(f'{"/".join(targets_by_index[i])}: {forms[0]!r} is {mode} '
                             f'(advance {shape["advance"]:.2f} pt, allocation {width:.2f} pt, paint OCR {ocr!r})')
         elif i not in fit_specs and node['role'] == 'AXStaticText' and not ax_complete and ink:
             failures.append(f'{paths[i]}: {forms[0]!r} has partial paint and a partial AX character range')
-        painted_shape = compact[0] if mode == 'compact' else shape
+        painted_shape = compact[0] if mode.startswith('compact') else shape
         base = baseline(ink, painted_shape, tolerance)
         text[i] = {'fixtureID': paths[i], 'targets': targets_by_index.get(i, []), 'full': forms[0],
                    'axLabel': node['title'], 'compact': forms[1] if compact else None, 'font': {**font, 'name': shape['font']},
                    'advance': shape['advance'], 'compactAdvance': compact[0]['advance'] if compact else None,
                    'allocatedWidth': width, 'frame': box, 'textFrame': paint_box, 'ink': ink, 'ocr': ocr,
-                   'mode': mode, 'maskDistance': distance,
+                   'mode': mode, 'maskDistance': compact_distance if mode.startswith('compact') else distance,
                    'capTop': base - painted_shape['capHeight'] if base is not None else None,
                    'baseline': base, 'reveal': reveal, 'checked': i in fit_specs, 'axVisibleRange': ax_range}
 
