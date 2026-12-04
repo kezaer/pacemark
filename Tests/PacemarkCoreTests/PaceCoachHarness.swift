@@ -106,12 +106,13 @@ final class PaceCoachHarness {
     /// A live Codex reading of one weekly window (and optionally a 5-hour one).
     func reading(
         _ account: String = "a", weeklyUsed: Double, limited: Bool = false, deadline: TimeInterval = PaceCoachHarness.week,
-        fiveHourUsed: Double? = nil, precision: ResetPrecision = .exact, identity: AccountIdentityOutcome?? = nil
+        fiveHourUsed: Double? = nil, precision: ResetPrecision = .exact, identity: AccountIdentityOutcome?? = nil,
+        behavior: WindowBehavior = .scheduled
     ) -> UsageSnapshot {
         let now = clock.now()
         var windows = [UsageWindow(kind: .weekly, utilization: weeklyUsed,
                                    resetSchedule: .scheduled(Self.start.addingTimeInterval(deadline)),
-                                   isLimited: limited, resetPrecision: precision)]
+                                   isLimited: limited, behavior: behavior, resetPrecision: precision)]
         if let fiveHourUsed {
             // The first five hours of the week.
             windows.insert(UsageWindow(kind: .fiveHour, utilization: fiveHourUsed, resetSchedule: .scheduled(Self.start.addingTimeInterval(5 * 3_600)),

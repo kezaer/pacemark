@@ -24,6 +24,7 @@ struct ProductDefaultsTests {
             "popoverHiddenWindows": store.popoverHiddenWindows.count,
             "popoverCardOrderOverride": prefs.subscriptionProviderOrder.map(\.raw),
             "menuBarMode": store.menuBarMeterSelection.mode.rawValue,
+            "menuBarSeparateItems": store.separateMenuBarItems,
             "menuBarShowLabels": store.showMenuBarLabels,
             "menuBarShownMeters": store.menuBarMeterSelection.items.count,
             "menuBarHiddenMeters": store.menuBarMeterSelection.hidden.count,
@@ -51,6 +52,7 @@ struct ProductDefaultsTests {
             "reminderRules": store.reminderRules.map { [$0.leadMinutes, $0.threshold] },
             "reminderScope": store.reminderScope.map(\.rawValue).sorted(),
             "paceWarningsEnabled": store.paceWarningsEnabled,
+            "paceUnderPaceEnabled": store.paceUnderPaceEnabled,
             "pacePraiseEnabled": store.pacePraiseEnabled,
             "paceExcludedAccounts": store.paceExcludedAccounts.sorted(),
             "warmUpEnabled": warmUp.isEnabled,
@@ -70,6 +72,15 @@ struct ProductDefaultsTests {
             .appendingPathComponent("Fixtures/product-defaults.json")
         let snapshot = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
         let expected = try #require(snapshot["core"] as? [String: Any])
+        // P1: writing a missing preference uses the same value as displaying its default.
+        for (key, fixtureKey) in [
+            ("menuBarMeters.showLabels", "menuBarShowLabels"),
+            ("paceWarningsEnabled", "paceWarningsEnabled"),
+            ("paceUnderPaceEnabled", "paceUnderPaceEnabled"),
+            ("pacePraiseEnabled", "pacePraiseEnabled"),
+        ] {
+            #expect(defaults.object(forKey: key) as? Bool == expected[fixtureKey] as? Bool)
+        }
         #expect(actual.keys.sorted() == expected.keys.sorted())
         for key in actual.keys.sorted() {
             let value = try #require(actual[key])

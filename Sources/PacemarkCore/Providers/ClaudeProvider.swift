@@ -23,10 +23,6 @@ public struct ClaudeProvider: UsageProvider {
     ) {
         self.source = source
         self.accountID = accountID
-        // Nil by default, as for Grok: a default initializer must never read a real
-        // `.claude.json` unasked (tests, demos and harnesses construct providers
-        // directly). `AppComposition` supplies the reader for this account's own config
-        // home in a real launch only.
         self.emailSource = emailSource
         self.now = now
     }
@@ -35,25 +31,16 @@ public struct ClaudeProvider: UsageProvider {
         await fetchResult().snapshot
     }
 
-    /// KTD2 (default-login plan): `.claude.json` is read before and after the `/usage`
-    /// capture, and a live reading is kept only when both reads agree on one account.
-    /// The email shown comes from that same pair. Both reads sit inside this call, so
-    /// they count in the lane's measured probe time. With no reader wired the provider
-    /// reports no identity and no email.
+    /// Bracket the official usage report with the account metadata for the same CLI
+    /// home. If the login changes during the capture, discard the reading.
     public func fetchResult() async -> UsageProviderFetchResult {
-        // An inherited `CLAUDE_CODE_OAUTH_TOKEN` signs the CLI in as that token's
-        // account, so the file names nobody in particular: Absent for every row.
-        let inheritsToken = source.launchesWithInheritedOAuthToken
-        let before = inheritsToken ? nil : emailSource?.readAccountIdentity()
+        let before = emailSource?.readAccountIdentity()
         let capture = await source.captureWithTrace()
         let result = reading(from: capture.result).withCLIVersion(capture.trace.cliVersion)
         guard result.snapshot.freshness == .live else {
             // Discovery failures take precedence over any trace from an invalidated launch.
             guard result.capability == .available else { return result }
             return result.withFailureStage(capture.trace.probeFailureStage ?? result.failureStage)
-        }
-        if inheritsToken {
-            return accountResult(result.snapshot.withIdentity(.absent)).withCLIVersion(result.cliVersion)
         }
         guard let before, let emailSource else { return result }
         let outcome = AccountIdentityOutcome.bracketing(

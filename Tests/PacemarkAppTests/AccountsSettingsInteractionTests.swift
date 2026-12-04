@@ -40,6 +40,19 @@ struct AccountsSettingsInteractionTests {
         #expect(notice.sizeThatFits(in: CGSize(width: 380, height: 600)).width == 380)
     }
 
+    // P1: closing the one-time notice applies the displayed selection.
+    @Test func importedLoginItemUsesTheChoiceShownAtClose() throws {
+        let choice = ImportLoginChoice()
+        let registration = DemoLaunchAtLogin()
+        #expect(choice.enabled)
+        #expect(!registration.isEnabled)
+        try choice.apply(to: registration)
+        #expect(registration.isEnabled)
+        choice.enabled = false
+        try choice.apply(to: registration)
+        #expect(!registration.isEnabled)
+    }
+
     @Test func productionProviderProvisionsBuiltInClaudeWorkspaceBeforePolling() {
         let parent = FileManager.default.temporaryDirectory
             .appendingPathComponent("pacemark-provider-workspace-\(UUID().uuidString)", isDirectory: true)
@@ -49,7 +62,6 @@ struct AccountsSettingsInteractionTests {
 
         _ = AppComposition.provider(
             for: account,
-            credentials: CredentialStore(),
             builtInClaudeWorkspace: workspace
         )
 
@@ -376,7 +388,7 @@ struct AccountsSettingsInteractionTests {
             let script = try String(contentsOf: staged.scriptURL, encoding: .utf8)
             #expect(script.contains("export CODEX_HOME='\(escapedHome)'"))
             #expect(script.contains("'\(escapedExecutable)' login"))
-            #expect(!script.contains(CodexCLI.fileStoreOverride))
+            #expect(!script.contains("cli_auth_credentials_store"))
             await SetupSessions.discardPreparedHandoff(handoff)
         }
 
@@ -462,44 +474,6 @@ struct AccountsSettingsInteractionTests {
             }
             await SetupSessions.discardPreparedHandoff(handoff)
         }
-    }
-
-    @Test(arguments: [0, 1])
-    func completedLocalCodexHandoffWithoutAuthFileFailsImmediately(exitCode: Int) throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let home = root.appendingPathComponent("codex-custom", isDirectory: true)
-        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-        try #"cli_auth_credentials_store = "keyring""#.write(
-            to: home.appendingPathComponent("config.toml"), atomically: true, encoding: .utf8
-        )
-        let defaults = DemoMemoryDefaults()
-        let registry = AccountRegistry(defaults: defaults, codexDefaultHome: home)
-        let environment = BorrowedHomeEnvironment.live(t3: .init(userHome: root), codexDefaultHome: home)
-        let store = UsageStore(
-            providers: [], preferences: .init(defaults: defaults), accountRegistry: registry,
-            accountStorage: DemoAccountStorage(), borrowedHomes: environment,
-            providerFactory: { account in
-                DemoUsageProvider(id: .codex, displayName: "Codex", snapshot: .pending(for: .codex), accountID: account.id)
-            }
-        )
-        let account = ProviderAccount.builtIn(for: .codex)
-        try #require(store.availableCodexLogins().contains(account))
-        let workspace = root.appendingPathComponent("ClaudeProbe")
-        let marker = AccountStorage.setupCompletionMarker(
-            for: .builtIn(for: .codex), builtInClaudeWorkspace: workspace
-        )
-        let completed = URL(fileURLWithPath: marker.completedPath)
-        try FileManager.default.createDirectory(at: completed.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data("complete:setup:\(exitCode)\n".utf8).write(to: completed)
-        try #require(AccountStorage.setupHandoffCompletion(marker: marker) == (exitCode == 0 ? .succeeded : .failed))
-        SetupSessions.configure(
-            store: store, claudeExecutableLocator: FixedExecutableLocator(path: "/usr/bin/true"),
-            builtInClaudeWorkspace: workspace
-        )
-        let expected: ProviderSetupOutcome = exitCode == 0 ? .codexStorageMismatch : .codexCallbackIncomplete
-        #expect(SetupSessions.state(for: account) == .failed(.provider(expected)))
-        #expect(SetupSessions.finalVerificationCompletion(for: account) == nil)
     }
 
     @Test func confirmationUsesOnlyVisibleWindows() {
@@ -643,6 +617,7 @@ struct AccountsSettingsInteractionTests {
         ))
         #expect(accountLabelFieldValue(
             for: work,
+            savedName: work.label,
             draft: "Work",
             focusedAccountKey: studio.key
         ) == "Work QA")
@@ -652,9 +627,43 @@ struct AccountsSettingsInteractionTests {
         ))
         #expect(accountLabelFieldValue(
             for: work,
+            savedName: work.label,
             draft: "Work QA Draft",
             focusedAccountKey: work.key
         ) == "Work QA Draft")
+    }
+
+    // P1: a fallback identifies the row but the name editor opens with an empty field.
+    @Test func unnamedAccountUsesADimNativePromptWhenEditing() throws {
+        let account = ProviderAccount.builtIn(for: .codex)
+        let value = accountLabelFieldValue(for: account, savedName: "", draft: nil, focusedAccountKey: account.key)
+        #expect(value.isEmpty)
+        let host = NSHostingView(rootView: TextField("Account name", text: .constant(value),
+                                                      prompt: accountNamePrompt(visible: true)))
+        host.frame = NSRect(x: 0, y: 0, width: 180, height: 40)
+        host.layoutSubtreeIfNeeded()
+        func findField(in view: NSView) -> NSTextField? {
+            (view as? NSTextField) ?? view.subviews.lazy.compactMap { findField(in: $0) }.first
+        }
+        let editor = try #require(findField(in: host))
+        #expect(editor.stringValue.isEmpty)
+        let prompt = try #require(editor.placeholderAttributedString)
+        #expect(prompt.string == "Account name")
+        let ink = try #require(prompt.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor)
+        #expect(ink.alphaComponent < 1)
+    }
+
+    // P1: typing the same text as a displayed fallback is still a real edit.
+    @Test func typingTheFallbackNameSavesItAsAnExplicitName() throws {
+        let fixture = makeFixture()
+        let rows = fixture.store.displayAccounts(for: .claude)
+        let row = try #require(rows.first)
+        #expect(fixture.store.accountNameForEditing(row.account).isEmpty)
+        let draft = ProviderAccount.builtInDefaultLabel
+        let pending = AccountsSettingsInteractions.pendingLabelCommits(drafts: [row.key: draft], rows: rows, in: fixture.store)
+        #expect(pending.map(\.key) == [row.key])
+        #expect(AccountsSettingsInteractions.commitLabel(draft, for: row, in: fixture.store))
+        #expect(fixture.store.accountNameForEditing(row.account) == draft)
     }
 
     @Test func removalFailureKeepsTheSelectedRowAndRetryRemovesOnlyThatAccount() async {
@@ -905,7 +914,8 @@ struct AccountsSettingsInteractionTests {
                 account.key: "  Studio  ",
                 builtIn.key: "   ",
             ],
-            accounts: [builtIn, account]
+            rows: fixture.store.displayAccounts(for: .codex),
+            in: fixture.store
         )
 
         // Blank drafts are not renames; the unchanged built-in label stays put.
@@ -925,7 +935,8 @@ struct AccountsSettingsInteractionTests {
         let settled = try! #require(fixture.store.accounts(for: .codex).first { $0.key == account.key })
         #expect(AccountsSettingsInteractions.pendingLabelCommits(
             drafts: [settled.key: "Studio"],
-            accounts: [settled]
+            rows: fixture.store.displayAccounts(for: .codex),
+            in: fixture.store
         ).isEmpty)
     }
 
@@ -1433,16 +1444,16 @@ struct AccountsSettingsInteractionTests {
         SetupSessions.withCoordinator(coordinator) {
             coordinator.restoreActiveHandoff(active)
             SetupSessions.openSetup(for: local, onRetry: {})
-            #expect(codexCatalogStatus(for: local, signedIn: false) == "Another Codex sign-in is open")
+            #expect(codexCatalogStatus(for: local) == "Another Codex sign-in is open")
             #expect(!coordinator.acceptsNewStart(for: local.key, purpose: .setup))
 
             SetupSessions.cancel(for: local)
-            #expect(codexCatalogStatus(for: local, signedIn: false) == "Signed out")
+            #expect(codexCatalogStatus(for: local) == "Not tracked")
             SetupSessions.openSetup(for: local, onRetry: {})
             coordinator.handoffDidEnd(active)
             SetupSessions.continueSetup(for: local)
             #expect(coordinator.state(for: local.key) == .preparing)
-            #expect(codexCatalogStatus(for: local, signedIn: false) == "Waiting for sign-in…")
+            #expect(codexCatalogStatus(for: local) == "Waiting for sign-in…")
             coordinator.forceCancel(local.key)
             coordinator.forceCancel(active)
         }
@@ -2439,7 +2450,7 @@ struct RememberedRowInteractionTests {
         let registryBefore = fixture.defaults.data(forKey: "providerAccounts.v1")
 
         let pending = AccountsSettingsInteractions.pendingLabelCommits(
-            drafts: [row.key: "Esper Labs"], rows: fixture.store.displayAccounts(for: .codex)
+            drafts: [row.key: "Esper Labs"], rows: fixture.store.displayAccounts(for: .codex), in: fixture.store
         )
         #expect(pending.map(\.key) == [row.key])
         #expect(AccountsSettingsInteractions.commitLabel("  Esper Labs ", for: row, in: fixture.store))

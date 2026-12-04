@@ -10,6 +10,7 @@ public enum PDSOpticalLayout {
   public enum Edge: Sendable {
     case capRail(CGFloat)
     case textBaseline(CGFloat)
+    case inkBottom(CGFloat)
     case controlBox(ClosedRange<CGFloat>)
     case groupRuleEdge(CGFloat)
   }
@@ -26,7 +27,7 @@ public enum PDSOpticalLayout {
       for edge in edges {
         switch edge {
         case .capRail(let y): tops.append(y)
-        case .textBaseline(let y), .groupRuleEdge(let y): bottoms.append(y)
+        case .textBaseline(let y), .inkBottom(let y), .groupRuleEdge(let y): bottoms.append(y)
         case .controlBox(let span):
           tops.append(span.lowerBound)
           bottoms.append(span.upperBound)
@@ -74,6 +75,10 @@ public enum PDSOpticalLayout {
 
     public func capRail(firstBaseline: CGFloat) -> Edge {
       .capRail(firstBaseline - capHeight)
+    }
+
+    public func capCenter(in height: CGFloat) -> CGFloat {
+      baseline(in: height) - capHeight / 2
     }
 
     public func baseline(in height: CGFloat, lines: Int = 1, offset: CGFloat = 0) -> CGFloat {

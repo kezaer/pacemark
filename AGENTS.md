@@ -1,6 +1,6 @@
 # Develop Pacemark
 
-Pacemark is a Swift 6 menu bar app for macOS 15 and later. Read [PRODUCT.md](PRODUCT.md) before any change. Its numbered rules record the owner’s decisions, including how Pacemark adds newly discovered meters and migrates preferences. Start UI work with [DESIGN.md](DESIGN.md) and [offline replay and live-window QA](docs/dev/LOCAL-MODELS.md). Apply changes across providers and accounts wherever the official client supports them. Document any exception.
+Pacemark is a Swift 6 menu bar app for macOS 15 and later. Read [PRODUCT.md](PRODUCT.md) and [BEHAVIOR.md](BEHAVIOR.md) before any change. Update [BEHAVIOR.md](BEHAVIOR.md) with any behaviour change. Start UI work with [DESIGN.md](DESIGN.md) and [offline replay and live-window QA](docs/dev/LOCAL-MODELS.md). Apply changes across providers and accounts wherever the official client supports them. Document any exception.
 
 ## Build and test
 
@@ -10,6 +10,7 @@ Run these commands from the checkout with Xcode 27 selected. The tests use fixtu
 swift build
 Scripts/check-pacemark-copy.sh
 Scripts/check-design-system.sh
+Scripts/check-no-credential-reads.sh
 Scripts/check-product-rules.sh
 Scripts/check-product-lints.sh
 Scripts/test-clean-test-preferences.sh
@@ -38,19 +39,18 @@ Run `Scripts/qa/check-codex-contract.sh` when changing the Codex app-server requ
 ## Provider boundaries
 
 Follow the [provider guide](docs/adding-a-provider.md) and the [provider read paths](docs/how-it-works.md). Keep provider transports injectable. Report failures as typed `FailureReason` values. Never log raw output, credentials or identities.
-
-P15 permits non-secret identity metadata and user-entered API Spend keys for official reporting APIs. PR #87 (`fix/official-clients-only`) tracks the removal of existing sign-in credential reads and the move to official-client usage paths.
+Pacemark never reads or reuses a sign-in credential written by a provider's client. Usage, identity and resets come from the official clients. API keys the user enters for spend reporting are stored in Pacemark's Keychain and sent only to that provider's official reporting API. Account identity may be read from non-secret client metadata (e.g. ~/.claude.json account fields).
 
 - Claude usage comes exclusively from the official CLI's usage report. Never use the subscription OAuth endpoint, read its Keychain token, mint subscription tokens or impersonate the CLI. Use print mode only at the verified version floor (2.1.217) or later. A print miss or older version uses the PTY. Keep Remote Control disabled on interactive launches. Never run auth status during routine polling. Parse stable labels and keep valid partial windows. See the [Claude probe notes](docs/solutions/claude-print-mode-usage-probe.md).
 - Run PTYs off the main actor. Resolve executables through the login shell, enforce deadlines, terminate the process group and wait for a quiet period across terminal repaints. ANSI stripping in regular expressions requires ICU escapes. Cache a failed Claude executable search within its refresh generation. User actions invalidate the search and an old completion cannot overwrite a newer generation.
-- Codex reads usage with the official login. Attached homes use the official app-server for usage reads and individually confirmed manual resets. Classify windows by their reported duration before falling back to slot order. Automatic expiring resets require explicit opt-in and use the official app-server for built-in, Pacemark-owned and attached homes. Never refresh credentials for an attached home yourself.
-- Grok prefers ACP billing and falls back to the CLI's billing transport. Cursor uses its official interactive usage panel. Preserve their billing periods. Copilot reads usage records from local session logs and checks allowance with the CLI's local server. Keep prompts and tool output out of decoded data.
+- Built-in, Pacemark-owned and attached Codex homes use the official app-server for usage, account status and individually confirmed manual resets. Classify windows by their reported duration before falling back to slot order. Automatic expiring resets require explicit opt-in and use the official app-server for built-in, Pacemark-owned and attached homes. Never refresh credentials for an attached home yourself.
+- Grok prefers ACP billing and falls back to `grok usage --json`. Bracket usage with the CLI’s structured account status where supported. Cursor uses its official interactive usage panel. Preserve their billing periods. Copilot reads usage records from local session logs and checks allowance with the CLI's local server. Keep prompts and tool output out of decoded data.
 - Antigravity accepts only no-turn usage and credits answers. Suppress browser sign-in during probes. OpenCode uses its standalone usage operation and keeps all four XDG home overrides together for extra accounts. A confirmed workspace without Go completes setup.
 - Keep routine polling free of model calls. [Warm-up](docs/dev/warm-up.md) spends quota and needs explicit consent. Keep it inert in demos and tests.
 
 ## Accounts and polling
 
-Wire providers in AppComposition. PacemarkCore owns account storage, polling, parsers and scheduling. PollingEngine wakes for the earliest due account. AccountProbeScheduler serializes each CLI lane, taking the most overdue account first. Due HTTP reads can run concurrently. UsageStore merges results on the main actor. Preserve per-window observation times across partial and failed reads.
+Wire providers in AppComposition. PacemarkCore owns account storage, polling, parsers and scheduling. PollingEngine wakes for the earliest due account. AccountProbeScheduler serializes each CLI lane, taking the most overdue account first. UsageStore merges results on the main actor. Preserve per-window observation times across partial and failed reads.
 
 Use the measured lane budget for retries and refreshes triggered by popover open, system wake or network return. These reads keep Copilot’s status cache and Antigravity’s sign-out and unsupported-client guards.
 

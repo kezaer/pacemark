@@ -13,15 +13,23 @@ private struct Element {
     let truncated: Bool
     let visibleRange: [Int]?
 
+    var isLedgerName: Bool { id == "ledger.account.name" }
+    var isFooterStatus: Bool { id == "popover.footer.status" }
+
     var hasOpticalLeadingInk: Bool {
-        id == "ledger.account.identity" || id == "ledger.account.helpLine" || id == "ledger.resetError"
+        isLedgerName || isFooterStatus || id == "ledger.account.identity"
+            || id == "ledger.account.helpLine" || id == "ledger.resetError"
     }
 
     var leadingInk: CGFloat {
         guard hasOpticalLeadingInk, let first = title.first else { return frame.minX }
-        let font = id == "ledger.account.identity"
-            ? NSFont.systemFont(ofSize: PDS.Typography.rowTitleSize, weight: .semibold)
-            : NSFont.systemFont(ofSize: PDS.Typography.secondarySize)
+        let font: NSFont = if isLedgerName || id == "ledger.account.identity" {
+            .systemFont(ofSize: PDS.Typography.rowTitleSize, weight: .semibold)
+        } else if isFooterStatus {
+            .monospacedDigitSystemFont(ofSize: PDS.Typography.secondarySize, weight: .regular)
+        } else {
+            .systemFont(ofSize: PDS.Typography.secondarySize)
+        }
         let glyph = NSAttributedString(string: String(first), attributes: [.font: font])
         let ink = CTLineGetBoundsWithOptions(CTLineCreateWithAttributedString(glyph), .useGlyphPathBounds)
         return frame.minX + ink.minX
@@ -219,6 +227,13 @@ func checkLayout(_ root: AXUIElement, statusItem: Bool, expectNoCards: Bool, acc
     var accountNodes: [AccountLayoutNode] = []
     if let window = element(root)?.frame {
         origin = [window.minX, window.minY]
+        let ledgerNameMetrics = PDSOpticalLayout.TextMetrics(
+            font: .systemFont(ofSize: PDS.Typography.rowTitleSize, weight: .semibold)
+        )
+        let ledgerHeadingMetrics = PDSOpticalLayout.TextMetrics(
+            font: .systemFont(ofSize: PDS.Typography.secondarySize, weight: .semibold)
+        )
+        let footerMetrics = PDSOpticalLayout.TextMetrics(font: .systemFont(ofSize: PDS.Typography.secondarySize))
         func record(_ node: AXUIElement, parent: Int, enabled: Bool) {
             var owner = parent
             let active = enabled && (value(node, kAXEnabledAttribute) as? NSNumber)?.boolValue != false
@@ -229,16 +244,33 @@ func checkLayout(_ root: AXUIElement, statusItem: Bool, expectNoCards: Bool, acc
                     accountNodes.append(.init(id: e.id, role: e.role, title: e.title, value: textValue,
                                               frame: e.frame, parent: parent >= 0 ? parent : nil, truncated: e.truncated))
                 }
-                var record: [String: Any] = ["role": e.role, "id": e.id, "title": e.title, "parent": parent, "enabled": active,
-                                 "value": textValue,
-                                 "placeholder": string(node, kAXPlaceholderValueAttribute), "subrole": string(node, kAXSubroleAttribute),
-                                 "x": e.frame.minX - window.minX, "y": e.frame.minY - window.minY,
-                                 "w": e.frame.width, "h": e.frame.height, "inkX": e.leadingInk - window.minX]
-                if let range = e.visibleRange { record["visibleCharacterRange"] = range }
-                if labeledControls.contains(e.role), let label = textLabelFrame(node, control: e) {
-                    record["labelFrame"] = [label.minX - window.minX, label.minY - window.minY, label.width, label.height]
+                let top = e.frame.minY - window.minY
+                var item: [String: Any] = ["role": e.role, "id": e.id, "title": e.title, "parent": parent,
+                                           "enabled": active, "value": textValue, "x": e.frame.minX - window.minX, "y": top,
+                                           "placeholder": string(node, kAXPlaceholderValueAttribute),
+                                           "subrole": string(node, kAXSubroleAttribute),
+                                           "w": e.frame.width, "h": e.frame.height, "inkX": e.leadingInk - window.minX]
+                let textMetrics: PDSOpticalLayout.TextMetrics? = if e.isLedgerName {
+                    ledgerNameMetrics
+                } else if e.id == "pds.card.title" {
+                    ledgerHeadingMetrics
+                } else if e.isFooterStatus {
+                    footerMetrics
+                } else {
+                    nil
                 }
-                geometry.append(record)
+                if let textMetrics {
+                    let baseline = top + textMetrics.baseline(in: e.frame.height)
+                    let capCenter = top + textMetrics.capCenter(in: e.frame.height)
+                    item["baselineY"] = baseline
+                    item["capCenterY"] = capCenter
+                    item["capTopY"] = 2 * capCenter - baseline
+                }
+                if let range = e.visibleRange { item["visibleCharacterRange"] = range }
+                if labeledControls.contains(e.role), let label = textLabelFrame(node, control: e) {
+                    item["labelFrame"] = [label.minX - window.minX, label.minY - window.minY, label.width, label.height]
+                }
+                geometry.append(item)
             }
             for child in value(node, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
                 record(child, parent: owner, enabled: active)

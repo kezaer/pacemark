@@ -10,16 +10,6 @@ struct CodexLimitWindow: Sendable, Equatable {
         self.windowSeconds = windowSeconds
         self.resetsAt = resetsAt
     }
-
-    init?(_ wire: CodexWindowDTO?, now: Date) {
-        guard let wire, let percent = wire.utilizationValue else { return nil }
-        self.init(
-            usedPercent: percent, windowSeconds: wire.windowSecondsValue,
-            resetsAt: DateParsing.iso8601(wire.resetAtValue)
-                ?? wire.resetEpochValue.map(Date.init(timeIntervalSince1970:))
-                ?? wire.resetSecondsValue.map(now.addingTimeInterval)
-        )
-    }
 }
 
 struct CodexLimitBucket: Sendable, Equatable {
@@ -47,5 +37,25 @@ enum CodexWindowMapping {
                 )
             }
         }
+    }
+}
+
+/// Classifies Codex windows by the reported duration, with slot order as a fallback.
+enum CodexWindowClassifier {
+    static func kind(limitWindowSeconds seconds: Double?, positionalDefault: WindowKind) -> WindowKind {
+        guard let seconds, seconds > 0 else { return positionalDefault }
+        switch seconds {
+        case 18_000:  return .fiveHour
+        case 604_800: return .weekly
+        default:      return .other(durationLabel(seconds: seconds))
+        }
+    }
+
+    /// Human label for an unrecognized window duration, so a new Codex window (e.g. a daily
+    /// or monthly limit) still renders honestly instead of being forced into 5h/weekly.
+    static func durationLabel(seconds: Double) -> String {
+        let hours = (seconds / 3600).rounded()
+        if hours < 48 { return "\(Int(hours))h" }
+        return "\(Int((seconds / 86_400).rounded()))d"
     }
 }

@@ -32,7 +32,7 @@ public struct AccountIdentity: Sendable, Equatable, Hashable, Codable {
     }
 
     /// Claude: `oauthAccount.accountUuid` plus `oauthAccount.organizationUuid` from the
-    /// config home's `.claude.json` (KTD1; field paths confirmed by gate V1).
+    /// config home’s `.claude.json` account metadata (KTD1).
     /// One account in two organizations is
     /// two identities. A null or absent organization is a value, not a failure. Both ids
     /// must be UUID-syntactic: the file is local plaintext, so a hand-edited value yields
@@ -64,7 +64,7 @@ public struct AccountIdentity: Sendable, Equatable, Hashable, Codable {
         return uuid.uuidString.lowercased()
     }
 
-    /// Codex: `tokens.account_id` from the `auth.json` the request's own token came from.
+    /// Codex: the workspace account ID reported by the app-server.
     public static func codex(accountID: String?) -> AccountIdentity? {
         make(.codex, field: "account_id", value: accountID, strength: .strong)
     }

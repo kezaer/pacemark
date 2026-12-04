@@ -290,6 +290,7 @@ struct SettingsNavigationTests {
         let actual: [String: Any] = [
             "settingsStartPane": SettingsNavigation().pane.rawValue,
             "openAtLogin": DemoLaunchAtLogin().isEnabled,
+            "importNoticeOpenAtLogin": ImportLoginChoice().enabled,
             "menuBarShowNumber": defaults.showNumber,
             "menuBarShowPaceTick": defaults.showPaceTick,
             "menuBarLabelWeight": defaults.labelWeight.rawValue,

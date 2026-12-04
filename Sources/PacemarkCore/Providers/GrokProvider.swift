@@ -7,59 +7,67 @@ public struct GrokProvider: UsageProvider {
     public let pollingLane: ProviderPollingLane = .serial("grok-cli")
 
     private let source: any GrokUsageSource
-    private let emailSource: (any GrokAccountEmailReading)?
+    private let accountStatus: (any GrokAccountStatusReading)?
     private let now: @Sendable () -> Date
 
     public init(
         source: any GrokUsageSource,
         accountID: AccountID = .primary,
-        emailSource: (any GrokAccountEmailReading)? = nil,
+        accountStatus: (any GrokAccountStatusReading)? = nil,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.source = source
         self.accountID = accountID
-        // Nil by default for every account: a default initializer must never read a real
-        // credential file unasked (tests and diagnostics construct providers directly,
-        // and a `.primary` fallback here silently read the wrong home when --probe-grok
-        // targeted an isolated account). `AppComposition` — the one place providers are
-        // wired — supplies the account-scoped reader.
-        self.emailSource = emailSource
+        self.accountStatus = accountStatus
         self.now = now
+    }
+
+    public init(cli: GrokACPUsageSource, accountID: AccountID = .primary) {
+        let usage = GrokCLIUsageSource(configuration: cli)
+        self.init(source: GrokFallbackUsageSource(primary: cli, fallback: usage),
+                  accountID: accountID, accountStatus: usage)
     }
 
     public func fetchSnapshot() async -> UsageSnapshot {
         await fetchResult().snapshot
     }
 
-    /// KTD2 (default-login plan): the account file is read before and after the usage
-    /// read, and a live reading is kept only when both reads agree. The email shown comes
-    /// from that same pair. With no reader wired the provider reports no identity.
+    /// Keep a reading only when the official client's account status agrees on
+    /// both sides of the usage request.
     public func fetchResult() async -> UsageProviderFetchResult {
-        let before = emailSource?.readAccountIdentity()
+        let before = await accountStatus?.readAccountStatus()
         let capture = await source.fetchUsage()
         let snapshot = usageSnapshot(for: capture)
-        guard snapshot.freshness == .live, let before, let emailSource else {
-            let result = UsageProviderFetchResult(snapshot: snapshot)
-            if case .methodUnavailable = capture { return result.withFailureStage(.methodUnavailable) }
-            return result
+        if case .methodUnavailable = capture {
+            return UsageProviderFetchResult(snapshot: snapshot).withFailureStage(.methodUnavailable)
         }
-        let outcome = AccountIdentityOutcome.bracketing(before: before, after: emailSource.readAccountIdentity())
+        guard snapshot.freshness == .live, let before, let accountStatus else {
+            if case .failure = capture, before == .signedOut {
+                return UsageProviderFetchResult(snapshot: stale(.providerSetup(.grokAuthAbsent)))
+            }
+            return UsageProviderFetchResult(snapshot: snapshot)
+        }
+        let after = await accountStatus.readAccountStatus()
+        if before == .signedOut && after == .signedOut {
+            return UsageProviderFetchResult(snapshot: stale(.providerSetup(.grokAuthAbsent)))
+        }
+        guard before != .signedOut, after != .signedOut,
+              (before == .unavailable) == (after == .unavailable)
+        else { return .identityUnreadable(for: id) }
+
+        let outcome = AccountIdentityOutcome.bracketing(
+            before: before.identity, after: after.identity
+        )
         guard outcome != .unreadable else { return .identityUnreadable(for: id) }
-        return UsageProviderFetchResult(snapshot: snapshot.withIdentity(outcome).withAccountEmail(before.email))
+        return UsageProviderFetchResult(snapshot: snapshot.withIdentity(outcome).withAccountEmail(before.identity.email))
     }
 
     private func usageSnapshot(for capture: GrokUsageSourceResult) -> UsageSnapshot {
         switch capture {
         case .payload(let data, .cli): return decodeCLIUsage(data)
         case .payload(let data, _): return decode(data)
-        case .methodUnavailable: return stale(.providerSetup(.grokTransientCapture))
+        case .methodUnavailable: return stale(.providerSetup(.grokUpdateRequired))
         case .cliNotFound: return stale(.providerSetup(.grokCLIMissing))
-        case .authAbsent: return stale(.providerSetup(.grokAuthAbsent))
-        case .authPermissionDenied: return stale(.providerSetup(.grokPermissionDenied))
-        case .authUnsafePermissions: return stale(.providerSetup(.grokUnsafePermissions))
-        case .authMalformed: return stale(.providerSetup(.grokMalformedAuth))
-        case .authIOFailure: return stale(.providerSetup(.grokCredentialIO))
-        case .rejectedAuth: return stale(.providerSetup(.grokRejectedAuth))
         case .failure(let reason): return stale(reason)
         }
     }
@@ -151,7 +159,7 @@ public struct GrokProvider: UsageProvider {
     }
 
     /// ACP extension responses have shipped both the direct billing object and a
-    /// `{ "result": ... }` extension wrapper. HTTP is direct. Normalize once so the
+    /// `{ "result": ... }` extension wrapper. Normalize once so the
     /// provider remains transport-agnostic.
     private static func normalizedPayload(_ body: Data) -> Data? {
         guard let object = try? JSONSerialization.jsonObject(with: body) else { return nil }

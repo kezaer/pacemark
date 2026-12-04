@@ -30,9 +30,11 @@ struct PopoverView: View {
     var forcedCardsHeight: CGFloat? = nil
     /// DialKit only: the pinned tuning copy has no MenuBarExtra host, so it keeps the shell.
     var isPinnedTuningCopy: Bool = false
-    /// SQ1: set by the `MenuBarExtra` scene only, so harness windows (which pad and size the
-    /// popover themselves) are never refitted.
+    /// SQ1: the `MenuBarExtra` scene fits the window itself. Separate meter panels follow
+    /// their hosting controller's preferred size.
     var fitsMenuBarWindowHeight: Bool = false
+    /// The separate status items recreate the window at each anchor and carry the column plan across openings.
+    var sharedColumnPlan: PopoverPlanModel? = nil
     /// Hosted sizing tests supply a fixed screen height.
     var visibleScreenHeightOverride: CGFloat? = nil
 
@@ -52,8 +54,9 @@ struct PopoverView: View {
     @State private var cardsHeight: CGFloat = 0
     /// KTD3 / KTD10: the one- or two-column plan. Heights reach it outside observation; the
     /// body reads only the resolved plan.
-    @State private var columns = PopoverPlanModel(cap: Double(PopoverCardMetrics.cardsHeightCap))
+    @State private var localColumnPlan = PopoverPlanModel(cap: Double(PopoverCardMetrics.cardsHeightCap))
     @State private var providerReorder = PopoverProviderReorder()
+    @State private var connectedLedgerAccounts: Set<AccountKey> = []
     /// Planned with the columns on close and kept for the next open.
     @State private var plannedVerticalCardsHeightCap: CGFloat?
     /// Ledger follows its live content height. The column plan still changes on close.
@@ -99,6 +102,7 @@ struct PopoverView: View {
     }
 
     private var isLedger: Bool { store.accountLayout == .ledger }
+    private var columns: PopoverPlanModel { sharedColumnPlan ?? localColumnPlan }
     private var shellMargin: CGFloat { isLedger ? LedgerMetrics.margin : tuning.values.shellMargin }
     private var shellCorner: CGFloat { isLedger ? LedgerMetrics.corner : tuning.values.shellCornerRadius }
 
@@ -161,7 +165,15 @@ struct PopoverView: View {
                 for: columnSlots, allowsHorizontalExpansion: store.expandAccountsHorizontally
             )
             let metrics = columnMetrics(for: columnPlan.columnCount)
-            let fragments = PopoverCardFragment.fragments(slots: columnSlots, plan: columnPlan)
+            let bottomAllowance: (PopoverCardFragment) -> CGFloat = { fragment in
+                guard isLedger, let entries = fragment.providerID.flatMap({ entriesByProvider[$0] }) else { return 0 }
+                return LedgerSectionView.bottomAllowance(
+                    entries: fragment.accountRange.map { entries[$0] } ?? entries[...], readings: ledgerReadings,
+                    width: metrics.columnWidth, usesEmailAsName: store.useEmailAsAccountName,
+                    connected: connectedLedgerAccounts
+                )
+            }
+            let fragments = PopoverCardFragment.fragments(slots: columnSlots, plan: columnPlan, bottomAllowance: bottomAllowance)
             let showsEmptyTile = isLedger && fragments.isEmpty
             let emptyTileID = showsEmptyTile ? LedgerEmptyTile.id : nil
             let fixedCardsHeight = showsEmptyTile
@@ -219,7 +231,8 @@ struct PopoverView: View {
                         } else {
                             PopoverProviderGrid(baseSlots: columnSlots, basePlan: columnPlan, metrics: metrics,
                                                 viewportHeight: viewportHeight, reorder: providerReorder,
-                                                columns: columns, store: store) { fragment, cardDrag in
+                                                columns: columns, store: store,
+                                                bottomAllowance: bottomAllowance) { fragment, cardDrag in
                                 if let id = fragment.providerID, isLedger {
                                     ledgerSection(fragment, provider: id, entries: entriesByProvider[id] ?? [], now: now,
                                                   readings: ledgerReadings, width: metrics.columnWidth, cardDrag: cardDrag)
@@ -276,7 +289,9 @@ struct PopoverView: View {
                     last: fragments.last?.id ?? emptyTileID
                 ))
                 .accessibilityIdentifier("popover.cards")
-                .scrollIndicators(.hidden)
+                // The system's Always setting can give a hidden legacy scroller a 17 pt gutter.
+                // This popover supplies its own indicator outside the card viewport.
+                .scrollIndicators(.never)
                 .scrollBounceBehavior(.basedOnSize)
                 // CS1 (2026-11-10): the viewport is exactly as wide as the cards, so its clip
                 // sliced every card's shadow at the card's own side edges and squared off the
@@ -311,6 +326,7 @@ struct PopoverView: View {
                     maxHeight: forcedCardsHeight ?? viewportHeight
                 )
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { providerReorder.viewport = $0 }
+                .transformAnchorPreference(key: PopoverCardCursorRegions.self, value: .bounds) { $0.viewport = $1 }
                 VStack(spacing: .zero) {
                     let entries = store.providerOrder.flatMap { entriesByProvider[$0] ?? [] }.filter { !$0.isRemembered }
                     let snapshots = entries.map(\.snapshot)
@@ -383,6 +399,11 @@ struct PopoverView: View {
                 settings: surface,
                 forceSolid: forceSolidSurface
             ))
+            .overlayPreferenceValue(PopoverCardCursorRegions.self) { regions in
+                if !regions.cards.isEmpty {
+                    PopoverCardCursorOverlay(regions: regions, reorder: providerReorder)
+                }
+            }
             // Capture the popover's hosting window so opening Settings can dismiss it.
             .background(WindowAccessor(surface: surface, cornerRadius: shellCorner) {
                 configurePopoverWindow($0, from: $1)
@@ -417,7 +438,8 @@ struct PopoverView: View {
             readings: readings,
             recentRateHints: store.validRecentRateHints,
             width: width,
-            cardDrag: cardDrag
+            cardDrag: cardDrag,
+            connectedAccounts: $connectedLedgerAccounts
         )
     }
 
@@ -565,7 +587,8 @@ struct PopoverView: View {
     private func fitPopoverWindow(columns count: Int) {
         let width = shellWidth(columns: count)
         DispatchQueue.main.async {
-            guard let window = popoverWindow, window.frame.width > width + 0.5 else { return }
+            guard let window = popoverWindow, !(window is SeparateMeterPopoverPanel),
+                  window.frame.width > width + 0.5 else { return }
             var frame = window.frame
             frame.size.width = width
             window.setFrame(frame, display: window.isVisible)
@@ -620,7 +643,7 @@ struct PopoverView: View {
             heightFitter.anchor = anchor
             heightFitter.scheduleFit(fitsLive: isLedger)
         }
-        if fitsMenuBarWindowHeight { updateLedgerScreenContentHeight() }
+        updateLedgerScreenContentHeight()
         let radius = shellCorner
         // HR-33: keep the custom content radius, but clear the MenuBarExtra host backing
         // so the popover has exactly one system material layer at the rounded edge.
@@ -664,7 +687,9 @@ struct PopoverView: View {
     }
 
     private func updateLedgerScreenContentHeight() {
-        guard isLedger, let available = heightFitter.availableContentHeight() else { return }
+        guard isLedger,
+              let available = (popoverWindow as? SeparateMeterPopoverPanel)?.maximumContentHeight
+                  ?? heightFitter.availableContentHeight() else { return }
         if ledgerScreenContentHeight.map({ abs($0 - available) <= PopoverWindowHeightFitter.tolerance }) != true {
             ledgerScreenContentHeight = available
         }

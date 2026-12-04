@@ -40,7 +40,7 @@ public struct OpenAIAPISpendProvider: APISpendProvider {
                 case 403:
                     return stale(range, .scopeDenied("OpenAI key lacks organization cost access"))
                 default:
-                    return stale(range, UsageWindowBuilder.genericFailure(for: result.status))
+                    return stale(range, reportingFailure(for: result.status))
                 }
             }
         }
@@ -133,7 +133,7 @@ public struct AnthropicAPISpendProvider: APISpendProvider {
                 case 403:
                     return stale(range, .scopeDenied("Anthropic key lacks cost report access"))
                 default:
-                    return stale(range, UsageWindowBuilder.genericFailure(for: result.status))
+                    return stale(range, reportingFailure(for: result.status))
                 }
             }
         }
@@ -234,7 +234,7 @@ public struct XAIAPISpendProvider: APISpendProvider {
             case 403:
                 return stale("Prepaid balance", .scopeDenied("xAI key lacks billing read access"))
             default:
-                return stale("Prepaid balance", UsageWindowBuilder.genericFailure(for: result.status))
+                return stale("Prepaid balance", reportingFailure(for: result.status))
             }
         }
 
@@ -257,7 +257,7 @@ public struct XAIAPISpendProvider: APISpendProvider {
             case 403:
                 return zeroPrepaidBalance(reason: .scopeDenied("xAI key lacks billing read access"))
             default:
-                return zeroPrepaidBalance(reason: UsageWindowBuilder.genericFailure(for: result.status))
+                return zeroPrepaidBalance(reason: reportingFailure(for: result.status))
             }
         }
     }
@@ -335,7 +335,7 @@ private actor XAIManagementContext {
             case 403:
                 return .failure(.scopeDenied("xAI key lacks management read access"))
             default:
-                return .failure(UsageWindowBuilder.genericFailure(for: result.status))
+                return .failure(reportingFailure(for: result.status))
             }
         }
     }
@@ -434,4 +434,8 @@ private enum DateFormatting {
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
         return formatter.string(from: date)
     }
+}
+
+private func reportingFailure(for status: Int) -> FailureReason {
+    status == 429 ? .transient("Rate limited, retrying") : .transient("Service error (\(status))")
 }

@@ -216,11 +216,28 @@ private func rectValues(_ rect: CGRect) -> [CGFloat] {
     [rect.minX, rect.minY, rect.width, rect.height]
 }
 
-func placeDisplay(_ id: CGDirectDisplayID, beside displays: ArraySlice<CGDirectDisplayID>, main: CGDirectDisplayID, scale: Int) throws {
+private func qaDisplayMode(_ id: CGDirectDisplayID, scale: Int) throws -> CGDisplayMode {
+    let width = Int(fixtureDisplaySize.width), height = Int(fixtureDisplaySize.height)
+    let options = [kCGDisplayShowDuplicateLowResolutionModes as String: true] as CFDictionary
+    let modes = CGDisplayCopyAllDisplayModes(id, options) as? [CGDisplayMode] ?? []
+    // WindowServer can restore the previous mode of this fixed display after reconnecting.
+    guard let mode = modes.first(where: {
+        $0.width == width && $0.height == height && $0.pixelWidth == width * scale && $0.pixelHeight == height * scale
+    }) else {
+        let available = modes.map { "\($0.width)×\($0.height) at \($0.pixelWidth)×\($0.pixelHeight)" }
+        throw DisplayUnavailable(reason: "No \(scale)x QA display mode; available: \(available)")
+    }
+    return mode
+}
+
+func placeDisplay(_ id: CGDirectDisplayID, beside displays: ArraySlice<CGDirectDisplayID>, main: CGDirectDisplayID,
+                  scale: Int) throws {
     let right = displays.map { CGDisplayBounds($0).maxX }.max() ?? 0
+    let mode = try qaDisplayMode(id, scale: scale)
     var config: CGDisplayConfigRef?
     guard CGBeginDisplayConfiguration(&config) == .success else { throw Failure("No display configuration") }
-    guard CGConfigureDisplayOrigin(config, id, Int32(right), 0) == .success else {
+    guard CGConfigureDisplayWithDisplayMode(config, id, mode, nil) == .success,
+          CGConfigureDisplayOrigin(config, id, Int32(right), 0) == .success else {
         CGCancelDisplayConfiguration(config)
         throw Failure("Cannot place virtual display")
     }
@@ -260,6 +277,7 @@ func run() async throws {
         return
     }
     let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+    if args == ["display", "1x"] { args = ["display", "--scale", "1"] }
     var scale = 2
     if let i = args.firstIndex(of: "--scale") {
         guard args.indices.contains(i + 1), let requested = Int(args[i + 1]), [1, 2].contains(requested) else {
@@ -292,19 +310,13 @@ func run() async throws {
         guard id != 0, isQADisplay(id), id != main, CGMainDisplayID() == main, CGDisplayIsInMirrorSet(id) == 0 else {
             throw Failure("Separate virtual display unavailable")
         }
-        // WindowServer remembers the previous mode of this fixed monitor identity.
-        // Select the requested pixel mode even when applySettings succeeds.
-        let options = [kCGDisplayShowDuplicateLowResolutionModes as String: true] as CFDictionary
-        let modes = CGDisplayCopyAllDisplayModes(id, options) as? [CGDisplayMode] ?? []
-        let width = Int(fixtureDisplaySize.width), height = Int(fixtureDisplaySize.height)
-        guard let mode = modes.first(where: {
-            $0.width == width && $0.height == height && $0.pixelWidth == width * scale && $0.pixelHeight == height * scale
-        }), CGDisplaySetDisplayMode(id, mode, nil) == .success else {
-            throw DisplayUnavailable(reason: "WindowServer could not select the QA display's \(scale)x mode")
-        }
         if args == ["display"] {
             try placeDisplay(id, beside: existingDisplays, main: main, scale: scale)
         } else {
+            let mode = try qaDisplayMode(id, scale: scale)
+            guard CGDisplaySetDisplayMode(id, mode, nil) == .success else {
+                throw DisplayUnavailable(reason: "WindowServer could not select the QA display's \(scale)x mode")
+            }
             try validateDisplay(id, scale: scale, main: main)
         }
         print(id)
@@ -338,21 +350,27 @@ func run() async throws {
         return
     }
     if args.first == "mouse" {
-        guard args.count == 4, ["down", "drag", "up", "click"].contains(args[1]),
-              let x = Double(args[2]), let y = Double(args[3]), x.isFinite, y.isFinite else {
-            throw Failure("Expected mouse down|drag|up|click x y, in points from the QA popover's top left")
+        let mouse: [String: Any]
+        if args == ["mouse", "cursor"] {
+            mouse = ["phase": "cursor"]
+        } else {
+            guard args.count == 4, ["move", "down", "drag", "up", "click"].contains(args[1]),
+                  let x = Double(args[2]), let y = Double(args[3]), x.isFinite, y.isFinite else {
+                throw Failure("Expected mouse cursor or mouse move|down|drag|up|click x y from the QA popover's top left")
+            }
+            mouse = ["phase": args[1], "x": x, "y": y]
         }
         // Dispatch only inside the fixture process. No WindowServer pointer events are posted.
         DistributedNotificationCenter.default().postNotificationName(
             .init("org.pacemark.qa.popover-mouse"), object: String(pid),
-            userInfo: ["phase": args[1], "x": x, "y": y], deliverImmediately: true
+            userInfo: mouse, deliverImmediately: true
         )
         return
     }
     var window: String?
     if let i = args.firstIndex(of: "--window") {
         guard i + 1 < args.count,
-              ["settings", "popover", "gallery", "status", "callout", "comparison", "import",
+              ["settings", "popover", "gallery", "status", "callout", "comparison", "import", "reference",
                "reset-confirmation", "settings-confirmation"].contains(args[i + 1])
         else { throw Failure("Invalid window") }
         window = args[i+1]

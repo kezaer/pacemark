@@ -2,6 +2,8 @@
 
 import json
 import re
+import struct
+import subprocess
 import sys
 from pathlib import Path
 
@@ -26,6 +28,28 @@ def with_id(identifier):
 
 def right(item):
     return item["x"] + item["w"]
+
+
+def measure_footer_ink(capture, window, buttons, cap_center):
+    with capture.open("rb") as png:
+        png.seek(16)
+        width, height = struct.unpack(">II", png.read(8))
+    scale = width / window["w"]
+    pixels = subprocess.check_output(["magick", str(capture), "-colorspace", "gray", "-depth", "8", "gray:-"])
+    if len(pixels) != width * height:
+        raise ValueError("Unexpected footer capture size")
+    first_y, last_y = round((cap_center - 8) * scale), round((cap_center + 8) * scale)
+    bounds = []
+    for button in buttons:
+        center_x = button["x"] + button["w"] / 2
+        first_x, last_x = round((center_x - 10) * scale), round((center_x + 11) * scale)
+        ink = [(x, y) for y in range(first_y, min(height, last_y)) for x in range(first_x, min(width, last_x))
+               if abs(pixels[y * width + x] - pixels[y * width + first_x - 2]) > 18]
+        if not ink:
+            raise ValueError(f"No painted {button['title']} symbol in the footer capture")
+        bounds.append((min(y for _, y in ink) / scale, (max(x for x, _ in ink) + 1) / scale,
+                       (max(y for _, y in ink) + 1) / scale))
+    return bounds, 1 / scale
 
 
 def check_painted_refresh(text, footer, refresh, window):
@@ -136,7 +160,7 @@ refresh = with_id("popover.footer.refresh")
 settings = with_id("popover.footer.settings")
 quit_button = with_id("popover.footer.quit")
 window = nodes[0]
-side = 19 if legacy else 12
+side = 19 if legacy else 8
 
 check("Accessible popover titles or live counts", sum(
     n["id"] == "popover.heading" or re.fullmatch(r"(?:Pacemark, )?\d+ live", n["title"]) is not None
@@ -145,6 +169,7 @@ check("Accessible popover titles or live counts", sum(
 two_columns = "-columns-" in path.name or path.name.startswith("footer-banked-connected-")
 check("Window width (pt)", window["w"], 750 if two_columns else 384)
 check("Card viewport side inset (pt)", cards["x"], side, 0.5)
+check("Card viewport trailing inset (pt)", window["w"] - right(cards), side, 0.5)
 check("Card viewport top matches the sides (pt)", cards["y"], cards["x"], 0.5)
 footer_bottom = window["h"] - footer_content["y"] - footer_content["h"]
 footer_top = footer_content["y"] - cards["y"] - cards["h"]
@@ -152,9 +177,20 @@ if legacy:
     check("Footer bottom inset (pt)", footer_bottom, 19, 0.5)
     check("Card viewport to footer gap (pt)", footer_top, 20, 0.5)
 else:
-    # Measured from the resting symbol ink inside the 24 pt footer content line.
-    check("Footer optical inset above (pt)", footer_top + 6.5, cards["x"], 0.5)
-    check("Footer optical inset below (pt)", footer_bottom + 4, cards["x"], 0.5)
+    status = with_id("popover.footer.status")
+    capture = path.with_name(path.name.removesuffix(".check.json") + ".png")
+    symbols, pixel = measure_footer_ink(capture, window, (refresh, settings, quit_button), status["capCenterY"])
+    power_top, power_edge, power_bottom = symbols[-1]
+    bottom_ink = max(status["baselineY"], *(bottom for _, _, bottom in symbols))
+    card_inset = 12
+    card_frames = [node for node in nodes if node["id"].startswith("popover.card.")]
+    leading_rail = min(card["x"] for card in card_frames) + card_inset
+    trailing_rail = max(right(card) for card in card_frames) - card_inset
+    check("Footer status cap top below the cards (pt)", status["capTopY"] - cards["y"] - cards["h"], side, pixel)
+    check("Footer lowest ink above the shell bottom (pt)", window["h"] - bottom_ink, side, pixel)
+    check("Footer text ink at the cards’ leading content rail (pt)", status["inkX"], leading_rail, pixel)
+    check("Footer power ink at the cards’ trailing content rail (pt)", power_edge, trailing_rail, pixel)
+    check("Footer power and status cap centres (pt)", (power_top + power_bottom) / 2, status["capCenterY"], pixel)
 check("Header gear is absent", sum(n["id"] == "gearshape" for n in nodes), 0)
 check("One Settings control inside the footer", sum(
     n["id"] == "popover.footer.settings" and n["parent"] == nodes.index(footer) for n in nodes
@@ -162,8 +198,11 @@ check("One Settings control inside the footer", sum(
 for name, control in [("Refresh", refresh), ("Settings", settings), ("Quit", quit_button)]:
     check(f"{name} hit area width (pt)", control["w"], 40, 0.5)
     check(f"{name} hit area height (pt)", control["h"], 40, 0.5)
-    check(f"{name} vertical center in footer (pt)", control["y"] + control["h"] / 2,
-          footer["y"] + footer["h"] / 2, 0.5)
+    if legacy:
+        check(f"{name} vertical center in footer (pt)", control["y"] + control["h"] / 2,
+              footer["y"] + footer["h"] / 2, 0.5)
+    else:
+        check(f"{name} hit area ends inside the popover (pt)", control["y"] + control["h"], window["h"], pixel)
 check("Refresh immediately precedes Settings (pt)", settings["x"] - right(refresh), 4, 0.5)
 check("Settings immediately precedes Quit (pt)", quit_button["x"] - right(settings), 4, 0.5)
 check("Accessible Settings button", int(settings["title"] == "Settings" and settings["role"] == "AXButton"), 1)
@@ -203,7 +242,7 @@ if path.name.startswith("footer-banked-resets-"):
     check_banked_rows([("100", "100, Pro Lite", "4"), ("200", "200, Pro", "4"),
                        ("Quiet", "Quiet, Plus", "12"), ("No credits", "No credits, Plus", None)])
 elif path.name.startswith("footer-banked-connected-"):
-    check("Connected Codex card width (pt)", with_id("popover.card.codex#0")["w"], 359)
+    check("Connected Codex card width (pt)", with_id("popover.card.codex#0")["w"], 363)
     check_banked_rows(
         [("100", "100, Connected", "4"), ("QA", "QA, Connected", "4"),
          ("Release", "Release", "99+"), ("Build", "Build, Pro Lite", None)],

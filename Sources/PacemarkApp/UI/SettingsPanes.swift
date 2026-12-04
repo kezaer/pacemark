@@ -5,6 +5,12 @@ import AppKit
 import SwiftUI
 import PacemarkCore
 
+extension EnvironmentValues {
+    @Entry var settingsCardContentWidth = SettingsPaneScaffold<EmptyView>.cardContentWidth(
+        in: SettingsView.minimumWindowWidth - SettingsView.sidebarWidth - PDS.Metrics.dividerSlot
+    )
+}
+
 /// Shared detail-column chrome: the pane title, then its tiles, inside a scroll view that
 /// fills the fixed window frame. KTD2 — the outer frame is fixed, so the scroll view is
 /// pinned to `.infinity` rather than relying on ideal sizes (see
@@ -20,29 +26,31 @@ struct SettingsPaneScaffold<Content: View>: View {
 
     var body: some View {
         let _ = BenchCounters.hit("SettingsPaneScaffold")
-        ScrollView(.vertical) {
-            VStack(alignment: .leading, spacing: PDS.Space.l) {
-                Text(title)
-                    .font(PDS.Typography.paneTitle)
-                    .kerning(SettingsType.paneTitleKerning)
-                    .accessibilityAddTraits(.isHeader)
-                content
+        GeometryReader { geometry in
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: PDS.Space.l) {
+                    Text(title)
+                        .font(PDS.Typography.paneTitle)
+                        .kerning(SettingsType.paneTitleKerning)
+                        .accessibilityAddTraits(.isHeader)
+                    content
+                }
+                .padding(PDS.Space.xl)
+                .frame(maxWidth: SettingsView.detailContentMaxWidth, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(PDS.Space.xl)
-            // L9A: the window is resizable now, so the pane's measure is capped and
-            // left-aligned rather than tracking the column. Without this a 1200pt-wide
-            // window runs a help line the whole way across.
-            .frame(maxWidth: SettingsView.detailContentMaxWidth, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("settings.scroll")
+            .scrollIndicators(.automatic)
+            .environment(\.settingsCardContentWidth, Self.cardContentWidth(in: geometry.size.width))
+            .environment(\.pdsSettingsCardInsets, true)
         }
-        .accessibilityIdentifier("settings.scroll")
-        .scrollIndicators(.automatic)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    nonisolated static func cardContentWidth(in detailWidth: CGFloat) -> CGFloat {
+        max(0, min(detailWidth, SettingsView.detailContentMaxWidth)
+            - 2 * (PDS.Space.xl + PDS.Metrics.cardHorizontalInset))
     }
 }
-
-
-
 // MARK: - Accounts
 
 /// R9/KD7: one room per provider. The old "Subscription Usage" tile is gone — each

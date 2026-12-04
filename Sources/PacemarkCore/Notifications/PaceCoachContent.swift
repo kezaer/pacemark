@@ -137,7 +137,8 @@ public enum PaceCoachContent {
             target: singleLimit ? .init(account: first.ref.slot, windowID: first.ref.windowID) : nil,
             calloutText: singleLimit ? calloutText(
                 for: first.moment, kind: first.kind, isLimited: first.reading.isLimited,
-                projectedTime: first.moment == .usingVeryFast ? runOut(first.reading)?.empty : nil
+                projectedTime: first.moment == .usingVeryFast ? runOut(first.reading)?.empty : nil,
+                reading: first.reading
             ) : nil,
             calloutExpiresAt: singleLimit ? first.reading.deadline : nil,
             calloutPaceMoment: singleLimit ? first.moment : nil
@@ -152,7 +153,8 @@ public enum PaceCoachContent {
     }
 
     public static func calloutText(
-        for moment: PaceCoachMoment, kind: WindowKind, isLimited: Bool = false, projectedTime: TimeInterval? = nil
+        for moment: PaceCoachMoment, kind: WindowKind, isLimited: Bool = false, projectedTime: TimeInterval? = nil,
+        reading: PaceCoachReading? = nil
     ) -> String {
         let limit = kind.compactName
         switch moment {
@@ -165,8 +167,19 @@ public enum PaceCoachContent {
         case .backOnPace:
             return "\(limit) is back on pace"
         case .usingVerySlowly:
-            return "\(limit) is barely used"
+            return underPaceText(limit, reading: reading)
         }
+    }
+
+    private static func underPaceText(_ limit: String, reading: PaceCoachReading?) -> String {
+        guard let reading, let elapsed = reading.elapsed else { return "\(limit) is under pace" }
+        let elapsedPercent = min(99, Int((elapsed * 100).rounded(.down)))
+        let progress = if reading.duration == 7 * 86_400, elapsedPercent == 50 {
+            "half the week gone"
+        } else {
+            "\(elapsedPercent)% elapsed"
+        }
+        return "\(limit): \(percent(reading.remainingTenths)) left, \(progress)"
     }
 
     // MARK: Single limit
@@ -183,7 +196,8 @@ public enum PaceCoachContent {
             let lead = member.direction == .slow ? "Usage caught up with an even rate." : "Usage slowed to an even rate."
             return ("\(member.subject) is back on pace", "\(lead) \(leftSentence(reading, now: now, timeZone: timeZone, locale: locale))")
         case .usingVerySlowly:
-            return ("\(member.subject) is barely used", leftSentence(reading, now: now, timeZone: timeZone, locale: locale))
+            return (underPaceText(member.subject, reading: reading),
+                    resetSentence(reading, now: now, timeZone: timeZone, locale: locale))
         }
     }
 
@@ -347,7 +361,7 @@ public enum PaceCoachContent {
         case .backOnPace:
             return "\(name) has \(percent(reading.remainingTenths)) left"
         case .usingVerySlowly:
-            return "\(name) is barely used"
+            return underPaceText(name, reading: reading)
         }
     }
 
@@ -413,7 +427,7 @@ extension PaceCoachContent {
         case .usingVeryFast: (0.30, 52)
         case .outOfQuotaEarly: (0.62, 100)
         case .backOnPace: (0.42, 40)
-        case .usingVerySlowly: (0.60, 20)
+        case .usingVerySlowly: (0.50, 1)
         }
         // Whole minutes and a deadline on the hour, so sample copy reads like a real reset.
         let deadline = Date(timeIntervalSince1970: ((now.timeIntervalSince1970 + duration * (1 - elapsed)) / 3_600).rounded() * 3_600)

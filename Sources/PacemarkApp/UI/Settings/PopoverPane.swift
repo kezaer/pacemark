@@ -9,12 +9,14 @@ struct PopoverSettingsPane: View {
     let store: UsageStore
     @Environment(\.colorScheme) private var scheme
     @Environment(\.loadingDate) private var pinnedDate
+    @Environment(\.settingsCardContentWidth) private var contentWidth
+    @Environment(\.displayScale) private var displayScale
     private let fixture = SettingsPreviewFixtures()
 
     var body: some View {
         let _ = BenchCounters.hit("PopoverSettingsPane")
         SettingsPaneScaffold(SettingsPane.appearance.label) {
-            SettingsLedgerTile("Preview") { preview.frame(maxWidth: .infinity) }
+            SettingsLedgerTile("Preview") { preview.pdsOpticalBox().frame(maxWidth: .infinity) }
             SettingsLedgerTile("Account display") {
                 numbers.padding(.vertical, PDS.Space.s)
                 PDSSwatchGroup("Long lists") {
@@ -35,14 +37,15 @@ struct PopoverSettingsPane: View {
                 return recipe.windows.isEmpty ? nil : (row, recipe.windows)
             }
         }
+        let tracks = Self.limitTracks(labels: accounts.flatMap { $0.1.map(\.detailLabel) }, scale: displayScale)
+            .resolve(width: contentWidth)
         return SettingsLedgerTile("Limits") {
             if accounts.isEmpty {
                 SettingsLedgerHelp("Limits appear here after the first reading.")
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, PDS.Space.s)
             } else {
                 VStack(spacing: .zero) {
-                    windowColumns(
+                    windowColumns(tracks,
                         account: SettingsTableHeading("Account")
                             .padding(.leading, LedgerMetrics.accountNameInset)
                             .pdsColumnGuide("pds.heading.text.account"),
@@ -53,7 +56,7 @@ struct PopoverSettingsPane: View {
                     PDSTableRows(followsHeadings: true) {
                         ForEach(accounts, id: \.0.key) { account, windows in
                             ForEach(windows, id: \.value.window.kind.persistentID) { window in
-                                windowRow(account, window: window)
+                                windowRow(account, window: window, tracks: tracks)
                             }
                         }
                     }
@@ -64,12 +67,21 @@ struct PopoverSettingsPane: View {
         .accessibilityIdentifier("popoverSettings.windows")
     }
 
-    private func windowRow(_ account: DisplayAccount, window: LedgerRowRecipe.Window) -> some View {
+    static func limitTracks(labels: [String], scale: CGFloat) -> SettingsTableTracks {
+        SettingsTableTracks(columns: [
+            .init(.account, .elideWithReveal(minimum: SettingsTableText.identityMinimum)),
+            .init(.limit, SettingsTableText.wrapping(labels, heading: "Limit", text: SettingsTableText.caption)),
+            .init(.visibility, .required(max(PDS.Metrics.control, SettingsTableText.heading.width("Show in popover"))))
+        ], spacing: PDS.Space.s, scale: scale, expanding: .account)
+    }
+
+    private func windowRow(_ account: DisplayAccount, window: LedgerRowRecipe.Window,
+                           tracks: SettingsTableTracks.Plan) -> some View {
         let key = account.key
         let title = store.desktopAccountName(for: account.account)
         let windowID = window.value.window.kind.persistentID
         let name = "\(key.providerID.displayName), \(title), \(window.spokenLabel)"
-        return windowColumns(
+        return windowColumns(tracks,
             account: HStack(spacing: LedgerMetrics.nameGap) {
                 ProviderLogoView(providerID: key.providerID, size: PDS.Metrics.providerMark)
                 Text(title).font(PopoverLedgerType.name).lineLimit(1)
@@ -78,25 +90,26 @@ struct PopoverSettingsPane: View {
             .accessibilityElement(children: .combine)
             .accessibilityLabel("\(key.providerID.displayName), \(title)")
             .pdsHoverTip("\(key.providerID.displayName) · \(title)"),
-            window: Text(window.detailLabel).font(PopoverLedgerType.sentence).lineLimit(1)
+            window: Text(window.detailLabel).font(PopoverLedgerType.sentence)
+                .fixedSize(horizontal: false, vertical: true)
                 .pdsHoverTip(window.spokenLabel).pdsColumnGuide("pds.cell.text.window"),
             shown: PDSCheckboxCell("Show \(name) in popover", isOn: Binding(
                 get: { !store.hiddenPopoverWindowIDs(for: key).contains(windowID) },
                 set: { store.setPopoverWindowShown($0, for: key, windowID: windowID) }
             ))
             .accessibilityIdentifier("popoverSettings.show.\(key.description).\(windowID)")
+            .pdsOpticalBox()
         )
-        .frame(height: PDS.Metrics.row)
+        .frame(minHeight: PDS.Metrics.row)
     }
 
     private func windowColumns<Account: View, Window: View, Show: View>(
-        account: Account, window: Window, shown: Show
+        _ tracks: SettingsTableTracks.Plan, account: Account, window: Window, shown: Show
     ) -> some View {
         HStack(spacing: PDS.Space.s) {
-            PDSColumns.text.cell(account)
-            PDSColumns.text.cell(window)
-            // Five 24 pt units fit the tracked heading and center the checkboxes beneath it.
-            shown.frame(width: 5 * PDS.Space.xl)
+            account.frame(width: tracks[.account]?.width, alignment: .leading)
+            window.frame(width: tracks[.limit]?.width, alignment: .leading)
+            shown.frame(width: tracks[.visibility]?.width)
         }
     }
 
@@ -232,6 +245,7 @@ struct PopoverSettingsPane: View {
         VStack(alignment: .leading, spacing: PDS.Space.xs) {
             PDSSectionHeader(label)
             SummarySlotPicker(label: label, selection: slot)
+                .pdsOpticalBox()
                 .frame(maxWidth: .infinity)
         }
     }
@@ -255,7 +269,9 @@ struct PopoverSettingsPane: View {
                             PDSCard(slot == .tightest ? "Tightest" : slot.label, accessory: { EmptyView() }) {
                                 PDSHelpText("No data yet")
                                     .frame(maxHeight: .infinity, alignment: .leading)
-                            }.frame(height: LedgerMetrics.summaryHeight)
+                            }
+                            .environment(\.pdsSettingsCardInsets, false)
+                            .frame(height: LedgerMetrics.summaryHeight)
                         }
                     }
                 }

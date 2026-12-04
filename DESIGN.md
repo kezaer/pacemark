@@ -1,5 +1,7 @@
 # Pacemark Design System
 
+Product logic lives in [BEHAVIOR.md](BEHAVIOR.md).
+
 Read before adding or changing UI. The tokens live in code, and the comments beside each one
 hold its rationale (anchors like `R2C19`, `PA11b`). This file is the index: where each token
 lives, which component does which job, and the rules for extending them.
@@ -116,7 +118,7 @@ Add a token when an existing role cannot express a need shared by multiple views
 - Use `PDSCheckboxPopover` for multiple choices behind a summary button. Save each change as it is made and keep the checklist open for the next choice.
 - In Settings tables, align account names with their provider heading text, inset past the provider mark. Align numeric headings with the trailing edge of their values. Leave 12 pt between adjacent reading headers and truncate long headings at the tail.
 - In the Ledger, account names start at the card header mark's painted leading edge, at one weight and full ink, stale accounts included. One visible quota sits on the name line. Put its accompanying status and recovery actions on a help line below the name, aligned to its leading edge. With all quotas hidden, show “Limit hidden” or “Limits hidden” on the name line and keep any accompanying status below it.
-- Drag anywhere on a Ledger provider card to move it, including from a button once the pointer moves 4 pt. A click still activates the button. The header shows the grab cursor, and the card uses the raised-tile shadow while held. Neighbors move with the reorder spring. With Reduce Motion they move immediately. Release over the cards to save, or press Escape or release outside the list to cancel. VoiceOver offers Move Up and Move Down on provider groups in the Ledger and Accounts settings. The menu-bar meters keep their own order, arranged in the Menu Bar settings. Account order within a provider uses Make Main.
+- Drag anywhere on a Ledger provider card to move it, including from a button once the pointer moves 4 pt. A click still activates the button. Every draggable card and continuation shows an open hand over its header, account names, reading cells, hover tips and empty space. Buttons and menus show the arrow. While held, a closed hand takes priority across the popover and the card uses the raised-tile shadow. Neighbors move with the reorder spring. With Reduce Motion they move immediately. Release over the cards to save, or press Escape or release outside the list to cancel. The cursor returns to the style under the pointer when the drag ends. VoiceOver offers Move Up and Move Down on provider groups in the Ledger and Accounts settings. The menu-bar meters keep their own order, arranged in the Menu Bar settings. Account order within a provider uses Make Main.
 - Two or more visible quotas each get a detail row. Put sentence-case labels (“5h”, “Weekly”, “Fable”) in secondary ink past the mark slot. Group the rows with a 1.5 pt rounded rule in separator ink at 55%. Centre the rule under a reference “M” of the name font and extend it 6.5 pt beyond the centres of the first and last labels. VoiceOver reads the name and then each limit in order. Accounts in a card retain the divider slot for spacing.
 - `LedgerAccountPresentation` decides quota placement for every provider. Count only the quotas visible in the popover after user settings and provider-specific filters. The row renderer and column planner both consume that presentation. `Scripts/check-design-system.sh` flags separate quota loops in the UI. The geometry tests and live-window QA cover inline and grouped rows.
 - A stale account keeps its last readings in muted ink, with their ages in place of reset countdowns. A reading without a timestamp leaves that cell blank. Transient failures show a Stale badge. Confirmed sign-out and reauthentication show “Signed out · showing last reading” beside the recovery action. Other recovery states keep their specific sentences. A card whose every account shows an age heads that column Read. The footer names up to two stale accounts ("Updated 1m ago · Grok stale", with the account name when the provider shows several) and falls back to a count ("3 stale") when more are stale or the names do not fit. Setup and sign-in status ("1 needs sign-in") replace the whole line.
@@ -145,9 +147,14 @@ Fresh Settings windows open on General unless the action specifies a pane. A sta
 Settings action brings a visible window forward on its current pane. New menu-bar
 configurations use Base for Icon size, and existing selections retain their saved size.
 
-The popover starts with the scrollable card list at the shell’s top inset. Optional summary tiles scroll with the cards. The footer stays visible as the window shortens. It shows setup status in place of the freshness stamp while a card needs input. Refresh, Settings and Quit have 40 pt hit areas and 4 pt gaps in every layout. The card viewport starts at the same inset above and beside the cards. In Ledger, the gaps above and below the footer match that side inset. Measure to the status cap top and baseline or the outermost visible icon edge. Refresh shows activity and disables itself while a user refresh runs. The sliders button closes the popover and opens Settings on General, including when the window is already open. The popover handles ⌘, and ⌘R. When macOS limits the menu bar item, reopening Pacemark from Spotlight or Finder still takes users directly to Menu Bar settings.
+The popover starts with the scrollable card list at the shell’s top inset. Optional summary tiles scroll with the cards. The footer stays visible as the window shortens. It shows setup status in place of the freshness stamp while a card needs input.
+
+The Ledger viewport sits 8 pt from the top and both sides of the shell in one and two columns. Leave 8 pt from the last card border to the footer status cap top and 8 pt from the lower of the status baseline and the action icon ink to the shell bottom. Centre the icons on the status cap height. Align the footer text's leading ink with the provider marks and account names, and the power icon's trailing ink with the resets and read-age column. These rails sit 12 pt inside the card borders. Refresh, Settings and Quit have separate 40 pt hit areas with 4 pt between them in every layout. Their targets may extend above the visible footer band.
+
+Refresh shows activity and disables itself while a user refresh runs. The sliders button closes the popover and opens Settings on General, including when the window is already open. The popover handles ⌘, and ⌘R. When macOS limits the menu bar item, reopening Pacemark from Spotlight or Finder still takes users directly to Menu Bar settings.
 
 The Ledger aligns the trailing edge of each banked-reset chip 12 pt before the pace bar. Reserve the status badge before fitting the full name and plan, and drop the plan first. Remembered rows share a status start, and rows without a chip can use that space for their identity.
+Centre plan pills, status badges and banked resets on the name’s cap height within the fixed 20 pt name line. When that line ends a card, extend the bottom inset only as far as the lowest visible chip box requires. Detail and help lines keep their established pitch.
 
 In General’s Reading a meter diagram, the three numbered callouts share a row above the artwork. The legend sits to the right, centred alongside the diagram.
 
@@ -170,8 +177,8 @@ line metrics. Small setup chips and compact glyph actions occupy 22 pt. Visible 
 feedback counts as a detail row.
 The summary strip reserves two caption lines and contributes its fixed height and gap
 to the viewport. The empty tile supplies its height on the first layout pass.
-The Ledger footer has 24 pt of content. Its optical spacing includes the resting
-symbols and status text, and its controls keep separate 40 pt hit areas.
+The Ledger footer uses a 24 pt layout band. Its status cap top and the lower of the
+status baseline and icon ink set the optical spacing. The controls keep separate 40 pt hit areas.
 
 The same demo on v1.2.0, v1.3.1 and d30edff measured 34, 33 and 33 pt from the header text
 center to the first account text center. The footer text started 17 pt after the last card
@@ -184,9 +191,11 @@ distances to 25 pt and 13 pt while keeping the established spacing between accou
 dimensions in points. [Hosted Ledger geometry tests](Tests/PacemarkAppTests/LedgerHostedGeometryTests.swift)
 compare rendered card frames with the planner in one and two columns, and check that each
 status and action fits its row. The virtual-display Ledger snapshot walks each rendered card
-and row in both appearances and records adjacent gaps through the footer. Update both
+and row in both appearances and records adjacent gaps through the footer. It measures from
+the header cap top to the account name’s cap top and baseline, and checks each chip’s
+centre against the name’s cap-height centre before writing a reference. Update both
 expectations with an intentional geometry change. Run `Scripts/qa/ledger-rhythm.sh --record` on an unlocked QA
-display session to update the geometry tables. Repeated captures of the unchanged
+display session to update the 2x geometry tables. Repeated captures of the unchanged
 single-provider panel differed by as much as 0.18% at an 8/255 channel threshold,
 so the smoke compares geometry in points.
 
@@ -199,7 +208,8 @@ All paths are under `Sources/`.
 | Motion | `PacemarkSharedUI/PacemarkMotion.swift` | `settle` (house curve, 200ms), `quickSettle`, `pressDown` + `pressScale` 0.96, `hoverIn`/`hoverOut` (glyph pills), `rowHoverIn`/`rowHoverOut` (plain ease for full-width rows whose ink changes on hover), `valueSpring` (critically damped, never overshoots a value), `reorder`, `paneIn`/`paneOut`, `partIn`/`partOut`. Reduce Motion: wrap with `resolved(_:_:reduceMotion:)`, `fade`, `numericText`. AppKit event detection and window curve stay in `PacemarkApp/UI/PacemarkMotion+AppKit.swift`. |
 | Brand & semantic colour | `PacemarkCore/Models/BrandColorValues.swift` | `PacemarkBrandColorValues`, `PacemarkBrandRamp` (OKLCH), `PacemarkColorValues` (text inks, hairlines, wells, fills), `PacemarkSeverityColorValues`. SwiftUI-free. |
 | Colour call surface (shared by both apps) | `PacemarkSharedUI/ProviderStyle.swift` | `accent`, `textAccent`, `secondaryText`/`tertiaryText`, `accountTitleInk`, meter inks, `severityColor`/`severityFill`, `recessedWell`, CTA gradients, SVG mark per scheme. |
-| Popover shell | `PopoverCardMetrics` (`PopoverView.swift`) | Shell width 384, margin 19, card width derived from them. `shellWidth(columns:)` is 384 for one column and 750 for two (two cards plus the 20pt gap); `cardsHeightCap` 640 is where one column becomes two, and where two columns scroll. With Scroll vertically, `verticalCardsHeightCap` scrolls at the screen's free height less `popoverChromeHeight`, at most 900 (a 300 guard covers a bad screen reading). The chrome budget covers footer, spacing and screen clearance. |
+| Ledger shell | `LedgerMetrics` | Shell widths 384 and 750 pt. The 8 pt outer inset and 8 pt column gap yield one 368 pt card or two 363 pt cards. |
+| Compatibility popover shell | `PopoverCardMetrics` (`PopoverView.swift`) | Shell widths 384 and 750 pt, margin 19 pt and column gap 20 pt. `cardsHeightCap` 640 is where one column becomes two, and where two columns scroll. With Scroll vertically, `verticalCardsHeightCap` scrolls at the screen's free height less `popoverChromeHeight`, at most 900 (a 300 guard covers a bad screen reading). The chrome budget covers footer, spacing and screen clearance. |
 | Popover columns | Core `AccountColumnsPlanner` (`Models/AccountColumnsPlan.swift`) → `PopoverPlanModel` → `PopoverColumnsLayout` | Card pad 13, card gap 20, account gap 26 (Standard) or 4 (Compact). Never more than two columns. |
 | Compact account row | `PacemarkApp/UI/CompactAccountRow.swift` (`CompactAccountRow`, `CompactCardHeader`), decided by Core `CompactAccountRowRecipe` | Approved 2026-10-13: row 26, rows 4 apart, title 13 semibold, cells 84 wide and 12 apart, cell numeral 15 semibold, no per-cell label. One `CompactCardHeader` per card (26pt: 11pt tertiary "5h left"/"wk used" right-aligned over each number column, the provider name over the account names, one hairline) repeats in each column a split card occupies. Meters draw as the Micro twin of the user's style. A Standard section among Compact rows sits 11pt further out each side. |
 | Ledger account row and summary | `PacemarkApp/UI/Ledger/`: `LedgerMetrics`, `PopoverLedgerType`, `LedgerAccountRow`, `LedgerAccountPresentation`, `LedgerSummaryStrip`. Reading recipes in Core `LedgerRowRecipe` and `PopoverSummaryRecipe`. | 36pt rows with a 70pt pace bar and monospaced percentage and reset columns. Multiple visible quotas get 22pt detail rows and a grouping rule. A single visible quota shares the name line, with any status in its own 22pt help line. Settings › Popover uses a shared table with a checkbox per account window. Hiding every window keeps the account’s identity and status visible. Optional summaries use the shown windows and the same pace bar for quota. Pace numerals use `PDS.Ink` warning and critical tokens. Ledger sections use `PDSCard`. Fixed-height summary tiles share `PDSCardSurface`. |
@@ -379,6 +389,19 @@ native control as described, and add the component once a second view needs it (
     confirm popover (rule 7). Without an offer it is a plain state chip with a tooltip and
     no hover plate.
 
+## Experimental: separate menu bar items
+
+Settings › Menu Bar › Separate menu bar items is off by default. With Chosen meters,
+each selected meter gets its own native status item with the same rasterized gauge,
+label, and pace colors as the combined strip. Click any item to open Usage beneath
+it. The right-click menu hides that meter, edits its label, opens Menu Bar settings,
+or quits Pacemark. Tightest only uses the combined item.
+
+macOS owns item positions in this mode. ⌘-drag a meter to place it among other
+menu bar items. Settings mirrors their visible order and macOS hides items that
+run out of room. Popover card order is independent. If every item is hidden,
+reopen Pacemark from Spotlight or Finder to return to Menu Bar settings.
+
 ## Verifying a UI change
 
 - Fast headless check: `swift run Pacemark --render-popover <dir> [--meter-style …]`. This
@@ -405,7 +428,7 @@ Pacemark alerts appear beneath its menu-bar item. The callout uses native popove
 
 Simultaneous alerts take turns, with a short gap between callouts. A hidden alert keeps its remaining reading time until the menu bar is available or the alert expires or is withdrawn. Hover pauses the eight-second dismissal. Clicking a live alert dismisses it. VoiceOver announces the reading once with units spoken in full and offers **Dismiss Alert**.
 
-Callout copy is one short reading with no provider or account name. Use the popover’s short limit label and compact duration, as in “Weekly runs out in about 1d 22h” or “5h runs out in about 2h 10m”. A low-use alert says “Weekly is barely used”. An empty limit says “reports 0% left” unless the provider reports that the limit is reached. Use “Banked a reset, 2 now”, “Signed out, sign in again”, “Used a reset before it expired”, “Couldn’t use an expiring reset” and “Used a reset” for account and reset activity.
+Callout copy is one short reading with no provider or account name. Use the popover’s short limit label and compact duration, as in “Weekly runs out in about 1d 22h” or “5h runs out in about 2h 10m”. An under-pace nudge gives the quota left and how far through the window it is, as in “Weekly: 99% left, half the week gone”. An empty limit says “reports 0% left” unless the provider reports that the limit is reached. Use “Banked a reset, 2 now”, “Signed out, sign in again”, “Used a reset before it expired”, “Couldn’t use an expiring reset” and “Used a reset” for account and reset activity.
 
 Each example lasts about three seconds and points to a matching visible meter or to the Pacemark item. Clicking the callout or choosing **Skip Example** with VoiceOver moves to the next one. Examples play with the delivery switches off and leave alert and account state alone. The native `--demo <scenario> --demo-callouts` launch loops through the same sequence.
 

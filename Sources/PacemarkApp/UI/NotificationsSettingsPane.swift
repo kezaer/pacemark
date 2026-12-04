@@ -38,6 +38,8 @@ struct NotificationsPanePresentation: Equatable {
     static let emptyListText = "No reminders. Nothing will be sent until you add one."
     static let paceWarningsTitle = "Warn when clearly off pace"
     static let paceWarningsHelp = "Using very fast, or out of quota early."
+    static let paceUnderPaceTitle = "Under pace"
+    static let paceUnderPaceHelp = "Well below pace at least halfway through a limit window."
     static let pacePraiseTitle = "Celebrate good pace"
     /// Only the shipped praise (P2).
     static let pacePraiseHelp = "Back on pace after a stretch of very fast or very slow use."
@@ -60,6 +62,7 @@ struct NotificationsPanePresentation: Equatable {
     }
 
     let paceWarningsEnabled: Bool
+    let paceUnderPaceEnabled: Bool
     let pacePraiseEnabled: Bool
     let useItUpEnabled: Bool
     let masterEnabled: Bool
@@ -76,13 +79,15 @@ struct NotificationsPanePresentation: Equatable {
     @MainActor
     init(store: UsageStore, latenessMinutes: Int) {
         self.paceWarningsEnabled = store.paceWarningsEnabled
+        self.paceUnderPaceEnabled = store.paceUnderPaceEnabled
         self.pacePraiseEnabled = store.pacePraiseEnabled
         self.useItUpEnabled = store.useItUpRemindersEnabled
         self.masterEnabled = store.notificationsEnabled
         self.signOutEnabled = store.signOutNotificationsEnabled
         self.bankedResetsEnabled = store.bankedResetNotificationsEnabled
         let hasReminderChoices = store.useItUpRemindersEnabled
-        let hasScopeChoices = hasReminderChoices || store.paceWarningsEnabled || store.pacePraiseEnabled
+        let hasScopeChoices = hasReminderChoices || store.paceWarningsEnabled || store.paceUnderPaceEnabled
+            || store.pacePraiseEnabled
         self.hasReminderChoices = hasReminderChoices
         self.hasScopeChoices = hasScopeChoices
         self.hasAccountChoices = hasScopeChoices || store.signOutNotificationsEnabled
@@ -247,6 +252,10 @@ struct NotificationsSettingsPane: View {
                          help: NotificationsPanePresentation.paceWarningsHelp,
                          isOn: switchBinding(.delivery(.paceWarnings), isOn: presentation.paceWarningsEnabled))
                 .accessibilityIdentifier("notifications.paceWarnings")
+            PDSToggleRow(title: NotificationsPanePresentation.paceUnderPaceTitle,
+                         help: NotificationsPanePresentation.paceUnderPaceHelp,
+                         isOn: switchBinding(.delivery(.paceUnderPace), isOn: presentation.paceUnderPaceEnabled))
+                .accessibilityIdentifier("notifications.paceUnderPace")
             PDSToggleRow(title: NotificationsPanePresentation.pacePraiseTitle,
                          help: NotificationsPanePresentation.pacePraiseHelp,
                          isOn: switchBinding(.delivery(.pacePraise), isOn: presentation.pacePraiseEnabled))

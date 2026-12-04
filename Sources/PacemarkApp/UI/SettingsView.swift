@@ -21,11 +21,9 @@ struct SettingsView: View {
     // The launch domain, not `.standard`: production passes this in, but a fallback on
     // `.standard` would put a `--demo` Settings session back in the user's real defaults.
     var preferences = AppComposition.launchPreferences
-    var credentialStore = CredentialStore()
+    var credentialStore = AppComposition.settingsCredentialStore
     var launchControl: LaunchAtLoginControlling = LaunchAtLogin()
-    /// Injection seam (unused in production wiring); the default reads each account's
-    /// `.claude.json`.
-    var duplicateDetector = ClaudeDuplicateLoginDetector()
+    var duplicateDetector = AppComposition.settingsDuplicateDetector
     var callouts = AppComposition.menuBarCallouts
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -75,13 +73,14 @@ struct SettingsView: View {
     /// short and clipped the second line of the wrapped swatch labels. Re-measure if the
     /// pane's spacing or content changes again.
     static let windowHeight: CGFloat = 770
-    static let minimumWindowWidth: CGFloat = 720
+    nonisolated static let minimumWindowWidth: CGFloat = 720
     static let minimumWindowHeight: CGFloat = 600
     /// L9A: leading-aligned cap on a pane's content so a window dragged to 1200pt does
     /// not run a help line to full measure. Sits inside the detail column, outside the
     /// pane's own 20pt padding, and never bites at the default width (the detail column
     /// is ~584pt there).
-    static let detailContentMaxWidth: CGFloat = 640
+    nonisolated static let detailContentMaxWidth: CGFloat = 640
+    nonisolated static let sidebarWidth: CGFloat = 216
     /// Diagnostic seam: the render harness raises the frame for its multi-account capture
     /// so the whole account list is in the picture. The live window never sets this.
     var frameHeightOverride: CGFloat? = nil
@@ -92,7 +91,7 @@ struct SettingsView: View {
         let _ = BenchCounters.hit("SettingsView")
         HStack(spacing: .zero) {
             SettingsSidebar(selection: sidebarBinding, softwareUpdates: softwareUpdates)
-                .frame(width: 216)
+                .frame(width: Self.sidebarWidth)
             Divider()
             detailColumn
         }
@@ -214,7 +213,7 @@ struct SettingsView: View {
         case .appearance:
             PopoverSettingsPane(store: store)
         case .menuBar:
-            MenuBarSettingsPane(store: store, onOpenAccounts: {
+            MenuBarSettingsPane(store: store, labelFocus: navigation.menuBarLabelFocus, onOpenAccounts: {
                 navigation.select(.accounts, instantly: false)
             })
         case .warmUp:
@@ -310,7 +309,7 @@ struct SettingsView: View {
     private func refreshSavedKeyPresence() async {
         var present: Set<APIKeyProvider> = []
         for provider in APIKeyProvider.allCases {
-            if case .success = await credentialStore.apiKey(for: provider) {
+            if await credentialStore.hasAPIKey(for: provider) {
                 present.insert(provider)
             }
         }
@@ -431,6 +430,11 @@ private struct ClaudeDuplicateLoginScan: View {
 @MainActor
 @Observable
 final class SettingsNavigation {
+    struct MenuBarLabelFocus: Equatable {
+        let account: AccountKey
+        let request = UUID()
+    }
+
     enum OpenAction: Equatable {
         case start(UUID)
         case focus
@@ -444,6 +448,7 @@ final class SettingsNavigation {
     }
 
     private(set) var pane: SettingsPane
+    private(set) var menuBarLabelFocus: MenuBarLabelFocus?
     private(set) var paneSwitchIsInstant = true
     @ObservationIgnored private var windowPhase = WindowPhase.idle
 
@@ -492,7 +497,12 @@ final class SettingsNavigation {
     }
 
     func select(_ pane: SettingsPane, instantly: Bool) {
+        if pane != .menuBar { menuBarLabelFocus = nil }
         paneSwitchIsInstant = instantly
         self.pane = pane
+    }
+
+    func requestMenuBarLabelFocus(_ account: AccountKey) {
+        menuBarLabelFocus = .init(account: account)
     }
 }

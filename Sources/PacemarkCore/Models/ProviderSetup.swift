@@ -172,6 +172,7 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
     case codexStorageMismatch
     case codexCallbackIncomplete
     case grokCLIMissing
+    case grokUpdateRequired
     case grokAuthAbsent
     case grokPermissionDenied
     case grokUnsafePermissions
@@ -257,6 +258,7 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
         case .codexStorageMismatch: "Codex saved its sign-in where Pacemark can’t\u{00A0}read\u{00A0}it"
         case .codexCallbackIncomplete: "Codex sign-in didn’t finish"
         case .grokCLIMissing: ProviderSignInCopy.cliMissing(for: .grok)
+        case .grokUpdateRequired: "Update Grok Build to read usage"
         case .grokAuthAbsent: ProviderSignInCopy.status(for: .grok)
         case .grokPermissionDenied: "Allow Pacemark to read the Grok sign-in file"
         case .grokUnsafePermissions: "Grok sign-in isn’t stored privately. Sign in again"
@@ -427,6 +429,8 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
                   secondaryLabel: "Use Device Code", secondaryAction: .connectCodexDeviceCode)
         case .grokCLIMissing:
             .init(status: message, primaryLabel: "Install Grok Build", primaryAction: .installGrokCLI)
+        case .grokUpdateRequired:
+            .init(status: message, primaryLabel: "Check Now", primaryAction: .checkNow)
         case .grokAuthAbsent:
             .init(status: message, primaryLabel: ProviderSignInCopy.button, primaryAction: .connectGrok,
                   secondaryLabel: "Use Device Code", secondaryAction: .connectGrokDeviceCode,

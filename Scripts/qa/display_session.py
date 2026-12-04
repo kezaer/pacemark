@@ -61,6 +61,8 @@ def ready_line(child):
 
 @contextmanager
 def virtual_display(helper, *, place=True, scale=None):
+    if scale is not None and scale not in (1, 2):
+        raise ValueError('Expected a 1x or 2x QA display')
     with display_lock() as lock:
         # The owner inherits the lock, while this controller alone holds the pipe's writer.
         # On controller death the owner gets EOF and releases the lock as it exits.

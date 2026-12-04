@@ -1,0 +1,172 @@
+import AppKit
+import PacemarkCore
+import SwiftUI
+import Testing
+@testable import Pacemark
+
+@MainActor
+@Suite(.sharedAppState)
+struct SettingsCardContainmentTests {
+    private struct Slots {
+        let first: PopoverSummarySlot
+        let second: PopoverSummarySlot
+
+        static let combinations = PopoverSummarySlot.allCases.flatMap { first in
+            PopoverSummarySlot.allCases.filter { $0 == .off || $0 != first }.map {
+                Slots(first: first, second: $0)
+            }
+        }
+
+        var label: String { "\(first.label) / \(second.label)" }
+
+        @MainActor func apply(to store: UsageStore) {
+            store.popoverSummarySlot1 = first
+            store.popoverSummarySlot2 = second
+        }
+    }
+
+    @Test(arguments: [CGFloat(1), 2])
+    func summarySlotsFitOnFirstRender(scale: CGFloat) async throws {
+        let fixture = await Fixture(scale: scale)
+        for slots in Slots.combinations {
+            slots.apply(to: fixture.store)
+            let host = fixture.host(.appearance)
+            await host.layout()
+            try host.check("First render, \(slots.label) at \(scale)x", summary: slots)
+        }
+    }
+
+    @Test(arguments: [CGFloat(1), 2])
+    func summarySlotsFitWhileChangingSelections(scale: CGFloat) async throws {
+        let fixture = await Fixture(scale: scale)
+        let enabled = Slots(first: .tightest, second: .nextReset)
+        enabled.apply(to: fixture.store)
+        let host = fixture.host(.appearance)
+        await host.layout()
+        try host.check("Before editing, \(enabled.label) at \(scale)x", summary: enabled)
+        for slots in Slots.combinations + [enabled] {
+            try host.choose(slots.first, in: "First tile")
+            try host.choose(slots.second, in: "Second tile")
+            await host.layout()
+            #expect(fixture.store.popoverSummarySlot1 == slots.first)
+            #expect(fixture.store.popoverSummarySlot2 == slots.second)
+            try host.check("Changed to \(slots.label) at \(scale)x", summary: slots)
+        }
+    }
+
+    @Test(arguments: [CGFloat(1), 2])
+    func otherSettingsCardsFit(scale: CGFloat) async throws {
+        let fixture = await Fixture(scale: scale)
+        for pane in SettingsPane.allCases where pane != .appearance {
+            let host = fixture.host(pane)
+            await host.layout()
+            try host.check("\(pane.label) at \(scale)x")
+        }
+    }
+
+    @MainActor private struct Fixture {
+        let defaults = DemoMemoryDefaults()
+        let store: UsageStore
+        let scale: CGFloat
+
+        init(scale: CGFloat) async {
+            self.scale = scale
+            store = AppComposition.demoMultiAccountStore(scenario: .sixProviders, defaults: defaults)
+            await store.refreshAll()
+        }
+
+        func host(_ pane: SettingsPane) -> Host {
+            Host(
+                SettingsView(store: store, navigation: SettingsNavigation(pane: pane),
+                             preferences: Preferences(defaults: defaults),
+                             credentialStore: AppComposition.makeSettingsCredentialStore(isDemo: true),
+                             launchControl: DemoLaunchAtLogin(),
+                             duplicateDetector: AppComposition.makeSettingsDuplicateDetector(isDemo: true))
+                    .environment(\.loadingDate, DemoFixture.now)
+                    .defaultAppStorage(defaults),
+                scale: scale
+            )
+        }
+    }
+
+    @MainActor private final class Host {
+        private struct Card {
+            let title: String?
+            let bounds: CGRect
+            let content: [CGRect]
+        }
+
+        private let hosting: NSHostingView<AnyView>
+        private var cards: [Namespace.ID: Card] = [:]
+        private let scale: CGFloat
+
+        init(_ view: some View, scale: CGFloat) {
+            self.scale = scale
+            // Keep every card in the scroll view's viewport without ordering a window.
+            let size = CGSize(width: SettingsView.minimumWindowWidth, height: 3 * SettingsView.windowHeight)
+            hosting = NSHostingView(rootView: AnyView(EmptyView()))
+            hosting.rootView = AnyView(view
+                .frame(width: size.width, height: size.height)
+                .environment(\.displayScale, scale)
+                .environment(\.pdsSettingsCardFrameProbe, { [weak self] id, title, bounds, content in
+                    self?.cards[id] = Card(title: title, bounds: bounds, content: content)
+                }))
+            hosting.frame.size = size
+        }
+
+        func layout() async {
+            hosting.layoutSubtreeIfNeeded()
+            try? await Task.sleep(for: .milliseconds(35))
+            hosting.layoutSubtreeIfNeeded()
+        }
+
+        private func picker(_ label: String) throws -> NSPopUpButton {
+            func find(in view: NSView) -> NSPopUpButton? {
+                if let picker = view as? NSPopUpButton, picker.accessibilityIdentifier() == "summary.\(label)" {
+                    return picker
+                }
+                return view.subviews.lazy.compactMap { find(in: $0) }.first
+            }
+            return try #require(find(in: hosting), "Missing \(label) picker")
+        }
+
+        func choose(_ slot: PopoverSummarySlot, in label: String) throws {
+            let picker = try picker(label)
+            picker.selectItem(withTitle: slot.label)
+            let action = try #require(picker.action)
+            #expect(NSApp.sendAction(action, to: picker.target, from: picker))
+        }
+
+        func check(_ state: String, summary: Slots? = nil) throws {
+            #expect(!cards.isEmpty, "No Settings cards measured in \(state)")
+            if let summary {
+                let titles = Set(cards.values.compactMap(\.title))
+                #expect(titles.isSuperset(of: ["Preview", "Account display", "Summary tiles", "Limits"]))
+                let card = try #require(cards.values.first { $0.title == "Summary tiles" }, Comment(rawValue: state))
+                #expect(card.content.filter { !$0.isEmpty }.count == 2,
+                        "Expected both the card header and body in \(state)")
+                for (label, slot) in [("First tile", summary.first), ("Second tile", summary.second)] {
+                    let picker = try picker(label)
+                    #expect(picker.titleOfSelectedItem == slot.label)
+                    var frame = picker.convert(picker.bounds, to: hosting)
+                    if !hosting.isFlipped { frame.origin.y = hosting.bounds.height - frame.maxY }
+                    check(frame, in: card, state: "\(label) in \(state)")
+                }
+            }
+            for card in cards.values {
+                let name = card.title ?? "Untitled card"
+                #expect(!card.bounds.isEmpty, "\(name) has no background in \(state)")
+                #expect(card.content.contains { !$0.isEmpty }, "\(name) has no measured content in \(state)")
+                for frame in card.content where !frame.isEmpty {
+                    check(frame, in: card, state: state)
+                }
+            }
+        }
+
+        private func check(_ frame: CGRect, in card: Card, state: String) {
+            let pixel = 1 / scale
+            #expect(!frame.isEmpty && card.bounds.insetBy(dx: -pixel, dy: -pixel).contains(frame),
+                    "\(card.title ?? "Untitled card") content \(frame) exceeds background \(card.bounds) in \(state)")
+        }
+    }
+}

@@ -1,5 +1,7 @@
 # Pacemark vocabulary
 
+Product logic lives in [BEHAVIOR.md](BEHAVIOR.md).
+
 | Term | Meaning |
 | --- | --- |
 | Account | A tracked provider login. One provider can have several accounts where its client supports isolated homes. |

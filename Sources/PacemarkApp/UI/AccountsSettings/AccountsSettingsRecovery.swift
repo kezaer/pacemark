@@ -195,10 +195,10 @@ extension AccountsSettingsTile {
                     .foregroundStyle(PDS.Ink.inkSecondary)
             }
             ForEach([
-                codexCatalogStatus(signedIn: true),
-                codexCatalogStatus(signedIn: false, waiting: true),
-                codexCatalogStatus(signedIn: false, blocked: true),
-                codexCatalogStatus(signedIn: false, failure: failure),
+                codexCatalogStatus(),
+                codexCatalogStatus(waiting: true),
+                codexCatalogStatus(blocked: true),
+                codexCatalogStatus(failure: failure),
                 ProviderSetupOutcome.codexAPIKeyHome.message,
             ], id: \.self) { status in
                 statusExample {

@@ -7,24 +7,34 @@ import SwiftUI
 import PacemarkCore
 
 enum LedgerMetrics {
-    static let margin: CGFloat = PDS.Space.m
+    static let margin: CGFloat = PDS.Space.s
     static let summaryToCards = PDS.Space.s
     static let footerContentHeight = PDS.Space.xl
-    // The resting 13 pt symbols reach these edges inside their centered 24 pt line.
-    // Their 40 pt interaction areas extend beyond the visible footer content.
-    private static let footerGlyphTopClearance: CGFloat = 5.5
-    private static let footerGlyphBottomClearance: CGFloat = 5
-    static let footerOptics = PDSOpticalLayout.Band(height: footerContentHeight, edges: [
+    static let footerStatusLeadingInset = PDS.Metrics.cardHorizontalInset
+    static let footerSymbolTrailingOffset: CGFloat = 1
+    // The 13 pt power symbol ends 13 pt from the hit edge before the optical offset.
+    private static let footerPowerInkClearance = 13 - footerSymbolTrailingOffset
+    static let footerActionsTrailingInset = PDS.Metrics.cardHorizontalInset - footerPowerInkClearance
+    // The bottom of the tallest resting symbol is 7 pt below its painted centre.
+    private static let footerSymbolInkDescent: CGFloat = 7
+    private static let footerOptics = PDSOpticalLayout.Band(height: footerContentHeight, edges: [
         statusText.capRail(firstBaseline: statusText.baseline(in: footerContentHeight)),
         .textBaseline(statusText.baseline(in: footerContentHeight)),
-        .controlBox(footerGlyphTopClearance...(footerContentHeight - footerGlyphBottomClearance)),
+        .inkBottom(statusText.capCenter(in: footerContentHeight) + footerSymbolInkDescent),
     ])
-    private static let footerInsets = PDSOpticalLayout.insets(
-        for: footerOptics, target: margin, minimumBottom: PopoverFooterActions.hitPadding
-    )
-    static let footerToBottom = footerInsets.bottom
-    static let footerInkOffset = footerInsets.contentOffset
-    static let cardToFooter = footerInsets.top
+    private static let footerInsets = PDSOpticalLayout.insets(for: footerOptics, target: margin)
+    // Keep the card viewport and footer layout adjacent when the text needs to move up.
+    static let cardToFooter = max(0, footerInsets.top)
+    private static let opticalFooterBottom = footerInsets.bottom + min(0, footerInsets.top)
+    // The targets can borrow the last card's bottom inset. Keep them clear of its controls.
+    private static let minimumFooterBottom = PopoverFooterActions.hitSize
+        - PDS.Metrics.cardHorizontalInset - footerContentHeight - cardToFooter
+    static let footerToBottom = max(opticalFooterBottom, minimumFooterBottom)
+    // Put the extra clearance on both sides of the ink, allowing for the text's fractional cap height.
+    static let footerTextOffset = min(0, footerInsets.top) + (footerToBottom - opticalFooterBottom) / 3
+    static let footerTextCapCenter = statusText.capCenter(in: footerContentHeight) + footerTextOffset
+    // Dock the 40 pt targets inside the shell while their glyphs stay on the status cap centre.
+    static let footerHitCenterOffset = min(0, footerToBottom - PopoverFooterActions.hitPadding)
     static let corner: CGFloat = 16
     static let summaryValueHeight: CGFloat = 21
     static let summaryCaptionHeight = 2 * statusText.lineHeight
@@ -91,7 +101,7 @@ enum LedgerMetrics {
     static let statusIdentityWidth: CGFloat = 86
     static let readingWidth = paceWidth + percentageWidth + resetWidth + 2 * rowGap
     // Both popover columns use the narrower label track so a held split keeps the same row heights.
-    static let detailLabelWidth = columnWidth(for: 2) - 2 * PDS.Metrics.cardHorizontalInset
+    static let detailLabelWidth = fittingWidth(for: columnWidth(for: 2)) - 2 * PDS.Metrics.cardHorizontalInset
         - readingWidth - limitLabelInset - rowGap
     static let sectionCorner: CGFloat = PDS.Radius.card
     static let columnGap = PDS.Space.s
@@ -136,20 +146,33 @@ enum LedgerMetrics {
     static func width(for columns: Int) -> CGFloat { columns == 2 ? 750 : 384 }
 
     static func columnWidth(for columns: Int) -> CGFloat {
+        columnWidth(for: columns, shellInset: margin)
+    }
+
+    private static func columnWidth(for columns: Int, shellInset: CGFloat) -> CGFloat {
         let count = max(columns, 1)
-        return (width(for: count) - 2 * margin - CGFloat(count - 1) * columnGap) / CGFloat(count)
+        return (width(for: count) - 2 * shellInset - CGFloat(count - 1) * columnGap) / CGFloat(count)
+    }
+
+    /// Keep identity and detail-label fits at their established widths as the shell inset shrinks.
+    static func fittingWidth(for cardWidth: CGFloat) -> CGFloat {
+        for count in 1...2 where cardWidth == columnWidth(for: count) {
+            return columnWidth(for: count, shellInset: PDS.Space.m)
+        }
+        return cardWidth
+    }
+
+    static let nameBaselineOffset = max(.zero, PDS.Metrics.metadataChipHeight - nameText.baseline(in: accountContentHeight))
+    // The chip moves within its fixed band, leaving the name and the following line in place.
+    static let nameCapCenterOffset = nameText.capCenter(in: accountContentHeight)
+        + nameBaselineOffset - accountContentHeight / 2
+
+    static func nameChipOffset(height: CGFloat) -> CGFloat {
+        nameText.baseline(in: height, offset: nameBaselineOffset) - height
     }
 
     static func nameEdge(in height: CGFloat) -> PDSOpticalLayout.Edge {
         .textBaseline(nameText.baseline(in: height, offset: nameBaselineOffset))
-    }
-
-    // Align a chip's bottom to the name baseline without moving it above the shortest name row.
-    // The baseline stays in place when a badge or plan appears or disappears.
-    static let nameBaselineOffset = max(.zero, PDS.Metrics.metadataChipHeight - nameText.baseline(in: accountContentHeight))
-
-    static func nameChipOffset(height: CGFloat) -> CGFloat {
-        nameText.baseline(in: height, offset: nameBaselineOffset) - height
     }
 
     static func columnMetrics(for count: Int) -> AccountColumnsMetrics {
@@ -179,11 +202,11 @@ typealias LedgerChip = PDSChip
 
 /// Optional frame reporting for the offscreen hosted Ledger tests.
 enum LedgerFramePart: String {
-    case cardMark, detailLabel, limitRule, spendName, spendMark
+    case cardMark, firstDetailLabel, detailLabel, limitRule, spendName, spendMark
     case paceHeading, percentageHeading, resetHeading
     case nameLine, name, badge, plan, status, hiddenStatus
     case recoveryChip, continueSetup, showTerminal, overflow, stopWaiting, helpLine
-    case resetLine, resetFeedback, resetButton, bankedChip
+    case resetLine, resetFeedback, resetButton, bankedChip, paceBar
     case capabilityLine, capabilityStatus, capabilityAction, capabilitySecondary
     case spendLine, spendAction
     case emptyHeading, emptyAction, summaryHeading, summaryCaption, summaryValue

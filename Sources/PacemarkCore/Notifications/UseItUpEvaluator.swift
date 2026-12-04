@@ -29,6 +29,7 @@ public struct UseItUpProposal: Sendable, Equatable {
     public let account: AccountKey
     public let kind: WindowKind
     public let deadline: Date
+    let resetPrecision: ResetPrecision
     /// Percent left with the popover's rounding (R13).
     public let percentLeft: Int
     public let dueRules: [ReminderRule]
@@ -88,6 +89,7 @@ public enum UseItUpEvaluator {
                 account: account,
                 kind: window.kind,
                 deadline: deadline,
+                resetPrecision: window.resetPrecision,
                 percentLeft: percentLeft,
                 dueRules: due,
                 ledgerEntry: UseItUpLedgerEntry(

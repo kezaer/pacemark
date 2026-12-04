@@ -12,6 +12,133 @@ struct PaceCoachDeliveryTests {
         await harness.readSteadily(index, account: account, usedPerDay: 30, from: 0, to: through)
     }
 
+    private func confirmSlowBeforeHalfway(_ harness: PaceCoachHarness, cycle: Double = 0) async {
+        let deadline = (cycle + 1) * PaceCoachHarness.week
+        for hours in [0.0, 80, 81, 83] {
+            await harness.read(at: cycle * 168 + hours) { $0.reading(weeklyUsed: 1, deadline: deadline) }
+        }
+        #expect(harness.record()?.tier?.confirmed == .red(.slow))
+    }
+
+    // P9
+    @Test func underPacePostsAtHalfwayOncePerCycleAndSurvivesRelaunch() async {
+        let harness = PaceCoachHarness(providerID: .antigravity, production: true) {
+            $0.paceWarningsEnabled = false
+            $0.useItUpRemindersEnabled = false
+        }
+        await confirmSlowBeforeHalfway(harness)
+        #expect(harness.paceBanners.isEmpty)
+        await harness.read(at: 84) { $0.reading(weeklyUsed: 1) }
+        #expect(harness.paceBanners.map(\.calloutText) == ["Weekly: 99% left, half the week gone"])
+        #expect(harness.record()?.cycleDeliveries[.usingVerySlowly]?.count == 1)
+        harness.launch()
+        await harness.read(at: 85) { $0.reading(weeklyUsed: 1) }
+        #expect(harness.paceBanners.count == 1)
+        await confirmSlowBeforeHalfway(harness, cycle: 1)
+        await harness.read(at: 252) { $0.reading(weeklyUsed: 1, deadline: 2 * PaceCoachHarness.week) }
+        #expect(harness.paceBanners.count == 2)
+        #expect(harness.record()?.cycleDeliveries[.usingVerySlowly]?.count == 1)
+    }
+
+    @Test func underPaceRechecksTheSwitchMasterAndExclusionAtFlush() async {
+        let changes: [(PaceCoachHarness) -> Void] = [
+            { $0.store.setNotificationEnabled(.paceUnderPace, false) },
+            { $0.store.setNotificationsEnabled(false) },
+            { $0.store.setPaceAccount($0.keys[0], included: false) },
+        ]
+        for change in changes {
+            let harness = PaceCoachHarness(extraLabels: ["Work"])
+            await confirmSlowBeforeHalfway(harness)
+            await harness.read(at: 84) { $0.reading(weeklyUsed: 1) }
+            #expect(harness.coach.pendingMembers.map(\.moment) == [.usingVerySlowly])
+            change(harness)
+            harness.scheduler.runAll()
+            await harness.coordinator.waitForPendingPosts()
+            await harness.read(at: 85) { $0.reading(weeklyUsed: 1) }
+            #expect(harness.coach.pendingMembers.isEmpty)
+            #expect(harness.paceBanners.isEmpty)
+        }
+    }
+
+    @Test func underPaceSkipsRollingWindows() async {
+        let harness = PaceCoachHarness()
+        for hours in [0.0, 80, 81, 84, 85] {
+            await harness.read(at: hours) { $0.reading(weeklyUsed: 1, behavior: .rolling) }
+        }
+        #expect(harness.paceBanners.isEmpty)
+        #expect(harness.record()?.tier == nil)
+    }
+
+    @Test func underPaceRechecksTheCurrentTierAtFlush() async {
+        let harness = PaceCoachHarness(extraLabels: ["Work"])
+        await confirmSlowBeforeHalfway(harness)
+        await harness.read(at: 84) { $0.reading(weeklyUsed: 1) }
+        #expect(harness.coach.pendingMembers.map(\.moment) == [.usingVerySlowly])
+        await harness.read(at: 85) { $0.reading(weeklyUsed: 50) }
+        harness.scheduler.runAll()
+        await harness.coordinator.waitForPendingPosts()
+        #expect(harness.paceBanners.isEmpty)
+        #expect(harness.record()?.underPaceDelivered == false)
+    }
+
+    @Test func underPaceSharesTheWarningCapAndOnlyCommitsOnAcceptance() async {
+        let harness = PaceCoachHarness(accepts: false) { $0.useItUpRemindersEnabled = false }
+        await confirmSlowBeforeHalfway(harness)
+        for _ in 0..<3 {
+            harness.coach.ledger.noteAccepted(.warning, at: harness.clock.now(), calendar: harness.utc)
+        }
+        await harness.read(at: 84) { $0.reading(weeklyUsed: 1) }
+        #expect(harness.paceBanners.isEmpty)
+        await harness.read(at: 96) { $0.reading(weeklyUsed: 1) }
+        await harness.read(at: 97) { $0.reading(weeklyUsed: 1) }
+        #expect(harness.paceBanners.count == 1)
+        #expect(harness.record()?.underPaceDelivered == false)
+        #expect(harness.coach.ledger.acceptedToday(.warning, now: harness.clock.now(), calendar: harness.utc) == 0)
+        harness.poster.setAccepts(true)
+        await harness.read(at: 98) { $0.reading(weeklyUsed: 1) }
+        #expect(harness.record()?.underPaceDelivered == true)
+        #expect(harness.coach.ledger.acceptedToday(.warning, now: harness.clock.now(), calendar: harness.utc) == 1)
+    }
+
+    @Test func anEarlierReminderSuppressesUnderPaceForTheCycle() async {
+        let harness = PaceCoachHarness()
+        harness.store.setReminderRules([.init(amount: 4, unit: .days, threshold: 50)])
+        await confirmSlowBeforeHalfway(harness)
+        await harness.read(at: 84) { $0.reading(weeklyUsed: 1) }
+        #expect(harness.posted.count == 1)
+        #expect(harness.posted.first?.identifier.hasPrefix("use-it-up.") == true)
+        #expect(harness.record()?.underPaceDelivered == false)
+    }
+
+    @Test func aReminderDueOnTheSameReadingTakesPrecedence() async {
+        let harness = PaceCoachHarness()
+        for hours in [0.0, 95, 96] {
+            await harness.read(at: hours) { $0.reading(weeklyUsed: 1) }
+        }
+        #expect(harness.posted.count == 1)
+        #expect(harness.posted.first?.identifier.hasPrefix("use-it-up.") == true)
+    }
+
+    @Test func underPaceDefersAnImmediateReminderUntilAfterAcceptanceAndCooldown() async {
+        let harness = PaceCoachHarness()
+        for hours in [0.0, 94] {
+            await harness.read(at: hours) { $0.reading(weeklyUsed: 1) }
+        }
+        harness.poster.gate.suspendNextFetch()
+        await harness.readWithoutSettling(at: 95.5) { $0.reading(weeklyUsed: 1) }
+        await harness.poster.gate.waitUntilStarted()
+        await harness.readWithoutSettling(at: 96) { $0.reading(weeklyUsed: 1) }
+        #expect(harness.posted.map(\.calloutPaceMoment) == [.usingVerySlowly])
+        #expect(harness.record()?.underPaceDelivered == false)
+        harness.poster.gate.release()
+        await harness.coordinator.waitForPendingPosts()
+        await harness.read(at: 96.75) { $0.reading(weeklyUsed: 1) }
+        #expect(harness.posted.count == 1)
+        await harness.read(at: 97) { $0.reading(weeklyUsed: 1) }
+        #expect(harness.posted.count == 2)
+        #expect(harness.posted.last?.identifier.hasPrefix("use-it-up.") == true)
+    }
+
     @Test func veryFastPostsOnceWithSoundOnThePaceThread() async throws {
         let harness = PaceCoachHarness()
         await driveToVeryFast(harness, through: 60)

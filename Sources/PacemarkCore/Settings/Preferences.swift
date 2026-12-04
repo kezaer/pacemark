@@ -66,6 +66,7 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         static let reminderRules = "reminderRules.v1"
         static let reminderScope = "reminderScope.v1"
         static let paceWarningsEnabled = "paceWarningsEnabled"
+        static let paceUnderPaceEnabled = "paceUnderPaceEnabled"
         static let pacePraiseEnabled = "pacePraiseEnabled"
         static let paceExcludedAccounts = "paceExcludedAccounts.v2"
         static let legacyPaceExcludedAccounts = "paceExcludedAccounts.v1"
@@ -492,6 +493,11 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         nonmutating set { defaults.set(newValue, forKey: Key.paceWarningsEnabled) }
     }
 
+    public var paceUnderPaceEnabled: Bool {
+        get { defaults.object(forKey: Key.paceUnderPaceEnabled) as? Bool ?? true }
+        nonmutating set { defaults.set(newValue, forKey: Key.paceUnderPaceEnabled) }
+    }
+
     /// "Celebrate good pace": on unless the user turned it off.
     public var pacePraiseEnabled: Bool {
         get { defaults.object(forKey: Key.pacePraiseEnabled) as? Bool ?? true }
@@ -535,6 +541,7 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
     public func activatePaceCoach() -> Bool {
         guard defaults.object(forKey: Key.paceCoachMigration) == nil else { return false }
         if defaults.object(forKey: Key.paceWarningsEnabled) == nil { defaults.set(true, forKey: Key.paceWarningsEnabled) }
+        if defaults.object(forKey: Key.paceUnderPaceEnabled) == nil { defaults.set(true, forKey: Key.paceUnderPaceEnabled) }
         if defaults.object(forKey: Key.pacePraiseEnabled) == nil { defaults.set(true, forKey: Key.pacePraiseEnabled) }
         defaults.set(1, forKey: Key.paceCoachMigration)
         return true

@@ -46,12 +46,11 @@ public enum PaceCoachTier: Sendable, Equatable, CustomStringConvertible {
 }
 
 /// The coach's moments (§3.2). W1 and W2 are time-gated: R4 checks a gate on every live
-/// reading of a confirmed stint, not only on entry. Package 2 ships W1, W3 and P2
-/// (`shipped`); W2's gate is still tracked as eligibility for package 3 but never proposed.
+/// reading of a confirmed stint, not only on entry.
 public enum PaceCoachMoment: String, Sendable, Equatable, Hashable, Codable, CaseIterable {
     /// W1 "Using very fast": confirmed red fast, e ≥ 0.10.
     case usingVeryFast = "W1"
-    /// W2 "Using very slowly": confirmed red slow, 0.50 ≤ e ≤ 0.85, at least 1 point used.
+    /// W2 "Under pace": confirmed red slow, e ≥ 0.50. Once per cycle.
     case usingVerySlowly = "W2"
     /// W3 "Out of quota early": the window reports 0% left or the source says it is limited,
     /// e ≤ 0.90. Once per cycle.
@@ -60,7 +59,7 @@ public enum PaceCoachMoment: String, Sendable, Equatable, Hashable, Codable, Cas
     case backOnPace = "P2"
 
     /// R13 item 2: the moments this release proposes.
-    public static let shipped: [PaceCoachMoment] = [.usingVeryFast, .outOfQuotaEarly, .backOnPace]
+    public static let shipped: [PaceCoachMoment] = [.usingVeryFast, .usingVerySlowly, .outOfQuotaEarly, .backOnPace]
 
     public var category: PaceCoachCategory {
         switch self {
@@ -381,7 +380,7 @@ public enum PaceTierMachine {
             }
             stint.reachedRed = stint.reachedRed || current.confirmed.rank == 2
             // R4: gates are re-evaluated on every live reading of the stint.
-            for moment in openGates(confirmed: current.confirmed, elapsed: elapsed, usedPercent: reading.usedPercent)
+            for moment in openGates(confirmed: current.confirmed, elapsed: elapsed)
             where !stint.isBaseline && !stint.openedGates.contains(moment) {
                 stint.openedGates.insert(moment)
                 decisions.append(.gateOpened(moment, elapsed: elapsed))
@@ -394,12 +393,14 @@ public enum PaceTierMachine {
         return decisions
     }
 
-    /// §3.2 time gates for the skeleton's moments, against the confirmed tier.
-    static func openGates(confirmed: PaceCoachTier, elapsed: Double, usedPercent: Double) -> [PaceCoachMoment] {
+    static let underPaceEarliestElapsed = 0.50
+
+    /// Time gates for warnings, against the confirmed tier.
+    static func openGates(confirmed: PaceCoachTier, elapsed: Double) -> [PaceCoachMoment] {
         switch confirmed {
         case .red(.fast) where !(elapsed < 0.10):
             [.usingVeryFast]
-        case .red(.slow) where !(elapsed < 0.50) && !(elapsed > 0.85) && !(usedPercent < 1):
+        case .red(.slow) where !(elapsed < underPaceEarliestElapsed):
             [.usingVerySlowly]
         default:
             []

@@ -11,6 +11,7 @@
     "popoverHiddenWindows": 0,
     "popoverCardOrderOverride": [],
     "menuBarMode": "chosen",
+    "menuBarSeparateItems": false,
     "menuBarShowLabels": true,
     "menuBarShownMeters": 0,
     "menuBarHiddenMeters": 0,
@@ -36,6 +37,7 @@
     "reminderRules": [[4320, 50], [1440, 25], [360, 25]],
     "reminderScope": ["billingPeriod", "weekly"],
     "paceWarningsEnabled": true,
+    "paceUnderPaceEnabled": true,
     "pacePraiseEnabled": true,
     "paceExcludedAccounts": [],
     "warmUpEnabled": false,
@@ -59,6 +61,7 @@
   "mac": {
     "settingsStartPane": "general",
     "openAtLogin": false,
+    "importNoticeOpenAtLogin": true,
     "menuBarShowNumber": false,
     "menuBarShowPaceTick": true,
     "menuBarLabelWeight": "semibold",

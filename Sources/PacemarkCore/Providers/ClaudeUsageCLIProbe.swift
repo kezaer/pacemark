@@ -8,19 +8,12 @@ public protocol ClaudeUsageSource: Sendable {
     /// CLI is missing / not logged in / the capture failed.
     func capturePanel() async -> ClaudePanelResult
     func captureWithTrace() async -> (result: ClaudePanelResult, trace: ClaudeCaptureTrace)
-    /// Whether the CLI this source launches inherits `CLAUDE_CODE_OAUTH_TOKEN`. The CLI
-    /// then signs in as that token's account, not the account named in `.claude.json`,
-    /// so the file says nothing about whose reading it is (default-login plan, KTD2).
-    /// Only the variable's presence is checked; its value is never read.
-    var launchesWithInheritedOAuthToken: Bool { get }
 }
 
 public extension ClaudeUsageSource {
     func captureWithTrace() async -> (result: ClaudePanelResult, trace: ClaudeCaptureTrace) {
         (await capturePanel(), ClaudeCaptureTrace())
     }
-
-    var launchesWithInheritedOAuthToken: Bool { false }
 }
 
 /// Outcome of a capture attempt — lets the provider distinguish "no CLI" from a
@@ -108,19 +101,6 @@ public struct ClaudeUsageCLIProbe: ClaudeUsageSource {
 
     public func capturePanel() async -> ClaudePanelResult {
         await captureWithTrace().result
-    }
-
-    /// Read from the same environment the launch builds, so an extra account's
-    /// `CLAUDE_CONFIG_DIR` override does not hide an inherited token.
-    public var launchesWithInheritedOAuthToken: Bool {
-        Self.carriesOAuthToken(inherited: ProcessInfo.processInfo.environment, overrides: environmentOverrides)
-    }
-
-    static let oauthTokenVariable = "CLAUDE_CODE_OAUTH_TOKEN"
-
-    static func carriesOAuthToken(inherited: [String: String], overrides: [String: String]) -> Bool {
-        environment(inherited: inherited, overrides: overrides, loginPath: "", workingDirectory: "")
-            .keys.contains(oauthTokenVariable)
     }
 
     /// The capture plus a redaction-safe record of which stage decided it, for
@@ -689,11 +669,12 @@ public struct ClaudeUsageCLIProbe: ClaudeUsageSource {
         // An inherited API key (often set for every GUI app with `launchctl setenv`) makes
         // the CLI ignore the account's subscription login, so an extra account's home
         // reads as signed out. Usage is a subscription reading; the key never applies.
-        for variable in apiKeyVariables { result.removeValue(forKey: variable) }
         result["LANG"] = result["LANG"] ?? "en_US.UTF-8"
         result["PATH"] = loginPath
         result["PWD"] = workingDirectory
         for (key, value) in overrides { result[key] = value }
+        for variable in apiKeyVariables { result.removeValue(forKey: variable) }
+        result.removeValue(forKey: "CLAUDE_CODE_OAUTH_TOKEN")
         return result
     }
 
