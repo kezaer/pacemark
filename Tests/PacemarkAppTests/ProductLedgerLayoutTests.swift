@@ -130,7 +130,7 @@ struct ProductLedgerLayoutTests {
         }
     }
 
-    // P11
+    // P11, P17
     @Test(arguments: [1, 2])
     func codexResetChipStaysAtThePaceEdgeAcrossRowShapes(columns: Int) throws {
         let width = LedgerMetrics.columnWidth(for: columns)
@@ -159,7 +159,9 @@ struct ProductLedgerLayoutTests {
                     let identity = try #require(frames[.nameLine])
                     let paceLeading = identity.maxX - LedgerMetrics.readingWidth
                     #expect(abs(paceLeading - chip.maxX - 12) <= 1, "\(columns) columns, \(count) limits, \(kind)")
-                    #expect(abs(chip.midY - identity.midY) <= 1)
+                    let name = try #require(frames[.name])
+                    let capCentre = name.maxY - 3 - PopoverLedgerType.nameFont.capHeight / 2
+                    #expect(abs(chip.midY - capCentre) <= 1)
                 }
             }
         }

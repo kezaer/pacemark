@@ -4,6 +4,7 @@ from collections import defaultdict
 import argparse
 import json
 from pathlib import Path
+import re
 import sys
 from layout_rules import card_header_spacing
 
@@ -100,6 +101,7 @@ def snapshot(nodes, fixture):
             if piece == 0:
                 record(f"Column {column}: popover top → first header", header["y"] - window["y"])
             record(f"{name}: card top → header", header["y"] - card["y"])
+            record(f"{name}: card height", card["h"])
             rows = [(i, node) for i, node in leaves if node["id"] == "ledger.spend.row"
                     or (node["role"] == "AXGroup" and node["title"].endswith(" account"))]
             if not rows:
@@ -107,24 +109,29 @@ def snapshot(nodes, fixture):
             last = header
             for row_number, (row_index, row) in enumerate(rows, 1):
                 prefix = f"{name}: row {row_number}"
+                record(f"{prefix}: row height", row["h"])
                 adjacent(prefix + (" after header" if row_number == 1 else " after previous row"), last, row)
                 last = row
                 row_children = [node for _, node in descendants(row_index)]
                 items = [node for node in row_children if node["role"] == "AXStaticText"]
+                chips = [node for node in row_children if node["id"] in CHIP_IDS]
                 if row["id"] == "ledger.spend.row":
                     identity = items[0]
                 else:
                     identity = next((node for node in items if node["id"] == "ledger.account.name"), None)
                     if identity is None or "capCenterY" not in identity:
                         raise ValueError(f"{prefix}: missing rendered account name cap centre")
-                    for chip in row_children:
-                        if chip["id"] in CHIP_IDS:
-                            label = CHIP_IDS[chip["id"]]
-                            record(f"{prefix}: {label}{CHIP_CENTRE}",
-                                   chip["y"] + chip["h"] / 2 - identity["capCenterY"])
+                    for chip in chips:
+                        label = CHIP_IDS[chip["id"]]
+                        record(f"{prefix}: {label}{CHIP_CENTRE}",
+                               chip["y"] + chip["h"] / 2 - identity["capCenterY"])
+                    if row_number == len(rows) and chips:
+                        record(f"{name}: last name chip relative to row bottom",
+                               max(map(bottom, chips)) - bottom(row))
                 if row_number == 1:
                     record(f"{name}: header → first name (line centres)",
                            identity["y"] + identity["h"] / 2 - header["y"] - header["h"] / 2)
+                record(f"{prefix}: row top → name centre", identity["y"] + identity["h"] / 2 - row["y"])
                 last_line = identity
                 detail = [node for node in items if node["id"] in (
                     "ledger.account.detailLabel", "ledger.account.helpLine", "ledger.resetError"
@@ -135,6 +142,13 @@ def snapshot(nodes, fixture):
                         raise ValueError(f"{prefix}: status extends outside its row")
                     record(f"{prefix}: status height", status["h"])
                     record(f"{prefix}: row top → status", status["y"] - row["y"])
+                next_ink = detail + ([status] if status and status["y"] >= bottom(identity) else [])
+                if row_number < len(rows):
+                    next_ink.append(rows[row_number][1])
+                for chip in chips:
+                    for lower in next_ink:
+                        if chip["x"] < right(lower) and lower["x"] < right(chip) and bottom(chip) > lower["y"]:
+                            raise ValueError(f"{prefix}: {CHIP_IDS[chip['id']]} overlaps the next line")
                 for line_number, line in enumerate(sorted(detail, key=lambda n: n["y"]), 1):
                     adjacent(f"{prefix}: line {line_number} after previous line", last_line, line)
                     last_line = line
@@ -182,6 +196,29 @@ def centred_chips(measurements, scale):
             if label.endswith(CHIP_CENTRE) and abs(delta) > 1 / scale]
 
 
+def compare_rhythm(before, after, scale):
+    """Guard the rendered card rhythm against a capture of the main-branch layout."""
+    pitch = re.compile(r": (header → first name \(line centres\)|row \d+(: row height|: row top → name centre|"
+                       r" after (header|previous row)|: line \d+ after previous line|: last line → row bottom))$")
+    pixel = 1 / scale
+    failures = []
+    for label, original in before.items():
+        if pitch.search(label):
+            if label not in after or abs(after[label] - original) > pixel:
+                failures.append(f"{label}: main {original:g} pt, measured {after.get(label)} pt")
+        if label.endswith(": card height"):
+            card = label.removesuffix(": card height")
+            if label not in after:
+                failures.append(f"Missing {label}")
+                continue
+            inset = f"{card}: last row → card bottom"
+            chip = after.get(f"{card}: last name chip relative to row bottom")
+            allowance = max(0, 12 + chip - before[inset]) if chip is not None else 0
+            if abs(after[label] - original - allowance) > pixel:
+                failures.append(f"{label}: main {original:g} pt + {allowance:g} pt allowance, measured {after[label]:g} pt")
+    return failures
+
+
 def compare(expected, actual, scale):
     failures = centred_chips(expected, scale) + centred_chips(actual, scale)
     failures += [f"Missing measurement: {label}" for label in expected if label not in actual]
@@ -198,6 +235,7 @@ if __name__ == "__main__":
     args.add_argument("report", type=Path)
     args.add_argument("--fixture")
     args.add_argument("--compare", type=Path)
+    args.add_argument("--rhythm-against", type=Path, help="Check card rhythm against a main-branch AX report")
     args.add_argument("--scale", type=int, choices=(1, 2), default=2)
     options = args.parse_args()
     report = json.loads(options.report.read_text())
@@ -205,6 +243,9 @@ if __name__ == "__main__":
         sys.exit(compare(json.loads(options.compare.read_text()), report, options.scale))
     measurements = snapshot(report["geometry"], options.fixture)
     failures = centred_chips(measurements, options.scale)
+    if options.rhythm_against:
+        baseline = json.loads(options.rhythm_against.read_text())
+        failures += compare_rhythm(snapshot(baseline["geometry"], options.fixture), measurements, options.scale)
     for label, target in (("Card viewport → footer cap top", 12), ("Footer baseline → popover bottom", 12),
                           ("Footer text ink relative to card leading edge", 0)):
         if abs(measurements[label] - target) > 1 / options.scale:

@@ -23,7 +23,7 @@ struct LedgerSectionView: View {
     var width = LedgerMetrics.columnWidth(for: 1)
     var cardDrag: PDSCardDrag?
 
-    @State private var connectedAccounts: Set<AccountKey> = []
+    var connectedAccounts: Binding<Set<AccountKey>> = .constant([])
 
     // Hold the four-second payoff for reproducible screenshots in the isolated QA process.
     private static let pinsConnected = Bundle.main.bundleIdentifier == "org.pacemark.qa.fixture"
@@ -55,7 +55,7 @@ struct LedgerSectionView: View {
                 for: entry, percentageMode: percentageMode, now: now, paceTolerance: paceTolerance
             ))
         }
-        let accounts = zip(rows, presentations)
+        let accounts = Array(zip(rows, presentations))
         let hasDetailRows = presentations.contains { !$0.detailWindows.isEmpty }
         let shownWindows = presentations.compactMap(\.inlineWindow)
         let kinds = Set(shownWindows.map(\.value.window.kind.persistentID))
@@ -67,27 +67,15 @@ struct LedgerSectionView: View {
         let banked = accounts.map { entry, presentation in
             presentation.displayedBankedCount(isRemembered: entry.isRemembered)
         }
-        let badges = accounts.enumerated().map { index, pair in
-            let (entry, presentation) = pair
-            let pinsPayoff = Self.pinsConnected && (banked[index] != nil || presentation.message != nil)
-            return LedgerIdentityBadge.resolve(showsStale: presentation.showsStaleBadge,
-                                               connected: pinsPayoff || connectedAccounts.contains(entry.account.key))
-        }
-        let paceLeading = width - 2 * PDS.Metrics.cardHorizontalInset - LedgerMetrics.readingWidth
-        let showsReadAge = Self.showsReadAge(Array(accounts))
-        let columnLayout = LedgerBankedColumnLayout(
-            identities: accounts.enumerated().map { index, pair in
-                LedgerBankedColumnLayout.Identity(
-                    title: identities[index].title,
-                    plan: PlanLabelPresentation.displayName(pair.0.snapshot.planLabel, provider: provider),
-                    bankedChipWidth: banked[index].map(Self.bankedWidth),
-                    showsStatus: pair.1.nameLineMessage != nil, badge: badges[index],
-                    alignsRememberedStatus: pair.0.isRemembered
-                )
-            }, paceLeading: paceLeading, hasBankedChips: banked.contains { $0 != nil }
+        let showsReadAge = Self.showsReadAge(accounts)
+        let columnLayout = Self.identityLayout(
+            accounts: accounts, identities: identities, banked: banked,
+            width: width, connected: connectedAccounts.wrappedValue
         )
+        let lastChipHeight = Self.chipHeight(for: columnLayout.presentations.last, banked: banked.last ?? nil)
         PDSCard(name, titleAccessibilityLabel: PDSSectionHeader.accountLabel(name, count: entries.count),
-                rhythm: Self.rhythm(capability: rows.isEmpty ? nil : capability, lastRow: presentations.last),
+                rhythm: Self.rhythm(capability: rows.isEmpty ? nil : capability, lastRow: presentations.last,
+                                    nameChipHeight: lastChipHeight),
                 cardDrag: cardDrag, interactiveAccessory: capability != nil, mark: {
             ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark,
                              measuresLeadingEdge: CommandLine.arguments.contains("--qa-display"), alignment: .leading)
@@ -106,10 +94,10 @@ struct LedgerSectionView: View {
                     bankedColumn: columnLayout.column, bankedCount: banked[index],
                     percentageMode: percentageMode, now: now, actions: actions,
                     connected: Binding(
-                        get: { connectedAccounts.contains(entry.account.key) },
+                        get: { connectedAccounts.wrappedValue.contains(entry.account.key) },
                         set: { connected in
-                            if connected { connectedAccounts.insert(entry.account.key) }
-                            else { connectedAccounts.remove(entry.account.key) }
+                            if connected { connectedAccounts.wrappedValue.insert(entry.account.key) }
+                            else { connectedAccounts.wrappedValue.remove(entry.account.key) }
                         }
                     ),
                     recentRateHints: recentRateHints[entry.account.key] ?? [:]
@@ -119,6 +107,48 @@ struct LedgerSectionView: View {
         }
         // Names and limit rules group each account, so reserve the gap with no divider.
         .environment(\.pdsCardDrawsDividers, false)
+    }
+
+    private static func identityLayout(
+        accounts: [(ProviderAccountEntry, LedgerAccountPresentation)], identities: [DesktopAccountIdentity],
+        banked: [Int?], width: CGFloat, connected: Set<AccountKey>
+    ) -> LedgerBankedColumnLayout {
+        let inputs = accounts.enumerated().map { index, pair in
+            let (entry, reading) = pair
+            let pinsPayoff = pinsConnected && (banked[index] != nil || reading.message != nil)
+            let badge = LedgerIdentityBadge.resolve(showsStale: reading.showsStaleBadge,
+                                                    connected: pinsPayoff || connected.contains(entry.account.key))
+            return LedgerBankedColumnLayout.Identity(
+                title: identities[index].title,
+                plan: PlanLabelPresentation.displayName(entry.snapshot.planLabel, provider: entry.account.providerID),
+                bankedChipWidth: banked[index].map(bankedWidth), showsStatus: reading.nameLineMessage != nil,
+                badge: badge, alignsRememberedStatus: entry.isRemembered
+            )
+        }
+        let paceLeading = width - 2 * PDS.Metrics.cardHorizontalInset - LedgerMetrics.readingWidth
+        return LedgerBankedColumnLayout(identities: inputs, paceLeading: paceLeading,
+                                       hasBankedChips: banked.contains { $0 != nil })
+    }
+
+    private static func chipHeight(for fit: LedgerBankedColumnLayout.Presentation?, banked: Int?) -> CGFloat? {
+        if let fit, fit.showsPlan || fit.badge != nil { return PDS.Metrics.metadataChipHeight }
+        return banked.map { _ in PDS.Metrics.compactMetadataChipHeight }
+    }
+
+    /// The fragment layout has its final width and banked column, so it can account for
+    /// the chips that fit on its last line without changing the stored column split.
+    static func bottomAllowance(
+        entries: ArraySlice<ProviderAccountEntry>, readings: [AccountKey: LedgerAccountPresentation],
+        width: CGFloat, usesEmailAsName: Bool, connected: Set<AccountKey> = []
+    ) -> CGFloat {
+        guard let key = entries.last?.account.key, let last = readings[key], last.endsWithNameLine else { return 0 }
+        let accounts = entries.compactMap { entry in readings[entry.account.key].map { (entry, $0) } }
+        let identities = accounts.map { identity(for: $0.0, usesEmailAsName: usesEmailAsName) }
+        let banked = accounts.map { entry, reading in reading.displayedBankedCount(isRemembered: entry.isRemembered) }
+        let fit = identityLayout(accounts: accounts, identities: identities, banked: banked,
+                                 width: width, connected: connected).presentations.last
+        let chipHeight = chipHeight(for: fit, banked: banked.last ?? nil)
+        return last.lastRowOptics(nameChipHeight: chipHeight).bottom - last.lastRowOptics().bottom
     }
 
     private func capabilityHeader(_ capability: CapabilityRecoveryPresentation, account: ProviderAccount) -> some View {
@@ -226,11 +256,14 @@ struct LedgerSectionView: View {
         }
     }
 
-    private static func rhythm(capability: CapabilityRecoveryPresentation?, lastRow: LedgerAccountPresentation?) -> PDSCardRhythm {
+    private static func rhythm(
+        capability: CapabilityRecoveryPresentation?, lastRow: LedgerAccountPresentation?, nameChipHeight: CGFloat? = nil
+    ) -> PDSCardRhythm {
         let height = LedgerMetrics.accountContentHeight
         return LedgerMetrics.cardRhythm(
             capabilityControlHeight: capability?.ledgerControlHeight,
-            lastRow: lastRow?.lastRowOptics ?? .init(height: height, edges: [LedgerMetrics.nameLineEdge(in: height)])
+            lastRow: lastRow?.lastRowOptics(nameChipHeight: nameChipHeight)
+                ?? .init(height: height, edges: [LedgerMetrics.nameEdge(in: height)])
         )
     }
 }

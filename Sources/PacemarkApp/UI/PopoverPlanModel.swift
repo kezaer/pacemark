@@ -206,12 +206,15 @@ struct PopoverCardFragment: Identifiable, Equatable {
     let accountRange: Range<Int>?
     let isFirstFragment: Bool
     let column: Int
-    let fixedBounds: Range<Double>?
+    var fixedBounds: Range<Double>?
 
     var isSpend: Bool { providerID == nil }
 
     /// The fragments to draw for `plan`, in reading order (R5).
-    static func fragments(slots: [PopoverColumnSlot], plan: AccountColumnsPlan) -> [PopoverCardFragment] {
+    static func fragments(
+        slots: [PopoverColumnSlot], plan: AccountColumnsPlan,
+        bottomAllowance: (PopoverCardFragment) -> CGFloat = { _ in 0 }
+    ) -> [PopoverCardFragment] {
         var groupStart: [String: Int] = [:]
         var groupCount: [String: Int] = [:]
         for (index, slot) in slots.enumerated() {
@@ -223,11 +226,12 @@ struct PopoverCardFragment: Identifiable, Equatable {
             of: plan, items: slots.map(\.placeholderItem),
             metrics: isFixed ? LedgerMetrics.columnMetrics(for: plan.columnCount) : .popover
         )
+        var columnOffsets = Array(repeating: 0.0, count: max(1, plan.columnCount))
         return placement.fragments.map { fragment in
             let slot = slots[fragment.itemRange.lowerBound]
             let start = groupStart[fragment.groupID] ?? 0
             let isWholeCard = slot.isSpend || fragment.itemRange.count == groupCount[fragment.groupID]
-            return PopoverCardFragment(
+            var result = PopoverCardFragment(
                 id: "\(fragment.groupID)#\(fragment.isFirstFragmentOfGroup ? 0 : 1)",
                 providerID: slot.providerID,
                 accountRange: isWholeCard
@@ -235,8 +239,15 @@ struct PopoverCardFragment: Identifiable, Equatable {
                     : (fragment.itemRange.lowerBound - start)..<(fragment.itemRange.upperBound - start),
                 isFirstFragment: fragment.isFirstFragmentOfGroup,
                 column: fragment.column,
-                fixedBounds: isFixed ? fragment.y..<(fragment.y + fragment.height) : nil
+                fixedBounds: nil
             )
+            if isFixed {
+                let top = fragment.y + columnOffsets[fragment.column]
+                let allowance = Double(bottomAllowance(result))
+                result.fixedBounds = top..<(top + fragment.height + allowance)
+                columnOffsets[fragment.column] += allowance
+            }
+            return result
         }
     }
 }

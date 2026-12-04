@@ -383,9 +383,9 @@ struct LedgerHostedGeometryTests {
         }
     }
 
-    // P17: Every provider goes through the same alignment, with a fixed card height as plans appear.
+    // P17: Only a chip on the final line may add to the baseline card height.
     @Test(arguments: [1.0, 2.0] as [CGFloat], [1, 2])
-    func providerPlanChipsStayCentredWithoutChangingCardHeight(scale: CGFloat, columns: Int) async throws {
+    func providerPlanChipsPreserveNameAndDetailRhythm(scale: CGFloat, columns: Int) async throws {
         let fixture = DemoFixture.multiFixture(for: .sixProviders)
         let width = LedgerMetrics.columnWidth(for: columns)
         for provider in fixture.providers {
@@ -402,13 +402,30 @@ struct LedgerHostedGeometryTests {
                                                     readings: [account.account.key: reading], width: width)
                     let (card, rows) = hostedCard(section, width: width, scale: scale)
                     let row = try #require(rows[account.account.key.description])
+                    let name = try #require(row[.name])
+                    let mark = try #require(rows[sample.providerID.raw]?[.cardMark])
+                    #expect(name.midY - mark.midY == 27, "\(sample.providerID) header to name")
+                    #expect(row[.nameLine]?.height == 20, "\(sample.providerID) name line")
                     #expect((row[.plan] != nil) == (plan != nil), "\(sample.providerID)")
                     try checkNameChipCentres(row, scale: scale, label: sample.providerID.raw)
                     let bottom = try opticalBottom(of: finalParts(reading, frames: row), in: row)
                     #expect(abs(card.maxY - bottom - 12) <= 1 / scale, "\(sample.providerID)")
-                    return card
+                    if reading.detailWindows.isEmpty {
+                        if plan == nil {
+                            #expect(card.height == 60, "\(sample.providerID) main-branch card height")
+                        } else {
+                            let allowance = 8 - PopoverLedgerType.nameFont.capHeight / 2
+                            #expect(abs(card.height - 60 - allowance) <= 1 / scale, "\(sample.providerID) card height")
+                        }
+                    }
+                    return (height: card.height, name: name.minY - mark.midY,
+                            lastDetail: row[.detailLabel].map { $0.minY - mark.midY })
                 }
-                #expect(cards[0].height == cards[1].height, "\(sample.providerID)")
+                #expect(cards[0].name == cards[1].name, "\(sample.providerID)")
+                #expect(cards[0].lastDetail == cards[1].lastDetail, "\(sample.providerID)")
+                if cards[0].lastDetail != nil {
+                    #expect(cards[0].height == cards[1].height, "\(sample.providerID) grouped card height")
+                }
             }
         }
     }
@@ -545,6 +562,9 @@ struct LedgerHostedGeometryTests {
             .environment(\.displayScale, scale)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { card = $0 }
             .environment(\.ledgerFrameProbe, LedgerFrameProbe { key, part, frame in
+                if part == .detailLabel, frame.minY < rows[key]?[.firstDetailLabel]?.minY ?? .infinity {
+                    rows[key, default: [:]][.firstDetailLabel] = frame
+                }
                 if part != .detailLabel || frame.maxY > rows[key]?[part]?.maxY ?? 0 {
                     rows[key, default: [:]][part] = frame
                 }
@@ -707,7 +727,12 @@ struct LedgerHostedGeometryTests {
         }
         let plan = AccountColumnsPlan(columnCount: splitIndex == nil ? 1 : 2,
                                       splitIndex: splitIndex ?? slots.count, itemIDs: slots.map(\.id), generation: 0)
-        let fragments = PopoverCardFragment.fragments(slots: slots, plan: plan)
+        let width = LedgerMetrics.columnWidth(for: plan.columnCount)
+        let fragments = PopoverCardFragment.fragments(slots: slots, plan: plan) { fragment in
+            guard let entries = fragment.providerID.flatMap({ byProvider[$0] }) else { return 0 }
+            return LedgerSectionView.bottomAllowance(entries: fragment.accountRange.map { entries[$0] } ?? entries[...],
+                                                     readings: readings, width: width, usesEmailAsName: true)
+        }
         if let splitProvider {
             let pieces = fragments.filter { $0.providerID == splitProvider }
             #expect(pieces.map(\.column) == [0, 1])
@@ -719,7 +744,7 @@ struct LedgerHostedGeometryTests {
         )
         let summary = PopoverSummaryRecipe(slots: [.tightest, .nextReset], candidates: candidates, spend: spend, now: now)
         let cardsTop = LedgerMetrics.summaryHeight + LedgerMetrics.summaryToCards
-        let width = metrics.gridWidth(columns: plan.columnCount)
+        let gridWidth = metrics.gridWidth(columns: plan.columnCount)
         var frames: [String: CGRect] = [:]
         var rowFrames: [String: [LedgerFramePart: CGRect]] = [:]
         let actions = LedgerAccountActions(retry: { _ in }, canMakeMain: { _ in false }, makeMain: { _ in }, settings: {})
@@ -744,7 +769,7 @@ struct LedgerHostedGeometryTests {
                 }
             }
         }
-        .frame(width: width)
+        .frame(width: gridWidth)
         .environment(\.displayScale, scale)
         .coordinateSpace(name: "ledger")
         .environment(\.ledgerFrameProbe, LedgerFrameProbe { row, part, frame in
@@ -756,7 +781,7 @@ struct LedgerHostedGeometryTests {
         host.frame.size = host.fittingSize
         host.layoutSubtreeIfNeeded()
 
-        check(try #require(frames["summary"]), against: CGRect(x: 0, y: 0, width: width, height: LedgerMetrics.summaryHeight),
+        check(try #require(frames["summary"]), against: CGRect(x: 0, y: 0, width: gridWidth, height: LedgerMetrics.summaryHeight),
               label: "summary")
         for fragment in fragments {
             let frame = try #require(frames[fragment.id])
@@ -821,6 +846,12 @@ struct LedgerHostedGeometryTests {
         for (part, frame) in row where [.badge, .plan, .bankedChip, .resetButton].contains(part) {
             #expect(abs(frame.midY - capCentre) <= 1 / scale,
                     "\(label) \(part.rawValue) is \(frame.midY - capCentre) pt from the name cap centre at \(scale)x")
+            let next = [row[.firstDetailLabel], row[.resetFeedback], row[.status]]
+                .compactMap { $0 }.filter { $0.midY > (row[.nameLine]?.maxY ?? name.maxY) }
+                .min { $0.minY < $1.minY }
+            if let next {
+                #expect(frame.maxY <= next.minY, "\(label) \(part.rawValue) overlaps the next line")
+            }
             // P11: Measure the visible reset box against the painted pace track.
             if part == .bankedChip || part == .resetButton, let paceBar = row[.paceBar] {
                 #expect(abs(paceBar.minX - frame.maxX - 12) <= 1 / scale, "\(label) reset chip column")

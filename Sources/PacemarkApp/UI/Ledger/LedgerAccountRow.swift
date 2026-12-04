@@ -203,34 +203,29 @@ struct LedgerAccountRow: View {
         let identityWidth = column.map { column in
             chipWidth.map { column.identityWidth(chipWidth: $0) } ?? column.rememberedIdentityWidth
         }
-        let alignment = LedgerMetrics.nameAlignment(
-            hasMetadata: identityFit.badge != nil || (identityFit.showsPlan && plan != nil), hasReset: count != nil
-        )
         return HStack(spacing: LedgerMetrics.rowGap) {
-            accountName(dimmed: dimmed, alignment: alignment)
+            accountName(dimmed: dimmed)
                 .frame(maxWidth: showsStatus && column == nil ? LedgerMetrics.statusIdentityWidth : .infinity, alignment: .leading)
                 .frame(width: identityWidth, alignment: .leading)
             if let count {
                 bankedChip(count)
-                    .offset(y: alignment.chip)
+                    .offset(y: LedgerMetrics.nameCapCenterOffset)
                     .frame(width: chipWidth, alignment: .trailing)
             }
         }
         .padding(.trailing, chipPaceSpacing)
     }
 
-    private func accountName(dimmed: Bool, alignment: (name: CGFloat, chip: CGFloat)) -> some View {
+    private func accountName(dimmed: Bool) -> some View {
         let healthTip = presentation.showsStaleBadge || presentation.showsSignedOutReading
             ? presentation.recipe.health.retainedReadingTip : nil
         let fullNameTip = [identity.title, healthTip].compactMap { $0 }.joined(separator: "\n")
-        return nameLine(dimmed: dimmed, fit: identityFit, alignment: alignment)
+        return nameLine(dimmed: dimmed, fit: identityFit)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .pdsHoverTip(fullNameTip)
     }
 
-    private func nameLine(
-        dimmed: Bool, fit: LedgerBankedColumnLayout.Presentation, alignment: (name: CGFloat, chip: CGFloat)
-    ) -> some View {
+    private func nameLine(dimmed: Bool, fit: LedgerBankedColumnLayout.Presentation) -> some View {
         HStack(spacing: LedgerMetrics.nameGap) {
             Text(identity.title)
                 .font(PopoverLedgerType.name).kerning(PopoverLedgerType.nameKerning)
@@ -241,19 +236,19 @@ struct LedgerAccountRow: View {
                 .accessibilityLabel(identity.title)
                 .accessibilityIdentifier("ledger.account.name", isEnabled: Self.exposesNameLineGeometry)
                 .ledgerFrame(.name, in: account.key.description)
-                .offset(y: alignment.name)
+                .offset(y: LedgerMetrics.nameBaselineOffset)
                 .padding(.leading, -PopoverLedgerType.nameBearing(identity.title))
                 .layoutPriority(identity.isEmailTitle ? 0 : 1)
             if let badge = fit.badge {
                 metadataChip(badge.title, icon: badge.icon, outlined: badge.isConnected, part: .badge)
                     .ledgerFrame(.badge, in: account.key.description)
-                    .offset(y: alignment.chip)
+                    .offset(y: LedgerMetrics.nameCapCenterOffset)
                     .layoutPriority(3)
             }
             if fit.showsPlan, let plan {
                 metadataChip(plan, part: .plan)
                     .ledgerFrame(.plan, in: account.key.description)
-                    .offset(y: alignment.chip)
+                    .offset(y: LedgerMetrics.nameCapCenterOffset)
                     .layoutPriority(2)
             }
         }
@@ -635,7 +630,12 @@ struct LedgerAccountPresentation {
         return max(hasChip ? LedgerMetrics.setupChipHeight : .zero,
                    hasGlyph ? PDS.Metrics.compactGlyphTarget : .zero)
     }
-    var lastRowOptics: PDSOpticalLayout.Band {
+
+    var endsWithNameLine: Bool {
+        resetFeedback == nil && helpLineMessage == nil && detailWindows.isEmpty
+    }
+
+    func lastRowOptics(nameChipHeight: CGFloat? = nil) -> PDSOpticalLayout.Band {
         let detailHeight = LedgerMetrics.detailRowHeight
         if resetFeedback != nil {
             return .init(height: detailHeight, edges: [.textBaseline(LedgerMetrics.statusText.baseline(in: detailHeight))])
@@ -654,7 +654,11 @@ struct LedgerAccountPresentation {
             return .init(height: last.height, edges: edges)
         }
         let height = nameLineHeight
-        var edges = [LedgerMetrics.nameLineEdge(in: height)]
+        var edges = [LedgerMetrics.nameEdge(in: height)]
+        if let nameChipHeight {
+            let center = height / 2 + LedgerMetrics.nameCapCenterOffset
+            edges.append(.controlBox((center - nameChipHeight / 2)...(center + nameChipHeight / 2)))
+        }
         if nameLineMessage != nil {
             edges += statusEdges(in: height, lines: wrapsNameLineMessage ? 2 : 1, includesControls: true)
         }

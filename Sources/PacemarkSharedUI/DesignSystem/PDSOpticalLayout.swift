@@ -76,8 +76,6 @@ public enum PDSOpticalLayout {
       .capRail(firstBaseline - capHeight)
     }
 
-    public var baselineClearance: CGFloat { lineHeight - ascender }
-
     public func capCenter(in height: CGFloat) -> CGFloat {
       baseline(in: height) - capHeight / 2
     }

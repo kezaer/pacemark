@@ -50,8 +50,7 @@ enum LedgerMetrics {
     static let accountGap = 2 * PDS.Space.s + PDS.Metrics.dividerSlot
     static let detailGap: CGFloat = .zero
     static let rowHeight: CGFloat = PDS.Metrics.row
-    private static let nameChipHeight = max(PDS.Metrics.metadataChipHeight, PDS.Metrics.compactMetadataChipHeight)
-    static let accountContentHeight = max(rowHeight - PDS.Space.s, nameChipHeight + 2 * nameText.baselineClearance)
+    static let accountContentHeight = rowHeight - PDS.Space.s
     static var statusFont: NSFont { .systemFont(ofSize: PDS.Typography.secondarySize) }
     static let statusText = PDSOpticalLayout.TextMetrics(font: statusFont)
     static let nameText = PDSOpticalLayout.TextMetrics(font: PopoverLedgerType.nameFont)
@@ -138,18 +137,17 @@ enum LedgerMetrics {
         return (width(for: count) - 2 * margin - CGFloat(count - 1) * columnGap) / CGFloat(count)
     }
 
-    // The planner reserves a common bottom rail. Align the lowest visible edge to it,
-    // keeping the text and chips on a shared cap centre as plans and badges come and go.
-    static func nameAlignment(hasMetadata: Bool, hasReset: Bool) -> (name: CGFloat, chip: CGFloat) {
-        let textDepth = nameText.baseline(in: nameText.lineHeight) - nameText.capCenter(in: nameText.lineHeight)
-        let depth = max(textDepth, hasMetadata ? PDS.Metrics.metadataChipHeight / 2 : 0,
-                       hasReset ? PDS.Metrics.compactMetadataChipHeight / 2 : 0)
-        let chip = nameChipHeight / 2 - depth
-        return (chip + nameText.lineHeight / 2 - nameText.capCenter(in: nameText.lineHeight), chip)
+    static let nameBaselineOffset = max(.zero, PDS.Metrics.metadataChipHeight - nameText.baseline(in: accountContentHeight))
+    // The chip moves within its fixed band, leaving the name and the following line in place.
+    static let nameCapCenterOffset = nameText.capCenter(in: accountContentHeight)
+        + nameBaselineOffset - accountContentHeight / 2
+
+    static func nameChipOffset(height: CGFloat) -> CGFloat {
+        nameText.baseline(in: height, offset: nameBaselineOffset) - height
     }
 
-    static func nameLineEdge(in height: CGFloat) -> PDSOpticalLayout.Edge {
-        PDSOpticalLayout.centeredControl(height: nameChipHeight, in: height)
+    static func nameEdge(in height: CGFloat) -> PDSOpticalLayout.Edge {
+        .textBaseline(nameText.baseline(in: height, offset: nameBaselineOffset))
     }
 
     static func columnMetrics(for count: Int) -> AccountColumnsMetrics {
@@ -179,7 +177,7 @@ typealias LedgerChip = PDSChip
 
 /// Optional frame reporting for the offscreen hosted Ledger tests.
 enum LedgerFramePart: String {
-    case cardMark, detailLabel, limitRule, spendName, spendMark
+    case cardMark, firstDetailLabel, detailLabel, limitRule, spendName, spendMark
     case paceHeading, percentageHeading, resetHeading
     case nameLine, name, badge, plan, status, hiddenStatus
     case recoveryChip, continueSetup, showTerminal, overflow, stopWaiting, helpLine

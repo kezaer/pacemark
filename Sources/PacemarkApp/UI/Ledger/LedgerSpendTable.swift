@@ -5,11 +5,6 @@ import SwiftUI
 import PacemarkCore
 
 struct LedgerSpendTable: View {
-    // Keep spend rows on their established baseline within the 22 pt band.
-    private static let textBaselineOffset: CGFloat = 1
-    private static let badgeOffset = LedgerMetrics.nameText.baseline(
-        in: PDS.Metrics.metadataChipHeight, offset: textBaselineOffset
-    ) - PDS.Metrics.metadataChipHeight
     let snapshots: [APISpendSnapshot]
     let period: String
     let onOpenSettings: () -> Void
@@ -44,11 +39,11 @@ struct LedgerSpendTable: View {
             Text(snapshot.displayName)
                 .font(PopoverLedgerType.name).lineLimit(1)
                 .ledgerFrame(.spendName, in: rowID)
-                .offset(y: Self.textBaselineOffset)
+                .offset(y: LedgerMetrics.nameBaselineOffset)
                 .accessibilityLabel(amount == nil ? "\(snapshot.displayName), amount unavailable" : snapshot.displayName)
             if let badge = status.shortBadge {
                 LedgerChip(text: badge)
-                    .offset(y: Self.badgeOffset)
+                    .offset(y: LedgerMetrics.nameChipOffset(height: PDS.Metrics.metadataChipHeight))
             }
             Spacer(minLength: .zero)
             if let label = status.callToAction, status.showsCTA(hasAmount: amount != nil) {
@@ -63,7 +58,7 @@ struct LedgerSpendTable: View {
                     .font(PopoverLedgerType.value)
                     .foregroundStyle(snapshot.isLive ? Color.primary : ProviderStyle.tertiaryText(scheme: scheme))
                     .fixedSize()
-                    .offset(y: Self.textBaselineOffset)
+                    .offset(y: LedgerMetrics.nameBaselineOffset)
                     .ledgerTrailingInk(value, size: PDS.Typography.rowTitleSize)
             }
         }
@@ -79,7 +74,7 @@ struct LedgerSpendTable: View {
             let status = APISpendPresentation.rowStatus(freshness: snapshot.freshness, providerID: snapshot.providerID,
                                                          displayName: snapshot.displayName, kind: snapshot.kind)
             let hasAmount = APISpendPresentation.amountText(amount: snapshot.amount, currency: snapshot.currency) != nil
-            edges.append(.textBaseline(LedgerMetrics.nameText.baseline(in: height, offset: textBaselineOffset)))
+            edges.append(LedgerMetrics.nameEdge(in: height))
             if status.callToAction != nil && status.showsCTA(hasAmount: hasAmount) {
                 edges.append(PDSOpticalLayout.centeredControl(height: LedgerMetrics.setupChipHeight, in: height))
             }
