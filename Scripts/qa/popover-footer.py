@@ -2,6 +2,8 @@
 
 import json
 import re
+import struct
+import subprocess
 import sys
 from pathlib import Path
 
@@ -26,6 +28,27 @@ def with_id(identifier):
 
 def right(item):
     return item["x"] + item["w"]
+
+
+def measure_power_ink(capture, window, button):
+    with capture.open("rb") as png:
+        png.seek(16)
+        width, height = struct.unpack(">II", png.read(8))
+    scale = width / window["w"]
+    pixels = subprocess.check_output(["magick", str(capture), "-colorspace", "gray", "-depth", "8", "gray:-"])
+    if len(pixels) != width * height:
+        raise ValueError("Unexpected footer capture size")
+    center_x = button["x"] + button["w"] / 2
+    center_y = button["y"] + button["h"] / 2
+    first_x, last_x = int((center_x - 9) * scale), round((center_x + 10) * scale)
+    first_y, last_y = int((center_y - 10) * scale), round((center_y + 13) * scale)
+    ink = [(x, y) for y in range(first_y, min(height, last_y)) for x in range(first_x, min(width, last_x))
+           if abs(pixels[y * width + x] - pixels[y * width + first_x - 2]) > 18]
+    if not ink:
+        raise ValueError("No painted power symbol in the footer capture")
+    trailing = (max(x for x, _ in ink) + 1) / scale
+    center_y = (min(y for _, y in ink) + max(y for _, y in ink) + 1) / (2 * scale)
+    return trailing, center_y, 1 / scale
 
 
 def check_painted_refresh(text, footer, refresh, window):
@@ -152,9 +175,14 @@ if legacy:
     check("Footer bottom inset (pt)", footer_bottom, 19, 0.5)
     check("Card viewport to footer gap (pt)", footer_top, 20, 0.5)
 else:
-    # Measured from the resting symbol ink inside the 24 pt footer content line.
-    check("Footer optical inset above (pt)", footer_top + 6.5, cards["x"], 0.5)
-    check("Footer optical inset below (pt)", footer_bottom + 4, cards["x"], 0.5)
+    status = with_id("popover.footer.status")
+    capture = path.with_name(path.name.removesuffix(".check.json") + ".png")
+    power_edge, power_center, pixel = measure_power_ink(capture, window, quit_button)
+    check("Footer status cap top below the cards (pt)", status["capTopY"] - cards["y"] - cards["h"], side, pixel)
+    check("Footer status baseline above the shell bottom (pt)", window["h"] - status["baselineY"], side, pixel)
+    check("Footer left ink at the cards’ left edge (pt)", status["inkX"], cards["x"], pixel)
+    check("Footer power ink at the cards’ right edge (pt)", power_edge, right(cards), pixel)
+    check("Footer power and status cap centres (pt)", power_center, status["capCenterY"], pixel)
 check("Header gear is absent", sum(n["id"] == "gearshape" for n in nodes), 0)
 check("One Settings control inside the footer", sum(
     n["id"] == "popover.footer.settings" and n["parent"] == nodes.index(footer) for n in nodes

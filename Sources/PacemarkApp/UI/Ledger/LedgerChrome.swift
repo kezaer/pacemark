@@ -15,12 +15,12 @@ struct PopoverFooterActions: View {
     let refresh: () -> Void
     let openGeneralSettings: () -> Void
     let settingsShortcut: () -> Void
-    var inkOffset: CGFloat = .zero
+    var alignsToStatus = false
 
     var body: some View {
         HStack(spacing: PDS.Space.xs) {
             Button(action: refresh) {
-                PopoverFooterGlyph(symbol: .refresh, spinning: isRefreshing, inkOffset: inkOffset)
+                PopoverFooterGlyph(symbol: .refresh, spinning: isRefreshing, alignsToStatus: alignsToStatus)
             }
             .buttonStyle(HoverButtonStyle(horizontalPadding: 0, verticalPadding: 0))
             .disabled(isRefreshing)
@@ -32,7 +32,7 @@ struct PopoverFooterActions: View {
             .anchorPreference(key: PopoverFooterAnchorKey.self, value: .bounds) { [.refresh: $0] }
 
             Button(action: openGeneralSettings) {
-                PopoverFooterGlyph(symbol: .settings, inkOffset: inkOffset)
+                PopoverFooterGlyph(symbol: .settings, alignsToStatus: alignsToStatus)
             }
             .buttonStyle(HoverButtonStyle(horizontalPadding: 0, verticalPadding: 0))
             .pdsHoverTip("Settings")
@@ -44,7 +44,7 @@ struct PopoverFooterActions: View {
             Button {
                 QuitCleanup.requestQuit()
             } label: {
-                PopoverFooterGlyph(symbol: .quit, inkOffset: inkOffset)
+                PopoverFooterGlyph(symbol: .quit, alignsToStatus: alignsToStatus)
             }
             .buttonStyle(HoverButtonStyle(horizontalPadding: 0, verticalPadding: 0))
             .pdsHoverTip("Quit Pacemark")
@@ -54,6 +54,8 @@ struct PopoverFooterActions: View {
             .anchorPreference(key: PopoverFooterAnchorKey.self, value: .bounds) { [.quit: $0] }
         }
         .fixedSize()
+        // The rightmost hit box reaches the shell edge. The power glyph meets the card rail.
+        .padding(.trailing, alignsToStatus ? -LedgerMetrics.margin : .zero)
         .background {
             // Route ⌘, through the standard Settings action, preserving the pane of an open window.
             Button("Settings", action: settingsShortcut)
@@ -74,13 +76,22 @@ struct PopoverFooterGlyph: View {
         case refresh = "arrow.clockwise"
         case settings = "slider.horizontal.3"
         case quit = "power"
+
+        /// Painted centre below the centre of the unadjusted 13 pt symbol frame.
+        var inkDrop: CGFloat {
+            switch self {
+            case .refresh: 0.5
+            case .settings: 0.25
+            case .quit: 0
+            }
+        }
     }
 
     nonisolated static let pillSize = LedgerMetrics.footerContentHeight
 
     let symbol: Symbol
     var spinning = false
-    var inkOffset: CGFloat = .zero
+    var alignsToStatus = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var isEnabled
 
@@ -89,9 +100,14 @@ struct PopoverFooterGlyph: View {
             .symbolEffect(.rotate.clockwise.wholeSymbol, options: .repeating, isActive: spinning && !reduceMotion)
             .font(PDS.Typography.rowTitle)
             .foregroundStyle(isEnabled ? PDS.Ink.inkSecondary : PDS.Ink.disabledText)
-            .offset(y: inkOffset)
+            .offset(x: alignsToStatus ? Self.trailingInkOffset : .zero,
+                    y: alignsToStatus ? LedgerMetrics.footerTextCapCenter - Self.pillSize / 2 - symbol.inkDrop : .zero)
             .frame(width: Self.pillSize, height: Self.pillSize)
     }
+
+    // The resting power ink ends 13 pt before the hit edge. The 12 pt shell margin
+    // supplies the rest of the adjustment when the action group reaches that edge.
+    private static let trailingInkOffset: CGFloat = 1
 }
 
 /// The footer alone observes work and redraws its clocks.
@@ -111,7 +127,7 @@ struct PopoverFooter: View {
     var body: some View {
         let run = store.userRefreshRun
         let work = store.visibleRefreshWork
-        let inkOffset = ledgerStaleNames == nil ? .zero : LedgerMetrics.footerInkOffset
+        let alignsToStatus = ledgerStaleNames != nil
         HStack(spacing: PDS.Space.xs) {
             LoadingTimeline(active: false, until: work.popoverReceiptDeadline, interval: 1 / 4) { date in
                 let receipt = RefreshReceiptPresentation.line(
@@ -148,12 +164,12 @@ struct PopoverFooter: View {
                     .animation(transitionAnimation, value: phase)
                 }
             }
-            .offset(y: inkOffset)
+            .offset(y: alignsToStatus ? LedgerMetrics.footerTextOffset : .zero)
             Spacer(minLength: .zero)
             PopoverFooterActions(
                 isRefreshing: work.isInFlight, refresh: { store.refreshNow() },
                 openGeneralSettings: openGeneralSettings, settingsShortcut: settingsShortcut,
-                inkOffset: inkOffset
+                alignsToStatus: alignsToStatus
             )
             .frame(height: footerHeight)
         }
@@ -235,7 +251,7 @@ struct PopoverFooter: View {
             .contentTransition(rollValue.map {
                 PacemarkMotion.numericText(value: $0, reduceMotion: reduceMotion)
             } ?? .identity)
-            .modifier(PopoverFooterStatusLabel(text: text))
+            .modifier(PopoverFooterStatusLabel(text: text, alignsInk: ledgerStaleNames != nil))
     }
 
     @ViewBuilder private func receiptLine(_ line: RefreshReceiptPresentation.Line) -> some View {
@@ -265,6 +281,7 @@ struct PopoverFooter: View {
 
 private struct PopoverFooterStatusLabel: ViewModifier {
     let text: String
+    var alignsInk = false
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
@@ -273,6 +290,9 @@ private struct PopoverFooterStatusLabel: ViewModifier {
             .foregroundStyle(ProviderStyle.tertiaryText(scheme: scheme))
             .lineLimit(1)
             .accessibilityIdentifier("popover.footer.status")
+            .padding(.leading, alignsInk ? -OpticalLeading.leadingInkBearing(
+                for: text, font: .monospacedDigitSystemFont(ofSize: PDS.Typography.secondarySize, weight: .regular)
+            ) : .zero)
             .pdsHoverTip(text)
     }
 }

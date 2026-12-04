@@ -230,7 +230,7 @@ struct LedgerSectionView: View {
         let height = LedgerMetrics.accountContentHeight
         return LedgerMetrics.cardRhythm(
             capabilityControlHeight: capability?.ledgerControlHeight,
-            lastRow: lastRow?.lastRowOptics ?? .init(height: height, edges: [LedgerMetrics.nameEdge(in: height)])
+            lastRow: lastRow?.lastRowOptics ?? .init(height: height, edges: [LedgerMetrics.nameLineEdge(in: height)])
         )
     }
 }

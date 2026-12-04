@@ -145,9 +145,10 @@ Fresh Settings windows open on General unless the action specifies a pane. A sta
 Settings action brings a visible window forward on its current pane. New menu-bar
 configurations use Base for Icon size, and existing selections retain their saved size.
 
-The popover starts with the scrollable card list at the shell’s top inset. Optional summary tiles scroll with the cards. The footer stays visible as the window shortens. It shows setup status in place of the freshness stamp while a card needs input. Refresh, Settings and Quit have 40 pt hit areas and 4 pt gaps in every layout. The card viewport starts at the same inset above and beside the cards. In Ledger, the gaps above and below the footer match that side inset. Measure to the status cap top and baseline or the outermost visible icon edge. Refresh shows activity and disables itself while a user refresh runs. The sliders button closes the popover and opens Settings on General, including when the window is already open. The popover handles ⌘, and ⌘R. When macOS limits the menu bar item, reopening Pacemark from Spotlight or Finder still takes users directly to Menu Bar settings.
+The popover starts with the scrollable card list at the shell’s top inset. Optional summary tiles scroll with the cards. The footer stays visible as the window shortens. It shows setup status in place of the freshness stamp while a card needs input. Refresh, Settings and Quit have 40 pt hit areas and 4 pt gaps in every layout. The card viewport starts at the same inset above and beside the cards. In Ledger, measure the 12 pt gap above the footer to the status cap top and the 12 pt gap below it from the status baseline. Centre the action icons on the status cap height. Align the leading text ink and the trailing power icon ink to the outer card edges. Refresh shows activity and disables itself while a user refresh runs. The sliders button closes the popover and opens Settings on General, including when the window is already open. The popover handles ⌘, and ⌘R. When macOS limits the menu bar item, reopening Pacemark from Spotlight or Finder still takes users directly to Menu Bar settings.
 
 The Ledger aligns the trailing edge of each banked-reset chip 12 pt before the pace bar. Reserve the status badge before fitting the full name and plan, and drop the plan first. Remembered rows share a status start, and rows without a chip can use that space for their identity.
+Centre plan pills, status badges and banked resets on the name’s cap height. The name line reserves the same height with or without metadata. Its lowest visible name baseline or chip box meets the same bottom rail.
 
 In General’s Reading a meter diagram, the three numbered callouts share a row above the artwork. The legend sits to the right, centred alongside the diagram.
 
@@ -170,8 +171,8 @@ line metrics. Small setup chips and compact glyph actions occupy 22 pt. Visible 
 feedback counts as a detail row.
 The summary strip reserves two caption lines and contributes its fixed height and gap
 to the viewport. The empty tile supplies its height on the first layout pass.
-The Ledger footer has 24 pt of content. Its optical spacing includes the resting
-symbols and status text, and its controls keep separate 40 pt hit areas.
+The Ledger footer has 24 pt of content. The status text sets the optical spacing,
+and the controls keep separate 40 pt hit areas.
 
 The same demo on v1.2.0, v1.3.1 and d30edff measured 34, 33 and 33 pt from the header text
 center to the first account text center. The footer text started 17 pt after the last card
@@ -184,9 +185,10 @@ distances to 25 pt and 13 pt while keeping the established spacing between accou
 dimensions in points. [Hosted Ledger geometry tests](Tests/PacemarkAppTests/LedgerHostedGeometryTests.swift)
 compare rendered card frames with the planner in one and two columns, and check that each
 status and action fits its row. The virtual-display Ledger snapshot walks each rendered card
-and row in both appearances and records adjacent gaps through the footer. Update both
+and row in both appearances and records adjacent gaps through the footer. It checks each
+chip’s centre against the name’s cap-height centre before writing a reference. Update both
 expectations with an intentional geometry change. Run `Scripts/qa/ledger-rhythm.sh --record` on an unlocked QA
-display session to update the geometry tables. Repeated captures of the unchanged
+display session to update the 2x geometry tables. Repeated captures of the unchanged
 single-provider panel differed by as much as 0.18% at an 8/255 channel threshold,
 so the smoke compares geometry in points.
 

@@ -10,21 +10,18 @@ enum LedgerMetrics {
     static let margin: CGFloat = PDS.Space.m
     static let summaryToCards = PDS.Space.s
     static let footerContentHeight = PDS.Space.xl
-    // The resting 13 pt symbols reach these edges inside their centered 24 pt line.
-    // Their 40 pt interaction areas extend beyond the visible footer content.
-    private static let footerGlyphTopClearance: CGFloat = 5.5
-    private static let footerGlyphBottomClearance: CGFloat = 5
-    static let footerOptics = PDSOpticalLayout.Band(height: footerContentHeight, edges: [
+    private static let footerOptics = PDSOpticalLayout.Band(height: footerContentHeight, edges: [
         statusText.capRail(firstBaseline: statusText.baseline(in: footerContentHeight)),
         .textBaseline(statusText.baseline(in: footerContentHeight)),
-        .controlBox(footerGlyphTopClearance...(footerContentHeight - footerGlyphBottomClearance)),
     ])
     private static let footerInsets = PDSOpticalLayout.insets(
         for: footerOptics, target: margin, minimumBottom: PopoverFooterActions.hitPadding
     )
     static let footerToBottom = footerInsets.bottom
-    static let footerInkOffset = footerInsets.contentOffset
-    static let cardToFooter = footerInsets.top
+    static let footerTextOffset = footerInsets.contentOffset
+    static let footerTextCapCenter = statusText.capCenter(in: footerContentHeight) + footerTextOffset
+    // At 11 pt the cap rail leaves less than half a point between the bands.
+    static let cardToFooter = max(0, footerInsets.top)
     static let corner: CGFloat = 16
     static let summaryValueHeight: CGFloat = 21
     static let summaryCaptionHeight = 2 * statusText.lineHeight
@@ -53,7 +50,8 @@ enum LedgerMetrics {
     static let accountGap = 2 * PDS.Space.s + PDS.Metrics.dividerSlot
     static let detailGap: CGFloat = .zero
     static let rowHeight: CGFloat = PDS.Metrics.row
-    static let accountContentHeight = rowHeight - PDS.Space.s
+    private static let nameChipHeight = max(PDS.Metrics.metadataChipHeight, PDS.Metrics.compactMetadataChipHeight)
+    static let accountContentHeight = max(rowHeight - PDS.Space.s, nameChipHeight + 2 * nameText.baselineClearance)
     static var statusFont: NSFont { .systemFont(ofSize: PDS.Typography.secondarySize) }
     static let statusText = PDSOpticalLayout.TextMetrics(font: statusFont)
     static let nameText = PDSOpticalLayout.TextMetrics(font: PopoverLedgerType.nameFont)
@@ -140,16 +138,18 @@ enum LedgerMetrics {
         return (width(for: count) - 2 * margin - CGFloat(count - 1) * columnGap) / CGFloat(count)
     }
 
-    static func nameEdge(in height: CGFloat) -> PDSOpticalLayout.Edge {
-        .textBaseline(nameText.baseline(in: height, offset: nameBaselineOffset))
+    // The planner reserves a common bottom rail. Align the lowest visible edge to it,
+    // keeping the text and chips on a shared cap centre as plans and badges come and go.
+    static func nameAlignment(hasMetadata: Bool, hasReset: Bool) -> (name: CGFloat, chip: CGFloat) {
+        let textDepth = nameText.baseline(in: nameText.lineHeight) - nameText.capCenter(in: nameText.lineHeight)
+        let depth = max(textDepth, hasMetadata ? PDS.Metrics.metadataChipHeight / 2 : 0,
+                       hasReset ? PDS.Metrics.compactMetadataChipHeight / 2 : 0)
+        let chip = nameChipHeight / 2 - depth
+        return (chip + nameText.lineHeight / 2 - nameText.capCenter(in: nameText.lineHeight), chip)
     }
 
-    // Align a chip's bottom to the name baseline without moving it above the shortest name row.
-    // The baseline stays in place when a badge or plan appears or disappears.
-    static let nameBaselineOffset = max(.zero, PDS.Metrics.metadataChipHeight - nameText.baseline(in: accountContentHeight))
-
-    static func nameChipOffset(height: CGFloat) -> CGFloat {
-        nameText.baseline(in: height, offset: nameBaselineOffset) - height
+    static func nameLineEdge(in height: CGFloat) -> PDSOpticalLayout.Edge {
+        PDSOpticalLayout.centeredControl(height: nameChipHeight, in: height)
     }
 
     static func columnMetrics(for count: Int) -> AccountColumnsMetrics {
@@ -183,7 +183,7 @@ enum LedgerFramePart: String {
     case paceHeading, percentageHeading, resetHeading
     case nameLine, name, badge, plan, status, hiddenStatus
     case recoveryChip, continueSetup, showTerminal, overflow, stopWaiting, helpLine
-    case resetLine, resetFeedback, resetButton, bankedChip
+    case resetLine, resetFeedback, resetButton, bankedChip, paceBar
     case capabilityLine, capabilityStatus, capabilityAction, capabilitySecondary
     case spendLine, spendAction
     case emptyHeading, emptyAction, summaryHeading, summaryCaption, summaryValue

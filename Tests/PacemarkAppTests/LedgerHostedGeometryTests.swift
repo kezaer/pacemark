@@ -312,8 +312,9 @@ struct LedgerHostedGeometryTests {
         #expect(action.maxY <= status.minY)
     }
 
-    @Test(arguments: [1.0, 2.0] as [CGFloat])
-    func lastAccountRowKeepsTheOpticalCardInset(scale: CGFloat) throws {
+    // P17: Inspect rendered text and chip edges at both popover widths and backing scales.
+    @Test(arguments: [1.0, 2.0] as [CGFloat], [1, 2])
+    func lastAccountRowKeepsTheOpticalCardInset(scale: CGFloat, columns: Int) throws {
         let inline = entry(DemoFixture.codexSnapshot, label: "Main")
         let nameOnly = entry(.pending(for: .antigravity), label: "Main")
         let grok = entry(.stale(for: .grok, reason: .providerSetup(.grokTransientCapture)), label: "Main")
@@ -340,13 +341,13 @@ struct LedgerHostedGeometryTests {
         let examples: [(String, ProviderAccountEntry, LedgerAccountPresentation, [LedgerFramePart])] = [
             ("name only", nameOnly, nameOnlyReading, [.name]),
             ("Grok Check Now", grok, grokReading, [.name, .status, .badge, .recoveryChip]),
-            ("one limit", inline, presentation(inline), [.name]),
+            ("one limit", inline, presentation(inline), [.name, .plan]),
             ("grouped limits", grouped, presentation(grouped), [.detailLabel, .limitRule]),
             ("last detail line", returning, presentation(returning), [.status]),
             ("stale reading", stale, presentation(stale), [.name, .badge]),
             ("plan and banked reset", credit, presentation(credit), [.name, .plan, .bankedChip]),
             ("banked reset feedback", credit, presentation(credit, resetStatus: reset, resetFeedback: "Try again."), [.resetFeedback]),
-            ("hidden limits", inline, presentation(inline, hidden: Set(inline.snapshot.windows.map(\.kind.persistentID))), [.name]),
+            ("hidden limits", inline, presentation(inline, hidden: Set(inline.snapshot.windows.map(\.kind.persistentID))), [.name, .plan]),
             ("help with action", inline, presentation(inline, recovery: .init(message: "Sign in again", canContinue: true)),
              [.status, .continueSetup]),
             ("wrapped sign-in", signedOut, setups[0], [.status, .recoveryChip, .overflow]),
@@ -360,9 +361,9 @@ struct LedgerHostedGeometryTests {
             let section = LedgerSectionView(
                 provider: provider, name: provider.displayName, entries: [entry], fragment: nil,
                 capability: recoveryInHeader, percentageMode: .remaining, now: now, paceTolerance: .default,
-                readings: [entry.account.key: reading]
+                readings: [entry.account.key: reading], width: LedgerMetrics.columnWidth(for: columns)
             )
-            let (card, rows) = hostedCard(section, scale: scale)
+            let (card, rows) = hostedCard(section, width: section.width, scale: scale)
             let mark = try #require(rows[provider.raw]?[.cardMark])
             let row = try #require(rows[entry.account.key.description])
             let name = try #require(row[.name])
@@ -378,7 +379,64 @@ struct LedgerHostedGeometryTests {
             }
             let bottom = try opticalBottom(of: parts, in: row)
             checkInsets(top: top, bottom: card.maxY - bottom, leading: leading, scale: scale, label: label)
+            try checkNameChipCentres(row, scale: scale, label: label)
         }
+    }
+
+    // P17: Every provider goes through the same alignment, with a fixed card height as plans appear.
+    @Test(arguments: [1.0, 2.0] as [CGFloat], [1, 2])
+    func providerPlanChipsStayCentredWithoutChangingCardHeight(scale: CGFloat, columns: Int) async throws {
+        let fixture = DemoFixture.multiFixture(for: .sixProviders)
+        let width = LedgerMetrics.columnWidth(for: columns)
+        for provider in fixture.providers {
+            let sample = await provider.fetchSnapshot()
+            for windows in [Array(sample.windows.prefix(1)), sample.windows] {
+                let cards = try [nil, "Pro"].map { plan in
+                    let snapshot = UsageSnapshot(providerID: sample.providerID, windows: windows, planLabel: plan,
+                                                 capturedAt: now, freshness: .live)
+                    let account = entry(snapshot, label: "Main")
+                    let reading = presentation(account)
+                    let section = LedgerSectionView(provider: sample.providerID, name: sample.providerID.displayName,
+                                                    entries: [account], fragment: nil, capability: nil,
+                                                    percentageMode: .remaining, now: now, paceTolerance: .default,
+                                                    readings: [account.account.key: reading], width: width)
+                    let (card, rows) = hostedCard(section, width: width, scale: scale)
+                    let row = try #require(rows[account.account.key.description])
+                    #expect((row[.plan] != nil) == (plan != nil), "\(sample.providerID)")
+                    try checkNameChipCentres(row, scale: scale, label: sample.providerID.raw)
+                    let bottom = try opticalBottom(of: finalParts(reading, frames: row), in: row)
+                    #expect(abs(card.maxY - bottom - 12) <= 1 / scale, "\(sample.providerID)")
+                    return card
+                }
+                #expect(cards[0].height == cards[1].height, "\(sample.providerID)")
+            }
+        }
+    }
+
+    // P17: Connected uses the same cap centre as an interactive reset button.
+    @Test(arguments: [1.0, 2.0] as [CGFloat], [1, 2])
+    func connectedBadgeAndResetButtonShareTheNameCentre(scale: CGFloat, columns: Int) throws {
+        let snapshot = UsageSnapshot(providerID: .codex, windows: DemoFixture.codexSnapshot.windows, planLabel: "Prolite",
+                                     bankedResets: 4, capturedAt: now, freshness: .live)
+        let account = entry(snapshot, label: "100")
+        let key = account.account.key
+        let reset = UsageStore.ManualResetStatus.available(.init(account: key, generation: 0))
+        let width = LedgerMetrics.columnWidth(for: columns) - 2 * PDS.Metrics.cardHorizontalInset
+        let chipWidth = LedgerSectionView.bankedWidth(4)
+        let layout = LedgerBankedColumnLayout(identities: [
+            .init(title: "100", plan: "Pro Lite", bankedChipWidth: chipWidth, showsStatus: false, badge: .connected),
+        ], paceLeading: width - LedgerMetrics.readingWidth, hasBankedChips: true)
+        let reading = presentation(account, resetStatus: reset)
+        let actions = LedgerAccountActions(retry: { _ in }, canMakeMain: { _ in false }, makeMain: { _ in }, settings: {})
+        let row = LedgerAccountRow(entry: account, identity: LedgerSectionView.identity(for: account, usesEmailAsName: false),
+                                   presentation: reading, identityFit: layout.presentations[0], bankedColumn: layout.column,
+                                   bankedCount: 4, percentageMode: .remaining, now: now, actions: actions,
+                                   connected: .constant(true))
+        let (_, rows) = hostedCard(row, width: width, scale: scale)
+        let parts = try #require(rows[key.description])
+        try checkParts([.badge, .resetButton], in: .nameLine, frames: parts, label: "Connected")
+        try #require(parts[.paceBar] != nil)
+        try checkNameChipCentres(parts, scale: scale, label: "Connected")
     }
 
     @Test(arguments: [1.0, 2.0] as [CGFloat])
@@ -524,26 +582,58 @@ struct LedgerHostedGeometryTests {
         #expect(abs(top - bottom) <= pixel, "\(label) top \(top) pt and bottom \(bottom) pt at \(scale)x")
     }
 
-    @Test(arguments: [1.0, 2.0] as [CGFloat])
-    func footerIconInsetsMatchTheSideMargin(scale: CGFloat) throws {
-        let glyphs = HStack(spacing: 0) {
-            ForEach(PopoverFooterGlyph.Symbol.allCases, id: \.self) {
-                PopoverFooterGlyph(symbol: $0, inkOffset: LedgerMetrics.footerInkOffset)
+    // P17: Compare the painted footer to the card rails in both layouts and backing scales.
+    @Test(arguments: [1.0, 2.0] as [CGFloat], [1, 2])
+    func footerInkFollowsTheCardRailsAndStatusCapCentre(scale: CGFloat, columns: Int) throws {
+        let width = LedgerMetrics.width(for: columns)
+        let store = UsageStore(providers: [], preferences: Preferences(defaults: DemoMemoryDefaults()))
+        let footer = PopoverFooter(store: store, anchors: .init(snapshots: []), now: now,
+                                   setup: .init(text: "Updated just now"), ledgerStaleNames: [],
+                                   openGeneralSettings: {}, settingsShortcut: {})
+        let host = NSHostingView(rootView: footer
+            .padding(.horizontal, LedgerMetrics.margin)
+            .padding(.top, LedgerMetrics.cardToFooter)
+            .padding(.bottom, LedgerMetrics.footerToBottom)
+            .frame(width: width)
+            .background(.white)
+            .environment(\.colorScheme, .light)
+            .environment(\.displayScale, scale))
+        host.frame.size = host.fittingSize
+        let window = TestHostWindow(size: host.frame.size)
+        window.contentView = host
+        defer { window.close() }
+        host.layoutSubtreeIfNeeded()
+        let image = try #require(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(host.bounds.width * scale),
+            pixelsHigh: Int(host.bounds.height * scale), bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ))
+        image.size = host.bounds.size
+        host.cacheDisplay(in: host.bounds, to: image)
+        func ink(in columns: Range<Int>, darkerThan limit: CGFloat) throws -> CGRect {
+            var ink = CGRect.null
+            for y in 0..<image.pixelsHigh {
+                for x in columns where (image.colorAt(x: x, y: y)?.usingColorSpace(.deviceGray)?.whiteComponent ?? 1) < limit {
+                    ink = ink.union(CGRect(x: CGFloat(x) / scale, y: CGFloat(y) / scale, width: 1 / scale, height: 1 / scale))
+                }
             }
+            try #require(!ink.isNull)
+            return ink
         }
-        let renderer = ImageRenderer(content: glyphs.background(.white).environment(\.colorScheme, .light))
-        renderer.scale = scale
-        let image = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
-        let inkRows = (0..<image.pixelsHigh).filter { y in
-            (0..<image.pixelsWide).contains { x in
-                (image.colorAt(x: x, y: y)?.usingColorSpace(.deviceGray)?.whiteComponent ?? 1) < 0.65
-            }
+        let firstCap = try ink(in: 0..<Int((LedgerMetrics.margin + 7) * scale), darkerThan: 0.8)
+        let last = image.pixelsWide
+        let hit = Int(PopoverFooterActions.hitSize * scale)
+        let stride = hit + Int(PDS.Space.xs * scale)
+        let symbols = try (0..<3).map { index in
+            let trailing = last - index * stride
+            return try ink(in: (trailing - hit)..<trailing, darkerThan: 0.65)
         }
-        let first = try #require(inkRows.first)
-        let last = try #require(inkRows.last)
-        let top = LedgerMetrics.cardToFooter + CGFloat(first) / scale
-        let bottom = LedgerMetrics.footerToBottom + CGFloat(image.pixelsHigh - 1 - last) / scale
-        checkInsets(top: top, bottom: bottom, leading: LedgerMetrics.margin, scale: scale, label: "footer")
+        checkInsets(top: firstCap.minY, bottom: CGFloat(image.pixelsHigh) / scale - firstCap.maxY,
+                    leading: firstCap.minX, scale: scale, label: "footer status")
+        for symbol in symbols {
+            #expect(abs(symbol.midY - firstCap.midY) <= 1 / scale, "Symbol \(symbol), status cap \(firstCap)")
+        }
+        #expect(abs(width - LedgerMetrics.margin - symbols[0].maxX) <= 1 / scale, "Power ink \(symbols[0])")
     }
 
     @Test(arguments: [nil, .claude, .cursor] as [ProviderID?], [1.0, 2.0] as [CGFloat])
@@ -688,8 +778,10 @@ struct LedgerHostedGeometryTests {
         for entry in entries {
             let key = entry.account.key
             let reading = try #require(readings[key])
-            try checkAccount(try #require(rowFrames[key.description]), reading: reading, key: key,
+            let row = try #require(rowFrames[key.description])
+            try checkAccount(row, reading: reading, key: key,
                              name: LedgerSectionView.identity(for: entry, usesEmailAsName: true).title)
+            try checkNameChipCentres(row, scale: scale, label: key.description)
         }
         let wrappedStatus = try #require(rowFrames[wrapped.account.key.description]?[.status])
         #expect(abs(wrappedStatus.height - LedgerMetrics.wrappedStatusHeight) <= 0.5)
@@ -714,7 +806,20 @@ struct LedgerHostedGeometryTests {
             return [.status] + (reading.putsRecoveryActionsOnNameLine ? [] : controls.filter { frames[$0] != nil })
         }
         if !reading.detailWindows.isEmpty { return reading.groupsLimits ? [.detailLabel, .limitRule] : [.detailLabel] }
-        return ([.name, .status, .badge, .bankedChip, .resetButton] + controls).filter { frames[$0] != nil }
+        return ([.name, .status, .badge, .plan, .bankedChip, .resetButton] + controls).filter { frames[$0] != nil }
+    }
+
+    private func checkNameChipCentres(_ row: [LedgerFramePart: CGRect], scale: CGFloat, label: String) throws {
+        let name = try #require(row[.name])
+        let capCentre = name.maxY - 3 - PopoverLedgerType.nameFont.capHeight / 2
+        for (part, frame) in row where [.badge, .plan, .bankedChip, .resetButton].contains(part) {
+            #expect(abs(frame.midY - capCentre) <= 1 / scale,
+                    "\(label) \(part.rawValue) is \(frame.midY - capCentre) pt from the name cap centre at \(scale)x")
+            // P11: Measure the visible reset box against the painted pace track.
+            if part == .bankedChip || part == .resetButton, let paceBar = row[.paceBar] {
+                #expect(abs(paceBar.minX - frame.maxX - 12) <= 1 / scale, "\(label) reset chip column")
+            }
+        }
     }
 
     private func entry(_ snapshot: UsageSnapshot, label: String? = nil, kind: DisplayAccountKind = .engine) -> ProviderAccountEntry {

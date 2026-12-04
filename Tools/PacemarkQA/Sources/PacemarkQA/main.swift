@@ -177,7 +177,8 @@ func verifyDisplayDisconnected(_ id: CGDirectDisplayID) async throws {
     throw Failure("Virtual display did not disconnect")
 }
 
-func placeDisplay(_ id: CGDirectDisplayID, beside displays: ArraySlice<CGDirectDisplayID>, main: CGDirectDisplayID) throws {
+func placeDisplay(_ id: CGDirectDisplayID, beside displays: ArraySlice<CGDirectDisplayID>, main: CGDirectDisplayID,
+                  scale: Int) throws {
     let right = displays.map { CGDisplayBounds($0).maxX }.max() ?? 0
     var config: CGDisplayConfigRef?
     guard CGBeginDisplayConfiguration(&config) == .success else { throw Failure("No display configuration") }
@@ -192,7 +193,7 @@ func placeDisplay(_ id: CGDirectDisplayID, beside displays: ArraySlice<CGDirectD
     // WindowServer can snap the origin to a different position on a virtual machine.
     guard placement == .success, CGMainDisplayID() == main, CGDisplayIsInMirrorSet(id) == 0,
           otherBounds.allSatisfy({ bounds.intersection($0).isEmpty }),
-          bounds.size == CGSize(width: 1512, height: 982), pixelWidth == 3024 else {
+          bounds.size == CGSize(width: 1512, height: 982), pixelWidth == 1512 * scale else {
         throw Failure("Virtual display placement failed (status \(placement.rawValue), requested x \(right), got \(bounds) at \(pixelWidth) pixels wide; existing displays: \(otherBounds))")
     }
 }
@@ -208,7 +209,7 @@ func run() async throws {
         return
     }
     let session = CGSessionCopyCurrentDictionary() as? [String: Any]
-    if args == ["display"] || args == ["display-smoke"] {
+    if args == ["display"] || args == ["display", "1x"] || args == ["display-smoke"] {
         guard let session, session["CGSSessionScreenIsLocked"] as? Bool != true else {
             throw DisplayUnavailable(reason: "Live window QA requires an unlocked graphical session")
         }
@@ -224,7 +225,8 @@ func run() async throws {
         let existingDisplays = screens.prefix(Int(count))
         let shutdown = displayShutdown()
         var unavailable = false
-        let id = createQADisplay(&unavailable)
+        let scale = args == ["display", "1x"] ? 1 : 2
+        let id = createQADisplay(scale == 2, &unavailable)
         defer { destroyQADisplay() }
         if unavailable {
             throw DisplayUnavailable(reason: "CoreGraphics could not create a virtual display in this session")
@@ -232,8 +234,8 @@ func run() async throws {
         guard id != 0, isQADisplay(id), id != main, CGMainDisplayID() == main, CGDisplayIsInMirrorSet(id) == 0 else {
             throw Failure("Separate virtual display unavailable")
         }
-        if args == ["display"] {
-            try placeDisplay(id, beside: existingDisplays, main: main)
+        if args.first == "display" {
+            try placeDisplay(id, beside: existingDisplays, main: main, scale: scale)
         }
         print(id)
         fflush(nil)
@@ -290,7 +292,7 @@ func run() async throws {
     var window: String?
     if let i = args.firstIndex(of: "--window") {
         guard i + 1 < args.count,
-              ["settings", "popover", "gallery", "status", "callout", "comparison",
+              ["settings", "popover", "gallery", "status", "callout", "comparison", "reference",
                "reset-confirmation", "settings-confirmation"].contains(args[i + 1])
         else { throw Failure("Invalid window") }
         window = args[i+1]

@@ -5,6 +5,8 @@ import SwiftUI
 import PacemarkCore
 
 struct LedgerAccountRow: View {
+    private static let exposesNameLineGeometry = CommandLine.arguments.contains("--qa-ledger-geometry")
+
     let entry: ProviderAccountEntry
     let identity: DesktopAccountIdentity
     let presentation: LedgerAccountPresentation
@@ -201,28 +203,34 @@ struct LedgerAccountRow: View {
         let identityWidth = column.map { column in
             chipWidth.map { column.identityWidth(chipWidth: $0) } ?? column.rememberedIdentityWidth
         }
+        let alignment = LedgerMetrics.nameAlignment(
+            hasMetadata: identityFit.badge != nil || (identityFit.showsPlan && plan != nil), hasReset: count != nil
+        )
         return HStack(spacing: LedgerMetrics.rowGap) {
-            accountName(dimmed: dimmed)
+            accountName(dimmed: dimmed, alignment: alignment)
                 .frame(maxWidth: showsStatus && column == nil ? LedgerMetrics.statusIdentityWidth : .infinity, alignment: .leading)
                 .frame(width: identityWidth, alignment: .leading)
             if let count {
                 bankedChip(count)
+                    .offset(y: alignment.chip)
                     .frame(width: chipWidth, alignment: .trailing)
             }
         }
         .padding(.trailing, chipPaceSpacing)
     }
 
-    private func accountName(dimmed: Bool) -> some View {
+    private func accountName(dimmed: Bool, alignment: (name: CGFloat, chip: CGFloat)) -> some View {
         let healthTip = presentation.showsStaleBadge || presentation.showsSignedOutReading
             ? presentation.recipe.health.retainedReadingTip : nil
         let fullNameTip = [identity.title, healthTip].compactMap { $0 }.joined(separator: "\n")
-        return nameLine(dimmed: dimmed, fit: identityFit)
+        return nameLine(dimmed: dimmed, fit: identityFit, alignment: alignment)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .pdsHoverTip(fullNameTip)
     }
 
-    private func nameLine(dimmed: Bool, fit: LedgerBankedColumnLayout.Presentation) -> some View {
+    private func nameLine(
+        dimmed: Bool, fit: LedgerBankedColumnLayout.Presentation, alignment: (name: CGFloat, chip: CGFloat)
+    ) -> some View {
         HStack(spacing: LedgerMetrics.nameGap) {
             Text(identity.title)
                 .font(PopoverLedgerType.name).kerning(PopoverLedgerType.nameKerning)
@@ -231,26 +239,39 @@ struct LedgerAccountRow: View {
                 .lineLimit(1)
                 .minimumScaleFactor(presentation.health.needsSignIn && !identity.isEmailTitle ? 0.9 : 1)
                 .accessibilityLabel(identity.title)
+                .accessibilityIdentifier("ledger.account.name", isEnabled: Self.exposesNameLineGeometry)
                 .ledgerFrame(.name, in: account.key.description)
-                .offset(y: LedgerMetrics.nameBaselineOffset)
+                .offset(y: alignment.name)
                 .padding(.leading, -PopoverLedgerType.nameBearing(identity.title))
                 .layoutPriority(identity.isEmailTitle ? 0 : 1)
             if let badge = fit.badge {
-                LedgerChip(text: badge.title, icon: badge.icon, outlined: badge.isConnected)
-                    .fixedSize()
+                metadataChip(badge.title, icon: badge.icon, outlined: badge.isConnected, part: .badge)
                     .ledgerFrame(.badge, in: account.key.description)
-                    .offset(y: LedgerMetrics.nameChipOffset(height: PDS.Metrics.metadataChipHeight))
+                    .offset(y: alignment.chip)
                     .layoutPriority(3)
             }
             if fit.showsPlan, let plan {
-                LedgerChip(text: plan).fixedSize()
+                metadataChip(plan, part: .plan)
                     .ledgerFrame(.plan, in: account.key.description)
-                    .offset(y: LedgerMetrics.nameChipOffset(height: PDS.Metrics.metadataChipHeight))
+                    .offset(y: alignment.chip)
                     .layoutPriority(2)
             }
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: Self.exposesNameLineGeometry ? .contain : .combine)
         .accessibilityIdentifier("ledger.account.identity")
+    }
+
+    @ViewBuilder private func metadataChip(
+        _ title: String, icon: String? = nil, outlined: Bool = false, part: LedgerFramePart
+    ) -> some View {
+        let chip = LedgerChip(text: title, icon: icon, outlined: outlined).fixedSize()
+        if Self.exposesNameLineGeometry {
+            chip.accessibilityElement(children: .ignore)
+                .accessibilityLabel(title)
+                .accessibilityIdentifier("ledger.account.\(part.rawValue)")
+        } else {
+            chip
+        }
     }
 
     private func nameInk(dimmed: Bool) -> Color {
@@ -390,7 +411,6 @@ struct LedgerAccountRow: View {
                 .accessibilityValue(offer == nil ? help : "")
                 .accessibilityIdentifier("ledger.bankedResets")
                 .ledgerFrame(.resetButton, in: account.key.description)
-                .offset(y: LedgerMetrics.nameChipOffset(height: PDS.Metrics.compactMetadataChipHeight))
                 .pdsHoverTip(help, pinned: pinsCreditTip)
                 .popover(isPresented: Binding(
                     get: { resetConfirmation != nil },
@@ -410,7 +430,6 @@ struct LedgerAccountRow: View {
             chip.accessibilityElement(children: .combine)
                 .accessibilityIdentifier("ledger.bankedResets")
                 .ledgerFrame(.bankedChip, in: account.key.description)
-                .offset(y: LedgerMetrics.nameChipOffset(height: PDS.Metrics.compactMetadataChipHeight))
                 .pdsHoverTip(tip, pinned: pinsCreditTip)
         }
     }
@@ -474,6 +493,7 @@ struct LedgerAccountRow: View {
         let severity = UsageMeterReading(window: window.value.window).severity ?? .healthy
         return LedgerPaceBar(remaining: remaining, pace: window.pace, severity: severity,
                              dimmed: dimmed, mode: window.value.displayedPercentage == nil ? .remaining : percentageMode)
+            .ledgerFrame(.paceBar, in: account.key.description)
     }
 
     struct Recovery {
@@ -552,6 +572,9 @@ struct LedgerAccountRow: View {
 
 /// The same window rows feed the view and the fixed-height column planner.
 struct LedgerAccountPresentation {
+    private static let showsFixtureResetFeedback = Bundle.main.bundleIdentifier == "org.pacemark.qa.fixture"
+        && CommandLine.arguments.contains("--qa-reset-feedback")
+
     struct DetailRow {
         let window: LedgerRowRecipe.Window
         let lines: Int
@@ -631,7 +654,7 @@ struct LedgerAccountPresentation {
             return .init(height: last.height, edges: edges)
         }
         let height = nameLineHeight
-        var edges = [LedgerMetrics.nameEdge(in: height)]
+        var edges = [LedgerMetrics.nameLineEdge(in: height)]
         if nameLineMessage != nil {
             edges += statusEdges(in: height, lines: wrapsNameLineMessage ? 2 : 1, includesControls: true)
         }
@@ -689,7 +712,9 @@ struct LedgerAccountPresentation {
         self.init(recipe: recipe, health: health, hidden: store.hiddenPopoverWindowIDs(for: entry.account.key),
                   recovery: LedgerAccountRow.recovery(for: entry, health: health, capabilityMessage: capabilityMessage),
                   resetStatus: store.manualResetStatus(for: entry.account.key),
-                  resetFeedback: store.manualResetFeedback(for: entry.account.key))
+                  resetFeedback: Self.showsFixtureResetFeedback && entry.account.isBuiltIn
+                    ? "Couldn’t use the reset. Try again."
+                    : store.manualResetFeedback(for: entry.account.key))
     }
 
     init(

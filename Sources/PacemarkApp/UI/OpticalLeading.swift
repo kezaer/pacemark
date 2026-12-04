@@ -71,6 +71,11 @@ enum OpticalLeading {
         }
     }
 
+    static func leadingInkBearing(for text: String, font: NSFont) -> CGFloat {
+        guard let first = text.first else { return 0 }
+        return quantised(bearing(of: first, font: font))
+    }
+
     static func trailingInkBearing(for text: String, size: CGFloat, weight: NSFont.Weight) -> CGFloat {
         guard let last = text.last else { return 0 }
         return trailingBearingCache.value(for: Key(character: last, size: size, weight: weight.rawValue)) {

@@ -43,11 +43,11 @@ struct PopoverColumnsSizingTests {
             ("Account to account", CGFloat(metrics.accountGap), 17),
             ("Detail row to detail row", LedgerMetrics.detailGap, 0),
             ("Optical card inset", PDS.Metrics.cardHorizontalInset, 12),
-            ("Last card to footer", LedgerMetrics.cardToFooter, 5.5),
+            ("Last card to footer", LedgerMetrics.cardToFooter, 0),
             ("Footer content height", LedgerMetrics.footerContentHeight, 24),
             ("Footer to popover bottom", LedgerMetrics.footerToBottom, 8),
             ("Row height", LedgerMetrics.rowHeight, 28),
-            ("Account name line", LedgerMetrics.accountContentHeight, 20),
+            ("Account name line", LedgerMetrics.accountContentHeight, 22),
             ("API spend row", LedgerMetrics.spendRowHeight, 22),
             ("Row gap", LedgerMetrics.rowGap, 8),
             ("Banked chip to pace gap", LedgerMetrics.bankedChipPaceGap, 12),
@@ -262,12 +262,12 @@ struct PopoverColumnsSizingTests {
                                               now: DemoFixture.now, paceTolerance: .default)
         let ids = recipe.windows.map(\.value.window.kind.persistentID)
         let cases: [(visible: Int, message: String?, height: Double, rule: ClosedRange<CGFloat>?)] = [
-            (0, nil, 20, nil),
-            (0, "Sign in again", 42, nil),
-            (1, nil, 20, nil),
-            (1, "Sign in again", 42, nil),
-            (2, nil, 64, 24.5...59.5),
-            (3, "Sign in again", 86, 24.5...81.5),
+            (0, nil, 22, nil),
+            (0, "Sign in again", 44, nil),
+            (1, nil, 22, nil),
+            (1, "Sign in again", 44, nil),
+            (2, nil, 66, 26.5...61.5),
+            (3, "Sign in again", 88, 26.5...83.5),
         ]
         for (visible, message, height, rule) in cases {
             let reading = LedgerAccountPresentation(recipe: recipe, hidden: Set(ids.dropFirst(visible)),
@@ -277,7 +277,7 @@ struct PopoverColumnsSizingTests {
             #expect(slot.fixedHeight == height)
             #expect(reading.limitRuleSpan == rule)
             if let span = reading.limitRuleSpan {
-                let centers: [CGFloat] = [31, 53, 75]
+                let centers: [CGFloat] = [33, 55, 77]
                 #expect(centers.filter(span.contains) == Array(centers.prefix(visible)))
             }
             #expect(reading.hasReading == (visible > 0))
@@ -300,10 +300,10 @@ struct PopoverColumnsSizingTests {
                                         capability: nil, percentageMode: .remaining, now: now, paceTolerance: .default,
                                         readings: readings)
         let slots = LedgerSectionView.slots(provider: .claude, entries: [main, entry], readings: readings)
-        #expect(slots.map(\.fixedHeight) == [86, 42])
+        #expect(slots.map(\.fixedHeight) == [88, 44])
         let width = CGFloat(LedgerMetrics.columns.columnWidth)
         let height = NSHostingView(rootView: section.frame(width: width)).fittingSize.height
-        #expect(abs(height - (32 + 86 + 42 + 17 + 5)) <= 0.5)
+        #expect(abs(height - (32 + 88 + 44 + 17 + 5)) <= 0.5)
 
         let row = LedgerAccountRow(entry: entry, identity: LedgerSectionView.identity(for: entry, usesEmailAsName: false),
                                    presentation: inline,
@@ -791,7 +791,7 @@ struct PopoverColumnsSizingTests {
         await hosted.settle()
         let accountOnly = try #require(hosted.scroll)
         // The name line and the group rule have different clearance inside the last row.
-        let groupedToNameInsetChange: CGFloat = 0.5
+        let groupedToNameInsetChange: CGFloat = 1.5
         // Layout snaps to the backing pixel grid: whole points on a 1x runner display, half points at 2x.
         let pixel = 1 / max(hosted.window.backingScaleFactor, 1)
         #expect(abs(full.content - accountOnly.content - 3 * LedgerMetrics.detailRowHeight + groupedToNameInsetChange) <= pixel)

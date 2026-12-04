@@ -26,7 +26,7 @@ void destroyQADisplay(void) {
     retainedDisplay = nil;
 }
 
-CGDirectDisplayID createQADisplay(bool *unavailable) {
+CGDirectDisplayID createQADisplay(bool hiDPI, bool *unavailable) {
     *unavailable = false;
     @try {
         id descriptor = [NSClassFromString(@"CGVirtualDisplayDescriptor") new];
@@ -50,7 +50,7 @@ CGDirectDisplayID createQADisplay(bool *unavailable) {
         }
         id mode = [[NSClassFromString(@"CGVirtualDisplayMode") alloc] initWithWidth:1512 height:982 refreshRate:60];
         id settings = [NSClassFromString(@"CGVirtualDisplaySettings") new];
-        [settings setValue:@1 forKey:@"hiDPI"];
+        [settings setValue:@(hiDPI) forKey:@"hiDPI"];
         [settings setValue:@[mode] forKey:@"modes"];
         return [retainedDisplay applySettings:settings] ? [retainedDisplay displayID] : 0;
     } @catch (NSException *exception) {

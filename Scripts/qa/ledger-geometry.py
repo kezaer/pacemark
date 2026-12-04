@@ -1,4 +1,4 @@
-"""Snapshot adjacent vertical gaps from the Ledger's rendered accessibility frames."""
+"""Snapshot vertical gaps and verify optical centring from rendered Ledger geometry."""
 
 from collections import defaultdict
 import argparse
@@ -6,6 +6,13 @@ import json
 from pathlib import Path
 import sys
 from layout_rules import card_header_spacing
+
+CHIP_IDS = {
+    "ledger.account.badge": "badge",
+    "ledger.account.plan": "plan",
+    "ledger.bankedResets": "banked reset",
+}
+CHIP_CENTRE = " centre relative to name cap centre"
 
 
 def bottom(node):
@@ -104,7 +111,17 @@ def snapshot(nodes, fixture):
                 last = row
                 row_children = [node for _, node in descendants(row_index)]
                 items = [node for node in row_children if node["role"] == "AXStaticText"]
-                identity = items[0]
+                if row["id"] == "ledger.spend.row":
+                    identity = items[0]
+                else:
+                    identity = next((node for node in items if node["id"] == "ledger.account.name"), None)
+                    if identity is None or "capCenterY" not in identity:
+                        raise ValueError(f"{prefix}: missing rendered account name cap centre")
+                    for chip in row_children:
+                        if chip["id"] in CHIP_IDS:
+                            label = CHIP_IDS[chip["id"]]
+                            record(f"{prefix}: {label}{CHIP_CENTRE}",
+                                   chip["y"] + chip["h"] / 2 - identity["capCenterY"])
                 if row_number == 1:
                     record(f"{name}: header → first name (line centres)",
                            identity["y"] + identity["h"] / 2 - header["y"] - header["h"] / 2)
@@ -141,17 +158,33 @@ def snapshot(nodes, fixture):
     record("Footer top → text", footer_text["y"] - footer["y"])
     record("Footer content height", footer["h"])
     record("Footer bottom → popover bottom", bottom(window) - bottom(footer))
+    record("Card viewport → footer cap top", footer_text["capTopY"] - bottom(viewport))
+    record("Footer baseline → popover bottom", bottom(window) - footer_text["baselineY"])
+    record("Footer text ink relative to card leading edge", footer_text["inkX"] - viewport["x"])
     for identifier in ("refresh", "settings", "quit"):
         control = find(f"popover.footer.{identifier}")
         record(f"Footer {identifier} hit height", control["h"])
         record(f"Footer {identifier} centre relative to content", control["y"] + control["h"] / 2 - footer["y"])
     if fixture == "ledger-rhythm" and signed_out_actions == 0:
         raise ValueError("Expected recovery actions alongside the signed-out message")
+    if fixture == "ledger-chip-centering":
+        expected = (("claude", "plan"), ("codex", "plan"), ("codex", "banked reset"),
+                    ("grok", "plan"), ("antigravity", "badge"))
+        for provider, chip in expected:
+            if f"{provider}#0: row 1: {chip}{CHIP_CENTRE}" not in gaps:
+                raise ValueError(f"Missing {provider} {chip} in {fixture}")
     return gaps
 
 
-def compare(expected, actual):
-    failures = [f"Missing measurement: {label}" for label in expected if label not in actual]
+def centred_chips(measurements, scale):
+    return [f"{label}: off-centre by {delta:g} pt at {scale}x"
+            for label, delta in measurements.items()
+            if label.endswith(CHIP_CENTRE) and abs(delta) > 1 / scale]
+
+
+def compare(expected, actual, scale):
+    failures = centred_chips(expected, scale) + centred_chips(actual, scale)
+    failures += [f"Missing measurement: {label}" for label in expected if label not in actual]
     failures += [f"Unexpected measurement: {label}" for label in actual if label not in expected]
     failures += [f"{label}: expected {value:g} pt, measured {actual[label]:g} pt"
                  for label, value in expected.items() if label in actual and abs(value - actual[label]) > 0.5]
@@ -165,8 +198,17 @@ if __name__ == "__main__":
     args.add_argument("report", type=Path)
     args.add_argument("--fixture")
     args.add_argument("--compare", type=Path)
+    args.add_argument("--scale", type=int, choices=(1, 2), default=2)
     options = args.parse_args()
     report = json.loads(options.report.read_text())
     if options.compare:
-        sys.exit(compare(json.loads(options.compare.read_text()), report))
-    print(json.dumps(snapshot(report["geometry"], options.fixture), indent=2, ensure_ascii=False))
+        sys.exit(compare(json.loads(options.compare.read_text()), report, options.scale))
+    measurements = snapshot(report["geometry"], options.fixture)
+    failures = centred_chips(measurements, options.scale)
+    for label, target in (("Card viewport → footer cap top", 12), ("Footer baseline → popover bottom", 12),
+                          ("Footer text ink relative to card leading edge", 0)):
+        if abs(measurements[label] - target) > 1 / options.scale:
+            failures.append(f"{label}: expected {target} pt, measured {measurements[label]:g} pt")
+    if failures:
+        sys.exit("\n".join(failures))
+    print(json.dumps(measurements, indent=2, ensure_ascii=False))
