@@ -59,12 +59,16 @@ final class SeparateMeterPopoverPanel: NSPanel {
     }
 
     static func anchoredFrame(size: CGSize, anchor: CGRect, availableFrame: CGRect) -> CGRect {
-        let top = min(anchor.minY, availableFrame.maxY)
         // SwiftUI can request a fractional size and AppKit can request its truncated size
-        // in the same layout cycle. Use the same whole-point size for both requests.
-        let width = min(size.width, availableFrame.width).rounded(.down)
-        let height = min(size.height, max(0, top - availableFrame.minY)).rounded(.down)
-        let left = min(max(anchor.minX, availableFrame.minX), availableFrame.maxX - width)
+        // in the same layout cycle. Work inside whole-point screen edges so both requests
+        // resolve to the same frame, including when the right or bottom edge limits it.
+        let minX = availableFrame.minX.rounded(.up)
+        let maxX = max(minX, availableFrame.maxX.rounded(.down))
+        let bottom = availableFrame.minY.rounded(.up)
+        let top = max(bottom, min(anchor.minY, availableFrame.maxY).rounded(.down))
+        let width = min(size.width.rounded(.down), maxX - minX)
+        let height = min(size.height.rounded(.down), top - bottom)
+        let left = min(max(anchor.minX.rounded(.down), minX), maxX - width)
         return CGRect(x: left, y: top - height, width: width, height: height)
     }
 }
