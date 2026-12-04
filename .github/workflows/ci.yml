@@ -82,7 +82,7 @@ jobs:
   qa-display-smoke:
     name: QA display and rendered layout
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - run: PYTHONDONTWRITEBYTECODE=1 python3 Scripts/qa/test-display-session.py

@@ -56,6 +56,7 @@ def launch(arguments, display, scale):
     parser.add_argument('--t3-codex-homes', action='store_true')
     parser.add_argument('--minimum-settings-size', action='store_true')
     parser.add_argument('--width-step', type=int, choices=[-1, 1])
+    parser.add_argument('--popover-width', type=int, choices=[384, 750])
     parser.add_argument('--status-item', action='store_true')
     parser.add_argument('--callout', choices=['weekly', 'banked', 'signed-out', 'queued', 'fallback', 'reference'])
     parser.add_argument('--menu-bar-overflow', action='store_true')
@@ -79,6 +80,7 @@ def launch(arguments, display, scale):
     parser.add_argument('--labels', choices=['empty', 'one', 'off', 'numbers', 'wide'])
     parser.add_argument('--bank-tip', action='store_true')
     parser.add_argument('--use-reset', action='store_true')
+    parser.add_argument('--reset-pending', action='store_true')
     parser.add_argument('--real-shape', action='store_true')
     parser.add_argument('--accounts-layout', choices=['t3', 'separate'])
     parser.add_argument('--tip-prefix')
@@ -90,19 +92,25 @@ def launch(arguments, display, scale):
     parser.add_argument('--reminders-enabled', action='store_true')
     parser.add_argument('--paused-controls', action='store_true')
     options = parser.parse_args(arguments)
+    if options.popover_width and not options.popover:
+        parser.error('--popover-width requires --popover')
+    if options.popover and options.width_step and options.popover_width is None:
+        parser.error('--width-step requires --popover-width for a popover')
     if options.short_popover and not options.popover:
         parser.error('--short-popover requires --popover')
     if options.accounts_layout and (not options.real_shape or options.pane != 'accounts'):
         parser.error('--accounts-layout requires --real-shape --pane accounts')
     args = ['--qa-display', display, '--qa-scale', str(scale), '--appearance', options.appearance, '--demo']
-    if options.width_step:
-        args.extend(['--qa-width-step', str(options.width_step)])
-    if options.accounts_layout:
-        args.extend(['--qa-accounts-layout', options.accounts_layout])
     if options.scenario != 'single-account':
         if not options.scenario.isalnum() and not options.scenario.replace('-', '').isalnum():
             raise ValueError('Invalid fixture name')
         args.append(options.scenario)
+    if options.width_step:
+        args.extend(['--qa-width-step', str(options.width_step)])
+    if options.popover_width:
+        args.extend(['--qa-popover-width', str(options.popover_width)])
+    if options.accounts_layout:
+        args.extend(['--qa-accounts-layout', options.accounts_layout])
     if options.provider_reorder:
         FIXTURE_HOME.mkdir(exist_ok=True)
         args.append('--qa-provider-reorder')
@@ -133,8 +141,10 @@ def launch(arguments, display, scale):
         args.append('--qa-bank-tip')
     if options.real_shape:
         args.append('--qa-real-shape')
-    if options.use_reset:
+    if options.use_reset or options.reset_pending:
         args.append('--qa-use-reset')
+    if options.reset_pending:
+        args.append('--qa-reset-pending')
     if options.menu_bar_overflow:
         args.append('--qa-menu-bar-overflow')
     if options.status_item:

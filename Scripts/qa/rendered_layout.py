@@ -7,6 +7,7 @@ from pathlib import Path
 import statistics
 import struct
 import subprocess
+import tempfile
 import unicodedata
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -40,7 +41,9 @@ def intersect(a, b):
 
 
 def normalized(s):
-    return ' '.join(unicodedata.normalize('NFC', s).split()).casefold()
+    words = ' '.join(unicodedata.normalize('NFC', s).split()).casefold()
+    # Vision's baseline classifier often reads an isolated middle dot as a period.
+    return words.replace(' . ', ' · ').replace(' • ', ' · ')
 
 
 class Raster:
@@ -117,6 +120,18 @@ def typography(node, spec):
             'design': spec.get('design', 'system')}
 
 
+def crop_words(image, box, scale):
+    left, top = math.floor(box[0] * scale), math.floor(box[1] * scale)
+    width = math.ceil(right(box) * scale) - left
+    height = math.ceil(bottom(box) * scale) - top
+    with tempfile.TemporaryDirectory() as directory:
+        crop = Path(directory) / 'text.png'
+        subprocess.run(['magick', str(image), '-crop', f'{width}x{height}{left:+d}{top:+d}',
+                        '+repage', '-filter', 'Lanczos', '-resize', '300%', str(crop)],
+                       check=True, capture_output=True, timeout=5)
+        return ' '.join(word['text'] for word in run_tool('words-fast', str(crop), timeout=5))
+
+
 def baseline(ink, shape, tolerance):
     if not ink or not shape['ink']:
         return None
@@ -159,6 +174,8 @@ def measure(image, capture, ax, pose, *, archived=False):
             raise ValueError('Accessibility geometry and panel frame disagree')
 
     failures = []
+    if ax.get('windowActive'):
+        failures.append('Fixture was active during the capture')
     expected_width = pose.get('width')
     if expected_width is not None:
         requested = expected_width + pose.get('widthStep', 0) * tolerance
@@ -214,8 +231,7 @@ def measure(image, capture, ax, pose, *, archived=False):
         for index in indices:
             targets_by_index.setdefault(index, []).append(name)
 
-    words = run_tool('words-fast', str(image))
-    accurate = None
+    words = run_tool('words-fast', str(image)) if min(raster.width, raster.height) > 2 else []
 
     def recognized(box, observations):
         # Word centers cope with Vision boxes including a glyph's antialiasing.
@@ -246,13 +262,14 @@ def measure(image, capture, ax, pose, *, archived=False):
         card = next((nodes[p] for p in ancestor_indices(i)
                      if nodes[p]['id'] == 'pds.card' or nodes[p]['id'].startswith('popover.card.')), None)
         substrate = card['x'] + 7 if card and box[0] >= card['x'] + 9 and node['role'] not in CONTROLS else None
-        ink, projection = raster.ink(box, substrate)
-        ocr = recognized(box, words)
+        width = box[2] - spec.get('reservedWidth', 0)
+        paint_box = [*box[:2], width, box[3]] if width > 0 else box
+        ink, projection = raster.ink(paint_box, substrate)
+        ocr = recognized(paint_box, words)
         reveal = spec.get('reveal', 'none')
         ax_range = node.get('visibleCharacterRange')
         ax_complete = ax_range is None or ax_range == [0, len(forms[0].encode('utf-16-le')) // 2]
         exact = [normalized(ocr) == normalized(form) for form in forms]
-        width = box[2] - spec.get('reservedWidth', 0)
         single_line = spec.get('singleLine', True)
         max_height = math.ceil(font['size'] * 1.27) + tolerance
         full_ink_width = shape['ink'][2] if shape['ink'] else 0
@@ -261,20 +278,20 @@ def measure(image, capture, ax, pose, *, archived=False):
         distance = mask_distance(projection, shape.get('columnCoverage'))
         # Ask the slower reader only for targets whose allocation could fit.
         # Poses with severely truncated paint still produce diagnostics promptly.
-        wide_enough = full_ink_width <= width + tolerance and (not single_line or box[3] <= max_height)
+        measured_height = ink[3] if node['role'] in CONTROLS and ink else box[3]
+        line_fits = not single_line or measured_height <= max_height
+        wide_enough = full_ink_width <= width + tolerance and line_fits
         if i in fit_specs and not any(exact) and (wide_enough or compact):
-            if accurate is None:
-                try:
-                    accurate = run_tool('words', str(image), timeout=5)
-                except (subprocess.SubprocessError, ValueError):
-                    accurate = []
-            second_read = recognized(box, accurate)
+            try:
+                second_read = crop_words(image, paint_box, scale)
+            except (subprocess.SubprocessError, ValueError):
+                second_read = ''
             second_match = [normalized(second_read) == normalized(form) for form in forms]
             if any(second_match):
                 ocr, exact = second_read, second_match
-        if ink and exact[0] and ax_complete and (not single_line or box[3] <= max_height):
+        if ink and exact[0] and ax_complete and line_fits:
             mode = 'full'
-        elif ink and compact and exact[1] and (not single_line or box[3] <= max_height):
+        elif ink and compact and exact[1] and line_fits:
             mode = 'compact'
         elif (i not in fit_specs and node['role'] not in CONTROLS and ink_matches and ax_complete
               and box[3] <= max_height and full_ink_width <= width + tolerance):

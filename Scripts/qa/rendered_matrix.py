@@ -30,8 +30,9 @@ def checked(result, allowed=(0,)):
     return result.stdout
 
 
-def capture_case(case, look, folder, qa):
-    checked(qa('launch', *case['launch'], '--appearance', look, timeout=30))
+def capture_case(case, look, folder, qa, *, reuse_fixture=False):
+    if not reuse_fixture:
+        checked(qa('launch', *case['launch'], '--appearance', look, timeout=30))
     window = case['window']
     for action in case['actions']:
         if action[0] == 'wait':
@@ -51,7 +52,7 @@ def capture_case(case, look, folder, qa):
             checked(shot)
         time.sleep(.4)
     metadata = json.loads(image.with_suffix('.capture.json').read_text())
-    ax = json.loads(checked(qa('check', '--window', window), allowed=(0, 2)))
+    ax = json.loads(checked(qa('geometry', '--window', window)))
     write(image.with_suffix('.ax.json'), ax)
     result = measure(image, metadata, ax, {**case, 'appearance': APPEARANCE[look]})
     output = image.with_suffix('.layout.json')
@@ -91,17 +92,25 @@ def run_scale(root, scale, cases, looks):
             report.update(status='infrastructure unavailable', reason=preflight.stderr.strip())
             return report
         checked(preflight)
-        for case in cases:
-            for look in looks:
+        for look in looks:
+            reusable_launch = None
+            for case in cases:
                 key = f'{case["id"]}-{look}'
+                # Capture a pane's top and bottom on the same fixture. Controls
+                # interacted with by a pose stay isolated from later launches.
+                reuse = case['launch'] == reusable_launch
+                reusable_launch = None
                 try:
-                    result = capture_case(case, look, folder, qa)
+                    result = capture_case(case, look, folder, qa, reuse_fixture=reuse)
                     if 'report' in result:
                         observed.add((case['id'], look))
+                    if not case['actions']:
+                        reusable_launch = case['launch']
                 except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as error:
                     result = {'status': 'missing', 'violations': [str(error)]}
                 report['poses'][key] = result
-                print(f'{scale}x {key}: {result["status"]}', flush=True)
+                details = f' ({result["violations"][0]})' if result['violations'] else ''
+                print(f'{scale}x {key}: {result["status"]}{details}', flush=True)
         report['missing'] = sorted(f'{case}-{look}' for case, look in expected - observed)
         if not report['missing'] and all(result['status'] == 'passed' for result in report['poses'].values()):
             report['status'] = 'passed'

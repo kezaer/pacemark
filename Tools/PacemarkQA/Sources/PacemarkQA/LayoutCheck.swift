@@ -66,7 +66,8 @@ private func fixturePID(_ root: AXUIElement) throws -> pid_t {
     return pid
 }
 
-func checkLayout(_ root: AXUIElement, statusItem: Bool, expectNoCards: Bool, accounts: Bool) throws {
+func checkLayout(_ root: AXUIElement, statusItem: Bool, expectNoCards: Bool, accounts: Bool,
+                 geometryOnly: Bool = false) throws {
     var violations: [String] = []
     let windowActive = NSRunningApplication(processIdentifier: try fixturePID(root))?.isActive == true
     if windowActive {
@@ -180,7 +181,7 @@ func checkLayout(_ root: AXUIElement, statusItem: Bool, expectNoCards: Bool, acc
             }
         }
     }
-    if statusItem {
+    if !geometryOnly && statusItem {
         var images: [Element] = []
         walk(root) { node, _ in
             if let image = element(node), image.role == kAXImageRole { images.append(image) }
@@ -192,7 +193,7 @@ func checkLayout(_ root: AXUIElement, statusItem: Bool, expectNoCards: Bool, acc
                 violations.append("Status item artwork extends outside its panel")
             }
         }
-    } else {
+    } else if !geometryOnly {
         walk(root) { node, _ in
             let id = string(node, kAXIdentifierAttribute)
             if (id == "pds.card" || id.hasPrefix("popover.card.")), let card = element(node) { inspect(node, card) }

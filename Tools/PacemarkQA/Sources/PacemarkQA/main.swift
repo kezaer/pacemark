@@ -80,12 +80,14 @@ func drive(_ pid: pid_t, _ args: [String], _ window: String?) throws {
     } else {
         root = fixture
     }
-    if args.first == "check" {
+    if args.first == "check" || args == ["geometry"] {
+        let geometryOnly = args == ["geometry"]
         let expectNoCards = args == ["check", "--expect-no-cards"]
         let accounts = args == ["check", "--accounts"]
-        guard args == ["check"] || expectNoCards || accounts else { throw Failure("Invalid check arguments") }
+        guard args == ["check"] || geometryOnly || expectNoCards || accounts else { throw Failure("Invalid check arguments") }
         try checkLayout(root, statusItem: window == "status",
-                        expectNoCards: expectNoCards || window == "reset-confirmation", accounts: accounts)
+                        expectNoCards: expectNoCards || window == "reset-confirmation", accounts: accounts,
+                        geometryOnly: geometryOnly)
         return
     }
     let target = args.first == "select-pane" ? "pane." + (args.dropFirst().first ?? "") : args.dropFirst().first
@@ -351,7 +353,7 @@ func run() async throws {
         window = args[i+1]
         args.removeSubrange(i...i+1)
     }
-    if args.first == "check" { try drive(pid, args, window); return }
+    if args.first == "check" || args == ["geometry"] { try drive(pid, args, window); return }
     if args.first == "ax" { try drive(pid, Array(args.dropFirst()), window); return }
     guard args.count == 2, args[0] == "shot" else { throw Failure("Expected shot or ax") }
     guard CGPreflightScreenCaptureAccess() else { throw permission("Screen Recording") }

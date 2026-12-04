@@ -54,14 +54,14 @@ def ledger(name, situation=None, *args, targets=None, width=None, step=0, action
                 step=step, actions=actions, rules=rules)
 
 
-def meter_targets():
+def meter_targets(identity='Personal'):
     return {
         'meter-table.account-heading': target(title='Account', role='AXStaticText',
                                               fit={'size': 11, 'weight': 'semibold'}),
-        'meter-table.personal': target(title='Personal', role='AXStaticText', pick=0,
-                                       fit={'size': 13, 'weight': 'semibold'}),
-        'meter-table.personal-limit': target(titlePrefix='Limit for Personal, ', role='AXMenuButton', pick=0,
-                                             fit={'fullAfter': ', ', 'size': 11, 'reservedWidth': 12}),
+        'meter-table.first-name': target(title=identity, role='AXStaticText', pick=0,
+                                         fit={'size': 13, 'weight': 'semibold'}),
+        'meter-table.first-limit': target(titlePrefix=f'Limit for {identity}, ', role='AXMenuButton', pick=0,
+                                          fit={'fullAfter': ', ', 'size': 11, 'reservedWidth': 12}),
     }
 
 
@@ -142,14 +142,28 @@ def fixtures():
         ('standard', 'multi-20', ('--account-layout', 'standard')),
         ('compact', 'multi-20', ('--account-layout', 'compact')),
     ]:
-        yield ledger(name, scenario, *flags)
+        markers = {
+            'ledger-empty': target(title='No accounts to show', fit={'size': 13}),
+            'ledger-hidden-all': target(title='Limits hidden', fit={'size': 11}),
+            'ledger-capability': target(id='ledger.capabilityRecovery'),
+            'ledger-retained-sign-out': target(id='ledger.account.helpLine', titlePrefix='Sign in again'),
+            'ledger-inline-and-group': target(id='ledger.account.limitRule'),
+            'ledger-spend-states': target(id='ledger.spend.row'),
+            'ledger-spend-retained': target(id='ledger.spend.row'),
+        }
+        targets = {'variant': markers[name], 'viewport': target(id='popover.cards')} if name in markers else None
+        yield ledger(name, scenario, *flags, targets=targets)
     for scene in ('spend-states', 'spend-retained', 'six-providers', 'multi-20'):
         yield ledger(f'ledger-{scene}-bottom', scene, actions=[('ax', 'scroll', 'popover.cards', 'bottom')])
     for summary in ('tightest', 'nextReset', 'apiSpend', 'off'):
-        yield ledger(f'ledger-summary-{summary}', 'ledger-groups', '--summary-slots', summary, 'off')
+        scene = 'spend-states' if summary == 'apiSpend' else 'ledger-groups'
+        targets = ({'summary': target(id='ledger.summary'), 'viewport': target(id='popover.cards')}
+                   if summary != 'off' else None)
+        yield ledger(f'ledger-summary-{summary}', scene, '--summary-slots', summary, 'off', targets=targets)
     for width, scene in [(384, 'ledger-solo'), (750, 'multi-20')]:
         for step in (-1, 0, 1):
-            yield ledger(f'ledger-width-{width}-{step:+d}', scene, width=width, step=step)
+            flags = ['--popover-width', str(width)] if step else []
+            yield ledger(f'ledger-width-{width}-{step:+d}', scene, *flags, width=width, step=step)
     # Positions are local to the panel. The fixture receives events without moving
     # the user's mouse. The drag is held until the fixture process tears down.
     yield ledger('ledger-lifted', 'multi-2', '--provider-reorder',
@@ -157,11 +171,13 @@ def fixtures():
     for scenario in ('banked-resets', 'folder-banked-resets', 't3-banked-resets'):
         yield ledger(f'{scenario}-confirmation', scenario, '--use-reset', window='reset-confirmation',
                      actions=[('ax', 'press', 'ledger.bankedResets', '--window', 'popover')],
-                     targets={'confirm': target(id='ledger.resetConfirm', fit={}),
-                              'cancel': target(id='ledger.resetCancel', fit={})})
+                     targets={'confirm': target(id='ledger.resetConfirm', fit={'size': 13}),
+                              'cancel': target(id='ledger.resetCancel', fit={'size': 13})})
+    reset = [('ax', 'press', 'ledger.bankedResets'), ('ax', 'press', 'ledger.resetConfirm')]
+    yield ledger('ledger-reset-in-progress', 'banked-resets', '--reset-pending', actions=reset,
+                 targets={'spinner': target(id='ledger.bankedResets', value='Using a reset…', enabled=False)})
     yield ledger('ledger-reset-feedback', 'banked-resets', '--use-reset',
-                 actions=[('ax', 'press', 'ledger.bankedResets'), ('ax', 'press', 'ledger.resetConfirm'), ('wait', '2')],
-                 targets={'feedback': target(id='ledger.resetError')})
+                 actions=[*reset, ('wait', '4')], targets={'feedback': target(id='ledger.resetError')})
     yield ledger('ledger-hover-tip', 'opencode-limited', '--tip-prefix', 'Rolling 5-hour window')
 
     for pane, title in PANES.items():
@@ -198,7 +214,7 @@ def fixtures():
                        minimum=minimum, step=step, targets=meter_targets())
     for labels in ('off', 'numbers', 'wide'):
         yield settings(f'settings-menuBar-labels-{labels}', 'menuBar', 'menubar', '--labels', labels, minimum=True,
-                       targets={**meter_targets(),
+                       targets={**meter_targets('PRO'),
                                 **({'saved-label': target(role='AXTextField', value='WWWWWWWW', pick=0,
                                                           fit={'size': 10.5, 'design': 'monospaced',
                                                                'reservedWidth': 6, 'reveal': 'editor'})}

@@ -1462,7 +1462,8 @@ enum AppComposition {
     }
 
     private static let fixtureManualReset: UsageStore.ManualResetConsumer = { _, _ in
-        try? await Task.sleep(for: .seconds(4))
+        let delay = CommandLine.arguments.contains("--qa-reset-pending") ? 20 : 4
+        try? await Task.sleep(for: .seconds(delay))
         return .failure(.transient("Fixture reset failure"))
     }
 
@@ -2121,6 +2122,14 @@ private enum QALaunch {
         let widthStep = argument("--qa-width-step").flatMap(Int.init) ?? 0
         guard (-1...1).contains(widthStep) else { exit(64) }
         let widthDelta = CGFloat(widthStep) / CGFloat(scale)
+        let popoverWidth: CGFloat?
+        if let rawWidth = argument("--qa-popover-width") {
+            guard let width = Int(rawWidth),
+                  [LedgerMetrics.width(for: 1), LedgerMetrics.width(for: 2)].contains(CGFloat(width)) else { exit(64) }
+            popoverWidth = CGFloat(width) + widthDelta
+        } else {
+            popoverWidth = nil
+        }
         switch DemoFixture.scenarioRequest() {
         case .singleAccount, .multiAccount: break
         default: exit(64)
@@ -2335,10 +2344,8 @@ private enum QALaunch {
             }
             panel = PopoverTuningModel.pinnedPanel(store: store, fixtureDate: fixtureDate,
                 qaIncreasedContrast: increasedContrast, qaHeight: shortHeight,
-                qaReduceMotion: CommandLine.arguments.contains("--qa-reduce-motion"), qaSaveOrder: saveProviderOrder)
-            if widthDelta != 0 {
-                panel.setContentSize(NSSize(width: panel.frame.width + widthDelta, height: panel.frame.height))
-            }
+                qaReduceMotion: CommandLine.arguments.contains("--qa-reduce-motion"), qaSaveOrder: saveProviderOrder,
+                qaWidth: popoverWidth)
             panel.title = "QA Popover"
         } else {
             guard let pane = SettingsPane(rawValue: argument("--pane") ?? SettingsPane.general.rawValue) else { exit(64) }
@@ -2359,14 +2366,30 @@ private enum QALaunch {
                 .environment(\.loadingDate, fixtureDate)
                 .environment(\.openURL, OpenURLAction { _ in .discarded })
                 .modifier(QAProviderOrderPersistence(store: store, save: saveProviderOrder))
-            panel = CapturePanel(contentViewController: NSHostingController(rootView: view))
-            panel.styleMask = [.titled, .closable, .resizable, .nonactivatingPanel, .fullSizeContentView]
-            panel.titleVisibility = .hidden
-            panel.titlebarAppearsTransparent = true
             let minimum = CommandLine.arguments.contains("--qa-minimum-settings-size")
             let width = minimum ? SettingsView.minimumWindowWidth : SettingsView.windowWidth
-            panel.setContentSize(NSSize(width: width + widthDelta,
-                                        height: minimum ? SettingsView.minimumWindowHeight : SettingsView.windowHeight))
+            let size = NSSize(width: width + widthDelta,
+                              height: minimum ? SettingsView.minimumWindowHeight : SettingsView.windowHeight)
+            let style: NSWindow.StyleMask = [.titled, .closable, .resizable, .nonactivatingPanel, .fullSizeContentView]
+            if widthDelta == 0 {
+                panel = CapturePanel(contentViewController: NSHostingController(rootView: view))
+                panel.styleMask = style
+            } else {
+                // Probe below the user-facing minimum without changing the product
+                // window's minimum size or its content's layout constraints.
+                let rect = NSRect(origin: .zero, size: size)
+                let host = NSHostingView(rootView: view)
+                host.sizingOptions = []
+                host.frame = rect
+                host.autoresizingMask = [.width, .height]
+                let container = NSView(frame: rect)
+                container.addSubview(host)
+                panel = CapturePanel(contentRect: rect, styleMask: style, backing: .buffered, defer: false)
+                panel.contentView = container
+            }
+            panel.titleVisibility = .hidden
+            panel.titlebarAppearsTransparent = true
+            panel.setContentSize(size)
             panel.backgroundColor = .clear
             panel.isOpaque = false
             panel.title = "QA Settings"
@@ -2448,7 +2471,10 @@ private enum QALaunch {
                 FileHandle.standardError.write(Data("QA fixture outside virtual display: \(panel.frame) in \(screen.frame)\n".utf8))
                 exit(65)
             }
-            guard !CommandLine.arguments.contains("--qa-key") || panel.isKeyWindow else { exit(65) }
+            if CommandLine.arguments.contains("--qa-key"), !panel.isKeyWindow {
+                panel.makeKey()
+                guard panel.isKeyWindow else { exit(65) }
+            }
             if CommandLine.arguments.contains("--qa-built-in-reset-alert") {
                 let (alert, destructiveResponse) = BuiltInSignInConfirmation.makeAlert(for: .reset)
                 alert.beginSheetModal(for: panel) { response in
