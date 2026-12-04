@@ -32,7 +32,13 @@ def checked(result, allowed=(0,)):
 
 def capture_case(case, look, folder, qa, *, reuse_fixture=False):
     if not reuse_fixture:
-        checked(qa('launch', *case['launch'], '--appearance', look, timeout=30))
+        launch = case['launch']
+        checked(qa('launch', *launch, '--appearance', look, timeout=30))
+        if '--key' in launch and '--pane' in launch:
+            # The native key sidebar can restore another selection as its focus settles.
+            pane = launch[launch.index('--pane') + 1]
+            checked(qa('ax', 'select-pane', pane, '--window', 'settings'))
+            time.sleep(0.45)
     window = case['window']
     for action in case['actions']:
         if action[0] == 'wait':
