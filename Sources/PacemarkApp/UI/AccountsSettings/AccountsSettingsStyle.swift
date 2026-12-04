@@ -1,14 +1,53 @@
 #if SWIFT_PACKAGE
 import PacemarkSharedUI
 #endif
+import AppKit
 import SwiftUI
 import PacemarkCore
 
+@MainActor
 enum AccountsSettingsMetrics {
-    // Leave room for the merged-source chip and its resting padding.
-    static let sourceColumnWidth: CGFloat = 108
-    // Leave room for the longest Last read status chip, “Needs action”.
-    static let lastReadColumnWidth: CGFloat = 82
+    enum Track: Hashable, Sendable { case identity, source, lastRead, actions }
+
+    static let accountHeading = "Account"
+    static let sourceHeading = "Source and plan"
+    static let readHeading = "Last read"
+    static let productionWidths = widths()
+
+    struct Widths: Sendable {
+        let identity: CGFloat
+        let source: CGFloat
+        let preferredSource: CGFloat
+        let read: CGFloat
+
+        func columns(scale: CGFloat) -> PDSFittedColumns<Track> {
+            PDSFittedColumns(columns: [
+                .init(.identity, .elideWithReveal(minimum: identity)),
+                .init(.source, .compactable(full: preferredSource, compact: source, wrapped: source)),
+                .init(.lastRead, .required(read), alignment: .trailing),
+                .init(.actions, .required(PDS.Metrics.sectionHeader)),
+            ], spacing: PDS.Space.s, scale: scale, expanding: .identity)
+        }
+    }
+
+    static func widths(textScale: CGFloat = 1) -> Widths {
+        let heading = PDSFittedText(font: .systemFont(ofSize: PDS.Typography.secondarySize, weight: .semibold))
+        let action = PDSFittedText(font: .systemFont(ofSize: PDS.SetupChip.fontSize, weight: .semibold))
+        let metadata = PDSFittedText(font: .monospacedDigitSystemFont(ofSize: PDS.Typography.smallControlSize, weight: .semibold))
+        let age = PDSFittedText(font: .monospacedDigitSystemFont(ofSize: PDS.Typography.secondarySize, weight: .regular))
+        let identityInset = MenuBarMeterGlyph.defaultSize + PDS.Space.xs
+        let chipInset = 2 * PDS.Space.xs
+        let sourceInset = 2 * PDS.SetupChip.smallHorizontalPadding
+        let identity = max(heading.width(accountHeading), metadata.width("Remembered") + chipInset)
+        let count = "\(AccountRegistry.testedEnvelope) sources"
+        let source = max(heading.width(sourceHeading) * textScale, action.width(count) * textScale + sourceInset)
+        let preferredSource = action.width("T3 Code + Folder") * textScale + sourceInset
+        let read = max(heading.width(readHeading) * textScale,
+                       age.width("999d ago") * textScale,
+                       metadata.width(AccountHealth.needsAction(.setupOpen).shortLabel) * textScale + chipInset)
+        return Widths(identity: identity * textScale + identityInset,
+                      source: source, preferredSource: max(source, preferredSource), read: read)
+    }
 }
 
 struct AccountsColumns<Identity: View, Source: View, LastRead: View, Actions: View>: View {
@@ -16,23 +55,50 @@ struct AccountsColumns<Identity: View, Source: View, LastRead: View, Actions: Vi
     @ViewBuilder let source: () -> Source
     @ViewBuilder let lastRead: () -> LastRead
     @ViewBuilder let actions: () -> Actions
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
-        HStack(spacing: PDS.Space.s) {
-            identity().frame(maxWidth: .infinity, alignment: .leading).accountsCell("identity")
-            cell("source", width: AccountsSettingsMetrics.sourceColumnWidth, minHeight: PDS.Metrics.control,
-                 alignment: .leading, content: source)
-            cell("lastRead", width: AccountsSettingsMetrics.lastReadColumnWidth, alignment: .trailing, content: lastRead)
-            cell("actions", width: PDS.Metrics.sectionHeader, alignment: .center, content: actions)
+        AccountsColumnLayout(widths: AccountsSettingsMetrics.productionWidths, scale: displayScale) {
+            cell("identity", content: identity)
+            cell("source", minHeight: PDS.Metrics.control, content: source)
+            cell("lastRead", alignment: .trailing, content: lastRead)
+            cell("actions", alignment: .center, content: actions)
         }
     }
 
     private func cell<Content: View>(
-        _ name: String, width: CGFloat, minHeight: CGFloat? = nil, alignment: Alignment, content: () -> Content
+        _ name: String, minHeight: CGFloat? = nil, alignment: Alignment = .leading, content: () -> Content
     ) -> some View {
         // The stack holds the column open when the builder supplies no view.
-        ZStack(content: content).frame(width: width, alignment: alignment)
-            .frame(minHeight: minHeight).accountsCell(name)
+        ZStack(content: content).frame(maxWidth: .infinity, minHeight: minHeight, alignment: alignment)
+            .accountsCell(name)
+    }
+}
+
+private struct AccountsColumnLayout: Layout {
+    let widths: AccountsSettingsMetrics.Widths
+    let scale: CGFloat
+
+    private var columns: PDSFittedColumns<AccountsSettingsMetrics.Track> { widths.columns(scale: scale) }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let columns = columns
+        let idealWidth = columns.minimumWidth(for: .inline)
+        let proposedWidth = proposal.width ?? idealWidth
+        let plan = columns.resolve(width: proposedWidth.isFinite ? proposedWidth : idealWidth)
+        let height = zip(subviews, columns.columns).compactMap { subview, column in
+            plan[column.id].map { subview.sizeThatFits(.init(width: $0.width, height: nil)).height }
+        }.max() ?? 0
+        return CGSize(width: plan.width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let plan = columns.resolve(width: bounds.width)
+        for (subview, column) in zip(subviews, columns.columns) {
+            guard let track = plan[column.id] else { continue }
+            subview.place(at: CGPoint(x: bounds.minX + track.x, y: bounds.midY), anchor: .leading,
+                          proposal: .init(width: track.width, height: nil))
+        }
     }
 }
 
@@ -59,7 +125,7 @@ struct AccountRecoveryLine<Status: View, Actions: View>: View {
     @ViewBuilder let actions: () -> Actions
 
     var body: some View {
-        HStack(spacing: PDS.Space.s) {
+        RecoveryLayout {
             status()
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("accounts.row.secondary")
@@ -69,6 +135,36 @@ struct AccountRecoveryLine<Status: View, Actions: View>: View {
                 .fixedSize()
                 .accountsCell("recoveryActions")
         }
+    }
+}
+
+/// Give the status the full measure when it and its recovery actions do not fit side by side.
+private struct RecoveryLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let status = subviews[0].sizeThatFits(.unspecified)
+        let actions = subviews[1].sizeThatFits(.unspecified)
+        let idealWidth = status.width + actions.width + PDS.Space.s
+        let proposedWidth = proposal.width ?? idealWidth
+        let width = proposedWidth.isFinite ? proposedWidth : idealWidth
+        if idealWidth <= width || actions.width == 0 || status.width == 0 {
+            let gap = actions.width == 0 || status.width == 0 ? 0 : PDS.Space.s
+            let statusHeight = subviews[0].sizeThatFits(.init(width: max(0, width - actions.width - gap), height: nil)).height
+            return CGSize(width: width, height: max(statusHeight, actions.height))
+        }
+        let statusHeight = subviews[0].sizeThatFits(.init(width: width, height: nil)).height
+        return CGSize(width: width, height: statusHeight + PDS.Space.xs + actions.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let status = subviews[0].sizeThatFits(.unspecified)
+        let actions = subviews[1].sizeThatFits(.unspecified)
+        let gap = actions.width == 0 || status.width == 0 ? 0 : PDS.Space.s
+        let stacked = gap > 0 && status.width + actions.width + gap > bounds.width
+        let statusWidth = stacked ? bounds.width : max(0, bounds.width - actions.width - gap)
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: stacked ? bounds.minY : bounds.midY),
+                          anchor: stacked ? .topLeading : .leading, proposal: .init(width: statusWidth, height: nil))
+        subviews[1].place(at: CGPoint(x: bounds.maxX, y: stacked ? bounds.maxY : bounds.midY),
+                          anchor: stacked ? .bottomTrailing : .trailing, proposal: .unspecified)
     }
 }
 

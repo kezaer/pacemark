@@ -227,6 +227,58 @@ struct NotificationsSettingsPaneTests {
 
     // MARK: Sizing
 
+    // P7: the same proposal moves the heading and the threshold control together.
+    @Test(arguments: [CGFloat(1), 2], [CGFloat(1), 1.3])
+    func reminderTracksFitSettingsAndSwitchAtTheDevicePixel(scale: CGFloat, textScale: CGFloat) throws {
+        let columns = ReminderEditorFit.columns(scale: scale, textScale: textScale)
+        let breakpoint = columns.minimumWidth(for: .inline)
+        for step in [-1, 0, 1] {
+            let plan = columns.resolve(width: breakpoint + CGFloat(step) / scale)
+            let lead = try #require(plan[.lead])
+            let threshold = try #require(plan[.threshold])
+            #expect(plan.hasStackedTracks == (step < 0))
+            #expect(threshold.x == (step < 0 ? lead.x : lead.width + columns.spacing))
+            #expect(threshold.x + threshold.width <= plan.width)
+        }
+        for width in [SettingsView.minimumWindowWidth, SettingsView.windowWidth] {
+            // Settings sidebar, pane padding, and card padding precede the disclosure's well.
+            let available = width - 216 - PDS.Metrics.dividerSlot - 2 * PDS.Space.xl
+                - 2 * PDS.Metrics.cardHorizontalInset - PDS.Space.l - ReminderEditorFit.removeTrackWidth
+            #expect(columns.resolve(width: available).width <= available)
+        }
+    }
+
+    @Test func repeatAccountNamesUseDistinctHomesAndKeepTheirFullText() throws {
+        let first = try #require(CanonicalHomePath(trustedCanonical: "/fixture/team-alpha/codex"))
+        let second = try #require(CanonicalHomePath(trustedCanonical: "/fixture/team-beta/codex"))
+        let email = "personal.long-demo-name-with-workspace-suffix@example.test"
+        let accounts = [
+            ProviderAccount(borrowing: .init(path: first, source: .t3Instance(instanceID: "one", displayName: "200")),
+                            providerID: .codex, label: "200"),
+            ProviderAccount(borrowing: .init(path: second, source: .t3Instance(instanceID: "two", displayName: "200")),
+                            providerID: .codex, label: "200"),
+            ProviderAccount(id: .init("claude-one"), providerID: .claude, label: email),
+            ProviderAccount(id: .init("claude-two"), providerID: .claude, label: email),
+        ]
+        let choices = NotificationsPanePresentation.accountChoices(accounts, name: \.label)
+        #expect(choices.map(\.key) == accounts.map(\.key))
+        #expect(Set(choices.map(\.title)).count == accounts.count)
+        #expect(choices[0].title == "Codex (200) · T3 Code: /fixture/team-alpha/codex")
+        #expect(choices[1].title == "Codex (200) · T3 Code: /fixture/team-beta/codex")
+        #expect(choices[2...].allSatisfy { $0.title.contains(email) })
+    }
+
+    // P17: cap rail and final control box use the same inset as the card's sides.
+    @Test(arguments: [CGFloat(1), 2]) func activityCardOpticalInsets(scale: CGFloat) {
+        let rhythm = NotificationCardFit.accountActivity
+        let header = NotificationCardFit.header
+        let top = (rhythm.headerHeight - header.height) / 2 + header.top
+        let bottom = rhythm.bottomInset + NotificationCardFit.controlRow.bottomClearance
+        #expect(abs(top - PDS.Metrics.cardHorizontalInset) <= 1 / scale)
+        #expect(abs(bottom - PDS.Metrics.cardHorizontalInset) <= 1 / scale)
+        #expect(abs(top - bottom) <= 1 / scale)
+    }
+
     /// The `MenuBarPaneSizingTests` guard: a pane that demands height at a zero-width
     /// proposal pushes the split view past the 600pt window floor.
     @Test func theNotificationsPaneDemandsNoMinimumHeight() {

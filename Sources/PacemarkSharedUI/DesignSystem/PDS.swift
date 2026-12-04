@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 /// Visual roles shared by the Mac settings window and the menu bar panel.
 public enum PDS {
@@ -524,6 +527,35 @@ public struct PDSCheckboxPopover<ID: Hashable>: View {
   private var selectedCount: Int { selection.intersection(choiceIDs).count }
   var summary: String { formatSummary(selectedCount, choices.count) }
 
+  private var checklistWidth: CGFloat {
+    let minimum = 10 * PDS.Space.xl
+    let maximum = 15 * PDS.Space.xl
+    #if os(macOS)
+    let text = PDSFittedText(font: .systemFont(ofSize: PDS.Typography.rowTitleSize))
+    // Include the native checkbox and its label gap.
+    let preferred = (choices.map { text.width($0.title) }.max() ?? 0) + PDS.Metrics.control
+    return min(maximum, max(minimum, ceil(preferred)))
+    #else
+    return maximum
+    #endif
+  }
+
+  private var checklist: some View {
+    VStack(alignment: .leading, spacing: .zero) {
+      ForEach(choices) { choice in
+        Toggle(isOn: selectionBinding(for: choice.id)) {
+          Text(choice.title).fixedSize(horizontal: false, vertical: true)
+        }
+        .toggleStyle(.checkbox)
+        .font(PDS.Typography.body)
+        .frame(minHeight: PDS.Metrics.control, alignment: .leading)
+        .help(choice.title)
+        .accessibilityLabel(choice.title)
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
   public var body: some View {
     Button { isPresented.toggle() } label: {
       HStack(spacing: PDS.Space.xs) {
@@ -550,21 +582,12 @@ public struct PDSCheckboxPopover<ID: Hashable>: View {
     .accessibilityValue(summary)
     .popover(isPresented: $isPresented, arrowEdge: .bottom) {
       VStack(alignment: .leading, spacing: PDS.Space.s) {
-        ScrollView {
-          VStack(alignment: .leading, spacing: .zero) {
-            ForEach(choices) { choice in
-              Toggle(choice.title, isOn: selectionBinding(for: choice.id))
-                .toggleStyle(.checkbox)
-                .font(PDS.Typography.body)
-                .lineLimit(1)
-                .frame(height: PDS.Metrics.control)
-                .help(choice.title)
-            }
-          }
-          .frame(maxWidth: .infinity, alignment: .leading)
+        ViewThatFits(in: .vertical) {
+          checklist
+          ScrollView { checklist }
         }
-        // Let long account lists scroll while keeping bulk actions in reach.
-        .frame(height: CGFloat(min(choices.count, 9)) * PDS.Metrics.control)
+        // The viewport can scroll for many rows or a few particularly long labels.
+        .frame(maxHeight: 9 * PDS.Metrics.control)
 
         Divider()
 
@@ -577,7 +600,7 @@ public struct PDSCheckboxPopover<ID: Hashable>: View {
         .controlSize(.small)
       }
       // Leave room for account names without taking over the settings pane.
-      .frame(width: 10 * PDS.Space.xl)
+      .frame(width: checklistWidth)
       .padding(PDS.Space.m)
       .onExitCommand { isPresented = false }
     }
