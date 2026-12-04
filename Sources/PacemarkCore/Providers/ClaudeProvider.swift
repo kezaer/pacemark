@@ -31,8 +31,8 @@ public struct ClaudeProvider: UsageProvider {
         await fetchResult().snapshot
     }
 
-    /// Keep optional account evidence tied to the usage capture. The verified
-    /// production usage report does not supply a stable account identity.
+    /// Bracket the official usage report with the account metadata for the same CLI
+    /// home. If the login changes during the capture, discard the reading.
     public func fetchResult() async -> UsageProviderFetchResult {
         let before = emailSource?.readAccountIdentity()
         let capture = await source.captureWithTrace()
@@ -42,9 +42,7 @@ public struct ClaudeProvider: UsageProvider {
             guard result.capability == .available else { return result }
             return result.withFailureStage(capture.trace.probeFailureStage ?? result.failureStage)
         }
-        guard let before, let emailSource else {
-            return accountResult(result.snapshot.withIdentity(.absent)).withCLIVersion(result.cliVersion)
-        }
+        guard let before, let emailSource else { return result }
         let outcome = AccountIdentityOutcome.bracketing(
             before: before,
             after: emailSource.readAccountIdentity(),

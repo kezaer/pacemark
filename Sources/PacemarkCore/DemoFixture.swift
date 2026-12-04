@@ -561,7 +561,7 @@ extension DemoFixture {
         /// each show "Account 2" once, live, and "Esper Labs" dimmed with the work account's
         /// last reading. The built-in row is still read but hidden. The bindings come from an
         /// in-memory record store seeded by `defaultLoginRecords`, for Claude as for Codex:
-        /// a demo launch uses fixture account data.
+        /// a demo launch reads no CLI file (`AppComposition.claudeIdentityReader` is nil).
         case merged
         /// QA fixture for the empty popover.
         case empty
@@ -1384,7 +1384,7 @@ extension DemoFixture {
     /// merge shows "Account 2" alone; "Esper Labs" is the remembered work account, read two
     /// minutes ago (AE4). Fixture readings carry no identity, so no read changes the records.
     /// Placeholder digests only, posed from fixture data: a demo launch reads no CLI file
-    /// during a demo.
+    /// (`AppComposition.claudeIdentityReader` is nil).
     static func mergedRecords(at now: Date) -> Data? {
         var state = DefaultLoginRecordsState()
         for providerID in [ProviderID.claude, .codex] {
@@ -1437,7 +1437,7 @@ extension DemoFixture {
     /// Codex entries carry a strong identity digest of a placeholder id, as a real remembered
     /// Codex row would. Claude entries carry none, although a real remembered Claude row now
     /// would: a remembered row does not need one to be shown, and a demo launch reads no CLI
-    /// for identity, so no fixture reading can rebind it.
+    /// file (`AppComposition.claudeIdentityReader` is nil), so no reading can rebind it.
     static func rememberedRecords(at now: Date) -> Data? {
         func entry(
             _ providerID: ProviderID,
@@ -1522,9 +1522,23 @@ extension DemoFixture {
 }
 
 /// A `UsageProvider` that returns a fixed snapshot — screenshot demo mode only.
+/// Keychain stand-in for demo and render runs: every read reports "no key", so the API
+/// Spend rows render their editor state and the process never touches the real Keychain.
+/// The unsigned debug binary otherwise raises one macOS Keychain prompt per provider each
+/// time Settings mounts, and "Always Allow" cannot stick because its signature changes on
+/// every rebuild.
+public struct DemoAPIKeyStore: APIKeyStoring {
+    public init() {}
+    public func hasAPIKey(for provider: APIKeyProvider) throws -> Bool { false }
+    public func readAPIKey(for provider: APIKeyProvider) throws -> String { throw CredentialError.notLoggedIn }
+    public func saveAPIKey(_ key: String, for provider: APIKeyProvider) throws { throw CredentialError.notLoggedIn }
+    public func deleteAPIKey(for provider: APIKeyProvider) throws { throw CredentialError.notLoggedIn }
+}
+
 /// Default-login plan U11: the record store for demo, render, bench and hosted-test stores.
 /// Held in memory and seeded from the fixture, so those hosts never read or write the
-/// `defaultLoginRecords.v1` key in any defaults domain, without touching live account state.
+/// `defaultLoginRecords.v1` key in any defaults domain, the way the inert duplicate
+/// detector never reads a `.claude.json`.
 public final class DemoDefaultLoginRecordStore: DefaultLoginRecordStoring, @unchecked Sendable { // guarded by `lock`
     private let lock = NSLock()
     private var data: Data?

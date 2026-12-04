@@ -47,4 +47,16 @@ The setup and recovery messages map to these actions:
 
 ## API spend
 
-Pacemark no longer offers API spend reporting. Open the provider’s billing console for API costs and balances.
+Subscription login cannot authorize organization spend. Add a separate reporting key in
+Settings; use a dedicated key with the narrowest access the provider console offers so it
+can be revoked independently.
+
+| Spend provider | Required key and where to get it | Known limitation |
+|---|---|---|
+| Anthropic | [Anthropic admin key](https://platform.claude.com/settings/admin-keys) | The live request currently returns HTTP 400, likely because of the request date format. |
+| OpenAI | [OpenAI organization admin key](https://platform.openai.com/settings/organization/admin-keys) | The spend request has not yet been live-verified with a real admin key. |
+| xAI | [xAI management key](https://console.x.ai/team/default/settings/management-keys) with only the required ACLs | Validated for one team; multi-team/multi-organization reporting is not supported. |
+
+Pacemark stores one key per provider in the macOS Keychain; multiple organizations or keys
+per provider are not supported. Diagnose a configured path with
+`swift run Pacemark --probe-spend <openai|anthropic|xai> [--key-file <path>]`.

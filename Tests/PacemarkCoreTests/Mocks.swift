@@ -1,6 +1,75 @@
 import Foundation
 @testable import PacemarkCore
 
+/// HTTP double for API spend reporting. Returns a queued response and captures the last
+/// request's headers.
+final class MockFetcher: UsageFetching, @unchecked Sendable {
+    var responses: [Result<HTTPResult, FailureReason>]
+    private let lock = NSLock()
+    private var index = 0
+    private(set) var lastHeaders: [String: String] = [:]
+    private(set) var lastURL: URL?
+    private(set) var requestedURLs: [URL] = []
+    private(set) var requestCount = 0
+
+    init(_ responses: [Result<HTTPResult, FailureReason>]) { self.responses = responses }
+    convenience init(status: Int, body: String) {
+        self.init([.success(HTTPResult(status: status, body: Data(body.utf8)))])
+    }
+
+    func get(url: URL, headers: [String: String]) async -> Result<HTTPResult, FailureReason> {
+        lock.withLock {
+            lastHeaders = headers
+            lastURL = url
+            requestedURLs.append(url)
+            requestCount += 1
+            let r = responses[min(index, responses.count - 1)]
+            index += 1
+            return r
+        }
+    }
+}
+
+/// In-memory API key store double.
+final class MockAPIKeyStore: APIKeyStoring, @unchecked Sendable {
+    private let lock = NSLock()
+    private var keys: [APIKeyProvider: String]
+    var shouldFail = false
+
+    init(keys: [APIKeyProvider: String] = [:]) {
+        self.keys = keys
+    }
+
+    func hasAPIKey(for provider: APIKeyProvider) throws -> Bool {
+        try lock.withLock {
+            if shouldFail { throw CredentialError.keychainStatus(-1) }
+            return keys[provider] != nil
+        }
+    }
+
+    func readAPIKey(for provider: APIKeyProvider) throws -> String {
+        try lock.withLock {
+            if shouldFail { throw CredentialError.keychainStatus(-1) }
+            guard let key = keys[provider] else { throw CredentialError.notLoggedIn }
+            return key
+        }
+    }
+
+    func saveAPIKey(_ key: String, for provider: APIKeyProvider) throws {
+        try lock.withLock {
+            if shouldFail { throw CredentialError.keychainStatus(-1) }
+            keys[provider] = key
+        }
+    }
+
+    func deleteAPIKey(for provider: APIKeyProvider) throws {
+        try lock.withLock {
+            if shouldFail { throw CredentialError.keychainStatus(-1) }
+            keys.removeValue(forKey: provider)
+        }
+    }
+}
+
 /// Claude usage-source double — returns a fixed panel/result so the provider is tested
 /// without spawning the real CLI.
 struct MockClaudeSource: ClaudeUsageSource {

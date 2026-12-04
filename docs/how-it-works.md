@@ -1,17 +1,17 @@
 # How Pacemark reads your usage
 
-You sign in through the provider’s official client. Pacemark gets usage, account identity and
-reset information through that client. Pacemark never reads, stores or sends provider
-credentials. It can check whether a credential file exists. Routine polling sends no model
-prompts and spends no allowance.
+You sign in through the provider’s official client. Pacemark never reads or reuses a sign-in
+credential written by that client. Routine polling sends no model prompts and spends no
+allowance. API spend reporting uses separate keys you add to Pacemark.
 
 ## Per provider
 
 - **Claude** reads the 5-hour and weekly windows (and per-model weekly limits, such as Fable)
   from the official `claude` CLI's `/usage` report. Recent CLIs print it with
   `claude -p "/usage"`; older ones get the interactive panel in a pseudo-terminal. Both are a
-  free status fetch with the official reset windows. The report supplies plan and usage,
-  so Claude rows use the names configured in Pacemark.
+  free status fetch with the official reset windows. For account labels and duplicate-login
+  detection, Pacemark reads the email, account UUID and organization UUID from the CLI's
+  `.claude.json` account metadata.
 - **Codex/ChatGPT** uses the official `codex app-server` for the built-in login, separate
   Pacemark logins and attached folders. It reads account status, usage windows and banked
   reset details. When the client confirms sign-out, the sign-in action opens the official
@@ -57,8 +57,10 @@ prompts and spends no allowance.
   window OpenCode reports as limited reads as fully used. A workspace without a Go plan says so.
   An OpenCode 1.x install shows **About OpenCode 2** instead: moving to 2.x is a one-way upgrade
   of your OpenCode data, so Pacemark never runs the read on 1.x and leaves the upgrade to you.
-- **API spend** is no longer available. Pacemark previously used reporting keys for
-  OpenAI, Anthropic and xAI API billing.
+- **API spend** is optional and off by default. Settings → API Spend accepts a dedicated
+  OpenAI or Anthropic admin key, or an xAI management key. Pacemark stores these keys in its
+  own macOS Keychain items and sends them only to the corresponding official cost or billing
+  API.
 
 ## Multiple accounts
 

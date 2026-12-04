@@ -32,7 +32,7 @@ public struct AccountIdentity: Sendable, Equatable, Hashable, Codable {
     }
 
     /// Claude: `oauthAccount.accountUuid` plus `oauthAccount.organizationUuid` from the
-    /// stable account and organization identifiers.
+    /// config home’s `.claude.json` account metadata (KTD1).
     /// One account in two organizations is
     /// two identities. A null or absent organization is a value, not a failure. Both ids
     /// must be UUID-syntactic: the file is local plaintext, so a hand-edited value yields

@@ -94,6 +94,10 @@ enum Entry {
             runAntigravityProbe()
             return
         }
+        if CommandLine.arguments.contains("--probe-spend") {
+            runSpendProbe()
+            return
+        }
         if CommandLine.arguments.contains("--dump-session-reliability") {
             MainActor.assumeIsolated {
                 print("bundle id: \(Bundle.main.bundleIdentifier ?? "none — unbundled diagnostics are not the installed app's state")")
@@ -591,6 +595,76 @@ enum Entry {
         semaphore.wait()
     }
 
+    /// `--probe-spend <openai|anthropic|xai>` verifies a real key-based API-spend path (U8
+    /// acceptance): the three admin/management-key providers share one shape (key → vendor
+    /// billing/cost API → typed spend or balance row), so one probe covers all of them. It
+    /// prints only the typed, redacted outcome. The key read is off any leak-prone channel:
+    /// pass `--key-file <path>` and the key is read from that file (never an argument or env
+    /// var, so it can't surface in `ps`/shell history), never echoed, and never persisted.
+    /// With no file flag it reads the app-saved Keychain key instead. The API calls are
+    /// read-only status fetches. For xAI, compare the printed balance against console.x.ai to
+    /// confirm the documented negative-liability sign convention holds against a real response.
+    private static func runSpendProbe() {
+        let valid = ["openai", "anthropic", "xai"]
+        guard let index = CommandLine.arguments.firstIndex(of: "--probe-spend"),
+              CommandLine.arguments.indices.contains(index + 1),
+              case let token = CommandLine.arguments[index + 1].lowercased(),
+              valid.contains(token) else {
+            print("Usage: --probe-spend <\(valid.joined(separator: "|"))> [--key-file <path>]")
+            return
+        }
+        let keyProvider: APIKeyProvider
+        let label: String
+        switch token {
+        case "openai": (keyProvider, label) = (.openAI, "OpenAI")
+        case "anthropic": (keyProvider, label) = (.anthropic, "Anthropic")
+        default: (keyProvider, label) = (.xAI, "xAI")
+        }
+
+        let semaphore = DispatchSemaphore(value: 0)
+        Task {
+            let credentials: CredentialStore
+            if let fileIndex = CommandLine.arguments.firstIndex(of: "--key-file"),
+               CommandLine.arguments.indices.contains(fileIndex + 1) {
+                let path = CommandLine.arguments[fileIndex + 1]
+                guard let raw = try? String(contentsOfFile: path, encoding: .utf8)
+                    .trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+                    print("RESULT: could not read a non-empty key from \(path)")
+                    semaphore.signal()
+                    return
+                }
+                print("key source: file (\(raw.count) chars — value not shown)")
+                credentials = CredentialStore(apiKeyStore: SingleAPIKeyStore(key: raw, provider: keyProvider))
+            } else {
+                print("key source: Keychain (app-saved; pass --key-file <path> to test a raw key)")
+                credentials = CredentialStore()
+            }
+
+            let provider: any APISpendProvider
+            switch keyProvider {
+            case .openAI: provider = OpenAIAPISpendProvider(credentials: credentials)
+            case .anthropic: provider = AnthropicAPISpendProvider(credentials: credentials)
+            case .xAI: provider = XAIAPISpendProvider(credentials: credentials)
+            }
+
+            let snapshot = await provider.fetchSpend(period: .currentMonth)
+            print("provider: \(label)")
+            switch snapshot.freshness {
+            case .pending:
+                print("RESULT: pending")
+            case .live:
+                let amount = snapshot.amount.map { String(format: "%.2f", $0) } ?? "(none)"
+                print("RESULT: live \(label) \(snapshot.kind == .balance ? "balance" : "period spend")")
+                print("  label:  \(snapshot.periodLabel)")
+                print("  amount: \(amount) \(snapshot.currency ?? "")")
+            case .stale(let reason):
+                print("RESULT: stale — \(reason.message)")
+            }
+            semaphore.signal()
+        }
+        semaphore.wait()
+    }
+
 }
 
 /// Menu bar app (U1). `MenuBarExtra(.window)` gives a custom Liquid Glass popover
@@ -833,7 +907,9 @@ struct PacemarkApp: App {
                 navigation: appDelegate.settingsNavigation,
                 softwareUpdates: softwareUpdates,
                 preferences: preferences,
-                launchControl: AppComposition.settingsLaunchControl
+                credentialStore: AppComposition.settingsCredentialStore,
+                launchControl: AppComposition.settingsLaunchControl,
+                duplicateDetector: AppComposition.settingsDuplicateDetector
             )
             .environment(\.menuBarOverflow, menuBarOverflow)
             .defaultAppStorage(AppComposition.menuBarControlDefaults)
@@ -1317,6 +1393,7 @@ enum AppComposition {
         }
         return UsageStore(
             providers: providers(registry: registry),
+            apiSpendProviders: apiSpendProviders(credentials: settingsCredentialStore),
             preferences: preferences,
             accountRegistry: registry,
             borrowedHomes: borrowedHomes,
@@ -1618,7 +1695,8 @@ enum AppComposition {
                 source: ClaudeUsageCLIProbe(
                     locator: claudeExecutableLocator,
                     workingDirectory: workspace.path
-                )
+                ),
+                emailSource: claudeIdentityReader(configDirectory: nil)
             )
         }
         guard let configDirectory = configuration.claudeConfigDirectory else {
@@ -1630,8 +1708,22 @@ enum AppComposition {
                 workingDirectory: workspace.path,
                 environmentOverrides: ["CLAUDE_CONFIG_DIR": configDirectory.path]
             ),
-            accountID: account.id
+            accountID: account.id,
+            emailSource: claudeIdentityReader(configDirectory: configDirectory)
         )
+    }
+
+    /// Default-login plan U2: the `.claude.json` reader for one Claude row. The built-in
+    /// row (`configDirectory` nil) reads `~/.claude.json`; an extra reads the root of the
+    /// same `CLAUDE_CONFIG_DIR` its probe is handed, so each row reads its own file. Demo,
+    /// render, bench and XCTest-host launches get no reader and read no file.
+    static func claudeIdentityReader(
+        configDirectory: URL?,
+        arguments: [String] = CommandLine.arguments,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> (any ClaudeAccountEmailReading)? {
+        guard !usesIsolatedServices(arguments: arguments, environment: environment) else { return nil }
+        return ClaudeAccountEmailFileReader(configDirectory: configDirectory)
     }
 
     @MainActor
@@ -1696,12 +1788,22 @@ enum AppComposition {
         return AntigravityProvider(source: antigravityUsageSource)
     }
 
+    private static func apiSpendProviders(credentials: CredentialStore) -> [any APISpendProvider] {
+        [
+            AnthropicAPISpendProvider(credentials: credentials),
+            OpenAIAPISpendProvider(credentials: credentials),
+            XAIAPISpendProvider(credentials: credentials),
+            CursorOnDemandSpendProvider(source: cursorUsageSource),
+        ]
+    }
 
     static func isTestHost(
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> Bool {
         environment["XCTestConfigurationFilePath"] != nil
     }
+
+    static let settingsCredentialStore = makeSettingsCredentialStore(isDemo: usesIsolatedServices())
 
     @MainActor static let menuBarCallouts = MenuBarCalloutController()
 
@@ -1812,6 +1914,29 @@ struct InertAntigravityUsageSource: AntigravityUsageSource {
 /// process is started; the row simply stays "will retry".
 struct InertOpenCodeUsageSource: OpenCodeUsageSource {
     func capture(home _: OpenCodeAccountHome) async -> OpenCodeCapture { .failed(.transient(.spawnFailed)) }
+}
+
+/// Diagnostic-only key store: serves one in-memory key for one provider so `--probe-spend`
+/// can validate a raw management key without persisting it to the Keychain. Save/delete are
+/// intentionally unsupported — the probe never writes.
+private struct SingleAPIKeyStore: APIKeyStoring {
+    let key: String
+    let provider: APIKeyProvider
+
+    func hasAPIKey(for provider: APIKeyProvider) throws -> Bool { provider == self.provider }
+
+    func readAPIKey(for provider: APIKeyProvider) throws -> String {
+        guard provider == self.provider else { throw CredentialError.notLoggedIn }
+        return key
+    }
+
+    func saveAPIKey(_ key: String, for provider: APIKeyProvider) throws {
+        throw CredentialError.notLoggedIn
+    }
+
+    func deleteAPIKey(for provider: APIKeyProvider) throws {
+        throw CredentialError.notLoggedIn
+    }
 }
 
 /// Fixture-only AppKit entry point. No SwiftUI app scenes or status item are constructed.
@@ -2108,10 +2233,15 @@ private enum QALaunch {
         } else {
             guard let pane = SettingsPane(rawValue: argument("--pane") ?? SettingsPane.general.rawValue) else { exit(64) }
             let navigation = SettingsNavigation(pane: pane)
+            let credentialStore = if pane == .apiSpend && DemoFixture.scenarioRequest() == .multiAccount(.spendStates) {
+                CredentialStore(apiKeyStore: PopoverRenderHarness.SettingsRenderKeyStore(hasSavedKey: true))
+            } else {
+                AppComposition.settingsCredentialStore
+            }
             let view = SettingsView(store: store, navigation: navigation,
                 softwareUpdates: SoftwareUpdateController(enabled: false),
-                preferences: preferences,
-                launchControl: AppComposition.settingsLaunchControl,
+                preferences: preferences, credentialStore: credentialStore,
+                launchControl: AppComposition.settingsLaunchControl, duplicateDetector: AppComposition.settingsDuplicateDetector,
                 callouts: callouts)
                 .environment(\.menuBarOverflow, overflow)
                 .defaultAppStorage(AppComposition.launchDefaults)

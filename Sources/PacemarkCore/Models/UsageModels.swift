@@ -543,7 +543,7 @@ public struct UsageSnapshot: Sendable, Equatable {
     /// Lenient plan label — any string passes through (KTD6); nil when absent.
     public let planLabel: String?
     /// Which email this account is signed in as, read from the account file the official
-    /// CLI reports. Lenient like `planLabel`: nil
+    /// client reports or writes as account metadata. Lenient like `planLabel`: nil
     /// whenever the source is absent or unreadable — identity is display context, so a
     /// missing email must never turn a good usage capture into a failure. Defaulted in
     /// the initializer so snapshot *transforms* opt in explicitly to carrying it forward.

@@ -1,8 +1,10 @@
 # Pacemark privacy
 
-Usage checks run on your Mac through each provider’s official client. Pacemark has no analytics service. The official client handles sign-in, usage, identity and resets. Pacemark never reads, stores or sends provider credentials. Pacemark may check whether a credential file exists.
+Usage checks run on your Mac. Pacemark has no analytics service.
 
-Copilot session logs can contain prompts and tool output. Pacemark decodes usage records and keeps no conversation text. API spend reporting has been retired. Earlier versions stored reporting keys in the macOS Keychain. Opting into subscription warm-up lets the official client send a short message that spends quota.
+Pacemark never reads or reuses a sign-in credential written by a provider's client. Usage, identity and resets come from the official clients. API keys the user enters for spend reporting are stored in Pacemark's Keychain and sent only to that provider's official reporting API. Account identity may be read from non-secret client metadata (e.g. ~/.claude.json account fields).
+
+Copilot session logs can contain prompts and tool output. Pacemark decodes usage records and keeps no conversation text. Opting into subscription warm-up lets the official client send a short message that spends quota.
 
 Opting into Expiring Resets lets the official Codex app-server redeem one banked reset per known expiry. The local attempt journal keeps expiry and activity times, account and credit digests, and random retry keys so the app can avoid duplicate redemptions across restarts.
 

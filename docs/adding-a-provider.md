@@ -42,9 +42,10 @@ custom login system, new settings navigation or its own card implementation.
   version/build and the official documentation; link pinned upstream source when available.
   Check what a poll does, including startup behavior. It must not send model requests, execute
   agent tools, spend quota or change the user's workspace/login to obtain a reading.
-- Keep credentials inside the official client. Pacemark may check whether a credential file
-  exists. A slash command passed through prompt mode can start a model turn, so verify its
-  routing before using it for status.
+- Keep client sign-in credentials inside the official client. Pacemark may check whether a
+  credential file exists and use non-secret identity metadata. API spend uses only the
+  dedicated reporting keys users enter in Pacemark. A slash command passed through prompt mode
+  can start a model turn, so verify its routing before using it for status.
 - Establish which product, plan and pool the numbers describe. Session token statistics,
   account-wide quota, advertised rate limits and API spending are different measurements.
   Preserve source-provided units, used/remaining direction, reset times and freshness. Missing

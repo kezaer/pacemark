@@ -2,6 +2,21 @@ import Foundation
 import Testing
 @testable import PacemarkCore
 
+/// A real-shaped `.claude.json`: the official CLI writes `oauthAccount.emailAddress`
+/// alongside a large amount of unrelated state, none of which Pacemark decodes.
+private let claudeAccountFileFixture = """
+{
+  "numStartups": 412,
+  "installMethod": "native",
+  "oauthAccount": {
+    "accountUuid": "00000000-0000-0000-0000-000000000000",
+    "emailAddress": "personal@example.com",
+    "organizationName": "Personal"
+  },
+  "projects": { "/Users/test/repo": { "allowedTools": [] } }
+}
+"""
+
 /// Upstream identities the detector will accept: it trusts UUID-syntactic values only.
 private func claudeID(_ accountUUID: String?, organization: String? = nil) -> AccountIdentity? {
     AccountIdentity.claude(accountUUID: accountUUID, organizationUUID: organization)
@@ -20,6 +35,58 @@ Resets Jul 2 at 10am (America/Los_Angeles)
 """
 
 struct ClaudeAccountEmailTests {
+    @Test func decodesOAuthAccountEmail() {
+        #expect(ClaudeAccountBlob.email(in: Data(claudeAccountFileFixture.utf8)) == "personal@example.com")
+    }
+
+    @Test func missingOrBlankEmailYieldsNil() {
+        for json in [
+            "{}",                                        // no oauthAccount at all
+            #"{ "oauthAccount": {} }"#,                  // signed out / key absent
+            #"{ "oauthAccount": { "emailAddress": "  " } }"#,
+            #"{ "oauthAccount": { "emailAddress": 42 } }"#,
+            "not json at all",
+        ] {
+            #expect(ClaudeAccountBlob.email(in: Data(json.utf8)) == nil)
+        }
+    }
+
+    @Test func fileReaderReturnsNilWhenFileIsMissing() {
+        let reader = ClaudeAccountEmailFileReader(
+            path: URL(fileURLWithPath: "/redacted/.claude.json"),
+            readData: { _ in throw CocoaError(.fileNoSuchFile) }
+        )
+        #expect(reader.readAccountEmail() == nil)
+    }
+
+    @Test func fileReaderReadsTheAccountFileAtTheConfigHomeRoot() {
+        // Built-in account: `~/.claude.json` at the home root, NOT inside `~/.claude/`.
+        let home = URL(fileURLWithPath: "/Users/test")
+        #expect(
+            ClaudeAccountEmailFileReader.accountFileURL(configDirectory: nil, userHome: home).path
+                == "/Users/test/.claude.json"
+        )
+        // Extra account: the root of its own CLAUDE_CONFIG_DIR.
+        let configDirectory = URL(fileURLWithPath: "/Users/test/Accounts/claude/work/config")
+        #expect(
+            ClaudeAccountEmailFileReader.accountFileURL(configDirectory: configDirectory).path
+                == "/Users/test/Accounts/claude/work/config/.claude.json"
+        )
+    }
+
+    @Test func forAccountRoutesPrimaryToHomeRootAndExtrasToTheirConfigHome() {
+        // `forAccount` is the resolver the Settings duplicate badge reads through — the
+        // branch below decides which account's identity a row is checked under, so both
+        // sides are pinned.
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        #expect(
+            ClaudeAccountEmailFileReader.forAccount(.primary).accountFilePath
+                == home.appendingPathComponent(".claude.json").path
+        )
+        let extra = ClaudeAccountEmailFileReader.forAccount(AccountID("claude-work")).accountFilePath
+        #expect(extra.hasSuffix("/\(AccountStorage.sharedSupportFolder)/Accounts/claude/claude-work/config/.claude.json"))
+    }
+
     @Test func providerPopulatesAccountEmailOnLiveSnapshots() async {
         let provider = ClaudeProvider(
             source: MockClaudeSource(result: .panel(text: usagePanel, planHint: "Max")),
@@ -55,6 +122,69 @@ struct ClaudeAccountEmailTests {
 }
 
 struct ClaudeDuplicateLoginTests {
+    @Test func decodesOAuthAccountIdentity() {
+        let read = ClaudeAccountBlob.identityRead(in: Data(claudeAccountFileFixture.utf8))
+        #expect(read.identity == claudeID("00000000-0000-0000-0000-000000000000"))
+        #expect(read.email == "personal@example.com")
+    }
+
+    @Test func missingBlankOrNonUUIDAccountIdYieldsNoIdentity() {
+        for json in [
+            "{}",
+            #"{ "oauthAccount": {} }"#,
+            #"{ "oauthAccount": { "accountUuid": "  " } }"#,
+            #"{ "oauthAccount": { "accountUuid": "not-a-uuid" } }"#,
+            #"{ "oauthAccount": { "accountUuid": 42 } }"#,
+        ] {
+            #expect(ClaudeAccountBlob.identityRead(in: Data(json.utf8)) == .absent, "\(json)")
+        }
+        #expect(ClaudeAccountBlob.identityRead(in: Data("not json at all".utf8)) == .unreadable)
+    }
+
+    /// Every other detector test stubs the read closure, so nothing else covers the
+    /// production path that opens `<CLAUDE_CONFIG_DIR>/.claude.json` off disk.
+    @Test func fileBackedIdentityReadReturnsTheIdentityWrittenInTheConfigHome() throws {
+        let directory = try temporaryConfigHome()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try Data(claudeAccountFileFixture.utf8)
+            .write(to: directory.appendingPathComponent(".claude.json"))
+
+        let reader = ClaudeAccountEmailFileReader(configDirectory: directory)
+        #expect(reader.readAccountIdentity().identity == claudeID("00000000-0000-0000-0000-000000000000"))
+        // Same file, same real read: identity and email come out of one capture.
+        #expect(reader.readAccountEmail() == "personal@example.com")
+    }
+
+    @Test func fileBackedIdentityReadFailsSafeForMissingMalformedAndKeylessFiles() throws {
+        let directory = try temporaryConfigHome()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent(".claude.json")
+        let reader = ClaudeAccountEmailFileReader(configDirectory: directory)
+
+        // A fresh config home: the CLI hasn't written the file yet.
+        #expect(reader.readAccountIdentity() == .absent)
+
+        try Data("{ not json at all".utf8).write(to: file)
+        #expect(reader.readAccountIdentity() == .unreadable)
+
+        for contents in [
+            #"{ "oauthAccount": { "emailAddress": "personal@example.com" } }"#,
+            #"{ "oauthAccount": { "accountUuid": "not-a-uuid" } }"#,
+            #"{ "oauthAccount": {} }"#,
+            "{}",
+        ] {
+            try Data(contents.utf8).write(to: file)
+            #expect(reader.readAccountIdentity() == .absent, "\(contents)")
+        }
+    }
+
+    private func temporaryConfigHome() throws -> URL {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("pacemark-claude-account-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
     @Test func sameUpstreamLoginBadgesTheLaterRow() {
         let main = ProviderAccount.builtIn(for: .claude)
         let extra = ProviderAccount(id: AccountID("extra-1"), providerID: .claude, label: "New")
@@ -431,6 +561,11 @@ struct AccountEmailNormalizationTests {
         #expect(AccountEmail.normalized("   ") == nil)
     }
 
+    @Test func claudeAccountFileEmailIsNormalized() {
+        let json = #"{ "oauthAccount": { "emailAddress": " \#(mixedCaseAddress) " } }"#
+        #expect(ClaudeAccountBlob.email(in: Data(json.utf8)) == normalizedAddress)
+    }
+
     @Test func cursorStatusEmailIsNormalized() {
         let json = #"{ "status": "authenticated", "userInfo": { "email": " \#(mixedCaseAddress) " } }"#
         #expect(CursorStatusBlob.email(in: Data(json.utf8)) == normalizedAddress)
@@ -440,6 +575,8 @@ struct AccountEmailNormalizationTests {
 /// Injected Claude identity for snapshot tests.
 private struct StubClaudeEmailSource: ClaudeAccountEmailReading {
     let email: String?
+    func readAccountEmail() -> String? { email }
+
     func readAccountIdentity() -> AccountIdentityRead {
         guard let email,
               let identity = AccountIdentity.claude(

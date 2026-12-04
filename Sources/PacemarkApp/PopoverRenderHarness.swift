@@ -769,7 +769,11 @@ enum PopoverRenderHarness {
             navigation: SettingsNavigation(pane: pane),
             softwareUpdates: softwareUpdates,
             preferences: preferences,
+            // The unsigned debug binary's Keychain reads raise a SecurityAgent prompt that
+            // blocks the whole run; the diagnostic never needs real keys.
+            credentialStore: CredentialStore(apiKeyStore: SettingsRenderKeyStore(hasSavedKey: pane == .apiSpend)),
             launchControl: DemoLaunchAtLogin(),
+            duplicateDetector: AppComposition.makeSettingsDuplicateDetector(isDemo: true),
             frameHeightOverride: height
         )
             .defaultAppStorage(controls)
@@ -790,6 +794,16 @@ enum PopoverRenderHarness {
         return await captureSettings(source, width: 440, height: 330, dark: dark, to: url)
     }
 
+    struct SettingsRenderKeyStore: APIKeyStoring {
+        let hasSavedKey: Bool
+        func hasAPIKey(for provider: APIKeyProvider) throws -> Bool { hasSavedKey && provider == .anthropic }
+        func readAPIKey(for provider: APIKeyProvider) throws -> String {
+            guard hasSavedKey, provider == .anthropic else { throw CredentialError.notLoggedIn }
+            return "fixture-only"
+        }
+        func saveAPIKey(_ key: String, for provider: APIKeyProvider) throws { throw CredentialError.notLoggedIn }
+        func deleteAPIKey(for provider: APIKeyProvider) throws { throw CredentialError.notLoggedIn }
+    }
 
     private static func captureSettings<Content: View>(
         _ root: Content, width: CGFloat, height: CGFloat, dark: Bool, scrollToBottom: Bool = false, to url: URL
