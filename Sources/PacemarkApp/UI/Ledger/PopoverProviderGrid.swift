@@ -111,17 +111,20 @@ struct PopoverProviderGrid<Card: View>: View {
     let reorder: PopoverProviderReorder
     let columns: PopoverPlanModel
     let store: UsageStore
+    var bottomAllowance: (PopoverCardFragment) -> CGFloat = { _ in 0 }
     @ViewBuilder let card: (PopoverCardFragment, PDSCardDrag?) -> Card
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let baseFragments = PopoverCardFragment.fragments(slots: baseSlots, plan: basePlan)
+        let baseFragments = PopoverCardFragment.fragments(slots: baseSlots, plan: basePlan, bottomAllowance: bottomAllowance)
         let original = baseFragments.compactMap { $0.isFirstFragment ? $0.providerID : nil }
         let preview = reorder.preview.flatMap { $0.original == original ? $0 : nil }
         let order = preview?.order ?? original
         let slots = preview == nil ? baseSlots : reorderedSlots(in: order)
         let plan = preview == nil ? basePlan : reorderedPlan(for: slots)
-        let fragments = preview == nil ? baseFragments : PopoverCardFragment.fragments(slots: slots, plan: plan)
+        let fragments = preview == nil ? baseFragments : PopoverCardFragment.fragments(
+            slots: slots, plan: plan, bottomAllowance: bottomAllowance
+        )
         PopoverColumnsLayout(columnCount: plan.columnCount, metrics: metrics,
                              fixedFragments: store.accountLayout == .ledger ? fragments : nil) {
             ForEach(Array(fragments.enumerated()), id: \.element.id) { index, fragment in

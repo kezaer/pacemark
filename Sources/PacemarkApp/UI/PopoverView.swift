@@ -56,6 +56,7 @@ struct PopoverView: View {
     /// body reads only the resolved plan.
     @State private var localColumnPlan = PopoverPlanModel(cap: Double(PopoverCardMetrics.cardsHeightCap))
     @State private var providerReorder = PopoverProviderReorder()
+    @State private var connectedLedgerAccounts: Set<AccountKey> = []
     /// Planned with the columns on close and kept for the next open.
     @State private var plannedVerticalCardsHeightCap: CGFloat?
     /// Ledger follows its live content height. The column plan still changes on close.
@@ -164,7 +165,15 @@ struct PopoverView: View {
                 for: columnSlots, allowsHorizontalExpansion: store.expandAccountsHorizontally
             )
             let metrics = columnMetrics(for: columnPlan.columnCount)
-            let fragments = PopoverCardFragment.fragments(slots: columnSlots, plan: columnPlan)
+            let bottomAllowance: (PopoverCardFragment) -> CGFloat = { fragment in
+                guard isLedger, let entries = fragment.providerID.flatMap({ entriesByProvider[$0] }) else { return 0 }
+                return LedgerSectionView.bottomAllowance(
+                    entries: fragment.accountRange.map { entries[$0] } ?? entries[...], readings: ledgerReadings,
+                    width: metrics.columnWidth, usesEmailAsName: store.useEmailAsAccountName,
+                    connected: connectedLedgerAccounts
+                )
+            }
+            let fragments = PopoverCardFragment.fragments(slots: columnSlots, plan: columnPlan, bottomAllowance: bottomAllowance)
             let showsEmptyTile = isLedger && fragments.isEmpty
             let emptyTileID = showsEmptyTile ? LedgerEmptyTile.id : nil
             let fixedCardsHeight = showsEmptyTile
@@ -222,7 +231,8 @@ struct PopoverView: View {
                         } else {
                             PopoverProviderGrid(baseSlots: columnSlots, basePlan: columnPlan, metrics: metrics,
                                                 viewportHeight: viewportHeight, reorder: providerReorder,
-                                                columns: columns, store: store) { fragment, cardDrag in
+                                                columns: columns, store: store,
+                                                bottomAllowance: bottomAllowance) { fragment, cardDrag in
                                 if let id = fragment.providerID, isLedger {
                                     ledgerSection(fragment, provider: id, entries: entriesByProvider[id] ?? [], now: now,
                                                   readings: ledgerReadings, width: metrics.columnWidth, cardDrag: cardDrag)
@@ -420,7 +430,8 @@ struct PopoverView: View {
             readings: readings,
             recentRateHints: store.validRecentRateHints,
             width: width,
-            cardDrag: cardDrag
+            cardDrag: cardDrag,
+            connectedAccounts: $connectedLedgerAccounts
         )
     }
 
