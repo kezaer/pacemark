@@ -1,6 +1,7 @@
 #if SWIFT_PACKAGE
 import PacemarkSharedUI
 #endif
+import AppKit
 import SwiftUI
 import PacemarkCore
 
@@ -54,18 +55,6 @@ struct SettingsLedgerControlRow<Control: View>: View {
 
 typealias SettingsLedgerSwitch = PDSToggleRow
 
-struct SettingsLedgerSwitchControl: View {
-    let title: String
-    @Binding var isOn: Bool
-
-    var body: some View {
-        Toggle(title, isOn: $isOn)
-        .accessibilityIdentifier("switch.\(title)")
-            .toggleStyle(.switch)
-            .controlSize(.regular)
-    }
-}
-
 struct SettingsTableHeading: View {
     @Environment(\.isEnabled) private var enabled
     let title: String
@@ -76,6 +65,30 @@ struct SettingsTableHeading: View {
         Text(title)
             .font(PDS.Typography.sectionLabel)
             .foregroundStyle(enabled ? PDS.Ink.inkSecondary : PDS.Ink.disabledText)
-            .lineLimit(1)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+enum SettingsTableColumn: Hashable {
+    case account, limit, weekly, visibility, attempt
+}
+
+typealias SettingsTableTracks = PDSFittedColumns<SettingsTableColumn>
+
+@MainActor enum SettingsTableText {
+    static let heading = PDSFittedText(font: .systemFont(ofSize: PDS.Typography.secondarySize, weight: .semibold))
+    static let caption = PDSFittedText(font: .systemFont(ofSize: PDS.Typography.secondarySize))
+    static let number = PDSFittedText(font: .monospacedDigitSystemFont(ofSize: PDS.Typography.secondarySize, weight: .regular))
+
+    // Leave enough room to identify an account even when every fixed track is at its widest.
+    static let identityMinimum = PDS.Space.xl * 5
+
+    static func wrapping(_ values: [String], heading title: String, text: PDSFittedText, chrome: CGFloat = 0)
+        -> SettingsTableTracks.Policy {
+        let headingWidth = heading.width(title)
+        let full = max(headingWidth, chrome + (values.map { text.width($0) }.max() ?? 0))
+        let longestWord = values.flatMap { $0.split(whereSeparator: \.isWhitespace) }
+            .map { text.width(String($0)) }.max() ?? 0
+        return .compactable(full: full, compact: full, wrapped: max(headingWidth, longestWord + chrome))
     }
 }

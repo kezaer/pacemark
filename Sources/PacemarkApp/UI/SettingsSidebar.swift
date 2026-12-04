@@ -28,7 +28,10 @@ struct SettingsSidebar: View {
     private static let navigationGap: CGFloat = PDS.Space.m
 
     private static let rowContentPadding = PDS.Space.s
-    private static let glyphInkInset: CGFloat = 1
+    // The 16 pt symbol slot puts the General glyph 2 pt inside the row.
+    private static let glyphLeading: CGFloat = 2
+    private static let nativeListTopInset: CGFloat = 10
+    private static let brandTitle = "Pacemark"
 
     var body: some View {
         let _ = BenchCounters.hit("SettingsSidebar")
@@ -36,7 +39,7 @@ struct SettingsSidebar: View {
             header
                 .padding(.top, PDS.Space.xl + PDS.Space.l)
                 .padding(.horizontal, PDS.Metrics.nativeSidebarRowInset + Self.rowContentPadding)
-                .padding(.bottom, Self.navigationGap - 10) // The native list contributes its own 10pt inset.
+                .padding(.bottom, Self.navigationGap - Self.nativeListTopInset)
 
             List(selection: $selection) {
                 ForEach(SettingsPane.allCases) { pane in
@@ -83,24 +86,24 @@ struct SettingsSidebar: View {
     private var header: some View {
         HStack(spacing: .zero) {
             VStack(alignment: .leading, spacing: PDS.Space.xs) {
-                Text("Pacemark")
+                Text(Self.brandTitle)
                     .font(PDS.Typography.rowTitle)
                     .kerning(-0.2)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
+                    .padding(.leading, -OpticalLeading.leadingInkBearing(for: Self.brandTitle, size: PDS.Typography.rowTitleSize, weight: .semibold))
                 if let version = Self.versionLabel {
                     // Quiet stamp under the name. Hidden under `swift run` (no bundle
                     // Info.plist) rather than showing a placeholder.
                     Text(version)
                         .font(SettingsType.footnote.monospacedDigit())
                         .foregroundStyle(PDS.Ink.inkSecondary)
+                        .padding(.leading, -OpticalLeading.leadingInkBearing(for: version, size: PDS.Typography.secondarySize, weight: .regular))
                 }
             }
             Spacer(minLength: .zero)
         }
-        // SF Symbols paint about 1 pt inside their frame; nudge the text so its ink starts
-        // where the navigation glyphs' ink starts (measured by the B13 QA rule).
-        .padding(.leading, Self.glyphInkInset)
+        .padding(.leading, Self.glyphLeading)
         .accessibilityElement(children: .combine)
     }
 
@@ -151,22 +154,15 @@ extension SettingsPane {
 /// app scene when Sparkle changes state. Actions sit outside the selectable navigation.
 private struct SettingsSidebarActions: View {
     let softwareUpdates: SoftwareUpdateControlling
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         if softwareUpdates.canCheckForUpdates,
            let title = softwareUpdates.presentation.availability.title {
             Button(action: softwareUpdates.checkForUpdates) {
                 Label(title, systemImage: softwareUpdates.presentation.availability.symbol)
-                    .font(PDS.Typography.rowTitle)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, PDS.Space.s)
-                    // 36pt gives the footer action comfortable hit areas.
-                    .frame(height: 36)
-                    .foregroundStyle(colorScheme == .dark ? Color.black : Color.white)
-                    .background(Color.primary, in: RoundedRectangle(cornerRadius: 7))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SetupChipButtonStyle(size: .regular))
             .disabled(!softwareUpdates.presentation.canCheckForUpdates)
             .help("Open the Pacemark software updater")
             .padding(.horizontal, PDS.Space.s)

@@ -14,6 +14,8 @@ struct GeneralSettingsPane: View {
     let onLaunchAtLoginChange: (Bool) -> Void
 
     @Environment(\.loadingDate) private var pinnedDate
+    @Environment(\.settingsCardContentWidth) private var contentWidth
+    @Environment(\.displayScale) private var displayScale
     private var controls = MenuBarMeterControls()
 
     var body: some View {
@@ -36,24 +38,7 @@ struct GeneralSettingsPane: View {
                                    in: bounds, identifier: "general.refreshInterval")
                 }
                 if !slower.isEmpty {
-                    HStack {
-                        PDSSectionHeader("Provider")
-                        Spacer()
-                        PDSSectionHeader("Effective interval")
-                    }
-                    .padding(.top, PDS.Space.xs)
-                    .frame(minHeight: PDS.Metrics.rowCompact)
-                    ForEach(slower, id: \.providerID) { row in
-                        HStack(spacing: PDS.Space.xs) {
-                            ProviderLogoView(providerID: row.providerID, size: 14)
-                            Text(store.displayNames[row.providerID] ?? row.providerID.displayName)
-                                .font(PDS.Typography.body)
-                            Spacer()
-                            Text("Every \(row.minutes)\u{00A0}min")
-                                .font(PopoverLedgerType.value)
-                        }
-                        .frame(minHeight: PDS.Metrics.row)
-                    }
+                    cadenceTable(slower)
                     SettingsLedgerHelp("Providers read through a CLI take turns, so when one has many accounts, Pacemark reads each of them less often than you chose.")
                         .padding(.vertical, PDS.Space.xs)
                 }
@@ -65,6 +50,44 @@ struct GeneralSettingsPane: View {
                 SoftwareUpdatesTile(softwareUpdates: softwareUpdates)
             }
         }
+    }
+
+    private enum CadenceColumn { case provider, interval }
+
+    private func cadenceTable(_ rows: [PollCadencePresentation.EffectiveInterval]) -> some View {
+        let valueFont = PDSFittedText(font: .monospacedDigitSystemFont(ofSize: PDS.Typography.rowTitleSize, weight: .semibold))
+        let values = rows.map { "Every \($0.minutes)\u{00A0}min" }
+        let valueWidth = values.map { valueFont.width($0) }.reduce(SettingsTableText.heading.width("Effective interval"), max)
+        let plan = PDSFittedColumns<CadenceColumn>(columns: [
+            .init(.provider, .elideWithReveal(minimum: SettingsTableText.identityMinimum)),
+            .init(.interval, .required(valueWidth), alignment: .trailing)
+        ], spacing: PDS.Space.s, scale: displayScale, expanding: .provider).resolve(width: contentWidth)
+        return VStack(spacing: .zero) {
+            PDSFittedRow(plan: plan, primaryHeight: PDS.Metrics.rowCompact) {
+                SettingsTableHeading("Provider").pdsFittedColumn(CadenceColumn.provider)
+                SettingsTableHeading("Effective interval").pdsFittedColumn(CadenceColumn.interval)
+            }
+            PDSTableRows(followsHeadings: true) {
+                ForEach(rows, id: \.providerID) { row in
+                    let name = store.displayNames[row.providerID] ?? row.providerID.displayName
+                    PDSFittedRow(plan: plan, primaryHeight: PDS.Metrics.row) {
+                        HStack(spacing: PDS.Space.xs) {
+                            ProviderLogoView(providerID: row.providerID, size: PDS.Metrics.providerMark)
+                            Text(name).font(PDS.Typography.body).lineLimit(1)
+                        }
+                        .help(name)
+                        .accessibilityLabel(name)
+                        .pdsFittedColumn(CadenceColumn.provider)
+
+                        Text("Every \(row.minutes)\u{00A0}min")
+                            .font(PopoverLedgerType.value)
+                            .fixedSize()
+                            .pdsFittedColumn(CadenceColumn.interval)
+                    }
+                }
+            }
+        }
+        .pdsTableStart()
     }
 
     private var refreshInterval: Binding<Int> {
@@ -100,20 +123,13 @@ struct SoftwareUpdatesTile: View {
                     .disabled(!softwareUpdates.allowsAutomaticUpdates)
             }
 
-            checkRow.frame(minHeight: PDS.Metrics.row)
+            checkRow
         }
         .animation(PacemarkMotion.resolved(PacemarkMotion.settle, .movement, reduceMotion: reduceMotion), value: softwareUpdates.automaticallyChecksForUpdates)
     }
 
     private var checkRow: some View {
-        HStack(alignment: .firstTextBaseline, spacing: PDS.Space.m) {
-            Button("Check for Updates…") {
-                softwareUpdates.checkForUpdates()
-            }
-            .buttonStyle(SetupChipButtonStyle(size: .small))
-            .controlSize(.small)
-            .disabled(!softwareUpdates.presentation.canCheckForUpdates)
-            Spacer(minLength: PDS.Space.m)
+        PDSRow {
             // Sparkle's date isn't observable, so the line re-reads it on a slow tick and
             // picks up a check made while the pane is open.
             TimelineView(.periodic(from: .now, by: 15)) { _ in
@@ -121,9 +137,17 @@ struct SoftwareUpdatesTile: View {
                     Text("Last checked \(lastChecked.formatted(date: .abbreviated, time: .shortened))")
                         .font(PDS.Typography.numberSmall)
                         .foregroundStyle(PDS.Ink.inkSecondary)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
+        } trailing: {
+            Button("Check for Updates…") {
+                softwareUpdates.checkForUpdates()
+            }
+            .buttonStyle(SetupChipButtonStyle(size: .small))
+            .controlSize(.small)
+            .disabled(!softwareUpdates.presentation.canCheckForUpdates)
+            .pdsOpticalBox()
         }
     }
 }
