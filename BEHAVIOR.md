@@ -1,6 +1,6 @@
 # Pacemark behavior
 
-Pacemark shows how much quota you have left and whether you are on pace. This document describes Pacemark's behavior. [PRODUCT.md](PRODUCT.md) records the owner's rules. [DESIGN.md](DESIGN.md) specifies how the interface looks. See [Owner decisions and open conflict](#owner-decisions-and-open-conflict) for the resolved upgrade rules and the remaining credential issue.
+Pacemark shows how much quota you have left and whether you are on pace. This document describes Pacemark's behavior. [PRODUCT.md](PRODUCT.md) records the owner's rules. [DESIGN.md](DESIGN.md) specifies how the interface looks. See [Owner decisions](#owner-decisions) for the resolved upgrade and credential rules.
 
 ## Accounts
 
@@ -70,7 +70,7 @@ Pacemark keeps the last usable reading while it asks for a new one. Fresh instal
 
 - **Fresh, partial and stale.** A partial result preserves the last usable data and its original observation time where applicable. A transient failure keeps the last reading with its age and schedules a retry. The first quick retry follows about 30 seconds after the failure, followed by backoff up to 30 minutes. Opening the popover, wake and network return can bring stale reads forward within the measured lane budget. Manual refresh remains available and does not overlap another user refresh. Recent continuity data can appear on restart while Pacemark verifies a live reading.
 - **Sign-in.** A confirmed absence or sign-out from the provider can ask for **Sign In**, **Reconnect** or the matching setup action. Timeout, network failure, missing capability, denied access and workspace trust have their own states. Antigravity can require a second prompt after being live to confirm sign-out. A human starts the official CLI handoff for the selected home. Pacemark checks that home afterward, can restore an in-progress wait after restart and shows errors or recovery actions when a read fails to establish readiness. An older unsupported CLI gets an upgrade path. A confirmed OpenCode workspace without Go completes setup and shows that state.
-- **Read paths on main.** Claude reads its official usage report. Cursor reads its official usage panel. Antigravity checks official no-turn usage and credits. Copilot combines local usage records with an allowance from the official CLI's local server. OpenCode uses the official standalone usage operation. Attached Codex uses the app-server. Main still contains the built-in and owned Codex credential-backed path and the Grok legacy fallback described under [Owner decisions and open conflict](#owner-decisions-and-open-conflict). Routine polling sends no model prompts.
+- **Read paths on main.** Claude reads its official usage report. Cursor reads its official usage panel. Antigravity checks official no-turn usage and credits. Copilot combines local usage records with an allowance from the official CLI's local server. OpenCode uses the official standalone usage operation. Every Codex home (built-in, Pacemark-owned and attached) uses the official app-server for usage, identity and resets. Grok uses ACP billing or `grok usage --json`, with identity from `grok whoami`. Pacemark never reads a sign-in credential written by a provider's client. Routine polling sends no model prompts.
 
 See [LaneScheduleTests](Tests/PacemarkCoreTests/LaneScheduleTests.swift), [AccountProbeSchedulerTests](Tests/PacemarkCoreTests/AccountProbeSchedulerTests.swift), [FreshnessStampTests](Tests/PacemarkCoreTests/FreshnessStampTests.swift), [UsageContinuityCacheTests](Tests/PacemarkCoreTests/UsageContinuityCacheTests.swift), [FullRefreshGuardTests](Tests/PacemarkCoreTests/FullRefreshGuardTests.swift), [SetupSessionCoordinatorTests](Tests/PacemarkCoreTests/SetupSessionCoordinatorTests.swift) and [ProviderSetupOutcomeTests](Tests/PacemarkCoreTests/ProviderSetupOutcomeTests.swift). [P13–P15](PRODUCT.md#freshness-and-trust).
 
@@ -122,14 +122,14 @@ The shipping Pacemark app checks the previous app's preference domain once. The 
 
 After an import with values, Pacemark shows a welcome notice. If the previous app is open, choose **Quit Previous App** or **Keep Both**. **Keep Both** remembers the choice. The notice offers **Open Pacemark at login** pre-checked. Closing it applies the choice shown, including when you leave the box checked. This is the one-time P1 exception. The previous app's login item stays registered until you remove it. See [PacemarkImportTests](Tests/PacemarkCoreTests/PacemarkImportTests.swift) and [AccountsSettingsInteractionTests](Tests/PacemarkAppTests/AccountsSettingsInteractionTests.swift). [P2](PRODUCT.md#the-user-is-the-only-author), [P16](PRODUCT.md#freshness-and-trust).
 
-## Owner decisions and open conflict
+## Owner decisions
 
 - **P2.** Carry a caption only from an exact legacy badge or the old automatic caption proven by the pre-upgrade strip. Keep an explicit current caption and honor an earlier decision to hide labels.
 - **P1.** Omit the built-in registry row when there is no name. Save an ordinal for other unnamed accounts. Keep fallback names out of registry writes and login mirrors. Use placeholder ink for the empty Accounts name prompt. A value the user entered can still match a display fallback.
 - **P1.** Launch may fill missing label visibility and pace switches with their displayed defaults. The one-time import notice applies its displayed **Open Pacemark at login** choice on close, including the pre-checked default.
 - **P2 and P4.** Migrate automatic-reset lead times above 10 minutes to 10. The first-launch importer may copy eligible unknown keys without overwriting Pacemark choices.
 - **P9.** A callout anchored to the Pacemark item identifies its provider, account and any applicable limit.
-- **P15 remains open.** Main still reads Codex CLI credentials for its direct subscription transport and Grok CLI credentials for its legacy fallback. [Read paths](docs/how-it-works.md), [PR #87](https://github.com/kezaer/pacemark/pull/87).
+- **P15.** Usage, identity and resets come only from the official clients. Codex homes use the app-server, and Grok uses ACP or its CLI. Pacemark never reads Codex or Grok token files, and it never sends a provider's sign-in token. API Spend keys you enter go only to the official reporting APIs. `~/.claude.json` is read only for its non-secret account fields. [Read paths](docs/how-it-works.md).
 
 ## Stored-state inventory
 
