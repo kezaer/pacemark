@@ -314,6 +314,19 @@ struct PopoverWindowHeightFitTests {
         await settle()
 
         let before = panel.frame
+        // At 1x, AppKit can report a zero-height frame before fitting the content.
+        let openingHeights = counter.heights
+        #expect(openingHeights.count <= 40, "\(openingHeights)")
+        let oscillates = openingHeights.indices.dropFirst(2).contains { index in
+            openingHeights[index] == openingHeights[index - 2] && openingHeights[index] != openingHeights[index - 1]
+        }
+        #expect(!oscillates, "\(openingHeights)")
+        #expect(before.height > 0)
+        #expect(before.maxY == anchor.minY)
+        await settle()
+        #expect(panel.frame == before)
+        #expect(counter.heights == openingHeights)
+
         // AppKit can round each frame to either adjacent point. Derive the new height from
         // the host's fitting size so rounding the old frame doesn't compound the error.
         let expectedHeight = hosting.fittingSize.height + LedgerMetrics.summaryHeight + LedgerMetrics.summaryToCards
@@ -325,24 +338,59 @@ struct PopoverWindowHeightFitTests {
         #expect(panel.frame.origin.x == before.origin.x)
         #expect(panel.frame.maxY == anchor.minY)
 
+        let grownCount = counter.heights.count
+        let grownHeight = panel.frame.height
+        #expect(Array(counter.heights.dropFirst(openingHeights.count)) == [grownHeight], "\(counter.heights)")
         store.popoverSummarySlot1 = .off
         await settle()
         #expect(abs(panel.frame.height - before.height) <= 1)
         #expect(panel.frame.origin.x == before.origin.x)
         #expect(panel.frame.maxY == anchor.minY)
-        #expect((2...12).contains(counter.heights.count), "\(counter.heights)")
+        #expect(Array(counter.heights.dropFirst(grownCount)) == [panel.frame.height], "\(counter.heights)")
     }
 
     // MARK: Frame math (pure)
 
+    @Test func separateMeterPanelFitsFractionalContentToWholePoints() {
+        let available = CGRect(x: 0, y: 0, width: 1_500, height: 900)
+        let anchor = CGRect(x: 300, y: 870, width: 35, height: 30)
+        let fractional = SeparateMeterPopoverPanel.anchoredFrame(size: CGSize(width: 384.5, height: 169.5),
+                                                                 anchor: anchor, availableFrame: available)
+        let whole = SeparateMeterPopoverPanel.anchoredFrame(size: CGSize(width: 384, height: 169),
+                                                            anchor: anchor, availableFrame: available)
+        #expect(fractional == whole)
+        #expect(fractional.maxY == anchor.minY)
+    }
+
+    @Test(arguments: [1, 2] as [CGFloat])
+    func separateMeterPanelFitsFractionalScreenEdges(scale: CGFloat) {
+        let pixel = 1 / scale
+        let available = CGRect(x: 10 + pixel / 2, y: 20 + pixel / 2, width: 400, height: 300)
+        let anchor = CGRect(x: 398 + pixel / 2, y: 300 + pixel / 2, width: 10, height: 19)
+        let clamped = SeparateMeterPopoverPanel.anchoredFrame(size: CGSize(width: 149.75, height: 400),
+                                                              anchor: anchor, availableFrame: available)
+        #expect(clamped == CGRect(x: 261, y: 21, width: 149, height: 279))
+
+        let innerAnchor = CGRect(x: 42 + pixel / 2, y: 270 + pixel / 2, width: 20, height: 19)
+        let placed = SeparateMeterPopoverPanel.anchoredFrame(size: CGSize(width: 149.75, height: 80.75),
+                                                             anchor: innerAnchor, availableFrame: available)
+        #expect(placed == CGRect(x: 42, y: 190, width: 149, height: 80))
+    }
+
     @Test func separateMeterPanelResizesBeneathTheSameAnchor() async {
-        let available = CGRect(x: -20_000, y: -20_000, width: 1_500, height: 900)
+        let available = CGRect(x: -19_999.75, y: -19_999.75, width: 1_500, height: 900)
         let anchor = CGRect(x: available.maxX - 100, y: available.maxY, width: 35, height: 30)
         let panel = SeparateMeterPopoverPanel(anchor: anchor, availableFrame: available,
                                              rootView: Color.clear.frame(width: 384, height: 320))
         defer { panel.close() }
-        #expect(panel.frame == CGRect(x: available.maxX - 384, y: anchor.minY - 320, width: 384, height: 320))
+        let right = available.maxX.rounded(.down)
+        let top = anchor.minY.rounded(.down)
+        let bottom = available.minY.rounded(.up)
+        #expect(panel.frame == CGRect(x: right - 384, y: top - 320, width: 384, height: 320))
 
+        // Drive the panel directly, without the hosting controller also requesting its preferred size.
+        panel.contentViewController = nil
+        panel.contentView = NSView()
         let before = panel.frame
         panel.setFrame(CGRect(origin: .zero, size: CGSize(width: 750, height: 400)), display: true)
         panel.setFrame(CGRect(origin: .zero, size: CGSize(width: 750, height: 1_200)), display: false)
@@ -350,7 +398,7 @@ struct PopoverWindowHeightFitTests {
         await withCheckedContinuation { continuation in
             DispatchQueue.main.async { continuation.resume() }
         }
-        #expect(panel.frame == CGRect(x: available.maxX - 750, y: available.minY, width: 750, height: 900))
+        #expect(panel.frame == CGRect(x: right - 750, y: bottom, width: 750, height: top - bottom))
     }
 
     private let current = NSRect(x: 100, y: 400, width: 384, height: 300)
