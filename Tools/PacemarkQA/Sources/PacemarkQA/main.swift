@@ -177,7 +177,8 @@ func verifyDisplayDisconnected(_ id: CGDirectDisplayID) async throws {
     throw Failure("Virtual display did not disconnect")
 }
 
-func placeDisplay(_ id: CGDirectDisplayID, at right: CGFloat) throws {
+func placeDisplay(_ id: CGDirectDisplayID, beside displays: ArraySlice<CGDirectDisplayID>, main: CGDirectDisplayID) throws {
+    let right = displays.map { CGDisplayBounds($0).maxX }.max() ?? 0
     var config: CGDisplayConfigRef?
     guard CGBeginDisplayConfiguration(&config) == .success else { throw Failure("No display configuration") }
     guard CGConfigureDisplayOrigin(config, id, Int32(right), 0) == .success else {
@@ -187,9 +188,12 @@ func placeDisplay(_ id: CGDirectDisplayID, at right: CGFloat) throws {
     let placement = CGCompleteDisplayConfiguration(config, .forSession)
     let bounds = CGDisplayBounds(id)
     let pixelWidth = CGDisplayCopyDisplayMode(id)?.pixelWidth ?? 0
-    guard placement == .success, bounds.minX == right,
+    let otherBounds = displays.map { CGDisplayBounds($0) }
+    // WindowServer can snap the origin to a different position on a virtual machine.
+    guard placement == .success, CGMainDisplayID() == main, CGDisplayIsInMirrorSet(id) == 0,
+          otherBounds.allSatisfy({ bounds.intersection($0).isEmpty }),
           bounds.size == CGSize(width: 1512, height: 982), pixelWidth == 3024 else {
-        throw Failure("Virtual display placement failed (status \(placement.rawValue), expected x \(right), got \(bounds) at \(pixelWidth) pixels wide)")
+        throw Failure("Virtual display placement failed (status \(placement.rawValue), requested x \(right), got \(bounds) at \(pixelWidth) pixels wide; existing displays: \(otherBounds))")
     }
 }
 
@@ -217,7 +221,7 @@ func run() async throws {
         guard !screens.prefix(Int(count)).contains(where: isQADisplay) else {
             throw Failure("A Pacemark QA display is already in use")
         }
-        let right = screens.prefix(Int(count)).map { CGDisplayBounds($0).maxX }.max() ?? 0
+        let existingDisplays = screens.prefix(Int(count))
         let shutdown = displayShutdown()
         var unavailable = false
         let id = createQADisplay(&unavailable)
@@ -229,7 +233,7 @@ func run() async throws {
             throw Failure("Separate virtual display unavailable")
         }
         if args == ["display"] {
-            try placeDisplay(id, at: right)
+            try placeDisplay(id, beside: existingDisplays, main: main)
         }
         print(id)
         fflush(nil)
