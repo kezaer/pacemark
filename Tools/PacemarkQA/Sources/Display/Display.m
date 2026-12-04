@@ -19,14 +19,15 @@ static const uint32_t qaVendor = 0xf0f0;
 static id retainedDisplay;
 bool isQADisplay(CGDirectDisplayID display) {
     return CGDisplayVendorNumber(display) == qaVendor &&
-           CGDisplayModelNumber(display) == qaProduct;
+           CGDisplayModelNumber(display) == qaProduct &&
+           CGDisplaySerialNumber(display) == qaSerial;
 }
 
 void destroyQADisplay(void) {
     retainedDisplay = nil;
 }
 
-CGDirectDisplayID createQADisplay(bool *unavailable) {
+CGDirectDisplayID createQADisplay(int scale, bool *unavailable) {
     *unavailable = false;
     @try {
         id descriptor = [NSClassFromString(@"CGVirtualDisplayDescriptor") new];
@@ -50,11 +51,16 @@ CGDirectDisplayID createQADisplay(bool *unavailable) {
         }
         id mode = [[NSClassFromString(@"CGVirtualDisplayMode") alloc] initWithWidth:1512 height:982 refreshRate:60];
         id settings = [NSClassFromString(@"CGVirtualDisplaySettings") new];
-        [settings setValue:@1 forKey:@"hiDPI"];
+        [settings setValue:@(scale == 2) forKey:@"hiDPI"];
         [settings setValue:@[mode] forKey:@"modes"];
-        return [retainedDisplay applySettings:settings] ? [retainedDisplay displayID] : 0;
+        if (![retainedDisplay applySettings:settings]) {
+            *unavailable = true;
+            return 0;
+        }
+        return [retainedDisplay displayID];
     } @catch (NSException *exception) {
         NSLog(@"QA display unavailable: %@", exception.reason);
+        *unavailable = true;
         return 0;
     }
 }

@@ -18,6 +18,11 @@ Scripts/build-app.sh --deps-only
 Scripts/test-mac-app.sh
 ```
 
+Run `Scripts/ci-local.sh` before pushing. It executes the workflow’s shell steps,
+including the serial timed suites and hosted layout tests with an explicit 1×
+backing scale. Run the rendered 1×/2× matrix on an unlocked graphical worker
+when hosted CI reports that it could not complete capture.
+
 Inject `DemoMemoryDefaults` into unit tests. For integration coverage that needs real preferences, declare a fixed suite in `PersistentDefaultsFixture`. It resets the domain before each test and clears the domain and plist during teardown.
 
 Run test and ad-hoc probe commands through `Scripts/check-test-preferences.sh`. The Mac app test wrapper and `Scripts/qa/ui-pass.sh` apply the guard automatically. The default and CI enforce the full inventory. For diagnostics on a shared Mac, opt into filename attribution with `PACEMARK_LEAK_GUARD_ATTRIBUTE=1`. Live QA allows the first registration of its one fixed ColorSync profile. Run `Scripts/qa/display-smoke.sh` to verify reuse across two connections.

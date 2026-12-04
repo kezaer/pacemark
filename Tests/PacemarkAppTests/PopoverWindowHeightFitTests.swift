@@ -85,7 +85,7 @@ struct PopoverWindowHeightFitTests {
                     Color.clear.onChange(of: frames, initial: true) { probe.frames = frames }
                 }
             }
-        let hosting = NSHostingView(rootView: AnyView(root))
+        let hosting = NSHostingView(rootView: AnyView(root.testHostDisplayScale()))
         let window = TestHostWindow(size: NSSize(width: 800, height: 900))
         let container = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 900))
         window.contentView = container
@@ -136,6 +136,22 @@ struct PopoverWindowHeightFitTests {
     private func multiSeven(layout: AccountLayout = .standard) async -> UsageStore {
         let fixture = DemoFixture.multiFixture(for: .multiSeven)
         return await store(Array(zip(fixture.accounts, fixture.providers)), layout: layout)
+    }
+
+    @Test func reportsRequestedDisplayScale() throws {
+        guard let requested = TestHostWindow.requestedScale else { return }
+        let window = TestHostWindow(size: NSSize(width: 100, height: 100))
+        defer { window.close() }
+        let host = NSHostingView(rootView: ScaleProbe().testHostDisplayScale())
+        window.contentView = host
+        #expect(window.backingScaleFactor == requested)
+        #expect(host.fittingSize.width == requested, "SwiftUI sees the forced display scale")
+        print("Pacemark layout host backing scale: \(Int(requested))x")
+    }
+
+    private struct ScaleProbe: View {
+        @Environment(\.displayScale) private var scale
+        var body: some View { Color.clear.frame(width: scale, height: 1) }
     }
 
     @Test(arguments: AccountLayout.allCases)
@@ -219,6 +235,7 @@ struct PopoverWindowHeightFitTests {
         let store = multiAccount ? await multiSeven() : await singleClaude()
         let hosting = NSHostingView(rootView: AnyView(
             PopoverView(store: store, onOpenSettings: { _ in }, fitsMenuBarWindowHeight: false)
+                .testHostDisplayScale()
         ))
         let window = TestHostWindow(size: NSSize(width: 384, height: 600))
         window.contentView = hosting

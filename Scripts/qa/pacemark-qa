@@ -12,7 +12,7 @@ import socket
 import subprocess
 import sys
 import tempfile
-from display_session import ready_line, stop, virtual_display
+from display_session import DISPLAY_UNAVAILABLE, DisplayUnavailable, ready_line, stop, virtual_display
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / 'Tools/PacemarkQA'
@@ -26,8 +26,11 @@ PASS_LOG = os.getenv('PACEMARK_QA_PASS_LOG')
 LOG = Path(PASS_LOG) if PASS_LOG else STATE / 'session.log'
 
 
-def prepare():
+def build_helper():
     subprocess.run(['swift', 'build', '--package-path', PACKAGE], check=True, stdout=sys.stderr)
+
+
+def prepare():
     source_override = os.getenv('PACEMARK_QA_SOURCE_APP')
     source = Path(source_override) if source_override else ROOT / 'Pacemark.app'
     if source_override and not source.is_dir():
@@ -45,13 +48,14 @@ def prepare():
         staged.rename(BUNDLE)
 
 
-def launch(arguments, display):
+def launch(arguments, display, scale):
     parser = argparse.ArgumentParser(exit_on_error=False)
     parser.add_argument('--scenario', required=True)
     parser.add_argument('--appearance', choices=['light', 'dark'], default='light')
     parser.add_argument('--pane')
     parser.add_argument('--t3-codex-homes', action='store_true')
     parser.add_argument('--minimum-settings-size', action='store_true')
+    parser.add_argument('--width-step', type=int, choices=[-1, 1])
     parser.add_argument('--status-item', action='store_true')
     parser.add_argument('--callout', choices=['weekly', 'banked', 'signed-out', 'queued', 'fallback', 'reference'])
     parser.add_argument('--menu-bar-overflow', action='store_true')
@@ -67,8 +71,12 @@ def launch(arguments, display):
     parser.add_argument('--long-lists', choices=['columns', 'scroll'], default='columns')
     parser.add_argument('--account-layout', choices=['ledger', 'standard', 'compact'])
     parser.add_argument('--meter-style')
+    parser.add_argument('--meter-count', type=int, choices=[0, 1])
+    parser.add_argument('--meter-tuning')
+    parser.add_argument('--import-notice', choices=['running', 'closed'])
+    parser.add_argument('--stress-identities', action='store_true')
     parser.add_argument('--summary-slots', nargs=2, choices=['tightest', 'nextReset', 'apiSpend', 'off'])
-    parser.add_argument('--labels', choices=['empty', 'one', 'off', 'numbers'])
+    parser.add_argument('--labels', choices=['empty', 'one', 'off', 'numbers', 'wide'])
     parser.add_argument('--bank-tip', action='store_true')
     parser.add_argument('--use-reset', action='store_true')
     parser.add_argument('--real-shape', action='store_true')
@@ -86,7 +94,9 @@ def launch(arguments, display):
         parser.error('--short-popover requires --popover')
     if options.accounts_layout and (not options.real_shape or options.pane != 'accounts'):
         parser.error('--accounts-layout requires --real-shape --pane accounts')
-    args = ['--qa-display', display, '--appearance', options.appearance, '--demo']
+    args = ['--qa-display', display, '--qa-scale', str(scale), '--appearance', options.appearance, '--demo']
+    if options.width_step:
+        args.extend(['--qa-width-step', str(options.width_step)])
     if options.accounts_layout:
         args.extend(['--qa-accounts-layout', options.accounts_layout])
     if options.scenario != 'single-account':
@@ -173,6 +183,14 @@ def launch(arguments, display):
         args.append('--vertical-accounts')
     if options.account_layout:
         args.extend(['--account-layout', options.account_layout])
+    if options.meter_count is not None:
+        args.extend(['--qa-meter-count', str(options.meter_count)])
+    if options.meter_tuning:
+        args.extend(['--qa-meter-tuning', options.meter_tuning])
+    if options.import_notice:
+        args.extend(['--qa-import-notice', options.import_notice])
+    if options.stress_identities:
+        args.append('--qa-stress-identities')
     if options.meter_style:
         args.extend(['--meter-style', options.meter_style])
     return subprocess.Popen([BUNDLE / 'Contents/MacOS/Pacemark', *args], stdout=subprocess.PIPE, text=True)
@@ -188,15 +206,27 @@ def ready(child):
     raise RuntimeError(f'QA child failed readiness check (see {LOG})')
 
 
-def serve(server):
+def remove_fixture():
+    if BUNDLE.exists():
+        shutil.rmtree(BUNDLE)
+    if FIXTURE_HOME.exists():
+        shutil.rmtree(FIXTURE_HOME)
+    SOCKET.unlink(missing_ok=True)
+    if PASS_LOG and STATE.exists():
+        STATE.rmdir()
+
+
+def serve(server, scale):
     app = None
     def interrupt(*_):
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, interrupt)
+    attempted_start = False
     try:
-        prepare()
+        build_helper()
         with ExitStack() as session:
-            display, display_id = session.enter_context(virtual_display(HELPER))
+            display, display_id = session.enter_context(virtual_display(HELPER, scale=scale))
+            prepare()
             session.callback(lambda: stop(app))
             server.settimeout(1)
             while display.poll() is None:
@@ -209,54 +239,79 @@ def serve(server):
                         args = json.loads(stream.readline())
                         if args == ['display', 'down']:
                             session.close()
+                            remove_fixture()
                             client.sendall(b'[0,""]\n')
                             break
-                        if args == ['display', 'up']:
+                        if args[:2] == ['display', 'up']:
+                            attempted_start = True
+                            if requested_scale(args) != scale:
+                                raise RuntimeError(f'QA display already running at {scale}x; disconnect it first')
                             message = display_id
+                        elif args == ['display', 'info']:
+                            message = json.dumps({"id": int(display_id), "scale": scale})
                         elif args == ['quit']:
                             stop(app)
                             message = ''
                         elif args[0] == 'launch':
                             stop(app)
-                            app = launch(args[1:], display_id)
+                            app = launch(args[1:], display_id, scale)
                             message = ready(app)
-                            if message != 'QA ready ' + display_id:
+                            prefix = f'QA ready {display_id} {scale}x '
+                            if not message.startswith(prefix):
                                 raise RuntimeError('Unexpected QA placement: ' + message)
+                            appearance = message.removeprefix(prefix)
                             message += ' PID ' + str(app.pid)
                         else:
                             if app is None or app.poll() is not None:
                                 raise RuntimeError('No live QA fixture')
-                            command = [HELPER, str(app.pid), display_id, *args]
+                            command = [HELPER, str(app.pid), display_id, *args, '--scale', str(scale)]
                             result = subprocess.run(command, capture_output=True, text=True, timeout=45)
                             if result.returncode:
                                 raise RuntimeError(result.stderr.strip())
                             message = result.stdout
+                            if args[0] == 'shot':
+                                metadata = Path(args[1]).with_suffix('.capture.json')
+                                capture = json.loads(metadata.read_text())
+                                capture['appearance'] = appearance
+                                metadata.write_text(json.dumps(capture, indent=2) + '\n')
                         response = [0, message]
                     except (Exception, SystemExit) as error:
                         response = [1, str(error)]
                     client.sendall(json.dumps(response).encode() + b'\n')
+    except (DisplayUnavailable, RuntimeError, OSError, subprocess.SubprocessError) as error:
+        if attempted_start:
+            raise
+        # The requesting client is already waiting on the bound socket.
+        server.settimeout(3)
+        with server.accept()[0] as client:
+            client.recv(4096)
+            status = DISPLAY_UNAVAILABLE if isinstance(error, DisplayUnavailable) else 1
+            client.sendall(json.dumps([status, str(error)]).encode() + b'\n')
     finally:
-        if BUNDLE.exists():
-            shutil.rmtree(BUNDLE)
-        if FIXTURE_HOME.exists():
-            shutil.rmtree(FIXTURE_HOME)
-        SOCKET.unlink(missing_ok=True)
-        if PASS_LOG:
-            STATE.rmdir()
+        remove_fixture()
+
+
+def requested_scale(args):
+    if args == ['display', 'up']:
+        return 2
+    if len(args) == 4 and args[2] == '--scale' and args[3] in ('1', '2'):
+        return int(args[3])
+    raise RuntimeError('Expected display up [--scale 1|2]')
 
 
 def main(args):
     os.umask(0o077)
     if args[0] == 'serve':
-        serve(socket.socket(fileno=int(args[1])))
+        serve(socket.socket(fileno=int(args[1])), int(args[2]))
         return
-    if args == ['display', 'up'] and not SOCKET.exists():
+    if args[:2] == ['display', 'up'] and not SOCKET.exists():
+        scale = requested_scale(args)
         STATE.mkdir(mode=0o700, exist_ok=True)
         with LOG.open('x' if PASS_LOG else 'w') as log, socket.socket(socket.AF_UNIX) as server:
             server.bind(str(SOCKET))
             server.listen()
             try:
-                subprocess.Popen([sys.executable, __file__, 'serve', str(server.fileno())],
+                subprocess.Popen([sys.executable, __file__, 'serve', str(server.fileno()), str(scale)],
                                  stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                                  pass_fds=(server.fileno(),), start_new_session=True)
             except OSError:

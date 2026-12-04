@@ -76,11 +76,13 @@ jobs:
           Scripts/test-mac-app.sh -only-testing:PacemarkAppTests/ClaudeExecutableDiscoveryInteractionTests
       - name: PacemarkAppTests
         run: Scripts/test-mac-app.sh
+      - name: App layout tests at 1x
+        run: Scripts/qa/test-app-layout-1x.sh
 
   qa-display-smoke:
-    name: QA display smoke
+    name: QA display and rendered layout
     runs-on: xcode-27
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - run: PYTHONDONTWRITEBYTECODE=1 python3 Scripts/qa/test-display-session.py
@@ -88,22 +90,40 @@ jobs:
       - run: Scripts/qa/test-ui-pass.sh
       - run: Scripts/check-test-preferences.sh swift test --package-path Tools/PacemarkQA
       - run: Scripts/check-test-preferences.sh python3 -B Scripts/qa/test-live-smoke.py
-      - run: brew install xcodegen
+      - run: Scripts/check-layout-literals.sh --self-test
+      - run: Scripts/check-layout-literals.sh --report
+      - run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          command -v magick >/dev/null || brew install imagemagick
+      - run: PYTHONDONTWRITEBYTECODE=1 python3 Scripts/qa/test-rendered-layout.py
       - name: Connect and disconnect the fixed display twice
         run: |
           status=0
           Scripts/qa/display-smoke.sh || status=$?
           if [[ "$status" == 77 ]]; then
-            echo '::notice title=QA display smoke skipped::The runner cannot create a Pacemark virtual display. Profile reuse is local-only on this runner.'
-            echo '**QA display smoke skipped.** The runner cannot create a Pacemark virtual display. Profile reuse is local-only on this runner.' >> "$GITHUB_STEP_SUMMARY"
+            echo '::notice title=QA display smoke unavailable::This runner cannot complete the graphical smoke checks.'
+            echo '**QA display smoke unavailable.** This runner cannot complete the graphical smoke checks. See the step log for the infrastructure result.' >> "$GITHUB_STEP_SUMMARY"
           elif [[ "$status" == 0 ]]; then
             Scripts/check-product-rules.sh --packaged-defaults "Pacemark Demo.app"
             PYTHONDONTWRITEBYTECODE=1 Scripts/check-test-preferences.sh python3 Scripts/qa/test-display-session.py --live Tools/PacemarkQA/.build/debug/PacemarkQA
           else
             exit "$status"
           fi
+      - name: Render fixtures at 1x and 2x
+        run: |
+          output=".build/qa/rendered-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          status=0
+          Scripts/qa/rendered-matrix.sh "$output" || status=$?
+          if [[ "$status" == 77 ]]; then
+            echo '::notice title=QA display infrastructure unavailable::A graphical worker must complete the live 1x/2x matrix.'
+            echo '**QA display infrastructure unavailable.** A graphical worker must complete the live 1x/2x matrix. See the QA artifact for the reason at each scale.' >> "$GITHUB_STEP_SUMMARY"
+            swift build
+            PACEMARK_QA_RASTER_BINARY="$PWD/.build/debug/Pacemark" Scripts/qa/rendered-matrix.sh "$output-raster" --raster-only
+          else
+            exit "$status"
+          fi
       - name: Upload QA display diagnostics
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: qa-display-smoke

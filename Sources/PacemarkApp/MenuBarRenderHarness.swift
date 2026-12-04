@@ -81,7 +81,8 @@ enum MenuBarRenderHarness {
         let size = image.size
         guard let bitmap = NSBitmapImageRep(
             bitmapDataPlanes: nil,
-            pixelsWide: Int(size.width) * scale, pixelsHigh: Int(size.height) * scale,
+            pixelsWide: Int((size.width * CGFloat(scale)).rounded(.up)),
+            pixelsHigh: Int((size.height * CGFloat(scale)).rounded(.up)),
             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
             colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
         ), let context = NSGraphicsContext(bitmapImageRep: bitmap) else {
@@ -115,6 +116,10 @@ enum MenuBarRenderHarness {
         let dir = URL(fileURLWithPath: outputDirectory, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let arguments = CommandLine.arguments
+        if arguments.contains("--qa-raster-matrix") {
+            try QAMenuBarRaster.run(in: dir)
+            return
+        }
         if arguments.contains("--render-empty-meters") {
             try writeEmptyMarks(to: dir)
             return

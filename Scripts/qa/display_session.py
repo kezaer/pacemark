@@ -60,11 +60,13 @@ def ready_line(child):
 
 
 @contextmanager
-def virtual_display(helper, *, place=True):
+def virtual_display(helper, *, place=True, scale=None):
     with display_lock() as lock:
         # The owner inherits the lock, while this controller alone holds the pipe's writer.
         # On controller death the owner gets EOF and releases the lock as it exits.
         command = [helper, 'display' if place else 'display-smoke']
+        if scale is not None:
+            command.extend(['--scale', str(scale)])
         with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
                               pass_fds=(lock.fileno(),)) as child:
             display_id = None

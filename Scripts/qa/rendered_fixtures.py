@@ -1,0 +1,266 @@
+"""Expected rendered poses. Each ID names one screenshot at each scale and appearance."""
+from itertools import combinations, product
+
+PANES = {
+    'general': 'General', 'menuBar': 'Menu Bar', 'appearance': 'Popover', 'accounts': 'Accounts',
+    'notifications': 'Notifications', 'about': 'About', 'apiSpend': 'API Spend',
+    'warmUp': 'Warm-Up', 'expiringResets': 'Expiring Resets',
+}
+STATUS_TUNING = (
+    (100, 110, 120, 130, 140, 150, 160),
+    ('small', 'medium', 'large', 'xl'),
+    ('regular', 'semibold', 'bold'),
+    (0, 1), (0, 1),
+    (1, 1.25, 1.5, 2, 2.5),
+    (0.60, 0.70, 0.75, 0.80, 0.85),
+)
+
+
+def target(*, fit=None, inside=None, pick=None, **match):
+    result = {'match': match}
+    if fit is not None:
+        result['fit'] = fit
+    if inside is not None:
+        result['inside'] = inside
+    if pick is not None:
+        result['pick'] = pick
+    return result
+
+
+def pose(name, scenario, window, *args, targets=None, width=None, step=0, actions=(), rules=()):
+    launch = ['--scenario', scenario, *args]
+    if step:
+        launch.extend(['--width-step', str(step)])
+    return {
+        'id': name, 'launch': launch, 'window': window, 'width': width, 'widthStep': step,
+        'targets': targets or {'panel': target(role='AXWindow')}, 'actions': actions, 'rules': rules,
+    }
+
+
+def settings(name, pane, scenario, *args, minimum=False, step=0, actions=(), targets=None, rules=(),
+             window='settings'):
+    launch = ['--pane', pane, *args]
+    if minimum:
+        launch.append('--minimum-settings-size')
+    return pose(name, scenario, window, *launch, width=720 if minimum else 800, step=step,
+                targets=targets, actions=actions, rules=rules)
+
+
+def ledger(name, situation=None, *args, targets=None, width=None, step=0, actions=(), rules=(),
+           window='popover'):
+    if targets is None:
+        targets = {'viewport': target(id='popover.cards'), 'quit': target(id='popover.footer.quit')}
+    return pose(name, situation or name, window, '--popover', *args, targets=targets, width=width,
+                step=step, actions=actions, rules=rules)
+
+
+def meter_targets():
+    return {
+        'meter-table.account-heading': target(title='Account', role='AXStaticText',
+                                              fit={'size': 11, 'weight': 'semibold'}),
+        'meter-table.personal': target(title='Personal', role='AXStaticText', pick=0,
+                                       fit={'size': 13, 'weight': 'semibold'}),
+        'meter-table.personal-limit': target(titlePrefix='Limit for Personal, ', role='AXMenuButton', pick=0,
+                                             fit={'fullAfter': ', ', 'size': 11, 'reservedWidth': 12}),
+    }
+
+
+def ledger_solo():
+    card = {'id': 'popover.card.copilot#0'}
+    return ledger('ledger-name-only', 'ledger-solo', width=384, targets={
+        'copilot.card': target(**card),
+        'copilot.heading': target(id='pds.card.title', inside=card,
+                                  fit={'full': 'Copilot', 'size': 11, 'weight': 'semibold'}),
+        'copilot.main': target(id='ledger.account.identity', title='Main', inside=card,
+                               fit={'size': 13, 'weight': 'semibold'}),
+        'popover.panel': target(role='AXWindow'),
+        'popover.viewport': target(id='popover.cards'),
+    }, rules=[
+        {'id': 'copilot optical inset', 'kind': 'opticalInsets', 'inset': 12,
+         'targets': ['copilot.card', 'copilot.heading', 'copilot.main']},
+        {'id': 'popover viewport rails', 'kind': 'equalGaps',
+         'targets': ['popover.panel', 'popover.viewport']},
+    ])
+
+
+def live_tuning():
+    """Greedily cover every pair of tuning choices from the valid Cartesian product."""
+    indices = list(combinations(range(len(STATUS_TUNING)), 2))
+    candidates = list(product(*STATUS_TUNING))
+    pairs = [{(i, j, values[i], values[j]) for i, j in indices} for values in candidates]
+    uncovered = set().union(*pairs)
+    while uncovered:
+        index = max(range(len(pairs)), key=lambda i: len(pairs[i] & uncovered))
+        uncovered -= pairs[index]
+        yield candidates[index]
+
+
+def status(name, scenario, *flags):
+    return pose(name, scenario, 'status', '--status-item', *flags,
+                targets={'status.artwork': target(role='AXImage')},
+                rules=[{'id': 'status artwork paints', 'kind': 'paintPresent', 'targets': ['status.artwork']}])
+
+
+def fixtures():
+    yield ledger_solo()
+    yield ledger('ledger-chrome', 'ledger-solo', width=384, targets={
+        'panel': target(role='AXWindow'), 'viewport': target(id='popover.cards'),
+        'freshness': target(id='popover.footer.status', fit={'full': 'Updated 2 minutes ago', 'compact': 'Updated 2m ago',
+                                                            'size': 11}),
+        'quit': target(id='popover.footer.quit'),
+    }, rules=[
+        {'id': 'painted Ledger footer insets', 'kind': 'footerInsets',
+         'targets': ['panel', 'viewport', 'freshness', 'quit']},
+    ])
+    for name, scenario, flags in [
+        ('ledger-plan', 'ledger-card-insets', ()),
+        ('ledger-inline-and-group', 'ledger-rhythm', ()),
+        ('ledger-mixed-help-and-actions', 'ledger-single-detail', ()),
+        ('ledger-connected', 'banked-connected', ()),
+        ('ledger-banked-columns', 'banked-columns', ()),
+        ('ledger-remembered', 'remembered', ()),
+        ('ledger-retained-sign-out', 'grok-sign-in-again', ()),
+        ('ledger-hidden-fable', 'popover-windows', ('--popover-hidden-windows', 'fable')),
+        ('ledger-hidden-all', 'popover-windows', ('--popover-hidden-windows', 'claude')),
+        ('ledger-hidden-codex', 'popover-windows', ('--popover-hidden-windows', 'codex-main')),
+        ('ledger-partial', 'window-unavailable', ()),
+        ('ledger-capability', 'capability-failure', ()),
+        ('ledger-setup', 'popover-setup', ()),
+        ('ledger-sign-in', 'sign-in', ()),
+        ('ledger-loading-wait', 'loading', ()),
+        ('ledger-no-reading', 'copilot-no-reading', ()),
+        ('ledger-no-go', 'opencode-no-go', ()),
+        ('ledger-opencode-limited', 'opencode-limited', ()),
+        ('ledger-opencode-update', 'opencode-update', ()),
+        ('ledger-spend-states', 'spend-states', ()),
+        ('ledger-spend-retained', 'spend-retained', ()),
+        ('ledger-all-providers', 'six-providers', ()),
+        ('ledger-empty', 'empty', ()),
+        ('ledger-long-columns', 'multi-20', ()),
+        ('ledger-long-scroll', 'multi-20', ('--short-popover', '--long-lists', 'scroll')),
+        ('ledger-long-identities', 'banked-names', ('--stress-identities',)),
+        ('standard', 'multi-20', ('--account-layout', 'standard')),
+        ('compact', 'multi-20', ('--account-layout', 'compact')),
+    ]:
+        yield ledger(name, scenario, *flags)
+    for scene in ('spend-states', 'spend-retained', 'six-providers', 'multi-20'):
+        yield ledger(f'ledger-{scene}-bottom', scene, actions=[('ax', 'scroll', 'popover.cards', 'bottom')])
+    for summary in ('tightest', 'nextReset', 'apiSpend', 'off'):
+        yield ledger(f'ledger-summary-{summary}', 'ledger-groups', '--summary-slots', summary, 'off')
+    for width, scene in [(384, 'ledger-solo'), (750, 'multi-20')]:
+        for step in (-1, 0, 1):
+            yield ledger(f'ledger-width-{width}-{step:+d}', scene, width=width, step=step)
+    # Positions are local to the panel. The fixture receives events without moving
+    # the user's mouse. The drag is held until the fixture process tears down.
+    yield ledger('ledger-lifted', 'multi-2', '--provider-reorder',
+                 actions=[('mouse', 'down', '40', '28'), ('mouse', 'drag', '80', '100')])
+    for scenario in ('banked-resets', 'folder-banked-resets', 't3-banked-resets'):
+        yield ledger(f'{scenario}-confirmation', scenario, '--use-reset', window='reset-confirmation',
+                     actions=[('ax', 'press', 'ledger.bankedResets', '--window', 'popover')],
+                     targets={'confirm': target(id='ledger.resetConfirm', fit={}),
+                              'cancel': target(id='ledger.resetCancel', fit={})})
+    yield ledger('ledger-reset-feedback', 'banked-resets', '--use-reset',
+                 actions=[('ax', 'press', 'ledger.bankedResets'), ('ax', 'press', 'ledger.resetConfirm'), ('wait', '2')],
+                 targets={'feedback': target(id='ledger.resetError')})
+    yield ledger('ledger-hover-tip', 'opencode-limited', '--tip-prefix', 'Rolling 5-hour window')
+
+    for pane, title in PANES.items():
+        for minimum, key, position in product((False, True), (False, True), ('top', 'bottom')):
+            width = 720 if minimum else 800
+            flags = ['--key'] if key else []
+            if pane == 'menuBar':
+                flags.extend(['--labels', 'one'])
+            targets = {'pane-scroll': target(id='settings.scroll'), 'sidebar-selection': target(id=f'pane.{pane}')}
+            if position == 'top':
+                targets['pane-heading'] = target(title=title, role='AXHeading')
+                if pane == 'menuBar':
+                    targets.update(meter_targets())
+            rules = []
+            if pane == 'about' and position == 'top':
+                targets.update({
+                    'credits.heading': target(title='Credits and license', role='AXHeading'),
+                    'credits.first-row': target(title='Made by Nikolai Fateev.', role='AXStaticText'),
+                    'about.first-divider': target(id='pds.divider', pick=0),
+                    'about.description': target(titlePrefix='AI usage limits + API spend', role='AXStaticText'),
+                })
+                rules.extend([
+                    {'id': 'credits leading rail', 'kind': 'leadingRail',
+                     'targets': ['credits.heading', 'credits.first-row']},
+                    {'id': 'about divider clearance', 'kind': 'dividerClearance', 'minimum': 8,
+                     'targets': ['about.first-divider', 'about.description']},
+                ])
+            actions = [('ax', 'scroll', 'settings.scroll', 'bottom')] if position == 'bottom' else []
+            yield settings(f'settings-{pane}-{width}-{"key" if key else "normal"}-{position}',
+                           pane, 'multi-20', *flags, minimum=minimum, actions=actions, targets=targets, rules=rules)
+    for minimum, step in product((True, False), (-1, 1)):
+        width = 720 if minimum else 800
+        yield settings(f'settings-menuBar-{width}-{step:+d}', 'menuBar', 'multi-20', '--labels', 'one',
+                       minimum=minimum, step=step, targets=meter_targets())
+    for labels in ('off', 'numbers', 'wide'):
+        yield settings(f'settings-menuBar-labels-{labels}', 'menuBar', 'menubar', '--labels', labels, minimum=True,
+                       targets={**meter_targets(),
+                                **({'saved-label': target(role='AXTextField', value='WWWWWWWW', pick=0,
+                                                          fit={'size': 10.5, 'design': 'monospaced',
+                                                               'reservedWidth': 6, 'reveal': 'editor'})}
+                                   if labels == 'wide' else {})})
+    yield settings('settings-accounts-long', 'accounts', 'menubar', '--stress-identities', minimum=True)
+    yield settings('settings-reminder-editor', 'notifications', 'multi-20', '--reminders-enabled',
+                   '--reminders-expanded', minimum=True, actions=[('ax', 'scroll', 'settings.scroll', '0.5')],
+                   targets={'threshold-heading': target(title='Percent left')})
+    yield settings('settings-notification-checklist', 'notifications', 'menubar', '--stress-identities',
+                   minimum=True, window='settings-confirmation',
+                   actions=[('ax', 'press', 'notifications.accounts', '--window', 'settings')],
+                   targets={'checklist': target(role='AXPopover')})
+    yield settings('settings-warm-up-hours', 'warmUp', 'menubar', '--twelve-hour', minimum=True,
+                   actions=[('ax', 'press', 'Warm up idle limits'), ('ax', 'press', 'Set hours')])
+    yield settings('settings-expiring-resets-enabled', 'expiringResets', 'banked-resets', minimum=True,
+                   actions=[('ax', 'press', 'Use resets before they expire')])
+    yield settings('settings-expiring-resets-paused', 'expiringResets', 'banked-resets', '--paused-controls', minimum=True)
+    yield settings('settings-spend-saved', 'apiSpend', 'spend-states', minimum=True)
+    for name, action, marker in [
+        ('source-sheet', 'Add Codex source', 'accounts.sheet.title'),
+        ('merged-source-details', 'accounts.codex.mergedSources', 'accounts.codex.detailDone'),
+    ]:
+        yield settings(f'settings-{name}', 'accounts', 'menubar', '--real-shape', minimum=True,
+                       window='settings-confirmation', actions=[('ax', 'press', action, '--window', 'settings')],
+                       targets={'dialog': target(id=marker)})
+    yield settings('settings-native-reset-alert', 'accounts', 'menubar', '--built-in-reset-alert',
+                   window='settings-confirmation', targets={'alert': target(role='AXSheet')})
+    for mode in ('running', 'closed'):
+        yield pose(f'import-{mode}', 'single-account', 'import', '--import-notice', mode,
+                   targets={'action': target(title='Keep Both' if mode == 'running' else 'OK',
+                                             role='AXButton', fit={})})
+    for name, scenario, extra in [
+        ('empty', 'empty', ('--meter-count', '0')),
+        ('single', 'menubar', ('--meter-count', '1')),
+        ('many-off', 'menubar', ('--labels', 'off')),
+        ('many-all', 'menubar', ('--labels', 'numbers')),
+        ('many-mixed', 'menubar', ('--labels', 'one')),
+        ('widest', 'multi-2', ('--labels', 'wide')),
+        ('past-reading', 'remembered', ()),
+        ('signed-out', 'grok-sign-in-again', ()),
+        ('compact', 'menubar', ('--meter-style', 'micro.chip.event')),
+    ]:
+        yield status(f'status-{name}', scenario, *extra)
+    for name, action in [('compact', 'Fit only the compact meter'), ('fallback', 'Hide all meters')]:
+        yield pose(f'status-overflow-{name}', 'menubar', 'status', '--pane', 'menuBar', '--menu-bar-overflow',
+                   actions=[('ax', 'press', action), ('wait', '2')],
+                   targets={'status.artwork': target(role='AXImage', pick=0)},
+                   rules=[{'id': 'status fallback paints', 'kind': 'paintPresent', 'targets': ['status.artwork']}])
+    for look in ('weekly', 'banked', 'signed-out', 'queued', 'fallback', 'reference'):
+        window = 'comparison' if look == 'reference' else 'callout'
+        yield pose(f'callout-{look}', 'menubar', window, '--callout', look,
+                   targets={'notice': target(id='callout.content', fit={'size': 12})})
+    for index, tuning in enumerate(live_tuning(), start=1):
+        yield status(f'status-pairwise-{index:02d}', 'menubar',
+                     '--meter-tuning', ','.join(map(str, tuning)), '--labels', 'one')
+
+
+def manifest():
+    cases = list(fixtures())
+    ids = [case['id'] for case in cases]
+    if len(set(ids)) != len(ids):
+        raise ValueError('Duplicate fixture ID')
+    if {case['id'].split('-')[1] for case in cases if case['id'].endswith('normal-top')} != set(PANES):
+        raise ValueError('Missing Settings pane')
+    return cases

@@ -11,6 +11,7 @@ private struct Element {
     var isCard: Bool { id == "pds.card" || id.hasPrefix("popover.card.") }
     var description: String { "\(role) \(title) \(frame)" }
     let truncated: Bool
+    let visibleRange: [Int]?
 
     var hasOpticalLeadingInk: Bool {
         id == "ledger.account.identity" || id == "ledger.account.helpLine" || id == "ledger.resetError"
@@ -50,10 +51,13 @@ private func element(_ node: AXUIElement) -> Element? {
     let title = text.isEmpty ? string(node, kAXDescriptionAttribute) : text
     var visible = CFRange()
     let range = value(node, kAXVisibleCharacterRangeAttribute)
-    let truncated = !title.isEmpty && title == (value(node, kAXValueAttribute) as? String) && range.map { CFGetTypeID($0) == AXValueGetTypeID() &&
-        AXValueGetValue($0 as! AXValue, .cfRange, &visible) && visible.length < title.utf16.count } ?? false
+    let hasRange = !title.isEmpty && title == (value(node, kAXValueAttribute) as? String) && range.map {
+        CFGetTypeID($0) == AXValueGetTypeID() && AXValueGetValue($0 as! AXValue, .cfRange, &visible)
+    } ?? false
+    let truncated = hasRange && (visible.location != 0 || visible.length < title.utf16.count)
     return Element(role: role, id: string(node, kAXIdentifierAttribute), title: title,
-                   frame: CGRect(origin: point, size: size), truncated: truncated)
+                   frame: CGRect(origin: point, size: size), truncated: truncated,
+                   visibleRange: hasRange ? [visible.location, visible.length] : nil)
 }
 
 private func fixturePID(_ root: AXUIElement) throws -> pid_t {
@@ -200,8 +204,10 @@ func checkLayout(_ root: AXUIElement, statusItem: Bool, expectNoCards: Bool, acc
         }
     }
     var geometry: [[String: Any]] = []
+    var origin: [CGFloat] = []
     var accountNodes: [AccountLayoutNode] = []
     if let window = element(root)?.frame {
+        origin = [window.minX, window.minY]
         func record(_ node: AXUIElement, parent: Int, enabled: Bool) {
             var owner = parent
             let active = enabled && (value(node, kAXEnabledAttribute) as? NSNumber)?.boolValue != false
@@ -212,11 +218,13 @@ func checkLayout(_ root: AXUIElement, statusItem: Bool, expectNoCards: Bool, acc
                     accountNodes.append(.init(id: e.id, role: e.role, title: e.title, value: textValue,
                                               frame: e.frame, parent: parent >= 0 ? parent : nil, truncated: e.truncated))
                 }
-                geometry.append(["role": e.role, "id": e.id, "title": e.title, "parent": parent, "enabled": active,
+                var record: [String: Any] = ["role": e.role, "id": e.id, "title": e.title, "parent": parent, "enabled": active,
                                  "value": textValue,
                                  "placeholder": string(node, kAXPlaceholderValueAttribute), "subrole": string(node, kAXSubroleAttribute),
                                  "x": e.frame.minX - window.minX, "y": e.frame.minY - window.minY,
-                                 "w": e.frame.width, "h": e.frame.height, "inkX": e.leadingInk - window.minX])
+                                 "w": e.frame.width, "h": e.frame.height, "inkX": e.leadingInk - window.minX]
+                if let range = e.visibleRange { record["visibleCharacterRange"] = range }
+                geometry.append(record)
             }
             for child in value(node, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
                 record(child, parent: owner, enabled: active)
@@ -231,7 +239,7 @@ func checkLayout(_ root: AXUIElement, statusItem: Bool, expectNoCards: Bool, acc
         })
         if accountsText.isEmpty { violations.append("No measurable account row text") }
     }
-    let report: [String: Any] = ["windowActive": windowActive, "geometry": geometry, "cards": cards, "columnPairs": guidePairs,
+    let report: [String: Any] = ["windowActive": windowActive, "origin": origin, "geometry": geometry, "cards": cards, "columnPairs": guidePairs,
                                  "disabledTextFrames": contrastText, "violations": violations,
                                  "accountsText": accountsText.map(\.json)]
     let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])

@@ -1,0 +1,5 @@
+# path<TAB>argument<TAB>expression<TAB>count<TAB>reason
+Sources/PacemarkApp/UI/MenuBarCallout.swift	strokeBorder.lineWidth	1/displayScale	1	One physical pixel for the AppKit callout border.
+Sources/PacemarkSharedUI/DesignSystem/PDS.swift	strokeBorder.lineWidth	1/displayScale	1	One physical pixel for the shared card border.
+Sources/PacemarkApp/UI/Settings/MenuBarStyleTile.swift	CGPoint.x	rect.midX+dx*ratio	1	Dimensionless artwork ratio projects the sample mark horizontally in the preview.
+Sources/PacemarkApp/UI/Settings/MenuBarStyleTile.swift	CGPoint.y	rect.midY+dy*ratio	1	Dimensionless artwork ratio projects the sample mark vertically in the preview.

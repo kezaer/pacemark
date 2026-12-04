@@ -20,6 +20,7 @@ fi
 trap '"$qa" display down' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+Tools/PacemarkQA/.build/debug/PacemarkQA preflight --accessibility-only
 status=0
 fixtures=(ledger-solo ledger-rhythm ledger-groups ledger-single-detail banked-connected capability-failure sign-in spend-states reset-feedback)
 geometry=(python3 -B Scripts/qa/ledger-geometry.py)

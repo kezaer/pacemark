@@ -2113,9 +2113,14 @@ private enum QALaunch {
         }
         guard let id = argument("--qa-display").flatMap(UInt32.init),
               id != CGMainDisplayID(), CGDisplayModelNumber(id) == 0x5141,
-              CGDisplayMirrorsDisplay(id) == kCGNullDirectDisplay,
-              let screen = NSScreen.screens.first(where: { ($0.deviceDescription[.init("NSScreenNumber")] as? UInt32) == id })
+              CGDisplayVendorNumber(id) == 0xf0f0, CGDisplayIsInMirrorSet(id) == 0,
+              let scale = argument("--qa-scale").flatMap(Int.init), [1, 2].contains(scale),
+              let screen = NSScreen.screens.first(where: { ($0.deviceDescription[.init("NSScreenNumber")] as? UInt32) == id }),
+              screen.backingScaleFactor == CGFloat(scale)
         else { exit(64) }
+        let widthStep = argument("--qa-width-step").flatMap(Int.init) ?? 0
+        guard (-1...1).contains(widthStep) else { exit(64) }
+        let widthDelta = CGFloat(widthStep) / CGFloat(scale)
         switch DemoFixture.scenarioRequest() {
         case .singleAccount, .multiAccount: break
         default: exit(64)
@@ -2205,10 +2210,44 @@ private enum QALaunch {
         }
         if let pose = argument("--qa-labels") {
             for (index, row) in store.menuBarMeterRows.filter(\.isShown).enumerated() {
-                let label = pose == "numbers" ? String((index + 1) * 100) : (index == 0 && pose == "one" ? "Work" : "")
+                let label = switch pose {
+                case "numbers": String((index + 1) * 100)
+                case "wide": "WWWWWWWW"
+                case "one" where index == 0: "Work"
+                default: ""
+                }
                 store.setMeterLabel(label, for: row)
             }
             store.showMenuBarLabels = pose != "off"
+        }
+        if let count = argument("--qa-meter-count").flatMap(Int.init) {
+            for row in store.menuBarMeterRows.filter(\.isShown).dropFirst(count) {
+                store.setMenuBarShown(false, for: row)
+            }
+        }
+        if CommandLine.arguments.contains("--qa-stress-identities") {
+            let identities = ["Personal research and development", "Ερευνητική ομάδα · example.test",
+                              "مختبر الأبحاث · research.example.test", "研究開発チーム · 李明"]
+            for (index, row) in store.menuBarMeterRows.filter(\.isShown).enumerated() {
+                store.renameAccount(row.key, to: identities[index % identities.count])
+            }
+        }
+        if let tuning = argument("--qa-meter-tuning"), let demoDefaults {
+            let values = tuning.split(separator: ",").map(String.init)
+            guard values.count == 7, let icon = Int(values[0]), let stroke = Double(values[5]),
+                  let mark = Double(values[6]), MenuBarMeterTuning.IconSize(rawValue: icon) != nil,
+                  MenuBarMeterTuning.TextSize(rawValue: values[1]) != nil,
+                  MenuBarMeterTuning.LabelWeight(rawValue: values[2]) != nil,
+                  ["0", "1"].contains(values[3]), ["0", "1"].contains(values[4]),
+                  MenuBarMeterTuning.ringWidths.contains(stroke), MenuBarMeterTuning.markScales.contains(mark)
+            else { exit(64) }
+            demoDefaults.set(icon, forKey: "t3.menuBar.iconSize")
+            demoDefaults.set(values[1], forKey: "t3.menuBar.textSize")
+            demoDefaults.set(values[2], forKey: "t3.menuBar.labelWeight")
+            demoDefaults.set(values[3] == "1", forKey: "t3.menuBar.showNumber")
+            demoDefaults.set(values[4] == "1", forKey: "t3.menuBar.showPaceTick")
+            demoDefaults.set(stroke, forKey: "t3.menuBar.ringLineWidth")
+            demoDefaults.set(mark, forKey: "t3.menuBar.markScale")
         }
         if let pose = argument("--qa-popover-hidden-windows"),
            DemoFixture.scenarioRequest() == .multiAccount(.popoverWindows) {
@@ -2276,6 +2315,11 @@ private enum QALaunch {
             panel = CapturePanel(contentViewController: NSHostingController(rootView: view))
             panel.styleMask = [.borderless, .nonactivatingPanel]
             panel.title = "QA Status"
+        } else if let pose = argument("--qa-import-notice") {
+            let view = PacemarkImportNotice(running: pose == "running", loginChoice: ImportLoginChoice()) { _ in }
+            panel = CapturePanel(contentViewController: NSHostingController(rootView: view))
+            panel.styleMask = [.borderless, .nonactivatingPanel]
+            panel.title = "QA Import"
         } else if CommandLine.arguments.contains("--gallery") {
             let view = PDSGallery().frame(width: 660, height: 860)
             panel = CapturePanel(contentViewController: NSHostingController(rootView: view))
@@ -2292,6 +2336,9 @@ private enum QALaunch {
             panel = PopoverTuningModel.pinnedPanel(store: store, fixtureDate: fixtureDate,
                 qaIncreasedContrast: increasedContrast, qaHeight: shortHeight,
                 qaReduceMotion: CommandLine.arguments.contains("--qa-reduce-motion"), qaSaveOrder: saveProviderOrder)
+            if widthDelta != 0 {
+                panel.setContentSize(NSSize(width: panel.frame.width + widthDelta, height: panel.frame.height))
+            }
             panel.title = "QA Popover"
         } else {
             guard let pane = SettingsPane(rawValue: argument("--pane") ?? SettingsPane.general.rawValue) else { exit(64) }
@@ -2317,7 +2364,8 @@ private enum QALaunch {
             panel.titleVisibility = .hidden
             panel.titlebarAppearsTransparent = true
             let minimum = CommandLine.arguments.contains("--qa-minimum-settings-size")
-            panel.setContentSize(NSSize(width: minimum ? SettingsView.minimumWindowWidth : SettingsView.windowWidth,
+            let width = minimum ? SettingsView.minimumWindowWidth : SettingsView.windowWidth
+            panel.setContentSize(NSSize(width: width + widthDelta,
                                         height: minimum ? SettingsView.minimumWindowHeight : SettingsView.windowHeight))
             panel.backgroundColor = .clear
             panel.isOpaque = false
@@ -2410,7 +2458,8 @@ private enum QALaunch {
                     }
                 }
             }
-            print("QA ready \(id)")
+            guard panel.backingScaleFactor == CGFloat(scale) else { exit(65) }
+            print("QA ready \(id) \(scale)x \(panel.effectiveAppearance.name.rawValue)")
             fflush(nil)
         }
         let interactivePopover = orderFixture != nil && panel.title == "QA Popover"
@@ -2534,7 +2583,8 @@ private enum QALaunch {
             guard callouts.fixtureIsVisible(on: displayID, pointsToMeter: pose != "fallback") else { exit(65) }
             if let nativeReference,
                nativeReference.popover.contentViewController?.view.window?.screen != screen { exit(65) }
-            print("QA ready \(displayID)")
+            guard status.backingScaleFactor == screen.backingScaleFactor else { exit(65) }
+            print("QA ready \(displayID) \(Int(screen.backingScaleFactor))x \(status.effectiveAppearance.name.rawValue)")
             fflush(nil)
         }
         NSApplication.shared.run()
