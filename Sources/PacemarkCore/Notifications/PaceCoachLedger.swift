@@ -124,6 +124,8 @@ public struct PaceCoachLimitRecord: Sendable, Equatable {
         set { cycleDeliveries[.usingVeryFast] = newValue.isEmpty ? nil : newValue }
     }
 
+    var underPaceDelivered: Bool { cycleDeliveries[.usingVerySlowly]?.isEmpty == false }
+
     public var outOfQuotaDelivered: Bool {
         get { !(cycleDeliveries[.outOfQuotaEarly] ?? []).isEmpty }
         set { cycleDeliveries[.outOfQuotaEarly] = newValue ? [lastEvaluatedAt] : nil }

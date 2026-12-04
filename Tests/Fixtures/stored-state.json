@@ -44,6 +44,7 @@
   {"kind": "defaults", "key": "pacePraiseEnabled", "type": "Bool", "default": "true", "writer": "default", "source": "First pace coach activation fills the displayed on default only when the switch is missing. Notifications › Pace edits it."},
   {"kind": "defaults", "key": "paceSettings.v1", "type": "PaceSettings JSON", "default": "Linked, 10/20 points, standard palette", "writer": "user", "source": "General › Pace tolerance. Upgrade reads the earlier limits and swatches."},
   {"kind": "defaults", "key": "paceSwitchesSuspendedByDenial.v1", "type": "[String]", "default": "Absent", "writer": "migration", "source": "Restore previously suspended on choices after replacing system notifications."},
+  {"kind": "defaults", "key": "paceUnderPaceEnabled", "type": "Bool", "default": "true", "writer": "default", "source": "Notifications › Pace › Under pace. Missing values use the displayed on default."},
   {"kind": "defaults", "key": "paceWarningsEnabled", "type": "Bool", "default": "true", "writer": "default", "source": "First pace coach activation fills the displayed on default only when the switch is missing. Notifications › Pace edits it."},
   {"kind": "defaults", "key": "paceYellowLimit", "type": "Int", "default": "10 / 20", "writer": "migration", "source": "Read old symmetric thresholds and mirror the saved choice."},
   {"kind": "defaults", "key": "pacemark.import.keepBoth", "type": "Bool", "default": "false", "writer": "user", "source": "Welcome › Keep Both"},

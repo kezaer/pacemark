@@ -26,6 +26,7 @@ Sources/PacemarkApp/UI/NotificationsSettingsPane.swift|help-as-error:Notificatio
 Sources/PacemarkApp/UI/NotificationsSettingsPane.swift|help-as-error:NotificationsPanePresentation.capsHelp|1|Explains reminder caps, delivery rules or account scope.
 Sources/PacemarkApp/UI/NotificationsSettingsPane.swift|help-as-error:NotificationsPanePresentation.emptyListText|1|Explains reminder caps, delivery rules or account scope.
 Sources/PacemarkApp/UI/NotificationsSettingsPane.swift|help-as-error:NotificationsPanePresentation.pacePraiseHelp|1|Describes notification categories and the reminder scope.
+Sources/PacemarkApp/UI/NotificationsSettingsPane.swift|help-as-error:NotificationsPanePresentation.paceUnderPaceHelp|1|Explains when the Under pace notification applies.
 Sources/PacemarkApp/UI/NotificationsSettingsPane.swift|help-as-error:NotificationsPanePresentation.paceWarningsHelp|1|Describes notification categories and the reminder scope.
 Sources/PacemarkApp/UI/NotificationsSettingsPane.swift|help-as-error:NotificationsPanePresentation.remindersHelp|1|Describes notification categories and the reminder scope.
 Sources/PacemarkApp/UI/NotificationsSettingsPane.swift|help-as-error:presentation.rulesHelp|1|Explains reminder caps, delivery rules or account scope.

@@ -74,6 +74,18 @@ public final class NotificationCoordinator {
         self.useItUpLedger = useItUpLedger
         self.bankedResetBaseline = bankedResetBaseline
         self.paceCoach = paceCoach ?? PaceCoachCoordinator(poster: poster)
+        self.paceCoach.hasUseItUpReminder = { [weak self] member in
+            self?.hasUseItUpReminder(for: member) == true
+        }
+    }
+
+    private func hasUseItUpReminder(for member: PaceCoachMember) -> Bool {
+        let limit = LimitKey(account: member.ref.slot, windowID: member.ref.windowID)
+        let entries = [useItUpInFlight[limit], useItUpLedger.entry(for: limit.account, windowID: limit.windowID)]
+        return entries.compactMap { $0 }.contains {
+            !$0.firedKeys.isEmpty
+                && PaceCoachCoordinator.sameCycle($0.deadline, member.reading.deadline, precision: member.reading.resetPrecision)
+        }
     }
 
     /// A1: the production composition. All three ledgers, the pace coach's included, persist in
@@ -104,9 +116,11 @@ public final class NotificationCoordinator {
         for account: AccountKey,
         context: NotificationEvaluationContext,
         now: Date,
+        historyOwner: HistoryOwner? = nil,
         isStillAttached: @escaping @MainActor () -> Bool
     ) {
-        evaluateUseItUp(snapshot, for: account, context: context, now: now, isStillAttached: isStillAttached)
+        evaluateUseItUp(snapshot, for: account, context: context, now: now,
+                        historyOwner: historyOwner, isStillAttached: isStillAttached)
         evaluateBankedReset(snapshot, for: account, context: context, isStillAttached: isStillAttached)
     }
 
@@ -260,6 +274,7 @@ public final class NotificationCoordinator {
         for account: AccountKey,
         context: NotificationEvaluationContext,
         now: Date,
+        historyOwner: HistoryOwner?,
         isStillAttached: @escaping @MainActor () -> Bool
     ) {
         guard context.useItUp.isEnabled, !context.useItUp.rules.isEmpty else { return }
@@ -274,6 +289,10 @@ public final class NotificationCoordinator {
         for proposal in proposals {
             let limit = LimitKey(account: account, windowID: proposal.windowID)
             guard !limitsInFlight.contains(limit) else { continue }
+            if let historyOwner, paceCoach.delaysUseItUp(
+                for: HistorySeriesKey(owner: historyOwner, windowID: proposal.windowID),
+                deadline: proposal.deadline, precision: proposal.resetPrecision, now: now
+            ) { continue }
             limitsInFlight.insert(limit)
             useItUpInFlight[limit] = proposal.ledgerEntry
             let content = NotificationContent.useItUp(

@@ -94,6 +94,7 @@ public final class UsageStore {
     public private(set) var reminderScope: Set<ReminderScope>
     /// P3/P4 package 2 (§3.7): the Pace section's switches and account filter.
     public internal(set) var paceWarningsEnabled: Bool
+    public internal(set) var paceUnderPaceEnabled: Bool
     public internal(set) var pacePraiseEnabled: Bool
     public internal(set) var paceExcludedAccounts: Set<String>
     /// R2: bumps on every change the pace coach reads (switches, scope, accounts, tolerance),
@@ -395,6 +396,7 @@ public final class UsageStore {
         // switches never stored are seeded on; explicit offs and reminder settings stay.
         preferences.activatePaceCoach()
         self.paceWarningsEnabled = preferences.paceWarningsEnabled
+        self.paceUnderPaceEnabled = preferences.paceUnderPaceEnabled
         self.pacePraiseEnabled = preferences.pacePraiseEnabled
         self.paceExcludedAccounts = preferences.paceExcludedAccounts
         self.enabledSurfaces = Set(UsageSurface.allCases.filter { preferences.isSurfaceEnabled($0) })
@@ -408,7 +410,8 @@ public final class UsageStore {
         migratePaceExclusions()
         notificationCoordinator?.paceCoach.liveState = { [weak self] in
             self?.paceCoachLiveState() ?? PaceCoachCoordinator.LiveState(
-                settings: PaceCoachSettings(warningsEnabled: false, praiseEnabled: false, scope: []), rows: [:]
+                settings: PaceCoachSettings(warningsEnabled: false, underPaceEnabled: false, praiseEnabled: false, scope: []),
+                rows: [:]
             )
         }
         for id in registeredProviderOrder { refreshDisplayMerge(for: id) }
@@ -1166,7 +1169,10 @@ public final class UsageStore {
             bankedResetsEnabled: notificationsEnabled && bankedResetNotificationsEnabled
         )
         let generation = attachmentGenerations[key, default: 0]
-        notificationCoordinator.receive(visibleAntigravitySnapshot(snapshot), for: key, context: context, now: now()) { [weak self] in
+        notificationCoordinator.receive(
+            visibleAntigravitySnapshot(snapshot), for: key, context: context, now: now(),
+            historyOwner: recorded?.ref.owner ?? evaluableHistoryOwner(for: key)
+        ) { [weak self] in
             self?.acceptsResult(for: key, attachmentGeneration: generation) ?? false
         }
         if let recorded {

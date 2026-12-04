@@ -204,12 +204,11 @@ struct PaceTierMachineTests {
         #expect(entered[4] == [.gateOpened(.usingVeryFast, elapsed: 0.1)])
     }
 
-    /// §3.2: idle accounts are never W2.
-    @Test func anIdleAccountNeverOpensW2() {
+    @Test func anIdleAccountOpensTheGateAtHalfway() {
         let readings = [0.10, 0.30, 0.31, 0.50, 0.60, 0.80].map { reading($0 * Self.week / 60, d: 0, used: 0) }
         let (state, decisions) = run(readings)
         #expect(state?.confirmed == .red(.slow))
-        #expect(decisions.joined().filter { if case .gateOpened = $0 { true } else { false } }.isEmpty)
+        #expect(decisions[3] == [.gateOpened(.usingVerySlowly, elapsed: 0.5)])
     }
 
     @Test func exhaustionIsObservedOnce() {

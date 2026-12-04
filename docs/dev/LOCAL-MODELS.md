@@ -156,7 +156,7 @@ disclosure. The default rules are 3 days at 50% remaining, 1 day at 25%, and 6 h
 
 Run `Scripts/qa/ui-pass.sh .build/qa-callouts --callouts` to capture a Claude Weekly warning with
 custom pace colours in light and dark, a Codex banked reset, a Claude sign-out, and the
-Notifications pane and its first two examples. The fixture places production meter artwork and the real nonactivating callout on the virtual display. The pass checks the caret
+Notifications pane and its first three examples, including Under pace. The fixture places production meter artwork and the real nonactivating callout on the virtual display. The pass checks the caret
 target, the spoken reading and dismissal through accessibility. The `--callout` launch option
 also offers `queued`, `fallback` and `reference` for manual comparison. The native MenuBarExtra,
 notch, Spaces and screen lock need a live desktop to verify the system integration.

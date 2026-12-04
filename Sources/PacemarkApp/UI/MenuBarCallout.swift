@@ -245,7 +245,11 @@ enum MenuBarCalloutExample {
 
         switch self {
         case let .pace(moment, kind, limited, runOut):
-            let text = PaceCoachContent.calloutText(for: moment, kind: kind, isLimited: limited, projectedTime: runOut)
+            let reading = moment == .usingVerySlowly
+                ? PaceCoachContent.sampleMember(moment, kind: kind, now: Date(timeIntervalSince1970: 0)).reading
+                : nil
+            let text = PaceCoachContent.calloutText(for: moment, kind: kind, isLimited: limited,
+                                                   projectedTime: runOut, reading: reading)
             return example("\(moment.rawValue).\(kind.persistentID)\(limited ? ".limited" : "")",
                            text, account: claude, kind: kind, moment: moment)
         case .unusedReset:

@@ -37,6 +37,7 @@
     "reminderRules": [[4320, 50], [1440, 25], [360, 25]],
     "reminderScope": ["billingPeriod", "weekly"],
     "paceWarningsEnabled": true,
+    "paceUnderPaceEnabled": true,
     "pacePraiseEnabled": true,
     "paceExcludedAccounts": [],
     "warmUpEnabled": false,

@@ -46,7 +46,8 @@ struct PaceReplayTests {
     @Test func idleAccount() async {
         let timeline = await PaceReplay.run(.idleAccount)
         #expect(confirmations(timeline) == [.yellow(.slow), .red(.slow)])
-        #expect(gates(timeline).isEmpty)
+        #expect(gates(timeline) == [.usingVerySlowly])
+        #expect(timeline.banners.map(\.content.calloutText) == ["Weekly: 100% left, half the week gone"])
         #expect(decisions(timeline).contains(.cycleEnded(start: .unknown, lastTier: .red(.slow), exhaustionObserved: false)))
     }
 
@@ -104,6 +105,7 @@ struct PaceReplayTests {
         let timeline = await PaceReplay.run(.slowBurnW2)
         #expect(confirmations(timeline) == [.yellow(.slow), .red(.slow)])
         #expect(decisions(timeline).contains(.gateOpened(.usingVerySlowly, elapsed: 0.5)))
+        #expect(timeline.banners.map(\.content.calloutText) == ["Weekly: 80% left, half the week gone"])
     }
 
     @Test func steadyOnPaceWeekBreaksEachMorningAndConfirmsNothing() async {
@@ -204,8 +206,8 @@ struct PaceReplayBannerTests {
 
     @Test func backOnPaceFromSlowFiresOnce() async {
         let timeline = await PaceReplay.run(.slowThenBackOnPace)
-        #expect(timeline.banners.map(\.content.title) == ["Codex Weekly is back on pace"])
-        #expect(timeline.banners.first?.content.body.hasPrefix("Usage caught up") == true)
+        #expect(timeline.banners.map(\.content.calloutPaceMoment) == [.usingVerySlowly, .backOnPace])
+        #expect(timeline.banners.last?.content.body.hasPrefix("Usage caught up") == true)
     }
 
     @Test func fiveHourWindowsWarnThenReportZero() async {
@@ -232,9 +234,9 @@ struct PaceReplayBannerTests {
         #expect(timeline.decisions.map(\.decision).contains(.cycleEnded(start: .refill, lastTier: .green, exhaustionObserved: false)))
     }
 
-    @Test func noBannerOnHoverIdleGapRollingOrStaleEvidence() async {
+    @Test func noBannerOnHoverGapRollingOrStaleEvidence() async {
         for scenario: PaceReplayScenario in [
-            .boundaryHover, .idleAccount, .gapOverSleep, .openCodeRolling, .steadyOnPaceWeek, .slowBurnW2,
+            .boundaryHover, .gapOverSleep, .openCodeRolling, .steadyOnPaceWeek,
             .copilotStaleEvidence, .busyThenStall, .accountSwitch, .correctionVsRefill, .monthlyDayPrecision,
             .nonMonotoneMidCycle, .grokBillingResolution, .lateExhaustion, .yellowOnlyDip, .weekTwoRefill,
         ] {
