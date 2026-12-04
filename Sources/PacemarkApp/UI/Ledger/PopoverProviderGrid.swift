@@ -111,7 +111,7 @@ struct PopoverProviderGrid<Card: View>: View {
     let reorder: PopoverProviderReorder
     let columns: PopoverPlanModel
     let store: UsageStore
-    @ViewBuilder let card: (PopoverCardFragment, PDSCardHeaderDrag?) -> Card
+    @ViewBuilder let card: (PopoverCardFragment, PDSCardDrag?) -> Card
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -126,13 +126,13 @@ struct PopoverProviderGrid<Card: View>: View {
                              fixedFragments: store.accountLayout == .ledger ? fragments : nil) {
             ForEach(Array(fragments.enumerated()), id: \.element.id) { index, fragment in
                 let dragged = preview?.fragmentID == fragment.id
-                let headerDrag = store.accountLayout == .ledger && original.count > 1 && fragment.isFirstFragment
-                    && fragment.providerID != nil ? PDSCardHeaderDrag(isDragging: dragged) { value in
+                let cardDrag = store.accountLayout == .ledger && original.count > 1
+                    && fragment.providerID != nil ? PDSCardDrag(isDragging: dragged) { value in
                         reorder.track(value, from: fragment.id, fragments: baseFragments, order: original, metrics: metrics)
                     } ended: { value in
                         drop(value, from: fragment.id, fragments: baseFragments, original: original)
                     } : nil
-                card(fragment, headerDrag)
+                card(fragment, cardDrag)
                     .modifier(PopoverProviderLift(fragment: fragment, metrics: metrics, reorder: reorder, active: dragged))
                     .layoutValue(key: PopoverColumn.self, value: fragment.column)
                     .layoutValue(key: PopoverSpendCard.self, value: fragment.isSpend)

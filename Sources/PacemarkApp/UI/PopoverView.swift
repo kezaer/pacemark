@@ -219,10 +219,10 @@ struct PopoverView: View {
                         } else {
                             PopoverProviderGrid(baseSlots: columnSlots, basePlan: columnPlan, metrics: metrics,
                                                 viewportHeight: viewportHeight, reorder: providerReorder,
-                                                columns: columns, store: store) { fragment, headerDrag in
+                                                columns: columns, store: store) { fragment, cardDrag in
                                 if let id = fragment.providerID, isLedger {
                                     ledgerSection(fragment, provider: id, entries: entriesByProvider[id] ?? [], now: now,
-                                                  readings: ledgerReadings, width: metrics.columnWidth, headerDrag: headerDrag)
+                                                  readings: ledgerReadings, width: metrics.columnWidth, cardDrag: cardDrag)
                                 } else if let id = fragment.providerID {
                                     cardFragment(fragment, providerID: id, entries: entriesByProvider[id] ?? [],
                                                  anyProviderMultiAccount: anyProviderMultiAccount, now: now)
@@ -399,7 +399,7 @@ struct PopoverView: View {
 
     private func ledgerSection(
         _ fragment: PopoverCardFragment, provider: ProviderID, entries: [ProviderAccountEntry], now: Date,
-        readings: [AccountKey: LedgerAccountPresentation], width: CGFloat, headerDrag: PDSCardHeaderDrag?
+        readings: [AccountKey: LedgerAccountPresentation], width: CGFloat, cardDrag: PDSCardDrag?
     ) -> some View {
         LedgerSectionView(
             provider: provider, name: store.displayNames[provider] ?? provider.displayName,
@@ -417,7 +417,7 @@ struct PopoverView: View {
             readings: readings,
             recentRateHints: store.validRecentRateHints,
             width: width,
-            headerDrag: headerDrag
+            cardDrag: cardDrag
         )
     }
 

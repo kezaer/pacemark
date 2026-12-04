@@ -175,7 +175,7 @@ public struct PDSCardRhythm: Sendable {
   }
 }
 
-public struct PDSCardHeaderDrag {
+public struct PDSCardDrag {
   public let isDragging: Bool
   public let changed: (DragGesture.Value) -> Void
   public let ended: (DragGesture.Value) -> Void
@@ -187,10 +187,14 @@ public struct PDSCardHeaderDrag {
     self.ended = ended
   }
 
-  @MainActor fileprivate func handle<Content: View>(_ content: Content) -> some View {
+  @MainActor fileprivate func cursor<Content: View>(_ content: Content) -> some View {
     content.frame(maxHeight: .infinity).contentShape(Rectangle())
       .pointerStyle(isDragging ? .grabActive : .grabIdle)
-      .gesture(DragGesture(minimumDistance: PDS.Space.xs, coordinateSpace: .global)
+  }
+
+  @MainActor fileprivate func attach<Content: View>(to content: Content) -> some View {
+    content.contentShape(Rectangle())
+      .highPriorityGesture(DragGesture(minimumDistance: PDS.Space.xs, coordinateSpace: .global)
         .onChanged(changed).onEnded(ended))
   }
 }
@@ -201,21 +205,21 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
   let title: String?
   let titleAccessibilityLabel: String?
   let rhythm: PDSCardRhythm?
-  let headerDrag: PDSCardHeaderDrag?
+  let cardDrag: PDSCardDrag?
   let interactiveAccessory: Bool
   let mark: Mark
   let accessory: Accessory
   let content: Content
   public init(
     _ title: String? = nil, titleAccessibilityLabel: String? = nil, rhythm: PDSCardRhythm? = nil,
-    headerDrag: PDSCardHeaderDrag? = nil, interactiveAccessory: Bool = false,
+    cardDrag: PDSCardDrag? = nil, interactiveAccessory: Bool = false,
     @ViewBuilder mark: () -> Mark = { EmptyView() }, @ViewBuilder accessory: () -> Accessory,
     @ViewBuilder content: () -> Content
   ) {
     self.title = title
     self.titleAccessibilityLabel = titleAccessibilityLabel
     self.rhythm = rhythm
-    self.headerDrag = headerDrag
+    self.cardDrag = cardDrag
     self.interactiveAccessory = interactiveAccessory
     self.mark = mark()
     self.accessory = accessory()
@@ -224,9 +228,9 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
   @Environment(\.pdsCardDrawsDividers) private var drawsDividers
 
   @ViewBuilder private func header(_ title: String) -> some View {
-    if let headerDrag, interactiveAccessory {
+    if let cardDrag, interactiveAccessory {
       HStack(spacing: PDS.Space.xs) {
-        headerDrag.handle(HStack(spacing: PDS.Space.xs) { heading(title) })
+        cardDrag.cursor(HStack(spacing: PDS.Space.xs) { heading(title) })
         accessory
       }
     } else {
@@ -234,7 +238,7 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
         heading(title)
         accessory
       }
-      if let headerDrag { headerDrag.handle(row) } else { row }
+      if let cardDrag { cardDrag.cursor(row) } else { row }
     }
   }
 
@@ -247,7 +251,7 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
   }
 
   public var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
+    let card = VStack(alignment: .leading, spacing: 0) {
       if let title {
         let header = header(title).controlSize(.small)
         if let rhythm {
@@ -285,6 +289,7 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
     .environment(\.insidePDSCard, true)
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("pds.card")
+    if let cardDrag { cardDrag.attach(to: card) } else { card }
   }
 }
 
@@ -1057,7 +1062,10 @@ private struct PDSTipAnchor: NSViewRepresentable {
     func schedulePinnedTip() {
       guard pinned, let window else { return }
       let host = TipHost.host(for: window)
-      if host.anchor == nil { host.schedule(self) }
+      // SwiftUI can mount a replacement before detaching the original anchor.
+      if host.anchor == nil || (host.anchor !== self && host.anchor?.text == text) {
+        host.schedule(self)
+      }
     }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func updateTrackingAreas() {

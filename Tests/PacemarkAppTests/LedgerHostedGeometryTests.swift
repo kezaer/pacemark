@@ -22,6 +22,174 @@ struct LedgerHostedGeometryTests {
         #expect(LedgerMetrics.columnWidth(for: 0) == LedgerMetrics.columnWidth(for: 1))
     }
 
+    enum DragOrigin: CaseIterable {
+        case detail, emptyArea, name
+    }
+
+    @Test(arguments: DragOrigin.allCases)
+    func cardReordersFromAccountContent(origin: DragOrigin) async throws {
+        let hosted = try await hostedReorder()
+        defer { hosted.close() }
+        let start = try hosted.dragOrigin(origin)
+        let target = try hosted.frame(.nameLine, provider: .grok)
+        try await hosted.mouse(.leftMouseDown, at: start)
+        try await hosted.mouse(.leftMouseDragged, at: CGPoint(x: target.midX, y: target.midY))
+        let preview = try #require(hosted.reorder.preview)
+        #expect(preview.order == [.grok, .claude])
+        try await hosted.mouse(.leftMouseUp, at: CGPoint(x: target.midX, y: target.midY))
+        #expect(hosted.store.providerOrder == [.grok, .claude])
+    }
+
+    @Test func escapeCancelsACardDragAndCheckNowStillClicks() async throws {
+        let hosted = try await hostedReorder()
+        defer { hosted.close() }
+        let button = try hosted.frame(.recoveryChip, provider: .grok)
+        let click = CGPoint(x: button.midX, y: button.midY)
+        try await hosted.mouse(.leftMouseDown, at: click)
+        try await hosted.mouse(.leftMouseUp, at: click)
+        #expect(hosted.retryCount == 1)
+        #expect(hosted.reorder.preview == nil)
+        #expect(hosted.store.providerOrder == [.claude, .grok])
+
+        let start = try hosted.dragOrigin(.detail)
+        try await hosted.mouse(.leftMouseDown, at: start)
+        try await hosted.mouse(.leftMouseDragged, at: click)
+        try #require(hosted.reorder.preview != nil)
+        try await hosted.escape()
+        #expect(hosted.reorder.preview == nil)
+        try await hosted.mouse(.leftMouseUp, at: click)
+        #expect(hosted.store.providerOrder == [.claude, .grok])
+        #expect(hosted.retryCount == 1)
+    }
+
+    @Test func draggingFromCheckNowReordersWithoutInvokingIt() async throws {
+        let hosted = try await hostedReorder()
+        defer { hosted.close() }
+        let button = try hosted.frame(.recoveryChip, provider: .grok)
+        let target = try hosted.frame(.nameLine, provider: .claude)
+        let end = CGPoint(x: target.midX, y: target.midY)
+        try await hosted.mouse(.leftMouseDown, at: CGPoint(x: button.midX, y: button.midY))
+        try await hosted.mouse(.leftMouseDragged, at: end)
+        let preview = try #require(hosted.reorder.preview)
+        #expect(preview.order == [.grok, .claude])
+        try await hosted.mouse(.leftMouseUp, at: end)
+        #expect(hosted.store.providerOrder == [.grok, .claude])
+        #expect(hosted.retryCount == 0)
+    }
+
+    private func hostedReorder() async throws -> HostedReorder {
+        let claude = entry(DemoFixture.claudeSnapshot)
+        let grok = entry(.stale(for: .grok, reason: .providerSetup(.grokTransientCapture)))
+        let entries = [ProviderID.claude: claude, .grok: grok]
+        let readings = Dictionary(uniqueKeysWithValues: entries.values.map { ($0.account.key, presentation($0)) })
+        let providers = [ProviderID.claude, .grok].compactMap { entries[$0] }.map { entry in
+            DemoUsageProvider(id: entry.account.providerID, displayName: entry.account.providerID.displayName,
+                              snapshot: entry.snapshot, accountID: entry.account.id)
+        }
+        let preferences = Preferences(defaults: DemoMemoryDefaults())
+        for provider in entries.keys {
+            if let surface = UsageSurface.subscription(for: provider) {
+                preferences.setSurfaceEnabled(true, for: surface)
+            }
+        }
+        let store = UsageStore(providers: providers, preferences: preferences,
+                               accounts: entries.values.map(\.account), previewAccountLayout: .ledger)
+        await store.refreshAll()
+        let order = [ProviderID.claude, .grok]
+        try #require(store.providerOrder == order)
+        let hosted = HostedReorder(store: store)
+        let slots = order.flatMap { provider in
+            LedgerSectionView.slots(provider: provider, entries: entries[provider].map { [$0] } ?? [], readings: readings)
+        }
+        let plan = AccountColumnsPlan(columnCount: 1, splitIndex: slots.count, itemIDs: slots.map(\.id), generation: 0)
+        let actions = LedgerAccountActions(retry: { [weak hosted] _ in hosted?.retryCount += 1 },
+                                           canMakeMain: { _ in false }, makeMain: { _ in }, settings: {})
+        let grid = PopoverProviderGrid(baseSlots: slots, basePlan: plan, metrics: LedgerMetrics.columns,
+                                       viewportHeight: hosted.window.frame.height, reorder: hosted.reorder,
+                                       columns: PopoverPlanModel(cap: 640), store: store) { fragment, drag in
+            if let provider = fragment.providerID, let entry = entries[provider] {
+                LedgerSectionView(provider: provider, name: provider.displayName, entries: [entry], fragment: nil,
+                                  capability: nil, percentageMode: .remaining, now: now, paceTolerance: .default,
+                                  actions: actions, readings: readings, cardDrag: drag)
+            }
+        }
+        await hosted.mount(grid)
+        return hosted
+    }
+
+    @MainActor private final class HostedReorder {
+        let store: UsageStore
+        let reorder = PopoverProviderReorder()
+        let window = TestHostWindow(size: CGSize(width: LedgerMetrics.columnWidth(for: 1), height: 300))
+        private var frames: [String: [LedgerFramePart: CGRect]] = [:]
+        var retryCount = 0
+
+        init(store: UsageStore) { self.store = store }
+
+        func mount(_ view: some View) async {
+            let size = window.frame.size
+            reorder.viewport = CGRect(origin: .zero, size: size)
+            window.contentView = NSHostingView(rootView: view
+                .frame(width: size.width, height: size.height, alignment: .topLeading)
+                .transaction { $0.disablesAnimations = true }
+                .environment(\.ledgerFrameProbe, LedgerFrameProbe { [weak self] key, part, frame in
+                    self?.frames[key, default: [:]][part] = frame
+                }))
+            window.orderFrontRegardless()
+            await settle()
+        }
+
+        func frame(_ part: LedgerFramePart, provider: ProviderID) throws -> CGRect {
+            try #require(frames[ProviderAccount.builtIn(for: provider).key.description]?[part])
+        }
+
+        func dragOrigin(_ origin: DragOrigin) throws -> CGPoint {
+            switch origin {
+            case .detail:
+                let text = try frame(.detailLabel, provider: .claude)
+                return CGPoint(x: text.midX, y: text.midY)
+            case .emptyArea:
+                let row = try frame(.nameLine, provider: .claude)
+                return CGPoint(x: row.maxX - PDS.Space.xs, y: row.midY)
+            case .name:
+                let text = try frame(.name, provider: .claude)
+                return CGPoint(x: text.midX, y: text.midY)
+            }
+        }
+
+        func mouse(_ type: NSEvent.EventType, at point: CGPoint) async throws {
+            let location = CGPoint(x: point.x, y: window.frame.height - point.y)
+            let event = try #require(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [],
+                                                       timestamp: ProcessInfo.processInfo.systemUptime,
+                                                       windowNumber: window.windowNumber, context: nil,
+                                                       eventNumber: 0, clickCount: 1, pressure: 1))
+            NSApp.postEvent(event, atStart: false)
+            await settle()
+        }
+
+        func escape() async throws {
+            let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                                                     timestamp: ProcessInfo.processInfo.systemUptime,
+                                                     windowNumber: window.windowNumber, context: nil,
+                                                     characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+                                                     isARepeat: false, keyCode: 53))
+            NSApp.postEvent(event, atStart: false)
+            await settle()
+        }
+
+        private func settle() async {
+            window.contentView?.layoutSubtreeIfNeeded()
+            try? await Task.sleep(for: .milliseconds(45))
+        }
+
+        func close() {
+            reorder.close()
+            window.orderOut(nil)
+            window.contentView = nil
+            window.close()
+        }
+    }
+
     @Test(arguments: [1, 2], UsagePercentageMode.allCases)
     func readingHeadingsFitEveryDemoWindow(columns: Int, mode: UsagePercentageMode) async throws {
         let fixture = DemoFixture.multiFixture(for: .sixProviders)
