@@ -279,6 +279,7 @@ struct PaceCoachContentTests {
         #expect(content.level == .active)
     }
 
+    // P9
     @Test func calloutsUsePopoverLimitNamesAndReadCompactTimesAloud() {
         let weekly = banner([member(.usingVeryFast, used: 41, label: "Work")])
         #expect(weekly.calloutText == "Weekly runs out in about 1d 22h")

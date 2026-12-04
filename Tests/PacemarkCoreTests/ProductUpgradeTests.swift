@@ -1,0 +1,157 @@
+import Foundation
+import Testing
+@testable import PacemarkCore
+
+@MainActor
+struct ProductUpgradeTests {
+    private let defaults = DemoMemoryDefaults()
+    private var preferences: Preferences { Preferences(defaults: defaults) }
+    private let codex = ProviderAccount.builtIn(for: .codex)
+    private let claude = ProviderAccount.builtIn(for: .claude)
+    private let antigravity = ProviderAccount.builtIn(for: .antigravity)
+
+    // P1
+    // P2
+    @Test func legacySelectionsKeepOnlyVisibleCaptionsAndPreserveVisibility() throws {
+        let homeA = try namedHome("100")
+        let homeB = try namedHome("200")
+        let hidden = try namedHome("Local")
+        try seedSelection(shown: [.init(account: homeA.key, label: "Work"), .init(account: homeB.key),
+                                  .init(account: claude.key, window: .limit("weekly"))],
+                          hidden: [.init(account: hidden.key)], hadAutomaticLabels: true)
+        defaults.set(["key:\(claude.key.description)": ["fiveHour"]], forKey: "t3.popover.hiddenWindows")
+        let expectedKeys = [homeA.key, homeB.key, claude.key]
+        let states = try twice(accounts: [claude, homeA, homeB, hidden, antigravity]) { store in
+            #expect(store.menuBarMeterRows.filter(\.isShown).map(\.key) == expectedKeys)
+            #expect(store.menuBarMeterRows.filter { !$0.isShown }.map(\.key) == [hidden.key])
+            #expect(store.menuBarMeters.map(\.badge) == ["Work", "200", nil])
+            #expect(store.menuBarMeterSelection.hidden.first?.label == "")
+            #expect(store.hiddenPopoverWindowIDs(for: claude.key) == ["fiveHour"])
+            #expect(store.enabledSurfaces == [.claudeSubscription, .codexSubscription])
+            return store.menuBarMeterSelection
+        }
+        #expect(states[0] == states[1])
+    }
+
+    // P2
+    @Test func pre74ManualOverrideKeepsTheAlreadyVisibleMeterOrder() throws {
+        preferences.subscriptionProviderOrder = [.claude, .codex]
+        try seedSelection(shown: [.init(account: codex.key), .init(account: claude.key)], orderOverride: [.claude, .codex])
+        _ = try twice(accounts: [claude, codex]) { store in
+            #expect(store.providerOrder == [.claude, .codex])
+            #expect(store.menuBarMeterRows.filter(\.isShown).map(\.key) == [codex.key, claude.key])
+        }
+    }
+
+    // P2
+    @Test(.disabled("P2 conflict: #74 discards a legacy card-derived meter order when the saved override differs."))
+    func pre74CardDerivedOrderStaysVisibleOnUpgrade() throws {
+        preferences.subscriptionProviderOrder = [.codex, .claude]
+        try seedSelection(shown: [.init(account: claude.key), .init(account: codex.key)], orderOverride: [.claude, .codex])
+        _ = try twice(accounts: [claude, codex]) { store in
+            #expect(store.menuBarMeterRows.filter(\.isShown).map(\.key) == [codex.key, claude.key])
+        }
+    }
+
+    // P1
+    // P2
+    @Test(.disabled("P2 conflict: #79 materializes new captions on two Claude meters and drops a solo named Codex caption from the prior release."))
+    func pre79ReleaseKeepsSoloCodexAndDoesNotLabelClaude() throws {
+        let work = ProviderAccount(id: AccountID("work"), providerID: .claude, label: "Work")
+        try seedSelection(shown: [.init(account: claude.key), .init(account: work.key), .init(account: codex.key)],
+                          hadAutomaticLabels: true)
+        _ = try twice(accounts: [claude, work, codex]) { store in
+            #expect(store.menuBarMeters.map(\.badge) == [nil, nil, "CLI"])
+        }
+    }
+
+    // P1
+    // P2
+    @Test func trackedCodexNamesAndAnAvailableLocalHomeSurviveRelaunch() throws {
+        let team = try namedHome("Team")
+        let local = try namedHome("Local")
+        let teamPath = try #require(team.borrowedHome?.path)
+        let localPath = try #require(local.borrowedHome?.path)
+        let legacyCache = [
+            T3CodexHome(instanceID: "team", displayName: "Team", path: teamPath, binaryPath: nil, hasSignInFile: true),
+            T3CodexHome(instanceID: "local", displayName: "Local", path: localPath, binaryPath: nil, hasSignInFile: false)
+        ]
+        defaults.set(try JSONEncoder().encode(legacyCache), forKey: T3DiscoveryCache.storageKey)
+        var decisions = BorrowedHomeDecisions()
+        decisions.labels[team.id] = "My Team"
+        decisions.hidden.insert(local.id)
+        defaults.set(try JSONEncoder().encode(decisions), forKey: BorrowedHomeDecisions.storageKey)
+        defaults.set(try JSONEncoder().encode(Set([ProviderID.codex])), forKey: "hiddenBuiltInAccounts.v1")
+        try seedSelection(shown: [.init(account: team.key)], hidden: [])
+        _ = try twice(accounts: nil) { store in
+            #expect(store.accounts(for: .codex).map(\.key) == [team.key])
+            #expect(store.accounts(for: .codex).map(\.label) == ["My Team"])
+            #expect(store.availableCodexLogins().map(\.key).contains(local.key))
+            #expect(store.availableCodexLogins().first { $0.key == local.key }?.label == "Local")
+            #expect(store.menuBarMeters.map(\.badge) == [nil])
+        }
+        #expect(defaults.data(forKey: BorrowedHomeDecisions.storageKey).flatMap {
+            try? JSONDecoder().decode(BorrowedHomeDecisions.self, from: $0)
+        } == decisions)
+    }
+
+    // P1
+    // P2
+    @Test(.disabled("P1 conflict: launching with a newly tracked home automatically marks its meter shown."))
+    func discoveringAnUnselectedHomeDoesNotCheckItsMeter() throws {
+        let local = try namedHome("Local")
+        try seedSelection(shown: [.init(account: codex.key)])
+        _ = try twice(accounts: [codex, local]) { store in
+            #expect(store.menuBarMeterRows.filter(\.isShown).map(\.key) == [codex.key])
+        }
+    }
+
+    private func namedHome(_ name: String) throws -> ProviderAccount {
+        let path = try #require(CanonicalHomePath(trustedCanonical: "/fixture/\(name)"))
+        return ProviderAccount(borrowing: BorrowedHome(path: path, source: .t3Instance(instanceID: name, displayName: name)),
+                               providerID: .codex, label: name)
+    }
+
+    /// Older serialized selections lack the #79 migration flag and may have a #74 override.
+    private func seedSelection(
+        shown: [MenuBarMeterSelection.Item], hidden: [MenuBarMeterSelection.Item] = [],
+        hadAutomaticLabels: Bool = false, orderOverride: [ProviderID]? = nil
+    ) throws {
+        let selection = MenuBarMeterSelection(items: shown, hidden: hidden)
+        let encoder = JSONEncoder()
+        var object = try #require(try JSONSerialization.jsonObject(with: encoder.encode(selection)) as? [String: Any])
+        if hadAutomaticLabels { object.removeValue(forKey: "materializedAutomaticLabels") }
+        if let orderOverride { object["providerOrderOverride"] = try JSONSerialization.jsonObject(with: encoder.encode(orderOverride)) }
+        defaults.set(try JSONSerialization.data(withJSONObject: object), forKey: Preferences.menuBarMetersKey)
+    }
+
+    private func twice<Value>(accounts: [ProviderAccount]?, inspect: (UsageStore) throws -> Value) throws -> [Value] {
+        func launch() -> UsageStore {
+            let registry = AccountRegistry(defaults: defaults)
+            let accounts = accounts ?? registry.accounts(for: .codex)
+            let providers = accounts.map { account in
+                DemoUsageProvider(id: account.providerID, displayName: account.providerID.displayName,
+                                  snapshot: .pending(for: account.providerID), accountID: account.id)
+            }
+            let borrowedHomes = BorrowedHomeEnvironment(scanT3: { .unreadable }, canonicalize: { _ in .failure(.notADirectory) })
+            return UsageStore(providers: providers, preferences: preferences, accounts: accounts,
+                              accountRegistry: registry, accountStorage: DemoAccountStorage(),
+                              borrowedHomes: borrowedHomes, now: { DemoFixture.now })
+        }
+        let first = try inspect(launch())
+        // Codable object-key order and the order of the encoded seen-account set are
+        // incidental. Compare the decoded record and all other saved values separately.
+        let savedSelection = preferences.menuBarMeterSelection
+        let afterFirstLaunch = savedValuesOutsideMeterSelection()
+        let second = try inspect(launch())
+        #expect(preferences.menuBarMeterSelection == savedSelection)
+        #expect(savedValuesOutsideMeterSelection() == afterFirstLaunch)
+        return [first, second]
+    }
+
+    private func savedValuesOutsideMeterSelection() -> NSDictionary {
+        var values = defaults.dictionaryRepresentation()
+        values.removeValue(forKey: Preferences.menuBarMetersKey)
+        return NSDictionary(dictionary: values)
+    }
+}

@@ -11,7 +11,7 @@ from swift_copy import check_scanner, display_punctuation_offsets, em_dash_offse
 
 check_scanner()
 
-# Alert delivery stays inside the app, including in the hosted tests.
+# P9 Alert delivery stays inside the app, including in the hosted tests.
 for root in ('Sources', 'Tests', 'Pacemark.xcodeproj'):
     for path in Path(root).rglob('*'):
         if path.suffix not in ('.swift', '.pbxproj', '.entitlements'):
@@ -23,6 +23,7 @@ for root in ('Sources', 'Tests', 'Pacemark.xcodeproj'):
 tokens = re.compile(r'//[^\n]*|/\*.*?\*/|"""(.*?)"""|"((?:\\.|[^"\\\n])*)"', re.S)
 popover_shell_files = {'PopoverView.swift', 'LedgerChrome.swift'}
 live_count_copy = re.compile(r'(?:Pacemark, )?(?:\\\([^)]*\)|\d+) live')
+out_of_scope_copy = re.compile(r'\b(?:widgets?|mobile|iPhone|iPad)\b', re.I)
 shell_command_files = {'ClaudeSetupCommand.swift', 'CLIExecutableResolver.swift', 'CursorConnection.swift', 'SetupCompletionCommand.swift'}
 # Developer diagnostics are outside the app and setup handoffs.
 diagnostic_files = {'UIBenchHarness.swift', 'PaceReplay.swift'}
@@ -54,6 +55,9 @@ for target in ('PacemarkApp', 'PacemarkCore', 'PacemarkSharedUI'):
             if literal and '&' in literal and path.name not in shell_command_files:
                 number = source.count('\n', 0, match.start()) + 1
                 raise SystemExit(f'{path}:{number}: use "and" in display copy')
+            if literal and 'UI' in path.parts and out_of_scope_copy.search(literal):
+                number = source.count('\n', 0, match.start()) + 1
+                raise SystemExit(f'{path}:{number}: omit widget and mobile references')
             if literal and path.name in popover_shell_files and (
                 literal == 'Pacemark' or live_count_copy.fullmatch(literal)
             ):
@@ -61,8 +65,10 @@ for target in ('PacemarkApp', 'PacemarkCore', 'PacemarkSharedUI'):
                 raise SystemExit(f'{path}:{number}: omit the standalone popover title and live count')
 import subprocess
 
+# P16 Pacemark is the only product name in current app copy and identifiers.
 credit = "Pacemark by Nikolai Fateev is a GPL-3.0 modified version of Headroom by Kyle Zantos."
 allowed = {
+    "PRODUCT.md": ("No Headroom names, no widget or mobile references.",),
     "Sources/PacemarkApp/PacemarkImportNotice.swift": (
         '"com.kylezantos.headroom"', '"Quit Headroom"', '"Imported your settings and accounts from Headroom."',
         '"If Headroom opens at login, its login item stays until you remove it in System Settings."',

@@ -42,3 +42,29 @@ for display_copy in "The users'" "Can\'t read the source."; do
     fi
     grep -F 'Sources/PacemarkSharedUI/SharedCopy.swift:1:' "$fixture/errors"
 done
+
+rm "$shared/SharedCopy.swift"
+printf '%s\n' 'let center = UNUserNotificationCenter.current()' > "$alerts/AlertCopy.swift"
+if "$fixture/Scripts/check-pacemark-copy.sh" > "$fixture/errors" 2>&1; then
+    echo 'Notification Center banner route unexpectedly passed.' >&2
+    exit 1
+fi
+grep -F 'use Pacemark callouts for alerts' "$fixture/errors"
+
+rm "$alerts/AlertCopy.swift"
+printf '%s\n' 'struct Head''roomMeter {}' > "$models/ProductName.swift"
+git -C "$fixture" add "$models/ProductName.swift"
+if "$fixture/Scripts/check-pacemark-copy.sh" > "$fixture/errors" 2>&1; then
+    echo 'Legacy product identifier unexpectedly passed.' >&2
+    exit 1
+fi
+grep -F 'unexpected legacy reference' "$fixture/errors"
+
+rm "$models/ProductName.swift"
+mkdir -p "$fixture/Sources/PacemarkApp/UI"
+printf '%s\n' 'Text("Open the mobile widget")' > "$fixture/Sources/PacemarkApp/UI/Unsupported.swift"
+if "$fixture/Scripts/check-pacemark-copy.sh" > "$fixture/errors" 2>&1; then
+    echo 'Unsupported product feature copy unexpectedly passed.' >&2
+    exit 1
+fi
+grep -F 'omit widget and mobile references' "$fixture/errors"

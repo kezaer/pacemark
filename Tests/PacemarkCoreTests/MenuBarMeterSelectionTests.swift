@@ -33,6 +33,7 @@ struct MenuBarMeterSelectionTests {
         #expect(rows.last?.isShown == false)
     }
 
+    // P3
     @Test func oneCodexMeterHasNoAutomaticLabelAndClearingLeavesItBlank() throws {
         let codex = ProviderAccount.builtIn(for: .codex)
         let accounts = [ProviderAccount.builtIn(for: .claude), codex, ProviderAccount.builtIn(for: .grok)]
@@ -42,12 +43,13 @@ struct MenuBarMeterSelectionTests {
         #expect(store.menuBarMeters.map(\.badge) == [nil, nil, nil])
         #expect(store.menuBarMeters.first { $0.sourceAccountKey == codex.key }?.accessibilityReading?.hasPrefix("Codex CLI,") == true)
 
-        store.setMeterLabel("Work", for: row)
-        #expect(store.menuBarMeters.first { $0.sourceAccountKey == codex.key }?.badge == "Work")
+        store.setMeterLabel("Workforce", for: row)
+        #expect(store.menuBarMeters.first { $0.sourceAccountKey == codex.key }?.badge == "Workforc")
         store.setMeterLabel("", for: row)
         #expect(store.menuBarMeters.map(\.badge) == [nil, nil, nil])
     }
 
+    // P1
     @Test func sharedCodexMarksGetNoInventedLabels() throws {
         let store = labelStore(try codexHomes())
         let first = try #require(store.menuBarMeterRows.first)

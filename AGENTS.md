@@ -10,6 +10,8 @@ Run these commands from the checkout with Xcode 27 selected. The tests use fixtu
 swift build
 Scripts/check-pacemark-copy.sh
 Scripts/check-design-system.sh
+Scripts/check-product-rules.sh
+Scripts/check-product-lints.sh
 Scripts/test-clean-test-preferences.sh
 Scripts/check-test-preferences.sh swift test
 Scripts/build-app.sh --deps-only

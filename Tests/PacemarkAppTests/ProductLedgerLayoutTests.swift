@@ -1,0 +1,203 @@
+import AppKit
+import SwiftUI
+import Testing
+@testable import Pacemark
+@testable import PacemarkCore
+
+@MainActor
+@Suite(.sharedAppState, .serialized)
+struct ProductLedgerLayoutTests {
+    private let now = DemoFixture.now
+
+    // P5
+    // P6
+    @Test(arguments: [1, 2])
+    func everySubscriptionUsesTheSameSingleAndGroupedQuotaRows(columns: Int) async throws {
+        let fixture = DemoFixture.multiFixture(for: .sixProviders)
+        #expect(Set(fixture.accounts.map(\.providerID)) == Set(DemoFixture.registeredProviderOrder))
+        let width = LedgerMetrics.columnWidth(for: columns)
+        for (account, provider) in zip(fixture.accounts, fixture.providers) {
+            let snapshot = await provider.fetchSnapshot()
+            let known = try #require(snapshot.windows.first)
+            let single = UsageSnapshot(providerID: account.providerID, windows: [known], planLabel: snapshot.planLabel,
+                                       capturedAt: now, freshness: .live)
+            let secondKind: WindowKind = known.kind == .weekly ? .fiveHour : .weekly
+            let second = UsageWindow(kind: secondKind, utilization: 30, resetsAt: now.addingTimeInterval(3600))
+            let multiple = UsageSnapshot(providerID: account.providerID, windows: [known, second],
+                                         planLabel: snapshot.planLabel, capturedAt: now, freshness: .live)
+            for (snapshot, count) in [(single, 1), (multiple, 2)] {
+                let entry = ProviderAccountEntry(account: account, snapshot: snapshot, kind: .engine, lastReadAt: nil)
+                let reading = presentation(entry)
+                let section = LedgerSectionView(
+                    provider: account.providerID, name: account.providerID.displayName, entries: [entry], fragment: nil,
+                    capability: nil, percentageMode: .remaining, now: now, paceTolerance: .default,
+                    readings: [account.key: reading], width: width
+                )
+                let rows = frames(of: section, width: width)
+                let frames = try #require(rows[account.key.description])
+                let identity = try #require(frames[.nameLine])
+                #expect(identity.height == LedgerMetrics.accountContentHeight, "\(account.providerID)")
+                #expect(reading.shownWindows.count == count, "\(account.providerID)")
+                #expect((reading.inlineWindow != nil) == (count == 1), "\(account.providerID)")
+                #expect((frames[.limitRule] != nil) == (count == 2), "\(account.providerID)")
+                #expect((frames[.detailLabel] != nil) == (count == 2), "\(account.providerID)")
+            }
+        }
+    }
+
+    // P7
+    @Test(arguments: [1, 2])
+    func everyFixtureWindowHasRoomForItsSingleQuotaHeading(columns: Int) async throws {
+        let width = LedgerMetrics.columnWidth(for: columns)
+        let font = NSFont.systemFont(ofSize: PDS.Typography.secondarySize, weight: .semibold)
+        let headings = Set(await fixtureWindows().map(\.column))
+        #expect(headings.isSuperset(of: ["5h", "Week"]))
+        let readingWidth = min(LedgerMetrics.readingWidth, width - 2 * PDS.Metrics.cardHorizontalInset)
+        for column in headings.sorted() {
+            let heading = "Pace · \(column)"
+            for percentage in ["Left", "Used"] {
+                let available = readingWidth - LedgerMetrics.resetWidth - LedgerMetrics.rowGap - PDS.Space.m
+                    - textWidth(percentage, font: font)
+                #expect(textWidth(heading, font: font) * 0.84 <= available,
+                        "\(columns) columns: \(heading) beside \(percentage) has \(available) pt")
+            }
+        }
+    }
+
+    // P7
+    @Test(.disabled("P7 conflict: fix/window-header-truncation tracks the clipped Billing period heading."),
+          arguments: [1, 2])
+    func aBillingPeriodHeadingUsesCompleteWords(columns: Int) throws {
+        let kind = BillingPeriodWindowClassifier.kind(periodType: nil, durationSeconds: nil)
+        let window = UsageWindow(kind: kind, utilization: 30, resetsAt: now.addingTimeInterval(3_600))
+        let snapshot = UsageSnapshot(providerID: .grok, windows: [window], planLabel: nil, capturedAt: now, freshness: .live)
+        let recipe = LedgerRowRecipe(snapshot: snapshot, percentageMode: .remaining, now: now)
+        let label = try #require(recipe.windows.first?.column)
+        #expect(["Billing period", "Period"].contains(label))
+        let font = NSFont.systemFont(ofSize: PDS.Typography.secondarySize, weight: .semibold)
+        let width = min(LedgerMetrics.readingWidth, LedgerMetrics.columnWidth(for: columns) - 2 * PDS.Metrics.cardHorizontalInset)
+        #expect(textWidth("Pace · \(label)", font: font) * 0.84 <= width - LedgerMetrics.resetWidth
+                - LedgerMetrics.rowGap - PDS.Space.m - textWidth("Left", font: font))
+    }
+
+    // P7
+    @Test(.disabled("P7 conflict: long account names and email titles deliberately truncate in the Ledger."),
+          arguments: [1, 2])
+    func fixtureNamesFitWithoutTruncation(columns: Int) async throws {
+        let width = LedgerMetrics.columnWidth(for: columns)
+        let fixture = DemoFixture.multiFixture(for: .sixProviders, includesLedgerDetails: true)
+        for (account, provider) in zip(fixture.accounts, fixture.providers) {
+            let entry = ProviderAccountEntry(account: account, snapshot: await provider.fetchSnapshot(),
+                                             kind: .engine, lastReadAt: nil)
+            let reading = presentation(entry)
+            let identity = LedgerSectionView.identity(for: entry, usesEmailAsName: true)
+            let section = LedgerSectionView(
+                provider: account.providerID, name: account.providerID.displayName, entries: [entry], fragment: nil,
+                capability: nil, percentageMode: .remaining, now: now, paceTolerance: .default, usesEmailAsName: true,
+                readings: [account.key: reading], width: width
+            )
+            let rows = frames(of: section, width: width)
+            let name = try #require(rows[account.key.description]?[.name])
+            #expect(name.width + 1 >= textWidth(identity.title, font: PopoverLedgerType.nameFont),
+                    "\(columns) columns: \(identity.title)")
+        }
+    }
+
+    // P7
+    @Test(arguments: [1, 2])
+    func fixtureResetAndDetailLabelsFitBothWidths(columns: Int) async {
+        let width = LedgerMetrics.columnWidth(for: columns)
+        let available = width - 2 * PDS.Metrics.cardHorizontalInset - LedgerMetrics.readingWidth
+            - LedgerMetrics.limitLabelInset - LedgerMetrics.rowGap
+        let font = LedgerMetrics.statusFont
+        let windows = await fixtureWindows()
+        let labels = Set(windows.map(\.detailLabel))
+        let times = Set(windows.compactMap { $0.visibleTime(at: now) })
+        #expect(labels.isSuperset(of: ["5h", "Weekly", "Fable"]))
+        #expect(times.count > 10)
+        for label in labels.sorted() {
+            #expect(textWidth(label, font: font) <= available, "\(columns) columns: \(label)")
+        }
+        for time in times.sorted() {
+            #expect(textWidth(time, font: .monospacedDigitSystemFont(ofSize: font.pointSize, weight: .regular))
+                    <= LedgerMetrics.resetWidth, "\(columns) columns: \(time)")
+        }
+    }
+
+    // P11
+    @Test(arguments: [1, 2])
+    func codexResetChipStaysAtThePaceEdgeAcrossRowShapes(columns: Int) throws {
+        let width = LedgerMetrics.columnWidth(for: columns)
+        let limits = DemoFixture.codexSnapshot.windows + [
+            UsageWindow(kind: .fiveHour, utilization: 25, resetsAt: now.addingTimeInterval(3_600))
+        ]
+        let actions = LedgerAccountActions(retry: { _ in }, canMakeMain: { _ in false }, makeMain: { _ in }, settings: {})
+        for count in [1, 2] {
+            for credit in [4, 120] {
+                let live = UsageSnapshot(providerID: .codex, windows: Array(limits.prefix(count)),
+                                         planLabel: "Pro Lite", bankedResets: credit, capturedAt: now, freshness: .live)
+                for (snapshot, kind) in [(live, DisplayAccountKind.engine),
+                                         (live.markedStale(.transient("Unavailable")), .engine),
+                                         (live, .remembered)] {
+                    let entry = entry(snapshot, label: "Work", kind: kind)
+                    let offer = UsageStore.ManualResetStatus.available(.init(account: entry.account.key, generation: 0))
+                    let reading = presentation(entry, resetStatus: offer)
+                    let section = LedgerSectionView(
+                        provider: .codex, name: "Codex", entries: [entry], fragment: nil, capability: nil,
+                        percentageMode: .remaining, now: now, paceTolerance: .default, actions: actions,
+                        readings: [entry.account.key: reading], width: width
+                    )
+                    let rows = frames(of: section, width: width)
+                    let frames = try #require(rows[entry.account.key.description])
+                    let chip = try #require(frames[.resetButton] ?? frames[.bankedChip])
+                    let identity = try #require(frames[.nameLine])
+                    let paceLeading = identity.maxX - LedgerMetrics.readingWidth
+                    #expect(abs(paceLeading - chip.maxX - 12) <= 1, "\(columns) columns, \(count) limits, \(kind)")
+                    #expect(abs(chip.midY - identity.midY) <= 1)
+                }
+            }
+        }
+    }
+
+    private func fixtureWindows() async -> [LedgerRowRecipe.Window] {
+        var windows: [LedgerRowRecipe.Window] = []
+        for scenario in DemoFixture.MultiAccountScenario.allCases {
+            let fixture = DemoFixture.multiFixture(for: scenario, includesLedgerDetails: true)
+            for provider in fixture.providers {
+                let snapshot = await provider.fetchSnapshot()
+                let recipe = LedgerRowRecipe(snapshot: snapshot, percentageMode: .remaining, now: now,
+                                             showsCodexSparkCounters: true)
+                windows.append(contentsOf: recipe.windows)
+            }
+        }
+        return windows
+    }
+
+    private func textWidth(_ text: String, font: NSFont) -> CGFloat {
+        (text as NSString).size(withAttributes: [.font: font]).width
+    }
+
+    private func frames(of view: some View, width: CGFloat) -> [String: [LedgerFramePart: CGRect]] {
+        var rows: [String: [LedgerFramePart: CGRect]] = [:]
+        let host = NSHostingView(rootView: view.frame(width: width)
+            .environment(\.ledgerFrameProbe, LedgerFrameProbe { key, part, frame in
+                rows[key, default: [:]][part] = frame
+            }))
+        host.frame.size = host.fittingSize
+        host.layoutSubtreeIfNeeded()
+        return rows
+    }
+
+    private func entry(_ snapshot: UsageSnapshot, label: String, kind: DisplayAccountKind) -> ProviderAccountEntry {
+        let account = ProviderAccount(id: AccountID("layout"), providerID: snapshot.providerID, label: label)
+        return ProviderAccountEntry(account: account, snapshot: snapshot, kind: kind, lastReadAt: nil)
+    }
+
+    private func presentation(
+        _ entry: ProviderAccountEntry, resetStatus: UsageStore.ManualResetStatus? = nil
+    ) -> LedgerAccountPresentation {
+        let recipe = LedgerSectionView.recipe(for: entry, percentageMode: .remaining, now: now, paceTolerance: .default)
+        let recovery = LedgerAccountRow.recovery(for: entry, health: recipe.health, capabilityMessage: nil)
+        return LedgerAccountPresentation(recipe: recipe, recovery: recovery, resetStatus: resetStatus)
+    }
+}

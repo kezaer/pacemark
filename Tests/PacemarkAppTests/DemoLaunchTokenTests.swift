@@ -273,6 +273,7 @@ struct DemoLaunchTokenTests {
 @MainActor
 @Suite(.sharedAppState)
 struct SettingsNavigationTests {
+    // P12
     @Test func freshOpenStartsOnGeneralAfterVisitingAnotherPane() {
         let navigation = SettingsNavigation()
         #expect(navigation.pane == .general)
@@ -280,6 +281,29 @@ struct SettingsNavigationTests {
         _ = navigation.open(pane: nil, windowIsOpen: false)
         #expect(navigation.pane == .general)
         #expect(navigation.paneSwitchIsInstant)
+    }
+
+    // P1
+    // P3
+    @Test func freshMacPreferencesMatchTheProductFixture() throws {
+        let defaults = MenuBarMeterTuning.defaults
+        let actual: [String: Any] = [
+            "settingsStartPane": SettingsNavigation().pane.rawValue,
+            "openAtLogin": DemoLaunchAtLogin().isEnabled,
+            "menuBarShowNumber": defaults.showNumber,
+            "menuBarShowPaceTick": defaults.showPaceTick,
+            "menuBarLabelWeight": defaults.labelWeight.rawValue,
+            "menuBarRingLineWidth": defaults.ringLineWidth,
+            "menuBarMarkScale": defaults.markScale,
+            "menuBarIconSize": defaults.iconSize.rawValue,
+            "menuBarTextSize": defaults.textSize.rawValue,
+        ]
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/product-defaults.json")
+        let snapshot = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let expected = try #require(snapshot["mac"] as? [String: Any])
+        #expect(NSDictionary(dictionary: actual) == NSDictionary(dictionary: expected))
+        #expect(MenuBarMeterLabelField.placeholder == "Add label")
     }
 
     @Test(arguments: [false, true])

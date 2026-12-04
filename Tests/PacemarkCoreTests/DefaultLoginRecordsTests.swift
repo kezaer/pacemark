@@ -143,6 +143,18 @@ struct DefaultLoginRecordsTests {
         #expect(row?.id != .primary)
     }
 
+    // P1
+    @Test(.disabled("P1 conflict: the login handoff assigns an Account 2 label to an unnamed remembered account."))
+    func anUnnamedRememberedAccountKeepsItsVisibleName() async {
+        let rig = await boundToWork()
+        await rig.read(rig.reading(b))
+        let unnamedLabel = rig.label
+        rig.advance(120)
+        await rig.read(rig.reading(a))
+        #expect(rig.rows.count == 1)
+        #expect(rig.rows.first?.label == unnamedLabel)
+    }
+
     /// Covers AE3 at the store (R10).
     @Test func returningToARememberedAccountRestoresItsNameAndItsFiredReminders() async {
         let rig = await boundToWork()

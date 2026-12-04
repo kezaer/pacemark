@@ -16,6 +16,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # P18 Run build, fixture, hosted app and display checks on every pull request.
   swift-package:
     name: swift build + swift test
     # GitHub's Xcode 27 image (Apple silicon, macOS 27). The macos-26 and macos-latest labels
@@ -24,12 +25,17 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # The product-defaults guard compares against the merge base.
       - run: xcodebuild -version && swift --version
       - run: ./Scripts/check-pacemark-copy.sh
       - run: ./Scripts/test-pacemark-copy.sh
       - run: ./Scripts/check-codex-home.sh
       - run: ./Scripts/check-design-system.sh
       - run: ./Scripts/test-design-system.sh
+      - run: ./Scripts/check-product-rules.sh "${{ github.event.before || 'origin/main' }}"
+      - run: ./Scripts/check-product-lints.sh
+      - run: ./Scripts/test-product-rules.sh
       - run: ./Scripts/test-clean-test-preferences.sh
       # The guard enforces the global inventory when CI=true.
       - run: swift build
@@ -88,6 +94,7 @@ jobs:
             echo '::notice title=QA display smoke skipped::The runner cannot create a Pacemark virtual display. Profile reuse is local-only on this runner.'
             echo '**QA display smoke skipped.** The runner cannot create a Pacemark virtual display. Profile reuse is local-only on this runner.' >> "$GITHUB_STEP_SUMMARY"
           elif [[ "$status" == 0 ]]; then
+            Scripts/check-product-rules.sh --packaged-defaults "Pacemark Demo.app"
             PYTHONDONTWRITEBYTECODE=1 Scripts/check-test-preferences.sh python3 Scripts/qa/test-display-session.py --live Tools/PacemarkQA/.build/debug/PacemarkQA
           else
             exit "$status"

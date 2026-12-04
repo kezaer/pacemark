@@ -43,6 +43,16 @@ struct CodexProviderTests {
         return try Data(contentsOf: url)
     }
 
+    // P15
+    @Test(.disabled("P15 conflict: the built-in and owned Codex usage transport reads and reuses the CLI bearer token."))
+    func codexUsageDoesNotReadAStoredCredential() async {
+        let reader = SequencedCodexReader(tokens: ["fixture"])
+        let credentials = CredentialStore(codexReader: reader)
+        let client = CodexProvider(credentials: credentials, http: MockFetcher(status: 200, body: "{}"))
+        _ = await client.fetchSnapshot()
+        #expect(reader.readCount == 0)
+    }
+
     // Shape mirrors a real chatgpt.com/backend-api/wham/usage capture: each window carries
     // `limit_window_seconds` (18000 = 5h, 604800 = 7d) and `reset_at` as an epoch number.
     @Test func decodesLiveResponse() async {

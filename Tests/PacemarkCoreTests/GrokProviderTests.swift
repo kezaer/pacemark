@@ -174,6 +174,7 @@ struct GrokProviderTests {
         #expect(store.snapshot(for: account.key).windows.first?.utilization == 41)
     }
 
+    // P14
     @Test func unifiedUsageFailureWhileAuthenticatedDoesNotRequestSignIn() async throws {
         let fixture = try ScriptedGrok()
         defer { fixture.remove() }
@@ -183,6 +184,7 @@ struct GrokProviderTests {
         #expect(!snapshot.accountHealth.needsSignIn)
     }
 
+    // P14
     @Test func slowUsageReportGetsItsOwnLimit() async throws {
         // Grok Build 2.0.5 takes 5–10 s to answer `usage --json`; the quick checks
         // keep the short limit, the usage read waits longer.
@@ -194,6 +196,7 @@ struct GrokProviderTests {
         #expect(snapshot.windows.first?.utilization == 12)
     }
 
+    // P14
     @Test func usageReportPastItsLimitStaysATransientFailure() async throws {
         let fixture = try ScriptedGrok(usageDelay: 1.5, usageTimeout: 0.5)
         defer { fixture.remove() }
