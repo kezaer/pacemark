@@ -1,5 +1,18 @@
 import Foundation
 
+struct GrokCLIAuthStatusDTO: Decodable {
+    let status: String
+    let isAuthenticated: Bool
+}
+
+struct GrokCLIUsageReportDTO: Decodable {
+    let status: String
+    let plan: String?
+    let period: String?
+    let usedPercent: Double?
+    let resetsAt: String?
+}
+
 /// Wire shape returned by the Grok Build billing surface. The endpoint has shipped
 /// both percentage/period fields and older cent-based fields, so decoding stays
 /// additive and the provider decides which representation is authoritative.

@@ -478,6 +478,7 @@ extension DemoFixture {
         case ledgerSolo = "ledger-solo"
         case ledgerRhythm = "ledger-rhythm"
         case signIn = "sign-in"
+        case grokSignInAgain = "grok-sign-in-again"
         case signInT3 = "sign-in-t3"
         case multiFive = "multi-5"
         /// Popover account layout plan: the reported case, 7 Claude + 1 Codex, which needs a
@@ -899,6 +900,9 @@ extension DemoFixture {
                     UsageContinuityPolicy.mergedSnapshot(signedOut, with: antigravity, at: now)),
                 builtInProviderPair(provider: .copilot, snapshot: copilotSnapshot),
             ]
+        case .grokSignInAgain:
+            pairs = [builtInProviderPair(provider: .grok, snapshot:
+                .stale(for: .grok, reason: .providerSetup(.grokRejectedAuth)))]
         case .signIn, .signInT3:
             let outcomes: [(ProviderID, ProviderSetupOutcome)] = [
                 (.claude, .claudeLoginRequired), (.codex, .codexAuthAbsent), (.grok, .grokAuthAbsent),

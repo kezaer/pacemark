@@ -24,8 +24,9 @@ and polling never sends a model prompt or spends your allowance.
   ask the CLI's app-server to refill eligible limits. This is available for the default Codex
   home, Pacemark-owned Codex homes, and attached T3 Code logins and CLI folders. The confirmation
   identifies the account and source for attached homes. The app-server uses that home's `CODEX_HOME`.
-- **Grok** asks the official `grok` CLI for billing-period usage, preferring its ACP billing
-  method and falling back to the CLI's billing HTTP transport. Sign-in stays in `grok login`;
+- **Grok** asks the official `grok` CLI for billing-period usage. If ACP billing is unavailable,
+  Pacemark uses `grok usage --json` where the CLI supports it. Older clients without either
+  operation still use the CLI's billing HTTP transport. Sign-in stays in `grok login`;
   Pacemark only reads the CLI-owned auth and the redacted usage result.
 - **Cursor** drives the official `cursor-agent` `/usage` panel in a pseudo-terminal and parses
   its included-usage period. Pacemark does not read Cursor's app database or reuse private
