@@ -100,7 +100,7 @@ enum LedgerMetrics {
     private static func insetCard(_ band: PDSOpticalLayout.Band) -> PDSCardRhythm {
         let insets = PDSOpticalLayout.insets(for: band, target: PDS.Metrics.cardHorizontalInset)
         return PDSCardRhythm(headerHeight: .zero, headerGap: .zero, rowGap: .zero,
-                             topInset: insets.top.rounded(), bottomInset: insets.bottom)
+                             topInset: insets.top, bottomInset: insets.bottom)
     }
 
     static func cardRhythm(capabilityControlHeight: CGFloat? = nil, lastRow: PDSOpticalLayout.Band) -> PDSCardRhythm {
