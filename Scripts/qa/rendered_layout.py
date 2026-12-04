@@ -350,8 +350,13 @@ def measure(image, capture, ax, pose, *, archived=False):
         line_fits = not single_line or measured_height <= max_height
         wide_enough = full_ink_width <= width + tolerance and line_fits
         if i in fit_specs and not any(exact) and (wide_enough or compact):
+            recognition_box = paint_box
+            if spec.get('nativeEditor') and ink_matches:
+                # Keep the entire painted label with a small border. A wide
+                # blank editor can drown out the characters in Vision's crop.
+                recognition_box = intersect(paint_box, [ink[0] - 2, ink[1] - 2, ink[2] + 4, ink[3] + 4])
             try:
-                second_read = crop_words(image, paint_box, scale, unpadded_edges)
+                second_read = crop_words(image, recognition_box, scale, unpadded_edges)
             except (subprocess.SubprocessError, ValueError):
                 second_read = ''
             second_match = [normalized(second_read) == normalized(form) for form in forms]
