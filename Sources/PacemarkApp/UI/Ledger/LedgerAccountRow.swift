@@ -31,7 +31,6 @@ struct LedgerAccountRow: View {
     private var snapshot: UsageSnapshot { entry.snapshot }
     private var recipe: LedgerRowRecipe { presentation.recipe }
     private var plan: String? { PlanLabelPresentation.displayName(snapshot.planLabel, provider: account.providerID) }
-    private var nameInset: CGFloat { LedgerMetrics.nameInset(for: account.providerID) }
     /// Keep names readable beside any status sentence and throughout transient failures.
     static func dimsName(_ presentation: LedgerAccountPresentation) -> Bool {
         presentation.recipe.isDimmed && presentation.message == nil && !presentation.showsStaleBadge
@@ -40,8 +39,7 @@ struct LedgerAccountRow: View {
     /// The rule's leading edge, on the pixel grid SwiftUI rasterizes the name on, so
     /// rounding the stroke's own edge doesn't displace its centre.
     private var limitRuleLeading: CGFloat {
-        let textOrigin = (nameInset * displayScale).rounded() / displayScale
-        let leading = textOrigin + LedgerMetrics.limitRuleGlyphCenter - LedgerMetrics.limitRuleWidth / 2
+        let leading = LedgerMetrics.limitRuleGlyphCenter - LedgerMetrics.limitRuleWidth / 2
         return (leading * displayScale).rounded() / displayScale
     }
 
@@ -90,6 +88,7 @@ struct LedgerAccountRow: View {
                 helpLine {
                     PDSHelpText(resetFeedback).lineLimit(1)
                         .accessibilityIdentifier("ledger.resetError")
+                        .ledgerHelpLeadingInk(resetFeedback)
                         .ledgerFrame(.resetFeedback, in: account.key.description)
                 }
                 .ledgerFrame(.resetLine, in: account.key.description)
@@ -158,11 +157,11 @@ struct LedgerAccountRow: View {
             .accessibilityIdentifier("ledger.account.limitRule")
             .accessibilityHidden(!CommandLine.arguments.contains("--qa-display"))
             .offset(x: limitRuleLeading, y: span.lowerBound)
+            .ledgerFrame(.limitRule, in: account.key.description)
     }
 
     private func helpLine<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         content()
-            .padding(.leading, nameInset)
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: LedgerMetrics.detailRowHeight)
     }
@@ -175,6 +174,7 @@ struct LedgerAccountRow: View {
                     .lineLimit(1)
                     .accessibilityLabel(Countdown.spokenAge(message))
                     .accessibilityIdentifier("ledger.account.helpLine")
+                    .ledgerHelpLeadingInk(message)
                     .ledgerFrame(.status, in: account.key.description)
                     .ledgerHoverTip(recovery.fullMessage ?? recovery.message ?? message)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -211,7 +211,6 @@ struct LedgerAccountRow: View {
 
     private func accountName(dimmed: Bool) -> some View {
         nameLine(dimmed: dimmed, fit: identityFit)
-            .padding(.leading, nameInset)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
@@ -224,6 +223,7 @@ struct LedgerAccountRow: View {
                 .lineLimit(1)
                 .minimumScaleFactor(presentation.health.needsSignIn && !identity.isEmailTitle ? 0.9 : 1)
                 .ledgerFrame(.name, in: account.key.description)
+                .padding(.leading, -PopoverLedgerType.nameBearing(identity.title))
                 .layoutPriority(identity.isEmailTitle ? 0 : 1)
             if let badge = fit.badge {
                 LedgerChip(text: badge.title, icon: badge.icon, outlined: badge.isConnected)
@@ -234,6 +234,7 @@ struct LedgerAccountRow: View {
             }
         }
         .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("ledger.account.identity")
     }
 
     private func nameInk(dimmed: Bool) -> Color {
@@ -274,6 +275,8 @@ struct LedgerAccountRow: View {
             else { label }
         }
         .ledgerFrame(part, in: account.key.description)
+        // In the two-line setup slot, a shorter message still uses the final baseline.
+        .frame(height: wraps ? LedgerMetrics.wrappedStatusHeight : nil, alignment: .bottom)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -327,6 +330,7 @@ struct LedgerAccountRow: View {
                 .font(PopoverLedgerType.sentence)
                 .foregroundStyle(PDS.Ink.inkSecondary)
                 .lineLimit(1).minimumScaleFactor(0.8)
+                .ledgerFrame(.detailLabel, in: account.key.description)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("ledger.account.detailLabel")
             readingColumn { quotaReading(window) }
@@ -442,7 +446,7 @@ struct LedgerAccountRow: View {
     }
 
     private func resetCell(_ window: LedgerRowRecipe.Window) -> some View {
-        LedgerReadingTimeCell(window: window, health: recipe.health, now: now)
+        LedgerReadingTimeCell(window: window, health: recipe.health, now: now, alignsTrailingInk: true)
     }
 
     private func paceBar(_ window: LedgerRowRecipe.Window, dimmed: Bool) -> some View {
@@ -560,12 +564,34 @@ struct LedgerAccountPresentation {
     }
     var nameLineHeight: CGFloat {
         guard nameLineMessage != nil else { return LedgerMetrics.accountContentHeight }
-        let hasTextAction = !recovery.chips.isEmpty || recovery.canContinue || recovery.canOpenTerminal
-        let hasGlyphAction = recovery.chips.count > 1 || recovery.canStop
         return max(LedgerMetrics.accountContentHeight,
                    wrapsNameLineMessage ? LedgerMetrics.wrappedStatusHeight : .zero,
-                   hasTextAction ? LedgerMetrics.setupChipHeight : .zero,
-                   hasGlyphAction ? PDS.Metrics.compactGlyphTarget : .zero)
+                   recoveryControlHeight)
+    }
+    private var recoveryControlHeight: CGFloat {
+        if !recovery.chips.isEmpty || recovery.canContinue || recovery.canOpenTerminal {
+            return LedgerMetrics.setupChipHeight
+        }
+        return recovery.canStop ? PDS.Metrics.compactGlyphTarget : .zero
+    }
+    var lastRowBottomClearance: CGFloat {
+        if resetFeedback != nil {
+            return LedgerMetrics.textBottomClearance(in: LedgerMetrics.detailRowHeight, font: LedgerMetrics.statusFont)
+        }
+        if helpLineMessage != nil {
+            return statusBottomClearance(in: LedgerMetrics.detailRowHeight)
+        }
+        if groupsLimits {
+            return min(LedgerMetrics.textBottomClearance(in: LedgerMetrics.detailRowHeight, font: LedgerMetrics.statusFont),
+                       LedgerMetrics.detailRowHeight / 2 - LedgerMetrics.limitRuleOverhang)
+        }
+        let name = LedgerMetrics.nameBottomClearance(in: nameLineHeight)
+        return nameLineMessage == nil ? name : min(name, statusBottomClearance(in: nameLineHeight))
+    }
+    private func statusBottomClearance(in height: CGFloat) -> CGFloat {
+        let text = LedgerMetrics.textBottomClearance(in: height, font: LedgerMetrics.statusFont,
+                                                     lines: wrapsNameLineMessage ? 2 : 1)
+        return min(text, (height - recoveryControlHeight) / 2)
     }
     var supplementalRowCount: Int {
         detailWindows.count + (helpLineMessage == nil ? 0 : 1) + (resetFeedback == nil ? 0 : 1)
@@ -710,6 +736,7 @@ struct LedgerReadingTimeCell: View {
     let health: AccountHealth
     let now: Date
     var showsBlankCell = false
+    var alignsTrailingInk = false
 
     var body: some View {
         Group {
@@ -721,6 +748,9 @@ struct LedgerReadingTimeCell: View {
                     .foregroundStyle(window.isDimmed ? PDS.Ink.disabledText : PDS.Ink.inkTertiary)
                     .accessibilityLabel(window.spokenTime(at: now))
                     .pdsColumnGuide("pds.cell.number.resets")
+                    .padding(.trailing, alignsTrailingInk ? -OpticalLeading.trailingInkBearing(
+                        for: label, size: PDS.Typography.secondarySize, weight: .regular
+                    ) : .zero)
                 if window.isRetainedReading {
                     text.ledgerHoverTip(health.retainedReadingTip)
                 } else {

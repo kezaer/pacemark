@@ -59,6 +59,7 @@ public enum PDS {
     public static let sliderTrackWidth: CGFloat = 160
     public static let cardHorizontalInset = Space.m
     public static let cardVerticalInset = Space.xs
+    public static let metadataChipHeight = 2 * Space.s
     public static let sidebarRow: CGFloat = 28, sidebarIcon: CGFloat = 16
     public static let nativeSidebarRowInset: CGFloat = 16
     public static let sidebarLabelGap = Space.s
@@ -161,6 +162,15 @@ public struct PDSCardRhythm: Sendable {
     self.rowGap = rowGap
     self.topInset = topInset
     self.bottomInset = bottomInset
+  }
+
+  /// Optical clearances are measured inside the centered header and the final row.
+  /// Give the header the same clearance on both sides of its band.
+  public init(headerHeight: CGFloat, headerTopClearance: CGFloat, headerGap: CGFloat,
+              rowGap: CGFloat, lastRowBottomClearance: CGFloat) {
+    let inset = PDS.Metrics.cardHorizontalInset
+    self.init(headerHeight: headerHeight + 2 * (inset - headerTopClearance),
+              headerGap: headerGap, rowGap: rowGap, bottomInset: inset - lastRowBottomClearance)
   }
 }
 
@@ -745,7 +755,7 @@ public struct PDSChip: View {
         Text(text)
       }.font(PDS.Typography.chipNumber)
         .foregroundStyle(enabled ? PDS.Ink.inkSecondary : PDS.Ink.disabledText).lineLimit(1)
-        .padding(.horizontal, PDS.Space.xs).frame(height: compact ? 13 : 16)
+        .padding(.horizontal, PDS.Space.xs).frame(height: compact ? 13 : PDS.Metrics.metadataChipHeight)
         .background(PDS.Ink.cardFill, in: Capsule())
         .overlay { if outlined { Capsule().strokeBorder(PDS.Ink.cardStroke) } }
         .fixedSize()

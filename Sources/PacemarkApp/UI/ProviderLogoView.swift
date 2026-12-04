@@ -13,6 +13,7 @@ struct ProviderLogoView: View {
     /// slack read as extra gap, widest on the narrow Cursor and Grok marks.
     var hugsInk = false
     var measuresLeadingEdge = false
+    var alignment: Alignment = .center
 
     @Environment(\.colorScheme) private var scheme
 
@@ -47,7 +48,7 @@ struct ProviderLogoView: View {
                     .accessibilityIdentifier("ledger.providerMark")
             }
         }
-        .frame(width: hugsInk ? markWidth : size, height: size)
+        .frame(width: hugsInk ? markWidth : size, height: size, alignment: alignment)
     }
 }
 

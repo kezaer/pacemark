@@ -13,6 +13,7 @@ struct PopoverColumnSlot: Equatable {
     var headerID: String? = nil
     /// The header each piece of this item's card repeats (the Compact column labels).
     var fragmentHeader: Double = 0
+    var fragmentFooter: Double = 0
     var fixedHeight: Double? = nil
     var hiddenWindowIDs: Set<String> = []
 
@@ -21,7 +22,8 @@ struct PopoverColumnSlot: Equatable {
 
     /// Fixed rows can place immediately. Measured rows use this only to carry a split.
     var placeholderItem: AccountColumnsItem {
-        AccountColumnsItem(id: id, groupID: groupID, height: fixedHeight ?? 0, isSpend: isSpend, fragmentHeader: fragmentHeader)
+        AccountColumnsItem(id: id, groupID: groupID, height: fixedHeight ?? 0, isSpend: isSpend,
+                           fragmentHeader: fragmentHeader, fragmentFooter: fragmentFooter)
     }
 
     static let spend = PopoverColumnSlot(id: spendID, providerID: nil)
@@ -188,7 +190,7 @@ final class PopoverPlanModel {
             }
             items.append(AccountColumnsItem(
                 id: slot.id, groupID: slot.groupID, height: height, isSpend: slot.isSpend,
-                fragmentHeader: slot.fragmentHeader
+                fragmentHeader: slot.fragmentHeader, fragmentFooter: slot.fragmentFooter
             ))
         }
         return items

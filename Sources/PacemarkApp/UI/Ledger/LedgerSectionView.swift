@@ -67,7 +67,7 @@ struct LedgerSectionView: View {
             return LedgerIdentityBadge.resolve(showsStale: presentation.showsStaleBadge,
                                                connected: pinsPayoff || connectedAccounts.contains(entry.account.key))
         }
-        let paceLeading = width - 2 * PDS.Space.m - LedgerMetrics.readingWidth
+        let paceLeading = width - 2 * PDS.Metrics.cardHorizontalInset - LedgerMetrics.readingWidth
         let showsReadAge = Self.showsReadAge(Array(accounts))
         let columnLayout = LedgerBankedColumnLayout(
             identities: accounts.enumerated().map { index, pair in
@@ -78,14 +78,15 @@ struct LedgerSectionView: View {
                     showsStatus: pair.1.nameLineMessage != nil, badge: badges[index],
                     alignsRememberedStatus: pair.0.isRemembered
                 )
-            }, paceLeading: paceLeading, hasBankedChips: banked.contains { $0 != nil },
-            nameInset: LedgerMetrics.nameInset(for: provider)
+            }, paceLeading: paceLeading, hasBankedChips: banked.contains { $0 != nil }
         )
         PDSCard(name, titleAccessibilityLabel: PDSSectionHeader.accountLabel(name, count: entries.count),
-                rhythm: LedgerMetrics.cardRhythm(hasCapabilityRecovery: capability != nil && !entries.isEmpty),
+                rhythm: LedgerMetrics.cardRhythm(capabilityControlHeight: rows.isEmpty ? nil : capability?.ledgerControlHeight,
+                                                 lastRowBottomClearance: presentations.last?.lastRowBottomClearance ?? 0),
                 headerDrag: headerDrag, interactiveAccessory: capability != nil, mark: {
             ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark,
-                             measuresLeadingEdge: CommandLine.arguments.contains("--qa-display"))
+                             measuresLeadingEdge: CommandLine.arguments.contains("--qa-display"), alignment: .leading)
+                .ledgerFrame(.cardMark, in: provider.raw)
         }, accessory: {
             if let capability, let account = entries.first?.account {
                 capabilityHeader(capability, account: account)
@@ -128,10 +129,9 @@ struct LedgerSectionView: View {
                            recovery: capability, account: account)
                 .fixedSize()
                 .ledgerFrame(.capabilityAction, in: rowID)
-            if let action = recovery.secondaryAction, let label = recovery.secondaryLabel,
-               capability.state(for: action) == .enabled {
-                CardRowGlyphButton(label: label, systemImage: "ellipsis", accountLabel: nil) {
-                    SetupSessions.performRecovery(action, for: account, onRetry: retryProvider)
+            if let secondary = capability.ledgerSecondaryAction {
+                CardRowGlyphButton(label: secondary.label, systemImage: "ellipsis", accountLabel: nil) {
+                    SetupSessions.performRecovery(secondary.action, for: account, onRetry: retryProvider)
                 }
                 .ledgerFrame(.capabilitySecondary, in: rowID)
             }
@@ -141,7 +141,8 @@ struct LedgerSectionView: View {
     }
 
     private func readingHeadings(paceHeading: String, showsReadAge: Bool) -> some View {
-        HStack(spacing: LedgerMetrics.rowGap) {
+        let resetHeading = showsReadAge ? "Read" : "Resets"
+        return HStack(spacing: LedgerMetrics.rowGap) {
             HStack(spacing: .zero) {
                 Text(paceHeading)
                     .lineLimit(1).allowsTightening(true).minimumScaleFactor(0.84)
@@ -150,8 +151,9 @@ struct LedgerSectionView: View {
                 Text(percentageMode == .used ? "Used" : "Left").fixedSize().padding(.leading, PDS.Space.m)
             }
             .frame(width: LedgerMetrics.paceWidth + LedgerMetrics.rowGap + LedgerMetrics.percentageWidth, alignment: .trailing)
-            Text(showsReadAge ? "Read" : "Resets")
+            Text(resetHeading)
                 .lineLimit(1)
+                .ledgerTrailingInk(resetHeading)
                 .frame(width: LedgerMetrics.resetWidth, alignment: .trailing)
         }
         .font(PDS.Typography.sectionLabel)
@@ -192,17 +194,34 @@ struct LedgerSectionView: View {
 
     static func slots(
         provider: ProviderID, entries: [ProviderAccountEntry], readings: [AccountKey: LedgerAccountPresentation],
-        hasCapabilityRecovery: Bool = false
+        capability: CapabilityRecoveryPresentation? = nil
     ) -> [PopoverColumnSlot] {
         entries.enumerated().map { index, entry in
             let key = entry.account.key
             let reading = readings[key]
-            let headerHeight = LedgerMetrics.heightBeforeFirstAccount(hasCapabilityRecovery: index == 0 && hasCapabilityRecovery)
+            let rhythm = LedgerMetrics.cardRhythm(
+                capabilityControlHeight: index == 0 ? capability?.ledgerControlHeight : nil,
+                lastRowBottomClearance: reading?.lastRowBottomClearance
+                    ?? LedgerMetrics.nameBottomClearance(in: LedgerMetrics.accountContentHeight)
+            )
             return PopoverColumnSlot(id: "ledger:\(key.description)", providerID: provider,
-                                     fragmentHeader: Double(headerHeight),
+                                     fragmentHeader: Double(rhythm.headerHeight + rhythm.headerGap),
+                                     fragmentFooter: Double(rhythm.bottomInset),
                                      fixedHeight: Double(reading?.height ?? LedgerMetrics.accountContentHeight),
                                      hiddenWindowIDs: reading?.hiddenWindowIDs ?? [])
         }
+    }
+}
+
+private extension CapabilityRecoveryPresentation {
+    var ledgerSecondaryAction: (action: SetupRecoveryAction, label: String)? {
+        guard let action = recovery.secondaryAction, let label = recovery.secondaryLabel,
+              state(for: action) == .enabled else { return nil }
+        return (action, label)
+    }
+
+    var ledgerControlHeight: CGFloat {
+        ledgerSecondaryAction == nil ? LedgerMetrics.setupChipHeight : CardRowMetrics.glyphTarget
     }
 }
 
@@ -251,7 +270,7 @@ struct LedgerBankedColumnLayout {
         var badge: LedgerIdentityBadge? = nil
         var alignsRememberedStatus = false
 
-        func nameWidth(inset: CGFloat) -> CGFloat { Presentation.nameWidth(for: title, inset: inset) }
+        var nameWidth: CGFloat { Presentation.nameWidth(for: title) }
         var planWidth: CGFloat? { plan.map(Presentation.planWidth(for:)) }
     }
 
@@ -259,11 +278,11 @@ struct LedgerBankedColumnLayout {
         let badge: LedgerIdentityBadge?
         let showsPlan: Bool
 
-        init(title: String, plan: String?, badge: LedgerIdentityBadge?, available: CGFloat, nameInset: CGFloat) {
-            let nameWidth = Self.nameWidth(for: title, inset: nameInset)
+        init(title: String, plan: String?, badge: LedgerIdentityBadge?, available: CGFloat) {
+            let nameWidth = Self.nameWidth(for: title)
             if let badge, badge.isConnected, nameWidth + badge.widthWithGap > available {
                 // Leave room for a short name or four leading characters and the truncation mark.
-                let minimum = min(nameWidth, Self.nameWidth(for: String(title.prefix(4)) + "…", inset: nameInset))
+                let minimum = min(nameWidth, Self.nameWidth(for: String(title.prefix(4)) + "…"))
                 let compact = LedgerIdentityBadge.connectedTextOnly
                 self.badge = minimum + compact.widthWithGap <= available ? compact : nil
             } else {
@@ -277,12 +296,12 @@ struct LedgerBankedColumnLayout {
             isEmailTitle && !hasBankedChip && badge?.isConnected != true ? .middle : .tail
         }
 
-        /// The name's width from the row's leading edge, including its inset to the provider mark.
-        static func nameWidth(for title: String, inset: CGFloat) -> CGFloat {
+        /// The name's width from the shared painted leading edge.
+        static func nameWidth(for title: String) -> CGFloat {
             let width = (title as NSString).size(withAttributes: [
                 .font: PopoverLedgerType.nameFont, .kern: PopoverLedgerType.nameKerning,
             ]).width
-            return inset + ceil(width)
+            return ceil(width) - PopoverLedgerType.nameBearing(title)
         }
 
         static func planWidth(for plan: String) -> CGFloat {
@@ -295,7 +314,7 @@ struct LedgerBankedColumnLayout {
     let column: Column?
     let presentations: [Presentation]
 
-    init(identities: [Identity], paceLeading: CGFloat, hasBankedChips: Bool, nameInset: CGFloat) {
+    init(identities: [Identity], paceLeading: CGFloat, hasBankedChips: Bool) {
         let chipColumn = hasBankedChips ? Column(trailing: paceLeading - LedgerMetrics.bankedChipPaceGap) : nil
         func available(for identity: Identity) -> CGFloat {
             if let chipColumn {
@@ -308,7 +327,7 @@ struct LedgerBankedColumnLayout {
         column = chipColumn
         presentations = identities.map { identity in
             Presentation(title: identity.title, plan: identity.plan, badge: identity.badge,
-                         available: available(for: identity), nameInset: nameInset)
+                         available: available(for: identity))
         }
     }
 }
