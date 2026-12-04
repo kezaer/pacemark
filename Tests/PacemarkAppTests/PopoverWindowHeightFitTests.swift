@@ -308,10 +308,14 @@ struct PopoverWindowHeightFitTests {
         await settle()
 
         let before = panel.frame
-        let expectedGrowth = LedgerMetrics.summaryHeight + LedgerMetrics.summaryToCards
+        // AppKit can round each frame to either adjacent point. Derive the new height from
+        // the host's fitting size so rounding the old frame doesn't compound the error.
+        let expectedHeight = hosting.fittingSize.height + LedgerMetrics.summaryHeight + LedgerMetrics.summaryToCards
+        let allowedHeights = expectedHeight.rounded(.down)...expectedHeight.rounded(.up)
         store.popoverSummarySlot1 = .tightest
         await settle()
-        #expect(abs(panel.frame.height - before.height - expectedGrowth) <= 1)
+        #expect(allowedHeights.contains(panel.frame.height),
+                "Panel grew from \(before.height) to \(panel.frame.height)")
         #expect(panel.frame.origin.x == before.origin.x)
         #expect(panel.frame.maxY == anchor.minY)
 
