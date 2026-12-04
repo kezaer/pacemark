@@ -71,7 +71,7 @@ public struct AccountRegistry: @unchecked Sendable { // UserDefaults is thread-s
             guard !account.isBuiltIn, account.id != .primary,
                   seen.insert(account.id).inserted
             else { return nil }
-            return account
+            return account.account
         }
         let decisions = providerID == .codex ? borrowedDecisions() : nil
         let roster = decisions.map { borrowedRoster(decisions: $0, discovered: discovered) }
@@ -115,25 +115,32 @@ public struct AccountRegistry: @unchecked Sendable { // UserDefaults is thread-s
         countIncludingHidden(accounts(for: providerID, capacity: capacity)) < capacity
     }
 
-    /// Create and persist a new account with a fresh ID and a default label
-    /// ("Account 2", "Account 3", …). Nil once the provider is at the cap.
+    /// Create a new account. Unnamed accounts get a numbered display fallback.
+    /// Returns nil once the provider is at the cap.
     @discardableResult
     public func addAccount(
         for providerID: ProviderID,
         capacity: Int = AccountRegistry.testedEnvelope,
         label: String? = nil
     ) -> ProviderAccount? {
+        addAccount(for: providerID, capacity: capacity, label: label, unnamedOrdinal: nil)
+    }
+
+    func addAccount(
+        for providerID: ProviderID, capacity: Int, label: String?, unnamedOrdinal: Int?
+    ) -> ProviderAccount? {
         let visible = accounts(for: providerID, capacity: capacity)
         guard countIncludingHidden(visible) < capacity else { return nil }
-        let account = ProviderAccount(
-            id: AccountID(UUID().uuidString.lowercased()),
-            providerID: providerID,
-            label: normalizedLabel(label) ?? defaultLabel(existing: visible)
-        )
+        let name = normalizedLabel(label)
+        let ordinal = name == nil
+            ? Self.nextUnnamedOrdinal(startingAt: unnamedOrdinal ?? visible.count + 1, avoiding: Set(visible.map(\.label)))
+            : nil
+        let account = PersistedAccount(id: AccountID(UUID().uuidString.lowercased()), providerID: providerID,
+                                       label: name ?? "", isBuiltIn: false, unnamedOrdinal: ordinal)
         // A separate Codex login does not establish that the CLI source was ever tracked.
         let catalog = providerID == .codex ? load() : allWithSeeds(for: providerID)
         save(catalog + [account])
-        return account
+        return account.account
     }
 
     // MARK: - Built-in tracking (stop/resume)
@@ -191,6 +198,7 @@ public struct AccountRegistry: @unchecked Sendable { // UserDefaults is thread-s
         var all = allWithSeeds(for: key.providerID)
         guard let index = all.firstIndex(where: { $0.key == key }) else { return }
         all[index].label = normalized
+        all[index].unnamedOrdinal = nil
         save(all)
     }
 
@@ -209,14 +217,14 @@ public struct AccountRegistry: @unchecked Sendable { // UserDefaults is thread-s
     /// Includes suppressed built-ins, accounts over the current capacity and hidden discovered homes.
     var configuredAccountKeys: Set<AccountKey> {
         let roster = borrowedRoster(includingCLIHome: true)
-        return Set((load() + roster.visible + roster.hidden).map(\.key))
+        return Set(load().map(\.key) + (roster.visible + roster.hidden).map(\.key))
     }
 
     /// Replace the stored catalog wholesale. Fixture/test seeding only — production
     /// mutations go through `addAccount`/`renameAccount`/`removeAccount`, which keep
     /// the invariants.
     public func seed(_ accounts: [ProviderAccount]) {
-        save(accounts)
+        save(accounts.compactMap(PersistedAccount.init))
     }
 
     /// Remove a non-built-in account's registry entry. The caller owns removing its
@@ -257,12 +265,12 @@ public struct AccountRegistry: @unchecked Sendable { // UserDefaults is thread-s
 
     // MARK: - Storage
 
-    private func load() -> [ProviderAccount] {
-        (loadJSON([PersistedAccount].self, key: Self.storageKey) ?? []).map(\.account)
+    private func load() -> [PersistedAccount] {
+        loadJSON([PersistedAccount].self, key: Self.storageKey) ?? []
     }
 
-    private func save(_ accounts: [ProviderAccount]) {
-        saveJSON(accounts.compactMap(PersistedAccount.init), key: Self.storageKey)
+    private func save(_ accounts: [PersistedAccount]) {
+        saveJSON(accounts, key: Self.storageKey)
     }
 
     private func hiddenBuiltIns() -> Set<ProviderID> {
@@ -308,10 +316,11 @@ public struct AccountRegistry: @unchecked Sendable { // UserDefaults is thread-s
 
     /// The full stored list, with the given provider's built-in seed materialized so a
     /// first mutation doesn't drop the implicit account.
-    private func allWithSeeds(for providerID: ProviderID) -> [ProviderAccount] {
+    private func allWithSeeds(for providerID: ProviderID) -> [PersistedAccount] {
         var all = load()
         if !all.contains(where: { $0.providerID == providerID && $0.isBuiltIn }) {
-            all.append(.builtIn(for: providerID))
+            all.append(PersistedAccount(id: .primary, providerID: providerID,
+                                        label: ProviderAccount.builtInDefaultLabel, isBuiltIn: true))
         }
         return all
     }
@@ -325,31 +334,40 @@ public struct AccountRegistry: @unchecked Sendable { // UserDefaults is thread-s
         return String(trimmed.prefix(40))
     }
 
-    private func defaultLabel(existing: [ProviderAccount]) -> String {
-        let used = Set(existing.map(\.label))
-        var n = existing.count + 1
-        while used.contains(ProviderAccount.extraDefaultLabel(ordinal: n)) { n += 1 }
-        return ProviderAccount.extraDefaultLabel(ordinal: n)
+    static func nextUnnamedOrdinal(startingAt first: Int, avoiding used: Set<String>) -> Int {
+        var ordinal = first
+        while used.contains(ProviderAccount.extraDefaultLabel(ordinal: ordinal)) { ordinal += 1 }
+        return ordinal
     }
 }
 
-/// The exact Release 1.6.2 element of providerAccounts.v1.
+/// A providerAccounts.v1 entry. The optional ordinal keeps an unnamed row stable
+/// without saving the generated caption as a name.
 struct PersistedAccount: Codable, Equatable {
     let id: AccountID
     let providerID: ProviderID
-    let label: String
+    var label: String
     let isBuiltIn: Bool
+    var unnamedOrdinal: Int?
+
+    init(id: AccountID, providerID: ProviderID, label: String, isBuiltIn: Bool, unnamedOrdinal: Int? = nil) {
+        self.id = id
+        self.providerID = providerID
+        self.label = label
+        self.isBuiltIn = isBuiltIn
+        self.unnamedOrdinal = unnamedOrdinal
+    }
 
     init?(_ account: ProviderAccount) {
         guard account.borrowedHome == nil else { return nil }
-        id = account.id
-        providerID = account.providerID
-        label = account.label
-        isBuiltIn = account.isBuiltIn
+        self.init(id: account.id, providerID: account.providerID, label: account.label, isBuiltIn: account.isBuiltIn)
     }
 
+    var key: AccountKey { AccountKey(providerID: providerID, accountID: id) }
+
     var account: ProviderAccount {
-        ProviderAccount(id: id, providerID: providerID, label: label, isBuiltIn: isBuiltIn)
+        let displayName = unnamedOrdinal.map(ProviderAccount.extraDefaultLabel(ordinal:)) ?? label
+        return ProviderAccount(id: id, providerID: providerID, label: displayName, isBuiltIn: isBuiltIn)
     }
 }
 

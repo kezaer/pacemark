@@ -50,7 +50,11 @@ struct MenuBarMeterTable: View {
 
     var body: some View {
         let scale = displayScale
-        let meters = store.menuBarMeterRows.map { row in
+        let rows = store.menuBarMeterRows
+        let displayRows = store.usesSeparateMenuBarItems
+            ? Self.rowsInMenuBarOrder(rows, visibleOrder: separateController?.visibleOrder ?? [])
+            : rows
+        let meters = displayRows.map { row in
             let reading = store.menuBarReading(for: row, at: date)
             return Meter(row: row, reading: reading, name: store.desktopAccountName(for: row.account.account),
                          limit: row.account.isRemembered ? nil : limitTitle(for: row, reading: reading))
@@ -99,13 +103,8 @@ struct MenuBarMeterTable: View {
                     }
                     .padding(.vertical, PDS.Space.xs)
                 } else if store.usesSeparateMenuBarItems {
-                    let order = separateController?.visibleOrder ?? []
-                    let byAccount = Dictionary(uniqueKeysWithValues: shown.map { ($0.key, $0) })
-                    let placed = order.compactMap { byAccount[$0] }
-                    let placedAccounts = Set(order)
-                    let unplaced = shown.filter { !placedAccounts.contains($0.key) }
                     PDSTableRows(followsHeadings: true) {
-                        ForEach(placed + unplaced, id: \.key) { meter in
+                        ForEach(shown, id: \.key) { meter in
                             meterRow(meter, plan: plan, primaryHeight: primaryHeight) { EmptyView() }
                         }
                     }
@@ -130,6 +129,15 @@ struct MenuBarMeterTable: View {
             .pdsTableStart()
             .opacity(store.menuBarMeterSelection.mode == .tightest ? 0.72 : 1)
         }
+    }
+
+    static func rowsInMenuBarOrder(
+        _ rows: [MenuBarMeterResolver.ResolvedMeter], visibleOrder: [AccountKey]
+    ) -> [MenuBarMeterResolver.ResolvedMeter] {
+        let shownByAccount = Dictionary(uniqueKeysWithValues: rows.filter(\.isShown).map { ($0.key, $0) })
+        let placed = visibleOrder.compactMap { shownByAccount[$0] }
+        let placedAccounts = Set(placed.map(\.key))
+        return placed + rows.filter { !placedAccounts.contains($0.key) }
     }
 
     private func headings(_ plan: Plan) -> some View {

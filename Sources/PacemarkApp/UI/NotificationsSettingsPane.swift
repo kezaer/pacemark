@@ -1,6 +1,7 @@
 #if SWIFT_PACKAGE
 import PacemarkSharedUI
 #endif
+import AppKit
 import SwiftUI
 import PacemarkCore
 
@@ -10,6 +11,25 @@ import PacemarkCore
 enum NotificationSwitch: Equatable, Sendable {
     case master
     case delivery(UsageStore.NotificationPreference)
+}
+
+@MainActor
+enum NotificationCardFit {
+    static let heading = PDSOpticalLayout.TextMetrics(font: .systemFont(
+        ofSize: PDS.Typography.secondarySize, weight: .semibold
+    ))
+    static let header = PDSOpticalLayout.Band(height: heading.lineHeight, edges: [
+        heading.capRail(firstBaseline: heading.baseline(in: heading.lineHeight)),
+        .textBaseline(heading.baseline(in: heading.lineHeight)),
+    ])
+    static let controlRow = PDSOpticalLayout.Band(
+        height: PDS.Metrics.control + 2 * PDS.Space.s,
+        edges: [PDSOpticalLayout.centeredControl(height: PDS.Metrics.control,
+                                                 in: PDS.Metrics.control + 2 * PDS.Space.s)]
+    )
+
+    static let accountActivity = PDSCardRhythm(header: header, headerGap: .zero,
+                                                rowGap: PDS.Metrics.dividerSlot, lastRow: controlRow)
 }
 
 /// The presentation for the current notification preferences.
@@ -107,11 +127,35 @@ struct NotificationsPanePresentation: Equatable {
     /// N4: the display list's accounts (no merged-away or remembered rows), in provider order.
     @MainActor
     static func paceAccounts(_ store: UsageStore) -> [(key: AccountKey, title: String)] {
-        let rows = store.paceSelectableAccounts
-        return rows.map { row in
-            let name = row.key.providerID.displayName
-            let several = rows.filter { $0.key.providerID == row.key.providerID }.count > 1
-            return (row.key, several ? "\(name) (\(store.desktopAccountName(for: row.account)))" : name)
+        accountChoices(store.paceSelectableAccounts.map(\.account), name: store.desktopAccountName(for:))
+    }
+
+    static func accountChoices(
+        _ accounts: [ProviderAccount], name: (ProviderAccount) -> String
+    ) -> [(key: AccountKey, title: String)] {
+        let names = accounts.map { "\($0.providerID.displayName) (\(name($0)))" }
+        let repeatedNames = Dictionary(grouping: names, by: { $0 }).filter { $0.value.count > 1 }.keys
+        let contextual = zip(accounts, names).map { account, title in
+            guard repeatedNames.contains(title) else { return title }
+            let source: String
+            switch account.origin {
+            case .cliDefault: source = "Default CLI"
+            case .pacemarkOwned: source = "Separate login"
+            case .borrowed(let home):
+                let kind = home.source.isT3 ? "T3 Code" : "CLI folder"
+                source = "\(kind): \(home.path.abbreviated(userHome: NSHomeDirectory()))"
+            }
+            return "\(title) · \(source)"
+        }
+        // Two separate logins can have identical names and no user-facing folder name.
+        // Number those choices in display order, without exposing internal account IDs.
+        var reserved = Set(contextual)
+        var used: Set<String> = []
+        return zip(accounts, contextual).map { account, title in
+            if used.insert(title).inserted { return (account.key, title) }
+            var number = 2
+            while !reserved.insert("\(title) (\(number))").inserted { number += 1 }
+            return (account.key, "\(title) (\(number))")
         }
     }
 }
@@ -122,7 +166,9 @@ struct NotificationsSettingsPane: View {
     let callouts: MenuBarCalloutController
 
     @State private var remindersExpanded = ProcessInfo.processInfo.arguments.contains("--qa-reminders-expanded")
+    @State private var reminderWidth: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
 
     private var presentation: NotificationsPanePresentation {
         NotificationsPanePresentation(
@@ -179,7 +225,8 @@ struct NotificationsSettingsPane: View {
     }
 
     private func accountActivityCard(_ presentation: NotificationsPanePresentation) -> some View {
-        SettingsLedgerTile("Account activity") {
+        PDSCard("Account activity", rhythm: NotificationCardFit.accountActivity,
+                mark: { EmptyView() }, accessory: { EmptyView() }) {
             PDSToggleRow(title: "Account sign-outs",
                          help: "Get a notification when a tracked account signs out.",
                          isOn: switchBinding(.delivery(.signOut), isOn: presentation.signOutEnabled))
@@ -259,16 +306,20 @@ struct NotificationsSettingsPane: View {
     /// KTD15: the rules in a recessed well with hairline separators, "Add Reminder" at its foot.
     private var ruleWell: some View {
         let rules = store.reminderRules
+        let columns = ReminderEditorFit.columns(scale: displayScale)
+        let plan = columns.resolve(width: reminderWidth - ReminderEditorFit.removeTrackWidth)
         return VStack(alignment: .leading, spacing: .zero) {
-            HStack(spacing: ReminderRuleRow.spacing) {
-                SettingsTableHeading("Lead time").frame(width: ReminderRuleRow.leadColumnWidth, alignment: .leading)
-                SettingsTableHeading("Percent left")
-                Spacer(minLength: .zero)
+            if !plan.hasStackedTracks, !rules.isEmpty {
+                HStack(spacing: ReminderEditorFit.spacing) {
+                    SettingsTableHeading(ReminderEditorFit.leadHeading)
+                        .fixedSize()
+                        .frame(width: plan[.lead]?.width, alignment: .leading)
+                    SettingsTableHeading(ReminderEditorFit.thresholdHeading).fixedSize()
+                }
+                .frame(minHeight: PDS.Metrics.compactGlyphTarget)
+                Rectangle().fill(PDS.Ink.separator).frame(height: PDS.Metrics.dividerSlot)
+                    .padding(.bottom, PDS.Space.xs)
             }
-            .frame(minHeight: 22)
-            // V6: one hairline under the column headings (DESIGN: one divider below a table's headings).
-            Rectangle().fill(PDS.Ink.separator).frame(height: PDS.Metrics.dividerSlot)
-                .padding(.bottom, PDS.Space.xs)
             if rules.isEmpty {
                 SettingsLedgerHelp(NotificationsPanePresentation.emptyListText)
                     .padding(.horizontal, PDS.Space.s)
@@ -279,6 +330,7 @@ struct NotificationsSettingsPane: View {
                 ReminderRuleRow(
                     rule: rule,
                     position: index + 1,
+                    plan: plan,
                     onCommit: { edited in
                         // R6/KTD15: a committed edit resorts; the rows travel on `reorder`.
                         withAnimation(reorderAnimation) { store.commitReminderRule(edited) }
@@ -298,7 +350,8 @@ struct NotificationsSettingsPane: View {
             .buttonStyle(SetupChipButtonStyle(size: .small))
             .padding(.vertical, PDS.Space.xs)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(minWidth: .zero, maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { reminderWidth = $0 }
     }
 
     // MARK: Applies to and Accounts (§3.7)

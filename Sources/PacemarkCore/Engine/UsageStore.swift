@@ -411,6 +411,7 @@ public final class UsageStore {
         let migratedSelection = preferences.migrateLegacyMenuBarSelection(
             projections: menuBarProjections, tracked: menuBarTrackedAccounts, enabled: Set(providerOrder))
         var selection = migratedSelection
+        selection.preserveLegacyMeterOrder(savedCardOrder: savedProviderOrder, cardOrder: accountSettingsProviderOrder)
         if selection.explicitLabels != true {
             let known = accountIndex.values.flatMap { $0 } + menuBarProjections.flatMap { $0.rows.map(\.account) }
             let names = Dictionary(grouping: known, by: \.key)

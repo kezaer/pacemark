@@ -30,6 +30,7 @@ struct PopoverColumnsSizingTests {
         }
     }
 
+    // P17
     @Test func ledgerGeometrySnapshot() {
         // Expected points are fixed here on purpose. Update this table with an approved geometry change.
         let metrics = LedgerMetrics.columns
@@ -58,6 +59,7 @@ struct PopoverColumnsSizingTests {
         }
     }
 
+    // P11
     @Test func differentBankedChipWidthsShareTheSameGapToTheMeter() throws {
         let first = LedgerBankedColumnLayout.Identity(title: "100", plan: "Pro Lite", bankedChipWidth: 30, showsStatus: false)
         let second = LedgerBankedColumnLayout.Identity(title: "200", plan: "Pro", bankedChipWidth: 36, showsStatus: false)
@@ -334,6 +336,7 @@ struct PopoverColumnsSizingTests {
         #expect(abs(rendered.height - planned) <= 0.5, "Rendered \(rendered.height) pt, planned \(planned) pt")
     }
 
+    // P17
     @Test func ledgerKeepsTheRenderedProviderAndSpendGaps() throws {
         let claude = ProviderAccountEntry(account: .builtIn(for: .claude), snapshot: .pending(for: .claude),
                                           kind: .engine, lastReadAt: nil)

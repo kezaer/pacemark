@@ -7,6 +7,7 @@ import Testing
 @MainActor
 @Suite(.sharedAppState)
 struct SeparateMenuBarItemsTests {
+    // P1
     @Test func defaultsKeepTheCombinedItemAndTightestRemainsCombined() {
         let prefs = Preferences(defaults: DemoMemoryDefaults())
         let store = fixture(preferences: prefs)
@@ -28,6 +29,8 @@ struct SeparateMenuBarItemsTests {
         #expect(!fixture(preferences: prefs).usesSeparateMenuBarItems)
     }
 
+    // P1
+    // P10
     @Test func hideAndShowRetainMeterIdentityAndToggleRemovesEveryItem() throws {
         let prefs = Preferences(defaults: DemoMemoryDefaults())
         let store = fixture(preferences: prefs)
@@ -62,6 +65,24 @@ struct SeparateMenuBarItemsTests {
         items.stop()
         #expect(items.orderedIDs.isEmpty)
         #expect(created.count == removed.count)
+    }
+
+    // P10
+    @Test func settingsMirrorVisibleMeterOrderWithoutReorderingCards() throws {
+        let store = fixture(preferences: Preferences(defaults: DemoMemoryDefaults()))
+        let rows = store.menuBarMeterRows
+        let savedMeterOrder = store.menuBarMeterSelection
+        let cardOrder = store.providerOrder
+        let shown = rows.filter(\.isShown).map(\.key)
+        let last = try #require(shown.last)
+        #expect(shown.count == 2)
+
+        let dragged = MenuBarMeterTable.rowsInMenuBarOrder(rows, visibleOrder: Array(shown.reversed()))
+        #expect(dragged.map(\.key) == Array(shown.reversed()))
+        let overflowed = MenuBarMeterTable.rowsInMenuBarOrder(rows, visibleOrder: [last])
+        #expect(overflowed.map(\.key) == [last] + shown.dropLast())
+        #expect(store.menuBarMeterSelection == savedMeterOrder)
+        #expect(store.providerOrder == cardOrder)
     }
 
     @Test func menuRoutesEditingSettingsAndQuitAndOnlyOnePopoverOpens() throws {

@@ -10,8 +10,7 @@ struct MockCodexReader: CodexAuthReading {
     }
 }
 
-/// HTTP double for the Codex provider. Returns a queued response and captures the last
-/// request's headers.
+/// Returns queued HTTP responses and records requests for provider tests.
 final class MockFetcher: UsageFetching, @unchecked Sendable {
     var responses: [Result<HTTPResult, FailureReason>]
     private let lock = NSLock()
@@ -19,6 +18,7 @@ final class MockFetcher: UsageFetching, @unchecked Sendable {
     private(set) var lastHeaders: [String: String] = [:]
     private(set) var lastURL: URL?
     private(set) var requestedURLs: [URL] = []
+    private(set) var requestedHeaders: [[String: String]] = []
     private(set) var requestCount = 0
 
     init(_ responses: [Result<HTTPResult, FailureReason>]) { self.responses = responses }
@@ -31,6 +31,7 @@ final class MockFetcher: UsageFetching, @unchecked Sendable {
             lastHeaders = headers
             lastURL = url
             requestedURLs.append(url)
+            requestedHeaders.append(headers)
             requestCount += 1
             let r = responses[min(index, responses.count - 1)]
             index += 1

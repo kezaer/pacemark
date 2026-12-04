@@ -127,6 +127,7 @@ struct ExpiringResetTests {
         #expect(rig.provider.fetchCount > 0)
     }
 
+    // P4
     @Test func retryReadsAgainAndKeepsTheExactCreditAndKeyAcrossRelaunch() async throws {
         let rig = try Rig()
         defer { rig.cleanUp() }

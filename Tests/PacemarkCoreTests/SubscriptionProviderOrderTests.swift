@@ -50,6 +50,7 @@ struct SubscriptionProviderOrderTests {
         #expect(store.providerOrder == order)
     }
 
+    // P10
     @Test func cardMovesLeaveTheMenuBarOrderAlone() throws {
         let preferences = Preferences(defaults: DemoMemoryDefaults())
         let store = makeStore(preferences)
@@ -58,7 +59,9 @@ struct SubscriptionProviderOrderTests {
         #expect(store.menuBarMeterRows.filter(\.isShown).map(\.key) == meters)
 
         let codex = try #require(meters.first { $0.providerID == .codex })
+        let cardOrder = store.providerOrder
         store.moveMenuBarMeter(codex, by: -1)
+        #expect(store.providerOrder == cardOrder)
         let moved = store.menuBarMeterRows.filter(\.isShown).map(\.key)
         #expect(moved.first == codex)
         store.moveProviderCard(.claude, by: 1, in: store.providerOrder)
