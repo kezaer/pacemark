@@ -190,7 +190,7 @@ struct RealShapeFixtureTests {
         #expect(store.accounts(for: .codex).count == 5)
         #expect(projection.rows.map(\.label) == [RealShapeFixture.ownedLabel, "100", "200", "Studio"])
         #expect(projection.mergeMap[defaultKey] == projection.rows.first { $0.label == "100" }?.key)
-        #expect(store.menuBarMeters.contains { $0.badge == "100" })
+        #expect(store.menuBarMeters.allSatisfy { $0.badge == nil })
         let local = try #require(store.availableCodexLogins().first)
         #expect(local.label == "Local")
         #expect(store.codexHasSignIn(for: local) == false)
@@ -201,11 +201,11 @@ struct RealShapeFixtureTests {
         #expect(store.expiringResetRows.first { $0.id == local.key }?.label == "Local (T3 Code)")
         let meterRow = try #require(store.menuBarMeterRows.first { $0.key == local.key })
         store.setMenuBarShown(true, for: meterRow)
-        #expect(store.menuBarMeters.first { $0.sourceAccountKey == local.key }?.badge == "Local (T3 Code)")
+        #expect(store.menuBarMeters.first { $0.sourceAccountKey == local.key }?.badge == nil)
         store.setMeterLabel("WORK", for: meterRow)
         #expect(store.menuBarMeters.first { $0.sourceAccountKey == local.key }?.badge == "WORK")
         store.setMeterLabel("", for: meterRow)
-        #expect(store.menuBarMeters.first { $0.sourceAccountKey == local.key }?.badge == "Local (T3 Code)")
+        #expect(store.menuBarMeters.first { $0.sourceAccountKey == local.key }?.badge == nil)
     }
 
     @Test func codexHandoffRescansBeforeReadingUsageAndHonorsStoppedTracking() async throws {

@@ -49,14 +49,14 @@ public enum MenuBarMeterResolver {
             $0.merge($1.mergeMap, uniquingKeysWith: { first, _ in first })
         }
         var shown = Set<AccountKey>()
-        let active = selection.items.compactMap { item -> ResolvedMeter? in
+        let visible = selection.items.compactMap { item -> ResolvedMeter? in
             let key = merges[item.account] ?? item.account
             guard let account = accounts[key], !account.isRemembered, shown.insert(key).inserted else { return nil }
             return ResolvedMeter(account: account, item: item, isShown: true)
         }
         let hidden = Dictionary(selection.hidden.map { (merges[$0.account] ?? $0.account, $0) },
                                 uniquingKeysWith: { first, _ in first })
-        return active + rows.filter { !shown.contains($0.key) }.map { account in
+        return visible + rows.filter { !shown.contains($0.key) }.map { account in
             ResolvedMeter(account: account, item: hidden[account.key] ?? .init(account: account.key), isShown: false)
         }
     }
@@ -301,8 +301,7 @@ extension UsageStore {
             ? "\(displayNames[key.providerID] ?? key.providerID.displayName) \(desktopAccountName(for: account))"
             : refreshReceiptTitle(for: key)
         let customLabel = row.item.label.flatMap { $0.isEmpty ? nil : $0 }
-        let automaticLabel = account.hasCodexSourceName ? account.compactAccountName : nil
-        let badge = showsLabel ? (customLabel ?? automaticLabel) : nil
+        let badge = showsLabel ? customLabel : nil
         return MenuBarMeter(
             summary: MenuBarSummary(text: number.map { "\($0)%" } ?? "", providerID: key.providerID,
                                     detail: name + windowName, isNeutral: number == nil,
