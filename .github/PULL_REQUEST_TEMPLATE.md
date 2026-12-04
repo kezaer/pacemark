@@ -20,4 +20,5 @@ New providers: describe the read path and evidence using docs/adding-a-provider.
 For UI changes, add before and after screenshots in light and dark. -->
 
 - [ ] I've read [CONTRIBUTING.md](../CONTRIBUTING.md).
+- [ ] This follows every rule in [PRODUCT.md](../PRODUCT.md). If it changes a rule or a default, the owner decided it and the rule, its tests and `Tests/Fixtures/product-defaults.json` change here.
 - [ ] This doesn't read or reuse any provider's sign-in tokens (see "The one rule" in CONTRIBUTING.md).
