@@ -64,15 +64,19 @@ struct LedgerAccountRow: View {
                     identityColumn(dimmed: Self.dimsName(presentation),
                                    showsStatus: false, count: bankedCount)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    readingColumn {
-                        if let window = presentation.inlineWindow {
-                            inlineQuota(window)
-                        } else if let message = presentation.hiddenWindowsMessage {
-                            statusText(Text(message), spoken: message, part: .hiddenStatus)
-                                .frame(width: LedgerMetrics.readingWidth)
+                    if presentation.putsRecoveryActionsOnNameLine {
+                        recoveryActions(presentation.recovery)
+                    } else {
+                        readingColumn {
+                            if let window = presentation.inlineWindow {
+                                inlineQuota(window)
+                            } else if let message = presentation.hiddenWindowsMessage {
+                                statusText(Text(message), spoken: message, part: .hiddenStatus)
+                                    .frame(width: LedgerMetrics.readingWidth)
+                            }
                         }
+                        .layoutPriority(1)
                     }
-                    .layoutPriority(1)
                 }
             }
             .frame(height: presentation.nameLineHeight)
@@ -183,7 +187,9 @@ struct LedgerAccountRow: View {
                        wraps: !beneathName && presentation.wrapsNameLineMessage)
                     .ledgerHoverTip(recovery.fullMessage)
             }
-            recoveryActions(recovery)
+            if !beneathName || !presentation.putsRecoveryActionsOnNameLine {
+                recoveryActions(recovery)
+            }
         }
     }
 
@@ -554,8 +560,14 @@ struct LedgerAccountPresentation {
         }
         return recovery.message ?? recipe.message
     }
+    var putsRecoveryActionsOnNameLine: Bool {
+        // A returning account has longer instructions and a wider Sign In Again
+        // button. With no reading, the actions can share the name line instead.
+        recipe.windows.isEmpty && health.needsSignIn && !recovery.chips.isEmpty
+            && health.readingFailure?.providerSetupOutcome?.isNeverSignedIn != true
+    }
     private var putsMessageBelowName: Bool {
-        inlineWindow != nil || hidesAllWindows || hasRetainedReading
+        inlineWindow != nil || hidesAllWindows || hasRetainedReading || putsRecoveryActionsOnNameLine
     }
     var nameLineMessage: String? { putsMessageBelowName ? nil : message }
     var helpLineMessage: String? { putsMessageBelowName ? message : nil }
@@ -563,7 +575,7 @@ struct LedgerAccountPresentation {
         nameLineMessage != nil && recovery.waitingStart == nil && (health.needsSignIn || recovery.wrapsStatus)
     }
     var nameLineHeight: CGFloat {
-        guard nameLineMessage != nil else { return LedgerMetrics.accountContentHeight }
+        guard nameLineMessage != nil || putsRecoveryActionsOnNameLine else { return LedgerMetrics.accountContentHeight }
         return max(LedgerMetrics.accountContentHeight,
                    wrapsNameLineMessage ? LedgerMetrics.wrappedStatusHeight : .zero,
                    recoveryControlHeight)
@@ -591,7 +603,7 @@ struct LedgerAccountPresentation {
     private func statusBottomClearance(in height: CGFloat) -> CGFloat {
         let text = LedgerMetrics.textBottomClearance(in: height, font: LedgerMetrics.statusFont,
                                                      lines: wrapsNameLineMessage ? 2 : 1)
-        return min(text, (height - recoveryControlHeight) / 2)
+        return putsRecoveryActionsOnNameLine ? text : min(text, (height - recoveryControlHeight) / 2)
     }
     var supplementalRowCount: Int {
         detailWindows.count + (helpLineMessage == nil ? 0 : 1) + (resetFeedback == nil ? 0 : 1)

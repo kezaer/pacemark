@@ -380,8 +380,8 @@ enum Entry {
             }
 
             let source = GrokFallbackUsageSource(
-                primary: GrokACPUsageSource(environmentOverrides: overrides),
-                fallback: GrokHTTPUsageSource(authReader: GrokAuthFileReader(path: authPath))
+                cli: GrokACPUsageSource(environmentOverrides: overrides),
+                authReader: GrokAuthFileReader(path: authPath)
             )
             let result = await source.fetchUsage()
             switch result {
@@ -1606,7 +1606,7 @@ enum AppComposition {
     ) -> [any APISpendProvider] {
         switch scenario {
         case .paceStates, .paceColors, .paceSides, .popoverWindows, .ledgerGroups, .ledgerSingleDetail, .ledgerSolo,
-             .popoverSetup, .signIn, .signInT3, .empty:
+             .popoverSetup, .signIn, .grokSignInAgain, .signInT3, .empty:
             []
         case .spendStates:
             [
@@ -1778,8 +1778,7 @@ enum AppComposition {
         let authReader = GrokAuthFileReader(path: authFile)
         return GrokProvider(
             source: GrokFallbackUsageSource(
-                primary: GrokACPUsageSource(environmentOverrides: overrides),
-                fallback: GrokHTTPUsageSource(authReader: authReader)
+                cli: GrokACPUsageSource(environmentOverrides: overrides), authReader: authReader
             ),
             accountID: account.id,
             emailSource: GrokCredentialEmailReader(authReader: authReader)

@@ -132,6 +132,63 @@ struct GrokProviderTests {
         #expect(unusedFallback.fetchCount == 0)
     }
 
+    @MainActor
+    @Test func unifiedCLIRefreshesAfterHandoffAndOnManualRefresh() async throws {
+        let fixture = try ScriptedGrok()
+        defer { fixture.remove() }
+        let account = ProviderAccount.builtIn(for: .grok)
+        let preferences = Preferences(defaults: DemoMemoryDefaults())
+        preferences.setSurfaceEnabled(true, for: .grokSubscription)
+        let store = UsageStore(providers: [GrokProvider(source: fixture.source, now: { now })],
+                               preferences: preferences)
+        var finalRefresh: Task<Void, Never>?
+        let coordinator = SetupSessionCoordinator(
+            prepare: { _, _, _, _ in .failure(.stagingFailed) },
+            open: { _ in .failure(.terminalRejected) },
+            accountExists: { $0 == account.key },
+            requestRefresh: { key in
+                finalRefresh = Task { await store.refreshAccount(key, origin: .setupCheck) }
+            },
+            handoffBoundary: { store.invalidateUsageForHandoffBoundary($0) }
+        )
+        store.attachSetupCoordinator(coordinator)
+        defer { store.attachSetupCoordinator(nil) }
+
+        await store.refreshAccount(account.key, origin: .fullRefresh)
+        #expect(store.snapshot(for: account.key).freshness == .stale(.providerSetup(.grokAuthAbsent)))
+        coordinator.restoreActiveHandoff(account.key)
+        try fixture.setUsage(to: 34.5)
+        coordinator.handoffDidEnd(account.key, completion: .succeeded)
+        let refresh = try #require(finalRefresh)
+        await refresh.value
+
+        let snapshot = store.snapshot(for: account.key)
+        #expect(coordinator.state(for: account.key) == .connected)
+        #expect(snapshot.freshness == .live)
+        #expect(snapshot.windows.first?.utilization == 34.5)
+        #expect(snapshot.windows.first?.kind == .other("Billing period"))
+        #expect(snapshot.windows.first?.resetSchedule == .scheduled(DateParsing.iso8601("2027-01-20T00:00:00Z")!))
+
+        try fixture.setUsage(to: 41)
+        await store.refreshAccount(account.key, origin: .fullRefresh)
+        #expect(store.snapshot(for: account.key).windows.first?.utilization == 41)
+    }
+
+    @Test func unifiedUsageFailureWhileAuthenticatedDoesNotRequestSignIn() async throws {
+        let fixture = try ScriptedGrok()
+        defer { fixture.remove() }
+        try fixture.setUsage(to: nil)
+        let snapshot = await GrokProvider(source: fixture.source).fetchSnapshot()
+        #expect(snapshot.freshness == .stale(.providerSetup(.grokTransientCapture)))
+        #expect(!snapshot.accountHealth.needsSignIn)
+    }
+
+    @Test func legacyCLIWithoutUsageJSONStillUsesItsBillingFallback() async throws {
+        let fixture = try ScriptedGrok(supportsUsage: false)
+        defer { fixture.remove() }
+        #expect(await fixture.source.fetchUsage() == .authMalformed)
+    }
+
     @Test func authBlobUsesOnlyFirstPartyOIDCScope() throws {
         let data = Data("""
         {"xai::api_key":{"key":"wrong","user_id":"wrong"},"https://auth.x.ai::client":{"auth_mode":"oidc","key":"secret","user_id":"user"}}
@@ -178,5 +235,64 @@ struct GrokProviderTests {
         try? FileManager.default.removeItem(at: executable)
 
         #expect(await GrokACPUsageSource(grokPath: executable.path).fetchUsage() == .cliNotFound)
+    }
+}
+
+private struct ScriptedGrok {
+    let root: URL
+    let source: GrokFallbackUsageSource
+
+    init(supportsUsage: Bool = true) throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("pacemark-grok-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let cli = root.appendingPathComponent("grok")
+        try #"""
+        #!/bin/sh
+        [ "${GROK_HOME:-}" -ef . ] || exit 99
+        case "$*" in
+          "agent stdio")
+            read -r request
+            printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{}}'
+            read -r request
+            printf '%s\n' '{"jsonrpc":"2.0","id":2,"error":{"code":-32601}}'
+            ;;
+          "help usage")
+            [ "$SUPPORTS_USAGE" = yes ] || exit 2
+            printf '%s\n' '  --json  Print plan usage as JSON'
+            ;;
+          "usage --json")
+            [ -r usage.json ] || exit 1
+            cat usage.json
+            ;;
+          "whoami --format json")
+            if [ -f signed-in ]; then
+                printf '%s\n' '{"status":"authenticated","isAuthenticated":true}'
+            else
+                printf '%s\n' '{"status":"unauthenticated","isAuthenticated":false}'
+            fi
+            ;;
+          *) exit 99 ;;
+        esac
+        """#.write(to: cli, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
+        source = GrokFallbackUsageSource(cli: GrokACPUsageSource(
+            grokPath: cli.path, workingDirectory: root.path,
+            environmentOverrides: ["GROK_HOME": root.path, "SUPPORTS_USAGE": supportsUsage ? "yes" : "no"]
+        ), authReader: LegacyGrokAuth())
+    }
+
+    func setUsage(to percent: Double?) throws {
+        try Data().write(to: root.appendingPathComponent("signed-in"))
+        guard let percent else { return }
+        let report = """
+        {"status":"ok","plan":"Free","period":null,"usedPercent":\(percent),"resetsAt":"2027-01-20T00:00:00Z","partialFailure":null}
+        """
+        try report.write(to: root.appendingPathComponent("usage.json"), atomically: true, encoding: .utf8)
+    }
+
+    func remove() { try? FileManager.default.removeItem(at: root) }
+
+    private struct LegacyGrokAuth: GrokAuthReading {
+        func readGrokCredential() throws -> GrokCredential { throw CredentialError.malformed }
     }
 }

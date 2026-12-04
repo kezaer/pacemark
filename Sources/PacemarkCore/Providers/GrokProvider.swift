@@ -50,6 +50,7 @@ public struct GrokProvider: UsageProvider {
 
     private func usageSnapshot(for capture: GrokUsageSourceResult) -> UsageSnapshot {
         switch capture {
+        case .payload(let data, .cli): return decodeCLIUsage(data)
         case .payload(let data, _): return decode(data)
         case .methodUnavailable: return stale(.providerSetup(.grokTransientCapture))
         case .cliNotFound: return stale(.providerSetup(.grokCLIMissing))
@@ -61,6 +62,29 @@ public struct GrokProvider: UsageProvider {
         case .rejectedAuth: return stale(.providerSetup(.grokRejectedAuth))
         case .failure(let reason): return stale(reason)
         }
+    }
+
+    private func decodeCLIUsage(_ body: Data) -> UsageSnapshot {
+        guard let report = try? JSONDecoder().decode(GrokCLIUsageReportDTO.self, from: body),
+              report.status == "ok", let used = report.usedPercent, used.isFinite,
+              (0...100).contains(used)
+        else { return stale(.decode("Couldn’t read Grok usage response")) }
+
+        let schedule: ResetSchedule
+        if let reset = DateParsing.iso8601(report.resetsAt) {
+            schedule = .scheduled(reset)
+        } else {
+            schedule = .unresolved(report.resetsAt == nil ? .absent : .unparseable)
+        }
+        let kind = BillingPeriodWindowClassifier.kind(
+            periodType: GrokPeriodType.normalized(report.period), durationSeconds: nil
+        )
+        let window = UsageWindow(
+            kind: kind, utilization: used, resetSchedule: schedule,
+            utilizationQuantumTenths: UtilizationQuantum.asDelivered(used)
+        )
+        return UsageSnapshot(providerID: id, windows: [window], planLabel: report.plan,
+                             capturedAt: now(), freshness: .live)
     }
 
     private func decode(_ body: Data) -> UsageSnapshot {

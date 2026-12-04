@@ -43,6 +43,32 @@ struct LedgerHostedGeometryTests {
         }
     }
 
+    @Test(arguments: [ProviderSetupOutcome.grokRejectedAuth, .codexRejectedAuth])
+    func reauthenticationSentenceFitsBelowTheName(_ outcome: ProviderSetupOutcome) throws {
+        let provider: ProviderID = outcome == .grokRejectedAuth ? .grok : .codex
+        let entry = entry(.stale(for: provider, reason: .providerSetup(outcome)), label: "Main")
+        let reading = presentation(entry)
+        let section = LedgerSectionView(
+            provider: provider, name: provider.displayName, entries: [entry], fragment: nil,
+            capability: nil, percentageMode: .remaining, now: now, paceTolerance: .default,
+            readings: [entry.account.key: reading]
+        )
+        let (_, rows) = hostedCard(section)
+        let frames = try #require(rows[entry.account.key.description])
+        let message = ProviderSignInCopy.status(for: provider, again: true)
+        #expect(reading.helpLineMessage == message)
+        #expect(reading.nameLineMessage == nil)
+        try checkAccount(frames, reading: reading, key: entry.account.key, name: entry.account.compactAccountName)
+        let name = try #require(frames[.name])
+        let status = try #require(frames[.status])
+        let action = try #require(frames[.recoveryChip])
+        let textWidth = (message as NSString).size(withAttributes: [.font: LedgerMetrics.statusFont]).width
+        #expect(status.minY >= name.maxY)
+        #expect(status.width + 0.5 >= textWidth, "\(message) has \(status.width) pt, needs \(textWidth) pt")
+        #expect(name.maxX <= action.minX)
+        #expect(action.maxY <= status.minY)
+    }
+
     @Test func lastAccountRowKeepsTheOpticalCardInset() throws {
         let inline = entry(DemoFixture.codexSnapshot, label: "Main")
         let grouped = entry(DemoFixture.claudeSnapshot, label: "Work")
@@ -327,13 +353,16 @@ struct LedgerHostedGeometryTests {
         try checkParts(nameParts, in: .nameLine, frames: frames, label: key.description)
         if reading.message != nil {
             let recovery = reading.recovery
-            var parts: [LedgerFramePart] = [.status]
+            var parts: [LedgerFramePart] = []
             if !recovery.chips.isEmpty { parts.append(.recoveryChip) }
             if recovery.chips.count > 1 { parts.append(.overflow) }
             if recovery.canContinue { parts.append(.continueSetup) }
             if recovery.canOpenTerminal { parts.append(.showTerminal) }
             if recovery.canStop { parts.append(.stopWaiting) }
-            try checkParts(parts, in: reading.helpLineMessage == nil ? .nameLine : .helpLine, frames: frames, label: key.description)
+            let statusLine: LedgerFramePart = reading.helpLineMessage == nil ? .nameLine : .helpLine
+            try checkParts([.status], in: statusLine, frames: frames, label: key.description)
+            try checkParts(parts, in: reading.putsRecoveryActionsOnNameLine ? .nameLine : statusLine,
+                           frames: frames, label: key.description)
         }
         if reading.resetFeedback != nil {
             try checkParts([.resetFeedback], in: .resetLine, frames: frames, label: key.description)

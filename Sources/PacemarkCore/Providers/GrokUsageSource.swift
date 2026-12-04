@@ -3,6 +3,7 @@ import Darwin
 
 public enum GrokUsageTransport: String, Sendable, Equatable {
     case stdio
+    case cli
     case http
 }
 
@@ -268,7 +269,67 @@ public struct GrokACPUsageSource: GrokUsageSource {
     }
 }
 
-/// HTTP fallback using the token the official CLI wrote. Requests are GET-only and
+/// Unified Grok Build exposes its own plan usage command even when ACP billing is absent.
+public struct GrokCLIUsageSource: GrokUsageSource {
+    private let configuration: GrokACPUsageSource
+
+    public init(configuration: GrokACPUsageSource) {
+        self.configuration = configuration
+    }
+
+    public func fetchUsage() async -> GrokUsageSourceResult {
+        guard let path = configuration.grokPath, FileManager.default.isExecutableFile(atPath: path) else {
+            return .cliNotFound
+        }
+        return await withCheckedContinuation { continuation in
+            Thread.detachNewThread {
+                continuation.resume(returning: fetchBlocking(path: path))
+            }
+        }
+    }
+
+    private func fetchBlocking(path: String) -> GrokUsageSourceResult {
+        let environment = GrokACPUsageSource.environment(
+            inherited: ProcessInfo.processInfo.environment,
+            overrides: configuration.environmentOverrides,
+            loginPath: CLIExecutableResolver.resolveLoginPath(
+                fallback: "\(NSHomeDirectory())/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+            )
+        )
+        func run(_ arguments: [String]) -> (data: Data, exitCode: Int32)? {
+            guard let process = StdioChildProcess.spawn(
+                path: path, arguments: [path] + arguments, environment: environment,
+                workingDirectory: configuration.workingDirectory, stdin: .nullDevice
+            ) else { return nil }
+            defer { process.terminate() }
+            let output = process.collectOutput(within: configuration.timeout)
+            guard !output.timedOut, let exitCode = process.exitCode(within: 0) else { return nil }
+            return (output.data, exitCode)
+        }
+
+        let failed = GrokUsageSourceResult.failure(.providerSetup(.grokTransientCapture))
+        // Prove the subcommand and flag exist before running anything that an older
+        // Grok CLI might interpret as a prompt. `help` itself cannot start a turn.
+        guard let help = run(["help", "usage"]) else { return failed }
+        if help.exitCode == 2 { return .methodUnavailable }
+        guard help.exitCode == 0 else { return failed }
+        guard String(decoding: help.data, as: UTF8.self).split(whereSeparator: \.isNewline).contains(where: {
+            $0.split(whereSeparator: \.isWhitespace).first == "--json"
+        }) else { return .methodUnavailable }
+
+        guard let usage = run(["usage", "--json"]) else { return failed }
+        if usage.exitCode == 0 { return .payload(usage.data, transport: .cli) }
+
+        // Usage errors can mean an unavailable service. Only the CLI's structured
+        // account status can distinguish a confirmed sign-out from those failures.
+        guard let status = run(["whoami", "--format", "json"]), status.exitCode == 0,
+              let auth = try? JSONDecoder().decode(GrokCLIAuthStatusDTO.self, from: status.data)
+        else { return failed }
+        return auth.status == "unauthenticated" && !auth.isAuthenticated ? .authAbsent : failed
+    }
+}
+
+/// Legacy HTTP fallback using the token the official CLI wrote. Requests are GET-only and
 /// redirects are blocked by `UsageFetching`, matching the Codex credential posture.
 public struct GrokHTTPUsageSource: GrokUsageSource {
     public static let endpoint = URL(string: "https://cli-chat-proxy.grok.com/v1/billing?format=credits")!
@@ -328,6 +389,13 @@ public struct GrokFallbackUsageSource: GrokUsageSource {
     public init(primary: any GrokUsageSource, fallback: any GrokUsageSource) {
         self.primary = primary
         self.fallback = fallback
+    }
+
+    public init(cli: GrokACPUsageSource, authReader: any GrokAuthReading) {
+        self.init(primary: cli, fallback: GrokFallbackUsageSource(
+            primary: GrokCLIUsageSource(configuration: cli),
+            fallback: GrokHTTPUsageSource(authReader: authReader)
+        ))
     }
 
     public func fetchUsage() async -> GrokUsageSourceResult {
