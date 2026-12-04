@@ -247,7 +247,7 @@ extension UsageStore {
               let accountRegistry, let providerFactory,
               let account = accountRegistry.addAccount(
                   for: providerID, capacity: accountCapacity(for: providerID),
-                  label: AccountRegistry.normalizedLabel(label) ?? defaultLoginLabelForNewAccount(for: providerID)
+                  label: label, unnamedOrdinal: unnamedOrdinalForNewAccount(for: providerID)
               )
         else { return nil }
         guard let home = PacemarkOwnedHome(account),
@@ -267,8 +267,8 @@ extension UsageStore {
     }
 
     public func renameAccount(_ key: AccountKey, to label: String) {
-        guard let accountRegistry else { return }
-        accountRegistry.renameAccount(key, to: label)
+        guard let accountRegistry, let name = AccountRegistry.normalizedLabel(label) else { return }
+        accountRegistry.renameAccount(key, to: name)
         accountsByProvider[key.providerID] = accountRegistry.accounts(
             for: key.providerID, capacity: accountCapacity(for: key.providerID)
         )

@@ -35,6 +35,7 @@ struct MenuBarCalloutTests {
         return .init(display: id, screen: screen, span: span, frame: frame)
     }
 
+    // P8
     @Test func caretTracksTheMeterInCenteredArtwork() throws {
         let placement = item()
         let anchor = try #require(MenuBarCalloutAnchor.resolve(
@@ -138,6 +139,18 @@ struct MenuBarCalloutTests {
                                             meter: nil, size: size) == nil)
     }
 
+    // P8
+    // P9
+    @Test func aLiveAlertWithoutItsMeterAnchorsToThePacemarkItem() throws {
+        let placement = item()
+        let anchor = try #require(MenuBarCalloutAnchor.resolve(
+            items: [placement], preferredDisplay: nil, artworkWidth: 0, meter: nil, size: size
+        ))
+        #expect(!anchor.pointsToMeter)
+        #expect(anchor.frame.minX + anchor.caretX == placement.frame.midX)
+    }
+
+    // P9
     @Test func aMissingLimitInAVisibleStripPointsToTheStartOfItsArtwork() throws {
         let placement = item()
         let anchor = try #require(MenuBarCalloutAnchor.resolve(
@@ -148,6 +161,7 @@ struct MenuBarCalloutTests {
         #expect(anchor.frame.minX + anchor.caretX == placement.frame.midX - 40)
     }
 
+    // P9
     @Test func theArtworkMustMatchBothAccountAndLimit() {
         let account = AccountKey(providerID: .claude, accountID: .primary)
         let weekly = WindowKind.weekly.persistentID
@@ -279,6 +293,7 @@ struct MenuBarCalloutTests {
         #expect(queue.next == nil)
     }
 
+    // P9
     @Test func aPaceBatchQueuesEachLimitWithItsOwnMeter() throws {
         let date = Date(timeIntervalSince1970: 1_799_071_200)
         let members = [ProviderID.claude, .codex].map { provider in

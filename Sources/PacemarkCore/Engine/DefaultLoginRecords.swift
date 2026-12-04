@@ -95,13 +95,22 @@ struct RememberedAccount: Codable, Equatable, Sendable {
     var reminders: ParkedReminders = .none
     var isHidden = false
     var lastReadAt: Date?
-    /// True when `label` is a number Pacemark gave an unnamed account ("Account 4"), not
-    /// a name the user chose. Back in the slot such an account is "Main" again; leaving
-    /// again, it keeps its number. Optional so earlier records decode.
+    /// Reads legacy records whose label was a generated name.
     var hasAssignedLabel: Bool?
+    /// Keeps the same numbered fallback when an unnamed account leaves the slot again.
+    var unnamedOrdinal: Int?
 
     var key: AccountKey { AccountKey(providerID: providerID, accountID: id) }
     var hasRow: Bool { snapshot != nil }
+    var displayLabel: String { unnamedOrdinal.map(ProviderAccount.extraDefaultLabel(ordinal:)) ?? label }
+    var userLabel: String? { label.isEmpty || hasAssignedLabel == true ? nil : label }
+
+    mutating func migrateAssignedLabel() {
+        guard hasAssignedLabel == true else { return }
+        unnamedOrdinal = Int(label.dropFirst("Account ".count)) ?? 2
+        label = ""
+        hasAssignedLabel = nil
+    }
 }
 
 /// A remembered account as the store exposes it (default-login plan U5). `key` uses the
@@ -330,7 +339,7 @@ enum DefaultLoginTransition {
         }
         if let label = effects.label {
             slot.mirroredLabel = label
-        } else if slot.mirroredLabel == nil {
+        } else if context.isBuiltIn, slot.mirroredLabel == nil {
             slot.mirroredLabel = context.label
         }
         if effects.needsMirror {
@@ -475,10 +484,10 @@ enum DefaultLoginTransition {
             providerID: slot.key.providerID,
             identity: nil,
             provisionalEmail: cachedEmail,
-            label: named ? context.label : nextDefaultLabel(for: slot.key.providerID, context: context, state: state),
+            label: named ? context.label : "",
             email: cachedEmail,
             lastReadAt: saved.capturedAt,
-            hasAssignedLabel: named ? nil : true
+            unnamedOrdinal: named ? nil : nextUnnamedOrdinal(for: slot.key.providerID, context: context, state: state)
         )
         entry.snapshot = StoredSnapshot(key: entry.key, snapshot: saved)
         insert(entry, into: &state)
@@ -532,14 +541,14 @@ enum DefaultLoginTransition {
     // MARK: Lifecycle
 
     /// The reset boundary and stop-tracking (KTD7).
-    static func clear(_ key: AccountKey, label: String, in state: inout DefaultLoginRecordsState) {
+    static func clear(_ key: AccountKey, label: String?, in state: inout DefaultLoginRecordsState) {
         guard var slot = state.slot(for: key) else { return }
         let previous = slot.binding ?? slot.parked?.identity
         guard previous != nil else {
             state.removeSlot(for: key)
             return
         }
-        let previousLabel = slot.phase == .detached ? slot.parked?.label : ownLabel(slot: slot, current: label)
+        let previousLabel = slot.phase == .detached ? slot.parked?.label : label.map { ownLabel(slot: slot, current: $0) }
         slot.parked = ParkedAccount(identity: previous, label: previousLabel)
         slot.binding = nil
         slot.phase = .cleared
@@ -568,6 +577,7 @@ enum DefaultLoginTransition {
         else { return false }
         state.remembered[index].label = normalized
         state.remembered[index].hasAssignedLabel = nil
+        state.remembered[index].unnamedOrdinal = nil
         return true
     }
 
@@ -596,7 +606,7 @@ enum DefaultLoginTransition {
             rows[entry.providerID, default: []].append(RememberedAccountSummary(
                 id: entry.id,
                 providerID: entry.providerID,
-                label: entry.label,
+                label: entry.displayLabel,
                 email: entry.email,
                 snapshot: entry.snapshot?.snapshot,
                 lastReadAt: entry.lastReadAt,
@@ -642,7 +652,7 @@ enum DefaultLoginTransition {
         case .lapsed:
             return ParkedAccount(
                 identity: slot.binding,
-                label: ownLabel(slot: slot, current: context.label),
+                label: context.isBuiltIn ? ownLabel(slot: slot, current: context.label) : nil,
                 email: slot.parked?.email ?? context.snapshot?.accountEmail,
                 snapshot: slot.parked?.snapshot ?? stored(context.snapshot, for: slot.key),
                 reminders: context.reminders
@@ -650,7 +660,7 @@ enum DefaultLoginTransition {
         case .attached, .cleared:
             return ParkedAccount(
                 identity: slot.binding,
-                label: ownLabel(slot: slot, current: context.label),
+                label: context.isBuiltIn ? ownLabel(slot: slot, current: context.label) : nil,
                 email: context.snapshot?.accountEmail,
                 snapshot: stored(context.snapshot, for: slot.key),
                 reminders: context.reminders
@@ -694,7 +704,7 @@ enum DefaultLoginTransition {
         state.remembered[index].isHidden = false
         return Arriving(
             id: entry.id,
-            label: entry.hasAssignedLabel == true ? nil : entry.label,
+            label: entry.userLabel,
             reminders: entry.reminders,
             snapshot: entry.snapshot
         )
@@ -723,11 +733,10 @@ enum DefaultLoginTransition {
             if let label = leaving.label, named {
                 entry.label = label
                 entry.hasAssignedLabel = nil
-            } else if entry.hasAssignedLabel != true, entry.label == context.defaultLabel {
-                // Left once unnamed is numbered; one that keeps its number reuses it, and
-                // a name the user chose is never replaced by a number.
-                entry.label = nextDefaultLabel(for: identity.providerID, context: context, state: state)
-                entry.hasAssignedLabel = true
+                entry.unnamedOrdinal = nil
+            } else if entry.unnamedOrdinal == nil, entry.label == context.defaultLabel {
+                entry.label = ""
+                entry.unnamedOrdinal = nextUnnamedOrdinal(for: identity.providerID, context: context, state: state)
             }
             entry.email = leaving.email ?? entry.email
             entry.snapshot = snapshot.flatMap { rekeyed($0, to: entry.key) }
@@ -739,39 +748,35 @@ enum DefaultLoginTransition {
                 id: AccountID(UUID().uuidString.lowercased()),
                 providerID: identity.providerID,
                 identity: identity,
-                label: named ? (leaving.label ?? context.defaultLabel)
-                    : nextDefaultLabel(for: identity.providerID, context: context, state: state),
+                label: named ? (leaving.label ?? context.defaultLabel) : "",
                 email: leaving.email,
                 reminders: leaving.reminders,
                 lastReadAt: leaving.snapshot?.capturedAt,
-                hasAssignedLabel: named ? nil : true
+                unnamedOrdinal: named ? nil : nextUnnamedOrdinal(for: identity.providerID, context: context, state: state)
             )
             entry.snapshot = snapshot.flatMap { rekeyed($0, to: entry.key) }
             insert(entry, into: &state, keeping: kept)
         }
     }
 
-    /// `AccountRegistry`'s numbering ("Account 2", "Account 3", ...), counted across the
-    /// registry's rows and this provider's remembered rows, skipping every label either
-    /// holds, so an added account and a remembered one never share a number (U5).
-    static func nextDefaultLabel(
+    /// Start the search after this provider's registry and remembered rows, and skip
+    /// names or display fallbacks already in use.
+    static func nextUnnamedOrdinal(
         for providerID: ProviderID,
         registryLabels: [String],
         remembered: [RememberedAccount]
-    ) -> String {
+    ) -> Int {
         let others = remembered.filter { $0.providerID == providerID }
-        let used = Set(registryLabels).union(others.map(\.label))
-        var ordinal = registryLabels.count + others.filter(\.hasRow).count + 1
-        while used.contains(ProviderAccount.extraDefaultLabel(ordinal: ordinal)) { ordinal += 1 }
-        return ProviderAccount.extraDefaultLabel(ordinal: ordinal)
+        return AccountRegistry.nextUnnamedOrdinal(startingAt: registryLabels.count + others.filter(\.hasRow).count + 1,
+                                                  avoiding: Set(registryLabels).union(others.map(\.displayLabel)))
     }
 
-    private static func nextDefaultLabel(
+    private static func nextUnnamedOrdinal(
         for providerID: ProviderID,
         context: DefaultLoginSlotContext,
         state: DefaultLoginRecordsState
-    ) -> String {
-        nextDefaultLabel(for: providerID, registryLabels: context.registryLabels, remembered: state.remembered)
+    ) -> Int {
+        nextUnnamedOrdinal(for: providerID, registryLabels: context.registryLabels, remembered: state.remembered)
     }
 
     private static func rekeyed(_ snapshot: StoredSnapshot, to key: AccountKey) -> StoredSnapshot? {

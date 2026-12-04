@@ -91,13 +91,13 @@ struct PacemarkImportNotice: View {
     var body: some View {
         VStack(alignment: .leading, spacing: PDS.Space.m) {
             SettingsAppIcon(size: Self.iconSize)
-            Text("Imported your settings and accounts from Headroom.")
+            Text("Imported your settings and accounts from your previous app.")
             Toggle("Open Pacemark at login", isOn: $loginChoice.enabled).toggleStyle(.checkbox)
-            Text("If Headroom opens at login, its login item stays until you remove it in System Settings.")
+            Text("If your previous app opens at login, its login item stays until you remove it in System Settings.")
                 .foregroundStyle(PDS.Ink.inkSecondary)
-            if running { Text("Headroom is running. Both apps will read the same accounts.") }
+            if running { Text("Your previous app is running. Both apps will read the same accounts.") }
             PDSSheetFooter {
-                if running { Button("Quit Headroom") { finish(true) } }
+                if running { Button("Quit Previous App") { finish(true) } }
                 Button(running ? "Keep Both" : "OK") { finish(false) }
                     .keyboardShortcut(.defaultAction)
             }
