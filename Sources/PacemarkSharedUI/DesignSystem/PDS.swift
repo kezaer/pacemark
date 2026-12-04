@@ -165,14 +165,13 @@ public struct PDSCardRhythm: Sendable {
     self.bottomInset = bottomInset
   }
 
-  /// Optical clearances are measured inside the centered header and the final row.
-  /// The final row uses the lowest text baseline or visible component edge.
-  /// Give the header the same clearance on both sides of its band.
-  public init(headerHeight: CGFloat, headerTopClearance: CGFloat, headerGap: CGFloat,
-              rowGap: CGFloat, lastRowBottomClearance: CGFloat) {
+  /// Preserve the centered header's whole-point height and the final row's half-point rhythm.
+  public init(header: PDSOpticalLayout.Band, headerGap: CGFloat, rowGap: CGFloat, lastRow: PDSOpticalLayout.Band) {
     let inset = PDS.Metrics.cardHorizontalInset
-    self.init(headerHeight: headerHeight + 2 * (inset - headerTopClearance),
-              headerGap: headerGap, rowGap: rowGap, bottomInset: inset - lastRowBottomClearance)
+    let headerPadding = inset - header.top.rounded()
+    let bottomPadding = inset - (lastRow.bottomClearance * 2).rounded() / 2
+    self.init(headerHeight: header.height + 2 * headerPadding,
+              headerGap: headerGap, rowGap: rowGap, bottomInset: bottomPadding)
   }
 }
 

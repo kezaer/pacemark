@@ -162,7 +162,10 @@ struct PopoverView: View {
             )
             let metrics = columnMetrics(for: columnPlan.columnCount)
             let fragments = PopoverCardFragment.fragments(slots: columnSlots, plan: columnPlan)
-            let fixedCardsHeight = fragments.compactMap { $0.fixedBounds?.upperBound }.max().map { CGFloat($0) }
+            let showsEmptyTile = isLedger && fragments.isEmpty
+            let emptyTileID = showsEmptyTile ? LedgerEmptyTile.id : nil
+            let fixedCardsHeight = showsEmptyTile
+                ? LedgerMetrics.emptyHeight : fragments.compactMap { $0.fixedBounds?.upperBound }.max().map { CGFloat($0) }
             let summary = ledgerSummary(slots: summarySlots, spend: ledgerSpend, now: now)
             let summaryHeight = summary.tiles.isEmpty ? .zero : LedgerMetrics.summaryHeight + LedgerMetrics.summaryToCards
             let knownContentHeight = fixedCardsHeight.map { $0 + summaryHeight }
@@ -208,10 +211,11 @@ struct PopoverView: View {
                                 .accessibilityIdentifier("ledger.summary")
                                 .id("popover.summary")
                         }
-                        if isLedger && fragments.isEmpty {
+                        if showsEmptyTile {
                             LedgerEmptyTile { pane in
                                 openSettingsDismissingPopover { onOpenSettings(pane) }
                             }
+                            .id(LedgerEmptyTile.id)
                         } else {
                             PopoverProviderGrid(baseSlots: columnSlots, basePlan: columnPlan, metrics: metrics,
                                                 viewportHeight: viewportHeight, reorder: providerReorder,
@@ -268,8 +272,8 @@ struct PopoverView: View {
                 // and the cards are the same width again.
                 .modifier(QAScrollActions(
                     proxy: scrollProxy,
-                    first: summary.tiles.isEmpty ? fragments.first?.id : "popover.summary",
-                    last: fragments.last?.id
+                    first: summary.tiles.isEmpty ? fragments.first?.id ?? emptyTileID : "popover.summary",
+                    last: fragments.last?.id ?? emptyTileID
                 ))
                 .accessibilityIdentifier("popover.cards")
                 .scrollIndicators(.hidden)
@@ -359,7 +363,7 @@ struct PopoverView: View {
                 fitPopoverWindow(columns: nextPlan.columnCount)
                 if isLedger, fitsMenuBarWindowHeight, fixedCardsHeight != nil {
                     let nextFragments = PopoverCardFragment.fragments(slots: columnSlots, plan: nextPlan)
-                    let nextHeight = nextFragments.compactMap { $0.fixedBounds?.upperBound }.max() ?? 0
+                    let nextHeight = nextFragments.compactMap { $0.fixedBounds?.upperBound }.max() ?? Double(LedgerMetrics.emptyHeight)
                     let nextCap = store.expandAccountsHorizontally ? cardsCap : plannedVerticalCardsHeightCap ?? cardsCap
                     heightFitter.fitWhenClosed(adjustingBy:
                         min(CGFloat(nextHeight) + summaryHeight, nextCap) - viewportHeight

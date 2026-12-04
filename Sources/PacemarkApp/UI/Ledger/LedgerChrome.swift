@@ -291,17 +291,31 @@ extension VisibleRefreshWork {
 }
 
 struct LedgerEmptyTile: View {
+    static let id = "ledger.empty"
     let settings: (SettingsPane) -> Void
 
     var body: some View {
         VStack(spacing: PDS.Space.s) {
-            Text("No accounts to show").font(PopoverLedgerType.name)
+            Text("No accounts to show")
+                .font(PopoverLedgerType.name)
+                .fixedSize()
+                .ledgerFrame(.emptyHeading, in: Self.id)
+                .frame(height: LedgerMetrics.nameText.lineHeight)
             PDSHelpText("Add a subscription account to see its usage here.")
-            Button("Set Up Accounts…", action: openAccounts).buttonStyle(SetupChipButtonStyle(size: .small))
+                .fixedSize()
+                .frame(height: LedgerMetrics.statusText.lineHeight)
+            Button("Set Up Accounts…", action: openAccounts)
+                .buttonStyle(SetupChipButtonStyle(size: .small))
+                .ledgerFrame(.emptyAction, in: Self.id)
+                .frame(height: LedgerMetrics.setupChipHeight)
         }
         .frame(maxWidth: .infinity)
-        .padding(PDS.Space.m)
+        .padding(.horizontal, PDS.Metrics.cardHorizontalInset)
+        .padding(.top, LedgerMetrics.emptyRhythm.topInset)
+        .padding(.bottom, LedgerMetrics.emptyRhythm.bottomInset)
         .modifier(PDSCardSurface())
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(Self.id)
     }
 
     func openAccounts() {

@@ -168,9 +168,10 @@ fragment. Account presentations budget the tallest element on the
 name line. Two lines of 11 pt status text occupy 28 pt using the system font's rounded
 line metrics. Small setup chips and compact glyph actions occupy 22 pt. Visible reset
 feedback counts as a detail row.
-The 91 pt summary strip contributes its fixed height and the gap below it to the viewport.
-The footer has 24 pt of content with an 8 pt gap above and below.
-The controls' 40 pt hit areas extend into those gaps.
+The summary strip reserves two caption lines and contributes its fixed height and gap
+to the viewport. The empty tile supplies its height on the first layout pass.
+The Ledger footer has 24 pt of content. Its optical spacing includes the resting
+symbols and status text, and its controls keep separate 40 pt hit areas.
 
 The same demo on v1.2.0, v1.3.1 and d30edff measured 34, 33 and 33 pt from the header text
 center to the first account text center. The footer text started 17 pt after the last card
@@ -217,6 +218,14 @@ All paths are under `Sources/`.
   card code, and if you add a second use of a value, promote it (rule 2).
 
 ## Components — which one for which job
+
+Use `PDSOpticalLayout` for measured card and chrome insets. Give the band a cap rail
+for first-line text, a final text baseline, the visible bounds of controls, and the
+end of any group rule that reaches the edge. The highest cap or control sets the top.
+The lowest baseline, control or rule sets the bottom. Derive text rails from the
+production font and the layout baseline so digits and descenders leave the same inset.
+Keep interaction bounds separate. A Ledger fragment takes its header and bottom insets
+from the same rhythm used to place it, including during a drag.
 
 | Job | Use | Not |
 |---|---|---|

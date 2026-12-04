@@ -228,6 +228,87 @@ struct LedgerHostedGeometryTests {
         }
     }
 
+    @Test(arguments: [1.0, 2.0] as [CGFloat])
+    func opticalRolesUseTheVisibleEdges(scale: CGFloat) {
+        let text = LedgerMetrics.nameText
+        let bandHeight = LedgerMetrics.rowHeight
+        let baseline = text.baseline(in: bandHeight)
+        let centeredControl = PDSOpticalLayout.centeredControl(height: 22, in: bandHeight)
+        let band = PDSOpticalLayout.Band(height: bandHeight, edges: [
+            text.capRail(firstBaseline: baseline), .textBaseline(baseline),
+            centeredControl, .groupRuleEdge(26),
+        ])
+        #expect(band.top == 3)
+        #expect(band.bottom == 26)
+        let insets = PDSOpticalLayout.insets(for: band, target: 12, minimumBottom: 11)
+        checkInsets(top: band.top + insets.top + insets.contentOffset,
+                    bottom: band.bottomClearance + insets.bottom - insets.contentOffset,
+                    leading: 12, scale: scale, label: "bands with controls and a group rule")
+        #expect(insets.bottom == 11)
+        #expect(insets.contentOffset == 1)
+    }
+
+    @Test(arguments: [1.0, 2.0] as [CGFloat], [1, 2])
+    func emptyAndSummaryTilesKeepMeasuredInsets(scale: CGFloat, columns: Int) throws {
+        let width = LedgerMetrics.columnWidth(for: columns)
+        let (empty, emptyFrames) = hostedCard(LedgerEmptyTile { _ in }, width: width, scale: scale)
+        let emptyHeading = try #require(emptyFrames[LedgerEmptyTile.id]?[.emptyHeading])
+        let emptyAction = try #require(emptyFrames[LedgerEmptyTile.id]?[.emptyAction])
+        let emptyFont = PopoverLedgerType.nameFont
+        checkInsets(top: emptyHeading.maxY - ceil(-emptyFont.descender) - emptyFont.capHeight - empty.minY,
+                    bottom: empty.maxY - emptyAction.maxY, leading: LedgerMetrics.margin, scale: scale, label: "empty tile")
+        #expect(abs(empty.height - LedgerMetrics.emptyHeight) <= 1 / scale)
+
+        let billing = WindowKind.billingPeriod(label: "Gemini 3.1 Pro Preview", duration: 86_400)
+        let window = UsageWindow(kind: billing, utilization: 80,
+                                 resetsAt: now.addingTimeInterval(3_600))
+        let key = ProviderAccount.builtIn(for: .codex).key
+        let title = "operations-with-a-long-account-name@billing.example.com"
+        let spend = [DemoFixture.openAISpend]
+        let candidates = [PopoverSummaryRecipe.Candidate(key: key, title: title, window: window)]
+        for slots: [PopoverSummarySlot] in [[.tightest, .nextReset], [.tightest, .apiSpend]] {
+            let recipe = PopoverSummaryRecipe(slots: slots, candidates: candidates, spend: spend, now: now)
+            let gridWidth = CGFloat(LedgerMetrics.columnMetrics(for: columns).gridWidth(columns: columns))
+            let strip = LedgerSummaryStrip(recipe: recipe, period: .currentMonth, mode: .remaining, now: now,
+                                           onAccount: { _ in }, onSpend: {})
+            let (summary, summaryFrames) = hostedCard(strip, width: gridWidth, scale: scale)
+            #expect(abs(summary.height - LedgerMetrics.summaryHeight) <= 1 / scale)
+            for tile in recipe.tiles {
+                let heading = try #require(summaryFrames[tile.slot.rawValue]?[.summaryHeading])
+                let caption = try #require(summaryFrames[tile.slot.rawValue]?[.summaryCaption])
+                let value = try #require(summaryFrames[tile.slot.rawValue]?[.summaryValue])
+                checkInsets(top: titleCapTop(center: heading.midY) - summary.minY,
+                            bottom: summary.maxY - (caption.maxY - 3), leading: LedgerMetrics.margin,
+                            scale: scale, label: tile.slot.rawValue)
+                #expect(value.width > 0 && value.width < gridWidth / 2)
+                if columns == 1, tile.slot == .nextReset { #expect(caption.height >= LedgerMetrics.statusText.lineHeight) }
+            }
+        }
+    }
+
+    @Test(arguments: [1, 2])
+    func longRequiredLimitWrapsBeforeTheReadings(columns: Int) throws {
+        let label = "Gemini 3.1 Pro Preview · Weekly"
+        let window = UsageWindow(kind: .other("Gemini 3.1 Pro Preview Weekly"), utilization: 64,
+                                 resetsAt: now.addingTimeInterval(3_600))
+        let second = UsageWindow(kind: .other("Gemini 3.1 Flash Preview Weekly"), utilization: 50,
+                                 resetsAt: now.addingTimeInterval(3_600))
+        let snapshot = DemoFixture.claudeSnapshot.replacingWindows([second, window])
+        let entry = entry(snapshot, label: "Work")
+        let reading = presentation(entry)
+        let row = try #require(reading.detailRows.first { $0.window.detailLabel == label })
+        #expect(row.lines == 2)
+        let width = LedgerMetrics.columnWidth(for: columns)
+        let section = LedgerSectionView(provider: .claude, name: "Claude", entries: [entry],
+                                        fragment: nil, capability: nil, percentageMode: .remaining,
+                                        now: now, paceTolerance: .default,
+                                        readings: [entry.account.key: reading], width: width)
+        let (_, parts) = hostedCard(section, width: width)
+        let detail = try #require(parts[entry.account.key.description]?[.detailLabel])
+        #expect(detail.height == 2 * LedgerMetrics.statusText.lineHeight)
+        #expect(detail.maxX + LedgerMetrics.rowGap <= width - PDS.Metrics.cardHorizontalInset - LedgerMetrics.readingWidth + 0.5)
+    }
+
     private func hostedCard(
         _ view: some View, width: CGFloat = LedgerMetrics.columnWidth(for: 1), scale: CGFloat = 2
     ) -> (CGRect, [String: [LedgerFramePart: CGRect]]) {
@@ -297,8 +378,8 @@ struct LedgerHostedGeometryTests {
         checkInsets(top: top, bottom: bottom, leading: LedgerMetrics.margin, scale: scale, label: "footer")
     }
 
-    @Test(arguments: [nil, .claude, .cursor] as [ProviderID?])
-    func renderedCardsMatchThePlan(splitProvider: ProviderID?) throws {
+    @Test(arguments: [nil, .claude, .cursor] as [ProviderID?], [1.0, 2.0] as [CGFloat])
+    func renderedCardsMatchThePlan(splitProvider: ProviderID?, scale: CGFloat) throws {
         let single = entry(DemoFixture.codexSnapshot)
         let longName = "An account with a long name for the operations team"
         let multi = entry(DemoFixture.claudeSnapshot.withAccountEmail(nil), label: longName)
@@ -400,8 +481,13 @@ struct LedgerHostedGeometryTests {
             }
         }
         .frame(width: width)
+        .environment(\.displayScale, scale)
         .coordinateSpace(name: "ledger")
-        .environment(\.ledgerFrameProbe, LedgerFrameProbe { row, part, frame in rowFrames[row, default: [:]][part] = frame })
+        .environment(\.ledgerFrameProbe, LedgerFrameProbe { row, part, frame in
+            if part != .detailLabel || frame.maxY > rowFrames[row]?[part]?.maxY ?? 0 {
+                rowFrames[row, default: [:]][part] = frame
+            }
+        })
         let host = NSHostingView(rootView: stack)
         host.frame.size = host.fittingSize
         host.layoutSubtreeIfNeeded()
@@ -414,6 +500,22 @@ struct LedgerHostedGeometryTests {
             check(frame, against: CGRect(x: metrics.columnX(fragment.column), y: cardsTop + bounds.lowerBound,
                                          width: metrics.columnWidth, height: bounds.upperBound - bounds.lowerBound),
                   label: fragment.id)
+            let providerEntries = fragment.providerID.flatMap { byProvider[$0] } ?? []
+            if let last = (fragment.accountRange.map { providerEntries[$0] } ?? providerEntries[...]).last {
+                let reading = try #require(readings[last.account.key])
+                let row = try #require(rowFrames[last.account.key.description])
+                let header = LedgerSectionView.headerFrameID(provider: last.account.providerID, fragment: fragment.accountRange)
+                let mark = try #require(rowFrames[header]?[.cardMark])
+                let nameFrame = try #require(row[.name])
+                let name = LedgerSectionView.identity(for: last, usesEmailAsName: true).title
+                let leading = nameFrame.minX + PopoverLedgerType.nameBearing(name) - frame.minX
+                let top = last.account.providerID == .cursor && fragment.isFirstFragment
+                    ? try #require(rowFrames["capability:cursor"]?[.capabilitySecondary]).minY
+                    : titleCapTop(center: mark.midY)
+                let bottom = try opticalBottom(of: finalParts(reading, frames: row), in: row)
+                checkInsets(top: top - frame.minY, bottom: frame.maxY - bottom,
+                            leading: leading, scale: scale, label: fragment.id)
+            }
         }
         for entry in entries {
             let key = entry.account.key
@@ -435,6 +537,16 @@ struct LedgerHostedGeometryTests {
             + (capability.recovery.secondaryAction == nil ? [] : [.capabilitySecondary])
         try checkParts(capabilityChildren, in: .capabilityLine, frames: capabilityParts, label: "capability")
         try checkParts([.spendAction], in: .spendLine, frames: try #require(rowFrames["spend:claude"]), label: "API spend")
+    }
+
+    private func finalParts(_ reading: LedgerAccountPresentation, frames: [LedgerFramePart: CGRect]) -> [LedgerFramePart] {
+        if reading.resetFeedback != nil { return [.resetFeedback] }
+        let controls: [LedgerFramePart] = [.recoveryChip, .continueSetup, .showTerminal, .overflow, .stopWaiting]
+        if reading.helpLineMessage != nil {
+            return [.status] + (reading.putsRecoveryActionsOnNameLine ? [] : controls.filter { frames[$0] != nil })
+        }
+        if !reading.detailWindows.isEmpty { return reading.groupsLimits ? [.detailLabel, .limitRule] : [.detailLabel] }
+        return ([.name, .status, .badge, .bankedChip, .resetButton] + controls).filter { frames[$0] != nil }
     }
 
     private func entry(_ snapshot: UsageSnapshot, label: String? = nil, kind: DisplayAccountKind = .engine) -> ProviderAccountEntry {

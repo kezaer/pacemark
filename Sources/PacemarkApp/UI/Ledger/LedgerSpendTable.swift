@@ -68,15 +68,18 @@ struct LedgerSpendTable: View {
     }
 
     private static func rhythm(snapshots: [APISpendSnapshot]) -> PDSCardRhythm {
-        let clearance = snapshots.last.map { snapshot in
+        let height = LedgerMetrics.spendRowHeight
+        var edges: [PDSOpticalLayout.Edge] = []
+        if let snapshot = snapshots.last {
             let status = APISpendPresentation.rowStatus(freshness: snapshot.freshness, providerID: snapshot.providerID,
                                                          displayName: snapshot.displayName, kind: snapshot.kind)
             let hasAmount = APISpendPresentation.amountText(amount: snapshot.amount, currency: snapshot.currency) != nil
-            return status.callToAction != nil && status.showsCTA(hasAmount: hasAmount)
-                ? (LedgerMetrics.spendRowHeight - LedgerMetrics.setupChipHeight) / 2
-                : LedgerMetrics.nameBottomClearance(in: LedgerMetrics.spendRowHeight)
-        } ?? .zero
-        return LedgerMetrics.cardRhythm(lastRowBottomClearance: clearance)
+            edges.append(LedgerMetrics.nameEdge(in: height))
+            if status.callToAction != nil && status.showsCTA(hasAmount: hasAmount) {
+                edges.append(PDSOpticalLayout.centeredControl(height: LedgerMetrics.setupChipHeight, in: height))
+            }
+        }
+        return LedgerMetrics.cardRhythm(lastRow: .init(height: height, edges: edges))
     }
 
     static func slot(snapshots: [APISpendSnapshot]) -> PopoverColumnSlot {

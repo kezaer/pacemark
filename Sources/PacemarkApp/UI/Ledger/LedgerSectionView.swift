@@ -29,6 +29,11 @@ struct LedgerSectionView: View {
     private static let pinsConnected = Bundle.main.bundleIdentifier == "org.pacemark.qa.fixture"
         && DemoFixture.scenarioRequest() == .multiAccount(.bankedConnected)
 
+    static func headerFrameID(provider: ProviderID, fragment: Range<Int>?) -> String {
+        guard let start = fragment?.lowerBound, start > 0 else { return provider.raw }
+        return "\(provider.raw)#\(start)"
+    }
+
     static func bankedLabel(_ count: Int) -> String {
         count < 100 ? count.formatted() : "99+"
     }
@@ -51,10 +56,11 @@ struct LedgerSectionView: View {
             ))
         }
         let accounts = zip(rows, presentations)
-        let hasDetailRows = presentations.contains { !$0.detailWindows.isEmpty }
+        let hasDetailRows = presentations.contains { !$0.detailRows.isEmpty }
         let shownWindows = presentations.compactMap(\.inlineWindow)
         let kinds = Set(shownWindows.map(\.value.window.kind.persistentID))
-        let column = kinds.count == 1 ? shownWindows.first.map(Self.paceColumn) : nil
+        let names = Set(shownWindows.map(\.column))
+        let column = kinds.count == 1 && names.count == 1 ? names.first : nil
         let paceHeading = hasDetailRows ? "Pace" : column.map { "Pace · \($0)" } ?? "Pace"
         let hasReading = presentations.contains { $0.hasReading }
         let identities = rows.map { Self.identity(for: $0, usesEmailAsName: usesEmailAsName) }
@@ -81,12 +87,11 @@ struct LedgerSectionView: View {
             }, paceLeading: paceLeading, hasBankedChips: banked.contains { $0 != nil }
         )
         PDSCard(name, titleAccessibilityLabel: PDSSectionHeader.accountLabel(name, count: entries.count),
-                rhythm: LedgerMetrics.cardRhythm(capabilityControlHeight: rows.isEmpty ? nil : capability?.ledgerControlHeight,
-                                                 lastRowBottomClearance: presentations.last?.lastRowBottomClearance ?? 0),
+                rhythm: Self.rhythm(capability: rows.isEmpty ? nil : capability, lastRow: presentations.last),
                 headerDrag: headerDrag, interactiveAccessory: capability != nil, mark: {
             ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark,
                              measuresLeadingEdge: CommandLine.arguments.contains("--qa-display"), alignment: .leading)
-                .ledgerFrame(.cardMark, in: provider.raw)
+                .ledgerFrame(.cardMark, in: Self.headerFrameID(provider: provider, fragment: fragment))
         }, accessory: {
             if let capability, let account = entries.first?.account {
                 capabilityHeader(capability, account: account)
@@ -138,21 +143,6 @@ struct LedgerSectionView: View {
         }
         .frame(height: LedgerMetrics.capabilityHeaderContentHeight)
         .ledgerFrame(.capabilityLine, in: rowID)
-    }
-
-    private static func paceColumn(_ window: LedgerRowRecipe.Window) -> String {
-        // Start with the whole name. The compact recipe can cut an arbitrary label mid-word.
-        let name = window.detailLabel
-        switch name {
-        case "Weekly": return "Week"
-        case "Monthly": return "Month"
-        case "Billing period": return "Period"
-        case "Other Models": return "Models"
-        default:
-            let compact = window.column
-            if compact == "Spark 5h" || compact == "Spark wk" { return compact }
-            return CompactAccountRowRecipe.antigravityShortLabel(name) ?? name
-        }
     }
 
     private func paceLabel(_ title: String) -> some View {
@@ -227,17 +217,21 @@ struct LedgerSectionView: View {
         entries.enumerated().map { index, entry in
             let key = entry.account.key
             let reading = readings[key]
-            let rhythm = LedgerMetrics.cardRhythm(
-                capabilityControlHeight: index == 0 ? capability?.ledgerControlHeight : nil,
-                lastRowBottomClearance: reading?.lastRowBottomClearance
-                    ?? LedgerMetrics.nameBottomClearance(in: LedgerMetrics.accountContentHeight)
-            )
+            let rhythm = rhythm(capability: index == 0 ? capability : nil, lastRow: reading)
             return PopoverColumnSlot(id: "ledger:\(key.description)", providerID: provider,
                                      fragmentHeader: Double(rhythm.headerHeight + rhythm.headerGap),
                                      fragmentFooter: Double(rhythm.bottomInset),
                                      fixedHeight: Double(reading?.height ?? LedgerMetrics.accountContentHeight),
                                      hiddenWindowIDs: reading?.hiddenWindowIDs ?? [])
         }
+    }
+
+    private static func rhythm(capability: CapabilityRecoveryPresentation?, lastRow: LedgerAccountPresentation?) -> PDSCardRhythm {
+        let height = LedgerMetrics.accountContentHeight
+        return LedgerMetrics.cardRhythm(
+            capabilityControlHeight: capability?.ledgerControlHeight,
+            lastRow: lastRow?.lastRowOptics ?? .init(height: height, edges: [LedgerMetrics.nameEdge(in: height)])
+        )
     }
 }
 
@@ -309,10 +303,8 @@ struct LedgerBankedColumnLayout {
         init(title: String, plan: String?, badge: LedgerIdentityBadge?, available: CGFloat) {
             let nameWidth = Self.nameWidth(for: title)
             if let badge, badge.isConnected, nameWidth + badge.widthWithGap > available {
-                // Leave room for a short name or four leading characters and the truncation mark.
-                let minimum = min(nameWidth, Self.nameWidth(for: String(title.prefix(4)) + "…"))
                 let compact = LedgerIdentityBadge.connectedTextOnly
-                self.badge = minimum + compact.widthWithGap <= available ? compact : nil
+                self.badge = nameWidth + compact.widthWithGap <= available ? compact : nil
             } else {
                 self.badge = badge
             }

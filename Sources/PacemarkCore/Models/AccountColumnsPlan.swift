@@ -246,6 +246,30 @@ public enum AccountColumnsPlanner {
         return AccountColumnsPlan(columnCount: 2, splitIndex: split, itemIDs: ids, generation: plan.generation)
     }
 
+    /// Moving a provider keeps the account ranges of its cards intact while a drag is in flight.
+    public static func reordered(
+        _ plan: AccountColumnsPlan, from original: [AccountColumnsItem], to items: [AccountColumnsItem]
+    ) -> AccountColumnsPlan {
+        let ids = items.map(\.id)
+        guard plan.columnCount == 2, (1..<original.count).contains(plan.splitIndex) else {
+            return AccountColumnsPlan(columnCount: 1, splitIndex: ids.count, itemIDs: ids, generation: plan.generation)
+        }
+
+        let second = original[plan.splitIndex]
+        let split: Int
+        if original[plan.splitIndex - 1].groupID == second.groupID,
+           let continuation = ids.firstIndex(of: second.id) {
+            // A card already split across columns keeps the same continuation row.
+            split = continuation
+        } else {
+            // When both columns start with whole cards, move the boundary between cards.
+            let ceiling = splitCeiling(items)
+            let boundaries = items.indices.dropFirst().filter { $0 <= ceiling && startsCard(items, at: $0) }
+            split = boundaries.min { abs($0 - plan.splitIndex) < abs($1 - plan.splitIndex) } ?? plan.splitIndex
+        }
+        return AccountColumnsPlan(columnCount: 2, splitIndex: split, itemIDs: ids, generation: plan.generation)
+    }
+
     /// The height today's one-column `VStack(spacing: 20)` of cards would measure.
     public static func singleColumnHeight(
         items: [AccountColumnsItem],

@@ -152,9 +152,8 @@ struct PopoverProviderGrid<Card: View>: View {
     }
 
     private func reorderedPlan(for slots: [PopoverColumnSlot]) -> AccountColumnsPlan {
-        // Keep the open window's partition and let the planner rebalance on its next open.
-        AccountColumnsPlan(columnCount: basePlan.columnCount, splitIndex: basePlan.splitIndex,
-                           itemIDs: slots.map(\.id), generation: basePlan.generation)
+        AccountColumnsPlanner.reordered(basePlan, from: baseSlots.map(\.placeholderItem),
+                                        to: slots.map(\.placeholderItem))
     }
 
     private func drop(_ value: DragGesture.Value, from id: String, fragments: [PopoverCardFragment],

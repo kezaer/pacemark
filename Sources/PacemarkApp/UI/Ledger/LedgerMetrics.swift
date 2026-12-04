@@ -2,6 +2,7 @@
 import PacemarkSharedUI
 #endif
 import AppKit
+import CoreText
 import SwiftUI
 import PacemarkCore
 
@@ -13,23 +14,36 @@ enum LedgerMetrics {
     // Their 40 pt interaction areas extend beyond the visible footer content.
     private static let footerGlyphTopClearance: CGFloat = 5.5
     private static let footerGlyphBottomClearance: CGFloat = 5
-    private static let footerOpticalBottomPadding = margin - min(footerGlyphBottomClearance,
-        textBottomClearance(in: footerContentHeight, font: statusFont))
-    static let footerToBottom = max(footerOpticalBottomPadding, PopoverFooterActions.hitPadding)
-    // Keep the targets inside the popover and shift the ink independently of their bounds.
-    static let footerInkOffset = footerToBottom - footerOpticalBottomPadding
-    static let cardToFooter = margin - footerInkOffset - min(footerGlyphTopClearance,
-        textCapTopClearance(in: footerContentHeight, font: statusFont))
+    static let footerOptics = PDSOpticalLayout.Band(height: footerContentHeight, edges: [
+        statusText.capRail(firstBaseline: statusText.baseline(in: footerContentHeight)),
+        .textBaseline(statusText.baseline(in: footerContentHeight)),
+        .controlBox(footerGlyphTopClearance...(footerContentHeight - footerGlyphBottomClearance)),
+    ])
+    private static let footerInsets = PDSOpticalLayout.insets(
+        for: footerOptics, target: margin, minimumBottom: PopoverFooterActions.hitPadding
+    )
+    static let footerToBottom = footerInsets.bottom
+    static let footerInkOffset = footerInsets.contentOffset
+    static let cardToFooter = footerInsets.top
     static let corner: CGFloat = 16
     static let summaryValueHeight: CGFloat = 21
-    static let summaryCaptionHeight: CGFloat = 13
-    // The 13pt header follows the natural section label line. PDSCard adds the outer insets.
-    static let summaryContentHeight = 2 * PDS.Space.s + 13 + summaryValueHeight
+    static let summaryCaptionHeight = 2 * statusText.lineHeight
+    static let summaryContentHeight = headingText.lineHeight + summaryValueHeight
         + PDS.Space.s + summaryCaptionHeight + 3 * PDS.Space.xs
-    static let summaryInset = PDS.Metrics.cardVerticalInset
-    static let summaryHeight = summaryContentHeight + 2 * summaryInset
-    static let summaryRhythm = PDSCardRhythm(headerHeight: .zero, headerGap: .zero, rowGap: .zero,
-                                           topInset: summaryInset, bottomInset: summaryInset)
+    static let summaryOptics = PDSOpticalLayout.Band(height: summaryContentHeight, edges: [
+        headingText.capRail(firstBaseline: headingText.baseline(in: headingText.lineHeight)),
+        .textBaseline(summaryContentHeight - summaryCaptionHeight
+            + statusText.baseline(in: summaryCaptionHeight, lines: 2)),
+    ])
+    static let summaryRhythm = insetCard(summaryOptics)
+    static let summaryHeight = summaryContentHeight + summaryRhythm.topInset + summaryRhythm.bottomInset
+    static let emptyContentHeight = nameText.lineHeight + statusText.lineHeight + setupChipHeight + 2 * PDS.Space.s
+    static let emptyOptics = PDSOpticalLayout.Band(height: emptyContentHeight, edges: [
+        nameText.capRail(firstBaseline: nameText.baseline(in: nameText.lineHeight)),
+        .controlBox((emptyContentHeight - setupChipHeight)...emptyContentHeight),
+    ])
+    static let emptyRhythm = insetCard(emptyOptics)
+    static let emptyHeight = emptyContentHeight + emptyRhythm.topInset + emptyRhythm.bottomInset
     static let sectionHeaderHeight = PDS.Metrics.sectionHeader
     static let capabilityHeaderContentHeight = PDS.Metrics.row
     static let capabilityHeaderHeight = capabilityHeaderContentHeight + 2 * PDS.Space.s
@@ -40,8 +54,15 @@ enum LedgerMetrics {
     static let rowHeight: CGFloat = PDS.Metrics.row
     static let accountContentHeight = rowHeight - PDS.Space.s
     static var statusFont: NSFont { .systemFont(ofSize: PDS.Typography.secondarySize) }
-    static let wrappedStatusHeight = 2 * lineBoxHeight(font: statusFont)
-    static let setupChipHeight = lineBoxHeight(font: .systemFont(ofSize: PDS.SetupChip.fontSize, weight: .semibold))
+    static let statusText = PDSOpticalLayout.TextMetrics(font: statusFont)
+    static let nameText = PDSOpticalLayout.TextMetrics(font: PopoverLedgerType.nameFont)
+    static let headingText = PDSOpticalLayout.TextMetrics(font: .systemFont(
+        ofSize: PDS.Typography.secondarySize, weight: .semibold
+    ))
+    static let wrappedStatusHeight = 2 * statusText.lineHeight
+    static let setupChipHeight = PDSOpticalLayout.TextMetrics(
+        font: .systemFont(ofSize: PDS.SetupChip.fontSize, weight: .semibold)
+    ).lineHeight
         + 2 * PDS.SetupChip.smallVerticalPadding
     // Detail, help and feedback rows share a baseline rhythm. Help can hold either recovery control.
     static let detailRowHeight = max(setupChipHeight, PDS.Metrics.compactGlyphTarget)
@@ -68,23 +89,41 @@ enum LedgerMetrics {
     static let nameGap: CGFloat = PDS.Space.xs
     static let statusIdentityWidth: CGFloat = 86
     static let readingWidth = paceWidth + percentageWidth + resetWidth + 2 * rowGap
+    // Both popover columns use the narrower label track so a held split keeps the same row heights.
+    static let detailLabelWidth = columnWidth(for: 2) - 2 * PDS.Metrics.cardHorizontalInset
+        - readingWidth - limitLabelInset - rowGap
     static let sectionCorner: CGFloat = PDS.Radius.card
     static let columnGap = PDS.Space.s
     // The count chip used to add 2pt to each header. Keep the visible 1.2 provider spacing.
     static let providerCardGap: CGFloat = 6
 
-    static func cardRhythm(capabilityControlHeight: CGFloat? = nil, lastRowBottomClearance: CGFloat) -> PDSCardRhythm {
-        let headingFont = NSFont.systemFont(ofSize: PDS.Typography.secondarySize, weight: .semibold)
-        let headerHeight = capabilityControlHeight == nil ? PDS.Metrics.cardHeader : capabilityHeaderHeight
-        let capTop = textCapTopClearance(in: headerHeight, font: headingFont)
-        let headerTopClearance = capabilityControlHeight.map { (headerHeight - $0) / 2 } ?? capTop
-        return PDSCardRhythm(headerHeight: headerHeight, headerTopClearance: headerTopClearance.rounded(),
-                             headerGap: headerToFirstAccount, rowGap: accountGap,
-                             lastRowBottomClearance: (lastRowBottomClearance * 2).rounded() / 2)
+    private static func insetCard(_ band: PDSOpticalLayout.Band) -> PDSCardRhythm {
+        let insets = PDSOpticalLayout.insets(for: band, target: PDS.Metrics.cardHorizontalInset)
+        return PDSCardRhythm(headerHeight: .zero, headerGap: .zero, rowGap: .zero,
+                             topInset: insets.top.rounded(), bottomInset: insets.bottom)
     }
 
-    static func accountHeight(nameLineHeight: CGFloat, supplementalRows: Int) -> CGFloat {
-        nameLineHeight + CGFloat(supplementalRows) * (detailGap + detailRowHeight)
+    static func cardRhythm(capabilityControlHeight: CGFloat? = nil, lastRow: PDSOpticalLayout.Band) -> PDSCardRhythm {
+        let headerHeight = capabilityControlHeight == nil ? PDS.Metrics.cardHeader : capabilityHeaderHeight
+        var edges = [headingText.capRail(firstBaseline: headingText.baseline(in: headerHeight))]
+        if let capabilityControlHeight {
+            edges.append(PDSOpticalLayout.centeredControl(height: capabilityControlHeight, in: headerHeight))
+        }
+        let header = PDSOpticalLayout.Band(height: headerHeight, edges: edges)
+        return PDSCardRhythm(header: header, headerGap: headerToFirstAccount, rowGap: accountGap, lastRow: lastRow)
+    }
+
+    static func statusLineCount(for text: String, width: CGFloat) -> Int {
+        let attributed = NSAttributedString(string: text, attributes: [.font: statusFont])
+        let typesetter = CTTypesetterCreateWithAttributedString(attributed)
+        var lines = 0
+        var start = 0
+        while start < attributed.length {
+            let length = CTTypesetterSuggestLineBreak(typesetter, start, Double(width))
+            start += max(length, 1)
+            lines += 1
+        }
+        return max(lines, 1)
     }
 
     static let columns = AccountColumnsMetrics(
@@ -100,32 +139,16 @@ enum LedgerMetrics {
         return (width(for: count) - 2 * margin - CGFloat(count - 1) * columnGap) / CGFloat(count)
     }
 
-    private static func lineBoxHeight(font: NSFont) -> CGFloat {
-        // SwiftUI's text box rounds both sides of the baseline to whole points.
-        ceil(font.ascender) + ceil(-font.descender) + ceil(font.leading)
-    }
-
-    private static func textCapTopClearance(in height: CGFloat, font: NSFont) -> CGFloat {
-        (height - lineBoxHeight(font: font)) / 2 + ceil(font.ascender) - font.capHeight
-    }
-
-    /// The final baseline stays fixed as the text changes.
-    static func textBottomClearance(in height: CGFloat, font: NSFont, lines: CGFloat = 1) -> CGFloat {
-        let lineBox = lineBoxHeight(font: font)
-        return (height - lines * lineBox) / 2 + lineBox - ceil(font.ascender)
-    }
-
-    static func nameBottomClearance(in height: CGFloat) -> CGFloat {
-        textBottomClearance(in: height, font: PopoverLedgerType.nameFont) - nameBaselineOffset
+    static func nameEdge(in height: CGFloat) -> PDSOpticalLayout.Edge {
+        .textBaseline(nameText.baseline(in: height, offset: nameBaselineOffset))
     }
 
     // Align a chip's bottom to the name baseline without moving it above the shortest name row.
     // The baseline stays in place when a badge or plan appears or disappears.
-    static let nameBaselineOffset = max(.zero, PDS.Metrics.metadataChipHeight - accountContentHeight
-        + textBottomClearance(in: accountContentHeight, font: PopoverLedgerType.nameFont))
+    static let nameBaselineOffset = max(.zero, PDS.Metrics.metadataChipHeight - nameText.baseline(in: accountContentHeight))
 
     static func nameChipOffset(height: CGFloat) -> CGFloat {
-        -nameBottomClearance(in: height)
+        nameText.baseline(in: height, offset: nameBaselineOffset) - height
     }
 
     static func columnMetrics(for count: Int) -> AccountColumnsMetrics {
@@ -162,6 +185,7 @@ enum LedgerFramePart: String {
     case resetLine, resetFeedback, resetButton, bankedChip
     case capabilityLine, capabilityStatus, capabilityAction, capabilitySecondary
     case spendLine, spendAction
+    case emptyHeading, emptyAction, summaryHeading, summaryCaption, summaryValue
 }
 
 extension EnvironmentValues {
