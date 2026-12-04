@@ -145,11 +145,12 @@ struct PopoverWindowHeightFitTests {
         let (hosted, fitting, fullViewport) = await host(store, shortfall: shortfall)
         defer { hosted.teardown() }
 
-        #expect(abs(hosted.window.frame.height - (fitting.height - shortfall)) < 0.5)
+        let pixel = 1 / max(hosted.window.backingScaleFactor, 1)
+        #expect(abs(hosted.window.frame.height - (fitting.height - shortfall)) <= pixel)
         let footer = try #require(hosted.footer.frames[.content])
         let bounds = hosted.hosting.bounds
-        let bottomInset: CGFloat = layout == .ledger ? 8 : PopoverCardMetrics.shellMargin
-        let contentHeight: CGFloat = layout == .ledger ? 24 : 40
+        let bottomInset = layout == .ledger ? LedgerMetrics.footerToBottom : PopoverCardMetrics.shellMargin
+        let contentHeight = layout == .ledger ? LedgerMetrics.footerContentHeight : PopoverFooterActions.hitSize
         #expect(abs(bounds.maxY - footer.maxY - bottomInset) < 1)
         #expect(abs(footer.height - contentHeight) < 0.5)
         #expect(footer.minY >= bounds.minY)
@@ -162,7 +163,9 @@ struct PopoverWindowHeightFitTests {
         }
         let viewport = try #require(hosted.viewport)
         #expect(viewport > 0)
-        #expect(abs(viewport - (fullViewport - shortfall)) < 1)
+        // Both heights snap to the backing grid. The half-point Ledger footer can put them
+        // a whole point apart at 1x (hosted runners), one pixel beyond the 2x bound.
+        #expect(abs(viewport - (fullViewport - shortfall)) <= max(pixel, 0.5) + 0.5)
     }
 
     /// The macOS 15 path, forced on: the fitter shrinks a too-tall window to the content and
