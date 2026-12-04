@@ -187,8 +187,7 @@ struct MenuBarMeterTable: View {
                 windowMenu(for: row, reading: reading).frame(width: windowWidth, alignment: .leading).padding(.trailing, PDS.Space.xs)
                 if store.showMenuBarLabels {
                     MenuBarMeterLabelField(
-                        value: row.item.label ?? "", accountLabel: accountName,
-                        automaticLabel: isCompact ? nil : row.automaticLabel
+                        value: row.item.label ?? "", accountLabel: accountName
                     ) { store.setMeterLabel($0 ?? "", for: row) }
                         .frame(width: labelWidth, alignment: .leading)
                 }

@@ -19,7 +19,7 @@ struct MenuBarStyleTile: View {
                          selection: Binding(get: { renderer.effectiveIconSize }, set: { tuning.iconSize = $0 }),
                          values: MenuBarMeterTuning.IconSize.allCases.filter(renderer.supports), displayedValue: \.title)
             toggle("Show percentage next to each icon", selection: $tuning.showNumber)
-            PDSToggleRow(title: "Show labels", help: "Shows custom labels and uses account names when meters share a mark.",
+            PDSToggleRow(title: "Show labels", help: "Shows the text you typed under each meter.",
                          isOn: $showLabels)
             if showLabels {
                 segmented("Label size", selection: $tuning.textSize, options: MenuBarMeterTuning.TextSize.allCases, title: \.title)

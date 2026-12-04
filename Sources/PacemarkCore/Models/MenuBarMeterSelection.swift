@@ -35,8 +35,7 @@ public struct MenuBarMeterSelection: Codable, Equatable, Sendable {
         public let account: AccountKey
         public var window: MenuBarMeterWindow
 
-        /// User-entered caption below the gauge. A blank caption uses the account
-        /// name when another visible meter has the same provider mark.
+        /// User-entered caption below the gauge. Blank means no caption.
         public var label: String?
 
         private enum CodingKeys: String, CodingKey { case account, window, label }
@@ -61,6 +60,8 @@ public struct MenuBarMeterSelection: Codable, Equatable, Sendable {
 
     /// Missing in selections saved before label fields became explicit-only.
     var explicitLabels: Bool?
+    /// Missing in selections saved while blank labels on meters sharing a mark showed the account name.
+    var materializedAutomaticLabels: Bool?
     public var seenAccounts: Set<AccountKey>?
     public var mode: Mode
     public var items: [Item]
@@ -68,6 +69,7 @@ public struct MenuBarMeterSelection: Codable, Equatable, Sendable {
 
     public init(mode: Mode = .chosen, items: [Item] = [], hidden: [Item] = []) {
         explicitLabels = true
+        materializedAutomaticLabels = true
         self.mode = mode
         self.items = items
         self.hidden = hidden
@@ -86,5 +88,18 @@ public struct MenuBarMeterSelection: Codable, Equatable, Sendable {
         known.formUnion(items.map(\.account) + hidden.map(\.account))
         items.append(contentsOf: accounts.filter { known.insert($0).inserted }.map { Item(account: $0) })
         seenAccounts = known
+    }
+
+    /// Labels used to fall back to the account name when shown meters shared a provider mark.
+    /// Keep those captions as ordinary typed labels so upgrading changes nothing visible.
+    mutating func materializeAutomaticLabels(_ rows: [MenuBarMeterResolver.ResolvedMeter]) {
+        defer { materializedAutomaticLabels = true }
+        guard mode == .chosen else { return }
+        let shown = rows.filter(\.isShown)
+        let counts = Dictionary(grouping: shown, by: \.key.providerID).mapValues(\.count)
+        for row in shown where counts[row.key.providerID, default: 0] > 1 && (row.item.label ?? "").isEmpty {
+            guard let index = items.firstIndex(where: { $0.account == row.item.account }) else { continue }
+            items[index].label = Item.trimmedLabel(row.account.account.compactAccountName)
+        }
     }
 }

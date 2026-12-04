@@ -39,7 +39,6 @@ struct MenuBarMeterSelectionTests {
         let store = labelStore(accounts)
         let row = try #require(store.menuBarMeterRows.first { $0.key == codex.key })
         #expect(row.account.account.compactAccountName == "CLI")
-        #expect(row.automaticLabel == nil)
         #expect(store.menuBarMeters.map(\.badge) == [nil, nil, nil])
         #expect(store.menuBarMeters.first { $0.sourceAccountKey == codex.key }?.accessibilityReading?.hasPrefix("Codex CLI,") == true)
 
@@ -49,33 +48,50 @@ struct MenuBarMeterSelectionTests {
         #expect(store.menuBarMeters.map(\.badge) == [nil, nil, nil])
     }
 
-    @Test func sharedCodexMarksUseAccountNamesUntilOneMeterIsHidden() throws {
-        let accounts = try ["100", "200"].map { name in
+    @Test func sharedCodexMarksGetNoInventedLabels() throws {
+        let store = labelStore(try codexHomes())
+        let first = try #require(store.menuBarMeterRows.first)
+        #expect(store.menuBarMeters.map(\.badge) == [nil, nil])
+        store.setMeterLabel("Work", for: first)
+        #expect(store.menuBarMeters.map(\.badge) == ["Work", nil])
+        store.setMeterLabel("", for: first)
+        #expect(store.menuBarMeters.map(\.badge) == [nil, nil])
+    }
+
+    @Test func upgradingKeepsTheCaptionsSharedMarksShowedAndNothingElse() throws {
+        let homes = try codexHomes()
+        let claude = ProviderAccount.builtIn(for: .claude)
+        let accounts = homes + [claude]
+        let preferences = Preferences(defaults: DemoMemoryDefaults())
+        var legacy = MenuBarMeterSelection(items: accounts.map { .init(account: $0.key) })
+        legacy.materializedAutomaticLabels = nil
+        preferences.menuBarMeterSelection = legacy
+        let store = UsageStore(providers: accounts.map(provider), preferences: preferences, accounts: accounts)
+        store.showMenuBarLabels = true
+        #expect(store.menuBarMeters.map(\.badge) == ["100", "200", nil])
+        #expect(preferences.menuBarMeterSelection?.materializedAutomaticLabels == true)
+        let first = try #require(store.menuBarMeterRows.first)
+        store.setMeterLabel("", for: first)
+        let reopened = UsageStore(providers: accounts.map(provider), preferences: preferences, accounts: accounts)
+        reopened.showMenuBarLabels = true
+        #expect(reopened.menuBarMeters.map(\.badge) == [nil, "200", nil])
+
+        let single = ProviderAccount.builtIn(for: .codex)
+        let singlePreferences = Preferences(defaults: DemoMemoryDefaults())
+        var singleLegacy = MenuBarMeterSelection(items: [.init(account: single.key)])
+        singleLegacy.materializedAutomaticLabels = nil
+        singlePreferences.menuBarMeterSelection = singleLegacy
+        let solo = UsageStore(providers: [provider(single)], preferences: singlePreferences, accounts: [single])
+        solo.showMenuBarLabels = true
+        #expect(solo.menuBarMeters.map(\.badge) == [nil])
+    }
+
+    private func codexHomes() throws -> [ProviderAccount] {
+        try ["100", "200"].map { name in
             let path = try #require(CanonicalHomePath(trustedCanonical: "/fixture/codex-\(name)"))
             let home = BorrowedHome(path: path, source: .t3Instance(instanceID: name, displayName: nil))
             return ProviderAccount(borrowing: home, providerID: .codex, label: name)
         }
-        let store = labelStore(accounts)
-        let first = try #require(store.menuBarMeterRows.first)
-        let second = try #require(store.menuBarMeterRows.last)
-        #expect(store.menuBarMeterRows.map(\.automaticLabel) == ["100", "200"])
-        #expect(store.menuBarMeters.map(\.badge) == ["100", "200"])
-
-        store.setMeterLabel("Work", for: first)
-        #expect(store.menuBarMeters.map(\.badge) == ["Work", "200"])
-        store.setMeterLabel("", for: first)
-        #expect(store.menuBarMeters.map(\.badge) == ["100", "200"])
-
-        store.setMenuBarMode(.tightest)
-        #expect(store.menuBarMeterRows.map(\.automaticLabel) == [nil, nil])
-        #expect(store.menuBarMeters.map(\.badge) == [nil])
-        store.setMeterLabel("Work", for: first)
-        #expect(store.menuBarMeters.map(\.badge) == ["Work"])
-        store.setMeterLabel("", for: first)
-        store.setMenuBarMode(.chosen)
-        store.setMenuBarShown(false, for: second)
-        #expect(store.menuBarMeterRows.map(\.automaticLabel) == [nil, nil])
-        #expect(store.menuBarMeters.map(\.badge) == [nil])
     }
 
     @Test func addingAnAccountToAnOffProviderQueuesItsMeterAtTheEnd() throws {

@@ -685,7 +685,7 @@ struct BorrowedHomesTests {
         )
         let account = try store.addExternalCodexHome(at: folder, label: "Pro100").get()
         #expect(account.borrowedHome?.source == .manual)
-        #expect(store.menuBarMeters.map(\.badge) == ["CLI", "Pro100"])
+        #expect(store.menuBarMeters.map(\.badge) == [nil, nil])
         #expect(store.menuBarMeters.map(\.glyph) == [.providerMark(.codex), .providerMark(.codex)])
         store.setMenuBarBadge(" 2k! ", for: account.key)
         #expect(store.menuBarBadge(for: account.key) == "2K")

@@ -416,6 +416,11 @@ public final class UsageStore {
             selection.hidden = selection.hidden.map(migrated)
             selection.explicitLabels = true
         }
+        if selection.materializedAutomaticLabels != true {
+            selection.materializeAutomaticLabels(
+                MenuBarMeterResolver.resolve(selection, projections: menuBarProjections, enabled: Set(providerOrder))
+            )
+        }
         selection.appendNewAccounts(menuBarTrackedAccounts.filter { providerOrder.contains($0.providerID) })
         menuBarMeterSelection = selection
         if selection != migratedSelection { preferences.menuBarMeterSelection = selection }

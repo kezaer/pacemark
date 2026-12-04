@@ -128,9 +128,8 @@ Popover window choices stay saved through partial readings and temporary account
 Each account keeps its 32 most recent hidden window choices.
 
 A menu-bar strip reserves one shared label band whenever any meter has a label. Unlabelled gauges in that strip share the labelled gauge’s baseline.
-With Show labels enabled, a blank label uses the account name when multiple shown meters
-share a provider mark. Otherwise the blank label leaves the gauge unlabelled. A typed
-label takes precedence, and the Settings field shows the applicable fallback as its prompt.
+Labels are only what the user typed: a blank label leaves the gauge unlabelled, and the
+Settings field always prompts “Add label”. Pacemark never invents a caption.
 
 Ledger provider cards have 6 pt of vertical clearance. Leave 8 pt before API Spend and between columns.
 Ledger provider, setup and API Spend cards share the 12 pt PDS card inset on all sides.
