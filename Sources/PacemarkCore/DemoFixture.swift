@@ -477,6 +477,7 @@ extension DemoFixture {
         case paceSides = "pace-sides"
         case ledgerSolo = "ledger-solo"
         case ledgerRhythm = "ledger-rhythm"
+        case ledgerCardInsets = "ledger-card-insets"
         case signIn = "sign-in"
         case grokSignInAgain = "grok-sign-in-again"
         case signInT3 = "sign-in-t3"
@@ -883,6 +884,15 @@ extension DemoFixture {
             ]
         case .ledgerSolo:
             pairs = [builtInProviderPair(provider: .copilot, snapshot: copilotSnapshot, label: "Main")]
+        case .ledgerCardInsets:
+            let antigravity = UsageSnapshot(providerID: .antigravity,
+                                            windows: [UsageWindow(kind: .weekly, utilization: 42, resetsAt: soon(days: 3))],
+                                            planLabel: nil, capturedAt: now, freshness: .live)
+            pairs = [
+                builtInProviderPair(provider: .grok, snapshot:
+                    .stale(for: .grok, reason: .providerSetup(.grokTransientCapture)), label: "Main"),
+                builtInProviderPair(provider: .antigravity, snapshot: antigravity, label: "Main"),
+            ]
         case .ledgerRhythm:
             let antigravity = UsageSnapshot(
                 providerID: .antigravity,

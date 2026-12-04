@@ -18,7 +18,7 @@ struct PopoverFooterActions: View {
     var body: some View {
         HStack(spacing: PDS.Space.xs) {
             Button(action: refresh) {
-                PopoverFooterGlyph(symbol: "arrow.clockwise", spinning: isRefreshing)
+                PopoverFooterGlyph(symbol: .refresh, spinning: isRefreshing)
             }
             .buttonStyle(HoverButtonStyle(horizontalPadding: 0, verticalPadding: 0))
             .disabled(isRefreshing)
@@ -30,7 +30,7 @@ struct PopoverFooterActions: View {
             .anchorPreference(key: PopoverFooterAnchorKey.self, value: .bounds) { [.refresh: $0] }
 
             Button(action: openGeneralSettings) {
-                PopoverFooterGlyph(symbol: "slider.horizontal.3")
+                PopoverFooterGlyph(symbol: .settings)
             }
             .buttonStyle(HoverButtonStyle(horizontalPadding: 0, verticalPadding: 0))
             .pdsHoverTip("Settings")
@@ -42,7 +42,7 @@ struct PopoverFooterActions: View {
             Button {
                 QuitCleanup.requestQuit()
             } label: {
-                PopoverFooterGlyph(symbol: "power")
+                PopoverFooterGlyph(symbol: .quit)
             }
             .buttonStyle(HoverButtonStyle(horizontalPadding: 0, verticalPadding: 0))
             .pdsHoverTip("Quit Pacemark")
@@ -67,16 +67,22 @@ struct PopoverFooterActions: View {
     }
 }
 
-private struct PopoverFooterGlyph: View {
-    nonisolated static let pillSize = PDS.Space.xl
+struct PopoverFooterGlyph: View {
+    enum Symbol: String, CaseIterable {
+        case refresh = "arrow.clockwise"
+        case settings = "slider.horizontal.3"
+        case quit = "power"
+    }
 
-    let symbol: String
+    nonisolated static let pillSize = LedgerMetrics.footerContentHeight
+
+    let symbol: Symbol
     var spinning = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
-        Image(systemName: symbol)
+        Image(systemName: symbol.rawValue)
             .symbolEffect(.rotate.clockwise.wholeSymbol, options: .repeating, isActive: spinning && !reduceMotion)
             .font(PDS.Typography.rowTitle)
             .foregroundStyle(isEnabled ? PDS.Ink.inkSecondary : PDS.Ink.disabledText)

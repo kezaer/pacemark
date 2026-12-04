@@ -137,7 +137,6 @@ settings = with_id("popover.footer.settings")
 quit_button = with_id("popover.footer.quit")
 window = nodes[0]
 side = 19 if legacy else 12
-bottom = 19 if legacy else 8
 
 check("Accessible popover titles or live counts", sum(
     n["id"] == "popover.heading" or re.fullmatch(r"(?:Pacemark, )?\d+ live", n["title"]) is not None
@@ -147,7 +146,15 @@ two_columns = "-columns-" in path.name or path.name.startswith("footer-banked-co
 check("Window width (pt)", window["w"], 750 if two_columns else 384)
 check("Card viewport side inset (pt)", cards["x"], side, 0.5)
 check("Card viewport top matches the sides (pt)", cards["y"], cards["x"], 0.5)
-check("Footer bottom inset (pt)", window["h"] - footer_content["y"] - footer_content["h"], bottom, 0.5)
+footer_bottom = window["h"] - footer_content["y"] - footer_content["h"]
+footer_top = footer_content["y"] - cards["y"] - cards["h"]
+if legacy:
+    check("Footer bottom inset (pt)", footer_bottom, 19, 0.5)
+    check("Card viewport to footer gap (pt)", footer_top, 20, 0.5)
+else:
+    # Measured from the resting symbol ink inside the 24 pt footer content line.
+    check("Footer optical inset above (pt)", footer_top + 5.5, cards["x"], 0.5)
+    check("Footer optical inset below (pt)", footer_bottom + 5, cards["x"], 0.5)
 check("Header gear is absent", sum(n["id"] == "gearshape" for n in nodes), 0)
 check("One Settings control inside the footer", sum(
     n["id"] == "popover.footer.settings" and n["parent"] == nodes.index(footer) for n in nodes
@@ -166,7 +173,6 @@ expected_label = "Refreshing" if refreshing else "Refresh"
 check("Accessible Refresh label", int(refresh["title"] == expected_label), 1)
 check("Refresh is enabled only while idle", int(refresh["enabled"]), int(not refreshing))
 check("Settings remains enabled", int(settings["enabled"]), 1)
-check("Card viewport to footer gap (pt)", footer_content["y"] - cards["y"] - cards["h"], 20 if legacy else 8, 0.5)
 
 if "-short-" in path.name:
     check("Short window height (pt)", window["h"], 180, 0.5)

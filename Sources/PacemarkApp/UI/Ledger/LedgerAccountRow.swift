@@ -160,8 +160,8 @@ struct LedgerAccountRow: View {
             .accessibilityLabel("Limit group rule")
             .accessibilityIdentifier("ledger.account.limitRule")
             .accessibilityHidden(!CommandLine.arguments.contains("--qa-display"))
-            .offset(x: limitRuleLeading, y: span.lowerBound)
             .ledgerFrame(.limitRule, in: account.key.description)
+            .offset(x: limitRuleLeading, y: span.lowerBound)
     }
 
     private func helpLine<Content: View>(@ViewBuilder content: () -> Content) -> some View {
@@ -229,14 +229,21 @@ struct LedgerAccountRow: View {
                 .lineLimit(1)
                 .minimumScaleFactor(presentation.health.needsSignIn && !identity.isEmailTitle ? 0.9 : 1)
                 .ledgerFrame(.name, in: account.key.description)
+                .offset(y: LedgerMetrics.nameBaselineOffset)
                 .padding(.leading, -PopoverLedgerType.nameBearing(identity.title))
                 .layoutPriority(identity.isEmailTitle ? 0 : 1)
             if let badge = fit.badge {
                 LedgerChip(text: badge.title, icon: badge.icon, outlined: badge.isConnected)
-                    .fixedSize().ledgerFrame(.badge, in: account.key.description).layoutPriority(3)
+                    .fixedSize()
+                    .ledgerFrame(.badge, in: account.key.description)
+                    .offset(y: LedgerMetrics.nameChipOffset(height: PDS.Metrics.metadataChipHeight))
+                    .layoutPriority(3)
             }
             if fit.showsPlan, let plan {
-                LedgerChip(text: plan).fixedSize().ledgerFrame(.plan, in: account.key.description).layoutPriority(2)
+                LedgerChip(text: plan).fixedSize()
+                    .ledgerFrame(.plan, in: account.key.description)
+                    .offset(y: LedgerMetrics.nameChipOffset(height: PDS.Metrics.metadataChipHeight))
+                    .layoutPriority(2)
             }
         }
         .accessibilityElement(children: .combine)
@@ -378,6 +385,7 @@ struct LedgerAccountRow: View {
                 .accessibilityValue(offer == nil ? help : "")
                 .accessibilityIdentifier("ledger.bankedResets")
                 .ledgerFrame(.resetButton, in: account.key.description)
+                .offset(y: LedgerMetrics.nameChipOffset(height: PDS.Metrics.compactMetadataChipHeight))
                 .pdsHoverTip(help, pinned: pinsCreditTip)
                 .popover(isPresented: Binding(
                     get: { resetConfirmation != nil },
@@ -397,6 +405,7 @@ struct LedgerAccountRow: View {
             chip.accessibilityElement(children: .combine)
                 .accessibilityIdentifier("ledger.bankedResets")
                 .ledgerFrame(.bankedChip, in: account.key.description)
+                .offset(y: LedgerMetrics.nameChipOffset(height: PDS.Metrics.compactMetadataChipHeight))
                 .pdsHoverTip(tip, pinned: pinsCreditTip)
         }
     }
@@ -581,10 +590,10 @@ struct LedgerAccountPresentation {
                    recoveryControlHeight)
     }
     private var recoveryControlHeight: CGFloat {
-        if !recovery.chips.isEmpty || recovery.canContinue || recovery.canOpenTerminal {
-            return LedgerMetrics.setupChipHeight
-        }
-        return recovery.canStop ? PDS.Metrics.compactGlyphTarget : .zero
+        let hasChip = !recovery.chips.isEmpty || recovery.canContinue || recovery.canOpenTerminal
+        let hasGlyph = recovery.chips.count > 1 || recovery.canStop
+        return max(hasChip ? LedgerMetrics.setupChipHeight : .zero,
+                   hasGlyph ? PDS.Metrics.compactGlyphTarget : .zero)
     }
     var lastRowBottomClearance: CGFloat {
         if resetFeedback != nil {
@@ -593,17 +602,18 @@ struct LedgerAccountPresentation {
         if helpLineMessage != nil {
             return statusBottomClearance(in: LedgerMetrics.detailRowHeight)
         }
-        if groupsLimits {
-            return min(LedgerMetrics.textBottomClearance(in: LedgerMetrics.detailRowHeight, font: LedgerMetrics.statusFont),
-                       LedgerMetrics.detailRowHeight / 2 - LedgerMetrics.limitRuleOverhang)
+        if !detailWindows.isEmpty {
+            let baseline = LedgerMetrics.textBottomClearance(in: LedgerMetrics.detailRowHeight,
+                                                              font: PopoverLedgerType.nameFont)
+            return groupsLimits ? min(baseline, LedgerMetrics.detailRowHeight / 2 - LedgerMetrics.limitRuleOverhang) : baseline
         }
         let name = LedgerMetrics.nameBottomClearance(in: nameLineHeight)
         return nameLineMessage == nil ? name : min(name, statusBottomClearance(in: nameLineHeight))
     }
     private func statusBottomClearance(in height: CGFloat) -> CGFloat {
-        let text = LedgerMetrics.textBottomClearance(in: height, font: LedgerMetrics.statusFont,
-                                                     lines: wrapsNameLineMessage ? 2 : 1)
-        return putsRecoveryActionsOnNameLine ? text : min(text, (height - recoveryControlHeight) / 2)
+        let baseline = LedgerMetrics.textBottomClearance(in: height, font: LedgerMetrics.statusFont,
+                                                        lines: wrapsNameLineMessage ? 2 : 1)
+        return putsRecoveryActionsOnNameLine ? baseline : min(baseline, (height - recoveryControlHeight) / 2)
     }
     var supplementalRowCount: Int {
         detailWindows.count + (helpLineMessage == nil ? 0 : 1) + (resetFeedback == nil ? 0 : 1)
