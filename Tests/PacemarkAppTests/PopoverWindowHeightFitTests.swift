@@ -280,6 +280,8 @@ struct PopoverWindowHeightFitTests {
         await settle()
 
         let before = panel.frame
+        let initialCount = counter.heights.count
+        #expect(initialCount <= 1, "\(counter.heights)")
         let expectedGrowth = LedgerMetrics.summaryHeight + LedgerMetrics.summaryToCards
         store.popoverSummarySlot1 = .tightest
         await settle()
@@ -287,15 +289,29 @@ struct PopoverWindowHeightFitTests {
         #expect(panel.frame.origin.x == before.origin.x)
         #expect(panel.frame.maxY == anchor.minY)
 
+        let grownCount = counter.heights.count
+        let grownHeight = panel.frame.height
+        #expect(Array(counter.heights.dropFirst(initialCount)) == [grownHeight], "\(counter.heights)")
         store.popoverSummarySlot1 = .off
         await settle()
         #expect(abs(panel.frame.height - before.height) <= 1)
         #expect(panel.frame.origin.x == before.origin.x)
         #expect(panel.frame.maxY == anchor.minY)
-        #expect((2...12).contains(counter.heights.count), "\(counter.heights)")
+        #expect(Array(counter.heights.dropFirst(grownCount)) == [panel.frame.height], "\(counter.heights)")
     }
 
     // MARK: Frame math (pure)
+
+    @Test func separateMeterPanelFitsFractionalContentToWholePoints() {
+        let available = CGRect(x: 0, y: 0, width: 1_500, height: 900)
+        let anchor = CGRect(x: 300, y: 870, width: 35, height: 30)
+        let fractional = SeparateMeterPopoverPanel.anchoredFrame(size: CGSize(width: 384.5, height: 169.5),
+                                                                 anchor: anchor, availableFrame: available)
+        let whole = SeparateMeterPopoverPanel.anchoredFrame(size: CGSize(width: 384, height: 169),
+                                                            anchor: anchor, availableFrame: available)
+        #expect(fractional == whole)
+        #expect(fractional.maxY == anchor.minY)
+    }
 
     @Test func separateMeterPanelResizesBeneathTheSameAnchor() async {
         let available = CGRect(x: -20_000, y: -20_000, width: 1_500, height: 900)
