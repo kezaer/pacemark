@@ -94,6 +94,7 @@ struct CredentialStoreTests {
         return reason.message
     }
 
+    // P15
     @Test func apiKeyStoreErrorsAreRedacted() async {
         let apiKeys = MockAPIKeyStore()
         apiKeys.shouldFail = true

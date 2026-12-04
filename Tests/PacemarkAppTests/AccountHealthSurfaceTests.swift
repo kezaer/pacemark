@@ -13,6 +13,10 @@ struct AccountHealthSurfaceTests {
     private let now = DemoFixture.now
 
     @Test func accountsColumnsFitTheirWidestSingleLineLabels() throws {
+        let columns = AccountsSettingsMetrics.widths().columns(scale: 1)
+        let plan = columns.resolve(width: columns.minimumWidth(for: .inline))
+        let source = try #require(plan[.source]).width
+        let lastRead = try #require(plan[.lastRead]).width
         let headingFont = NSFont.monospacedDigitSystemFont(ofSize: PDS.Typography.secondarySize, weight: .semibold)
         let actionFont = NSFont.systemFont(ofSize: PDS.SetupChip.fontSize, weight: .semibold)
         let chipFont = NSFont.monospacedDigitSystemFont(ofSize: PDS.Typography.smallControlSize, weight: .semibold)
@@ -22,9 +26,9 @@ struct AccountHealthSurfaceTests {
 
         let sourcePadding = 2 * PDS.SetupChip.smallHorizontalPadding
         for label in ["T3 Code + CLI", "Separate + CLI", "\(AccountRegistry.testedEnvelope) sources"] {
-            #expect(width(label, in: actionFont) + sourcePadding <= AccountsSettingsMetrics.sourceColumnWidth)
+            #expect(width(label, in: actionFont) + sourcePadding <= source)
         }
-        #expect(width("Source and plan", in: headingFont) <= AccountsSettingsMetrics.sourceColumnWidth)
+        #expect(width("Source and plan", in: headingFont) <= source)
 
         let noPlan = try #require(UsageSnapshot.PlanStatus.noActivePlan.recoveryPresentation(for: .opencode))
         let lastReadStatuses: [AccountHealth] = [
@@ -34,9 +38,9 @@ struct AccountHealthSurfaceTests {
         ]
         for status in lastReadStatuses {
             #expect(status.showsLastReadStatus)
-            #expect(width(status.shortLabel, in: chipFont) + 2 * PDS.Space.xs <= AccountsSettingsMetrics.lastReadColumnWidth)
+            #expect(width(status.shortLabel, in: chipFont) + 2 * PDS.Space.xs <= lastRead)
         }
-        #expect(width("Last read", in: headingFont) <= AccountsSettingsMetrics.lastReadColumnWidth)
+        #expect(width("Last read", in: headingFont) <= lastRead)
     }
 
     @Test(arguments: DemoFixture.registeredProviderOrder, [DisplayAccountKind.engine, .remembered])

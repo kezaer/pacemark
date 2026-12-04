@@ -170,6 +170,7 @@ struct GrokProviderTests {
         #expect(store.snapshot(for: account.key).windows.first?.utilization == 41)
     }
 
+    // P14
     @Test func unifiedUsageFailureWhileAuthenticatedDoesNotRequestSignIn() async throws {
         let fixture = try ScriptedGrok()
         defer { fixture.remove() }
@@ -183,10 +184,12 @@ struct GrokProviderTests {
         #expect(recovered.accountEmail == "fixture@example.com")
     }
 
+    // P14
     @Test func slowUsageReportGetsItsOwnLimit() async throws {
         // Grok Build 2.0.5 takes 5–10 s to answer `usage --json`; the quick checks
-        // keep the short limit, the usage read waits longer.
-        let fixture = try ScriptedGrok(usageDelay: 1.5, timeout: 0.5, usageTimeout: 10)
+        // keep the short limit, the usage read waits longer. The quick limit leaves
+        // room for the scripted ACP and help steps under a loaded parallel run.
+        let fixture = try ScriptedGrok(usageDelay: 3, timeout: 2, usageTimeout: 10)
         defer { fixture.remove() }
         try fixture.setUsage(to: 12)
         let snapshot = await GrokProvider(source: fixture.source, accountStatus: fixture.status).fetchSnapshot()
@@ -194,6 +197,7 @@ struct GrokProviderTests {
         #expect(snapshot.windows.first?.utilization == 12)
     }
 
+    // P14
     @Test func usageReportPastItsLimitStaysATransientFailure() async throws {
         let fixture = try ScriptedGrok(usageDelay: 1.5, usageTimeout: 0.5)
         defer { fixture.remove() }
@@ -203,9 +207,11 @@ struct GrokProviderTests {
         #expect(!snapshot.accountHealth.needsSignIn)
     }
 
+    // P15
     @Test func legacyCLIShowsAnUpdateWithoutStartingUsageOrSignIn() async throws {
         let fixture = try ScriptedGrok(supportsUsage: false)
         defer { fixture.remove() }
+        try fixture.setUsage(to: nil)
         let result = await GrokProvider(source: fixture.source, accountStatus: fixture.status).fetchResult()
         #expect(result.snapshot.freshness == .stale(.providerSetup(.grokUpdateRequired)))
         #expect(!result.snapshot.accountHealth.needsSignIn)

@@ -44,6 +44,7 @@ struct CodexAppServerProviderTests {
         }
     }
 
+    // P15
     @Test(arguments: [AccountID.primary, AccountID("owned-codex")])
     func codexUsageDoesNotReadAStoredCredential(accountID: AccountID) async throws {
         let directory = try fixtureDirectory()
@@ -201,6 +202,7 @@ struct CodexAppServerProviderTests {
         }
     }
 
+    // P15
     @Test(arguments: RateLimitsRead.allCases)
     func processSendsOnlyTheReadOnlyExchangeAndRefusesServerRequests(read: RateLimitsRead) async throws {
         let directory = try fixtureDirectory()

@@ -16,6 +16,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # P18 Run build, fixture, hosted app and display checks on every pull request.
   swift-package:
     name: swift build + swift test
     # GitHub's Xcode 27 image (Apple silicon, macOS 27). The macos-26 and macos-latest labels
@@ -24,6 +25,8 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # The product-defaults guard compares against the merge base.
       - run: xcodebuild -version && swift --version
       - run: ./Scripts/check-pacemark-copy.sh
       - run: ./Scripts/test-pacemark-copy.sh
@@ -32,6 +35,9 @@ jobs:
       - run: ./Scripts/check-no-credential-reads.sh
       - run: ./Scripts/check-design-system.sh
       - run: ./Scripts/test-design-system.sh
+      - run: ./Scripts/check-product-rules.sh "${{ github.event.pull_request.base.sha || github.event.before || 'origin/main' }}"
+      - run: ./Scripts/check-product-lints.sh
+      - run: ./Scripts/test-product-rules.sh
       - run: ./Scripts/test-clean-test-preferences.sh
       # The guard enforces the global inventory when CI=true.
       - run: swift build
@@ -41,16 +47,18 @@ jobs:
       # and OpenCode kill tests ran long (CI runs since 2026-11-13). Running them afterwards,
       # one at a time, keeps every assertion as written. A new suite that times a real
       # process belongs in this list, as does the usage-history cold-load budget (50 ms),
-      # which measured 54.6 ms under the parallel load and ~25 ms on its own. The
-      # manual reset suite also uses a wall-clock refresh deadline while MainActor is busy.
+      # which measured 54.6 ms under the parallel load and ~25 ms on its own.
+      # ManualResetTests and OpenCodeStoreTests wait on MainActor work against deadlines;
+      # under the parallel load their 10 s waits expired (hosted run 47357003595, local
+      # runs for #81 and #85) while each passes on its own.
       - name: swift test (parallel)
         run: Scripts/check-test-preferences.sh swift test --skip "$TIMED_PROCESS_SUITES"
         env:
-          TIMED_PROCESS_SUITES: AntigravityUsageSourceProcessTests|CLIVersionReaderTests|CopilotStatusSourceTests|GrokProviderTests|ManualResetTests|OpenCodeUsageSourceProcessTests|StdioChildProcessTests|UsageHistoryLoadBudgetTests
+          TIMED_PROCESS_SUITES: AntigravityUsageSourceProcessTests|CLIVersionReaderTests|CopilotStatusSourceTests|ManualResetTests|OpenCodeStoreTests|OpenCodeUsageSourceProcessTests|StdioChildProcessTests|UsageHistoryLoadBudgetTests
       - name: swift test (timed process suites, one at a time)
         run: Scripts/check-test-preferences.sh swift test --skip-build --filter "$TIMED_PROCESS_SUITES" --no-parallel
         env:
-          TIMED_PROCESS_SUITES: AntigravityUsageSourceProcessTests|CLIVersionReaderTests|CopilotStatusSourceTests|GrokProviderTests|ManualResetTests|OpenCodeUsageSourceProcessTests|StdioChildProcessTests|UsageHistoryLoadBudgetTests
+          TIMED_PROCESS_SUITES: AntigravityUsageSourceProcessTests|CLIVersionReaderTests|CopilotStatusSourceTests|ManualResetTests|OpenCodeStoreTests|OpenCodeUsageSourceProcessTests|StdioChildProcessTests|UsageHistoryLoadBudgetTests
 
       - name: Codex app-server schema contract
         run: |
@@ -91,6 +99,7 @@ jobs:
             echo '::notice title=QA display smoke skipped::The runner cannot create a Pacemark virtual display. Profile reuse is local-only on this runner.'
             echo '**QA display smoke skipped.** The runner cannot create a Pacemark virtual display. Profile reuse is local-only on this runner.' >> "$GITHUB_STEP_SUMMARY"
           elif [[ "$status" == 0 ]]; then
+            Scripts/check-product-rules.sh --packaged-defaults "Pacemark Demo.app"
             PYTHONDONTWRITEBYTECODE=1 Scripts/check-test-preferences.sh python3 Scripts/qa/test-display-session.py --live Tools/PacemarkQA/.build/debug/PacemarkQA
           else
             exit "$status"

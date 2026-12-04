@@ -306,7 +306,7 @@ struct MenuBarMeterLegend: View {
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
             PDSHelpText(sample.meaning)
-                .lineLimit(2, reservesSpace: reservesDescriptionSpace)
+                .lineLimit((reservesDescriptionSpace ? 2 : 1)...)
         }
         .multilineTextAlignment(.center)
     }

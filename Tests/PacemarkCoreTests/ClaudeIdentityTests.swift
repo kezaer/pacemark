@@ -121,6 +121,31 @@ private func temporaryDirectory(_ name: String) throws -> URL {
 // MARK: U1. Model and reader
 
 struct ClaudeIdentityModelTests {
+    // P15
+    @Test func accountMetadataIgnoresTokenFields() {
+        let metadataWithTokens = Data(#"""
+        {
+          "accessToken": ["synthetic-root-access"],
+          "oauthAccount": {
+            "accountUuid": "\#(accountA)",
+            "organizationUuid": "\#(personalOrg)",
+            "emailAddress": "a@example.com",
+            "accessToken": "synthetic-account-access",
+            "refreshToken": {"value":"synthetic-refresh"},
+            "idToken": {"accountUuid":"\#(accountB)","emailAddress":"token@example.com"}
+          }
+        }
+        """#.utf8)
+        let tokensWithoutMetadata = Data(#"""
+        {"oauthAccount":{"idToken":{"accountUuid":"\#(accountB)","emailAddress":"token@example.com"}}}
+        """#.utf8)
+
+        #expect(ClaudeAccountBlob.identityRead(in: metadataWithTokens) == read(accountA, email: "a@example.com"))
+        #expect(ClaudeAccountBlob.email(in: metadataWithTokens) == "a@example.com")
+        #expect(ClaudeAccountBlob.identityRead(in: tokensWithoutMetadata) == .absent)
+        #expect(ClaudeAccountBlob.email(in: tokensWithoutMetadata) == nil)
+    }
+
     @Test func aFileWithBothIdsYieldsAStrongIdentityAndItsEmail() throws {
         let result = ClaudeAccountBlob.identityRead(in: claudeFile(account: accountA, email: " A@Example.com "))
         let found = try #require(result.identity)

@@ -1,6 +1,6 @@
 # Develop Pacemark
 
-Pacemark is a Swift 6 menu bar app for macOS 15 and later. Start UI work with [DESIGN.md](DESIGN.md) and [offline replay and live-window QA](docs/dev/LOCAL-MODELS.md). Apply changes across providers and accounts wherever the official client supports them. Document any exception.
+Pacemark is a Swift 6 menu bar app for macOS 15 and later. Read [PRODUCT.md](PRODUCT.md) before any change. Its numbered rules record the owner’s decisions, including how Pacemark adds newly discovered meters and migrates preferences. Start UI work with [DESIGN.md](DESIGN.md) and [offline replay and live-window QA](docs/dev/LOCAL-MODELS.md). Apply changes across providers and accounts wherever the official client supports them. Document any exception.
 
 ## Build and test
 
@@ -11,6 +11,8 @@ swift build
 Scripts/check-pacemark-copy.sh
 Scripts/check-design-system.sh
 Scripts/check-no-credential-reads.sh
+Scripts/check-product-rules.sh
+Scripts/check-product-lints.sh
 Scripts/test-clean-test-preferences.sh
 Scripts/check-test-preferences.sh swift test
 Scripts/build-app.sh --deps-only

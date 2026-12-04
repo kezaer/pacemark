@@ -93,6 +93,14 @@ public enum AntigravityOtherModels {
             if !showsOtherModels && AntigravityRowLabels.parse(original.kind)?.pool == .other { return nil }
             var window = original
             window.displayLabel = displayLabel(for: window.kind, showsOtherModels: showsOtherModels)
+            window.ledgerHeadingLabel = nil
+            if let label = AntigravityRowLabels.parse(window.kind) {
+                if !showsOtherModels {
+                    window.ledgerHeadingLabel = label.window == .weekly ? "Week" : "5h"
+                } else if label.pool == .gemini {
+                    window.ledgerHeadingLabel = AntigravityRowLabels.short(label.pool, label.window)
+                }
+            }
             return window
         })
     }

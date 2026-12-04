@@ -56,6 +56,7 @@ extension AccountsSettingsTile {
                         codexSourceLabel(for: row)
                     } else {
                         Text(source.kind.rowLabel).font(PDS.Typography.body)
+                            .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("accounts.row.source")
                     }
                     if let plan {
@@ -172,20 +173,29 @@ extension AccountsSettingsTile {
         let offInT3 = account.providerID == .codex && store.codexHomesDisabledInT3.contains(account.id)
         let primary = store.displayPrimaryKey(for: account.providerID) == account.key && account.label != "Main"
         if offInT3 || row.isRemembered || primary {
-            HStack(spacing: PDS.Space.xs) {
-                if offInT3 {
-                    PDSChip(text: "Off in T3").fixedSize()
-                        .help("Off in T3 Code. Pacemark still reads this login.")
-                        .accessibilityIdentifier("accounts.row.badge")
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: PDS.Space.xs) {
+                    badges(offInT3: offInT3, remembered: row.isRemembered, primary: primary)
                 }
-                if row.isRemembered {
-                    LedgerChip(text: "Remembered", compact: true).fixedSize()
-                        .accessibilityIdentifier("accounts.row.badge")
-                } else if primary {
-                    LedgerChip(text: "Main", compact: true).fixedSize()
-                        .accessibilityIdentifier("accounts.row.badge")
+                VStack(alignment: .leading, spacing: PDS.Space.xs) {
+                    badges(offInT3: offInT3, remembered: row.isRemembered, primary: primary)
                 }
             }
+        }
+    }
+
+    @ViewBuilder private func badges(offInT3: Bool, remembered: Bool, primary: Bool) -> some View {
+        if offInT3 {
+            PDSChip(text: "Off in T3").fixedSize()
+                .help("Off in T3 Code. Pacemark still reads this login.")
+                .accessibilityIdentifier("accounts.row.badge")
+        }
+        if remembered {
+            LedgerChip(text: "Remembered", compact: true).fixedSize()
+                .accessibilityIdentifier("accounts.row.badge")
+        } else if primary {
+            LedgerChip(text: "Main", compact: true).fixedSize()
+                .accessibilityIdentifier("accounts.row.badge")
         }
     }
 
@@ -238,7 +248,7 @@ extension AccountsSettingsTile {
                     Text(label)
                         .font(PopoverLedgerType.countdown)
                         .foregroundStyle(PDS.Ink.inkSecondary)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                         .help(row.isRemembered ? AccountsSettingsInteractions.rememberedStatusHelp : "Last successful reading")
                         .accessibilityIdentifier("accounts.row.receipt")
                 } else {

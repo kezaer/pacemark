@@ -654,20 +654,33 @@ private final class CalloutHostingView<Content: View>: NSHostingView<Content> {
 }
 
 enum CalloutLayout {
-    static let verticalPadding: CGFloat = 6
     static let horizontalPadding: CGFloat = 10
     static let maximumWidth: CGFloat = 300
     static let minimumWidth: CGFloat = 2 * (CalloutOutline.cornerRadius + CalloutOutline.caretHalfWidth)
 
     @MainActor private static let font = NSFont.systemFont(ofSize: PDS.Typography.calloutSize)
+    @MainActor private static let metrics = PDSOpticalLayout.TextMetrics(font: font)
+    @MainActor static let verticalInsets = PDSOpticalLayout.insets(for: PDSOpticalLayout.Band(
+        height: metrics.lineHeight,
+        edges: [metrics.capRail(firstBaseline: metrics.baseline(in: metrics.lineHeight)),
+                .textBaseline(metrics.baseline(in: metrics.lineHeight))]
+    ), target: horizontalPadding)
+    // Used by the pinned QA fixture; its body supplies the platform caret separately.
+    @MainActor static var verticalPadding: CGFloat { verticalInsets.bottom }
 
     @MainActor
     static func size(for text: String) -> CGSize {
-        let width = ceil((text as NSString).size(withAttributes: [.font: font]).width)
-        let height = ceil(font.ascender - font.descender + font.leading)
+        let width = min(maximumWidth, max(minimumWidth, ceil(PDSFittedText(font: font).width(text)) + 2 * horizontalPadding))
+        let contentWidth = width - 2 * horizontalPadding
+        let textBounds = (text as NSString).boundingRect(
+            with: CGSize(width: contentWidth, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font]
+        )
+        let nativeLineHeight = font.ascender - font.descender + font.leading
+        let lines = max(1, (textBounds.height / nativeLineHeight).rounded())
         return CGSize(
-            width: min(maximumWidth, max(minimumWidth, width + 2 * horizontalPadding)),
-            height: height + 2 * verticalPadding + CalloutOutline.caretHeight
+            width: width,
+            height: lines * metrics.lineHeight + verticalInsets.top + verticalInsets.bottom + CalloutOutline.caretHeight
         )
     }
 }
@@ -678,7 +691,7 @@ struct CalloutReading: View {
     var body: some View {
         Text(content.calloutText)
             .font(PDS.Typography.callout)
-            .lineLimit(1)
+            .fixedSize(horizontal: false, vertical: true)
             .accessibilityLabel(content.calloutAnnouncement)
     }
 }
@@ -717,8 +730,8 @@ private struct CalloutView: View {
                 .accessibilityIdentifier("callout.content")
                 .accessibilityAction(named: isExample ? "Skip Example" : "Dismiss Alert", dismiss)
                 .padding(.horizontal, CalloutLayout.horizontalPadding + MenuBarCalloutAnchor.horizontalMargin)
-                .padding(.vertical, CalloutLayout.verticalPadding)
-                .padding(.top, CalloutOutline.caretHeight)
+                .padding(.top, CalloutLayout.verticalInsets.top + CalloutOutline.caretHeight)
+                .padding(.bottom, CalloutLayout.verticalInsets.bottom)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .allowsHitTesting(false)
         }

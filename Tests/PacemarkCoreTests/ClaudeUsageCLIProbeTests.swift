@@ -141,6 +141,7 @@ struct ClaudeUsageCLIProbeTests {
         #expect(!lines.contains { $0.hasPrefix("input:") })
     }
 
+    // P15
     @Test func ptyFallbackLaunchesWithTheOptOutAndSkipsPromptHistory() async throws {
         let fixture = try FakeClaude(script: """
         #!/bin/zsh

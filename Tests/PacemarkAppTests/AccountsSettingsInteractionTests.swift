@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import SwiftUI
 import Testing
@@ -7,6 +8,38 @@ import PacemarkCore
 @MainActor
 @Suite(.sharedAppState, .serialized)
 struct AccountsSettingsInteractionTests {
+    // P7: both sizes keep a shared source/read axis and reserve room for fixed copy.
+    @Test(arguments: [CGFloat(1), 2], [CGFloat(1), 1.3])
+    func accountColumnsFitBothSettingsWidthsAndRoundTheirBreakpoint(scale: CGFloat, textScale: CGFloat) throws {
+        let columns = AccountsSettingsMetrics.widths(textScale: textScale).columns(scale: scale)
+        let breakpoint = columns.minimumWidth(for: .inline)
+        #expect(columns.resolve(width: breakpoint - 1 / scale).mode == .compactInline)
+        #expect(columns.resolve(width: breakpoint).mode == .inline)
+        #expect(columns.resolve(width: breakpoint + 1 / scale).mode == .inline)
+
+        let text = PDSFittedText(font: .systemFont(ofSize: PDS.Typography.secondarySize, weight: .semibold))
+        for window in [SettingsView.minimumWindowWidth, SettingsView.windowWidth] {
+            let available = window - 216 - PDS.Metrics.dividerSlot - 2 * PDS.Space.xl - 2 * PDS.Metrics.cardHorizontalInset
+            let plan = columns.resolve(width: available)
+            let source = try #require(plan[.source])
+            let lastRead = try #require(plan[.lastRead])
+            let actions = try #require(plan[.actions])
+            #expect(source.width >= text.width(AccountsSettingsMetrics.sourceHeading) * textScale)
+            #expect(lastRead.width >= text.width(AccountsSettingsMetrics.readHeading) * textScale)
+            #expect(source.x + source.width + columns.spacing == lastRead.x)
+            #expect(actions.x + actions.width <= available)
+        }
+    }
+
+    @Test(arguments: [CGFloat(1), 2]) func importNoticeKeepsItsOpticalFooterInset(scale: CGFloat) {
+        let bottom = PacemarkImportNotice.footerBand.bottomClearance + PacemarkImportNotice.footerInset
+        #expect(abs(bottom - 20) <= 1 / scale)
+        let notice = NSHostingController(rootView: PacemarkImportNotice(
+            running: true, loginChoice: ImportLoginChoice(), finish: { _ in }
+        ).environment(\.displayScale, scale))
+        #expect(notice.sizeThatFits(in: CGSize(width: 380, height: 600)).width == 380)
+    }
+
     @Test func productionProviderProvisionsBuiltInClaudeWorkspaceBeforePolling() {
         let parent = FileManager.default.temporaryDirectory
             .appendingPathComponent("pacemark-provider-workspace-\(UUID().uuidString)", isDirectory: true)
