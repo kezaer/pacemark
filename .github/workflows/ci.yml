@@ -92,3 +92,11 @@ jobs:
           else
             exit "$status"
           fi
+      - name: Upload QA display diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-display-smoke
+          path: .build/qa/
+          include-hidden-files: true
+          if-no-files-found: ignore
