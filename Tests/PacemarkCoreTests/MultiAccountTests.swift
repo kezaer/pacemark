@@ -224,13 +224,23 @@ private final class IgnoringSetupScheduler: SetupRetryScheduling {
         #expect(accounts[0].id == .primary)
     }
 
-    @Test func addAssignsSequentialDefaultLabels() {
-        let registry = AccountRegistry(defaults: freshDefaults())
+    // P1
+    @Test func addedAccountsDisplaySequentialNumbersWithoutSavingThemAsNames() throws {
+        let defaults = freshDefaults()
+        let registry = AccountRegistry(defaults: defaults)
         let second = registry.addAccount(for: .claude)
         let third = registry.addAccount(for: .claude)
         #expect(second?.label == "Account 2")
         #expect(third?.label == "Account 3")
-        #expect(registry.accounts(for: .claude).map(\.label) == ["Main", "Account 2", "Account 3"])
+        let reopened = AccountRegistry(defaults: defaults)
+        #expect(reopened.accounts(for: .claude).map(\.label) == ["Main", "Account 2", "Account 3"])
+        let catalog = try #require(defaults.data(forKey: "providerAccounts.v1"))
+        let saved = try JSONDecoder().decode([PersistedAccount].self, from: catalog).filter { !$0.isBuiltIn }
+        #expect(saved.map(\.label) == ["", ""])
+        #expect(saved.map(\.unnamedOrdinal) == [2, 3])
+        let secondKey = try #require(second?.key)
+        reopened.removeAccount(secondKey)
+        #expect(reopened.accounts(for: .claude).map(\.label) == ["Main", "Account 3"])
     }
 
     @Test func capsAtTheProviderCapacityIndependently() {

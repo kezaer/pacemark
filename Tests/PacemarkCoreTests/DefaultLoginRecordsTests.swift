@@ -143,6 +143,57 @@ struct DefaultLoginRecordsTests {
         #expect(row?.id != .primary)
     }
 
+    // P1
+    @Test func anUnnamedRememberedAccountDisplaysANumberWithoutSavingAName() async throws {
+        let rig = await boundToWork()
+        await rig.read(rig.reading(b))
+        rig.advance(120)
+        await rig.read(rig.reading(a))
+
+        #expect(rig.rows.count == 1)
+        #expect(rig.store.rememberedAccounts(for: .codex).first?.label == "Account 2")
+        let row = try #require(rig.rows.first)
+        #expect(row.label.isEmpty)
+        #expect(row.unnamedOrdinal == 2)
+        let record = try #require(rig.records.read())
+        #expect(!String(decoding: record, as: UTF8.self).contains("Account 2"))
+
+        rig.launch()
+        #expect(rig.store.rememberedAccounts(for: .codex).first?.label == "Account 2")
+        #expect(rig.rows.first?.label == "")
+    }
+
+    // P1
+    // P2
+    @Test func relaunchRemovesOnlyLegacyNamesMarkedAsGenerated() async throws {
+        let rig = await boundToWork()
+        await rig.read(rig.reading(b))
+        rig.advance(120)
+        await rig.read(rig.reading(a))
+        var state = rig.state
+        let rowIndex = state.remembered.firstIndex(where: \.hasRow)
+        let index = try #require(rowIndex)
+        state.remembered[index].label = "Account 2"
+        state.remembered[index].hasAssignedLabel = true
+        state.remembered[index].unnamedOrdinal = nil
+        rig.records.write(try #require(DefaultLoginRecordsCodec.encode(state)))
+
+        rig.launch()
+        #expect(rig.store.rememberedAccounts(for: .codex).first?.label == "Account 2")
+        let migrated = try #require(rig.records.read())
+        #expect(!String(decoding: migrated, as: UTF8.self).contains("Account 2"))
+        #expect(rig.rows.first?.hasAssignedLabel == nil)
+        rig.launch()
+        #expect(rig.records.read() == migrated)
+
+        // An identical name explicitly entered by the user is still a saved name.
+        let row = try #require(rig.rows.first)
+        #expect(rig.store.renameRememberedAccount(row.key, to: "Account 2"))
+        rig.launch()
+        #expect(rig.rows.first?.label == "Account 2")
+        #expect(rig.rows.first?.unnamedOrdinal == nil)
+    }
+
     /// Covers AE3 at the store (R10).
     @Test func returningToARememberedAccountRestoresItsNameAndItsFiredReminders() async {
         let rig = await boundToWork()
@@ -160,7 +211,7 @@ struct DefaultLoginRecordsTests {
         #expect(rig.poster.posted.count == 1)
         #expect(rig.rows.map(\.identity) == [DefaultLoginRig.identity(b)])
         // U5: an unnamed account is numbered when it leaves, never a second "Main".
-        #expect(rig.rows.first?.label == "Account 2")
+        #expect(rig.rows.first?.displayLabel == "Account 2")
         // Work's entry stays, row-less, so its local id is reused if it leaves again.
         #expect(rig.state.remembered.first { $0.identity == DefaultLoginRig.identity(a) }?.id == workID)
 

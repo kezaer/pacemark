@@ -88,6 +88,7 @@ struct CredentialStoreTests {
         }
     }
 
+    // P15
     @Test func redactionHidesTokens() {
         let leaked = "Authorization: Bearer sk-ant-sid01-abcDEF1234567890abcDEF1234567890xyz"
         let out = Redaction.redact(leaked)
@@ -182,6 +183,7 @@ struct CredentialStoreTests {
         return reason.message
     }
 
+    // P15
     @Test func apiKeyStoreErrorsAreRedacted() async {
         let apiKeys = MockAPIKeyStore()
         apiKeys.shouldFail = true

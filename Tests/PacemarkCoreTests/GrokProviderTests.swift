@@ -174,6 +174,7 @@ struct GrokProviderTests {
         #expect(store.snapshot(for: account.key).windows.first?.utilization == 41)
     }
 
+    // P14
     @Test func unifiedUsageFailureWhileAuthenticatedDoesNotRequestSignIn() async throws {
         let fixture = try ScriptedGrok()
         defer { fixture.remove() }
@@ -183,6 +184,7 @@ struct GrokProviderTests {
         #expect(!snapshot.accountHealth.needsSignIn)
     }
 
+    // P14
     @Test func slowUsageReportGetsItsOwnLimit() async throws {
         // Grok Build 2.0.5 takes 5–10 s to answer `usage --json`; the quick checks
         // keep the short limit, the usage read waits longer. The quick limit leaves
@@ -195,6 +197,7 @@ struct GrokProviderTests {
         #expect(snapshot.windows.first?.utilization == 12)
     }
 
+    // P14
     @Test func usageReportPastItsLimitStaysATransientFailure() async throws {
         let fixture = try ScriptedGrok(usageDelay: 1.5, usageTimeout: 0.5)
         defer { fixture.remove() }
@@ -217,6 +220,17 @@ struct GrokProviderTests {
         let credential = try GrokAuthBlob.parse(data)
         #expect(credential.accessToken == "secret")
         #expect(credential.userID == "user")
+    }
+
+    // P15
+    @Test(.disabled("P15: migration in progress (fix/official-clients-only, PR #87)"))
+    func missingOfficialGrokUsageDoesNotTryToReadACredential() async {
+        let source = GrokFallbackUsageSource(
+            primary: MockGrokSource(result: .methodUnavailable),
+            fallback: GrokHTTPUsageSource(authReader: UnreadableGrokCredential(),
+                                          http: MockFetcher(status: 200, body: "{}"))
+        )
+        #expect(await source.fetchUsage() == .methodUnavailable)
     }
 
     @Test func malformedAuthNeverFallsBackToArbitraryScope() {
@@ -257,6 +271,10 @@ struct GrokProviderTests {
 
         #expect(await GrokACPUsageSource(grokPath: executable.path).fetchUsage() == .cliNotFound)
     }
+}
+
+private struct UnreadableGrokCredential: GrokAuthReading {
+    func readGrokCredential() throws -> GrokCredential { throw CredentialError.notLoggedIn }
 }
 
 private struct ScriptedGrok {

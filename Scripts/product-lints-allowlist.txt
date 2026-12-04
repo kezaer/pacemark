@@ -1,0 +1,54 @@
+# Rule	Source path	Exact source line	Reason
+user-name-write	Sources/PacemarkApp/MenuBarRenderHarness.swift	preferences.menuBarAccountBadges = Dictionary(uniqueKeysWithValues: zip(accounts, sources).compactMap { account, source in	Offscreen meter fixture.
+user-name-write	Sources/PacemarkApp/MenuBarRenderHarness.swift	store.renameRememberedAccount(row.key, to: "200")	Offscreen meter fixture.
+user-name-write	Sources/PacemarkApp/PacemarkApp.swift	if index < count { store.setMeterLabel("Meter \(index + 1)", for: row) }	Isolated demo and QA configuration.
+user-name-write	Sources/PacemarkApp/PacemarkApp.swift	store.setMeterLabel(label, for: row)	Isolated demo and QA configuration.
+user-name-write	Sources/PacemarkApp/PopoverRenderHarness.swift	for row in store.menuBarMeterRows { store.setMeterLabel("", for: row) }	Offscreen popover fixture.
+user-name-write	Sources/PacemarkApp/UI/AccountsSettings/AddAccountSourceSheet.swift	switch store.addExternalCodexHome(at: URL(fileURLWithPath: path, isDirectory: true),	User submits the Add Source sheet.
+user-name-write	Sources/PacemarkApp/UI/AccountsSettingsInteractions.swift	store.renameAccount(account.key, to: trimmed)	User commits an account rename.
+user-name-write	Sources/PacemarkApp/UI/AccountsSettingsInteractions.swift	return store.renameRememberedAccount(row.key, to: trimmed)	User commits an account rename.
+shell-mark	Sources/PacemarkApp/UI/Settings/APISpendSettingsPane.swift	ProviderLogoView(providerID: surface.providerID, size: PDS.Metrics.providerMark)	Provider-specific content or table row inside the pane.
+shell-mark	Sources/PacemarkApp/UI/Settings/AboutPane.swift	SettingsAppIcon(size: 38)	About identifies Pacemark (P8).
+shell-mark	Sources/PacemarkApp/UI/Settings/ExpiringResetsSettingsPane.swift	ProviderLogoView(providerID: .codex, size: PDS.Metrics.providerMark)	Provider-specific content or table row inside the pane.
+shell-mark	Sources/PacemarkApp/UI/Settings/GeneralPane.swift	ProviderLogoView(providerID: row.providerID, size: 14)	Provider-specific content or table row inside the pane.
+shell-mark	Sources/PacemarkApp/UI/Settings/MenuBarMeterTable.swift	ProviderLogoView(providerID: meter.key.providerID, size: PDS.Metrics.providerMark)	Provider-specific content or table row inside the pane.
+user-name-write	Sources/PacemarkApp/UI/Settings/MenuBarMeterTable.swift	store.setMeterLabel($0 ?? "", for: row)	User commits the label field.
+shell-mark	Sources/PacemarkApp/UI/Settings/PopoverPane.swift	ProviderLogoView(providerID: key.providerID, size: PDS.Metrics.providerMark)	Provider-specific content or table row inside the pane.
+shell-mark	Sources/PacemarkApp/UI/Settings/SettingsLedgerChrome.swift	if let provider { ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark) }	Provider-specific content or table row inside the pane.
+shell-mark	Sources/PacemarkApp/UI/Settings/WarmUpSettingsTile.swift	ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark)	Provider-specific content or table row inside the pane.
+user-name-write	Sources/PacemarkApp/UI/SettingsView.swift	displayed.label = store.desktopAccountName(for: account)	Formats a temporary display copy of the account.
+user-name-write	Sources/PacemarkCore/DemoCaptureReplay.swift	if let label = labels[meters.items[i].account] { meters.items[i].label = label }	Replay writes to isolated in-memory defaults.
+user-name-write	Sources/PacemarkCore/DemoCaptureReplay.swift	if let label = labels[meters.hidden[i].account] { meters.hidden[i].label = label }	Replay writes to isolated in-memory defaults.
+user-name-write	Sources/PacemarkCore/DemoCaptureReplay.swift	preferences.menuBarAccountBadges = Dictionary(accounts.compactMap { entry in	Replay writes to isolated in-memory defaults.
+user-name-write	Sources/PacemarkCore/DemoCaptureReplay.swift	decisions.labels[entry.row.id] = entry.fixture.label	Replay writes to isolated in-memory defaults.
+user-name-write	Sources/PacemarkCore/DemoCaptureReplay.swift	decisions.menuBarBadges[entry.row.id] = entry.fixture.badge	Replay writes to isolated in-memory defaults.
+user-name-write	Sources/PacemarkCore/DemoFixture.swift	preferences.menuBarAccountBadges = Dictionary(uniqueKeysWithValues: menuBarComparisonReadings.map {	Synthetic meter fixture.
+user-name-write	Sources/PacemarkCore/Engine/DefaultLoginRecords.swift	hasAssignedLabel = nil	Registered migration clears the marker after removing a generated name.
+user-name-write	Sources/PacemarkCore/Engine/DefaultLoginRecords.swift	entry.label = ""	An unnamed returning login has a display ordinal instead of a stored name.
+user-name-write	Sources/PacemarkCore/Engine/DefaultLoginRecords.swift	effects.label = arriving.label ?? context.defaultLabel	Login handoff preserves the label with its identity.
+user-name-write	Sources/PacemarkCore/Engine/DefaultLoginRecords.swift	if context.isBuiltIn { effects.label = parked.label }	Login handoff preserves the label with its identity.
+user-name-write	Sources/PacemarkCore/Engine/DefaultLoginRecords.swift	effects.label = arriving?.label ?? context.defaultLabel	Login handoff preserves the label with its identity.
+user-name-write	Sources/PacemarkCore/Engine/DefaultLoginRecords.swift	effects.label = context.defaultLabel	Login handoff preserves the label with its identity.
+user-name-write	Sources/PacemarkCore/Engine/DefaultLoginRecords.swift	if context.isBuiltIn, let label = slot.parked?.label, label != context.label { effects.label = label }	Login handoff preserves the label with its identity.
+user-name-write	Sources/PacemarkCore/Engine/DefaultLoginRecords.swift	effects.label = context.defaultLabel	Login handoff preserves the label with its identity.
+user-name-write	Sources/PacemarkCore/Engine/DefaultLoginRecords.swift	if context.isBuiltIn, context.label != context.defaultLabel { effects.label = context.defaultLabel }	Login handoff preserves the label with its identity.
+user-name-write	Sources/PacemarkCore/Engine/DefaultLoginRecords.swift	state.remembered[index].label = normalized	Login handoff preserves the label with its identity.
+user-name-write	Sources/PacemarkCore/Engine/DefaultLoginRecords.swift	state.remembered[index].hasAssignedLabel = nil	Login handoff preserves the label with its identity.
+user-name-write	Sources/PacemarkCore/Engine/DefaultLoginRecords.swift	entry.label = label	Login handoff preserves the label with its identity.
+user-name-write	Sources/PacemarkCore/Engine/DefaultLoginRecords.swift	entry.hasAssignedLabel = nil	Login handoff preserves the label with its identity.
+user-name-write	Sources/PacemarkCore/Engine/UsageStore.swift	cleared.label = ""	Registered explicit-only label migration.
+user-name-write	Sources/PacemarkCore/Engine/UsageStoreAccountLifecycle.swift	accountRegistry.renameAccount(key, to: name)	Explicit rename, removal or menu-bar label edit.
+user-name-write	Sources/PacemarkCore/Engine/UsageStoreAccountLifecycle.swift	if account.borrowedHome == nil { setMenuBarBadge(nil, for: key) }	Explicit rename, removal or menu-bar label edit.
+user-name-write	Sources/PacemarkCore/Engine/UsageStoreAccountLifecycle.swift	accountRegistry?.setBorrowedMenuBarBadge(badge, for: key.accountID)	Explicit rename, removal or menu-bar label edit.
+user-name-write	Sources/PacemarkCore/Engine/UsageStoreAccountLifecycle.swift	preferences.menuBarAccountBadges = badges	Explicit rename, removal or menu-bar label edit.
+user-name-write	Sources/PacemarkCore/Engine/UsageStoreDefaultLogin.swift	state.slots[index].parked?.label = nil	Registered launch migration removes the duplicate label for a non-built-in login.
+user-name-write	Sources/PacemarkCore/Engine/UsageStoreDefaultLogin.swift	guard DefaultLoginTransition.renameRemembered(key, to: label, in: &state) else { return false }	User rename or registered login-label mirror.
+user-name-write	Sources/PacemarkCore/Engine/UsageStoreDefaultLogin.swift	accountRegistry.renameAccount(key, to: label)	User rename or registered login-label mirror.
+user-name-write	Sources/PacemarkCore/Engine/UsageStoreDefaultLogin.swift	accountsByProvider[key.providerID]?[index].label = label	User rename or registered login-label mirror.
+user-name-write	Sources/PacemarkCore/Engine/UsageStoreMenuBar.swift	for i in selection.items.indices where keys.contains(selection.items[i].account) { selection.items[i].label = value }	Explicit menu-bar label edit.
+user-name-write	Sources/PacemarkCore/Engine/UsageStoreMenuBar.swift	for i in selection.hidden.indices where keys.contains(selection.hidden[i].account) { selection.hidden[i].label = value }	Explicit menu-bar label edit.
+user-name-write	Sources/PacemarkCore/Models/MenuBarMeterSelection.swift	items[index].label = Item.trimmedLabel(row.account.account.compactAccountName)	Registered shared-mark caption migration from PR #79.
+user-name-write	Sources/PacemarkCore/Settings/AccountRegistry.swift	decisions.labels[key.accountID] = normalized	User renames or adds an account.
+user-name-write	Sources/PacemarkCore/Settings/AccountRegistry.swift	all[index].label = normalized	User renames or adds an account.
+user-name-write	Sources/PacemarkCore/Settings/AccountRegistry.swift	decisions.labels[key.accountID] = normalizedLabel(label)	User renames or adds an account.
+user-name-write	Sources/PacemarkCore/Settings/AccountRegistry.swift	decisions.menuBarBadges[id] = badge	Explicit menu-bar label edit.
