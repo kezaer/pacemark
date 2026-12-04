@@ -39,13 +39,17 @@ struct PopoverWindowHeightFitTests {
             window.setFrame(NSRect(x: window.frame.minX, y: top - height, width: width, height: height), display: false)
         }
 
-        var viewportFrame: CGRect? {
+        var scrollView: NSScrollView? {
             func find(_ view: NSView) -> NSScrollView? {
                 if let scroll = view as? NSScrollView { return scroll }
                 for child in view.subviews { if let found = find(child) { return found } }
                 return nil
             }
-            guard let clip = find(hosting)?.contentView else { return nil }
+            return find(hosting)
+        }
+
+        var viewportFrame: CGRect? {
+            guard let clip = scrollView?.contentView else { return nil }
             let frame = clip.convert(clip.bounds, to: hosting)
             return hosting.isFlipped ? frame : CGRect(x: frame.minX, y: hosting.bounds.maxY - frame.maxY,
                                                       width: frame.width, height: frame.height)
@@ -151,13 +155,15 @@ struct PopoverWindowHeightFitTests {
         store.setExpandAccountsHorizontally(columns == 2)
         let (hosted, fitting, _) = await host(store, shortfall: 0, displayScale: scale)
         defer { hosted.teardown() }
+        let scrollView = try #require(hosted.scrollView)
         let viewport = try #require(hosted.viewportFrame)
         let width: CGFloat = columns == 2 ? 750 : 384
         let pixel = 1 / scale
         #expect(abs(fitting.width - width) <= pixel)
-        #expect(abs(viewport.minX - 8) <= pixel)
-        #expect(abs(width - viewport.maxX - 8) <= pixel)
-        #expect(abs(viewport.minY - 8) <= pixel)
+        #expect(!scrollView.hasVerticalScroller)
+        #expect(abs(viewport.minX - 8) <= pixel, "Viewport \(viewport) in \(hosted.hosting.bounds)")
+        #expect(abs(width - viewport.maxX - 8) <= pixel, "Viewport \(viewport) in \(hosted.hosting.bounds)")
+        #expect(abs(viewport.minY - 8) <= pixel, "Viewport \(viewport) in \(hosted.hosting.bounds)")
     }
 
     @Test(arguments: AccountLayout.allCases)

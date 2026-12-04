@@ -183,10 +183,13 @@ else:
     power_top, power_edge, power_bottom = symbols[-1]
     bottom_ink = max(status["baselineY"], *(bottom for _, _, bottom in symbols))
     card_inset = 12
+    card_frames = [node for node in nodes if node["id"].startswith("popover.card.")]
+    leading_rail = min(card["x"] for card in card_frames) + card_inset
+    trailing_rail = max(right(card) for card in card_frames) - card_inset
     check("Footer status cap top below the cards (pt)", status["capTopY"] - cards["y"] - cards["h"], side, pixel)
     check("Footer lowest ink above the shell bottom (pt)", window["h"] - bottom_ink, side, pixel)
-    check("Footer text ink at the cards’ leading content rail (pt)", status["inkX"], cards["x"] + card_inset, pixel)
-    check("Footer power ink at the cards’ trailing content rail (pt)", power_edge, right(cards) - card_inset, pixel)
+    check("Footer text ink at the cards’ leading content rail (pt)", status["inkX"], leading_rail, pixel)
+    check("Footer power ink at the cards’ trailing content rail (pt)", power_edge, trailing_rail, pixel)
     check("Footer power and status cap centres (pt)", (power_top + power_bottom) / 2, status["capCenterY"], pixel)
 check("Header gear is absent", sum(n["id"] == "gearshape" for n in nodes), 0)
 check("One Settings control inside the footer", sum(

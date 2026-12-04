@@ -57,6 +57,8 @@ def snapshot(nodes, fixture):
     cards = [(i, n) for i, n in enumerate(nodes) if n["id"].startswith("popover.card.")]
     if not cards:
         raise ValueError("No rendered Ledger cards")
+    card_left = min(card["x"] for _, card in cards)
+    card_right = max(right(card) for _, card in cards)
     record("Popover left → card viewport", viewport["x"] - window["x"])
     record("Card viewport right → popover right", right(window) - right(viewport))
     columns = defaultdict(list)
@@ -182,8 +184,8 @@ def snapshot(nodes, fixture):
     record("Footer bottom → popover bottom", bottom(window) - bottom(footer))
     record("Card viewport → footer cap top", footer_text["capTopY"] - bottom(viewport))
     record("Footer baseline → popover bottom", bottom(window) - footer_text["baselineY"])
-    record("Footer text ink relative to card leading edge", footer_text["inkX"] - viewport["x"])
-    record("Footer Quit hit right relative to card trailing edge", right(find("popover.footer.quit")) - right(viewport))
+    record("Footer text ink relative to card leading edge", footer_text["inkX"] - card_left)
+    record("Footer Quit hit right relative to card trailing edge", right(find("popover.footer.quit")) - card_right)
     card_controls = [node for index, _ in cards for _, node in descendants(index)
                      if node["enabled"] and node["role"] in ("AXButton", "AXMenuButton")]
     for identifier in ("refresh", "settings", "quit"):
