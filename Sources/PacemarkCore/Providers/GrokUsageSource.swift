@@ -271,10 +271,17 @@ public struct GrokACPUsageSource: GrokUsageSource {
 
 /// Unified Grok Build exposes its own plan usage command even when ACP billing is absent.
 public struct GrokCLIUsageSource: GrokUsageSource {
-    private let configuration: GrokACPUsageSource
+    /// `grok usage` asks Grok's background service for the plan limit, which starts
+    /// that service when it isn't running. Measured at 5–10 s on Grok Build 2.0.5, so
+    /// it gets a longer limit than the quick `help` and `whoami` checks.
+    public static let defaultUsageTimeout: TimeInterval = 30
 
-    public init(configuration: GrokACPUsageSource) {
+    private let configuration: GrokACPUsageSource
+    private let usageTimeout: TimeInterval
+
+    public init(configuration: GrokACPUsageSource, usageTimeout: TimeInterval = Self.defaultUsageTimeout) {
         self.configuration = configuration
+        self.usageTimeout = usageTimeout
     }
 
     public func fetchUsage() async -> GrokUsageSourceResult {
@@ -296,13 +303,13 @@ public struct GrokCLIUsageSource: GrokUsageSource {
                 fallback: "\(NSHomeDirectory())/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
             )
         )
-        func run(_ arguments: [String]) -> (data: Data, exitCode: Int32)? {
+        func run(_ arguments: [String], within timeout: TimeInterval? = nil) -> (data: Data, exitCode: Int32)? {
             guard let process = StdioChildProcess.spawn(
                 path: path, arguments: [path] + arguments, environment: environment,
                 workingDirectory: configuration.workingDirectory, stdin: .nullDevice
             ) else { return nil }
             defer { process.terminate() }
-            let output = process.collectOutput(within: configuration.timeout)
+            let output = process.collectOutput(within: timeout ?? configuration.timeout)
             guard !output.timedOut, let exitCode = process.exitCode(within: 0) else { return nil }
             return (output.data, exitCode)
         }
@@ -317,7 +324,7 @@ public struct GrokCLIUsageSource: GrokUsageSource {
             $0.split(whereSeparator: \.isWhitespace).first == "--json"
         }) else { return .methodUnavailable }
 
-        guard let usage = run(["usage", "--json"]) else { return failed }
+        guard let usage = run(["usage", "--json"], within: usageTimeout) else { return failed }
         if usage.exitCode == 0 { return .payload(usage.data, transport: .cli) }
 
         // Usage errors can mean an unavailable service. Only the CLI's structured
@@ -391,9 +398,13 @@ public struct GrokFallbackUsageSource: GrokUsageSource {
         self.fallback = fallback
     }
 
-    public init(cli: GrokACPUsageSource, authReader: any GrokAuthReading) {
+    public init(
+        cli: GrokACPUsageSource,
+        authReader: any GrokAuthReading,
+        usageTimeout: TimeInterval = GrokCLIUsageSource.defaultUsageTimeout
+    ) {
         self.init(primary: cli, fallback: GrokFallbackUsageSource(
-            primary: GrokCLIUsageSource(configuration: cli),
+            primary: GrokCLIUsageSource(configuration: cli, usageTimeout: usageTimeout),
             fallback: GrokHTTPUsageSource(authReader: authReader)
         ))
     }
