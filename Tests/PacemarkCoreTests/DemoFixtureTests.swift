@@ -223,7 +223,7 @@ struct DemoFixtureTests {
 
         let bankedScenarios: Set<DemoFixture.MultiAccountScenario> = [
             .bankedResets, .t3BankedResets, .folderBankedResets, .bankedNames, .bankedConnected, .bankedColumns,
-            .popoverWindows, .ledgerGroups,
+            .popoverWindows, .ledgerGroups, .ledgerReorder,
         ]
         for scenario in DemoFixture.MultiAccountScenario.allCases where !bankedScenarios.contains(scenario) {
             for provider in DemoFixture.multiFixture(for: scenario).providers {
