@@ -792,7 +792,9 @@ struct PopoverColumnsSizingTests {
         let accountOnly = try #require(hosted.scroll)
         // The name line and the group rule have different clearance inside the last row.
         let groupedToNameInsetChange: CGFloat = 2.5
-        #expect(abs(full.content - accountOnly.content - 3 * LedgerMetrics.detailRowHeight + groupedToNameInsetChange) < 0.5)
+        // Layout snaps to the backing pixel grid: whole points on a 1x runner display, half points at 2x.
+        let pixel = 1 / max(hosted.window.backingScaleFactor, 1)
+        #expect(abs(full.content - accountOnly.content - 3 * LedgerMetrics.detailRowHeight + groupedToNameInsetChange) <= pixel)
         #expect(accountOnly.content >= LedgerMetrics.accountContentHeight)
     }
 
