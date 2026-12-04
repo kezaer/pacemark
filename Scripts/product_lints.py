@@ -16,7 +16,7 @@ DISCLOSURE = re.compile(
     r"|(?:expand|collapse|toggleExpansion)(?:Account|Row|Window|Quota|Limit)\w*)\b", re.I
 )
 NAME_WRITE = re.compile(
-    r"\b(?:setMeterLabel|renameAccount|renameRememberedAccount|renameRemembered|"
+    r"\b(?:setMeterLabel|renameAccount|writeAccountName|renameRememberedAccount|renameRemembered|"
     r"setBorrowedMenuBarBadge|setMenuBarBadge|addExternalCodexHome)\s*\("
     r"|\b(?:menuBarAccountBadges|menuBarBadges|menuBarLabel|customName|customLabel|userLabels?|"
     r"userNames?|nameOverride|labelOverride|hasAssignedLabel)(?:\s*\[[^\]]+\])?\s*=(?!=)"

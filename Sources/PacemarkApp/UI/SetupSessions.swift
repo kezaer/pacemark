@@ -338,9 +338,6 @@ enum SetupSessions {
                    let completion = coordinator.finalVerificationCompletion(for: key) {
                     switch store.rescanAfterCodexSignIn(key, completion: completion) {
                     case .readUsage: break
-                    case .signedOut:
-                        coordinator.receive(.stale(for: .codex, reason: .providerSetup(.codexSignedOutInFolder)), for: key)
-                        return
                     case .signedInWithoutUsageRead:
                         coordinator.finishCatalogVerification(key)
                         return
@@ -1206,13 +1203,11 @@ enum SetupSessions {
                         executablePath: executable,
                         codexHome: home.directory.path,
                         mode: mode,
-                        completionMarker: completionMarker,
-                        usesConfiguredCredentialStore: home.borrowedHome != nil
+                        completionMarker: completionMarker
                     )
                     manualCommand = CodexCLI.accountLoginCommand(
                         codexHome: home.directory.path,
                         mode: mode,
-                        usesConfiguredCredentialStore: home.borrowedHome != nil,
                         executablePath: executable
                     )
                 case .grok:

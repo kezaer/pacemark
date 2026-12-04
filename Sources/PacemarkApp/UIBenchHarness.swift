@@ -1287,6 +1287,8 @@ private struct BenchSceneStandIn: View {
 
 /// Two saved keys (Anthropic and OpenAI), for the saved-key presence sweep. Never the Keychain.
 private struct TwoKeyStore: APIKeyStoring {
+    func hasAPIKey(for provider: APIKeyProvider) throws -> Bool { provider == .anthropic || provider == .openAI }
+
     func readAPIKey(for provider: APIKeyProvider) throws -> String {
         switch provider {
         case .anthropic, .openAI: return "bench-placeholder"

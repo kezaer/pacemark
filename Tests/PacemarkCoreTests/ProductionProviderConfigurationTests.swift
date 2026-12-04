@@ -24,10 +24,8 @@ import Testing
         #expect(claude.claudeWorkspaceDirectory == workspace)
         #expect(codex.accountKey == AccountKey(providerID: .codex, accountID: .primary))
         #expect(codex.codexHomeDirectory?.path == "/Users/test/.codex")
-        #expect(codex.codexAuthFile?.path == "/Users/test/.codex/auth.json")
         #expect(grok.accountKey == AccountKey(providerID: .grok, accountID: .primary))
         #expect(grok.grokHomeDirectory == nil)
-        #expect(grok.grokAuthFile?.path == "/Users/test/.grok/auth.json")
     }
 
     @Test func configuredCodexHomeRoutesTheBuiltInAccount() {
@@ -38,7 +36,6 @@ import Testing
         )
 
         #expect(codex.codexHomeDirectory?.path == override)
-        #expect(codex.codexAuthFile?.path == override + "/auth.json")
     }
 
     @Test func additionalAccountsUseTheirExactIsolatedPathsAndIDs() {
@@ -60,10 +57,8 @@ import Testing
         #expect(claude.claudeWorkspaceDirectory?.path.hasSuffix("/claude/claude-work/workspace") == true)
         #expect(codex.accountKey == codexAccount.key)
         #expect(codex.codexHomeDirectory?.path.hasSuffix("/codex/codex-work") == true)
-        #expect(codex.codexAuthFile?.path.hasSuffix("/codex/codex-work/auth.json") == true)
         #expect(grok.accountKey == grokAccount.key)
         #expect(grok.grokHomeDirectory?.path.hasSuffix("/grok/grok-work") == true)
-        #expect(grok.grokAuthFile?.path.hasSuffix("/grok/grok-work/auth.json") == true)
     }
 
     // MARK: OpenCode (U4, KTD10)

@@ -15,9 +15,8 @@ public protocol ClaudeAccountEmailReading: Sendable {
 }
 
 /// Decodes **only** `oauthAccount.emailAddress`, `oauthAccount.accountUuid` and
-/// `oauthAccount.organizationUuid` out of `.claude.json`. The decoder declares those three
-/// fields, so the rest of that file (project history, session state, tips, MCP config —
-/// and every credential) can never be read into Pacemark by accident.
+/// `oauthAccount.organizationUuid` out of `.claude.json`. The typed decoder ignores
+/// all other fields.
 public enum ClaudeAccountBlob {
     /// One field, read on its own so a wrong-typed neighbour cannot make the whole block
     /// unreadable (an unreadable block refuses every reading, KTD2).
@@ -106,25 +105,21 @@ public struct ClaudeAccountEmailFileReader: ClaudeAccountEmailReading {
     private let path: URL
     private let readData: @Sendable (URL) throws -> Data
 
-    public init(
-        path: URL,
-        readData: @escaping @Sendable (URL) throws -> Data = { try Data(contentsOf: $0) }
-    ) {
+    // Tests supply their own metadata bytes or filesystem error.
+    init(path: URL, readData: @escaping @Sendable (URL) throws -> Data) {
         self.path = path
         self.readData = readData
     }
 
-    /// `configDirectory` is the account's `CLAUDE_CONFIG_DIR`; nil means the built-in
-    /// account, which uses the CLI's own default location.
-    public init(
-        configDirectory: URL?,
-        userHome: URL = FileManager.default.homeDirectoryForCurrentUser,
-        readData: @escaping @Sendable (URL) throws -> Data = { try Data(contentsOf: $0) }
-    ) {
-        self.init(
-            path: Self.accountFileURL(configDirectory: configDirectory, userHome: userHome),
-            readData: readData
-        )
+    /// Resolve only the official account metadata file for the selected CLI home.
+    public init(configDirectory: URL?, userHome: URL = FileManager.default.homeDirectoryForCurrentUser) {
+        self.init(path: Self.accountFileURL(configDirectory: configDirectory, userHome: userHome)) { url in
+            let metadata = url.resolvingSymlinksInPath()
+            guard metadata.lastPathComponent == ".claude.json" else {
+                throw CocoaError(.fileReadNoPermission)
+            }
+            return try Data(contentsOf: metadata)
+        }
     }
 
     public static func accountFileURL(

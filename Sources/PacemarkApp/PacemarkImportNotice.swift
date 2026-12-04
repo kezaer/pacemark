@@ -59,7 +59,7 @@ final class FirstLaunchImport: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        do { try LaunchAtLogin().setEnabled(loginChoice.enabled) }
+        do { try loginChoice.apply(to: LaunchAtLogin()) }
         catch { NSApp.presentError(error) }
         window = nil
         Self.presenter = nil
@@ -69,6 +69,10 @@ final class FirstLaunchImport: NSObject, NSWindowDelegate {
 @MainActor @Observable
 final class ImportLoginChoice {
     var enabled = true
+
+    func apply(to launchControl: any LaunchAtLoginControlling) throws {
+        try launchControl.setEnabled(enabled)
+    }
 }
 
 struct PacemarkImportNotice: View {

@@ -21,11 +21,9 @@ struct SettingsView: View {
     // The launch domain, not `.standard`: production passes this in, but a fallback on
     // `.standard` would put a `--demo` Settings session back in the user's real defaults.
     var preferences = AppComposition.launchPreferences
-    var credentialStore = CredentialStore()
+    var credentialStore = AppComposition.settingsCredentialStore
     var launchControl: LaunchAtLoginControlling = LaunchAtLogin()
-    /// Injection seam (unused in production wiring); the default reads each account's
-    /// `.claude.json`.
-    var duplicateDetector = ClaudeDuplicateLoginDetector()
+    var duplicateDetector = AppComposition.settingsDuplicateDetector
     var callouts = AppComposition.menuBarCallouts
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -310,7 +308,7 @@ struct SettingsView: View {
     private func refreshSavedKeyPresence() async {
         var present: Set<APIKeyProvider> = []
         for provider in APIKeyProvider.allCases {
-            if case .success = await credentialStore.apiKey(for: provider) {
+            if await credentialStore.hasAPIKey(for: provider) {
                 present.insert(provider)
             }
         }

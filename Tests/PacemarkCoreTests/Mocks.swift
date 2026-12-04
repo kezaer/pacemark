@@ -1,16 +1,8 @@
 import Foundation
 @testable import PacemarkCore
 
-/// Codex reader double.
-struct MockCodexReader: CodexAuthReading {
-    var credential: CodexCredential?
-    func readCodexCredential() throws -> CodexCredential {
-        guard let credential else { throw CredentialError.notLoggedIn }
-        return credential
-    }
-}
-
-/// Returns queued HTTP responses and records requests for provider tests.
+/// HTTP double for API spend reporting. Returns a queued response and captures the last
+/// request's headers.
 final class MockFetcher: UsageFetching, @unchecked Sendable {
     var responses: [Result<HTTPResult, FailureReason>]
     private let lock = NSLock()
@@ -48,6 +40,13 @@ final class MockAPIKeyStore: APIKeyStoring, @unchecked Sendable {
 
     init(keys: [APIKeyProvider: String] = [:]) {
         self.keys = keys
+    }
+
+    func hasAPIKey(for provider: APIKeyProvider) throws -> Bool {
+        try lock.withLock {
+            if shouldFail { throw CredentialError.keychainStatus(-1) }
+            return keys[provider] != nil
+        }
     }
 
     func readAPIKey(for provider: APIKeyProvider) throws -> String {

@@ -64,7 +64,7 @@ public struct AccountRegistry: @unchecked Sendable { // UserDefaults is thread-s
         // stored creation order of valid extras.
         let persistedBuiltIn = stored.first { $0.isBuiltIn || $0.id == .primary }
         let builtIn = persistedBuiltIn.map {
-            ProviderAccount(id: .primary, providerID: providerID, label: $0.label, isBuiltIn: true)
+            ProviderAccount(id: .primary, providerID: providerID, label: $0.builtInDisplayName, isBuiltIn: true)
         } ?? .builtIn(for: providerID)
         var seen: Set<AccountID> = [.primary]
         let owned = stored.compactMap { account -> ProviderAccount? in
@@ -138,8 +138,7 @@ public struct AccountRegistry: @unchecked Sendable { // UserDefaults is thread-s
         let account = PersistedAccount(id: AccountID(UUID().uuidString.lowercased()), providerID: providerID,
                                        label: name ?? "", isBuiltIn: false, unnamedOrdinal: ordinal)
         // A separate Codex login does not establish that the CLI source was ever tracked.
-        let catalog = providerID == .codex ? load() : allWithSeeds(for: providerID)
-        save(catalog + [account])
+        save(load() + [account])
         return account.account
     }
 
@@ -195,11 +194,29 @@ public struct AccountRegistry: @unchecked Sendable { // UserDefaults is thread-s
             saveBorrowedDecisions(decisions)
             return
         }
+        writeAccountName(normalized, for: key)
+    }
+
+    func writeAccountName(_ label: String, for key: AccountKey) {
         var all = allWithSeeds(for: key.providerID)
         guard let index = all.firstIndex(where: { $0.key == key }) else { return }
-        all[index].label = normalized
+        all[index].label = label
+        all[index].explicitBuiltInName = key.accountID == .primary && label == ProviderAccount.builtInDefaultLabel ? true : nil
         all[index].unnamedOrdinal = nil
         save(all)
+    }
+
+    func savedBuiltInName(for key: AccountKey) -> String {
+        load().first { $0.providerID == key.providerID && ($0.isBuiltIn || $0.id == .primary) }?.builtInUserName ?? ""
+    }
+
+    func accountNameForEditing(_ key: AccountKey) -> String? {
+        if key.accountID == .primary { return savedBuiltInName(for: key) }
+        if let saved = load().first(where: { $0.key == key }) { return saved.label }
+        if key.providerID == .codex, borrowedRoster().visible.contains(where: { $0.key == key }) {
+            return borrowedDecisions().labels[key.accountID] ?? ""
+        }
+        return nil
     }
 
     /// Persist the visible account that compact surfaces should follow. The pointer
@@ -270,7 +287,23 @@ public struct AccountRegistry: @unchecked Sendable { // UserDefaults is thread-s
     }
 
     private func save(_ accounts: [PersistedAccount]) {
-        saveJSON(accounts, key: Self.storageKey)
+        if let canonicalCodexDefaultPath,
+           accounts.contains(where: { $0.providerID == .codex && $0.isUnnamedBuiltIn }) {
+            var decisions = borrowedDecisions()
+            // Preserve the old catalog's evidence that the CLI home was tracked.
+            // An anonymous built-in needs no name row in either version of the registry.
+            if legacyCatalogTracksCodexDefault(decisions: decisions, roster: borrowedRoster(decisions: decisions),
+                                               hasPersistedDefault: true) {
+                decisions.observedDefaultHome = canonicalCodexDefaultPath
+                saveBorrowedDecisions(decisions)
+            }
+        }
+        saveJSON(accounts.filter { !$0.isUnnamedBuiltIn }, key: Self.storageKey)
+    }
+
+    func migrateBuiltInFallbackNames() {
+        let existing = load()
+        if existing.contains(where: \.isUnnamedBuiltIn) { save(existing) }
     }
 
     private func hiddenBuiltIns() -> Set<ProviderID> {
@@ -314,13 +347,12 @@ public struct AccountRegistry: @unchecked Sendable { // UserDefaults is thread-s
         visible.count + (visible.contains(where: \.isBuiltIn) ? 0 : 1)
     }
 
-    /// The full stored list, with the given provider's built-in seed materialized so a
-    /// first mutation doesn't drop the implicit account.
+    /// Include a transient built-in row so a rename can give it its first saved name.
     private func allWithSeeds(for providerID: ProviderID) -> [PersistedAccount] {
         var all = load()
         if !all.contains(where: { $0.providerID == providerID && $0.isBuiltIn }) {
             all.append(PersistedAccount(id: .primary, providerID: providerID,
-                                        label: ProviderAccount.builtInDefaultLabel, isBuiltIn: true))
+                                        label: "", isBuiltIn: true))
         }
         return all
     }
@@ -349,6 +381,8 @@ struct PersistedAccount: Codable, Equatable {
     var label: String
     let isBuiltIn: Bool
     var unnamedOrdinal: Int?
+    /// Older registries saved Main implicitly. Only a rename can make that exact text a name.
+    var explicitBuiltInName: Bool?
 
     init(id: AccountID, providerID: ProviderID, label: String, isBuiltIn: Bool, unnamedOrdinal: Int? = nil) {
         self.id = id
@@ -360,13 +394,25 @@ struct PersistedAccount: Codable, Equatable {
 
     init?(_ account: ProviderAccount) {
         guard account.borrowedHome == nil else { return nil }
-        self.init(id: account.id, providerID: account.providerID, label: account.label, isBuiltIn: account.isBuiltIn)
+        let label = account.isBuiltIn && account.label == ProviderAccount.builtInDefaultLabel ? "" : account.label
+        self.init(id: account.id, providerID: account.providerID, label: label, isBuiltIn: account.isBuiltIn)
     }
 
     var key: AccountKey { AccountKey(providerID: providerID, accountID: id) }
 
+    var builtInUserName: String {
+        label == ProviderAccount.builtInDefaultLabel && explicitBuiltInName != true ? "" : label
+    }
+
+    var builtInDisplayName: String {
+        let name = builtInUserName
+        return name.isEmpty ? ProviderAccount.builtInDefaultLabel : name
+    }
+
+    var isUnnamedBuiltIn: Bool { (isBuiltIn || id == .primary) && builtInUserName.isEmpty }
+
     var account: ProviderAccount {
-        let displayName = unnamedOrdinal.map(ProviderAccount.extraDefaultLabel(ordinal:)) ?? label
+        let displayName = isBuiltIn ? builtInDisplayName : (unnamedOrdinal.map(ProviderAccount.extraDefaultLabel(ordinal:)) ?? label)
         return ProviderAccount(id: id, providerID: providerID, label: displayName, isBuiltIn: isBuiltIn)
     }
 }
@@ -519,7 +565,7 @@ extension AccountRegistry {
 
     func availableCodexDefault() -> ProviderAccount? {
         guard !accounts(for: .codex).contains(where: \.isBuiltIn) else { return nil }
-        let label = load().first { $0.providerID == .codex && $0.isBuiltIn }?.label
+        let label = load().first { $0.providerID == .codex && $0.isBuiltIn }?.builtInDisplayName
         return label.map { ProviderAccount(id: .primary, providerID: .codex, label: $0, isBuiltIn: true) }
             ?? .builtIn(for: .codex)
     }

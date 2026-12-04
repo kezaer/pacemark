@@ -2,6 +2,17 @@ import Foundation
 import Testing
 @testable import PacemarkCore
 
+// P2
+@Test func firstImportCarriesEligibleKeysEvenWhenPacemarkDoesNotRecognizeThem() {
+    let defaults = DemoMemoryDefaults()
+    let domain = "fixture"
+    defaults.setPersistentDomain(["future.explicit": "kept"], forName: domain)
+    #expect(PacemarkImport.apply(from: { ["future.explicit": "source", "future.new": "imported"] },
+                                to: defaults, domain: domain))
+    #expect(defaults.string(forKey: "future.explicit") == "kept")
+    #expect(defaults.string(forKey: "future.new") == "imported")
+}
+
 @Test func pacemarkImportPreservesPreferencesAndAccountHomes() throws {
     let domain = UUID().uuidString
     let defaults = DemoMemoryDefaults()

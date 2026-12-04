@@ -67,7 +67,11 @@ import subprocess
 
 # P16 Visible copy uses Pacemark. Attribution and legacy storage identifiers may use the old name.
 credit = "Pacemark by Nikolai Fateev is a GPL-3.0 modified version of Headroom by Kyle Zantos."
+legacy_services = ("Headroom OpenAI Admin API Key", "Headroom Anthropic Admin API Key", "Headroom xAI Management API Key")
+legacy_paths = ("Headroom/Accounts", "Headroom/expiring-resets.v1.json")
 allowed = {
+    "BEHAVIOR.md": ("`Headroom`", *legacy_paths, *legacy_services),
+    "Tests/Fixtures/stored-state.json": ('"key": "Headroom"', *legacy_paths, *legacy_services),
     "PRODUCT.md": ("No Headroom names in anything a user can see, and no widget or mobile references.",),
     "Sources/PacemarkApp/PacemarkImportNotice.swift": ('"com.kylezantos.headroom"',),
     "Sources/PacemarkApp/UI/Settings/AboutPane.swift": ('"Based on Headroom by Kyle Zantos."',),
@@ -75,8 +79,7 @@ allowed = {
     "Pacemark.xcodeproj/project.pbxproj": ('"Copyright © 2026 Nikolai Fateev. Based on Headroom by Kyle Zantos. GPL-3.0."',),
     "Sources/PacemarkCore/Providers/AccountStorage.swift": ('static let sharedSupportFolder = "Headroom"',),
     "Sources/PacemarkCore/Models/AccountIdentity.swift": ('"headroom.identity.v',),
-    "Sources/PacemarkCore/Credentials/CredentialModels.swift": (
-        '"Headroom OpenAI Admin API Key"', '"Headroom Anthropic Admin API Key"', '"Headroom xAI Management API Key"',),
+    "Sources/PacemarkCore/Credentials/CredentialModels.swift": tuple(f'"{service}"' for service in legacy_services),
     "Sources/PacemarkCore/Engine/PacemarkImport.swift": ('"co.zantos.headroom.bench."',),
     "Tests/PacemarkCoreTests/PacemarkImportTests.swift": ('"co.zantos.headroom.bench."',),
     "Scripts/clean-test-preferences.sh": ('"com.kylezantos.headroom.plist"',),

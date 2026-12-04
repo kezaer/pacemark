@@ -17,7 +17,7 @@ struct GrokProviderTests {
     }
 
     @Test func liveCaptureFixtureDecodesWeeklyZeroUsage() async throws {
-        let snapshot = await provider(.payload(try fixture(), transport: .http)).fetchSnapshot()
+        let snapshot = await provider(.payload(try fixture(), transport: .stdio)).fetchSnapshot()
         #expect(snapshot.freshness == .live)
         #expect(snapshot.providerID == .grok)
         #expect(snapshot.planLabel == nil)
@@ -34,15 +34,15 @@ struct GrokProviderTests {
     /// Fix round 2 (N1b, P2): resolution per payload branch. An omitted percentage with a period
     /// is the protobuf default 0, which proves nothing: whole percent, not fractional.
     @Test func resolutionFollowsThePayloadBranch() async throws {
-        let omitted = await provider(.payload(try fixture(), transport: .http)).fetchSnapshot()
+        let omitted = await provider(.payload(try fixture(), transport: .stdio)).fetchSnapshot()
         #expect(omitted.windows.first?.utilizationQuantumTenths == UtilizationQuantum.wholePercent)
         let ratio = await provider(.payload(Data("""
         {"config":{"monthlyLimit":{"val":"2000"},"used":{"val":500},"billingPeriodStart":"2026-07-01T00:00:00Z","billingPeriodEnd":"2026-08-01T00:00:00Z"}}
-        """.utf8), transport: .http)).fetchSnapshot()
+        """.utf8), transport: .stdio)).fetchSnapshot()
         #expect(ratio.windows.first?.utilizationQuantumTenths == UtilizationQuantum.fractional)
         let percent = await provider(.payload(Data("""
         {"config":{"creditUsagePercent":42.5,"currentPeriod":{"type":"USAGE_PERIOD_TYPE_MONTHLY","start":"2026-07-01T00:00:00Z","end":"2026-08-01T00:00:00Z"}}}
-        """.utf8), transport: .http)).fetchSnapshot()
+        """.utf8), transport: .stdio)).fetchSnapshot()
         #expect(percent.windows.first?.utilizationQuantumTenths == UtilizationQuantum.fractional)
     }
 
@@ -61,7 +61,7 @@ struct GrokProviderTests {
         let body = Data("""
         {"config":{"monthlyLimit":{"val":"2000"},"used":{"val":500},"billingPeriodStart":"2026-07-01T00:00:00Z","billingPeriodEnd":"2026-08-01T00:00:00Z"}}
         """.utf8)
-        let snapshot = await provider(.payload(body, transport: .http)).fetchSnapshot()
+        let snapshot = await provider(.payload(body, transport: .stdio)).fetchSnapshot()
         #expect(snapshot.freshness == .live)
         #expect(snapshot.windows.first?.utilization == 25)
         #expect(snapshot.windows.first?.kind == .billingPeriod(label: "Monthly", duration: 31 * 24 * 60 * 60))
@@ -71,7 +71,7 @@ struct GrokProviderTests {
         let body = Data("""
         {"config":{"creditUsagePercent":100,"currentPeriod":{"type":"USAGE_PERIOD_TYPE_WEEKLY","start":"2026-07-01T00:00:00Z","end":"2026-07-08T00:00:00Z"}}}
         """.utf8)
-        let snapshot = await provider(.payload(body, transport: .http)).fetchSnapshot()
+        let snapshot = await provider(.payload(body, transport: .stdio)).fetchSnapshot()
         #expect(snapshot.freshness == .live)
         #expect(snapshot.windows.first?.percentRemaining == 0)
     }
@@ -80,7 +80,7 @@ struct GrokProviderTests {
         let body = Data("""
         {"config":{"creditUsagePercent":10,"currentPeriod":{"type":"USAGE_PERIOD_TYPE_WEEKLY","start":"2026-07-01T00:00:00Z"}}}
         """.utf8)
-        let snapshot = await provider(.payload(body, transport: .http)).fetchSnapshot()
+        let snapshot = await provider(.payload(body, transport: .stdio)).fetchSnapshot()
         guard case .stale(let reason) = snapshot.freshness else {
             Issue.record("expected stale snapshot")
             return
@@ -100,12 +100,8 @@ struct GrokProviderTests {
     @Test func setupFailuresAreTypedAndRedacted() async {
         let cases: [(GrokUsageSourceResult, ProviderSetupOutcome)] = [
             (.cliNotFound, .grokCLIMissing),
-            (.authAbsent, .grokAuthAbsent),
-            (.authPermissionDenied, .grokPermissionDenied),
-            (.authUnsafePermissions, .grokUnsafePermissions),
-            (.authMalformed, .grokMalformedAuth),
-            (.authIOFailure, .grokCredentialIO),
-            (.rejectedAuth, .grokRejectedAuth),
+            (.methodUnavailable, .grokUpdateRequired),
+            (.failure(.providerSetup(.grokTransientCapture)), .grokTransientCapture),
         ]
         for (result, expected) in cases {
             let snapshot = await provider(result).fetchSnapshot()
@@ -119,14 +115,14 @@ struct GrokProviderTests {
 
     @Test func fallbackRunsOnlyForMissingACPMethod() async {
         let primary = CountingGrokSource(.methodUnavailable)
-        let fallback = CountingGrokSource(.payload(Data("{}".utf8), transport: .http))
+        let fallback = CountingGrokSource(.payload(Data("{}".utf8), transport: .stdio))
         let source = GrokFallbackUsageSource(primary: primary, fallback: fallback)
-        #expect(await source.fetchUsage() == .payload(Data("{}".utf8), transport: .http))
+        #expect(await source.fetchUsage() == .payload(Data("{}".utf8), transport: .stdio))
         #expect(primary.fetchCount == 1)
         #expect(fallback.fetchCount == 1)
 
         let failingPrimary = CountingGrokSource(.failure(.transient("Network unavailable")))
-        let unusedFallback = CountingGrokSource(.payload(Data("{}".utf8), transport: .http))
+        let unusedFallback = CountingGrokSource(.payload(Data("{}".utf8), transport: .stdio))
         let noFallback = GrokFallbackUsageSource(primary: failingPrimary, fallback: unusedFallback)
         #expect(await noFallback.fetchUsage() == .failure(.transient("Network unavailable")))
         #expect(unusedFallback.fetchCount == 0)
@@ -139,7 +135,7 @@ struct GrokProviderTests {
         let account = ProviderAccount.builtIn(for: .grok)
         let preferences = Preferences(defaults: DemoMemoryDefaults())
         preferences.setSurfaceEnabled(true, for: .grokSubscription)
-        let store = UsageStore(providers: [GrokProvider(source: fixture.source, now: { now })],
+        let store = UsageStore(providers: [GrokProvider(source: fixture.source, accountStatus: fixture.status, now: { now })],
                                preferences: preferences)
         var finalRefresh: Task<Void, Never>?
         let coordinator = SetupSessionCoordinator(
@@ -179,9 +175,13 @@ struct GrokProviderTests {
         let fixture = try ScriptedGrok()
         defer { fixture.remove() }
         try fixture.setUsage(to: nil)
-        let snapshot = await GrokProvider(source: fixture.source).fetchSnapshot()
+        let snapshot = await GrokProvider(source: fixture.source, accountStatus: fixture.status).fetchSnapshot()
         #expect(snapshot.freshness == .stale(.providerSetup(.grokTransientCapture)))
         #expect(!snapshot.accountHealth.needsSignIn)
+        try fixture.setUsage(to: 42)
+        let recovered = await GrokProvider(source: fixture.source, accountStatus: fixture.status).fetchSnapshot()
+        #expect(recovered.windows.first?.utilization == 42)
+        #expect(recovered.accountEmail == "fixture@example.com")
     }
 
     // P14
@@ -192,7 +192,7 @@ struct GrokProviderTests {
         let fixture = try ScriptedGrok(usageDelay: 3, timeout: 2, usageTimeout: 10)
         defer { fixture.remove() }
         try fixture.setUsage(to: 12)
-        let snapshot = await GrokProvider(source: fixture.source).fetchSnapshot()
+        let snapshot = await GrokProvider(source: fixture.source, accountStatus: fixture.status).fetchSnapshot()
         #expect(snapshot.freshness == .live)
         #expect(snapshot.windows.first?.utilization == 12)
     }
@@ -202,42 +202,40 @@ struct GrokProviderTests {
         let fixture = try ScriptedGrok(usageDelay: 1.5, usageTimeout: 0.5)
         defer { fixture.remove() }
         try fixture.setUsage(to: 12)
-        let snapshot = await GrokProvider(source: fixture.source).fetchSnapshot()
+        let snapshot = await GrokProvider(source: fixture.source, accountStatus: fixture.status).fetchSnapshot()
         #expect(snapshot.freshness == .stale(.providerSetup(.grokTransientCapture)))
         #expect(!snapshot.accountHealth.needsSignIn)
     }
 
-    @Test func legacyCLIWithoutUsageJSONStillUsesItsBillingFallback() async throws {
+    // P15
+    @Test func legacyCLIShowsAnUpdateWithoutStartingUsageOrSignIn() async throws {
         let fixture = try ScriptedGrok(supportsUsage: false)
         defer { fixture.remove() }
-        #expect(await fixture.source.fetchUsage() == .authMalformed)
+        try fixture.setUsage(to: nil)
+        let result = await GrokProvider(source: fixture.source, accountStatus: fixture.status).fetchResult()
+        #expect(result.snapshot.freshness == .stale(.providerSetup(.grokUpdateRequired)))
+        #expect(!result.snapshot.accountHealth.needsSignIn)
+        #expect(!FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("usage-called").path))
     }
 
-    @Test func authBlobUsesOnlyFirstPartyOIDCScope() throws {
-        let data = Data("""
-        {"xai::api_key":{"key":"wrong","user_id":"wrong"},"https://auth.x.ai::client":{"auth_mode":"oidc","key":"secret","user_id":"user"}}
-        """.utf8)
-        let credential = try GrokAuthBlob.parse(data)
-        #expect(credential.accessToken == "secret")
-        #expect(credential.userID == "user")
+    @Test func onlyTheOfficialStatusConfirmsSignOut() async throws {
+        let fixture = try ScriptedGrok()
+        defer { fixture.remove() }
+        let provider = GrokProvider(source: fixture.source, accountStatus: fixture.status)
+        #expect(await provider.fetchSnapshot().freshness == .stale(.providerSetup(.grokAuthAbsent)))
+        try fixture.setUsage(to: 41)
+        let recovered = await provider.fetchSnapshot()
+        #expect(recovered.freshness == .live)
+        #expect(recovered.accountEmail == "fixture@example.com")
     }
 
-    // P15
-    @Test(.disabled("P15: migration in progress (fix/official-clients-only, PR #87)"))
-    func missingOfficialGrokUsageDoesNotTryToReadACredential() async {
-        let source = GrokFallbackUsageSource(
-            primary: MockGrokSource(result: .methodUnavailable),
-            fallback: GrokHTTPUsageSource(authReader: UnreadableGrokCredential(),
-                                          http: MockFetcher(status: 200, body: "{}"))
-        )
-        #expect(await source.fetchUsage() == .methodUnavailable)
-    }
-
-    @Test func malformedAuthNeverFallsBackToArbitraryScope() {
-        let data = Data("""
-        {"https://enterprise.invalid::client":{"auth_mode":"oidc","key":"secret","user_id":"user"}}
-        """.utf8)
-        #expect(throws: CredentialError.malformed) { try GrokAuthBlob.parse(data) }
+    @Test func aLoginChangeAcrossUsageDiscardsTheReading() async throws {
+        let fixture = try ScriptedGrok()
+        defer { fixture.remove() }
+        try fixture.setUsage(to: 41)
+        try Data().write(to: fixture.root.appendingPathComponent("switch-login"))
+        let result = await GrokProvider(source: fixture.source, accountStatus: fixture.status).fetchResult()
+        #expect(result == .identityUnreadable(for: .grok))
     }
 
     @Test func builtInCLIEnvironmentDropsInheritedAlternateHome() {
@@ -273,13 +271,10 @@ struct GrokProviderTests {
     }
 }
 
-private struct UnreadableGrokCredential: GrokAuthReading {
-    func readGrokCredential() throws -> GrokCredential { throw CredentialError.notLoggedIn }
-}
-
 private struct ScriptedGrok {
     let root: URL
     let source: GrokFallbackUsageSource
+    let status: GrokCLIUsageSource
 
     init(supportsUsage: Bool = true, usageDelay: TimeInterval? = nil, timeout: TimeInterval = 8,
          usageTimeout: TimeInterval = GrokCLIUsageSource.defaultUsageTimeout) throws {
@@ -301,13 +296,18 @@ private struct ScriptedGrok {
             printf '%s\n' '  --json  Print plan usage as JSON'
             ;;
           "usage --json")
+            touch usage-called
             [ -r usage.json ] || exit 1
+            if [ -f switch-login ]; then rm signed-in; fi
             [ -z "${USAGE_DELAY:-}" ] || sleep "$USAGE_DELAY"
             cat usage.json
             ;;
+          "help whoami")
+            printf '%s\n' '  --format <FORMAT>  Print account status'
+            ;;
           "whoami --format json")
             if [ -f signed-in ]; then
-                printf '%s\n' '{"status":"authenticated","isAuthenticated":true}'
+                printf '%s\n' '{"status":"authenticated","isAuthenticated":true,"email":" Fixture@Example.COM "}'
             else
                 printf '%s\n' '{"status":"unauthenticated","isAuthenticated":false}'
             fi
@@ -318,10 +318,12 @@ private struct ScriptedGrok {
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
         var environment = ["GROK_HOME": root.path, "SUPPORTS_USAGE": supportsUsage ? "yes" : "no"]
         environment["USAGE_DELAY"] = usageDelay.map { String($0) }
-        source = GrokFallbackUsageSource(cli: GrokACPUsageSource(
+        let configuration = GrokACPUsageSource(
             grokPath: cli.path, workingDirectory: root.path,
             environmentOverrides: environment, timeout: timeout
-        ), authReader: LegacyGrokAuth(), usageTimeout: usageTimeout)
+        )
+        status = GrokCLIUsageSource(configuration: configuration, usageTimeout: usageTimeout)
+        source = GrokFallbackUsageSource(primary: configuration, fallback: status)
     }
 
     func setUsage(to percent: Double?) throws {
@@ -334,8 +336,4 @@ private struct ScriptedGrok {
     }
 
     func remove() { try? FileManager.default.removeItem(at: root) }
-
-    private struct LegacyGrokAuth: GrokAuthReading {
-        func readGrokCredential() throws -> GrokCredential { throw CredentialError.malformed }
-    }
 }

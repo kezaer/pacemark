@@ -31,11 +31,15 @@ jobs:
       - run: ./Scripts/check-pacemark-copy.sh
       - run: ./Scripts/test-pacemark-copy.sh
       - run: ./Scripts/check-codex-home.sh
+      - run: ./Scripts/check-no-credential-reads.sh --self-test
+      - run: ./Scripts/check-no-credential-reads.sh
       - run: ./Scripts/check-design-system.sh
       - run: ./Scripts/test-design-system.sh
       - run: ./Scripts/check-product-rules.sh "${{ github.event.pull_request.base.sha || github.event.before || 'origin/main' }}"
+      - run: ./Scripts/check-stored-state.sh "${{ github.event.pull_request.base.sha || github.event.before || 'origin/main' }}"
       - run: ./Scripts/check-product-lints.sh
       - run: ./Scripts/test-product-rules.sh
+      - run: ./Scripts/test-stored-state.sh
       - run: ./Scripts/test-clean-test-preferences.sh
       # The guard enforces the global inventory when CI=true.
       - run: swift build

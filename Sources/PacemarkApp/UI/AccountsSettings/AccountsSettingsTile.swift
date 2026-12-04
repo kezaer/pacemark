@@ -8,10 +8,11 @@ import PacemarkCore
 
 func accountLabelFieldValue(
     for account: ProviderAccount,
+    savedName: @autoclosure () -> String,
     draft: String?,
     focusedAccountKey: AccountKey?
 ) -> String {
-    focusedAccountKey == account.key ? (draft ?? account.editableAccountName) : account.settingsAccountName
+    focusedAccountKey == account.key ? (draft ?? savedName()) : account.settingsAccountName
 }
 
 func acceptsAccountLabelDraftChange(
@@ -189,6 +190,7 @@ struct AccountsSettingsTile: View {
             get: {
                 accountLabelFieldValue(
                     for: account,
+                    savedName: store.accountNameForEditing(account),
                     draft: labelDrafts[account.key],
                     focusedAccountKey: focusedLabel
                 )
@@ -209,7 +211,8 @@ struct AccountsSettingsTile: View {
         for providerID in store.accountSettingsProviderOrder {
             for row in AccountsSettingsInteractions.pendingLabelCommits(
                 drafts: labelDrafts,
-                rows: store.displayAccounts(for: providerID)
+                rows: store.displayAccounts(for: providerID),
+                in: store
             ) {
                 commitLabel(for: row)
             }

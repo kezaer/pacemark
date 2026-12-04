@@ -22,7 +22,8 @@ struct SeparateMenuBarMeter: Equatable {
             // Opaque and stable across launches, including account IDs derived from a home path.
             let fields = [account.providerID.raw, account.accountID.raw, limit]
             let identity = fields.map { "\($0.utf8.count):\($0)" }.joined()
-            return "Pacemark.meter.\(SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined())"
+            let digest = SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
+            return "Pacemark.meter.\(digest)"
         }
     }
 

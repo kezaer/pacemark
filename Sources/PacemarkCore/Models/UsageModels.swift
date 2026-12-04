@@ -471,7 +471,7 @@ public enum FailureReason: Sendable, Equatable, Error {
     case scopeDenied(String)
     /// Response body could not be parsed; treated as transient-style stale.
     case decode(String)
-    /// No credential is present yet (Keychain item / auth.json absent).
+    /// The provider has no signed-in account.
     case notLoggedIn(String)
     /// A typed provider/setup condition. Its redaction-safe copy is derived from the
     /// outcome; UI recovery behavior must use the outcome, never compare the copy.
@@ -546,7 +546,7 @@ public struct UsageSnapshot: Sendable, Equatable {
     /// Lenient plan label — any string passes through (KTD6); nil when absent.
     public let planLabel: String?
     /// Which email this account is signed in as, read from the account file the official
-    /// CLI itself wrote (`.claude.json` / `auth.json`). Lenient like `planLabel`: nil
+    /// client reports or writes as account metadata. Lenient like `planLabel`: nil
     /// whenever the source is absent or unreadable — identity is display context, so a
     /// missing email must never turn a good usage capture into a failure. Defaulted in
     /// the initializer so snapshot *transforms* opt in explicitly to carrying it forward.

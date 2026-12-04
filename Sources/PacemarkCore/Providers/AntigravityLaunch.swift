@@ -1,6 +1,14 @@
 import Darwin
 import Foundation
 
+extension T3AntigravityInstall {
+    var hasSignInFile: Bool {
+        let file = dataDirectory.appendingPathComponent("antigravity-oauth-token")
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: file.path, isDirectory: &isDirectory) && !isDirectory.boolValue
+    }
+}
+
 public enum AntigravitySignInTarget: Sendable, Equatable {
     case system
     case t3Managed

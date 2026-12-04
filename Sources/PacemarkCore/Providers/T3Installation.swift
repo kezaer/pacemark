@@ -136,11 +136,6 @@ public struct T3AntigravityInstall: Sendable, Equatable {
     public let executable: URL
     public let dataDirectory: URL
 
-    var hasSignInFile: Bool {
-        let file = dataDirectory.appendingPathComponent("antigravity-oauth-token")
-        var isDirectory: ObjCBool = false
-        return FileManager.default.fileExists(atPath: file.path, isDirectory: &isDirectory) && !isDirectory.boolValue
-    }
 }
 
 enum T3SettingsParser {

@@ -3,6 +3,16 @@ import Foundation
 struct GrokCLIAuthStatusDTO: Decodable {
     let status: String
     let isAuthenticated: Bool
+    let email: String?
+
+    private enum CodingKeys: String, CodingKey { case status, isAuthenticated, email }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        status = try fields.decode(String.self, forKey: .status)
+        isAuthenticated = try fields.decode(Bool.self, forKey: .isAuthenticated)
+        email = try? fields.decode(String.self, forKey: .email)
+    }
 }
 
 struct GrokCLIUsageReportDTO: Decodable {
