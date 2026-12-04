@@ -41,6 +41,7 @@ struct PaceToleranceSettingsTile: View {
                 .buttonStyle(SetupChipButtonStyle(size: .small))
                 .disabled(!settings.canResetColors)
                 .accessibilityIdentifier("general.restorePaceColors")
+                .pdsOpticalBox()
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .animation(rowAnimation, value: settings.linked)
@@ -121,7 +122,7 @@ struct PaceToleranceSettingsTile: View {
                 Text(title).font(PDS.Typography.body)
                 if let help { PDSHelpText(help) }
             }
-            .fixedSize(horizontal: true, vertical: false)
+            .fixedSize(horizontal: false, vertical: true)
         } trailing: {
             HStack(spacing: PDS.Space.s) {
                 slider(side.map { "\($0), \(title.lowercased())" } ?? title, range: range, points: points)
@@ -148,6 +149,7 @@ struct PaceToleranceSettingsTile: View {
                     .font(PDS.Typography.body.monospacedDigit())
                     .accessibilityHidden(true)
             }
+            .pdsOpticalBox()
             .frame(minHeight: PDS.Metrics.control)
             .pdsColumnGuide("pds.form.control")
         }

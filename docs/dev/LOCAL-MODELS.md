@@ -223,7 +223,7 @@ Check the banked reset button and recovery controls for the arrow. After moving 
 with the button held, check for the closed hand over the footer. Check again after `key escape`,
 an in-list drop, and a drop outside the card viewport. Fixture input leaves the system pointer in place.
 
-Run `Scripts/qa/ui-pass.sh <output-directory> --banked-connected` to measure rendered account names, banked-reset gaps, and remembered status alignment in both appearances. The 359 pt Codex card includes two text-only Connected badges and two rows where the badge yields to the name.
+Run `Scripts/qa/ui-pass.sh <output-directory> --banked-connected` to measure rendered account names, banked-reset gaps, and remembered status alignment in both appearances. The 363 pt Codex card exercises Connected badges beside names and banked resets, including rows where the badge yields to the name.
 
 The `ledger-chip-centering` scenario includes the Grok Free plan, Codex Pro Lite and a banked reset, Antigravity’s stale badge, and a grouped Claude account. Add `--ledger-geometry` at launch to expose the rendered name and chip boxes individually in `check --window popover`. To capture at 1x, set `PACEMARK_QA_DISPLAY_SCALE=1` before connecting the virtual display and pass `--scale 1` to `Scripts/qa/ledger-geometry.py`.
 

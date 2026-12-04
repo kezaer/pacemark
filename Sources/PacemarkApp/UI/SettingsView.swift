@@ -73,13 +73,14 @@ struct SettingsView: View {
     /// short and clipped the second line of the wrapped swatch labels. Re-measure if the
     /// pane's spacing or content changes again.
     static let windowHeight: CGFloat = 770
-    static let minimumWindowWidth: CGFloat = 720
+    nonisolated static let minimumWindowWidth: CGFloat = 720
     static let minimumWindowHeight: CGFloat = 600
     /// L9A: leading-aligned cap on a pane's content so a window dragged to 1200pt does
     /// not run a help line to full measure. Sits inside the detail column, outside the
     /// pane's own 20pt padding, and never bites at the default width (the detail column
     /// is ~584pt there).
-    static let detailContentMaxWidth: CGFloat = 640
+    nonisolated static let detailContentMaxWidth: CGFloat = 640
+    nonisolated static let sidebarWidth: CGFloat = 216
     /// Diagnostic seam: the render harness raises the frame for its multi-account capture
     /// so the whole account list is in the picture. The live window never sets this.
     var frameHeightOverride: CGFloat? = nil
@@ -90,7 +91,7 @@ struct SettingsView: View {
         let _ = BenchCounters.hit("SettingsView")
         HStack(spacing: .zero) {
             SettingsSidebar(selection: sidebarBinding, softwareUpdates: softwareUpdates)
-                .frame(width: 216)
+                .frame(width: Self.sidebarWidth)
             Divider()
             detailColumn
         }

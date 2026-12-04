@@ -16,7 +16,7 @@ struct AboutSettingsPane: View {
         SettingsPaneScaffold(SettingsPane.about.label) {
             SettingsLedgerTile {
                 HStack(spacing: PDS.Space.s) {
-                    SettingsAppIcon(size: 38)
+                    SettingsAppIcon(size: 38).pdsOpticalBox()
                     VStack(alignment: .leading, spacing: PDS.Space.xs) {
                         Text("Pacemark").font(PopoverLedgerType.name)
                         Text(AppVersionLabel.plain.map { "Version \($0)" } ?? "Development build")
@@ -25,7 +25,6 @@ struct AboutSettingsPane: View {
                         SettingsLedgerHelp(AboutLinks.tagline)
                     }
                 }
-                .padding(.vertical, PDS.Space.xs)
                 Button(action: openFeedback) {
                     SettingsLedgerControlRow(title: "Send feedback") {
                         destination(isOpeningFeedback ? "Preparing…" : "GitHub issue")
@@ -49,7 +48,7 @@ struct AboutSettingsPane: View {
     }
 
     private func credit(_ text: String) -> some View {
-        SettingsLedgerHelp(text).frame(minHeight: PDS.Metrics.row + PDS.Space.xs, alignment: .leading)
+        SettingsLedgerHelp(text)
     }
 
     private func link(_ link: AboutLink) -> some View {

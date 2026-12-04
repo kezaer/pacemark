@@ -34,6 +34,7 @@ struct SettingsSuccessStatus: View {
                     in: Circle()
                 )
                 .accessibilityHidden(true)
+                .pdsOpticalBox()
             Text(text)
                 .font(SettingsType.help)
                 .foregroundStyle(PDS.Ink.inkSecondary)

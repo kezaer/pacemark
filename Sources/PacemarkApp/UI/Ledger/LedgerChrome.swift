@@ -18,11 +18,13 @@ struct PopoverFooterActions: View {
     var alignsToStatus = false
 
     var body: some View {
+        let style = HoverButtonStyle(horizontalPadding: 0, verticalPadding: 0,
+                                     verticalContentOffset: alignsToStatus ? -LedgerMetrics.footerHitCenterOffset : .zero)
         HStack(spacing: PDS.Space.xs) {
             Button(action: refresh) {
                 PopoverFooterGlyph(symbol: .refresh, spinning: isRefreshing, alignsToStatus: alignsToStatus)
             }
-            .buttonStyle(HoverButtonStyle(horizontalPadding: 0, verticalPadding: 0))
+            .buttonStyle(style)
             .disabled(isRefreshing)
             .keyboardShortcut("r", modifiers: .command)
             .pdsHoverTip(isRefreshing ? "Refreshing…" : "Refresh")
@@ -34,7 +36,7 @@ struct PopoverFooterActions: View {
             Button(action: openGeneralSettings) {
                 PopoverFooterGlyph(symbol: .settings, alignsToStatus: alignsToStatus)
             }
-            .buttonStyle(HoverButtonStyle(horizontalPadding: 0, verticalPadding: 0))
+            .buttonStyle(style)
             .pdsHoverTip("Settings")
             .accessibilityLabel("Settings")
             .accessibilityIdentifier("popover.footer.settings")
@@ -46,7 +48,7 @@ struct PopoverFooterActions: View {
             } label: {
                 PopoverFooterGlyph(symbol: .quit, alignsToStatus: alignsToStatus)
             }
-            .buttonStyle(HoverButtonStyle(horizontalPadding: 0, verticalPadding: 0))
+            .buttonStyle(style)
             .pdsHoverTip("Quit Pacemark")
             .accessibilityLabel("Quit Pacemark")
             .accessibilityIdentifier("popover.footer.quit")
@@ -54,8 +56,8 @@ struct PopoverFooterActions: View {
             .anchorPreference(key: PopoverFooterAnchorKey.self, value: .bounds) { [.quit: $0] }
         }
         .fixedSize()
-        // The rightmost hit box reaches the shell edge. The power glyph meets the card rail.
-        .padding(.trailing, alignsToStatus ? -LedgerMetrics.margin : .zero)
+        .padding(.trailing, alignsToStatus ? LedgerMetrics.footerActionsTrailingInset : .zero)
+        .offset(y: alignsToStatus ? LedgerMetrics.footerHitCenterOffset : .zero)
         .background {
             // Route ⌘, through the standard Settings action, preserving the pane of an open window.
             Button("Settings", action: settingsShortcut)
@@ -80,8 +82,7 @@ struct PopoverFooterGlyph: View {
         /// Painted centre below the centre of the unadjusted 13 pt symbol frame.
         var inkDrop: CGFloat {
             switch self {
-            case .refresh: 0.5
-            case .settings: 0.25
+            case .refresh, .settings: 0.25
             case .quit: 0
             }
         }
@@ -100,14 +101,10 @@ struct PopoverFooterGlyph: View {
             .symbolEffect(.rotate.clockwise.wholeSymbol, options: .repeating, isActive: spinning && !reduceMotion)
             .font(PDS.Typography.rowTitle)
             .foregroundStyle(isEnabled ? PDS.Ink.inkSecondary : PDS.Ink.disabledText)
-            .offset(x: alignsToStatus ? Self.trailingInkOffset : .zero,
+            .offset(x: alignsToStatus ? LedgerMetrics.footerSymbolTrailingOffset : .zero,
                     y: alignsToStatus ? LedgerMetrics.footerTextCapCenter - Self.pillSize / 2 - symbol.inkDrop : .zero)
             .frame(width: Self.pillSize, height: Self.pillSize)
     }
-
-    // The resting power ink ends 13 pt before the hit edge. The 12 pt shell margin
-    // supplies the rest of the adjustment when the action group reaches that edge.
-    private static let trailingInkOffset: CGFloat = 1
 }
 
 /// The footer alone observes work and redraws its clocks.
@@ -165,6 +162,7 @@ struct PopoverFooter: View {
                 }
             }
             .offset(y: alignsToStatus ? LedgerMetrics.footerTextOffset : .zero)
+            .padding(.leading, alignsToStatus ? LedgerMetrics.footerStatusLeadingInset : .zero)
             Spacer(minLength: .zero)
             PopoverFooterActions(
                 isRefreshing: work.isInFlight, refresh: { store.refreshNow() },

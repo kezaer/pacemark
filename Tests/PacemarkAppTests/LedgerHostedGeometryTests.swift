@@ -519,7 +519,8 @@ struct LedgerHostedGeometryTests {
         let emptyAction = try #require(emptyFrames[LedgerEmptyTile.id]?[.emptyAction])
         let emptyFont = PopoverLedgerType.nameFont
         checkInsets(top: emptyHeading.maxY - ceil(-emptyFont.descender) - emptyFont.capHeight - empty.minY,
-                    bottom: empty.maxY - emptyAction.maxY, leading: LedgerMetrics.margin, scale: scale, label: "empty tile")
+                    bottom: empty.maxY - emptyAction.maxY, leading: PDS.Metrics.cardHorizontalInset,
+                    scale: scale, label: "empty tile")
         #expect(abs(empty.height - LedgerMetrics.emptyHeight) <= 1 / scale)
 
         let billing = WindowKind.billingPeriod(label: "Gemini 3.1 Pro Preview", duration: 86_400)
@@ -541,7 +542,7 @@ struct LedgerHostedGeometryTests {
                 let caption = try #require(summaryFrames[tile.slot.rawValue]?[.summaryCaption])
                 let value = try #require(summaryFrames[tile.slot.rawValue]?[.summaryValue])
                 checkInsets(top: titleCapTop(center: heading.midY) - summary.minY,
-                            bottom: summary.maxY - (caption.maxY - 3), leading: LedgerMetrics.margin,
+                            bottom: summary.maxY - (caption.maxY - 3), leading: PDS.Metrics.cardHorizontalInset,
                             scale: scale, label: tile.slot.rawValue)
                 #expect(value.width > 0 && value.width < gridWidth / 2)
                 if columns == 1, tile.slot == .nextReset { #expect(caption.height >= LedgerMetrics.statusText.lineHeight) }
@@ -632,6 +633,21 @@ struct LedgerHostedGeometryTests {
 
     private func checkFooterInk(scale: CGFloat, columns: Int, status: String) throws {
         let width = LedgerMetrics.width(for: columns)
+        let cardWidth = LedgerMetrics.columnWidth(for: columns)
+        let sample = entry(DemoFixture.claudeSnapshot)
+        let section = LedgerSectionView(
+            provider: .claude, name: "Claude", entries: [sample], fragment: nil,
+            capability: nil, percentageMode: .remaining, now: now, paceTolerance: .default,
+            readings: [sample.account.key: presentation(sample)], width: cardWidth
+        )
+        let (card, parts) = hostedCard(section, width: cardWidth, scale: scale)
+        let mark = try #require(parts["claude"]?[.cardMark])
+        let heading = try #require(parts["Resets"]?[.resetHeading])
+        let headingBearing = OpticalLeading.trailingInkBearing(
+            for: "Resets", size: PDS.Typography.secondarySize, weight: .semibold
+        )
+        let leftRail = LedgerMetrics.margin + mark.minX - card.minX
+        let rightRail = width - LedgerMetrics.margin - (card.maxX - heading.maxX + headingBearing)
         let store = UsageStore(providers: [], preferences: Preferences(defaults: DemoMemoryDefaults()))
         let footer = PopoverFooter(store: store, anchors: .init(snapshots: []), now: now,
                                    setup: .init(text: status), ledgerStaleNames: [],
@@ -666,20 +682,26 @@ struct LedgerHostedGeometryTests {
             try #require(!ink.isNull)
             return ink
         }
-        let firstCap = try ink(in: 0..<Int((LedgerMetrics.margin + 7) * scale), darkerThan: 0.8)
-        let last = image.pixelsWide
+        let firstCap = try ink(in: 0..<Int((leftRail + 7) * scale), darkerThan: 0.8)
+        let last = image.pixelsWide - Int(LedgerMetrics.margin * scale)
         let hit = Int(PopoverFooterActions.hitSize * scale)
         let stride = hit + Int(PDS.Space.xs * scale)
         let symbols = try (0..<3).map { index in
             let trailing = last - index * stride
             return try ink(in: (trailing - hit)..<trailing, darkerThan: 0.65)
         }
-        checkInsets(top: firstCap.minY, bottom: CGFloat(image.pixelsHigh) / scale - firstCap.maxY,
-                    leading: firstCap.minX, scale: scale, label: status)
+        let pixel = 1 / scale
+        let bottomInk = max(firstCap.maxY, symbols.map(\.maxY).max() ?? 0)
+        #expect(abs(firstCap.minY - 8) <= pixel, "Footer cap top \(firstCap) at \(scale)x")
+        #expect(abs(host.bounds.height - bottomInk - 8) <= pixel, "Footer bottom ink \(bottomInk) at \(scale)x")
+        #expect(abs(firstCap.minX - leftRail) <= pixel, "Footer text ink \(firstCap), mark rail \(leftRail)")
+        // A rasterized stroke can round on either side of the font's cap-height rail.
+        let capCentre = LedgerMetrics.cardToFooter + LedgerMetrics.footerTextCapCenter
+        #expect(abs(firstCap.midY - capCentre) <= pixel)
         for symbol in symbols {
-            #expect(abs(symbol.midY - firstCap.midY) <= 1 / scale, "Symbol \(symbol), status cap \(firstCap)")
+            #expect(abs(symbol.midY - capCentre) <= pixel, "Symbol \(symbol), status cap centre \(capCentre)")
         }
-        #expect(abs(width - LedgerMetrics.margin - symbols[0].maxX) <= 1 / scale, "Power ink \(symbols[0])")
+        #expect(abs(symbols[0].maxX - rightRail) <= pixel, "Power ink \(symbols[0]), reset rail \(rightRail)")
     }
 
     @Test(arguments: [nil, .claude, .cursor] as [ProviderID?], [1.0, 2.0] as [CGFloat])
