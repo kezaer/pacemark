@@ -5,6 +5,7 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 export RUNNER_TEMP="$scratch" GITHUB_STEP_SUMMARY="$scratch/summary"
 export GITHUB_RUN_ID="local-$(date +%Y%m%d-%H%M%S)" GITHUB_RUN_ATTEMPT=1 CI=true
+export PACEMARK_SHARED_TEST_MACHINE=1
 # Keep command order, step environment, and suite filters in the workflow.
 ruby -ryaml - "$@" <<'RUBY'
 jobs = YAML.load_file('.github/workflows/ci.yml').fetch('jobs')
