@@ -2,8 +2,7 @@ import Foundation
 import Testing
 @testable import PacemarkCore
 
-/// Default-login plan U1 and U2: the identity value, its readers, and the before-and-after
-/// read every Codex and Grok fetch makes. Fixtures only; no test touches a real config home.
+/// Default-login plan U1 and U2: the identity value and Grok’s account status bracketing. Fixtures only; no test touches a real config home.
 struct AccountIdentityTests {
     private let accountID = "6f1c2a34-5b6d-4e7f-8a90-b1c2d3e4f506"
 
@@ -69,154 +68,42 @@ struct AccountIdentityTests {
         #expect(AccountIdentityOutcome.bracketing(before: .unreadable, after: .unreadable) == .absent)
     }
 
-    // MARK: Readers (U1)
-
-    @Test func codexSessionCarriesTheAccountIdAsAStrongIdentity() async {
-        let withID = CredentialStore(codexReader: MockCodexReader(credential: CodexCredential(
-            accessToken: "at", refreshToken: nil, accountID: accountID, lastRefresh: nil
-        )))
-        let without = CredentialStore(codexReader: MockCodexReader(credential: CodexCredential(
-            accessToken: "at", refreshToken: nil, accountID: nil, lastRefresh: nil
-        )))
-        let named = try? await withID.codexSession().get()
-        let unnamed = try? await without.codexSession().get()
-        #expect(named?.identity == AccountIdentity.codex(accountID: accountID))
-        #expect(named?.identity != nil)
-        #expect(unnamed != nil)
-        #expect(unnamed?.identity == nil)
-    }
-
-    @Test func grokReaderTellsAMissingFileFromAnUndecodableOne() {
-        func read(_ result: Result<GrokCredential, CredentialError>) -> AccountIdentityRead {
-            GrokCredentialEmailReader(authReader: ResultGrokAuthReader(result: result)).readAccountIdentity()
-        }
-        let email = "Work@Example.com"
-        #expect(read(.success(GrokCredential(accessToken: "t", userID: "u", email: email)))
-            == .identity(AccountIdentity.grok(email: "work@example.com")!, email: "work@example.com"))
-        #expect(read(.success(GrokCredential(accessToken: "t", userID: "u", email: nil))) == .absent)
-        #expect(read(.failure(.notLoggedIn)) == .absent)
-        #expect(read(.failure(.malformed)) == .unreadable)
-        #expect(read(.failure(.ioFailure)) == .unreadable)
-        #expect(read(.failure(.permissionDenied)) == .unreadable)
-    }
-
-    // MARK: Codex fetch (U2)
-
-    private static let codexBody = """
-    { "rate_limit": { "primary_window": {"used_percent": 30, "limit_window_seconds": 18000, "reset_at": 1783023708} },
-      "plan_type": "pro" }
-    """
-
-    private func codexProvider(
-        _ reader: ScriptedCodexReader,
-        responses: [Result<HTTPResult, FailureReason>]? = nil
-    ) -> CodexProvider {
-        CodexProvider(
-            credentials: CredentialStore(codexReader: reader),
-            http: MockFetcher(responses ?? [.success(HTTPResult(status: 200, body: Data(Self.codexBody.utf8)))]),
-            now: { Date(timeIntervalSince1970: 1_000_000) }
-        )
-    }
-
-    @Test func codexReadingIsKnownWhenBothReadsNameOneAccount() async {
-        let result = await codexProvider(ScriptedCodexReader([.account("a"), .account("a")])).fetchResult()
-        #expect(result.discard == nil)
-        #expect(result.snapshot.freshness == .live)
-        #expect(result.snapshot.identity == .known(AccountIdentity.codex(accountID: "a")!))
-        // The email shown comes from the same read as the identity.
-        #expect(result.snapshot.accountEmail == "a@example.invalid")
-    }
-
-    /// Covers AE6: the login changed while the request was in flight.
-    @Test func codexReadingTakenAcrossALoginChangeIsRefused() async {
-        let result = await codexProvider(ScriptedCodexReader([.account("a"), .account("b")])).fetchResult()
-        #expect(result.discard == .identityUnreadable)
-        #expect(result.snapshot.freshness != .live)
-        #expect(result.snapshot.windows.isEmpty)
-    }
-
-    @Test func codexReadingWithNoAccountIdOnEitherSideIsAbsentAndAccepted() async {
-        let result = await codexProvider(ScriptedCodexReader([.noAccount, .noAccount])).fetchResult()
-        #expect(result.discard == nil)
-        #expect(result.snapshot.freshness == .live)
-        #expect(result.snapshot.identity == .absent)
-    }
-
-    @Test func codexReadingWhoseFileIsUnreadableAfterwardsIsRefused() async {
-        for failure in [CredentialError.malformed, .ioFailure, .notLoggedIn] {
-            let result = await codexProvider(ScriptedCodexReader([.account("a"), .failure(failure)])).fetchResult()
-            #expect(result.discard == .identityUnreadable)
-        }
-    }
-
-    @Test func codex401ReloadOntoADifferentAccountIsRefused() async {
-        let reader = ScriptedCodexReader([.account("a", token: "old"), .account("b", token: "new"), .account("b", token: "new")])
-        let result = await codexProvider(reader, responses: [
-            .success(HTTPResult(status: 401, body: Data())),
-            .success(HTTPResult(status: 200, body: Data(Self.codexBody.utf8))),
-        ]).fetchResult()
-        #expect(result.discard == .identityUnreadable)
-    }
-
-    @Test func codex401ReloadOfTheSameAccountKeepsTheReading() async {
-        let reader = ScriptedCodexReader([.account("a", token: "old"), .account("a", token: "new"), .account("a", token: "new")])
-        let result = await codexProvider(reader, responses: [
-            .success(HTTPResult(status: 401, body: Data())),
-            .success(HTTPResult(status: 200, body: Data(Self.codexBody.utf8))),
-        ]).fetchResult()
-        #expect(result.discard == nil)
-        #expect(result.snapshot.identity == .known(AccountIdentity.codex(accountID: "a")!))
-    }
-
-    @Test func codexFailureCarriesNoIdentityAndReadsTheFileOnce() async {
-        let reader = ScriptedCodexReader([.account("a"), .account("b")])
-        let result = await codexProvider(reader, responses: [.failure(.transient("offline"))]).fetchResult()
-        #expect(result.discard == nil)
-        #expect(result.snapshot.identity == nil)
-        #expect(reader.readCount == 1)
-    }
-
     // MARK: Grok fetch (U2)
 
     private static let grokBody = Data("""
     {"config":{"creditUsagePercent":12,"currentPeriod":{"type":"USAGE_PERIOD_TYPE_WEEKLY","start":"2026-07-01T00:00:00Z","end":"2026-07-08T00:00:00Z"}}}
     """.utf8)
 
-    private func grokProvider(_ reads: [AccountIdentityRead]?) -> GrokProvider {
+    private func grokProvider(_ reads: [GrokAccountStatus]?) -> GrokProvider {
         GrokProvider(
-            source: MockGrokSource(result: .payload(Self.grokBody, transport: .http)),
-            emailSource: reads.map(ScriptedGrokIdentity.init),
+            source: MockGrokSource(result: .payload(Self.grokBody, transport: .stdio)),
+            accountStatus: reads.map(ScriptedGrokIdentity.init),
             now: { Date(timeIntervalSince1970: 1_800_000_000) }
         )
     }
 
-    private func grokRead(_ email: String) -> AccountIdentityRead {
-        .identity(AccountIdentity.grok(email: email)!, email: email)
-    }
-
     @Test func grokReadingIsKnownAndTakesItsEmailFromTheSameReadPair() async {
-        let result = await grokProvider([grokRead("a@example.com"), grokRead("a@example.com")]).fetchResult()
+        let result = await grokProvider([.signedIn(email: "a@example.com"), .signedIn(email: "a@example.com")]).fetchResult()
         #expect(result.discard == nil)
         #expect(result.snapshot.identity == .known(AccountIdentity.grok(email: "a@example.com")!))
         #expect(result.snapshot.accountEmail == "a@example.com")
     }
 
     @Test func grokReadingTakenAcrossALoginChangeIsRefused() async {
-        let result = await grokProvider([grokRead("a@example.com"), grokRead("b@example.com")]).fetchResult()
+        let result = await grokProvider([.signedIn(email: "a@example.com"), .signedIn(email: "b@example.com")]).fetchResult()
         #expect(result.discard == .identityUnreadable)
     }
 
-    @Test func grokUnreadableFileOnOneSideIsRefusedAndAMissingOneIsAbsent() async {
-        #expect(await grokProvider([.unreadable, grokRead("a@example.com")]).fetchResult().discard == .identityUnreadable)
-        #expect(await grokProvider([grokRead("a@example.com"), .unreadable]).fetchResult().discard == .identityUnreadable)
-        // A file Pacemark cannot read at all, while the CLI still returns usage: the
-        // reading is kept, under no account's name, instead of going stale.
+    @Test func grokStatusFailureOnOneSideIsRefused() async {
+        #expect(await grokProvider([.unreadable, .signedIn(email: "a@example.com")]).fetchResult().discard == .identityUnreadable)
+        #expect(await grokProvider([.signedIn(email: "a@example.com"), .unreadable]).fetchResult().discard == .identityUnreadable)
+        // Keep a successful usage read without identity when neither status check works.
         let steady = await grokProvider([.unreadable, .unreadable]).fetchResult()
         #expect(steady.discard == nil)
         #expect(steady.snapshot.freshness == .live)
         #expect(steady.snapshot.identity == .absent)
         #expect(steady.snapshot.accountEmail == nil)
-        let absent = await grokProvider([.absent, .absent]).fetchResult()
+        let absent = await grokProvider([.signedIn(email: nil), .signedIn(email: nil)]).fetchResult()
         #expect(absent.discard == nil)
         #expect(absent.snapshot.identity == .absent)
         #expect(absent.snapshot.freshness == .live)
@@ -230,58 +117,14 @@ struct AccountIdentityTests {
     }
 }
 
-private struct ResultGrokAuthReader: GrokAuthReading {
-    let result: Result<GrokCredential, CredentialError>
-    func readGrokCredential() throws -> GrokCredential { try result.get() }
-}
-
 /// Returns its reads in order, repeating the last one.
-private final class ScriptedGrokIdentity: GrokAccountEmailReading, @unchecked Sendable {
+private final class ScriptedGrokIdentity: GrokAccountStatusReading, @unchecked Sendable {
     private let lock = NSLock()
-    private var reads: [AccountIdentityRead]
+    private var reads: [GrokAccountStatus]
 
-    init(_ reads: [AccountIdentityRead]) { self.reads = reads }
+    init(_ reads: [GrokAccountStatus]) { self.reads = reads }
 
-    func readAccountEmail() -> String? { readAccountIdentity().email }
-
-    func readAccountIdentity() -> AccountIdentityRead {
+    func readAccountStatus() async -> GrokAccountStatus {
         lock.withLock { reads.count > 1 ? reads.removeFirst() : reads[0] }
-    }
-}
-
-/// Returns one scripted `auth.json` read per call, repeating the last one.
-final class ScriptedCodexReader: CodexAuthReading, @unchecked Sendable {
-    enum Read {
-        case account(String, token: String = "at")
-        case noAccount
-        case failure(CredentialError)
-    }
-
-    private let lock = NSLock()
-    private var reads: [Read]
-    private var count = 0
-
-    init(_ reads: [Read]) { self.reads = reads }
-
-    var readCount: Int { lock.withLock { count } }
-
-    func set(_ reads: [Read]) { lock.withLock { self.reads = reads } }
-
-    func readCodexCredential() throws -> CodexCredential {
-        let read = lock.withLock { () -> Read in
-            count += 1
-            return reads.count > 1 ? reads.removeFirst() : reads[0]
-        }
-        switch read {
-        case .account(let id, let token):
-            return CodexCredential(
-                accessToken: token, refreshToken: nil, accountID: id, lastRefresh: nil,
-                email: "\(id)@example.invalid"
-            )
-        case .noAccount:
-            return CodexCredential(accessToken: "at", refreshToken: nil, accountID: nil, lastRefresh: nil)
-        case .failure(let error):
-            throw error
-        }
     }
 }

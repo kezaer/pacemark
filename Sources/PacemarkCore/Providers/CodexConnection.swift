@@ -29,16 +29,8 @@ public enum CodexHome: Sendable, Equatable {
         return nil
     }
 
-    var authFile: URL? {
-        guard case .local(let directory) = self else { return nil }
-        return CodexCLI.authFile(in: directory)
-    }
-
     var signInFileStatus: Bool? {
-        switch self {
-        case .local(let directory): CodexCLI.hasAuthFile(in: directory)
-        case .attached(let home): CodexCLI.codexSignInFileStatus(in: home.path.url)
-        }
+        CodexCLI.codexSignInFileStatus(in: directory)
     }
 }
 
@@ -49,7 +41,6 @@ public enum CodexCLI {
     public static let executableName = "codex"
     public static let loginArguments = ["login"]
     public static let loginCommand = "codex login"
-    public static let fileStoreOverride = "cli_auth_credentials_store=file"
     fileprivate static let homeVariable = "CODEX_HOME"
     public static var configuredHome: String? { ProcessInfo.processInfo.environment[homeVariable] }
 
@@ -60,6 +51,7 @@ public enum CodexCLI {
                 "/opt/homebrew/bin/codex",
                 "/usr/local/bin/codex",
                 "\(NSHomeDirectory())/.local/bin/codex",
+                "/Applications/Codex.app/Contents/Resources/codex",
             ]
         )
     }
@@ -88,22 +80,9 @@ public enum CodexCLI {
     /// file metadata cannot establish sign-in (including Keychain-backed homes).
     static func codexSignInFileStatus(in directory: URL) -> Bool? {
         if hasAuthFile(in: directory) { return true }
-        let files = FileManager.default
-
-        let config = directory.appendingPathComponent("config.toml")
-        guard files.fileExists(atPath: config.path) else { return false }
-        let resolved = config.resolvingSymlinksInPath()
-        guard resolved.lastPathComponent == "config.toml",
-              (try? resolved.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
-              let text = try? String(contentsOf: resolved, encoding: .utf8)
-        else { return nil }
-
-        // Codex defines this setting at the root, before any TOML table headers.
-        let rootEntries = text.split(whereSeparator: \.isNewline).prefix {
-            !$0.trimmingCharacters(in: .whitespaces).hasPrefix("[")
-        }
-        let keychain = /[ \t]*(?:cli_auth_credentials_store|"cli_auth_credentials_store"|'cli_auth_credentials_store')[ \t]*=[ \t]*(?:"(?:keyring|auto)"|'(?:keyring|auto)')[ \t]*(?:#.*)?/
-        return rootEntries.contains { $0.wholeMatch(of: keychain) != nil } ? nil : false
+        // A configured home may use the Keychain. Leave its status to the CLI.
+        return FileManager.default.fileExists(atPath: directory.appendingPathComponent("config.toml").path)
+            ? nil : false
     }
 
     /// The manual login command for an account. The caller can pin the CLI to the
@@ -111,11 +90,10 @@ public enum CodexCLI {
     public static func accountLoginCommand(
         codexHome: String?,
         mode: SetupHandoffMode = .standard,
-        usesConfiguredCredentialStore: Bool = false,
         executablePath: String? = nil
     ) -> String {
         let home = codexHome.map { "\(homeVariable)=\(shellQuoted($0)) " } ?? "env -u \(homeVariable) "
-        let args = loginArguments(for: mode, usesConfiguredCredentialStore: usesConfiguredCredentialStore)
+        let args = loginArguments(for: mode)
         let executable = executablePath.map(shellQuoted) ?? executableName
         return "\(home)\(executable) \(args.joined(separator: " "))"
     }
@@ -126,8 +104,7 @@ public enum CodexCLI {
         executablePath: String?,
         codexHome: String? = nil,
         mode: SetupHandoffMode = .standard,
-        completionMarker: SetupCompletionMarker? = nil,
-        usesConfiguredCredentialStore: Bool = false
+        completionMarker: SetupCompletionMarker? = nil
     ) -> String {
         let accountExport = codexHome.map { "export \(homeVariable)=\(shellQuoted($0))\n" } ?? "unset \(homeVariable)\n"
         let accountNote = codexHome == nil ? "" : """
@@ -162,7 +139,7 @@ public enum CodexCLI {
         }
 
         let executable = shellQuoted(executablePath)
-        let args = loginArguments(for: mode, usesConfiguredCredentialStore: usesConfiguredCredentialStore)
+        let args = loginArguments(for: mode)
         let invocation = "\(executable) \(args.joined(separator: " "))"
         let launch = completionMarker.map {
             SetupCompletionCommand.wrap(invocation, marker: $0, mode: mode)
@@ -179,9 +156,8 @@ public enum CodexCLI {
         """
     }
 
-    private static func loginArguments(for mode: SetupHandoffMode, usesConfiguredCredentialStore: Bool) -> [String] {
-        let overrides = usesConfiguredCredentialStore ? [] : ["-c", fileStoreOverride]
-        return overrides + loginArguments + (mode == .deviceCode ? ["--device-auth"] : [])
+    private static func loginArguments(for mode: SetupHandoffMode) -> [String] {
+        loginArguments + (mode == .deviceCode ? ["--device-auth"] : [])
     }
 
     private static func shellQuoted(_ value: String) -> String {

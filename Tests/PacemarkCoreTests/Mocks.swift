@@ -1,16 +1,7 @@
 import Foundation
 @testable import PacemarkCore
 
-/// Codex reader double.
-struct MockCodexReader: CodexAuthReading {
-    var credential: CodexCredential?
-    func readCodexCredential() throws -> CodexCredential {
-        guard let credential else { throw CredentialError.notLoggedIn }
-        return credential
-    }
-}
-
-/// HTTP double for the Codex provider. Returns a queued response and captures the last
+/// HTTP double for API spend reporting. Returns a queued response and captures the last
 /// request's headers.
 final class MockFetcher: UsageFetching, @unchecked Sendable {
     var responses: [Result<HTTPResult, FailureReason>]
@@ -19,6 +10,7 @@ final class MockFetcher: UsageFetching, @unchecked Sendable {
     private(set) var lastHeaders: [String: String] = [:]
     private(set) var lastURL: URL?
     private(set) var requestedURLs: [URL] = []
+    private(set) var requestedHeaders: [[String: String]] = []
     private(set) var requestCount = 0
 
     init(_ responses: [Result<HTTPResult, FailureReason>]) { self.responses = responses }
@@ -31,6 +23,7 @@ final class MockFetcher: UsageFetching, @unchecked Sendable {
             lastHeaders = headers
             lastURL = url
             requestedURLs.append(url)
+            requestedHeaders.append(headers)
             requestCount += 1
             let r = responses[min(index, responses.count - 1)]
             index += 1
@@ -47,6 +40,13 @@ final class MockAPIKeyStore: APIKeyStoring, @unchecked Sendable {
 
     init(keys: [APIKeyProvider: String] = [:]) {
         self.keys = keys
+    }
+
+    func hasAPIKey(for provider: APIKeyProvider) throws -> Bool {
+        try lock.withLock {
+            if shouldFail { throw CredentialError.keychainStatus(-1) }
+            return keys[provider] != nil
+        }
     }
 
     func readAPIKey(for provider: APIKeyProvider) throws -> String {

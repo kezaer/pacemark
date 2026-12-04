@@ -27,6 +27,56 @@ struct DefaultLoginRecordsTests {
         #expect(rig.state.remembered.isEmpty)
     }
 
+    // P1: the same display fallbacks survive an account change without becoming names.
+    @Test func fallbackNamesStayOutOfTheRegistryAndLoginRecord() async throws {
+        let rig = DefaultLoginRig(provider: .claude)
+        let added = try #require(rig.registry.addAccount(for: .claude))
+        #expect(added.label == "Account 2")
+        let registryBytes = try #require(rig.defaults.data(forKey: "providerAccounts.v1"))
+        let rows = try JSONDecoder().decode([PersistedAccount].self, from: registryBytes)
+        #expect(rows.map(\.label) == [""])
+        #expect(rows.map(\.isBuiltIn) == [false])
+        #expect(rows.last?.unnamedOrdinal == 2)
+
+        await rig.read(rig.reading(a))
+        rig.advance(300)
+        await rig.read(rig.reading(b))
+        #expect(rig.label == "Main")
+        let loginBytes = try #require(rig.records.read())
+        let login = try #require(DefaultLoginRecordsCodec.decode(loginBytes))
+        #expect(login.slot(for: rig.key)?.mirroredLabel == "")
+        let remembered = try #require(login.remembered.first)
+        #expect(remembered.label.isEmpty)
+        #expect(remembered.displayLabel.hasPrefix("Account "))
+    }
+
+    // P1
+    // P2
+    @Test func aLegacyFallbackMirrorClearsTheNameAndKeepsAProvenNewRename() async throws {
+        let rig = await boundToWork()
+        var state = rig.state
+        var slot = try #require(state.slot(for: rig.key))
+        slot.mirroredLabel = "Main"
+        slot.parked = .init(label: "Main")
+        slot.pendingMirror = .init(label: "Main")
+        state.upsert(slot)
+        let data = try #require(DefaultLoginRecordsCodec.encode(state))
+        var legacy = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        legacy.removeValue(forKey: "userNamesOnly")
+        rig.records.write(try JSONSerialization.data(withJSONObject: legacy))
+        rig.launch()
+        #expect(rig.label == "Main")
+        #expect(rig.registry.savedBuiltInName(for: rig.key).isEmpty)
+        #expect(rig.slot?.mirroredLabel == "")
+        #expect(rig.slot?.parked?.label == "")
+        #expect(rig.slot?.pendingMirror == nil)
+
+        rig.store.renameAccount(rig.key, to: "Main")
+        rig.launch()
+        #expect(rig.registry.savedBuiltInName(for: rig.key) == "Main")
+        #expect(rig.slot?.mirroredLabel == "Main")
+    }
+
     /// Covers AE7 (R4).
     @Test func aReadingWithNoReadableIdentityShowsUnderTheDefaultNameUntilTheAccountReturns() async {
         let rig = await boundToWork()
@@ -143,6 +193,57 @@ struct DefaultLoginRecordsTests {
         #expect(row?.id != .primary)
     }
 
+    // P1
+    @Test func anUnnamedRememberedAccountDisplaysANumberWithoutSavingAName() async throws {
+        let rig = await boundToWork()
+        await rig.read(rig.reading(b))
+        rig.advance(120)
+        await rig.read(rig.reading(a))
+
+        #expect(rig.rows.count == 1)
+        #expect(rig.store.rememberedAccounts(for: .codex).first?.label == "Account 2")
+        let row = try #require(rig.rows.first)
+        #expect(row.label.isEmpty)
+        #expect(row.unnamedOrdinal == 2)
+        let record = try #require(rig.records.read())
+        #expect(!String(decoding: record, as: UTF8.self).contains("Account 2"))
+
+        rig.launch()
+        #expect(rig.store.rememberedAccounts(for: .codex).first?.label == "Account 2")
+        #expect(rig.rows.first?.label == "")
+    }
+
+    // P1
+    // P2
+    @Test func relaunchRemovesOnlyLegacyNamesMarkedAsGenerated() async throws {
+        let rig = await boundToWork()
+        await rig.read(rig.reading(b))
+        rig.advance(120)
+        await rig.read(rig.reading(a))
+        var state = rig.state
+        let rowIndex = state.remembered.firstIndex(where: \.hasRow)
+        let index = try #require(rowIndex)
+        state.remembered[index].label = "Account 2"
+        state.remembered[index].hasAssignedLabel = true
+        state.remembered[index].unnamedOrdinal = nil
+        rig.records.write(try #require(DefaultLoginRecordsCodec.encode(state)))
+
+        rig.launch()
+        #expect(rig.store.rememberedAccounts(for: .codex).first?.label == "Account 2")
+        let migrated = try #require(rig.records.read())
+        #expect(!String(decoding: migrated, as: UTF8.self).contains("Account 2"))
+        #expect(rig.rows.first?.hasAssignedLabel == nil)
+        rig.launch()
+        #expect(rig.records.read() == migrated)
+
+        // An identical name explicitly entered by the user is still a saved name.
+        let row = try #require(rig.rows.first)
+        #expect(rig.store.renameRememberedAccount(row.key, to: "Account 2"))
+        rig.launch()
+        #expect(rig.rows.first?.label == "Account 2")
+        #expect(rig.rows.first?.unnamedOrdinal == nil)
+    }
+
     /// Covers AE3 at the store (R10).
     @Test func returningToARememberedAccountRestoresItsNameAndItsFiredReminders() async {
         let rig = await boundToWork()
@@ -160,7 +261,7 @@ struct DefaultLoginRecordsTests {
         #expect(rig.poster.posted.count == 1)
         #expect(rig.rows.map(\.identity) == [DefaultLoginRig.identity(b)])
         // U5: an unnamed account is numbered when it leaves, never a second "Main".
-        #expect(rig.rows.first?.label == "Account 2")
+        #expect(rig.rows.first?.displayLabel == "Account 2")
         // Work's entry stays, row-less, so its local id is reused if it leaves again.
         #expect(rig.state.remembered.first { $0.identity == DefaultLoginRig.identity(a) }?.id == workID)
 
@@ -307,12 +408,12 @@ struct DefaultLoginRecordsTests {
         let effects = DefaultLoginTransition.apply(
             DefaultLoginReading(grok("b@example.com", identity: true))!, for: key,
             context: DefaultLoginSlotContext(
-                isBuiltIn: true, label: "Work", defaultLabel: "Main", snapshot: nil,
+                isBuiltIn: true, label: "Work", snapshot: nil,
                 reminders: .none, launchSnapshot: grok("a@example.com", identity: false), otherReaders: []
             ),
             to: &state
         )
-        #expect(effects.label == "Main")
+        #expect(effects.label == "")
         #expect(effects.prior == .none)
         #expect(effects.reminders == ParkedReminders.none)
         #expect(state.remembered.isEmpty)
@@ -413,7 +514,7 @@ struct DefaultLoginRecordsTests {
         let key = AccountKey(providerID: .grok, accountID: .primary)
         func context(label: String, snapshot: UsageSnapshot?) -> DefaultLoginSlotContext {
             DefaultLoginSlotContext(
-                isBuiltIn: true, label: label, defaultLabel: "Main", snapshot: snapshot,
+                isBuiltIn: true, label: label, snapshot: snapshot,
                 reminders: .none, launchSnapshot: nil, otherReaders: []
             )
         }
@@ -433,7 +534,7 @@ struct DefaultLoginRecordsTests {
             DefaultLoginReading(grok("b@example.com"))!, for: key,
             context: context(label: "Work", snapshot: grok("a@example.com")), to: &state
         )
-        #expect(effects.label == "Main")
+        #expect(effects.label == "")
         #expect(effects.prior == .none)
         #expect(effects.accountChanged)
         #expect(state.remembered.isEmpty)
@@ -472,7 +573,7 @@ struct DefaultLoginRecordsTests {
             _ = DefaultLoginTransition.apply(
                 DefaultLoginReading(fresh)!, for: key,
                 context: DefaultLoginSlotContext(
-                    isBuiltIn: true, label: "Main", defaultLabel: "Main", snapshot: current,
+                    isBuiltIn: true, label: "", snapshot: current,
                     reminders: .none, launchSnapshot: nil, otherReaders: []
                 ),
                 to: &state

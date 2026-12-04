@@ -21,11 +21,9 @@ struct SettingsView: View {
     // The launch domain, not `.standard`: production passes this in, but a fallback on
     // `.standard` would put a `--demo` Settings session back in the user's real defaults.
     var preferences = AppComposition.launchPreferences
-    var credentialStore = CredentialStore()
+    var credentialStore = AppComposition.settingsCredentialStore
     var launchControl: LaunchAtLoginControlling = LaunchAtLogin()
-    /// Injection seam (unused in production wiring); the default reads each account's
-    /// `.claude.json`.
-    var duplicateDetector = ClaudeDuplicateLoginDetector()
+    var duplicateDetector = AppComposition.settingsDuplicateDetector
     var callouts = AppComposition.menuBarCallouts
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -215,7 +213,7 @@ struct SettingsView: View {
         case .appearance:
             PopoverSettingsPane(store: store)
         case .menuBar:
-            MenuBarSettingsPane(store: store, onOpenAccounts: {
+            MenuBarSettingsPane(store: store, labelFocus: navigation.menuBarLabelFocus, onOpenAccounts: {
                 navigation.select(.accounts, instantly: false)
             })
         case .warmUp:
@@ -311,7 +309,7 @@ struct SettingsView: View {
     private func refreshSavedKeyPresence() async {
         var present: Set<APIKeyProvider> = []
         for provider in APIKeyProvider.allCases {
-            if case .success = await credentialStore.apiKey(for: provider) {
+            if await credentialStore.hasAPIKey(for: provider) {
                 present.insert(provider)
             }
         }
@@ -432,6 +430,11 @@ private struct ClaudeDuplicateLoginScan: View {
 @MainActor
 @Observable
 final class SettingsNavigation {
+    struct MenuBarLabelFocus: Equatable {
+        let account: AccountKey
+        let request = UUID()
+    }
+
     enum OpenAction: Equatable {
         case start(UUID)
         case focus
@@ -445,6 +448,7 @@ final class SettingsNavigation {
     }
 
     private(set) var pane: SettingsPane
+    private(set) var menuBarLabelFocus: MenuBarLabelFocus?
     private(set) var paneSwitchIsInstant = true
     @ObservationIgnored private var windowPhase = WindowPhase.idle
 
@@ -493,7 +497,12 @@ final class SettingsNavigation {
     }
 
     func select(_ pane: SettingsPane, instantly: Bool) {
+        if pane != .menuBar { menuBarLabelFocus = nil }
         paneSwitchIsInstant = instantly
         self.pane = pane
+    }
+
+    func requestMenuBarLabelFocus(_ account: AccountKey) {
+        menuBarLabelFocus = .init(account: account)
     }
 }

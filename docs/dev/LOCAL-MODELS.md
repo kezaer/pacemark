@@ -210,11 +210,22 @@ qa=Scripts/qa/pacemark-qa
 
 Run `Scripts/qa/ui-pass.sh <output-directory> --popover-footer` to capture and measure the card viewport, pinned footer, 40 pt Refresh and Settings hit areas, and Codex banked-reset column in light and dark. The pass covers Ledger, Standard and Compact at their natural heights and in a 180 pt fixture window, with a live reading and with a Codex setup card. It presses Settings through Accessibility and checks that the popover closes. Each layout is also captured mid-refresh, with Vision checking that the footer shows progress. Use `pacemark-qa launch --popover --short-popover` with a demo scenario to reproduce the short window.
 
-Provider reordering uses the Ledger header. Verify that moving one card shifts its neighbors and keeps the footer and popover frame in place. Exercise Escape, release outside the card viewport, and a click below the header. Check the Move Up and Move Down accessibility actions in the Ledger and Accounts, and compare the saved provider sequence with the status artwork. The Standard and Compact compatibility previews read the saved sequence. API Spend stays after the subscription cards.
+Provider reordering starts from anywhere on a draggable Ledger card. Verify that moving one card shifts its neighbors and keeps the footer and popover frame in place. Exercise Escape, release outside the card viewport, and a click below the header. Check the Move Up and Move Down accessibility actions in the Ledger and Accounts, and compare the saved provider sequence with the status artwork. The Standard and Compact compatibility previews read the saved sequence. API Spend stays after the subscription cards.
 
 Launch `--scenario multi-two --popover --provider-reorder` for an interactive fixture. Use `mouse down`, `mouse drag`, and `mouse up` with x and y in points from the popover's top left. The fixture dispatches these events inside its own window. Add `--reduce-motion` to check the same gesture with movement animations off. Relaunch with `--provider-reorder` to reload the fixture preferences, then use `--status-item --provider-reorder` to compare the strip and its accessibility label. The display session removes its temporary preferences on teardown.
 
+For cursor QA, launch `--scenario ledger-reorder --popover --provider-reorder --ledger-geometry --use-reset`.
+Use `check --window popover` for card and control frames, `mouse move x y` to send a fixture hover,
+and `mouse cursor` to record the fixture's current AppKit cursor in its session log. Set
+`PACEMARK_QA_PASS_LOG` to a fresh absolute path before `display up` to find that log easily.
+Check the header, name, detail rows, reset-time tooltip and card padding for the open hand.
+Check the banked reset button and recovery controls for the arrow. After moving at least 4 pt
+with the button held, check for the closed hand over the footer. Check again after `key escape`,
+an in-list drop, and a drop outside the card viewport. Fixture input leaves the system pointer in place.
+
 Run `Scripts/qa/ui-pass.sh <output-directory> --banked-connected` to measure rendered account names, banked-reset gaps, and remembered status alignment in both appearances. The 359 pt Codex card includes two text-only Connected badges and two rows where the badge yields to the name.
+
+The `ledger-chip-centering` scenario includes the Grok Free plan, Codex Pro Lite and a banked reset, Antigravity’s stale badge, and a grouped Claude account. Add `--ledger-geometry` at launch to expose the rendered name and chip boxes individually in `check --window popover`. To capture at 1x, set `PACEMARK_QA_DISPLAY_SCALE=1` before connecting the virtual display and pass `--scale 1` to `Scripts/qa/ledger-geometry.py`.
 
 Run `Scripts/qa/ui-pass.sh <output-directory> --t3-codex-homes` to rescan and capture the T3 Code · Codex sheet in both appearances. The fixture has two Codex homes with empty sign-in marker files, including a disabled instance, and one signed-out home. The pass checks that the signed-out home is available in the sheet and absent from the popover and its sign-in count.
 

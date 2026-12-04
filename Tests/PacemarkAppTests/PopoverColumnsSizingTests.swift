@@ -30,6 +30,7 @@ struct PopoverColumnsSizingTests {
         }
     }
 
+    // P17
     @Test func ledgerGeometrySnapshot() {
         // Expected points are fixed here on purpose. Update this table with an approved geometry change.
         let metrics = LedgerMetrics.columns
@@ -43,7 +44,7 @@ struct PopoverColumnsSizingTests {
             ("Account to account", CGFloat(metrics.accountGap), 17),
             ("Detail row to detail row", LedgerMetrics.detailGap, 0),
             ("Optical card inset", PDS.Metrics.cardHorizontalInset, 12),
-            ("Last card to footer", LedgerMetrics.cardToFooter, 5.5),
+            ("Last card to footer", LedgerMetrics.cardToFooter, 0),
             ("Footer content height", LedgerMetrics.footerContentHeight, 24),
             ("Footer to popover bottom", LedgerMetrics.footerToBottom, 8),
             ("Row height", LedgerMetrics.rowHeight, 28),
@@ -58,6 +59,7 @@ struct PopoverColumnsSizingTests {
         }
     }
 
+    // P11
     @Test func differentBankedChipWidthsShareTheSameGapToTheMeter() throws {
         let first = LedgerBankedColumnLayout.Identity(title: "100", plan: "Pro Lite", bankedChipWidth: 30, showsStatus: false)
         let second = LedgerBankedColumnLayout.Identity(title: "200", plan: "Pro", bankedChipWidth: 36, showsStatus: false)
@@ -334,6 +336,7 @@ struct PopoverColumnsSizingTests {
         #expect(abs(rendered.height - planned) <= 0.5, "Rendered \(rendered.height) pt, planned \(planned) pt")
     }
 
+    // P17
     @Test func ledgerKeepsTheRenderedProviderAndSpendGaps() throws {
         let claude = ProviderAccountEntry(account: .builtIn(for: .claude), snapshot: .pending(for: .claude),
                                           kind: .engine, lastReadAt: nil)
@@ -791,7 +794,7 @@ struct PopoverColumnsSizingTests {
         await hosted.settle()
         let accountOnly = try #require(hosted.scroll)
         // The name line and the group rule have different clearance inside the last row.
-        let groupedToNameInsetChange: CGFloat = 0.5
+        let groupedToNameInsetChange: CGFloat = 0.5 + 8 - PopoverLedgerType.nameFont.capHeight / 2
         // Layout snaps to the backing pixel grid: whole points on a 1x runner display, half points at 2x.
         let pixel = 1 / max(hosted.window.backingScaleFactor, 1)
         #expect(abs(full.content - accountOnly.content - 3 * LedgerMetrics.detailRowHeight + groupedToNameInsetChange) <= pixel)

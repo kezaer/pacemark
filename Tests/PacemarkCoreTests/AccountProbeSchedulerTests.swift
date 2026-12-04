@@ -448,6 +448,7 @@ struct AccountProbeSchedulerTests {
         #expect(!store.isRefreshing)
     }
 
+    // P13
     @Test(arguments: [PollFreshnessTrigger.systemWake, .networkRestored])
     func recoveryEventDispatchesDueAndBackedOffAccountsOnce(trigger: PollFreshnessTrigger) async {
         let clock = MutableDateSource(t0)
@@ -518,6 +519,7 @@ struct AccountProbeSchedulerTests {
         #expect(store.snapshot(for: failed.accountKey).freshness == .live)
     }
 
+    // P13
     @Test func networkReturnDuringAStaleProbeIsServedIfThatProbeFails() async {
         let clock = MutableDateSource(t0)
         let recoveryAt = t0.addingTimeInterval(70)

@@ -67,6 +67,15 @@ public final class UsageStore {
     public var showMenuBarLabels: Bool {
         didSet { preferences.defaults.set(showMenuBarLabels, forKey: "menuBarMeters.showLabels") }
     }
+    public var separateMenuBarItems: Bool {
+        didSet {
+            if separateMenuBarItems != oldValue { preferences.separateMenuBarItems = separateMenuBarItems }
+        }
+    }
+
+    public var usesSeparateMenuBarItems: Bool {
+        separateMenuBarItems && menuBarMeterSelection.mode == .chosen
+    }
 
     public internal(set) var menuBarMeterSelection = MenuBarMeterSelection() {
         didSet {
@@ -288,8 +297,12 @@ public final class UsageStore {
             ?? preferences.defaults.string(forKey: "t3.menuBar.accountLabels")
         let showsLabels = preferences.defaults.object(forKey: "menuBarMeters.showLabels") as? Bool ?? (labelMode != "off")
         showMenuBarLabels = showsLabels
-        preferences.defaults.set(showsLabels, forKey: "menuBarMeters.showLabels")
+        separateMenuBarItems = preferences.separateMenuBarItems
+        if preferences.defaults.object(forKey: "menuBarMeters.showLabels") == nil {
+            preferences.defaults.set(showsLabels, forKey: "menuBarMeters.showLabels")
+        }
         self.preferences = preferences
+        accountRegistry?.migrateBuiltInFallbackNames()
         self.accountRegistry = accountRegistry
         self.t3CodexHomes = accountRegistry?.t3DiscoveryCache.load() ?? []
         self.accountStorage = accountStorage
@@ -352,7 +365,8 @@ public final class UsageStore {
             ($0.id, .pending(providerID: $0.id, displayName: $0.displayName, periodLabel: preferences.apiSpendPeriod.label))
         })
         self.antigravitySourcePreference = preferences.antigravitySourcePreference
-        var badges = preferences.menuBarAccountBadges
+        let savedBadges = preferences.menuBarAccountBadges
+        var badges = savedBadges
         for row in accountIndex[.codex] ?? [] where row.borrowedHome != nil {
             badges[row.key] = accountRegistry?.borrowedMenuBarBadge(for: row.id)
         }
@@ -398,29 +412,39 @@ public final class UsageStore {
             )
         }
         for id in registeredProviderOrder { refreshDisplayMerge(for: id) }
+        func legacyCaption(for key: AccountKey) -> String? {
+            let borrowedBadge = key.providerID == .codex ? accountRegistry?.borrowedMenuBarBadge(for: key.accountID) : nil
+            return (borrowedBadge ?? savedBadges[key]).map(MenuBarMeterSelection.Item.trimmedLabel)
+                .flatMap { $0.isEmpty ? nil : $0 }
+        }
         let migratedSelection = preferences.migrateLegacyMenuBarSelection(
-            projections: menuBarProjections, tracked: menuBarTrackedAccounts, enabled: Set(providerOrder))
+            projections: menuBarProjections, tracked: menuBarTrackedAccounts, enabled: Set(providerOrder),
+            badgeFor: legacyCaption)
         var selection = migratedSelection
         if selection.explicitLabels != true {
             let known = accountIndex.values.flatMap { $0 } + menuBarProjections.flatMap { $0.rows.map(\.account) }
             let names = Dictionary(grouping: known, by: \.key)
             func migrated(_ item: MenuBarMeterSelection.Item) -> MenuBarMeterSelection.Item {
-                guard let label = item.label, names[item.account]?.contains(where: {
-                    [desktopAccountName(for: $0), $0.label].map(MenuBarMeterSelection.Item.trimmedLabel).contains(label)
-                }) == true else { return item }
-                var cleared = item
-                cleared.label = ""
-                return cleared
+                let matchesAccountName = names[item.account]?.contains(where: {
+                    [desktopAccountName(for: $0), $0.label].map(MenuBarMeterSelection.Item.trimmedLabel).contains(item.label ?? "")
+                }) == true
+                guard matchesAccountName || (item.label ?? "").isEmpty else { return item }
+                var result = item
+                result.label = legacyCaption(for: item.account) ?? ""
+                return result
             }
             selection.items = selection.items.map(migrated)
             selection.hidden = selection.hidden.map(migrated)
             selection.explicitLabels = true
         }
         if selection.materializedAutomaticLabels != true {
-            selection.materializeAutomaticLabels(
-                MenuBarMeterResolver.resolve(selection, projections: menuBarProjections, enabled: Set(providerOrder))
+            let beforeUpgrade = MenuBarMeterResolver.resolve(
+                migratedSelection, projections: menuBarProjections, enabled: Set(providerOrder)
             )
+            selection.migrateLegacyCaptions(shownRows: beforeUpgrade.filter(\.isShown), labelsWereShown: showsLabels,
+                                            badgeFor: legacyCaption)
         }
+        selection.preserveLegacyMeterOrder(savedCardOrder: savedProviderOrder, cardOrder: accountSettingsProviderOrder)
         selection.appendNewAccounts(menuBarTrackedAccounts.filter { providerOrder.contains($0.providerID) })
         menuBarMeterSelection = selection
         if selection != migratedSelection { preferences.menuBarMeterSelection = selection }

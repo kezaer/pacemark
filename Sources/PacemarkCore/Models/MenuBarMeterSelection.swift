@@ -62,10 +62,28 @@ public struct MenuBarMeterSelection: Codable, Equatable, Sendable {
     var explicitLabels: Bool?
     /// Missing in selections saved while blank labels on meters sharing a mark showed the account name.
     var materializedAutomaticLabels: Bool?
+    /// The card order at the last manual meter move, saved before the orders became independent.
+    var legacyProviderOrderOverride: [ProviderID]?
     public var seenAccounts: Set<AccountKey>?
     public var mode: Mode
     public var items: [Item]
     public var hidden: [Item]
+
+    private enum CodingKeys: String, CodingKey {
+        case explicitLabels, materializedAutomaticLabels, seenAccounts, mode, items, hidden
+        case legacyProviderOrderOverride = "providerOrderOverride"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        explicitLabels = try values.decodeIfPresent(Bool.self, forKey: .explicitLabels)
+        materializedAutomaticLabels = try values.decodeIfPresent(Bool.self, forKey: .materializedAutomaticLabels)
+        legacyProviderOrderOverride = try? values.decode([ProviderID].self, forKey: .legacyProviderOrderOverride)
+        seenAccounts = try values.decodeIfPresent(Set<AccountKey>.self, forKey: .seenAccounts)
+        mode = try values.decode(Mode.self, forKey: .mode)
+        items = try values.decode([Item].self, forKey: .items)
+        hidden = try values.decode([Item].self, forKey: .hidden)
+    }
 
     public init(mode: Mode = .chosen, items: [Item] = [], hidden: [Item] = []) {
         explicitLabels = true
@@ -90,16 +108,39 @@ public struct MenuBarMeterSelection: Codable, Equatable, Sendable {
         seenAccounts = known
     }
 
-    /// Labels used to fall back to the account name when shown meters shared a provider mark.
-    /// Keep those captions as ordinary typed labels so upgrading changes nothing visible.
-    mutating func materializeAutomaticLabels(_ rows: [MenuBarMeterResolver.ResolvedMeter]) {
+    /// Before the orders became independent, changing the cards after a manual meter move
+    /// made the strip follow the cards again. Save the order that strip was showing.
+    mutating func preserveLegacyMeterOrder(savedCardOrder: [ProviderID], cardOrder: [ProviderID]) {
+        guard let override = legacyProviderOrderOverride else { return }
+        legacyProviderOrderOverride = nil
+        guard !savedCardOrder.isEmpty, override != savedCardOrder else { return }
+        let groups = Dictionary(grouping: items, by: \.account.providerID)
+        let known = Set(cardOrder)
+        items = cardOrder.flatMap { groups[$0] ?? [] } + items.filter { !known.contains($0.account.providerID) }
+    }
+
+    /// Carry the caption of the same legacy meter. Replay the old shared-mark rule
+    /// only on the shown, pre-upgrade strip and only when captions were enabled.
+    mutating func migrateLegacyCaptions(
+        shownRows: [MenuBarMeterResolver.ResolvedMeter], labelsWereShown: Bool,
+        badgeFor: (AccountKey) -> String?
+    ) {
         defer { materializedAutomaticLabels = true }
-        guard mode == .chosen else { return }
-        let shown = rows.filter(\.isShown)
-        let counts = Dictionary(grouping: shown, by: \.key.providerID).mapValues(\.count)
-        for row in shown where counts[row.key.providerID, default: 0] > 1 && (row.item.label ?? "").isEmpty {
-            guard let index = items.firstIndex(where: { $0.account == row.item.account }) else { continue }
-            items[index].label = Item.trimmedLabel(row.account.account.compactAccountName)
+        guard materializedAutomaticLabels != true else { return }
+        let counts = Dictionary(grouping: shownRows, by: \.key.providerID).mapValues(\.count)
+        let automatic = Dictionary(uniqueKeysWithValues: shownRows.compactMap { row -> (AccountKey, String)? in
+            guard labelsWereShown, mode == .chosen, counts[row.key.providerID, default: 0] > 1,
+                  row.key == row.item.account, (row.item.label ?? "").isEmpty else { return nil }
+            return (row.key, row.account.account.compactAccountName)
+        })
+        func migrate(_ item: Item, automaticCaption: String?) -> Item {
+            guard (item.label ?? "").isEmpty,
+                  let caption = badgeFor(item.account) ?? automaticCaption else { return item }
+            var result = item
+            result.label = Item.trimmedLabel(caption)
+            return result
         }
+        items = items.map { migrate($0, automaticCaption: automatic[$0.account]) }
+        hidden = hidden.map { migrate($0, automaticCaption: nil) }
     }
 }

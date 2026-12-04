@@ -16,7 +16,7 @@ isolated home; running a plain command yourself targets the built-in account.
 | Provider | Official CLI and login | Extra-account isolation | Diagnostic |
 |---|---|---|---|
 | Claude | [Install Claude Code](https://code.claude.com/docs/en/installation). Run `claude`, then `/login` when needed. There is no device-code flow. | `CLAUDE_CONFIG_DIR` | `swift run Pacemark --probe-claude` |
-| Codex | [Install Codex CLI](https://developers.openai.com/codex/cli/). Standard: `codex login`. Device code: `codex -c cli_auth_credentials_store=file login --device-auth` (Pacemark also uses file-backed CLI auth for standard sign-in). | `CODEX_HOME` | `swift run Pacemark --probe-codex` |
+| Codex | [Install Codex CLI](https://developers.openai.com/codex/cli/). Standard: `codex login`. Device code: `codex login --device-auth`. | `CODEX_HOME` | `swift run Pacemark --probe-codex` |
 | Grok | [Install Grok Build](https://x.ai/news/grok-build). Standard: `grok login`. Device code: `grok login --device-auth`. | `GROK_HOME` | `swift run Pacemark --probe-grok` |
 | Cursor | [Install Cursor Agent](https://docs.cursor.com/en/cli/installation). Run `cursor-agent login`. Device-code and additional-account flows are unavailable. | None; one account only | `swift run Pacemark --probe-cursor` |
 | Antigravity | Use the official `agy` CLI 1.5.9 or later. Turn it on in Settings → Accounts; Pacemark hands sign-in to `agy acp --login` in Terminal. If `agy` is signed out, Pacemark shows it without opening a sign-in page; after you sign in, Refresh or the row’s Try Again picks it up. A paused-client message means a check could not prove it used no model turn; contact support. | None; one account only | `swift run Pacemark --probe-antigravity` |

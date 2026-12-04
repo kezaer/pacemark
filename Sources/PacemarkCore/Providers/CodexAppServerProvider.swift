@@ -146,6 +146,7 @@ struct CodexAppServerLaunch: Sendable, Equatable {
     let environment: [String: String]
     let workingDirectory: String
     var includeCreditDetails = false
+    var mustExist = true
     let deadline: TimeInterval
     var absoluteDeadline: ContinuousClock.Instant? = nil
 
@@ -191,7 +192,7 @@ struct CodexAppServerProcessConversation: CodexAppServerConversing, CodexResetCo
         guard (try? FileManager.default.createDirectory(
             atPath: launch.workingDirectory, withIntermediateDirectories: true
         )) != nil,
-              !isReset || BorrowedHomePaths.existingDirectory(launch.home.url) == launch.home,
+              !(isReset || launch.mustExist) || BorrowedHomePaths.existingDirectory(launch.home.url) == launch.home,
               let process = StdioChildProcess.spawn(
                   path: launch.executable, arguments: [launch.executable, "app-server"],
                   environment: launch.environment, workingDirectory: launch.workingDirectory
@@ -314,11 +315,13 @@ enum CodexAppServerFailure: Sendable, Equatable {
 
     enum Cause: String, Codable, Sendable, Equatable { case spawnFailed, deadline, unexpectedExit, overflow, serverError }
 
-    func outcome(for source: BorrowedHomeSource) -> ProviderSetupOutcome {
+    func outcome(for source: BorrowedHomeSource?) -> ProviderSetupOutcome {
         switch self {
         case .cliMissing: .codexCLIMissing
         case .homeMissing: .codexHomeMissing
-        case .signedOut: source.isT3 ? .codexSignedOutInT3 : .codexSignedOutInFolder
+        case .signedOut:
+            if let source { source.isT3 ? .codexSignedOutInT3 : .codexSignedOutInFolder }
+            else { .codexAuthAbsent }
         case .nonSubscriptionLogin: .codexAPIKeyHome
         case .unsupportedServer: .codexAppServerUnsupported
         case .transient: .codexAppServerUnavailable
@@ -407,10 +410,8 @@ enum CodexAppServerClassifier {
         return .reading(CodexHomeReading(
             identityBefore: identities.0, identityAfter: identities.1,
             email: AccountEmail.normalized(before.account?.email),
-            planType: limits.rateLimits.planType ?? before.account?.planType,
-            buckets: buckets, credits: BankedCreditDetails.credits(
-                from: (limitsObject?["rateLimitResetCredits"] as? [String: Any])?["credits"], appServer: true
-            ), resetCredits: creditShape
+            planType: before.account?.planType ?? limits.rateLimits.planType,
+            buckets: buckets, credits: displayCredits(from: (limitsObject?["rateLimitResetCredits"] as? [String: Any])?["credits"]), resetCredits: creditShape
         ))
     }
 
@@ -442,10 +443,27 @@ enum CodexAppServerClassifier {
         let last = AccountIdentity.codex(accountID: after.workspaceRouting?.chatgptAccountId ?? fallback)
         let limits = AccountIdentity.codex(accountID: limitsAccountID)
         guard after.account?.type == "chatgpt", before.userId == after.userId,
-              before.account?.email == after.account?.email,
-              let first, let last, limits == nil || limits == first
+              before.account?.email == after.account?.email
         else { return (.unreadable, .absent) }
-        return (.identity(first, email: nil), .identity(last, email: nil))
+        switch (first, last) {
+        case (nil, nil) where limits == nil:
+            // Older servers report the signed-in account but omit workspace routing.
+            return (.absent, .absent)
+        case (let first?, let last?) where limits == nil || limits == first:
+            return (.identity(first, email: nil), .identity(last, email: nil))
+        default:
+            return (.unreadable, .absent)
+        }
+    }
+
+    private static func displayCredits(from object: Any?) -> [BankedCreditDetails.Credit]? {
+        guard let rows = object as? [[String: Any]] else { return nil }
+        return rows.compactMap { row in
+            if let status = row["status"] as? String, status.lowercased() != "available" { return nil }
+            let expiresAt = (row["expiresAt"] as? Double).map(Date.init(timeIntervalSince1970:))
+            let grantedAt = (row["grantedAt"] as? Double).map(Date.init(timeIntervalSince1970:))
+            return .init(expiresAt: expiresAt, grantedAt: grantedAt)
+        }
     }
 
     private static func decode<T: Decodable>(_ type: T.Type, from reply: [String: Any]?) -> T? {
@@ -493,6 +511,17 @@ enum CodexAppServerClassifier {
         let primary: Window?
         let secondary: Window?
         let planType: String?
+
+        private enum CodingKeys: String, CodingKey { case limitId, limitName, primary, secondary, planType }
+
+        init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: CodingKeys.self)
+            limitId = try? fields.decode(String.self, forKey: .limitId)
+            limitName = try? fields.decode(String.self, forKey: .limitName)
+            primary = try? fields.decode(Window.self, forKey: .primary)
+            secondary = try? fields.decode(Window.self, forKey: .secondary)
+            planType = try? fields.decode(String.self, forKey: .planType)
+        }
 
         func bucket(label: String?) -> CodexLimitBucket {
             .init(label: label, primary: primary?.domain, secondary: secondary?.domain)
@@ -543,7 +572,8 @@ struct CodexResetOperation: Sendable {
             }
         }
         switch CodexAppServerClassifier.classify(transcript) {
-        case .failed(.signedOut), .failed(.homeMissing): return .failure(.stopped(.signIn))
+        case .failed(.signedOut): return .failure(.stopped(.signIn))
+        case .failed(.homeMissing): return .failure(.stopped(.couldNotStart))
         case .failed(.nonSubscriptionLogin): return .failure(.stopped(.subscriptionRequired))
         case .failed(.cliMissing): return .failure(.stopped(.installCodex))
         case .failed(.unsupportedServer): return .failure(.stopped(.updateCodex))
@@ -623,7 +653,7 @@ struct CodexResetOperation: Sendable {
         let status = data?["httpStatusCode"] as? Int ?? data?["status"] as? Int ?? code
         let unavailable = FailureReason.transient("Codex reset service is temporarily unavailable")
         switch status ?? 0 {
-        case 401: return .stopped(.signIn)
+        case 401: return .retry(unavailable)
         case 403: return .stopped(.refused)
         case 408, 504: return consume ? .unconfirmed(unavailable) : .retry(unavailable)
         case 429, 500...599: return .retry(unavailable)
@@ -633,7 +663,8 @@ struct CodexResetOperation: Sendable {
         // Recognize fixed status tokens and discard the rest of the message.
         let message = (error["message"] as? String ?? "").lowercased()
         if message.contains("rate_limit_reset_ineligible") { return .stopped(.noEligibleLimit) }
-        if message.contains("401 unauthorized") || message.contains("not logged in") { return .stopped(.signIn) }
+        if message.contains("not logged in") { return .stopped(.signIn) }
+        if message.contains("401 unauthorized") { return .retry(unavailable) }
         if message.contains("403 forbidden") { return .stopped(.refused) }
         if message.contains("error sending request") || message.contains("connection reset")
             || message.contains("timed out") || message.contains("504 gateway timeout") {
@@ -686,11 +717,11 @@ public struct CodexManualResetTransport: Sendable {
 
     public func consume(account: ProviderAccount, key: UUID) async -> Result<Outcome, FailureReason> {
         let deadline = ContinuousClock.now.advanced(by: .seconds(20))
-        guard let home = resolveHome(account)?.resetHome
-        else { return .failure(.notLoggedIn("Codex login is unavailable")) }
+        guard let resolved = resolveHome(account), let home = resolved.resetHome
+        else { return .failure(.transient("Codex app-server is unavailable")) }
 
         guard let launch = await CodexAppServerProvider.makeLaunch(
-            home: home, locate: resolveExecutable, loginPath: loginPath, deadline: deadline
+            home: resolved, locate: resolveExecutable, loginPath: loginPath, deadline: deadline
         ), ContinuousClock.now < deadline, !Task.isCancelled,
            BorrowedHomePaths.existingDirectory(home.path.url) == home.path
         else { return .failure(.transient("Codex app-server is unavailable")) }
@@ -709,7 +740,7 @@ public struct CodexManualResetTransport: Sendable {
             let data = error["data"] as? [String: Any]
             let status = data?["httpStatusCode"] as? Int ?? data?["status"] as? Int ?? code
             let message = (error["message"] as? String ?? "").lowercased()
-            if status == 401 || message.contains("401 unauthorized") || message.contains("not logged in")
+            if message.contains("not logged in")
                 || message.contains("authentication required for rate limit reset credits") {
                 return .failure(.needsReauth("Sign in to Codex"))
             }
@@ -759,11 +790,11 @@ public struct CodexExpiringResetTransport: Sendable {
     func attempt(_ operation: CodexResetOperation, account: ProviderAccount) async -> ExpiringResetResult {
         guard let resolved = resolveHome(account) else { return .declined }
         guard let home = resolved.resetHome, BorrowedHomePaths.existingDirectory(home.path.url) == home.path
-        else { return .stopped(.signIn) }
+        else { return .stopped(.couldNotStart) }
         guard var launch = await CodexAppServerProvider.makeLaunch(
-            home: home, locate: resolveExecutable, loginPath: loginPath
+            home: resolved, locate: resolveExecutable, loginPath: loginPath
         ) else { return .stopped(.installCodex) }
-        guard BorrowedHomePaths.existingDirectory(home.path.url) == home.path else { return .stopped(.signIn) }
+        guard BorrowedHomePaths.existingDirectory(home.path.url) == home.path else { return .stopped(.couldNotStart) }
         launch.includeCreditDetails = true
         return operation.outcome(from: await conversation.converse(launch, redeeming: operation))
     }
@@ -776,7 +807,7 @@ public struct CodexAppServerProvider: UsageProvider, CodexResetDetailsRefreshing
     public let displayName = "Codex"
     public var pollingLane: ProviderPollingLane { .serial("codex-app-server") }
 
-    private let home: BorrowedHome
+    private let home: CodexHome
     private let resolveExecutable: @Sendable (BorrowedHome) -> String?
     private let conversation: any CodexAppServerConversing
     private let loginPath: @Sendable (String) -> String
@@ -784,6 +815,14 @@ public struct CodexAppServerProvider: UsageProvider, CodexResetDetailsRefreshing
 
     public init(
         accountID: AccountID, home: BorrowedHome,
+        resolveExecutable: @escaping @Sendable (BorrowedHome) -> String? = CodexAppServerProvider.defaultExecutable,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
+        self.init(accountID: accountID, home: .attached(home), resolveExecutable: resolveExecutable, now: now)
+    }
+
+    public init(
+        accountID: AccountID, home: CodexHome,
         resolveExecutable: @escaping @Sendable (BorrowedHome) -> String? = CodexAppServerProvider.defaultExecutable,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
@@ -800,6 +839,16 @@ public struct CodexAppServerProvider: UsageProvider, CodexResetDetailsRefreshing
         conversation: any CodexAppServerConversing, now: @escaping @Sendable () -> Date,
         loginPath: @escaping @Sendable (String) -> String = { $0 }
     ) {
+        self.init(accountID: accountID, home: .attached(home), resolveExecutable: resolveExecutable,
+                  conversation: conversation, now: now, loginPath: loginPath)
+    }
+
+    init(
+        accountID: AccountID, home: CodexHome,
+        resolveExecutable: @escaping @Sendable (BorrowedHome) -> String?,
+        conversation: any CodexAppServerConversing, now: @escaping @Sendable () -> Date,
+        loginPath: @escaping @Sendable (String) -> String = { $0 }
+    ) {
         self.accountID = accountID
         self.home = home
         self.resolveExecutable = resolveExecutable
@@ -811,10 +860,7 @@ public struct CodexAppServerProvider: UsageProvider, CodexResetDetailsRefreshing
     public static let defaultExecutable: @Sendable (BorrowedHome) -> String? = { home in
         if let preferred = home.preferredExecutable, preferred.hasPrefix("/"),
            FileManager.default.isExecutableFile(atPath: preferred) { return preferred }
-        return CLIExecutableResolver.resolve(named: "codex", fallbackPaths: [
-            "/opt/homebrew/bin/codex", "/usr/local/bin/codex", NSHomeDirectory() + "/.local/bin/codex",
-            "/Applications/Codex.app/Contents/Resources/codex",
-        ])
+        return CodexCLI.resolveExecutable()
     }
 
     public func fetchSnapshot() async -> UsageSnapshot { await fetchResult().snapshot }
@@ -824,32 +870,43 @@ public struct CodexAppServerProvider: UsageProvider, CodexResetDetailsRefreshing
     func setResetCreditLead(_ lead: ExpiringResetLeadTime?) async { await creditCache.setLead(lead) }
 
     static func makeLaunch(
-        home: BorrowedHome, locate: @escaping @Sendable (BorrowedHome) -> String?,
+        home: CodexHome, locate: @escaping @Sendable (BorrowedHome) -> String?,
         loginPath: @escaping @Sendable (String) -> String,
         deadline: ContinuousClock.Instant? = nil
     ) async -> CodexAppServerLaunch? {
-        guard BorrowedHomePaths.existingDirectory(home.path.url) == home.path,
-              let executable = await CLIProcessThread.run({ locate(home) })
-        else { return nil }
+        let launchHome: BorrowedHome
+        switch home {
+        case .attached(let attached):
+            guard BorrowedHomePaths.existingDirectory(attached.path.url) == attached.path else { return nil }
+            launchHome = attached
+        case .local(let directory):
+            guard let path = CanonicalHomePath(trustedCanonical: BorrowedHomePaths.referencePath(directory))
+            else { return nil }
+            launchHome = BorrowedHome(path: path, source: .manual)
+        }
+        guard let executable = await CLIProcessThread.run({ locate(launchHome) }) else { return nil }
         var environment = ProcessInfo.processInfo.environment
         for name in CodexAppServerLaunch.strippedEnvironment { environment.removeValue(forKey: name) }
-        environment.merge(CodexHome.attached(home).environment) { _, selected in selected }
+        environment.merge(home.environment) { _, selected in selected }
         let fallbackPath = environment["PATH"] ?? "/usr/bin:/bin"
         environment["PATH"] = await CLIProcessThread.run { loginPath(fallbackPath) }
         let cwd = AccountStorage.baseDirectoryURL.deletingLastPathComponent()
             .appendingPathComponent("CodexProbe", isDirectory: true)
         // A chosen folder must not double as Pacemark’s private working directory.
         let probePath = BorrowedHomePaths.referencePath(cwd)
-        guard probePath != home.path.rawPath, !probePath.hasPrefix(home.path.rawPath + "/")
+        guard probePath != launchHome.path.rawPath, !probePath.hasPrefix(launchHome.path.rawPath + "/")
         else { return nil }
         return CodexAppServerLaunch(
-            executable: executable, home: home.path, environment: environment,
-            workingDirectory: cwd.path, deadline: CodexAppServerLaunch.defaultDeadline, absoluteDeadline: deadline
+            executable: executable, home: launchHome.path, environment: environment,
+            workingDirectory: cwd.path, mustExist: home.borrowedHome != nil,
+            deadline: CodexAppServerLaunch.defaultDeadline, absoluteDeadline: deadline
         )
     }
 
     public func fetchResult() async -> UsageProviderFetchResult {
-        guard BorrowedHomePaths.existingDirectory(home.path.url) == home.path else { return stale(.homeMissing) }
+        if let attached = home.borrowedHome, BorrowedHomePaths.existingDirectory(attached.path.url) != attached.path {
+            return stale(.homeMissing)
+        }
         guard let launch = await Self.makeLaunch(home: home, locate: resolveExecutable, loginPath: loginPath)
         else { return stale(.cliMissing) }
 
@@ -868,27 +925,42 @@ public struct CodexAppServerProvider: UsageProvider, CodexResetDetailsRefreshing
             guard !windows.isEmpty else {
                 return UsageProviderFetchResult(snapshot: .stale(for: id, reason: .decode("No usage windows in Codex response")))
             }
-            let details = await creditCache.read(count: reading.resetCredits.bankedResets, identity: identity.identity, now: now()) {
-                guard version?.supportsCreditDetailExclusion == true else { return reading.credits }
-                var detailLaunch = launch
-                detailLaunch.includeCreditDetails = true
-                let detailTranscript = await conversation.converse(detailLaunch)
-                guard case .reading(let detailed) = CodexAppServerClassifier.classify(detailTranscript),
-                      AccountIdentityOutcome.bracketing(before: detailed.identityBefore, after: detailed.identityAfter) == identity
-                else { return nil }
-                return detailed.credits
-            }
+            let capturedAt = now()
+            let details = await creditDetails(for: reading, identity: identity, capturedAt: capturedAt,
+                                              launch: launch, version: version)
             return UsageProviderFetchResult(snapshot: UsageSnapshot(
                 providerID: id, windows: windows, planLabel: reading.planType,
                 accountEmail: reading.email, bankedResets: reading.resetCredits.bankedResets,
-                bankedCreditDetails: details, codexResetCreditsField: reading.resetCredits, capturedAt: now(), freshness: .live
+                bankedCreditDetails: details, codexResetCreditsField: reading.resetCredits,
+                capturedAt: capturedAt, freshness: .live
             ).withIdentity(identity), cliVersion: versionLabel)
+        }
+    }
+
+    private func creditDetails(
+        for reading: CodexHomeReading, identity: AccountIdentityOutcome, capturedAt: Date,
+        launch: CodexAppServerLaunch, version: CodexAppServerVersion?
+    ) async -> BankedCreditDetails? {
+        guard let owner = identity.identity else {
+            // Do not reuse details across polls or clients when the home has no verified identity.
+            await creditCache.invalidate()
+            return reading.credits.map { .init(credits: $0, observedAt: capturedAt) }
+        }
+        return await creditCache.read(count: reading.resetCredits.bankedResets, identity: owner, now: capturedAt) {
+            guard version?.supportsCreditDetailExclusion == true else { return reading.credits }
+            var detailLaunch = launch
+            detailLaunch.includeCreditDetails = true
+            let detailTranscript = await conversation.converse(detailLaunch)
+            guard case .reading(let detailed) = CodexAppServerClassifier.classify(detailTranscript),
+                  AccountIdentityOutcome.bracketing(before: detailed.identityBefore, after: detailed.identityAfter) == identity
+            else { return nil }
+            return detailed.credits
         }
     }
 
     private func stale(_ failure: CodexAppServerFailure) -> UsageProviderFetchResult {
         let result = UsageProviderFetchResult(
-            snapshot: .stale(for: id, reason: .providerSetup(failure.outcome(for: home.source)))
+            snapshot: .stale(for: id, reason: .providerSetup(failure.outcome(for: home.borrowedHome?.source)))
         )
         if case .transient(let cause) = failure { return result.withFailureStage(.codexAppServer(cause)) }
         return result

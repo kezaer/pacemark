@@ -53,23 +53,20 @@ final class ClaudeReadLog: @unchecked Sendable {
     var events: [String] { lock.withLock { entries } }
 }
 
-/// A `/usage` source whose result and inherited-token signal a test can change.
+/// A `/usage` source whose result a test can change.
 final class ScriptedClaudeSource: ClaudeUsageSource, @unchecked Sendable {
     private let lock = NSLock()
     private var result: ClaudePanelResult
-    private var inherits: Bool
     private var captures = 0
     let log: ClaudeReadLog?
 
-    init(_ result: ClaudePanelResult = .panel(text: livePanel, planHint: nil), inheritsToken: Bool = false, log: ClaudeReadLog? = nil) {
+    init(_ result: ClaudePanelResult = .panel(text: livePanel, planHint: nil), log: ClaudeReadLog? = nil) {
         self.result = result
-        self.inherits = inheritsToken
         self.log = log
     }
 
     func set(_ result: ClaudePanelResult) { lock.withLock { self.result = result } }
     var captureCount: Int { lock.withLock { captures } }
-    var launchesWithInheritedOAuthToken: Bool { lock.withLock { inherits } }
 
     func capturePanel() async -> ClaudePanelResult {
         log?.append("capture")
@@ -124,6 +121,31 @@ private func temporaryDirectory(_ name: String) throws -> URL {
 // MARK: U1. Model and reader
 
 struct ClaudeIdentityModelTests {
+    // P15
+    @Test func accountMetadataIgnoresTokenFields() {
+        let metadataWithTokens = Data(#"""
+        {
+          "accessToken": ["synthetic-root-access"],
+          "oauthAccount": {
+            "accountUuid": "\#(accountA)",
+            "organizationUuid": "\#(personalOrg)",
+            "emailAddress": "a@example.com",
+            "accessToken": "synthetic-account-access",
+            "refreshToken": {"value":"synthetic-refresh"},
+            "idToken": {"accountUuid":"\#(accountB)","emailAddress":"token@example.com"}
+          }
+        }
+        """#.utf8)
+        let tokensWithoutMetadata = Data(#"""
+        {"oauthAccount":{"idToken":{"accountUuid":"\#(accountB)","emailAddress":"token@example.com"}}}
+        """#.utf8)
+
+        #expect(ClaudeAccountBlob.identityRead(in: metadataWithTokens) == read(accountA, email: "a@example.com"))
+        #expect(ClaudeAccountBlob.email(in: metadataWithTokens) == "a@example.com")
+        #expect(ClaudeAccountBlob.identityRead(in: tokensWithoutMetadata) == .absent)
+        #expect(ClaudeAccountBlob.email(in: tokensWithoutMetadata) == nil)
+    }
+
     @Test func aFileWithBothIdsYieldsAStrongIdentityAndItsEmail() throws {
         let result = ClaudeAccountBlob.identityRead(in: claudeFile(account: accountA, email: " A@Example.com "))
         let found = try #require(result.identity)
@@ -233,6 +255,19 @@ struct ClaudeIdentityModelTests {
         #expect(real.readAccountIdentity() == .unreadable)
         try claudeFile(account: accountA).write(to: home.appendingPathComponent(".claude.json"))
         #expect(real.readAccountIdentity().identity == identity(accountA))
+    }
+
+    @Test func accountMetadataSymlinkCannotRedirectTheReadToAnotherFile() throws {
+        let home = try temporaryDirectory("metadata-symlink")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let otherFile = home.appendingPathComponent("other.json")
+        try claudeFile(account: accountA).write(to: otherFile)
+        let metadata = ClaudeAccountEmailFileReader.accountFileURL(configDirectory: home)
+        try FileManager.default.createSymbolicLink(at: metadata, withDestinationURL: otherFile)
+
+        let reader = ClaudeAccountEmailFileReader(configDirectory: home)
+        #expect(reader.readAccountIdentity() == .unreadable)
+        #expect(reader.readAccountEmail() == nil)
     }
 
     /// KTD1: the canonical input is fixed. Changing it needs a new digest version.
@@ -379,33 +414,17 @@ struct ClaudeIdentityFetchTests {
         #expect(await provider([.unreadable, .unreadable]).fetchResult().discard == .identityUnreadable)
     }
 
-    @Test func anInheritedOAuthTokenIsAbsentForEveryRowAndReadsNoFile() async {
-        for accountID in [AccountID.primary, AccountID("claude-work")] {
-            let reader = ScriptedClaudeIdentity([read(accountA)])
-            let result = await ClaudeProvider(
-                source: ScriptedClaudeSource(inheritsToken: true),
-                accountID: accountID,
-                emailSource: reader
-            ).fetchResult()
-            #expect(result.discard == nil)
-            #expect(result.snapshot.freshness == .live)
-            #expect(result.snapshot.identity == .absent)
-            #expect(result.snapshot.accountEmail == nil)
-            #expect(reader.readCount == 0)
+    @Test func OAuthAndAPIKeyOverridesAreStrippedFromEachClaudeProbe() {
+        let inherited = ["CLAUDE_CODE_OAUTH_TOKEN": "fixture", "ANTHROPIC_API_KEY": "fixture"]
+        for overrides in [[:], ["CLAUDE_CONFIG_DIR": "/fixture/home", "ANTHROPIC_AUTH_TOKEN": "fixture"]] {
+            let environment = ClaudeUsageCLIProbe.environment(
+                inherited: inherited, overrides: overrides, loginPath: "/usr/bin:/bin", workingDirectory: "/fixture"
+            )
+            #expect(environment["CLAUDE_CODE_OAUTH_TOKEN"] == nil)
+            #expect(environment["ANTHROPIC_API_KEY"] == nil)
+            #expect(environment["ANTHROPIC_AUTH_TOKEN"] == nil)
+            #expect(environment["CLAUDE_CONFIG_DIR"] == overrides["CLAUDE_CONFIG_DIR"])
         }
-    }
-
-    /// The signal comes from the launch environment the probe builds, extras included;
-    /// only the variable's presence is checked.
-    @Test func theProbeReportsAnInheritedTokenForTheBuiltInAndForExtras() {
-        let inherited = ["CLAUDE_CODE_OAUTH_TOKEN": "x", "HOME": "/Users/test"]
-        #expect(ClaudeUsageCLIProbe.carriesOAuthToken(inherited: inherited, overrides: [:]))
-        #expect(ClaudeUsageCLIProbe.carriesOAuthToken(inherited: inherited, overrides: ["CLAUDE_CONFIG_DIR": "/tmp/x"]))
-        #expect(!ClaudeUsageCLIProbe.carriesOAuthToken(inherited: ["HOME": "/Users/test"], overrides: [:]))
-        #expect(!ClaudeUsageCLIProbe.carriesOAuthToken(
-            inherited: ["CLAUDE_CONFIG_DIR": "/elsewhere"], overrides: ["CLAUDE_CONFIG_DIR": "/tmp/x"]
-        ))
-        #expect(MockClaudeSource(result: .transientCapture).launchesWithInheritedOAuthToken == false)
     }
 
     @Test func withNoReaderWiredTheProviderReportsNoIdentityAndNoEmail() async {

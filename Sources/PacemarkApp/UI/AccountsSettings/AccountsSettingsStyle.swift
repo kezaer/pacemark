@@ -102,17 +102,23 @@ private struct AccountsColumnLayout: Layout {
     }
 }
 
+func accountNamePrompt(visible: Bool) -> Text {
+    Text("Account name").foregroundStyle(visible ? PDS.Ink.inkTertiary : Color.clear)
+}
+
 struct AccountsRowName: View {
     let name: String
     let tooltip: String?
+    let isPlaceholder: Bool
 
-    init(_ name: String, tooltip: String? = nil) {
+    init(_ name: String, tooltip: String? = nil, isPlaceholder: Bool = false) {
         self.name = name
         self.tooltip = tooltip
+        self.isPlaceholder = isPlaceholder
     }
 
     var body: some View {
-        Text(name)
+        (isPlaceholder ? accountNamePrompt(visible: true) : Text(name))
             .font(PopoverLedgerType.name)
             .fixedSize(horizontal: false, vertical: true)
             .help(tooltip ?? name)

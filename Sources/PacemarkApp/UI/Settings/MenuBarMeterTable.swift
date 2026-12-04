@@ -12,8 +12,10 @@ struct MenuBarMeterTable: View {
     @Binding var hoveredAccount: AccountKey?
     let onOpenAccounts: () -> Void
     var modeFocused: AccessibilityFocusState<Bool>.Binding
+    var labelFocus: SettingsNavigation.MenuBarLabelFocus?
 
     @Environment(\.menuBarOverflow) private var overflow
+    @Environment(\.separateMenuBarController) private var separateController
     @Environment(\.colorScheme) private var scheme
     @Environment(\.displayScale) private var displayScale
     @GestureState private var drag: Drag?
@@ -43,11 +45,16 @@ struct MenuBarMeterTable: View {
         let offset: CGFloat
     }
 
-    private var isCompact: Bool { overflow?.reportedPresentation.usesCompactStrip == true }
+    private var isCompact: Bool { !store.usesSeparateMenuBarItems && overflow?.reportedPresentation.usesCompactStrip == true }
+    private var showLabelFields: Bool { store.showMenuBarLabels || labelFocus != nil }
 
     var body: some View {
         let scale = displayScale
-        let meters = store.menuBarMeterRows.map { row in
+        let rows = store.menuBarMeterRows
+        let displayRows = store.usesSeparateMenuBarItems
+            ? Self.rowsInMenuBarOrder(rows, visibleOrder: separateController?.visibleOrder ?? [])
+            : rows
+        let meters = displayRows.map { row in
             let reading = store.menuBarReading(for: row, at: date)
             return Meter(row: row, reading: reading, name: store.desktopAccountName(for: row.account.account),
                          limit: row.account.isRemembered ? nil : limitTitle(for: row, reading: reading))
@@ -55,7 +62,7 @@ struct MenuBarMeterTable: View {
         let shown = meters.filter { $0.row.isShown }
         let hidden = meters.filter { !$0.row.isShown }
         let columns = MenuBarMeterColumns(rows: meters.map { $0.sizing(at: date) },
-                                          showLabels: store.showMenuBarLabels, scale: scale).columns
+                                          showLabels: showLabelFields, scale: scale).columns
         let plan = columns.resolve(width: tableWidth ?? columns.minimumWidth(for: .compactStacked))
         let primaryHeight = primaryHeight(for: plan, meters: meters)
         SettingsLedgerTile(title: "Meters") {
@@ -72,12 +79,22 @@ struct MenuBarMeterTable: View {
                 .accessibilityFocused(modeFocused)
                 .fixedSize()
             }
+            PDSToggleRow(title: "Separate menu bar items", help: "Experimental", isOn: Binding(
+                get: { store.separateMenuBarItems }, set: { store.separateMenuBarItems = $0 }
+            ))
+            if store.usesSeparateMenuBarItems {
+                PDSRow { PDSHelpText("Arrange meters by ⌘-dragging them in the menu bar") } trailing: { EmptyView() }
+            }
             VStack(alignment: .leading, spacing: .zero) {
                 headings(plan)
                 if shown.isEmpty {
                     HStack {
-                        SettingsLedgerHelp(store.menuBarMeterSelection.mode == .chosen
-                            ? "No meters. The menu bar shows the Pacemark mark." : "No meters are chosen.")
+                        if store.usesSeparateMenuBarItems {
+                            SettingsLedgerHelp("No meters are chosen.")
+                        } else {
+                            SettingsLedgerHelp(store.menuBarMeterSelection.mode == .chosen
+                                ? "No meters. The menu bar shows the Pacemark mark." : "No meters are chosen.")
+                        }
                         Spacer()
                         Button("Add Main Accounts", action: store.addMainMenuBarAccounts)
                             .buttonStyle(SetupChipButtonStyle(size: .small))
@@ -85,6 +102,12 @@ struct MenuBarMeterTable: View {
                             .disabled(!hidden.contains { !$0.row.account.isRemembered })
                     }
                     .padding(.vertical, PDS.Space.xs)
+                } else if store.usesSeparateMenuBarItems {
+                    PDSTableRows(followsHeadings: true) {
+                        ForEach(shown, id: \.key) { meter in
+                            meterRow(meter, plan: plan, primaryHeight: primaryHeight) { EmptyView() }
+                        }
+                    }
                 } else {
                     shownRows(shown, plan: plan, primaryHeight: primaryHeight)
                 }
@@ -106,6 +129,15 @@ struct MenuBarMeterTable: View {
             .pdsTableStart()
             .opacity(store.menuBarMeterSelection.mode == .tightest ? 0.72 : 1)
         }
+    }
+
+    static func rowsInMenuBarOrder(
+        _ rows: [MenuBarMeterResolver.ResolvedMeter], visibleOrder: [AccountKey]
+    ) -> [MenuBarMeterResolver.ResolvedMeter] {
+        let shownByAccount = Dictionary(uniqueKeysWithValues: rows.filter(\.isShown).map { ($0.key, $0) })
+        let placed = visibleOrder.compactMap { shownByAccount[$0] }
+        let placedAccounts = Set(placed.map(\.key))
+        return placed + rows.filter { !placedAccounts.contains($0.key) }
     }
 
     private func headings(_ plan: Plan) -> some View {
@@ -209,7 +241,8 @@ struct MenuBarMeterTable: View {
                 windowMenu(for: meter, limit: limit, width: track.width)
                     .pdsFittedColumn(Column.limit)
                 if plan[.label] != nil {
-                    MenuBarMeterLabelField(value: row.item.label ?? "", accountLabel: meter.name) {
+                    MenuBarMeterLabelField(value: row.item.label ?? "", accountLabel: meter.name,
+                                           focusRequest: labelFocus?.account == row.key ? labelFocus?.request : nil) {
                         store.setMeterLabel($0 ?? "", for: row)
                     }
                     .pdsFittedColumn(Column.label)
@@ -235,6 +268,7 @@ struct MenuBarMeterTable: View {
                     .pdsFittedColumn(Column.limit)
             }
         }
+        .id(row.key)
         .background {
             Rectangle().fill(.primary.opacity(hoveredAccount == row.key ? 0.05 : 0))
         }
@@ -366,9 +400,11 @@ struct MenuBarMeterTable: View {
             .fixedSize(horizontal: false, vertical: true)
             Spacer()
             HStack(spacing: PDS.Space.s) {
-                Button("Reset Order", action: store.resetMenuBarOrder)
-                    .buttonStyle(SetupChipButtonStyle(size: .small))
-                    .disabled(store.menuBarMeterRows.filter(\.isShown).count < 2)
+                if !store.usesSeparateMenuBarItems {
+                    Button("Reset Order", action: store.resetMenuBarOrder)
+                        .buttonStyle(SetupChipButtonStyle(size: .small))
+                        .disabled(store.menuBarMeterRows.filter(\.isShown).count < 2)
+                }
                 if !off.isEmpty {
                     Button("Turn On in Accounts", action: onOpenAccounts)
                         .buttonStyle(SetupChipButtonStyle(size: .small))

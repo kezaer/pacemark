@@ -137,9 +137,9 @@ struct LoadingDemoTests {
 
     @Test func actualDemoSettingsDependencyFactoriesBypassDiskCapableSpies() async throws {
         let spy = DemoDependencySpy()
-        let credentials = AppComposition.makeSettingsCredentialStore(isDemo: true, codexReader: spy, apiKeyStore: spy)
-        _ = await credentials.codexSession()
+        let credentials = AppComposition.makeSettingsCredentialStore(isDemo: true, apiKeyStore: spy)
         for id in APIKeyProvider.allCases {
+            #expect(!(await credentials.hasAPIKey(for: id)))
             _ = await credentials.apiKey(for: id)
             _ = await credentials.saveAPIKey("demo-placeholder", for: id)
             _ = await credentials.deleteAPIKey(for: id)
@@ -180,12 +180,12 @@ struct LoadingDemoTests {
 
 private enum DemoTestFailure: Error { case checkpoint }
 
-private final class DemoDependencySpy: CodexAuthReading, APIKeyStoring, @unchecked Sendable {
+private final class DemoDependencySpy: APIKeyStoring, @unchecked Sendable {
     private let lock = NSLock()
     private var count = 0
     var calls: Int { lock.withLock { count } }
     func noteRead() { lock.withLock { count += 1 } }
-    func readCodexCredential() throws -> CodexCredential { noteRead(); throw CredentialError.notLoggedIn }
+    func hasAPIKey(for provider: APIKeyProvider) throws -> Bool { noteRead(); return true }
     func readAPIKey(for provider: APIKeyProvider) throws -> String { noteRead(); throw CredentialError.notLoggedIn }
     func saveAPIKey(_ key: String, for provider: APIKeyProvider) throws { noteRead() }
     func deleteAPIKey(for provider: APIKeyProvider) throws { noteRead() }

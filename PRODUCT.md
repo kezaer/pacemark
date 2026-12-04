@@ -1,33 +1,39 @@
-# Product
+# Pacemark product brief
 
-## Register
+Pacemark answers one question from the Mac menu bar in a few seconds: **how much room do I have left on each AI subscription, and am I on pace?** It reads usage from each provider's official client, shows every provider as a peer, and never exposes credentials.
 
-product
+**Users.** People who pay for one or more AI subscriptions (Claude, Codex, Grok, Cursor, Antigravity, Copilot, OpenCode), often several accounts each, and want to spend them evenly over each limit window.
 
-## Users
+**Not in scope.** Widgets, an iPhone app, a web dashboard, editing provider settings, and any sign-in that bypasses the official client.
 
-Pacemark helps people check their AI subscription usage from the Mac menu bar while they work.
+**Personality.** Quiet, precise, native. Data first; no decoration that competes with the numbers. Visual rules live in [DESIGN.md](DESIGN.md).
 
-## Product Purpose
+## Product rules
 
-Pacemark shows remaining AI-subscription usage, reset timing, renewal context, and optional API spend without exposing credentials or making users open provider dashboards. Success means the user can answer "how much room do I have left?" in a few seconds, with every provider presented as a peer in the menu bar and popover.
+Each rule is a decision the owner made. Every rule has at least one test whose name or comment contains its ID (for example `// P3`), and `Scripts/check-product-rules.sh` fails when a rule has none. Changing a rule needs the owner's decision first, and the rule, its tests and `Tests/Fixtures/product-defaults.json` change in the same PR.
 
-## Brand Personality
+### The user is the only author
+- **P1 User choices stay theirs.** A newly discovered account is added to the menu bar; nothing else is added automatically. An unnamed account may display a fallback such as “Main” or “Account 2.” These fallbacks are display-only. Pacemark may fill a missing preference with the same default it would already show. Exception: the one-time import notice offers Open Pacemark at login pre-checked; closing it applies the choice shown.
+- **P2 Upgrades preserve user choices.** A migration may carry forward a value the user saw once, or remove a value Pacemark had invented; it never adds a new one and never resets a setting. An old menu bar caption can carry forward when a saved badge identifies the exact account or the old shared-mark rule would have shown that caption on the pre-upgrade selection. When a supported range shrinks, a saved value outside it may clamp to the new limit.
+- **P3 Menu bar labels are only what the user typed.** Blank means no caption. The Settings field prompts "Add label". Up to eight characters.
+- **P4 Spending quota needs explicit consent.** Warm-ups and automatic resets are off until the user turns them on. Automatic resets fire 1–10 minutes before expiry (user-chosen), with retries until expiry.
 
-Quiet, precise, premium. The interface should feel native and calm, with enough craft to feel considered but not enough decoration to distract from usage data.
+### What the user sees
+- **P5 Every provider looks and behaves the same.** One quota is one line; several quotas are rows grouped by the vertical line. No provider-specific layout.
+- **P6 Everything is visible.** No expanding or collapsing rows in the popover; every account and window shown in the popover is always shown in full.
+- **P7 Fixed labels never truncate.** They use a defined shorter label when needed. Arbitrary user strings, such as names, emails and paths, may shorten only with the full text on hover and to VoiceOver.
+- **P8 Marks identify their source.** No generic Pacemark logo in the popover (the popover has no header) or as a stand-in for a provider. Provider marks identify providers, and About may show the app icon.
+- **P9 Alerts are Pacemark callouts only and name the one meter they are about.** When that meter isn’t in the menu bar, the callout anchors to a visible Pacemark item. Its text names the provider and account as well as the limit, when the alert concerns a limit.
+- **P10 Card order and meter order are separate.** Drag cards in the popover and arrange the combined menu bar meters in Settings › Menu Bar. With the experimental Separate menu bar items setting on, meters are arranged by ⌘-dragging them in the menu bar; Settings mirrors that order. Moving a card never moves a meter, and moving a meter never moves a card.
+- **P11 The reset chip sits at the edge of its pace line**, on every provider and row type.
+- **P12 Settings opens on General.**
 
-## Anti-references
+### Freshness and trust
+- **P13 Readings stay fresh without the user.** Stale readings retry on their own (popover open, wake, network return); a manual refresh is never required to recover.
+- **P14 Signed out means signed out.** Only a confirmed sign-out from the official client asks the user to sign in; a slow or failed read is shown as a retry, not a sign-out. Sign-in happens in the official CLI, started from a button.
+- **P15 Sign-in credentials are never read or reused.** Pacemark never reads or reuses a sign-in credential written by a provider's client; usage, identity and resets come from the official clients (CLI, app-server). API keys the user enters for spend reporting are stored in Pacemark's Keychain and sent only to that provider's official reporting API. Non-secret client metadata (e.g. `~/.claude.json` account fields) may be read for identity.
+- **P16 The app is called Pacemark everywhere.** No Headroom names in anything a user can see, and no widget or mobile references. Legacy storage identifiers and attribution may keep the old name.
 
-Avoid marketing-site gloss, decorative glassmorphism, provider-tinted card surfaces, heavy borders and overly elevated cards. Claude and Codex cards should use the same material system; provider color belongs in iconography, labels, and usage bars only.
-
-## Design Principles
-
-1. Make comparison feel fair: Claude and Codex are sibling data objects, so their containers should not imply different status unless the data itself differs.
-2. Preserve native restraint: use system-like materials, shadows, and spacing that sit comfortably on macOS.
-3. Optimize for glanceability: percentages, reset labels, and freshness should be legible before the user studies the UI.
-4. Share decisions across surfaces: the popover, menu bar and Settings should reuse tokens and visual techniques whenever the interaction model allows it.
-5. Let alerts be explicit: stale, pending, or attention states should use clear state treatments, not accidental material differences.
-
-## Accessibility & Inclusion
-
-Prioritize legibility in light and dark modes, maintain high contrast for labels and percentages, avoid relying on provider color alone for meaning, and respect reduced-motion settings.
+### Quality gates
+- **P17 Layout is measured, not eyeballed.** Card and popover insets are equal optically on all sides (cap top, baseline, visible box edge), verified at 1x and 2x.
+- **P18 Main is green.** Local CI and hosted CI pass before every merge; a red check is fixed immediately.

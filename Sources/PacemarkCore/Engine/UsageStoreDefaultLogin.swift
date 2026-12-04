@@ -19,8 +19,22 @@ extension UsageStore {
         guard var state = DefaultLoginRecordsCodec.decode(data) else { return }
         let loaded = state
 
+        for index in state.remembered.indices {
+            state.remembered[index].migrateAssignedLabel()
+        }
+
         for index in state.slots.indices {
             let key = state.slots[index].key
+            // An extra's name belongs to its source, so it never travels with a login.
+            if key.accountID != .primary {
+                state.slots[index].mirroredLabel = nil
+                state.slots[index].parked?.label = nil
+            } else if state.needsNameMigration {
+                let fallback = ProviderAccount.builtInDefaultLabel
+                if state.slots[index].mirroredLabel == fallback { state.slots[index].mirroredLabel = "" }
+                if state.slots[index].parked?.label == fallback { state.slots[index].parked?.label = "" }
+                if state.slots[index].pendingMirror?.label == fallback { state.slots[index].pendingMirror?.label = "" }
+            }
             guard providers.contains(where: { $0.accountKey == key }) else { continue }
             if let pending = state.slots[index].pendingMirror {
                 // A crash between the commit and its mirrors: finish the change.
@@ -43,6 +57,7 @@ extension UsageStore {
                 state.slots[index].continuityRemoved = true
             }
         }
+        state.needsNameMigration = false
         DefaultLoginTransition.retireDuplicates(in: &state)
 
         defaultLoginState = state
@@ -95,8 +110,7 @@ extension UsageStore {
         let isSteady = slot?.phase == .attached && slot?.binding != nil && reading.kind == slot?.binding.map { .known($0) }
         let context = DefaultLoginSlotContext(
             isBuiltIn: account.isBuiltIn,
-            label: account.label,
-            defaultLabel: ProviderAccount.builtInDefaultLabel,
+            label: account.isBuiltIn ? accountNameForEditing(account) : "",
             snapshot: current.flatMap { $0.windows.isEmpty || $0.freshness == .pending ? nil : $0 },
             reminders: isSteady ? .none : parkedReminders(for: key),
             launchSnapshot: launchContinuity[key],
@@ -141,8 +155,9 @@ extension UsageStore {
         if removed {
             state.removeSlot(for: key)
         } else {
-            let label = accounts(for: key.providerID).first(where: { $0.key == key })?.label
-                ?? ProviderAccount.builtInDefaultLabel
+            let label = key.accountID == .primary
+                ? accountNameForEditing(accounts(for: key.providerID).first { $0.key == key } ?? .builtIn(for: key.providerID))
+                : nil
             let outgoing = state.slot(for: key)
             DefaultLoginTransition.clear(key, label: label, in: &state)
             if var cleared = state.slot(for: key) {
@@ -171,7 +186,7 @@ extension UsageStore {
     }
 
     func defaultLoginDidRename(_ key: AccountKey, to label: String) {
-        guard var state = defaultLoginState else { return }
+        guard key.accountID == .primary, var state = defaultLoginState else { return }
         let before = state
         DefaultLoginTransition.rename(key, to: label, in: &state)
         if state != before { commitDefaultLogin(state) }
@@ -187,14 +202,12 @@ extension UsageStore {
         commitDefaultLogin(state)
     }
 
-    /// U5: the label an added account takes when none is given. Nil leaves the choice to
-    /// the registry, which numbers past its own rows only; with remembered rows the count
-    /// runs across both, so the two never share a number.
-    func defaultLoginLabelForNewAccount(for providerID: ProviderID) -> String? {
+    /// Reserve a display number beyond both tracked and remembered accounts.
+    func unnamedOrdinalForNewAccount(for providerID: ProviderID) -> Int? {
         guard let state = defaultLoginState,
               state.remembered.contains(where: { $0.providerID == providerID })
         else { return nil }
-        return DefaultLoginTransition.nextDefaultLabel(
+        return DefaultLoginTransition.nextUnnamedOrdinal(
             for: providerID,
             registryLabels: accounts(for: providerID).map(\.label),
             remembered: state.remembered
@@ -286,12 +299,12 @@ extension UsageStore {
     /// the row by its new label.
     private func writeLabel(_ label: String, for key: AccountKey) {
         if let accountRegistry {
-            accountRegistry.renameAccount(key, to: label)
+            accountRegistry.writeAccountName(label, for: key)
             accountsByProvider[key.providerID] = accountRegistry.accounts(
                 for: key.providerID, capacity: accountCapacity(for: key.providerID)
             )
         } else if let index = accountsByProvider[key.providerID]?.firstIndex(where: { $0.key == key }) {
-            accountsByProvider[key.providerID]?[index].label = label
+            accountsByProvider[key.providerID]?[index].label = label.isEmpty ? ProviderAccount.builtInDefaultLabel : label
         }
     }
 
