@@ -183,6 +183,26 @@ struct GrokProviderTests {
         #expect(!snapshot.accountHealth.needsSignIn)
     }
 
+    @Test func slowUsageReportGetsItsOwnLimit() async throws {
+        // Grok Build 2.0.5 takes 5–10 s to answer `usage --json`; the quick checks
+        // keep the short limit, the usage read waits longer.
+        let fixture = try ScriptedGrok(usageDelay: 1.5, timeout: 0.5, usageTimeout: 10)
+        defer { fixture.remove() }
+        try fixture.setUsage(to: 12)
+        let snapshot = await GrokProvider(source: fixture.source).fetchSnapshot()
+        #expect(snapshot.freshness == .live)
+        #expect(snapshot.windows.first?.utilization == 12)
+    }
+
+    @Test func usageReportPastItsLimitStaysATransientFailure() async throws {
+        let fixture = try ScriptedGrok(usageDelay: 1.5, usageTimeout: 0.5)
+        defer { fixture.remove() }
+        try fixture.setUsage(to: 12)
+        let snapshot = await GrokProvider(source: fixture.source).fetchSnapshot()
+        #expect(snapshot.freshness == .stale(.providerSetup(.grokTransientCapture)))
+        #expect(!snapshot.accountHealth.needsSignIn)
+    }
+
     @Test func legacyCLIWithoutUsageJSONStillUsesItsBillingFallback() async throws {
         let fixture = try ScriptedGrok(supportsUsage: false)
         defer { fixture.remove() }
@@ -242,7 +262,8 @@ private struct ScriptedGrok {
     let root: URL
     let source: GrokFallbackUsageSource
 
-    init(supportsUsage: Bool = true) throws {
+    init(supportsUsage: Bool = true, usageDelay: TimeInterval? = nil, timeout: TimeInterval = 8,
+         usageTimeout: TimeInterval = GrokCLIUsageSource.defaultUsageTimeout) throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("pacemark-grok-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let cli = root.appendingPathComponent("grok")
@@ -262,6 +283,7 @@ private struct ScriptedGrok {
             ;;
           "usage --json")
             [ -r usage.json ] || exit 1
+            [ -z "${USAGE_DELAY:-}" ] || sleep "$USAGE_DELAY"
             cat usage.json
             ;;
           "whoami --format json")
@@ -275,10 +297,12 @@ private struct ScriptedGrok {
         esac
         """#.write(to: cli, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
+        var environment = ["GROK_HOME": root.path, "SUPPORTS_USAGE": supportsUsage ? "yes" : "no"]
+        environment["USAGE_DELAY"] = usageDelay.map { String($0) }
         source = GrokFallbackUsageSource(cli: GrokACPUsageSource(
             grokPath: cli.path, workingDirectory: root.path,
-            environmentOverrides: ["GROK_HOME": root.path, "SUPPORTS_USAGE": supportsUsage ? "yes" : "no"]
-        ), authReader: LegacyGrokAuth())
+            environmentOverrides: environment, timeout: timeout
+        ), authReader: LegacyGrokAuth(), usageTimeout: usageTimeout)
     }
 
     func setUsage(to percent: Double?) throws {
