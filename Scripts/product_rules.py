@@ -8,8 +8,8 @@ import sys
 from pathlib import Path
 
 
-def git(*args):
-    return subprocess.check_output(["git", *args])
+def git(*args, stderr=None):
+    return subprocess.check_output(["git", *args], stderr=stderr)
 
 
 def check_coverage():
@@ -40,8 +40,18 @@ def check_coverage():
         raise SystemExit(f"Missing product rule coverage: {', '.join(missing)}")
 
 
+def resolve_base(base_ref):
+    # A push after a force-push or a new branch can name a commit that no longer exists.
+    for ref in (base_ref, "origin/main"):
+        try:
+            return git("merge-base", "HEAD", ref, stderr=subprocess.DEVNULL).decode().strip()
+        except subprocess.CalledProcessError:
+            continue
+    raise SystemExit(f"Can't find a merge base for {base_ref} or origin/main.")
+
+
 def check_defaults(base_ref):
-    base = git("merge-base", "HEAD", base_ref).decode().strip()
+    base = resolve_base(base_ref)
     defaults = Path("Tests/Fixtures/product-defaults.json")
     if not defaults.is_file():
         raise SystemExit(f"Missing {defaults}.")

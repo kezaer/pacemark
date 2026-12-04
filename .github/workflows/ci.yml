@@ -33,7 +33,7 @@ jobs:
       - run: ./Scripts/check-codex-home.sh
       - run: ./Scripts/check-design-system.sh
       - run: ./Scripts/test-design-system.sh
-      - run: ./Scripts/check-product-rules.sh "${{ github.event.before || 'origin/main' }}"
+      - run: ./Scripts/check-product-rules.sh "${{ github.event.pull_request.base.sha || github.event.before || 'origin/main' }}"
       - run: ./Scripts/check-product-lints.sh
       - run: ./Scripts/test-product-rules.sh
       - run: ./Scripts/test-clean-test-preferences.sh
