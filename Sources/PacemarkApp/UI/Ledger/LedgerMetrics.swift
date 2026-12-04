@@ -156,6 +156,7 @@ typealias LedgerChip = PDSChip
 /// Optional frame reporting for the offscreen hosted Ledger tests.
 enum LedgerFramePart: String {
     case cardMark, detailLabel, limitRule, spendName, spendMark
+    case paceHeading, percentageHeading, resetHeading
     case nameLine, name, badge, plan, status, hiddenStatus
     case recoveryChip, continueSetup, showTerminal, overflow, stopWaiting, helpLine
     case resetLine, resetFeedback, resetButton, bankedChip
