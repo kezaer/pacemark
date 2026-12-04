@@ -237,6 +237,10 @@ func placeDisplay(_ id: CGDirectDisplayID, beside displays: ArraySlice<CGDirectD
 func run() async throws {
     var args = Array(CommandLine.arguments.dropFirst())
     if args == ["preflight"] || args == ["preflight", "--accessibility-only"] {
+        guard let session = CGSessionCopyCurrentDictionary() as? [String: Any],
+              session["CGSSessionScreenIsLocked"] as? Bool != true else {
+            throw DisplayUnavailable(reason: "Live window QA requires an unlocked graphical session")
+        }
         guard AXIsProcessTrusted() else { throw DisplayUnavailable(reason: permission("Accessibility").message) }
         if args == ["preflight"], !CGPreflightScreenCaptureAccess() {
             throw DisplayUnavailable(reason: permission("Screen Recording").message)

@@ -108,6 +108,14 @@ def run_scale(root, scale, cases, looks):
                         reusable_launch = case['launch']
                 except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as error:
                     result = {'status': 'missing', 'violations': [str(error)]}
+                    report['poses'][key] = result
+                    preflight = command([HELPER, 'preflight'])
+                    if preflight.returncode == DISPLAY_UNAVAILABLE:
+                        report['reason'] = preflight.stderr.strip()
+                        report['infrastructureUnavailable'] = True
+                        if all(pose['status'] != 'failed' for pose in report['poses'].values()):
+                            report['status'] = 'infrastructure unavailable'
+                        return report
                 report['poses'][key] = result
                 details = f' ({result["violations"][0]})' if result['violations'] else ''
                 print(f'{scale}x {key}: {result["status"]}{details}', flush=True)
