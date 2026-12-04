@@ -340,6 +340,8 @@ struct MenuBarCalloutControllerTests {
         var waitForPlacement = false
         var pendingPlacement: CheckedContinuation<[MenuBarCalloutAnchor.Item], Never>?
         var announcements: [String] = []
+        var accountNames: [AccountKey: String] = [:]
+        var usesSeparateItem = false
         var panels: [CalloutPanel] = []
         var entranceAlphas: [CGFloat] = []
 
@@ -372,13 +374,17 @@ struct MenuBarCalloutControllerTests {
                 .init(summary: .init(text: "40%", providerID: .claude, detail: nil, isNeutral: false),
                       fill: 0.4, sourceAccountKey: account, sourceWindowID: WindowKind.weekly.persistentID)
             ], ranges: [3..<43])
-            controller.configure(placement: { [weak self] in
+            controller.configure(placement: { [weak self, weak controller] in
                 guard let self else { return [] }
                 if self.waitForPlacement {
                     return await withCheckedContinuation { self.pendingPlacement = $0 }
                 }
-                return self.hasAnchor && !self.popoverOpen ? [self.item] : []
-            }, resolveTarget: { $0 }, mayDeliver: { [weak self] in self?.notificationsEnabled == true })
+                guard self.hasAnchor, !self.popoverOpen else { return [] }
+                var item = self.item
+                if self.usesSeparateItem { item.artwork = controller?.artwork }
+                return [item]
+            }, resolveTarget: { $0 }, resolveAccountName: { [weak self] in self?.accountNames[$0.account] },
+               mayDeliver: { [weak self] in self?.notificationsEnabled == true })
             return controller
         }
 
@@ -388,6 +394,15 @@ struct MenuBarCalloutControllerTests {
                          payload: .init(limits: [.init(owner: id, windowID: windowID, cycleIndex: 1)]),
                          target: .init(account: account, windowID: windowID), calloutText: "\(id), 2h left",
                          calloutExpiresAt: expiresAt)
+        }
+
+        func exampleAnnouncement(_ example: MenuBarCalloutExample) -> String {
+            let announcement = example.content.calloutAnnouncement
+            switch example {
+            case .pace(_, kind: .fiveHour, limited: _, runOut: _): return "Claude (Main): \(announcement)"
+            case .bankedReset, .resetOutcome: return "Codex (CLI): \(announcement)"
+            default: return announcement
+            }
         }
 
         func beginAwaitedPlacement(_ controller: MenuBarCalloutController) async -> Task<Void, Never> {
@@ -402,6 +417,36 @@ struct MenuBarCalloutControllerTests {
             pendingPlacement = nil
             waitForPlacement = false
         }
+    }
+
+    // P9: no matching meter means the Pacemark anchor must name the exact source and limit.
+    @Test(arguments: [false, true])
+    func sharedLimitTermsRemainDistinctAtThePacemarkAnchor(separateItem: Bool) async {
+        let rig = Rig()
+        rig.usesSeparateItem = separateItem
+        let work = AccountKey(providerID: .claude, accountID: AccountID("work"))
+        let personal = AccountKey(providerID: .claude, accountID: AccountID("personal"))
+        rig.accountNames = [work: "Work", personal: "Personal"]
+        let controller = rig.makeController()
+        let reading = "Weekly runs out in about 2h"
+        let alerts = [work, personal].map { account in
+            NotificationContent(identifier: account.description, threadIdentifier: "pace", title: reading, body: "",
+                                target: .init(account: account, windowID: WindowKind.weekly.persistentID))
+        }
+        #expect(controller.postBatch(alerts))
+        await controller.update()
+        #expect(controller.meterSelection == nil)
+        #expect(rig.announcements == ["Claude (Work): Weekly runs out in about 2 hours"])
+        let expectedWidth = CalloutLayout.size(for: "Claude (Work): \(reading)").width
+            + 2 * MenuBarCalloutAnchor.horizontalMargin
+        #expect(rig.panels.first?.frame.width == expectedWidth)
+
+        controller.dismiss(alerts[0].identifier)
+        rig.uptime += 1
+        await controller.update()
+        #expect(controller.meterSelection == nil)
+        #expect(rig.announcements.last == "Claude (Personal): Weekly runs out in about 2 hours")
+        #expect(MenuBarCalloutCopy(content: alerts[0], accountName: "Work").text == "Claude (Work): \(reading)")
     }
 
     @Test func acceptedCalloutsWaitThroughLockSaverAndMissingAnchorUntilTheyCanPresent() async {
@@ -617,7 +662,7 @@ struct MenuBarCalloutControllerTests {
         for (index, example) in examples.enumerated() {
             await controller.update()
             #expect(controller.isShowingExamples)
-            #expect(rig.announcements.last == example.content.calloutAnnouncement)
+            #expect(rig.announcements.last == rig.exampleAnnouncement(example))
             rig.uptime += 2.9
             await controller.update()
             #expect(rig.announcements.count == index + 1)
@@ -627,7 +672,7 @@ struct MenuBarCalloutControllerTests {
         }
 
         #expect(!controller.isShowingExamples)
-        #expect(rig.announcements == examples.map { $0.content.calloutAnnouncement })
+        #expect(rig.announcements == examples.map(rig.exampleAnnouncement))
         #expect(await controller.queuedCallouts().isEmpty)
         #expect(NSDictionary(dictionary: defaults.dictionaryRepresentation()).isEqual(before))
     }
@@ -646,7 +691,7 @@ struct MenuBarCalloutControllerTests {
         rig.uptime += 1
         await controller.update()
         controller.dismiss(first)
-        #expect(rig.announcements.last == "5 hours runs out in about 2 hours 10 minutes")
+        #expect(rig.announcements.last == "Claude (Main): 5 hours runs out in about 2 hours 10 minutes")
         #expect(controller.meterSelection == nil, "the fixture lacks a matching 5h meter")
         #expect(await controller.queuedCallouts().map(\.identifier) == [live.identifier])
 
@@ -698,7 +743,7 @@ struct MenuBarCalloutControllerTests {
         }
 
         #expect(!controller.isShowingExamples)
-        #expect(rig.announcements == MenuBarCalloutExample.all.map { $0.content.calloutAnnouncement })
+        #expect(rig.announcements == MenuBarCalloutExample.all.map(rig.exampleAnnouncement))
         #expect(await controller.queuedCallouts().map(\.identifier) == [live.identifier])
         await controller.update()
         #expect(rig.announcements.last == live.calloutAnnouncement)
@@ -743,7 +788,7 @@ struct MenuBarCalloutControllerTests {
         #expect(rig.panels.count == 1)
         #expect(controller.meterSelection == nil)
         await controller.update()
-        #expect(rig.announcements.last == "5 hours runs out in about 2 hours 10 minutes")
+        #expect(rig.announcements.last == "Claude (Main): 5 hours runs out in about 2 hours 10 minutes")
     }
 
     @Test(arguments: [true, false])

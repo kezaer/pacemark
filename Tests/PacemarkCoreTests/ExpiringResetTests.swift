@@ -5,6 +5,8 @@ import Testing
 
 @MainActor
 struct ExpiringResetTests {
+    // P4
+    // P2
     @Test(arguments: ["1", "5", "10", "15", "30", "0", "11", "null", "\"5\"", "1.5", "{}"])
     func storedLeadTimesLoadAndEncodeAsWholeMinutes(stored: String) throws {
         let data = Data(#"{"isEnabled":true,"leadTime":\#(stored)}"#.utf8)

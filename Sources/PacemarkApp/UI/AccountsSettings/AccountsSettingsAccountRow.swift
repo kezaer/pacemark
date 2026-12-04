@@ -207,7 +207,7 @@ extension AccountsSettingsTile {
         let title = label.wrappedValue.isEmpty ? "Account name" : label.wrappedValue
         let tooltip = "\(title)\nClick to rename this account"
         // Reserve the wrapped display height while keeping a single-line editor and Return to save.
-        return AccountsRowName(title, tooltip: tooltip)
+        return AccountsRowName(title, tooltip: tooltip, isPlaceholder: label.wrappedValue.isEmpty)
             .contentShape(Rectangle())
             .onTapGesture { focusedLabel = account.key }
             .opacity(isFocused ? 0 : 1)
@@ -215,8 +215,7 @@ extension AccountsSettingsTile {
             .pdsColumnGuide("accounts.displayName")
             .padding(.trailing, PDS.Space.xs)
             .overlay(alignment: .topLeading) {
-                TextField("Account name", text: label, prompt: Text("Account name")
-                    .foregroundStyle(isFocused ? PDS.Ink.inkSecondary : Color.clear))
+                TextField("Account name", text: label, prompt: accountNamePrompt(visible: isFocused))
                     .textFieldStyle(.plain)
                     .font(PopoverLedgerType.name)
                     .foregroundStyle(isFocused ? PDS.Ink.ink : Color.clear)
