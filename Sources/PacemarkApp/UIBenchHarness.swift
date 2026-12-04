@@ -377,16 +377,13 @@ enum UIBenchHarness {
     private static func settingsRoot(
         _ store: UsageStore,
         _ preferences: Preferences,
-        pane: SettingsPane,
-        keyStore: any APIKeyStoring = DemoAPIKeyStore()
+        pane: SettingsPane
     ) -> some View {
         SettingsView(
             store: store,
             navigation: SettingsNavigation(pane: pane),
             preferences: preferences,
-            credentialStore: CredentialStore(apiKeyStore: keyStore),
-            // Never read the user's real `.claude.json` from the bench.
-            duplicateDetector: ClaudeDuplicateLoginDetector(readIdentity: { _ in nil })
+            launchControl: DemoLaunchAtLogin()
         )
         .defaultAppStorage(menuBarControlDefaults)
         .environment(\.colorScheme, .light)
@@ -753,7 +750,6 @@ enum UIBenchHarness {
         _ preferences: Preferences,
         pane: SettingsPane,
         label: String,
-        keyStore: any APIKeyStoring = DemoAPIKeyStore(),
         printSequence: Bool = false
     ) async -> (SettingsOpen, Host) {
         BenchCounters.reset()
@@ -764,7 +760,7 @@ enum UIBenchHarness {
         let cpu0 = cpuNow()
         let t0 = clock.now
         let host = makeHost(
-            settingsRoot(store, preferences, pane: pane, keyStore: keyStore),
+            settingsRoot(store, preferences, pane: pane),
             size: NSSize(width: SettingsView.windowWidth, height: SettingsView.windowHeight),
             titled: true
         )
@@ -1124,14 +1120,6 @@ enum UIBenchHarness {
         }
         host.teardown()
 
-        say("\n### Settings opened with two saved API keys (Anthropic and OpenAI present, xAI absent)")
-        let (keyedOpen, keyedHost) = await openSettings(
-            store, preferences, pane: .general, label: "counts-saved-keys", keyStore: TwoKeyStore(), printSequence: true
-        )
-        recordOpen("settings-open-saved-keys", "open on General with saved keys", cpu: keyedOpen.cpu, counts: keyedOpen.counts)
-        await idle("settings-idle-after-saved-keys", "after open", milliseconds: 400, host: keyedHost)
-        keyedHost.teardown()
-
         let popoverScenarios = scenario == .multi20 ? [scenario] : [scenario, .multi20]
         for popoverScenario in popoverScenarios {
             say("\n### Popover \(popoverScenario.rawValue): open, refreshes, a change it never reads")
@@ -1194,8 +1182,6 @@ enum UIBenchHarness {
         }
         let (store, preferences) = await makeStore(scenario, changingClaudePrimary: true)
         await primeMenuBarLabel(store)
-        // One per launch, as `AppComposition.settingsCredentialStore` is.
-        let credentialStore = CredentialStore(apiKeyStore: DemoAPIKeyStore())
         let claudeKey = store.accounts(for: .claude)[0].key
         let codexKey = store.accounts(for: .codex)[0].key
         for standIn in [false, true] {
@@ -1205,8 +1191,7 @@ enum UIBenchHarness {
                 ? makeHost(
                     BenchSceneStandIn(
                         store: store,
-                        preferences: preferences,
-                        credentialStore: credentialStore
+                        preferences: preferences
                     ).defaultAppStorage(menuBarControlDefaults),
                     size: size,
                     titled: true
@@ -1252,13 +1237,11 @@ enum UIBenchHarness {
 
 /// Stand-in for `PacemarkApp.body` (ML1). `MenuBarExtra`'s label closure and `Window`'s content
 /// closure run inside the scene body, so this view builds both the same way: the label gets
-/// only the store reference (`MenuBarStatusLabel` reads it in its own body), Settings gets a
-/// per-launch credential store and a binding to app-owned state, and the parent reads nothing
+/// only the store reference (`MenuBarStatusLabel` reads it in its own body), and the parent reads nothing
 /// from the store. If `PacemarkApp.body` changes shape, change this to match.
 private struct BenchSceneStandIn: View {
     let store: UsageStore
     let preferences: Preferences
-    let credentialStore: CredentialStore
     private let launchControl: any LaunchAtLoginControlling = DemoLaunchAtLogin()
     @State private var menuBarOverflow = MenuBarOverflowMonitor()
     @State private var settingsNavigation = SettingsNavigation(pane: .accounts)
@@ -1269,9 +1252,7 @@ private struct BenchSceneStandIn: View {
             store: store,
             navigation: settingsNavigation,
             preferences: preferences,
-            credentialStore: credentialStore,
-            launchControl: launchControl,
-            duplicateDetector: ClaudeDuplicateLoginDetector(readIdentity: { _ in nil })
+            launchControl: launchControl
         )
         .overlay(alignment: .topLeading) {
             MenuBarStatusLabel(store: store)
@@ -1285,18 +1266,7 @@ private struct BenchSceneStandIn: View {
     }
 }
 
-/// Two saved keys (Anthropic and OpenAI), for the saved-key presence sweep. Never the Keychain.
-private struct TwoKeyStore: APIKeyStoring {
-    func readAPIKey(for provider: APIKeyProvider) throws -> String {
-        switch provider {
-        case .anthropic, .openAI: return "bench-placeholder"
-        default: throw CredentialError.notLoggedIn
-        }
-    }
 
-    func saveAPIKey(_ key: String, for provider: APIKeyProvider) throws { throw CredentialError.notLoggedIn }
-    func deleteAPIKey(for provider: APIKeyProvider) throws { throw CredentialError.notLoggedIn }
-}
 
 /// A provider whose snapshot changes on every fetch, so a refresh lands new data.
 private final class BenchTicker: Sendable {

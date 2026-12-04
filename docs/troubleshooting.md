@@ -16,7 +16,7 @@ isolated home; running a plain command yourself targets the built-in account.
 | Provider | Official CLI and login | Extra-account isolation | Diagnostic |
 |---|---|---|---|
 | Claude | [Install Claude Code](https://code.claude.com/docs/en/installation). Run `claude`, then `/login` when needed. There is no device-code flow. | `CLAUDE_CONFIG_DIR` | `swift run Pacemark --probe-claude` |
-| Codex | [Install Codex CLI](https://developers.openai.com/codex/cli/). Standard: `codex login`. Device code: `codex -c cli_auth_credentials_store=file login --device-auth` (Pacemark also uses file-backed CLI auth for standard sign-in). | `CODEX_HOME` | `swift run Pacemark --probe-codex` |
+| Codex | [Install Codex CLI](https://developers.openai.com/codex/cli/). Standard: `codex login`. Device code: `codex login --device-auth`. | `CODEX_HOME` | `swift run Pacemark --probe-codex` |
 | Grok | [Install Grok Build](https://x.ai/news/grok-build). Standard: `grok login`. Device code: `grok login --device-auth`. | `GROK_HOME` | `swift run Pacemark --probe-grok` |
 | Cursor | [Install Cursor Agent](https://docs.cursor.com/en/cli/installation). Run `cursor-agent login`. Device-code and additional-account flows are unavailable. | None; one account only | `swift run Pacemark --probe-cursor` |
 | Antigravity | Use the official `agy` CLI 1.5.9 or later. Turn it on in Settings → Accounts; Pacemark hands sign-in to `agy acp --login` in Terminal. If `agy` is signed out, Pacemark shows it without opening a sign-in page; after you sign in, Refresh or the row’s Try Again picks it up. A paused-client message means a check could not prove it used no model turn; contact support. | None; one account only | `swift run Pacemark --probe-antigravity` |
@@ -47,16 +47,4 @@ The setup and recovery messages map to these actions:
 
 ## API spend
 
-Subscription login cannot authorize organization spend. Add a separate reporting key in
-Settings; use a dedicated key with the narrowest access the provider console offers so it
-can be revoked independently.
-
-| Spend provider | Required key and where to get it | Known limitation |
-|---|---|---|
-| Anthropic | [Anthropic admin key](https://platform.claude.com/settings/admin-keys) | The live request currently returns HTTP 400, likely because of the request date format. |
-| OpenAI | [OpenAI organization admin key](https://platform.openai.com/settings/organization/admin-keys) | The spend request has not yet been live-verified with a real admin key. |
-| xAI | [xAI management key](https://console.x.ai/team/default/settings/management-keys) with only the required ACLs | Validated for one team; multi-team/multi-organization reporting is not supported. |
-
-Pacemark stores one key per provider in the macOS Keychain; multiple organizations or keys
-per provider are not supported. Diagnose a configured path with
-`swift run Pacemark --probe-spend <openai|anthropic|xai> [--key-file <path>]`.
+Pacemark no longer offers API spend reporting. Open the provider’s billing console for API costs and balances.

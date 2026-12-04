@@ -16,7 +16,6 @@ struct AccountsSettingsInteractionTests {
 
         _ = AppComposition.provider(
             for: account,
-            credentials: CredentialStore(),
             builtInClaudeWorkspace: workspace
         )
 
@@ -343,7 +342,7 @@ struct AccountsSettingsInteractionTests {
             let script = try String(contentsOf: staged.scriptURL, encoding: .utf8)
             #expect(script.contains("export CODEX_HOME='\(escapedHome)'"))
             #expect(script.contains("'\(escapedExecutable)' login"))
-            #expect(!script.contains(CodexCLI.fileStoreOverride))
+            #expect(!script.contains("cli_auth_credentials_store"))
             await SetupSessions.discardPreparedHandoff(handoff)
         }
 
@@ -429,44 +428,6 @@ struct AccountsSettingsInteractionTests {
             }
             await SetupSessions.discardPreparedHandoff(handoff)
         }
-    }
-
-    @Test(arguments: [0, 1])
-    func completedLocalCodexHandoffWithoutAuthFileFailsImmediately(exitCode: Int) throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let home = root.appendingPathComponent("codex-custom", isDirectory: true)
-        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-        try #"cli_auth_credentials_store = "keyring""#.write(
-            to: home.appendingPathComponent("config.toml"), atomically: true, encoding: .utf8
-        )
-        let defaults = DemoMemoryDefaults()
-        let registry = AccountRegistry(defaults: defaults, codexDefaultHome: home)
-        let environment = BorrowedHomeEnvironment.live(t3: .init(userHome: root), codexDefaultHome: home)
-        let store = UsageStore(
-            providers: [], preferences: .init(defaults: defaults), accountRegistry: registry,
-            accountStorage: DemoAccountStorage(), borrowedHomes: environment,
-            providerFactory: { account in
-                DemoUsageProvider(id: .codex, displayName: "Codex", snapshot: .pending(for: .codex), accountID: account.id)
-            }
-        )
-        let account = ProviderAccount.builtIn(for: .codex)
-        try #require(store.availableCodexLogins().contains(account))
-        let workspace = root.appendingPathComponent("ClaudeProbe")
-        let marker = AccountStorage.setupCompletionMarker(
-            for: .builtIn(for: .codex), builtInClaudeWorkspace: workspace
-        )
-        let completed = URL(fileURLWithPath: marker.completedPath)
-        try FileManager.default.createDirectory(at: completed.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data("complete:setup:\(exitCode)\n".utf8).write(to: completed)
-        try #require(AccountStorage.setupHandoffCompletion(marker: marker) == (exitCode == 0 ? .succeeded : .failed))
-        SetupSessions.configure(
-            store: store, claudeExecutableLocator: FixedExecutableLocator(path: "/usr/bin/true"),
-            builtInClaudeWorkspace: workspace
-        )
-        let expected: ProviderSetupOutcome = exitCode == 0 ? .codexStorageMismatch : .codexCallbackIncomplete
-        #expect(SetupSessions.state(for: account) == .failed(.provider(expected)))
-        #expect(SetupSessions.finalVerificationCompletion(for: account) == nil)
     }
 
     @Test func confirmationUsesOnlyVisibleWindows() {
@@ -1400,16 +1361,16 @@ struct AccountsSettingsInteractionTests {
         SetupSessions.withCoordinator(coordinator) {
             coordinator.restoreActiveHandoff(active)
             SetupSessions.openSetup(for: local, onRetry: {})
-            #expect(codexCatalogStatus(for: local, signedIn: false) == "Another Codex sign-in is open")
+            #expect(codexCatalogStatus(for: local) == "Another Codex sign-in is open")
             #expect(!coordinator.acceptsNewStart(for: local.key, purpose: .setup))
 
             SetupSessions.cancel(for: local)
-            #expect(codexCatalogStatus(for: local, signedIn: false) == "Signed out")
+            #expect(codexCatalogStatus(for: local) == "Not tracked")
             SetupSessions.openSetup(for: local, onRetry: {})
             coordinator.handoffDidEnd(active)
             SetupSessions.continueSetup(for: local)
             #expect(coordinator.state(for: local.key) == .preparing)
-            #expect(codexCatalogStatus(for: local, signedIn: false) == "Waiting for sign-in…")
+            #expect(codexCatalogStatus(for: local) == "Waiting for sign-in…")
             coordinator.forceCancel(local.key)
             coordinator.forceCancel(active)
         }

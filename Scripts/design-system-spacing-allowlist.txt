@@ -53,8 +53,7 @@ Sources/PacemarkApp/UI/ProviderCardView.swift	frame.height	1	2	The compatibility
 Sources/PacemarkApp/UI/ReminderRuleRow.swift	NSSize.width	76	1	The native editor reserves space for a reminder value.
 Sources/PacemarkApp/UI/ReminderRuleRow.swift	frame.height	22	1	The remove glyph uses the reminder editor's existing native square target.
 Sources/PacemarkApp/UI/ReminderRuleRow.swift	frame.width	22	1	The remove glyph uses the reminder editor's existing native square target.
-Sources/PacemarkApp/UI/Settings/APISpendSettingsPane.swift	frame.minHeight	32	1	The readout fits the hero amount and the editor reserves enough width for key entry.
-Sources/PacemarkApp/UI/Settings/APISpendSettingsPane.swift	frame.minWidth	160	1	The readout fits the hero amount and the editor reserves enough width for key entry.
+Sources/PacemarkApp/UI/Settings/APISpendSettingsPane.swift	frame.minHeight	32	1	The readout fits the hero amount.
 Sources/PacemarkApp/UI/Settings/MenuBarPreviewStrip.swift	frame.height	44	1	The preview well fits the tallest supported status item plus its insets.
 Sources/PacemarkApp/UI/Settings/PopoverPane.swift	LedgerPaceBar.width	32	1	The meter specimen uses a preview-specific length.
 Sources/PacemarkApp/UI/Settings/PopoverPane.swift	frame.height	36	1	The preview and swatches use their measured specimen dimensions.

@@ -135,21 +135,7 @@ struct LoadingDemoTests {
         #expect(SetupSessions.outstandingCompletionTaskCount == 0)
     }
 
-    @Test func actualDemoSettingsDependencyFactoriesBypassDiskCapableSpies() async throws {
-        let spy = DemoDependencySpy()
-        let credentials = AppComposition.makeSettingsCredentialStore(isDemo: true, codexReader: spy, apiKeyStore: spy)
-        _ = await credentials.codexSession()
-        for id in APIKeyProvider.allCases {
-            _ = await credentials.apiKey(for: id)
-            _ = await credentials.saveAPIKey("demo-placeholder", for: id)
-            _ = await credentials.deleteAPIKey(for: id)
-        }
-        let detector = AppComposition.makeSettingsDuplicateDetector(isDemo: true, readIdentity: { _ in
-            spy.noteRead()
-            return AccountIdentity.claude(accountUUID: "11111111-2222-3333-4444-555555555555", organizationUUID: nil)
-        })
-        #expect(detector.duplicateLabels(for: [.builtIn(for: .claude)]).isEmpty)
-        #expect(spy.calls == 0)
+    @Test func demoLaunchAtLoginIsInMemory() throws {
         #expect(AppComposition.settingsLaunchControl is DemoLaunchAtLogin)
         try AppComposition.settingsLaunchControl.setEnabled(true)
         #expect(AppComposition.settingsLaunchControl.isEnabled)
@@ -179,14 +165,3 @@ struct LoadingDemoTests {
 }
 
 private enum DemoTestFailure: Error { case checkpoint }
-
-private final class DemoDependencySpy: CodexAuthReading, APIKeyStoring, @unchecked Sendable {
-    private let lock = NSLock()
-    private var count = 0
-    var calls: Int { lock.withLock { count } }
-    func noteRead() { lock.withLock { count += 1 } }
-    func readCodexCredential() throws -> CodexCredential { noteRead(); throw CredentialError.notLoggedIn }
-    func readAPIKey(for provider: APIKeyProvider) throws -> String { noteRead(); throw CredentialError.notLoggedIn }
-    func saveAPIKey(_ key: String, for provider: APIKeyProvider) throws { noteRead() }
-    func deleteAPIKey(for provider: APIKeyProvider) throws { noteRead() }
-}

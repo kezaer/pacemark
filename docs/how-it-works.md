@@ -1,33 +1,26 @@
 # How Pacemark reads your usage
 
-Pacemark's rule: you always sign in through each provider's official client, and Pacemark reads
-the usage that client reports. For Claude, Cursor, Antigravity, Copilot and OpenCode the client makes the
-request itself; Codex and Grok are read with the sign-in their CLI saved, as described below.
-Pacemark never creates its own sign-ins, reads browser cookies or scrapes private dashboards,
-and polling never sends a model prompt or spends your allowance.
+You sign in through the provider’s official client. Pacemark gets usage, account identity and
+reset information through that client. Pacemark never reads, stores or sends provider
+credentials. It can check whether a credential file exists. Routine polling sends no model
+prompts and spends no allowance.
 
 ## Per provider
 
 - **Claude** reads the 5-hour and weekly windows (and per-model weekly limits, such as Fable)
   from the official `claude` CLI's `/usage` report. Recent CLIs print it with
   `claude -p "/usage"`; older ones get the interactive panel in a pseudo-terminal. Both are a
-  free status fetch, not a model call. Pacemark deliberately does **not** reuse or mint Claude
-  subscription OAuth tokens: Anthropic's Feb 2026 policy prohibits that and enforces it
-  server-side. The CLI notes its figures are approximate, based on local sessions on this
-  machine, but it carries the official reset windows.
-- **Codex/ChatGPT** reads `~/.codex/auth.json` and calls the `wham/usage` endpoint (the same
-  data Codex's `/status` shows). If that local session is missing or expires, Pacemark shows a
-  **Connect/Reconnect Codex** action that opens Terminal and runs the official `codex login`.
-  Sign-in stays in the Codex CLI and browser; Pacemark never receives passwords, browser
-  callbacks or tokens from the flow, and never writes or refreshes the auth file itself.
-  With Codex CLI 0.141.0 or later, click the banked-reset count and confirm **Use Reset** to
-  ask the CLI's app-server to refill eligible limits. This is available for the default Codex
-  home, Pacemark-owned Codex homes, and attached T3 Code logins and CLI folders. The confirmation
-  identifies the account and source for attached homes. The app-server uses that home's `CODEX_HOME`.
-- **Grok** asks the official `grok` CLI for billing-period usage. If ACP billing is unavailable,
-  Pacemark uses `grok usage --json` where the CLI supports it. Older clients without either
-  operation still use the CLI's billing HTTP transport. Sign-in stays in `grok login`;
-  Pacemark only reads the CLI-owned auth and the redacted usage result.
+  free status fetch with the official reset windows. The report supplies plan and usage,
+  so Claude rows use the names configured in Pacemark.
+- **Codex/ChatGPT** uses the official `codex app-server` for the built-in login, separate
+  Pacemark logins and attached folders. It reads account status, usage windows and banked
+  reset details. When the client confirms sign-out, the sign-in action opens the official
+  `codex login` flow for that home. Manual resets require confirmation, and automatic
+  redemption runs only when you enable Expiring Resets.
+- **Grok** asks the official `grok` CLI for billing-period usage. It tries ACP billing
+  and falls back to `grok usage --json` if the ACP billing method is unavailable. It uses
+  `grok whoami --format json` for account status where available. If neither usage command is
+  supported, update Grok Build and check again.
 - **Cursor** drives the official `cursor-agent` `/usage` panel in a pseudo-terminal and parses
   its included-usage period. Pacemark does not read Cursor's app database or reuse private
   dashboard sessions.
@@ -64,15 +57,8 @@ and polling never sends a model prompt or spends your allowance.
   window OpenCode reports as limited reads as fully used. A workspace without a Go plan says so.
   An OpenCode 1.x install shows **About OpenCode 2** instead: moving to 2.x is a one-way upgrade
   of your OpenCode data, so Pacemark never runs the read on 1.x and leaves the upgrade to you.
-- **API spend** is optional and off by default. When enabled in Settings, Pacemark stores
-  provider admin or reporting keys in the macOS Keychain and reads official cost-report
-  endpoints: OpenAI organization costs, Anthropic organization cost reports and xAI team
-  billing. These keys are separate from CLI subscription login.
-
-> **First launch:** macOS asks "Pacemark would like to access data from other apps". That's
-> Pacemark reading CLI-owned files and driving the official status surfaces. Click **Allow**; if
-> you click Don't Allow, affected usage won't appear. Re-grant it later in System Settings →
-> Privacy & Security.
+- **API spend** is no longer available. Pacemark previously used reporting keys for
+  OpenAI, Anthropic and xAI API billing.
 
 ## Multiple accounts
 
@@ -111,14 +97,13 @@ ends the handoff in Pacemark. You can close Terminal yourself.
 
 Codex uses the same account folder for usage, reset actions, Warm-up and Terminal sign-in.
 The built-in account honors an absolute `CODEX_HOME` from Pacemark’s launch environment
-and otherwise uses `~/.codex`. Local sign-in verification and usage reads require the
-login file. For an attached home configured for Keychain-capable storage, a missing
-login file leaves sign-in unverified.
+and otherwise uses `~/.codex`. The CLI uses the credential store configured for the
+selected home. Pacemark verifies tracked sign-ins through the app-server.
 
 Stopping tracking leaves the folder in place. When two source paths resolve to the same
 directory as the effective CLI home, Pacemark uses the CLI slot for that directory.
 
-A newly found signed-out login stays in Settings with **Sign In** and **Add** until you sign in
+A newly found home without a verified sign-in stays in Settings with **Sign In** and **Add** until you sign in
 or choose to track it. It doesn’t appear in the popover or count toward its sign-in notice.
 Pacemark can keep reading a signed-in home even when its instance is off in T3 Code. An explicit
 stop-tracking choice still applies after sign-in.

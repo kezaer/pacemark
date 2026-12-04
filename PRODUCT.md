@@ -10,7 +10,7 @@ Pacemark helps people check their AI subscription usage from the Mac menu bar wh
 
 ## Product Purpose
 
-Pacemark shows remaining AI-subscription usage, reset timing, renewal context, and optional API spend without exposing credentials or making users open provider dashboards. Success means the user can answer "how much room do I have left?" in a few seconds, with every provider presented as a peer in the menu bar and popover.
+Pacemark shows remaining AI-subscription usage, reset timing and renewal context through official provider clients or making users open provider dashboards. Success means the user can answer "how much room do I have left?" in a few seconds, with every provider presented as a peer in the menu bar and popover.
 
 ## Brand Personality
 

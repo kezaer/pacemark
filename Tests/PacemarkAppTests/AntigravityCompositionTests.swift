@@ -22,7 +22,7 @@ struct AntigravityCompositionTests {
             .appendingPathComponent("pacemark-antigravity-\(UUID().uuidString)/ClaudeProbe", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: workspace.deletingLastPathComponent()) }
         let provider = AppComposition.provider(
-            for: .builtIn(for: .antigravity), credentials: CredentialStore(), builtInClaudeWorkspace: workspace
+            for: .builtIn(for: .antigravity), builtInClaudeWorkspace: workspace
         )
         #expect(provider is AntigravityProvider)
         #expect(provider.accountCapacity == antigravity.accountCapacity)
@@ -32,7 +32,7 @@ struct AntigravityCompositionTests {
 
     @Test func anExtraAccountNeverReadsTheDefaultLogin() {
         let extra = ProviderAccount(id: AccountID("work"), providerID: .antigravity, label: "Work")
-        let provider = AppComposition.provider(for: extra, credentials: CredentialStore())
+        let provider = AppComposition.provider(for: extra)
         #expect(!(provider is AntigravityProvider))
     }
 

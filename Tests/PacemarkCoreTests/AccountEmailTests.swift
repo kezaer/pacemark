@@ -2,21 +2,6 @@ import Foundation
 import Testing
 @testable import PacemarkCore
 
-/// A real-shaped `.claude.json`: the official CLI writes `oauthAccount.emailAddress`
-/// alongside a large amount of unrelated state, none of which Pacemark decodes.
-private let claudeAccountFileFixture = """
-{
-  "numStartups": 412,
-  "installMethod": "native",
-  "oauthAccount": {
-    "accountUuid": "00000000-0000-0000-0000-000000000000",
-    "emailAddress": "personal@example.com",
-    "organizationName": "Personal"
-  },
-  "projects": { "/Users/test/repo": { "allowedTools": [] } }
-}
-"""
-
 /// Upstream identities the detector will accept: it trusts UUID-syntactic values only.
 private func claudeID(_ accountUUID: String?, organization: String? = nil) -> AccountIdentity? {
     AccountIdentity.claude(accountUUID: accountUUID, organizationUUID: organization)
@@ -24,17 +9,6 @@ private func claudeID(_ accountUUID: String?, organization: String? = nil) -> Ac
 
 private let sharedLoginUUID = "11111111-2222-3333-4444-555555555555"
 private let otherLoginUUID = "99999999-8888-7777-6666-555555555555"
-
-/// `tokens.id_token` from `~/.codex/auth.json`, header/payload/signature. The payload
-/// segment is base64url with its padding stripped, exactly as a real JWT ships it.
-private let codexIDTokenFixture =
-    "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9"
-    + ".eyJzdWIiOiJ1c2VyLTEyMyIsImVtYWlsIjoid29ya0BleGFtcGxlLmNvbSIsImVtYWlsX3ZlcmlmaWVkIjp0cnVlfQ"
-    + ".sig-not-verified"
-
-/// Same token shape with no `email` claim.
-private let codexIDTokenWithoutEmailFixture =
-    "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyLTEyMyJ9.sig-not-verified"
 
 private let usagePanel = """
 Current session
@@ -46,58 +20,6 @@ Resets Jul 2 at 10am (America/Los_Angeles)
 """
 
 struct ClaudeAccountEmailTests {
-    @Test func decodesOAuthAccountEmail() {
-        #expect(ClaudeAccountBlob.email(in: Data(claudeAccountFileFixture.utf8)) == "personal@example.com")
-    }
-
-    @Test func missingOrBlankEmailYieldsNil() {
-        for json in [
-            "{}",                                        // no oauthAccount at all
-            #"{ "oauthAccount": {} }"#,                  // signed out / key absent
-            #"{ "oauthAccount": { "emailAddress": "  " } }"#,
-            #"{ "oauthAccount": { "emailAddress": 42 } }"#,
-            "not json at all",
-        ] {
-            #expect(ClaudeAccountBlob.email(in: Data(json.utf8)) == nil)
-        }
-    }
-
-    @Test func fileReaderReturnsNilWhenFileIsMissing() {
-        let reader = ClaudeAccountEmailFileReader(
-            path: URL(fileURLWithPath: "/redacted/.claude.json"),
-            readData: { _ in throw CocoaError(.fileNoSuchFile) }
-        )
-        #expect(reader.readAccountEmail() == nil)
-    }
-
-    @Test func fileReaderReadsTheAccountFileAtTheConfigHomeRoot() {
-        // Built-in account: `~/.claude.json` at the home root, NOT inside `~/.claude/`.
-        let home = URL(fileURLWithPath: "/Users/test")
-        #expect(
-            ClaudeAccountEmailFileReader.accountFileURL(configDirectory: nil, userHome: home).path
-                == "/Users/test/.claude.json"
-        )
-        // Extra account: the root of its own CLAUDE_CONFIG_DIR.
-        let configDirectory = URL(fileURLWithPath: "/Users/test/Accounts/claude/work/config")
-        #expect(
-            ClaudeAccountEmailFileReader.accountFileURL(configDirectory: configDirectory).path
-                == "/Users/test/Accounts/claude/work/config/.claude.json"
-        )
-    }
-
-    @Test func forAccountRoutesPrimaryToHomeRootAndExtrasToTheirConfigHome() {
-        // `forAccount` is the resolver the Settings duplicate badge reads through — the
-        // branch below decides which account's identity a row is checked under, so both
-        // sides are pinned.
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        #expect(
-            ClaudeAccountEmailFileReader.forAccount(.primary).accountFilePath
-                == home.appendingPathComponent(".claude.json").path
-        )
-        let extra = ClaudeAccountEmailFileReader.forAccount(AccountID("claude-work")).accountFilePath
-        #expect(extra.hasSuffix("/\(AccountStorage.sharedSupportFolder)/Accounts/claude/claude-work/config/.claude.json"))
-    }
-
     @Test func providerPopulatesAccountEmailOnLiveSnapshots() async {
         let provider = ClaudeProvider(
             source: MockClaudeSource(result: .panel(text: usagePanel, planHint: "Max")),
@@ -133,69 +55,6 @@ struct ClaudeAccountEmailTests {
 }
 
 struct ClaudeDuplicateLoginTests {
-    @Test func decodesOAuthAccountIdentity() {
-        let read = ClaudeAccountBlob.identityRead(in: Data(claudeAccountFileFixture.utf8))
-        #expect(read.identity == claudeID("00000000-0000-0000-0000-000000000000"))
-        #expect(read.email == "personal@example.com")
-    }
-
-    @Test func missingBlankOrNonUUIDAccountIdYieldsNoIdentity() {
-        for json in [
-            "{}",
-            #"{ "oauthAccount": {} }"#,
-            #"{ "oauthAccount": { "accountUuid": "  " } }"#,
-            #"{ "oauthAccount": { "accountUuid": "not-a-uuid" } }"#,
-            #"{ "oauthAccount": { "accountUuid": 42 } }"#,
-        ] {
-            #expect(ClaudeAccountBlob.identityRead(in: Data(json.utf8)) == .absent, "\(json)")
-        }
-        #expect(ClaudeAccountBlob.identityRead(in: Data("not json at all".utf8)) == .unreadable)
-    }
-
-    /// Every other detector test stubs the read closure, so nothing else covers the
-    /// production path that opens `<CLAUDE_CONFIG_DIR>/.claude.json` off disk.
-    @Test func fileBackedIdentityReadReturnsTheIdentityWrittenInTheConfigHome() throws {
-        let directory = try temporaryConfigHome()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        try Data(claudeAccountFileFixture.utf8)
-            .write(to: directory.appendingPathComponent(".claude.json"))
-
-        let reader = ClaudeAccountEmailFileReader(configDirectory: directory)
-        #expect(reader.readAccountIdentity().identity == claudeID("00000000-0000-0000-0000-000000000000"))
-        // Same file, same real read: identity and email come out of one capture.
-        #expect(reader.readAccountEmail() == "personal@example.com")
-    }
-
-    @Test func fileBackedIdentityReadFailsSafeForMissingMalformedAndKeylessFiles() throws {
-        let directory = try temporaryConfigHome()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let file = directory.appendingPathComponent(".claude.json")
-        let reader = ClaudeAccountEmailFileReader(configDirectory: directory)
-
-        // A fresh config home: the CLI hasn't written the file yet.
-        #expect(reader.readAccountIdentity() == .absent)
-
-        try Data("{ not json at all".utf8).write(to: file)
-        #expect(reader.readAccountIdentity() == .unreadable)
-
-        for contents in [
-            #"{ "oauthAccount": { "emailAddress": "personal@example.com" } }"#,
-            #"{ "oauthAccount": { "accountUuid": "not-a-uuid" } }"#,
-            #"{ "oauthAccount": {} }"#,
-            "{}",
-        ] {
-            try Data(contents.utf8).write(to: file)
-            #expect(reader.readAccountIdentity() == .absent, "\(contents)")
-        }
-    }
-
-    private func temporaryConfigHome() throws -> URL {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("pacemark-claude-account-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory
-    }
-
     @Test func sameUpstreamLoginBadgesTheLaterRow() {
         let main = ProviderAccount.builtIn(for: .claude)
         let extra = ProviderAccount(id: AccountID("extra-1"), providerID: .claude, label: "New")
@@ -278,88 +137,6 @@ struct ClaudeDuplicateLoginTests {
         let detector = ClaudeDuplicateLoginDetector(readIdentity: { _ in claudeID(sharedLoginUUID) })
         #expect(detector.duplicateLabels(for: [main, second, third])
                 == [second.key: "Main", third.key: "Main"])
-    }
-}
-
-struct CodexAccountEmailTests {
-    @Test func decodesEmailClaimFromIDToken() throws {
-        let json = """
-        { "auth_mode": "chatgpt",
-          "tokens": { "access_token": "at", "id_token": "\(codexIDTokenFixture)",
-                      "refresh_token": "rt", "account_id": "acc" } }
-        """
-        let credential = try CodexAuthBlob.parse(Data(json.utf8))
-        #expect(credential.accessToken == "at")
-        #expect(credential.email == "work@example.com")
-    }
-
-    @Test func malformedOrClaimlessTokensYieldNilWithoutFailingTheCredential() throws {
-        for token in [
-            codexIDTokenWithoutEmailFixture,   // valid JWT, no email claim
-            "not-a-jwt",                       // no segments
-            "only.two",                        // wrong segment count
-            "aaa.!!!not-base64!!!.bbb",        // payload isn’t base64url
-            "aaa.bm90IGpzb24.bbb",             // payload decodes but isn’t JSON
-            "aaa..bbb",                        // empty payload
-        ] {
-            let json = """
-            { "tokens": { "access_token": "at", "id_token": "\(token)" } }
-            """
-            let credential = try CodexAuthBlob.parse(Data(json.utf8))
-            #expect(credential.accessToken == "at")
-            #expect(credential.email == nil)
-        }
-    }
-
-    @Test func absentIDTokenYieldsNilEmail() throws {
-        let credential = try CodexAuthBlob.parse(
-            Data(#"{ "tokens": { "access_token": "at" } }"#.utf8)
-        )
-        #expect(credential.email == nil)
-    }
-
-    @Test func credentialStoreExposesEmailAlongsideTheToken() async {
-        let store = CredentialStore(
-            codexReader: MockCodexReader(
-                credential: CodexCredential(
-                    accessToken: "at", refreshToken: "rt", accountID: "acc",
-                    lastRefresh: nil, email: "work@example.com"
-                )
-            )
-        )
-        #expect(
-            await store.codexSession()
-                == .success(CodexSession(
-                    accessToken: "at",
-                    accountEmail: "work@example.com",
-                    identity: AccountIdentity.codex(accountID: "acc")
-                ))
-        )
-        #expect(await store.codexAccessToken() == .success("at"))
-    }
-
-    @Test func providerPopulatesAccountEmailOnLiveSnapshots() async {
-        let body = """
-        { "plan_type": "prolite",
-          "rate_limit": { "primary_window": { "used_percent": 10, "limit_window_seconds": 18000,
-                                              "reset_at": 1783023708 } } }
-        """
-        let provider = CodexProvider(
-            credentials: CredentialStore(
-                codexReader: MockCodexReader(
-                    credential: CodexCredential(
-                        accessToken: "at", refreshToken: nil, accountID: nil,
-                        lastRefresh: nil, email: "work@example.com"
-                    )
-                )
-            ),
-            http: MockFetcher(status: 200, body: body),
-            now: { Date(timeIntervalSince1970: 1_000_000) }
-        )
-        let snapshot = await provider.fetchSnapshot()
-
-        #expect(snapshot.freshness == .live)
-        #expect(snapshot.accountEmail == "work@example.com")
     }
 }
 
@@ -457,98 +234,17 @@ struct AccountEmailContinuityTests {
 /// A real-shaped `auth.json`: the official `grok` CLI keys each session record by
 /// issuer + account uuid and writes `email` beside the token material. Addresses and
 /// token values here are redacted placeholders.
-private let grokAuthFileFixture = """
-{
-  "xai::api_key": { "key": "unrelated-api-key", "user_id": "unrelated" },
-  "https://auth.x.ai::00000000-0000-0000-0000-000000000000": {
-    "auth_mode": "oidc",
-    "user_id": "user-123",
-    "email": "personal@example.com",
-    "first_name": "Redacted",
-    "key": "redacted-access-token",
-    "refresh_token": "redacted-refresh-token"
-  }
-}
-"""
-
-/// A valid Grok billing payload, so the email assertions run against a live snapshot.
+/// A successful usage result for testing the provider’s account label.
 private let grokBillingBody = Data("""
 {"config":{"creditUsagePercent":12,"currentPeriod":{"type":"USAGE_PERIOD_TYPE_WEEKLY",
 "start":"2026-07-01T00:00:00Z","end":"2026-07-08T00:00:00Z"}},"subscriptionTier":"SuperGrok"}
 """.utf8)
 
 struct GrokAccountEmailTests {
-    @Test func decodesEmailFromTheSelectedSessionRecord() throws {
-        let credential = try GrokAuthBlob.parse(Data(grokAuthFileFixture.utf8))
-        #expect(credential.accessToken == "redacted-access-token")
-        #expect(credential.email == "personal@example.com")
-    }
-
-    @Test func missingOrMalformedEmailYieldsNilWithoutFailingTheCredential() throws {
-        for record in [
-            #""auth_mode":"oidc","key":"k","user_id":"u""#,                        // no email key
-            #""auth_mode":"oidc","key":"k","user_id":"u","email":"  ""#,           // blank
-            #""auth_mode":"oidc","key":"k","user_id":"u","email":42"#,             // not a string
-            #""auth_mode":"oidc","key":"k","user_id":"u","email":null"#,           // explicit null
-        ] {
-            let json = #"{ "https://auth.x.ai::a": { \#(record) } }"#
-            let credential = try GrokAuthBlob.parse(Data(json.utf8))
-            #expect(credential.accessToken == "k")
-            #expect(credential.email == nil)
-        }
-    }
-
-    /// The email must always belong to the account whose token the billing call uses.
-    /// Selection is the existing one — first-party issuer scopes, sorted by key, first
-    /// wins — so both values come out of the same record.
-    @Test func emailComesFromTheSameRecordTheTokenDoesWhenSeveralSessionsExist() throws {
-        let json = """
-        {
-          "https://auth.x.ai::11111111": { "auth_mode": "oidc", "key": "first-token",
-                                           "user_id": "u1", "email": "personal@example.com" },
-          "https://auth.x.ai::22222222": { "auth_mode": "oidc", "key": "second-token",
-                                           "user_id": "u2", "email": "work@example.com" }
-        }
-        """
-        let credential = try GrokAuthBlob.parse(Data(json.utf8))
-        #expect(credential.accessToken == "first-token")
-        #expect(credential.email == "personal@example.com")
-    }
-
-    @Test func readerReturnsNilWhenTheAuthFileIsUnreadable() {
-        let missing = GrokCredentialEmailReader(
-            authReader: ThrowingGrokAuthReader(error: CredentialError.notLoggedIn)
-        )
-        let malformed = GrokCredentialEmailReader(
-            authReader: ThrowingGrokAuthReader(error: CredentialError.malformed)
-        )
-        #expect(missing.readAccountEmail() == nil)
-        #expect(malformed.readAccountEmail() == nil)
-    }
-
-    @Test func readerReadsTheFileTheBillingPathAlreadyResolved() {
-        // One resolver: the same `GrokAuthFileReader` the HTTP fallback uses, so an
-        // extra account's GROK_HOME is honoured without a parallel path mechanism.
-        let reader = GrokCredentialEmailReader(
-            authReader: GrokAuthFileReader(
-                path: URL(fileURLWithPath: "/Accounts/grok/work/auth.json"),
-                readData: { url in
-                    #expect(url.path == "/Accounts/grok/work/auth.json")
-                    return Data(grokAuthFileFixture.utf8)
-                },
-                permissionsAreSafe: { _ in true }
-            )
-        )
-        #expect(reader.readAccountEmail() == "personal@example.com")
-    }
-
-    /// Pins the review outcome on the init default: NO account — primary included —
-    /// reads a real credential file when `emailSource` is omitted. A default-built
-    /// provider is identity-less; composition injects the account-scoped reader.
-    @Test func defaultInitializerNeverReadsARealAuthFile() async {
+    @Test func defaultInitializerHasNoAccountStatus() async {
         for accountID in [AccountID.primary, AccountID("grok-work")] {
             let provider = GrokProvider(
-                source: MockGrokSource(result: .payload(grokBillingBody, transport: .http)),
+                source: MockGrokSource(result: .payload(grokBillingBody, transport: .stdio)),
                 accountID: accountID,
                 now: { Date(timeIntervalSince1970: 1_000_000) }
             )
@@ -560,8 +256,8 @@ struct GrokAccountEmailTests {
 
     @Test func providerPopulatesAccountEmailOnLiveSnapshots() async {
         let provider = GrokProvider(
-            source: MockGrokSource(result: .payload(grokBillingBody, transport: .http)),
-            emailSource: StubGrokEmailSource(email: "personal@example.com"),
+            source: MockGrokSource(result: .payload(grokBillingBody, transport: .stdio)),
+            accountStatus: StubGrokEmailSource(email: "personal@example.com"),
             now: { Date(timeIntervalSince1970: 1_000_000) }
         )
         let snapshot = await provider.fetchSnapshot()
@@ -572,8 +268,8 @@ struct GrokAccountEmailTests {
 
     @Test func providerStillReportsUsageWhenTheEmailIsUnreadable() async {
         let provider = GrokProvider(
-            source: MockGrokSource(result: .payload(grokBillingBody, transport: .http)),
-            emailSource: StubGrokEmailSource(email: nil),
+            source: MockGrokSource(result: .payload(grokBillingBody, transport: .stdio)),
+            accountStatus: StubGrokEmailSource(email: nil),
             now: { Date(timeIntervalSince1970: 1_000_000) }
         )
         let snapshot = await provider.fetchSnapshot()
@@ -585,8 +281,8 @@ struct GrokAccountEmailTests {
 
     @Test func failedFetchCarriesNoEmail() async {
         let provider = GrokProvider(
-            source: MockGrokSource(result: .authAbsent),
-            emailSource: StubGrokEmailSource(email: "personal@example.com")
+            source: MockGrokSource(result: .failure(.providerSetup(.grokTransientCapture))),
+            accountStatus: StubGrokEmailSource(email: "personal@example.com")
         )
         #expect(await provider.fetchSnapshot().accountEmail == nil)
     }
@@ -723,12 +419,6 @@ private final class MutableCursorEmailExecutablePath: @unchecked Sendable {
 private let mixedCaseAddress = "Person@Example.COM"
 private let normalizedAddress = "person@example.com"
 
-/// `tokens.id_token` whose `email` claim is `Person@Example.COM`.
-private let codexMixedCaseIDTokenFixture =
-    "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9"
-    + ".eyJlbWFpbCI6IlBlcnNvbkBFeGFtcGxlLkNPTSJ9"
-    + ".sig-not-verified"
-
 struct AccountEmailNormalizationTests {
     @Test func normalizationTrimsAndLowercases() {
         #expect(AccountEmail.normalized("  \(mixedCaseAddress) \n") == normalizedAddress)
@@ -741,83 +431,15 @@ struct AccountEmailNormalizationTests {
         #expect(AccountEmail.normalized("   ") == nil)
     }
 
-    @Test func claudeAccountFileEmailIsNormalized() {
-        let json = #"{ "oauthAccount": { "emailAddress": " \#(mixedCaseAddress) " } }"#
-        #expect(ClaudeAccountBlob.email(in: Data(json.utf8)) == normalizedAddress)
-    }
-
-    @Test func codexIDTokenEmailIsNormalized() throws {
-        let json = """
-        { "tokens": { "access_token": "at", "id_token": "\(codexMixedCaseIDTokenFixture)" } }
-        """
-        #expect(try CodexAuthBlob.parse(Data(json.utf8)).email == normalizedAddress)
-    }
-
-    @Test func grokAuthFileEmailIsNormalized() throws {
-        let json = #"""
-        { "https://auth.x.ai::a": { "auth_mode": "oidc", "key": "k", "user_id": "u",
-                                    "email": " \#(mixedCaseAddress) " } }
-        """#
-        #expect(try GrokAuthBlob.parse(Data(json.utf8)).email == normalizedAddress)
-    }
-
-    @Test func grokEmailReaderNormalizesWhateverTheAuthReaderReturns() {
-        let reader = GrokCredentialEmailReader(
-            authReader: StubGrokAuthReader(
-                credential: GrokCredential(accessToken: "k", userID: "u", email: mixedCaseAddress)
-            )
-        )
-        #expect(reader.readAccountEmail() == normalizedAddress)
-    }
-
     @Test func cursorStatusEmailIsNormalized() {
         let json = #"{ "status": "authenticated", "userInfo": { "email": " \#(mixedCaseAddress) " } }"#
         #expect(CursorStatusBlob.email(in: Data(json.utf8)) == normalizedAddress)
     }
-
-    /// The whole point: one address read from two different CLIs renders as one string,
-    /// so the Accounts pane no longer shows the same login twice with different casing.
-    @Test func claudeAndCodexAgreeOnTheSameAddress() async throws {
-        let claudeJSON = #"{ "oauthAccount": { "emailAddress": "\#(mixedCaseAddress)" } }"#
-        let codexJSON = """
-        { "tokens": { "access_token": "at", "id_token": "\(codexMixedCaseIDTokenFixture)" } }
-        """
-        let claudeProvider = ClaudeProvider(
-            source: MockClaudeSource(result: .panel(text: usagePanel, planHint: "Max")),
-            emailSource: StubClaudeEmailSource(
-                email: ClaudeAccountBlob.email(in: Data(claudeJSON.utf8))
-            ),
-            now: { Date(timeIntervalSince1970: 1_000_000) }
-        )
-        let codexProvider = CodexProvider(
-            credentials: CredentialStore(
-                codexReader: MockCodexReader(credential: try CodexAuthBlob.parse(Data(codexJSON.utf8)))
-            ),
-            http: MockFetcher(status: 200, body: """
-            { "plan_type": "prolite",
-              "rate_limit": { "primary_window": { "used_percent": 10, "limit_window_seconds": 18000,
-                                                  "reset_at": 1783023708 } } }
-            """),
-            now: { Date(timeIntervalSince1970: 1_000_000) }
-        )
-
-        let claudeEmail = await claudeProvider.fetchSnapshot().accountEmail
-        let codexEmail = await codexProvider.fetchSnapshot().accountEmail
-        #expect(claudeEmail == normalizedAddress)
-        #expect(claudeEmail == codexEmail)
-    }
 }
 
-private struct StubGrokAuthReader: GrokAuthReading {
-    let credential: GrokCredential
-    func readGrokCredential() throws -> GrokCredential { credential }
-}
-
-/// Claude email-source double — keeps the provider tests off the real `.claude.json`.
+/// Injected Claude identity for snapshot tests.
 private struct StubClaudeEmailSource: ClaudeAccountEmailReading {
     let email: String?
-    func readAccountEmail() -> String? { email }
-    /// One fixed account when the file names an email; signed out otherwise.
     func readAccountIdentity() -> AccountIdentityRead {
         guard let email,
               let identity = AccountIdentity.claude(
@@ -829,14 +451,9 @@ private struct StubClaudeEmailSource: ClaudeAccountEmailReading {
     }
 }
 
-private struct StubGrokEmailSource: GrokAccountEmailReading {
+private struct StubGrokEmailSource: GrokAccountStatusReading {
     let email: String?
-    func readAccountEmail() -> String? { email }
-}
-
-private struct ThrowingGrokAuthReader: GrokAuthReading {
-    let error: CredentialError
-    func readGrokCredential() throws -> GrokCredential { throw error }
+    func readAccountStatus() async -> GrokAccountStatus { .signedIn(email: email) }
 }
 
 /// Cursor email-source double — keeps the provider tests off the real `cursor-agent`.

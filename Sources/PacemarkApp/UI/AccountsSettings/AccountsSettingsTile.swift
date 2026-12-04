@@ -25,7 +25,7 @@ struct AccountsSettingsTile: View {
     @Environment(\.loadingDate) var fixtureDate
     let store: UsageStore
     /// KTD3: resolved on the settings root so a pane switch neither blanks the badges nor
-    /// re-reads every account's `.claude.json`.
+    /// tracks the identity reported in current snapshots.
     let duplicateLoginLabels: [AccountKey: String]
     /// R9: the provider group headers own the subscription switches, so the tile needs the
     /// root's surface binding (set + animate + provider-scoped due dispatch, KTD11) rather

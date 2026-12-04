@@ -130,7 +130,7 @@ struct CodexConnectionTests {
     @Test func generatedLoginScriptUsesOnlyQuotedExecutableAndAllowlistedArgument() {
         let script = CodexCLI.loginScript(executablePath: "/Users/Test User/bin/cod'ex")
 
-        #expect(script.contains("exec '/Users/Test User/bin/cod'\\''ex' -c cli_auth_credentials_store=file login"))
+        #expect(script.contains("exec '/Users/Test User/bin/cod'\\''ex' login"))
         #expect(script.contains("Pacemark never receives your password or sign-in details"))
         #expect(!script.localizedCaseInsensitiveContains("access_token"))
         #expect(!script.localizedCaseInsensitiveContains("authorization"))

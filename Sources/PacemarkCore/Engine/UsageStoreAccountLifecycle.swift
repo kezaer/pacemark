@@ -591,7 +591,7 @@ extension UsageStore {
     }
 
     public enum CodexSignInVerification: Equatable {
-        case readUsage, signedOut, signedInWithoutUsageRead, undetermined, missing
+        case readUsage, signedInWithoutUsageRead, undetermined, missing
     }
 
     /// Rescan after Terminal exits. Setup for a stopped source or a disabled surface
@@ -606,13 +606,11 @@ extension UsageStore {
         guard let available else { return .missing }
         let canReadUsage = tracked != nil && schedulerIsEligible(key)
         guard let home = codexHome(for: available) else { return canReadUsage ? .readUsage : .undetermined }
-        if canReadUsage, home.borrowedHome != nil { return .readUsage }
-
-        // Local usage requires the login file. A catalog-only attached home may
-        // use the CLI's configured store, so absence can be inconclusive.
-        let signedIn = home.signInFileStatus
-        if signedIn == false { return .signedOut }
         if canReadUsage { return .readUsage }
+
+        // Catalog-only sources use file presence as a hint. The official client can
+        // use any supported store, so an absent file does not confirm sign-out.
+        let signedIn = home.signInFileStatus
         if signedIn == true || completion == .succeeded { return .signedInWithoutUsageRead }
         return .undetermined
     }

@@ -1,10 +1,5 @@
 import Foundation
 
-public enum CodexTransport: Sendable, Equatable {
-    case authFile(URL)
-    case appServer(BorrowedHome)
-}
-
 /// Inspectable production routing for one provider/account pair. The composition root
 /// consumes this value to build concrete providers; tests can verify identity and exact
 /// paths without spawning a CLI, touching Keychain, or making a network request.
@@ -15,15 +10,7 @@ public struct ProviderAccountConfiguration: Sendable, Equatable {
     public private(set) var codexHome: CodexHome? = nil
 
     public var codexHomeDirectory: URL? { codexHome?.directory }
-    public var codexAuthFile: URL? { codexHome?.authFile }
-
-    public var codexTransport: CodexTransport? {
-        if let home = codexHome?.borrowedHome { return .appServer(home) }
-        return codexAuthFile.map(CodexTransport.authFile)
-    }
-
     public let grokHomeDirectory: URL?
-    public let grokAuthFile: URL?
     /// KTD10: `.builtIn` for the built-in OpenCode account (its four XDG variables are unset,
     /// so it reads the default home a plain Terminal `opencode` uses), `.isolated` for an
     /// extra, nil for every other provider.
@@ -54,7 +41,7 @@ public struct ProviderAccountConfiguration: Sendable, Equatable {
             return .init(
                 accountKey: account.key, claudeConfigDirectory: nil, claudeWorkspaceDirectory: nil,
                 codexHome: home,
-                grokHomeDirectory: nil, grokAuthFile: nil
+                grokHomeDirectory: nil
             )
         }
         switch account.providerID {
@@ -64,8 +51,7 @@ public struct ProviderAccountConfiguration: Sendable, Equatable {
                     accountKey: account.key,
                     claudeConfigDirectory: nil,
                     claudeWorkspaceDirectory: builtInClaudeWorkspace,
-                    grokHomeDirectory: nil,
-                    grokAuthFile: nil
+                    grokHomeDirectory: nil
                 )
             }
             let root = AccountStorage.accountDirectoryURL(for: account, baseDirectoryURL: accountsBase)
@@ -73,8 +59,7 @@ public struct ProviderAccountConfiguration: Sendable, Equatable {
                 accountKey: account.key,
                 claudeConfigDirectory: root.appendingPathComponent("config", isDirectory: true),
                 claudeWorkspaceDirectory: root.appendingPathComponent("workspace", isDirectory: true),
-                grokHomeDirectory: nil,
-                grokAuthFile: nil
+                grokHomeDirectory: nil
             )
         case .grok:
             if account.isBuiltIn {
@@ -82,8 +67,7 @@ public struct ProviderAccountConfiguration: Sendable, Equatable {
                     accountKey: account.key,
                     claudeConfigDirectory: nil,
                     claudeWorkspaceDirectory: nil,
-                    grokHomeDirectory: nil,
-                    grokAuthFile: userHome.appendingPathComponent(".grok/auth.json")
+                    grokHomeDirectory: nil
                 )
             }
             let root = AccountStorage.accountDirectoryURL(for: account, baseDirectoryURL: accountsBase)
@@ -91,8 +75,7 @@ public struct ProviderAccountConfiguration: Sendable, Equatable {
                 accountKey: account.key,
                 claudeConfigDirectory: nil,
                 claudeWorkspaceDirectory: nil,
-                grokHomeDirectory: root,
-                grokAuthFile: root.appendingPathComponent("auth.json")
+                grokHomeDirectory: root
             )
         case .opencode:
             return .init(
@@ -100,7 +83,6 @@ public struct ProviderAccountConfiguration: Sendable, Equatable {
                 claudeConfigDirectory: nil,
                 claudeWorkspaceDirectory: nil,
                 grokHomeDirectory: nil,
-                grokAuthFile: nil,
                 opencodeHome: AccountStorage.opencodeAccountHome(for: account, baseDirectoryURL: accountsBase)
             )
         default:
@@ -108,8 +90,7 @@ public struct ProviderAccountConfiguration: Sendable, Equatable {
                 accountKey: account.key,
                 claudeConfigDirectory: nil,
                 claudeWorkspaceDirectory: nil,
-                grokHomeDirectory: nil,
-                grokAuthFile: nil
+                grokHomeDirectory: nil
             )
         }
     }

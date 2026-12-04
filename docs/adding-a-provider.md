@@ -42,14 +42,9 @@ custom login system, new settings navigation or its own card implementation.
   version/build and the official documentation; link pinned upstream source when available.
   Check what a poll does, including startup behavior. It must not send model requests, execute
   agent tools, spend quota or change the user's workspace/login to obtain a reading.
-- Do not harvest subscription OAuth tokens, copy browser cookies, scrape dashboards, impersonate
-  first-party clients or add undocumented subscription API calls. An endpoint appearing in
-  upstream source is not permission to call it directly. A documented public quota API can be
-  proposed, but agree on that different access path first.
-- Existing Codex HTTP and Grok fallback paths have provider-specific boundaries in AGENTS.md;
-  they are not a general recipe for another vendor's credentials. The Claude OAuth prohibition
-  there still applies. A slash command passed through prompt mode is not automatically a safe
-  status read: verify routing before automating it.
+- Keep credentials inside the official client. Pacemark may check whether a credential file
+  exists. A slash command passed through prompt mode can start a model turn, so verify its
+  routing before using it for status.
 - Establish which product, plan and pool the numbers describe. Session token statistics,
   account-wide quota, advertised rate limits and API spending are different measurements.
   Preserve source-provided units, used/remaining direction, reset times and freshness. Missing

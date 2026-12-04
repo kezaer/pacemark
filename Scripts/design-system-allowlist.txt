@@ -33,9 +33,7 @@ Sources/PacemarkApp/UI/NotificationsSettingsPane.swift|link-action|1|A10: reset 
 Sources/PacemarkApp/UI/ProviderCardView.swift|bare-button-style|1|The compatibility popover retains its native small Stop Waiting button.
 Sources/PacemarkApp/UI/ProviderCardView.swift|quota-layout:Array(keyedRows.enumerated())|1|Historical Standard meter stack, selected by demo and QA tooling only.
 Sources/PacemarkApp/UI/ProviderCardView.swift|system-ink|4|Existing system ink on this renderer. Retained for contrast review with its surface.
-Sources/PacemarkApp/UI/Settings/APISpendSettingsPane.swift|bare-button-style|1|A16: the key editor footer awaits chip styling.
-Sources/PacemarkApp/UI/Settings/APISpendSettingsPane.swift|help-as-error:context|1|Explains billing and the required API key permissions.
-Sources/PacemarkApp/UI/Settings/APISpendSettingsPane.swift|help-as-error:guidance.text|1|Explains billing and the required API key permissions.
+Sources/PacemarkApp/UI/Settings/APISpendSettingsPane.swift|help-as-error:context|1|Explains the billing readout.
 Sources/PacemarkApp/UI/Settings/APISpendSettingsPane.swift|raw-switch|1|A14: the API spend toggle is scheduled to move to PDSToggleRow.
 Sources/PacemarkApp/UI/Settings/APISpendSettingsPane.swift|segment-count|1|APISpendPeriod has two options.
 Sources/PacemarkApp/UI/Settings/AboutPane.swift|bare-button-style|2|The full-width About links use custom row and tile hover surfaces.

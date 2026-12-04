@@ -2,8 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Grok has its own auth.json. The Accounts fallback is a display label for demos
-# without a resolved home. All Codex filesystem paths and CLI overrides go through CodexCLI.
+# The Accounts fallback is a display label for demos without a resolved home. All Codex filesystem paths and CLI overrides go through CodexCLI.
 python3 - <<'PY'
 from pathlib import Path
 import re
@@ -15,15 +14,7 @@ path_or_override = re.compile(
     r'|\bCodexCLI\.authFile\b|\bcodexHome:\s*nil\b'
 )
 allowed = {
-    ("Sources/PacemarkApp/PacemarkApp.swift", 'authPath = home.appendingPathComponent("auth.json")'),
     ("Sources/PacemarkApp/UI/AccountsSettingsInteractions.swift", 'case .codex: "~/.codex"'),
-    ("Sources/PacemarkCore/Providers/GrokUsageSource.swift", '.appendingPathComponent(".grok/auth.json")'),
-    ("Sources/PacemarkCore/Providers/ProviderAccountConfiguration.swift",
-     'grokAuthFile: userHome.appendingPathComponent(".grok/auth.json")'),
-    ("Sources/PacemarkCore/Providers/ProviderAccountConfiguration.swift",
-     'grokAuthFile: root.appendingPathComponent("auth.json")'),
-    ("Sources/PacemarkCore/Credentials/CodexAuthReader.swift",
-     'self.path = path ?? CodexCLI.authFile(in: CodexCLI.defaultHome())'),
     ("Sources/PacemarkCore/RealShapeFixture.swift", 'try Data().write(to: CodexCLI.authFile(in: directory))'),
 }
 unexpected = []

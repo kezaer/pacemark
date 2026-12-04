@@ -3,7 +3,6 @@ import PacemarkSharedUI
 #endif
 import AppKit
 import SwiftUI
-import Accessibility
 import PacemarkCore
 
 /// Settings window root. Presented in its own window so dismissing settings never
@@ -11,9 +10,6 @@ import PacemarkCore
 ///
 /// A native sidebar routes to panes that share the Ledger’s type, tiles and rows.
 ///
-/// KTD3: this view owns *all* root state. The panes are stateless and read it through
-/// bindings and closures, so switching panes preserves API key drafts, the Replace flow,
-/// result messages, and the pending removal dialog (R13).
 struct SettingsView: View {
     let store: UsageStore
     let navigation: SettingsNavigation
@@ -21,11 +17,7 @@ struct SettingsView: View {
     // The launch domain, not `.standard`: production passes this in, but a fallback on
     // `.standard` would put a `--demo` Settings session back in the user's real defaults.
     var preferences = AppComposition.launchPreferences
-    var credentialStore = CredentialStore()
     var launchControl: LaunchAtLoginControlling = LaunchAtLogin()
-    /// Injection seam (unused in production wiring); the default reads each account's
-    /// `.claude.json`.
-    var duplicateDetector = ClaudeDuplicateLoginDetector()
     var callouts = AppComposition.menuBarCallouts
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -33,19 +25,8 @@ struct SettingsView: View {
     @State private var intervalMinutes: Int = Preferences.defaultIntervalMinutes
     @State private var launchAtLogin = false
     @State private var apiSpendPeriod: APISpendPeriod = .currentMonth
-    @State private var apiKeyDrafts: [APIKeyProvider: String] = [:]
-    @State private var savedKeyProviders: Set<APIKeyProvider> = []
-    @State private var replacingKeyProviders: Set<APIKeyProvider> = []
-    @State private var credentialMessages: [APIKeyProvider: APIKeyStatus] = [:]
-    @State private var messageDismissals: [APIKeyProvider: Task<Void, Never>] = [:]
-    @State private var removalCandidate: APIKeyProvider?
-    /// KTD3: hoisted off `AccountsSettingsTile` so leaving and re-entering Accounts
-    /// neither blanks the "Same login as X" badges nor re-reads every `.claude.json`.
     @State private var duplicateLoginLabels: [AccountKey: String] = [:]
 
-    /// Fast, no-bounce settle shared by the credential-row reveals and result messages.
-    /// The interaction is occasional settings work, so it gets just enough motion to
-    /// confirm the state change.
     private static let settleAnimation = PacemarkMotion.settle
 
     /// L9A: one window for every destination, resizable on both axes, and the size the
@@ -120,34 +101,13 @@ struct SettingsView: View {
             navigation.select(request.pane, instantly: request.instant)
         }
         #endif
-        .task { await refreshSavedKeyPresence() }
-        // KTD3: the scan's result lives on the root so revisiting Accounts keeps its badges,
-        // but it only starts once Accounts has been shown — a visit to General should not
-        // read every Claude account's `.claude.json`.
         .background {
             if hasVisitedAccounts {
-                ClaudeDuplicateLoginScan(
-                    store: store,
-                    detector: duplicateDetector,
-                    labels: $duplicateLoginLabels
-                )
+                ClaudeDuplicateLoginScan(store: store, labels: $duplicateLoginLabels)
             }
         }
         .onChange(of: navigation.pane, initial: true) { _, newValue in
             if newValue == .accounts { hasVisitedAccounts = true }
-        }
-        .confirmationDialog(
-            "Remove this key?",
-            isPresented: removalDialogPresented,
-            titleVisibility: .visible,
-            presenting: removalCandidate
-        ) { provider in
-            Button("Remove \(provider.displayName) Key", role: .destructive) {
-                deleteKey(for: provider)
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { provider in
-            Text("Pacemark stops reading \(provider.displayName) spend until you add a new key.")
         }
         .builtInSignInConfirmation()
     }
@@ -239,14 +199,7 @@ struct SettingsView: View {
             APISpendSettingsPane(
                 store: store,
                 apiSpendPeriod: $apiSpendPeriod,
-                apiKeyDrafts: $apiKeyDrafts,
-                replacingKeyProviders: $replacingKeyProviders,
-                credentialMessages: $credentialMessages,
-                savedKeyProviders: savedKeyProviders,
-                surfaceBinding: surfaceBinding,
-                onSaveKey: { key, provider in saveKey(key, for: provider) },
-                onRequestRemoval: { removalCandidate = $0 },
-                cancelMessageDismissal: { messageDismissals[$0]?.cancel() }
+                surfaceBinding: surfaceBinding
             )
         case .about:
             AboutSettingsPane(store: store)
@@ -266,10 +219,6 @@ struct SettingsView: View {
         Binding(
             get: { store.isSurfaceEnabled(surface) },
             set: { newValue in
-                // Animated so the key-entry reveal below an API row settles instead of
-                // hard-cutting. RM1: `.movement`, so under Reduce Motion the tile's height
-                // snaps; the reveal's fade survives on its own via
-                // `settingsReveal(reduceMotion:)`.
                 withAnimation(
                     PacemarkMotion.resolved(Self.settleAnimation, .movement, reduceMotion: reduceMotion)
                 ) {
@@ -288,85 +237,12 @@ struct SettingsView: View {
         )
     }
 
-    private var removalDialogPresented: Binding<Bool> {
-        Binding(
-            get: { removalCandidate != nil },
-            set: { if !$0 { removalCandidate = nil } }
-        )
-    }
-
-    // MARK: - State
-
     private func loadPreferences() {
         intervalMinutes = preferences.pollIntervalMinutes
         apiSpendPeriod = store.apiSpendPeriod
         launchAtLogin = launchControl.isEnabled
     }
 
-    /// Presence only (never the key material): selects the configured summary or the
-    /// first-save editor, so the UI can show whether a credential exists at rest.
-    /// One write for the whole sweep (2026-10-03 perf bench): each per-key insert landed after
-    /// its own Keychain hop and re-rendered the root and the open pane during the fade-in.
-    private func refreshSavedKeyPresence() async {
-        var present: Set<APIKeyProvider> = []
-        for provider in APIKeyProvider.allCases {
-            if case .success = await credentialStore.apiKey(for: provider) {
-                present.insert(provider)
-            }
-        }
-        if savedKeyProviders != present { savedKeyProviders = present }
-    }
-
-    private func saveKey(_ key: String, for provider: APIKeyProvider) {
-        Task {
-            switch await credentialStore.saveAPIKey(key, for: provider) {
-            case .success:
-                // Clear only on success — a Keychain failure must not eat a pasted key.
-                clearField(for: provider)
-                savedKeyProviders.insert(provider)
-                replacingKeyProviders.remove(provider)
-                credentialMessages[provider] = nil
-                messageDismissals[provider]?.cancel()
-                AccessibilityNotification.Announcement("\(provider.adminKeyTitle) saved").post()
-                store.refreshAPISpendNow()
-            case .failure(let reason):
-                showCredentialMessage("\(reason.message).", for: provider, severity: .attention)
-            }
-        }
-    }
-
-    private func deleteKey(for provider: APIKeyProvider) {
-        Task {
-            switch await credentialStore.deleteAPIKey(for: provider) {
-            case .success:
-                clearField(for: provider)
-                savedKeyProviders.remove(provider)
-                replacingKeyProviders.remove(provider)
-                showCredentialMessage("\(provider.adminKeyTitle) removed.", for: provider, severity: .success)
-                store.refreshAPISpendNow()
-            case .failure(let reason):
-                showCredentialMessage("\(reason.message).", for: provider, severity: .attention)
-            }
-        }
-    }
-
-    private func clearField(for provider: APIKeyProvider) {
-        apiKeyDrafts[provider] = ""
-    }
-
-    /// Success feedback auto-dismisses on the popover's Connected-chip cadence (4s).
-    /// Failures stay until the next edit or retry so a Keychain problem is not hidden.
-    private func showCredentialMessage(_ message: String, for provider: APIKeyProvider, severity: PDSStatusLine.Severity) {
-        credentialMessages[provider] = APIKeyStatus(text: message, severity: severity)
-        AccessibilityNotification.Announcement(message).post()
-        messageDismissals[provider]?.cancel()
-        guard severity == .success else { return }
-        messageDismissals[provider] = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(4))
-            guard !Task.isCancelled else { return }
-            credentialMessages[provider] = nil
-        }
-    }
 }
 
 /// KTD3's duplicate-login scan, in a view of its own (DL1, 2026-10-03 perf bench). Its
@@ -376,7 +252,6 @@ struct SettingsView: View {
 /// the badges themselves change.
 private struct ClaudeDuplicateLoginScan: View {
     let store: UsageStore
-    let detector: ClaudeDuplicateLoginDetector
     @Binding var labels: [AccountKey: String]
 
     var body: some View {
@@ -384,40 +259,27 @@ private struct ClaudeDuplicateLoginScan: View {
         Color.clear
             .accessibilityHidden(true)
             .task(id: fingerprint) {
-                // Off-main: `.claude.json` can be large (the CLI writes project history
-                // into it), so the identity reads never block the settings surface.
-                let detector = detector
                 let accounts = store.accounts(for: .claude).map { account in
                     var displayed = account
                     displayed.label = store.desktopAccountName(for: account)
                     return displayed
                 }
-                // U10: a row the one-row merge hides is not shown, so it badges nothing.
-                let mergedAway = store.displayProjection(for: .claude).mergeMap
-                let scanned = await Task.detached {
-                    detector.duplicateLabels(for: accounts, mergedAway: mergedAway)
-                }.value
-                // The detached scan outlives this .task's cancellation, so a slow stale
-                // scan can finish after a newer one — never let it overwrite the fresh
-                // badge state (code-review finding).
-                guard !Task.isCancelled else { return }
-                if labels != scanned { labels = scanned }
+                let identities = Dictionary(uniqueKeysWithValues: accounts.compactMap { account in
+                    guard let identity = store.snapshot(for: account.key).identity?.identity else { return nil as (AccountID, AccountIdentity)? }
+                    return (account.id, identity)
+                })
+                let detector = ClaudeDuplicateLoginDetector(readIdentity: { identities[$0] })
+                labels = detector.duplicateLabels(for: accounts, mergedAway: store.displayProjection(for: .claude).mergeMap)
             }
     }
 
-    /// Recompute duplicate badges when the Claude account list changes, a row is
-    /// renamed (badges quote account labels), a row's signed-in identity changes, or
-    /// a fresh capture lands (a re-login to a different accountUuid under the same
-    /// email only surfaces as a new `capturedAt` — the scan is cheap off-main and
-    /// only runs while the settings window is open). A merge starting or ending rescans.
     private var fingerprint: String {
         let mergedAway = store.displayProjection(for: .claude).mergeMap
         return store.accounts(for: .claude)
             .map { account in
                 let snapshot = store.snapshot(for: account.key)
-                let captured = snapshot.capturedAt?.timeIntervalSinceReferenceDate ?? 0
                 let merged = mergedAway[account.key] == nil ? "" : ":merged"
-                return "\(account.id.raw):\(store.desktopAccountName(for: account)):\(snapshot.accountEmail ?? ""):\(captured)\(merged)"
+                return "\(account.id.raw):\(store.desktopAccountName(for: account)):\(snapshot.identity?.identity?.digest ?? "")\(merged)"
             }
             .joined(separator: "|")
     }
