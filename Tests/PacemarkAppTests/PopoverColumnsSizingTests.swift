@@ -44,7 +44,7 @@ struct PopoverColumnsSizingTests {
             ("Account to account", CGFloat(metrics.accountGap), 17),
             ("Detail row to detail row", LedgerMetrics.detailGap, 0),
             ("Optical card inset", PDS.Metrics.cardHorizontalInset, 12),
-            ("Last card to footer", LedgerMetrics.cardToFooter, 5.5),
+            ("Last card to footer", LedgerMetrics.cardToFooter, 0),
             ("Footer content height", LedgerMetrics.footerContentHeight, 24),
             ("Footer to popover bottom", LedgerMetrics.footerToBottom, 8),
             ("Row height", LedgerMetrics.rowHeight, 28),
@@ -794,7 +794,7 @@ struct PopoverColumnsSizingTests {
         await hosted.settle()
         let accountOnly = try #require(hosted.scroll)
         // The name line and the group rule have different clearance inside the last row.
-        let groupedToNameInsetChange: CGFloat = 0.5
+        let groupedToNameInsetChange: CGFloat = 0.5 + 8 - PopoverLedgerType.nameFont.capHeight / 2
         // Layout snaps to the backing pixel grid: whole points on a 1x runner display, half points at 2x.
         let pixel = 1 / max(hosted.window.backingScaleFactor, 1)
         #expect(abs(full.content - accountOnly.content - 3 * LedgerMetrics.detailRowHeight + groupedToNameInsetChange) <= pixel)

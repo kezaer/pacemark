@@ -11,6 +11,7 @@ out=$(mktemp -d "$PWD/.build/qa/ledger-rhythm.XXXXXX")
 echo "Ledger capture evidence: $out"
 export PACEMARK_QA_SESSION="$out"
 export PACEMARK_QA_PASS_LOG="$out/session.log"
+export PACEMARK_QA_DISPLAY_SCALE=2
 
 if [[ -z "${PACEMARK_QA_SOURCE_APP:-}" ]]; then
     export PACEMARK_QA_SOURCE_APP="$PWD/Pacemark Demo.app"
@@ -21,7 +22,7 @@ trap '"$qa" display down' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 status=0
-fixtures=(ledger-solo ledger-rhythm ledger-groups ledger-single-detail banked-connected capability-failure sign-in spend-states reset-feedback)
+fixtures=(ledger-solo ledger-rhythm ledger-groups ledger-single-detail ledger-chip-centering banked-connected capability-failure sign-in spend-states reset-feedback)
 geometry=(python3 -B Scripts/qa/ledger-geometry.py)
 for fixture in "${fixtures[@]}"; do
     summary=(off off)
@@ -32,22 +33,12 @@ for fixture in "${fixtures[@]}"; do
     if [[ "$fixture" == banked-connected ]]; then long_lists=columns; fi
     if [[ "$fixture" == reset-feedback ]]; then
         scenario=banked-resets
-        extra=(--use-reset)
+        extra=(--use-reset --reset-feedback)
     fi
     for appearance in light dark; do
         name="$fixture-$appearance"
         "$qa" launch --scenario "$scenario" --appearance "$appearance" --account-layout ledger \
-            --popover --long-lists "$long_lists" --summary-slots "${summary[@]}" ${extra[@]+"${extra[@]}"}
-        if [[ "$fixture" == reset-feedback ]]; then
-            "$qa" ax press ledger.bankedResets --window popover
-            sleep 0.5
-            "$qa" ax press ledger.resetConfirm --window popover
-            for _ in {1..20}; do
-                "$qa" ax tree --window popover > "$out/$name.ax.txt"
-                if grep -Fq 'ledger.resetError' "$out/$name.ax.txt"; then break; fi
-                sleep 0.25
-            done
-        fi
+            --popover --ledger-geometry --long-lists "$long_lists" --summary-slots "${summary[@]}" ${extra[@]+"${extra[@]}"}
         if ! "$qa" check --window popover > "$out/$name.ax.json"; then
             echo "Ledger QA checks failed for $name. See $out/$name.ax.json" >&2
             exit 1

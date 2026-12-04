@@ -236,13 +236,13 @@ struct DefaultLoginRecordsLaunchTests {
             DefaultLoginReading(rig.reading(b))!,
             for: rig.key,
             context: DefaultLoginSlotContext(
-                isBuiltIn: true, label: "Work", defaultLabel: "Main", snapshot: rig.snapshot,
+                isBuiltIn: true, label: "Work", snapshot: rig.snapshot,
                 reminders: ParkedReminders(useItUp: rig.ledger.entries(), bankedBaseline: nil, bankedAcknowledged: nil),
                 launchSnapshot: nil, otherReaders: []
             ),
             to: &state
         )
-        #expect(effects.label == "Main")
+        #expect(effects.label == "")
         // Step 1: the single record commit.
         rig.records.write(DefaultLoginRecordsCodec.encode(state)!)
         if step >= 2 { rig.registry.renameAccount(rig.key, to: "Main") }

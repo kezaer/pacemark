@@ -38,8 +38,9 @@ struct BorrowedHomesTests {
         registry.seed([cli, owned, borrowed])
         let bytes = try #require(defaults.data(forKey: "providerAccounts.v1"))
         let release = try JSONDecoder().decode([Release162ProviderAccount].self, from: bytes)
-        #expect(release.map(\.isBuiltIn) == [true, false])
-        #expect(release.map(\.label) == ["Main", "Work"])
+        // P1: the unnamed CLI account is recreated on read.
+        #expect(release.map(\.isBuiltIn) == [false])
+        #expect(release.map(\.label) == ["Work"])
         defaults.set(try JSONEncoder().encode(release), forKey: "providerAccounts.v1")
         #expect(registry.accounts(for: .codex) == [cli, owned])
         let config = ProviderAccountConfiguration.make(for: borrowed)

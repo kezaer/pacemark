@@ -10,21 +10,18 @@ enum LedgerMetrics {
     static let margin: CGFloat = PDS.Space.m
     static let summaryToCards = PDS.Space.s
     static let footerContentHeight = PDS.Space.xl
-    // The resting 13 pt symbols reach these edges inside their centered 24 pt line.
-    // Their 40 pt interaction areas extend beyond the visible footer content.
-    private static let footerGlyphTopClearance: CGFloat = 5.5
-    private static let footerGlyphBottomClearance: CGFloat = 5
-    static let footerOptics = PDSOpticalLayout.Band(height: footerContentHeight, edges: [
+    private static let footerOptics = PDSOpticalLayout.Band(height: footerContentHeight, edges: [
         statusText.capRail(firstBaseline: statusText.baseline(in: footerContentHeight)),
         .textBaseline(statusText.baseline(in: footerContentHeight)),
-        .controlBox(footerGlyphTopClearance...(footerContentHeight - footerGlyphBottomClearance)),
     ])
     private static let footerInsets = PDSOpticalLayout.insets(
         for: footerOptics, target: margin, minimumBottom: PopoverFooterActions.hitPadding
     )
     static let footerToBottom = footerInsets.bottom
-    static let footerInkOffset = footerInsets.contentOffset
-    static let cardToFooter = footerInsets.top
+    static let footerTextOffset = footerInsets.contentOffset
+    static let footerTextCapCenter = statusText.capCenter(in: footerContentHeight) + footerTextOffset
+    // At 11 pt the cap rail leaves less than half a point between the bands.
+    static let cardToFooter = max(0, footerInsets.top)
     static let corner: CGFloat = 16
     static let summaryValueHeight: CGFloat = 21
     static let summaryCaptionHeight = 2 * statusText.lineHeight
@@ -140,16 +137,17 @@ enum LedgerMetrics {
         return (width(for: count) - 2 * margin - CGFloat(count - 1) * columnGap) / CGFloat(count)
     }
 
-    static func nameEdge(in height: CGFloat) -> PDSOpticalLayout.Edge {
-        .textBaseline(nameText.baseline(in: height, offset: nameBaselineOffset))
-    }
-
-    // Align a chip's bottom to the name baseline without moving it above the shortest name row.
-    // The baseline stays in place when a badge or plan appears or disappears.
     static let nameBaselineOffset = max(.zero, PDS.Metrics.metadataChipHeight - nameText.baseline(in: accountContentHeight))
+    // The chip moves within its fixed band, leaving the name and the following line in place.
+    static let nameCapCenterOffset = nameText.capCenter(in: accountContentHeight)
+        + nameBaselineOffset - accountContentHeight / 2
 
     static func nameChipOffset(height: CGFloat) -> CGFloat {
         nameText.baseline(in: height, offset: nameBaselineOffset) - height
+    }
+
+    static func nameEdge(in height: CGFloat) -> PDSOpticalLayout.Edge {
+        .textBaseline(nameText.baseline(in: height, offset: nameBaselineOffset))
     }
 
     static func columnMetrics(for count: Int) -> AccountColumnsMetrics {
@@ -179,11 +177,11 @@ typealias LedgerChip = PDSChip
 
 /// Optional frame reporting for the offscreen hosted Ledger tests.
 enum LedgerFramePart: String {
-    case cardMark, detailLabel, limitRule, spendName, spendMark
+    case cardMark, firstDetailLabel, detailLabel, limitRule, spendName, spendMark
     case paceHeading, percentageHeading, resetHeading
     case nameLine, name, badge, plan, status, hiddenStatus
     case recoveryChip, continueSetup, showTerminal, overflow, stopWaiting, helpLine
-    case resetLine, resetFeedback, resetButton, bankedChip
+    case resetLine, resetFeedback, resetButton, bankedChip, paceBar
     case capabilityLine, capabilityStatus, capabilityAction, capabilitySecondary
     case spendLine, spendAction
     case emptyHeading, emptyAction, summaryHeading, summaryCaption, summaryValue

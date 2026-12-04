@@ -33,6 +33,8 @@ struct PopoverView: View {
     /// SQ1: set by the `MenuBarExtra` scene only, so harness windows (which pad and size the
     /// popover themselves) are never refitted.
     var fitsMenuBarWindowHeight: Bool = false
+    /// The separate status items recreate the window at each anchor and carry the column plan across openings.
+    var sharedColumnPlan: PopoverPlanModel? = nil
     /// Hosted sizing tests supply a fixed screen height.
     var visibleScreenHeightOverride: CGFloat? = nil
 
@@ -52,8 +54,9 @@ struct PopoverView: View {
     @State private var cardsHeight: CGFloat = 0
     /// KTD3 / KTD10: the one- or two-column plan. Heights reach it outside observation; the
     /// body reads only the resolved plan.
-    @State private var columns = PopoverPlanModel(cap: Double(PopoverCardMetrics.cardsHeightCap))
+    @State private var localColumnPlan = PopoverPlanModel(cap: Double(PopoverCardMetrics.cardsHeightCap))
     @State private var providerReorder = PopoverProviderReorder()
+    @State private var connectedLedgerAccounts: Set<AccountKey> = []
     /// Planned with the columns on close and kept for the next open.
     @State private var plannedVerticalCardsHeightCap: CGFloat?
     /// Ledger follows its live content height. The column plan still changes on close.
@@ -99,6 +102,7 @@ struct PopoverView: View {
     }
 
     private var isLedger: Bool { store.accountLayout == .ledger }
+    private var columns: PopoverPlanModel { sharedColumnPlan ?? localColumnPlan }
     private var shellMargin: CGFloat { isLedger ? LedgerMetrics.margin : tuning.values.shellMargin }
     private var shellCorner: CGFloat { isLedger ? LedgerMetrics.corner : tuning.values.shellCornerRadius }
 
@@ -161,7 +165,15 @@ struct PopoverView: View {
                 for: columnSlots, allowsHorizontalExpansion: store.expandAccountsHorizontally
             )
             let metrics = columnMetrics(for: columnPlan.columnCount)
-            let fragments = PopoverCardFragment.fragments(slots: columnSlots, plan: columnPlan)
+            let bottomAllowance: (PopoverCardFragment) -> CGFloat = { fragment in
+                guard isLedger, let entries = fragment.providerID.flatMap({ entriesByProvider[$0] }) else { return 0 }
+                return LedgerSectionView.bottomAllowance(
+                    entries: fragment.accountRange.map { entries[$0] } ?? entries[...], readings: ledgerReadings,
+                    width: metrics.columnWidth, usesEmailAsName: store.useEmailAsAccountName,
+                    connected: connectedLedgerAccounts
+                )
+            }
+            let fragments = PopoverCardFragment.fragments(slots: columnSlots, plan: columnPlan, bottomAllowance: bottomAllowance)
             let showsEmptyTile = isLedger && fragments.isEmpty
             let emptyTileID = showsEmptyTile ? LedgerEmptyTile.id : nil
             let fixedCardsHeight = showsEmptyTile
@@ -219,7 +231,8 @@ struct PopoverView: View {
                         } else {
                             PopoverProviderGrid(baseSlots: columnSlots, basePlan: columnPlan, metrics: metrics,
                                                 viewportHeight: viewportHeight, reorder: providerReorder,
-                                                columns: columns, store: store) { fragment, cardDrag in
+                                                columns: columns, store: store,
+                                                bottomAllowance: bottomAllowance) { fragment, cardDrag in
                                 if let id = fragment.providerID, isLedger {
                                     ledgerSection(fragment, provider: id, entries: entriesByProvider[id] ?? [], now: now,
                                                   readings: ledgerReadings, width: metrics.columnWidth, cardDrag: cardDrag)
@@ -417,7 +430,8 @@ struct PopoverView: View {
             readings: readings,
             recentRateHints: store.validRecentRateHints,
             width: width,
-            cardDrag: cardDrag
+            cardDrag: cardDrag,
+            connectedAccounts: $connectedLedgerAccounts
         )
     }
 

@@ -60,11 +60,15 @@ def ready_line(child):
 
 
 @contextmanager
-def virtual_display(helper, *, place=True):
+def virtual_display(helper, *, place=True, scale=2):
+    if scale not in (1, 2) or (not place and scale != 2):
+        raise ValueError("Expected 1x or 2x for a placed QA display")
     with display_lock() as lock:
         # The owner inherits the lock, while this controller alone holds the pipe's writer.
         # On controller death the owner gets EOF and releases the lock as it exits.
         command = [helper, 'display' if place else 'display-smoke']
+        if scale == 1:
+            command.append('1x')
         with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
                               pass_fds=(lock.fileno(),)) as child:
             display_id = None

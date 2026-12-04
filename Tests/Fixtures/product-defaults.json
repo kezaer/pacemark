@@ -11,6 +11,7 @@
     "popoverHiddenWindows": 0,
     "popoverCardOrderOverride": [],
     "menuBarMode": "chosen",
+    "menuBarSeparateItems": false,
     "menuBarShowLabels": true,
     "menuBarShownMeters": 0,
     "menuBarHiddenMeters": 0,
@@ -59,6 +60,7 @@
   "mac": {
     "settingsStartPane": "general",
     "openAtLogin": false,
+    "importNoticeOpenAtLogin": true,
     "menuBarShowNumber": false,
     "menuBarShowPaceTick": true,
     "menuBarLabelWeight": "semibold",

@@ -40,6 +40,19 @@ struct AccountsSettingsInteractionTests {
         #expect(notice.sizeThatFits(in: CGSize(width: 380, height: 600)).width == 380)
     }
 
+    // P1: closing the one-time notice applies the displayed selection.
+    @Test func importedLoginItemUsesTheChoiceShownAtClose() throws {
+        let choice = ImportLoginChoice()
+        let registration = DemoLaunchAtLogin()
+        #expect(choice.enabled)
+        #expect(!registration.isEnabled)
+        try choice.apply(to: registration)
+        #expect(registration.isEnabled)
+        choice.enabled = false
+        try choice.apply(to: registration)
+        #expect(!registration.isEnabled)
+    }
+
     @Test func productionProviderProvisionsBuiltInClaudeWorkspaceBeforePolling() {
         let parent = FileManager.default.temporaryDirectory
             .appendingPathComponent("pacemark-provider-workspace-\(UUID().uuidString)", isDirectory: true)
@@ -604,6 +617,7 @@ struct AccountsSettingsInteractionTests {
         ))
         #expect(accountLabelFieldValue(
             for: work,
+            savedName: work.label,
             draft: "Work",
             focusedAccountKey: studio.key
         ) == "Work QA")
@@ -613,9 +627,43 @@ struct AccountsSettingsInteractionTests {
         ))
         #expect(accountLabelFieldValue(
             for: work,
+            savedName: work.label,
             draft: "Work QA Draft",
             focusedAccountKey: work.key
         ) == "Work QA Draft")
+    }
+
+    // P1: a fallback identifies the row but the name editor opens with an empty field.
+    @Test func unnamedAccountUsesADimNativePromptWhenEditing() throws {
+        let account = ProviderAccount.builtIn(for: .codex)
+        let value = accountLabelFieldValue(for: account, savedName: "", draft: nil, focusedAccountKey: account.key)
+        #expect(value.isEmpty)
+        let host = NSHostingView(rootView: TextField("Account name", text: .constant(value),
+                                                      prompt: accountNamePrompt(visible: true)))
+        host.frame = NSRect(x: 0, y: 0, width: 180, height: 40)
+        host.layoutSubtreeIfNeeded()
+        func findField(in view: NSView) -> NSTextField? {
+            (view as? NSTextField) ?? view.subviews.lazy.compactMap { findField(in: $0) }.first
+        }
+        let editor = try #require(findField(in: host))
+        #expect(editor.stringValue.isEmpty)
+        let prompt = try #require(editor.placeholderAttributedString)
+        #expect(prompt.string == "Account name")
+        let ink = try #require(prompt.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor)
+        #expect(ink.alphaComponent < 1)
+    }
+
+    // P1: typing the same text as a displayed fallback is still a real edit.
+    @Test func typingTheFallbackNameSavesItAsAnExplicitName() throws {
+        let fixture = makeFixture()
+        let rows = fixture.store.displayAccounts(for: .claude)
+        let row = try #require(rows.first)
+        #expect(fixture.store.accountNameForEditing(row.account).isEmpty)
+        let draft = ProviderAccount.builtInDefaultLabel
+        let pending = AccountsSettingsInteractions.pendingLabelCommits(drafts: [row.key: draft], rows: rows, in: fixture.store)
+        #expect(pending.map(\.key) == [row.key])
+        #expect(AccountsSettingsInteractions.commitLabel(draft, for: row, in: fixture.store))
+        #expect(fixture.store.accountNameForEditing(row.account) == draft)
     }
 
     @Test func removalFailureKeepsTheSelectedRowAndRetryRemovesOnlyThatAccount() async {
@@ -866,7 +914,8 @@ struct AccountsSettingsInteractionTests {
                 account.key: "  Studio  ",
                 builtIn.key: "   ",
             ],
-            accounts: [builtIn, account]
+            rows: fixture.store.displayAccounts(for: .codex),
+            in: fixture.store
         )
 
         // Blank drafts are not renames; the unchanged built-in label stays put.
@@ -886,7 +935,8 @@ struct AccountsSettingsInteractionTests {
         let settled = try! #require(fixture.store.accounts(for: .codex).first { $0.key == account.key })
         #expect(AccountsSettingsInteractions.pendingLabelCommits(
             drafts: [settled.key: "Studio"],
-            accounts: [settled]
+            rows: fixture.store.displayAccounts(for: .codex),
+            in: fixture.store
         ).isEmpty)
     }
 
@@ -2400,7 +2450,7 @@ struct RememberedRowInteractionTests {
         let registryBefore = fixture.defaults.data(forKey: "providerAccounts.v1")
 
         let pending = AccountsSettingsInteractions.pendingLabelCommits(
-            drafts: [row.key: "Esper Labs"], rows: fixture.store.displayAccounts(for: .codex)
+            drafts: [row.key: "Esper Labs"], rows: fixture.store.displayAccounts(for: .codex), in: fixture.store
         )
         #expect(pending.map(\.key) == [row.key])
         #expect(AccountsSettingsInteractions.commitLabel("  Esper Labs ", for: row, in: fixture.store))

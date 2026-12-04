@@ -36,8 +36,10 @@ jobs:
       - run: ./Scripts/check-design-system.sh
       - run: ./Scripts/test-design-system.sh
       - run: ./Scripts/check-product-rules.sh "${{ github.event.pull_request.base.sha || github.event.before || 'origin/main' }}"
+      - run: ./Scripts/check-stored-state.sh "${{ github.event.pull_request.base.sha || github.event.before || 'origin/main' }}"
       - run: ./Scripts/check-product-lints.sh
       - run: ./Scripts/test-product-rules.sh
+      - run: ./Scripts/test-stored-state.sh
       - run: ./Scripts/test-clean-test-preferences.sh
       # The guard enforces the global inventory when CI=true.
       - run: swift build
@@ -82,7 +84,9 @@ jobs:
   qa-display-smoke:
     name: QA display smoke
     runs-on: xcode-27
-    timeout-minutes: 15
+    # On the xcode-27 runners the timeout includes time queued for a machine, so allow
+    # the same 60 minutes as the app tests; a 15 minute limit cancelled the job unstarted.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - run: PYTHONDONTWRITEBYTECODE=1 python3 Scripts/qa/test-display-session.py

@@ -122,6 +122,20 @@ struct DemoFixtureTests {
         }
     }
 
+    // P1
+    // P3
+    @Test(arguments: DemoFixture.MultiAccountScenario.allCases)
+    func qaCaptionsDifferFromEveryAccountName(scenario: DemoFixture.MultiAccountScenario) {
+        let accounts = DemoFixture.multiFixture(for: scenario).accounts
+        let names = Set(accounts.map { $0.compactAccountName.lowercased() })
+        let captions = accounts.indices.flatMap { index in
+            ["one", "numbers"].map { DemoFixture.qaMenuBarCaption(pose: $0, index: index).lowercased() }
+        }.filter { !$0.isEmpty }
+        #expect(names.isDisjoint(with: captions))
+    }
+
+    // P1
+    // P3
     @MainActor @Test func menuBarDemoProjectsEveryMockAccountAndPace() async {
         let fixture = DemoFixture.multiFixture(for: .menubar)
         let defaults = DemoMemoryDefaults()
@@ -138,6 +152,9 @@ struct DemoFixtureTests {
         let meters = store.menuBarMeters
         #expect(meters.map(\.summary.providerID) == [.claude, .claude, .codex, .codex, .antigravity, .antigravity])
         #expect(meters.map(\.badge) == ["PRO", "WORK", "200", "200", "G1", "G2"])
+        let names = Set(fixture.accounts.map { $0.label.lowercased() })
+        let labels = Set(DemoFixture.menuBarDemoReadings.map { $0.badge.lowercased() })
+        #expect(names.isDisjoint(with: labels))
         #expect(meters.map(\.summary.text) == ["100%", "20%", "75%", "30%", "100%", "40%"])
         #expect(meters.map { $0.pace?.tier } == [
             .farOffPace(.slow), .farOffPace(.fast), .farOffPace(.slow), .onPace, .farOffPace(.slow), .onPace,
@@ -163,6 +180,7 @@ struct DemoFixtureTests {
         #expect(meters.map { $0.pace?.expectedRemaining } == Array(repeating: 0.5, count: 5))
         #expect(meters.map(\.summary.text) == ["50%", "35%", "65%", "20%", "80%"])
         #expect(meters.map(\.badge) == ["ON", "F1", "S1", "F2", "S2"])
+        #expect(Set(fixture.accounts.map(\.label)).isDisjoint(with: meters.compactMap(\.badge)))
         let windows = fixture.accounts.flatMap { store.snapshot(for: $0.key).windows }
         let expectedKinds: Set<WindowKind> = [
             .weekly, .fiveHour, .billingPeriod(label: "Monthly", duration: 30 * 86_400),
@@ -223,7 +241,7 @@ struct DemoFixtureTests {
 
         let bankedScenarios: Set<DemoFixture.MultiAccountScenario> = [
             .bankedResets, .t3BankedResets, .folderBankedResets, .bankedNames, .bankedConnected, .bankedColumns,
-            .popoverWindows, .ledgerGroups, .ledgerReorder,
+            .popoverWindows, .ledgerGroups, .ledgerReorder, .ledgerChipCentering,
         ]
         for scenario in DemoFixture.MultiAccountScenario.allCases where !bankedScenarios.contains(scenario) {
             for provider in DemoFixture.multiFixture(for: scenario).providers {

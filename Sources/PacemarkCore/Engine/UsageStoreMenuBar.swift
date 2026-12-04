@@ -3,7 +3,8 @@ import Foundation
 extension Preferences {
     /// The old values remain available to earlier builds, captured demos and the Ledger.
     func migrateLegacyMenuBarSelection(
-        projections: [DisplayAccountsProjection], tracked: [AccountKey], enabled: Set<ProviderID>
+        projections: [DisplayAccountsProjection], tracked: [AccountKey], enabled: Set<ProviderID>,
+        badgeFor: (AccountKey) -> String?
     ) -> MenuBarMeterSelection {
         if let saved = menuBarMeterSelection { return saved }
         let ordered = (menuBarProviderOrder + projections.map(\.providerID)).uniqued()
@@ -11,7 +12,7 @@ extension Preferences {
         func item(_ key: AccountKey) -> MenuBarMeterSelection.Item {
             let window = hasChosenMenuBarWindow(for: key.providerID)
                 ? MenuBarMeterWindow(legacyChoice: menuBarWindowChoice(for: key.providerID)) : .auto
-            return .init(account: key, window: window, label: menuBarAccountBadges[key] ?? "")
+            return .init(account: key, window: window, label: badgeFor(key) ?? "")
         }
         let shown = ordered.flatMap { id -> [AccountKey] in
             guard selection?.contains(id) ?? enabled.contains(id),
@@ -317,5 +318,9 @@ extension UsageStore {
     public func displayTarget(for target: NotificationContent.Target) -> NotificationContent.Target {
         let account = displayKey(for: target.account)
         return .init(account: account, windowID: target.windowID)
+    }
+
+    public func calloutAccountName(for target: NotificationContent.Target) -> String? {
+        displayProjection(for: target.account.providerID).row(for: target.account).map { accountSettingsName(for: $0.account) }
     }
 }

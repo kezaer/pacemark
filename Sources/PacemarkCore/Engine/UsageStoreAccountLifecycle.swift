@@ -272,9 +272,17 @@ extension UsageStore {
         accountsByProvider[key.providerID] = accountRegistry.accounts(
             for: key.providerID, capacity: accountCapacity(for: key.providerID)
         )
-        if let renamed = accounts(for: key.providerID).first(where: { $0.key == key }) {
-            defaultLoginDidRename(key, to: renamed.label)
+        if accounts(for: key.providerID).contains(where: { $0.key == key }) {
+            defaultLoginDidRename(key, to: name)
         }
+    }
+
+    public func accountNameForEditing(_ account: ProviderAccount) -> String {
+        if let remembered = defaultLoginState?.remembered.first(where: { $0.key == account.key }) {
+            return remembered.userLabel ?? ""
+        }
+        if let saved = accountRegistry?.accountNameForEditing(account.key) { return saved }
+        return ProviderAccount.isDefaultLabel(account.label) ? "" : account.label
     }
 
     // MARK: Remembered accounts (default-login plan U5)

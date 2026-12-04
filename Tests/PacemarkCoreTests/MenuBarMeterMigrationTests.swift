@@ -126,7 +126,8 @@ struct MenuBarMeterMigrationTests {
             DisplayAccountsResolver.resolve(providerID: .grok, engine: [grok], remembered: []),
         ]
         let selection = preferences.migrateLegacyMenuBarSelection(
-            projections: projections, tracked: claude.map(\.key) + [grok.key], enabled: [.claude])
+            projections: projections, tracked: claude.map(\.key) + [grok.key], enabled: [.claude],
+            badgeFor: { preferences.menuBarAccountBadges[$0] })
         #expect(selection.items.map(\.account) == [grok.key] + claude.map(\.key))
         #expect(selection.items.first?.window == .auto)
         #expect(selection.hidden.isEmpty)
@@ -142,7 +143,8 @@ struct MenuBarMeterMigrationTests {
         defaults.set("always", forKey: "t3.menuBar.accountLabels")
         let absent = ProviderAccount.builtIn(for: .claude).key
         prefs.menuBarMeterSelection = .init(hidden: [.init(account: absent, label: nil)])
-        let selection = prefs.migrateLegacyMenuBarSelection(projections: [], tracked: [], enabled: [.claude])
+        let selection = prefs.migrateLegacyMenuBarSelection(projections: [], tracked: [], enabled: [.claude],
+                                                            badgeFor: { prefs.menuBarAccountBadges[$0] })
         #expect(selection.hidden.first?.label == nil)
     }
 
@@ -156,7 +158,8 @@ struct MenuBarMeterMigrationTests {
         let merged = DisplayAccountsResolver.resolve(providerID: .codex, engine: accounts, remembered: [],
                                                      mergeMap: [builtIn.key: work.key])
         let selection = preferences.migrateLegacyMenuBarSelection(
-            projections: [merged], tracked: accounts.map(\.key), enabled: [.codex])
+            projections: [merged], tracked: accounts.map(\.key), enabled: [.codex],
+            badgeFor: { preferences.menuBarAccountBadges[$0] })
         #expect(Set(selection.items.map(\.account)) == Set(accounts.map(\.key)))
         #expect(selection.hidden.isEmpty)
         #expect(MenuBarMeterResolver.resolve(selection, projections: [merged], enabled: [.codex]).map(\.key) == [work.key])

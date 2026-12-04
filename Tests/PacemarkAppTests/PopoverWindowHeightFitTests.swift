@@ -239,6 +239,18 @@ struct PopoverWindowHeightFitTests {
 
     // MARK: Frame math (pure)
 
+    @Test func separateMeterPanelResizesBeneathTheSameAnchor() {
+        let available = CGRect(x: -20_000, y: -20_000, width: 1_500, height: 900)
+        let anchor = CGRect(x: available.maxX - 100, y: available.maxY, width: 35, height: 30)
+        let panel = SeparateMeterPopoverPanel(anchor: anchor, availableFrame: available,
+                                             rootView: Color.clear.frame(width: 384, height: 320))
+        defer { panel.close() }
+        #expect(panel.frame == CGRect(x: available.maxX - 384, y: anchor.minY - 320, width: 384, height: 320))
+
+        panel.setFrame(CGRect(origin: .zero, size: CGSize(width: 750, height: 1_200)), display: false)
+        #expect(panel.frame == CGRect(x: available.maxX - 750, y: available.minY, width: 750, height: 900))
+    }
+
     private let current = NSRect(x: 100, y: 400, width: 384, height: 300)
 
     @Test func aFittedFrameKeepsItsTopEdgeAndWidth() throws {

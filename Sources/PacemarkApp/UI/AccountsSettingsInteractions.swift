@@ -190,25 +190,14 @@ enum AccountsSettingsInteractions {
     /// R12: leaving Accounts (pane switch or window close) must not silently discard a
     /// typed rename. Uses the same rule as `commitLabel` so the caller commits exactly the
     /// drafts that would change something, in the list's own order.
-    nonisolated static func pendingLabelCommits(
+    static func pendingLabelCommits(
         drafts: [AccountKey: String],
-        accounts: [ProviderAccount]
-    ) -> [ProviderAccount] {
-        accounts.filter { account in
-            guard let draft = drafts[account.key] else { return false }
-            return pendingRename(draft, for: account) != nil
-        }
-    }
-
-    /// The same sweep over the display rows (default-login plan U7), so a typed rename of
-    /// a remembered row commits to the record store like any other.
-    nonisolated static func pendingLabelCommits(
-        drafts: [AccountKey: String],
-        rows: [DisplayAccount]
+        rows: [DisplayAccount],
+        in store: UsageStore
     ) -> [DisplayAccount] {
         rows.filter { row in
             guard let draft = drafts[row.key] else { return false }
-            return pendingRename(draft, for: row.account) != nil
+            return pendingRename(draft, savedName: store.accountNameForEditing(row.account)) != nil
         }
     }
 
@@ -253,7 +242,7 @@ enum AccountsSettingsInteractions {
         for account: ProviderAccount,
         in store: UsageStore
     ) -> Bool {
-        guard let trimmed = pendingRename(draft, for: account) else { return false }
+        guard let trimmed = pendingRename(draft, savedName: store.accountNameForEditing(account)) else { return false }
         store.renameAccount(account.key, to: trimmed)
         return true
     }
@@ -270,7 +259,7 @@ enum AccountsSettingsInteractions {
         case .engine:
             return commitLabel(draft, for: row.account, in: store)
         case .remembered:
-            guard let trimmed = pendingRename(draft, for: row.account) else { return false }
+            guard let trimmed = pendingRename(draft, savedName: store.accountNameForEditing(row.account)) else { return false }
             return store.renameRememberedAccount(row.key, to: trimmed)
         }
     }
@@ -278,9 +267,9 @@ enum AccountsSettingsInteractions {
     /// The one rule for "this draft renames the account": trimmed, non-empty, and
     /// different from the current label. Shared by the commit path and the
     /// leave-Accounts sweep so the two can never disagree (R12).
-    nonisolated static func pendingRename(_ draft: String, for account: ProviderAccount) -> String? {
+    private nonisolated static func pendingRename(_ draft: String, savedName: String) -> String? {
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, trimmed != account.label else { return nil }
+        guard !trimmed.isEmpty, trimmed != savedName else { return nil }
         return trimmed
     }
 

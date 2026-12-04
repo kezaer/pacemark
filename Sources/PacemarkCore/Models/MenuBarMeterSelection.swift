@@ -119,16 +119,28 @@ public struct MenuBarMeterSelection: Codable, Equatable, Sendable {
         items = cardOrder.flatMap { groups[$0] ?? [] } + items.filter { !known.contains($0.account.providerID) }
     }
 
-    /// Labels used to fall back to the account name when shown meters shared a provider mark.
-    /// Keep those captions as ordinary typed labels so upgrading changes nothing visible.
-    mutating func materializeAutomaticLabels(_ rows: [MenuBarMeterResolver.ResolvedMeter]) {
+    /// Carry the caption of the same legacy meter. Replay the old shared-mark rule
+    /// only on the shown, pre-upgrade strip and only when captions were enabled.
+    mutating func migrateLegacyCaptions(
+        shownRows: [MenuBarMeterResolver.ResolvedMeter], labelsWereShown: Bool,
+        badgeFor: (AccountKey) -> String?
+    ) {
         defer { materializedAutomaticLabels = true }
-        guard mode == .chosen else { return }
-        let shown = rows.filter(\.isShown)
-        let counts = Dictionary(grouping: shown, by: \.key.providerID).mapValues(\.count)
-        for row in shown where counts[row.key.providerID, default: 0] > 1 && (row.item.label ?? "").isEmpty {
-            guard let index = items.firstIndex(where: { $0.account == row.item.account }) else { continue }
-            items[index].label = Item.trimmedLabel(row.account.account.compactAccountName)
+        guard materializedAutomaticLabels != true else { return }
+        let counts = Dictionary(grouping: shownRows, by: \.key.providerID).mapValues(\.count)
+        let automatic = Dictionary(uniqueKeysWithValues: shownRows.compactMap { row -> (AccountKey, String)? in
+            guard labelsWereShown, mode == .chosen, counts[row.key.providerID, default: 0] > 1,
+                  row.key == row.item.account, (row.item.label ?? "").isEmpty else { return nil }
+            return (row.key, row.account.account.compactAccountName)
+        })
+        func migrate(_ item: Item, automaticCaption: String?) -> Item {
+            guard (item.label ?? "").isEmpty,
+                  let caption = badgeFor(item.account) ?? automaticCaption else { return item }
+            var result = item
+            result.label = Item.trimmedLabel(caption)
+            return result
         }
+        items = items.map { migrate($0, automaticCaption: automatic[$0.account]) }
+        hidden = hidden.map { migrate($0, automaticCaption: nil) }
     }
 }

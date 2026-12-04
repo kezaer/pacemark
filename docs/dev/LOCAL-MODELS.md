@@ -216,6 +216,8 @@ Launch `--scenario multi-two --popover --provider-reorder` for an interactive fi
 
 Run `Scripts/qa/ui-pass.sh <output-directory> --banked-connected` to measure rendered account names, banked-reset gaps, and remembered status alignment in both appearances. The 359 pt Codex card includes two text-only Connected badges and two rows where the badge yields to the name.
 
+The `ledger-chip-centering` scenario includes the Grok Free plan, Codex Pro Lite and a banked reset, Antigravity’s stale badge, and a grouped Claude account. Add `--ledger-geometry` at launch to expose the rendered name and chip boxes individually in `check --window popover`. To capture at 1x, set `PACEMARK_QA_DISPLAY_SCALE=1` before connecting the virtual display and pass `--scale 1` to `Scripts/qa/ledger-geometry.py`.
+
 Run `Scripts/qa/ui-pass.sh <output-directory> --t3-codex-homes` to rescan and capture the T3 Code · Codex sheet in both appearances. The fixture has two Codex homes with empty sign-in marker files, including a disabled instance, and one signed-out home. The pass checks that the signed-out home is available in the sheet and absent from the popover and its sign-in count.
 
 Run `Scripts/qa/ui-pass.sh <output-directory> --use-reset` to capture the Codex reset chip,

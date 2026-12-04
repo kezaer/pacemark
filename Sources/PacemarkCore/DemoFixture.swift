@@ -478,6 +478,7 @@ extension DemoFixture {
         case ledgerSolo = "ledger-solo"
         case ledgerRhythm = "ledger-rhythm"
         case ledgerCardInsets = "ledger-card-insets"
+        case ledgerChipCentering = "ledger-chip-centering"
         case ledgerReorder = "ledger-reorder"
         case signIn = "sign-in"
         case grokSignInAgain = "grok-sign-in-again"
@@ -769,7 +770,7 @@ extension DemoFixture {
                      resetHours: Double) -> MenuBarDemoReading {
             let account = ProviderAccount(
                 id: slot == 1 ? .primary : AccountID("menubar-\(slot)"),
-                providerID: provider, label: badge, isBuiltIn: slot == 1)
+                providerID: provider, label: "\(provider.displayName) account \(slot)", isBuiltIn: slot == 1)
             return MenuBarDemoReading(account: account, badge: badge, remaining: remaining, resetHours: resetHours)
         }
         return [
@@ -785,6 +786,11 @@ extension DemoFixture {
     }()
 
     private static let menuBarDemoProviders: [ProviderID] = [.claude, .codex, .antigravity]
+
+    public static func qaMenuBarCaption(pose: String, index: Int) -> String {
+        if pose == "numbers" { return String(9_000 + index) }
+        return index == 0 && pose == "one" ? "W1" : ""
+    }
 
     public static let menuBarComparisonReadings: [(reading: MenuBarDemoReading, badge: String?)] =
         menuBarDemoProviders.flatMap { provider in
@@ -901,6 +907,17 @@ extension DemoFixture {
                 builtInProviderPair(provider: .grok, snapshot:
                     .stale(for: .grok, reason: .providerSetup(.grokTransientCapture)), label: "Main"),
                 builtInProviderPair(provider: .antigravity, snapshot: antigravity, label: "Main"),
+            ]
+        case .ledgerChipCentering:
+            let grok = UsageSnapshot(providerID: .grok, windows: grokSnapshot.windows, planLabel: "Free",
+                                     capturedAt: now, freshness: .live)
+            pairs = [
+                builtInProviderPair(provider: .claude, snapshot: claudeSnapshot, label: "Main"),
+                demoAccount(provider: .codex, id: "codex-main", label: "100", plan: "Prolite",
+                            fiveHour: 9, weekly: 36, bankedResets: 4, builtIn: true),
+                builtInProviderPair(provider: .grok, snapshot: grok, label: "Main"),
+                builtInProviderPair(provider: .antigravity,
+                                    snapshot: antigravitySnapshot.markedStale(.transient("Fixture unavailable")), label: "Main"),
             ]
         case .ledgerRhythm:
             let antigravity = UsageSnapshot(
