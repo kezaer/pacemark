@@ -185,8 +185,9 @@ struct GrokProviderTests {
 
     @Test func slowUsageReportGetsItsOwnLimit() async throws {
         // Grok Build 2.0.5 takes 5–10 s to answer `usage --json`; the quick checks
-        // keep the short limit, the usage read waits longer.
-        let fixture = try ScriptedGrok(usageDelay: 1.5, timeout: 0.5, usageTimeout: 10)
+        // keep the short limit, the usage read waits longer. The quick limit leaves
+        // room for the scripted ACP and help steps under a loaded parallel run.
+        let fixture = try ScriptedGrok(usageDelay: 3, timeout: 2, usageTimeout: 10)
         defer { fixture.remove() }
         try fixture.setUsage(to: 12)
         let snapshot = await GrokProvider(source: fixture.source).fetchSnapshot()
