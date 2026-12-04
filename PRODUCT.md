@@ -31,7 +31,7 @@ Each rule is a decision the owner made. Every rule has at least one test whose n
 ### Freshness and trust
 - **P13 Readings stay fresh without the user.** Stale readings retry on their own (popover open, wake, network return); a manual refresh is never required to recover.
 - **P14 Signed out means signed out.** Only a confirmed sign-out from the official client asks the user to sign in; a slow or failed read is shown as a retry, not a sign-out. Sign-in happens in the official CLI, started from a button.
-- **P15 Pacemark never reads, stores or sends any provider credential.** Usage comes only through each provider’s official client (CLI or app-server). Only existence checks of credential files are allowed.
+- **P15 Sign-in credentials are never read or reused.** Pacemark never reads or reuses a sign-in credential written by a provider's client; usage, identity and resets come from the official clients (CLI, app-server). API keys the user enters for spend reporting are stored in Pacemark's Keychain and sent only to that provider's official reporting API. Non-secret client metadata (e.g. `~/.claude.json` account fields) may be read for identity.
 - **P16 The app is called Pacemark everywhere.** No Headroom names in anything a user can see, and no widget or mobile references. Legacy storage identifiers and attribution may keep the old name.
 
 ### Quality gates

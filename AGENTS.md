@@ -34,7 +34,7 @@ Run `Scripts/qa/check-codex-contract.sh` when changing the Codex app-server requ
 
 Follow the [provider guide](docs/adding-a-provider.md) and the [provider read paths](docs/how-it-works.md). Keep provider transports injectable. Report failures as typed `FailureReason` values. Never log raw output, credentials or identities.
 
-P15 applies to new work. `fix/official-clients-only` tracks the removal of existing credential reads and the move to official-client usage paths.
+P15 permits non-secret identity metadata and user-entered API Spend keys for official reporting APIs. PR #87 (`fix/official-clients-only`) tracks the removal of existing sign-in credential reads and the move to official-client usage paths.
 
 - Claude usage comes exclusively from the official CLI's usage report. Never use the subscription OAuth endpoint, read its Keychain token, mint subscription tokens or impersonate the CLI. Use print mode only at the verified version floor (2.1.217) or later. A print miss or older version uses the PTY. Keep Remote Control disabled on interactive launches. Never run auth status during routine polling. Parse stable labels and keep valid partial windows. See the [Claude probe notes](docs/solutions/claude-print-mode-usage-probe.md).
 - Run PTYs off the main actor. Resolve executables through the login shell, enforce deadlines, terminate the process group and wait for a quiet period across terminal repaints. ANSI stripping in regular expressions requires ICU escapes. Cache a failed Claude executable search within its refresh generation. User actions invalidate the search and an old completion cannot overwrite a newer generation.

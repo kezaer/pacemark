@@ -14,6 +14,85 @@ struct APISpendProviderTests {
         )
     }
 
+    // P15
+    @Test(arguments: APIKeyProvider.allCases)
+    func spendKeysGoOnlyToTheirOfficialReportingEndpoints(keyProvider: APIKeyProvider) async {
+        let credentials = CredentialStore(
+            codexReader: MockCodexReader(credential: nil),
+            apiKeyStore: MockAPIKeyStore(keys: [
+                .openAI: "openai-fixture", .anthropic: "anthropic-fixture", .xAI: "xai-fixture",
+            ])
+        )
+        let bodies: [String]
+        let endpoints: [String]
+        let keyHeader: String
+        let keyValue: String
+        switch keyProvider {
+        case .openAI:
+            bodies = [#"{"object":"page","data":[]}"#]
+            endpoints = ["https://api.openai.com/v1/organization/costs"]
+            keyHeader = "Authorization"
+            keyValue = "Bearer openai-fixture"
+        case .anthropic:
+            bodies = [
+                #"{"data":[],"has_more":true,"next_page":"https://untrusted.example/next"}"#,
+                #"{"data":[],"has_more":false}"#,
+            ]
+            endpoints = Array(repeating: "https://api.anthropic.com/v1/organizations/cost_report", count: 2)
+            keyHeader = "x-api-key"
+            keyValue = "anthropic-fixture"
+        case .xAI:
+            bodies = [
+                #"{"scope":"SCOPE_TEAM","scopeId":"team-fixture"}"#,
+                #"{"total":{"val":"0"}}"#,
+                #"{"coreInvoice":{"amountAfterVat":"1234"}}"#,
+            ]
+            endpoints = [
+                "https://management-api.x.ai/auth/management-keys/validation",
+                "https://management-api.x.ai/v1/billing/teams/team-fixture/prepaid/balance",
+                "https://management-api.x.ai/v1/billing/teams/team-fixture/postpaid/invoice/preview",
+            ]
+            keyHeader = "Authorization"
+            keyValue = "Bearer xai-fixture"
+        }
+        let fetcher = MockFetcher(bodies.map { .success(HTTPResult(status: 200, body: Data($0.utf8))) })
+        let provider: any APISpendProvider = switch keyProvider {
+        case .openAI: OpenAIAPISpendProvider(credentials: credentials, http: fetcher, now: { now })
+        case .anthropic: AnthropicAPISpendProvider(credentials: credentials, http: fetcher, now: { now })
+        case .xAI: XAIAPISpendProvider(credentials: credentials, http: fetcher, now: { now })
+        }
+
+        let snapshot = await provider.fetchSpend(period: .currentMonth)
+
+        #expect(snapshot.freshness == .live)
+        let requestedEndpoints = fetcher.requestedURLs.compactMap { url -> String? in
+            var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            components?.query = nil
+            return components?.string
+        }
+        #expect(requestedEndpoints == endpoints)
+        #expect(fetcher.requestedHeaders.compactMap { $0[keyHeader] } == Array(repeating: keyValue, count: endpoints.count))
+        #expect(fetcher.requestedURLs.allSatisfy { !$0.absoluteString.contains(keyValue.replacingOccurrences(of: "Bearer ", with: "")) })
+    }
+
+    // P15
+    @Test func reportingTransportRefusesToForwardKeysOnRedirect() throws {
+        let source = try #require(URL(string: "https://api.anthropic.com/v1/organizations/cost_report"))
+        let destination = try #require(URL(string: "https://untrusted.example/redirect"))
+        let response = try #require(HTTPURLResponse(url: source, statusCode: 307, httpVersion: nil, headerFields: nil))
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        let task = session.dataTask(with: source)
+        var redirectedRequest = URLRequest(url: destination)
+        redirectedRequest.setValue("anthropic-fixture", forHTTPHeaderField: "x-api-key")
+        var forwardedRequest: URLRequest? = redirectedRequest
+
+        RedirectBlocker().urlSession(session, task: task, willPerformHTTPRedirection: response,
+                                     newRequest: redirectedRequest) { forwardedRequest = $0 }
+
+        #expect(forwardedRequest == nil)
+    }
+
     @Test func openAISumsCostBuckets() async {
         let json = """
         { "object": "page", "data": [

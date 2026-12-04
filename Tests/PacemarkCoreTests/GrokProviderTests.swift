@@ -222,7 +222,7 @@ struct GrokProviderTests {
     }
 
     // P15
-    @Test(.disabled("P15: migration in progress (fix/official-clients-only)"))
+    @Test(.disabled("P15: migration in progress (fix/official-clients-only, PR #87)"))
     func missingOfficialGrokUsageDoesNotTryToReadACredential() async {
         let source = GrokFallbackUsageSource(
             primary: MockGrokSource(result: .methodUnavailable),
