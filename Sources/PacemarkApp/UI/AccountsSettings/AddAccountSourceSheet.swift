@@ -107,6 +107,7 @@ struct AddAccountSourceSheet: View {
             HStack(spacing: PDS.Space.xs) {
                 ProviderLogoView(providerID: providerID, size: 16)
                 Text(title).font(PDS.Typography.rowTitle)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("accounts.sheet.title")
             }
             .accountsCell("sheetTitle")
@@ -231,9 +232,9 @@ struct AddAccountSourceSheet: View {
                     Text(path)
                         .font(PDS.Typography.numberSmall)
                         .foregroundStyle(PDS.Ink.inkSecondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                        .fixedSize(horizontal: false, vertical: true)
                         .help(path)
+                        .accessibilityLabel(path)
                     if let detail {
                         PDSHelpText(detail, readableMeasure: true)
                     }
@@ -422,12 +423,19 @@ private struct CodexAvailableIdentity: View {
     var body: some View {
         VStack(alignment: .leading, spacing: PDS.Space.xs) {
             AccountsRowName(account.settingsAccountName)
-            HStack(spacing: PDS.Space.s) {
-                status
-                if showsPath {
-                    PDSChip(text: codexSourceName(account)).fixedSize()
-                        .accessibilityIdentifier("accounts.row.sourceChip")
+            if showsPath {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: PDS.Space.s) {
+                        status
+                        sourceChip
+                    }
+                    VStack(alignment: .leading, spacing: PDS.Space.xs) {
+                        status
+                        sourceChip
+                    }
                 }
+            } else {
+                status
             }
             if showsPath, let path = store.codexFolderPath(for: account) {
                 Text(path)
@@ -438,6 +446,11 @@ private struct CodexAvailableIdentity: View {
                     .accessibilityIdentifier("accounts.row.path")
             }
         }
+    }
+
+    private var sourceChip: some View {
+        PDSChip(text: codexSourceName(account)).fixedSize()
+            .accessibilityIdentifier("accounts.row.sourceChip")
     }
 
     private var status: some View {
@@ -653,14 +666,19 @@ struct CodexSourceDetailSheet: View {
     var body: some View {
         let sources = codexSourceAccounts(for: account, in: store)
         VStack(alignment: .leading, spacing: PDS.Space.m) {
-            Text("Sources for \(account.settingsAccountName)").font(PDS.Typography.rowTitle)
+            let title = "Sources for \(account.settingsAccountName)"
+            Text(title).font(PDS.Typography.rowTitle)
+                .fixedSize(horizontal: false, vertical: true)
+                .help(title)
             SettingsLedgerHelp("These folders are signed in to the same ChatGPT account.")
             SettingsLedgerTile("Codex folders") {
                 ForEach(sources) { source in
                     PDSRow {
                         VStack(alignment: .leading, spacing: PDS.Space.xs) {
-                            Text(source.settingsAccountName).font(PopoverLedgerType.name)
-                            if let path = store.codexFolderPath(for: source) { PDSHelpText(path, readableMeasure: true) }
+                            AccountsRowName(source.settingsAccountName)
+                            if let path = store.codexFolderPath(for: source) {
+                                PDSHelpText(path, readableMeasure: true).help(path)
+                            }
                         }
                     } trailing: {
                         EmptyView()
