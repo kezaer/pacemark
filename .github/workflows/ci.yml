@@ -95,6 +95,10 @@ jobs:
       - run: Scripts/check-test-preferences.sh swift test --package-path Tools/PacemarkQA
       - run: Scripts/check-test-preferences.sh python3 -B Scripts/qa/test-live-smoke.py
       - run: brew install xcodegen
+      - name: Xcode project matches project.yml
+        run: |
+          xcodegen generate --quiet
+          git diff --exit-code -- Pacemark.xcodeproj || { echo '::error::Pacemark.xcodeproj differs from `xcodegen generate`. Regenerate it and commit the result.'; exit 1; }
       - name: Connect and disconnect the fixed display twice
         run: |
           status=0
