@@ -149,7 +149,10 @@ struct LedgerStaleRowTests {
         let strip = LedgerSummaryStrip(recipe: recipe, period: .currentMonth, mode: .remaining, now: now,
                                        onAccount: { _ in }, onSpend: {})
         #expect(!recipe.tiles.isEmpty)
-        #expect(NSHostingView(rootView: strip.frame(width: 360)).fittingSize.height == LedgerMetrics.summaryHeight)
+        let measured = NSHostingView(rootView: strip.frame(width: 360)).fittingSize.height
+        // AppKit snaps the final host size while the planner retains the optical coordinates.
+        let pixel = 1 / max(NSScreen.main?.backingScaleFactor ?? 1, 1)
+        #expect(abs(measured - LedgerMetrics.summaryHeight) <= pixel)
     }
 
     @Test func theFooterNamesStaleAccountsByTheRowsEachCardShows() {

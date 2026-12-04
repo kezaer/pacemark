@@ -22,6 +22,174 @@ struct LedgerHostedGeometryTests {
         #expect(LedgerMetrics.columnWidth(for: 0) == LedgerMetrics.columnWidth(for: 1))
     }
 
+    enum DragOrigin: CaseIterable {
+        case detail, emptyArea, name
+    }
+
+    @Test(arguments: DragOrigin.allCases)
+    func cardReordersFromAccountContent(origin: DragOrigin) async throws {
+        let hosted = try await hostedReorder()
+        defer { hosted.close() }
+        let start = try hosted.dragOrigin(origin)
+        let target = try hosted.frame(.nameLine, provider: .grok)
+        try await hosted.mouse(.leftMouseDown, at: start)
+        try await hosted.mouse(.leftMouseDragged, at: CGPoint(x: target.midX, y: target.midY))
+        let preview = try #require(hosted.reorder.preview)
+        #expect(preview.order == [.grok, .claude])
+        try await hosted.mouse(.leftMouseUp, at: CGPoint(x: target.midX, y: target.midY))
+        #expect(hosted.store.providerOrder == [.grok, .claude])
+    }
+
+    @Test func escapeCancelsACardDragAndCheckNowStillClicks() async throws {
+        let hosted = try await hostedReorder()
+        defer { hosted.close() }
+        let button = try hosted.frame(.recoveryChip, provider: .grok)
+        let click = CGPoint(x: button.midX, y: button.midY)
+        try await hosted.mouse(.leftMouseDown, at: click)
+        try await hosted.mouse(.leftMouseUp, at: click)
+        #expect(hosted.retryCount == 1)
+        #expect(hosted.reorder.preview == nil)
+        #expect(hosted.store.providerOrder == [.claude, .grok])
+
+        let start = try hosted.dragOrigin(.detail)
+        try await hosted.mouse(.leftMouseDown, at: start)
+        try await hosted.mouse(.leftMouseDragged, at: click)
+        try #require(hosted.reorder.preview != nil)
+        try await hosted.escape()
+        #expect(hosted.reorder.preview == nil)
+        try await hosted.mouse(.leftMouseUp, at: click)
+        #expect(hosted.store.providerOrder == [.claude, .grok])
+        #expect(hosted.retryCount == 1)
+    }
+
+    @Test func draggingFromCheckNowReordersWithoutInvokingIt() async throws {
+        let hosted = try await hostedReorder()
+        defer { hosted.close() }
+        let button = try hosted.frame(.recoveryChip, provider: .grok)
+        let target = try hosted.frame(.nameLine, provider: .claude)
+        let end = CGPoint(x: target.midX, y: target.midY)
+        try await hosted.mouse(.leftMouseDown, at: CGPoint(x: button.midX, y: button.midY))
+        try await hosted.mouse(.leftMouseDragged, at: end)
+        let preview = try #require(hosted.reorder.preview)
+        #expect(preview.order == [.grok, .claude])
+        try await hosted.mouse(.leftMouseUp, at: end)
+        #expect(hosted.store.providerOrder == [.grok, .claude])
+        #expect(hosted.retryCount == 0)
+    }
+
+    private func hostedReorder() async throws -> HostedReorder {
+        let claude = entry(DemoFixture.claudeSnapshot)
+        let grok = entry(.stale(for: .grok, reason: .providerSetup(.grokTransientCapture)))
+        let entries = [ProviderID.claude: claude, .grok: grok]
+        let readings = Dictionary(uniqueKeysWithValues: entries.values.map { ($0.account.key, presentation($0)) })
+        let providers = [ProviderID.claude, .grok].compactMap { entries[$0] }.map { entry in
+            DemoUsageProvider(id: entry.account.providerID, displayName: entry.account.providerID.displayName,
+                              snapshot: entry.snapshot, accountID: entry.account.id)
+        }
+        let preferences = Preferences(defaults: DemoMemoryDefaults())
+        for provider in entries.keys {
+            if let surface = UsageSurface.subscription(for: provider) {
+                preferences.setSurfaceEnabled(true, for: surface)
+            }
+        }
+        let store = UsageStore(providers: providers, preferences: preferences,
+                               accounts: entries.values.map(\.account), previewAccountLayout: .ledger)
+        await store.refreshAll()
+        let order = [ProviderID.claude, .grok]
+        try #require(store.providerOrder == order)
+        let hosted = HostedReorder(store: store)
+        let slots = order.flatMap { provider in
+            LedgerSectionView.slots(provider: provider, entries: entries[provider].map { [$0] } ?? [], readings: readings)
+        }
+        let plan = AccountColumnsPlan(columnCount: 1, splitIndex: slots.count, itemIDs: slots.map(\.id), generation: 0)
+        let actions = LedgerAccountActions(retry: { [weak hosted] _ in hosted?.retryCount += 1 },
+                                           canMakeMain: { _ in false }, makeMain: { _ in }, settings: {})
+        let grid = PopoverProviderGrid(baseSlots: slots, basePlan: plan, metrics: LedgerMetrics.columns,
+                                       viewportHeight: hosted.window.frame.height, reorder: hosted.reorder,
+                                       columns: PopoverPlanModel(cap: 640), store: store) { fragment, drag in
+            if let provider = fragment.providerID, let entry = entries[provider] {
+                LedgerSectionView(provider: provider, name: provider.displayName, entries: [entry], fragment: nil,
+                                  capability: nil, percentageMode: .remaining, now: now, paceTolerance: .default,
+                                  actions: actions, readings: readings, cardDrag: drag)
+            }
+        }
+        await hosted.mount(grid)
+        return hosted
+    }
+
+    @MainActor private final class HostedReorder {
+        let store: UsageStore
+        let reorder = PopoverProviderReorder()
+        let window = TestHostWindow(size: CGSize(width: LedgerMetrics.columnWidth(for: 1), height: 300))
+        private var frames: [String: [LedgerFramePart: CGRect]] = [:]
+        var retryCount = 0
+
+        init(store: UsageStore) { self.store = store }
+
+        func mount(_ view: some View) async {
+            let size = window.frame.size
+            reorder.viewport = CGRect(origin: .zero, size: size)
+            window.contentView = NSHostingView(rootView: view
+                .frame(width: size.width, height: size.height, alignment: .topLeading)
+                .transaction { $0.disablesAnimations = true }
+                .environment(\.ledgerFrameProbe, LedgerFrameProbe { [weak self] key, part, frame in
+                    self?.frames[key, default: [:]][part] = frame
+                }))
+            window.orderFrontRegardless()
+            await settle()
+        }
+
+        func frame(_ part: LedgerFramePart, provider: ProviderID) throws -> CGRect {
+            try #require(frames[ProviderAccount.builtIn(for: provider).key.description]?[part])
+        }
+
+        func dragOrigin(_ origin: DragOrigin) throws -> CGPoint {
+            switch origin {
+            case .detail:
+                let text = try frame(.detailLabel, provider: .claude)
+                return CGPoint(x: text.midX, y: text.midY)
+            case .emptyArea:
+                let row = try frame(.nameLine, provider: .claude)
+                return CGPoint(x: row.maxX - PDS.Space.xs, y: row.midY)
+            case .name:
+                let text = try frame(.name, provider: .claude)
+                return CGPoint(x: text.midX, y: text.midY)
+            }
+        }
+
+        func mouse(_ type: NSEvent.EventType, at point: CGPoint) async throws {
+            let location = CGPoint(x: point.x, y: window.frame.height - point.y)
+            let event = try #require(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [],
+                                                       timestamp: ProcessInfo.processInfo.systemUptime,
+                                                       windowNumber: window.windowNumber, context: nil,
+                                                       eventNumber: 0, clickCount: 1, pressure: 1))
+            NSApp.postEvent(event, atStart: false)
+            await settle()
+        }
+
+        func escape() async throws {
+            let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                                                     timestamp: ProcessInfo.processInfo.systemUptime,
+                                                     windowNumber: window.windowNumber, context: nil,
+                                                     characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+                                                     isARepeat: false, keyCode: 53))
+            NSApp.postEvent(event, atStart: false)
+            await settle()
+        }
+
+        private func settle() async {
+            window.contentView?.layoutSubtreeIfNeeded()
+            try? await Task.sleep(for: .milliseconds(45))
+        }
+
+        func close() {
+            reorder.close()
+            window.orderOut(nil)
+            window.contentView = nil
+            window.close()
+        }
+    }
+
     @Test(arguments: [1, 2], UsagePercentageMode.allCases)
     func readingHeadingsFitEveryDemoWindow(columns: Int, mode: UsagePercentageMode) async throws {
         let fixture = DemoFixture.multiFixture(for: .sixProviders)
@@ -228,6 +396,87 @@ struct LedgerHostedGeometryTests {
         }
     }
 
+    @Test(arguments: [1.0, 2.0] as [CGFloat])
+    func opticalRolesUseTheVisibleEdges(scale: CGFloat) {
+        let text = LedgerMetrics.nameText
+        let bandHeight = LedgerMetrics.rowHeight
+        let baseline = text.baseline(in: bandHeight)
+        let centeredControl = PDSOpticalLayout.centeredControl(height: 22, in: bandHeight)
+        let band = PDSOpticalLayout.Band(height: bandHeight, edges: [
+            text.capRail(firstBaseline: baseline), .textBaseline(baseline),
+            centeredControl, .groupRuleEdge(26),
+        ])
+        #expect(band.top == 3)
+        #expect(band.bottom == 26)
+        let insets = PDSOpticalLayout.insets(for: band, target: 12, minimumBottom: 11)
+        checkInsets(top: band.top + insets.top + insets.contentOffset,
+                    bottom: band.bottomClearance + insets.bottom - insets.contentOffset,
+                    leading: 12, scale: scale, label: "bands with controls and a group rule")
+        #expect(insets.bottom == 11)
+        #expect(insets.contentOffset == 1)
+    }
+
+    @Test(arguments: [1.0, 2.0] as [CGFloat], [1, 2])
+    func emptyAndSummaryTilesKeepMeasuredInsets(scale: CGFloat, columns: Int) throws {
+        let width = LedgerMetrics.columnWidth(for: columns)
+        let (empty, emptyFrames) = hostedCard(LedgerEmptyTile { _ in }, width: width, scale: scale)
+        let emptyHeading = try #require(emptyFrames[LedgerEmptyTile.id]?[.emptyHeading])
+        let emptyAction = try #require(emptyFrames[LedgerEmptyTile.id]?[.emptyAction])
+        let emptyFont = PopoverLedgerType.nameFont
+        checkInsets(top: emptyHeading.maxY - ceil(-emptyFont.descender) - emptyFont.capHeight - empty.minY,
+                    bottom: empty.maxY - emptyAction.maxY, leading: LedgerMetrics.margin, scale: scale, label: "empty tile")
+        #expect(abs(empty.height - LedgerMetrics.emptyHeight) <= 1 / scale)
+
+        let billing = WindowKind.billingPeriod(label: "Gemini 3.1 Pro Preview", duration: 86_400)
+        let window = UsageWindow(kind: billing, utilization: 80,
+                                 resetsAt: now.addingTimeInterval(3_600))
+        let key = ProviderAccount.builtIn(for: .codex).key
+        let title = "operations-with-a-long-account-name@billing.example.com"
+        let spend = [DemoFixture.openAISpend]
+        let candidates = [PopoverSummaryRecipe.Candidate(key: key, title: title, window: window)]
+        for slots: [PopoverSummarySlot] in [[.tightest, .nextReset], [.tightest, .apiSpend]] {
+            let recipe = PopoverSummaryRecipe(slots: slots, candidates: candidates, spend: spend, now: now)
+            let gridWidth = CGFloat(LedgerMetrics.columnMetrics(for: columns).gridWidth(columns: columns))
+            let strip = LedgerSummaryStrip(recipe: recipe, period: .currentMonth, mode: .remaining, now: now,
+                                           onAccount: { _ in }, onSpend: {})
+            let (summary, summaryFrames) = hostedCard(strip, width: gridWidth, scale: scale)
+            #expect(abs(summary.height - LedgerMetrics.summaryHeight) <= 1 / scale)
+            for tile in recipe.tiles {
+                let heading = try #require(summaryFrames[tile.slot.rawValue]?[.summaryHeading])
+                let caption = try #require(summaryFrames[tile.slot.rawValue]?[.summaryCaption])
+                let value = try #require(summaryFrames[tile.slot.rawValue]?[.summaryValue])
+                checkInsets(top: titleCapTop(center: heading.midY) - summary.minY,
+                            bottom: summary.maxY - (caption.maxY - 3), leading: LedgerMetrics.margin,
+                            scale: scale, label: tile.slot.rawValue)
+                #expect(value.width > 0 && value.width < gridWidth / 2)
+                if columns == 1, tile.slot == .nextReset { #expect(caption.height >= LedgerMetrics.statusText.lineHeight) }
+            }
+        }
+    }
+
+    @Test(arguments: [1, 2])
+    func longRequiredLimitWrapsBeforeTheReadings(columns: Int) throws {
+        let label = "Gemini 3.1 Pro Preview · Weekly"
+        let window = UsageWindow(kind: .other("Gemini 3.1 Pro Preview Weekly"), utilization: 64,
+                                 resetsAt: now.addingTimeInterval(3_600))
+        let second = UsageWindow(kind: .other("Gemini 3.1 Flash Preview Weekly"), utilization: 50,
+                                 resetsAt: now.addingTimeInterval(3_600))
+        let snapshot = DemoFixture.claudeSnapshot.replacingWindows([second, window])
+        let entry = entry(snapshot, label: "Work")
+        let reading = presentation(entry)
+        let row = try #require(reading.detailWindows.first { $0.window.detailLabel == label })
+        #expect(row.lines == 2)
+        let width = LedgerMetrics.columnWidth(for: columns)
+        let section = LedgerSectionView(provider: .claude, name: "Claude", entries: [entry],
+                                        fragment: nil, capability: nil, percentageMode: .remaining,
+                                        now: now, paceTolerance: .default,
+                                        readings: [entry.account.key: reading], width: width)
+        let (_, parts) = hostedCard(section, width: width)
+        let detail = try #require(parts[entry.account.key.description]?[.detailLabel])
+        #expect(detail.height == 2 * LedgerMetrics.statusText.lineHeight)
+        #expect(detail.maxX + LedgerMetrics.rowGap <= width - PDS.Metrics.cardHorizontalInset - LedgerMetrics.readingWidth + 0.5)
+    }
+
     private func hostedCard(
         _ view: some View, width: CGFloat = LedgerMetrics.columnWidth(for: 1), scale: CGFloat = 2
     ) -> (CGRect, [String: [LedgerFramePart: CGRect]]) {
@@ -297,8 +546,8 @@ struct LedgerHostedGeometryTests {
         checkInsets(top: top, bottom: bottom, leading: LedgerMetrics.margin, scale: scale, label: "footer")
     }
 
-    @Test(arguments: [nil, .claude, .cursor] as [ProviderID?])
-    func renderedCardsMatchThePlan(splitProvider: ProviderID?) throws {
+    @Test(arguments: [nil, .claude, .cursor] as [ProviderID?], [1.0, 2.0] as [CGFloat])
+    func renderedCardsMatchThePlan(splitProvider: ProviderID?, scale: CGFloat) throws {
         let single = entry(DemoFixture.codexSnapshot)
         let longName = "An account with a long name for the operations team"
         let multi = entry(DemoFixture.claudeSnapshot.withAccountEmail(nil), label: longName)
@@ -400,8 +649,13 @@ struct LedgerHostedGeometryTests {
             }
         }
         .frame(width: width)
+        .environment(\.displayScale, scale)
         .coordinateSpace(name: "ledger")
-        .environment(\.ledgerFrameProbe, LedgerFrameProbe { row, part, frame in rowFrames[row, default: [:]][part] = frame })
+        .environment(\.ledgerFrameProbe, LedgerFrameProbe { row, part, frame in
+            if part != .detailLabel || frame.maxY > rowFrames[row]?[part]?.maxY ?? 0 {
+                rowFrames[row, default: [:]][part] = frame
+            }
+        })
         let host = NSHostingView(rootView: stack)
         host.frame.size = host.fittingSize
         host.layoutSubtreeIfNeeded()
@@ -414,6 +668,22 @@ struct LedgerHostedGeometryTests {
             check(frame, against: CGRect(x: metrics.columnX(fragment.column), y: cardsTop + bounds.lowerBound,
                                          width: metrics.columnWidth, height: bounds.upperBound - bounds.lowerBound),
                   label: fragment.id)
+            let providerEntries = fragment.providerID.flatMap { byProvider[$0] } ?? []
+            if let last = (fragment.accountRange.map { providerEntries[$0] } ?? providerEntries[...]).last {
+                let reading = try #require(readings[last.account.key])
+                let row = try #require(rowFrames[last.account.key.description])
+                let header = LedgerSectionView.headerFrameID(provider: last.account.providerID, fragment: fragment.accountRange)
+                let mark = try #require(rowFrames[header]?[.cardMark])
+                let nameFrame = try #require(row[.name])
+                let name = LedgerSectionView.identity(for: last, usesEmailAsName: true).title
+                let leading = nameFrame.minX + PopoverLedgerType.nameBearing(name) - frame.minX
+                let top = last.account.providerID == .cursor && fragment.isFirstFragment
+                    ? try #require(rowFrames["capability:cursor"]?[.capabilitySecondary]).minY
+                    : titleCapTop(center: mark.midY)
+                let bottom = try opticalBottom(of: finalParts(reading, frames: row), in: row)
+                checkInsets(top: top - frame.minY, bottom: frame.maxY - bottom,
+                            leading: leading, scale: scale, label: fragment.id)
+            }
         }
         for entry in entries {
             let key = entry.account.key
@@ -435,6 +705,16 @@ struct LedgerHostedGeometryTests {
             + (capability.recovery.secondaryAction == nil ? [] : [.capabilitySecondary])
         try checkParts(capabilityChildren, in: .capabilityLine, frames: capabilityParts, label: "capability")
         try checkParts([.spendAction], in: .spendLine, frames: try #require(rowFrames["spend:claude"]), label: "API spend")
+    }
+
+    private func finalParts(_ reading: LedgerAccountPresentation, frames: [LedgerFramePart: CGRect]) -> [LedgerFramePart] {
+        if reading.resetFeedback != nil { return [.resetFeedback] }
+        let controls: [LedgerFramePart] = [.recoveryChip, .continueSetup, .showTerminal, .overflow, .stopWaiting]
+        if reading.helpLineMessage != nil {
+            return [.status] + (reading.putsRecoveryActionsOnNameLine ? [] : controls.filter { frames[$0] != nil })
+        }
+        if !reading.detailWindows.isEmpty { return reading.groupsLimits ? [.detailLabel, .limitRule] : [.detailLabel] }
+        return ([.name, .status, .badge, .bankedChip, .resetButton] + controls).filter { frames[$0] != nil }
     }
 
     private func entry(_ snapshot: UsageSnapshot, label: String? = nil, kind: DisplayAccountKind = .engine) -> ProviderAccountEntry {

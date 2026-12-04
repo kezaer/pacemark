@@ -32,6 +32,21 @@ import Testing
         [Array(plan.itemIDs[..<plan.splitIndex]), Array(plan.itemIDs[plan.splitIndex...])]
     }
 
+    @Test(arguments: [1, 2])
+    func reorderKeepsTheSameProviderFragments(splitIndex: Int) {
+        let claude = accounts("claude", [row])
+        let codex = accounts("codex", [row, row, row])
+        let original = claude + codex + [spend()]
+        let reordered = codex + claude + [spend()]
+        let base = AccountColumnsPlan(columnCount: 2, splitIndex: splitIndex, itemIDs: original.map(\.id), generation: 0)
+        let preview = AccountColumnsPlanner.reordered(base, from: original, to: reordered)
+        let placement = AccountColumnsPlanner.placement(of: preview, items: reordered)
+        let codexFragments = placement.fragments.filter { $0.groupID == "codex" }
+        #expect(codexFragments.map(\.itemRange.count) == (splitIndex == 1 ? [3] : [1, 2]))
+        #expect(placement.fragments.last?.groupID == "spend")
+        #expect(placement.fragments.last?.column == 1)
+    }
+
     @Test func disablingHorizontalExpansionKeepsATallListInReadingOrder() {
         let items = accounts("claude", Array(repeating: row, count: 20))
             + accounts("codex", [row]) + [spend()]
