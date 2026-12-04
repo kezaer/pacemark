@@ -116,7 +116,7 @@ Add a token when an existing role cannot express a need shared by multiple views
 - Use `PDSCheckboxPopover` for multiple choices behind a summary button. Save each change as it is made and keep the checklist open for the next choice.
 - In Settings tables, align account names with their provider heading text, inset past the provider mark. Align numeric headings with the trailing edge of their values. Leave 12 pt between adjacent reading headers and truncate long headings at the tail.
 - In the Ledger, account names start at the card header mark's painted leading edge, at one weight and full ink, stale accounts included. One visible quota sits on the name line. Put its accompanying status and recovery actions on a help line below the name, aligned to its leading edge. With all quotas hidden, show “Limit hidden” or “Limits hidden” on the name line and keep any accompanying status below it.
-- Drag a provider header to move its card. The grab cursor marks the handle, and the card uses the raised-tile shadow while held. Neighbors move with the reorder spring. With Reduce Motion they move immediately. Release over the cards to save, or press Escape or release outside the list to cancel. VoiceOver offers Move Up and Move Down on provider groups in the Ledger and Accounts settings. The menu-bar meters keep their own order, arranged in the Menu Bar settings; moving a card never moves a meter. Account order within a provider uses Make Main.
+- Drag anywhere on a Ledger provider card to move it, including from a button once the pointer moves 4 pt. A click still activates the button. The header shows the grab cursor, and the card uses the raised-tile shadow while held. Neighbors move with the reorder spring. With Reduce Motion they move immediately. Release over the cards to save, or press Escape or release outside the list to cancel. VoiceOver offers Move Up and Move Down on provider groups in the Ledger and Accounts settings. The menu-bar meters keep their own order, arranged in the Menu Bar settings. Account order within a provider uses Make Main.
 - Two or more visible quotas each get a detail row. Put sentence-case labels (“5h”, “Weekly”, “Fable”) in secondary ink past the mark slot. Group the rows with a 1.5 pt rounded rule in separator ink at 55%. Centre the rule under a reference “M” of the name font and extend it 6.5 pt beyond the centres of the first and last labels. VoiceOver reads the name and then each limit in order. Accounts in a card retain the divider slot for spacing.
 - `LedgerAccountPresentation` decides quota placement for every provider. Count only the quotas visible in the popover after user settings and provider-specific filters. The row renderer and column planner both consume that presentation. `Scripts/check-design-system.sh` flags separate quota loops in the UI. The geometry tests and live-window QA cover inline and grouped rows.
 - A stale account keeps its last readings in muted ink, with their ages in place of reset countdowns. A reading without a timestamp leaves that cell blank. Transient failures show a Stale badge. Confirmed sign-out and reauthentication show “Signed out · showing last reading” beside the recovery action. Other recovery states keep their specific sentences. A card whose every account shows an age heads that column Read. The footer names up to two stale accounts ("Updated 1m ago · Grok stale", with the account name when the provider shows several) and falls back to a count ("3 stale") when more are stale or the names do not fit. Setup and sign-in status ("1 needs sign-in") replace the whole line.
@@ -168,9 +168,10 @@ fragment. Account presentations budget the tallest element on the
 name line. Two lines of 11 pt status text occupy 28 pt using the system font's rounded
 line metrics. Small setup chips and compact glyph actions occupy 22 pt. Visible reset
 feedback counts as a detail row.
-The 91 pt summary strip contributes its fixed height and the gap below it to the viewport.
-The footer has 24 pt of content with an 8 pt gap above and below.
-The controls' 40 pt hit areas extend into those gaps.
+The summary strip reserves two caption lines and contributes its fixed height and gap
+to the viewport. The empty tile supplies its height on the first layout pass.
+The Ledger footer has 24 pt of content. Its optical spacing includes the resting
+symbols and status text, and its controls keep separate 40 pt hit areas.
 
 The same demo on v1.2.0, v1.3.1 and d30edff measured 34, 33 and 33 pt from the header text
 center to the first account text center. The footer text started 17 pt after the last card
@@ -218,11 +219,20 @@ All paths are under `Sources/`.
 
 ## Components — which one for which job
 
+Use `PDSOpticalLayout` for measured card and chrome insets. Give the band a cap rail
+for first-line text, a final text baseline, the visible bounds of controls, and the
+end of any group rule that reaches the edge. The highest cap or control sets the top.
+The lowest baseline, control or rule sets the bottom. Derive text rails from the
+production font and the layout baseline so digits and descenders leave the same inset.
+Keep interaction bounds separate. A Ledger fragment takes its header and bottom insets
+from the same rhythm used to place it, including during a drag.
+
 | Job | Use | Not |
 |---|---|---|
 | Content tile on the Mac popover or in Settings | `PDSCard` | Custom background + shadow; nested glass |
 | Mac Settings section | `SettingsLedgerTile` inside `SettingsPaneScaffold` | Hand-rolled headers |
 | Mac Settings row | `PDSRow`, `PDSToggleRow`, `PDSHelpText`, `PDSChip` | Raw `Toggle` + `Text` stacks |
+| An adaptive table with shared header and row tracks | `PDSFittedColumns` and `PDSFittedRow` | Independent header and row breakpoints |
 | Swatch / thumbnail picker | `SettingsSwatchButtonStyle` + `.selectionChrome` + `.settingsSelectionGroup` | Custom selection borders |
 | Primary action (one per card) | `ClaudePrimaryButtonStyle` / `CodexPrimaryButtonStyle` | A second primary |
 | An account's status + its recovery (sign in, try again, install, check now) on a popover card | `CardRowAction` — the sentence is the primary action, the secondary trails as a glyph; `CardRowStatusLine` / `CardRowWaitingLine` when there is nothing to open | A status sentence with a chip row under it |
@@ -241,6 +251,20 @@ All paths are under `Sources/`.
 | Loading and waiting vessel | `HalftoneVesselView` (shared), `MiniPill` (Mac rows) | `SetupMotion` drives slosh while working and drip while waiting for the user. |
 | Provider mark | `ProviderLogoView` | Loading SVGs directly |
 | Revealing a Settings sub-option | `.transition(.settingsReveal)` | Ad-hoc slide/scale |
+
+For fitted tables, measure the header and formatted cell values in their production fonts
+with `PDSFittedText`. Include native control bounds and use `PDSFittedMenuMetrics` with
+`PDSFittedMenuLabel` for a borderless picker. Declare each track's role and fit policy.
+Required tracks reserve their full measured width. A compactable track uses a defined
+whole-term alternative or wraps. Stack tracks move below the primary line as a group.
+Only arbitrary names or paths use `elideWithReveal`. Keep an identifiable prefix and
+provide the complete string in hover help and the accessibility label.
+
+Resolve one plan against the table's content rail and backing scale. Pass that plan
+to the header and every row. Give each cell a stable `.pdsFittedColumn` and keep its
+editor mounted across plan changes so resizing preserves focus and the draft. Reserve
+room for the complete control on the secondary line. Assess the minimum-width plan for
+every required label, quantity, unit and action.
 
 The footer’s former multi-vessel Refresh animation and its reprint recipe are retired. The loading fixture still captures active refresh receipts, account checks, spend, and guided setup.
 

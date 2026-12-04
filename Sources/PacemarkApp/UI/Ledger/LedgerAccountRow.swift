@@ -81,8 +81,8 @@ struct LedgerAccountRow: View {
             }
             .frame(height: presentation.nameLineHeight)
             .ledgerFrame(.nameLine, in: account.key.description)
-            ForEach(presentation.detailWindows, id: \.value.window.kind) { window in
-                detailRow(window)
+            ForEach(presentation.detailWindows, id: \.window.value.window.kind) { row in
+                detailRow(row)
             }
             if let message = presentation.helpLineMessage {
                 helpLine { recoveryLine(message, beneathName: true) }
@@ -203,8 +203,6 @@ struct LedgerAccountRow: View {
         }
         return HStack(spacing: LedgerMetrics.rowGap) {
             accountName(dimmed: dimmed)
-                .ledgerHoverTip(presentation.showsStaleBadge || presentation.showsSignedOutReading
-                    ? presentation.recipe.health.retainedReadingTip : nil)
                 .frame(maxWidth: showsStatus && column == nil ? LedgerMetrics.statusIdentityWidth : .infinity, alignment: .leading)
                 .frame(width: identityWidth, alignment: .leading)
             if let count {
@@ -216,18 +214,23 @@ struct LedgerAccountRow: View {
     }
 
     private func accountName(dimmed: Bool) -> some View {
-        nameLine(dimmed: dimmed, fit: identityFit)
+        let healthTip = presentation.showsStaleBadge || presentation.showsSignedOutReading
+            ? presentation.recipe.health.retainedReadingTip : nil
+        let fullNameTip = [identity.title, healthTip].compactMap { $0 }.joined(separator: "\n")
+        return nameLine(dimmed: dimmed, fit: identityFit)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .pdsHoverTip(fullNameTip)
     }
 
     private func nameLine(dimmed: Bool, fit: LedgerBankedColumnLayout.Presentation) -> some View {
-        return HStack(spacing: LedgerMetrics.nameGap) {
+        HStack(spacing: LedgerMetrics.nameGap) {
             Text(identity.title)
                 .font(PopoverLedgerType.name).kerning(PopoverLedgerType.nameKerning)
                 .foregroundStyle(nameInk(dimmed: dimmed))
                 .truncationMode(fit.truncationMode(isEmailTitle: identity.isEmailTitle, hasBankedChip: bankedCount != nil))
                 .lineLimit(1)
                 .minimumScaleFactor(presentation.health.needsSignIn && !identity.isEmailTitle ? 0.9 : 1)
+                .accessibilityLabel(identity.title)
                 .ledgerFrame(.name, in: account.key.description)
                 .offset(y: LedgerMetrics.nameBaselineOffset)
                 .padding(.leading, -PopoverLedgerType.nameBearing(identity.title))
@@ -337,19 +340,21 @@ struct LedgerAccountRow: View {
         }
     }
 
-    private func detailRow(_ window: LedgerRowRecipe.Window) -> some View {
+    private func detailRow(_ row: LedgerAccountPresentation.DetailRow) -> some View {
         HStack(spacing: LedgerMetrics.rowGap) {
-            Text(window.detailLabel)
+            Text(row.window.detailLabel)
                 .font(PopoverLedgerType.sentence)
                 .foregroundStyle(PDS.Ink.inkSecondary)
-                .lineLimit(1).minimumScaleFactor(0.8)
+                .fixedSize(horizontal: false, vertical: true)
                 .ledgerFrame(.detailLabel, in: account.key.description)
+                .frame(width: LedgerMetrics.detailLabelWidth, alignment: .leading)
+                .frame(height: CGFloat(row.lines) * LedgerMetrics.statusText.lineHeight, alignment: .bottomLeading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("ledger.account.detailLabel")
-            readingColumn { quotaReading(window) }
+            readingColumn { quotaReading(row.window) }
         }
         .padding(.leading, limitLabelLeading)
-        .frame(height: LedgerMetrics.detailRowHeight)
+        .frame(height: row.height)
     }
 
     @ViewBuilder private func quotaReading(
@@ -547,10 +552,22 @@ struct LedgerAccountRow: View {
 
 /// The same window rows feed the view and the fixed-height column planner.
 struct LedgerAccountPresentation {
+    struct DetailRow {
+        let window: LedgerRowRecipe.Window
+        let lines: Int
+        var height: CGFloat { max(LedgerMetrics.detailRowHeight, CGFloat(lines) * LedgerMetrics.statusText.lineHeight) }
+
+        init(_ window: LedgerRowRecipe.Window) {
+            self.window = window
+            // Keep a backing pixel of width in reserve for type and frame rounding.
+            lines = LedgerMetrics.statusLineCount(for: window.detailLabel, width: LedgerMetrics.detailLabelWidth - 1)
+        }
+    }
+
     let recipe: LedgerRowRecipe
     let recovery: LedgerAccountRow.Recovery
     let inlineWindow: LedgerRowRecipe.Window?
-    let detailWindows: [LedgerRowRecipe.Window]
+    let detailWindows: [DetailRow]
     let hidesAllWindows: Bool
     let hiddenWindowIDs: Set<String>
     let bankedCount: Int?
@@ -595,31 +612,45 @@ struct LedgerAccountPresentation {
         return max(hasChip ? LedgerMetrics.setupChipHeight : .zero,
                    hasGlyph ? PDS.Metrics.compactGlyphTarget : .zero)
     }
-    var lastRowBottomClearance: CGFloat {
+    var lastRowOptics: PDSOpticalLayout.Band {
+        let detailHeight = LedgerMetrics.detailRowHeight
         if resetFeedback != nil {
-            return LedgerMetrics.textBottomClearance(in: LedgerMetrics.detailRowHeight, font: LedgerMetrics.statusFont)
+            return .init(height: detailHeight, edges: [.textBaseline(LedgerMetrics.statusText.baseline(in: detailHeight))])
         }
         if helpLineMessage != nil {
-            return statusBottomClearance(in: LedgerMetrics.detailRowHeight)
+            return .init(height: detailHeight, edges: statusEdges(in: detailHeight, includesControls: !putsRecoveryActionsOnNameLine))
         }
-        if !detailWindows.isEmpty {
-            let baseline = LedgerMetrics.textBottomClearance(in: LedgerMetrics.detailRowHeight,
-                                                              font: PopoverLedgerType.nameFont)
-            return groupsLimits ? min(baseline, LedgerMetrics.detailRowHeight / 2 - LedgerMetrics.limitRuleOverhang) : baseline
+        if let last = detailWindows.last {
+            var edges: [PDSOpticalLayout.Edge] = [
+                .textBaseline(LedgerMetrics.nameText.baseline(in: last.height)),
+                .textBaseline(LedgerMetrics.statusText.baseline(in: last.height, lines: last.lines)),
+            ]
+            if let rule = limitRuleSpan {
+                edges.append(.groupRuleEdge(rule.upperBound - (height - last.height)))
+            }
+            return .init(height: last.height, edges: edges)
         }
-        let name = LedgerMetrics.nameBottomClearance(in: nameLineHeight)
-        return nameLineMessage == nil ? name : min(name, statusBottomClearance(in: nameLineHeight))
+        let height = nameLineHeight
+        var edges = [LedgerMetrics.nameEdge(in: height)]
+        if nameLineMessage != nil {
+            edges += statusEdges(in: height, lines: wrapsNameLineMessage ? 2 : 1, includesControls: true)
+        }
+        return .init(height: height, edges: edges)
     }
-    private func statusBottomClearance(in height: CGFloat) -> CGFloat {
-        let baseline = LedgerMetrics.textBottomClearance(in: height, font: LedgerMetrics.statusFont,
-                                                        lines: wrapsNameLineMessage ? 2 : 1)
-        return putsRecoveryActionsOnNameLine ? baseline : min(baseline, (height - recoveryControlHeight) / 2)
-    }
-    var supplementalRowCount: Int {
-        detailWindows.count + (helpLineMessage == nil ? 0 : 1) + (resetFeedback == nil ? 0 : 1)
+
+    private func statusEdges(
+        in height: CGFloat, lines: Int = 1, includesControls: Bool
+    ) -> [PDSOpticalLayout.Edge] {
+        var edges: [PDSOpticalLayout.Edge] = [.textBaseline(LedgerMetrics.statusText.baseline(in: height, lines: lines))]
+        if includesControls, recoveryControlHeight > .zero {
+            edges.append(PDSOpticalLayout.centeredControl(height: recoveryControlHeight, in: height))
+        }
+        return edges
     }
     var height: CGFloat {
-        LedgerMetrics.accountHeight(nameLineHeight: nameLineHeight, supplementalRows: supplementalRowCount)
+        let extraLines = (helpLineMessage == nil ? 0 : 1) + (resetFeedback == nil ? 0 : 1)
+        return nameLineHeight + detailWindows.reduce(0) { $0 + $1.height + LedgerMetrics.detailGap }
+            + CGFloat(extraLines) * (LedgerMetrics.detailRowHeight + LedgerMetrics.detailGap)
     }
     var resetStatus: UsageStore.ManualResetStatus? {
         guard !recipe.readingHealth.isRemembered, displayedBankedCount(isRemembered: false) != nil else { return nil }
@@ -632,14 +663,14 @@ struct LedgerAccountPresentation {
     /// Two or more limit rows under the name share a grouping rule.
     var groupsLimits: Bool { detailWindows.count > 1 }
     var limitRuleSpan: ClosedRange<CGFloat>? {
-        guard groupsLimits else { return nil }
-        let first = nameLineHeight + LedgerMetrics.detailGap + LedgerMetrics.detailRowHeight / 2
-        let last = first + CGFloat(detailWindows.count - 1) * (LedgerMetrics.detailGap + LedgerMetrics.detailRowHeight)
+        guard groupsLimits, let firstRow = detailWindows.first, let lastRow = detailWindows.last else { return nil }
+        let first = nameLineHeight + LedgerMetrics.detailGap + firstRow.height / 2
+        let last = nameLineHeight + detailWindows.reduce(.zero) { $0 + LedgerMetrics.detailGap + $1.height } - lastRow.height / 2
         let overhang = LedgerMetrics.limitRuleOverhang
         return (first - overhang)...(last + overhang)
     }
     /// The windows the row draws, on the name line or under it.
-    var shownWindows: [LedgerRowRecipe.Window] { (inlineWindow.map { [$0] } ?? []) + detailWindows }
+    var shownWindows: [LedgerRowRecipe.Window] { (inlineWindow.map { [$0] } ?? []) + detailWindows.map(\.window) }
     var hasReading: Bool {
         shownWindows.contains { $0.value.displayedPercentage != nil || $0.countdown != nil }
     }
@@ -682,7 +713,7 @@ struct LedgerAccountPresentation {
             detailWindows = []
         } else {
             inlineWindow = nil
-            detailWindows = windows
+            detailWindows = windows.map(DetailRow.init)
         }
     }
 }

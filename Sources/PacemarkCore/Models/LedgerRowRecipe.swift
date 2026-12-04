@@ -59,10 +59,7 @@ public struct LedgerRowRecipe: Sendable, Equatable {
             return countdown.map(Countdown.spokenReset) ?? "reset time unavailable"
         }
 
-        public var column: String {
-            if value.window.displayLabel == "Weekly" { return "Week" }
-            return value.window.displayLabel ?? LedgerRowRecipe.column(for: value.window.kind)
-        }
+        public var column: String { LedgerRowRecipe.heading(for: value.window) }
 
         public var detailLabel: String {
             if let label = value.window.displayLabel { return label }
@@ -255,7 +252,28 @@ public struct LedgerRowRecipe: Sendable, Equatable {
         return first.value.window.kind.persistentID < second.value.window.kind.persistentID
     }
 
-    /// Compact labels share the pace column with the section heading.
+    /// Ledger headings keep unknown names whole. Only registered window IDs get a shorter form.
+    public static func heading(for window: UsageWindow) -> String {
+        if let label = window.displayLabel { return window.ledgerHeadingLabel ?? label }
+        let kind = window.kind
+        switch kind.persistentID {
+        case "weekly", "billing:Weekly": return "Week"
+        case "billing:Monthly": return "Month"
+        case "other:Billing period", "billing:Billing period": return "Period"
+        case "billing:Cursor Models", "billing:Other Models": return "Models"
+        default:
+            if let pool = AntigravityRowLabels.parse(kind) {
+                return AntigravityRowLabels.short(pool.pool, pool.window)
+            }
+            if case .other(let id) = kind, kind.isCodexSparkCounter,
+               let (_, period) = WindowKind.modelAndPeriod(in: id) {
+                return period == .weekly ? "Spark wk" : "Spark 5h"
+            }
+            return kind.compactName
+        }
+    }
+
+    /// Compact labels used by the legacy meter table.
     public static func column(for kind: WindowKind) -> String {
         switch kind {
         case .fiveHour: return "5h"

@@ -5,6 +5,19 @@ import Testing
 /// Sep 2026: every surface names a window through `WindowKind.displayName`; Claude's model
 /// rows read as the model alone while their stored identity keeps the full source label.
 struct WindowKindNamingTests {
+    @Test func ledgerShortensKnownWindowIDsAndKeepsExplicitLabels() {
+        let billing = BillingPeriodWindowClassifier.kind(periodType: nil, durationSeconds: nil)
+        let reset = DemoFixture.now
+        var weekly = UsageWindow(kind: .weekly, utilization: 20, resetsAt: reset)
+        let period = UsageWindow(kind: billing, utilization: 20, resetsAt: reset)
+        #expect(LedgerRowRecipe.heading(for: weekly) == "Week")
+        #expect(LedgerRowRecipe.heading(for: period) == "Period")
+        weekly.displayLabel = "Billing period"
+        #expect(LedgerRowRecipe.heading(for: weekly) == "Billing period")
+        let unknown = UsageWindow(kind: .other("Custom preview allowance"), utilization: 20, resetsAt: reset)
+        #expect(LedgerRowRecipe.heading(for: unknown) == "Custom preview allowance")
+    }
+
     @Test func cursorModelColumnsShareTheirHeadingAndKeepDistinctChoices() {
         let pools = ["Cursor Models", "Other Models"].map { WindowKind.billingPeriod(label: $0, duration: 1) }
         #expect(pools.map { LedgerRowRecipe.column(for: $0) } == ["Models", "Models"])

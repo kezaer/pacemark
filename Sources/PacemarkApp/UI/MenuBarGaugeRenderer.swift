@@ -26,6 +26,8 @@ struct MenuBarGaugeRenderer {
 
     // Optical centers within the existing 18pt image, in bottom-up coordinates.
     static let meterGap: CGFloat = 6
+    // Leave one point for the paint below Core Text's measured bounds on color bitmap glyphs.
+    private static let colorGlyphPaintOverflow: CGFloat = 1
     private var ink: NSColor { palette.ink.menuBarColor }
     private var track: NSColor { ink.withAlphaComponent(ink.alphaComponent * 0.15) }
 
@@ -268,17 +270,26 @@ struct MenuBarGaugeRenderer {
         let weight = tuning.labelWeight.fontWeight
         let fontSize = 10 * capHeight / badgeFont(size: 10, weight: weight).capHeight
         let badges = meters.compactMap(\.badge).filter { !$0.isEmpty }
-        let bounds = badges.map { badge in
-            CTLineGetBoundsWithOptions(textLine(badge, size: fontSize, weight: weight, color: ink),
-                                       .useGlyphPathBounds)
-        }
+        let lines = badges.map { textLine($0, size: fontSize, weight: weight, color: ink) }
+        let bounds = lines.map { CTLineGetBoundsWithOptions($0, .useGlyphPathBounds) }
         let labelHeight = max(capHeight, bounds.map(\.height).max() ?? 0)
+        let paintOverflow = lines.contains(where: hasColorGlyphs) ? Self.colorGlyphPaintOverflow : 0
         // Horizontal padding belongs to each meter.
         let geometry = MenuBarRingLayout(
             requestedDiameter: diameter, heightLimit: heightLimit, ringWidth: tuning.ringLineWidth,
             showsTick: tuning.showPaceTick, labelWidth: 0,
-            labelHeight: labelHeight, logoScale: tuning.markScale, hasVisibleLabels: !badges.isEmpty)
+            labelHeight: labelHeight, logoScale: tuning.markScale, hasVisibleLabels: !badges.isEmpty,
+            labelPaintOverflow: paintOverflow)
         return UniformRingLayout(geometry: geometry, fontSize: fontSize * geometry.labelScale)
+    }
+
+    private func hasColorGlyphs(_ line: CTLine) -> Bool {
+        let runs = CTLineGetGlyphRuns(line) as! [CTRun]
+        return runs.contains { run in
+            let attributes = CTRunGetAttributes(run) as NSDictionary
+            guard let font = attributes[kCTFontAttributeName] as? NSFont else { return false }
+            return CTFontGetSymbolicTraits(font as CTFont).contains(.traitColorGlyphs)
+        }
     }
 
     private func drawMark(_ kind: MenuBarGlyphKind, size: MenuBarGlyphSize, color: NSColor, y: CGFloat) -> Piece {

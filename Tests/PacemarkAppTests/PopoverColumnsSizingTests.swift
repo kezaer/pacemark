@@ -52,7 +52,7 @@ struct PopoverColumnsSizingTests {
             ("API spend row", LedgerMetrics.spendRowHeight, 22),
             ("Row gap", LedgerMetrics.rowGap, 8),
             ("Banked chip to pace gap", LedgerMetrics.bankedChipPaceGap, 12),
-            ("Summary strip height", LedgerMetrics.summaryHeight, 91),
+            ("Summary strip height on a 2x display", (LedgerMetrics.summaryHeight * 2).rounded() / 2, 91),
         ]
         for (dimension, actual, expected) in snapshot {
             #expect(actual == expected, "\(dimension): expected \(expected) pt, got \(actual) pt")
@@ -129,7 +129,8 @@ struct PopoverColumnsSizingTests {
         let fit = LedgerBankedColumnLayout.Presentation.self
         let minimum = fit.nameWidth(for: "plat…") + LedgerIdentityBadge.connectedTextOnly.widthWithGap
         let yielded = fit.init(title: title, plan: nil, badge: .connected, available: minimum - 1)
-        let compact = fit.init(title: title, plan: nil, badge: .connected, available: minimum)
+        let compact = fit.init(title: title, plan: nil, badge: .connected,
+                               available: fit.nameWidth(for: title) + LedgerIdentityBadge.connectedTextOnly.widthWithGap)
         let full = fit.init(title: title, plan: nil, badge: .connected,
                             available: fit.nameWidth(for: title) + LedgerIdentityBadge.connected.widthWithGap)
         let stale = fit.init(title: title, plan: nil, badge: .stale, available: minimum)
@@ -172,11 +173,10 @@ struct PopoverColumnsSizingTests {
         #expect(layout.presentations.map(\.showsPlan) == [false])
     }
 
-    @Test func textOnlyConnectedCanShareTheRowWithAnEllipsizedLongName() {
+    @Test func textOnlyConnectedYieldsBeforeEllipsizingTheName() {
         let identity = LedgerBankedColumnLayout.Identity(title: "Long display name", plan: "Pro",
                                                          bankedChipWidth: nil, showsStatus: false, badge: .connected)
-        let minimum = LedgerBankedColumnLayout.Presentation.nameWidth(for: "Long…")
-        let budget = minimum + LedgerIdentityBadge.connectedTextOnly.widthWithGap
+        let budget = identity.nameWidth + LedgerIdentityBadge.connectedTextOnly.widthWithGap
         let fits = LedgerBankedColumnLayout(identities: [identity], paceLeading: budget + LedgerMetrics.rowGap,
                                              hasBankedChips: false)
         let tooTight = LedgerBankedColumnLayout(identities: [identity], paceLeading: budget + LedgerMetrics.rowGap - 1,

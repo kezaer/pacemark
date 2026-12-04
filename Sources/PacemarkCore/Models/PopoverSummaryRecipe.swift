@@ -52,16 +52,17 @@ public struct PopoverSummaryRecipe {
         public let projection: PaceProjection?
         public let countdown: String?
 
+        public var tightestDetail: String? { projection?.emptyLine ?? countdown.map { "resets in \($0)" } }
+        public var nextResetDetail: String? {
+            UsageMeterReading(window: candidate.window).roundedPercentage(for: .remaining).map { "\($0)% left" }
+        }
+
         public var tightestCaption: String {
-            let limit = candidate.window.displayLabel ?? LedgerRowRecipe.column(for: candidate.window.kind)
-            let detail = projection?.emptyLine ?? countdown.map { "resets in \($0)" }
-            return [limit, detail].compactMap { $0 }.joined(separator: " · ")
+            [LedgerRowRecipe.heading(for: candidate.window), tightestDetail].compactMap { $0 }.joined(separator: " · ")
         }
 
         public var nextResetCaption: String {
-            let limit = candidate.window.displayLabel ?? LedgerRowRecipe.column(for: candidate.window.kind)
-            guard let left = UsageMeterReading(window: candidate.window).roundedPercentage(for: .remaining) else { return limit }
-            return "\(limit) · \(left)% left"
+            [LedgerRowRecipe.heading(for: candidate.window), nextResetDetail].compactMap { $0 }.joined(separator: " · ")
         }
     }
 
