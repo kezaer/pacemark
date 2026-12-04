@@ -229,6 +229,7 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
     self.content = content()
   }
   @Environment(\.pdsCardDrawsDividers) private var drawsDividers
+  @Environment(\.pdsSettingsCardInsets) private var settingsInsets
 
   @ViewBuilder private func header(_ title: String) -> some View {
     if let cardDrag, interactiveAccessory {
@@ -246,7 +247,7 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
   }
 
   @ViewBuilder private func heading(_ title: String) -> some View {
-    mark
+    mark.pdsOpticalBox()
     PDSSectionHeader(title)
       .accessibilityLabel(titleAccessibilityLabel ?? title)
       .accessibilityIdentifier("pds.card.title", isEnabled: rhythm != nil)
@@ -254,7 +255,11 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
   }
 
   public var body: some View {
-    let card = VStack(alignment: .leading, spacing: 0) {
+    let usesSettingsInsets = settingsInsets && rhythm == nil
+    let layout = usesSettingsInsets
+      ? AnyLayout(PDSSettingsCardLayout(hasTitle: title != nil))
+      : AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+    let card = layout {
       if let title {
         let header = header(title).controlSize(.small)
         if let rhythm {
@@ -286,13 +291,101 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.horizontal, PDS.Metrics.cardHorizontalInset)
-    .padding(.top, rhythm?.topInset ?? (title == nil ? PDS.Metrics.cardVerticalInset : .zero))
-    .padding(.bottom, rhythm?.bottomInset ?? PDS.Metrics.cardVerticalInset)
+    .padding(.top, usesSettingsInsets ? 0 : rhythm?.topInset ?? (title == nil ? PDS.Metrics.cardVerticalInset : .zero))
+    .padding(.bottom, usesSettingsInsets ? 0 : rhythm?.bottomInset ?? PDS.Metrics.cardVerticalInset)
     .modifier(PDSCardSurface())
     .environment(\.insidePDSCard, true)
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("pds.card")
     if let cardDrag { cardDrag.attach(to: card) } else { card }
+  }
+}
+
+public extension EnvironmentValues {
+  /// Form cards use the same inset at the cap rail, last baseline or visible box, and sides.
+  @Entry var pdsSettingsCardInsets = false
+}
+
+private enum PDSOpticalGuide {
+  enum Top: AlignmentID {
+    static func defaultValue(in context: ViewDimensions) -> CGFloat { 0 }
+  }
+
+  enum Bottom: AlignmentID {
+    static func defaultValue(in context: ViewDimensions) -> CGFloat { context.height }
+  }
+
+  static let top = VerticalAlignment(Top.self)
+  static let bottom = VerticalAlignment(Bottom.self)
+}
+
+public extension View {
+  /// A specimen or native control participates by its box rather than any text inside it.
+  func pdsOpticalBox(verticalInset: CGFloat = 0) -> some View {
+    alignmentGuide(PDSOpticalGuide.top) { $0.height > 0 ? verticalInset : .infinity }
+      .alignmentGuide(PDSOpticalGuide.bottom) { $0.height > 0 ? $0.height - verticalInset : -.infinity }
+  }
+}
+
+private struct PDSSettingsCardLayout: Layout {
+  let hasTitle: Bool
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let layout = measure(proposal.width, subviews)
+    return CGSize(width: layout.width, height: layout.height)
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    let layout = measure(bounds.width, subviews)
+    var y = bounds.minY + layout.top
+    for (index, entry) in zip(subviews, layout.dimensions).enumerated() {
+      let (subview, size) = entry
+      subview.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading,
+                    proposal: ProposedViewSize(width: layout.width, height: nil))
+      y += size.height
+      if index == 0 { y += layout.headerAdjustment }
+    }
+  }
+
+  private func measure(_ width: CGFloat?, _ subviews: Subviews)
+    -> (width: CGFloat, height: CGFloat, top: CGFloat, headerAdjustment: CGFloat, dimensions: [ViewDimensions]) {
+    let width = width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+    let proposal = ProposedViewSize(width: width, height: nil)
+    let dimensions = subviews.map { $0.dimensions(in: proposal) }
+    let height = dimensions.reduce(CGFloat.zero) { $0 + $1.height }
+    guard let first = dimensions.first(where: { $0.height > 0 }),
+          let last = dimensions.last(where: { $0.height > 0 }) else {
+      return (width, height, 0, 0, dimensions)
+    }
+    let boxTop = first[explicit: PDSOpticalGuide.top].flatMap { $0.isFinite ? $0 : nil }
+    let boxBottom = last[explicit: PDSOpticalGuide.bottom].flatMap { $0.isFinite ? $0 : nil }
+    let baseline = first[explicit: .firstTextBaseline]
+    #if os(macOS)
+      let font = NSFont.systemFont(
+        ofSize: hasTitle ? PDS.Typography.secondarySize : PDS.Typography.rowTitleSize,
+        weight: hasTitle ? .semibold : .regular
+      )
+      let cap = baseline.map { PDSOpticalLayout.TextMetrics(font: font).capRail(firstBaseline: $0) }
+    #else
+      let cap = baseline.map { PDSOpticalLayout.Edge.capRail($0 - PDS.Space.s) }
+    #endif
+    var edges = [PDSOpticalLayout.Edge]()
+    if let cap { edges.append(cap) }
+    if let boxTop { edges.append(.controlBox(boxTop...boxTop)) }
+    if cap == nil, boxTop == nil { edges.append(.capRail(PDS.Space.s)) }
+    let lastTop = height - last.height
+    if let baseline = last[explicit: .lastTextBaseline] {
+      edges.append(.textBaseline(lastTop + baseline))
+    } else if boxBottom == nil {
+      edges.append(.textBaseline(height - PDS.Space.s))
+    }
+    if let boxBottom { edges.append(.groupRuleEdge(lastTop + boxBottom)) }
+    let insets = PDSOpticalLayout.insets(
+      for: .init(height: height, edges: edges), target: PDS.Metrics.cardHorizontalInset,
+      minimumBottom: -.infinity
+    )
+    let headerAdjustment = hasTitle && dimensions.count > 1 ? insets.top : 0
+    return (width, height + insets.top + headerAdjustment + insets.bottom, insets.top, headerAdjustment, dimensions)
   }
 }
 
@@ -469,7 +562,7 @@ public struct PDSToggleRow: View {
     } trailing: {
       // VM1 (fix round 2): a disabled switch dims its knob and track too, so it never reads
       // as an enabled switch that is off. Half strength, the native disabled-control weight.
-      Toggle(title, isOn: $isOn).toggleStyle(.switch).labelsHidden().frame(minHeight: PDS.Metrics.control)
+      Toggle(title, isOn: $isOn).pdsFormSwitch().labelsHidden()
         .opacity(enabled ? 1 : 0.5)
     }
   }
@@ -492,7 +585,7 @@ public struct PDSPickerRow<Control: View>: View {
         if let help { PDSHelpText(help) }
       }
     } trailing: {
-      control.frame(minHeight: PDS.Metrics.control)
+      control.pdsOpticalBox().frame(minHeight: PDS.Metrics.control)
     }
   }
 }
@@ -1220,8 +1313,12 @@ public struct PDSHoverTip: ViewModifier {
 }
 
 extension View {
+  public func pdsFormSwitch() -> some View {
+    toggleStyle(.switch).controlSize(.regular).pdsOpticalBox().frame(minHeight: PDS.Metrics.control)
+  }
+
   public func pdsFormPicker() -> some View {
-    pickerStyle(.menu).labelsHidden().buttonStyle(.bordered).controlSize(.small).background(.background.opacity(0.75), in: RoundedRectangle(cornerRadius: PDS.Radius.control))
+    pickerStyle(.menu).labelsHidden().buttonStyle(.bordered).controlSize(.small)
   }
   #if os(macOS)
   public func pdsCellMenu() -> some View {
@@ -1229,7 +1326,7 @@ extension View {
   }
   #endif
   public func pdsSegmented() -> some View {
-    pickerStyle(.segmented).labelsHidden().pdsSegmentedSize().background(.background.opacity(0.75), in: RoundedRectangle(cornerRadius: PDS.Radius.control))
+    pickerStyle(.segmented).labelsHidden().pdsSegmentedSize()
   }
   public func pdsSegmentedSize() -> some View {
     controlSize(.small).frame(height: PDS.Metrics.control)
