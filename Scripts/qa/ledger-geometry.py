@@ -14,6 +14,9 @@ CHIP_IDS = {
     "ledger.bankedResets": "banked reset",
 }
 CHIP_CENTRE = " centre relative to name cap centre"
+NAME_INK_RAILS = (": header cap top → first name cap top", ": header cap top → first name baseline")
+# Allow only rounding to two decimal places for distances between the text rails.
+NAME_INK_TOLERANCE = 0.02
 
 
 def bottom(node):
@@ -117,10 +120,16 @@ def snapshot(nodes, fixture):
                 chips = [node for node in row_children if node["id"] in CHIP_IDS]
                 if row["id"] == "ledger.spend.row":
                     identity = items[0]
+                    if row_number == 1:
+                        record(f"{name}: header → first name (line centres)",
+                               identity["y"] + identity["h"] / 2 - header["y"] - header["h"] / 2)
                 else:
                     identity = next((node for node in items if node["id"] == "ledger.account.name"), None)
                     if identity is None or "capCenterY" not in identity:
                         raise ValueError(f"{prefix}: missing rendered account name cap centre")
+                    if row_number == 1:
+                        record(f"{name}: header cap top → first name cap top", identity["capTopY"] - header["capTopY"])
+                        record(f"{name}: header cap top → first name baseline", identity["baselineY"] - header["capTopY"])
                     for chip in chips:
                         label = CHIP_IDS[chip["id"]]
                         record(f"{prefix}: {label}{CHIP_CENTRE}",
@@ -128,9 +137,6 @@ def snapshot(nodes, fixture):
                     if row_number == len(rows) and chips:
                         record(f"{name}: last name chip relative to row bottom",
                                max(map(bottom, chips)) - bottom(row))
-                if row_number == 1:
-                    record(f"{name}: header → first name (line centres)",
-                           identity["y"] + identity["h"] / 2 - header["y"] - header["h"] / 2)
                 record(f"{prefix}: row top → name centre", identity["y"] + identity["h"] / 2 - row["y"])
                 last_line = identity
                 detail = [node for node in items if node["id"] in (
@@ -203,8 +209,9 @@ def compare_rhythm(before, after, scale):
     pixel = 1 / scale
     failures = []
     for label, original in before.items():
-        if pitch.search(label):
-            if label not in after or abs(after[label] - original) > pixel:
+        if label.endswith(NAME_INK_RAILS) or pitch.search(label):
+            tolerance = NAME_INK_TOLERANCE if label.endswith(NAME_INK_RAILS) else pixel
+            if label not in after or abs(after[label] - original) > tolerance:
                 failures.append(f"{label}: main {original:g} pt, measured {after.get(label)} pt")
         if label.endswith(": card height"):
             card = label.removesuffix(": card height")
@@ -224,7 +231,8 @@ def compare(expected, actual, scale):
     failures += [f"Missing measurement: {label}" for label in expected if label not in actual]
     failures += [f"Unexpected measurement: {label}" for label in actual if label not in expected]
     failures += [f"{label}: expected {value:g} pt, measured {actual[label]:g} pt"
-                 for label, value in expected.items() if label in actual and abs(value - actual[label]) > 0.5]
+                 for label, value in expected.items() if label in actual
+                 and abs(value - actual[label]) > (NAME_INK_TOLERANCE if label.endswith(NAME_INK_RAILS) else 0.5)]
     for failure in failures:
         print(failure, file=sys.stderr)
     return bool(failures)

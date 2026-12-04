@@ -185,8 +185,9 @@ distances to 25 pt and 13 pt while keeping the established spacing between accou
 dimensions in points. [Hosted Ledger geometry tests](Tests/PacemarkAppTests/LedgerHostedGeometryTests.swift)
 compare rendered card frames with the planner in one and two columns, and check that each
 status and action fits its row. The virtual-display Ledger snapshot walks each rendered card
-and row in both appearances and records adjacent gaps through the footer. It checks each
-chip’s centre against the name’s cap-height centre before writing a reference. Update both
+and row in both appearances and records adjacent gaps through the footer. It measures from
+the header cap top to the account name’s cap top and baseline, and checks each chip’s
+centre against the name’s cap-height centre before writing a reference. Update both
 expectations with an intentional geometry change. Run `Scripts/qa/ledger-rhythm.sh --record` on an unlocked QA
 display session to update the 2x geometry tables. Repeated captures of the unchanged
 single-provider panel differed by as much as 0.18% at an 8/255 channel threshold,

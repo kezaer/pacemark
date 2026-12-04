@@ -213,6 +213,9 @@ func checkLayout(_ root: AXUIElement, statusItem: Bool, expectNoCards: Bool, acc
         let ledgerNameMetrics = PDSOpticalLayout.TextMetrics(
             font: .systemFont(ofSize: PDS.Typography.rowTitleSize, weight: .semibold)
         )
+        let ledgerHeadingMetrics = PDSOpticalLayout.TextMetrics(
+            font: .systemFont(ofSize: PDS.Typography.secondarySize, weight: .semibold)
+        )
         let footerMetrics = PDSOpticalLayout.TextMetrics(font: .systemFont(ofSize: PDS.Typography.secondarySize))
         func record(_ node: AXUIElement, parent: Int, enabled: Bool) {
             var owner = parent
@@ -230,10 +233,18 @@ func checkLayout(_ root: AXUIElement, statusItem: Bool, expectNoCards: Bool, acc
                                            "placeholder": string(node, kAXPlaceholderValueAttribute),
                                            "subrole": string(node, kAXSubroleAttribute),
                                            "w": e.frame.width, "h": e.frame.height, "inkX": e.leadingInk - window.minX]
-                if e.isLedgerName { item["capCenterY"] = top + ledgerNameMetrics.capCenter(in: e.frame.height) }
-                if e.isFooterStatus {
-                    let baseline = top + footerMetrics.baseline(in: e.frame.height)
-                    let capCenter = top + footerMetrics.capCenter(in: e.frame.height)
+                let textMetrics: PDSOpticalLayout.TextMetrics? = if e.isLedgerName {
+                    ledgerNameMetrics
+                } else if e.id == "pds.card.title" {
+                    ledgerHeadingMetrics
+                } else if e.isFooterStatus {
+                    footerMetrics
+                } else {
+                    nil
+                }
+                if let textMetrics {
+                    let baseline = top + textMetrics.baseline(in: e.frame.height)
+                    let capCenter = top + textMetrics.capCenter(in: e.frame.height)
                     item["baselineY"] = baseline
                     item["capCenterY"] = capCenter
                     item["capTopY"] = 2 * capCenter - baseline
