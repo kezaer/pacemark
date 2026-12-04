@@ -269,7 +269,7 @@ struct RememberedAccountTests {
         var state = DefaultLoginRecordsState()
         var slot = SlotRecord(key: key)
         slot.binding = identityB
-        slot.mirroredLabel = "Main"
+        slot.mirroredLabel = ""
         state.upsert(slot)
         var hidden = RememberedAccount(
             id: AccountID("home"), providerID: .codex, identity: identityB, label: "Home", email: nil
@@ -290,7 +290,7 @@ struct RememberedAccountTests {
             DefaultLoginReading(incoming)!,
             for: key,
             context: DefaultLoginSlotContext(
-                isBuiltIn: true, label: "Main", defaultLabel: "Main", snapshot: current,
+                isBuiltIn: true, label: "", snapshot: current,
                 reminders: .none, launchSnapshot: nil, otherReaders: [], registryLabels: ["Main"]
             ),
             to: &state
@@ -496,11 +496,11 @@ struct RememberedAccountTests {
         #expect(rig.store.removeRememberedAccount(work.key))
         #expect(rig.defaults.data(forKey: Release162Stores.accountsKey) == accountsBefore)
 
-        // 1.6.2 sees the built-in row only: the new key is not one it reads.
+        // 1.6.2 synthesizes the built-in when no stored row exists. It ignores the new key.
         let accounts = try #require(Release162Stores.decode(
             [Release162ProviderAccount].self, key: Release162Stores.accountsKey, in: rig.defaults
         ))
-        #expect(accounts.map(\.label) == ["Main"])
+        #expect(accounts.isEmpty)
         rig.launch(records: false)
         #expect(rig.store.accounts(for: .codex).map(\.label) == ["Main"])
         #expect(rig.store.rememberedAccounts(for: .codex, includingHidden: true).isEmpty)

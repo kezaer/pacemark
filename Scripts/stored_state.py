@@ -23,7 +23,7 @@ KINDS = {
     "keychain": "Keychain services",
     "platform": "Platform and update settings",
 }
-WRITERS = {"user", "migration", "app-derived", "provider"}
+WRITERS = {"user", "migration", "app-derived", "provider", "default"}
 FIELDS = {"kind", "key", "type", "default", "writer", "source"}
 
 

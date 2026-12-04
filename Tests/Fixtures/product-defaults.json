@@ -59,6 +59,7 @@
   "mac": {
     "settingsStartPane": "general",
     "openAtLogin": false,
+    "importNoticeOpenAtLogin": true,
     "menuBarShowNumber": false,
     "menuBarShowPaceTick": true,
     "menuBarLabelWeight": "semibold",

@@ -189,7 +189,7 @@ struct UsageHistoryOwnershipTests {
             DefaultLoginReading(rig.reading(b))!,
             for: rig.key,
             context: DefaultLoginSlotContext(
-                isBuiltIn: true, label: "Work", defaultLabel: "Main", snapshot: rig.snapshot,
+                isBuiltIn: true, label: "Work", snapshot: rig.snapshot,
                 reminders: ParkedReminders(useItUp: rig.ledger.entries(), bankedBaseline: nil, bankedAcknowledged: nil),
                 launchSnapshot: nil, otherReaders: []
             ),

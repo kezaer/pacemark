@@ -763,6 +763,7 @@ struct PacemarkApp: App {
                     return await overflowMonitor.calloutItems(width: width)
                 },
                 resolveTarget: { store.displayTarget(for: $0) },
+                resolveAccountName: { store.calloutAccountName(for: $0) },
                 mayDeliver: { store.notificationsEnabled }
             )
         }
@@ -2385,6 +2386,7 @@ private enum QALaunch {
                     return [.init(display: id, screen: screen.frame, span: examplesStatus.frame, frame: examplesStatus.frame)]
                 },
                 resolveTarget: { store.displayTarget(for: $0) },
+                resolveAccountName: { store.calloutAccountName(for: $0) },
                 mayDeliver: { store.notificationsEnabled }
             )
         }
@@ -2509,6 +2511,7 @@ private enum QALaunch {
         callouts.configure(
             placement: { [.init(display: displayID, screen: screen.frame, span: status.frame, frame: status.frame)] },
             resolveTarget: { store.displayTarget(for: $0) },
+            resolveAccountName: { store.calloutAccountName(for: $0) },
             mayDeliver: { true }
         )
         Task {

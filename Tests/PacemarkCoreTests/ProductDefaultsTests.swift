@@ -70,6 +70,14 @@ struct ProductDefaultsTests {
             .appendingPathComponent("Fixtures/product-defaults.json")
         let snapshot = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
         let expected = try #require(snapshot["core"] as? [String: Any])
+        // P1: writing a missing preference uses the same value as displaying its default.
+        for (key, fixtureKey) in [
+            ("menuBarMeters.showLabels", "menuBarShowLabels"),
+            ("paceWarningsEnabled", "paceWarningsEnabled"),
+            ("pacePraiseEnabled", "pacePraiseEnabled"),
+        ] {
+            #expect(defaults.object(forKey: key) as? Bool == expected[fixtureKey] as? Bool)
+        }
         #expect(actual.keys.sorted() == expected.keys.sorted())
         for key in actual.keys.sorted() {
             let value = try #require(actual[key])

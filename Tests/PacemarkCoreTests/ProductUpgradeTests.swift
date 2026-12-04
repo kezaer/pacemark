@@ -62,6 +62,49 @@ struct ProductUpgradeTests {
                           hadAutomaticLabels: true)
         _ = try twice(accounts: [claude, work, codex]) { store in
             #expect(store.menuBarMeters.map(\.badge) == ["Main", "Work", nil])
+            #expect(preferences.menuBarMeterSelection?.items.map(\.label) == ["Main", "Work", ""])
+        }
+    }
+
+    // P2: an exact legacy badge survives even when it equals the old account name.
+    @Test func legacyBadgeGoldenCarriesOnlyTheMatchingAccountCaption() throws {
+        let work = try namedHome("Work")
+        let second = try namedHome("Studio")
+        preferences.menuBarAccountBadges = [work.key: "Work"]
+        try seedSelection(shown: [.init(account: work.key, label: "Work")],
+                          hidden: [.init(account: second.key)], hadAutomaticLabels: true, hadExplicitLabels: false)
+        _ = try twice(accounts: [work, second]) { store in
+            #expect(store.menuBarMeters.map(\.badge) == ["Work"])
+            #expect(preferences.menuBarMeterSelection?.items.map(\.label) == ["Work"])
+            #expect(preferences.menuBarMeterSelection?.hidden.map(\.label) == [""])
+        }
+    }
+
+    // P2: a saved borrowed badge is still evidence when its home is temporarily absent.
+    @Test func unavailableBorrowedHomeKeepsItsExactLegacyBadge() throws {
+        let work = try namedHome("Work")
+        AccountRegistry(defaults: defaults).setBorrowedMenuBarBadge("Team", for: work.id)
+        try seedSelection(shown: [.init(account: codex.key)], hidden: [.init(account: work.key)],
+                          hadAutomaticLabels: true)
+        _ = try twice(accounts: [codex]) { store in
+            #expect(store.menuBarMeterSelection.items.map(\.label) == [""])
+            #expect(store.menuBarMeterSelection.hidden.map(\.label) == ["Team"])
+        }
+    }
+
+    // P2: labels off, Tightest only and newly appended accounts are not proof of a caption.
+    @Test(arguments: ["labelsOff", "tightest", "newAccount"])
+    func cannotInventCaptionFromCurrentAccountNames(scenario: String) throws {
+        let work = try namedHome("Work")
+        let second = try namedHome("Studio")
+        if scenario == "labelsOff" { defaults.set("off", forKey: "t3.menuBar.accountLabels") }
+        let shown: [MenuBarMeterSelection.Item] = scenario == "newAccount"
+            ? [.init(account: work.key)] : [.init(account: work.key), .init(account: second.key)]
+        try seedSelection(shown: shown, hadAutomaticLabels: true,
+                          mode: scenario == "tightest" ? .tightest : .chosen)
+        _ = try twice(accounts: [work, second]) { store in
+            #expect(store.menuBarMeterSelection.items.map(\.label) == ["", ""])
+            #expect(store.menuBarMeterSelection.materializedAutomaticLabels == true)
         }
     }
 
@@ -117,12 +160,14 @@ struct ProductUpgradeTests {
     /// Older serialized selections lack the #79 migration flag and may have a #74 override.
     private func seedSelection(
         shown: [MenuBarMeterSelection.Item], hidden: [MenuBarMeterSelection.Item] = [],
-        hadAutomaticLabels: Bool = false, orderOverride: [ProviderID]? = nil
+        hadAutomaticLabels: Bool = false, hadExplicitLabels: Bool = true,
+        mode: MenuBarMeterSelection.Mode = .chosen, orderOverride: [ProviderID]? = nil
     ) throws {
-        let selection = MenuBarMeterSelection(items: shown, hidden: hidden)
+        let selection = MenuBarMeterSelection(mode: mode, items: shown, hidden: hidden)
         let encoder = JSONEncoder()
         var object = try #require(try JSONSerialization.jsonObject(with: encoder.encode(selection)) as? [String: Any])
         if hadAutomaticLabels { object.removeValue(forKey: "materializedAutomaticLabels") }
+        if !hadExplicitLabels { object.removeValue(forKey: "explicitLabels") }
         if let orderOverride { object["providerOrderOverride"] = try JSONSerialization.jsonObject(with: encoder.encode(orderOverride)) }
         defaults.set(try JSONSerialization.data(withJSONObject: object), forKey: Preferences.menuBarMetersKey)
     }
