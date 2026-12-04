@@ -180,21 +180,33 @@ func verifyDisplayDisconnected(_ id: CGDirectDisplayID) async throws {
 func placeDisplay(_ id: CGDirectDisplayID, beside displays: ArraySlice<CGDirectDisplayID>, main: CGDirectDisplayID,
                   scale: Int) throws {
     let right = displays.map { CGDisplayBounds($0).maxX }.max() ?? 0
+    let pixelWidth = 1512 * scale
+    let pixelHeight = 982 * scale
+    let options = [kCGDisplayShowDuplicateLowResolutionModes as String: true] as CFDictionary
+    let modes = CGDisplayCopyAllDisplayModes(id, options) as? [CGDisplayMode] ?? []
+    // WindowServer can restore the previous mode of this fixed display after reconnecting.
+    guard let mode = modes.first(where: {
+        $0.width == 1512 && $0.height == 982 && $0.pixelWidth == pixelWidth && $0.pixelHeight == pixelHeight
+    }) else {
+        let available = modes.map { "\($0.width)×\($0.height) at \($0.pixelWidth)×\($0.pixelHeight)" }
+        throw Failure("No \(scale)x QA display mode; available: \(available)")
+    }
     var config: CGDisplayConfigRef?
     guard CGBeginDisplayConfiguration(&config) == .success else { throw Failure("No display configuration") }
-    guard CGConfigureDisplayOrigin(config, id, Int32(right), 0) == .success else {
+    guard CGConfigureDisplayWithDisplayMode(config, id, mode, nil) == .success,
+          CGConfigureDisplayOrigin(config, id, Int32(right), 0) == .success else {
         CGCancelDisplayConfiguration(config)
         throw Failure("Cannot place virtual display")
     }
     let placement = CGCompleteDisplayConfiguration(config, .forSession)
     let bounds = CGDisplayBounds(id)
-    let pixelWidth = CGDisplayCopyDisplayMode(id)?.pixelWidth ?? 0
+    let placedPixelWidth = CGDisplayCopyDisplayMode(id)?.pixelWidth ?? 0
     let otherBounds = displays.map { CGDisplayBounds($0) }
     // WindowServer can snap the origin to a different position on a virtual machine.
     guard placement == .success, CGMainDisplayID() == main, CGDisplayIsInMirrorSet(id) == 0,
           otherBounds.allSatisfy({ bounds.intersection($0).isEmpty }),
-          bounds.size == CGSize(width: 1512, height: 982), pixelWidth == 1512 * scale else {
-        throw Failure("Virtual display placement failed (status \(placement.rawValue), requested x \(right), got \(bounds) at \(pixelWidth) pixels wide; existing displays: \(otherBounds))")
+          bounds.size == CGSize(width: 1512, height: 982), placedPixelWidth == pixelWidth else {
+        throw Failure("Virtual display placement failed (status \(placement.rawValue), requested x \(right), got \(bounds) at \(placedPixelWidth) pixels wide; existing displays: \(otherBounds))")
     }
 }
 

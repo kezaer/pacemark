@@ -73,7 +73,10 @@ enum OpticalLeading {
 
     static func leadingInkBearing(for text: String, font: NSFont) -> CGFloat {
         guard let first = text.first else { return 0 }
-        return quantised(bearing(of: first, font: font))
+        // Shaping applies the requested digit variant before returning its ink.
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: String(first), attributes: [.font: font]))
+        let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+        return ink.isEmpty ? 0 : quantised(ink.minX)
     }
 
     static func trailingInkBearing(for text: String, size: CGFloat, weight: NSFont.Weight) -> CGFloat {

@@ -585,10 +585,16 @@ struct LedgerHostedGeometryTests {
     // P17: Compare the painted footer to the card rails in both layouts and backing scales.
     @Test(arguments: [1.0, 2.0] as [CGFloat], [1, 2])
     func footerInkFollowsTheCardRailsAndStatusCapCentre(scale: CGFloat, columns: Int) throws {
+        for status in ["Updated just now", "1 needs sign-in"] {
+            try checkFooterInk(scale: scale, columns: columns, status: status)
+        }
+    }
+
+    private func checkFooterInk(scale: CGFloat, columns: Int, status: String) throws {
         let width = LedgerMetrics.width(for: columns)
         let store = UsageStore(providers: [], preferences: Preferences(defaults: DemoMemoryDefaults()))
         let footer = PopoverFooter(store: store, anchors: .init(snapshots: []), now: now,
-                                   setup: .init(text: "Updated just now"), ledgerStaleNames: [],
+                                   setup: .init(text: status), ledgerStaleNames: [],
                                    openGeneralSettings: {}, settingsShortcut: {})
         let host = NSHostingView(rootView: footer
             .padding(.horizontal, LedgerMetrics.margin)
@@ -629,7 +635,7 @@ struct LedgerHostedGeometryTests {
             return try ink(in: (trailing - hit)..<trailing, darkerThan: 0.65)
         }
         checkInsets(top: firstCap.minY, bottom: CGFloat(image.pixelsHigh) / scale - firstCap.maxY,
-                    leading: firstCap.minX, scale: scale, label: "footer status")
+                    leading: firstCap.minX, scale: scale, label: status)
         for symbol in symbols {
             #expect(abs(symbol.midY - firstCap.midY) <= 1 / scale, "Symbol \(symbol), status cap \(firstCap)")
         }
