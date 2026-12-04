@@ -237,9 +237,67 @@ struct PopoverWindowHeightFitTests {
         }
     }
 
+    private final class PanelResizeCounter: NSObject, NSWindowDelegate {
+        private(set) var heights: [CGFloat] = []
+        func windowDidResize(_ notification: Notification) {
+            if let window = notification.object as? NSWindow { heights.append(window.frame.height) }
+        }
+    }
+
+    @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
+    func separateMeterPanelDefersResizeUntilAfterLayout(appearance: NSAppearance.Name) async throws {
+        let store = await singleClaude(layout: .ledger)
+        store.popoverSummarySlot1 = .off
+        store.popoverSummarySlot2 = .off
+        let available = CGRect(x: -20_000, y: -20_000, width: 1_500, height: 900)
+        let anchor = CGRect(x: available.minX + 100, y: available.maxY, width: 35, height: 30)
+        let counter = PanelResizeCounter()
+        let panel = SeparateMeterPopoverPanel(anchor: anchor, availableFrame: available, rootView:
+            PopoverView(store: store, onOpenSettings: { _ in }))
+        defer { panel.close() }
+        panel.delegate = counter
+        let hosting = try #require(panel.contentView)
+        panel.appearance = NSAppearance(named: appearance)
+        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
+        try #require(NSScreen.screens.allSatisfy { !$0.frame.intersects(available) })
+        panel.orderFrontRegardless()
+
+        func hasHostMaterial(_ view: NSView) -> Bool {
+            if view === hosting { return false }
+            if view is NSVisualEffectView { return true }
+            if #available(macOS 26.0, *), view is NSGlassEffectView { return true }
+            return view.subviews.contains { hasHostMaterial($0) }
+        }
+        #expect(!hasHostMaterial(hosting.superview ?? hosting))
+
+        func settle() async {
+            for _ in 0..<24 {
+                try? await Task.sleep(for: .milliseconds(5))
+                hosting.layoutSubtreeIfNeeded()
+                panel.displayIfNeeded()
+            }
+        }
+        await settle()
+
+        let before = panel.frame
+        let expectedGrowth = LedgerMetrics.summaryHeight + LedgerMetrics.summaryToCards
+        store.popoverSummarySlot1 = .tightest
+        await settle()
+        #expect(abs(panel.frame.height - before.height - expectedGrowth) <= 1)
+        #expect(panel.frame.origin.x == before.origin.x)
+        #expect(panel.frame.maxY == anchor.minY)
+
+        store.popoverSummarySlot1 = .off
+        await settle()
+        #expect(abs(panel.frame.height - before.height) <= 1)
+        #expect(panel.frame.origin.x == before.origin.x)
+        #expect(panel.frame.maxY == anchor.minY)
+        #expect((2...12).contains(counter.heights.count), "\(counter.heights)")
+    }
+
     // MARK: Frame math (pure)
 
-    @Test func separateMeterPanelResizesBeneathTheSameAnchor() {
+    @Test func separateMeterPanelResizesBeneathTheSameAnchor() async {
         let available = CGRect(x: -20_000, y: -20_000, width: 1_500, height: 900)
         let anchor = CGRect(x: available.maxX - 100, y: available.maxY, width: 35, height: 30)
         let panel = SeparateMeterPopoverPanel(anchor: anchor, availableFrame: available,
@@ -247,7 +305,13 @@ struct PopoverWindowHeightFitTests {
         defer { panel.close() }
         #expect(panel.frame == CGRect(x: available.maxX - 384, y: anchor.minY - 320, width: 384, height: 320))
 
+        let before = panel.frame
+        panel.setFrame(CGRect(origin: .zero, size: CGSize(width: 750, height: 400)), display: true)
         panel.setFrame(CGRect(origin: .zero, size: CGSize(width: 750, height: 1_200)), display: false)
+        #expect(panel.frame == before)
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
         #expect(panel.frame == CGRect(x: available.maxX - 750, y: available.minY, width: 750, height: 900))
     }
 

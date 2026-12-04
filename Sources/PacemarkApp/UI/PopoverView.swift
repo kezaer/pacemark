@@ -30,8 +30,8 @@ struct PopoverView: View {
     var forcedCardsHeight: CGFloat? = nil
     /// DialKit only: the pinned tuning copy has no MenuBarExtra host, so it keeps the shell.
     var isPinnedTuningCopy: Bool = false
-    /// SQ1: set by the `MenuBarExtra` scene only, so harness windows (which pad and size the
-    /// popover themselves) are never refitted.
+    /// SQ1: the `MenuBarExtra` scene fits the window itself. Separate meter panels follow
+    /// their hosting controller's preferred size.
     var fitsMenuBarWindowHeight: Bool = false
     /// The separate status items recreate the window at each anchor and carry the column plan across openings.
     var sharedColumnPlan: PopoverPlanModel? = nil
@@ -585,7 +585,8 @@ struct PopoverView: View {
     private func fitPopoverWindow(columns count: Int) {
         let width = shellWidth(columns: count)
         DispatchQueue.main.async {
-            guard let window = popoverWindow, window.frame.width > width + 0.5 else { return }
+            guard let window = popoverWindow, !(window is SeparateMeterPopoverPanel),
+                  window.frame.width > width + 0.5 else { return }
             var frame = window.frame
             frame.size.width = width
             window.setFrame(frame, display: window.isVisible)
@@ -640,7 +641,7 @@ struct PopoverView: View {
             heightFitter.anchor = anchor
             heightFitter.scheduleFit(fitsLive: isLedger)
         }
-        if fitsMenuBarWindowHeight { updateLedgerScreenContentHeight() }
+        updateLedgerScreenContentHeight()
         let radius = shellCorner
         // HR-33: keep the custom content radius, but clear the MenuBarExtra host backing
         // so the popover has exactly one system material layer at the rounded edge.
@@ -684,7 +685,9 @@ struct PopoverView: View {
     }
 
     private func updateLedgerScreenContentHeight() {
-        guard isLedger, let available = heightFitter.availableContentHeight() else { return }
+        guard isLedger,
+              let available = (popoverWindow as? SeparateMeterPopoverPanel)?.maximumContentHeight
+                  ?? heightFitter.availableContentHeight() else { return }
         if ledgerScreenContentHeight.map({ abs($0 - available) <= PopoverWindowHeightFitter.tolerance }) != true {
             ledgerScreenContentHeight = available
         }
