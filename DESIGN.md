@@ -1,5 +1,7 @@
 # Pacemark Design System
 
+Product logic lives in [BEHAVIOR.md](BEHAVIOR.md).
+
 Read before adding or changing UI. The tokens live in code, and the comments beside each one
 hold its rationale (anchors like `R2C19`, `PA11b`). This file is the index: where each token
 lives, which component does which job, and the rules for extending them.

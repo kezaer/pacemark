@@ -2205,7 +2205,7 @@ private enum QALaunch {
         }
         if let pose = argument("--qa-labels") {
             for (index, row) in store.menuBarMeterRows.filter(\.isShown).enumerated() {
-                let label = pose == "numbers" ? String((index + 1) * 100) : (index == 0 && pose == "one" ? "Work" : "")
+                let label = DemoFixture.qaMenuBarCaption(pose: pose, index: index)
                 store.setMeterLabel(label, for: row)
             }
             store.showMenuBarLabels = pose != "off"

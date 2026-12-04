@@ -769,7 +769,7 @@ extension DemoFixture {
                      resetHours: Double) -> MenuBarDemoReading {
             let account = ProviderAccount(
                 id: slot == 1 ? .primary : AccountID("menubar-\(slot)"),
-                providerID: provider, label: badge, isBuiltIn: slot == 1)
+                providerID: provider, label: "\(provider.displayName) account \(slot)", isBuiltIn: slot == 1)
             return MenuBarDemoReading(account: account, badge: badge, remaining: remaining, resetHours: resetHours)
         }
         return [
@@ -785,6 +785,11 @@ extension DemoFixture {
     }()
 
     private static let menuBarDemoProviders: [ProviderID] = [.claude, .codex, .antigravity]
+
+    public static func qaMenuBarCaption(pose: String, index: Int) -> String {
+        if pose == "numbers" { return String(9_000 + index) }
+        return index == 0 && pose == "one" ? "W1" : ""
+    }
 
     public static let menuBarComparisonReadings: [(reading: MenuBarDemoReading, badge: String?)] =
         menuBarDemoProviders.flatMap { provider in

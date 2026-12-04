@@ -6,6 +6,25 @@ import Testing
 
 @MainActor
 struct MenuBarFittedColumnsTests {
+    // P1
+    // P3
+    @Test func emptyLabelUsesNativePlaceholderInsteadOfAnAccountName() throws {
+        func field(in view: NSView) -> NSTextField? {
+            (view as? NSTextField) ?? view.subviews.lazy.compactMap { field(in: $0) }.first
+        }
+        let host = NSHostingView(rootView: MenuBarMeterLabelField(value: "", accountLabel: "Studio account") { _ in
+            Issue.record("Displaying an empty label must not write a preference.")
+        })
+        host.frame = NSRect(x: 0, y: 0, width: 180, height: 40)
+        host.layoutSubtreeIfNeeded()
+        let editor = try #require(field(in: host))
+        #expect(editor.stringValue.isEmpty)
+        let prompt = try #require(editor.placeholderAttributedString)
+        #expect(prompt.string == "Add label")
+        let ink = try #require(prompt.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor)
+        #expect(ink.alphaComponent < 1)
+    }
+
     @Test(arguments: [CGFloat(1), 2], [false, true])
     func formattedSettingsColumnsFitBothWindowWidths(scale: CGFloat, stress: Bool) throws {
         let snapshots = [

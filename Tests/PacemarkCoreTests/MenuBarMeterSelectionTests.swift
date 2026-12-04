@@ -60,6 +60,51 @@ struct MenuBarMeterSelectionTests {
         #expect(store.menuBarMeters.map(\.badge) == [nil, nil])
     }
 
+    // P1
+    // P3
+    @Test func displayedCaptionsComeFromSavedEditsAcrossModesAndRelaunch() throws {
+        let accounts = try codexHomes()
+        let preferences = Preferences(defaults: DemoMemoryDefaults())
+        let now = Date()
+        func reopen() -> UsageStore {
+            let store = UsageStore(providers: accounts.map(provider), preferences: preferences, accounts: accounts)
+            for (offset, account) in accounts.enumerated() {
+                let snapshot = UsageSnapshot(providerID: .codex, windows: [
+                    .init(kind: .weekly, utilization: Double(80 - offset * 20), resetsAt: now.addingTimeInterval(3600))
+                ], planLabel: nil, capturedAt: now, freshness: .live)
+                _ = store.schedulerMerge(key: account.key, result: .init(snapshot: snapshot), attachmentGeneration: 0)
+            }
+            return store
+        }
+        func check(_ store: UsageStore, expected: [AccountKey: String]) throws {
+            let selection = try #require(preferences.menuBarMeterSelection)
+            for item in selection.items {
+                #expect((item.label ?? "") == (expected[item.account] ?? ""))
+            }
+            #expect(store.menuBarMeters.count == (store.menuBarMeterSelection.mode == .chosen ? 2 : 1))
+            for meter in store.menuBarMeters {
+                let account = try #require(meter.sourceAccountKey)
+                #expect(meter.badge == (store.showMenuBarLabels ? expected[account] : nil))
+            }
+        }
+
+        let store = reopen()
+        try check(store, expected: [:])
+        let row = try #require(store.menuBarMeterRows.first)
+        // A typed value may deliberately match the account name.
+        store.setMeterLabel(row.account.account.label, for: row)
+        let edits = [row.key: row.account.account.label]
+        try check(store, expected: edits)
+        store.setMenuBarMode(.tightest)
+        try check(reopen(), expected: edits)
+        store.setMenuBarMode(.chosen)
+        store.showMenuBarLabels = false
+        try check(reopen(), expected: edits)
+        store.showMenuBarLabels = true
+        store.setMeterLabel("  ", for: row)
+        try check(reopen(), expected: [:])
+    }
+
     @Test func upgradingKeepsTheCaptionsSharedMarksShowedAndNothingElse() throws {
         let homes = try codexHomes()
         let claude = ProviderAccount.builtIn(for: .claude)
