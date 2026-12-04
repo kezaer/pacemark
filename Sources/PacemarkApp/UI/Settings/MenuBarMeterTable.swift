@@ -28,11 +28,12 @@ struct MenuBarMeterTable: View {
         let offset: CGFloat
     }
 
+    private var isCompact: Bool { overflow?.reportedPresentation.usesCompactStrip == true }
+
     var body: some View {
         let rows = store.menuBarMeterRows
         let shown = rows.filter(\.isShown)
         let hidden = rows.filter { !$0.isShown }
-        let isCompact = overflow?.reportedPresentation.usesCompactStrip == true
         SettingsLedgerTile(title: "Meters") {
             PDSSectionHeader(isCompact ? "Selected \(shown.count)" : "In menu bar \(shown.count)")
         } content: {
@@ -187,7 +188,7 @@ struct MenuBarMeterTable: View {
                 if store.showMenuBarLabels {
                     MenuBarMeterLabelField(
                         value: row.item.label ?? "", accountLabel: accountName,
-                        automaticLabel: account.hasCodexSourceName ? account.compactAccountName : nil
+                        automaticLabel: isCompact ? nil : row.automaticLabel
                     ) { store.setMeterLabel($0 ?? "", for: row) }
                         .frame(width: labelWidth, alignment: .leading)
                 }
