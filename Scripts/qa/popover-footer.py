@@ -153,8 +153,8 @@ if legacy:
     check("Card viewport to footer gap (pt)", footer_top, 20, 0.5)
 else:
     # Measured from the resting symbol ink inside the 24 pt footer content line.
-    check("Footer optical inset above (pt)", footer_top + 5.5, cards["x"], 0.5)
-    check("Footer optical inset below (pt)", footer_bottom + 5, cards["x"], 0.5)
+    check("Footer optical inset above (pt)", footer_top + 6.5, cards["x"], 0.5)
+    check("Footer optical inset below (pt)", footer_bottom + 4, cards["x"], 0.5)
 check("Header gear is absent", sum(n["id"] == "gearshape" for n in nodes), 0)
 check("One Settings control inside the footer", sum(
     n["id"] == "popover.footer.settings" and n["parent"] == nodes.index(footer) for n in nodes

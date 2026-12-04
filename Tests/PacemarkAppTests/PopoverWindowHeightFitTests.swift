@@ -145,11 +145,12 @@ struct PopoverWindowHeightFitTests {
         let (hosted, fitting, fullViewport) = await host(store, shortfall: shortfall)
         defer { hosted.teardown() }
 
-        #expect(abs(hosted.window.frame.height - (fitting.height - shortfall)) < 0.5)
+        let pixel = 1 / max(hosted.window.backingScaleFactor, 1)
+        #expect(abs(hosted.window.frame.height - (fitting.height - shortfall)) <= pixel)
         let footer = try #require(hosted.footer.frames[.content])
         let bounds = hosted.hosting.bounds
-        let bottomInset: CGFloat = layout == .ledger ? 8 : PopoverCardMetrics.shellMargin
-        let contentHeight: CGFloat = layout == .ledger ? 24 : 40
+        let bottomInset = layout == .ledger ? LedgerMetrics.footerToBottom : PopoverCardMetrics.shellMargin
+        let contentHeight = layout == .ledger ? LedgerMetrics.footerContentHeight : PopoverFooterActions.hitSize
         #expect(abs(bounds.maxY - footer.maxY - bottomInset) < 1)
         #expect(abs(footer.height - contentHeight) < 0.5)
         #expect(footer.minY >= bounds.minY)

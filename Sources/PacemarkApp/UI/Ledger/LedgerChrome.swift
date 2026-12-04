@@ -8,17 +8,19 @@ import PacemarkSharedUI
 struct PopoverFooterActions: View {
     // The hover style expands the glyph pill by 8pt on each edge. Reserve the full area
     // in layout so the controls share a hit target size without overlapping.
-    nonisolated static let hitSize = PopoverFooterGlyph.pillSize + 2 * PDS.Space.s
+    nonisolated static let hitPadding = PDS.Space.s
+    nonisolated static let hitSize = PopoverFooterGlyph.pillSize + 2 * hitPadding
 
     let isRefreshing: Bool
     let refresh: () -> Void
     let openGeneralSettings: () -> Void
     let settingsShortcut: () -> Void
+    var inkOffset: CGFloat = .zero
 
     var body: some View {
         HStack(spacing: PDS.Space.xs) {
             Button(action: refresh) {
-                PopoverFooterGlyph(symbol: .refresh, spinning: isRefreshing)
+                PopoverFooterGlyph(symbol: .refresh, spinning: isRefreshing, inkOffset: inkOffset)
             }
             .buttonStyle(HoverButtonStyle(horizontalPadding: 0, verticalPadding: 0))
             .disabled(isRefreshing)
@@ -26,29 +28,29 @@ struct PopoverFooterActions: View {
             .pdsHoverTip(isRefreshing ? "Refreshing…" : "Refresh")
             .accessibilityLabel(isRefreshing ? "Refreshing" : "Refresh")
             .accessibilityIdentifier("popover.footer.refresh")
-            .padding(PDS.Space.s)
+            .padding(Self.hitPadding)
             .anchorPreference(key: PopoverFooterAnchorKey.self, value: .bounds) { [.refresh: $0] }
 
             Button(action: openGeneralSettings) {
-                PopoverFooterGlyph(symbol: .settings)
+                PopoverFooterGlyph(symbol: .settings, inkOffset: inkOffset)
             }
             .buttonStyle(HoverButtonStyle(horizontalPadding: 0, verticalPadding: 0))
             .pdsHoverTip("Settings")
             .accessibilityLabel("Settings")
             .accessibilityIdentifier("popover.footer.settings")
-            .padding(PDS.Space.s)
+            .padding(Self.hitPadding)
             .anchorPreference(key: PopoverFooterAnchorKey.self, value: .bounds) { [.settings: $0] }
 
             Button {
                 QuitCleanup.requestQuit()
             } label: {
-                PopoverFooterGlyph(symbol: .quit)
+                PopoverFooterGlyph(symbol: .quit, inkOffset: inkOffset)
             }
             .buttonStyle(HoverButtonStyle(horizontalPadding: 0, verticalPadding: 0))
             .pdsHoverTip("Quit Pacemark")
             .accessibilityLabel("Quit Pacemark")
             .accessibilityIdentifier("popover.footer.quit")
-            .padding(PDS.Space.s)
+            .padding(Self.hitPadding)
             .anchorPreference(key: PopoverFooterAnchorKey.self, value: .bounds) { [.quit: $0] }
         }
         .fixedSize()
@@ -78,6 +80,7 @@ struct PopoverFooterGlyph: View {
 
     let symbol: Symbol
     var spinning = false
+    var inkOffset: CGFloat = .zero
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var isEnabled
 
@@ -86,6 +89,7 @@ struct PopoverFooterGlyph: View {
             .symbolEffect(.rotate.clockwise.wholeSymbol, options: .repeating, isActive: spinning && !reduceMotion)
             .font(PDS.Typography.rowTitle)
             .foregroundStyle(isEnabled ? PDS.Ink.inkSecondary : PDS.Ink.disabledText)
+            .offset(y: inkOffset)
             .frame(width: Self.pillSize, height: Self.pillSize)
     }
 }
@@ -107,6 +111,7 @@ struct PopoverFooter: View {
     var body: some View {
         let run = store.userRefreshRun
         let work = store.visibleRefreshWork
+        let inkOffset = ledgerStaleNames == nil ? .zero : LedgerMetrics.footerInkOffset
         HStack(spacing: PDS.Space.xs) {
             LoadingTimeline(active: false, until: work.popoverReceiptDeadline, interval: 1 / 4) { date in
                 let receipt = RefreshReceiptPresentation.line(
@@ -143,10 +148,12 @@ struct PopoverFooter: View {
                     .animation(transitionAnimation, value: phase)
                 }
             }
+            .offset(y: inkOffset)
             Spacer(minLength: .zero)
             PopoverFooterActions(
                 isRefreshing: work.isInFlight, refresh: { store.refreshNow() },
-                openGeneralSettings: openGeneralSettings, settingsShortcut: settingsShortcut
+                openGeneralSettings: openGeneralSettings, settingsShortcut: settingsShortcut,
+                inkOffset: inkOffset
             )
             .frame(height: footerHeight)
         }

@@ -13,10 +13,13 @@ enum LedgerMetrics {
     // Their 40 pt interaction areas extend beyond the visible footer content.
     private static let footerGlyphTopClearance: CGFloat = 5.5
     private static let footerGlyphBottomClearance: CGFloat = 5
-    static let cardToFooter = margin - min(footerGlyphTopClearance,
-        textCapTopClearance(in: footerContentHeight, font: statusFont))
-    static let footerToBottom = margin - min(footerGlyphBottomClearance,
+    private static let footerOpticalBottomPadding = margin - min(footerGlyphBottomClearance,
         textBottomClearance(in: footerContentHeight, font: statusFont))
+    static let footerToBottom = max(footerOpticalBottomPadding, PopoverFooterActions.hitPadding)
+    // Keep the targets inside the popover and shift the ink independently of their bounds.
+    static let footerInkOffset = footerToBottom - footerOpticalBottomPadding
+    static let cardToFooter = margin - footerInkOffset - min(footerGlyphTopClearance,
+        textCapTopClearance(in: footerContentHeight, font: statusFont))
     static let corner: CGFloat = 16
     static let summaryValueHeight: CGFloat = 21
     static let summaryCaptionHeight: CGFloat = 13

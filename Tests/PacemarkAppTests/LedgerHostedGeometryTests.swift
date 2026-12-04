@@ -201,7 +201,9 @@ struct LedgerHostedGeometryTests {
     @Test(arguments: [1.0, 2.0] as [CGFloat])
     func footerIconInsetsMatchTheSideMargin(scale: CGFloat) throws {
         let glyphs = HStack(spacing: 0) {
-            ForEach(PopoverFooterGlyph.Symbol.allCases, id: \.self) { PopoverFooterGlyph(symbol: $0) }
+            ForEach(PopoverFooterGlyph.Symbol.allCases, id: \.self) {
+                PopoverFooterGlyph(symbol: $0, inkOffset: LedgerMetrics.footerInkOffset)
+            }
         }
         let renderer = ImageRenderer(content: glyphs.background(.white).environment(\.colorScheme, .light))
         renderer.scale = scale
