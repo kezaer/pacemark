@@ -19,18 +19,21 @@ public struct HoverButtonStyle: ButtonStyle {
     private let horizontalPadding: CGFloat
     private let verticalPadding: CGFloat
     private let hoverForegroundColor: Color?
+    private let verticalContentOffset: CGFloat
 
-    public init(horizontalPadding: CGFloat = 8, verticalPadding: CGFloat = 3, hoverForegroundColor: Color? = nil) {
+    public init(horizontalPadding: CGFloat = 8, verticalPadding: CGFloat = 3, hoverForegroundColor: Color? = nil,
+                verticalContentOffset: CGFloat = 0) {
         self.horizontalPadding = horizontalPadding
         self.verticalPadding = verticalPadding
         self.hoverForegroundColor = hoverForegroundColor
+        self.verticalContentOffset = verticalContentOffset
     }
 
     public func makeBody(configuration: Configuration) -> some View {
         HoverButtonBody(configuration: configuration,
                         horizontalPadding: horizontalPadding,
                         verticalPadding: verticalPadding,
-                        hoverForegroundColor: hoverForegroundColor)
+                        hoverForegroundColor: hoverForegroundColor, verticalContentOffset: verticalContentOffset)
     }
 
     private struct HoverButtonBody: View {
@@ -38,6 +41,7 @@ public struct HoverButtonStyle: ButtonStyle {
         let horizontalPadding: CGFloat
         let verticalPadding: CGFloat
         let hoverForegroundColor: Color?
+        let verticalContentOffset: CGFloat
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @Environment(\.insidePDSCard) private var insideCard
         @State private var hovering = false
@@ -75,6 +79,7 @@ public struct HoverButtonStyle: ButtonStyle {
                            value: hovering)
                 .animation(PacemarkMotion.resolved(pressAnimation, .crossfade, reduceMotion: reduceMotion),
                            value: configuration.isPressed)
+                .offset(y: verticalContentOffset)
                 // Extend the tap target 8pt past the visible pill to clear the 40pt floor
                 // (7pt left the default chip at ≈38pt), then pull that padding back out of
                 // layout so neighbouring controls don't shift — SwiftUI's equivalent of a

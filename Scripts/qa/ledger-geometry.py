@@ -57,6 +57,8 @@ def snapshot(nodes, fixture):
     cards = [(i, n) for i, n in enumerate(nodes) if n["id"].startswith("popover.card.")]
     if not cards:
         raise ValueError("No rendered Ledger cards")
+    record("Popover left → card viewport", viewport["x"] - window["x"])
+    record("Card viewport right → popover right", right(window) - right(viewport))
     columns = defaultdict(list)
     for index, card in cards:
         columns[card["x"]].append((index, card))
@@ -181,10 +183,18 @@ def snapshot(nodes, fixture):
     record("Card viewport → footer cap top", footer_text["capTopY"] - bottom(viewport))
     record("Footer baseline → popover bottom", bottom(window) - footer_text["baselineY"])
     record("Footer text ink relative to card leading edge", footer_text["inkX"] - viewport["x"])
+    record("Footer Quit hit right relative to card trailing edge", right(find("popover.footer.quit")) - right(viewport))
+    card_controls = [node for index, _ in cards for _, node in descendants(index)
+                     if node["enabled"] and node["role"] in ("AXButton", "AXMenuButton")]
     for identifier in ("refresh", "settings", "quit"):
         control = find(f"popover.footer.{identifier}")
         record(f"Footer {identifier} hit height", control["h"])
         record(f"Footer {identifier} centre relative to content", control["y"] + control["h"] / 2 - footer["y"])
+        for card_control in card_controls:
+            if (max(control["x"], card_control["x"]) < min(right(control), right(card_control))
+                    and max(control["y"], card_control["y"], viewport["y"])
+                    < min(bottom(control), bottom(card_control), bottom(viewport))):
+                raise ValueError(f"Footer {identifier} target overlaps {card_control['title']} in {fixture}")
     if fixture == "ledger-rhythm" and signed_out_actions == 0:
         raise ValueError("Expected recovery actions alongside the signed-out message")
     if fixture == "ledger-chip-centering":
@@ -254,8 +264,10 @@ if __name__ == "__main__":
     if options.rhythm_against:
         baseline = json.loads(options.rhythm_against.read_text())
         failures += compare_rhythm(snapshot(baseline["geometry"], options.fixture), measurements, options.scale)
-    for label, target in (("Card viewport → footer cap top", 12), ("Footer baseline → popover bottom", 12),
-                          ("Footer text ink relative to card leading edge", 0)):
+    for label, target in (("Popover left → card viewport", 8), ("Card viewport right → popover right", 8),
+                          ("Card viewport → footer cap top", 8),
+                          ("Footer text ink relative to card leading edge", 12),
+                          ("Footer Quit hit right relative to card trailing edge", 0)):
         if abs(measurements[label] - target) > 1 / options.scale:
             failures.append(f"{label}: expected {target} pt, measured {measurements[label]:g} pt")
     if failures:

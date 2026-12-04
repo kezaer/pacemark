@@ -7,21 +7,34 @@ import SwiftUI
 import PacemarkCore
 
 enum LedgerMetrics {
-    static let margin: CGFloat = PDS.Space.m
+    static let margin: CGFloat = PDS.Space.s
     static let summaryToCards = PDS.Space.s
     static let footerContentHeight = PDS.Space.xl
+    static let footerStatusLeadingInset = PDS.Metrics.cardHorizontalInset
+    static let footerSymbolTrailingOffset: CGFloat = 1
+    // The 13 pt power symbol ends 13 pt from the hit edge before the optical offset.
+    private static let footerPowerInkClearance = 13 - footerSymbolTrailingOffset
+    static let footerActionsTrailingInset = PDS.Metrics.cardHorizontalInset - footerPowerInkClearance
+    // The bottom of the tallest resting symbol is 7 pt below its painted centre.
+    private static let footerSymbolInkDescent: CGFloat = 7
     private static let footerOptics = PDSOpticalLayout.Band(height: footerContentHeight, edges: [
         statusText.capRail(firstBaseline: statusText.baseline(in: footerContentHeight)),
         .textBaseline(statusText.baseline(in: footerContentHeight)),
+        .inkBottom(statusText.capCenter(in: footerContentHeight) + footerSymbolInkDescent),
     ])
-    private static let footerInsets = PDSOpticalLayout.insets(
-        for: footerOptics, target: margin, minimumBottom: PopoverFooterActions.hitPadding
-    )
-    static let footerToBottom = footerInsets.bottom
-    static let footerTextOffset = footerInsets.contentOffset
-    static let footerTextCapCenter = statusText.capCenter(in: footerContentHeight) + footerTextOffset
-    // At 11 pt the cap rail leaves less than half a point between the bands.
+    private static let footerInsets = PDSOpticalLayout.insets(for: footerOptics, target: margin)
+    // Keep the card viewport and footer layout adjacent when the text needs to move up.
     static let cardToFooter = max(0, footerInsets.top)
+    private static let opticalFooterBottom = footerInsets.bottom + min(0, footerInsets.top)
+    // The targets can borrow the last card's bottom inset. Keep them clear of its controls.
+    private static let minimumFooterBottom = PopoverFooterActions.hitSize
+        - PDS.Metrics.cardHorizontalInset - footerContentHeight - cardToFooter
+    static let footerToBottom = max(opticalFooterBottom, minimumFooterBottom)
+    // Put the extra clearance on both sides of the ink, allowing for the text's fractional cap height.
+    static let footerTextOffset = min(0, footerInsets.top) + (footerToBottom - opticalFooterBottom) / 3
+    static let footerTextCapCenter = statusText.capCenter(in: footerContentHeight) + footerTextOffset
+    // Dock the 40 pt targets inside the shell while their glyphs stay on the status cap centre.
+    static let footerHitCenterOffset = min(0, footerToBottom - PopoverFooterActions.hitPadding)
     static let corner: CGFloat = 16
     static let summaryValueHeight: CGFloat = 21
     static let summaryCaptionHeight = 2 * statusText.lineHeight
@@ -88,7 +101,7 @@ enum LedgerMetrics {
     static let statusIdentityWidth: CGFloat = 86
     static let readingWidth = paceWidth + percentageWidth + resetWidth + 2 * rowGap
     // Both popover columns use the narrower label track so a held split keeps the same row heights.
-    static let detailLabelWidth = columnWidth(for: 2) - 2 * PDS.Metrics.cardHorizontalInset
+    static let detailLabelWidth = fittingWidth(for: columnWidth(for: 2)) - 2 * PDS.Metrics.cardHorizontalInset
         - readingWidth - limitLabelInset - rowGap
     static let sectionCorner: CGFloat = PDS.Radius.card
     static let columnGap = PDS.Space.s
@@ -133,8 +146,20 @@ enum LedgerMetrics {
     static func width(for columns: Int) -> CGFloat { columns == 2 ? 750 : 384 }
 
     static func columnWidth(for columns: Int) -> CGFloat {
+        columnWidth(for: columns, shellInset: margin)
+    }
+
+    private static func columnWidth(for columns: Int, shellInset: CGFloat) -> CGFloat {
         let count = max(columns, 1)
-        return (width(for: count) - 2 * margin - CGFloat(count - 1) * columnGap) / CGFloat(count)
+        return (width(for: count) - 2 * shellInset - CGFloat(count - 1) * columnGap) / CGFloat(count)
+    }
+
+    /// Keep identity and detail-label fits at their established widths as the shell inset shrinks.
+    static func fittingWidth(for cardWidth: CGFloat) -> CGFloat {
+        for count in 1...2 where cardWidth == columnWidth(for: count) {
+            return columnWidth(for: count, shellInset: PDS.Space.m)
+        }
+        return cardWidth
     }
 
     static let nameBaselineOffset = max(.zero, PDS.Metrics.metadataChipHeight - nameText.baseline(in: accountContentHeight))
