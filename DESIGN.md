@@ -223,6 +223,7 @@ All paths are under `Sources/`.
 | Content tile on the Mac popover or in Settings | `PDSCard` | Custom background + shadow; nested glass |
 | Mac Settings section | `SettingsLedgerTile` inside `SettingsPaneScaffold` | Hand-rolled headers |
 | Mac Settings row | `PDSRow`, `PDSToggleRow`, `PDSHelpText`, `PDSChip` | Raw `Toggle` + `Text` stacks |
+| An adaptive table with shared header and row tracks | `PDSFittedColumns` and `PDSFittedRow` | Independent header and row breakpoints |
 | Swatch / thumbnail picker | `SettingsSwatchButtonStyle` + `.selectionChrome` + `.settingsSelectionGroup` | Custom selection borders |
 | Primary action (one per card) | `ClaudePrimaryButtonStyle` / `CodexPrimaryButtonStyle` | A second primary |
 | An account's status + its recovery (sign in, try again, install, check now) on a popover card | `CardRowAction` — the sentence is the primary action, the secondary trails as a glyph; `CardRowStatusLine` / `CardRowWaitingLine` when there is nothing to open | A status sentence with a chip row under it |
@@ -241,6 +242,20 @@ All paths are under `Sources/`.
 | Loading and waiting vessel | `HalftoneVesselView` (shared), `MiniPill` (Mac rows) | `SetupMotion` drives slosh while working and drip while waiting for the user. |
 | Provider mark | `ProviderLogoView` | Loading SVGs directly |
 | Revealing a Settings sub-option | `.transition(.settingsReveal)` | Ad-hoc slide/scale |
+
+For fitted tables, measure the header and formatted cell values in their production fonts
+with `PDSFittedText`. Include native control bounds and use `PDSFittedMenuMetrics` with
+`PDSFittedMenuLabel` for a borderless picker. Declare each track's role and fit policy.
+Required tracks reserve their full measured width. A compactable track uses a defined
+whole-term alternative or wraps. Stack tracks move below the primary line as a group.
+Only arbitrary names or paths use `elideWithReveal`. Keep an identifiable prefix and
+provide the complete string in hover help and the accessibility label.
+
+Resolve one plan against the table's content rail and backing scale. Pass that plan
+to the header and every row. Give each cell a stable `.pdsFittedColumn` and keep its
+editor mounted across plan changes so resizing preserves focus and the draft. Reserve
+room for the complete control on the secondary line. Assess the minimum-width plan for
+every required label, quantity, unit and action.
 
 The footer’s former multi-vessel Refresh animation and its reprint recipe are retired. The loading fixture still captures active refresh receipts, account checks, spend, and guided setup.
 
