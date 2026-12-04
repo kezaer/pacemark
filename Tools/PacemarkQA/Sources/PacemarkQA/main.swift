@@ -64,6 +64,7 @@ func drive(_ pid: pid_t, _ args: [String], _ window: String?) throws {
     let windowTitle = switch window {
     case "reset-confirmation": "QA Popover"
     case "settings-confirmation": "QA Settings"
+    case "comparison": "QA Callout"
     default: "QA \(window?.capitalized ?? "Settings")"
     }
     guard let fixture = windows.first(where: {

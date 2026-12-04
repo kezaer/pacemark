@@ -226,7 +226,10 @@ def fixtures():
     yield settings('settings-notification-checklist', 'notifications', 'menubar', '--stress-identities',
                    minimum=True, window='settings-confirmation',
                    actions=[('ax', 'press', 'notifications.accounts', '--window', 'settings')],
-                   targets={'checklist': target(role='AXPopover')})
+                   targets={'checklist': target(role='AXPopover'),
+                            'checklist.long-account': target(role='AXCheckBox', titlePrefix='Codex (مختبر',
+                                                             fit={'size': 13, 'reservedWidth': 18},
+                                                             inside={'role': 'AXPopover'})})
     yield settings('settings-warm-up-hours', 'warmUp', 'menubar', '--twelve-hour', minimum=True,
                    actions=[('ax', 'press', 'Warm up idle limits'), ('ax', 'press', 'Set hours')])
     yield settings('settings-expiring-resets-enabled', 'expiringResets', 'banked-resets', minimum=True,
@@ -234,7 +237,7 @@ def fixtures():
     yield settings('settings-expiring-resets-paused', 'expiringResets', 'banked-resets', '--paused-controls', minimum=True)
     yield settings('settings-spend-saved', 'apiSpend', 'spend-states', minimum=True)
     for name, action, marker in [
-        ('source-sheet', 'Add Codex source', 'accounts.sheet.title'),
+        ('source-sheet', 'Add Codex source', 'accounts.codex.sourceDone'),
         ('merged-source-details', 'accounts.codex.mergedSources', 'accounts.codex.detailDone'),
     ]:
         yield settings(f'settings-{name}', 'accounts', 'menubar', '--real-shape', minimum=True,
@@ -265,8 +268,11 @@ def fixtures():
                    rules=[{'id': 'status fallback paints', 'kind': 'paintPresent', 'targets': ['status.artwork']}])
     for look in ('weekly', 'banked', 'signed-out', 'queued', 'fallback', 'reference'):
         window = 'comparison' if look == 'reference' else 'callout'
+        fit = {'size': 12}
+        if look in {'weekly', 'queued', 'fallback', 'reference'}:
+            fit['compact'] = 'Weekly runs out in about 1d 22h'
         yield pose(f'callout-{look}', 'menubar', window, '--callout', look,
-                   targets={'notice': target(id='callout.content', fit={'size': 12})})
+                   targets={'notice': target(id='callout.content', fit=fit)})
     for index, tuning in enumerate(live_tuning(), start=1):
         yield status(f'status-pairwise-{index:02d}', 'menubar',
                      '--meter-tuning', ','.join(map(str, tuning)), '--labels', 'one')

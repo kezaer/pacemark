@@ -193,8 +193,14 @@ def measure(image, capture, ax, pose, *, archived=False):
         box = rect(nodes[index])
         if not contains(raster.points, box, tolerance):
             return False
+        if nodes[index]['role'] in {'AXPopover', 'AXSheet'}:
+            return True
         for i in ancestor_indices(index):
             parent = nodes[i]
+            if parent['role'] in {'AXPopover', 'AXSheet'}:
+                # The AX hierarchy attaches these surfaces to their opener, but
+                # they paint in a separate opaque window beyond its scroll view.
+                return contains(rect(parent), box, tolerance)
             if parent['role'] == 'AXScrollArea':
                 viewport = rect(parent)
                 if parent['id'] == 'popover.cards':
