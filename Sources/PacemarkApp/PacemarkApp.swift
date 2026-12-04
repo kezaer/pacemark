@@ -1017,7 +1017,9 @@ struct PacemarkApp: App {
             },
             settings: { openSettings(pane: .menuBar) },
             quit: QuitCleanup.requestQuit,
-            refresh: { store.refreshNow() },
+            refresh: {
+                if !store.visibleRefreshWork.isInFlight { store.refreshNow() }
+            },
             keyboardSettings: { openSettings(pane: .general) },
             openPopover: { [columns = controller.popoverColumns] anchor, visibleFrame in
                 let root = PopoverView(store: store, onOpenSettings: openSettings(pane:),
