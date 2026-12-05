@@ -15,22 +15,22 @@ struct MenuBarGlyphTests {
     @Test(arguments: UsagePercentageMode.allCases)
     func tickAndSpokenPaceFollowTheReadingInEitherPercentageMode(mode: UsagePercentageMode) throws {
         let now = Date(timeIntervalSinceReferenceDate: 0)
-        let pace = try #require(MenuBarPace(usedFraction: 0.15, duration: 100, reset: now.addingTimeInterval(75), now: now))
-        let summary = MenuBarSummary(text: mode == .used ? "15%" : "85%", providerID: .codex,
+        let pace = try #require(MenuBarPace(usedFraction: 0.20, duration: 100, reset: now.addingTimeInterval(75), now: now))
+        let summary = MenuBarSummary(text: mode == .used ? "20%" : "80%", providerID: .codex,
                                      detail: "Codex Weekly", isNeutral: false, percentageMode: mode)
         let meter = MenuBarMeter(summary: summary, fill: nil, isLiveReading: true, pace: pace, countdown: "3d")
         #expect(meter.expectedFill == (mode == .used ? 0.25 : 0.75))
         #expect(meter.accessibilityReading == (mode == .used
-            ? "Codex Weekly, 15 percent used, on pace, resets in 3 days"
-            : "Codex Weekly, 85 percent left, on pace, resets in 3 days"))
+            ? "Codex Weekly, 20 percent used, on pace, resets in 3 days"
+            : "Codex Weekly, 80 percent left, on pace, resets in 3 days"))
 
         let unknown = MenuBarMeter(summary: summary, fill: nil, isLiveReading: true)
         #expect(unknown.expectedFill == nil)
         #expect(unknown.accessibilityReading == (mode == .used
-            ? "Codex Weekly, 15 percent used" : "Codex Weekly, 85 percent left"))
+            ? "Codex Weekly, 20 percent used" : "Codex Weekly, 80 percent left"))
 
-        let retained = MenuBarMeter(summary: summary, fill: 0.85, health: .signedOut(.notLoggedIn("Sign in")))
+        let retained = MenuBarMeter(summary: summary, fill: 0.80, health: .signedOut(.notLoggedIn("Sign in")))
         #expect(retained.accessibilityReading == (mode == .used
-            ? "Codex Weekly, signed out, last reading, 15 percent used" : "Codex Weekly, signed out, last reading, 85 percent left"))
+            ? "Codex Weekly, signed out, last reading, 20 percent used" : "Codex Weekly, signed out, last reading, 80 percent left"))
     }
 }

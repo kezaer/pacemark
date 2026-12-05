@@ -45,20 +45,20 @@ struct PaceTierMachineTests {
     /// Displayed-tenths boundaries are inclusive (PR #8): exactly G is still green.
     @Test func worseningUsesTheMetersInclusiveBoundary() {
         let tolerance = PaceTolerance.default
-        #expect(PaceTierMachine.effectiveTier(deviationTenths: -100, tolerance: tolerance, confirmed: .green) == .green)
-        #expect(PaceTierMachine.effectiveTier(deviationTenths: -101, tolerance: tolerance, confirmed: .green) == .yellow(.fast))
-        #expect(PaceTierMachine.effectiveTier(deviationTenths: 200, tolerance: tolerance, confirmed: .yellow(.slow)) == .yellow(.slow))
-        #expect(PaceTierMachine.effectiveTier(deviationTenths: 201, tolerance: tolerance, confirmed: .green) == .red(.slow))
+        #expect(PaceTierMachine.effectiveTier(deviationTenths: -70, tolerance: tolerance, confirmed: .green) == .green)
+        #expect(PaceTierMachine.effectiveTier(deviationTenths: -71, tolerance: tolerance, confirmed: .green) == .yellow(.fast))
+        #expect(PaceTierMachine.effectiveTier(deviationTenths: 150, tolerance: tolerance, confirmed: .yellow(.slow)) == .yellow(.slow))
+        #expect(PaceTierMachine.effectiveTier(deviationTenths: 151, tolerance: tolerance, confirmed: .green) == .red(.slow))
     }
 
     /// R4: hysteresis applies to recovery only.
     @Test func recoveryNeedsHPastTheBoundary() {
         let tolerance = PaceTolerance.default
-        #expect(PaceTierMachine.effectiveTier(deviationTenths: -81, tolerance: tolerance, confirmed: .yellow(.fast)) == .yellow(.fast))
-        #expect(PaceTierMachine.effectiveTier(deviationTenths: -80, tolerance: tolerance, confirmed: .yellow(.fast)) == .green)
-        #expect(PaceTierMachine.effectiveTier(deviationTenths: -181, tolerance: tolerance, confirmed: .red(.fast)) == .red(.fast))
-        #expect(PaceTierMachine.effectiveTier(deviationTenths: -180, tolerance: tolerance, confirmed: .red(.fast)) == .yellow(.fast))
-        #expect(PaceTierMachine.effectiveTier(deviationTenths: -50, tolerance: tolerance, confirmed: .red(.fast)) == .green)
+        #expect(PaceTierMachine.effectiveTier(deviationTenths: -51, tolerance: tolerance, confirmed: .yellow(.fast)) == .yellow(.fast))
+        #expect(PaceTierMachine.effectiveTier(deviationTenths: -50, tolerance: tolerance, confirmed: .yellow(.fast)) == .green)
+        #expect(PaceTierMachine.effectiveTier(deviationTenths: -131, tolerance: tolerance, confirmed: .red(.fast)) == .red(.fast))
+        #expect(PaceTierMachine.effectiveTier(deviationTenths: -130, tolerance: tolerance, confirmed: .red(.fast)) == .yellow(.fast))
+        #expect(PaceTierMachine.effectiveTier(deviationTenths: -40, tolerance: tolerance, confirmed: .red(.fast)) == .green)
     }
 
     @Test func aMissingWarningBandKeepsRecoveryHysteresisOnBothSides() {
@@ -141,7 +141,7 @@ struct PaceTierMachineTests {
     }
 
     @Test func returningToTheConfirmedTierDropsTheCandidate() {
-        let (state, decisions) = run([reading(1440, d: -5), reading(1445, d: -12), reading(1450, d: -9)])
+        let (state, decisions) = run([reading(1440, d: -5), reading(1445, d: -12), reading(1450, d: -6)])
         #expect(decisions[2] == [.candidateDropped(.yellow(.fast), reason: .superseded)])
         #expect(state?.candidate == nil)
     }
@@ -231,14 +231,14 @@ struct PaceTierMachineTests {
 
     // MARK: Fix round 1
 
-    /// M4: the coach classifies the meter's displayed value. 60.05% used at halfway is 40.0%
+    /// M4: the coach classifies the meter's displayed value. 57.05% used at halfway is 43.0%
     /// left (decimal subtraction, ties away from zero): green on both, never yellow.
     @Test func theCoachAndTheMeterAgreeOnFractionalTies() throws {
         let halfway = Self.start.addingTimeInterval(Self.week / 2)
-        let window = UsageWindow(kind: .weekly, utilization: 60.05, resetsAt: Self.start.addingTimeInterval(Self.week))
+        let window = UsageWindow(kind: .weekly, utilization: 57.05, resetsAt: Self.start.addingTimeInterval(Self.week))
         let meter = try #require(PaceEligibility.pace(for: window, now: halfway, paceTolerance: .default))
         #expect(meter.tier == .onPace)
-        let direct = PaceCoachReading(observedAt: halfway, usedPercent: 60.05, deadline: window.resetSchedule.deadline,
+        let direct = PaceCoachReading(observedAt: halfway, usedPercent: 57.05, deadline: window.resetSchedule.deadline,
                                       duration: Self.week)
         var state: PaceTierState?
         #expect(PaceTierMachine.advance(&state, with: direct, tolerance: .default) == [.baselined(.green)])
@@ -249,9 +249,9 @@ struct PaceTierMachineTests {
             recorded: true, cycle: .first, afterGap: false, valueFell: false))
         #expect(PaceTierMachine.advance(&recorded, with: reading, tolerance: .default) == [.baselined(.green)])
 
-        // 84.95% used is 15.1% left on the meter; 25.1% expected: −10.0, green on both.
+        // 84.95% used is 15.1% left on the meter; 22.1% expected: −7.0, green on both.
         let fiveHours: TimeInterval = 18_000
-        let late = Self.start.addingTimeInterval(fiveHours - 4_518)
+        let late = Self.start.addingTimeInterval(fiveHours - 3_978)
         let tie = UsageWindow(kind: .fiveHour, utilization: 84.95, resetsAt: Self.start.addingTimeInterval(fiveHours))
         #expect(PaceEligibility.pace(for: tie, now: late, paceTolerance: .default)?.tier == .onPace)
         var tied: PaceTierState?
@@ -283,12 +283,12 @@ struct PaceTierMachineTests {
         #expect(PaceTierMachine.advance(&state, with: reading(1505, d: -12), tolerance: .default) == [.candidateStarted(.yellow(.fast))])
     }
 
-    /// M6: from red fast, a +19.0 reading at 10/20 is yellow slow (the slow side's own
+    /// M6: from red fast, a +14.0 reading at 7/15 is yellow slow (the slow side's own
     /// boundaries), not red slow.
     @Test func hysteresisAppliesOnlyOnTheConfirmedSide() {
-        #expect(PaceTierMachine.effectiveTier(deviationTenths: 190, tolerance: .default, confirmed: .red(.fast)) == .yellow(.slow))
-        #expect(PaceTierMachine.effectiveTier(deviationTenths: 90, tolerance: .default, confirmed: .red(.fast)) == .green)
-        #expect(PaceTierMachine.effectiveTier(deviationTenths: -190, tolerance: .default, confirmed: .red(.fast)) == .red(.fast))
+        #expect(PaceTierMachine.effectiveTier(deviationTenths: 140, tolerance: .default, confirmed: .red(.fast)) == .yellow(.slow))
+        #expect(PaceTierMachine.effectiveTier(deviationTenths: 60, tolerance: .default, confirmed: .red(.fast)) == .green)
+        #expect(PaceTierMachine.effectiveTier(deviationTenths: -140, tolerance: .default, confirmed: .red(.fast)) == .red(.fast))
     }
 
     /// S3: recovery returns the closed stint with what it reached.

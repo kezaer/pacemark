@@ -37,6 +37,9 @@ struct ProductDefaultsTests {
             "paceBelowLimits": [tolerance.below.greenLimit, tolerance.below.yellowLimit],
             "paceAboveLimits": [tolerance.above.greenLimit, tolerance.above.yellowLimit],
             "paceColorOverrides": PaceColors.Band.allCases.compactMap { store.paceSettings.colors[$0]?.hex },
+            "paceColorChoices": Dictionary(uniqueKeysWithValues: PaceColors.Band.allCases.compactMap { band in
+                store.paceSettings.colors.choice(for: band).map { (band.rawValue, $0.storedValue) }
+            }),
             "paceFillColors": [false, true].flatMap { dark in
                 [false, true].map { contrast in
                     PaceColors.Band.allCases.map { band in

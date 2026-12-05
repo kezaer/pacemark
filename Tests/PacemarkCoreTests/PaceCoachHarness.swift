@@ -65,6 +65,8 @@ final class PaceCoachHarness {
             + extras.map { HarnessProvider(id: providerID, accountID: $0.id, reportsIdentity: !keyOwned) }
         let preferences = Preferences(defaults: defaults)
         preferences.pollIntervalMinutes = 60
+        // Delivery tests script exact times for entering and recovering from each band.
+        preferences.paceSettings = PaceSettings(tolerance: .init(greenLimit: 10, yellowLimit: 20))
         if let surface = UsageSurface.subscription(for: providerID) { preferences.setSurfaceEnabled(true, for: surface) }
         configure(preferences)
         launch()

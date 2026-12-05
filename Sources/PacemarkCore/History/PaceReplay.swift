@@ -137,25 +137,25 @@ public enum PaceReplay {
     static func script(for scenario: PaceReplayScenario) -> Script {
         switch scenario {
         case .fastThenRecoverWeek:
-            // Two days at 25%/day, two idle days, then steady to 92%: hourly polls.
+            // Two days at 25%/day, idle until slightly below pace, then steady use.
             let steps = stride(from: 0.0, through: 7 * 24 - 1, by: 1).map { hours -> Step in
                 let days = hours / 24
-                let used = days < 2 ? days * 25 : (days < 4 ? 50 : 50 + (days - 4) * 14)
+                let used = days < 2 ? days * 25 : (days < 3.75 ? 50 : 50 + (days - 3.75) * 14)
                 return .read(at: hours * hour, account: "work", windows: [Window(kind: .weekly, value: .used(used), deadline: week)])
             }
             return Script(provider: .codex, intervalMinutes: 60, steps: steps)
         case .boundaryHover:
             // Three hours apart, the most a 60-minute poll allows without a gap, and every
             // step moves the deviation by less than the clock does, so the value keeps rising.
-            let first: [Double] = [-9.5, -10.5, -9.9, -10.5, -10.6, -9.0, -8.5, -7.9, -7.5, -10.3, -10.1,
-                                   -8.4, -7.0, -5.5, -4.0, -2.5, -1.5]
+            let first: [Double] = [-6.5, -7.5, -6.9, -7.5, -7.6, -6.0, -5.5, -4.9, -4.5, -7.3, -7.1,
+                                   -5.4, -4.0, -2.5, -1.0, 0.5, 1.5]
             let second: [Double] = [-1.6, -1.2, -0.9, -0.5, -0.4, -1.1, -1.2]
             let read = { (index: Int, deviation: Double) -> Step in
                 .read(at: (24 + 3 * Double(index)) * hour, account: "work",
                       windows: [Window(kind: .weekly, value: .deviation(deviation), deadline: week)])
             }
             return Script(provider: .codex, intervalMinutes: 60,
-                          steps: [.note("Green limit 10, yellow 20: h = 2 points")]
+                          steps: [.note("On pace within 7, warn up to 15: h = 2 points")]
                             + first.enumerated().map(read)
                             + [.tolerance(PaceTolerance(greenLimit: 1, yellowLimit: 2)),
                                .note("Tolerance 1/2, the legal minimum: h = 0.5 points")]
@@ -331,10 +331,10 @@ public enum PaceReplay {
             }
             return Script(provider: .codex, intervalMinutes: 60, steps: steps)
         case .slowThenBackOnPace:
-            // 2%/day for three days (red slow), 30%/day for two, then the even rate.
+            // 2%/day for three days (red slow), 31%/day for two, then the even rate.
             let steps = stride(from: 0.0, through: 6 * 24, by: 1).map { hours -> Step in
                 let days = hours / 24
-                let used = days < 3 ? days * 2 : (days < 5 ? 6 + (days - 3) * 30 : 66 + (days - 5) * 100 / 7)
+                let used = days < 3 ? days * 2 : (days < 5 ? 6 + (days - 3) * 31 : 68 + (days - 5) * 100 / 7)
                 return .read(at: hours * hour, account: "work", windows: [Window(kind: .weekly, value: .used(used), deadline: week)])
             }
             return Script(provider: .codex, intervalMinutes: 60, steps: steps)
@@ -342,11 +342,11 @@ public enum PaceReplay {
             let read = { (hours: Double, used: Double) -> Step in
                 .read(at: hours * hour, account: "work", windows: [Window(kind: .weekly, value: .used(used), deadline: week)])
             }
-            var steps: [Step] = [read(0, 0), read(17, 30.3)]
-            steps += stride(from: 18.0, through: 40, by: 1).map { read($0, 30.9) }
+            var steps: [Step] = [read(0, 0), read(17, 26.3)]
+            steps += stride(from: 18.0, through: 40, by: 1).map { read($0, 27) }
             steps.append(.note("A second red stint 23 hours after the first W1: held by the 24-hour cooldown"))
-            steps.append(read(40.5, 60))
-            steps += stride(from: 41.0, through: 89, by: 1).map { read($0, 60) }
+            steps.append(read(40.5, 56))
+            steps += stride(from: 41.0, through: 89, by: 1).map { read($0, 56) }
             steps.append(.note("A third red stint: the cycle's two W1s are spent"))
             steps += stride(from: 90.0, through: 92, by: 1).map { read($0, 95) }
             return Script(provider: .codex, intervalMinutes: 60, steps: steps)

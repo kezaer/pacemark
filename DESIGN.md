@@ -71,14 +71,19 @@ Add a token when an existing role cannot express a need shared by multiple views
    Brand values are OKLCH stops, and contrast is asserted in `BrandColorValuesTests`.
 4. **One meaning per colour.** The Ledger and menu bar compare displayed remaining quota
    with the pace tick for live windows with a known future reset and duration. Either
-   direction uses green within 10 percentage points, yellow up to 20 points, and red beyond
-   20 points by default. Settings › General links both sides initially. Turning off
+   direction uses neutral label ink within 7 percentage points, orange up to 15 points,
+   and red beyond 15 points by default. The neutral fill is near-black on light
+   surfaces and near-white on dark surfaces, with stronger Increase Contrast variants.
+   Settings › General links both sides initially. Turning off
    Same on both sides shows separate inclusive limits and colors for Below pace and
    Above pace. Each group has On pace, Off pace, and Far off pace wells in that order.
-   The diagram splits the on-pace band at the pace mark. A reading exactly on the mark
+   The diagram reverses its pace mark where it crosses the linked default neutral band.
+   A reading exactly on the mark
    uses the Below pace on-pace color. Linking uses the Below pace choices for both sides
    and restores the saved Above pace choices when the user unlinks them.
-   Colors use sRGB and apply in both appearances.
+   Neutral resolves against the status item's effective appearance, the preview's Light bar
+   or Dark bar setting, or the local appearance for the Ledger and color wells. Custom
+   colors use the same sRGB swatch in both appearances.
    Restoring the colors brings back the appearance-specific palette and links the sides.
    A custom fill keeps its chosen color. Pace numerals use the normal text ink when a
    custom color has insufficient contrast for small text.

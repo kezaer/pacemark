@@ -151,9 +151,8 @@ final class MenuBarAppearanceMonitor {
         // reported `NSAppearanceNameVibrantLight` and then `VibrantDark` while
         // `NSApp.appearance` sat pinned at `NSAppearanceNameDarkAqua` throughout. So this is
         // genuinely the menu bar's backplate and Pacemark's own theme pin does not taint it.
-        // `window.appearance` is still preferred if the system ever starts setting one.
         // The light→dark settle took ~45ms at launch, before the item is drawn.
-        isDarkMenuBar = Self.isDark(window.appearance ?? window.effectiveAppearance)
+        isDarkMenuBar = Self.isDark(window.effectiveAppearance)
     }
 
     private static func isDark(_ appearance: NSAppearance) -> Bool {

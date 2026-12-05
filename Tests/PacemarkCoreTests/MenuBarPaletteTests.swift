@@ -53,6 +53,24 @@ struct MenuBarPaletteTests {
         #expect(standard.liquid(for: .critical) == increased.liquid(for: .critical))
     }
 
+    @Test func neutralResolvesPerBarAndCustomWhiteStaysWhite() throws {
+        let white = try #require(PaceColors.Swatch(hex: "#FFFFFF"))
+        var settings = PaceSettings()
+        settings.setSwatch(white, for: .onPaceBelow)
+        let customLight = MenuBarPalette(isDarkMenuBar: false, paceColors: settings.colors)
+        let customDark = MenuBarPalette(isDarkMenuBar: true, paceColors: settings.colors)
+        #expect(customLight.liquid(for: .healthy, paceBand: .onPaceBelow) == white.rgb)
+        #expect(customDark.liquid(for: .healthy, paceBand: .onPaceBelow) == white.rgb)
+
+        settings.setColorChoice(.neutral, for: .onPaceBelow)
+        let light = MenuBarPalette(isDarkMenuBar: false, paceColors: settings.colors)
+        let dark = MenuBarPalette(isDarkMenuBar: true, paceColors: settings.colors)
+        #expect(light.liquid(for: .healthy, paceBand: .onPaceBelow).red < 0.20)
+        #expect(dark.liquid(for: .healthy, paceBand: .onPaceBelow).red > 0.90)
+        #expect(light.severityInk(for: .healthy, paceBand: .onPaceBelow) == light.ink)
+        #expect(dark.severityInk(for: .healthy, paceBand: .onPaceBelow) == dark.ink)
+    }
+
     @Test func darkLiquidAppliesIncreaseContrastToCriticalOnly() {
         let standard = MenuBarPalette(isDarkMenuBar: true)
         let increased = MenuBarPalette(isDarkMenuBar: true, increasedContrast: true)

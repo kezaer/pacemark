@@ -25,13 +25,59 @@ struct PreferencesTests {
         #expect(migrated.colors == DemoFixture.customPaceColors)
 
         defaults.removeObject(forKey: "paceYellowLimit")
-        #expect(preferences.paceSettings.tolerance == PaceTolerance(greenLimit: 3, yellowLimit: 20))
+        #expect(preferences.paceSettings.tolerance == PaceTolerance(greenLimit: 3, yellowLimit: 15))
         defaults.set(50, forKey: "paceYellowLimit")
         defaults.removeObject(forKey: "paceGreenLimit")
-        #expect(preferences.paceSettings.tolerance == PaceTolerance(greenLimit: 10, yellowLimit: 50))
+        #expect(preferences.paceSettings.tolerance == PaceTolerance(greenLimit: 7, yellowLimit: 50))
         defaults.set(40, forKey: "paceGreenLimit")
         defaults.set(0, forKey: "paceYellowLimit")
         #expect(preferences.paceSettings.tolerance == PaceTolerance(greenLimit: 30, yellowLimit: 31))
+    }
+
+    @Test func readingPaceDefaultsLeavesPreferencesUnsetAndSavedChoicesIntact() {
+        let defaults = freshDefaults()
+        let preferences = Preferences(defaults: defaults)
+        #expect(preferences.paceSettings.tolerance == .init(greenLimit: 7, yellowLimit: 15))
+        #expect(defaults.object(forKey: "paceSettings.v1") == nil)
+        #expect(defaults.object(forKey: "paceGreenLimit") == nil)
+        #expect(defaults.object(forKey: "paceYellowLimit") == nil)
+
+        var saved = PaceSettings(tolerance: .init(greenLimit: 10, yellowLimit: 20))
+        saved.setSwatch(PaceColors.Swatch(hex: "#29A84D"), for: .onPaceBelow)
+        preferences.paceSettings = saved
+        #expect(Preferences(defaults: defaults).paceSettings == saved)
+    }
+
+    @Test func neutralPaceColorsRoundTripAsTokensAndSurviveLinking() throws {
+        let defaults = freshDefaults()
+        let preferences = Preferences(defaults: defaults)
+        let white = try #require(PaceColors.Swatch(hex: "#FFFFFF"))
+        var settings = PaceSettings(linked: false)
+        settings.setSwatch(white, for: .onPaceBelow)
+        settings.setColorChoice(.neutral, for: .above)
+        settings.setLinked(true)
+        preferences.paceSettings = settings
+
+        settings = Preferences(defaults: defaults).paceSettings
+        settings.setLinked(false)
+        #expect(settings.colors.choice(for: .onPaceBelow) == .custom(white))
+        #expect(settings.colors.choice(for: .onPaceAbove) == .neutral)
+        #expect(settings.colors.choice(for: .above) == .neutral)
+        #expect(settings.colors.choice(for: .below) == nil)
+
+        settings.setColorChoice(.neutral, for: .onPaceBelow)
+        preferences.paceSettings = settings
+        let data = try #require(defaults.data(forKey: "paceSettings.v1"))
+        let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(json["colors"] as? [String: String] == [
+            "onPaceBelow": "neutral", "onPaceAbove": "neutral", "above": "neutral"
+        ])
+
+        settings.resetColors()
+        #expect(settings.linked)
+        #expect(settings.colors.choice(for: .onPaceBelow) == .neutral)
+        #expect(settings.colors.choice(for: .onPaceAbove) == .neutral)
+        #expect(settings.colors.choice(for: .above) == nil)
     }
 
     @Test func asymmetricSettingsRoundTripAsOneRecordWithHexSwatches() throws {
@@ -289,11 +335,11 @@ struct PreferencesTests {
 
         defaults.set(8, forKey: "paceGreenLimit")
         defaults.set(26.5, forKey: "paceYellowLimit")
-        #expect(preferences.paceSettings.tolerance == PaceTolerance(greenLimit: 8, yellowLimit: 20))
+        #expect(preferences.paceSettings.tolerance == PaceTolerance(greenLimit: 8, yellowLimit: 15))
 
         defaults.set("3", forKey: "paceGreenLimit")
         defaults.set(25, forKey: "paceYellowLimit")
-        #expect(preferences.paceSettings.tolerance == PaceTolerance(greenLimit: 10, yellowLimit: 25))
+        #expect(preferences.paceSettings.tolerance == PaceTolerance(greenLimit: 7, yellowLimit: 25))
     }
 
     @Test func persistedPaceTolerancePreservesIntegerAndBooleanTypes() throws {
@@ -302,7 +348,7 @@ struct PreferencesTests {
             defaults.set(true, forKey: "paceYellowLimit")
             #expect(defaults.synchronize())
             let reopened = try #require(UserDefaults(suiteName: domain))
-            #expect(Preferences(defaults: reopened).paceSettings.tolerance == PaceTolerance(greenLimit: 3, yellowLimit: 20))
+            #expect(Preferences(defaults: reopened).paceSettings.tolerance == PaceTolerance(greenLimit: 3, yellowLimit: 15))
         }
     }
 

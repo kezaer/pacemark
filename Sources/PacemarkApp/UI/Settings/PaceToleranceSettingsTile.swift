@@ -84,6 +84,7 @@ struct PaceToleranceSettingsTile: View {
     private func colorRow(_ title: String, band: PaceColors.Band, id: String? = nil) -> some View {
         SettingsLedgerControlRow(title: title) {
             colorWell("\(title) color", band: band, id: id)
+                .pdsColumnGuide("pds.form.control")
         }
     }
 
@@ -95,9 +96,40 @@ struct PaceToleranceSettingsTile: View {
     }
 
     private func colorWell(_ label: String, band: PaceColors.Band, id: String? = nil) -> some View {
-        ColorPicker(label, selection: selection(for: band), supportsOpacity: false)
-            .labelsHidden()
-            .accessibilityIdentifier("general.paceColor.\(id ?? band.rawValue)")
+        let choice = settings.colors.choice(for: band)
+        let spokenChoice = switch choice {
+        case .neutral: "Neutral"
+        case .custom: "Custom"
+        case nil: "Standard"
+        }
+        let usesNeutralByDefault = PaceColors.default.choice(for: band) == .neutral
+        let identifier = "general.paceColor.\(id ?? band.rawValue)"
+        return HStack(spacing: PDS.Space.xs) {
+            ColorPicker(label, selection: selection(for: band), supportsOpacity: false)
+                .labelsHidden()
+                .accessibilityIdentifier(identifier)
+            Menu {
+                Button {
+                    settings.setColorChoice(.neutral, for: band)
+                } label: {
+                    if choice == .neutral {
+                        Label("Neutral (matches menu bar)", systemImage: "checkmark")
+                    } else {
+                        Text("Neutral (matches menu bar)")
+                    }
+                }
+                if !usesNeutralByDefault {
+                    Button("Standard Color") { settings.setColorChoice(nil, for: band) }
+                }
+            } label: {
+                Image(systemName: "chevron.down")
+                    .frame(minHeight: PDS.Metrics.control)
+            }
+            .pdsCellMenu()
+            .accessibilityLabel("\(label) options")
+            .accessibilityValue(spokenChoice)
+            .accessibilityIdentifier("\(identifier).options")
+        }
     }
 
     private func selection(for band: PaceColors.Band) -> Binding<Color> {
@@ -252,6 +284,10 @@ struct PaceToleranceDiagram: View {
             let tick = CGRect(x: bar.midX - pinWidth / 2, y: bar.minY - pinWidth,
                               width: pinWidth, height: bar.height + 2 * pinWidth)
             context.fill(Path(tick), with: .color(PDS.Ink.ink))
+            if paceColors.choice(for: .onPaceBelow) == .neutral && paceColors.choice(for: .onPaceAbove) == .neutral {
+                // Reverse the middle of the tick where it crosses the neutral fill.
+                context.fill(Path(tick.intersection(bar)), with: .color(scheme == .dark ? .black : .white))
+            }
 
             for edge in edges {
                 let label = context.resolve(Text("\(edge.percent)%")

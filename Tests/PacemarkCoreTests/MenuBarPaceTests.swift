@@ -7,7 +7,7 @@ struct MenuBarPaceTests {
     private let duration: TimeInterval = 18_000
 
     @Test func displayedDeviationBandsAreSymmetricAndInclusive() {
-        checkBoundaries(.default, [99, 100, 101, 199, 200, 201])
+        checkBoundaries(.default, [69, 70, 71, 149, 150, 151])
         checkBoundaries(PaceTolerance(greenLimit: 3, yellowLimit: 8), [29, 30, 31, 79, 80, 81])
     }
 
@@ -33,7 +33,7 @@ struct MenuBarPaceTests {
         #expect(Limits(greenLimit: 30, yellowLimit: 2) == Limits(greenLimit: 30, yellowLimit: 30))
         #expect(Limits.default.settingGreenLimit(20) == Limits(greenLimit: 20, yellowLimit: 20))
         #expect(Limits.default.settingGreenLimit(.max) == Limits(greenLimit: 30, yellowLimit: 30))
-        #expect(Limits.default.settingYellowLimit(10) == Limits(greenLimit: 10, yellowLimit: 10))
+        #expect(Limits.default.settingYellowLimit(7) == Limits(greenLimit: 7, yellowLimit: 7))
         #expect(Limits.default.settingYellowLimit(.min) == Limits(greenLimit: 2, yellowLimit: 2))
     }
 
@@ -54,8 +54,8 @@ struct MenuBarPaceTests {
 
     @Test func paceAppliesFromTheStartAndExhaustionUsesTheSameBands() {
         for (used, elapsed, tier) in [
-            (0.0, 0.0, MenuBarPace.Tier.onPace), (10, 0, .onPace),
-            (10.1, 0, .offPace(.fast)), (20.1, 0, .farOffPace(.fast)),
+            (0.0, 0.0, MenuBarPace.Tier.onPace), (7, 0, .onPace),
+            (7.1, 0, .offPace(.fast)), (15.1, 0, .farOffPace(.fast)),
             (0, 0.12, .offPace(.slow)), (100, 0, .farOffPace(.fast)),
             (100, 0.5, .farOffPace(.fast)), (100, 0.85, .offPace(.fast)),
             (100, 0.97, .onPace), (100, 1, .onPace),
@@ -65,13 +65,15 @@ struct MenuBarPaceTests {
         }
     }
 
+    private let tenPointTolerance = PaceTolerance(greenLimit: 10, yellowLimit: 20)
+
     @Test func decimalTiesUseTheOriginalUtilizationBeforeSubtracting() {
         // 89.95% used displays as 10.1% left, exactly ten points below 20.1%.
-        let fast = makePace(used: 89.95, elapsed: 0.799)
+        let fast = makePace(used: 89.95, elapsed: 0.799, tolerance: tenPointTolerance)
         #expect(fast?.deviationTenths == -100)
         #expect(fast?.tier == .onPace)
         // 29.95% used displays as 70.1% left, just beyond the 20-point band.
-        let slow = makePace(used: 29.95, elapsed: 0.5)
+        let slow = makePace(used: 29.95, elapsed: 0.5, tolerance: tenPointTolerance)
         #expect(slow?.deviationTenths == 201)
         #expect(slow?.tier == .farOffPace(.slow))
     }
@@ -80,7 +82,7 @@ struct MenuBarPaceTests {
         let kind = WindowKind.billingPeriod(label: "Fixture", duration: 20_000)
         let window = UsageWindow(kind: kind, utilization: 90,
                                  resetsAt: now.addingTimeInterval(4_010))
-        let pace = MenuBarPace(window: window, now: now)
+        let pace = MenuBarPace(window: window, now: now, paceTolerance: tenPointTolerance)
         // The pace line is 20.05% left, displayed as 20.1%. Against 10.0% left this is yellow.
         #expect(pace?.deviationTenths == -101)
         #expect(pace?.tier == .offPace(.fast))
@@ -88,19 +90,21 @@ struct MenuBarPaceTests {
 
     @Test func scalesTimeBeforeDivisionAtTheTenPointBoundary() {
         let reset = now.addingTimeInterval(1_899)
-        let fast = MenuBarPace(window: UsageWindow(kind: .fiveHour, utilization: 99.5, resetsAt: reset), now: now)
+        let fast = MenuBarPace(window: UsageWindow(kind: .fiveHour, utilization: 99.5, resetsAt: reset), now: now,
+                               paceTolerance: tenPointTolerance)
         #expect(fast?.expectedRemaining == 1_899.0 / duration)
         #expect(fast?.deviationTenths == -101)
         #expect(fast?.tier == .offPace(.fast))
 
-        let calm = MenuBarPace(window: UsageWindow(kind: .fiveHour, utilization: 79.4, resetsAt: reset), now: now)
+        let calm = MenuBarPace(window: UsageWindow(kind: .fiveHour, utilization: 79.4, resetsAt: reset), now: now,
+                               paceTolerance: tenPointTolerance)
         #expect(calm?.deviationTenths == 100)
         #expect(calm?.tier == .onPace)
     }
 
     @Test func fractionInitializerPreservesUtilizationDecimalTies() {
         let pace = MenuBarPace(usedFraction: 0.1005, duration: duration,
-                               reset: now.addingTimeInterval(duration), now: now)
+                               reset: now.addingTimeInterval(duration), now: now, paceTolerance: tenPointTolerance)
         #expect(pace?.remaining == 1 - 0.1005)
         #expect(pace?.deviationTenths == -100)
         #expect(pace?.tier == .onPace)
@@ -193,7 +197,7 @@ struct MenuBarPaceTests {
             ("Gemini 5h", 18_000.0), ("Other 5h", 18_000.0),
             ("Gemini weekly", 604_800.0), ("Other weekly", 604_800.0)
         ] {
-            let window = UsageWindow(kind: .other(label), utilization: 60, resetsAt: now.addingTimeInterval(duration / 2))
+            let window = UsageWindow(kind: .other(label), utilization: 55, resetsAt: now.addingTimeInterval(duration / 2))
             let pace = MenuBarPace(window: window, now: now)
             #expect(pace?.expectedRemaining == 0.5)
             #expect(pace?.tier == .onPace)
@@ -203,7 +207,7 @@ struct MenuBarPaceTests {
 
     @Test(arguments: ["Current week (Fable)", "Weekly (Fable)", "Weekly (Sonnet)"])
     func claudeModelRowsUseTheirWeeklyDuration(label: String) throws {
-        let reading = try #require(ClaudeUsageParser.parse("\(label): 60% used · resets Dec 2 at 10am").first)
+        let reading = try #require(ClaudeUsageParser.parse("\(label): 55% used · resets Dec 2 at 10am").first)
         let reset = now.addingTimeInterval(302_400)
         for kind in [reading.kind, .other(label)] {
             #expect(MenuBarPace.duration(for: kind) == 604_800)
@@ -218,7 +222,7 @@ struct MenuBarPaceTests {
     @Test func codexModelRowsUseTheirDeclaredPeriods() {
         let buckets = [CodexLimitBucket(
             label: "Codex Spark",
-            primary: CodexLimitWindow(usedPercent: 60, windowSeconds: 604_800, resetsAt: now.addingTimeInterval(302_400)),
+            primary: CodexLimitWindow(usedPercent: 55, windowSeconds: 604_800, resetsAt: now.addingTimeInterval(302_400)),
             secondary: CodexLimitWindow(usedPercent: 80, windowSeconds: 18_000, resetsAt: now.addingTimeInterval(9_000))
         )]
         let windows = CodexWindowMapping.windows(buckets)
