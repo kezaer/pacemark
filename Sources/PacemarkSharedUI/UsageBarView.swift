@@ -193,6 +193,8 @@ public struct UsageBarView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.paceColors) private var paceColors
     @Environment(\.pacemarkTuning) private var tuning
 
     /// M1A: what the row is currently *painting*, which differs from what the window says
@@ -746,9 +748,22 @@ public struct UsageBarView: View {
             AnyShapeStyle(ProviderStyle.severityColor(for: .critical, scheme: scheme))
         } else if isEffectivelyDimmed {
             AnyShapeStyle(.secondary)
+        } else if usesRemainingQuotaColors && displayedSeverity == .low {
+            AnyShapeStyle(ProviderStyle.severityColor(for: .low, scheme: scheme))
+        } else if let band = unpacedHealthyBand, let swatch = paceColors[band],
+                  swatch.isLegibleText(dark: scheme == .dark) {
+            AnyShapeStyle(Color(swatch.rgb))
         } else {
             AnyShapeStyle(.primary)
         }
+    }
+
+    private var usesRemainingQuotaColors: Bool {
+        !isEffectivelyDimmed && PaceEligibility.pace(for: window, now: now, paceTolerance: .default)?.tier == nil
+    }
+
+    private var unpacedHealthyBand: PaceColors.Band? {
+        usesRemainingQuotaColors ? PaceColors.Band.fallback(for: displayedSeverity) : nil
     }
 
     /// Roll between numbers and crossfade when clearing the percentage.
@@ -763,7 +778,10 @@ public struct UsageBarView: View {
             fraction: displayedValue.fraction,
             severity: displayedSeverity,
             freshness: gaugeFreshness,
-            scale: scale
+            scale: scale,
+            unpacedHealthyFill: unpacedHealthyBand.map { band in
+                paceColors.fill(for: band, dark: scheme == .dark, increasedContrast: contrast == .increased)
+            }
         )
     }
 

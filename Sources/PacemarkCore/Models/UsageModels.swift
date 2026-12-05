@@ -438,17 +438,14 @@ public struct UsageWindow: Sendable, Equatable {
     }
 }
 
-/// How close a window is to running out. Drives the semantic color ramp
-/// (healthy → low → critical) on the usage bar and the menu-bar glyph. Thresholds are
-/// fixed here — the single source of truth — so views never reinvent them.
+/// How close a window is to running out. The usage bar and menu-bar glyph use these
+/// fixed thresholds when choosing colors by remaining quota.
 public enum UsageSeverity: Sendable, Hashable, Comparable {
     case healthy
     case low
     case critical
 
     /// Bands by percent *remaining*: ≤15% critical, ≤50% low, otherwise healthy.
-    /// Green means "you genuinely have plenty" — reserved for more than half left — so a
-    /// third of the way down reads as amber, not a false all-clear.
     public init(percentRemaining: Double) {
         switch percentRemaining {
         case ..<0:      self = .critical   // defensive; percentRemaining is clamped ≥0

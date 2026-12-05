@@ -106,7 +106,7 @@ struct LedgerSummaryTile: View {
                     let amount = UsageMeterReading(window: window).roundedPercentage(for: mode)
                     let fallback = UsageMeterReading(window: window).severity
                     let ink = LedgerInk.usage(reading.pace, fallback: fallback, scheme: scheme,
-                                              paceColors: paceColors, colorsHealthyValue: true)
+                                              paceColors: paceColors, colorsOnPaceValue: true)
                     value(amount.map { "\($0)%" }, unit: mode == .used ? "used" : "left", ink: ink)
                     paceBar(reading, mode: mode)
                     footnote(reading.tightestCaption, compact: reading.tightestDetail)

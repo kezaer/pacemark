@@ -87,8 +87,8 @@ Add a token when an existing role cannot express a need shared by multiple views
    Restoring the colors brings back the appearance-specific palette and links the sides.
    A custom fill keeps its chosen color. Pace numerals use the normal text ink when a
    custom color has insufficient contrast for small text.
-   Without pace evidence, green means above 50% left, yellow means above 15%
-   through 50%, and red means 15% or less. Both dark critical fills have accepted contrast
+   Without pace evidence, meters above 50% left use the Below pace on-pace swatch.
+   Orange means above 15% through 50% left and red means 15% or less. Both dark critical fills have accepted contrast
    exceptions on the neutral track and Ledger card. The numeral has its own contrast-checked ink.
    Account and lifecycle states use neutral ink. Provider refusals, limit-reached sentences
    and spend alerts retain their separate critical status ink.
