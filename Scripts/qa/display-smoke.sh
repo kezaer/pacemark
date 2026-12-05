@@ -1,6 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+mode=${1:-}
+[[ $# -le 1 && (-z "$mode" || "$mode" == "--display-only") ]] || exit 64
 package=Tools/PacemarkQA
 swift build --package-path "$package"
 guard=Scripts/check-test-preferences.sh
@@ -20,4 +22,6 @@ if ! "$guard" "${cycle[@]}"; then
     exit 1
 fi
 
-"$guard" Scripts/qa/ledger-rhythm.sh
+if [[ "$mode" != --display-only ]]; then
+    "$guard" Scripts/qa/ledger-rhythm.sh
+fi

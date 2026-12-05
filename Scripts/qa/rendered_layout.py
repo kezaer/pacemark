@@ -179,8 +179,9 @@ def matches_ink_extent(ink, shape, tolerance):
             and baseline(ink, shape, tolerance) is not None)
 
 
-def run_tool(*args, data=None, timeout=20):
-    return json.loads(subprocess.check_output([HELPER, *args], input=data, text=True, timeout=timeout))
+def run_tool(*args, data=None, timeout=20, stderr=None):
+    return json.loads(subprocess.check_output([HELPER, *args], input=data, text=True, timeout=timeout,
+                                              stderr=stderr))
 
 
 def measure(image, capture, ax, pose, *, archived=False):
@@ -438,17 +439,16 @@ def measure(image, capture, ax, pose, *, archived=False):
             values = [max(ink[1] - bottom(divider), divider[1] - bottom(ink))]
             passes = values[0] + tolerance >= rule['minimum']
         elif rule['kind'] == 'footerInsets':
-            outer, viewport, status, button = boxes
-            content = text.get(ids[2], {})
-            symbol_box = [button[0] + 9, button[1] + 9, button[2] - 18, button[3] - 18]
-            symbol, _ = raster.ink(symbol_box)
-            if content.get('capTop') is None or content.get('baseline') is None or symbol is None:
-                failures.append(f'{name}: missing painted footer status or control')
+            try:
+                footer = run_tool('ledger-footer', str(image), '-', str(scale), '--json',
+                                  data=json.dumps({'geometry': nodes}), stderr=subprocess.PIPE)
+            except subprocess.CalledProcessError as error:
+                failures.append(f'{name}: {error.stderr.strip()}')
                 continue
-            values = [viewport[0] - outer[0],
-                      min(content['capTop'], symbol[1]) - bottom(viewport),
-                      bottom(outer) - max(content['baseline'], bottom(symbol))]
-            passes = max(values) - min(values) <= tolerance + 1e-6
+            measurements.append({'rule': name, 'points': footer['plateGaps'] + footer['sideInsets'],
+                                 'pass': not footer['violations'], **footer})
+            failures.extend(f'{name}: {violation}' for violation in footer['violations'])
+            continue
         elif rule['kind'] == 'paintPresent':
             ink, _ = raster.ink(boxes[0])
             values = ink or []

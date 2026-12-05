@@ -32,6 +32,30 @@ class RenderedLayoutTests(unittest.TestCase):
         self.assertGreater(mask_distance(fragment, full), 0.25)
         self.assertIsNone(mask_distance(full[:3], full))
 
+    def test_shared_footer_check_rejects_plate_shift_of_two_backing_pixels(self):
+        geometry = [
+            {'id': '', 'x': 0, 'y': 0, 'w': 80, 'h': 80},
+            {'id': 'popover.cards', 'x': 8, 'y': 8, 'w': 64, 'h': 32},
+            {'id': 'popover.card.fixture', 'x': 8, 'y': 8, 'w': 64, 'h': 32},
+            {'id': 'popover.footer.refresh', 'x': 8, 'y': 40, 'w': 20, 'h': 40},
+            {'id': 'popover.footer.settings', 'x': 32, 'y': 40, 'w': 40, 'h': 40},
+        ]
+        for scale in (1, 2):
+            with self.subTest(scale=scale), tempfile.TemporaryDirectory() as tmp:
+                width, height = 80 * scale, 84 * scale
+                image = Path(tmp) / 'footer.png'
+                for shift in (0, 2):
+                    pixels = bytearray([128]) * (width * height)
+                    for y in range(48 * scale + shift, 72 * scale + shift):
+                        pixels[y * width + 40 * scale:y * width + 64 * scale] = bytes([96]) * (24 * scale)
+                    pgm = f'P5\n{width} {height}\n255\n'.encode() + pixels
+                    subprocess.run(['magick', 'pgm:-', str(image)], input=pgm, check=True)
+                    result = run_tool('ledger-footer', str(image), '-', str(scale), '--json',
+                                      data=json.dumps({'geometry': geometry}))
+                    self.assertEqual(result['plateGaps'], [8 + shift / scale, 8 - shift / scale])
+                    self.assertEqual(result['sideInsets'], [8, 8])
+                    self.assertEqual(bool(result['violations']), bool(shift))
+
     def test_full_ax_value_is_insufficient_when_paint_is_fragment(self):
         with patch('rendered_layout.Raster') as raster, patch('rendered_layout.run_tool') as helper:
             raster.return_value.width, raster.return_value.height = 100, 100

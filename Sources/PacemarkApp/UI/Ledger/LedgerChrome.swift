@@ -18,8 +18,9 @@ struct PopoverFooterActions: View {
     var alignsToStatus = false
 
     var body: some View {
-        let style = HoverButtonStyle(horizontalPadding: 0, verticalPadding: 0,
-                                     verticalContentOffset: alignsToStatus ? -LedgerMetrics.footerHitCenterOffset : .zero)
+        let style = HoverButtonStyle(horizontalPadding: 0, verticalPadding: 0)
+        let previewPlate = CommandLine.arguments.contains("--qa-display")
+            && CommandLine.arguments.contains("--qa-ledger-geometry")
         HStack(spacing: PDS.Space.xs) {
             Button(action: refresh) {
                 PopoverFooterGlyph(symbol: .refresh, spinning: isRefreshing, alignsToStatus: alignsToStatus)
@@ -35,13 +36,14 @@ struct PopoverFooterActions: View {
 
             Button(action: openGeneralSettings) {
                 PopoverFooterGlyph(symbol: .settings, alignsToStatus: alignsToStatus)
+                    .anchorPreference(key: PopoverFooterAnchorKey.self, value: .bounds) { [.settingsPlate: $0] }
             }
-            .buttonStyle(style)
+            .buttonStyle(HoverButtonStyle(horizontalPadding: 0, verticalPadding: 0, previewHover: previewPlate))
             .pdsHoverTip("Settings")
             .accessibilityLabel("Settings")
             .accessibilityIdentifier("popover.footer.settings")
             .padding(Self.hitPadding)
-            .anchorPreference(key: PopoverFooterAnchorKey.self, value: .bounds) { [.settings: $0] }
+            .transformAnchorPreference(key: PopoverFooterAnchorKey.self, value: .bounds) { $0[.settings] = $1 }
 
             Button {
                 QuitCleanup.requestQuit()
@@ -57,7 +59,6 @@ struct PopoverFooterActions: View {
         }
         .fixedSize()
         .padding(.trailing, alignsToStatus ? LedgerMetrics.footerActionsTrailingInset : .zero)
-        .offset(y: alignsToStatus ? LedgerMetrics.footerHitCenterOffset : .zero)
         .background {
             // Route ⌘, through the standard Settings action, preserving the pane of an open window.
             Button("Settings", action: settingsShortcut)
@@ -102,7 +103,7 @@ struct PopoverFooterGlyph: View {
             .font(PDS.Typography.rowTitle)
             .foregroundStyle(isEnabled ? PDS.Ink.inkSecondary : PDS.Ink.disabledText)
             .offset(x: alignsToStatus ? LedgerMetrics.footerSymbolTrailingOffset : .zero,
-                    y: alignsToStatus ? LedgerMetrics.footerTextCapCenter - Self.pillSize / 2 - symbol.inkDrop : .zero)
+                    y: alignsToStatus ? -symbol.inkDrop : .zero)
             .frame(width: Self.pillSize, height: Self.pillSize)
     }
 }

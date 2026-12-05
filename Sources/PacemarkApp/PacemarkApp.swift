@@ -2314,6 +2314,11 @@ private enum QALaunch {
         }
 
         let callouts = MenuBarCalloutController(environment: .init(date: { fixtureDate }))
+        let showPopover = CommandLine.arguments.contains("--popover")
+        let shadowPad = showPopover
+            ? PopoverShadowWindow.Style(settings: PopoverTuningModel.shared.surface, cornerRadius: 0).pad : 0
+        let fixtureBounds = screen.frame.insetBy(dx: shadowPad, dy: shadowPad)
+        let fixtureOrigin = NSPoint(x: fixtureBounds.minX + PDS.Space.l, y: fixtureBounds.maxY - PDS.Space.l)
         let panel: NSPanel
         if CommandLine.arguments.contains("--qa-separate-menu-bar-items") { store.separateMenuBarItems = true }
         let meterPrototype = argument("--qa-separate-meter-popover").flatMap(Int.init)
@@ -2372,7 +2377,7 @@ private enum QALaunch {
             panel = CapturePanel(contentViewController: NSHostingController(rootView: view))
             panel.styleMask = [.borderless, .nonactivatingPanel]
             panel.title = "QA Gallery"
-        } else if CommandLine.arguments.contains("--popover") {
+        } else if showPopover {
             let shortHeight: CGFloat? = if CommandLine.arguments.contains("--qa-short-popover") {
                 180
             } else if CommandLine.arguments.contains("--qa-minimum-popover-height") {
@@ -2384,12 +2389,12 @@ private enum QALaunch {
                 let root = PopoverView(store: store, onOpenSettings: { _ in })
                     .environment(\.loadingDate, fixtureDate)
                     .defaultAppStorage(AppComposition.launchDefaults)
-                let pad = PopoverShadowWindow.Style(settings: PopoverTuningModel.shared.surface, cornerRadius: 0).pad
-                panel = SeparateMeterPopoverPanel(anchor: anchor, availableFrame: screen.frame.insetBy(dx: pad, dy: pad),
+                panel = SeparateMeterPopoverPanel(anchor: anchor, availableFrame: fixtureBounds,
                                                   rootView: root)
             } else {
                 panel = PopoverTuningModel.pinnedPanel(store: store, fixtureDate: fixtureDate,
                     qaIncreasedContrast: increasedContrast, qaHeight: shortHeight,
+                    qaMaximumHeight: fixtureOrigin.y - fixtureBounds.minY,
                     qaReduceMotion: CommandLine.arguments.contains("--qa-reduce-motion"), qaSaveOrder: saveProviderOrder,
                     qaWidth: popoverWidth)
             }
@@ -2464,10 +2469,6 @@ private enum QALaunch {
         panel.appearance = appearance
         panel.hidesOnDeactivate = false
         panel.ignoresMouseEvents = true
-        let shadowPad = panel.title == "QA Popover" && CommandLine.arguments.contains("--popover")
-            ? PopoverShadowWindow.Style(settings: PopoverTuningModel.shared.surface, cornerRadius: 0).pad : 0
-        let fixtureBounds = screen.frame.insetBy(dx: shadowPad, dy: shadowPad)
-        let fixtureOrigin = NSPoint(x: fixtureBounds.minX + PDS.Space.l, y: fixtureBounds.maxY - PDS.Space.l)
         if meterPrototypeAnchor == nil { panel.setFrameTopLeftPoint(fixtureOrigin) }
         guard fixtureBounds.contains(panel.frame) else { exit(65) }
         if let status = meterPrototypeStatus, !screen.frame.contains(status.frame) { exit(65) }

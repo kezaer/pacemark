@@ -62,7 +62,7 @@ func drive(_ pid: pid_t, _ args: [String], _ window: String?) throws {
     let app = AXUIElementCreateApplication(pid)
     let windows = value(app, kAXWindowsAttribute) as? [AXUIElement] ?? []
     let windowTitle = switch window {
-    case "reset-confirmation": "QA Popover"
+    case "popover-edge", "reset-confirmation": "QA Popover"
     case "settings-confirmation": "QA Settings"
     case "comparison": "QA Callout"
     default: "QA \(window?.capitalized ?? "Settings")"
@@ -272,6 +272,19 @@ func run() async throws {
         try captureWords(at: args[1], fastOnly: args[0] == "words-fast")
         return
     }
+    if args.count == 4 || (args.count == 5 && args[4] == "--json"),
+       args[0] == "ledger-footer", let scale = Int(args[3]) {
+        let report = args[2] == "-" ? FileHandle.standardInput.readDataToEndOfFile()
+            : try Data(contentsOf: URL(fileURLWithPath: args[2]))
+        let measurement = try FooterCapture.measure(imagePath: args[1], reportData: report, scale: scale)
+        if args.last == "--json" {
+            print(String(decoding: try JSONEncoder().encode(measurement), as: UTF8.self))
+        } else {
+            print(measurement.description)
+            if let violation = measurement.violations.first { throw Failure(violation) }
+        }
+        return
+    }
     if args.count == 2, args[0] == "display-disconnected", let id = UInt32(args[1]) {
         try await verifyDisplayDisconnected(id)
         return
@@ -370,7 +383,7 @@ func run() async throws {
     var window: String?
     if let i = args.firstIndex(of: "--window") {
         guard i + 1 < args.count,
-              ["settings", "popover", "gallery", "status", "callout", "comparison", "import", "reference",
+              ["settings", "popover", "popover-edge", "gallery", "status", "callout", "comparison", "import", "reference",
                "reset-confirmation", "settings-confirmation"].contains(args[i + 1])
         else { throw Failure("Invalid window") }
         window = args[i+1]
@@ -406,6 +419,7 @@ func run() async throws {
     if let window {
         let targetTitle = switch window {
         case "comparison": "QA Callout"
+        case "popover-edge": "QA Popover"
         case "reset-confirmation": "QA Popover"
         case "settings-confirmation": "QA Settings"
         default: "QA \(window.capitalized)"
@@ -424,6 +438,10 @@ func run() async throws {
                 throw Failure("Fixture content width does not match the panel")
             }
             bounds.size.width = contentWidth
+        }
+        if window == "popover-edge" {
+            bounds.size.height += CGFloat(FooterCapture.exteriorInset)
+            guard display.frame.contains(bounds) else { throw Failure("QA popover edge outside display") }
         }
         if window == "reset-confirmation" || window == "settings-confirmation" {
             let children = fixtureContent.filter { child in

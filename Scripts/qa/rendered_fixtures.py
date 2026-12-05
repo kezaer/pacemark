@@ -108,14 +108,18 @@ def status(name, scenario, *flags):
 
 def fixtures():
     yield ledger_solo()
-    yield ledger('ledger-chrome', 'ledger-solo', width=384, targets={
+    yield ledger('ledger-chrome', 'ledger-solo', '--ledger-geometry', '--summary-slots', 'off', 'off',
+                 width=384, window='popover-edge', targets={
         'panel': target(role='AXWindow'), 'viewport': target(id='popover.cards'),
+        'card': target(id='popover.card.copilot#0'),
         'freshness': target(id='popover.footer.status', fit={'full': 'Updated 2 minutes ago', 'compact': 'Updated 2m ago',
                                                             'size': 11}),
+        'refresh': target(id='popover.footer.refresh'),
+        'settings': target(id='popover.footer.settings'),
         'quit': target(id='popover.footer.quit'),
     }, rules=[
         {'id': 'painted Ledger footer insets', 'kind': 'footerInsets',
-         'targets': ['panel', 'viewport', 'freshness', 'quit']},
+         'targets': ['panel', 'viewport', 'card', 'refresh', 'settings']},
     ])
     for name, scenario, flags in [
         ('ledger-plan', 'ledger-card-insets', ()),

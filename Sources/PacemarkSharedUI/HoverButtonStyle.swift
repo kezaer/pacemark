@@ -19,21 +19,21 @@ public struct HoverButtonStyle: ButtonStyle {
     private let horizontalPadding: CGFloat
     private let verticalPadding: CGFloat
     private let hoverForegroundColor: Color?
-    private let verticalContentOffset: CGFloat
+    private let previewHover: Bool
 
     public init(horizontalPadding: CGFloat = 8, verticalPadding: CGFloat = 3, hoverForegroundColor: Color? = nil,
-                verticalContentOffset: CGFloat = 0) {
+                previewHover: Bool = false) {
         self.horizontalPadding = horizontalPadding
         self.verticalPadding = verticalPadding
         self.hoverForegroundColor = hoverForegroundColor
-        self.verticalContentOffset = verticalContentOffset
+        self.previewHover = previewHover
     }
 
     public func makeBody(configuration: Configuration) -> some View {
         HoverButtonBody(configuration: configuration,
                         horizontalPadding: horizontalPadding,
                         verticalPadding: verticalPadding,
-                        hoverForegroundColor: hoverForegroundColor, verticalContentOffset: verticalContentOffset)
+                        hoverForegroundColor: hoverForegroundColor, previewHover: previewHover)
     }
 
     private struct HoverButtonBody: View {
@@ -41,15 +41,17 @@ public struct HoverButtonStyle: ButtonStyle {
         let horizontalPadding: CGFloat
         let verticalPadding: CGFloat
         let hoverForegroundColor: Color?
-        let verticalContentOffset: CGFloat
+        let previewHover: Bool
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @Environment(\.insidePDSCard) private var insideCard
         @State private var hovering = false
 
+        private var showsHover: Bool { hovering || previewHover }
+
         var body: some View {
             // S3A: hover in fast, out slow — the pill is there when the pointer arrives and
             // lingers a beat when it leaves. Press lands inside 100ms, release returns on settle.
-            let hoverAnimation = hovering ? PacemarkMotion.hoverIn : PacemarkMotion.hoverOut
+            let hoverAnimation = showsHover ? PacemarkMotion.hoverIn : PacemarkMotion.hoverOut
             let pressAnimation = configuration.isPressed ? PacemarkMotion.pressDown : PacemarkMotion.settle
             styledLabel
                 .padding(.horizontal, horizontalPadding)
@@ -66,7 +68,7 @@ public struct HoverButtonStyle: ButtonStyle {
                         )
                         ZStack {
                             shape.fill(Color.primary.opacity(0.09))
-                                .opacity(hovering && !configuration.isPressed ? 1 : 0)
+                                .opacity(showsHover && !configuration.isPressed ? 1 : 0)
                             shape.fill(Color.primary.opacity(0.16))
                                 .opacity(configuration.isPressed ? 1 : 0)
                         }
@@ -76,10 +78,9 @@ public struct HoverButtonStyle: ButtonStyle {
                 // under Reduce Motion. They carry their own modifiers because the scale below
                 // is movement and has to resolve independently of them.
                 .animation(PacemarkMotion.resolved(hoverAnimation, .crossfade, reduceMotion: reduceMotion),
-                           value: hovering)
+                           value: showsHover)
                 .animation(PacemarkMotion.resolved(pressAnimation, .crossfade, reduceMotion: reduceMotion),
                            value: configuration.isPressed)
-                .offset(y: verticalContentOffset)
                 // Extend the tap target 8pt past the visible pill to clear the 40pt floor
                 // (7pt left the default chip at ≈38pt), then pull that padding back out of
                 // layout so neighbouring controls don't shift — SwiftUI's equivalent of a
@@ -102,11 +103,11 @@ public struct HoverButtonStyle: ButtonStyle {
             if let hoverForegroundColor {
                 configuration.label
                     .foregroundStyle(.secondary)
-                    .opacity(hovering ? 0 : 1)
+                    .opacity(showsHover ? 0 : 1)
                     .overlay {
                         configuration.label
                             .foregroundStyle(hoverForegroundColor)
-                            .opacity(hovering ? 1 : 0)
+                            .opacity(showsHover ? 1 : 0)
                             .accessibilityHidden(true)
                     }
             } else {
