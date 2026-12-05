@@ -12,11 +12,12 @@ import time
 
 from display_session import DISPLAY_UNAVAILABLE, QA_TIMED_OUT, WINDOW_CAPTURE_TIMEOUT, QATimeout
 from rendered_fixtures import STATUS_TUNING, manifest
-from rendered_layout import HELPER, ROOT, measure, run_tool
+from rendered_layout import HELPER, ROOT, measure, run_tool, selected
 
 DRIVER = ROOT / 'Scripts/qa/pacemark-qa'
 APPEARANCE = {'light': 'NSAppearanceNameAqua', 'dark': 'NSAppearanceNameDarkAqua'}
 POSE_TIMEOUT = 45
+SETTINGS_AX_READY_TIMEOUT = 10
 # Keep the normal CI pass small while checking both bounding widths, theme and scale.
 SMOKE_POSES = {
     'ledger-name-only', 'ledger-chrome', 'ledger-banked-columns',
@@ -68,6 +69,19 @@ def capture_deadline(seconds):
         signal.signal(signal.SIGALRM, previous)
 
 
+def read_geometry(qa, window, *, ready_targets=()):
+    deadline = time.monotonic() + SETTINGS_AX_READY_TIMEOUT
+    while True:
+        ax = json.loads(checked(qa('geometry', '--window', window)))
+        if all(any(selected(node, target) for node in ax['geometry']) for target in ready_targets):
+            return ax
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            # Keep the snapshot so the normal checks still report missing targets.
+            return ax
+        time.sleep(min(0.25, remaining))
+
+
 def capture_case(case, look, folder, qa, *, reuse_fixture=False):
     if not reuse_fixture:
         launch = case['launch']
@@ -86,6 +100,13 @@ def capture_case(case, look, folder, qa, *, reuse_fixture=False):
             selected_window = ('--window', primary) if action[0] == 'ax' and '--window' not in action else ()
             checked(qa(*action, *selected_window))
             time.sleep(0.45)
+    ax = None
+    targets = case.get('targets', {})
+    if window == 'settings' and {'pane-scroll', 'pane-heading'} <= targets.keys():
+        # A composited Settings panel can precede its SwiftUI AX children. Wait for
+        # the intended pane before capturing and keep the same AX snapshot to measure.
+        ready_targets = [targets[name]['match'] for name in ('pane-scroll', 'pane-heading')]
+        ax = read_geometry(qa, window, ready_targets=ready_targets)
     image = folder / f'{case["id"]}-{look}.png'
     for attempt in range(3):
         shot = qa('shot', str(image), '--window', window, timeout=WINDOW_CAPTURE_TIMEOUT + 3)
@@ -97,7 +118,8 @@ def capture_case(case, look, folder, qa, *, reuse_fixture=False):
             checked(shot)
         time.sleep(.4)
     metadata = json.loads(image.with_suffix('.capture.json').read_text())
-    ax = json.loads(checked(qa('geometry', '--window', window)))
+    if ax is None:
+        ax = read_geometry(qa, window)
     write(image.with_suffix('.ax.json'), ax)
     result = measure(image, metadata, ax, {**case, 'appearance': APPEARANCE[look]})
     output = image.with_suffix('.layout.json')
