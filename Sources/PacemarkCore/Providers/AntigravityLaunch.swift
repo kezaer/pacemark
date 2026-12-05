@@ -15,6 +15,8 @@ public enum AntigravitySignInTarget: Sendable, Equatable {
     /// SHA-256 of the selected T3 instance ID. No account identity or home path in the record.
     case t3Instance(String)
 
+    public var isT3Managed: Bool { self != .system }
+
     var recordValue: String {
         switch self {
         case .system: "system"
@@ -54,14 +56,17 @@ public enum AntigravitySignInHome: Sendable, Equatable {
         }
     }
 
-    /// T3's sign-in lives in `antigravity-oauth-token`, a file, and T3 launches the client with
-    /// `SSH_CONNECTION` set so it stays file-based. Without it, an hourly token refresh tries the
-    /// macOS Keychain under the probe `HOME`, which has no keychain: macOS shows "A keychain cannot
-    /// be found to store "antigravity"", the save blocks, and a refresh that outlasts the client's
-    /// 10 s auth timeout reads as signed out. The system home keeps its Keychain login (unset).
+    /// T3 runs ACP with file storage and its instance profile. Print mode in agy 1.5.13
+    /// uses `$HOME/.gemini/antigravity-cli`, so the private home links that directory to
+    /// the T3 profile. Keep SSH_CONNECTION for clients that select file storage through SSH.
     public var environmentOverrides: [String: String] {
         guard case .t3Managed(_, let home) = self else { return [:] }
-        return ["HOME": home.path, "SSH_CONNECTION": Self.fileStorageSSHConnection]
+        return [
+            "HOME": home.path,
+            "GEMINI_HOME": home.appendingPathComponent(".gemini").path,
+            "AGY_ACP_FORCE_FILE_STORAGE": "1",
+            "SSH_CONNECTION": Self.fileStorageSSHConnection,
+        ]
     }
 
     static let fileStorageSSHConnection = "127.0.0.1 0 127.0.0.1 0"
@@ -71,10 +76,6 @@ public enum AntigravitySignInHome: Sendable, Equatable {
         case .system: .system
         case .t3Managed(let id, _): .t3Instance(T3Installation.instanceHash(id))
         }
-    }
-
-    var signedOutFailure: AntigravityCaptureFailure {
-        self == .system ? .signedOut : .signedOutInT3
     }
 }
 
@@ -142,10 +143,8 @@ public struct AntigravityLaunchResolver: Sendable {
     }
 
     public func resolveSignIn(target: AntigravitySignInTarget) -> AntigravityLaunchPlan? {
-        if target == .system {
-            return resolveSystemExecutable().map { .init(executable: $0, signInHome: .system) }
-        }
-        return managedInstall(for: target).flatMap(managedLaunch)
+        guard target == .system else { return nil }
+        return resolveSystemExecutable().map { .init(executable: $0, signInHome: .system) }
     }
 
     public func configuredTarget(for preference: AntigravitySourcePreference) -> AntigravitySignInTarget {
@@ -180,7 +179,7 @@ public struct AntigravityLaunchResolver: Sendable {
 
     private func managedProbe(_ install: T3AntigravityInstall?) -> Result<AntigravityLaunchPlan, AntigravityCaptureFailure> {
         guard let install else { return .failure(.managedSourceUnavailable) }
-        guard install.hasSignInFile else { return .failure(.signedOutInT3) }
+        guard install.hasSignInFile else { return .failure(.t3SignInUnverified) }
         guard let launch = managedLaunch(install) else { return .failure(.managedSourceUnavailable) }
         return .success(launch)
     }

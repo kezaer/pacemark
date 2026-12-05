@@ -947,7 +947,7 @@ import Testing
         let folder = try #require(CanonicalHomePath(trustedCanonical: "/fixture/codex"))
         let codex = AccountKey(providerID: .codex, accountID: .borrowedHome(folder))
         let cases: [(AccountKey, ProviderSetupOutcome, SetupSessionFailure)] = [
-            (antigravity, .antigravitySignedOutInT3, .closedBeforeSignIn),
+            (antigravity, .antigravityT3SignInUnverified, .provider(.antigravityT3SignInUnverified)),
             (codex, .codexSignedOutInFolder,
              .provider(completion == .succeeded ? .codexStorageMismatch : .codexCallbackIncomplete)),
         ]

@@ -1587,7 +1587,8 @@ enum AppComposition {
     ) -> [any APISpendProvider] {
         switch scenario {
         case .paceStates, .paceColors, .paceSides, .popoverWindows, .ledgerGroups, .ledgerSingleDetail, .ledgerSolo,
-             .ledgerCardInsets, .ledgerChipCentering, .popoverSetup, .signIn, .grokSignInAgain, .signInT3, .empty:
+             .ledgerCardInsets, .ledgerChipCentering, .popoverSetup, .signIn, .grokSignInAgain, .signInT3,
+             .antigravityT3Live, .empty:
             []
         case .spendStates:
             [

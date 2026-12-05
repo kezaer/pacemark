@@ -229,6 +229,16 @@ def fixtures():
                                                                'reservedWidth': 6, 'nativeEditor': True, 'reveal': 'editor'})}
                                    if labels == 'wide' else {})})
     yield settings('settings-accounts-long', 'accounts', 'menubar', '--stress-identities', minimum=True)
+    antigravity_source = {'source': target(id='accounts.row.source', title='T3 Code')}
+    yield settings('settings-accounts-antigravity-t3-live', 'accounts', 'antigravity-t3-live',
+                   minimum=True, targets=antigravity_source)
+    yield settings('settings-accounts-antigravity-t3-unverified', 'accounts', 'sign-in-t3',
+                   minimum=True, targets={
+                       **antigravity_source,
+                       'status': target(titlePrefix='Couldn’t verify Antigravity sign-in'),
+                       'open-t3': target(role='AXButton', titlePrefix='Open T3 Code'),
+                       'check-now': target(role='AXButton', titlePrefix='Check Now'),
+                   })
     yield settings('settings-reminder-editor', 'notifications', 'multi-20', '--reminders-enabled',
                    '--reminders-expanded', minimum=True, actions=[('ax', 'scroll', 'settings.scroll', '0.5')],
                    targets={'threshold-heading': target(title='Percent left')})
