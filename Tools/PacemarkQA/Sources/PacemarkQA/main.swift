@@ -216,6 +216,10 @@ func run() async throws {
         try captureWords(at: args[1], fastOnly: args[0] == "words-fast")
         return
     }
+    if args.count == 4, args[0] == "ledger-footer", let scale = Int(args[3]) {
+        try FooterCapture.check(imagePath: args[1], reportPath: args[2], scale: scale)
+        return
+    }
     if args.count == 2, args[0] == "display-disconnected", let id = UInt32(args[1]) {
         try await verifyDisplayDisconnected(id)
         return
@@ -310,7 +314,7 @@ func run() async throws {
     var window: String?
     if let i = args.firstIndex(of: "--window") {
         guard i + 1 < args.count,
-              ["settings", "popover", "gallery", "status", "callout", "comparison", "reference",
+              ["settings", "popover", "popover-edge", "gallery", "status", "callout", "comparison", "reference",
                "reset-confirmation", "settings-confirmation"].contains(args[i + 1])
         else { throw Failure("Invalid window") }
         window = args[i+1]
@@ -328,6 +332,7 @@ func run() async throws {
     if let window {
         let targetTitle = switch window {
         case "comparison": "QA Callout"
+        case "popover-edge": "QA Popover"
         case "reset-confirmation": "QA Popover"
         case "settings-confirmation": "QA Settings"
         default: "QA \(window.capitalized)"
@@ -338,6 +343,10 @@ func run() async throws {
         // A desktop-independent capture loses the backdrop sampled by Liquid Glass
         // and includes the shadow child outside the panel. Capture the composited panel.
         var bounds = target.frame
+        if window == "popover-edge" {
+            bounds.size.height += CGFloat(FooterCapture.exteriorInset)
+            guard display.frame.contains(bounds) else { throw Failure("QA popover edge outside display") }
+        }
         if window == "reset-confirmation" || window == "settings-confirmation" {
             for child in content.windows where child.owningApplication?.processID == pid
                 && child.windowID != target.windowID && (child.title?.isEmpty ?? true)

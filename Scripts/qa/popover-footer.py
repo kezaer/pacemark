@@ -181,13 +181,15 @@ else:
     capture = path.with_name(path.name.removesuffix(".check.json") + ".png")
     symbols, pixel = measure_footer_ink(capture, window, (refresh, settings, quit_button), status["capCenterY"])
     power_top, power_edge, power_bottom = symbols[-1]
-    bottom_ink = max(status["baselineY"], *(bottom for _, _, bottom in symbols))
     card_inset = 12
     card_frames = [node for node in nodes if node["id"].startswith("popover.card.")]
     leading_rail = min(card["x"] for card in card_frames) + card_inset
     trailing_rail = max(right(card) for card in card_frames) - card_inset
-    check("Footer status cap top below the cards (pt)", status["capTopY"] - cards["y"] - cards["h"], side, pixel)
-    check("Footer lowest ink above the shell bottom (pt)", window["h"] - bottom_ink, side, pixel)
+    check("Settings plate below the card viewport (pt)", footer_top, side, pixel)
+    check("Settings plate above the shell bottom (pt)", footer_bottom, side, pixel)
+    check("Difference between Settings plate gaps (pt)", footer_top - footer_bottom, 0, pixel)
+    check("Settings plate and status cap centres (pt)", footer_content["y"] + footer_content["h"] / 2,
+          status["capCenterY"], pixel)
     check("Footer text ink at the cards’ leading content rail (pt)", status["inkX"], leading_rail, pixel)
     check("Footer power ink at the cards’ trailing content rail (pt)", power_edge, trailing_rail, pixel)
     check("Footer power and status cap centres (pt)", (power_top + power_bottom) / 2, status["capCenterY"], pixel)

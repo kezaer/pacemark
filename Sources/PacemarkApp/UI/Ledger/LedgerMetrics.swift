@@ -10,31 +10,15 @@ enum LedgerMetrics {
     static let margin: CGFloat = PDS.Space.s
     static let summaryToCards = PDS.Space.s
     static let footerContentHeight = PDS.Space.xl
+    // Space the button plates like the viewport. The 40 pt hit areas use this padding.
+    static let footerClearance = margin
     static let footerStatusLeadingInset = PDS.Metrics.cardHorizontalInset
     static let footerSymbolTrailingOffset: CGFloat = 1
     // The 13 pt power symbol ends 13 pt from the hit edge before the optical offset.
     private static let footerPowerInkClearance = 13 - footerSymbolTrailingOffset
     static let footerActionsTrailingInset = PDS.Metrics.cardHorizontalInset - footerPowerInkClearance
-    // The bottom of the tallest resting symbol is 7 pt below its painted centre.
-    private static let footerSymbolInkDescent: CGFloat = 7
-    private static let footerOptics = PDSOpticalLayout.Band(height: footerContentHeight, edges: [
-        statusText.capRail(firstBaseline: statusText.baseline(in: footerContentHeight)),
-        .textBaseline(statusText.baseline(in: footerContentHeight)),
-        .inkBottom(statusText.capCenter(in: footerContentHeight) + footerSymbolInkDescent),
-    ])
-    private static let footerInsets = PDSOpticalLayout.insets(for: footerOptics, target: margin)
-    // Keep the card viewport and footer layout adjacent when the text needs to move up.
-    static let cardToFooter = max(0, footerInsets.top)
-    private static let opticalFooterBottom = footerInsets.bottom + min(0, footerInsets.top)
-    // The targets can borrow the last card's bottom inset. Keep them clear of its controls.
-    private static let minimumFooterBottom = PopoverFooterActions.hitSize
-        - PDS.Metrics.cardHorizontalInset - footerContentHeight - cardToFooter
-    static let footerToBottom = max(opticalFooterBottom, minimumFooterBottom)
-    // Put the extra clearance on both sides of the ink, allowing for the text's fractional cap height.
-    static let footerTextOffset = min(0, footerInsets.top) + (footerToBottom - opticalFooterBottom) / 3
-    static let footerTextCapCenter = statusText.capCenter(in: footerContentHeight) + footerTextOffset
-    // Dock the 40 pt targets inside the shell while their glyphs stay on the status cap centre.
-    static let footerHitCenterOffset = min(0, footerToBottom - PopoverFooterActions.hitPadding)
+    static let footerTextCapCenter = footerContentHeight / 2
+    static let footerTextOffset = footerTextCapCenter - statusText.capCenter(in: footerContentHeight)
     static let corner: CGFloat = 16
     static let summaryValueHeight: CGFloat = 21
     static let summaryCaptionHeight = 2 * statusText.lineHeight

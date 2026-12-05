@@ -210,12 +210,15 @@ final class PopoverTuningModel: ObservableObject {
     #endif
     static func pinnedPanel(
         store: UsageStore, fixtureDate: Date? = nil, qaIncreasedContrast: Bool = false, qaHeight: CGFloat? = nil,
-        qaReduceMotion: Bool = false, qaSaveOrder: (() -> Void)? = nil
+        qaMaximumHeight: CGFloat? = nil, qaReduceMotion: Bool = false, qaSaveOrder: (() -> Void)? = nil
     ) -> NSPanel {
         // The pinned copy has no MenuBarExtra host, so it always draws the Pacemark shell;
         // judge "System glass" in the real menu-bar popover.
+        // The fixture's hosting controller supplies its own preferred size inside the
+        // virtual display's shadow clearance, including after the card list changes.
         let root = PopoverView(store: store, onOpenSettings: { _ in }, isPinnedTuningCopy: true,
-                               fitsMenuBarWindowHeight: qaHeight == nil)
+                               fitsMenuBarWindowHeight: qaHeight == nil && qaMaximumHeight == nil,
+                               maximumContentHeightOverride: qaMaximumHeight)
             .environment(\.loadingDate, fixtureDate)
             .qaIncreasedContrast(qaIncreasedContrast)
             .qaReducedMotion(qaReduceMotion)

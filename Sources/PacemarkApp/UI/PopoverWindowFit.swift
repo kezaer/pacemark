@@ -218,7 +218,7 @@ final class PopoverWindowHeightFitter {
 }
 
 enum PopoverFooterPart: Hashable {
-    case content, refresh, settings, quit
+    case content, refresh, settings, settingsPlate, quit
 }
 
 /// SQ1: the pinned content and independently sized targets for the hosted sizing tests.

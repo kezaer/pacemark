@@ -654,8 +654,7 @@ struct LedgerHostedGeometryTests {
                                    openGeneralSettings: {}, settingsShortcut: {})
         let host = NSHostingView(rootView: footer
             .padding(.horizontal, LedgerMetrics.margin)
-            .padding(.top, LedgerMetrics.cardToFooter)
-            .padding(.bottom, LedgerMetrics.footerToBottom)
+            .padding(.vertical, LedgerMetrics.footerClearance)
             .frame(width: width)
             .background(.white)
             .environment(\.colorScheme, .light)
@@ -691,12 +690,9 @@ struct LedgerHostedGeometryTests {
             return try ink(in: (trailing - hit)..<trailing, darkerThan: 0.65)
         }
         let pixel = 1 / scale
-        let bottomInk = max(firstCap.maxY, symbols.map(\.maxY).max() ?? 0)
-        #expect(abs(firstCap.minY - 8) <= pixel, "Footer cap top \(firstCap) at \(scale)x")
-        #expect(abs(host.bounds.height - bottomInk - 8) <= pixel, "Footer bottom ink \(bottomInk) at \(scale)x")
         #expect(abs(firstCap.minX - leftRail) <= pixel, "Footer text ink \(firstCap), mark rail \(leftRail)")
         // A rasterized stroke can round on either side of the font's cap-height rail.
-        let capCentre = LedgerMetrics.cardToFooter + LedgerMetrics.footerTextCapCenter
+        let capCentre = host.bounds.midY
         #expect(abs(firstCap.midY - capCentre) <= pixel)
         for symbol in symbols {
             #expect(abs(symbol.midY - capCentre) <= pixel, "Symbol \(symbol), status cap centre \(capCentre)")
