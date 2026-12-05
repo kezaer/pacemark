@@ -171,17 +171,21 @@ private struct SettingsSidebarActions: View {
     }
 }
 
-/// The app's marketing version and build, read once from the bundle. Nil under `swift run`.
+/// The app's version label, read once from the bundle. Nil under `swift run`.
 enum AppVersionLabel {
-    /// "1.0 (1)", or "1.0" when no build number is stamped.
-    static let plain: String? = {
-        guard let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
+    static let plain = label(in: Bundle.main.infoDictionary ?? [:])
+
+    static func label(in info: [String: Any]) -> String? {
+        if let description = info["PacemarkBuildDescription"] as? String, !description.isEmpty {
+            return description
+        }
+        guard let short = info["CFBundleShortVersionString"] as? String,
               !short.isEmpty else { return nil }
-        if let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String, !build.isEmpty {
+        if let build = info["CFBundleVersion"] as? String, !build.isEmpty {
             return "\(short) (\(build))"
         }
         return short
-    }()
+    }
 
     /// "v1.0 (1)" — the sidebar identity block's form.
     static var prefixed: String? { plain.map { "v\($0)" } }

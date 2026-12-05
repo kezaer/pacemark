@@ -150,6 +150,10 @@ if [[ "$DEMO_BUNDLE" == 1 ]]; then
 fi
 cp LICENSE NOTICE "${APP}/Contents/Resources/"
 stamp_sparkle_info
+# Live smoke attests to the project build number before the release is tagged.
+if [[ "$LIVE_SMOKE_BUNDLE" == 0 ]]; then
+  bash Scripts/stamp-local-version.sh "${APP}/Contents/Info.plist"
+fi
 pacemark_verify_macos_bundle "${APP}"
 
 # Interrupted codesign runs can leave temporary files inside the bundle. Remove them

@@ -74,138 +74,94 @@ struct AntigravityCompositionTests {
         #expect(SetupSessions.recoveryRoute(for: .installAntigravityCLI)
             == .documentation(AntigravityCLI.installationURL))
         #expect(AccountHealth.neverSignedInOutcome(for: .antigravity) == .antigravitySignedOut)
-        #expect(SetupSessions.recoveryRoute(for: .connectAntigravityInT3) == .antigravitySignIn(.t3Managed))
     }
 
-    @Test func managedSignInUsesTheSameHomeAndStorageModeAsTheProbe() {
-        let home = AntigravitySignInHome.t3Managed(
-            instanceID: "fixture", probeHome: URL(fileURLWithPath: "/fixture/home with spaces")
-        )
-        let args = AntigravityCLI.manualLoginCommand(executablePath: "/fixture/bin/agy", home: home)
-        #expect(args == "env HOME='/fixture/home with spaces' SSH_CONNECTION='127.0.0.1 0 127.0.0.1 0' '/fixture/bin/agy' acp --login")
-        #expect(AntigravityCLI.loginScript(executablePath: "/fixture/bin/agy", home: home).contains("exec " + args))
-        for outcome in [ProviderSetupOutcome.antigravitySignedOut, .antigravitySignedOutInT3] {
-            #expect(outcome.recoveryPresentation.status == "Sign in with the official Antigravity CLI")
-            let expected: SetupRecoveryAction = outcome == .antigravitySignedOutInT3
-                ? .connectAntigravityInT3 : .connectAntigravity
-            #expect(outcome.recoveryPresentation.primaryAction == expected)
-            #expect(outcome.recoveryPresentation.automaticPolicy == .boundedChecksAfterHandoff)
-        }
-    }
-
-    @Test func aManagedRecoveryAndItsRetryPassTheSameTargetToPreparation() async {
+    @Test func managedRecoveryOpensT3AndCheckNowRechecksWithoutPreparingAHandoff() async {
         let account = ProviderAccount.builtIn(for: .antigravity)
-        var targets: [AntigravitySignInTarget?] = []
+        let outcome = ProviderSetupOutcome.antigravityT3SignInUnverified
+        #expect(ProviderSetupOutcome(rawValue: "antigravitySignedOutInT3") == outcome)
+        let snapshot = UsageSnapshot.stale(for: .antigravity, reason: .providerSetup(outcome))
+        let actions = settingsRecoveryActions(snapshot: snapshot, account: account, setupState: .idle)
+        #expect(actions?.primaryLabel == "Open T3 Code")
+        #expect(actions?.secondaryLabel == "Check Now")
+        #expect(SetupSessions.recoveryRoute(for: outcome.recoveryPresentation.primaryAction) == .openT3Code)
+        #expect(outcome.recoveryPresentation.automaticPolicy != .boundedChecksAfterHandoff)
+        #expect(!snapshot.accountHealth.confirmsSignOut)
+
+        var preparations = 0
         let coordinator = SetupSessionCoordinator(
-            prepare: { _, _, _, target in
-                targets.append(target)
-                return .failure(.antigravityManagedHomeUnavailable)
+            prepare: { _, _, _, _ in
+                preparations += 1
+                return .failure(.stagingFailed)
             },
             open: { _ in .failure(.terminalRejected) }, accountExists: { $0 == account.key },
             requestRefresh: { _ in }
         )
-        defer {
-            coordinator.forceCancel(account.key)
-            SetupSessions.withCoordinator(coordinator) { SetupSessions.settle(for: account) }
-        }
+        var checks = 0
         SetupSessions.withCoordinator(coordinator) {
-            SetupSessions.performRecovery(.connectAntigravityInT3, for: account, onRetry: {})
+            SetupSessions.performRecovery(.openT3Code, for: account, onRetry: {})
+            SetupSessions.openSetup(for: account, onRetry: {}, antigravityTarget: .t3Managed)
+            SetupSessions.performRecovery(.checkNow, for: account) {
+                checks += 1
+            }
         }
-        for _ in 0..<50 where coordinator.state(for: account.key) == .preparing { await Task.yield() }
-        #expect(coordinator.state(for: account.key) == .failed(.antigravityManagedHomeUnavailable))
-        SetupSessions.withCoordinator(coordinator) {
-            SetupSessions.tryAgain(for: account, route: .startNewHandoff(.setup), onRetry: {})
-        }
-        for _ in 0..<50 where coordinator.state(for: account.key) == .preparing { await Task.yield() }
-        #expect(targets == [.t3Managed, .t3Managed])
+        for _ in 0..<50 where checks == 0 { await Task.yield() }
+        #expect(checks == 1)
+        #expect(preparations == 0)
+        #expect(coordinator.state(for: account.key) == .idle)
     }
 
-    @Test func stagingUsesTheRequestedAntigravityHomeWithNoLiveSnapshotOrSignInFile() async throws {
-        let files = FileManager.default
-        let root = files.temporaryDirectory.appendingPathComponent("pacemark-sign-in-\(UUID())", isDirectory: true)
-        defer { try? files.removeItem(at: root) }
-        let tools = root.appendingPathComponent(".t3/tools/antigravity-acp/darwin-arm64")
-        let managed = tools.appendingPathComponent("versions/fixture/antigravity")
-        let users = root.appendingPathComponent(".t3/userdata")
-        let instance = "ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32"
-        let dataHome = users.appendingPathComponent("providers/antigravity/\(instance)/antigravity-acp")
-        for folder in [managed.deletingLastPathComponent(), dataHome] {
-            try files.createDirectory(at: folder, withIntermediateDirectories: true)
-        }
-        try Data(#"{"providerInstances":{"antigravity":{"driver":"antigravity","enabled":true}}}"#.utf8)
-            .write(to: users.appendingPathComponent("settings.json"))
-        try Data(#"{"releaseId":"fixture"}"#.utf8).write(to: tools.appendingPathComponent("active.json"))
-        try Data().write(to: managed)
-        try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: managed.path)
-
-        let workspace = root.appendingPathComponent("ClaudeProbe")
-        let probeHomes = root.appendingPathComponent("Sign In Homes")
+    @Test func stagingAcceptsOnlyTheSystemAntigravityTarget() async throws {
+        let workspace = FileManager.default.temporaryDirectory.appendingPathComponent("pacemark-sign-in-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: workspace) }
         let resolver = AntigravityLaunchResolver(
-            t3: T3Installation(userHome: root, architecture: .arm64), probeHomesRoot: probeHomes,
+            t3: T3Installation(userHome: workspace),
             resolveSystemExecutable: { "/fixture/system-agy" }
         )
         let account = ProviderAccount.builtIn(for: .antigravity)
-        for target in [AntigravitySignInTarget.t3Managed, .system] {
+        for target in [AntigravitySignInTarget.t3Managed, .t3Instance(String(repeating: "a", count: 64))] {
             let result = await SetupSessions.prepareHandoff(
                 for: account, mode: .standard, builtInClaudeWorkspace: workspace,
                 antigravityTarget: target, antigravityLaunchResolver: resolver
             )
-            guard case .success(let handoff) = result else {
-                Issue.record("Could not stage the requested Antigravity source")
-                continue
-            }
-            #expect(handoff.antigravityTarget == (target == .system ? .system : .t3Instance(instance)))
-            let prepared = SetupSessions.stagedHandoff(for: account.key)
-            if let prepared {
-                let script = try String(contentsOf: prepared.scriptURL, encoding: .utf8)
-                #expect(script.contains(prepared.manualCommand))
-                #expect(prepared.manualCommand.contains("HOME='\(probeHomes.appendingPathComponent(instance).path)'")
-                    == (target == .t3Managed))
-                #expect(prepared.manualCommand.contains(managed.path) == (target == .t3Managed))
-                #expect(prepared.manualCommand.contains("/fixture/system-agy") == (target == .system))
-                var checkedRecordBeforeOpen = false
-                let opened = await SetupSessions.openPreparedHandoff(
-                    handoff,
-                    resolveTerminalApplication: { _ in root.appendingPathComponent("Fake Terminal.app") },
-                    openScript: { _, _ in
-                        let record = AccountStorage.setupHandoffRecord(marker: prepared.completionMarker)
-                        #expect(record?.antigravityTarget == handoff.antigravityTarget)
-                        checkedRecordBeforeOpen = true
-                        return false
-                    },
-                    copy: { _ in true }
-                )
-                if case .failure(.terminalRejected) = opened {} else {
-                    Issue.record("Expected the inert Terminal opener to decline")
-                }
-                #expect(checkedRecordBeforeOpen)
-            } else {
-                Issue.record("No staged Antigravity script")
-            }
-            await SetupSessions.discardPreparedHandoff(handoff)
+            #expect(result == .failure(.provider(.antigravityT3SignInUnverified)))
+            #expect(SetupSessions.stagedHandoff(for: account.key) == nil)
         }
-
-        try files.removeItem(at: dataHome)
-        let missing = await SetupSessions.prepareHandoff(
-            for: account, mode: .standard, builtInClaudeWorkspace: workspace,
-            antigravityTarget: .t3Managed, antigravityLaunchResolver: resolver
-        )
-        #expect(missing == .failure(.antigravityManagedHomeUnavailable))
-        #expect(SetupSessions.stagedHandoff(for: account.key) == nil)
-        #expect(SetupSessions.failureMessage(for: .antigravityManagedHomeUnavailable, account: account).contains("T3 Code"))
 
         let unidentified = await SetupSessions.prepareHandoff(
             for: account, mode: .standard, builtInClaudeWorkspace: workspace, antigravityLaunchResolver: resolver
         )
         #expect(unidentified == .failure(.provider(.antigravitySignInTargetUnknown)))
-        #expect(SetupSessions.stagedHandoff(for: account.key) == nil)
-
         let reset = await SetupSessions.prepareHandoff(
             for: account, mode: .standard, purpose: .reset, builtInClaudeWorkspace: workspace,
             antigravityTarget: .system, antigravityLaunchResolver: resolver
         )
         #expect(reset == .failure(.stagingFailed))
-        #expect(SetupSessions.stagedHandoff(for: account.key) == nil)
+
+        let result = await SetupSessions.prepareHandoff(
+            for: account, mode: .standard, builtInClaudeWorkspace: workspace,
+            antigravityTarget: .system, antigravityLaunchResolver: resolver
+        )
+        let handoff = try result.get()
+        #expect(handoff.antigravityTarget == .system)
+        let prepared = try #require(SetupSessions.stagedHandoff(for: account.key))
+        #expect(prepared.manualCommand == "env -u SSH_CONNECTION '/fixture/system-agy' acp --login")
+        var checkedRecordBeforeOpen = false
+        let opened = await SetupSessions.openPreparedHandoff(
+            handoff,
+            resolveTerminalApplication: { _ in workspace.appendingPathComponent("Fake Terminal.app") },
+            openScript: { _, _ in
+                #expect(AccountStorage.setupHandoffRecord(marker: prepared.completionMarker)?.antigravityTarget == .system)
+                checkedRecordBeforeOpen = true
+                return false
+            },
+            copy: { _ in true }
+        )
+        if case .failure(.terminalRejected) = opened {} else {
+            Issue.record("Expected the inert Terminal opener to decline")
+        }
+        #expect(checkedRecordBeforeOpen)
+        await SetupSessions.discardPreparedHandoff(handoff)
     }
 
     enum TerminalAtRelaunch: CaseIterable, Sendable {
@@ -215,7 +171,7 @@ struct AntigravityCompositionTests {
     }
 
     @Test(arguments: TerminalAtRelaunch.allCases)
-    func untypedRetryAfterRelaunchUsesTheRecordedManagedInstance(terminal: TerminalAtRelaunch) async throws {
+    func relaunchRetiresOldManagedHandoffs(terminal: TerminalAtRelaunch) async throws {
         let account = ProviderAccount.builtIn(for: .antigravity)
         let target = AntigravitySignInTarget.t3Instance(String(repeating: "a", count: 64))
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("pacemark-relaunch-\(UUID())")
@@ -233,27 +189,16 @@ struct AntigravityCompositionTests {
         let record = try #require(AccountStorage.setupHandoffRecord(marker: marker))
         #expect(record.antigravityTarget == target)
 
-        var retryTargets: [AntigravitySignInTarget?] = []
+        var checks = 0
         let coordinator = SetupSessionCoordinator(
-            prepare: { _, _, _, target in
-                retryTargets.append(target)
-                return .failure(.antigravityManagedHomeUnavailable)
-            },
+            prepare: { _, _, _, _ in .failure(.stagingFailed) },
             open: { _ in .failure(.terminalRejected) }, accountExists: { $0 == account.key },
-            requestRefresh: { _ in }
+            requestRefresh: { _ in checks += 1 }
         )
-        defer {
-            coordinator.forceCancel(account.key)
-            SetupSessions.withCoordinator(coordinator) { SetupSessions.settle(for: account) }
-        }
-
         switch terminal {
         case .open:
             #expect(AccountStorage.setupHandoffIsActive(marker: marker))
-            SetupSessions.restoreActiveHandoff(marker, for: account.key, coordinator: coordinator)
-            #expect(coordinator.hasActiveHandoff(for: account.key))
-            #expect(coordinator.antigravitySignInTarget(for: account.key) == target)
-            coordinator.handoffDidEnd(account.key, completion: .succeeded)
+            #expect(SetupSessions.restoreActiveHandoff(marker, for: account.key, coordinator: coordinator) == nil)
         case .closedWithResult, .closedWithoutResult:
             if terminal == .closedWithResult {
                 try Data("complete:setup:\(generation):0\n".utf8)
@@ -261,14 +206,11 @@ struct AntigravityCompositionTests {
             }
             #expect(!AccountStorage.setupHandoffIsActive(marker: marker))
             SetupSessions.settleFinishedHandoff(marker, for: account.key, coordinator: coordinator)
-            #expect(AccountStorage.setupHandoffRecord(marker: marker) == nil)
         }
-        #expect(coordinator.state(for: account.key) == .verifying)
-        coordinator.receive(.stale(for: .antigravity, reason: .providerSetup(.antigravitySignedOutInT3)), for: account.key)
-        #expect(coordinator.state(for: account.key) == .failed(.closedBeforeSignIn))
-        SetupSessions.withCoordinator(coordinator) { SetupSessions.tryAgain(for: account, onRetry: {}) }
-        for _ in 0..<100 where coordinator.state(for: account.key) == .preparing { await Task.yield() }
-        #expect(retryTargets == [target])
+        #expect(AccountStorage.setupHandoffRecord(marker: marker) == nil)
+        #expect(coordinator.state(for: account.key) == .idle)
+        #expect(!coordinator.hasActiveHandoff(for: account.key))
+        #expect(checks == 0)
     }
 
     @Test func theSignInScriptRunsOnlyTheCLIsOwnLogin() {

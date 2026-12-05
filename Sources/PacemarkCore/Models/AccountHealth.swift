@@ -203,7 +203,7 @@ public struct ReadingHealth: Sendable, Equatable {
             case .providerSetup(let outcome) where outcome.confirmsSignOut:
                 return .signedOut(failure)
             case .providerSetup(.opencodeFormatChanged), .providerSetup(.antigravityFormatChanged),
-                 .providerSetup(.antigravitySignInTargetUnknown):
+                 .providerSetup(.antigravitySignInTargetUnknown), .providerSetup(.antigravityT3SignInUnverified):
                 return .needsAction(.reading(failure))
             default:
                 if failure.isPermanent { return .needsAction(.reading(failure)) }

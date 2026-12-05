@@ -9,23 +9,12 @@ public extension AntigravityCLI {
     static let loginCommand = "agy acp --login"
     static let installationURL = URL(string: "https://antigravity.google/")!
 
-    static func manualLoginCommand(
-        executablePath: String, home: AntigravitySignInHome = .system
-    ) -> String {
-        let environment = home.environmentOverrides
-        let command = [shellQuoted(executablePath)] + loginArguments
-        if environment.isEmpty {
-            return (["env", "-u", "SSH_CONNECTION"] + command).joined(separator: " ")
-        }
-        let overrides = environment.keys.sorted().compactMap { key in
-            environment[key].map { "\(key)=\(shellQuoted($0))" }
-        }
-        return (["env"] + overrides + command).joined(separator: " ")
+    static func manualLoginCommand(executablePath: String) -> String {
+        (["env", "-u", "SSH_CONNECTION", shellQuoted(executablePath)] + loginArguments).joined(separator: " ")
     }
 
     static func loginScript(
         executablePath: String?,
-        home: AntigravitySignInHome = .system,
         completionMarker: SetupCompletionMarker? = nil
     ) -> String {
         let introduction = """
@@ -50,7 +39,7 @@ public extension AntigravityCLI {
         }
 
         let executable = shellQuoted(executablePath)
-        let invocation = manualLoginCommand(executablePath: executablePath, home: home)
+        let invocation = manualLoginCommand(executablePath: executablePath)
         let launch = completionMarker.map {
             SetupCompletionCommand.wrap(invocation, marker: $0, mode: .standard)
         } ?? "exec \(invocation)"

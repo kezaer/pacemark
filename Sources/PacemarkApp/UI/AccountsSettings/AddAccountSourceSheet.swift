@@ -39,28 +39,29 @@ private extension View {
 
 struct SharedT3AccountSources: Sendable {
     var claudeName: String?
-    var antigravityPath: String?
+    var antigravityName: String?
 
     @MainActor func builtInSource(for providerID: ProviderID, in store: UsageStore) -> AccountSourceKind {
         store.builtInAccountSource(for: providerID, hasT3Claude: claudeName != nil,
-                                   hasT3Antigravity: antigravityPath != nil)
+                                   hasT3Antigravity: antigravityName != nil)
     }
 
     @MainActor static func discover() async -> Self {
         if let capture = AppComposition.capturedDemo {
             return Self(claudeName: capture.hasT3Claude ? "Claude" : nil,
-                        antigravityPath: capture.hasT3Antigravity ? "/demo-capture/antigravity" : nil)
+                        antigravityName: capture.hasT3Antigravity ? "Antigravity" : nil)
         }
-        if DemoFixture.scenarioRequest() == .multiAccount(.signInT3) {
-            return Self(antigravityPath: "/demo/antigravity")
+        switch DemoFixture.scenarioRequest() {
+        case .multiAccount(.signInT3), .multiAccount(.antigravityT3Live):
+            return Self(antigravityName: "Antigravity")
+        default:
+            break
         }
         guard !AppComposition.usesInertAntigravity() else { return Self() }
         return await Task.detached(priority: .utility) {
             let installation = T3Installation()
-            let antigravity = installation.antigravity().map {
-                ($0.dataDirectory.path as NSString).abbreviatingWithTildeInPath
-            }
-            return Self(claudeName: installation.claudeInstanceName(), antigravityPath: antigravity)
+            let antigravity = installation.antigravity().map { $0.displayName ?? "Antigravity" }
+            return Self(claudeName: installation.claudeInstanceName(), antigravityName: antigravity)
         }.value
     }
 }
@@ -179,8 +180,8 @@ struct AddAccountSourceSheet: View {
             SettingsLedgerTile("Logins") {
                 if providerID == .claude, let name = t3Sources.claudeName {
                     sharedT3Choice(name, path: defaultPath)
-                } else if providerID == .antigravity, let path = t3Sources.antigravityPath {
-                    sharedT3Choice("Antigravity", path: path)
+                } else if providerID == .antigravity, let name = t3Sources.antigravityName {
+                    sharedT3Choice(name, path: nil)
                 } else {
                     PDSHelpText("No T3 Code \(displayName) logins found.", readableMeasure: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -193,7 +194,7 @@ struct AddAccountSourceSheet: View {
         }
     }
 
-    private func sharedT3Choice(_ name: String, path: String) -> some View {
+    private func sharedT3Choice(_ name: String, path: String?) -> some View {
         trackingChoice(name, path: path, tracked: builtIn != nil && tracksSharedT3) {
             if tracksSharedT3, let builtIn {
                 stop(builtIn)
@@ -223,18 +224,20 @@ struct AddAccountSourceSheet: View {
     }
 
     private func trackingChoice(
-        _ title: String, path: String, detail: String? = nil, tracked: Bool, action: @escaping () -> Void
+        _ title: String, path: String?, detail: String? = nil, tracked: Bool, action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             HStack(spacing: PDS.Space.s) {
                 VStack(alignment: .leading, spacing: PDS.Space.xs) {
                     choiceTitle(title)
-                    Text(path)
-                        .font(PDS.Typography.numberSmall)
-                        .foregroundStyle(PDS.Ink.inkSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .help(path)
-                        .accessibilityLabel(path)
+                    if let path {
+                        Text(path)
+                            .font(PDS.Typography.numberSmall)
+                            .foregroundStyle(PDS.Ink.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .help(path)
+                            .accessibilityLabel(path)
+                    }
                     if let detail {
                         PDSHelpText(detail, readableMeasure: true)
                     }

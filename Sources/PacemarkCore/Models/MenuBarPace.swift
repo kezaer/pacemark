@@ -63,7 +63,7 @@ public struct MenuBarPace: Sendable, Equatable {
         }
     }
 
-    /// Unknown reset evidence leaves the tier unset so the meter can use its normal severity.
+    /// Unknown reset evidence leaves the tier unset so the meter can show remaining quota alone.
     public let tier: Tier?
 
     public init?(

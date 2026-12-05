@@ -53,6 +53,7 @@ jobs:
       - run: ./Scripts/test-product-rules.sh
       - run: ./Scripts/test-stored-state.sh
       - run: ./Scripts/test-clean-test-preferences.sh
+      - run: bash Scripts/test-stamp-local-version.sh
       # The guard enforces the global inventory when CI=true.
       - run: swift build
       # These suites launch real programs and time them against deadlines of a few seconds.

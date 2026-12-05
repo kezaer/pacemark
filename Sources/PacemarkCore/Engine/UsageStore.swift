@@ -624,6 +624,7 @@ public final class UsageStore {
             let isT3Source = accounts(for: key.providerID).contains {
                 $0.key == key && $0.borrowedHome?.source.isT3 == true
             } || snapshot.freshness == .stale(.providerSetup(.antigravityManagedSourceUnavailable))
+                || snapshot.freshness == .stale(.providerSetup(.antigravityT3SignInUnverified))
             if snapshot.planStatus != nil || (isT3Source && snapshot.freshness != .live) {
                 refreshAccountNow(key)
             }

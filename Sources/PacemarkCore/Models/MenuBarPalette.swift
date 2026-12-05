@@ -53,8 +53,8 @@ public struct MenuBarPalette: Sendable, Equatable {
 
     /// The gauge fill follows the menu bar appearance and Increase Contrast.
     public func liquid(for severity: UsageSeverity, paceBand: PaceColors.Band? = nil) -> PacemarkRGBColor {
-        if let paceBand {
-            return paceColors.fill(for: paceBand, dark: isDarkMenuBar, increasedContrast: increasedContrast)
+        if let band = paceBand ?? PaceColors.Band.fallback(for: severity) {
+            return paceColors.fill(for: band, dark: isDarkMenuBar, increasedContrast: increasedContrast)
         }
         return PacemarkSeverityColorValues.fill(
             for: severity, dark: isDarkMenuBar, increasedContrast: increasedContrast
@@ -62,11 +62,11 @@ public struct MenuBarPalette: Sendable, Equatable {
     }
 
     public func severityInk(for severity: UsageSeverity, paceBand: PaceColors.Band? = nil) -> PacemarkTint {
-        if let paceBand {
-            if let custom = paceColors[paceBand] {
+        if let band = paceBand ?? PaceColors.Band.fallback(for: severity) {
+            if let custom = paceColors[band] {
                 return custom.isLegibleText(dark: isDarkMenuBar) ? PacemarkTint(color: custom.rgb, opacity: 1) : ink
             }
-            if paceColors.choice(for: paceBand) == .neutral { return ink }
+            if paceColors.choice(for: band) == .neutral { return ink }
         }
         return PacemarkTint(color: PacemarkSeverityColorValues.color(for: severity, dark: isDarkMenuBar), opacity: 1)
     }

@@ -5,6 +5,30 @@ import Synchronization
 import Testing
 @testable import Pacemark
 
+@Suite
+struct AppVersionLabelTests {
+    @Test func devDescriptionTakesPrecedenceOverSparkleBuildNumber() {
+        let description = "1.5.1-dev (8fbaa77-dirty)"
+        #expect(AppVersionLabel.label(in: [
+            "PacemarkBuildDescription": description,
+            "CFBundleShortVersionString": "1.5.1",
+            "CFBundleVersion": "1",
+        ]) == description)
+    }
+
+    @Test func releaseBundleUsesMarketingVersionAndBuildNumber() {
+        #expect(AppVersionLabel.label(in: [
+            "CFBundleShortVersionString": "1.5.1", "CFBundleVersion": "11",
+        ]) == "1.5.1 (11)")
+        #expect(AppVersionLabel.label(in: ["CFBundleShortVersionString": "1.5.1"]) == "1.5.1")
+        #expect(AppVersionLabel.label(in: [:]) == nil)
+    }
+
+    @Test func sparkleOrdersDevelopmentBeforeTheFirstRelease() {
+        #expect(SUStandardVersionComparator().compareVersion("1", toVersion: "2") == .orderedAscending)
+    }
+}
+
 @Suite(.sharedAppState) @MainActor
 struct SoftwareUpdateControllerTests {
     private func withPreferencesFixture(

@@ -485,6 +485,7 @@ extension DemoFixture {
         case grokBuildUnified = "grok-build-unified"
         case grokBuildSeparate = "grok-build-separate"
         case signInT3 = "sign-in-t3"
+        case antigravityT3Live = "antigravity-t3-live"
         case multiFive = "multi-5"
         /// Popover account layout plan: the reported case, 7 Claude + 1 Codex, which needs a
         /// second column (Standard) or the Compact rows to fit without scrolling.
@@ -947,6 +948,8 @@ extension DemoFixture {
             pairs = [ProviderID.grok, .cursor].map { source in
                 let work = separate && source == .cursor
                 let identity = AccountIdentity.grokBuild(userID: work ? "demo-work" : "demo-personal", source: source)
+                // Both allowances are healthy and have a reset date without a known duration.
+                // The Ledger and menu bar poses exercise the on-pace swatch for both CLI slots.
                 let snapshot = UsageSnapshot(
                     providerID: source,
                     windows: [UsageWindow(kind: .unspecifiedBillingPeriod, utilization: work ? 48 : 25.5,
@@ -960,11 +963,16 @@ extension DemoFixture {
         case .grokSignInAgain:
             pairs = [builtInProviderPair(provider: .grok, snapshot:
                 .stale(for: .grok, reason: .providerSetup(.grokRejectedAuth)))]
-        case .signIn, .signInT3:
+        case .signInT3:
+            let snapshot = UsageSnapshot.stale(for: .antigravity, reason: .providerSetup(.antigravityT3SignInUnverified))
+            pairs = [builtInProviderPair(provider: .antigravity, snapshot: snapshot)]
+        case .antigravityT3Live:
+            pairs = [builtInProviderPair(provider: .antigravity, snapshot: antigravitySnapshot)]
+        case .signIn:
             let outcomes: [(ProviderID, ProviderSetupOutcome)] = [
                 (.claude, .claudeLoginRequired), (.codex, .codexAuthAbsent), (.grok, .grokAuthAbsent),
                 (.cursor, .cursorAuthAbsent),
-                (.antigravity, scenario == .signInT3 ? .antigravitySignedOutInT3 : .antigravitySignedOut),
+                (.antigravity, .antigravitySignedOut),
                 (.copilot, .copilotSignedOut), (.opencode, .opencodeSignedOut),
             ]
             pairs = outcomes.map { id, outcome in

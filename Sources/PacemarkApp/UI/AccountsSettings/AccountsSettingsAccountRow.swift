@@ -124,7 +124,7 @@ extension AccountsSettingsTile {
         }
         let kind = t3Sources.builtInSource(for: account.providerID, in: store)
         if account.providerID == .antigravity, kind == .t3Code {
-            return (kind, t3Sources.antigravityPath)
+            return (kind, nil)
         }
         return (kind, store.codexFolderPath(for: account)
             ?? AccountsSettingsInteractions.defaultCLIPath(for: account.providerID))

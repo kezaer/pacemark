@@ -806,6 +806,41 @@ struct AntigravityUsageSourceProcessTests {
         #expect(fake.count(.credits) == 0)
     }
 
+    @Test(arguments: [true, false])
+    func managedAuthFailuresRetryAndKeepValidUsageWhenCreditsCannotSignIn(stderrPrompt: Bool) async throws {
+        let fake = try FakeAgy(privateScript: true)
+        defer { fake.remove() }
+        let prompt = "echo 'Authentication required. Please visit the URL to log in:' >&2\nexit 1\n"
+        if stderrPrompt {
+            try fake.hook("usage", pre: prompt)
+        } else {
+            try fake.set("usage", fixture: "usage-signed-out")
+        }
+        let preferences = Preferences(defaults: DemoMemoryDefaults())
+        preferences.antigravitySignedOutHomes = ["t3:fixture"]
+        let home = AntigravitySignInHome.t3Managed(instanceID: "fixture", probeHome: fake.directory)
+        let source = AntigravityCLIUsageSource(
+            resolveLaunch: { .init(executable: fake.script, signInHome: home) },
+            rechecksLaunch: true, resolveLoginPath: { "/usr/bin:/bin" },
+            inheritedEnvironment: { ["FAKE_AGY_DIR": fake.directory.path] },
+            workingDirectory: fake.workingDirectory.path, deadline: 5, versionDeadline: 5,
+            interpreter: "/bin/sh", memory: .preferences(preferences)
+        )
+        #expect(await source.capture() == .failed(.t3SignInUnverified))
+        #expect(preferences.antigravitySignedOutHomes.isEmpty)
+        try fake.hook("usage", pre: "")
+        try fake.set("usage", fixture: "usage-live")
+        try fake.hook("credits", pre: prompt)
+        let read = await source.capture()
+        guard case .usage(let usage) = read else {
+            Issue.record("Expected the official usage report after retry")
+            return
+        }
+        #expect(usage.buckets.count == 4)
+        #expect(usage.credits == nil)
+        #expect(preferences.antigravitySignedOutHomes.isEmpty)
+    }
+
     @Test func warmUpRequiresTheSameVerifiedHomeAndSupportedExecutable() async throws {
         let fake = try FakeAgy(privateScript: true)
         defer { fake.remove() }

@@ -146,7 +146,7 @@ public final class SessionReliabilityRecord {
             switch reason.providerSetupOutcome {
             case .claudeLoginRequired, .codexAuthAbsent, .grokAuthAbsent, .cursorAuthAbsent, .copilotSignedOut,
                  .opencodeSignedOut, .opencodeConsoleSignInRequired, .antigravitySignedOut,
-                 .antigravitySignedOutInT3, .codexSignedOutInT3, .codexSignedOutInFolder:
+                 .codexSignedOutInT3, .codexSignedOutInFolder:
                 return .signedOut
             case .codexRejectedAuth, .codexSessionUnverified, .grokRejectedAuth, .opencodeSignInExpired:
                 return .rejected

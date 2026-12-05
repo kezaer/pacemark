@@ -236,21 +236,29 @@ Inferred, not observed:
   refresh outlasted `keyringAuth: timed out after 10s` the print run fell through to interactive
   sign-in and Pacemark recorded signed out. With it, `agy` logs `Using file-based token storage
   because SSH session detected`, reads the same token file, and never touches the Keychain. The
-  warm-up launch inherits the same overrides.
+  warm-up launch inherits the same overrides. T3 starts ACP with `--gemini-dir <profile>`
+  and `--app-data-dir antigravity-acp` and sets `GEMINI_HOME` and
+  `AGY_ACP_FORCE_FILE_STORAGE=1`. The print-mode probe uses a private
+  `$HOME/.gemini/antigravity-cli` link into that profile, and pins its own `GEMINI_HOME`
+  and file-storage settings.
 - Pacemark watches stderr for agy's sign-in lines (`Authentication required`, `Please visit the
   URL to log in`, `Waiting for authentication`, `Error: authentication required`), ends the read
-  at once by terminating the process group, and records signed out. The mark is stored, so routine
+  at once by terminating the process group. For the system CLI, a confirmed prompt records
+  sign-out. The mark is stored, so routine
   timer polls never spawn `agy` while it is set, even across relaunches. User-initiated refreshes
   (`.fullRefresh`, `.accountAction`, and `.setupCheck` in `UserRequestedProbeContext.origins`)
   re-check safely with zero browser tabs so signing back into `agy` in a terminal outside Pacemark
   recovers automatically on Refresh. The same holds when `/credits` shows the prompt.
+  For T3, a prompt or structured authentication failure leaves sign-in unverified and
+  permits further reads. A valid usage report is kept if only credits could not sign in.
 - The safety stop (a read that ran a turn or couldn't prove it didn't) is stored too, keyed by
   executable path, modification date and version, so a relaunch can't spawn that client again.
-- Sign-in runs `agy acp --login` in Terminal through `SetupSessionCoordinator`. `agy help acp`
+- System sign-in runs `agy acp --login` in Terminal through `SetupSessionCoordinator`. `agy help acp`
   documents it as "Log in with Google interactively, then exit" (source). Pacemark waits for the
   process to exit (exit-signalled, like OpenCode) and runs no check while Terminal is open,
   because a check on a signed-out `agy` would open another browser sign-in. Pacemark observes
-  only the wrapper's exit marker and never reads the stored login.
+  only the wrapper's exit marker and never reads the stored login. T3 sign-in is managed in
+  T3 Code. Pacemark retires records for old managed Terminal handoffs during startup.
 - Not live-verified: that `agy acp --login` stores the login where `agy -p` reads it. The 1.5.x
   changelog says `agy acp` falls back to "your saved login" after `agy acp --login` (source),
   which suggests a shared store.

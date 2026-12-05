@@ -114,7 +114,9 @@ public struct T3Installation: Sendable {
             )
             guard files.fileExists(atPath: directory.path, isDirectory: &isDirectory), isDirectory.boolValue
             else { continue }
-            return T3AntigravityInstall(instanceID: instance.id, executable: executable, dataDirectory: directory)
+            return T3AntigravityInstall(
+                instanceID: instance.id, displayName: instance.displayName, executable: executable, dataDirectory: directory
+            )
         }
         return nil
     }
@@ -133,6 +135,7 @@ public struct T3Installation: Sendable {
 
 public struct T3AntigravityInstall: Sendable, Equatable {
     public let instanceID: String
+    public let displayName: String?
     public let executable: URL
     public let dataDirectory: URL
 

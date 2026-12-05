@@ -212,7 +212,8 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
     case antigravityUnsupportedClient
     /// `agy` printed its sign-in prompt instead of answering.
     case antigravitySignedOut
-    case antigravitySignedOutInT3
+    /// Preserve decoding of captures written before an inconclusive T3 read had its own state.
+    case antigravityT3SignInUnverified = "antigravitySignedOutInT3"
     case antigravityManagedSourceUnavailable
     case antigravitySignInTargetUnknown
     /// The usage answer no longer matches the contract; only a Pacemark update fixes it.
@@ -285,7 +286,8 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
         case .antigravityCLIMissing: ProviderSignInCopy.cliMissing(for: .antigravity)
         case .antigravityUpdateRequired: "Antigravity usage needs agy\u{00A0}1.5.9 or later"
         case .antigravityUnsupportedClient: "Pacemark paused Antigravity after an agy change. Contact support"
-        case .antigravitySignedOut, .antigravitySignedOutInT3: ProviderSignInCopy.status(for: .antigravity)
+        case .antigravitySignedOut: ProviderSignInCopy.status(for: .antigravity)
+        case .antigravityT3SignInUnverified: "Couldn’t verify Antigravity sign-in through T3 Code"
         case .antigravityManagedSourceUnavailable: "Set up the Antigravity source in T3 Code"
         case .antigravitySignInTargetUnknown: "Choose Check Now to find which Antigravity source needs sign-in"
         case .antigravityFormatChanged: "Pacemark can’t read Antigravity usage after an agy change. Contact support"
@@ -299,7 +301,7 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
         case .claudeLoginRequired, .codexAuthAbsent, .codexRejectedAuth, .codexSignedOutInT3,
              .codexSignedOutInFolder, .grokAuthAbsent, .grokRejectedAuth, .cursorAuthAbsent,
              .copilotSignedOut, .opencodeSignedOut, .opencodeSignInExpired,
-             .antigravitySignedOut, .antigravitySignedOutInT3:
+             .antigravitySignedOut:
             true
         default:
             false
@@ -309,7 +311,7 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
     var antigravitySignInTarget: AntigravitySignInTarget? {
         switch self {
         case .antigravitySignedOut: .system
-        case .antigravitySignedOutInT3, .antigravityManagedSourceUnavailable: .t3Managed
+        case .antigravityT3SignInUnverified, .antigravityManagedSourceUnavailable: .t3Managed
         default: nil
         }
     }
@@ -325,7 +327,8 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
              .grokCredentialIO, .grokTransientCapture, .cursorUnknownUI,
              .cursorTransientCapture, .copilotLogsUnreadable,
              .opencodeFormatChanged, .opencodeTransientCapture,
-             .antigravityFormatChanged, .antigravityTransientCapture, .antigravitySignInTargetUnknown:
+             .antigravityFormatChanged, .antigravityTransientCapture, .antigravitySignInTargetUnknown,
+             .antigravityT3SignInUnverified:
             false
         default:
             true
@@ -339,7 +342,7 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
         // KTD12 (OpenCode plan): an API-key connection has never signed in to the Console.
         case .claudeLoginRequired, .codexAuthAbsent, .grokAuthAbsent, .cursorAuthAbsent, .copilotSignedOut,
              .opencodeSignedOut, .opencodeConsoleSignInRequired, .antigravitySignedOut,
-             .codexSignedOutInT3, .codexSignedOutInFolder, .codexAPIKeyHome, .antigravitySignedOutInT3:
+             .codexSignedOutInT3, .codexSignedOutInFolder, .codexAPIKeyHome:
             true
         default:
             false
@@ -504,11 +507,14 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
         case .antigravityUnsupportedClient, .antigravityFormatChanged:
             .init(status: message, primaryLabel: "Contact Support", primaryAction: .contactSupport,
                   secondaryLabel: "Check Now", secondaryAction: .checkNow)
-        case .antigravitySignedOut, .antigravitySignedOutInT3:
+        case .antigravitySignedOut:
             .init(status: message, primaryLabel: ProviderSignInCopy.button,
-                  primaryAction: self == .antigravitySignedOutInT3 ? .connectAntigravityInT3 : .connectAntigravity,
+                  primaryAction: .connectAntigravity,
                   secondaryLabel: "Check Now", secondaryAction: .checkNow,
                   automaticPolicy: .boundedChecksAfterHandoff)
+        case .antigravityT3SignInUnverified:
+            .init(status: message, primaryLabel: "Open T3 Code", primaryAction: .openT3Code,
+                  secondaryLabel: "Check Now", secondaryAction: .checkNow)
         case .antigravityManagedSourceUnavailable:
             .init(status: message, primaryLabel: "Manage T3 Source", primaryAction: .openT3Code,
                   secondaryLabel: "Check Now", secondaryAction: .checkNow)
@@ -545,7 +551,6 @@ public enum SetupRecoveryAction: Sendable, Equatable, Hashable {
     case installAntigravityCLI
     /// Runs the CLI's own interactive Google sign-in in Terminal.
     case connectAntigravity
-    case connectAntigravityInT3
     /// Opens the same pre-filled feedback email as Settings › About › Send Feedback
     /// (KTD21), so Pacemark still sends nothing itself.
     case contactSupport

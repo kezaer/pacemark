@@ -27,7 +27,6 @@ public enum SetupHandoffCompletion: Sendable, Equatable {
 
 public enum SetupSessionFailure: Error, Sendable, Equatable {
     case executableMissing
-    case antigravityManagedHomeUnavailable
     /// R6/KTD1 (2026-09-19 sign-in plan): the installed CLI is too old for the handoff to
     /// finish, so staging refuses instead of opening a Terminal window that cannot be
     /// confirmed. Distinct from `executableMissing`, which points at installation.
@@ -912,8 +911,7 @@ public final class SetupSessionCoordinator {
             let failure: SetupSessionFailure
             if let outcome = reason.providerSetupOutcome {
                 if outcome == .claudeLoginRequired || outcome == .opencodeSignedOut
-                    || outcome == .opencodeConsoleSignInRequired || outcome == .antigravitySignedOut
-                    || outcome == .antigravitySignedOutInT3 {
+                    || outcome == .opencodeConsoleSignInRequired || outcome == .antigravitySignedOut {
                     // KTD10: whatever status the wrapper recorded, the account is still
                     // signed out, so the window closed before sign-in finished (R11).
                     failure = .closedBeforeSignIn

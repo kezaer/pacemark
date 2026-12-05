@@ -282,7 +282,7 @@ public enum ProviderStyle {
     }
 }
 
-private extension Color {
+extension Color {
     init(_ rgb: PacemarkRGBColor) {
         self.init(red: rgb.red, green: rgb.green, blue: rgb.blue)
     }

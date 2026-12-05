@@ -93,7 +93,7 @@ struct NotificationCoordinatorTests {
             .claudeLoginRequired, .codexAuthAbsent, .codexRejectedAuth, .codexSignedOutInT3,
             .codexSignedOutInFolder, .grokAuthAbsent, .grokRejectedAuth, .cursorAuthAbsent,
             .copilotSignedOut, .opencodeSignedOut, .opencodeSignInExpired,
-            .antigravitySignedOut, .antigravitySignedOutInT3,
+            .antigravitySignedOut,
         ]
         let cases = generic.map { ($0, false) } + signedOut.map { ($0, true) }
             + ProviderSetupOutcome.allCases.map { (FailureReason.providerSetup($0), signedOutOutcomes.contains($0)) }
@@ -153,7 +153,7 @@ struct NotificationCoordinatorTests {
     }
 
     @Test(arguments: [
-        FailureReason.providerSetup(.antigravitySignedOutInT3),
+        FailureReason.providerSetup(.antigravitySignedOut),
         .notLoggedIn("Sign in"), .needsReauth("Sign in again"),
     ])
     func confirmedSignOutPostsOnceAndAnAcceptedLiveReadingRearmsIt(reason: FailureReason) async throws {

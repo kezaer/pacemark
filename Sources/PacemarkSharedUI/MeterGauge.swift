@@ -25,6 +25,7 @@ public struct MeterGauge: View {
     /// chips, just more of them, placed differently". Non-segmented shapes ignore it.
     public var miniatureSegmentCount: Int? = nil
     public var scale: CGFloat = 1
+    private let unpacedHealthyFill: PacemarkRGBColor?
 
     public init(
         style: MeterStyle,
@@ -32,7 +33,8 @@ public struct MeterGauge: View {
         severity: UsageSeverity,
         freshness: UsageWindowFreshness,
         miniatureSegmentCount: Int? = nil,
-        scale: CGFloat = 1
+        scale: CGFloat = 1,
+        unpacedHealthyFill: PacemarkRGBColor? = nil
     ) {
         self.style = style
         self.fraction = fraction
@@ -40,6 +42,7 @@ public struct MeterGauge: View {
         self.freshness = freshness
         self.miniatureSegmentCount = miniatureSegmentCount
         self.scale = scale
+        self.unpacedHealthyFill = unpacedHealthyFill
     }
 
     @Environment(\.colorScheme) private var scheme
@@ -256,6 +259,15 @@ public struct MeterGauge: View {
 
     @ViewBuilder
     private func continuousFillBody(shape: GaugeShape, recipe: MeterFillRecipe) -> some View {
+        if let unpacedHealthyFill, freshness.isLive {
+            Color(unpacedHealthyFill).opacity(recipe == .ghost ? ghostBodyOpacity : 1)
+        } else {
+            styledFillBody(shape: shape, recipe: recipe)
+        }
+    }
+
+    @ViewBuilder
+    private func styledFillBody(shape: GaugeShape, recipe: MeterFillRecipe) -> some View {
         switch recipe {
         case .none:
             Color.clear
@@ -395,6 +407,9 @@ public struct MeterGauge: View {
         isTip: Bool,
         rampStops: MeterRampStops?
     ) -> Color {
+        if let unpacedHealthyFill {
+            return Color(unpacedHealthyFill).opacity(!isTip && fill == .ghost ? ghostBodyOpacity : 1)
+        }
         switch fill {
         case .severity:
             return isTip ? severityFillColor : flatSeverityColor
@@ -440,11 +455,16 @@ public struct MeterGauge: View {
     }
 
     private var severityFillColor: Color {
-        ProviderStyle.severityFill(
+        if let unpacedHealthyFill { return Color(unpacedHealthyFill) }
+        return ProviderStyle.severityFill(
             for: severity,
             scheme: scheme,
             increasedContrast: increasedContrast
         )
+    }
+
+    private var ghostBodyOpacity: Double {
+        PacemarkMeterColorValues.ghostBodyOpacity(for: severity, dark: scheme == .dark)
     }
 
     private var flatSeverityColor: Color {
