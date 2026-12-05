@@ -119,7 +119,7 @@ final class PopoverWindowHeightFitter {
 
     func availableContentHeight() -> CGFloat? {
         guard let window, let bottom = visibleBottom(under: window) else { return nil }
-        let height = window.frame.maxY - bottom - chromeHeight(in: window)
+        let height = Self.wholePointHeight(top: window.frame.maxY, bottom: bottom) - chromeHeight(in: window)
         return height > 0 ? height : nil
     }
 
@@ -151,6 +151,11 @@ final class PopoverWindowHeightFitter {
     }
 
     nonisolated static let tolerance: CGFloat = 0.5
+
+    /// Round screen edges inward so fractional positions leave a whole-point budget inside the display.
+    nonisolated static func wholePointHeight(top: CGFloat, bottom: CGFloat) -> CGFloat {
+        max(0, top.rounded(.down) - bottom.rounded(.up))
+    }
 
     /// The window height that gives the popover `content` points: the content plus whatever the
     /// window keeps outside the hosting view (a title bar or top inset, the brief's H2) and any
@@ -195,7 +200,9 @@ final class PopoverWindowHeightFitter {
     /// keeps a tall popover above the Dock; the top-pinned layout scrolls what doesn't fit.
     nonisolated static func fittedFrame(current: NSRect, targetHeight: CGFloat, bottomLimit: CGFloat? = nil) -> NSRect? {
         var height = targetHeight
-        if let bottomLimit, current.maxY - bottomLimit > 0 { height = min(height, current.maxY - bottomLimit) }
+        if let bottomLimit, current.maxY > bottomLimit {
+            height = min(height, wholePointHeight(top: current.maxY, bottom: bottomLimit))
+        }
         guard height > 0, abs(current.height - height) > tolerance else { return nil }
         return NSRect(x: current.minX, y: current.maxY - height, width: current.width, height: height)
     }

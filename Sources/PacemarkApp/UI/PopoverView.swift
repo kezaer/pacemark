@@ -30,11 +30,8 @@ struct PopoverView: View {
     var forcedCardsHeight: CGFloat? = nil
     /// DialKit only: the pinned tuning copy has no MenuBarExtra host, so it keeps the shell.
     var isPinnedTuningCopy: Bool = false
-    /// SQ1: the `MenuBarExtra` scene fits the window itself. Separate meter panels follow
-    /// their hosting controller's preferred size.
+    /// SQ1: the menu bar scene fits its window. QA fixtures can supply their own dimensions.
     var fitsMenuBarWindowHeight: Bool = false
-    /// The separate status items recreate the window at each anchor and carry the column plan across openings.
-    var sharedColumnPlan: PopoverPlanModel? = nil
     /// Hosted sizing tests supply a fixed screen height.
     var visibleScreenHeightOverride: CGFloat? = nil
     /// QA keeps the pinned panel and its shadow inside the virtual display.
@@ -56,7 +53,7 @@ struct PopoverView: View {
     @State private var cardsHeight: CGFloat = 0
     /// KTD3 / KTD10: the one- or two-column plan. Heights reach it outside observation; the
     /// body reads only the resolved plan.
-    @State private var localColumnPlan = PopoverPlanModel(cap: Double(PopoverCardMetrics.cardsHeightCap))
+    @State private var columns = PopoverPlanModel(cap: Double(PopoverCardMetrics.cardsHeightCap))
     @State private var providerReorder = PopoverProviderReorder()
     @State private var connectedLedgerAccounts: Set<AccountKey> = []
     /// Planned with the columns on close and kept for the next open.
@@ -105,7 +102,6 @@ struct PopoverView: View {
     }
 
     private var isLedger: Bool { store.accountLayout == .ledger }
-    private var columns: PopoverPlanModel { sharedColumnPlan ?? localColumnPlan }
     private var shellMargin: CGFloat { isLedger ? LedgerMetrics.margin : tuning.values.shellMargin }
     private var shellCorner: CGFloat { isLedger ? LedgerMetrics.corner : tuning.values.shellCornerRadius }
 
@@ -590,8 +586,7 @@ struct PopoverView: View {
     private func fitPopoverWindow(columns count: Int) {
         let width = shellWidth(columns: count)
         DispatchQueue.main.async {
-            guard let window = popoverWindow, !(window is SeparateMeterPopoverPanel),
-                  window.frame.width > width + 0.5 else { return }
+            guard let window = popoverWindow, window.frame.width > width + 0.5 else { return }
             var frame = window.frame
             frame.size.width = width
             window.setFrame(frame, display: window.isVisible)
@@ -646,7 +641,7 @@ struct PopoverView: View {
             heightFitter.anchor = anchor
             heightFitter.scheduleFit(fitsLive: isLedger)
         }
-        updateLedgerScreenContentHeight()
+        if fitsMenuBarWindowHeight { updateLedgerScreenContentHeight() }
         let radius = shellCorner
         // HR-33: keep the custom content radius, but clear the MenuBarExtra host backing
         // so the popover has exactly one system material layer at the rounded edge.
@@ -690,9 +685,7 @@ struct PopoverView: View {
     }
 
     private func updateLedgerScreenContentHeight() {
-        guard isLedger,
-              let available = (popoverWindow as? SeparateMeterPopoverPanel)?.maximumContentHeight
-                  ?? heightFitter.availableContentHeight() else { return }
+        guard isLedger, let available = heightFitter.availableContentHeight() else { return }
         if ledgerScreenContentHeight.map({ abs($0 - available) <= PopoverWindowHeightFitter.tolerance }) != true {
             ledgerScreenContentHeight = available
         }

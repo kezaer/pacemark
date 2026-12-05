@@ -8,7 +8,6 @@ import PacemarkCore
 struct MenuBarMeterLabelField: View {
     let value: String
     let accountLabel: String
-    var focusRequest: UUID?
     static let placeholder = "Add label"
     // AppKit counterpart of PDS.Typography.smallControl for sizing the native field.
     private static let font = NSFont.systemFont(ofSize: PDS.Typography.smallControlSize, weight: .semibold)
@@ -27,11 +26,6 @@ struct MenuBarMeterLabelField: View {
             .help(value.isEmpty ? "Menu bar label. Up to eight characters." : value)
             .accessibilityLabel("Menu bar label for \(accountLabel)")
             .onAppear { draft = value }
-            .task(id: focusRequest) {
-                guard focusRequest != nil else { return }
-                await Task.yield()
-                if !Task.isCancelled { editing = true }
-            }
             .onChange(of: value) { _, value in if !editing { draft = value } }
             .onChange(of: editing) { _, editing in if !editing { commit() } }
             .onSubmit { editing = false }
