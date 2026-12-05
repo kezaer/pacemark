@@ -137,6 +137,10 @@ extension UsageStore {
             sessionReliabilityRecord?.endObservation(for: key)
             signOutRecord?.clearLastKnownSignedIn(for: key)
         }
+        if let previous = slot?.binding, let updated = state.slot(for: key)?.binding,
+           previous.strength == .weak, updated.strength == .strong, !effects.removesContinuity {
+            migrateGrokBuildPaceExclusion(from: previous, to: updated)
+        }
         if state != before { commitDefaultLogin(state) }
         if effects.needsMirror { finishDefaultLoginMirror(for: key) }
 

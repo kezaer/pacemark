@@ -14,7 +14,7 @@ public struct RealShapeFixture: Sendable {
     public static let longEmail = "international.research.and.development@workspace.accounts.example.com"
     public static let longFolder = "Library/Application Support/Shared Infrastructure/International Research and Development/Codex"
     public static let longGrokPlan = "SuperGrok Enterprise Research Preview"
-    public static let longGrokVersion = "0.37.123-rc.20261203 (Grok CLI)"
+    public static let longGrokVersion = "0.37.123-rc.20261203 (Grok Build CLI)"
 
     public enum LayoutMerge: String, Sendable {
         case t3, separate
@@ -101,7 +101,7 @@ public struct RealShapeFixture: Sendable {
         let makeSnapshot: @Sendable (ProviderAccount) -> UsageSnapshot = { account in
             if account.providerID == .grok {
                 if !account.isBuiltIn {
-                    return .stale(for: .grok, reason: .scopeDenied("Grok refused access to usage."))
+                    return .stale(for: .grok, reason: .scopeDenied("Grok Build refused access to usage."))
                 }
                 return UsageSnapshot(
                     providerID: .grok, windows: [.init(kind: .fiveHour, utilization: 20, resetsAt: now.addingTimeInterval(7_200))],

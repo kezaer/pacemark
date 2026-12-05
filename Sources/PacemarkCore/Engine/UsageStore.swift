@@ -220,13 +220,14 @@ public final class UsageStore {
     @ObservationIgnored var setupCoordinator: SetupSessionCoordinator?
     private let composedProviderOrder: [ProviderID]
     private(set) var savedProviderOrder: [ProviderID]
+    var grokBuildPrimaryAccount: AccountKey?
     let composedAccountCapacities: [ProviderID: Int]
     public private(set) var tracksT3Claude: Bool
     public internal(set) var observedCLIVersions: [AccountKey: String] = [:]
 
     /// Popover order, including disabled providers and stopped CLI sources with zero rows.
     public var accountSettingsProviderOrder: [ProviderID] {
-        let available = (composedProviderOrder + providers.map(\.id)).uniqued()
+        let available = (composedProviderOrder + providers.map(\.id)).map(\.subscriptionCardID).uniqued()
         let ids = Set(available)
         return SubscriptionProviderOrder.merging(savedProviderOrder, with: available).filter(ids.contains)
     }
@@ -372,7 +373,14 @@ public final class UsageStore {
         self.meterStyle = preferences.meterStyle
         self.paceSettings = preferences.paceSettings
         self.composedProviderOrder = configuredProviders.map(\.id).uniqued()
+        let legacyCardOrder = preferences.subscriptionProviderOrder
+        let legacyEnabled = Set(composedProviderOrder.filter { id in
+            if id == .cursor { return preferences.isSurfaceEnabled(.cursorSubscription) }
+            return UsageSurface.subscription(for: id).map(preferences.isSurfaceEnabled) ?? false
+        })
+        preferences.migrateGrokBuildCard()
         self.savedProviderOrder = preferences.subscriptionProviderOrder
+        self.grokBuildPrimaryAccount = preferences.grokBuildPrimaryAccount
         self.showsAntigravityOtherModels = preferences.showsAntigravityOtherModels
         preferences.migrateCalloutPreferences()
         self.useItUpRemindersEnabled = preferences.useItUpRemindersEnabled
@@ -409,8 +417,13 @@ public final class UsageStore {
             return (borrowedBadge ?? savedBadges[key]).map(MenuBarMeterSelection.Item.trimmedLabel)
                 .flatMap { $0.isEmpty ? nil : $0 }
         }
+        // The one-time menu bar upgrade must see the original separate providers
+        // and switches before the card grouping changes its inputs.
+        let legacySources = registeredSubscriptionSources
+        let legacyOrder = SubscriptionProviderOrder.merging(legacyCardOrder, with: composedProviderOrder)
+        let legacyProjections = legacyOrder.filter(legacySources.contains).map(sourceDisplayProjection(for:))
         let migratedSelection = preferences.migrateLegacyMenuBarSelection(
-            projections: menuBarProjections, tracked: menuBarTrackedAccounts, enabled: Set(providerOrder),
+            projections: legacyProjections, tracked: menuBarTrackedAccounts, enabled: legacyEnabled,
             badgeFor: legacyCaption)
         var selection = migratedSelection
         if selection.explicitLabels != true {
@@ -431,13 +444,14 @@ public final class UsageStore {
         }
         if selection.materializedAutomaticLabels != true {
             let beforeUpgrade = MenuBarMeterResolver.resolve(
-                migratedSelection, projections: menuBarProjections, enabled: Set(providerOrder)
+                migratedSelection, projections: legacyProjections, enabled: legacyEnabled
             )
             selection.migrateLegacyCaptions(shownRows: beforeUpgrade.filter(\.isShown), labelsWereShown: showsLabels,
                                             badgeFor: legacyCaption)
         }
-        selection.preserveLegacyMeterOrder(savedCardOrder: savedProviderOrder, cardOrder: accountSettingsProviderOrder)
-        selection.appendNewAccounts(menuBarTrackedAccounts.filter { providerOrder.contains($0.providerID) })
+        selection.preserveLegacyMeterOrder(savedCardOrder: legacyCardOrder,
+                                           cardOrder: legacyOrder.filter(composedProviderOrder.contains))
+        selection.appendNewAccounts(menuBarTrackedAccounts.filter { providerOrder.contains($0.providerID.subscriptionCardID) })
         menuBarMeterSelection = selection
         if selection != migratedSelection { preferences.menuBarMeterSelection = selection }
         didLoadMenuBarSelection = true
@@ -499,8 +513,14 @@ public final class UsageStore {
     /// Every composed subscription provider, including surfaces currently switched off.
     /// `providerOrder` also applies the user's surface toggles.
     public var registeredProviderOrder: [ProviderID] {
-        let registered = Set(providers.map(\.id))
+        let registered = Set(providers.map { $0.id.subscriptionCardID })
         return accountSettingsProviderOrder.filter(registered.contains)
+    }
+
+    var registeredSubscriptionSources: [ProviderID] {
+        let registered = providers.map(\.id).uniqued()
+        return SubscriptionProviderOrder.merging(composedProviderOrder, with: registered)
+            .filter { registered.contains($0) }
     }
 
     public func reorderProviderCards(_ order: [ProviderID], from original: [ProviderID]) {
@@ -516,7 +536,8 @@ public final class UsageStore {
     /// `ids` in the composed order, ignoring the user's card order.
     func builtInProviderOrder(_ ids: [ProviderID]) -> [ProviderID] {
         let set = Set(ids)
-        return composedProviderOrder.filter(set.contains) + ids.filter { !composedProviderOrder.contains($0) }
+        let cardOrder = composedProviderOrder.map(\.subscriptionCardID).uniqued()
+        return cardOrder.filter(set.contains) + ids.filter { !cardOrder.contains($0) }
     }
 
     public func moveProviderCard(_ provider: ProviderID, by offset: Int, in order: [ProviderID]) {
@@ -674,9 +695,18 @@ public final class UsageStore {
     }
 
     public func desktopAccountName(for account: ProviderAccount) -> String {
-        DesktopAccountIdentity(
+        let title: String
+        if account.isBuiltIn, account.providerID.subscriptionCardID == .grok,
+           account.compactAccountName == ProviderAccount.builtInDefaultLabel,
+           accountNameForEditing(account).isEmpty,
+           displayAccounts(for: .grok).filter({ $0.account.isBuiltIn }).count > 1 {
+            title = account.providerID == .cursor ? "Agent CLI" : "Grok Build CLI"
+        } else {
+            title = account.compactAccountName
+        }
+        return DesktopAccountIdentity(
             // `snapshot(for:)`, so a remembered row names itself by its last reading's email.
-            title: account.compactAccountName, email: snapshot(for: account.key).accountEmail,
+            title: title, email: snapshot(for: account.key).accountEmail,
             showsPersistentEmail: false, usesEmailAsName: useEmailAsAccountName
         ).title
     }
@@ -799,17 +829,18 @@ public final class UsageStore {
         // U10: a merged built-in's probe lands under the row that shows it.
         let shown = displayKey(for: key)
         return RefreshReceiptPresentation.title(
-            providerName: displayNames[key.providerID] ?? key.providerID.raw,
+            providerName: displayNames[key.providerID] ?? key.providerID.displayName,
             accountTitle: accounts.first(where: { $0.key == shown }).map { desktopAccountName(for: $0) },
             providerAccountCount: accounts.count)
     }
 
 
     public func isSurfaceEnabled(_ surface: UsageSurface) -> Bool {
-        enabledSurfaces.contains(surface)
+        enabledSurfaces.contains(surface.current)
     }
 
-    public func setSurfaceEnabled(_ enabled: Bool, for surface: UsageSurface) {
+    public func setSurfaceEnabled(_ enabled: Bool, for requestedSurface: UsageSurface) {
+        let surface = requestedSurface.current
         preferences.setSurfaceEnabled(enabled, for: surface)
         if enabled {
             enabledSurfaces.insert(surface)
@@ -926,7 +957,9 @@ public final class UsageStore {
         return PollCadence(
             chosenInterval: chosen,
             effectiveInterval: scheduler.effectiveInterval(forProvider: providerID, chosen: chosen),
-            accountCount: scheduler.accountCount(for: providerID)
+            accountCount: providerID == .grok
+                ? scheduler.accountCount(for: .grok) + scheduler.accountCount(for: .cursor)
+                : scheduler.accountCount(for: providerID)
         )
     }
 
@@ -1132,7 +1165,7 @@ public final class UsageStore {
     }
 
     private func signOutNotificationAccount(for key: AccountKey) -> ProviderAccount? {
-        guard notificationsEnabled, signOutNotificationsEnabled, providerOrder.contains(key.providerID),
+        guard notificationsEnabled, signOutNotificationsEnabled, providerOrder.contains(key.providerID.subscriptionCardID),
               !removingAccounts.contains(key), isPaceAccountIncluded(key)
         else { return nil }
         return displayAccounts(for: key.providerID).first { $0.key == key && !$0.isRemembered }?.account

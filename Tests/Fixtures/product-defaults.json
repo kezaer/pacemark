@@ -10,6 +10,7 @@
     "popoverSummarySlots": ["off", "off"],
     "popoverHiddenWindows": 0,
     "popoverCardOrderOverride": [],
+    "subscriptionCards": ["claude", "codex", "grok", "antigravity", "copilot", "opencode"],
     "menuBarMode": "chosen",
     "menuBarShowLabels": true,
     "menuBarShownMeters": 0,

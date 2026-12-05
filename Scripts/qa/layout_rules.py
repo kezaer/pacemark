@@ -387,21 +387,21 @@ def check(path, report):
                 record("Ledger", f"{upper['id']} to {lower['id']} gap (pt)", gap, abs(gap - 6) <= 0.5)
         footer = next((n["title"] for n in nodes if n["id"] == "popover.footer.status"), "")
         record("L5", f"footer names the stale accounts: {footer!r}", 0,
-               footer.replace("1 minute ago", "1m ago") in ("Updated 1m ago · Grok, Cursor stale", "Updated 1m ago · 2 stale"))
+               footer.replace("1 minute ago", "1m ago") in ("Updated 1m ago · Grok Build, Copilot stale", "Updated 1m ago · 2 stale"))
         grok = next((j for j, n in enumerate(nodes) if n["id"] == "popover.card.grok#0"), None)
         leaves = [n for j in groups.get(grok, []) for n in [nodes[j]] + [nodes[k] for k in groups[j]]]
         kept = any("Stale" in n["title"] for n in leaves) and any("2h ago" in n["title"] or "2 hours ago" in n["title"]
                                                                for n in leaves)
-        record("L5", "stale Grok keeps its badge, reading and age", 0, kept)
+        record("L5", "stale Grok Build keeps its badge, reading and age", 0, kept)
         multi = sum(n["id"] == "ledger.account.limitRule" for n in nodes)
         record("L5", "limit rules (Claude Main, Claude Work, Antigravity Main)", multi, multi == 3)
         headings = {n["title"] for n in nodes if n["role"] == "AXStaticText" and n["title"] in ("Read", "Resets")
-                    and any(c["id"] == "popover.card.cursor#0" and c["y"] <= n["y"] < bottom(c) for c in nodes)}
-        record("L5", f"Cursor without a reading omits column headings: {sorted(headings)}", len(headings), not headings)
-        cursor = next((j for j, n in enumerate(nodes) if n["id"] == "popover.card.cursor#0"), None)
-        rows = [nodes[j] for j in groups.get(cursor, [])
+                    and any(c["id"] == "popover.card.copilot#0" and c["y"] <= n["y"] < bottom(c) for c in nodes)}
+        record("L5", f"Copilot without a reading omits column headings: {sorted(headings)}", len(headings), not headings)
+        copilot = next((j for j, n in enumerate(nodes) if n["id"] == "popover.card.copilot#0"), None)
+        rows = [nodes[j] for j in groups.get(copilot, [])
                 if nodes[j]["role"] == "AXGroup" and nodes[j]["title"].endswith(" account")]
-        record("L5", "Cursor row present", len(rows), len(rows) == 1)
+        record("L5", "Copilot row present", len(rows), len(rows) == 1)
     if rule_offsets:
         reference = rule_offsets[0][1]
         for account, offset in rule_offsets:

@@ -88,7 +88,7 @@ Keep PRs focused, preserve existing assertions, and document the transport/limit
 ## Useful examples
 
 - [OpenCode: structured reads and isolation](solutions/opencode-cli-usage-feasibility.md)
-- [Cursor: PTY status output](solutions/cursor-agent-usage-feasibility.md)
+- [Grok Build legacy client: PTY status output](solutions/cursor-agent-usage-feasibility.md)
 - [Copilot: client-produced records and freshness](solutions/copilot-cli-usage-feasibility.md)
-- [Grok: its specific approved fallback](solutions/grok-build-usage-feasibility.md)
+- [Grok Build: ACP billing and its structured fallback](solutions/grok-build-usage-feasibility.md)
 - [Polling design](solutions/architecture-patterns/per-account-polling-measured-duty-cycle.md)

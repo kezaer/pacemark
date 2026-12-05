@@ -1,25 +1,36 @@
 import Foundation
 
 public struct GrokProvider: UsageProvider {
-    public let id = ProviderID.grok
+    public let id: ProviderID
     public let accountID: AccountID
-    public let displayName = "Grok"
+    public var displayName: String { id.displayName }
+    public var accountCapacity: Int { id == .cursor ? 1 : AccountRegistry.testedEnvelope }
     public let pollingLane: ProviderPollingLane = .serial("grok-cli")
 
     private let source: any GrokUsageSource
     private let accountStatus: (any GrokAccountStatusReading)?
     private let now: @Sendable () -> Date
+    private var resolveOfficialCLI: (@Sendable () -> GrokACPUsageSource)?
 
     public init(
         source: any GrokUsageSource,
         accountID: AccountID = .primary,
+        id: ProviderID = .grok,
         accountStatus: (any GrokAccountStatusReading)? = nil,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
+        self.id = id
         self.source = source
         self.accountID = accountID
         self.accountStatus = accountStatus
         self.now = now
+    }
+
+    /// Resolve on each official read so an install or removal can take effect
+    /// without restarting the app.
+    public init(accountID: AccountID, environmentOverrides: [String: String]) {
+        self.init(cli: GrokACPUsageSource(grokPath: nil), accountID: accountID)
+        resolveOfficialCLI = { GrokACPUsageSource(environmentOverrides: environmentOverrides) }
     }
 
     public init(cli: GrokACPUsageSource, accountID: AccountID = .primary) {
@@ -35,6 +46,10 @@ public struct GrokProvider: UsageProvider {
     /// Keep a reading only when the official client's account status agrees on
     /// both sides of the usage request.
     public func fetchResult() async -> UsageProviderFetchResult {
+        if let resolveOfficialCLI {
+            let cli = await CLIProcessThread.run(resolveOfficialCLI)
+            return await GrokProvider(cli: cli, accountID: accountID).fetchResult()
+        }
         let before = await accountStatus?.readAccountStatus()
         let capture = await source.fetchUsage()
         let snapshot = usageSnapshot(for: capture)
@@ -56,10 +71,10 @@ public struct GrokProvider: UsageProvider {
         else { return .identityUnreadable(for: id) }
 
         let outcome = AccountIdentityOutcome.bracketing(
-            before: before.identity, after: after.identity
+            before: before.identity(for: id), after: after.identity(for: id)
         )
         guard outcome != .unreadable else { return .identityUnreadable(for: id) }
-        return UsageProviderFetchResult(snapshot: snapshot.withIdentity(outcome).withAccountEmail(before.identity.email))
+        return UsageProviderFetchResult(snapshot: snapshot.withIdentity(outcome).withAccountEmail(before.identity(for: id).email))
     }
 
     private func usageSnapshot(for capture: GrokUsageSourceResult) -> UsageSnapshot {
@@ -76,7 +91,7 @@ public struct GrokProvider: UsageProvider {
         guard let report = try? JSONDecoder().decode(GrokCLIUsageReportDTO.self, from: body),
               report.status == "ok", let used = report.usedPercent, used.isFinite,
               (0...100).contains(used)
-        else { return stale(.decode("Couldn’t read Grok usage response")) }
+        else { return stale(.decode("Couldn’t read Grok Build usage response")) }
 
         let schedule: ResetSchedule
         if let reset = DateParsing.iso8601(report.resetsAt) {
@@ -97,7 +112,7 @@ public struct GrokProvider: UsageProvider {
               let dto = try? JSONDecoder().decode(GrokBillingResponseDTO.self, from: normalized),
               let config = dto.config,
               let window = usageWindow(config)
-        else { return stale(.decode("Couldn’t read Grok usage response")) }
+        else { return stale(.decode("Couldn’t read Grok Build usage response")) }
 
         return UsageSnapshot(
             providerID: id,

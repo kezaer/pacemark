@@ -610,7 +610,6 @@ struct PreferencesTests {
             "claudeSubscription",
             "codexSubscription",
             "grokSubscription",
-            "cursorSubscription",
             "copilotSubscription",
             "anthropicAPI",
             "openAIAPI",
@@ -620,6 +619,8 @@ struct PreferencesTests {
             "opencodeSubscription",
             "antigravitySubscription",
         ])
+        #expect(UsageSurface(rawValue: "cursorSubscription") == .cursorSubscription)
+        #expect(UsageSurface.subscription(for: .cursor) == .grokSubscription)
         #expect(UsageSurface.opencodeSubscription.providerID == .opencode)
         #expect(UsageSurface.opencodeSubscription.isSubscription)
         #expect(UsageSurface.subscription(for: .opencode) == .opencodeSubscription)

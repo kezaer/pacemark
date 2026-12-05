@@ -320,8 +320,8 @@ public actor CursorUsageCaptureCache: CursorUsageSource {
 
 public struct CursorProvider: UsageProvider {
     public let id = ProviderID.cursor
-    public let displayName = "Cursor"
-    public let pollingLane: ProviderPollingLane = .serial("cursor-cli")
+    public let displayName = "Grok Build"
+    public let pollingLane: ProviderPollingLane = .serial("grok-cli")
     public let accountCapacity = 1
 
     private let source: any CursorUsageSource
@@ -408,7 +408,7 @@ public struct CursorProvider: UsageProvider {
 
 public struct CursorOnDemandSpendProvider: APISpendProvider {
     public let id = ProviderID.cursor
-    public let displayName = "Cursor on-demand"
+    public let displayName = "Grok Build on-demand"
 
     private let source: any CursorUsageSource
     private let now: @Sendable () -> Date
@@ -445,5 +445,47 @@ public struct CursorOnDemandSpendProvider: APISpendProvider {
 
     private func stale(_ reason: FailureReason) -> APISpendSnapshot {
         .stale(providerID: id, displayName: displayName, periodLabel: "Current billing period", reason: reason)
+    }
+}
+
+/// Keep the old source key as `agent` replaces `cursor-agent`. The modern
+/// executable is probed with help-gated structured commands only.
+public struct GrokBuildAgentProvider: UsageProvider {
+    public let id = ProviderID.cursor
+    public var displayName: String { id.displayName }
+    public let pollingLane: ProviderPollingLane = .serial("grok-cli")
+    public let accountCapacity = 1
+
+    private let resolveAgent: @Sendable () -> GrokCLIUsageSource?
+    private let legacy: CursorProvider
+
+    public init(
+        resolveAgent: @escaping @Sendable () -> GrokCLIUsageSource? = {
+            GrokCLIUsageSource.resolveAgentPath().map {
+                GrokCLIUsageSource(configuration: GrokACPUsageSource(grokPath: $0))
+            }
+        },
+        legacy: CursorProvider
+    ) {
+        self.resolveAgent = resolveAgent
+        self.legacy = legacy
+    }
+
+    public func fetchSnapshot() async -> UsageSnapshot {
+        await fetchResult().snapshot
+    }
+
+    public func fetchResult() async -> UsageProviderFetchResult {
+        guard let source = await CLIProcessThread.run(resolveAgent) else { return await legacy.fetchResult() }
+        let result = await GrokProvider(source: source, id: id, accountStatus: source).fetchResult()
+        switch result.snapshot.freshness {
+        case .stale(.providerSetup(.grokCLIMissing)), .stale(.providerSetup(.grokUpdateRequired)),
+             .stale(.providerSetup(.grokAuthAbsent)):
+            let legacyResult = await legacy.fetchResult()
+            if legacyResult.snapshot.freshness != .stale(.providerSetup(.cursorCLIMissing)) { return legacyResult }
+        default:
+            break
+        }
+        return result
     }
 }

@@ -168,6 +168,8 @@ public struct GrokACPUsageSource: GrokUsageSource {
         // inherited from a Terminal launch must not silently select another account.
         if overrides["GROK_HOME"] == nil { result.removeValue(forKey: "GROK_HOME") }
         overrides.forEach { result[$0.key] = $0.value }
+        result.removeValue(forKey: "CURSOR_API_KEY")
+        result.removeValue(forKey: "CURSOR_API_ENDPOINT")
         result.removeValue(forKey: "GROK_API_KEY")
         result.removeValue(forKey: "XAI_API_KEY")
         result["PATH"] = loginPath
@@ -188,6 +190,12 @@ public struct GrokCLIUsageSource: GrokUsageSource, GrokAccountStatusReading {
     public init(configuration: GrokACPUsageSource, usageTimeout: TimeInterval = Self.defaultUsageTimeout) {
         self.configuration = configuration
         self.usageTimeout = usageTimeout
+    }
+
+    public static func resolveAgentPath() -> String? {
+        CLIExecutableResolver.resolve(named: "agent", fallbackPaths: [
+            "\(NSHomeDirectory())/.local/bin/agent", "/opt/homebrew/bin/agent", "/usr/local/bin/agent",
+        ])
     }
 
     public func fetchUsage() async -> GrokUsageSourceResult {
@@ -240,7 +248,7 @@ public struct GrokCLIUsageSource: GrokUsageSource, GrokAccountStatusReading {
             case ("unauthenticated", false) where reply.exitCode == 0 || reply.exitCode == 1:
                 return .signedOut
             case ("authenticated", true) where reply.exitCode == 0:
-                return .signedIn(email: account.email)
+                return .signedIn(email: account.email, userID: account.userID)
             default: return .unreadable
             }
         }

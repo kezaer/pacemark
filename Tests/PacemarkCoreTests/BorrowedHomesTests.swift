@@ -99,12 +99,12 @@ struct BorrowedHomesTests {
         #expect(await live.stopTrackingBuiltInAccount(for: .cursor, allowingEmpty: true) == .removed)
         #expect(registry.accounts(for: .cursor, capacity: 1).isEmpty)
         #expect(live.accounts(for: .cursor).isEmpty)
-        #expect(live.accountSettingsProviderIDs.contains(.cursor))
+        #expect(live.accountSettingsProviderIDs.contains(.grok))
         #expect(defaults.data(forKey: "providerAccounts.v1") == bytes)
 
         let relaunched = UsageStore(providers: [], preferences: prefs, accountRegistry: registry,
                                     accountStorage: storage, providerFactory: factory)
-        #expect(relaunched.accountSettingsProviderIDs.contains(.cursor))
+        #expect(relaunched.accountSettingsProviderIDs.contains(.grok))
         #expect(relaunched.registeredProviderOrder.isEmpty)
         #expect(relaunched.accountCapacity(for: .cursor) == 1)
         #expect(!relaunched.canAddAccount(for: .cursor))

@@ -69,8 +69,15 @@ public struct AccountIdentity: Sendable, Equatable, Hashable, Codable {
         make(.codex, field: "account_id", value: accountID, strength: .strong)
     }
 
-    /// Grok exposes an email only, and its ACP path reads its login separately from the
-    /// file, so this names the file's account rather than proving who was billed.
+    /// Unified builds report the same stable ID through either CLI alias. The
+    /// digest is shared, while the provider field still belongs to the reading slot.
+    public static func grokBuild(userID: String?, source: ProviderID = .grok) -> AccountIdentity? {
+        guard let id = make(.grok, field: "userId", value: userID, strength: .strong, caseSensitive: true) else { return nil }
+        return AccountIdentity(providerID: source, strength: id.strength, digest: id.digest,
+                               digestVersion: id.digestVersion)
+    }
+
+    /// Older clients report only email. Keep its existing weak digest for stored logins.
     public static func grok(email: String?) -> AccountIdentity? {
         make(.grok, field: "email", value: email, strength: .weak)
     }
@@ -83,19 +90,19 @@ public struct AccountIdentity: Sendable, Equatable, Hashable, Codable {
         make(.copilot, field: "login", value: login, strength: .weak)
     }
 
-    /// The canonical input is fixed: version, provider, field name and the value trimmed
-    /// and lowercased (upstream ids are UUID-shaped and emails compare case-blind).
+    /// The canonical input contains version, provider, field name, and the
+    /// trimmed value. Opaque Grok Build IDs preserve case.
     /// Changing any part of it needs a new `currentDigestVersion`; the golden vectors in
     /// `AccountIdentityTests` pin it.
     private static func make(
         _ providerID: ProviderID,
         field: String,
         value: String?,
-        strength: Strength
+        strength: Strength,
+        caseSensitive: Bool = false
     ) -> AccountIdentity? {
-        guard let normalized = value?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-              !normalized.isEmpty
-        else { return nil }
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+        let normalized = caseSensitive ? trimmed : trimmed.lowercased()
         let canonical = "headroom.identity.v\(currentDigestVersion)|\(providerID.raw)|\(field)|\(normalized)"
         let digest = SHA256.hash(data: Data(canonical.utf8)).map { String(format: "%02x", $0) }.joined()
         return AccountIdentity(

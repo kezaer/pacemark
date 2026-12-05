@@ -4,7 +4,7 @@ public enum WarmUpCapability: Sendable, Equatable {
     case supported
     case unavailable(reason: String)
 
-    public static let billingPeriodProviders: [ProviderID] = [.grok, .cursor, .copilot]
+    public static let billingPeriodProviders: [ProviderID] = [.grok, .copilot]
 
     public static func forProvider(_ provider: ProviderID) -> Self {
         switch provider {

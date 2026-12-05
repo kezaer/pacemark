@@ -162,6 +162,20 @@ def fixtures():
         }
         targets = {'variant': markers[name], 'viewport': target(id='popover.cards')} if name in markers else None
         yield ledger(name, scenario, *flags, targets=targets)
+    for variant in ('unified', 'separate'):
+        scene = f'grok-build-{variant}'
+        card = {'id': 'popover.card.grok#0'}
+        targets = {
+            'grok-build.card': target(**card),
+            'grok-build.title': target(id='pds.card.title', inside=card,
+                                       fit={'full': 'Grok Build', 'size': 11, 'weight': 'semibold'}),
+            'personal': target(id='ledger.account.identity', titlePrefix='Personal,', inside=card),
+        }
+        if variant == 'separate':
+            targets['work'] = target(id='ledger.account.identity', titlePrefix='Work,', inside=card)
+        yield ledger(f'ledger-{scene}', scene, targets=targets)
+        yield settings(f'accounts-{scene}', 'accounts', scene)
+        yield status(f'status-{scene}', scene)
     for scene in ('spend-states', 'spend-retained', 'six-providers', 'multi-20'):
         yield ledger(f'ledger-{scene}-bottom', scene, actions=[('ax', 'scroll', 'popover.cards', 'bottom')])
     for summary in ('tightest', 'nextReset', 'apiSpend', 'off'):

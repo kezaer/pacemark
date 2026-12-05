@@ -30,8 +30,7 @@ public enum MenuBarGlyph {
         switch provider {
         case .claude: return 0.56
         case .codex: return 0.53
-        case .grok: return maximumNormalizedRingInkRadius
-        case .cursor: return 0.52
+        case .grok, .cursor: return maximumNormalizedRingInkRadius
         case .copilot: return 0.56
         case .opencode: return 0.65
         case .antigravity: return 0.685

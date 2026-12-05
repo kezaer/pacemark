@@ -35,7 +35,7 @@ extension AccountsSettingsTile {
         let expanded = enabled || expandedOffProviders.contains(providerID)
         let showsEmptyState = expanded && rows.isEmpty && available.isEmpty
         SettingsLedgerTile(accountsProvider: displayName, provider: providerID, titleAccessibilityLabel:
-            PDSSectionHeader.accountLabel(displayName, count: accounts.count, capacity: capacity)
+            PDSSectionHeader.accountLabel(displayName, count: providerID == .grok ? rows.count : accounts.count, capacity: capacity)
         ) {
             if !enabled {
                 Button {

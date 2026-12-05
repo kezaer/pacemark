@@ -403,10 +403,20 @@ enum DefaultLoginTransition {
             return
         }
 
-        if bound == identity {
+        // A formerly email-only CLI can start supplying its stable ID after an
+        // upgrade. Adopt it on the same slot when its prior email digest agrees.
+        let email = AccountEmail.normalized(reading.email)
+        let legacy: AccountIdentity? = switch slot.key.providerID {
+        case .grok: AccountIdentity.grok(email: email)
+        case .cursor: AccountIdentity.cursor(email: email)
+        default: nil
+        }
+        let upgradedGrokIdentity = identity.strength == .strong && bound == legacy
+        if bound == identity || upgradedGrokIdentity {
+            slot.binding = identity
             switch slot.phase {
             case .attached, .cleared:
-                break
+                if upgradedGrokIdentity { effects.reminders = context.reminders }
             case .detached:
                 // The known account is back: its label, reading and reminders return, and
                 // whatever was written while its identity was unreadable goes (R4).

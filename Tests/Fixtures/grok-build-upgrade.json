@@ -1,0 +1,27 @@
+{
+  "cardOrder": ["cursor", "copilot", "grok", "claude"],
+  "meterSelection": {
+    "mode": "chosen",
+    "explicitLabels": true,
+    "materializedAutomaticLabels": true,
+    "items": [
+      {
+        "account": {"providerID": {"raw": "cursor"}, "accountID": {"raw": "primary"}},
+        "window": {"limit": {"_0": "billing:Cursor Models"}},
+        "label": "Studio"
+      },
+      {
+        "account": {"providerID": {"raw": "claude"}, "accountID": {"raw": "primary"}},
+        "window": {"auto": {}},
+        "label": "Claude"
+      }
+    ],
+    "hidden": [
+      {
+        "account": {"providerID": {"raw": "grok"}, "accountID": {"raw": "primary"}},
+        "window": {"limit": {"_0": "billing:Weekly"}},
+        "label": "Weekend"
+      }
+    ]
+  }
+}

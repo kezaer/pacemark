@@ -568,7 +568,7 @@ private final class MutableCursorExecutablePath: @unchecked Sendable {
                 completedPath: "/tmp/cursor complete"
             )
         )
-        #expect(script.contains("Review Cursor Agent’s external tools"))
+        #expect(script.contains("Review the Grok Build CLI’s external tools"))
         #expect(script.contains("--workspace '/tmp/Pacemark CursorProbe'"))
         #expect(!script.contains("--approve-mcps"))
 

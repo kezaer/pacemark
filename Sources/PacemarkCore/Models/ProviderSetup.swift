@@ -30,8 +30,7 @@ public enum ProviderSignInCopy {
         switch providerID {
         case .claude: "Claude CLI"
         case .codex: "Codex CLI"
-        case .grok: "Grok Build CLI"
-        case .cursor: "Cursor Agent CLI"
+        case .grok, .cursor: "Grok Build CLI"
         case .copilot: "GitHub Copilot CLI"
         default: "\(providerID.displayName) CLI"
         }
@@ -260,18 +259,18 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
         case .grokCLIMissing: ProviderSignInCopy.cliMissing(for: .grok)
         case .grokUpdateRequired: "Update Grok Build to read usage"
         case .grokAuthAbsent: ProviderSignInCopy.status(for: .grok)
-        case .grokPermissionDenied: "Allow Pacemark to read the Grok sign-in file"
-        case .grokUnsafePermissions: "Grok sign-in isn’t stored privately. Sign in again"
-        case .grokMalformedAuth: "Grok sign-in data is unreadable. Sign in again"
-        case .grokCredentialIO: "Couldn’t read Grok sign-in data"
+        case .grokPermissionDenied: "Couldn’t check Grok Build sign-in"
+        case .grokUnsafePermissions: "Grok Build sign-in isn’t stored privately. Sign in again"
+        case .grokMalformedAuth: "Grok Build sign-in data is unreadable. Sign in again"
+        case .grokCredentialIO: "Couldn’t read Grok Build sign-in data"
         case .grokRejectedAuth: ProviderSignInCopy.status(for: .grok, again: true)
-        case .grokTransientCapture: "Couldn’t read Grok usage, retrying"
+        case .grokTransientCapture: "Couldn’t read Grok Build usage, retrying"
         case .cursorCLIMissing: ProviderSignInCopy.cliMissing(for: .cursor)
         case .cursorAuthAbsent: ProviderSignInCopy.status(for: .cursor)
-        case .cursorTrustRequired: "Approve Pacemark’s workspace in the Cursor Agent CLI"
-        case .cursorMCPApprovalRequired: "Review Cursor Agent’s external tools"
-        case .cursorUnknownUI: "Cursor Agent opened an unrecognized screen"
-        case .cursorTransientCapture: "Couldn’t read Cursor usage, retrying"
+        case .cursorTrustRequired: "Approve Pacemark’s workspace in the Grok Build CLI"
+        case .cursorMCPApprovalRequired: "Review the Grok Build CLI’s external tools"
+        case .cursorUnknownUI: "The Grok Build CLI opened an unrecognized screen"
+        case .cursorTransientCapture: "Couldn’t read Grok Build usage, retrying"
         case .copilotCLIMissing: ProviderSignInCopy.cliMissing(for: .copilot)
         case .copilotSignedOut: ProviderSignInCopy.status(for: .copilot)
         case .copilotLogsUnreadable: "Couldn’t read Copilot session logs, retrying"
@@ -436,8 +435,7 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
                   secondaryLabel: "Use Device Code", secondaryAction: .connectGrokDeviceCode,
                   automaticPolicy: .boundedChecksAfterHandoff)
         case .grokPermissionDenied:
-            .init(status: message, primaryLabel: "Privacy and Security Help", primaryAction: .showPrivacyGuidance,
-                  secondaryLabel: "Check Now", secondaryAction: .checkNow)
+            .init(status: message, primaryLabel: "Check Now", primaryAction: .checkNow)
         case .grokUnsafePermissions, .grokMalformedAuth, .grokRejectedAuth:
             .init(status: message, primaryLabel: ProviderSignInCopy.buttonAgain, primaryAction: .reconnectGrok,
                   secondaryLabel: "Check Now", secondaryAction: .checkNow,
@@ -445,17 +443,17 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
         case .grokCredentialIO, .grokTransientCapture:
             .init(status: message, primaryLabel: "Check Now", primaryAction: .checkNow)
         case .cursorCLIMissing:
-            .init(status: message, primaryLabel: "Install Cursor Agent", primaryAction: .installCursorAgent)
+            .init(status: message, primaryLabel: "Install Grok Build", primaryAction: .installCursorAgent)
         case .cursorAuthAbsent:
             .init(status: message, primaryLabel: ProviderSignInCopy.button, primaryAction: .connectCursor,
                   secondaryLabel: "Check Now", secondaryAction: .checkNow,
                   automaticPolicy: .boundedChecksAfterHandoff)
         case .cursorTrustRequired:
-            .init(status: message, primaryLabel: "Open Cursor Workspace", primaryAction: .openCursorWorkspace,
+            .init(status: message, primaryLabel: "Open Workspace", primaryAction: .openCursorWorkspace,
                   secondaryLabel: "Check Now", secondaryAction: .checkNow,
                   automaticPolicy: .boundedChecksAfterHandoff)
         case .cursorMCPApprovalRequired:
-            .init(status: message, primaryLabel: "Review Cursor Tools", primaryAction: .reviewCursorTools,
+            .init(status: message, primaryLabel: "Review External Tools", primaryAction: .reviewCursorTools,
                   secondaryLabel: "Check Now", secondaryAction: .checkNow,
                   automaticPolicy: .boundedChecksAfterHandoff)
         case .cursorUnknownUI, .cursorTransientCapture:

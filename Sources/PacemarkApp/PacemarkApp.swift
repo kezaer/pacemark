@@ -384,9 +384,9 @@ enum Entry {
             case .pending:
                 print("RESULT: pending")
             case .stale(let reason):
-                print("RESULT: Grok probe failed: \(reason.message)")
+                print("RESULT: Grok Build probe failed: \(reason.message)")
             case .live:
-                print("RESULT: live Grok snapshot, parsed \(snapshot.windows.count) window(s):")
+                print("RESULT: live Grok Build snapshot, parsed \(snapshot.windows.count) window(s):")
                 if let plan = snapshot.planLabel { print("  plan: \(plan)") }
                 for window in snapshot.windows {
                     print("  • \(window.kind.shortLabel)  \(Int(window.percentUsed.rounded()))% used  \(ResetDiagnostic.line(for: window.resetSchedule, observedAt: window.observedAt ?? snapshot.capturedAt, now: Date()))")
@@ -503,37 +503,37 @@ enum Entry {
             switch await CursorUsageCLIProbe().capturePanel() {
             case .panel(let text):
                 guard let parsed = CursorUsageParser.parse(text) else {
-                    print("RESULT: Cursor usage panel could not be parsed")
+                    print("RESULT: Grok Build legacy usage panel could not be parsed")
                     semaphore.signal()
                     return
                 }
                 switch parsed.subscription {
                 case .namedPools(let pools):
-                    print("RESULT: live Cursor snapshot via official /usage panel")
+                    print("RESULT: live Grok Build snapshot via official /usage panel")
                     print("  plan: \(parsed.planName)")
                     for pool in pools {
                         print("  • \(pool.label)  \(Int(pool.percentUsed.rounded()))% used  reset-evidence=scheduled")
                     }
                 case .includedFallback(let percentUsed):
-                    print("RESULT: live Cursor snapshot via official /usage panel")
+                    print("RESULT: live Grok Build snapshot via official /usage panel")
                     print("  plan: \(parsed.planName)")
                     print("  • Included (compatibility fallback)  \(Int(percentUsed.rounded()))% used  reset-evidence=scheduled")
                 case .incomplete:
-                    print("RESULT: Cursor subscription table was incomplete")
+                    print("RESULT: Grok Build legacy subscription table was incomplete")
                 }
                 print("  on-demand: \(parsed.onDemand.isEnabled ? "enabled" : "disabled")")
             case .loginRequired:
                 print("RESULT: login required")
             case .workspaceTrustRequired:
-                print("RESULT: Cursor workspace trust required (no input sent)")
+                print("RESULT: Grok Build workspace trust required (no input sent)")
             case .mcpApprovalRequired:
-                print("RESULT: Cursor MCP server approval required (no input sent)")
+                print("RESULT: Grok Build MCP server approval required (no input sent)")
             case .cliNotFound:
-                print("RESULT: Cursor Agent CLI not found")
+                print("RESULT: Grok Build legacy CLI not found")
             case .unknownUI:
-                print("RESULT: unrecognized Cursor Agent surface (no input sent)")
+                print("RESULT: unrecognized Grok Build legacy CLI surface (no input sent)")
             case .transientCapture:
-                print("RESULT: Cursor usage capture failed")
+                print("RESULT: Grok Build legacy usage capture failed")
             }
             semaphore.signal()
         }
@@ -618,7 +618,7 @@ enum Entry {
         switch token {
         case "openai": (keyProvider, label) = (.openAI, "OpenAI")
         case "anthropic": (keyProvider, label) = (.anthropic, "Anthropic")
-        default: (keyProvider, label) = (.xAI, "xAI")
+        default: (keyProvider, label) = (.xAI, "Grok API")
         }
 
         let semaphore = DispatchSemaphore(value: 0)
@@ -1528,6 +1528,11 @@ enum AppComposition {
         }
 
         let fixture = DemoFixture.multiFixture(for: scenario, includesLedgerDetails: prefs.accountLayout == .ledger)
+        if scenario == .grokBuildUnified || scenario == .grokBuildSeparate {
+            prefs.menuBarMeterSelection = MenuBarMeterSelection(items: fixture.accounts.map {
+                .init(account: $0.key, label: $0.label)
+            })
+        }
         let continuityCache = UsageContinuityCache(defaults: prefsDefaults)
         for (key, snapshot) in fixture.continuitySnapshots {
             continuityCache.save(snapshot, for: key)
@@ -1587,14 +1592,15 @@ enum AppComposition {
     ) -> [any APISpendProvider] {
         switch scenario {
         case .paceStates, .paceColors, .paceSides, .popoverWindows, .ledgerGroups, .ledgerSingleDetail, .ledgerSolo,
-             .ledgerCardInsets, .ledgerChipCentering, .popoverSetup, .signIn, .grokSignInAgain, .signInT3, .empty:
+             .ledgerCardInsets, .ledgerChipCentering, .popoverSetup, .signIn, .grokSignInAgain,
+             .grokBuildUnified, .grokBuildSeparate, .signInT3, .empty:
             []
         case .spendStates:
             [
                 DemoSpendProvider(id: .claude, displayName: "Anthropic API", snapshot: DemoFixture.anthropicSpendKeyRejected),
                 DemoSpendProvider(id: .codex, displayName: "OpenAI API", snapshot: DemoFixture.openAISpend),
-                DemoSpendProvider(id: .grok, displayName: "xAI API", snapshot: DemoFixture.xaiBalanceSpend),
-                DemoSpendProvider(id: .cursor, displayName: "Cursor on-demand", snapshot: DemoFixture.cursorOnDemandSpend),
+                DemoSpendProvider(id: .grok, displayName: "Grok API", snapshot: DemoFixture.xaiBalanceSpend),
+                DemoSpendProvider(id: .cursor, displayName: "Grok Build on-demand", snapshot: DemoFixture.cursorOnDemandSpend),
             ]
         // X5: the retained-figure counterpart — a rejected key that still shows its last
         // total (so the column and the glyph-less top-up slot hold) beside a retryable stale
@@ -1603,8 +1609,8 @@ enum AppComposition {
             [
                 DemoSpendProvider(id: .claude, displayName: "Anthropic API", snapshot: DemoFixture.anthropicSpendKeyRejectedRetained),
                 DemoSpendProvider(id: .codex, displayName: "OpenAI API", snapshot: DemoFixture.openAISpendStaleRetained),
-                DemoSpendProvider(id: .grok, displayName: "xAI API", snapshot: DemoFixture.xaiBalanceSpend),
-                DemoSpendProvider(id: .cursor, displayName: "Cursor on-demand", snapshot: DemoFixture.cursorOnDemandSpend),
+                DemoSpendProvider(id: .grok, displayName: "Grok API", snapshot: DemoFixture.xaiBalanceSpend),
+                DemoSpendProvider(id: .cursor, displayName: "Grok Build on-demand", snapshot: DemoFixture.cursorOnDemandSpend),
             ]
         default:
             [
@@ -1741,7 +1747,7 @@ enum AppComposition {
     ) -> any UsageProvider {
         let configuration = ProviderAccountConfiguration.make(for: account)
         let overrides = configuration.grokHomeDirectory.map { ["GROK_HOME": $0.path] } ?? [:]
-        return GrokProvider(cli: GrokACPUsageSource(environmentOverrides: overrides), accountID: account.id)
+        return GrokProvider(accountID: account.id, environmentOverrides: overrides)
     }
 
     /// KTD10: the built-in account reads the default home (all four XDG variables unset); an
@@ -1764,7 +1770,9 @@ enum AppComposition {
         builtInClaudeWorkspace _: URL
     ) -> any UsageProvider {
         guard account.isBuiltIn else { return UnavailableAccountProvider(account: account) }
-        return CursorProvider(source: cursorUsageSource, emailSource: CursorStatusEmailProbe())
+        return GrokBuildAgentProvider(
+            legacy: CursorProvider(source: cursorUsageSource, emailSource: CursorStatusEmailProbe())
+        )
     }
 
     /// One ledger for the launch: its per-file memo is what keeps polls from rereading
@@ -2130,8 +2138,8 @@ private enum QALaunch {
             }
             let providers = pairs.map { pair -> any UsageProvider in
                 guard pair.account.providerID == .grok, pair.account.isBuiltIn else { return pair.provider }
-                return DemoUsageProvider(id: .grok, displayName: "Grok",
-                                         snapshot: .stale(for: .grok, reason: .providerSetup(.grokAuthAbsent)),
+                return DemoUsageProvider(id: .grok, displayName: "Grok Build",
+                                         snapshot: DemoFixture.grokSnapshot.markedStale(.providerSetup(.grokAuthAbsent)),
                                          accountID: pair.account.id)
             }
             for surface in [UsageSurface.claudeSubscription, .codexSubscription, .grokSubscription, .cursorSubscription] {

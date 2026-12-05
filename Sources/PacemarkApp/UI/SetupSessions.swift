@@ -649,9 +649,9 @@ enum SetupSessions {
         case .connectCodexDeviceCode, .connectGrokDeviceCode:
             .setup(.deviceCode)
         case .installGrokCLI:
-            .documentation(URL(string: "https://x.ai/news/grok-build")!)
+            .documentation(URL(string: "https://grok.com/news/cursor-is-now-grok-build")!)
         case .installCursorAgent:
-            .documentation(URL(string: "https://docs.cursor.com/en/cli/installation")!)
+            .documentation(URL(string: "https://grok.com/news/cursor-is-now-grok-build")!)
         case .installCopilotCLI:
             .documentation(CopilotCLI.installationURL)
         case .installOpenCodeCLI:
@@ -908,8 +908,7 @@ enum SetupSessions {
         switch account.providerID {
         case .claude: "Claude Code"
         case .codex: "Codex"
-        case .grok: "Grok Build"
-        case .cursor: "Cursor Agent"
+        case .grok, .cursor: "Grok Build"
         case .copilot: "GitHub Copilot"
         case .opencode: "OpenCode"
         default: account.providerID.raw.capitalized
@@ -1226,6 +1225,12 @@ enum SetupSessions {
                         executablePath: executable
                     )
                 case .cursor:
+                    if purpose != .trust, purpose != .approval,
+                       let executable = GrokCLIUsageSource.resolveAgentPath() {
+                        script = GrokCLI.loginScript(executablePath: executable, mode: mode, completionMarker: completionMarker)
+                        manualCommand = GrokCLI.accountLoginCommand(grokHome: nil, mode: mode, executablePath: executable)
+                        break
+                    }
                     guard let executable = CursorCLI.resolveExecutable() else {
                         return .failure(.executableMissing)
                     }

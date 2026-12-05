@@ -1210,13 +1210,18 @@ struct UsageStoreTests {
         preferences.menuBarFillSource = .providers([.claude, .codex, .grok, .cursor])
         defaults.set(["cursor", "codex", "claude", "grok"], forKey: "menuBarProviderOrder")
         let ids: [ProviderID] = [.claude, .codex, .grok, .cursor]
-        let providers = ids.map { StubProvider(id: $0, displayName: $0.raw, snapshot: .pending(for: $0)) }
+        let providers = ids.map { id in
+            StubProvider(id: id, displayName: id.displayName, snapshot: .live(id, windows: [
+                UsageWindow(kind: .weekly, utilization: 20, resetsAt: DemoFixture.now.addingTimeInterval(3_600)),
+            ]))
+        }
         let store = UsageStore(providers: providers, preferences: preferences)
         await store.refreshAll()
 
         #expect(store.menuBarMeters.map(\.summary.providerID) == [.cursor, .codex, .claude, .grok])
-        #expect(store.providerOrder == ids)
+        #expect(store.providerOrder == [.claude, .codex, .grok])
         let reloaded = UsageStore(providers: providers, preferences: preferences)
+        await reloaded.refreshAll()
         #expect(reloaded.menuBarMeters.map(\.summary.providerID) == [.cursor, .codex, .claude, .grok])
     }
 

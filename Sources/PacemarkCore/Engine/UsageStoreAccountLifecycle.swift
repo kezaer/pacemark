@@ -25,12 +25,49 @@ extension UsageStore {
     /// visible remembered rows in stored order, minus any merged row. Equal to the engine
     /// list for a setup whose default login never changes (R15).
     public func displayProjection(for providerID: ProviderID) -> DisplayAccountsProjection {
-        DisplayAccountsResolver.resolve(
-            providerID: providerID,
-            engine: accounts(for: providerID),
-            remembered: rememberedAccountRows[providerID] ?? [],
-            mergeMap: displayMergeMaps[providerID] ?? [:]
+        let card = providerID.subscriptionCardID
+        guard card == .grok else { return sourceDisplayProjection(for: card) }
+        return DisplayAccountsResolver.resolve(
+            providerID: card,
+            engine: grokBuildDisplayAccounts(),
+            remembered: (rememberedAccountRows[.grok] ?? []) + (rememberedAccountRows[.cursor] ?? []),
+            mergeMap: displayMergeMaps[card] ?? [:]
         )
+    }
+
+    // The menu bar's one-time legacy conversion uses the original source groups.
+    func sourceDisplayProjection(for source: ProviderID) -> DisplayAccountsProjection {
+        DisplayAccountsResolver.resolve(
+            providerID: source,
+            engine: accounts(for: source),
+            remembered: rememberedAccountRows[source] ?? [],
+            mergeMap: (displayMergeMaps[source] ?? [:]).filter { $0.key.providerID == $0.value.providerID }
+        )
+    }
+
+    private func grokBuildDisplayAccounts() -> [ProviderAccount] {
+        let all = accounts(for: .grok) + accounts(for: .cursor)
+        var ordered = all
+        if let main = all.firstIndex(where: { $0.key == grokBuildPrimaryAccount }) {
+            let account = ordered.remove(at: main)
+            ordered.insert(account, at: 0)
+        }
+        let defaults = ordered.filter(\.isBuiltIn)
+        guard defaults.count > 1 else { return ordered }
+        let readable = defaults.filter { !(snapshots[$0.key]?.windows.isEmpty ?? true) }
+        if !readable.isEmpty {
+            return ordered.filter { account in
+                !account.isBuiltIn || readable.contains(account) || isInSetupForDisplayMerge(account.key)
+            }
+        }
+        // Until a report can establish a second account, keep one default recovery row.
+        let recovery = defaults.first { isInSetupForDisplayMerge($0.key) }
+            ?? defaults.first { account in
+                guard case .stale(.providerSetup(let outcome)) = snapshots[account.key]?.freshness else { return false }
+                return outcome != .grokCLIMissing && outcome != .cursorCLIMissing
+            }
+            ?? defaults.first
+        return ordered.filter { !$0.isBuiltIn || $0.key == recovery?.key }
     }
 
     // MARK: One account, one row (default-login plan U10, KTD11)
@@ -42,13 +79,13 @@ extension UsageStore {
     }
 
     func displayKey(for key: AccountKey) -> AccountKey {
-        displayMergeMaps[key.providerID]?[key] ?? key
+        displayMergeMaps[key.providerID.subscriptionCardID]?[key] ?? key
     }
 
     /// Both engine slots of a merged display row, or the single unmerged key.
     public func displayGroupKeys(for key: AccountKey) -> Set<AccountKey> {
         let shown = displayKey(for: key)
-        let hidden = displayMergeMaps[key.providerID]?.keys.filter { displayKey(for: $0) == shown } ?? []
+        let hidden = displayMergeMaps[key.providerID.subscriptionCardID]?.keys.filter { displayKey(for: $0) == shown } ?? []
         return Set(hidden).union([shown])
     }
 
@@ -60,7 +97,8 @@ extension UsageStore {
         return identity
     }
 
-    func refreshDisplayMerge(for providerID: ProviderID) {
+    func refreshDisplayMerge(for source: ProviderID) {
+        let providerID = source.subscriptionCardID
         let map = computeDisplayMerge(for: providerID)
         let previous = displayMergeMaps[providerID] ?? [:]
         guard map != previous else { return }
@@ -97,7 +135,7 @@ extension UsageStore {
               let state = defaultLoginState,
               let hiddenIdentity = knownIdentity(state.slot(for: hidden)),
               let shownIdentity = state.slot(for: shown)?.binding,
-              hiddenIdentity == shownIdentity
+              identitiesMatch(hiddenIdentity, shownIdentity)
         else { return }
         let (source, target) = entering ? (hidden, shown) : (shown, hidden)
         transferMergedState(from: source, to: target, entering: entering)
@@ -108,7 +146,7 @@ extension UsageStore {
     /// moves (fix round 7): each row records its own.
     func transferMergedState(from source: AccountKey, to target: AccountKey, entering: Bool) {
         // Resolve the pair's hidden-window choices before either slot changes identity.
-        if entering {
+        if entering, source.providerID == target.providerID {
             let hidden = (popoverHiddenWindows[source] ?? []) + (popoverHiddenWindows[target] ?? [])
             writePopoverWindowIDs(hidden, for: [source, target])
         }
@@ -129,6 +167,7 @@ extension UsageStore {
     /// The gate inputs, read only once the built-in holds a strong Known identity: for a
     /// setup with no merge that is one slot lookup per provider (R15).
     private func computeDisplayMerge(for providerID: ProviderID) -> [AccountKey: AccountKey] {
+        if providerID == .grok { return grokBuildAliasMerge() }
         guard let state = defaultLoginState else { return [:] }
         let engine = accounts(for: providerID)
         guard let builtIn = engine.first(where: \.isBuiltIn),
@@ -146,6 +185,64 @@ extension UsageStore {
         })
     }
 
+    private func grokBuildAliasMerge() -> [AccountKey: AccountKey] {
+        let defaults = grokBuildDisplayAccounts().filter(\.isBuiltIn)
+        guard defaults.count == 2, let preferred = defaults.first, let alternate = defaults.last,
+              preferred.providerID != alternate.providerID,
+              !isInSetupForDisplayMerge(preferred.key), !isInSetupForDisplayMerge(alternate.key),
+              let lhs = snapshots[preferred.key], let rhs = snapshots[alternate.key],
+              Self.grokBuildMatchEvidenceAvailable(lhs), Self.grokBuildMatchEvidenceAvailable(rhs),
+              lhs.freshness == .live || rhs.freshness == .live,
+              let left = lhs.identity?.identity, let right = rhs.identity?.identity,
+              identitiesMatch(left, right), Self.sameGrokBuildAllowance(lhs, rhs)
+        else { return [:] }
+        // A failed alias does not dim a matching live report. Keep a saved
+        // account name visible when neither alias has been selected as Main.
+        if rhs.freshness == .live,
+           lhs.freshness != .live || (grokBuildPrimaryAccount == nil
+               && accountNameForEditing(preferred).isEmpty && !accountNameForEditing(alternate).isEmpty) {
+            return [preferred.key: alternate.key]
+        }
+        return [alternate.key: preferred.key]
+    }
+
+    private static func grokBuildMatchEvidenceAvailable(_ snapshot: UsageSnapshot) -> Bool {
+        switch snapshot.freshness {
+        case .stale(.providerSetup(.grokCLIMissing)), .stale(.providerSetup(.cursorCLIMissing)):
+            // The retained identity and allowance can still match the other alias
+            // after an uninstall. A signed-out status can never establish a match.
+            return true
+        default:
+            return DisplayMergePlanner.isReadable(snapshot.freshness)
+        }
+    }
+
+    private func identitiesMatch(_ lhs: AccountIdentity, _ rhs: AccountIdentity) -> Bool {
+        guard lhs.strength == .strong, rhs.strength == .strong else { return false }
+        if lhs.providerID == rhs.providerID { return lhs == rhs }
+        return lhs.providerID.subscriptionCardID == .grok && rhs.providerID.subscriptionCardID == .grok
+            && lhs.digestVersion == rhs.digestVersion && lhs.digest == rhs.digest
+    }
+
+    private static func sameGrokBuildAllowance(_ lhs: UsageSnapshot, _ rhs: UsageSnapshot) -> Bool {
+        guard let plan = lhs.planLabel?.trimmingCharacters(in: .whitespacesAndNewlines), !plan.isEmpty,
+              rhs.planLabel?.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(plan) == .orderedSame,
+              !lhs.windows.isEmpty, lhs.windows.count == rhs.windows.count
+        else { return false }
+        // Plan, pool, cadence, and reset identify the allowance. Percent consumed
+        // may change between the two serial reads.
+        let windows = Dictionary(grouping: rhs.windows, by: \.kind.persistentID)
+        return lhs.windows.allSatisfy { left in
+            guard let matches = windows[left.kind.persistentID], matches.count == 1,
+                  let right = matches.first,
+                  left.kind == right.kind, left.declaredDuration == right.declaredDuration,
+                  left.resetPrecision == right.resetPrecision,
+                  case .scheduled = left.resetSchedule
+            else { return false }
+            return left.resetSchedule == right.resetSchedule
+        }
+    }
+
     /// A slot's identity is Known while readings name its bound account (phase attached).
     private func knownIdentity(_ slot: SlotRecord?) -> AccountIdentity? {
         guard let slot, slot.phase == .attached else { return nil }
@@ -158,7 +255,7 @@ extension UsageStore {
 
     /// KTD11: a setup state began or ended on some row; the merge follows in the same turn.
     func setupStatesDidChange(_ providerIDs: Set<ProviderID>) {
-        for id in registeredProviderOrder where providerIDs.contains(id) {
+        for id in Set(providerIDs.map(\.subscriptionCardID)) where registeredProviderOrder.contains(id) {
             refreshDisplayMerge(for: id)
         }
         if providerIDs.contains(.codex) { expiringResets.reconcile(self) }
@@ -333,6 +430,11 @@ extension UsageStore {
         accountsByProvider[key.providerID] = accountRegistry.accounts(
             for: key.providerID, capacity: accountCapacity(for: key.providerID)
         )
+        if key.providerID.subscriptionCardID == .grok {
+            grokBuildPrimaryAccount = key
+            preferences.grokBuildPrimaryAccount = key
+            refreshDisplayMerge(for: .grok)
+        }
         refreshAccountNow(key)
         return true
     }
@@ -417,7 +519,7 @@ extension UsageStore {
 
     @discardableResult
     public func resumeTrackingBuiltInAccount(for providerID: ProviderID) -> ProviderAccount? {
-        guard let accountRegistry, providerFactory != nil, accountSettingsProviderIDs.contains(providerID),
+        guard let accountRegistry, providerFactory != nil, accountSettingsProviderIDs.contains(providerID.subscriptionCardID),
               accountRegistry.resumeTrackingBuiltIn(for: providerID),
               let account = accountRegistry.accounts(for: providerID).first(where: { $0.isBuiltIn })
         else { return nil }
@@ -671,7 +773,7 @@ extension UsageStore {
 
     @discardableResult
     func reconcileAccounts(for providerID: ProviderID) -> Bool {
-        guard let accountRegistry, let providerFactory, accountSettingsProviderIDs.contains(providerID) else { return false }
+        guard let accountRegistry, let providerFactory, accountSettingsProviderIDs.contains(providerID.subscriptionCardID) else { return false }
         let current = accounts(for: providerID)
         let desired = accountRegistry.accounts(for: providerID, capacity: accountCapacity(for: providerID))
         guard current != desired else { return false }

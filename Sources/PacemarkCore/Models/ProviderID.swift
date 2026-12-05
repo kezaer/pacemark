@@ -7,7 +7,11 @@ public struct ProviderID: Hashable, Sendable, Codable, CustomStringConvertible {
     public static let claude = ProviderID("claude")
     public static let codex = ProviderID("codex")
     public static let grok = ProviderID("grok")
+    /// The legacy subscription source key also identifies the `agent` CLI slot.
+    /// Keep its raw value for existing accounts, meters, and notification settings.
     public static let cursor = ProviderID("cursor")
+
+    public var subscriptionCardID: ProviderID { self == .cursor ? .grok : self }
     public static let copilot = ProviderID("copilot")
     /// KTD13 (OpenCode plan): the raw value is stored and synced, so it never changes.
     public static let opencode = ProviderID("opencode")
@@ -21,8 +25,7 @@ public struct ProviderID: Hashable, Sendable, Codable, CustomStringConvertible {
         switch self {
         case .claude: "Claude"
         case .codex: "Codex"
-        case .grok: "Grok"
-        case .cursor: "Cursor"
+        case .grok, .cursor: "Grok Build"
         case .copilot: "Copilot"
         case .opencode: "OpenCode"
         case .antigravity: "Antigravity"

@@ -32,6 +32,7 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         static let accountLayout = "accountLayout"
         static let popoverHiddenWindows = "t3.popover.hiddenWindows"
         static let subscriptionProviderOrder = "subscriptionProviderOrder.v1"
+        static let grokBuildPrimaryAccount = "grokBuildPrimaryAccount.v1"
         static let expandAccountsHorizontally = "expandAccountsHorizontally"
         static let useEmailAsAccountName = "useEmailAsAccountName"
         static let meterFormat = "meterFormat"
@@ -561,6 +562,35 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         if suspended.contains("bankedResets") { bankedResetNotificationsEnabled = true }
         for key in [suspendedKey, "pacePermissionRow.v1", "alertStyle"] where defaults.object(forKey: key) != nil {
             defaults.removeObject(forKey: key)
+        }
+    }
+
+    var grokBuildPrimaryAccount: AccountKey? {
+        get {
+            defaults.data(forKey: Key.grokBuildPrimaryAccount)
+                .flatMap { try? JSONDecoder().decode(AccountKey.self, from: $0) }
+        }
+        nonmutating set {
+            defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: Key.grokBuildPrimaryAccount)
+        }
+    }
+
+    /// Collapse card preferences in place. The two source keys still identify their
+    /// own accounts, so the stored menu bar, pace and reminder choices need no rekey.
+    func migrateGrokBuildCard() {
+        let oldSwitch = Key.surfaceEnabled(.cursorSubscription)
+        if defaults.object(forKey: oldSwitch) != nil {
+            let agentWasEnabled = isSurfaceEnabled(.cursorSubscription)
+            let grokWasEnabled = isSurfaceEnabled(.grokSubscription)
+            if agentWasEnabled, !grokWasEnabled, grokBuildPrimaryAccount == nil {
+                grokBuildPrimaryAccount = .init(providerID: .cursor, accountID: .primary)
+            }
+            setSurfaceEnabled(grokWasEnabled || agentWasEnabled, for: .grokSubscription)
+            defaults.removeObject(forKey: oldSwitch)
+        }
+        let order = subscriptionProviderOrder
+        if order.contains(.cursor) {
+            subscriptionProviderOrder = order.map(\.subscriptionCardID).uniqued()
         }
     }
 

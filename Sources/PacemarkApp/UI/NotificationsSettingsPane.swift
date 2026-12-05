@@ -47,10 +47,10 @@ struct NotificationsPanePresentation: Equatable {
     static let remindersHelp = "Get a notification when a limit is about to reset and you still have plenty left."
     static let capsHelp = "At most 3 warnings and 2 notes of praise a day. Uses your pace tolerance from General."
     /// §3.7 fix: every provider whose limits count as billing periods, OpenCode included.
-    static let billingPeriodProviders: [ProviderID] = [.grok, .cursor, .copilot, .opencode]
+    static let billingPeriodProviders: [ProviderID] = [.grok, .copilot, .opencode]
     /// L4: the chip says "Billing periods"; the providers are named here.
     static var appliesToHelp: String {
-        "Applies to pace alerts and reminders. Billing periods are the monthly limits of "
+        "Applies to pace alerts and reminders. Billing periods include the limits for "
             + "\(billingPeriodProviders.map(\.displayName).formatted(.list(type: .and))). "
             + "5-hour limits reset too often for most people to want a notification. A reminder applies "
             + "only to limits that last longer than its lead time."
