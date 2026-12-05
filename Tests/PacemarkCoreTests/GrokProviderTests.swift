@@ -330,6 +330,9 @@ struct GrokProviderTests {
             #expect(store.menuBarMeterRows.filter(\.isShown).count == 1)
         case .differentID, .differentReset:
             #expect(rows.map(\.key) == [grokProvider.accountKey, agentProvider.accountKey])
+            #expect(rows.map(\.label) == ["Grok Build CLI", "Agent CLI"])
+            #expect(store.accounts(for: .grok).first?.label == "Main")
+            #expect(store.accounts(for: .cursor).first?.label == "Main")
             #expect(rows.allSatisfy { store.snapshot(for: $0.key).freshness == .live })
         case .signedOut, .missing:
             let row = try #require(rows.first)

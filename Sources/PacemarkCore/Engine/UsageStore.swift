@@ -695,18 +695,9 @@ public final class UsageStore {
     }
 
     public func desktopAccountName(for account: ProviderAccount) -> String {
-        let title: String
-        if account.isBuiltIn, account.providerID.subscriptionCardID == .grok,
-           account.compactAccountName == ProviderAccount.builtInDefaultLabel,
-           accountNameForEditing(account).isEmpty,
-           displayAccounts(for: .grok).filter({ $0.account.isBuiltIn }).count > 1 {
-            title = account.providerID == .cursor ? "Agent CLI" : "Grok Build CLI"
-        } else {
-            title = account.compactAccountName
-        }
-        return DesktopAccountIdentity(
+        DesktopAccountIdentity(
             // `snapshot(for:)`, so a remembered row names itself by its last reading's email.
-            title: title, email: snapshot(for: account.key).accountEmail,
+            title: account.compactAccountName, email: snapshot(for: account.key).accountEmail,
             showsPersistentEmail: false, usesEmailAsName: useEmailAsAccountName
         ).title
     }

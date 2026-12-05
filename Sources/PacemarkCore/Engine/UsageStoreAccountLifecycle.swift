@@ -27,12 +27,22 @@ extension UsageStore {
     public func displayProjection(for providerID: ProviderID) -> DisplayAccountsProjection {
         let card = providerID.subscriptionCardID
         guard card == .grok else { return sourceDisplayProjection(for: card) }
-        return DisplayAccountsResolver.resolve(
+        let projection = DisplayAccountsResolver.resolve(
             providerID: card,
             engine: grokBuildDisplayAccounts(),
             remembered: (rememberedAccountRows[.grok] ?? []) + (rememberedAccountRows[.cursor] ?? []),
             mergeMap: displayMergeMaps[card] ?? [:]
         )
+        guard projection.rows.filter({ $0.account.isBuiltIn }).count > 1 else { return projection }
+        let rows = projection.rows.map { row in
+            guard row.account.isBuiltIn, row.label == ProviderAccount.builtInDefaultLabel,
+                  accountNameForEditing(row.account).isEmpty else { return row }
+            var account = row.account
+            account.label = account.providerID == .cursor ? "Agent CLI" : "Grok Build CLI"
+            return DisplayAccount(account: account, kind: row.kind, lastReadAt: row.lastReadAt)
+        }
+        return DisplayAccountsProjection(providerID: card, rows: rows, primaryKey: projection.primaryKey,
+                                         mergeMap: projection.mergeMap)
     }
 
     // The menu bar's one-time legacy conversion uses the original source groups.

@@ -34,9 +34,10 @@ extension AccountsSettingsTile {
         let enabled = !presentation.dimsAccountRows
         let expanded = enabled || expandedOffProviders.contains(providerID)
         let showsEmptyState = expanded && rows.isEmpty && available.isEmpty
-        SettingsLedgerTile(accountsProvider: displayName, provider: providerID, titleAccessibilityLabel:
-            PDSSectionHeader.accountLabel(displayName, count: providerID == .grok ? rows.count : accounts.count, capacity: capacity)
-        ) {
+        let titleLabel = providerID == .grok
+            ? PDSSectionHeader.accountLabel(displayName, count: rows.count)
+            : PDSSectionHeader.accountLabel(displayName, count: accounts.count, capacity: capacity)
+        SettingsLedgerTile(accountsProvider: displayName, provider: providerID, titleAccessibilityLabel: titleLabel) {
             if !enabled {
                 Button {
                     expandedOffProviders.formSymmetricDifference([providerID])
