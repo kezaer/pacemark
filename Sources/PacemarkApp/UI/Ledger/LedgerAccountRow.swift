@@ -563,7 +563,7 @@ struct LedgerAccountRow: View {
         )
         return Recovery(message: message, fullMessage: message == fullMessage ? nil : fullMessage, chips: chips,
                         canStop: canStop, isSignInPrompt: health.confirmsSignOut,
-                        wrapsStatus: state == .failed(.antigravityManagedHomeUnavailable))
+                        wrapsStatus: outcome == .antigravityT3SignInUnverified)
     }
 
     private func perform(_ chip: SetupRowChip) {

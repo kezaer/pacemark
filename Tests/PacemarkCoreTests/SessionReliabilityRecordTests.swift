@@ -31,8 +31,7 @@ struct SessionReliabilityRecordTests {
     }
 
     @Test(arguments: [
-        (ProviderID.antigravity, ProviderSetupOutcome.antigravitySignedOutInT3),
-        (.codex, .codexSignedOutInT3),
+        (ProviderID.codex, ProviderSetupOutcome.codexSignedOutInT3),
         (.codex, .codexSignedOutInFolder),
     ])
     func attachedSourcesCountConfirmedSignOuts(provider: ProviderID, outcome: ProviderSetupOutcome) {

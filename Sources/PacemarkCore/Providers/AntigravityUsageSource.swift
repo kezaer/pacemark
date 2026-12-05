@@ -92,7 +92,7 @@ public enum AntigravityCaptureFailure: Error, Sendable, Equatable {
     /// explicit user refresh (Refresh, Try Again, Check Now, or a completed Pacemark sign-in)
     /// re-checks safely with zero browser tabs so external terminal sign-ins recover automatically.
     case signedOut
-    case signedOutInT3
+    case t3SignInUnverified
     case formatChanged(AntigravityFormatStage)
     case transient(AntigravityTransientCause)
 
@@ -104,7 +104,7 @@ public enum AntigravityCaptureFailure: Error, Sendable, Equatable {
         case .updateRequired: .antigravityUpdateRequired
         case .unsupportedClient: .antigravityUnsupportedClient
         case .signedOut: .antigravitySignedOut
-        case .signedOutInT3: .antigravitySignedOutInT3
+        case .t3SignInUnverified: .antigravityT3SignInUnverified
         case .formatChanged: .antigravityFormatChanged
         case .transient: .antigravityTransientCapture
         }
@@ -635,7 +635,11 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
             memory.loadStoppedClients().map { ($0.path ?? "", Stop($0)) },
             uniquingKeysWith: { _, latest in latest }
         )
-        self.signedOutHomes = memory.loadSignedOutHomes()
+        let storedSignOuts = memory.loadSignedOutHomes()
+        self.signedOutHomes = storedSignOuts.intersection(["system"])
+        // Previous releases treated a T3 print-mode prompt as a confirmed sign-out.
+        // Drop those latches so the next routine probe can recover an existing login.
+        if self.signedOutHomes != storedSignOuts { memory.saveSignedOutHomes(self.signedOutHomes) }
         self.previouslyLiveHomes = memory.loadPreviouslyLiveHomes()
     }
 
@@ -660,7 +664,7 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
         let signInKey = home.memoryKey
         if signedOutHomes.contains(signInKey) {
             guard Self.clearsSignedOut(UserRequestedProbeContext.origins) else {
-                return .failed(home.signedOutFailure)
+                return .failed(.signedOut)
             }
             signedOutHomes.remove(signInKey)
         }
@@ -719,6 +723,9 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
         guard case .usage(let usage) = usageCapture else {
             if usageCapture == .failed(.unsupportedClient) { stoppedClients[stoppedKey] = Stop(key: key, version: version) }
             if usageCapture == .failed(.signedOut) { return handleSignInPrompt(for: home) }
+            if home != .system, usageCapture == .failed(.transient(.authenticationFailed)) {
+                return handleSignInPrompt(for: home)
+            }
             return usageCapture
         }
 
@@ -728,15 +735,15 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
             noteLiveReading(for: signInKey)
             verifiedLaunch = key.map { (resolved.plan, $0) }
             return .usage(AntigravityUsage(buckets: usage.buckets, credits: credits))
-        case .unavailable:
+        case .signedOut where home == .system:
+            return handleSignInPrompt(for: home)
+        case .unavailable, .signedOut:
             noteLiveReading(for: signInKey)
             verifiedLaunch = key.map { (resolved.plan, $0) }
             return usageCapture
         case .unsupportedClient:
             stoppedClients[stoppedKey] = Stop(key: key, version: version)
             return .failed(.unsupportedClient)
-        case .signedOut:
-            return handleSignInPrompt(for: home)
         }
     }
 
@@ -746,8 +753,13 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
     }
 
     /// agy can show the same sign-in prompt after a Keychain auth timeout with a valid login.
-    /// Preserve the 1.8.2 confirmation rule per source, including after a relaunch.
+    /// The system CLI's confirmation rule also applies after a relaunch. A managed
+    /// probe cannot distinguish a T3 sign-out from a failed read of its profile.
     private func handleSignInPrompt(for home: AntigravitySignInHome) -> AntigravityCapture {
+        guard home == .system else {
+            if verifiedLaunch?.plan.signInHome == home { verifiedLaunch = nil }
+            return .failed(.t3SignInUnverified)
+        }
         let key = home.memoryKey
         if !Self.clearsSignedOut(UserRequestedProbeContext.origins), previouslyLiveHomes.contains(key),
            unconfirmedSignInPrompts.insert(key).inserted {
@@ -756,7 +768,7 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
         signedOutHomes.insert(key)
         previouslyLiveHomes.remove(key)
         unconfirmedSignInPrompts.remove(key)
-        return .failed(home.signedOutFailure)
+        return .failed(.signedOut)
     }
 
     /// Resolution runs a login shell, so a routine poll reuses the last path. A user request
@@ -849,6 +861,10 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
     }
 
     func markWarmUpSignedOut(_ home: AntigravitySignInHome) {
+        guard home == .system else {
+            if verifiedLaunch?.plan.signInHome == home { verifiedLaunch = nil }
+            return
+        }
         signedOutHomes.insert(home.memoryKey)
         previouslyLiveHomes.remove(home.memoryKey)
         unconfirmedSignInPrompts.remove(home.memoryKey)

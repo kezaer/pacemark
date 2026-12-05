@@ -368,6 +368,7 @@ enum SetupSessions {
                 )
                 if AccountStorage.setupHandoffIsActive(marker: marker) {
                     let record = restoreActiveHandoff(marker, for: account.key, coordinator: coordinator)
+                    guard coordinator.hasActiveHandoff(for: account.key) else { continue }
                     noteHandoffTerminalApp(record?.terminalBundleIdentifier, for: account.key)
                     noteHandoffInteractiveReason(record?.claudeInteractiveReason, for: account.key)
                     restoreTrustReason(from: marker, for: account.key)
@@ -389,6 +390,7 @@ enum SetupSessions {
         coordinator: SetupSessionCoordinator
     ) -> SetupHandoffRecord? {
         let record = AccountStorage.setupHandoffRecord(marker: marker)
+        guard !retireManagedAntigravityHandoff(record, marker: marker, key: key) else { return nil }
         coordinator.restoreActiveHandoff(
             key,
             mode: AccountStorage.setupHandoffMode(marker: marker) ?? .standard,
@@ -409,6 +411,7 @@ enum SetupSessions {
     ) {
         let completion = AccountStorage.setupHandoffCompletion(marker: marker)
         let record = AccountStorage.setupHandoffRecord(marker: marker)
+        guard !retireManagedAntigravityHandoff(record, marker: marker, key: key) else { return }
         if completion != .unknown || (key.providerID == .antigravity && record != nil) {
             restoreTrustReason(from: marker, for: key)
             coordinator.handoffDidEnd(
@@ -419,6 +422,15 @@ enum SetupSessions {
             )
         }
         AccountStorage.clearFinishedSetupCompletionMarkers(marker)
+    }
+
+    private static func retireManagedAntigravityHandoff(
+        _ record: SetupHandoffRecord?, marker: SetupCompletionMarker, key: AccountKey
+    ) -> Bool {
+        guard key.providerID == .antigravity, record?.antigravityTarget?.isT3Managed == true else { return false }
+        // Leave the old Terminal process alone while ignoring any late result from its wrapper.
+        AccountStorage.clearSetupCompletionMarkers(marker)
+        return true
     }
 
     /// A `.trust` handoff's reason, from the record it saved when it opened. Only `.trust`
@@ -453,6 +465,13 @@ enum SetupSessions {
         fromNotification: Bool = false,
         presentStandaloneConfirmation: ((SetupHandoffPurpose) -> Bool)? = nil
     ) {
+        let target = account.providerID == .antigravity
+            ? antigravityTarget ?? coordinator?.antigravitySignInTarget(for: account.key, fallback: store?.antigravitySignInTarget)
+            : nil
+        if target?.isT3Managed == true {
+            openT3Code(for: account)
+            return
+        }
         guard let setup = SetupCapableAccount(account),
               confirmed || !requestsBuiltInSignInConfirmation(
                 for: account, purpose: .setup, onRetry: onRetry, prefersStandalone: fromNotification,
@@ -461,9 +480,6 @@ enum SetupSessions {
         else { return }
         noteHandoffBegan(for: account)
         if let coordinator {
-            let target = account.providerID == .antigravity
-                ? antigravityTarget ?? coordinator.antigravitySignInTarget(for: account.key, fallback: store?.antigravitySignInTarget)
-                : nil
             if account.providerID == .codex && store?.availableCodexLogins().contains(where: { $0.key == account.key }) == true {
                 coordinator.markReinstated(account.key)
             }
@@ -572,11 +588,7 @@ enum SetupSessions {
         }
         switch recoveryRoute(for: action, account: account) {
         case .openT3Code:
-            store?.armRecheckOnNextPopoverOpen(account.key)
-            guard !AppComposition.usesIsolatedServices(),
-                  let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.t3tools.t3code")
-            else { return }
-            NSWorkspace.shared.open(url)
+            openT3Code(for: account)
         case .documentation(let url), .privacyGuidance(let url):
             if store?.isReplayingDemoCapture != true { NSWorkspace.shared.open(url) }
         case .setup(.standard):
@@ -624,6 +636,14 @@ enum SetupSessions {
         }
     }
 
+    private static func openT3Code(for account: ProviderAccount) {
+        store?.armRecheckOnNextPopoverOpen(account.key)
+        guard !AppComposition.usesIsolatedServices(),
+              let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.t3tools.t3code")
+        else { return }
+        NSWorkspace.shared.open(url)
+    }
+
     /// App-boundary routing for the complete typed recovery table. Keeping this pure makes the
     /// UI contract testable without opening Terminal, System Settings, or a browser.
     static func recoveryRoute(for action: SetupRecoveryAction, account: ProviderAccount) -> RecoveryRoute {
@@ -640,8 +660,6 @@ enum SetupSessions {
             .setup(.standard)
         case .connectAntigravity:
             .antigravitySignIn(.system)
-        case .connectAntigravityInT3:
-            .antigravitySignIn(.t3Managed)
         case .openT3Code:
             .openT3Code
         case .installCodexCLI:
@@ -853,8 +871,6 @@ enum SetupSessions {
         interactiveReason: ClaudeInteractiveLaunchReason? = nil
     ) -> String {
         switch failure {
-        case .antigravityManagedHomeUnavailable:
-            return "Pacemark can’t reach Antigravity through T3 Code. Sign in to Antigravity in T3 Code."
         case .executableMissing:
             return "\(cliProductName(for: account)) CLI wasn’t found. Install or update it, then try again."
         case .updateRequired:
@@ -1098,8 +1114,11 @@ enum SetupSessions {
         guard let setup = SetupCapableAccount(account) else { return .failure(.stagingFailed) }
         guard purpose != .reset || SetupSessionCoordinator.supportsReset(for: account.providerID)
         else { return .failure(.stagingFailed) }
-        if account.providerID == .antigravity, antigravityTarget == nil {
-            return .failure(.provider(.antigravitySignInTargetUnknown))
+        if account.providerID == .antigravity {
+            guard let antigravityTarget else { return .failure(.provider(.antigravitySignInTargetUnknown)) }
+            guard !antigravityTarget.isT3Managed else {
+                return .failure(.provider(.antigravityT3SignInUnverified))
+            }
         }
         let accountCompletionMarker = completionMarker(
             for: setup,
@@ -1304,17 +1323,14 @@ enum SetupSessions {
                 case .antigravity:
                     guard let antigravityTarget else { return .failure(.provider(.antigravitySignInTargetUnknown)) }
                     guard let launch = antigravityLaunchResolver.resolveSignIn(target: antigravityTarget) else {
-                        return .failure(antigravityTarget == .system ? .executableMissing : .antigravityManagedHomeUnavailable)
+                        return .failure(.executableMissing)
                     }
                     stagedAntigravityTarget = launch.signInHome.signInTarget
                     script = AntigravityCLI.loginScript(
                         executablePath: launch.executable,
-                        home: launch.signInHome,
                         completionMarker: completionMarker
                     )
-                    manualCommand = AntigravityCLI.manualLoginCommand(
-                        executablePath: launch.executable, home: launch.signInHome
-                    )
+                    manualCommand = AntigravityCLI.manualLoginCommand(executablePath: launch.executable)
                 default:
                     return .failure(.stagingFailed)
                 }

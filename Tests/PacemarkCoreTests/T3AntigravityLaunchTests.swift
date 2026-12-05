@@ -69,13 +69,11 @@ struct T3AntigravityLaunchTests {
             t3: t3, probeHomesRoot: probeHomes, resolveSystemExecutable: { "/fixture/bin/agy" }
         )
         #expect(t3.antigravity()?.dataDirectory.path == managed.dataDirectory.path)
-        #expect(resolver.resolveProbe(selection: .configured, preference: .autoPreferT3) == .failure(.signedOutInT3))
-        #expect(resolver.resolveProbe(selection: .configured, preference: .t3Managed) == .failure(.signedOutInT3))
+        #expect(resolver.resolveProbe(selection: .configured, preference: .autoPreferT3) == .failure(.t3SignInUnverified))
+        #expect(resolver.resolveProbe(selection: .configured, preference: .t3Managed) == .failure(.t3SignInUnverified))
         #expect(!files.fileExists(atPath: probeHomes.path))
-        let signedOutLaunch = try #require(resolver.resolveSignIn(target: .t3Managed))
-        #expect(signedOutLaunch.executable == managed.executable.path)
-        #expect(signedOutLaunch.signInHome.memoryKey == "t3:antigravity")
-        #expect(signedOutLaunch.signInHome.signInTarget == .t3Instance(managed.instanceHash))
+        #expect(resolver.resolveSignIn(target: .t3Managed) == nil)
+        #expect(resolver.resolveSignIn(target: .t3Instance(managed.instanceHash)) == nil)
         #expect(!files.fileExists(atPath: token.path))
 
         // An unreadable, empty fixture still qualifies by existence. It contains no token bytes.
@@ -89,7 +87,8 @@ struct T3AntigravityLaunchTests {
         }
         #expect(instance == "antigravity")
         #expect(result.signInHome.environmentOverrides == [
-            "HOME": home.path, "SSH_CONNECTION": "127.0.0.1 0 127.0.0.1 0",
+            "HOME": home.path, "GEMINI_HOME": home.appendingPathComponent(".gemini").path,
+            "AGY_ACP_FORCE_FILE_STORAGE": "1", "SSH_CONNECTION": "127.0.0.1 0 127.0.0.1 0",
         ])
         #expect(AntigravitySignInHome.system.environmentOverrides.isEmpty)
         let link = home.appendingPathComponent(".gemini/antigravity-cli")
@@ -174,8 +173,8 @@ struct T3AntigravityLaunchTests {
         coordinator.handoffDidEnd(account.key, completion: .succeeded)
         await store.refreshAccount(account.key, origin: .setupCheck)
 
-        #expect(store.snapshot(for: account.key).freshness == .stale(.providerSetup(.antigravitySignedOutInT3)))
-        #expect(coordinator.state(for: account.key) == .failed(.closedBeforeSignIn))
+        #expect(store.snapshot(for: account.key).freshness == .stale(.providerSetup(.antigravityT3SignInUnverified)))
+        #expect(coordinator.state(for: account.key) == .failed(.provider(.antigravityT3SignInUnverified)))
         #expect(coordinator.antigravitySignInTarget(for: account.key) == target)
         #expect(try String(contentsOf: log, encoding: .utf8) == previousCalls)
     }
@@ -201,8 +200,8 @@ struct T3AntigravityLaunchTests {
         coordinator.restoreActiveHandoff(key, antigravityTarget: target)
         if !active {
             coordinator.handoffDidEnd(key)
-            coordinator.receive(.stale(for: .antigravity, reason: .providerSetup(.antigravitySignedOutInT3)), for: key)
-            #expect(coordinator.state(for: key) == .failed(.closedBeforeSignIn))
+            coordinator.receive(.stale(for: .antigravity, reason: .providerSetup(.antigravityT3SignInUnverified)), for: key)
+            #expect(coordinator.state(for: key) == .failed(.provider(.antigravityT3SignInUnverified)))
         }
 
         store.setAntigravitySourcePreference(.systemCLI)
@@ -217,7 +216,7 @@ struct T3AntigravityLaunchTests {
 
     @MainActor
     @Test(arguments: [ProviderSetupOutcome.antigravityCLIMissing, .antigravityManagedSourceUnavailable,
-                      .antigravityTransientCapture, .antigravitySignedOutInT3])
+                      .antigravityTransientCapture, .antigravityT3SignInUnverified])
     func anUnknownTargetFailureYieldsToTheNextSettledOutcome(outcome: ProviderSetupOutcome) {
         let key = ProviderAccount.builtIn(for: .antigravity).key
         let coordinator = SetupSessionCoordinator(
@@ -268,13 +267,14 @@ struct T3AntigravityLaunchTests {
         #expect(try files.contentsOfDirectory(atPath: first.path).isEmpty)
     }
 
-    @Test func signedOutMemoryMigratesAndSticksToEachHome() async throws {
+    @Test func upgradeClearsOnlyTheOldManagedSignOutLatch() async throws {
         let defaults = DemoMemoryDefaults()
         let prefs = Preferences(defaults: defaults)
         #expect(prefs.antigravitySourcePreference == .autoPreferT3)
         prefs.antigravitySourcePreference = .systemCLI
         #expect(Preferences(defaults: defaults).antigravitySourcePreference == .systemCLI)
         prefs.antigravitySignedOut = true
+        prefs.antigravitySignedOutHomes = ["t3:fixture"]
         let root = try fixtureDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
         let script = root.appendingPathComponent("fake-agy")
@@ -306,20 +306,20 @@ struct T3AntigravityLaunchTests {
         #expect(await source.capture() == .failed(.signedOut))
         #expect(!FileManager.default.fileExists(atPath: log.path))
         prefs.antigravitySourcePreference = .autoPreferT3
-        #expect(await source.capture() == .failed(.signedOutInT3))
+        #expect(await source.capture() == .failed(.t3SignInUnverified))
         let selection = await UserRequestedProbeContext.$origins.withValue([.sourceSelection]) {
             await source.capture()
         }
-        #expect(selection == .failed(.signedOutInT3))
-        #expect(try String(contentsOf: log, encoding: .utf8) == probeHome.path + "\n")
+        #expect(selection == .failed(.t3SignInUnverified))
+        #expect(try String(contentsOf: log, encoding: .utf8) == String(repeating: probeHome.path + "\n", count: 2))
         let refresh = await UserRequestedProbeContext.$origins.withValue([.fullRefresh]) {
             await source.capture()
         }
-        #expect(refresh == .failed(.signedOutInT3))
-        #expect(prefs.antigravitySignedOutHomes == ["system", "t3:fixture"])
+        #expect(refresh == .failed(.t3SignInUnverified))
+        #expect(prefs.antigravitySignedOutHomes == ["system"])
         prefs.antigravitySourcePreference = .systemCLI
         #expect(await source.capture() == .failed(.signedOut))
-        #expect(try String(contentsOf: log, encoding: .utf8) == String(repeating: probeHome.path + "\n", count: 2))
+        #expect(try String(contentsOf: log, encoding: .utf8) == String(repeating: probeHome.path + "\n", count: 3))
     }
 
     @Test func switchingSourcesDoesNotForgetTheNoTurnSafetyStop() async throws {
