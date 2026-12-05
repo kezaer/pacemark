@@ -36,9 +36,9 @@ struct PaceCoachRulesTests {
 
     @Test func veryFastIsOwedWhenRedFastIsConfirmedAfterTheGate() {
         var record = fresh()
-        drive(&record, perDay: 30, from: 0, to: 31)
+        drive(&record, perDay: 26, from: 0, to: 31)
         #expect(moments(record).isEmpty)
-        drive(&record, perDay: 30, from: 32, to: 32)
+        drive(&record, perDay: 26, from: 32, to: 32)
         #expect(moments(record) == [.usingVeryFast])
         #expect(record.owed.first?.stintStartedAt == record.tier?.stint?.startedAt)
     }
@@ -162,7 +162,7 @@ struct PaceCoachRulesTests {
     @Test func backOnPaceNeedsARedStintThatRecoversIntoGreen() {
         var record = fresh()
         drive(&record, perDay: 30, from: 0, to: 40)
-        for hours in stride(from: 41.0, through: 72, by: 1) {
+        for hours in stride(from: 41.0, through: 80, by: 1) {
             PaceCoachRules.advance(&record, with: reading(hours, used: 50), tolerance: .default, evaluationGap: 3 * 3_600)
         }
         #expect(record.owed.map(\.moment) == [.usingVeryFast, .backOnPace].filter { $0 == .backOnPace })
@@ -171,23 +171,23 @@ struct PaceCoachRulesTests {
 
     @Test func aYellowStintEarnsNoPraise() {
         var record = fresh()
-        // 25%/day: yellow fast from about hour 23, never red, then idle back to green.
-        drive(&record, perDay: 25, from: 0, to: 40)
+        // 22%/day: yellow fast from about hour 22, never red, then idle back to green.
+        drive(&record, perDay: 22, from: 0, to: 40)
         #expect(record.tier?.confirmed == .yellow(.fast))
         for hours in stride(from: 41.0, through: 70, by: 1) {
-            PaceCoachRules.advance(&record, with: reading(hours, used: 41.7), tolerance: .default, evaluationGap: 3 * 3_600)
+            PaceCoachRules.advance(&record, with: reading(hours, used: 36.7), tolerance: .default, evaluationGap: 3 * 3_600)
         }
         #expect(record.tier?.confirmed == .green)
         #expect(moments(record).isEmpty)
     }
 
-    @Test func praiseExpiresSixHoursAfterItsEvidence() {
+    @Test func praiseExpiresSixHoursAfterItsEvidence() throws {
         var record = fresh()
         drive(&record, perDay: 30, from: 0, to: 40)
-        for hours in stride(from: 41.0, through: 72, by: 1) {
+        for hours in stride(from: 41.0, through: 80, by: 1) {
             PaceCoachRules.advance(&record, with: reading(hours, used: 50), tolerance: .default, evaluationGap: 3 * 3_600)
         }
-        let owed = try! #require(record.owed.first { $0.moment == .backOnPace })
+        let owed = try #require(record.owed.first { $0.moment == .backOnPace })
         #expect(PaceCoachRules.isProposable(owed, in: record, now: owed.evidenceAt.addingTimeInterval(5 * 3_600)))
         #expect(!PaceCoachRules.isProposable(owed, in: record, now: owed.evidenceAt.addingTimeInterval(6 * 3_600)))
     }

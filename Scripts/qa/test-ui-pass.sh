@@ -19,7 +19,7 @@ cat > "$fixture/Scripts/qa/pacemark-qa" <<'SH'
 #!/bin/bash
 if [[ $1 == ax && $2 == tree ]]; then
     echo '47–53% left is on pace.'
-    echo '40–60% left is on pace.'
+    echo '43–57% left is on pace.'
 fi
 SH
 printf '#!/bin/sh\nexit 0\n' > "$fixture/bin/python3"

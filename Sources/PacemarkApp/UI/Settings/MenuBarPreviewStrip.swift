@@ -88,6 +88,7 @@ struct MenuBarPreviewStrip: View {
                 }
                 .pdsSegmented()
                 .fixedSize()
+                .accessibilityIdentifier("menuBar.previewAppearance")
             }
         }
     }

@@ -61,6 +61,7 @@ struct PaceToleranceSettingsTile: View {
                     sideColor("Far off pace", band: isBelow ? .farBelow : .farAbove, side: title)
                 }
                 .frame(minHeight: PDS.Metrics.control)
+                .pdsColumnGuide("pds.form.control")
             }
         }
     }
@@ -84,6 +85,7 @@ struct PaceToleranceSettingsTile: View {
     private func colorRow(_ title: String, band: PaceColors.Band, id: String? = nil) -> some View {
         SettingsLedgerControlRow(title: title) {
             colorWell("\(title) color", band: band, id: id)
+                .pdsColumnGuide("pds.form.control")
         }
     }
 
@@ -94,10 +96,58 @@ struct PaceToleranceSettingsTile: View {
         }
     }
 
+    private enum ColorOption: Hashable {
+        case neutral, standard, custom
+
+        init(_ choice: PaceColors.Choice?) {
+            switch choice {
+            case .neutral: self = .neutral
+            case .custom: self = .custom
+            case nil: self = .standard
+            }
+        }
+    }
+
     private func colorWell(_ label: String, band: PaceColors.Band, id: String? = nil) -> some View {
-        ColorPicker(label, selection: selection(for: band), supportsOpacity: false)
-            .labelsHidden()
-            .accessibilityIdentifier("general.paceColor.\(id ?? band.rawValue)")
+        let option = ColorOption(settings.colors.choice(for: band))
+        let spokenChoice = switch option {
+        case .neutral: "Neutral"
+        case .standard: "Standard"
+        case .custom: "Custom"
+        }
+        let usesNeutralByDefault = PaceColors.default.choice(for: band) == .neutral
+        let identifier = "general.paceColor.\(id ?? band.rawValue)"
+        let pickedOption = Binding {
+            ColorOption(settings.colors.choice(for: band))
+        } set: { option in
+            switch option {
+            case .neutral: settings.setColorChoice(.neutral, for: band)
+            case .standard: settings.setColorChoice(nil, for: band)
+            case .custom: break // Edit the custom swatch through the adjacent color well.
+            }
+        }
+        return HStack(spacing: PDS.Space.xs) {
+            ColorPicker(label, selection: selection(for: band), supportsOpacity: false)
+                .labelsHidden()
+                .accessibilityIdentifier(identifier)
+            Menu {
+                Picker(label, selection: pickedOption) {
+                    Text("Neutral (matches menu bar)").tag(ColorOption.neutral)
+                    if !usesNeutralByDefault { Text("Standard").tag(ColorOption.standard) }
+                    if option == .custom { Text("Custom").tag(ColorOption.custom) }
+                }
+                .pdsCellMenu()
+                .pickerStyle(.inline)
+                .labelsHidden()
+            } label: {
+                Image(systemName: "chevron.down")
+                    .frame(minHeight: PDS.Metrics.control)
+            }
+            .pdsCellMenu()
+            .accessibilityLabel("\(label) options")
+            .accessibilityValue(spokenChoice)
+            .accessibilityIdentifier("\(identifier).options")
+        }
     }
 
     private func selection(for band: PaceColors.Band) -> Binding<Color> {
@@ -240,17 +290,20 @@ struct PaceToleranceDiagram: View {
             let bar = CGRect(x: 0, y: Self.labelHeight + Self.leaderHeight, width: size.width, height: Self.barHeight)
             let limits = edges.map { $0.seamX(width: bar.width) }
             let seams = [bar.minX, limits[0], limits[1], bar.midX, limits[2], limits[3], bar.maxX]
+            let clearance = PDS.Metrics.dividerSlot
+            let tick = CGRect(x: bar.midX - clearance, y: bar.minY - clearance,
+                              width: 2 * clearance, height: bar.height + 2 * clearance)
+            // Clear each side of the mark back to the card so it reads across any pair of swatches.
+            var bandShape = Path(roundedRect: bar, cornerRadius: bar.height / 2)
+            bandShape.addRect(bar.intersection(tick.insetBy(dx: -clearance, dy: 0)))
             var bands = context
-            bands.clip(to: Path(roundedRect: bar, cornerRadius: bar.height / 2))
+            bands.clip(to: bandShape, style: FillStyle(eoFill: true))
             for (index, tier) in PaceColors.Band.allCases.enumerated() {
                 let rect = CGRect(x: seams[index], y: bar.minY, width: seams[index + 1] - seams[index], height: bar.height)
                 let color = paceColors.fill(for: tier, dark: scheme == .dark, increasedContrast: contrast == .increased)
                 bands.fill(Path(rect), with: .color(Color(nsColor: color.menuBarColor)))
             }
 
-            let pinWidth = PDS.Metrics.dividerSlot
-            let tick = CGRect(x: bar.midX - pinWidth / 2, y: bar.minY - pinWidth,
-                              width: pinWidth, height: bar.height + 2 * pinWidth)
             context.fill(Path(tick), with: .color(PDS.Ink.ink))
 
             for edge in edges {
@@ -267,7 +320,7 @@ struct PaceToleranceDiagram: View {
                 var leader = Path()
                 leader.move(to: CGPoint(x: seamX, y: seamY))
                 leader.addLine(to: CGPoint(x: labelX, y: labelY))
-                context.stroke(leader, with: .color(PDS.Ink.inkTertiary), lineWidth: pinWidth / 2)
+                context.stroke(leader, with: .color(PDS.Ink.inkTertiary), lineWidth: clearance / 2)
                 context.draw(label, at: CGPoint(x: labelX, y: labelY), anchor: edge.isAbove ? .bottom : .top)
             }
         }

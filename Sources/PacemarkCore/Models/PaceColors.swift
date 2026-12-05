@@ -1,6 +1,6 @@
 import Foundation
 
-/// An unset swatch follows the built-in palette for the current appearance and contrast.
+/// Pace colors can follow the current appearance or use a fixed sRGB swatch.
 public struct PaceColors: Equatable, Sendable, Codable {
     public enum Band: String, CaseIterable, Sendable {
         case farBelow, below, onPaceBelow, onPaceAbove, above, farAbove
@@ -66,7 +66,29 @@ public struct PaceColors: Equatable, Sendable, Codable {
         }
     }
 
-    private var overrides: [Band: Swatch] = [:]
+    public enum Choice: Equatable, Sendable {
+        case neutral
+        case custom(Swatch)
+
+        fileprivate init?(storedValue: String) {
+            if storedValue == "neutral" {
+                self = .neutral
+            } else if let swatch = Swatch(hex: storedValue) {
+                self = .custom(swatch)
+            } else {
+                return nil
+            }
+        }
+
+        var storedValue: String {
+            switch self {
+            case .neutral: "neutral"
+            case .custom(let swatch): swatch.hex
+            }
+        }
+    }
+
+    private var overrides: [Band: Choice] = [:]
     public static let `default` = PaceColors()
     public init() {}
 
@@ -79,12 +101,11 @@ public struct PaceColors: Equatable, Sendable, Codable {
 
     public init(from decoder: Decoder) throws {
         let swatches = try decoder.singleValueContainer().decode([String: String].self)
+        let legacy = Self.legacyOnPace(in: swatches).map(Choice.custom)
         for band in Band.allCases {
-            self[band] = swatches[band.rawValue].flatMap(Swatch.init(hex:))
+            let decoded = swatches[band.rawValue].flatMap(Choice.init(storedValue:))
+            setChoice(decoded ?? (band.severity == .healthy ? legacy : nil), for: band)
         }
-        let legacy = Self.legacyOnPace(in: swatches)
-        self[.onPaceBelow] = self[.onPaceBelow] ?? legacy
-        self[.onPaceAbove] = self[.onPaceAbove] ?? legacy
     }
 
     static func legacyOnPace(in swatches: [String: String]) -> Swatch? {
@@ -92,25 +113,56 @@ public struct PaceColors: Equatable, Sendable, Codable {
     }
 
     public func encode(to encoder: Encoder) throws {
-        let swatches = Band.allCases.compactMap { band in self[band].map { (band.rawValue, $0.hex) } }
+        let swatches = Band.allCases.compactMap { band in
+            choice(for: band).map { (band.rawValue, $0.storedValue) }
+        }
         var container = encoder.singleValueContainer()
         try container.encode(Dictionary(uniqueKeysWithValues: swatches))
     }
 
     func mirroringBelow() -> Self {
         var colors = self
-        for band in Band.aboveBands { colors[band] = self[band.mirrored] }
+        for band in Band.aboveBands { colors.setChoice(choice(for: band.mirrored), for: band) }
         return colors
     }
 
     public subscript(band: Band) -> Swatch? {
-        get { overrides[band] }
-        set { overrides[band] = newValue }
+        get {
+            if case .custom(let swatch) = choice(for: band) { return swatch }
+            return nil
+        }
+        set { setChoice(newValue.map(Choice.custom), for: band) }
+    }
+
+    public func choice(for band: Band) -> Choice? {
+        overrides[band] ?? defaultChoice(for: band)
+    }
+
+    mutating func setChoice(_ choice: Choice?, for band: Band) {
+        overrides[band] = choice == defaultChoice(for: band) ? nil : choice
+    }
+
+    private func defaultChoice(for band: Band) -> Choice? {
+        band.severity == .healthy ? .neutral : nil
     }
 
     public func fill(for band: Band, dark: Bool, increasedContrast: Bool) -> PacemarkRGBColor {
-        self[band]?.rgb ?? PacemarkSeverityColorValues.fill(
-            for: band.severity, dark: dark, increasedContrast: increasedContrast
-        )
+        switch choice(for: band) {
+        case .custom(let swatch):
+            return swatch.rgb
+        case .neutral:
+            // Opaque label-like ink stays separate from the translucent meter track.
+            let white = switch (dark, increasedContrast) {
+            case (false, false): 38.0 / 255
+            case (false, true): 17.0 / 255
+            case (true, false): 245.0 / 255
+            case (true, true): 1.0
+            }
+            return PacemarkRGBColor(red: white, green: white, blue: white)
+        case nil:
+            return PacemarkSeverityColorValues.fill(
+                for: band.severity, dark: dark, increasedContrast: increasedContrast
+            )
+        }
     }
 }

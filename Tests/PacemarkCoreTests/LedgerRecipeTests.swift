@@ -98,7 +98,7 @@ struct LedgerRecipeTests {
         let short = window(used: 97, resetsIn: 9_000)
         let week = window(.weekly, used: 15, resetsIn: 322_000)
         let month = window(.billingPeriod(label: "Monthly", duration: 2_592_000), used: 80, resetsIn: 1_296_000)
-        let model = window(.other("Weekly (Fable)"), used: 60, resetsIn: 302_400)
+        let model = window(.other("Weekly (Fable)"), used: 55, resetsIn: 302_400)
         let recipe = row([month, model, week, short])
         #expect(recipe.message == nil)
         #expect(recipe.primary?.value.window.kind == .weekly)
@@ -179,7 +179,7 @@ struct LedgerRecipeTests {
             row([first, second], providerID: .antigravity, paceTolerance: tolerance).primary?.value.window
         }
         let yellowSlow = window(gemini, used: 45, resetsIn: halfWeek)
-        let redSlow = window(other, used: 35, resetsIn: halfWeek)
+        let redSlow = window(other, used: 34, resetsIn: halfWeek)
         #expect(primary(yellowSlow, redSlow) == redSlow)
 
         let lessRedSlow = window(gemini, used: 40, resetsIn: halfWeek)
@@ -195,7 +195,7 @@ struct LedgerRecipeTests {
         let staleRed = redSlow.withFreshness(.stale(observedAt: now))
         #expect(primary(yellowFast, staleRed) == yellowFast)
 
-        let sameReading = window(gemini, used: 35, resetsIn: halfWeek)
+        let sameReading = window(gemini, used: 34, resetsIn: halfWeek)
         #expect(primary(redSlow, sameReading) == sameReading)
     }
 

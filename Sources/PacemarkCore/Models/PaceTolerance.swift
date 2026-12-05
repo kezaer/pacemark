@@ -3,7 +3,7 @@ public struct PaceTolerance: Sendable, Equatable, Codable {
     public struct Limits: Sendable, Equatable, Codable {
         public static let greenRange = 1...30
         public static let yellowRange = 2...50
-        public static let `default` = Self(greenLimit: 10, yellowLimit: 20)
+        public static let `default` = Self(greenLimit: 7, yellowLimit: 15)
 
         public let greenLimit: Int
         public let yellowLimit: Int
@@ -98,14 +98,14 @@ public struct PaceSettings: Sendable, Equatable, Codable {
         if linked {
             savedAboveLimits = tolerance.above
             var aboveColors = PaceColors()
-            for band in PaceColors.Band.aboveBands { aboveColors[band] = colors[band] }
+            for band in PaceColors.Band.aboveBands { aboveColors.setChoice(colors.choice(for: band), for: band) }
             savedAboveColors = aboveColors
             tolerance.above = tolerance.below
             colors = colors.mirroringBelow()
         } else {
             tolerance.above = savedAboveLimits ?? tolerance.above
             if let savedAboveColors {
-                for band in PaceColors.Band.aboveBands { colors[band] = savedAboveColors[band] }
+                for band in PaceColors.Band.aboveBands { colors.setChoice(savedAboveColors.choice(for: band), for: band) }
             }
             savedAboveLimits = nil
             savedAboveColors = nil
@@ -119,8 +119,12 @@ public struct PaceSettings: Sendable, Equatable, Codable {
     }
 
     public mutating func setSwatch(_ swatch: PaceColors.Swatch?, for band: PaceColors.Band) {
-        colors[band] = swatch
-        if linked { colors[band.mirrored] = swatch }
+        setColorChoice(swatch.map(PaceColors.Choice.custom), for: band)
+    }
+
+    public mutating func setColorChoice(_ choice: PaceColors.Choice?, for band: PaceColors.Band) {
+        colors.setChoice(choice, for: band)
+        if linked { colors.setChoice(choice, for: band.mirrored) }
     }
 
     public mutating func resetTolerance() {

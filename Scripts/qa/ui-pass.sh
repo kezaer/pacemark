@@ -124,7 +124,22 @@ pace_colors() {
     done
     shot pace-colors-settings settings
     "$qa" ax press general.restorePaceColors --window settings
+    local restored="$out/pace-colors-restored-$look.ax.txt"
+    "$qa" ax tree --window settings > "$restored"
     shot pace-colors-restored settings
+    launch_fixture --scenario pace-states --appearance "$look" --pane general
+    "$qa" ax scroll settings.scroll bottom --window settings
+    sleep 2
+    local defaults="$out/pace-colors-default-$look.ax.txt"
+    "$qa" ax tree --window settings > "$defaults"
+    diff -u <(grep 'AXColorWell general[.]paceColor[.]' "$defaults") \
+        <(grep 'AXColorWell general[.]paceColor[.]' "$restored")
+    [[ $(grep -c 'AXColorWell general[.]paceColor[.]' "$restored") == 3 ]]
+    if cmp -s <(grep 'AXColorWell general[.]paceColor[.]' "$tree") \
+        <(grep 'AXColorWell general[.]paceColor[.]' "$restored"); then
+        echo "Reset Colors left the custom swatches in place ($look)." >&2
+        return 1
+    fi
 
     launch_fixture --scenario pace-colors --appearance "$look" --popover --summary-slots tightest nextReset
     shot pace-colors-popover popover
@@ -135,13 +150,13 @@ pace_colors() {
 }
 pace_tolerance() {
     launch_fixture --scenario pace-states --appearance "$look" --pane general
-    check_pace_limits pace-tolerance-default 10 20
+    check_pace_limits pace-tolerance-default 7 15
     shot pace-tolerance-default settings
 
     "$qa" ax increment general.paceGreenLimit --window settings
-    check_pace_limits pace-tolerance-increment 11 20
+    check_pace_limits pace-tolerance-increment 8 15
     "$qa" ax decrement general.paceGreenLimit --window settings
-    check_pace_limits pace-tolerance-decrement 10 20
+    check_pace_limits pace-tolerance-decrement 7 15
 
     "$qa" ax set general.paceGreenLimit 3 --window settings
     "$qa" ax set general.paceYellowLimit 8 --window settings
@@ -157,7 +172,7 @@ pace_tolerance() {
     "$qa" ax set general.paceYellowLimit 2 --window settings
     check_pace_limits pace-tolerance-yellow-crossover 2 2
     "$qa" ax press general.resetPaceTolerance --window settings
-    check_pace_limits pace-tolerance-reset 10 20
+    check_pace_limits pace-tolerance-reset 7 15
 
 }
 
@@ -217,10 +232,10 @@ pace_sides() {
     grep -Fq "Below pace, on pace color $below_rgb" "$out/pace-sides-unlinked-again-$look.ax.txt"
     grep -Fq "Above pace, on pace color $above_rgb" "$out/pace-sides-unlinked-again-$look.ax.txt"
     "$qa" ax press general.resetPaceTolerance --window settings
-    check_pace_limits pace-sides-reset-tolerance 10 20
+    check_pace_limits pace-sides-reset-tolerance 7 15
     "$qa" ax press 'Same on both sides' --window settings
     "$qa" ax press general.restorePaceColors --window settings
-    check_pace_limits pace-sides-reset-colors 10 20
+    check_pace_limits pace-sides-reset-colors 7 15
 
     launch_fixture --scenario pace-sides --appearance "$look" --popover --summary-slots tightest nextReset
     shot pace-sides-popover popover
@@ -280,7 +295,7 @@ pace_states() {
             shot "pace-states-general-custom" settings
             "$qa" ax press general.resetPaceTolerance --window settings
             "$qa" ax tree --window settings > "$out/pace-states-general-reset-$look.ax.txt"
-            grep -Fq '40–60% left is on pace.' "$out/pace-states-general-reset-$look.ax.txt"
+            grep -Fq '43–57% left is on pace.' "$out/pace-states-general-reset-$look.ax.txt"
         else
             bottom settings.scroll "pace-states-$pane" settings
         fi

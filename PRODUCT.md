@@ -20,6 +20,7 @@ Each rule is a decision the owner made. Every rule has at least one test whose n
 
 ### What the user sees
 - **P5 Every provider looks and behaves the same.** One quota is one line; several quotas are rows grouped by the vertical line. No provider-specific layout.
+  Pace tolerance starts linked on both sides. Neutral ink means within 7 percentage points of even use, orange means up to 15 points, and red means farther off pace.
 - **P6 Everything is visible.** No expanding or collapsing rows in the popover; every account and window shown in the popover is always shown in full.
 - **P7 Fixed labels never truncate.** They use a defined shorter label when needed. Arbitrary user strings, such as names, emails and paths, may shorten only with the full text on hover and to VoiceOver.
 - **P8 Marks identify their source.** No generic Pacemark logo in the popover (the popover has no header) or as a stand-in for a provider. Provider marks identify providers, and About may show the app icon.

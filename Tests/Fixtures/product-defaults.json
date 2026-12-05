@@ -20,14 +20,15 @@
     "legacyMenuBarIconStyle": "providerIcons",
     "meterStyle": ["micro", "chip", "event"],
     "paceSameOnBothSides": true,
-    "paceBelowLimits": [10, 20],
-    "paceAboveLimits": [10, 20],
+    "paceBelowLimits": [7, 15],
+    "paceAboveLimits": [7, 15],
     "paceColorOverrides": [],
+    "paceColorChoices": {"onPaceBelow": "neutral", "onPaceAbove": "neutral"},
     "paceFillColors": [
-      ["#A51C17", "#DA7300", "#29A84D", "#29A84D", "#DA7300", "#A51C17"],
-      ["#A51C17", "#B36900", "#178538", "#178538", "#B36900", "#A51C17"],
-      ["#D63A30", "#FF9E0A", "#33C759", "#33C759", "#FF9E0A", "#D63A30"],
-      ["#E8483D", "#FF9E0A", "#33C759", "#33C759", "#FF9E0A", "#E8483D"]
+      ["#A51C17", "#DA7300", "#262626", "#262626", "#DA7300", "#A51C17"],
+      ["#A51C17", "#B36900", "#111111", "#111111", "#B36900", "#A51C17"],
+      ["#D63A30", "#FF9E0A", "#F5F5F5", "#F5F5F5", "#FF9E0A", "#D63A30"],
+      ["#E8483D", "#FF9E0A", "#FFFFFF", "#FFFFFF", "#FF9E0A", "#E8483D"]
     ],
     "notificationsEnabled": true,
     "signOutNotificationsEnabled": true,

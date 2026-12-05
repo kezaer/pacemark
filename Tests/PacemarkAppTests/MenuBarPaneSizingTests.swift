@@ -73,6 +73,52 @@ struct MenuBarPaneSizingTests {
         }
     }
 
+    @Test(arguments: [false, true], [false, true])
+    func defaultOnPaceGaugeHasOpaqueNeutralFillAndAMutedTrack(dark: Bool, increasedContrast: Bool) throws {
+        let palette = MenuBarPalette(isDarkMenuBar: dark, increasedContrast: increasedContrast)
+        let renderer = MenuBarGaugeRenderer(palette: palette, tuning: .defaults, heightLimit: 24)
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let pace = try #require(MenuBarPace(usedFraction: 0.5, duration: 100,
+                                            reset: date.addingTimeInterval(50), now: date))
+        let summary = MenuBarSummary(text: "50%", providerID: .claude, detail: nil, isNeutral: false)
+        let meter = MenuBarMeter(summary: summary, fill: pace.remaining, isLiveReading: true, pace: pace)
+        let layout = renderer.uniformRingLayout(meters: [meter])
+        let image = renderer.image(meters: [meter], layout: layout)
+        let scale = 8
+        let bitmap = try MenuBarRenderHarness.rasterize(image, scale: scale)
+
+        func arcColor(at fraction: Double) throws -> NSColor {
+            let geometry = layout.geometry
+            let radius = (geometry.diameter - geometry.stroke) / 2
+            let angle = geometry.angle(at: fraction)
+            let x = image.size.width / 2 + radius * sin(angle)
+            let y = image.size.height - (geometry.center + radius * cos(angle))
+            return try #require(bitmap.colorAt(x: Int(x * CGFloat(scale)), y: Int(y * CGFloat(scale)))?
+                .usingColorSpace(.sRGB))
+        }
+
+        let fill = try arcColor(at: 0.25)
+        let track = try arcColor(at: 0.75)
+        #expect(fill.alphaComponent > 0.95)
+        #expect(abs(fill.redComponent - fill.greenComponent) < 0.03)
+        #expect(abs(fill.redComponent - fill.blueComponent) < 0.03)
+        #expect(dark ? fill.redComponent > 0.90 : fill.redComponent < 0.20)
+        #expect(track.alphaComponent > 0.08 && track.alphaComponent < 0.20)
+
+        // The native label is composited over the menu bar's wallpaper tint.
+        let tint = dark ? NSColor(srgbRed: 0.23, green: 0.29, blue: 0.39, alpha: 1)
+            : NSColor(srgbRed: 0.86, green: 0.78, blue: 0.68, alpha: 1)
+        for (fillChannel, trackChannel, tintChannel) in [
+            (fill.redComponent, track.redComponent, tint.redComponent),
+            (fill.greenComponent, track.greenComponent, tint.greenComponent),
+            (fill.blueComponent, track.blueComponent, tint.blueComponent),
+        ] {
+            let visibleFill = fillChannel * fill.alphaComponent + tintChannel * (1 - fill.alphaComponent)
+            let visibleTrack = trackChannel * track.alphaComponent + tintChannel * (1 - track.alphaComponent)
+            #expect(abs(visibleFill - visibleTrack) > 0.44)
+        }
+    }
+
     @Test(arguments: [false, true], [MenuBarPace.Direction.fast, .slow])
     func gaugeRendersCustomOnPaceFillOnlyForClassifiedReadings(dark: Bool, direction: MenuBarPace.Direction) throws {
         let below = try #require(PaceColors.Swatch(hex: "#FF00FF"))
@@ -266,7 +312,7 @@ struct MenuBarPaneSizingTests {
         let renderer = ImageRenderer(content: diagram)
         let image = try #require(renderer.cgImage)
         let bitmap = NSBitmapImageRep(cgImage: image)
-        for (x, band) in [(48, PaceColors.Band.onPaceBelow), (52, .onPaceAbove)] {
+        for (x, band) in [(47, PaceColors.Band.onPaceBelow), (53, .onPaceAbove)] {
             let swatch = try #require(settings.colors[band])
             // A Canvas reference shares the diagram's color-space conversion.
             let reference = Canvas { context, size in
@@ -280,6 +326,28 @@ struct MenuBarPaneSizingTests {
             #expect(abs(pixel.redComponent - expected.redComponent) < 0.025)
             #expect(abs(pixel.greenComponent - expected.greenComponent) < 0.025)
             #expect(abs(pixel.blueComponent - expected.blueComponent) < 0.025)
+        }
+    }
+
+    @Test(arguments: [ColorScheme.light, .dark], [1, 2])
+    func paceToleranceMidpointHasAClearGapOnBothSides(scheme: ColorScheme, scale: Int) throws {
+        for colors in [PaceColors.default, DemoFixture.asymmetricPaceSettings.colors] {
+            let diagram = PaceToleranceDiagram(tolerance: .default, paceColors: colors)
+                .frame(width: 100)
+                .environment(\.colorScheme, scheme)
+            let renderer = ImageRenderer(content: diagram)
+            renderer.scale = CGFloat(scale)
+            let bitmap = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+
+            func alpha(at x: Int) throws -> CGFloat {
+                try #require(bitmap.colorAt(x: x * scale, y: bitmap.pixelsHigh / 2)).alphaComponent
+            }
+
+            #expect(try alpha(at: 47) > 0.95)
+            #expect(try alpha(at: 48) < 0.05)
+            #expect(try alpha(at: 50) > 0.8)
+            #expect(try alpha(at: 51) < 0.05)
+            #expect(try alpha(at: 53) > 0.95)
         }
     }
 
