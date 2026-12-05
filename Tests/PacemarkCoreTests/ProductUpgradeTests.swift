@@ -207,6 +207,38 @@ struct ProductUpgradeTests {
         #expect(preferences.isSurfaceEnabled(.grokSubscription))
     }
 
+    @Test func grokBuildStableIDAdoptsTheLegacyLoginPreferences() async throws {
+        let account = ProviderAccount.builtIn(for: .cursor)
+        let email = "work@example.com"
+        let weak = try #require(AccountIdentity.cursor(email: email))
+        let strong = try #require(AccountIdentity.grokBuild(userID: "work-id", source: .cursor))
+        let registry = AccountRegistry(defaults: defaults)
+        let records = DemoDefaultLoginRecordStore()
+        let continuity = UsageContinuityCache(defaults: defaults)
+        preferences.setSurfaceEnabled(true, for: .grokSubscription)
+        registry.renameAccount(account.key, to: "Saved Work")
+        func launch(_ identity: AccountIdentity) -> UsageStore {
+            let snapshot = DemoFixture.cursorSnapshot.withAccountEmail(email).withIdentity(.known(identity))
+            let provider = DemoUsageProvider(id: .cursor, displayName: ProviderID.cursor.displayName, snapshot: snapshot)
+            return UsageStore(providers: [provider], preferences: preferences, accountRegistry: registry,
+                              accountStorage: DemoAccountStorage(), continuityCache: continuity,
+                              defaultLoginRecords: records, now: { DemoFixture.now })
+        }
+        let before = launch(weak)
+        await before.refreshAll()
+        before.setPaceAccount(account.key, included: false)
+        before.setPopoverWindowShown(false, for: account.key, windowID: "billing:Cursor Models")
+
+        for _ in 0..<2 {
+            let after = launch(strong)
+            await after.refreshAll()
+            #expect(after.displayAccounts(for: .grok).first?.label == "Saved Work")
+            #expect(after.hiddenPopoverWindowIDs(for: account.key) == ["billing:Cursor Models"])
+            #expect(!after.isPaceAccountIncluded(account.key))
+            #expect(after.boundIdentityForAccountPreferences(for: account.key) == strong)
+        }
+    }
+
     private func namedHome(_ name: String) throws -> ProviderAccount {
         let path = try #require(CanonicalHomePath(trustedCanonical: "/fixture/\(name)"))
         return ProviderAccount(borrowing: BorrowedHome(path: path, source: .t3Instance(instanceID: name, displayName: name)),

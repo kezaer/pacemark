@@ -360,7 +360,8 @@ enum SetupSessions {
         store.attachSetupCoordinator(coordinator)
         for providerID in store.accountSettingsProviderOrder where providerID == .codex || store.providerOrder.contains(providerID) {
             let available = providerID == .codex ? store.availableCodexLogins() : []
-            for account in store.accounts(for: providerID) + available {
+            let alternate = providerID == .grok ? store.accounts(for: .cursor) : []
+            for account in store.accounts(for: providerID) + alternate + available {
                 guard let setup = SetupCapableAccount(account) else { continue }
                 let marker = completionMarker(
                     for: setup,
@@ -1107,6 +1108,14 @@ enum SetupSessions {
         // Read on the main actor, before the detached staging task: the reason belongs to the
         // request that started this `.trust` launch and is not Sendable state to reach for.
         let trustReason = purpose == .trust ? requestedTrustReasons[account.key] : nil
+        let usesLegacyAgent: Bool
+        switch store?.snapshot(for: account.key).freshness {
+        case .stale(.providerSetup(.cursorAuthAbsent)), .stale(.providerSetup(.cursorUnknownUI)),
+             .stale(.providerSetup(.cursorTransientCapture)):
+            usesLegacyAgent = true
+        default:
+            usesLegacyAgent = false
+        }
         let preparation = await Task.detached(priority: .userInitiated) { () -> Result<PreparedScript, SetupSessionFailure> in
             do {
                 if let owned = setup.ownedHome {
@@ -1225,7 +1234,7 @@ enum SetupSessions {
                         executablePath: executable
                     )
                 case .cursor:
-                    if purpose != .trust, purpose != .approval,
+                    if !usesLegacyAgent, purpose != .trust, purpose != .approval,
                        let executable = GrokCLIUsageSource.resolveAgentPath() {
                         script = GrokCLI.loginScript(executablePath: executable, mode: mode, completionMarker: completionMarker)
                         manualCommand = GrokCLI.accountLoginCommand(grokHome: nil, mode: mode, executablePath: executable)
