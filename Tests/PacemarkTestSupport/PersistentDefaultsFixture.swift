@@ -9,12 +9,15 @@ public enum PersistentDefaultsFixture: String {
     case update = "org.pacemark.tests.update"
     case warmUp = "org.pacemark.tests.warm-up"
 
+    private static let runID = (ProcessInfo.processInfo.environment["PACEMARK_TEST_PREFERENCES_RUN_ID"]
+        .flatMap(UUID.init(uuidString:)) ?? UUID()).uuidString.lowercased()
+
     public func run(_ body: (UserDefaults, String) throws -> Void) throws {
-        let domain = rawValue
+        let domain = "\(rawValue).run-\(Self.runID)"
         let directory = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Preferences", isDirectory: true)
-        // An advisory lock on the existing directory coordinates test processes
-        // in different checkouts without leaving a lock file behind.
+        // A test host can reuse a suite within one run. Keep teardown serialized
+        // across processes without creating a persistent lock file.
         let lock = open(directory.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         guard lock >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         defer { close(lock) }

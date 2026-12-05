@@ -11,6 +11,7 @@ private struct Element {
     var isCard: Bool { id == "pds.card" || id.hasPrefix("popover.card.") }
     var description: String { "\(role) \(title) \(frame)" }
     let truncated: Bool
+    let visibleRange: [Int]?
 
     var isLedgerName: Bool { id == "ledger.account.name" }
     var isFooterStatus: Bool { id == "popover.footer.status" }
@@ -58,10 +59,13 @@ private func element(_ node: AXUIElement) -> Element? {
     let title = text.isEmpty ? string(node, kAXDescriptionAttribute) : text
     var visible = CFRange()
     let range = value(node, kAXVisibleCharacterRangeAttribute)
-    let truncated = !title.isEmpty && title == (value(node, kAXValueAttribute) as? String) && range.map { CFGetTypeID($0) == AXValueGetTypeID() &&
-        AXValueGetValue($0 as! AXValue, .cfRange, &visible) && visible.length < title.utf16.count } ?? false
+    let hasRange = !title.isEmpty && title == (value(node, kAXValueAttribute) as? String) && range.map {
+        CFGetTypeID($0) == AXValueGetTypeID() && AXValueGetValue($0 as! AXValue, .cfRange, &visible)
+    } ?? false
+    let truncated = hasRange && (visible.location != 0 || visible.length < title.utf16.count)
     return Element(role: role, id: string(node, kAXIdentifierAttribute), title: title,
-                   frame: CGRect(origin: point, size: size), truncated: truncated)
+                   frame: CGRect(origin: point, size: size), truncated: truncated,
+                   visibleRange: hasRange ? [visible.location, visible.length] : nil)
 }
 
 private func fixturePID(_ root: AXUIElement) throws -> pid_t {
@@ -70,7 +74,16 @@ private func fixturePID(_ root: AXUIElement) throws -> pid_t {
     return pid
 }
 
-func checkLayout(_ root: AXUIElement, statusItem: Bool, expectNoCards: Bool, accounts: Bool) throws {
+private func textLabelFrame(_ node: AXUIElement, control: Element) -> CGRect? {
+    guard !control.title.isEmpty,
+          let title = value(node, kAXTitleUIElementAttribute), CFGetTypeID(title) == AXUIElementGetTypeID(),
+          let label = element(title as! AXUIElement), label.role == kAXStaticTextRole,
+          label.title == control.title, label.frame != control.frame else { return nil }
+    return label.frame
+}
+
+func checkLayout(_ root: AXUIElement, statusItem: Bool, expectNoCards: Bool, accounts: Bool,
+                 geometryOnly: Bool = false) throws {
     var violations: [String] = []
     let windowActive = NSRunningApplication(processIdentifier: try fixturePID(root))?.isActive == true
     if windowActive {
@@ -81,6 +94,8 @@ func checkLayout(_ root: AXUIElement, statusItem: Bool, expectNoCards: Bool, acc
     var cards = 0
     let controls = ["AXLink", "AXHeading", "AXStaticText", "AXButton", "AXPopUpButton", "AXCheckBox", "AXSwitch",
                     "AXRadioButton", "AXTextField", "AXDateTimeArea", "AXSlider"]
+    let labeledControls: Set = ["AXButton", "AXMenuButton", "AXPopUpButton", "AXCheckBox", "AXRadioButton", "AXSwitch",
+                                "AXDisclosureTriangle"]
     func inspect(_ node: AXUIElement, _ card: Element) {
         cards += 1
         var guides: [Element] = [], items: [Element] = [], leaves: [Element] = [], dividers: [Element] = [], rows: [(Element, [Element])] = []
@@ -184,7 +199,7 @@ func checkLayout(_ root: AXUIElement, statusItem: Bool, expectNoCards: Bool, acc
             }
         }
     }
-    if statusItem {
+    if !geometryOnly && statusItem {
         var images: [Element] = []
         walk(root) { node, _ in
             if let image = element(node), image.role == kAXImageRole { images.append(image) }
@@ -196,7 +211,7 @@ func checkLayout(_ root: AXUIElement, statusItem: Bool, expectNoCards: Bool, acc
                 violations.append("Status item artwork extends outside its panel")
             }
         }
-    } else {
+    } else if !geometryOnly {
         walk(root) { node, _ in
             let id = string(node, kAXIdentifierAttribute)
             if (id == "pds.card" || id.hasPrefix("popover.card.")), let card = element(node) { inspect(node, card) }
@@ -208,8 +223,10 @@ func checkLayout(_ root: AXUIElement, statusItem: Bool, expectNoCards: Bool, acc
         }
     }
     var geometry: [[String: Any]] = []
+    var origin: [CGFloat] = []
     var accountNodes: [AccountLayoutNode] = []
     if let window = element(root)?.frame {
+        origin = [window.minX, window.minY]
         let ledgerNameMetrics = PDSOpticalLayout.TextMetrics(
             font: .systemFont(ofSize: PDS.Typography.rowTitleSize, weight: .semibold)
         )
@@ -249,6 +266,10 @@ func checkLayout(_ root: AXUIElement, statusItem: Bool, expectNoCards: Bool, acc
                     item["capCenterY"] = capCenter
                     item["capTopY"] = 2 * capCenter - baseline
                 }
+                if let range = e.visibleRange { item["visibleCharacterRange"] = range }
+                if labeledControls.contains(e.role), let label = textLabelFrame(node, control: e) {
+                    item["labelFrame"] = [label.minX - window.minX, label.minY - window.minY, label.width, label.height]
+                }
                 geometry.append(item)
             }
             for child in value(node, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
@@ -264,7 +285,7 @@ func checkLayout(_ root: AXUIElement, statusItem: Bool, expectNoCards: Bool, acc
         })
         if accountsText.isEmpty { violations.append("No measurable account row text") }
     }
-    let report: [String: Any] = ["windowActive": windowActive, "geometry": geometry, "cards": cards, "columnPairs": guidePairs,
+    let report: [String: Any] = ["windowActive": windowActive, "origin": origin, "geometry": geometry, "cards": cards, "columnPairs": guidePairs,
                                  "disabledTextFrames": contrastText, "violations": violations,
                                  "accountsText": accountsText.map(\.json)]
     let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])

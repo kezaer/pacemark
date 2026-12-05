@@ -1,9 +1,16 @@
 import AppKit
+import SwiftUI
 import Testing
 
 /// Hosted tests can order windows for layout without appearing on a user's display.
 @MainActor
 final class TestHostWindow: NSWindow {
+    static var requestedScale: CGFloat? {
+        ProcessInfo.processInfo.environment["PACEMARK_TEST_BACKING_SCALE"] == "1" ? 1 : nil
+    }
+
+    override var backingScaleFactor: CGFloat { Self.requestedScale ?? super.backingScaleFactor }
+
     init(size: NSSize, styleMask: NSWindow.StyleMask = [.borderless]) {
         let origin = NSPoint(x: -20_000, y: -20_000)
         super.init(contentRect: NSRect(origin: origin, size: size), styleMask: styleMask, backing: .buffered, defer: false)
@@ -28,6 +35,15 @@ final class TestHostWindow: NSWindow {
     private func checkPlacement() {
         precondition(NSScreen.screens.allSatisfy { !$0.frame.intersects(frame) },
                      "Hosted test window intersects an active display")
+    }
+}
+
+extension View {
+    @MainActor
+    func testHostDisplayScale() -> some View {
+        transformEnvironment(\.displayScale) { scale in
+            if let requested = TestHostWindow.requestedScale { scale = requested }
+        }
     }
 }
 

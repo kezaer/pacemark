@@ -103,6 +103,10 @@ enum MenuBarRenderHarness {
         let dir = URL(fileURLWithPath: outputDirectory, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let arguments = CommandLine.arguments
+        if arguments.contains("--qa-raster-matrix") {
+            try QAMenuBarRaster.run(in: dir)
+            return
+        }
         if arguments.contains("--render-empty-meters") {
             try writeEmptyMarks(to: dir)
             return

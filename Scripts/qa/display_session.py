@@ -1,6 +1,7 @@
 """Own a Pacemark virtual display until a fresh process verifies disconnect."""
 from contextlib import contextmanager
 import fcntl
+import os
 from pathlib import Path
 import selectors
 import subprocess
@@ -9,9 +10,16 @@ import time
 
 
 DISPLAY_UNAVAILABLE = 77
+QA_TIMED_OUT = 124
+WINDOW_CAPTURE_TIMEOUT = 20
+READINESS_TIMEOUT = 15
 
 
 class DisplayUnavailable(RuntimeError):
+    pass
+
+
+class QATimeout(RuntimeError):
     pass
 
 
@@ -30,7 +38,7 @@ def display_lock(path=None, *, timeout=300):
             except BlockingIOError:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
-                    raise RuntimeError(f'Timed out waiting {timeout:g} seconds for the Pacemark QA display')
+                    raise QATimeout(f'Timed out waiting {timeout:g} seconds for the Pacemark QA display')
                 if not waiting:
                     print('Waiting for the other Pacemark QA display session.', file=sys.stderr, flush=True)
                     waiting = True
@@ -52,23 +60,31 @@ def stop(child):
 
 
 def ready_line(child):
+    deadline = time.monotonic() + READINESS_TIMEOUT
+    line = bytearray()
     with selectors.DefaultSelector() as selector:
         selector.register(child.stdout, selectors.EVENT_READ)
-        if selector.select(timeout=15):
-            return child.stdout.readline().strip()
-    raise RuntimeError('QA child timed out during startup')
+        while (remaining := deadline - time.monotonic()) > 0 and selector.select(timeout=remaining):
+            chunk = os.read(child.stdout.fileno(), 4096)
+            if not chunk:
+                return ''
+            prefix, newline, _ = chunk.partition(b'\n')
+            line.extend(prefix)
+            if newline:
+                return line.decode().strip()
+    raise QATimeout(f'QA child did not send a complete readiness line within {READINESS_TIMEOUT}s')
 
 
 @contextmanager
-def virtual_display(helper, *, place=True, scale=2):
-    if scale not in (1, 2) or (not place and scale != 2):
-        raise ValueError("Expected 1x or 2x for a placed QA display")
+def virtual_display(helper, *, place=True, scale=None):
+    if scale is not None and scale not in (1, 2):
+        raise ValueError('Expected a 1x or 2x QA display')
     with display_lock() as lock:
         # The owner inherits the lock, while this controller alone holds the pipe's writer.
         # On controller death the owner gets EOF and releases the lock as it exits.
         command = [helper, 'display' if place else 'display-smoke']
-        if scale == 1:
-            command.append('1x')
+        if scale is not None:
+            command.extend(['--scale', str(scale)])
         with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
                               pass_fds=(lock.fileno(),)) as child:
             display_id = None

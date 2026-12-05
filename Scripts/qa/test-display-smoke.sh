@@ -30,15 +30,19 @@ elif case == 'leak':
     (profiles / 'Pacemark QA-12345678-9abc-4abc-8abc-0123456789ab.icc').touch()
 PY
 
-for case in reuse leak skip skip-second; do
+for case in reuse display-only leak skip skip-second; do
     export SMOKE_CASE="$case" FAKE_PROFILES="$fixture/profiles-$case"
     export LEDGER_RHYTHM_RAN="$fixture/ledger-$case-ran"
     mkdir "$FAKE_PROFILES"
     guard="$fixture/Scripts/check-test-preferences.sh"
     sed "s|^profiles=.*|profiles=\"$FAKE_PROFILES\"|" "$scripts/check-test-preferences.sh" > "$guard"
     status=0
-    "$fixture/Scripts/qa/display-smoke.sh" > "$fixture/log" 2>&1 || status=$?
-    case "$case" in reuse) expected=0 ;; skip) expected=77 ;; *) expected=1 ;; esac
+    if [[ "$case" == display-only ]]; then
+        "$fixture/Scripts/qa/display-smoke.sh" --display-only > "$fixture/log" 2>&1 || status=$?
+    else
+        "$fixture/Scripts/qa/display-smoke.sh" > "$fixture/log" 2>&1 || status=$?
+    fi
+    case "$case" in reuse|display-only) expected=0 ;; skip) expected=77 ;; *) expected=1 ;; esac
     if [[ $status != "$expected" ]]; then
         cat "$fixture/log" >&2
         echo "Display smoke $case returned $status, expected $expected" >&2

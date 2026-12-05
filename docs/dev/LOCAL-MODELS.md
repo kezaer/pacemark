@@ -313,3 +313,52 @@ opens merged source details and Add Source, then exercises adding a signed-out l
 To refresh the fixture's structure, inspect only the T3 settings JSON with the account owner's authorization. Record the field names, value types, presence of optional fields, driver kinds, and enabled or disabled flags. Retype the shape using invented instance IDs, names, and fixture-relative directories. Use an empty sign-in marker for each synthetic signed-in T3 home. Keep real paths, identifiers, names, emails, environment values and settings dumps out of the repository and evidence. Do not open any auth, token or session files. Use synthetic usage, reset times and credit counts for the Codex readings.
 
 Run `Scripts/qa/live-smoke.sh` for the native status item and callout checks. See [the release guide](../RELEASING.md#verification-tiers) for the main-screen prerequisites and evidence.
+
+## Rendered spacing and fit
+
+Run the fixture manifest on an unlocked macOS session with Accessibility and
+Screen Recording access for the responsible host. Both scales use the same
+virtual monitor identity. The helper selects the backing mode and verifies the
+window bounds, capture scale and PNG dimensions. ScreenCaptureKit composites the
+fixture process’s windows, including its backdrop, on the QA display.
+
+```sh
+Scripts/qa/rendered-matrix.sh .build/qa/spacing
+Scripts/qa/rendered-matrix.sh .build/qa/spacing-smoke --profile smoke --live-only --live-budget 720
+Scripts/qa/rendered-matrix.sh .build/qa/spacing-focus --appearance light \
+  --pose ledger-name-only --pose 'settings-menuBar-720-normal-top'
+Scripts/qa/pacemark-qa display up --scale 1
+Scripts/qa/pacemark-qa display down
+```
+
+Choose a fresh output directory for each run. The manifest assigns a pose to
+each window, appearance, width and interaction. Per-scale results list missing
+poses, elapsed times and fixture teardown. A capture request has 20 seconds to
+return and the entire pose has 45 seconds, including measurement. A timeout
+fails the run and records the affected pose and remaining work. Each PNG has capture metadata, the AX tree
+and a layout report. The report gives hit areas in points, text paint bounds,
+Core Text advance, rendered mode and reveal policy. Named fit rules require a
+complete Vision match or matching glyph coverage. An AX string alone cannot
+pass. Named optical rules derive cap tops and baselines from the sampled ink and
+the shaped glyph bounds. Like edges get one device pixel of tolerance. The
+popover width probes straddle the shipped fixed panel widths and expose clipping
+at those edges. Settings width probes resize the layout host. At 2×, the
+fixture keeps the exact half-point width in the hosting view and crops the
+capture to it when AppKit rounds the outer panel up.
+
+Pull-request CI and `Scripts/ci-local.sh` run the 19 smoke poses in both
+appearances at both scales with a 12-minute live budget. The **Full rendered
+layout** workflow runs daily and on demand. It runs the full manifest in four
+scale-and-appearance jobs. The default local command still runs the full matrix.
+
+A run with exit 77 records an infrastructure result. Complete live capture on a
+graphical worker when the hosted runner cannot use its display. CI runs the full
+offscreen status raster suite separately with `--raster-only`. The hosted test
+wrapper also checks that AppKit and SwiftUI layout tests both see the injected
+1× scale while their windows stay offscreen.
+
+`Scripts/check-layout-literals.sh --report` counts raw dimensions, including
+local aliases, and audits the counted platform and artwork exceptions. After
+the layout migrations have cleared the report, change the workflow step to
+`--enforce`. This fails on new literals and unused allowances. Run
+`Scripts/check-layout-literals.sh --self-test` to test the lexer.

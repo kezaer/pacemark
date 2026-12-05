@@ -20,8 +20,20 @@ enum FooterCapture {
         let geometry: [Node]
     }
 
-    static func check(imagePath: String, reportPath: String, scale: Int) throws {
-        let report = try JSONDecoder().decode(Report.self, from: Data(contentsOf: URL(fileURLWithPath: reportPath)))
+    struct Measurement: Encodable {
+        let plateGaps: [Double]
+        let sideInsets: [Double]
+        let edgeDelta: Double
+        let violations: [String]
+
+        var description: String {
+            "Plate gaps \(plateGaps[0]) / \(plateGaps[1]) pt, viewport side insets "
+                + "\(sideInsets[0]) / \(sideInsets[1]) pt, edge delta \((edgeDelta * 255).rounded())/255"
+        }
+    }
+
+    static func measure(imagePath: String, reportData: Data, scale: Int) throws -> Measurement {
+        let report = try JSONDecoder().decode(Report.self, from: reportData)
         let imageData = try Data(contentsOf: URL(fileURLWithPath: imagePath))
         guard let window = report.geometry.first,
               let viewport = report.geometry.first(where: { $0.id == "popover.cards" }),
@@ -72,15 +84,16 @@ enum FooterCapture {
         }
         func points(_ pixels: Int) -> Double { Double(pixels) / Double(scale) }
         let trailingInset = window.w - viewport.maxX
-        print("Plate gaps \(points(top)) / \(points(bottom)) pt, viewport side insets "
-              + "\(viewport.x) / \(trailingInset) pt, edge delta \((strongestEdge * 255).rounded())/255")
-        guard strongestEdge <= tolerance else { throw Failure("Ledger popover has a visible bottom hairline") }
+        var violations: [String] = []
+        if strongestEdge > tolerance { violations.append("Ledger popover has a visible bottom hairline") }
         let inset = 8 * scale
-        guard abs(top - bottom) <= 1, abs(top - inset) <= 1, abs(bottom - inset) <= 1 else {
-            throw Failure("Ledger Settings plate must have equal 8 pt gaps above and below")
+        if abs(top - bottom) > 1 || abs(top - inset) > 1 || abs(bottom - inset) > 1 {
+            violations.append("Ledger Settings plate must have equal 8 pt gaps above and below")
         }
-        guard abs(pixel(viewport.x) - inset) <= 1, abs(pixel(trailingInset) - inset) <= 1 else {
-            throw Failure("Ledger viewport must have 8 pt side insets")
+        if abs(pixel(viewport.x) - inset) > 1 || abs(pixel(trailingInset) - inset) > 1 {
+            violations.append("Ledger viewport must have 8 pt side insets")
         }
+        return Measurement(plateGaps: [points(top), points(bottom)], sideInsets: [viewport.x, trailingInset],
+                           edgeDelta: strongestEdge, violations: violations)
     }
 }

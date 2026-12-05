@@ -210,7 +210,8 @@ final class PopoverTuningModel: ObservableObject {
     #endif
     static func pinnedPanel(
         store: UsageStore, fixtureDate: Date? = nil, qaIncreasedContrast: Bool = false, qaHeight: CGFloat? = nil,
-        qaMaximumHeight: CGFloat? = nil, qaReduceMotion: Bool = false, qaSaveOrder: (() -> Void)? = nil
+        qaMaximumHeight: CGFloat? = nil, qaReduceMotion: Bool = false, qaSaveOrder: (() -> Void)? = nil,
+        qaWidth: CGFloat? = nil
     ) -> NSPanel {
         // The pinned copy has no MenuBarExtra host, so it always draws the Pacemark shell;
         // judge "System glass" in the real menu-bar popover.
@@ -225,14 +226,20 @@ final class PopoverTuningModel: ObservableObject {
             .modifier(QAProviderOrderPersistence(store: store, save: qaSaveOrder))
             .defaultAppStorage(AppComposition.launchDefaults)
         let panel: NSPanel
-        if let qaHeight {
-            // A plain container keeps AppKit from resizing the short SQ1 fixture to the ideal height.
+        if qaHeight != nil || qaWidth != nil {
+            // The plain container lets QA set one dimension independently of the ideal size.
             let hosting = NSHostingView(rootView: root)
             hosting.safeAreaRegions = []
-            let rect = NSRect(origin: .zero, size: NSSize(width: hosting.fittingSize.width, height: qaHeight))
+            let ideal = hosting.fittingSize
+            let rect = NSRect(origin: .zero, size: NSSize(width: qaWidth ?? ideal.width,
+                                                        height: qaHeight ?? ideal.height))
             hosting.sizingOptions = []
             hosting.frame = rect
-            hosting.autoresizingMask = [.width, .height]
+            hosting.autoresizingMask = qaWidth == nil ? [.width, .height] : [.height]
+            if qaWidth != nil {
+                hosting.wantsLayer = true
+                hosting.layer?.masksToBounds = true
+            }
             let container = NSView(frame: rect)
             container.addSubview(hosting)
             panel = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel],

@@ -28,9 +28,20 @@ if [[ "$scope" == global && ${PACEMARK_LEAK_GUARD_ATTRIBUTE:-0} == 1 ]]; then
         ui-pass.sh) scope=qa ;;
     esac
 fi
-if [[ ${CI:-} == true || ${CI:-} == 1 ]]; then
+strict_inventory=0
+if [[ ( ${CI:-} == true || ${CI:-} == 1 ) && ${PACEMARK_SHARED_TEST_MACHINE:-0} != 1 ]]; then
+    strict_inventory=1
     scope=global
 fi
+
+# Xcode forwards TEST_RUNNER_* variables to the hosted test with the prefix removed.
+# SwiftPM inherits the unprefixed variable directly.
+run_id=$(uuidgen | tr '[:upper:]' '[:lower:]')
+export PACEMARK_TEST_PREFERENCES_RUN_ID="$run_id"
+export TEST_RUNNER_PACEMARK_TEST_PREFERENCES_RUN_ID="$run_id"
+persistent_fixture='^org[.]pacemark[.]tests[.](pace-tolerance|update|warm-up)'
+run_fixture="$persistent_fixture"'[.]run-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}[.]plist$'
+legacy_fixture="$persistent_fixture"'[.]plist$'
 
 clean="$(dirname "$0")/clean-test-preferences.sh"
 preferences="$HOME/Library/Preferences"
@@ -71,9 +82,27 @@ report() {
     sed 's/^/  + /' "$scratch/$kind.new"
 }
 
+run_preferences() {
+    local name
+    while IFS= read -r name; do
+        if [[ "$name" =~ $run_fixture && "$name" != *".run-$run_id.plist" ]]; then
+            continue
+        fi
+        if [[ "$scope" == global && "$name" =~ $legacy_fixture ]]; then
+            # Unmigrated worktrees can still create these three fixed suites.
+            continue
+        fi
+        printf '%s\n' "$name"
+    done
+}
+
 attribute_preferences() {
     local name
     while IFS= read -r name; do
+        if [[ "$name" =~ $run_fixture && "$name" == *".run-$run_id.plist" ]]; then
+            printf '%s\n' "$name"
+            continue
+        fi
         case "$scope:$name" in
             *:Pacemark.plist|swift:org.pacemark.tests.pace-tolerance.plist|swift:org.pacemark.tests.warm-up.plist|swift:PacemarkPackageTests*.plist|\
             mac:org.pacemark.tests.update.plist|mac:org.pacemark.tests.host.plist|\
@@ -95,12 +124,20 @@ report "QA display profiles" profiles
 
 new_preferences="$scratch/preferences.new"
 new_profiles="$scratch/profiles.new"
+if [[ "$strict_inventory" == 0 ]]; then
+    run_preferences < "$new_preferences" > "$scratch/preferences.run"
+    new_preferences="$scratch/preferences.run"
+    ignored=$(( $(count "$scratch/preferences.new") - $(count "$new_preferences") ))
+    if [[ "$ignored" -gt 0 ]]; then
+        echo "Ignored $ignored preference file(s) from other test runs."
+    fi
+fi
 if [[ "$scope" != global ]]; then
     # These are the fixed domains used by the test runners and QA fixture. Keep
     # reporting global additions so races or older checkouts are visible.
+    attribute_preferences < "$new_preferences" > "$scratch/preferences.attributed"
     new_preferences="$scratch/preferences.attributed"
     new_profiles="$scratch/profiles.attributed"
-    attribute_preferences < "$scratch/preferences.new" > "$new_preferences"
     : > "$new_profiles"
     if [[ "$scope" == qa ]]; then
         awk -v pattern="$fixed_profile" '$0 ~ pattern' "$scratch/profiles.new" > "$new_profiles"

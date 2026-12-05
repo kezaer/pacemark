@@ -35,8 +35,20 @@ jobs:
       - run: ./Scripts/check-no-credential-reads.sh
       - run: ./Scripts/check-design-system.sh
       - run: ./Scripts/test-design-system.sh
-      - run: ./Scripts/check-product-rules.sh "${{ github.event.pull_request.base.sha || github.event.before || 'origin/main' }}"
-      - run: ./Scripts/check-stored-state.sh "${{ github.event.pull_request.base.sha || github.event.before || 'origin/main' }}"
+      - name: Check product rules
+        run: |
+          base=origin/main
+          if [[ -n "${GITHUB_EVENT_PATH:-}" ]]; then
+            base=$(python3 -c 'import json, sys; event = json.load(sys.stdin); print(event.get("pull_request", {}).get("base", {}).get("sha") or event.get("before") or "origin/main")' < "$GITHUB_EVENT_PATH")
+          fi
+          ./Scripts/check-product-rules.sh "$base"
+      - name: Check stored state
+        run: |
+          base=origin/main
+          if [[ -n "${GITHUB_EVENT_PATH:-}" ]]; then
+            base=$(python3 -c 'import json, sys; event = json.load(sys.stdin); print(event.get("pull_request", {}).get("base", {}).get("sha") or event.get("before") or "origin/main")' < "$GITHUB_EVENT_PATH")
+          fi
+          ./Scripts/check-stored-state.sh "$base"
       - run: ./Scripts/check-product-lints.sh
       - run: ./Scripts/test-product-rules.sh
       - run: ./Scripts/test-stored-state.sh
@@ -80,9 +92,11 @@ jobs:
           Scripts/test-mac-app.sh -only-testing:PacemarkAppTests/ClaudeExecutableDiscoveryInteractionTests
       - name: PacemarkAppTests
         run: Scripts/test-mac-app.sh
+      - name: App layout tests at 1x
+        run: Scripts/qa/test-app-layout-1x.sh
 
   qa-display-smoke:
-    name: QA display smoke
+    name: QA display and rendered layout
     runs-on: xcode-27
     # On the xcode-27 runners the timeout includes time queued for a machine, so allow
     # the same 60 minutes as the app tests; a 15 minute limit cancelled the job unstarted.
@@ -94,26 +108,60 @@ jobs:
       - run: Scripts/qa/test-ui-pass.sh
       - run: Scripts/check-test-preferences.sh swift test --package-path Tools/PacemarkQA
       - run: Scripts/check-test-preferences.sh python3 -B Scripts/qa/test-live-smoke.py
-      - run: brew install xcodegen
+      - run: Scripts/check-layout-literals.sh --self-test
+      - run: Scripts/check-layout-literals.sh --report
+      - run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          command -v magick >/dev/null || brew install imagemagick
       - name: Xcode project matches project.yml
         run: |
           xcodegen generate --quiet
           git diff --exit-code -- Pacemark.xcodeproj || { echo '::error::Pacemark.xcodeproj differs from `xcodegen generate`. Regenerate it and commit the result.'; exit 1; }
+      - run: PYTHONDONTWRITEBYTECODE=1 python3 Scripts/qa/test-rendered-layout.py
       - name: Connect and disconnect the fixed display twice
         run: |
           status=0
-          Scripts/qa/display-smoke.sh || status=$?
+          Scripts/qa/display-smoke.sh --display-only || status=$?
           if [[ "$status" == 77 ]]; then
-            echo '::notice title=QA display smoke skipped::The runner cannot create a Pacemark virtual display. Profile reuse is local-only on this runner.'
-            echo '**QA display smoke skipped.** The runner cannot create a Pacemark virtual display. Profile reuse is local-only on this runner.' >> "$GITHUB_STEP_SUMMARY"
+            echo '::notice title=QA display smoke unavailable::This runner cannot complete the graphical smoke checks.'
+            echo '**QA display smoke unavailable.** This runner cannot complete the graphical smoke checks. See the step log for the infrastructure result.' >> "$GITHUB_STEP_SUMMARY"
           elif [[ "$status" == 0 ]]; then
-            Scripts/check-product-rules.sh --packaged-defaults "Pacemark Demo.app"
             PYTHONDONTWRITEBYTECODE=1 Scripts/check-test-preferences.sh python3 Scripts/qa/test-display-session.py --live Tools/PacemarkQA/.build/debug/PacemarkQA
           else
             exit "$status"
           fi
+      - name: Verify Ledger rhythm geometry
+        run: |
+          status=0
+          Scripts/check-test-preferences.sh Scripts/qa/ledger-rhythm.sh || status=$?
+          if [[ "$status" == 77 ]]; then
+            echo '::notice title=Ledger geometry unavailable::A graphical worker with Accessibility must complete the Ledger geometry checks.'
+            echo '**Ledger geometry unavailable.** See the QA step log for the infrastructure result.' >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$status" != 0 ]]; then
+            exit "$status"
+          fi
+      - name: Check packaged product defaults
+        run: Scripts/check-product-rules.sh --packaged-defaults "Pacemark Demo.app"
+      - name: Render offscreen status combinations
+        run: |
+          output=".build/qa/rendered-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          swift build
+          PACEMARK_QA_RASTER_BINARY="$PWD/.build/debug/Pacemark" Scripts/qa/rendered-matrix.sh "$output-raster" --raster-only
+      - name: Render smoke fixtures at 1x and 2x
+        timeout-minutes: 15
+        run: |
+          output=".build/qa/rendered-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          status=0
+          PACEMARK_QA_SOURCE_APP="$PWD/Pacemark Demo.app" Scripts/qa/rendered-matrix.sh "$output" \
+            --profile smoke --live-only --live-budget 720 || status=$?
+          if [[ "$status" == 77 ]]; then
+            echo '::notice title=QA display infrastructure unavailable::A graphical worker must complete the live 1x/2x smoke matrix.'
+            echo '**QA display infrastructure unavailable.** A graphical worker must complete the live 1x/2x smoke matrix. See the QA artifact for the reason at each scale.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            exit "$status"
+          fi
       - name: Upload QA display diagnostics
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: qa-display-smoke

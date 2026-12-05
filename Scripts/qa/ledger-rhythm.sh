@@ -48,6 +48,7 @@ trap stop_display EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 start_display 2
+"$helper" preflight
 status=0
 fixtures=(ledger-solo ledger-rhythm ledger-groups ledger-single-detail ledger-chip-centering banked-connected capability-failure sign-in spend-states reset-feedback)
 geometry=(python3 -B Scripts/qa/ledger-geometry.py)

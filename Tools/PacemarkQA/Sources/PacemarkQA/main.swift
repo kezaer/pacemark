@@ -62,8 +62,9 @@ func drive(_ pid: pid_t, _ args: [String], _ window: String?) throws {
     let app = AXUIElementCreateApplication(pid)
     let windows = value(app, kAXWindowsAttribute) as? [AXUIElement] ?? []
     let windowTitle = switch window {
-    case "reset-confirmation": "QA Popover"
+    case "popover-edge", "reset-confirmation": "QA Popover"
     case "settings-confirmation": "QA Settings"
+    case "comparison": "QA Callout"
     default: "QA \(window?.capitalized ?? "Settings")"
     }
     guard let fixture = windows.first(where: {
@@ -80,12 +81,14 @@ func drive(_ pid: pid_t, _ args: [String], _ window: String?) throws {
     } else {
         root = fixture
     }
-    if args.first == "check" {
+    if args.first == "check" || args == ["geometry"] {
+        let geometryOnly = args == ["geometry"]
         let expectNoCards = args == ["check", "--expect-no-cards"]
         let accounts = args == ["check", "--accounts"]
-        guard args == ["check"] || expectNoCards || accounts else { throw Failure("Invalid check arguments") }
+        guard args == ["check"] || geometryOnly || expectNoCards || accounts else { throw Failure("Invalid check arguments") }
         try checkLayout(root, statusItem: window == "status",
-                        expectNoCards: expectNoCards || window == "reset-confirmation", accounts: accounts)
+                        expectNoCards: expectNoCards || window == "reset-confirmation", accounts: accounts,
+                        geometryOnly: geometryOnly)
         return
     }
     let target = args.first == "select-pane" ? "pane." + (args.dropFirst().first ?? "") : args.dropFirst().first
@@ -177,20 +180,60 @@ func verifyDisplayDisconnected(_ id: CGDirectDisplayID) async throws {
     throw Failure("Virtual display did not disconnect")
 }
 
-func placeDisplay(_ id: CGDirectDisplayID, beside displays: ArraySlice<CGDirectDisplayID>, main: CGDirectDisplayID,
-                  scale: Int) throws {
-    let right = displays.map { CGDisplayBounds($0).maxX }.max() ?? 0
-    let pixelWidth = 1512 * scale
-    let pixelHeight = 982 * scale
+private let fixtureDisplaySize = CGSize(width: 1512, height: 982)
+
+func validateDisplay(_ id: CGDirectDisplayID, scale: Int, main: CGDirectDisplayID = CGMainDisplayID()) throws {
+    guard id != main, CGMainDisplayID() == main, CGDisplayIsActive(id) != 0,
+          CGDisplayIsInMirrorSet(id) == 0, isQADisplay(id) else {
+        throw Failure("Expected an active, separate, non-mirrored QA display")
+    }
+    let bounds = CGDisplayBounds(id)
+    let mode = CGDisplayCopyDisplayMode(id)
+    guard bounds.size == fixtureDisplaySize,
+          mode?.pixelWidth == Int(bounds.width) * scale, mode?.pixelHeight == Int(bounds.height) * scale else {
+        throw Failure("QA display mode does not match requested \(scale)x: \(bounds), \(mode?.pixelWidth ?? 0) × \(mode?.pixelHeight ?? 0) pixels")
+    }
+}
+
+func validateWindows(_ pid: pid_t, display: CGRect) throws -> [[String: Any]] {
+    let main = CGDisplayBounds(CGMainDisplayID())
+    let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+        as? [[String: Any]] ?? []
+    let fixtureWindows = windows.filter { ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid }
+    guard !fixtureWindows.isEmpty else { throw Failure("No visible QA windows") }
+    return try fixtureWindows.map { window in
+        guard let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+              let frame = CGRect(dictionaryRepresentation: bounds),
+              !frame.isEmpty, display.contains(frame), !main.intersects(frame)
+        else { throw Failure("QA window outside the separate virtual display") }
+        return ["windowID": window[kCGWindowNumber as String] ?? 0,
+                "title": window[kCGWindowName as String] ?? "",
+                "frame": rectValues(frame.offsetBy(dx: -display.minX, dy: -display.minY))]
+    }
+}
+
+private func rectValues(_ rect: CGRect) -> [CGFloat] {
+    [rect.minX, rect.minY, rect.width, rect.height]
+}
+
+private func qaDisplayMode(_ id: CGDirectDisplayID, scale: Int) throws -> CGDisplayMode {
+    let width = Int(fixtureDisplaySize.width), height = Int(fixtureDisplaySize.height)
     let options = [kCGDisplayShowDuplicateLowResolutionModes as String: true] as CFDictionary
     let modes = CGDisplayCopyAllDisplayModes(id, options) as? [CGDisplayMode] ?? []
     // WindowServer can restore the previous mode of this fixed display after reconnecting.
     guard let mode = modes.first(where: {
-        $0.width == 1512 && $0.height == 982 && $0.pixelWidth == pixelWidth && $0.pixelHeight == pixelHeight
+        $0.width == width && $0.height == height && $0.pixelWidth == width * scale && $0.pixelHeight == height * scale
     }) else {
         let available = modes.map { "\($0.width)×\($0.height) at \($0.pixelWidth)×\($0.pixelHeight)" }
-        throw Failure("No \(scale)x QA display mode; available: \(available)")
+        throw DisplayUnavailable(reason: "No \(scale)x QA display mode; available: \(available)")
     }
+    return mode
+}
+
+func placeDisplay(_ id: CGDirectDisplayID, beside displays: ArraySlice<CGDirectDisplayID>, main: CGDirectDisplayID,
+                  scale: Int) throws {
+    let right = displays.map { CGDisplayBounds($0).maxX }.max() ?? 0
+    let mode = try qaDisplayMode(id, scale: scale)
     var config: CGDisplayConfigRef?
     guard CGBeginDisplayConfiguration(&config) == .success else { throw Failure("No display configuration") }
     guard CGConfigureDisplayWithDisplayMode(config, id, mode, nil) == .success,
@@ -200,24 +243,46 @@ func placeDisplay(_ id: CGDirectDisplayID, beside displays: ArraySlice<CGDirectD
     }
     let placement = CGCompleteDisplayConfiguration(config, .forSession)
     let bounds = CGDisplayBounds(id)
-    let placedPixelWidth = CGDisplayCopyDisplayMode(id)?.pixelWidth ?? 0
     let otherBounds = displays.map { CGDisplayBounds($0) }
     // WindowServer can snap the origin to a different position on a virtual machine.
-    guard placement == .success, CGMainDisplayID() == main, CGDisplayIsInMirrorSet(id) == 0,
-          otherBounds.allSatisfy({ bounds.intersection($0).isEmpty }),
-          bounds.size == CGSize(width: 1512, height: 982), placedPixelWidth == pixelWidth else {
-        throw Failure("Virtual display placement failed (status \(placement.rawValue), requested x \(right), got \(bounds) at \(placedPixelWidth) pixels wide; existing displays: \(otherBounds))")
+    guard placement == .success, otherBounds.allSatisfy({ bounds.intersection($0).isEmpty }) else {
+        throw DisplayUnavailable(reason: "Virtual display placement failed (status \(placement.rawValue), requested x \(right), got \(bounds); existing displays: \(otherBounds))")
     }
+    try validateDisplay(id, scale: scale, main: main)
 }
 
 func run() async throws {
     var args = Array(CommandLine.arguments.dropFirst())
+    if args == ["preflight"] || args == ["preflight", "--accessibility-only"] {
+        guard let session = CGSessionCopyCurrentDictionary() as? [String: Any],
+              session["CGSSessionScreenIsLocked"] as? Bool != true else {
+            throw DisplayUnavailable(reason: "Live window QA requires an unlocked graphical session")
+        }
+        guard AXIsProcessTrusted() else { throw DisplayUnavailable(reason: permission("Accessibility").message) }
+        if args == ["preflight"], !CGPreflightScreenCaptureAccess() {
+            throw DisplayUnavailable(reason: permission("Screen Recording").message)
+        }
+        return
+    }
+    if args == ["text-metrics"] {
+        try textMetrics()
+        return
+    }
     if args.count == 2, ["words", "words-fast"].contains(args[0]) {
         try captureWords(at: args[1], fastOnly: args[0] == "words-fast")
         return
     }
-    if args.count == 4, args[0] == "ledger-footer", let scale = Int(args[3]) {
-        try FooterCapture.check(imagePath: args[1], reportPath: args[2], scale: scale)
+    if args.count == 4 || (args.count == 5 && args[4] == "--json"),
+       args[0] == "ledger-footer", let scale = Int(args[3]) {
+        let report = args[2] == "-" ? FileHandle.standardInput.readDataToEndOfFile()
+            : try Data(contentsOf: URL(fileURLWithPath: args[2]))
+        let measurement = try FooterCapture.measure(imagePath: args[1], reportData: report, scale: scale)
+        if args.last == "--json" {
+            print(String(decoding: try JSONEncoder().encode(measurement), as: UTF8.self))
+        } else {
+            print(measurement.description)
+            if let violation = measurement.violations.first { throw Failure(violation) }
+        }
         return
     }
     if args.count == 2, args[0] == "display-disconnected", let id = UInt32(args[1]) {
@@ -225,7 +290,16 @@ func run() async throws {
         return
     }
     let session = CGSessionCopyCurrentDictionary() as? [String: Any]
-    if args == ["display"] || args == ["display", "1x"] || args == ["display-smoke"] {
+    if args == ["display", "1x"] { args = ["display", "--scale", "1"] }
+    var scale = 2
+    if let i = args.firstIndex(of: "--scale") {
+        guard args.indices.contains(i + 1), let requested = Int(args[i + 1]), [1, 2].contains(requested) else {
+            throw Failure("Expected --scale 1 or --scale 2")
+        }
+        scale = requested
+        args.removeSubrange(i...i + 1)
+    }
+    if args == ["display"] || args == ["display-smoke"] {
         guard let session, session["CGSSessionScreenIsLocked"] as? Bool != true else {
             throw DisplayUnavailable(reason: "Live window QA requires an unlocked graphical session")
         }
@@ -241,8 +315,7 @@ func run() async throws {
         let existingDisplays = screens.prefix(Int(count))
         let shutdown = displayShutdown()
         var unavailable = false
-        let scale = args == ["display", "1x"] ? 1 : 2
-        let id = createQADisplay(scale == 2, &unavailable)
+        let id = createQADisplay(Int32(scale), &unavailable)
         defer { destroyQADisplay() }
         if unavailable {
             throw DisplayUnavailable(reason: "CoreGraphics could not create a virtual display in this session")
@@ -250,8 +323,14 @@ func run() async throws {
         guard id != 0, isQADisplay(id), id != main, CGMainDisplayID() == main, CGDisplayIsInMirrorSet(id) == 0 else {
             throw Failure("Separate virtual display unavailable")
         }
-        if args.first == "display" {
+        if args == ["display"] {
             try placeDisplay(id, beside: existingDisplays, main: main, scale: scale)
+        } else {
+            let mode = try qaDisplayMode(id, scale: scale)
+            guard CGDisplaySetDisplayMode(id, mode, nil) == .success else {
+                throw DisplayUnavailable(reason: "WindowServer could not select the QA display's \(scale)x mode")
+            }
+            try validateDisplay(id, scale: scale, main: main)
         }
         print(id)
         fflush(nil)
@@ -267,20 +346,10 @@ func run() async throws {
     guard let owner = NSRunningApplication(processIdentifier: pid),
           owner.bundleIdentifier == "org.pacemark.qa.fixture",
           owner.bundleURL?.lastPathComponent == "QA Fixture.app" else { throw Failure("PID is not a QA fixture") }
+    try validateDisplay(id, scale: scale)
     if args == ["placement"] {
-        let display = CGDisplayBounds(id)
-        let main = CGDisplayBounds(CGMainDisplayID())
-        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-            as? [[String: Any]] ?? []
-        let fixtureWindows = windows.filter { ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid }
-        guard !fixtureWindows.isEmpty else { throw Failure("No visible QA windows") }
-        for window in fixtureWindows {
-            guard let bounds = window[kCGWindowBounds as String] as? NSDictionary,
-                  let frame = CGRect(dictionaryRepresentation: bounds),
-                  display.contains(frame), !main.intersects(frame)
-            else { throw Failure("QA window outside the separate virtual display") }
-        }
-        print("\(fixtureWindows.count) QA windows on virtual display \(id)")
+        let windows = try validateWindows(pid, display: CGDisplayBounds(id))
+        print("\(windows.count) QA windows on virtual display \(id) at \(scale)x")
         return
     }
     if args.first == "key" {
@@ -314,21 +383,39 @@ func run() async throws {
     var window: String?
     if let i = args.firstIndex(of: "--window") {
         guard i + 1 < args.count,
-              ["settings", "popover", "popover-edge", "gallery", "status", "callout", "comparison", "reference",
+              ["settings", "popover", "popover-edge", "gallery", "status", "callout", "comparison", "import", "reference",
                "reset-confirmation", "settings-confirmation"].contains(args[i + 1])
         else { throw Failure("Invalid window") }
         window = args[i+1]
         args.removeSubrange(i...i+1)
     }
-    if args.first == "check" { try drive(pid, args, window); return }
+    if args.first == "check" || args == ["geometry"] { try drive(pid, args, window); return }
     if args.first == "ax" { try drive(pid, Array(args.dropFirst()), window); return }
+    var contentWidth: CGFloat?
+    if let i = args.firstIndex(of: "--content-width") {
+        guard args.indices.contains(i + 1), let parsed = Double(args[i + 1]), parsed.isFinite, parsed > 0,
+              window == "settings" || window == "popover" else { throw Failure("Invalid fixture content width") }
+        contentWidth = CGFloat(parsed)
+        args.removeSubrange(i...i + 1)
+    }
     guard args.count == 2, args[0] == "shot" else { throw Failure("Expected shot or ax") }
     guard CGPreflightScreenCaptureAccess() else { throw permission("Screen Recording") }
     let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
     let display = try content.displays.first { $0.displayID == id }.unwrap("QA display unavailable")
-    let filter = SCContentFilter(display: display, excludingWindows: [])
+    let screenBounds = CGDisplayBounds(id)
+    guard display.frame == screenBounds else { throw Failure("Capture display bounds changed") }
+    let windows = try validateWindows(pid, display: screenBounds)
+    let fixtureContent = content.windows.filter { $0.owningApplication?.processID == pid }
+    guard !fixtureContent.isEmpty, fixtureContent.allSatisfy({ screenBounds.contains($0.frame) }) else {
+        throw Failure("Fixture content is missing or outside the QA display")
+    }
+    let filter = SCContentFilter(display: display, including: fixtureContent)
+    guard filter.pointPixelScale == Float(scale), filter.contentRect.size == screenBounds.size else {
+        throw Failure("ScreenCaptureKit reports unexpected display scale or dimensions")
+    }
     let config = SCStreamConfiguration()
-    let size: CGSize
+    var bounds = screenBounds
+    var targetFrame: CGRect?
     if let window {
         let targetTitle = switch window {
         case "comparison": "QA Callout"
@@ -342,15 +429,31 @@ func run() async throws {
         }.unwrap("QA window missing or outside display")
         // A desktop-independent capture loses the backdrop sampled by Liquid Glass
         // and includes the shadow child outside the panel. Capture the composited panel.
-        var bounds = target.frame
+        bounds = target.frame
+        targetFrame = target.frame
+        if let contentWidth {
+            // AppKit rounds the native panel to a full point. The fixture's
+            // hosting view retains the exact half-point proposal at 2x.
+            guard contentWidth <= bounds.width, bounds.width - contentWidth < 1 else {
+                throw Failure("Fixture content width does not match the panel")
+            }
+            bounds.size.width = contentWidth
+        }
         if window == "popover-edge" {
             bounds.size.height += CGFloat(FooterCapture.exteriorInset)
             guard display.frame.contains(bounds) else { throw Failure("QA popover edge outside display") }
         }
         if window == "reset-confirmation" || window == "settings-confirmation" {
-            for child in content.windows where child.owningApplication?.processID == pid
-                && child.windowID != target.windowID && (child.title?.isEmpty ?? true)
-                && display.frame.contains(child.frame) && target.frame.intersects(child.frame) {
+            let children = fixtureContent.filter { child in
+                child.windowID != target.windowID && (child.title?.isEmpty ?? true)
+                    && target.frame.intersects(child.frame)
+            }
+            // The AX controls can exist while the native popover is still being
+            // presented. The enclosing shadow window alone cannot prove it is on screen.
+            if window == "reset-confirmation", !children.contains(where: { !$0.frame.contains(target.frame) }) {
+                throw Failure("QA reset confirmation hasn't reached the compositor")
+            }
+            for child in children {
                 bounds = bounds.union(child.frame)
             }
             bounds = bounds.insetBy(dx: -12, dy: 0).intersection(display.frame)
@@ -370,17 +473,33 @@ func run() async throws {
             bounds.size.height += 12
             bounds = bounds.intersection(display.frame)
         }
-        config.sourceRect = bounds.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
-        size = bounds.size
-    } else {
-        size = filter.contentRect.size
     }
+    // Snap the capture rectangle outwards to device pixels.
+    let local = bounds.offsetBy(dx: -screenBounds.minX, dy: -screenBounds.minY)
+    let pixels = local.applying(.init(scaleX: CGFloat(scale), y: CGFloat(scale))).integral
+    let source = pixels.applying(.init(scaleX: 1 / CGFloat(scale), y: 1 / CGFloat(scale)))
+    config.sourceRect = source
     config.showsCursor = false
-    config.width = Int(size.width * CGFloat(filter.pointPixelScale))
-    config.height = Int(size.height * CGFloat(filter.pointPixelScale))
+    config.width = Int(pixels.width)
+    config.height = Int(pixels.height)
     let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+    guard image.width == config.width, image.height == config.height else {
+        throw Failure("Capture pixel dimensions do not match the selected scale")
+    }
+    let capturedOrigin = CGPoint(x: screenBounds.minX + source.minX, y: screenBounds.minY + source.minY)
+    var metadata: [String: Any] = ["scale": scale, "displayID": id, "window": window ?? "display",
+                                   "captureSizePixels": [image.width, image.height],
+                                   "sourcePoints": rectValues(source), "fixtureWindows": windows,
+                                   "desktopOrigin": [capturedOrigin.x, capturedOrigin.y]]
+    if let contentWidth { metadata["contentWidthPoints"] = contentWidth }
+    if let targetFrame {
+        metadata["panelPoints"] = rectValues(targetFrame.offsetBy(dx: -capturedOrigin.x, dy: -capturedOrigin.y))
+    }
     let data = try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]).unwrap("PNG encoding failed")
-    try data.write(to: URL(fileURLWithPath: args[1]), options: .atomic)
+    let output = URL(fileURLWithPath: args[1])
+    try data.write(to: output, options: .atomic)
+    let json = try JSONSerialization.data(withJSONObject: metadata, options: [.prettyPrinted, .sortedKeys])
+    try json.write(to: output.deletingPathExtension().appendingPathExtension("capture.json"), options: .atomic)
 }
 
 do { try await run() }
