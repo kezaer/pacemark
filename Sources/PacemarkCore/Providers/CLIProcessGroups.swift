@@ -51,6 +51,7 @@ public final class CLIProcessGroups: Sendable {
             if result == pid || (result == -1 && errno == ECHILD) { return }
             usleep(20_000)
         } while ContinuousClock.now < reapDeadline
+        ChildProcessReaper.reapWhenExited(pid)
     }
 
     static func hasExited(_ pid: pid_t) -> Bool {
