@@ -16,6 +16,19 @@ public struct MeterResetLine: Sendable, Equatable {
     }
 }
 
+public extension UsageWindow {
+    var resetWithoutCadence: Date? {
+        guard kind == .unspecifiedBillingPeriod, resetPrecision == .exact else { return nil }
+        return resetSchedule.deadline
+    }
+
+    func meterResetLine(now: Date) -> MeterResetLine? {
+        guard let resetWithoutCadence else { return resetSchedule.meterResetLine(now: now) }
+        let reset = ResetClockFormatter.dateAndTime(for: resetWithoutCadence)
+        return MeterResetLine(countdown: "\(reset.day) \(reset.time)", tooltip: "Resets \(reset.day) at \(reset.time)")
+    }
+}
+
 /// Pure reset-countdown formatting. Kept out of views so every surface uses the same
 /// approved precision and reset-evidence semantics.
 public enum Countdown {

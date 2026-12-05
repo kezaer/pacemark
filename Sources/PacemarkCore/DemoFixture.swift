@@ -909,8 +909,12 @@ extension DemoFixture {
                 builtInProviderPair(provider: .antigravity, snapshot: antigravity, label: "Main"),
             ]
         case .ledgerChipCentering:
-            let grok = UsageSnapshot(providerID: .grok, windows: grokSnapshot.windows, planLabel: "Free",
-                                     capturedAt: now, freshness: .live)
+            let grok = UsageSnapshot(
+                providerID: .grok,
+                windows: [UsageWindow(kind: .unspecifiedBillingPeriod, utilization: 25.5,
+                                      resetsAt: soon(days: 16, hours: 5, minutes: 52))],
+                planLabel: "Free", capturedAt: now, freshness: .live
+            )
             pairs = [
                 builtInProviderPair(provider: .claude, snapshot: claudeSnapshot, label: "Main"),
                 demoAccount(provider: .codex, id: "codex-main", label: "100", plan: "Prolite",

@@ -8,6 +8,8 @@ public enum WindowKind: Sendable, Equatable, Hashable {
     case billingPeriod(label: String, duration: TimeInterval)
     case other(String)
 
+    public static let unspecifiedBillingPeriod = Self.other("Billing period")
+
     public var shortLabel: String {
         switch self {
         case .fiveHour: return "5h"
@@ -64,6 +66,7 @@ public enum WindowKind: Sendable, Equatable, Hashable {
         case .weekly: return "Weekly"
         case .billingPeriod(let label, _): return poolDisplayName() ?? label
         case .other(let raw):
+            if self == .unspecifiedBillingPeriod { return "Period" }
             if let model = Self.weeklyModelName(in: raw) { return model }
             if let (model, period) = Self.modelAndPeriod(in: raw) { return "\(model) · \(period.displayName)" }
             return raw
@@ -157,7 +160,8 @@ public enum BillingPeriodWindowClassifier {
 
         guard let declaredDuration else {
             let label = periodType?.trimmingCharacters(in: .whitespacesAndNewlines)
-            return .other(label.flatMap { $0.isEmpty ? nil : $0 } ?? "Billing period")
+            guard let label, !label.isEmpty else { return .unspecifiedBillingPeriod }
+            return .other(label)
         }
         if declaredDuration == 7 * day {
             return .billingPeriod(label: "Weekly", duration: declaredDuration)

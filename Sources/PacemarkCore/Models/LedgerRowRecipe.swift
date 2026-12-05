@@ -46,6 +46,10 @@ public struct LedgerRowRecipe: Sendable, Equatable {
         public let isRetainedReading: Bool
         public let readAt: Date?
 
+        public var resetWithoutCadence: Date? {
+            resetDeadline == nil ? nil : value.window.resetWithoutCadence
+        }
+
         public func visibleTime(at now: Date) -> String? {
             if isRetainedReading { return Countdown.readAgeLabel(capturedAt: readAt, now: now) }
             return countdown == "resets now" ? "now" : countdown
@@ -55,6 +59,10 @@ public struct LedgerRowRecipe: Sendable, Equatable {
             if isRetainedReading {
                 return Countdown.lastReadLabel(capturedAt: readAt, now: now)
                     .map { Countdown.spokenAge($0.lowercased()) } ?? "last reading time unknown"
+            }
+            if let deadline = resetWithoutCadence {
+                let reset = ResetClockFormatter.dateAndTime(for: deadline)
+                return "resets \(reset.day) at \(reset.time)"
             }
             return countdown.map(Countdown.spokenReset) ?? "reset time unavailable"
         }

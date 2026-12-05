@@ -85,6 +85,21 @@ private struct StubCursorSource: CursorUsageSource {
         #expect(snapshot.windows.map(\.utilization) == [31, 63])
     }
 
+    @Test func cadenceMustComeFromTheSamePanelPaintAsUsage() async throws {
+        let monthly = try fixture()
+        let noCadence = monthly
+            .replacingOccurrences(of: "Monthly plan and on-demand usage\n", with: "")
+            .replacingOccurrences(of: "Resets Sep 1", with: "Resets Sep 2")
+        #expect(CursorUsageCLIProbe.isUsagePanel(noCadence))
+        let snapshot = await snapshot(for: monthly + "\n" + noCadence)
+
+        #expect(snapshot.freshness == .live)
+        #expect(snapshot.windows.map { $0.kind.persistentID } == namedPoolKinds.map(\.persistentID))
+        #expect(snapshot.windows.map(\.utilization) == [1, 3])
+        #expect(snapshot.windows.allSatisfy { $0.resetLabel == "Resets Sep 2" && $0.resetPrecision == .day })
+        #expect(snapshot.windows.allSatisfy { MenuBarPace(window: $0, now: augustFirst2026)?.expectedRemaining == nil })
+    }
+
     @Test func namedPercentagesClampToTheSupportedRange() async throws {
         let text = try fixture()
             .replacingOccurrences(of: "Auto          1% used", with: "Auto          120% used")
@@ -350,9 +365,11 @@ private struct StubCursorSource: CursorUsageSource {
         // Token boundary: a differently-named command must never satisfy the gate.
         #expect(!CursorUsageCLIProbe.isUsageAutocompleteSelected("→ /usages\n/context"))
 
-        #expect(CursorUsageCLIProbe.isUsagePanel("Monthly plan and on-demand usage\nIncluded 1% used"))
-        #expect(CursorUsageCLIProbe.isUsagePanel("Monthly plan and on-demand usage\n  Auto 1% used"))
-        #expect(CursorUsageCLIProbe.isUsagePanel("Monthly plan and on-demand usage\nAPI 3% used"))
+        let header = "Usage • Pro+ Resets Sep 1"
+        #expect(CursorUsageCLIProbe.isUsagePanel("\(header)\nMonthly plan and on-demand usage\nIncluded 1% used"))
+        #expect(CursorUsageCLIProbe.isUsagePanel("\(header)\n  Auto 1% used"))
+        #expect(CursorUsageCLIProbe.isUsagePanel("\(header)\nAPI 3% used"))
+        #expect(!CursorUsageCLIProbe.isUsagePanel("\(header)\nLoading…"))
         #expect(!CursorUsageCLIProbe.isUsagePanel("Monthly plan and on-demand usage\nLoading…"))
         #expect(!CursorUsageCLIProbe.isUsagePanel("Included 1% used"))
     }

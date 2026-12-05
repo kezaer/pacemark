@@ -68,6 +68,7 @@ public struct ParsedCursorUsage: Sendable, Equatable {
     public let resetLabel: String
     public let resetsAt: Date
     public let onDemand: CursorOnDemandUsage
+    let isMonthly: Bool
 }
 
 /// Parses only the stable labels rendered by the official Cursor Agent `/usage`
@@ -75,6 +76,8 @@ public struct ParsedCursorUsage: Sendable, Equatable {
 /// searches across the accumulated PTY transcript could otherwise combine values
 /// from two partial repaints into a result Cursor never displayed.
 public enum CursorUsageParser {
+    private static let monthlySubtitle = "Monthly plan and on-demand usage"
+
     public static func parse(
         _ text: String,
         now: Date = Date(),
@@ -110,7 +113,8 @@ public enum CursorUsageParser {
             subscription: subscription,
             resetLabel: "Resets \(header.resetText)",
             resetsAt: resetsAt,
-            onDemand: onDemand
+            onDemand: onDemand,
+            isMonthly: selectedCandidate?.isMonthly ?? false
         )
     }
 
@@ -118,6 +122,7 @@ public enum CursorUsageParser {
         let header: (plan: String, resetText: String)
         let included: Double?
         let subscription: CursorSubscriptionUsage
+        let isMonthly: Bool
     }
 
     private static func latestCompletedCandidate(in lines: [String]) -> CompletedCandidate? {
@@ -132,21 +137,32 @@ public enum CursorUsageParser {
             else { continue }
 
             let tableLines = lines[(headerIndex + 1)..<completionIndex]
+            // The CLI has put the subtitle on either side of the header. Count a
+            // leading subtitle only after the preceding paint has finished.
+            let hasLeadingSubtitle = headerIndex > lines.startIndex && isMonthlySubtitle(lines[headerIndex - 1])
+                && (position == 0 || lines[headerIndices[position - 1]..<headerIndex].contains(where: isOnDemandRow))
+            let isMonthly = hasLeadingSubtitle || tableLines.contains(where: isMonthlySubtitle)
             guard let header = parseHeader(lines[headerIndex]) else { continue }
             guard let decoded = decodeSubscriptionRows(tableLines) else {
                 return CompletedCandidate(
                     header: header,
                     included: tableLines.compactMap(parseIncluded).last,
-                    subscription: .incomplete
+                    subscription: .incomplete,
+                    isMonthly: isMonthly
                 )
             }
             return CompletedCandidate(
                 header: header,
                 included: decoded.included,
-                subscription: decoded.subscription
+                subscription: decoded.subscription,
+                isMonthly: isMonthly
             )
         }
         return nil
+    }
+
+    private static func isMonthlySubtitle(_ line: String) -> Bool {
+        line.caseInsensitiveCompare(monthlySubtitle) == .orderedSame
     }
 
     private static func decodeSubscriptionRows(
@@ -186,7 +202,7 @@ public enum CursorUsageParser {
         return (included, .includedFallback(percentUsed: included))
     }
 
-    private static func parseHeader(_ line: String) -> (plan: String, resetText: String)? {
+    static func parseHeader(_ line: String) -> (plan: String, resetText: String)? {
         guard let match = line.firstMatch(
             of: /Usage\s*[•·]\s*(.+?)\s+Resets\s+([A-Za-z]{3}\s+\d{1,2})/.ignoresCase()
         ) else { return nil }
@@ -352,12 +368,13 @@ public struct CursorProvider: UsageProvider {
                 return stale(.providerSetup(.cursorTransientCapture)).withFailureStage(.parse)
             }
             let email = await emailTask.value
+            let duration: TimeInterval = parsed.isMonthly ? 30 * 24 * 60 * 60 : 0
             return UsageProviderFetchResult(snapshot: UsageSnapshot(
                 providerID: id,
                 windows: pools.map { pool in
                     // R3 (P3/P4 REVISION 1): the panel names a billing date, not a time.
                     UsageWindow(
-                        kind: .billingPeriod(label: pool.label, duration: 30 * 24 * 60 * 60),
+                        kind: .billingPeriod(label: pool.label, duration: duration),
                         utilization: pool.percentUsed,
                         resetSchedule: .scheduled(parsed.resetsAt),
                         resetLabel: parsed.resetLabel,
