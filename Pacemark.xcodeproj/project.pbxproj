@@ -199,6 +199,7 @@
 		9A4C66C922643779FCE3F38E /* PDS.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80EEB62D107A104CB65FC5BB /* PDS.swift */; };
 		9A9BD95861EA1064FF766C41 /* RefreshReceiptTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A22B1170F68CBFF4A6FB6E2F /* RefreshReceiptTests.swift */; };
 		9AC7F771660228F28C83E844 /* WarmUpRenderFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB870ADF90095A64AA36C072 /* WarmUpRenderFixture.swift */; };
+		9B3471BDB4659D13DCAA231C /* SettingsCardContainmentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DA47E7ECF3C1C4DF06DCD09 /* SettingsCardContainmentTests.swift */; };
 		9B7E1E8748BA397AC749B607 /* CLIExecutableLocator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CC17F1631E89A17F8E26322 /* CLIExecutableLocator.swift */; };
 		9C58F014775A557D05FC801D /* MenuBarMeterTable.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27A5104E680513BBB9F4AAED /* MenuBarMeterTable.swift */; };
 		9CD964964720E90ED53A6BC1 /* MenuBarGaugeRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 273F162B2637B6446BBBB6FC /* MenuBarGaugeRenderer.swift */; };
@@ -531,6 +532,7 @@
 		6BA8C00E65C33CA7CE3711A2 /* ProviderSetup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderSetup.swift; sourceTree = "<group>"; };
 		6CCAD61185D2717B8ADEF718 /* MenuBarRenderHarness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarRenderHarness.swift; sourceTree = "<group>"; };
 		6CDBA1D70BAF883C3CF03541 /* BorrowedHomePaths.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BorrowedHomePaths.swift; sourceTree = "<group>"; };
+		6DA47E7ECF3C1C4DF06DCD09 /* SettingsCardContainmentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsCardContainmentTests.swift; sourceTree = "<group>"; };
 		6DC44FD5A3AA5D2B34BAF1DC /* SettingsPopUpMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsPopUpMenu.swift; sourceTree = "<group>"; };
 		6E1EA7F7B41102C978844B50 /* MeterStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeterStyle.swift; sourceTree = "<group>"; };
 		6E3A1D1856F7DF040B3C1072 /* MenuBarRingLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarRingLayout.swift; sourceTree = "<group>"; };
@@ -1172,6 +1174,7 @@
 				44D0F417A1E773710871F787 /* QuitCleanupTests.swift */,
 				A22B1170F68CBFF4A6FB6E2F /* RefreshReceiptTests.swift */,
 				A53F5D22328DDF4410D7C529 /* SeparateMenuBarItemsTests.swift */,
+				6DA47E7ECF3C1C4DF06DCD09 /* SettingsCardContainmentTests.swift */,
 				28EBC737E4C3E872CCAC98C3 /* SettingsSelectionPlateTests.swift */,
 				B89D6DE8252C11FFC3C9D483 /* SetupWaitingClockRestoreTests.swift */,
 				58A600BB3881BA1FD059DB6E /* SetupWaitingMotionTests.swift */,
@@ -1760,6 +1763,7 @@
 				4DD8E5BB40003A7FF9CC3BB8 /* QuitCleanupTests.swift in Sources */,
 				9A9BD95861EA1064FF766C41 /* RefreshReceiptTests.swift in Sources */,
 				6FBA1119DB1666D6A5010CEC /* SeparateMenuBarItemsTests.swift in Sources */,
+				9B3471BDB4659D13DCAA231C /* SettingsCardContainmentTests.swift in Sources */,
 				279A39B59C127C09E9FD645E /* SettingsSelectionPlateTests.swift in Sources */,
 				E7167953A73838A4F47B1850 /* SetupWaitingClockRestoreTests.swift in Sources */,
 				ED8A6EA6CB1A6B77EA3FBEC6 /* SetupWaitingMotionTests.swift in Sources */,
