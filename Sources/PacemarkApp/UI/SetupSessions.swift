@@ -1109,9 +1109,8 @@ enum SetupSessions {
         // request that started this `.trust` launch and is not Sendable state to reach for.
         let trustReason = purpose == .trust ? requestedTrustReasons[account.key] : nil
         let usesLegacyAgent: Bool
-        switch store?.snapshot(for: account.key).freshness {
-        case .stale(.providerSetup(.cursorAuthAbsent)), .stale(.providerSetup(.cursorUnknownUI)),
-             .stale(.providerSetup(.cursorTransientCapture)):
+        switch store?.snapshot(for: account.key).accountHealth.readingFailure?.providerSetupOutcome {
+        case .cursorAuthAbsent, .cursorUnknownUI, .cursorTransientCapture:
             usesLegacyAgent = true
         default:
             usesLegacyAgent = false
