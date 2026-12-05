@@ -8,12 +8,12 @@ import subprocess
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from display_session import QA_TIMED_OUT, QATimeout, ready_line
 from rendered_fixtures import STATUS_TUNING, live_tuning, manifest, meter_targets
 from rendered_layout import baseline, mask_distance, measure, normalized, run_tool
-from rendered_matrix import APPEARANCE, capture_deadline, run_scale, select_profile
+from rendered_matrix import APPEARANCE, capture_case, capture_deadline, run_scale, select_profile
 
 
 class RenderedLayoutTests(unittest.TestCase):
@@ -135,6 +135,17 @@ class RenderedLayoutTests(unittest.TestCase):
         with self.assertRaisesRegex(QATimeout, 'Capture and measurement exceeded'):
             with capture_deadline(0.02):
                 time.sleep(1)
+
+    def test_reset_confirmation_without_a_composited_window_retries_and_fails(self):
+        case = next(case for case in manifest() if case['id'] == 'banked-resets-confirmation')
+        reason = "QA reset confirmation hasn't reached the compositor"
+        ready = subprocess.CompletedProcess([], 0, '', '')
+        invisible = subprocess.CompletedProcess([], 1, '', reason)
+        qa = Mock(side_effect=[ready, ready, invisible, invisible, invisible])
+        with tempfile.TemporaryDirectory() as tmp, patch('rendered_matrix.time.sleep'):
+            with self.assertRaisesRegex(RuntimeError, reason):
+                capture_case(case, 'light', Path(tmp), qa)
+        self.assertEqual([call.args[0] for call in qa.call_args_list], ['launch', 'ax', 'shot', 'shot', 'shot'])
 
     def test_shot_timeout_saves_the_pose_and_stops_the_scale(self):
         cases = [{'id': name, 'launch': ['fake'], 'window': 'settings', 'actions': []}

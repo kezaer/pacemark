@@ -45,8 +45,8 @@ def intersect(a, b):
 
 def normalized(s):
     words = ' '.join(unicodedata.normalize('NFC', s).split()).casefold()
-    # Vision's baseline classifier often reads an isolated middle dot as a period.
-    return words.replace(' . ', ' · ').replace(' • ', ' · ')
+    # Vision can transliterate the middle dot and ellipsis.
+    return words.replace(' . ', ' · ').replace(' • ', ' · ').replace('...', '…')
 
 
 class Raster:
@@ -318,8 +318,9 @@ def measure(image, capture, ax, pose, *, archived=False):
             if label:
                 paint_box, accessory_side, substrate = label
                 unpadded_edges = (accessory_side,)
-                # Reject the low-contrast halo around text on dark popover material.
-                threshold = 64
+                # Match the Core Text mask to the strokes through the dark
+                # popover's antialiased halo. Keep the same extent and mask gates.
+                threshold = 76
             else:
                 failures.append(f'{"/".join(targets_by_index[i])}: could not isolate the checkbox label from its bezel')
                 paint_box = [*box[:2], 0, box[3]]

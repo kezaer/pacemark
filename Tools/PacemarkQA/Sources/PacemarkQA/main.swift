@@ -426,9 +426,16 @@ func run() async throws {
             bounds.size.width = contentWidth
         }
         if window == "reset-confirmation" || window == "settings-confirmation" {
-            for child in content.windows where child.owningApplication?.processID == pid
-                && child.windowID != target.windowID && (child.title?.isEmpty ?? true)
-                && display.frame.contains(child.frame) && target.frame.intersects(child.frame) {
+            let children = fixtureContent.filter { child in
+                child.windowID != target.windowID && (child.title?.isEmpty ?? true)
+                    && target.frame.intersects(child.frame)
+            }
+            // The AX controls can exist while the native popover is still being
+            // presented. The enclosing shadow window alone cannot prove it is on screen.
+            if window == "reset-confirmation", !children.contains(where: { !$0.frame.contains(target.frame) }) {
+                throw Failure("QA reset confirmation hasn't reached the compositor")
+            }
+            for child in children {
                 bounds = bounds.union(child.frame)
             }
             bounds = bounds.insetBy(dx: -12, dy: 0).intersection(display.frame)

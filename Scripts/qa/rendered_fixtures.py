@@ -54,12 +54,15 @@ def ledger(name, situation=None, *args, targets=None, width=None, step=0, action
                 step=step, actions=actions, rules=rules)
 
 
-def meter_targets(identity='Personal'):
+def meter_targets(identity='Personal', elided_name=None):
+    name_fit = {'size': 13, 'weight': 'semibold'}
+    if elided_name:
+        name_fit.update(compact=elided_name, reveal='hover and accessibility')
     return {
         'meter-table.account-heading': target(title='Account', role='AXStaticText',
                                               fit={'size': 11, 'weight': 'semibold'}),
         'meter-table.first-name': target(title=identity, role='AXStaticText', pick=0,
-                                         fit={'size': 13, 'weight': 'semibold'}),
+                                         fit=name_fit),
         'meter-table.first-limit': target(titlePrefix=f'Limit for {identity}, ', role='AXMenuButton', pick=0,
                                           fit={'fullAfter': ', ', 'compact': 'Runs out first', 'size': 11,
                                                'reservedWidth': 12, 'inkThreshold': 50,
@@ -216,7 +219,7 @@ def fixtures():
                        minimum=minimum, step=step, targets=meter_targets())
     for labels in ('off', 'numbers', 'wide'):
         yield settings(f'settings-menuBar-labels-{labels}', 'menuBar', 'menubar', '--labels', labels, minimum=True,
-                       targets={**meter_targets('PRO'),
+                       targets={**meter_targets('Claude account 1', elided_name='Claude…'),
                                 **({'saved-label': target(role='AXTextField', value='WWWWWWWW', pick=0,
                                                           fit={'size': 10, 'weight': 'semibold',
                                                                'reservedWidth': 6, 'nativeEditor': True, 'reveal': 'editor'})}
@@ -273,6 +276,8 @@ def fixtures():
         fit = {'size': 12}
         if look in {'weekly', 'queued', 'fallback', 'reference'}:
             fit['compact'] = 'Weekly runs out in about 1d 22h'
+        if look == 'fallback':
+            fit.update(compact='Claude (Claude account 1): Weekly runs out in about 1d 22h', singleLine=False)
         yield pose(f'callout-{look}', 'menubar', window, '--callout', look,
                    targets={'notice': target(id='callout.content', fit=fit)})
     for index, tuning in enumerate(live_tuning(), start=1):

@@ -92,7 +92,8 @@ def capture_case(case, look, folder, qa, *, reuse_fixture=False):
         if shot.returncode == 0 or attempt == 2:
             checked(shot)
             break
-        if shot.stderr.strip() != 'QA window missing or outside display':
+        if shot.stderr.strip() not in {'QA window missing or outside display',
+                                      "QA reset confirmation hasn't reached the compositor"}:
             checked(shot)
         time.sleep(.4)
     metadata = json.loads(image.with_suffix('.capture.json').read_text())
