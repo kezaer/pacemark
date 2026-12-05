@@ -48,7 +48,7 @@ struct PopoverColumnsSizingTests {
             ("Account to account", CGFloat(metrics.accountGap), 17),
             ("Detail row to detail row", LedgerMetrics.detailGap, 0),
             ("Optical card inset", PDS.Metrics.cardHorizontalInset, 12),
-            ("Last card to footer", LedgerMetrics.cardToFooter, 0),
+            ("Footer top and bottom plate clearance", LedgerMetrics.footerClearance, 8),
             ("Footer content height", LedgerMetrics.footerContentHeight, 24),
             ("Row height", LedgerMetrics.rowHeight, 28),
             ("Account name line", LedgerMetrics.accountContentHeight, 20),

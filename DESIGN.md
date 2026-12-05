@@ -149,7 +149,7 @@ configurations use Base for Icon size, and existing selections retain their save
 
 The popover starts with the scrollable card list at the shell’s top inset. Optional summary tiles scroll with the cards. The footer stays visible as the window shortens. It shows setup status in place of the freshness stamp while a card needs input.
 
-The Ledger viewport sits 8 pt from the top and both sides of the shell in one and two columns. Leave 8 pt from the last card border to the footer status cap top and 8 pt from the lower of the status baseline and the action icon ink to the shell bottom. Centre the icons on the status cap height. Align the footer text's leading ink with the provider marks and account names, and the power icon's trailing ink with the resets and read-age column. These rails sit 12 pt inside the card borders. Refresh, Settings and Quit have separate 40 pt hit areas with 4 pt between them in every layout. Their targets may extend above the visible footer band.
+The Ledger viewport sits 8 pt from the top and both sides of the shell in one and two columns. Leave 8 pt from the last card border to the footer action plates and 8 pt from the plates to the shell bottom. Centre each plate and icon on the status cap height. Align the footer text's leading ink with the provider marks and account names, and the power icon's trailing ink with the resets and read-age column. These rails sit 12 pt inside the card borders. Refresh, Settings and Quit have separate 40 pt hit areas with 4 pt between them in every layout.
 
 Refresh shows activity and disables itself while a user refresh runs. The sliders button closes the popover and opens Settings on General, including when the window is already open. The popover handles ⌘, and ⌘R. When macOS limits the menu bar item, reopening Pacemark from Spotlight or Finder still takes users directly to Menu Bar settings.
 
@@ -177,8 +177,8 @@ line metrics. Small setup chips and compact glyph actions occupy 22 pt. Visible 
 feedback counts as a detail row.
 The summary strip reserves two caption lines and contributes its fixed height and gap
 to the viewport. The empty tile supplies its height on the first layout pass.
-The Ledger footer uses a 24 pt layout band. Its status cap top and the lower of the
-status baseline and icon ink set the optical spacing. The controls keep separate 40 pt hit areas.
+The 24 pt Ledger footer band follows the action plates. The 40 pt hit areas use
+the surrounding 8 pt gaps. The shell's solid accessibility surface has no separator stroke.
 
 The same demo on v1.2.0, v1.3.1 and d30edff measured 34, 33 and 33 pt from the header text
 center to the first account text center. The footer text started 17 pt after the last card
@@ -197,7 +197,8 @@ centre against the name’s cap-height centre before writing a reference. Update
 expectations with an intentional geometry change. Run `Scripts/qa/ledger-rhythm.sh --record` on an unlocked QA
 display session to update the 2x geometry tables. Repeated captures of the unchanged
 single-provider panel differed by as much as 0.18% at an 8/255 channel threshold,
-so the smoke compares geometry in points.
+so the smoke compares geometry in points. The footer pass checks the painted Settings plate gaps
+and the straight bottom edge at 1x and 2x in both appearances, including the solid surface.
 
 ## Where tokens live
 

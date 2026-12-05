@@ -177,18 +177,17 @@ struct PopoverWindowHeightFitTests {
         #expect(abs(hosted.window.frame.height - (fitting.height - shortfall)) <= pixel)
         let footer = try #require(hosted.footer.frames[.content])
         let bounds = hosted.hosting.bounds
-        let bottomInset = layout == .ledger ? LedgerMetrics.footerToBottom : PopoverCardMetrics.shellMargin
+        let bottomInset = layout == .ledger ? LedgerMetrics.footerClearance : PopoverCardMetrics.shellMargin
         let contentHeight = layout == .ledger ? LedgerMetrics.footerContentHeight : PopoverFooterActions.hitSize
         #expect(abs(bounds.maxY - footer.maxY - bottomInset) < 1)
         #expect(abs(footer.height - contentHeight) < 0.5)
         #expect(footer.minY >= bounds.minY)
-        let hitOffset = layout == .ledger ? LedgerMetrics.footerHitCenterOffset : .zero
         var previousTarget: CGRect?
         for action in [PopoverFooterPart.refresh, .settings, .quit] {
             let target = try #require(hosted.footer.frames[action])
             #expect(target.width >= 40)
             #expect(target.height >= 40)
-            #expect(abs(target.midY - footer.midY - hitOffset) <= pixel)
+            #expect(abs(target.midY - footer.midY) <= pixel)
             #expect(bounds.insetBy(dx: -0.5, dy: -0.5).contains(target))
             if let previousTarget {
                 #expect(abs(target.minX - previousTarget.maxX - PDS.Space.xs) <= pixel)
@@ -197,8 +196,13 @@ struct PopoverWindowHeightFitTests {
         }
         let viewport = try #require(hosted.viewport)
         #expect(viewport > 0)
-        // Both heights snap to the backing grid. The half-point Ledger footer can put them
-        // a whole point apart at 1x (hosted runners), one pixel beyond the 2x bound.
+        if layout == .ledger {
+            let plate = try #require(hosted.footer.frames[.settingsPlate])
+            let viewportFrame = try #require(hosted.viewportFrame)
+            #expect(abs(plate.minY - viewportFrame.maxY - LedgerMetrics.footerClearance) <= pixel)
+            #expect(abs(plate.minY - viewportFrame.maxY - (bounds.maxY - plate.maxY)) <= pixel)
+        }
+        // The two viewport heights snap independently to the backing grid.
         #expect(abs(viewport - (fullViewport - shortfall)) <= max(pixel, 0.5) + 0.5)
     }
 

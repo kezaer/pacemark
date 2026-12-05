@@ -469,11 +469,14 @@ public struct PDSSurface: ViewModifier {
   let tint: Color
   let opacity: Double
   let clear: Bool
-  public init(radius: CGFloat, tint: Color, opacity: Double, clear: Bool = false) {
+  let drawsLegacyMaterialBorder: Bool
+  public init(radius: CGFloat, tint: Color, opacity: Double, clear: Bool = false,
+              drawsLegacyMaterialBorder: Bool = true) {
     self.radius = radius
     self.tint = tint
     self.opacity = opacity
     self.clear = clear
+    self.drawsLegacyMaterialBorder = drawsLegacyMaterialBorder
   }
   public func body(content: Content) -> some View {
     let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -487,7 +490,9 @@ public struct PDSSurface: ViewModifier {
       }
     } else {
       content.background(.regularMaterial, in: shape)
-        .overlay { if radius > 0 { shape.strokeBorder(PDS.Ink.separator, lineWidth: 0.5) } }
+        .overlay {
+          if drawsLegacyMaterialBorder && radius > 0 { shape.strokeBorder(PDS.Ink.separator, lineWidth: 0.5) }
+        }
     }
   }
 }

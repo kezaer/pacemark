@@ -184,6 +184,7 @@ def snapshot(nodes, fixture):
     record("Footer bottom → popover bottom", bottom(window) - bottom(footer))
     record("Card viewport → footer cap top", footer_text["capTopY"] - bottom(viewport))
     record("Footer baseline → popover bottom", bottom(window) - footer_text["baselineY"])
+    record("Footer status cap centre relative to plate centre", footer_text["capCenterY"] - footer["y"] - footer["h"] / 2)
     record("Footer text ink relative to card leading edge", footer_text["inkX"] - card_left)
     record("Footer Quit hit right relative to card trailing edge", right(find("popover.footer.quit")) - card_right)
     card_controls = [node for index, _ in cards for _, node in descendants(index)
@@ -267,7 +268,8 @@ if __name__ == "__main__":
         baseline = json.loads(options.rhythm_against.read_text())
         failures += compare_rhythm(snapshot(baseline["geometry"], options.fixture), measurements, options.scale)
     for label, target in (("Popover left → card viewport", 8), ("Card viewport right → popover right", 8),
-                          ("Card viewport → footer cap top", 8),
+                          ("Card viewport → footer content", 8), ("Footer bottom → popover bottom", 8),
+                          ("Footer status cap centre relative to plate centre", 0),
                           ("Footer text ink relative to card leading edge", 12),
                           ("Footer Quit hit right relative to card trailing edge", 0)):
         if abs(measurements[label] - target) > 1 / options.scale:

@@ -37,6 +37,8 @@ struct PopoverView: View {
     var sharedColumnPlan: PopoverPlanModel? = nil
     /// Hosted sizing tests supply a fixed screen height.
     var visibleScreenHeightOverride: CGFloat? = nil
+    /// QA keeps the pinned panel and its shadow inside the virtual display.
+    var maximumContentHeightOverride: CGFloat? = nil
 
     @State private var popoverWindow: NSWindow?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -68,7 +70,8 @@ struct PopoverView: View {
         let paceTolerance = store.paceTolerance
         // SQ1: a window shorter than the popover clips the card list, never the footer.
         PopoverTopPinnedLayout(reportIdealHeight: idealHeightReport,
-                               maximumContentHeight: isLedger ? ledgerScreenContentHeight : nil) {
+                               maximumContentHeight: maximumContentHeightOverride
+                                   ?? (isLedger ? ledgerScreenContentHeight : nil)) {
             if isLedger || CommandLine.arguments.contains("--qa-display") {
                 ScrollViewReader { proxy in timeline(scrollProxy: proxy, paceTolerance: paceTolerance) }
             } else {
@@ -214,7 +217,7 @@ struct PopoverView: View {
                 }
             )
             // Optional summary tiles scroll with the provider cards. Only the footer stays pinned.
-            VStack(spacing: isLedger ? LedgerMetrics.cardToFooter : tuning.values.cardGap) {
+            VStack(spacing: isLedger ? LedgerMetrics.footerClearance : tuning.values.cardGap) {
                 ScrollView(.vertical) {
                     VStack(spacing: LedgerMetrics.summaryToCards) {
                         if !summary.tiles.isEmpty {
@@ -352,7 +355,7 @@ struct PopoverView: View {
             // 19pt inset / 20pt tile gap / 384pt overall — tuned in the onboarding HTML
             // mockup (Jul 2026); roomier than the original concentric 12pt scheme.
             .padding([.horizontal, .top], shellMargin)
-            .padding(.bottom, isLedger ? LedgerMetrics.footerToBottom : shellMargin)
+            .padding(.bottom, isLedger ? LedgerMetrics.footerClearance : shellMargin)
             // KTD4 / KTD5: pinned from the stored plan, never animated (R7).
             .frame(width: shellWidth(columns: columnPlan.columnCount))
             // KTD2: set metrics before a new set of fixed or measured slots resolves.
@@ -1048,6 +1051,7 @@ struct PopoverSurfaceModifier: ViewModifier {
     /// Render-harness only: force the solid shell (ImageRenderer can't rasterize glass).
     var forceSolid: Bool = false
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
@@ -1059,16 +1063,17 @@ struct PopoverSurfaceModifier: ViewModifier {
                 ? (settings.lightTint, settings.lightTintOpacity)
                 : (settings.darkTint, settings.darkTintOpacity)
             content.background(wash.opacity(opacity), in: shape)
-        } else if reduceTransparency || forceSolid || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast {
-            content
-                .background(Color(nsColor: .windowBackgroundColor), in: shape)
-                .overlay { if cornerRadius > 0 { shape.strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1) } }
+        } else if reduceTransparency || contrast == .increased || forceSolid
+                    || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast {
+            // The separator belongs to content rows. Stroking the solid shell painted a
+            // contrasting rim across the bottom, one point wide at either backing scale.
+            content.background(Color(nsColor: .windowBackgroundColor), in: shape)
         } else {
             let (tint, opacity) = colorScheme == .light
                 ? (settings.lightTint, settings.lightTintOpacity)
                 : (settings.darkTint, settings.darkTintOpacity)
             content.modifier(PDSSurface(radius: cornerRadius, tint: tint, opacity: opacity,
-                                        clear: settings.glass == .clear))
+                                        clear: settings.glass == .clear, drawsLegacyMaterialBorder: false))
         }
     }
 }
