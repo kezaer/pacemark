@@ -878,18 +878,19 @@ enum LedgerInk {
     }
 
     static func usage(_ pace: MenuBarPace?, fallback: UsageSeverity?, scheme: ColorScheme,
-                      paceColors: PaceColors, colorsHealthyValue: Bool = false) -> Color {
+                      paceColors: PaceColors, colorsOnPaceValue: Bool = false) -> Color {
         let severity = pace?.tier?.severity ?? fallback
-        if let band = pace?.colorBand {
+        let paceBand = pace?.colorBand
+        if let band = paceBand ?? severity.flatMap(PaceColors.Band.fallback(for:)) {
             if paceColors.choice(for: band) == .neutral { return .primary }
-            if severity != .healthy || colorsHealthyValue, let swatch = paceColors[band] {
+            if severity != .healthy || paceBand == nil || colorsOnPaceValue, let swatch = paceColors[band] {
                 return swatch.isLegibleText(dark: scheme == .dark) ? Color(nsColor: swatch.rgb.menuBarColor) : .primary
             }
         }
         return switch severity {
         case .low: PDS.Ink.paceWarning(scheme)
         case .critical: PDS.Ink.paceCritical(scheme)
-        case .healthy: colorsHealthyValue ? ProviderStyle.severityColor(for: .healthy, scheme: scheme) : .primary
+        case .healthy: .primary
         case nil: PDS.Ink.inkTertiary
         }
     }

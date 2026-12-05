@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import PacemarkCore
 
@@ -30,10 +31,10 @@ struct MenuBarPaletteTests {
         #expect(abs(MenuBarPalette(isDarkMenuBar: false).neutralLiquid.opacity - 0.53) < 0.005)
     }
 
-    @Test func liquidUsesTheSeverityFillTierForEachAppearance() {
+    @Test func unpacedWarningFillsUseTheSeverityTierForEachAppearance() {
         for isDark in [true, false] {
             let palette = MenuBarPalette(isDarkMenuBar: isDark)
-            for severity in [UsageSeverity.healthy, .low, .critical] {
+            for severity in [UsageSeverity.low, .critical] {
                 #expect(
                     palette.liquid(for: severity)
                         == PacemarkSeverityColorValues.fill(for: severity, dark: isDark, increasedContrast: false)
@@ -42,14 +43,58 @@ struct MenuBarPaletteTests {
         }
     }
 
+    @Test(arguments: [true, false], [WindowKind.unspecifiedBillingPeriod, .billingPeriod(label: "Billing period", duration: 0)])
+    func unpacedGrokUsesTheOnPaceSwatchOrFixedQuotaWarningColors(dark: Bool, kind: WindowKind) throws {
+        let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        let swatch = try #require(PaceColors.Swatch(hex: dark ? "#FFA4CD" : "#67409A"))
+        var colors = PaceColors()
+        for band in PaceColors.Band.allCases { colors[band] = swatch }
+        colors[.onPaceAbove] = PaceColors.Swatch(hex: "#335599")
+        let palette = MenuBarPalette(isDarkMenuBar: dark, paceColors: colors)
+        let defaults = MenuBarPalette(isDarkMenuBar: dark)
+
+        for (used, severity) in [(25.0, UsageSeverity.healthy), (50, .low), (85, .critical)] {
+            let window = UsageWindow(kind: kind, utilization: used,
+                                     resetsAt: now.addingTimeInterval(86_400))
+            let snapshot = UsageSnapshot(providerID: .grok, windows: [window], planLabel: nil,
+                                         capturedAt: now, freshness: .live)
+            let row = LedgerRowRecipe(snapshot: snapshot, percentageMode: .remaining, now: now)
+            let cell = try #require(row.primary)
+            let reading = UsageMeterReading(window: cell.value.window)
+            #expect(reading.severity == severity)
+            #expect(cell.pace?.tier == nil)
+            #expect(cell.pace?.colorBand == nil)
+
+            let summary = MenuBarSummary(text: "\(100 - Int(used))%", providerID: snapshot.providerID,
+                                         detail: "Grok Billing period", isNeutral: false, severity: severity)
+            let meter = MenuBarMeter(summary: summary, fill: nil, isLiveReading: true, pace: cell.pace)
+            #expect(meter.expectedFill == nil)
+            #expect(meter.accessibilityReading == "Grok Billing period, \(100 - Int(used)) percent left")
+
+            let band = meter.pace?.colorBand
+            let fill = palette.liquid(for: severity, paceBand: band)
+            let ink = palette.severityInk(for: severity, paceBand: band)
+            if severity == .healthy {
+                #expect(defaults.liquid(for: severity, paceBand: band)
+                        == defaults.liquid(for: .healthy, paceBand: .onPaceBelow))
+                #expect(defaults.severityInk(for: severity, paceBand: band) == defaults.ink)
+                #expect(fill == swatch.rgb)
+                #expect(ink == PacemarkTint(color: swatch.rgb, opacity: 1))
+            } else {
+                #expect(fill == PacemarkSeverityColorValues.fill(for: severity, dark: dark, increasedContrast: false))
+                #expect(ink == PacemarkTint(color: PacemarkSeverityColorValues.color(for: severity, dark: dark), opacity: 1))
+            }
+        }
+    }
+
     @Test func lightIncreaseContrastDarkensHealthyAndLowFills() {
         let standard = MenuBarPalette(isDarkMenuBar: false)
         let increased = MenuBarPalette(isDarkMenuBar: false, increasedContrast: true)
-        for severity in [UsageSeverity.healthy, .low] {
-            #expect(increased.liquid(for: severity)
-                == PacemarkSeverityColorValues.fill(for: severity, dark: false, increasedContrast: true))
-            #expect(standard.liquid(for: severity) != increased.liquid(for: severity))
-        }
+        #expect(increased.liquid(for: .low)
+                == PacemarkSeverityColorValues.fill(for: .low, dark: false, increasedContrast: true))
+        #expect(standard.liquid(for: .low) != increased.liquid(for: .low))
+        #expect(increased.liquid(for: .healthy) == increased.liquid(for: .healthy, paceBand: .onPaceBelow))
+        #expect(standard.liquid(for: .healthy) != increased.liquid(for: .healthy))
         #expect(standard.liquid(for: .critical) == increased.liquid(for: .critical))
     }
 
@@ -71,12 +116,11 @@ struct MenuBarPaletteTests {
         #expect(dark.severityInk(for: .healthy, paceBand: .onPaceBelow) == dark.ink)
     }
 
-    @Test func darkLiquidAppliesIncreaseContrastToCriticalOnly() {
+    @Test func darkIncreaseContrastChangesNeutralAndCriticalFills() {
         let standard = MenuBarPalette(isDarkMenuBar: true)
         let increased = MenuBarPalette(isDarkMenuBar: true, increasedContrast: true)
-        for severity in [UsageSeverity.healthy, .low] {
-            #expect(standard.liquid(for: severity) == increased.liquid(for: severity))
-        }
+        #expect(standard.liquid(for: .low) == increased.liquid(for: .low))
+        #expect(standard.liquid(for: .healthy) != increased.liquid(for: .healthy))
         #expect(standard.liquid(for: .critical) == PacemarkSeverityColorValues.criticalFill(dark: true, increasedContrast: false))
         #expect(increased.liquid(for: .critical) == PacemarkSeverityColorValues.criticalFill(dark: true, increasedContrast: true))
         #expect(standard.severityInk(for: .critical) == increased.severityInk(for: .critical))
@@ -88,7 +132,7 @@ struct MenuBarPaletteTests {
     @Test func severityInkUsesTheTextTierAndPartsFromTheFill() {
         for isDark in [true, false] {
             let palette = MenuBarPalette(isDarkMenuBar: isDark)
-            for severity in [UsageSeverity.healthy, .low, .critical] {
+            for severity in [UsageSeverity.low, .critical] {
                 let expected = PacemarkSeverityColorValues.color(for: severity, dark: isDark)
                 #expect(palette.severityInk(for: severity) == PacemarkTint(color: expected, opacity: 1))
             }

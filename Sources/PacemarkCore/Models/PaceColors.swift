@@ -5,6 +5,12 @@ public struct PaceColors: Equatable, Sendable, Codable {
     public enum Band: String, CaseIterable, Sendable {
         case farBelow, below, onPaceBelow, onPaceAbove, above, farAbove
 
+        /// A healthy reading without pace uses the same swatch as a reading with no deviation.
+        /// Low and critical readings keep the fixed remaining-quota colors.
+        public static func fallback(for severity: UsageSeverity) -> Self? {
+            severity == .healthy ? .onPaceBelow : nil
+        }
+
         var severity: UsageSeverity {
             switch self {
             case .onPaceBelow, .onPaceAbove: .healthy
