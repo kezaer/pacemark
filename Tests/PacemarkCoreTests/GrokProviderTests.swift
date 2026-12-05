@@ -6,8 +6,7 @@ struct GrokProviderTests {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
     private func provider(_ result: GrokUsageSourceResult) -> GrokProvider {
-        // No emailSource: pins that the default is inert (nil identity, no file reads) —
-        // these tests must never touch a developer's real ~/.grok/auth.json.
+        // No account status probe, so these tests run only against the injected payload.
         GrokProvider(source: MockGrokSource(result: result), now: { now })
     }
 
@@ -57,14 +56,65 @@ struct GrokProviderTests {
         #expect(snapshot.windows.first?.kind == .billingPeriod(label: "Monthly", duration: 31 * 24 * 60 * 60))
     }
 
-    @Test func deprecatedCentFieldsRemainSupported() async {
+    @Test func deprecatedCentFieldsRetainUsageAndDurationWithoutInferringCadence() async throws {
         let body = Data("""
         {"config":{"monthlyLimit":{"val":"2000"},"used":{"val":500},"billingPeriodStart":"2026-07-01T00:00:00Z","billingPeriodEnd":"2026-08-01T00:00:00Z"}}
         """.utf8)
         let snapshot = await provider(.payload(body, transport: .stdio)).fetchSnapshot()
         #expect(snapshot.freshness == .live)
-        #expect(snapshot.windows.first?.utilization == 25)
-        #expect(snapshot.windows.first?.kind == .billingPeriod(label: "Monthly", duration: 31 * 24 * 60 * 60))
+        let window = try #require(snapshot.windows.first)
+        #expect(window.utilization == 25)
+        #expect(window.kind == .other("Billing period"))
+        #expect(window.declaredDuration == TimeInterval(31 * 24 * 60 * 60))
+        #expect(window.resetSchedule.deadline == DateParsing.iso8601("2026-08-01T00:00:00Z"))
+    }
+
+    @Test(arguments: [
+        #""currentPeriod": null,"#,
+        #""currentPeriod": {"type":null},"#,
+        #""currentPeriod": {"type":"USAGE_PERIOD_TYPE_UNSPECIFIED"},"#,
+    ])
+    func acpDoesNotInferWeeklyCadenceFromTheResetBounds(periodField: String) async throws {
+        let body = Data("""
+        {"config":{\(periodField)"creditUsagePercent":25.5,"billingPeriodStart":"2026-12-15T17:52:19Z","billingPeriodEnd":"2026-12-22T17:52:19Z"}}
+        """.utf8)
+        let snapshot = await provider(.payload(body, transport: .stdio)).fetchSnapshot()
+        let window = try #require(snapshot.windows.first)
+        #expect(window.kind == .other("Billing period"))
+        #expect(window.declaredDuration == TimeInterval(7 * 24 * 60 * 60))
+        #expect(window.resetSchedule.deadline == DateParsing.iso8601("2026-12-22T17:52:19Z"))
+    }
+
+    @Test(arguments: ["", #""period":null,"#])
+    func cliUsageWithoutCadenceRetainsPlanUsageAndExactReset(periodField: String) async throws {
+        let body = Data("""
+        {"status":"ok","plan":"Free",\(periodField)"usedPercent":25.5,"resetsAt":"2026-12-22T17:52:19Z","partialFailure":null,"payAsYouGo":{}}
+        """.utf8)
+        let snapshot = await provider(.payload(body, transport: .cli)).fetchSnapshot()
+        let window = try #require(snapshot.windows.first)
+        #expect(snapshot.planLabel == "Free")
+        #expect(window.utilization == 25.5)
+        #expect(window.kind == .other("Billing period"))
+        #expect(MenuBarPace.duration(for: window) == nil)
+        let reset = try #require(DateParsing.iso8601("2026-12-22T17:52:19Z"))
+        #expect(window.resetSchedule == .scheduled(reset))
+        let recipe = LedgerRowRecipe(snapshot: snapshot, percentageMode: .remaining, now: reset.addingTimeInterval(-100_000))
+        #expect(recipe.primary?.resetWithoutCadence == reset)
+        #expect(recipe.primary?.column == "Period")
+        let local = ResetClockFormatter.dateAndTime(for: reset)
+        #expect(window.meterResetLine(now: now)?.countdown == "\(local.day) \(local.time)")
+        let clock = ResetClockFormatter.dateAndTime(
+            for: reset, timeZone: TimeZone(secondsFromGMT: 0)!, locale: Locale(identifier: "en_GB")
+        )
+        #expect(clock.day == "22 Dec")
+        #expect(clock.time == "17:52")
+    }
+
+    @Test func accountStatusStillAcceptsLegacyTopLevelEmail() throws {
+        let status = try JSONDecoder().decode(GrokCLIAuthStatusDTO.self, from: Data("""
+        {"status":"authenticated","isAuthenticated":true,"email":"legacy@example.com"}
+        """.utf8))
+        #expect(status.email == "legacy@example.com")
     }
 
     @Test func exhaustedPoolIsLiveZeroRemaining() async {
@@ -307,7 +357,7 @@ private struct ScriptedGrok {
             ;;
           "whoami --format json")
             if [ -f signed-in ]; then
-                printf '%s\n' '{"status":"authenticated","isAuthenticated":true,"email":" Fixture@Example.COM "}'
+                printf '%s\n' '{"status":"authenticated","isAuthenticated":true,"userInfo":{"userId":"fixture-user","email":" Fixture@Example.COM "}}'
             else
                 printf '%s\n' '{"status":"unauthenticated","isAuthenticated":false}'
             fi

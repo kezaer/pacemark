@@ -335,7 +335,7 @@ struct MenuBarMeterTable: View {
     private func resetTime(_ reading: MenuBarWindowResolver, width: CGFloat) -> some View {
         // The usual reading shares the Ledger cell and its help. Very long ages
         // or countdowns can use the wider fitted track without narrowing the font.
-        if let window = reading.selected, let label = window.visibleTime(at: date),
+        if let window = reading.selected, window.resetWithoutCadence == nil, let label = window.visibleTime(at: date),
            MenuBarMeterColumns.time.width(label) > LedgerMetrics.resetWidth {
             let time = Text(label).font(PopoverLedgerType.countdown).fixedSize()
                 .foregroundStyle(window.isDimmed ? PDS.Ink.disabledText : PDS.Ink.inkTertiary)

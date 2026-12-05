@@ -385,7 +385,7 @@ public struct CompactAccountRowRecipe: Sendable, Equatable {
         case .unavailable:
             "Unavailable"
         }
-        let reset = window.freshness.isUnavailable ? nil : window.resetSchedule.meterResetLine(now: now)?.tooltip
+        let reset = window.freshness.isUnavailable ? nil : window.meterResetLine(now: now)?.tooltip
 
         var shown: [String] = []
         var spoken: [String] = []

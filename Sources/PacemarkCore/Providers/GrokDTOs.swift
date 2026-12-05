@@ -1,17 +1,22 @@
 import Foundation
 
 struct GrokCLIAuthStatusDTO: Decodable {
+    private struct UserInfo: Decodable {
+        let email: String?
+    }
+
     let status: String
     let isAuthenticated: Bool
     let email: String?
 
-    private enum CodingKeys: String, CodingKey { case status, isAuthenticated, email }
+    private enum CodingKeys: String, CodingKey { case status, isAuthenticated, userInfo, email }
 
     init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         status = try fields.decode(String.self, forKey: .status)
         isAuthenticated = try fields.decode(Bool.self, forKey: .isAuthenticated)
-        email = try? fields.decode(String.self, forKey: .email)
+        email = (try? fields.decode(UserInfo.self, forKey: .userInfo))?.email
+            ?? (try? fields.decode(String.self, forKey: .email))
     }
 }
 
@@ -78,12 +83,17 @@ struct GrokCentDTO: Decodable {
 }
 
 enum GrokPeriodType {
-    static func normalized(_ raw: String?) -> String? {
-        guard let raw else { return nil }
-        switch raw.uppercased() {
-        case "USAGE_PERIOD_TYPE_WEEKLY": return "weekly"
-        case "USAGE_PERIOD_TYPE_MONTHLY": return "monthly"
-        default: return raw
+    static func kind(_ raw: String?, duration: TimeInterval? = nil) -> WindowKind {
+        let label = raw?.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch label?.uppercased() {
+        case "USAGE_PERIOD_TYPE_WEEKLY", "WEEKLY", "WEEK":
+            return BillingPeriodWindowClassifier.kind(periodType: "weekly", durationSeconds: duration)
+        case "USAGE_PERIOD_TYPE_MONTHLY", "MONTHLY", "MONTH":
+            return BillingPeriodWindowClassifier.kind(periodType: "monthly", durationSeconds: duration)
+        case "USAGE_PERIOD_TYPE_UNSPECIFIED":
+            return .unspecifiedBillingPeriod
+        default:
+            return BillingPeriodWindowClassifier.kind(periodType: label, durationSeconds: nil)
         }
     }
 }

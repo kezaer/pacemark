@@ -828,7 +828,22 @@ struct LedgerReadingTimeCell: View {
 
     var body: some View {
         Group {
-            if let window, let label = window.visibleTime(at: now) {
+            if let window, let deadline = window.resetWithoutCadence {
+                let reset = ResetClockFormatter.dateAndTime(for: deadline)
+                VStack(alignment: .trailing, spacing: .zero) {
+                    Text(reset.day)
+                    Text(reset.time)
+                }
+                .font(PopoverLedgerType.countdown)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .fixedSize(horizontal: false, vertical: true)
+                .foregroundStyle(window.isDimmed ? PDS.Ink.disabledText : PDS.Ink.inkTertiary)
+                .pdsColumnGuide("pds.cell.number.resets")
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(window.spokenTime(at: now))
+                .ledgerResetHelp(deadline: deadline, window: window.value.window, now: now)
+            } else if let window, let label = window.visibleTime(at: now) {
                 let text = Text(label)
                     .font(PopoverLedgerType.countdown)
                     .lineLimit(1)

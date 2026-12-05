@@ -287,14 +287,14 @@ public struct UsageBarView: View {
 
     private var resetLine: MeterResetLine? {
         guard !window.freshness.isUnavailable else { return nil }
-        return window.resetSchedule.meterResetLine(now: now)
+        return window.meterResetLine(now: now)
     }
 
     /// M2A: `MeterResetLine` carries formatted text only, so the roll is keyed on whole
     /// minutes remaining derived from the same scheduled deadline. It shrinks monotonically,
     /// which is what makes the digits roll *down* as the countdown runs out.
     private var minutesUntilReset: Double {
-        guard let deadline = window.resetSchedule.deadline else { return 0 }
+        guard window.resetWithoutCadence == nil, let deadline = window.resetSchedule.deadline else { return 0 }
         return max(0, (deadline.timeIntervalSince(now) / 60).rounded(.down))
     }
 

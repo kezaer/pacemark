@@ -84,11 +84,8 @@ public struct GrokProvider: UsageProvider {
         } else {
             schedule = .unresolved(report.resetsAt == nil ? .absent : .unparseable)
         }
-        let kind = BillingPeriodWindowClassifier.kind(
-            periodType: GrokPeriodType.normalized(report.period), durationSeconds: nil
-        )
         let window = UsageWindow(
-            kind: kind, utilization: used, resetSchedule: schedule,
+            kind: GrokPeriodType.kind(report.period), utilization: used, resetSchedule: schedule,
             utilizationQuantumTenths: UtilizationQuantum.asDelivered(used)
         )
         return UsageSnapshot(providerID: id, windows: [window], planLabel: report.plan,
@@ -147,10 +144,7 @@ public struct GrokProvider: UsageProvider {
         // N1: a percentage field is precise as delivered; used ÷ limit is fractional. D2: the
         // period's own length is kept even when it is not a week or a month.
         return UsageWindow(
-            kind: BillingPeriodWindowClassifier.kind(
-                periodType: GrokPeriodType.normalized(period?.type),
-                durationSeconds: duration
-            ),
+            kind: GrokPeriodType.kind(period?.type, duration: duration),
             utilization: utilization,
             resetSchedule: .scheduled(end),
             utilizationQuantumTenths: quantum,
