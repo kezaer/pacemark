@@ -1,7 +1,45 @@
+import Foundation
 import Testing
 @testable import PacemarkCore
 
 struct MenuBarOverflowPolicyTests {
+    @Test func startupUsesTheWidestStripThatFitsAndRestoresPercentages() {
+        var policy = MenuBarOverflowPolicy(startingCompact: true)
+        let roomForMeters = MenuBarOverflowPolicy.Sample(.visible, availableWidth: 240)
+        policy.update(roomForMeters, fullWidth: 385, displayedWidth: 35, withoutPercentages: 208, at: 0)
+        #expect(policy.reportedPresentation == .full)
+        policy.update(roomForMeters, fullWidth: 385, displayedWidth: 35, withoutPercentages: 208, at: 0.4)
+        #expect(policy.reportedPresentation == .withoutPercentages)
+
+        let roomForNumbers = MenuBarOverflowPolicy.Sample(.visible, availableWidth: 400)
+        policy.update(roomForNumbers, fullWidth: 385, displayedWidth: 208, withoutPercentages: 208, at: 2)
+        policy.update(roomForNumbers, fullWidth: 385, displayedWidth: 208, withoutPercentages: 208, at: 2.4)
+        #expect(policy.reportedPresentation == .full)
+    }
+
+    @Test func aRefusedStripWithoutPercentagesUsesTheTightestMeterUntilRoomReturns() {
+        var policy = MenuBarOverflowPolicy()
+        func update(_ sample: MenuBarOverflowPolicy.Sample, displayed: CGFloat, time: TimeInterval) {
+            policy.update(sample, fullWidth: 385, displayedWidth: displayed, withoutPercentages: 208, at: time)
+            policy.update(sample, fullWidth: 385, displayedWidth: displayed, withoutPercentages: 208, at: time + 0.4)
+        }
+
+        update(.init(.hidden), displayed: 385, time: 0)
+        #expect(policy.presentation == .withoutPercentages)
+        update(.init(.unknown), displayed: 208, time: 1)
+        #expect(policy.presentation == .withoutPercentages)
+        update(.init(.hidden), displayed: 208, time: 2)
+        #expect(policy.presentation == .compact)
+        update(.init(.visible, availableWidth: 160), displayed: 35, time: 5)
+        #expect(policy.presentation == .compact)
+        update(.init(.visible, availableWidth: 240), displayed: 35, time: 6)
+        #expect(policy.presentation == .withoutPercentages)
+        update(.init(.visible, availableWidth: 240), displayed: 208, time: 7)
+        #expect(policy.presentation == .withoutPercentages)
+        update(.init(.visible, availableWidth: 400), displayed: 208, time: 8)
+        #expect(policy.presentation == .full)
+    }
+
     @Test func startupArtworkDoesNotReportOverflowWhenTheFullStripFits() {
         var policy = MenuBarOverflowPolicy(startingCompact: true)
         #expect(policy.presentation == .compact)

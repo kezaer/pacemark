@@ -3,6 +3,37 @@ import PacemarkCore
 
 @MainActor
 enum MenuBarRenderHarness {
+    static func sixMeterStore(preferences: Preferences) -> UsageStore {
+        let date = DemoFixture.now
+        let sources: [(ProviderID, AccountID, String, Int?)] = [
+            (.claude, .primary, "", 25),
+            (.codex, AccountID("qa-codex-100"), "100", 62),
+            (.codex, AccountID("qa-codex-200"), "200", 75),
+            (.antigravity, .primary, "", 100),
+            (.cursor, .primary, "", 90),
+            (.grok, .primary, "", nil),
+        ]
+        let accounts = sources.map { id, accountID, label, _ in
+            ProviderAccount(id: accountID, providerID: id, label: label.isEmpty ? "Main" : label,
+                            isBuiltIn: accountID == .primary)
+        }
+        let providers = sources.map { id, accountID, _, remaining in
+            let snapshot = remaining.map {
+                UsageSnapshot(providerID: id, windows: [
+                    UsageWindow(kind: .weekly, utilization: Double(100 - $0), resetsAt: date.addingTimeInterval(72 * 3_600))
+                ], planLabel: nil, capturedAt: date, freshness: .live)
+            } ?? .pending(for: id)
+            return DemoUsageProvider(id: id, displayName: id.displayName, snapshot: snapshot, accountID: accountID)
+        }
+        for (id, _, _, _) in sources {
+            if let surface = UsageSurface.subscription(for: id) { preferences.setSurfaceEnabled(true, for: surface) }
+        }
+        preferences.menuBarMeterSelection = .init(items: zip(accounts, sources).map { account, source in
+            .init(account: account.key, window: .limit(WindowKind.weekly.persistentID), label: source.2)
+        })
+        return UsageStore(providers: providers, preferences: preferences, accounts: accounts, now: { date })
+    }
+
     static func fixtureStore(preferences: Preferences, warmUpSample: Bool = false, review: Bool = false) -> UsageStore {
         let now = DemoFixture.now
         let hour: TimeInterval = 3600

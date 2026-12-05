@@ -926,7 +926,7 @@ struct PacemarkApp: App {
 
     private func installCombinedMenuBar() {
         AppDelegate.reopenSettings = {
-            let overflow = menuBarOverflow.reportedPresentation.usesCompactStrip
+            let overflow = menuBarOverflow.reportedPresentation.isLimited
             menuBarOverflow.recoverOnReopen()
             openSettings(pane: overflow ? .menuBar : nil)
         }
@@ -2012,13 +2012,14 @@ private enum QALaunch {
         let store: UsageStore
         let monitor: MenuBarOverflowMonitor
         let dark: Bool
+        let sixMeters: Bool
         @State private var room: Room = .full
 
         var body: some View {
             VStack(alignment: .trailing, spacing: PDS.Space.s) {
                 MenuBarStatusLabel(store: store, appearanceOverride: dark).fixedSize()
                 HStack(spacing: PDS.Space.s) {
-                    Button("Fit only the compact meter") { room = .compact }
+                    Button(sixMeters ? "Limit room" : "Fit only the compact meter") { room = .compact }
                     Button("Hide all meters") { room = .none }
                     Button("Restore room") { room = .full }
                 }
@@ -2032,12 +2033,17 @@ private enum QALaunch {
             .task(id: room) {
                 // The virtual display has no system menu bar. Feed the production controller
                 // the same placements the native probe would see, including failed compact.
+                let capacity: CGFloat = 240
                 for _ in 0..<18 {
                     guard !Task.isCancelled else { return }
                     let sample: MenuBarOverflowPolicy.Sample = switch room {
                     case .full: .init(.visible, availableWidth: 900)
                     case .compact:
-                        monitor.presentation.usesCompactStrip ? .init(.visible, availableWidth: 140) : .init(.hidden)
+                        if sixMeters {
+                            monitor.displayedWidth <= capacity ? .init(.visible, availableWidth: capacity) : .init(.hidden)
+                        } else {
+                            monitor.presentation.usesCompactStrip ? .init(.visible, availableWidth: 140) : .init(.hidden)
+                        }
                     case .none: .init(.hidden)
                     }
                     monitor.updatePlacement(sample, at: ProcessInfo.processInfo.systemUptime)
@@ -2103,7 +2109,8 @@ private enum QALaunch {
                 }
             }
         }
-        let overflow = CommandLine.arguments.contains("--qa-menu-bar-overflow") ? MenuBarOverflowMonitor() : nil
+        let sixMeters = CommandLine.arguments.contains("--qa-six-meter-strip")
+        let overflow = CommandLine.arguments.contains("--qa-menu-bar-overflow") || sixMeters ? MenuBarOverflowMonitor() : nil
         let store: UsageStore
         if CommandLine.arguments.contains("--qa-real-shape") {
             let home = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("fixture-home")
@@ -2114,6 +2121,8 @@ private enum QALaunch {
             } catch {
                 exit(EX_IOERR)
             }
+        } else if sixMeters {
+            store = MenuBarRenderHarness.sixMeterStore(preferences: preferences)
         } else if overflow != nil {
             let all = DemoFixture.settledEnvelopePairs()
             let pairs = [ProviderID.claude, .codex, .grok, .cursor].flatMap { provider in
@@ -2369,7 +2378,7 @@ private enum QALaunch {
         panel.orderFrontRegardless()
         if CommandLine.arguments.contains("--qa-key") { panel.makeKey() }
         let overflowPanel = overflow.map { monitor in
-            let host = NSHostingController(rootView: OverflowStatus(store: store, monitor: monitor, dark: dark))
+            let host = NSHostingController(rootView: OverflowStatus(store: store, monitor: monitor, dark: dark, sixMeters: sixMeters))
             let status = CapturePanel(contentViewController: host)
             status.styleMask = [.borderless, .nonactivatingPanel]
             status.title = "QA Status"

@@ -4,9 +4,10 @@ import Foundation
 /// button padding. A geometric width can be an upper bound: macOS can still decline the strip.
 public struct MenuBarOverflowPolicy: Sendable {
     public enum Presentation: Equatable, Sendable {
-        case full, compact, compactHidden
+        case full, withoutPercentages, compact, compactHidden
 
-        public var usesCompactStrip: Bool { self != .full }
+        public var isLimited: Bool { self != .full }
+        public var usesCompactStrip: Bool { self == .compact || self == .compactHidden }
 
         public func drawsCompactArtwork(fullWidth: CGFloat, compactWidth: CGFloat) -> Bool {
             usesCompactStrip && compactWidth <= fullWidth
@@ -113,7 +114,8 @@ public struct MenuBarOverflowPolicy: Sendable {
 
     /// Call with a monotonic timestamp. Unknown samples cannot confirm a refusal.
     public mutating func update(
-        _ sample: Sample, fullWidth: CGFloat, displayedWidth: CGFloat? = nil, at now: TimeInterval
+        _ sample: Sample, fullWidth: CGFloat, displayedWidth: CGFloat? = nil,
+        withoutPercentages: CGFloat? = nil, at now: TimeInterval
     ) {
         if nextSpeculativeCheckAt == nil { nextSpeculativeCheckAt = now + speculativeInterval }
         guard !statusItemPresented else { return }
@@ -147,7 +149,8 @@ public struct MenuBarOverflowPolicy: Sendable {
             fullVisibleSince = nil
         }
 
-        let target = desiredPresentation(sample, fullWidth: fullWidth, displayedWidth: displayedWidth, at: now)
+        let target = desiredPresentation(sample, fullWidth: fullWidth, displayedWidth: displayedWidth,
+                                         withoutPercentages: withoutPercentages, at: now)
         guard target != presentation else {
             pending = nil
             return
@@ -170,11 +173,15 @@ public struct MenuBarOverflowPolicy: Sendable {
                 retryDelay = min(retryDelay * 2, Self.maximumRetryDelay)
                 expansionCapacity = sample.availableWidth
             }
-        case .compact:
-            if previous == .full {
+        case .withoutPercentages, .compact:
+            if previous == .full || previous == .withoutPercentages {
                 observeRefusal()
                 compactSince = now
                 retryAt = now + retryDelay
+            } else if target == .withoutPercentages {
+                // macOS can refuse this expansion even within the measured span.
+                retryDelay = min(retryDelay * 2, Self.maximumRetryDelay)
+                expansionCapacity = sample.availableWidth
             }
         case .compactHidden:
             observeRefusal()
@@ -182,22 +189,34 @@ public struct MenuBarOverflowPolicy: Sendable {
     }
 
     private func desiredPresentation(
-        _ sample: Sample, fullWidth: CGFloat, displayedWidth: CGFloat?, at now: TimeInterval
+        _ sample: Sample, fullWidth: CGFloat, displayedWidth: CGFloat?,
+        withoutPercentages: CGFloat?, at now: TimeInterval
     ) -> Presentation {
+        let exceededCapacity = sample.availableWidth.map { $0 < fullWidth } == true
         switch presentation {
         case .full:
-            if sample.placement == .hidden || sample.availableWidth.map({ $0 < fullWidth }) == true { return .compact }
-        case .compact:
-            if sample.placement == .hidden { return .compactHidden }
-            // A strip no wider than the visible compact meter has already proved it fits.
-            let needsMoreWidth = displayedWidth.map { fullWidth > $0 } ?? true
+            if sample.placement == .hidden || exceededCapacity {
+                return withoutPercentages == nil ? .compact : .withoutPercentages
+            }
+        case .withoutPercentages, .compact:
+            if sample.placement == .hidden {
+                return presentation == .compact ? .compactHidden : .compact
+            }
+            guard sample.placement == .visible else { return presentation }
             let margin = observedRefusal ? Self.restoreMargin : 0
-            let hasSpareRoom = sample.availableWidth.map { $0 >= fullWidth + margin } ?? true
             let capacityImproved = sample.availableWidth.map { width in
                 expansionCapacity.map { width >= $0 + Self.restoreMargin } ?? false
             } ?? false
             let canRetry = now >= retryAt || (capacityImproved && now >= compactSince + Self.compactDwell)
-            if sample.placement == .visible, !needsMoreWidth || (canRetry && hasSpareRoom) { return .full }
+            func canFit(_ width: CGFloat) -> Bool {
+                // The visible artwork already proves this width fits without spare room.
+                if let displayedWidth, width <= displayedWidth { return true }
+                return canRetry && (sample.availableWidth.map { $0 >= width + margin } ?? true)
+            }
+            if canFit(fullWidth) { return .full }
+            if presentation == .compact, let withoutPercentages, canFit(withoutPercentages) {
+                return .withoutPercentages
+            }
         case .compactHidden:
             if sample.placement == .visible {
                 return displayedWidth.map { fullWidth <= $0 } == true ? .full : .compact

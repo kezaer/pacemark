@@ -61,6 +61,7 @@ def launch(arguments, display, scale):
     parser.add_argument('--status-item', action='store_true')
     parser.add_argument('--callout', choices=['weekly', 'banked', 'signed-out', 'queued', 'fallback', 'reference'])
     parser.add_argument('--menu-bar-overflow', action='store_true')
+    parser.add_argument('--six-meter-strip', action='store_true')
     parser.add_argument('--increase-contrast', action='store_true')
     parser.add_argument('--pace-status-comparison', action='store_true')
     parser.add_argument('--gallery', action='store_true')
@@ -152,6 +153,8 @@ def launch(arguments, display, scale):
         args.append('--qa-reset-feedback')
     if options.menu_bar_overflow:
         args.append('--qa-menu-bar-overflow')
+    if options.six_meter_strip:
+        args.append('--qa-six-meter-strip')
     if options.status_item:
         args.append('--status-item')
     if options.callout:
