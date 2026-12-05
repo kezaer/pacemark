@@ -221,6 +221,7 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
   }
   @Environment(\.pdsCardDrawsDividers) private var drawsDividers
   @Environment(\.pdsSettingsCardInsets) private var settingsInsets
+  @Environment(\.pdsSettingsCardFrameProbe) private var frameProbe
 
   private func header(_ title: String) -> some View {
     HStack(spacing: PDS.Space.xs) {
@@ -235,12 +236,13 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
 
   public var body: some View {
     let usesSettingsInsets = settingsInsets && rhythm == nil
+    let measuresFrames = settingsInsets && frameProbe != nil
     let layout = usesSettingsInsets
       ? AnyLayout(PDSSettingsCardLayout(hasTitle: title != nil))
       : AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
     let card = layout {
       if let title {
-        let header = header(title).controlSize(.small)
+        let header = header(title).controlSize(.small).pdsSettingsCardContentFrame(measuresFrames)
         if let rhythm {
           header.frame(height: rhythm.headerHeight)
           Color.clear.frame(height: rhythm.headerGap)
@@ -258,7 +260,10 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
               Color.clear.frame(height: gap)
             }
           }
-          row.padding(.vertical, rhythm != nil || row.containerValues.ownsFormPadding ? 0 : PDS.Space.s)
+          let padding = rhythm != nil || row.containerValues.ownsFormPadding ? 0 : PDS.Space.s
+          row.pdsSettingsCardContentFrame(measuresFrames)
+            .padding(.vertical, padding)
+            .layoutValue(key: PDSCardRowPadding.self, value: padding)
             .background {
               if Self.isQAFixture {
                 Color.clear.accessibilityElement(children: .ignore)
@@ -273,6 +278,11 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
     .padding(.top, usesSettingsInsets ? 0 : rhythm?.topInset ?? (title == nil ? PDS.Metrics.cardVerticalInset : .zero))
     .padding(.bottom, usesSettingsInsets ? 0 : rhythm?.bottomInset ?? PDS.Metrics.cardVerticalInset)
     .modifier(PDSCardSurface())
+    .backgroundPreferenceValue(PDSSettingsCardContentFrames.self) { anchors in
+      if settingsInsets, let frameProbe {
+        PDSSettingsCardFrameReader(title: title, anchors: anchors, report: frameProbe)
+      }
+    }
     .environment(\.insidePDSCard, true)
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("pds.card")
@@ -283,6 +293,46 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
 public extension EnvironmentValues {
   /// Form cards use the same inset at the cap rail, last baseline or visible box, and sides.
   @Entry var pdsSettingsCardInsets = false
+  @Entry var pdsSettingsCardFrameProbe: PDSSettingsCardFrameProbe? = nil
+}
+
+public typealias PDSSettingsCardFrameProbe = @MainActor (Namespace.ID, String?, CGRect, [CGRect]) -> Void
+
+private struct PDSSettingsCardContentFrames: PreferenceKey {
+  static var defaultValue: [Anchor<CGRect>] { [] }
+
+  static func reduce(value: inout [Anchor<CGRect>], nextValue: () -> [Anchor<CGRect>]) {
+    value.append(contentsOf: nextValue())
+  }
+}
+
+private struct PDSSettingsCardFrameReader: View {
+  let title: String?
+  let anchors: [Anchor<CGRect>]
+  let report: PDSSettingsCardFrameProbe
+  @Namespace private var id
+
+  var body: some View {
+    GeometryReader { geometry in
+      let bounds = geometry.frame(in: .global)
+      let frames = [bounds] + anchors.map { geometry[$0].offsetBy(dx: bounds.minX, dy: bounds.minY) }
+      Color.clear.onChange(of: frames, initial: true) { _, frames in
+        report(id, title, frames[0], Array(frames.dropFirst()))
+      }
+    }
+    .allowsHitTesting(false)
+    .accessibilityHidden(true)
+  }
+}
+
+private extension View {
+  func pdsSettingsCardContentFrame(_ enabled: Bool) -> some View {
+    anchorPreference(key: PDSSettingsCardContentFrames.self, value: .bounds) { enabled ? [$0] : [] }
+  }
+}
+
+private struct PDSCardRowPadding: LayoutValueKey {
+  static let defaultValue: CGFloat = 0
 }
 
 private enum PDSOpticalGuide {
@@ -333,9 +383,10 @@ private struct PDSSettingsCardLayout: Layout {
     let dimensions = subviews.map { $0.dimensions(in: proposal) }
     let height = dimensions.reduce(CGFloat.zero) { $0 + $1.height }
     guard let first = dimensions.first(where: { $0.height > 0 }),
-          let last = dimensions.last(where: { $0.height > 0 }) else {
+          let lastIndex = dimensions.lastIndex(where: { $0.height > 0 }) else {
       return (width, height, 0, 0, dimensions)
     }
+    let last = dimensions[lastIndex]
     let boxTop = first[explicit: PDSOpticalGuide.top].flatMap { $0.isFinite ? $0 : nil }
     let boxBottom = last[explicit: PDSOpticalGuide.bottom].flatMap { $0.isFinite ? $0 : nil }
     let baseline = first[explicit: .firstTextBaseline]
@@ -363,8 +414,12 @@ private struct PDSSettingsCardLayout: Layout {
       for: .init(height: height, edges: edges), target: PDS.Metrics.cardHorizontalInset,
       minimumBottom: -.infinity
     )
+    // A composite row can forward a baseline from a label above its controls.
+    // When that rail would crop the row, inset from the content box instead.
+    let rowPadding = subviews[lastIndex][PDSCardRowPadding.self]
+    let bottom = insets.bottom < -rowPadding ? PDS.Metrics.cardHorizontalInset - rowPadding : insets.bottom
     let headerAdjustment = hasTitle && dimensions.count > 1 ? insets.top : 0
-    return (width, height + insets.top + headerAdjustment + insets.bottom, insets.top, headerAdjustment, dimensions)
+    return (width, height + insets.top + headerAdjustment + bottom, insets.top, headerAdjustment, dimensions)
   }
 }
 
