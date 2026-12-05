@@ -17,7 +17,8 @@ enum VesselGlyph {
             NSGraphicsContext.saveGraphicsState()
             let inner = bounds.insetBy(dx: wallWidth + 0.6, dy: wallWidth + 0.6)
             NSBezierPath(roundedRect: inner, xRadius: inner.width / 2, yRadius: inner.width / 2).addClip()
-            palette.liquid(for: .healthy).menuBarColor.setFill()
+            PacemarkSeverityColorValues.fill(for: .healthy, dark: palette.isDarkMenuBar,
+                                             increasedContrast: palette.increasedContrast).menuBarColor.setFill()
             NSRect(x: inner.minX, y: inner.minY, width: inner.width, height: inner.height * 0.35).fill()
             NSGraphicsContext.restoreGraphicsState()
             return true

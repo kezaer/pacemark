@@ -120,7 +120,7 @@ struct MenuBarPaneSizingTests {
     }
 
     @Test(arguments: [false, true], [MenuBarPace.Direction.fast, .slow])
-    func gaugeRendersCustomOnPaceFillOnlyForClassifiedReadings(dark: Bool, direction: MenuBarPace.Direction) throws {
+    func gaugeUsesCustomOnPaceFillForPacedAndHealthyUnpacedReadings(dark: Bool, direction: MenuBarPace.Direction) throws {
         let below = try #require(PaceColors.Swatch(hex: "#FF00FF"))
         let above = try #require(PaceColors.Swatch(hex: "#00FFFF"))
         var colors = PaceColors()
@@ -134,10 +134,14 @@ struct MenuBarPaneSizingTests {
                                             reset: date.addingTimeInterval(50), now: date))
         let summary = MenuBarSummary(text: "50%", providerID: .claude, detail: nil, isNeutral: false)
         let livePace = MenuBarMeter(summary: summary, fill: 0.5, isLiveReading: true, pace: pace)
-        let usageOnly = MenuBarMeter(summary: summary, fill: 0.5, isLiveReading: true)
+        let grokWindow = UsageWindow(kind: .unspecifiedBillingPeriod, utilization: 25,
+                                     resetsAt: date.addingTimeInterval(86_400))
+        let grokSummary = MenuBarSummary(text: "75%", providerID: .grok, detail: nil, isNeutral: false)
+        let usageOnly = MenuBarMeter(summary: grokSummary, fill: 0.75, isLiveReading: true,
+                                     pace: MenuBarPace(window: grokWindow, now: date))
         let stale = MenuBarMeter(summary: summary, fill: 0.5, isLiveReading: false, pace: pace)
 
-        func hasCustomFill(_ meter: MenuBarMeter) throws -> Bool {
+        func hasFill(_ expected: PacemarkRGBColor, in meter: MenuBarMeter) throws -> Bool {
             let bitmap = try MenuBarRenderHarness.rasterize(renderer.image(meters: [meter]), scale: 4)
             for y in 0..<bitmap.pixelsHigh {
                 for x in 0..<bitmap.pixelsWide {
@@ -153,9 +157,9 @@ struct MenuBarPaneSizingTests {
             return false
         }
 
-        #expect(try hasCustomFill(livePace))
-        #expect(try !hasCustomFill(usageOnly))
-        #expect(try !hasCustomFill(stale))
+        #expect(try hasFill(expected, in: livePace))
+        #expect(try hasFill(below.rgb, in: usageOnly))
+        #expect(try !hasFill(expected, in: stale))
     }
 
     @Test(arguments: [false, true])

@@ -144,7 +144,7 @@ struct MenuBarGaugeRenderer {
         let isCritical = meter.isLiveReading && !dotted && severity == .critical
         let numeralInk = if !meter.isLiveReading {
             palette.retainedReadingInk.menuBarColor
-        } else if isCritical {
+        } else if isCritical || (tier == nil && !dotted) {
             palette.severityInk(for: severity, paceBand: meter.pace?.colorBand).menuBarColor
         } else {
             ink
