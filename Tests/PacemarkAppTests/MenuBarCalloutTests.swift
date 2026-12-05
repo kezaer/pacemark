@@ -341,7 +341,6 @@ struct MenuBarCalloutControllerTests {
         var pendingPlacement: CheckedContinuation<[MenuBarCalloutAnchor.Item], Never>?
         var announcements: [String] = []
         var accountNames: [AccountKey: String] = [:]
-        var usesSeparateItem = false
         var panels: [CalloutPanel] = []
         var entranceAlphas: [CGFloat] = []
 
@@ -374,15 +373,13 @@ struct MenuBarCalloutControllerTests {
                 .init(summary: .init(text: "40%", providerID: .claude, detail: nil, isNeutral: false),
                       fill: 0.4, sourceAccountKey: account, sourceWindowID: WindowKind.weekly.persistentID)
             ], ranges: [3..<43])
-            controller.configure(placement: { [weak self, weak controller] in
+            controller.configure(placement: { [weak self] in
                 guard let self else { return [] }
                 if self.waitForPlacement {
                     return await withCheckedContinuation { self.pendingPlacement = $0 }
                 }
                 guard self.hasAnchor, !self.popoverOpen else { return [] }
-                var item = self.item
-                if self.usesSeparateItem { item.artwork = controller?.artwork }
-                return [item]
+                return [self.item]
             }, resolveTarget: { $0 }, resolveAccountName: { [weak self] in self?.accountNames[$0.account] },
                mayDeliver: { [weak self] in self?.notificationsEnabled == true })
             return controller
@@ -420,10 +417,8 @@ struct MenuBarCalloutControllerTests {
     }
 
     // P9: no matching meter means the Pacemark anchor must name the exact source and limit.
-    @Test(arguments: [false, true])
-    func sharedLimitTermsRemainDistinctAtThePacemarkAnchor(separateItem: Bool) async {
+    @Test func sharedLimitTermsRemainDistinctAtThePacemarkAnchor() async {
         let rig = Rig()
-        rig.usesSeparateItem = separateItem
         let work = AccountKey(providerID: .claude, accountID: AccountID("work"))
         let personal = AccountKey(providerID: .claude, accountID: AccountID("personal"))
         rig.accountNames = [work: "Work", personal: "Personal"]

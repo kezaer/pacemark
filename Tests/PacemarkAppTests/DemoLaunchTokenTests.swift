@@ -125,6 +125,31 @@ struct DemoLaunchTokenTests {
         #expect(defaults.integer(forKey: "t3.menuBar.iconSize") == 120)
     }
 
+    // P2, P10: upgrading an opted-in 1.5.0 install keeps the saved combined strip configuration.
+    @Test func upgradeRemovesRetiredMenuBarModeAndUsesOneMenuBarScene() {
+        let defaults = DemoMemoryDefaults()
+        let retiredKey = "menuBarMeters.separateItems"
+        defaults.set(true, forKey: retiredKey)
+        let preferences = Preferences(defaults: defaults)
+        let selection = MenuBarMeterSelection(mode: .chosen, items: [
+            .init(account: .init(providerID: .codex, accountID: .primary), window: .auto, label: "Work"),
+            .init(account: .init(providerID: .claude, accountID: .primary), window: .auto)
+        ])
+        preferences.menuBarMeterSelection = selection
+
+        for _ in 0..<2 {
+            let launchDefaults = AppComposition.resolveLaunchDefaults(
+                arguments: ["Pacemark"], environment: [:], standardDefaults: { defaults }
+            )
+            #expect(launchDefaults.object(forKey: retiredKey) == nil)
+            #expect(Preferences(defaults: launchDefaults).menuBarMeterSelection == selection)
+        }
+
+        // Inspect the production scene without creating a native item on the user's menu bar.
+        let scene = String(reflecting: PacemarkApp.Body.self)
+        #expect(scene.components(separatedBy: "SwiftUI.MenuBarExtra<").count - 1 == 1)
+    }
+
     @Test func renderLaunchDoesNotLoadStandardDefaults() {
         let defaults = DemoMemoryDefaults()
         #expect(AppComposition.resolveLaunchDefaults(

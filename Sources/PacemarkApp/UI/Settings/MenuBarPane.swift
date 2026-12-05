@@ -6,10 +6,8 @@ import PacemarkCore
 
 struct MenuBarSettingsPane: View {
     let store: UsageStore
-    var labelFocus: SettingsNavigation.MenuBarLabelFocus?
     var onOpenAccounts: () -> Void = {}
     @Environment(\.menuBarOverflow) private var overflow
-    @Environment(\.separateMenuBarController) private var separateController
     @Environment(\.colorScheme) private var scheme
     @Environment(\.loadingDate) private var pinnedDate
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -23,7 +21,7 @@ struct MenuBarSettingsPane: View {
         let savedTuning = controls.tuning
         let tuning = editedTuning ?? savedTuning
         let date = pinnedDate ?? Date()
-        let presentation = store.usesSeparateMenuBarItems ? .full : overflow?.reportedPresentation ?? .full
+        let presentation = overflow?.reportedPresentation ?? .full
         ScrollViewReader { scroll in
             SettingsPaneScaffold(SettingsPane.menuBar.label) {
                 VStack(alignment: .leading, spacing: .zero) {
@@ -42,23 +40,13 @@ struct MenuBarSettingsPane: View {
                         .id("menuBar.meters")
                         .accessibilityHidden(true)
                     MenuBarMeterTable(store: store, tuning: tuning, date: date, hoveredAccount: $hoveredAccount,
-                                      onOpenAccounts: onOpenAccounts, modeFocused: $metersFocused, labelFocus: labelFocus)
-                }
-                .onChange(of: labelFocus, initial: true) { _, focus in
-                    if let focus { scroll.scrollTo(focus.account, anchor: .center) }
+                                      onOpenAccounts: onOpenAccounts, modeFocused: $metersFocused)
                 }
                 MenuBarStyleTile(tuning: tuningBinding,
                                  showLabels: Binding(get: { store.showMenuBarLabels }, set: { store.showMenuBarLabels = $0 }))
             }
         }
         .onChange(of: savedTuning) { _, _ in editedTuning = nil }
-        .task(id: store.usesSeparateMenuBarItems) {
-            guard store.usesSeparateMenuBarItems, let separateController else { return }
-            while !Task.isCancelled {
-                await separateController.refreshVisibleOrder()
-                try? await Task.sleep(for: .seconds(1))
-            }
-        }
         .animation(PacemarkMotion.resolved(PacemarkMotion.settle, .movement, reduceMotion: reduceMotion), value: store.showMenuBarLabels)
     }
 
