@@ -160,6 +160,34 @@ class RenderedLayoutTests(unittest.TestCase):
             with capture_deadline(0.02):
                 time.sleep(1)
 
+    def test_settings_capture_waits_for_the_pane_accessibility_tree(self):
+        case = next(case for case in manifest() if case['id'] == 'settings-menuBar-800-normal-top')
+        chrome = {'geometry': [{'role': 'AXWindow'}, {'role': 'AXGroup', 'subrole': 'AXHostingView'}]}
+        scroll = {'role': 'AXScrollArea', 'id': 'settings.scroll'}
+        wrong_pane = {'geometry': [*chrome['geometry'], scroll, {'role': 'AXHeading', 'title': 'General'}]}
+        ready = {'geometry': [*chrome['geometry'], scroll, {'role': 'AXHeading', 'title': 'Menu Bar'}]}
+
+        for snapshots, final, violations in (
+            ([chrome, wrong_pane, ready], ready, []),
+            ([chrome, chrome], chrome, ['pane-scroll: target missing or outside the opaque viewport']),
+        ):
+            with self.subTest(violations=violations), tempfile.TemporaryDirectory() as tmp:
+                folder = Path(tmp)
+                (folder / f'{case["id"]}-light.capture.json').write_text('{}')
+                calls = [subprocess.CompletedProcess([], 0, '', '')]
+                calls += [subprocess.CompletedProcess([], 0, json.dumps(ax), '') for ax in snapshots]
+                calls.append(subprocess.CompletedProcess([], 0, '', ''))
+                qa = Mock(side_effect=calls)
+                times = [0, 0, 1] if not violations else [0, 0, 11]
+                with (patch('rendered_matrix.time.monotonic', side_effect=times),
+                      patch('rendered_matrix.time.sleep'),
+                      patch('rendered_matrix.measure', return_value={'violations': violations}) as measure_pose):
+                    result = capture_case(case, 'light', folder, qa)
+                self.assertEqual([call.args[0] for call in qa.call_args_list],
+                                 ['launch', *(['geometry'] * len(snapshots)), 'shot'])
+                self.assertEqual(measure_pose.call_args.args[2], final)
+                self.assertEqual(result['status'], 'failed' if violations else 'passed')
+
     def test_reset_confirmation_without_a_composited_window_retries_and_fails(self):
         case = next(case for case in manifest() if case['id'] == 'banked-resets-confirmation')
         reason = "QA reset confirmation hasn't reached the compositor"
