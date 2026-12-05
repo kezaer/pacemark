@@ -77,7 +77,7 @@ Add a token when an existing role cannot express a need shared by multiple views
    Settings › General links both sides initially. Turning off
    Same on both sides shows separate inclusive limits and colors for Below pace and
    Above pace. Each group has On pace, Off pace, and Far off pace wells in that order.
-   The diagram reverses its pace mark where it crosses the linked default neutral band.
+   The diagram clears both sides of its midpoint mark to the card so the mark stays visible across all swatches.
    A reading exactly on the mark
    uses the Below pace on-pace color. Linking uses the Below pace choices for both sides
    and restores the saved Above pace choices when the user unlinks them.

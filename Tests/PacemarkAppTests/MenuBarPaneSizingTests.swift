@@ -312,7 +312,7 @@ struct MenuBarPaneSizingTests {
         let renderer = ImageRenderer(content: diagram)
         let image = try #require(renderer.cgImage)
         let bitmap = NSBitmapImageRep(cgImage: image)
-        for (x, band) in [(48, PaceColors.Band.onPaceBelow), (52, .onPaceAbove)] {
+        for (x, band) in [(47, PaceColors.Band.onPaceBelow), (53, .onPaceAbove)] {
             let swatch = try #require(settings.colors[band])
             // A Canvas reference shares the diagram's color-space conversion.
             let reference = Canvas { context, size in
@@ -326,6 +326,28 @@ struct MenuBarPaneSizingTests {
             #expect(abs(pixel.redComponent - expected.redComponent) < 0.025)
             #expect(abs(pixel.greenComponent - expected.greenComponent) < 0.025)
             #expect(abs(pixel.blueComponent - expected.blueComponent) < 0.025)
+        }
+    }
+
+    @Test(arguments: [ColorScheme.light, .dark], [1, 2])
+    func paceToleranceMidpointHasAClearGapOnBothSides(scheme: ColorScheme, scale: Int) throws {
+        for colors in [PaceColors.default, DemoFixture.asymmetricPaceSettings.colors] {
+            let diagram = PaceToleranceDiagram(tolerance: .default, paceColors: colors)
+                .frame(width: 100)
+                .environment(\.colorScheme, scheme)
+            let renderer = ImageRenderer(content: diagram)
+            renderer.scale = CGFloat(scale)
+            let bitmap = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+
+            func alpha(at x: Int) throws -> CGFloat {
+                try #require(bitmap.colorAt(x: x * scale, y: bitmap.pixelsHigh / 2)).alphaComponent
+            }
+
+            #expect(try alpha(at: 47) > 0.95)
+            #expect(try alpha(at: 48) < 0.05)
+            #expect(try alpha(at: 50) > 0.8)
+            #expect(try alpha(at: 51) < 0.05)
+            #expect(try alpha(at: 53) > 0.95)
         }
     }
 
