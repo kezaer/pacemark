@@ -31,13 +31,14 @@ struct MenuBarPreviewStrip: View {
         case (true, _): "macOS hides items that don’t fit"
         case (false, .full):
             "\(meters.count) \(meters.count == 1 ? "meter" : "meters") · \(Double(strip.size.width).formatted(.number.grouping(.never).precision(.fractionLength(0))))\u{00A0}pt\(mayHide ? " · may hide behind the notch" : "")"
+        case (false, .withoutPercentages): "Percentages hidden · limited space"
         case (false, .compact): "Tightest meter · limited space"
         case (false, .compactHidden): "Meters hidden by macOS"
         }
         SettingsLedgerTile(title: "Preview") {
             Text(caption)
                 .font(PopoverLedgerType.sentence.monospacedDigit())
-                .foregroundStyle(mayHide || presentation.usesCompactStrip
+                .foregroundStyle(mayHide || presentation.isLimited
                                  ? PDS.Ink.paceWarning(previewAppearance ?? scheme) : PDS.Ink.inkSecondary)
                 .multilineTextAlignment(.trailing)
                 .fixedSize(horizontal: false, vertical: true)
@@ -47,7 +48,8 @@ struct MenuBarPreviewStrip: View {
                 bar(specimen, apple: true, menus: false)
                 bar(specimen, apple: false, menus: false)
                 GeometryReader { proxy in
-                    let prefix = fittingPrefix(meters: meters, renderer: renderer, width: proxy.size.width)
+                    let prefix = fittingPrefix(meters: meters, renderer: presentation.isLimited ? renderer.compact : renderer,
+                                               width: proxy.size.width)
                     HStack(spacing: PDS.Space.s) {
                         Spacer(minLength: .zero)
                         if specimen != nil {
@@ -69,11 +71,9 @@ struct MenuBarPreviewStrip: View {
             .background(isDark ? Color.black.opacity(0.85) : Color.white.opacity(0.92), in: .rect(cornerRadius: PDS.Radius.chip))
             .accessibilityHidden(true)
             .padding(.bottom, PDS.Space.xs)
-            if presentation.usesCompactStrip {
+            if presentation.isLimited {
                 PDSRow {
-                    PDSHelpText(presentation == .compactHidden
-                        ? "macOS hid the meters. The tightest meter returns when it fits."
-                        : "macOS ran out of room. Showing the tightest meter for now.")
+                    PDSHelpText(overflowHelp)
                         .layoutPriority(1)
                 } trailing: {
                     Button("Show Fewer Meters", action: onShowFewerMeters)
@@ -91,6 +91,15 @@ struct MenuBarPreviewStrip: View {
                 .pdsSegmented()
                 .fixedSize()
             }
+        }
+    }
+
+    private var overflowHelp: String {
+        switch presentation {
+        case .full: ""
+        case .withoutPercentages: "Percentages return when there’s room."
+        case .compact: "macOS ran out of room. Showing the tightest meter for now."
+        case .compactHidden: "macOS hid the meters. The tightest meter returns when it fits."
         }
     }
 

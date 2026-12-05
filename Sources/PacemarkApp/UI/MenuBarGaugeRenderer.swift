@@ -7,6 +7,10 @@ struct MenuBarGaugeRenderer {
     // MenuBarExtra draws through the native status window's full height at 1:1.
     // The visible-frame inset includes the 39pt bar on the built-in notched display.
     static var statusItemHeight: CGFloat {
+        #if DEBUG
+        if Bundle.main.bundleIdentifier == "org.pacemark.qa.fixture",
+           CommandLine.arguments.contains("--qa-six-meter-strip") { return 39 }
+        #endif
         let thickness = NSStatusBar.system.thickness
         let visibleInsets = NSScreen.screens.map { screen in
             min(39, max(thickness, screen.frame.maxY - screen.visibleFrame.maxY))

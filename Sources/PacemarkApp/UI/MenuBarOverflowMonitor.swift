@@ -18,8 +18,9 @@ final class MenuBarOverflowMonitor {
     private let usesRemoteMenuBar: Bool
     @ObservationIgnored private var policy: MenuBarOverflowPolicy
     @ObservationIgnored private var fullWidth: CGFloat?
-    @ObservationIgnored private var displayedWidth: CGFloat = 0
-    @ObservationIgnored private var displayedCompact: Bool?
+    @ObservationIgnored private(set) var displayedWidth: CGFloat = 0
+    @ObservationIgnored private var widthWithoutPercentages: CGFloat?
+    @ObservationIgnored private var displayedPresentation: MenuBarOverflowPolicy.Presentation?
     @ObservationIgnored private var popoverOpen = false
     @ObservationIgnored private var trackingMenus: Set<ObjectIdentifier> = []
     @ObservationIgnored private var reopenPending = false
@@ -70,11 +71,15 @@ final class MenuBarOverflowMonitor {
         check = nil
     }
 
-    func updateWidths(full: CGFloat, displayed: CGFloat, isCompact: Bool? = nil) {
-        if fullWidth != full || displayedWidth != displayed { policy.layoutChanged() }
+    func updateWidths(full: CGFloat, displayed: CGFloat, withoutPercentages: CGFloat? = nil,
+                      presentation: MenuBarOverflowPolicy.Presentation? = nil) {
+        if fullWidth != full || displayedWidth != displayed || widthWithoutPercentages != withoutPercentages {
+            policy.layoutChanged()
+        }
         fullWidth = full
         displayedWidth = displayed
-        displayedCompact = isCompact
+        widthWithoutPercentages = withoutPercentages
+        displayedPresentation = presentation
         if !notifications.isEmpty { scheduleCheck(after: .milliseconds(350)) }
     }
 
@@ -82,7 +87,8 @@ final class MenuBarOverflowMonitor {
                          recheck: MenuBarOverflowPolicy.Recheck? = nil) {
         guard let fullWidth else { return }
         let wasFull = policy.presentation == .full
-        policy.update(sample, fullWidth: fullWidth, displayedWidth: displayedWidth, at: now)
+        policy.update(sample, fullWidth: fullWidth, displayedWidth: displayedWidth,
+                      withoutPercentages: widthWithoutPercentages, at: now)
         if wasFull, let recheck { policy.recheck(recheck, at: now) }
         publishPresentation()
     }
@@ -186,7 +192,7 @@ final class MenuBarOverflowMonitor {
             await self.readPlacement(allowsSpeculation: allowsSpeculation)
             guard !Task.isCancelled else { return }
             // A layout resize by another item does not always send notifications to our app.
-            let idleDelay: Duration = self.presentation.usesCompactStrip ? .seconds(2) : .seconds(5)
+            let idleDelay: Duration = self.presentation.isLimited ? .seconds(2) : .seconds(5)
             self.scheduleCheck(after: self.isSettling ? .milliseconds(400) : idleDelay,
                                allowsSpeculation: !self.isSettling)
         }
@@ -196,7 +202,7 @@ final class MenuBarOverflowMonitor {
         BenchCounters.hit("MenuBarOverflowMonitor.readPlacement")
         // Do not measure the old image as the new one during a SwiftUI update.
         let now = ProcessInfo.processInfo.systemUptime
-        guard displayedCompact == nil || displayedCompact == presentation.usesCompactStrip else {
+        guard displayedPresentation == nil || displayedPresentation == presentation else {
             updatePlacement(.init(.unknown), at: now)
             return
         }

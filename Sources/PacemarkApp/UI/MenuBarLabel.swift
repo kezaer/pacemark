@@ -24,8 +24,10 @@ struct MenuBarStatusLabel: View {
         Image(nsImage: artwork.image)
             .accessibilityLabel(artwork.accessibilityLabel)
             .onChange(of: Widths(full: artwork.fullWidth, displayed: artwork.image.size.width,
-                                 isCompact: presentation.usesCompactStrip), initial: true) { _, widths in
-                overflow?.updateWidths(full: widths.full, displayed: widths.displayed, isCompact: widths.isCompact)
+                                 withoutPercentages: artwork.widthWithoutPercentages,
+                                 presentation: presentation), initial: true) { _, widths in
+                overflow?.updateWidths(full: widths.full, displayed: widths.displayed,
+                                       withoutPercentages: widths.withoutPercentages, presentation: widths.presentation)
             }
             .onChange(of: artwork.geometry, initial: true) { _, geometry in
                 callouts?.artwork = geometry
@@ -35,7 +37,8 @@ struct MenuBarStatusLabel: View {
     private struct Widths: Equatable {
         let full: CGFloat
         let displayed: CGFloat
-        let isCompact: Bool
+        let withoutPercentages: CGFloat?
+        let presentation: MenuBarOverflowPolicy.Presentation
     }
 }
 
@@ -44,6 +47,7 @@ struct MenuBarStatusArtwork {
     let meters: [MenuBarMeter]
     let image: NSImage
     let fullWidth: CGFloat
+    let widthWithoutPercentages: CGFloat?
     let accessibilityLabel: String
     let geometry: MenuBarCalloutGeometry
 
@@ -53,8 +57,22 @@ struct MenuBarStatusArtwork {
         let layout = renderer.uniformRingLayout(meters: configured)
         let full = renderer.strip(meters: configured, highlighting: key, selection: selection, layout: layout)
         fullWidth = full.image.size.width
+        let withoutPercentages: (image: NSImage, ranges: [Range<CGFloat>])?
+        if renderer.tuning.showNumber, store.menuBarMeterSelection.mode == .chosen,
+           configured.contains(where: { !$0.summary.isNeutral }) {
+            withoutPercentages = renderer.compact.strip(meters: configured, highlighting: key, selection: selection, layout: layout)
+        } else {
+            withoutPercentages = nil
+        }
+        if let width = withoutPercentages?.image.size.width, width < full.image.size.width {
+            widthWithoutPercentages = width
+        } else {
+            widthWithoutPercentages = nil
+        }
         var displayed = (meters: configured, strip: full)
-        if presentation.usesCompactStrip {
+        if presentation == .withoutPercentages, let withoutPercentages {
+            displayed = (configured, withoutPercentages)
+        } else if presentation.usesCompactStrip {
             let compactMeters = store.compactMenuBarMeters(at: date)
             let compact = renderer.compact.strip(meters: compactMeters, highlighting: key, selection: selection,
                                                  layout: renderer.compactLayout(matching: layout))

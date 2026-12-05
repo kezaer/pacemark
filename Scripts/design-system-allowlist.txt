@@ -47,7 +47,7 @@ Sources/PacemarkApp/UI/Settings/MenuBarMeterTable.swift|help-as-error:off.map(\.
 Sources/PacemarkApp/UI/Settings/MenuBarMeterTable.swift|help-as-error:store.menuBarMeterSelection.mode==.chosen?:|2|Explains the current meter selection or disabled providers.
 Sources/PacemarkApp/UI/Settings/MenuBarMeterTable.swift|native-divider|1|Native window-choice menu section separator
 Sources/PacemarkApp/UI/Settings/MenuBarMeterTable.swift|quota-layout:reading.ledger.windows|1|Settings table for selecting menu-bar meters.
-Sources/PacemarkApp/UI/Settings/MenuBarPreviewStrip.swift|help-as-error:presentation==.compactHidden?:|1|Describes the preview’s current visibility.
+Sources/PacemarkApp/UI/Settings/MenuBarPreviewStrip.swift|help-as-error:overflowHelp|1|Explains which menu bar artwork fits and when it returns.
 Sources/PacemarkApp/UI/Settings/MenuBarStyleTile.swift|help-as-error:legend[index]|1|Explains meter examples and legend entries.
 Sources/PacemarkApp/UI/Settings/MenuBarStyleTile.swift|help-as-error:sample.meaning|1|Explains meter examples and legend entries.
 Sources/PacemarkApp/UI/Settings/MenuBarStyleTile.swift|raw-disclosure|1|A7: Advanced still uses the native disclosure.

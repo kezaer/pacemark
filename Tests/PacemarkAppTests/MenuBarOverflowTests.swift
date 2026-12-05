@@ -7,6 +7,121 @@ import Testing
 @MainActor
 @Suite(.sharedAppState)
 struct MenuBarOverflowTests {
+    @Test(arguments: MenuBarMeterTuning.IconSize.allCases, [24.0, 39.0])
+    func combinedArtworkMeasuresAndPaintsEveryGauge(size: MenuBarMeterTuning.IconSize, height: CGFloat) async throws {
+        let store = MenuBarRenderHarness.sixMeterStore(preferences: Preferences(defaults: DemoMemoryDefaults()))
+        await store.refreshAll()
+        for labels in [false, true] {
+            store.showMenuBarLabels = labels
+            let meters = store.menuBarMeters
+            try #require(meters.count == 6)
+            for count in 1...meters.count {
+                for numbers in [false, true] {
+                    let tuning = MenuBarMeterTuning(showNumber: numbers, iconSize: size)
+                    let renderer = MenuBarGaugeRenderer(palette: .init(isDarkMenuBar: true), tuning: tuning,
+                                                        heightLimit: height)
+                    try checkPaint(renderer, meters: Array(meters.prefix(count)))
+                }
+            }
+        }
+    }
+
+    private func checkPaint(_ renderer: MenuBarGaugeRenderer, meters: [MenuBarMeter]) throws {
+        let layout = renderer.uniformRingLayout(meters: meters)
+        let strip = renderer.strip(meters: meters, layout: layout)
+        let gap = MenuBarGaugeRenderer.meterGap
+        try #require(strip.ranges.count == meters.count)
+        // A single-meter image includes the same two half-gaps as one cell's advance.
+        // Each single image rounds up independently, so allow less than one point per cell.
+        let cells = meters.map { renderer.image(meters: [$0], layout: layout) }
+        let sum = cells.reduce(CGFloat.zero) { $0 + $1.size.width }
+        #expect(strip.image.size.width <= sum)
+        #expect(strip.image.size.width > sum - CGFloat(meters.count))
+
+        for scale in [1, 2] {
+            let painted = try paintedColumns(strip.image, scale: scale)
+            for (index, range) in strip.ranges.enumerated() {
+                let start = range.lowerBound - gap / 2
+                let end = index + 1 < strip.ranges.count ? strip.ranges[index + 1].lowerBound - gap / 2 : strip.image.size.width
+                let cellPaint = painted.filter { (start..<end).contains($0) }
+                let isolated = try paintedColumns(cells[index], scale: scale)
+                let left = try #require(cellPaint.first) - start
+                let right = try #require(cellPaint.last) - start
+                let expectedLeft = try #require(isolated.first)
+                let expectedRight = try #require(isolated.last)
+                // Moving a cell to a fractional origin changes antialiasing at its edges.
+                #expect(abs(left - expectedLeft) <= 2)
+                #expect(abs(right - expectedRight) <= 2)
+                #expect(cellPaint.contains(where: range.contains), "Missing gauge \(index) at \(scale)x")
+                let hasNumber = renderer.tuning.showNumber && !meters[index].summary.isNeutral
+                #expect(cellPaint.contains { $0 >= range.upperBound + 1 } == hasNumber)
+            }
+        }
+    }
+
+    private func paintedColumns(_ image: NSImage, scale: Int) throws -> [CGFloat] {
+        let bitmap = try MenuBarRenderHarness.rasterize(image, scale: scale)
+        return (0..<bitmap.pixelsWide).filter { x in
+            (0..<bitmap.pixelsHigh).contains { (bitmap.colorAt(x: x, y: $0)?.alphaComponent ?? 0) > 0.08 }
+        }.map { CGFloat($0) / CGFloat(scale) }
+    }
+
+    @Test func sixChosenMetersDropOnlyPercentagesAndRecoverAfterStyleChanges() async throws {
+        let store = MenuBarRenderHarness.sixMeterStore(preferences: Preferences(defaults: DemoMemoryDefaults()))
+        await store.refreshAll()
+        let monitor = MenuBarOverflowMonitor()
+        var tuning = MenuBarMeterTuning(showNumber: true, iconSize: .plus30, textSize: .medium)
+        func render() -> MenuBarStatusArtwork {
+            let renderer = MenuBarGaugeRenderer(palette: .init(isDarkMenuBar: true), tuning: tuning, heightLimit: 39)
+            let artwork = MenuBarStatusArtwork(store: store, renderer: renderer, presentation: monitor.presentation)
+            monitor.updateWidths(full: artwork.fullWidth, displayed: artwork.image.size.width,
+                                 withoutPercentages: artwork.widthWithoutPercentages, presentation: monitor.presentation)
+            return artwork
+        }
+        func sample(_ placement: MenuBarOverflowPolicy.Sample, at time: TimeInterval) {
+            monitor.updatePlacement(placement, at: time)
+            monitor.updatePlacement(placement, at: time + 0.4)
+        }
+
+        let full = render()
+        #expect(full.meters.map(\.summary.providerID) == [.claude, .codex, .codex, .antigravity, .cursor, .grok])
+        #expect(full.meters.compactMap(\.badge) == ["100", "200"])
+        #expect(full.meters.filter { !$0.summary.isNeutral }.count == 5)
+        let narrowWidth = try #require(full.widthWithoutPercentages)
+        let constrainedWidth = narrowWidth + 12
+        #expect(full.fullWidth > constrainedWidth)
+        let limitedRoom = MenuBarOverflowPolicy.Sample(.visible, availableWidth: constrainedWidth)
+        sample(.init(.hidden), at: 0)
+        #expect(monitor.presentation == .withoutPercentages)
+        let fallback = render()
+        #expect(fallback.meters == full.meters)
+        #expect(fallback.image.size.width == narrowWidth)
+        #expect(fallback.accessibilityLabel == full.accessibilityLabel)
+
+        tuning.showNumber = false
+        let numbersOff = render()
+        #expect(numbersOff.widthWithoutPercentages == nil)
+        sample(limitedRoom, at: 1)
+        #expect(monitor.presentation == .full)
+        #expect(render().image.size == fallback.image.size)
+
+        tuning.showNumber = true
+        store.showMenuBarLabels = false
+        tuning.iconSize = .base
+        let smaller = render()
+        #expect(smaller.meters.count == 6)
+        #expect(smaller.meters.allSatisfy { $0.badge == nil })
+        #expect(smaller.fullWidth < full.fullWidth)
+        sample(.init(.visible, availableWidth: 400), at: 4)
+        #expect(monitor.presentation == .full)
+
+        store.showMenuBarLabels = true
+        tuning.iconSize = .plus30
+        let restored = render()
+        #expect(restored.meters == full.meters)
+        #expect(restored.image.size == full.image.size)
+    }
+
     @Test func aCalloutCannotBeUsedAsAStatusItemOrAContextMenuAnchor() {
         let panel = CalloutPanel()
         panel.setContentSize(CGSize(width: 160, height: 60))
