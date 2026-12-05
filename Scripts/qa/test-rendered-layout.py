@@ -6,11 +6,14 @@ import math
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
+from display_session import QA_TIMED_OUT, QATimeout, ready_line
 from rendered_fixtures import STATUS_TUNING, live_tuning, manifest, meter_targets
 from rendered_layout import baseline, mask_distance, measure, normalized, run_tool
+from rendered_matrix import APPEARANCE, capture_deadline, run_scale, select_profile
 
 
 class RenderedLayoutTests(unittest.TestCase):
@@ -109,6 +112,47 @@ class RenderedLayoutTests(unittest.TestCase):
         for i, j in combinations(range(len(STATUS_TUNING)), 2):
             self.assertEqual({(tuning[i], tuning[j]) for tuning in pairwise},
                              {(a, b) for a in STATUS_TUNING[i] for b in STATUS_TUNING[j]})
+
+    def test_smoke_is_a_bounded_subset_of_the_full_manifest(self):
+        cases = manifest()
+        smoke = select_profile(cases, 'smoke')
+        self.assertLessEqual(len(smoke) * 2 * len(APPEARANCE), 80)
+        self.assertLess(len(smoke), len(cases))
+        with self.assertRaisesRegex(ValueError, 'Smoke poses missing'):
+            select_profile([], 'smoke')
+
+    def test_partial_readiness_line_has_a_deadline(self):
+        with subprocess.Popen(['/bin/sh', '-c', "printf partial; exec sleep 5"],
+                              stdout=subprocess.PIPE) as child:
+            try:
+                with patch('display_session.READINESS_TIMEOUT', 0.05):
+                    with self.assertRaisesRegex(QATimeout, 'complete readiness line'):
+                        ready_line(child)
+            finally:
+                child.terminate()
+
+    def test_capture_deadline_interrupts_measurement(self):
+        with self.assertRaisesRegex(QATimeout, 'Capture and measurement exceeded'):
+            with capture_deadline(0.02):
+                time.sleep(1)
+
+    def test_shot_timeout_saves_the_pose_and_stops_the_scale(self):
+        cases = [{'id': name, 'launch': ['fake'], 'window': 'settings', 'actions': []}
+                 for name in ('stalled', 'later')]
+        responses = [
+            (0, '88', ''), (0, '{"scale":1}', ''), (0, '', ''), (0, '', ''),
+            (QA_TIMED_OUT, '', 'QA shot timed out after 20s'), (0, '', ''),
+        ]
+        with tempfile.TemporaryDirectory() as tmp, patch('rendered_matrix.command') as command:
+            command.side_effect = [subprocess.CompletedProcess([], *values) for values in responses]
+            result = run_scale(Path(tmp), 1, cases, ['light'])
+            saved = json.loads((Path(tmp) / '1x/result.json').read_text())
+        self.assertEqual(result, saved)
+        self.assertTrue(result['timedOut'])
+        self.assertEqual(list(result['poses']), ['stalled-light'])
+        self.assertEqual(result['reason'], 'stalled-light: QA shot timed out after 20s')
+        self.assertIn('later-light', result['missing'])
+        self.assertEqual(command.call_args.args[0][1:], ['display', 'down'])
 
     def test_vision_reads_a_stable_synthetic_label_at_each_scale(self):
         with tempfile.TemporaryDirectory() as tmp:

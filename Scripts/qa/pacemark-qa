@@ -12,7 +12,8 @@ import socket
 import subprocess
 import sys
 import tempfile
-from display_session import DISPLAY_UNAVAILABLE, DisplayUnavailable, ready_line, stop, virtual_display
+from display_session import (DISPLAY_UNAVAILABLE, QA_TIMED_OUT, WINDOW_CAPTURE_TIMEOUT,
+                             DisplayUnavailable, QATimeout, ready_line, stop, virtual_display)
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / 'Tools/PacemarkQA'
@@ -223,10 +224,10 @@ def launch(arguments, display, scale):
 def ready(child):
     try:
         line = ready_line(child)
-        if line:
-            return line
-    except RuntimeError:
-        pass
+    except QATimeout as error:
+        raise QATimeout(f'{error} (see {LOG})') from error
+    if line:
+        return line
     raise RuntimeError(f'QA child failed readiness check (see {LOG})')
 
 
@@ -292,7 +293,8 @@ def serve(server, scale):
                             if (args[0] == 'shot' and content_width and '--window' in args
                                     and args[args.index('--window') + 1:] in (['settings'], ['popover'])):
                                 command.extend(['--content-width', content_width])
-                            result = subprocess.run(command, capture_output=True, text=True, timeout=45)
+                            timeout = WINDOW_CAPTURE_TIMEOUT if args[0] == 'shot' else 45
+                            result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
                             if result.returncode:
                                 raise RuntimeError(result.stderr.strip())
                             message = result.stdout
@@ -302,6 +304,10 @@ def serve(server, scale):
                                 capture['appearance'] = appearance
                                 metadata.write_text(json.dumps(capture, indent=2) + '\n')
                         response = [0, message]
+                    except subprocess.TimeoutExpired as error:
+                        response = [QA_TIMED_OUT, f'QA {args[0]} timed out after {error.timeout:g}s (see {LOG})']
+                    except QATimeout as error:
+                        response = [QA_TIMED_OUT, str(error)]
                     except (Exception, SystemExit) as error:
                         response = [1, str(error)]
                     client.sendall(json.dumps(response).encode() + b'\n')
@@ -312,7 +318,12 @@ def serve(server, scale):
         server.settimeout(3)
         with server.accept()[0] as client:
             client.recv(4096)
-            status = DISPLAY_UNAVAILABLE if isinstance(error, DisplayUnavailable) else 1
+            if isinstance(error, DisplayUnavailable):
+                status = DISPLAY_UNAVAILABLE
+            elif isinstance(error, (QATimeout, subprocess.TimeoutExpired)):
+                status = QA_TIMED_OUT
+            else:
+                status = 1
             client.sendall(json.dumps([status, str(error)]).encode() + b'\n')
     finally:
         remove_fixture()

@@ -1,6 +1,7 @@
 """Own a Pacemark virtual display until a fresh process verifies disconnect."""
 from contextlib import contextmanager
 import fcntl
+import os
 from pathlib import Path
 import selectors
 import subprocess
@@ -9,9 +10,16 @@ import time
 
 
 DISPLAY_UNAVAILABLE = 77
+QA_TIMED_OUT = 124
+WINDOW_CAPTURE_TIMEOUT = 20
+READINESS_TIMEOUT = 15
 
 
 class DisplayUnavailable(RuntimeError):
+    pass
+
+
+class QATimeout(RuntimeError):
     pass
 
 
@@ -30,7 +38,7 @@ def display_lock(path=None, *, timeout=300):
             except BlockingIOError:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
-                    raise RuntimeError(f'Timed out waiting {timeout:g} seconds for the Pacemark QA display')
+                    raise QATimeout(f'Timed out waiting {timeout:g} seconds for the Pacemark QA display')
                 if not waiting:
                     print('Waiting for the other Pacemark QA display session.', file=sys.stderr, flush=True)
                     waiting = True
@@ -52,11 +60,19 @@ def stop(child):
 
 
 def ready_line(child):
+    deadline = time.monotonic() + READINESS_TIMEOUT
+    line = bytearray()
     with selectors.DefaultSelector() as selector:
         selector.register(child.stdout, selectors.EVENT_READ)
-        if selector.select(timeout=15):
-            return child.stdout.readline().strip()
-    raise RuntimeError('QA child timed out during startup')
+        while (remaining := deadline - time.monotonic()) > 0 and selector.select(timeout=remaining):
+            chunk = os.read(child.stdout.fileno(), 4096)
+            if not chunk:
+                return ''
+            prefix, newline, _ = chunk.partition(b'\n')
+            line.extend(prefix)
+            if newline:
+                return line.decode().strip()
+    raise QATimeout(f'QA child did not send a complete readiness line within {READINESS_TIMEOUT}s')
 
 
 @contextmanager

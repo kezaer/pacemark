@@ -1,19 +1,40 @@
 """Run the checked-in rendered fixtures on the isolated QA screen."""
 import argparse
+from contextlib import contextmanager
 import csv
 import fnmatch
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import time
 
-from display_session import DISPLAY_UNAVAILABLE
+from display_session import DISPLAY_UNAVAILABLE, QA_TIMED_OUT, WINDOW_CAPTURE_TIMEOUT, QATimeout
 from rendered_fixtures import STATUS_TUNING, manifest
 from rendered_layout import HELPER, ROOT, measure, run_tool
 
 DRIVER = ROOT / 'Scripts/qa/pacemark-qa'
 APPEARANCE = {'light': 'NSAppearanceNameAqua', 'dark': 'NSAppearanceNameDarkAqua'}
+POSE_TIMEOUT = 45
+# Keep the normal CI pass small while checking both bounding widths, theme and scale.
+SMOKE_POSES = {
+    'ledger-name-only', 'ledger-chrome', 'ledger-banked-columns',
+    'ledger-width-384--1', 'ledger-width-750-+1', 'banked-resets-confirmation',
+    'settings-menuBar-720-normal-top', 'settings-menuBar-800-normal-top', 'settings-menuBar-labels-wide',
+    'settings-appearance-720-normal-top', 'settings-accounts-long', 'settings-notification-checklist',
+    'settings-reminder-editor', 'settings-source-sheet', 'settings-warm-up-hours',
+    'status-single', 'status-overflow-compact', 'callout-weekly', 'callout-fallback',
+}
+
+
+def select_profile(cases, profile):
+    if profile == 'full':
+        return cases
+    missing = SMOKE_POSES - {case['id'] for case in cases}
+    if missing:
+        raise ValueError(f'Smoke poses missing from the full manifest: {", ".join(sorted(missing))}')
+    return [case for case in cases if case['id'] in SMOKE_POSES]
 
 
 def write(path, body):
@@ -25,9 +46,26 @@ def command(args, *, env=None, timeout=45):
 
 
 def checked(result, allowed=(0,)):
+    if result.returncode == QA_TIMED_OUT:
+        raise QATimeout(result.stderr.strip())
     if result.returncode not in allowed:
         raise RuntimeError(result.stderr.strip() or result.stdout.strip() or f'Command exited {result.returncode}')
     return result.stdout
+
+
+@contextmanager
+def capture_deadline(seconds):
+    """Bound the entire pose, including in-process pixel measurements."""
+    def expire(_signal, _frame):
+        raise QATimeout(f'Capture and measurement exceeded {seconds:g}s')
+
+    previous = signal.signal(signal.SIGALRM, expire)
+    try:
+        signal.setitimer(signal.ITIMER_REAL, seconds)
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
 
 
 def capture_case(case, look, folder, qa, *, reuse_fixture=False):
@@ -50,7 +88,7 @@ def capture_case(case, look, folder, qa, *, reuse_fixture=False):
             time.sleep(0.45)
     image = folder / f'{case["id"]}-{look}.png'
     for attempt in range(3):
-        shot = qa('shot', str(image), '--window', window)
+        shot = qa('shot', str(image), '--window', window, timeout=WINDOW_CAPTURE_TIMEOUT + 3)
         if shot.returncode == 0 or attempt == 2:
             checked(shot)
             break
@@ -67,14 +105,24 @@ def capture_case(case, look, folder, qa, *, reuse_fixture=False):
             'violations': result['violations']}
 
 
-def run_scale(root, scale, cases, looks):
+def run_scale(root, scale, cases, looks, *, deadline=None):
     folder = root / f'{scale}x'
     folder.mkdir()
     env = dict(os.environ, PACEMARK_QA_SESSION=f'rendered:{folder}:{os.getpid()}',
                PACEMARK_QA_PASS_LOG=str(folder / 'session.log'))
 
     def qa(*args, timeout=45):
-        return command([DRIVER, *args], env=env, timeout=timeout)
+        try:
+            return command([DRIVER, *args], env=env, timeout=timeout)
+        except subprocess.TimeoutExpired as error:
+            operation = ' '.join(args[:2]) if args[0] == 'display' else args[0]
+            raise QATimeout(f'QA {operation} timed out after {timeout:g}s') from error
+
+    def time_left(limit):
+        remaining = limit if deadline is None else min(limit, deadline - time.monotonic())
+        if remaining <= 0:
+            raise QATimeout('Live matrix time budget exhausted')
+        return remaining
 
     expected = {(case['id'], look) for case in cases for look in looks}
     report = {
@@ -83,17 +131,19 @@ def run_scale(root, scale, cases, looks):
     }
     observed = set()
     started = False
+    scale_start = time.monotonic()
     try:
-        result = qa('display', 'up', '--scale', str(scale), timeout=420)
+        print(f'{scale}x starting QA display', flush=True)
+        result = qa('display', 'up', '--scale', str(scale), timeout=time_left(420))
         if result.returncode == DISPLAY_UNAVAILABLE:
             report.update(status='infrastructure unavailable', reason=result.stderr.strip())
             return report
         checked(result)
         started = True
-        report['display'] = json.loads(checked(qa('display', 'info')))
+        report['display'] = json.loads(checked(qa('display', 'info', timeout=time_left(15))))
         if report['display']['scale'] != scale:
             raise RuntimeError('Connected display scale does not match the matrix')
-        preflight = command([HELPER, 'preflight'])
+        preflight = command([HELPER, 'preflight'], timeout=time_left(15))
         if preflight.returncode == DISPLAY_UNAVAILABLE:
             report.update(status='infrastructure unavailable', reason=preflight.stderr.strip())
             return report
@@ -106,34 +156,45 @@ def run_scale(root, scale, cases, looks):
                 # interacted with by a pose stay isolated from later launches.
                 reuse = case['launch'] == reusable_launch
                 reusable_launch = None
+                pose_start = time.monotonic()
+                print(f'{scale}x {key}: starting', flush=True)
                 try:
-                    result = capture_case(case, look, folder, qa, reuse_fixture=reuse)
+                    with capture_deadline(time_left(POSE_TIMEOUT)):
+                        result = capture_case(case, look, folder, qa, reuse_fixture=reuse)
                     if 'report' in result:
                         observed.add((case['id'], look))
                     if not case['actions']:
                         reusable_launch = case['launch']
+                except (QATimeout, subprocess.TimeoutExpired) as error:
+                    report['poses'][key] = {'status': 'timed out', 'violations': [str(error)],
+                                            'elapsedSeconds': round(time.monotonic() - pose_start, 2)}
+                    raise QATimeout(f'{key}: {error}') from error
                 except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as error:
                     result = {'status': 'missing', 'violations': [str(error)]}
                     report['poses'][key] = result
-                    preflight = command([HELPER, 'preflight'])
+                    preflight = command([HELPER, 'preflight'], timeout=time_left(15))
                     if preflight.returncode == DISPLAY_UNAVAILABLE:
                         report['reason'] = preflight.stderr.strip()
                         report['infrastructureUnavailable'] = True
                         if all(pose['status'] != 'failed' for pose in report['poses'].values()):
                             report['status'] = 'infrastructure unavailable'
                         return report
+                result['elapsedSeconds'] = round(time.monotonic() - pose_start, 2)
                 report['poses'][key] = result
                 details = f' ({result["violations"][0]})' if result['violations'] else ''
-                print(f'{scale}x {key}: {result["status"]}{details}', flush=True)
+                print(f'{scale}x {key}: {result["status"]} in {result["elapsedSeconds"]:g}s{details}', flush=True)
         report['missing'] = sorted(f'{case}-{look}' for case, look in expected - observed)
         if not report['missing'] and all(result['status'] == 'passed' for result in report['poses'].values()):
             report['status'] = 'passed'
+    except (QATimeout, subprocess.TimeoutExpired) as error:
+        report.update(timedOut=True, reason=str(error))
+        print(f'{scale}x timed out: {error}', flush=True)
     except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as error:
         report['reason'] = str(error)
     finally:
         if started:
             try:
-                checked(qa('display', 'down'))
+                checked(qa('display', 'down', timeout=30))
                 report['teardown'] = 'fixture stopped; display disconnect verified'
             except (RuntimeError, OSError, subprocess.SubprocessError) as error:
                 report.update(status='failed', teardown=f'failed: {error}')
@@ -146,6 +207,7 @@ def run_scale(root, scale, cases, looks):
                 metadata_path = path.with_suffix('').with_suffix('.capture.json')
                 write(metadata_path, measured['capture'])
         report.setdefault('missing', sorted(f'{case}-{look}' for case, look in expected - observed))
+        report['elapsedSeconds'] = round(time.monotonic() - scale_start, 2)
         write(folder / 'result.json', report)
     return report
 
@@ -204,10 +266,16 @@ def main():
     parser.add_argument('--scale', type=int, choices=(1, 2), action='append')
     parser.add_argument('--appearance', choices=APPEARANCE, action='append')
     parser.add_argument('--pose', action='append', help='Run named poses only (shell glob, repeatable)')
+    parser.add_argument('--profile', choices=('full', 'smoke'), default='full')
+    parser.add_argument('--live-budget', type=int, metavar='SECONDS', help='Time limit across both live scales')
     parser.add_argument('--list', action='store_true')
-    parser.add_argument('--raster-only', action='store_true')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--raster-only', action='store_true')
+    mode.add_argument('--live-only', action='store_true')
     args = parser.parse_args()
-    cases = manifest()
+    if args.live_budget is not None and args.live_budget <= 0:
+        parser.error('--live-budget must be positive')
+    cases = select_profile(manifest(), args.profile)
     if args.list:
         print(json.dumps(cases, indent=2, ensure_ascii=False))
         return 0
@@ -222,16 +290,27 @@ def main():
     output.mkdir(parents=True, exist_ok=False)
     looks = list(dict.fromkeys(args.appearance or APPEARANCE))
     scales = list(dict.fromkeys(args.scale or (1, 2)))
-    write(output / 'manifest.json', {'cases': cases, 'appearances': looks, 'scales': scales})
-    results = [] if args.raster_only else [run_scale(output, scale, cases, looks) for scale in scales]
+    write(output / 'manifest.json', {'profile': args.profile, 'cases': cases, 'appearances': looks, 'scales': scales})
+    deadline = time.monotonic() + args.live_budget if args.live_budget else None
+    results = []
+    if not args.raster_only:
+        for scale in scales:
+            result = run_scale(output, scale, cases, looks, deadline=deadline)
+            results.append(result)
+            if result.get('timedOut'):
+                # Preserve diagnostics and free the display before returning the timeout.
+                write(output / 'result.json', {'scales': results, 'notRunScales': scales[len(results):]})
+                return 1
     extra = {}
     try:
         if HELPER.is_file() and not args.raster_only:
             write(output / 'text-stress.json', measure_stress())
-        if not args.pose and (not results or any(result['status'] != 'infrastructure unavailable' for result in results)):
+        if (not args.live_only and not args.pose
+                and (not results or any(result['status'] != 'infrastructure unavailable' for result in results))):
             extra['raster'] = run_raster(output)
     except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as error:
         extra['rasterOrStress'] = {'status': 'failed', 'reason': str(error)}
+        print(f'Offscreen raster or text stress failed: {error}', flush=True)
     write(output / 'result.json', {'scales': results, **extra})
     for result in results:
         print(f'{result["scale"]}x {result["status"]}: {result.get("reason", result["teardown"])}')

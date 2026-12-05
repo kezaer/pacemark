@@ -1,0 +1,47 @@
+name: Full rendered layout
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 9 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    name: Full matrix (${{ matrix.scale }}x ${{ matrix.appearance }})
+    runs-on: xcode-27
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        scale: [1, 2]
+        appearance: [light, dark]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          command -v magick >/dev/null || brew install imagemagick
+      - run: Scripts/build-app.sh demo
+      - name: Capture and verify the full fixture shard
+        env:
+          PACEMARK_QA_SCALE: ${{ matrix.scale }}
+          PACEMARK_QA_APPEARANCE: ${{ matrix.appearance }}
+        run: |
+          output=".build/qa/full-${PACEMARK_QA_SCALE}x-${PACEMARK_QA_APPEARANCE}"
+          status=0
+          PACEMARK_QA_SOURCE_APP="$PWD/Pacemark Demo.app" Scripts/qa/rendered-matrix.sh "$output" \
+            --profile full --live-only --live-budget 2400 \
+            --scale "$PACEMARK_QA_SCALE" --appearance "$PACEMARK_QA_APPEARANCE" || status=$?
+          if [[ "$status" == 77 ]]; then
+            echo '**Full rendered layout unavailable.** This shard requires a graphical worker. See the QA artifact for the reason.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: full-rendered-${{ matrix.scale }}x-${{ matrix.appearance }}
+          path: .build/qa/
+          include-hidden-files: true
+          if-no-files-found: ignore
