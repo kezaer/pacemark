@@ -67,8 +67,6 @@ def launch(arguments, display, scale):
     parser.add_argument('--gallery', action='store_true')
     parser.add_argument('--popover', action='store_true')
     parser.add_argument('--ledger-geometry', action='store_true')
-    parser.add_argument('--separate-meter-popover', type=int, choices=[0, 1])
-    parser.add_argument('--separate-menu-bar-items', action='store_true')
     parser.add_argument('--provider-reorder', action='store_true')
     parser.add_argument('--reduce-motion', action='store_true')
     parser.add_argument('--minimum-popover-height', action='store_true')
@@ -104,8 +102,6 @@ def launch(arguments, display, scale):
         parser.error('--width-step requires --popover-width for a popover')
     if options.short_popover and not options.popover:
         parser.error('--short-popover requires --popover')
-    if options.separate_meter_popover is not None and not options.popover:
-        parser.error('--separate-meter-popover requires --popover')
     if options.accounts_layout and (not options.real_shape or options.pane != 'accounts'):
         parser.error('--accounts-layout requires --real-shape --pane accounts')
     args = ['--qa-display', display, '--qa-scale', str(scale), '--appearance', options.appearance, '--demo']
@@ -173,10 +169,6 @@ def launch(arguments, display, scale):
         args.append('--popover')
     if options.ledger_geometry:
         args.append('--qa-ledger-geometry')
-    if options.separate_meter_popover is not None:
-        args.extend(['--qa-separate-meter-popover', str(options.separate_meter_popover)])
-    if options.separate_menu_bar_items:
-        args.append('--qa-separate-menu-bar-items')
     if options.minimum_popover_height:
         args.append('--qa-minimum-popover-height')
     if options.popover_hidden_windows:

@@ -3,9 +3,11 @@ import Foundation
 extension Preferences {
     static let menuBarMetersKey = "t3.menuBar.meters.v1"
 
-    public var separateMenuBarItems: Bool {
-        get { defaults.bool(forKey: "menuBarMeters.separateItems") }
-        nonmutating set { defaults.set(newValue, forKey: "menuBarMeters.separateItems") }
+    public func removeRetiredMenuBarMode() {
+        let key = "menuBarMeters.separateItems"
+        if defaults.object(forKey: key) != nil {
+            defaults.removeObject(forKey: key)
+        }
     }
 
     public var menuBarMeterSelection: MenuBarMeterSelection? {

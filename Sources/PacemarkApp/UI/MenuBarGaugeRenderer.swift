@@ -259,7 +259,7 @@ struct MenuBarGaugeRenderer {
         NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
     }
 
-    struct UniformRingLayout: Equatable {
+    struct UniformRingLayout {
         let geometry: MenuBarRingLayout
         let fontSize: CGFloat
     }

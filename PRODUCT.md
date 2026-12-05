@@ -14,7 +14,7 @@ Each rule is a decision the owner made. Every rule has at least one test whose n
 
 ### The user is the only author
 - **P1 User choices stay theirs.** A newly discovered account is added to the menu bar; nothing else is added automatically. An unnamed account may display a fallback such as “Main” or “Account 2.” These fallbacks are display-only. Pacemark may fill a missing preference with the same default it would already show. Exception: the one-time import notice offers Open Pacemark at login pre-checked; closing it applies the choice shown.
-- **P2 Upgrades preserve user choices.** A migration may carry forward a value the user saw once, or remove a value Pacemark had invented; it never adds a new one and never resets a setting. An old menu bar caption can carry forward when a saved badge identifies the exact account or the old shared-mark rule would have shown that caption on the pre-upgrade selection. When a supported range shrinks, a saved value outside it may clamp to the new limit.
+- **P2 Upgrades preserve user choices.** A migration may carry forward a value the user saw once, or remove a value Pacemark had invented; it never adds a new one and never resets a setting. An old menu bar caption can carry forward when a saved badge identifies the exact account or the old shared-mark rule would have shown that caption on the pre-upgrade selection. When a supported range shrinks, a saved value outside it may clamp to the new limit. Upgrading from 1.5.0 clears the retired separate-item switch and keeps the saved meter choices for the combined item.
 - **P3 Menu bar labels are only what the user typed.** Blank means no caption. The Settings field prompts "Add label". Up to eight characters.
 - **P4 Spending quota needs explicit consent.** Warm-ups and automatic resets are off until the user turns them on. Automatic resets fire 1–10 minutes before expiry (user-chosen), with retries until expiry.
 
@@ -25,7 +25,7 @@ Each rule is a decision the owner made. Every rule has at least one test whose n
 - **P8 Marks identify their source.** No generic Pacemark logo in the popover (the popover has no header) or as a stand-in for a provider. Provider marks identify providers, and About may show the app icon.
 - **P9 Alerts are Pacemark callouts only and name the one meter they are about.** When that meter isn’t in the menu bar, the callout anchors to a visible Pacemark item. Its text names the provider and account as well as the limit, when the alert concerns a limit.
   The Under pace switch starts on and covers limits that are far below pace at least halfway through a cycle.
-- **P10 Card order and meter order are separate.** Drag cards in the popover and arrange the combined menu bar meters in Settings › Menu Bar. With the experimental Separate menu bar items setting on, meters are arranged by ⌘-dragging them in the menu bar; Settings mirrors that order. Moving a card never moves a meter, and moving a meter never moves a card.
+- **P10 Card order and meter order are separate.** Drag cards in the popover and arrange the combined menu bar meters in Settings › Menu Bar. Moving a card never moves a meter, and moving a meter never moves a card.
 - **P11 The reset chip sits at the edge of its pace line**, on every provider and row type.
 - **P12 Settings opens on General.**
 

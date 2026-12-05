@@ -213,7 +213,7 @@ struct SettingsView: View {
         case .appearance:
             PopoverSettingsPane(store: store)
         case .menuBar:
-            MenuBarSettingsPane(store: store, labelFocus: navigation.menuBarLabelFocus, onOpenAccounts: {
+            MenuBarSettingsPane(store: store, onOpenAccounts: {
                 navigation.select(.accounts, instantly: false)
             })
         case .warmUp:
@@ -430,11 +430,6 @@ private struct ClaudeDuplicateLoginScan: View {
 @MainActor
 @Observable
 final class SettingsNavigation {
-    struct MenuBarLabelFocus: Equatable {
-        let account: AccountKey
-        let request = UUID()
-    }
-
     enum OpenAction: Equatable {
         case start(UUID)
         case focus
@@ -448,7 +443,6 @@ final class SettingsNavigation {
     }
 
     private(set) var pane: SettingsPane
-    private(set) var menuBarLabelFocus: MenuBarLabelFocus?
     private(set) var paneSwitchIsInstant = true
     @ObservationIgnored private var windowPhase = WindowPhase.idle
 
@@ -497,12 +491,7 @@ final class SettingsNavigation {
     }
 
     func select(_ pane: SettingsPane, instantly: Bool) {
-        if pane != .menuBar { menuBarLabelFocus = nil }
         paneSwitchIsInstant = instantly
         self.pane = pane
-    }
-
-    func requestMenuBarLabelFocus(_ account: AccountKey) {
-        menuBarLabelFocus = .init(account: account)
     }
 }

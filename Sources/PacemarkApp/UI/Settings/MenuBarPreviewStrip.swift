@@ -16,7 +16,6 @@ struct MenuBarPreviewStrip: View {
     @State private var darkBarOverride: Bool?
 
     var body: some View {
-        let separate = store.usesSeparateMenuBarItems
         let isDark = darkBarOverride ?? previewAppearance.map { $0 == .dark } ?? MenuBarAppearanceMonitor.shared.isDarkMenuBar
         let palette = MenuBarPalette(isDarkMenuBar: isDark, increasedContrast: contrast == .increased,
                                      paceColors: store.paceColors)
@@ -25,15 +24,14 @@ struct MenuBarPreviewStrip: View {
                                            date: date, highlighting: highlightedAccount)
         let meters = artwork.meters
         let strip = artwork.image
-        let specimen = presentation == .compactHidden || (separate && meters.isEmpty) ? nil : strip
-        let mayHide = !separate && presentation == .full && strip.size.width > 180
-        let caption: String = switch (separate, presentation) {
-        case (true, _): "macOS hides items that don’t fit"
-        case (false, .full):
+        let specimen = presentation == .compactHidden ? nil : strip
+        let mayHide = presentation == .full && strip.size.width > 180
+        let caption: String = switch presentation {
+        case .full:
             "\(meters.count) \(meters.count == 1 ? "meter" : "meters") · \(Double(strip.size.width).formatted(.number.grouping(.never).precision(.fractionLength(0))))\u{00A0}pt\(mayHide ? " · may hide behind the notch" : "")"
-        case (false, .withoutPercentages): "Percentages hidden · limited space"
-        case (false, .compact): "Tightest meter · limited space"
-        case (false, .compactHidden): "Meters hidden by macOS"
+        case .withoutPercentages: "Percentages hidden · limited space"
+        case .compact: "Tightest meter · limited space"
+        case .compactHidden: "Meters hidden by macOS"
         }
         SettingsLedgerTile(title: "Preview") {
             Text(caption)
@@ -54,7 +52,7 @@ struct MenuBarPreviewStrip: View {
                         Spacer(minLength: .zero)
                         if specimen != nil {
                             if prefix.count > 0 { Image(nsImage: prefix.image).fixedSize() }
-                            if !separate && prefix.count < meters.count {
+                            if prefix.count < meters.count {
                                 Self.overflowCount(meters.count - prefix.count)
                             }
                         }
