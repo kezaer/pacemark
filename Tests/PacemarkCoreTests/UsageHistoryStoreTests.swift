@@ -139,17 +139,23 @@ struct UsageHistoryStoreTests {
     }
 
     /// M2: the series and byte limits hold after a load as well as after recording.
-    @Test func theLimitsAreEnforcedOnLoad() {
+    @Test func theLimitsAreEnforcedOnLoad() throws {
         var state = Self.worstCase()
-        let extra = HistoryOwner.mint()
+        // Clone one original series. Selecting again after an insert can copy an
+        // already extended tail and make adjacent plateaus overlap.
+        var series = try #require(state.series.values.first)
+        series.owner = HistoryOwner.mint()
+        series.tail = series.tail.map { plateau in
+            var extended = plateau
+            extended.lastSeen += 1
+            return extended
+        }
         for window in 0..<20 {
-            var series = state.series.values.first!
-            series.owner = extra
             series.windowID = "extra-\(window)"
-            series.tail = series.tail.map { var plateau = $0; plateau.lastSeen += 1; return plateau }
             state.series[series.key] = series
         }
         let history = store(InMemoryUsageHistoryPersistence(data: UsageHistoryCodec.encode(state)))
+        try #require(!history.isBlocked)
         #expect(history.state.series.count <= HistoryLimits.maximumSeries)
         #expect(UsageHistoryCodec.encodedSize(of: history.state) <= HistoryLimits.maximumBytes)
         #expect(history.hasUnsavedChanges)
