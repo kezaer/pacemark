@@ -37,9 +37,11 @@ extension UsageStore {
         let rows = projection.rows.map { row in
             guard row.account.isBuiltIn, row.label == ProviderAccount.builtInDefaultLabel,
                   accountNameForEditing(row.account).isEmpty else { return row }
-            var account = row.account
-            account.label = account.providerID == .cursor ? "Agent CLI" : "Grok Build CLI"
-            return DisplayAccount(account: account, kind: row.kind, lastReadAt: row.lastReadAt)
+            let source = row.key.providerID
+            let displayed = ProviderAccount(id: row.key.accountID, providerID: source,
+                                            label: source == .cursor ? "Agent CLI" : "Grok Build CLI",
+                                            isBuiltIn: true)
+            return DisplayAccount(account: displayed, kind: row.kind, lastReadAt: row.lastReadAt)
         }
         return DisplayAccountsProjection(providerID: card, rows: rows, primaryKey: projection.primaryKey,
                                          mergeMap: projection.mergeMap)
