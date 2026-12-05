@@ -589,38 +589,7 @@ enum RemoteMenuBarReveal {
 }
 
 /// The macOS 27 host owns actual placement. Read its geometry only with existing AX trust.
-enum MenuBarHostAccessibility {
-    static func identifiedFrames(process: pid_t, displays: [MenuBarPlacement.Display]) -> [String: [UInt32: CGRect]] {
-        let host = AXUIElementCreateApplication(process)
-        AXUIElementSetMessagingTimeout(host, 0.12)
-        guard let windows = attribute(host, kAXWindowsAttribute) as? [AXUIElement] else { return [:] }
-        var result: [String: [UInt32: CGRect]] = [:]
-        for window in windows {
-            guard let bar = frame(window), let display = displays.first(where: {
-                let screen = CGDisplayBounds($0.id)
-                return abs(bar.minY - screen.minY) <= 2 && abs(bar.minX - screen.minX) <= 2
-                    && abs(bar.width - screen.width) <= 2 && bar.height > 0 && bar.height <= 80
-            }) else { continue }
-            let screen = CGDisplayBounds(display.id)
-            func walk(_ element: AXUIElement, depth: Int) {
-                var pid: pid_t = 0
-                guard AXUIElementGetPid(element, &pid) == .success else { return }
-                if pid == getpid(), let id = attribute(element, kAXIdentifierAttribute) as? String,
-                   id.hasPrefix("Pacemark.meter."), let bounds = frame(element), !bounds.isEmpty, bar.intersects(bounds),
-                   case .placed(let converted) = MenuBarPlacement.Hosted.placed(bounds)
-                    .convertingToAppKit(screen: display.frame, globalScreen: screen) {
-                    result[id, default: [:]][display.id] = converted
-                    return
-                }
-                guard (pid == process || pid == getpid()), depth > 0,
-                      let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] else { return }
-                for child in children { walk(child, depth: depth - 1) }
-            }
-            walk(window, depth: 4)
-        }
-        return result
-    }
-
+private enum MenuBarHostAccessibility {
     static func placements(process: pid_t, displays: [MenuBarPlacement.Display]) -> [UInt32: MenuBarPlacement.Hosted] {
         let host = AXUIElementCreateApplication(process)
         AXUIElementSetMessagingTimeout(host, 0.12)

@@ -395,19 +395,6 @@ native control as described, and add the component once a second view needs it (
     confirm popover (rule 7). Without an offer it is a plain state chip with a tooltip and
     no hover plate.
 
-## Experimental: separate menu bar items
-
-Settings › Menu Bar › Separate menu bar items is off by default. With Chosen meters,
-each selected meter gets its own native status item with the same rasterized gauge,
-label, and pace colors as the combined strip. Click any item to open Usage beneath
-it. The right-click menu hides that meter, edits its label, opens Menu Bar settings,
-or quits Pacemark. Tightest only uses the combined item.
-
-macOS owns item positions in this mode. ⌘-drag a meter to place it among other
-menu bar items. Settings mirrors their visible order and macOS hides items that
-run out of room. Popover card order is independent. If every item is hidden,
-reopen Pacemark from Spotlight or Finder to return to Menu Bar settings.
-
 ## Verifying a UI change
 
 - Fast headless check: `swift run Pacemark --render-popover <dir> [--meter-style …]`. This
