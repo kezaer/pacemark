@@ -61,6 +61,7 @@ struct PaceToleranceSettingsTile: View {
                     sideColor("Far off pace", band: isBelow ? .farBelow : .farAbove, side: title)
                 }
                 .frame(minHeight: PDS.Metrics.control)
+                .pdsColumnGuide("pds.form.control")
             }
         }
     }
