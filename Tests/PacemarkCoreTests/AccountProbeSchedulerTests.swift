@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Testing
 @testable import PacemarkCore
 
@@ -16,10 +17,21 @@ struct AccountProbeSchedulerTests {
         return preferences
     }
 
-    private func settle(until condition: () -> Bool) async {
-        for _ in 0..<400 {
-            if condition() { return }
-            await Task.yield()
+    /// Wait for observable store state when the test deliberately keeps a probe in flight.
+    /// The deadline lets the assertion report a missing update and release the held probe.
+    private func waitForObservedState(_ condition: () -> Bool) async {
+        let (changes, continuation) = AsyncStream<Void>.makeStream()
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(60))
+            continuation.finish()
+        }
+        defer {
+            timeout.cancel()
+            continuation.finish()
+        }
+        var iterator = changes.makeAsyncIterator()
+        while !withObservationTracking(condition, onChange: { _ = continuation.yield(()) }) {
+            guard await iterator.next() != nil else { return }
         }
     }
 
@@ -84,7 +96,7 @@ struct AccountProbeSchedulerTests {
         let store = UsageStore(providers: [probe], preferences: preferences(), accounts: [.builtIn(for: .claude)])
 
         store.dispatchDueNow()
-        await settle { probe.fetchCount == 1 }
+        await store.scheduler.waitUntilLanesIdle()
 
         #expect(recorder.values == [false])
     }
@@ -100,12 +112,13 @@ struct AccountProbeSchedulerTests {
 
         clock.set(t0.addingTimeInterval(5 * 60 + 1))
         store.refreshOnPopoverOpen()
-        await settle { probe.fetchCount == 2 }
+        await store.scheduler.waitUntilLanesIdle()
 
         #expect(recorder.values == [true, false])
     }
 
     @Test func userRequestForOneAccountLeavesItsTimerSiblingUnflagged() async {
+        let clock = MutableDateSource(t0)
         let order = ProbeOrder()
         let lane = ProviderPollingLane.serial("claude-cli")
         let extraID = AccountID("work")
@@ -114,25 +127,26 @@ struct AccountProbeSchedulerTests {
         let primary = LaneProbe(
             id: .claude, accountID: .primary, lane: lane, order: order,
             onFetch: { primaryFlags.record(UserRequestedProbeContext.isUserRequested) },
-            result: { .init(snapshot: self.liveSnapshot(.claude)) }
+            result: { .init(snapshot: self.liveSnapshot(.claude, at: clock.now())) }
         )
         let extra = LaneProbe(
             id: .claude, accountID: extraID, lane: lane, order: order,
             onFetch: { extraFlags.record(UserRequestedProbeContext.isUserRequested) },
-            result: { .init(snapshot: self.liveSnapshot(.claude)) }
+            result: { .init(snapshot: self.liveSnapshot(.claude, at: clock.now())) }
         )
         primary.suspendNextFetch()
         let store = UsageStore(
             providers: [primary, extra],
             preferences: preferences(),
-            accounts: [.builtIn(for: .claude), ProviderAccount(id: extraID, providerID: .claude, label: "Work")]
+            accounts: [.builtIn(for: .claude), ProviderAccount(id: extraID, providerID: .claude, label: "Work")],
+            now: clock.now
         )
 
         store.dispatchDueNow()
         await primary.waitUntilStarted()
         store.refreshAccountNow(extra.accountKey, origin: .setupCheck)
         primary.release()
-        await settle { extra.fetchCount == 1 }
+        await store.scheduler.waitUntilLanesIdle()
 
         #expect(primaryFlags.values == [false])
         #expect(extraFlags.values == [true])
@@ -154,7 +168,7 @@ struct AccountProbeSchedulerTests {
         await probe.waitUntilStarted()
         store.refreshAccountNow(probe.accountKey, origin: .accountAction)
         probe.release()
-        await settle { !store.isRefreshing }
+        await store.scheduler.waitUntilLanesIdle()
 
         #expect(recorder.values == (reusesCache ? [false, true] : [false]))
     }
@@ -172,7 +186,6 @@ struct AccountProbeSchedulerTests {
         await store.refreshAll()
         await store.refreshAccount(probe.accountKey, origin: .accountAction)
         await store.refreshAccount(probe.accountKey, origin: .setupCheck)
-        await settle { probe.fetchCount == 3 }
 
         #expect(recorder.values == [[.fullRefresh], [.accountAction], [.setupCheck]])
     }
@@ -437,11 +450,8 @@ struct AccountProbeSchedulerTests {
         #expect(store.snapshot(for: provider.accountKey).freshness == .stale(.providerSetup(.claudeTransientCapture)))
 
         clock.set(t0.addingTimeInterval(360))
-        provider.suspendNextFetch()
         store.refreshOnPopoverOpen()
         store.refreshOnPopoverOpen()
-        await settle { provider.fetchCount == 4 }
-        provider.release()
         await store.scheduler.waitUntilLanesIdle()
         #expect(provider.fetchCount == 4)
         #expect(store.snapshot(for: provider.accountKey).freshness == .live)
@@ -467,15 +477,12 @@ struct AccountProbeSchedulerTests {
         #expect(failed.fetchCount == 2)
 
         clock.set(t0.addingTimeInterval(300))
-        failed.suspendNextFetch()
         func recover() {
             if trigger == .systemWake { store.systemDidWake() }
             else { store.networkDidRestore() }
         }
         recover()
         recover()
-        await settle { failed.fetchCount == 3 && due.fetchCount == 2 }
-        failed.release()
         await store.scheduler.waitUntilLanesIdle()
         #expect(failed.fetchCount == 3 && due.fetchCount == 2)
 
@@ -567,12 +574,13 @@ struct AccountProbeSchedulerTests {
         let store = UsageStore(providers: [failed, blocked], preferences: preferences(), now: clock.now)
         let launch = Task { await store.start() }
         await blocked.waitUntilStarted()
-        await settle { store.snapshot(for: failed.accountKey).freshness == .stale(.transient("offline")) }
+        await store.scheduler.waitForCompletion(of: failed.accountKey)
+        #expect(store.snapshot(for: failed.accountKey).freshness == .stale(.transient("offline")))
         #expect(store.engine?.secondsUntilNextPoll == 30)
 
         clock.set(retryAt)
         store.dispatchDueNow()
-        await settle { store.snapshot(for: failed.accountKey).freshness == .live }
+        await waitForObservedState { store.snapshot(for: failed.accountKey).freshness == .live }
         #expect(failed.fetchCount == 2)
         #expect(store.snapshot(for: failed.accountKey).freshness == .live)
         #expect(blocked.fetchCount == 1 && store.probingAccounts.contains(blocked.accountKey))
@@ -624,14 +632,14 @@ struct AccountProbeSchedulerTests {
         // One interval on: the healthy accounts are due, the failing one is backing off.
         clock.set(t0.addingTimeInterval(5 * 60 + 1))
         store.dispatchDueNow()
-        await settle { healthy.fetchCount == 2 && primary.fetchCount == 2 }
-        #expect(healthy.fetchCount == 2)
+        await store.scheduler.waitUntilLanesIdle()
+        #expect(healthy.fetchCount == 2 && primary.fetchCount == 2)
         #expect(failing.fetchCount == 2)
 
         // Two intervals after the quick retry (5 × 2¹ = 10 min): due again.
         clock.set(t0.addingTimeInterval(10 * 60 + 30))
         store.dispatchDueNow()
-        await settle { failing.fetchCount == 3 }
+        await store.scheduler.waitUntilLanesIdle()
         #expect(failing.fetchCount == 3)
     }
 
@@ -703,7 +711,6 @@ struct AccountProbeSchedulerTests {
 
         clock.set(t0.addingTimeInterval(5 * 60 + 1))
         store.dispatchDueNow()
-        await settle { primary.fetchCount == 2 }
         await store.scheduler.waitUntilLanesIdle()
         #expect(primary.fetchCount == 2)
         #expect(extra.fetchCount == 1)
@@ -711,14 +718,12 @@ struct AccountProbeSchedulerTests {
         // Fifteen minutes: past two doublings of backoff, still short of four intervals.
         clock.set(t0.addingTimeInterval(15 * 60 + 1))
         store.dispatchDueNow()
-        await settle { primary.fetchCount == 3 }
         await store.scheduler.waitUntilLanesIdle()
         #expect(primary.fetchCount == 3)
         #expect(extra.fetchCount == 1)
 
         clock.set(t0.addingTimeInterval(20 * 60 + 1))
         store.dispatchDueNow()
-        await settle { extra.fetchCount == 2 }
         await store.scheduler.waitUntilLanesIdle()
         #expect(extra.fetchCount == 2)
     }
@@ -740,7 +745,7 @@ struct AccountProbeSchedulerTests {
         #expect(!store.isRefreshing)
 
         let refresh = Task { await store.refreshAll() }
-        await settle { store.isRefreshing }
+        await waitForObservedState { store.isRefreshing }
         #expect(store.isRefreshing)
         provider.release()
         await refresh.value
@@ -786,12 +791,12 @@ struct AccountProbeSchedulerTests {
         clock.set(t0.addingTimeInterval(5 * 60 + 1))
         store.setSurfaceEnabled(true, for: .grokSubscription)
         store.dispatchDueNow(for: .grok)
-        await settle { grok.fetchCount == 1 }
+        await store.scheduler.waitUntilLanesIdle()
         #expect(grok.fetchCount == 1)
         #expect(claude.fetchCount == 1)
 
         store.dispatchDueNow()
-        await settle { claude.fetchCount == 2 }
+        await store.scheduler.waitUntilLanesIdle()
         #expect(claude.fetchCount == 2)
     }
 
@@ -839,11 +844,12 @@ struct AccountProbeSchedulerTests {
         )
 
         await store.refreshAccount(extra.accountKey)
+        await store.scheduler.waitUntilLanesIdle()
         #expect(extra.fetchCount == 1)
         #expect(primary.fetchCount == 0)
 
         store.dispatchDueNow()
-        await settle { primary.fetchCount == 1 }
+        await store.scheduler.waitUntilLanesIdle()
         #expect(primary.fetchCount == 1)
         #expect(extra.fetchCount == 1)
     }
@@ -860,9 +866,9 @@ struct AccountProbeSchedulerTests {
         await provider.waitUntilStarted()
 
         store.invalidateUsageForHandoffBoundary(provider.accountKey)
-        let check = Task { await store.refreshAccount(provider.accountKey) }
+        store.refreshAccountNow(provider.accountKey)
         provider.release()
-        await check.value
+        await store.scheduler.waitUntilLanesIdle()
 
         #expect(provider.fetchCount == 2)
         #expect(store.snapshot(for: provider.accountKey).freshness == .live)
@@ -889,7 +895,7 @@ struct AccountProbeSchedulerTests {
 
         clock.set(t0.addingTimeInterval(201))
         store.dispatchDueNow()
-        for _ in 0..<20 { await Task.yield() }
+        await store.scheduler.waitUntilLanesIdle()
         #expect(provider.fetchCount == 1)
 
         await store.refreshAll()
@@ -898,7 +904,7 @@ struct AccountProbeSchedulerTests {
         // The 200 s span's excess (80 s) plus the window: reopens at t0 + 320.
         clock.set(t0.addingTimeInterval(321))
         store.dispatchDueNow()
-        await settle { provider.fetchCount == 3 }
+        await store.scheduler.waitUntilLanesIdle()
         #expect(provider.fetchCount == 3)
         #expect(!store.pollCadence(for: .claude).isStretched)
     }
@@ -987,7 +993,7 @@ struct AccountProbeSchedulerTests {
         #expect(store.probingAccounts == [extra.accountKey])
 
         extra.release()
-        await settle { store.probingAccounts.isEmpty }
+        await store.scheduler.waitUntilLanesIdle()
         #expect(store.probingAccounts.isEmpty)
     }
 
