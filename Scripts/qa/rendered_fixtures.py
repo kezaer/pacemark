@@ -279,7 +279,7 @@ def fixtures():
                '--meter-tuning', '130,medium,semibold,1,1,1.25,0.70',
                actions=[('ax', 'press', 'Limit room'), ('wait', '2')],
                targets={'status.artwork': target(
-                   role='AXImage', titlePrefix='Claude weekly, 25 percent left, using fast, resets in 3 days. Codex 100 weekly')},
+                   role='AXImage', titlePrefix='Claude weekly, 25 percent left, using very fast, resets in 3 days. Codex 100 weekly')},
                rules=[{'id': 'chosen meters still paint', 'kind': 'paintPresent', 'targets': ['status.artwork']}])
     for look in ('weekly', 'banked', 'signed-out', 'queued', 'fallback', 'reference'):
         window = 'comparison' if look == 'reference' else 'callout'
