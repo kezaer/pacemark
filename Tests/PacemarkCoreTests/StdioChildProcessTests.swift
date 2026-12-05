@@ -4,6 +4,48 @@ import Testing
 @testable import PacemarkCore
 
 struct StdioChildProcessTests {
+    @Test func aChildHandedToTheReaperIsCollectedAfterExit() async throws {
+        let pid = try spawnChild("exec sleep 0.2")
+
+        ChildProcessReaper.reapWhenExited(pid)
+
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !isReaped(pid), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(isReaped(pid))
+    }
+
+    @Test func theReaperAcceptsAnAlreadyReapedChild() throws {
+        let pid = try spawnChild("exit 0")
+        var result: pid_t
+        repeat { result = waitpid(pid, nil, 0) } while result == -1 && errno == EINTR
+        try #require(result == pid)
+
+        ChildProcessReaper.reapWhenExited(pid)
+        ChildProcessReaper.reapWhenExited(0)
+    }
+
+    @Test func terminateReapsTheLeaderBeforeReturningWhenItExitsOnTerm() throws {
+        let process = try #require(StdioChildProcess.spawn(
+            path: "/bin/sh",
+            arguments: ["sh", "-c", "echo $$; exec sleep 30"],
+            environment: ["PATH": "/usr/bin:/bin"],
+            workingDirectory: NSTemporaryDirectory()
+        ))
+        var output = Data()
+        let deadline = Date().addingTimeInterval(3)
+        while !output.contains(UInt8(ascii: "\n")), Date() < deadline {
+            guard process.readOutput(into: &output, deadline: deadline) else { break }
+        }
+
+        process.terminate()
+
+        let leader = try #require(pid_t(String(decoding: output, as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)))
+        #expect(isReaped(leader))
+    }
+
     @Test func collectingOutputDoesNotWaitForAWorkersOpenStdout() throws {
         let process = try #require(StdioChildProcess.spawn(
             path: "/bin/sh", arguments: ["sh", "-c", "printf 'report\\n'; sleep 30 & exit 0"],
@@ -114,6 +156,19 @@ struct StdioChildProcessTests {
         process.terminate()
 
         #expect(await hasExited(worker))
+    }
+
+    private func spawnChild(_ script: String) throws -> pid_t {
+        let arguments = ["/bin/sh", "-c", script].map { strdup($0) } + [nil]
+        defer { arguments.forEach { free($0) } }
+        var pid: pid_t = 0
+        try #require(posix_spawn(&pid, "/bin/sh", nil, nil, arguments, nil) == 0)
+        return pid
+    }
+
+    private func isReaped(_ pid: pid_t) -> Bool {
+        var info = siginfo_t()
+        return waitid(P_PID, id_t(pid), &info, WEXITED | WNOHANG | WNOWAIT) == -1 && errno == ECHILD
     }
 
     private func hasExited(_ pid: pid_t) async -> Bool {
