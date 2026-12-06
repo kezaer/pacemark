@@ -33,6 +33,7 @@ struct SettingsPaneScaffold<Content: View>: View {
                         .font(PDS.Typography.paneTitle)
                         .kerning(SettingsType.paneTitleKerning)
                         .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("settings.paneTitle")
                     content
                 }
                 .padding(PDS.Space.xl)

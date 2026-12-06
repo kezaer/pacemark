@@ -45,7 +45,7 @@ struct NotificationsPanePresentation: Equatable {
     static let pacePraiseHelp = "Back on pace after a stretch of very fast or very slow use."
     static let remindersTitle = "Remind me before unused usage resets"
     static let remindersHelp = "Get a notification when a limit is about to reset and you still have plenty left."
-    static let capsHelp = "At most 3 warnings and 2 notes of praise a day. Uses your pace tolerance from General."
+    static let capsHelp = "At most 3 warnings and 2 notes of praise a day. Uses your tolerance from Pace settings."
     /// §3.7 fix: every provider whose limits count as billing periods, OpenCode included.
     static let billingPeriodProviders: [ProviderID] = [.grok, .copilot, .opencode]
     /// L4: the chip says "Billing periods"; the providers are named here.

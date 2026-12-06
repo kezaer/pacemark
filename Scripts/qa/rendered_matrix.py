@@ -88,7 +88,7 @@ def capture_case(case, look, folder, qa):
     if '--key' in launch and '--pane' in launch:
         # The native key sidebar can restore another selection as its focus settles.
         pane = launch[launch.index('--pane') + 1]
-        heading = {'title': PANES[pane], 'role': 'AXHeading'}
+        heading = {'id': 'settings.paneTitle', 'title': PANES[pane], 'role': 'AXHeading'}
         for _ in range(2):
             checked(qa('ax', 'select-pane', pane, '--window', 'settings'))
             time.sleep(0.45)

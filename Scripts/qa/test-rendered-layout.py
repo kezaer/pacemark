@@ -164,8 +164,9 @@ class RenderedLayoutTests(unittest.TestCase):
         case = next(case for case in manifest() if case['id'] == 'settings-menuBar-800-normal-top')
         chrome = {'geometry': [{'role': 'AXWindow'}, {'role': 'AXGroup', 'subrole': 'AXHostingView'}]}
         scroll = {'role': 'AXScrollArea', 'id': 'settings.scroll'}
-        wrong_pane = {'geometry': [*chrome['geometry'], scroll, {'role': 'AXHeading', 'title': 'General'}]}
-        ready = {'geometry': [*chrome['geometry'], scroll, {'role': 'AXHeading', 'title': 'Menu Bar'}]}
+        heading = {'id': 'settings.paneTitle', 'role': 'AXHeading'}
+        wrong_pane = {'geometry': [*chrome['geometry'], scroll, {**heading, 'title': 'General'}]}
+        ready = {'geometry': [*chrome['geometry'], scroll, {**heading, 'title': 'Menu Bar'}]}
 
         for snapshots, final, violations in (
             ([chrome, wrong_pane, ready], ready, []),
@@ -190,8 +191,9 @@ class RenderedLayoutTests(unittest.TestCase):
 
     def test_key_settings_capture_checks_pane_before_scrolling(self):
         case = next(case for case in manifest() if case['id'] == 'settings-accounts-720-key-bottom')
-        wrong = {'geometry': [{'role': 'AXHeading', 'title': 'Pace'}]}
-        right = {'geometry': [{'role': 'AXHeading', 'title': 'Accounts'}]}
+        heading = {'id': 'settings.paneTitle', 'role': 'AXHeading'}
+        wrong = {'geometry': [{**heading, 'title': 'Notifications'}, {'role': 'AXHeading', 'title': 'Pace'}]}
+        right = {'geometry': [{**heading, 'title': 'Accounts'}]}
         qa = Mock(return_value=subprocess.CompletedProcess([], 0, '', ''))
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)

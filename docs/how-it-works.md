@@ -67,7 +67,7 @@ allowance. API spend reporting uses separate keys you add to Pacemark.
 
 Pacemark shows any number of Claude, Codex, Grok Build and OpenCode subscriptions side by side,
 tested up to 20 per provider. Each account refreshes on its own schedule, so one slow read
-delays the others by at most one read, and Settings → General shows when a provider's accounts
+delays the others by at most one read, and Settings › Accounts shows when a provider's accounts
 run slower than the interval you chose.
 
 The built-in account uses the CLI's normal `~/.claude`, `~/.codex`, `~/.grok` or

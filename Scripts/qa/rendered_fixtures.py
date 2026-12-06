@@ -266,7 +266,7 @@ def fixtures():
                 else:
                     targets['account-display'] = target(title='Account display', role='AXHeading')
             if position == 'top':
-                targets['pane-heading'] = target(title=title, role='AXHeading')
+                targets['pane-heading'] = target(id='settings.paneTitle', title=title, role='AXHeading')
                 if pane == 'menuBar':
                     targets.update(meter_targets())
             rules = []
