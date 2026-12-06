@@ -150,12 +150,20 @@ struct SubscriptionProviderOrderTests {
     @Test func mergedGrokSourcesMoveAsOneAccountAndKeepBothSlots() async throws {
         let preferences = Preferences(defaults: DemoMemoryDefaults())
         preferences.setSurfaceEnabled(true, for: .grokSubscription)
-        let fixture = DemoFixture.multiFixture(for: .grokBuildUnified)
+        let now = DemoFixture.now
+        let sources = [ProviderAccount.builtIn(for: .grok), ProviderAccount.builtIn(for: .cursor)]
+        let providers = sources.map { account in
+            let snapshot = UsageSnapshot(providerID: account.providerID, windows: [
+                .init(kind: .weekly, utilization: 30, resetsAt: now.addingTimeInterval(86_400)),
+            ], planLabel: "Pro", capturedAt: now, freshness: .live,
+               identity: AccountIdentity.grokBuild(userID: "fixture-shared", source: account.providerID).map(AccountIdentityOutcome.known))
+            return DemoUsageProvider(id: account.providerID, displayName: "Grok Build", snapshot: snapshot)
+        }
         let work = ProviderAccount(id: AccountID("work"), providerID: .grok, label: "Work")
         let workSource = DemoUsageProvider(id: .grok, displayName: "Grok Build", snapshot: .pending(for: .grok),
                                           accountID: work.id)
-        let store = UsageStore(providers: fixture.providers + [workSource], preferences: preferences,
-                               accounts: fixture.accounts + [work])
+        let store = UsageStore(providers: providers + [workSource], preferences: preferences,
+                               accounts: sources + [work], now: { now })
         await store.refreshAll()
         let projection = store.displayProjection(for: .grok)
         let merged = try #require(projection.rows.first { $0.key != work.key }?.key)
@@ -168,7 +176,7 @@ struct SubscriptionProviderOrderTests {
 
         store.displayMergeMaps[.grok] = nil
         #expect(store.displayAccounts(for: .grok).first?.key == work.key)
-        #expect(Set(store.displayAccounts(for: .grok).dropFirst().map(\.key)) == Set(fixture.accounts.map(\.key)))
+        #expect(Set(store.displayAccounts(for: .grok).dropFirst().map(\.key)) == Set(sources.map(\.key)))
     }
 
     private func meterGroups(_ store: UsageStore) -> [ProviderID] {
