@@ -32,18 +32,28 @@ public struct MenuBarMeterSelection: Codable, Equatable, Sendable {
     }
 
     public struct Item: Codable, Equatable, Sendable {
+        public static let defaultWindow = MenuBarMeterWindow.limit(WindowKind.weekly.persistentID)
+
         public let account: AccountKey
-        public var window: MenuBarMeterWindow
+        private(set) var savedWindow: MenuBarMeterWindow?
+
+        public var window: MenuBarMeterWindow {
+            get { savedWindow ?? Self.defaultWindow }
+            set { savedWindow = newValue }
+        }
 
         /// User-entered caption below the gauge. Blank means no caption.
         public var label: String?
 
-        private enum CodingKeys: String, CodingKey { case account, window, label }
+        private enum CodingKeys: String, CodingKey {
+            case account, label
+            case savedWindow = "window"
+        }
 
         public init(from decoder: Decoder) throws {
             let fields = try decoder.container(keyedBy: CodingKeys.self)
             self.init(account: try fields.decode(AccountKey.self, forKey: .account),
-                      window: try fields.decode(MenuBarMeterWindow.self, forKey: .window),
+                      window: try fields.decodeIfPresent(MenuBarMeterWindow.self, forKey: .savedWindow),
                       label: try fields.decodeIfPresent(String.self, forKey: .label))
         }
 
@@ -51,10 +61,10 @@ public struct MenuBarMeterSelection: Codable, Equatable, Sendable {
             String(value.trimmingCharacters(in: .whitespacesAndNewlines).prefix(8)).trimmingCharacters(in: .whitespacesAndNewlines)
         }
 
-        public init(account: AccountKey, window: MenuBarMeterWindow = .auto, label: String? = "") {
+        public init(account: AccountKey, window: MenuBarMeterWindow? = nil, label: String? = "") {
             self.account = account
             self.label = label.map(Self.trimmedLabel)
-            self.window = window
+            savedWindow = window
         }
     }
 

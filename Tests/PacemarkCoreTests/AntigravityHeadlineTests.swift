@@ -46,6 +46,7 @@ struct AntigravityHeadlineTests {
             providers: [StubProvider(id: .antigravity, displayName: "Antigravity", snapshot: snapshot)],
             preferences: preferences, now: { date }
         )
+        store.setMenuBarMode(.tightest)
         await store.refreshAll()
         #expect(store.menuBarMeters.first?.summary.text == "60%")
 

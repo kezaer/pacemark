@@ -53,14 +53,14 @@ known historical test plists. A developer can use `--delete` to remove those mat
 For the five pace states and their Settings previews, run
 `Scripts/qa/ui-pass.sh .build/qa-pace-states --pace-states`. The menu bar capture uses the
 production status artwork in an inactive fixture panel because the virtual display has no system
-menu bar. The pace pass adjusts the General sliders through Accessibility and captures the
+menu bar. The pace pass adjusts the Pace sliders through Accessibility and captures the
 default 10/20 and custom 3/8 examples. It also captures both Increase Contrast appearances
 and a limit-reached sentence beside a critical pace meter. Increase Contrast uses a fixture override available in
 debug builds. Headless checks use `--render-popover <dir> --render-scenario pace-states` and
 `--render-menubar <dir> --render-scenario pace-states`.
 
 Run `Scripts/qa/ui-pass.sh .build/qa-pace-tolerance --pace-tolerance` for linked and separate
-pace settings in both appearances. The pass captures the `pace-sides` fixture in General,
+pace settings in both appearances. The pass captures the `pace-sides` fixture in Pace,
 the popover and the status item. Accessibility drives the link switch, one-point adjustment,
 both slider crossovers, and the reset buttons.
 
@@ -279,7 +279,7 @@ to store its reference images under `~/Library/Application Support/Pacemark/QA/b
 Hand off the build only when measured checks pass, every changed capture is explained
 in the round's change list or fixed, and independent visual review has no high or medium findings.
 
-The acceptance matrix covers the eight Settings panes and the popover.
+The acceptance matrix covers all ten Settings panes and the popover.
 
 The fixture keeps Settings inactive and uses a nonactivating solid window behind
 the captured panel on its virtual display. The app and its demo data use a pinned

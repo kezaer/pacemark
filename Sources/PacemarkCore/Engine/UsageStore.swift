@@ -69,7 +69,9 @@ public final class UsageStore {
     }
     public internal(set) var menuBarMeterSelection = MenuBarMeterSelection() {
         didSet {
-            if menuBarMeterSelection != oldValue { preferences.menuBarMeterSelection = menuBarMeterSelection }
+            if didLoadMenuBarSelection, menuBarMeterSelection != oldValue {
+                preferences.menuBarMeterSelection = menuBarMeterSelection
+            }
         }
     }
     /// Antigravity’s Claude and GPT pool visibility across display and reminder surfaces.

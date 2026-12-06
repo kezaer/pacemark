@@ -1588,7 +1588,7 @@ struct UsageStoreTests {
         #expect(preferences.menuBarMeterSelection?.items.first?.window == .init(legacyChoice: fable))
     }
 
-    @Test func cursorPoolsAreChoosableAndTheUnchosenWeeklyDefaultIsNotListed() async {
+    @Test func cursorPoolsRemainChoosableWhenWeeklyIsNotReported() async {
         let preferences = freshPreferences()
         preferences.setSurfaceEnabled(true, for: .cursorSubscription)
         preferences.menuBarFillSource = .providers([.cursor])
@@ -1601,9 +1601,9 @@ struct UsageStoreTests {
         ], preferences: preferences)
         await store.refreshAll()
 
-        // The default chooses the preferred pool and offers both reported limits.
+        // The displayed meter falls back to a reported pool, and both pools remain available.
         #expect(store.menuBarReading(for: store.menuBarMeterRows[0], at: .now).ledger.windows.count == 2)
-        #expect(store.menuBarMeterRows[0].item.window == .auto)
+        #expect(store.menuBarMeterRows[0].item.window == .limit("weekly"))
         #expect(store.menuBarMeters.first?.summary.text == "38%")
 
         // A billing pool's identity ignores its declared duration, which varies by month.

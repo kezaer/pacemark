@@ -10,7 +10,7 @@ user-name-write	Sources/PacemarkApp/UI/AccountsSettingsInteractions.swift	store.
 user-name-write	Sources/PacemarkApp/UI/AccountsSettingsInteractions.swift	return store.renameRememberedAccount(row.key, to: trimmed)	User commits an account rename.
 shell-mark	Sources/PacemarkApp/UI/Settings/APISpendSettingsPane.swift	ProviderLogoView(providerID: surface.providerID, size: PDS.Metrics.providerMark)	Provider-specific content or table row inside the pane.
 shell-mark	Sources/PacemarkApp/UI/Settings/AboutPane.swift	SettingsAppIcon(size: 38).pdsOpticalBox()	About identifies Pacemark (P8).
-shell-mark	Sources/PacemarkApp/UI/Settings/GeneralPane.swift	ProviderLogoView(providerID: row.providerID, size: PDS.Metrics.providerMark, glyph: brand.glyph)	Provider-specific content or table row inside the pane.
+shell-mark	Sources/PacemarkApp/UI/SettingsPanes.swift	ProviderLogoView(providerID: row.providerID, size: PDS.Metrics.providerMark, glyph: brand.glyph)	Provider-specific content or table row inside the pane.
 shell-mark	Sources/PacemarkApp/UI/Settings/MenuBarMeterTable.swift	ProviderLogoView(providerID: meter.key.providerID, size: PDS.Metrics.providerMark, glyph: brand.glyph)	Provider-specific content or table row inside the pane.
 user-name-write	Sources/PacemarkApp/UI/Settings/MenuBarMeterTable.swift	store.setMeterLabel($0 ?? "", for: row)	User commits the label field.
 shell-mark	Sources/PacemarkApp/UI/Settings/PopoverPane.swift	ProviderLogoView(providerID: key.providerID, size: PDS.Metrics.providerMark, glyph: brand.glyph)	Provider-specific content or table row inside the pane.

@@ -164,8 +164,9 @@ class RenderedLayoutTests(unittest.TestCase):
         case = next(case for case in manifest() if case['id'] == 'settings-menuBar-800-normal-top')
         chrome = {'geometry': [{'role': 'AXWindow'}, {'role': 'AXGroup', 'subrole': 'AXHostingView'}]}
         scroll = {'role': 'AXScrollArea', 'id': 'settings.scroll'}
-        wrong_pane = {'geometry': [*chrome['geometry'], scroll, {'role': 'AXHeading', 'title': 'General'}]}
-        ready = {'geometry': [*chrome['geometry'], scroll, {'role': 'AXHeading', 'title': 'Menu Bar'}]}
+        heading = {'id': 'settings.paneTitle', 'role': 'AXHeading'}
+        wrong_pane = {'geometry': [*chrome['geometry'], scroll, {**heading, 'title': 'General'}]}
+        ready = {'geometry': [*chrome['geometry'], scroll, {**heading, 'title': 'Menu Bar'}]}
 
         for snapshots, final, violations in (
             ([chrome, wrong_pane, ready], ready, []),
@@ -187,6 +188,24 @@ class RenderedLayoutTests(unittest.TestCase):
                                  ['launch', *(['geometry'] * len(snapshots)), 'shot'])
                 self.assertEqual(measure_pose.call_args.args[2], final)
                 self.assertEqual(result['status'], 'failed' if violations else 'passed')
+
+    def test_key_settings_capture_checks_pane_before_scrolling(self):
+        case = next(case for case in manifest() if case['id'] == 'settings-accounts-720-key-bottom')
+        heading = {'id': 'settings.paneTitle', 'role': 'AXHeading'}
+        wrong = {'geometry': [{**heading, 'title': 'Notifications'}, {'role': 'AXHeading', 'title': 'Pace'}]}
+        right = {'geometry': [{**heading, 'title': 'Accounts'}]}
+        qa = Mock(return_value=subprocess.CompletedProcess([], 0, '', ''))
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / f'{case["id"]}-light.capture.json').write_text('{}')
+            with (patch('rendered_matrix.time.sleep'),
+                  patch('rendered_matrix.read_geometry', side_effect=[wrong, right, right]),
+                  patch('rendered_matrix.measure', return_value={'violations': []})):
+                result = capture_case(case, 'light', folder, qa)
+        self.assertEqual(result['status'], 'passed')
+        self.assertEqual([call.args[:3] for call in qa.call_args_list if call.args[0] == 'ax'],
+                         [('ax', 'select-pane', 'accounts'), ('ax', 'select-pane', 'accounts'),
+                          ('ax', 'scroll', 'settings.scroll')])
 
     def test_reset_confirmation_without_a_composited_window_retries_and_fails(self):
         case = next(case for case in manifest() if case['id'] == 'banked-resets-confirmation')

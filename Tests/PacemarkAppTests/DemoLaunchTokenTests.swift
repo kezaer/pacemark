@@ -332,11 +332,11 @@ struct SettingsNavigationTests {
         #expect(MenuBarMeterLabelField.placeholder == "Add label")
     }
 
-    @Test(arguments: [false, true])
-    func deepLinkSelectsItsPane(windowIsOpen: Bool) {
+    @Test(arguments: SettingsPane.allCases, [false, true])
+    func deepLinkSelectsItsPane(pane: SettingsPane, windowIsOpen: Bool) {
         let navigation = SettingsNavigation()
-        _ = navigation.open(pane: .notifications, windowIsOpen: windowIsOpen)
-        #expect(navigation.pane == .notifications)
+        _ = navigation.open(pane: SettingsPane(rawValue: pane.rawValue), windowIsOpen: windowIsOpen)
+        #expect(navigation.pane == pane)
         #expect(navigation.paneSwitchIsInstant == !windowIsOpen)
     }
 

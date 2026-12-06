@@ -1,7 +1,7 @@
 import Foundation
 
-/// Auto ranks this account's limits by projected run-out. A missing named limit falls back to the
-/// least remaining readable limit until the selected one returns.
+/// An unset choice prefers the provider's weekly window. Auto ranks limits by projected run-out.
+/// A missing weekly or named limit falls back to the least remaining readable limit.
 public struct MenuBarWindowResolver: Sendable {
     public let ledger: LedgerRowRecipe
     public let selected: LedgerRowRecipe.Window?
@@ -9,7 +9,7 @@ public struct MenuBarWindowResolver: Sendable {
     public let isMissingLimit: Bool
 
     public init(
-        snapshot: UsageSnapshot, choice: MenuBarMeterWindow, ledgerChoice: MenuBarWindowChoice,
+        snapshot: UsageSnapshot, choice: MenuBarMeterWindow?, ledgerChoice: MenuBarWindowChoice,
         percentageMode: UsagePercentageMode, now: Date, showsCodexSparkCounters: Bool,
         showsAntigravityFiveHourWindows: Bool, paceTolerance: PaceTolerance = .default,
         isRemembered: Bool = false, lastReadAt: Date? = nil
@@ -21,7 +21,7 @@ public struct MenuBarWindowResolver: Sendable {
                                  isRemembered: isRemembered, lastReadAt: lastReadAt)
         let leastLeft = ledger.windows.filter { $0.value.displayedPercentage != nil }
             .min { $0.value.window.percentRemaining < $1.value.window.percentRemaining }
-        switch choice {
+        switch choice ?? MenuBarMeterSelection.Item.defaultWindow {
         case .auto:
             let key = AccountKey(providerID: snapshot.providerID, accountID: .primary)
             let candidates = PopoverSummaryRecipe.Candidate.readings(key: key, title: "", row: ledger)
@@ -31,10 +31,17 @@ public struct MenuBarWindowResolver: Sendable {
             reportedLimit = nil
             isMissingLimit = false
         case .limit(let id):
-            let reported = ledger.windows.first { $0.value.window.kind.persistentID == id }
+            let exact = ledger.windows.first { $0.value.window.kind.persistentID == id }
+            let reported = exact ?? (choice == nil ? ledger.windows.first(where: Self.isWeekly) : nil)
             reportedLimit = reported
             isMissingLimit = reported?.value.displayedPercentage == nil
             selected = isMissingLimit ? leastLeft ?? reported : reported
         }
+    }
+
+    private static func isWeekly(_ cell: LedgerRowRecipe.Window) -> Bool {
+        let kind = cell.value.window.kind
+        if case .billingPeriod(let label, _) = kind { return label == WindowKind.weekly.shortLabel }
+        return MenuBarPace.duration(for: kind) == MenuBarPace.duration(for: .weekly)
     }
 }

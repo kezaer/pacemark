@@ -11,7 +11,7 @@ import subprocess
 import time
 
 from display_session import DISPLAY_UNAVAILABLE, QA_TIMED_OUT, WINDOW_CAPTURE_TIMEOUT, QATimeout
-from rendered_fixtures import STATUS_TUNING, manifest
+from rendered_fixtures import PANES, STATUS_TUNING, manifest
 from rendered_layout import HELPER, ROOT, measure, run_tool, selected
 
 DRIVER = ROOT / 'Scripts/qa/pacemark-qa'
@@ -88,8 +88,15 @@ def capture_case(case, look, folder, qa):
     if '--key' in launch and '--pane' in launch:
         # The native key sidebar can restore another selection as its focus settles.
         pane = launch[launch.index('--pane') + 1]
-        checked(qa('ax', 'select-pane', pane, '--window', 'settings'))
-        time.sleep(0.45)
+        heading = {'id': 'settings.paneTitle', 'title': PANES[pane], 'role': 'AXHeading'}
+        for _ in range(2):
+            checked(qa('ax', 'select-pane', pane, '--window', 'settings'))
+            time.sleep(0.45)
+            ax = read_geometry(qa, 'settings', ready_targets=[heading])
+            if any(selected(node, heading) for node in ax['geometry']):
+                break
+        else:
+            raise RuntimeError(f'Settings sidebar did not settle on {PANES[pane]}')
     window = case['window']
     for action in case['actions']:
         if action[0] == 'wait':
