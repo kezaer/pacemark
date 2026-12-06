@@ -9,7 +9,7 @@ import Testing
 struct MenuBarOverflowTests {
     @Test(arguments: MenuBarMeterTuning.IconSize.allCases, [24.0, 39.0])
     func combinedArtworkMeasuresAndPaintsEveryGauge(size: MenuBarMeterTuning.IconSize, height: CGFloat) async throws {
-        let store = MenuBarRenderHarness.sixMeterStore(preferences: Preferences(defaults: DemoMemoryDefaults()))
+        let store = MenuBarRenderHarness.statusStore(preferences: Preferences(defaults: DemoMemoryDefaults()))
         await store.refreshAll()
         for labels in [false, true] {
             store.showMenuBarLabels = labels
@@ -67,7 +67,7 @@ struct MenuBarOverflowTests {
     }
 
     @Test func sixChosenMetersDropOnlyPercentagesAndRecoverAfterStyleChanges() async throws {
-        let store = MenuBarRenderHarness.sixMeterStore(preferences: Preferences(defaults: DemoMemoryDefaults()))
+        let store = MenuBarRenderHarness.statusStore(preferences: Preferences(defaults: DemoMemoryDefaults()))
         await store.refreshAll()
         let monitor = MenuBarOverflowMonitor()
         var tuning = MenuBarMeterTuning(showNumber: true, iconSize: .plus30, textSize: .medium)

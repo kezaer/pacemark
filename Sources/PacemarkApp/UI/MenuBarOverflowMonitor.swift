@@ -17,7 +17,7 @@ final class MenuBarOverflowMonitor {
 
     private let usesRemoteMenuBar: Bool
     @ObservationIgnored private var policy: MenuBarOverflowPolicy
-    @ObservationIgnored private var fullWidth: CGFloat?
+    @ObservationIgnored private(set) var fullWidth: CGFloat?
     @ObservationIgnored private(set) var displayedWidth: CGFloat = 0
     @ObservationIgnored private var widthWithoutPercentages: CGFloat?
     @ObservationIgnored private var displayedPresentation: MenuBarOverflowPolicy.Presentation?

@@ -414,12 +414,39 @@ def fixtures():
                    actions=[('ax', 'press', action), ('wait', '2')],
                    targets={'status.artwork': target(role='AXImage', pick=0)},
                    rules=[{'id': 'status fallback paints', 'kind': 'paintPresent', 'targets': ['status.artwork']}])
-    yield pose('status-six-meters-limited', 'menubar', 'status', '--pane', 'menuBar', '--six-meter-strip',
-               '--meter-tuning', '130,medium,semibold,1,1,1.25,0.70',
-               actions=[('ax', 'press', 'Limit room'), ('wait', '2')],
-               targets={'status.artwork': target(
-                   role='AXImage', titlePrefix='Claude weekly, 25 percent left, using very fast, resets in 3 days. Codex 100 weekly')},
-               rules=[{'id': 'chosen meters still paint', 'kind': 'paintPresent', 'targets': ['status.artwork']}])
+    limit = ('ax', 'press', 'Limit room', '--window', 'status')
+    exact_fit = ('ax', 'press', 'Restore exact fit', '--window', 'status')
+    toggle = ('ax', 'press', 'Show percentage next to each icon', '--window', 'settings')
+    style = ('ax', 'scroll', 'settings.scroll', 'bottom', '--window', 'settings')
+    for count, size, labels in [(1, 100, 'numbers'), (3, 160, 'off'), (6, 130, 'numbers')]:
+        for enabled in (True, False):
+            state = 'visible' if enabled else 'off'
+            yield pose(f'status-percentages-{count}-{state}', 'menubar', 'status', '--pane', 'menuBar',
+                       '--six-meter-strip', '--meter-count', str(count), '--labels', labels,
+                       '--meter-tuning', f'{size},medium,semibold,0,1,1.25,0.70',
+                       actions=[style, toggle] if enabled else [style, toggle, toggle],
+                       targets={'status.artwork': target(role='AXImage', titlePrefix='Claude weekly')},
+                       rules=[{'id': 'chosen meters paint', 'kind': 'paintPresent', 'targets': ['status.artwork']},
+                              {'id': 'percentage artwork width', 'kind': 'widthRange', 'targets': ['status.artwork'],
+                               **({'minimum': {1: 50, 3: 200, 6: 300}[count]} if enabled
+                                  else {'maximum': {1: 40, 3: 150, 6: 240}[count]})}])
+    six = ('--pane', 'menuBar', '--six-meter-strip', '--labels', 'numbers',
+           '--meter-tuning', '130,medium,semibold,1,1,1.25,0.70')
+    limited = [limit, ('wait', '2')]
+    recovered = [*limited, exact_fit, ('wait', '3')]
+    for state, actions in [('limited', limited), ('recovered', recovered)]:
+        is_limited = state == 'limited'
+        yield pose(f'status-six-meters-{state}', 'menubar', 'status', *six, actions=actions,
+                   targets={'status.artwork': target(
+                       role='AXImage', titlePrefix='Claude weekly, 25 percent left, using very fast, resets in 3 days. Codex 100 weekly')},
+                   rules=[{'id': 'chosen meters still paint', 'kind': 'paintPresent', 'targets': ['status.artwork']},
+                          {'id': 'percentage artwork width', 'kind': 'widthRange', 'targets': ['status.artwork'],
+                           **({'maximum': 240} if is_limited else {'minimum': 300})}])
+        yield pose(f'settings-menuBar-percentages-{state}', 'menubar', 'settings', *six, actions=actions,
+                   targets={'limited space': target(role='AXStaticText', title='Percentages hidden · limited space',
+                                                   count=int(is_limited)),
+                            **({} if is_limited else {'full strip': target(role='AXStaticText',
+                                                                         titlePrefix='6 meters · ')})})
     for look in ('weekly', 'banked', 'signed-out', 'queued', 'fallback', 'reference'):
         window = 'comparison' if look == 'reference' else 'callout'
         fit = {'size': 12}
