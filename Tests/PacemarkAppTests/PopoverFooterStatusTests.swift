@@ -108,15 +108,15 @@ struct PopoverFooterStatusTests {
     @MainActor @Test func theLedgerFooterNamesStaleAccounts() {
         let updated = status(oldestLive: now.addingTimeInterval(-60))
         #expect(PopoverFooter.freshnessLines(updated, staleNames: []) == ["Updated 1m ago"])
-        #expect(PopoverFooter.freshnessLines(updated, staleNames: ["Grok"])
-            == ["Updated 1m ago · Grok stale", "Updated 1m ago · 1 stale"])
-        #expect(PopoverFooter.freshnessLines(updated, staleNames: ["Grok", "Cursor"])
-            == ["Updated 1m ago · Grok, Cursor stale", "Updated 1m ago · 2 stale"])
+        #expect(PopoverFooter.freshnessLines(updated, staleNames: ["Grok Build"])
+            == ["Updated 1m ago · Grok Build stale", "Updated 1m ago · 1 stale"])
+        #expect(PopoverFooter.freshnessLines(updated, staleNames: ["Grok Build", "Copilot"])
+            == ["Updated 1m ago · Grok Build, Copilot stale", "Updated 1m ago · 2 stale"])
         #expect(PopoverFooter.freshnessLines(updated, staleNames: ["Grok", "Cursor", "Claude Work"])
             == ["Updated 1m ago · 3 stale"])
         #expect(PopoverFooter.freshnessLines(updated, staleNames: nil) == ["1m ago"])
         let setup = status(.init(text: "1 needs sign-in"), oldestLive: now)
-        #expect(PopoverFooter.freshnessLines(setup, staleNames: ["Grok"]) == ["1 needs sign-in"])
+        #expect(PopoverFooter.freshnessLines(setup, staleNames: ["Grok Build"]) == ["1 needs sign-in"])
     }
 
     @Test func anOpenHandoffWithAKnownStartShowsElapsedTime() {

@@ -199,7 +199,7 @@ struct APISpendSettingsPane: View {
         case .xAI:
             (
                 "A regular API key can’t read team spend. Create a dedicated management key with only the permissions it needs. Because it’s dedicated, you can revoke it without affecting other keys.",
-                "Open xAI Console",
+                "Open Grok API Console",
                 URL(string: "https://console.x.ai/team/default/settings/management-keys")!
             )
         }
@@ -280,7 +280,7 @@ extension APIKeyProvider {
         switch self {
         case .anthropic: return "Anthropic admin key"
         case .openAI: return "OpenAI admin key"
-        case .xAI: return "xAI management key"
+        case .xAI: return "Grok management key"
         }
     }
 

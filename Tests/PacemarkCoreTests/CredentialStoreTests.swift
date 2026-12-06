@@ -37,7 +37,7 @@ struct CredentialStoreTests {
         let expected: [(APIKeyProvider, String)] = [
             (.anthropic, "Anthropic admin key"),
             (.openAI, "OpenAI admin key"),
-            (.xAI, "xAI management key"),
+            (.xAI, "Grok management key"),
         ]
 
         for (provider, label) in expected {

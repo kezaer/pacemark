@@ -762,11 +762,11 @@ struct AccountsSettingsInteractionTests {
             (.connectCodex, .setup(.standard)),
             (.connectCodexDeviceCode, .setup(.deviceCode)),
             (.reconnectCodex, .setup(.standard)),
-            (.installGrokCLI, .documentation(URL(string: "https://x.ai/news/grok-build")!)),
+            (.installGrokCLI, .documentation(URL(string: "https://grok.com/news/cursor-is-now-grok-build")!)),
             (.connectGrok, .setup(.standard)),
             (.connectGrokDeviceCode, .setup(.deviceCode)),
             (.reconnectGrok, .setup(.standard)),
-            (.installCursorAgent, .documentation(URL(string: "https://docs.cursor.com/en/cli/installation")!)),
+            (.installCursorAgent, .documentation(URL(string: "https://grok.com/news/cursor-is-now-grok-build")!)),
             (.connectCursor, .setup(.standard)),
             (.installCopilotCLI, .documentation(CopilotCLI.installationURL)),
             (.connectCopilot, .setup(.standard)),
@@ -1778,8 +1778,8 @@ private final class GrokDeviceCodeSetupHarness {
     @Test func monochromeProvidersSelectSchemeSpecificMarks() {
         #expect(ProviderStyle.svgResourceName(for: .grok, scheme: .light) == "grok-light")
         #expect(ProviderStyle.svgResourceName(for: .grok, scheme: .dark) == "grok-dark")
-        #expect(ProviderStyle.svgResourceName(for: .cursor, scheme: .light) == "cursor-light")
-        #expect(ProviderStyle.svgResourceName(for: .cursor, scheme: .dark) == "cursor-dark")
+        #expect(ProviderStyle.svgResourceName(for: .cursor, scheme: .light) == "grok-light")
+        #expect(ProviderStyle.svgResourceName(for: .cursor, scheme: .dark) == "grok-dark")
         #expect(ProviderStyle.svgResourceName(for: .copilot, scheme: .light) == "copilot-light")
         #expect(ProviderStyle.svgResourceName(for: .copilot, scheme: .dark) == "copilot-dark")
         #expect(ProviderStyle.svgResourceName(for: .opencode, scheme: .light) == "opencode-light")

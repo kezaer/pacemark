@@ -14,8 +14,7 @@ public enum ProviderStyle {
         switch id {
         case .claude: return "claude-color"
         case .codex: return scheme == .dark ? "codex-dark" : "codex-light"
-        case .grok: return scheme == .dark ? "grok-dark" : "grok-light"
-        case .cursor: return scheme == .dark ? "cursor-dark" : "cursor-light"
+        case .grok, .cursor: return scheme == .dark ? "grok-dark" : "grok-light"
         case .copilot: return scheme == .dark ? "copilot-dark" : "copilot-light"
         case .opencode: return scheme == .dark ? "opencode-dark" : "opencode-light"
         case .antigravity: return scheme == .dark ? "antigravity-dark" : "antigravity-light"
@@ -27,8 +26,7 @@ public enum ProviderStyle {
         switch id {
         case .claude: return Color(PacemarkBrandColorValues.claude)
         case .codex: return .primary
-        case .grok: return Color(PacemarkBrandColorValues.grok)
-        case .cursor: return Color(PacemarkBrandColorValues.cursor)
+        case .grok, .cursor: return Color(PacemarkBrandColorValues.grok)
         case .copilot: return Color(PacemarkBrandColorValues.copilot)
         case .opencode: return Color(PacemarkBrandColorValues.opencode)
         case .antigravity: return Color(PacemarkBrandColorValues.antigravity)
@@ -271,8 +269,7 @@ public enum ProviderStyle {
         switch id {
         case .claude: return "sparkle"
         case .codex: return "chevron.left.forwardslash.chevron.right"
-        case .grok: return "atom"
-        case .cursor: return "cursorarrow"
+        case .grok, .cursor: return "atom"
         case .copilot: return "person.2"
         case .opencode: return "rectangle.portrait"
         case .antigravity: return "chevron.up"

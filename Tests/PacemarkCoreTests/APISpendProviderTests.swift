@@ -394,7 +394,7 @@ struct APISpendProviderTests {
             Issue.record("expected stale")
             return
         }
-        #expect(reason == .scopeDenied("xAI management key must target one team"))
+        #expect(reason == .scopeDenied("Grok API management key must target one team"))
         #expect(fetcher.requestCount == 1)
     }
 
@@ -411,7 +411,7 @@ struct APISpendProviderTests {
             Issue.record("expected stale")
             return
         }
-        #expect(reason == .scopeDenied("xAI key lacks billing read access"))
+        #expect(reason == .scopeDenied("Grok API key lacks billing read access"))
     }
 
     @Test func declaredCredentialsMatchTheProviderIDRegistry() {

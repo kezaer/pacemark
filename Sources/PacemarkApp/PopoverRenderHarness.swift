@@ -747,8 +747,8 @@ enum PopoverRenderHarness {
                 apiSpendProviders: [
                     DemoSpendProvider(id: .claude, displayName: "Anthropic API", snapshot: DemoFixture.anthropicSpend),
                     DemoSpendProvider(id: .codex, displayName: "OpenAI API", snapshot: DemoFixture.openAISpend),
-                    DemoSpendProvider(id: .grok, displayName: "xAI API", snapshot: .pending(
-                        providerID: .grok, displayName: "xAI API", periodLabel: preferences.apiSpendPeriod.label
+                    DemoSpendProvider(id: .grok, displayName: "Grok API", snapshot: .pending(
+                        providerID: .grok, displayName: "Grok API", periodLabel: preferences.apiSpendPeriod.label
                     )),
                 ],
                 preferences: preferences

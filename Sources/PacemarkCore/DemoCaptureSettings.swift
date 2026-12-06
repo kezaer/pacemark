@@ -103,7 +103,7 @@ struct DemoCaptureSettings: Codable, Equatable, Sendable {
         menuBarProviderOrder = preferences.menuBarProviderOrder
         menuBarFillProviders = preferences.menuBarFillSource.providerIDs?.sorted { $0.raw < $1.raw }
         enabledSurfaces = UsageSurface.allCases.filter { preferences.isSurfaceEnabled($0) }
-        providerSettings = UsageSurface.allCases.filter(\.isSubscription).map(\.providerID).map { id in
+        providerSettings = (UsageSurface.allCases.filter(\.isSubscription).map(\.providerID) + [.cursor]).map { id in
             ProviderSettings(
                 provider: id, menuBarWindow: preferences.menuBarWindowChoice(for: id).rawValue,
                 windowWasChosen: preferences.hasChosenMenuBarWindow(for: id),
@@ -135,7 +135,7 @@ struct DemoCaptureSettings: Codable, Equatable, Sendable {
         preferences.menuBarProviderOrder = menuBarProviderOrder
         preferences.menuBarFillSource = menuBarFillProviders.map { .providers(Set($0)) } ?? .auto
         for surface in UsageSurface.allCases {
-            preferences.setSurfaceEnabled(enabledSurfaces.contains(surface), for: surface)
+            preferences.setSurfaceEnabled(enabledSurfaces.contains { $0.current == surface }, for: surface)
         }
         let inherited = providerSettings.first { !$0.windowWasChosen }?.menuBarWindow
         preferences.setInheritedMenuBarWindow(inherited)

@@ -59,7 +59,7 @@ failures = []
 for text, cell in (
     ("Needs action", "lastRead"),
     ("SuperGrok Enterprise Research Preview", "source"),
-    ("0.37.123-rc.20261203 (Grok CLI)", "source"),
+    ("0.37.123-rc.20261203 (Grok Build CLI)", "source"),
 ):
     if not any(
         item["text"] == text and item["cell"] == cell and item["fits"] and not item["inSheet"]

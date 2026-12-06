@@ -20,7 +20,7 @@ public enum APIKeyProvider: String, Sendable, CaseIterable {
         switch self {
         case .openAI: return "OpenAI"
         case .anthropic: return "Anthropic"
-        case .xAI: return "xAI API"
+        case .xAI: return "Grok API"
         }
     }
 

@@ -17,13 +17,12 @@ allowance. API spend reporting uses separate keys you add to Pacemark.
   reset details. When the client confirms sign-out, the sign-in action opens the official
   `codex login` flow for that home. Manual resets require confirmation, and automatic
   redemption runs only when you enable Expiring Resets.
-- **Grok** asks the official `grok` CLI for billing-period usage. It tries ACP billing
-  and falls back to `grok usage --json` if the ACP billing method is unavailable. It uses
-  `grok whoami --format json` for account status where available. If neither usage command is
-  supported, update Grok Build and check again.
-- **Cursor** drives the official `cursor-agent` `/usage` panel in a pseudo-terminal and parses
-  its included-usage period. Pacemark does not read Cursor's app database or reuse private
-  dashboard sessions.
+- **Grok Build** reads an official report from `grok` or `agent`. The `grok` path
+  tries ACP billing before falling back to `usage --json`. Pacemark checks signed-in identity
+  with `whoami --format json` where available. The legacy `cursor-agent` path uses its
+  official `/usage` panel and `status --format json`. Reports with the same verified account
+  ID and allowance share one row. Consumer Grok chat and X Premium+ allowance are outside
+  these reports.
 - **Antigravity** is off by default; turn it on in Settings → Accounts. The official `agy` CLI
   1.5.9 or newer reports the Gemini and Claude & GPT quota pools, each with 5-hour and weekly
   windows, plus any AI-credits balance. Pacemark reads only `/usage` and `/credits` and checks
@@ -59,13 +58,13 @@ allowance. API spend reporting uses separate keys you add to Pacemark.
   An OpenCode 1.x install shows **About OpenCode 2** instead: moving to 2.x is a one-way upgrade
   of your OpenCode data, so Pacemark never runs the read on 1.x and leaves the upgrade to you.
 - **API spend** is optional and off by default. Settings → API Spend accepts a dedicated
-  OpenAI or Anthropic admin key, or an xAI management key. Pacemark stores these keys in its
+  OpenAI or Anthropic admin key, or a Grok management key. Pacemark stores these keys in its
   own macOS Keychain items and sends them only to the corresponding official cost or billing
   API.
 
 ## Multiple accounts
 
-Pacemark shows any number of Claude, Codex, Grok and OpenCode subscriptions side by side,
+Pacemark shows any number of Claude, Codex, Grok Build and OpenCode subscriptions side by side,
 tested up to 20 per provider. Each account refreshes on its own schedule, so one slow read
 delays the others by at most one read, and Settings → General shows when a provider's accounts
 run slower than the interval you chose.
@@ -75,12 +74,12 @@ The built-in account uses the CLI's normal `~/.claude`, `~/.codex`, `~/.grok` or
 Pacemark-owned, owner-only config homes selected with `CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
 `GROK_HOME` or (for OpenCode) the four `XDG_*_HOME` variables, and sign in through the same
 official CLIs in Terminal. Pacemark never copies one account's credentials into another home.
-Codex and Grok also offer device-code sign-in for each account; OpenCode signs in with the
+Codex and Grok Build through `grok` also offer device-code sign-in for each account; OpenCode signs in with the
 Console device code. OpenCode reports only the active Console workspace, so track a second
 workspace as a second account.
 
-Cursor is single-account because Cursor Agent has no isolated config-home mechanism. Copilot is
-single-account too: its usage comes from the session logs of the CLI's default home, which a
+Grok Build’s separate-login setup uses the `grok` CLI and `GROK_HOME`. Pacemark can also show
+a different login from `agent` or legacy `cursor-agent` on the same card. Copilot is single-account: its usage comes from the session logs of the CLI's default home, which a
 separate Pacemark-owned home would never receive.
 Antigravity is single-account because its CLI keeps sign-in in its own home and the Keychain;
 isolating another account has not been proven.

@@ -13,7 +13,7 @@ struct FeedbackEmailTests {
                 .init(providerID: .codex, version: .version("0.155.1")),
                 .init(providerID: .copilot, version: .notInstalled),
             ],
-            providersOff: [.grok, .cursor],
+            providersOff: [.grok],
             accounts: accounts ?? [
                 .init(providerID: .claude, position: 1, status: .live),
                 .init(providerID: .claude, position: 2, status: .stale("notLoggedIn")),
@@ -28,7 +28,7 @@ struct FeedbackEmailTests {
         #expect(macDiagnostics().lines == [
             "Pacemark 1.5.3 (53) · macOS 26.1 · arm64",
             "CLIs: Claude 2.1.317 · Codex 0.155.1 · Copilot not installed",
-            "Off: Grok, Cursor",
+            "Off: Grok Build",
             "Claude #1: live",
             "Claude #2: stale (notLoggedIn)",
             "Codex #1: waiting",

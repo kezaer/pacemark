@@ -39,7 +39,7 @@ public enum CLIVersionReader {
             CLIExecutableResolver.resolve(named: "claude", fallbackPaths: CLIExecutableLocator.claudeFixedFallbackPaths)
         case .codex: CodexCLI.resolveExecutable()
         case .grok: GrokCLI.resolveExecutable()
-        case .cursor: CursorCLI.resolveExecutable()
+        case .cursor: GrokCLIUsageSource.resolveAgentPath() ?? CursorCLI.resolveExecutable()
         case .copilot: CopilotCLI.resolveExecutable()
         case .opencode: OpenCodeCLI.resolveExecutable()
         case .antigravity: AntigravityCLI.resolveExecutable()

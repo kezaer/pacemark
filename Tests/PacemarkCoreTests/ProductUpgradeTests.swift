@@ -151,6 +151,94 @@ struct ProductUpgradeTests {
         }
     }
 
+    // P1, P2: the two stored account keys remain independent even on one card.
+    @Test(arguments: [false, true])
+    func grokBuildUpgradeKeepsSourceChoicesAndUsesTheFirstCardSlot(bothEnabled: Bool) async throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/grok-build-upgrade.json")
+        let json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        defaults.set(try #require(json["cardOrder"] as? [String]), forKey: "subscriptionProviderOrder.v1")
+        defaults.set(true, forKey: "surfaceEnabled.cursorSubscription")
+        defaults.set(bothEnabled, forKey: "surfaceEnabled.grokSubscription")
+        let meters = try #require(json["meterSelection"])
+        defaults.set(try JSONSerialization.data(withJSONObject: meters), forKey: Preferences.menuBarMetersKey)
+
+        let registry = AccountRegistry(defaults: defaults)
+        let fixture = DemoFixture.multiFixture(for: .grokBuildSeparate)
+        let grok = ProviderAccount.builtIn(for: .grok).key
+        let agent = ProviderAccount.builtIn(for: .cursor).key
+        registry.renameAccount(grok, to: "Weekend Account")
+        registry.renameAccount(agent, to: "Studio Account")
+        defaults.set(["key:cursor/primary"], forKey: "paceExcludedAccounts.v2")
+        preferences.popoverHiddenWindows = [grok: ["billing:Weekly"]]
+        let all = fixture.providers + [
+            DemoUsageProvider(id: .copilot, displayName: ProviderID.copilot.displayName, snapshot: .pending(for: .copilot)),
+            DemoUsageProvider(id: .claude, displayName: ProviderID.claude.displayName, snapshot: .pending(for: .claude))
+        ]
+        for _ in 0..<2 {
+            let store = UsageStore(providers: all, preferences: preferences, accountRegistry: registry,
+                                   accountStorage: DemoAccountStorage(), now: { DemoFixture.now })
+            await store.refreshAll()
+            #expect(store.accountSettingsProviderOrder == [.grok, .copilot, .claude])
+            #expect(store.providerOrder == [.grok, .claude])
+            #expect(!store.isSurfaceEnabled(.copilotSubscription))
+            #expect(store.displayPrimaryKey(for: .grok) == (bothEnabled ? grok : agent))
+            #expect(Set(store.displayAccounts(for: .grok).map(\.label)) == ["Weekend Account", "Studio Account"])
+            #expect(store.menuBarMeterRows.filter(\.isShown).map(\.key) == [agent, claude.key])
+            #expect(store.menuBarMeterSelection.items.map(\.label) == ["Studio", "Claude"])
+            #expect(store.menuBarMeterSelection.items.first?.window == .limit("billing:Cursor Models"))
+            #expect(store.menuBarMeterSelection.hidden == [.init(account: grok, window: .limit("billing:Weekly"), label: "Weekend")])
+            #expect(store.hiddenPopoverWindowIDs(for: grok) == ["billing:Weekly"])
+            #expect(!store.isPaceAccountIncluded(agent))
+            #expect(store.isPaceAccountIncluded(grok))
+        }
+        #expect(defaults.object(forKey: "surfaceEnabled.cursorSubscription") == nil)
+        #expect(preferences.subscriptionProviderOrder == [.grok, .copilot, .claude])
+    }
+
+    @Test func aDisabledLegacyCardStaysOffAndTheUpgradeDoesNotReenableIt() {
+        defaults.set(false, forKey: "surfaceEnabled.cursorSubscription")
+        preferences.subscriptionProviderOrder = [.grok, .claude, .cursor]
+        preferences.migrateGrokBuildCard()
+        #expect(!preferences.isSurfaceEnabled(.grokSubscription))
+        #expect(preferences.subscriptionProviderOrder == [.grok, .claude])
+        preferences.setSurfaceEnabled(true, for: .grokSubscription)
+        preferences.migrateGrokBuildCard()
+        #expect(preferences.isSurfaceEnabled(.grokSubscription))
+    }
+
+    @Test func grokBuildStableIDAdoptsTheLegacyLoginPreferences() async throws {
+        let account = ProviderAccount.builtIn(for: .cursor)
+        let email = "work@example.com"
+        let weak = try #require(AccountIdentity.cursor(email: email))
+        let strong = try #require(AccountIdentity.grokBuild(userID: "work-id", source: .cursor))
+        let registry = AccountRegistry(defaults: defaults)
+        let records = DemoDefaultLoginRecordStore()
+        let continuity = UsageContinuityCache(defaults: defaults)
+        preferences.setSurfaceEnabled(true, for: .grokSubscription)
+        registry.renameAccount(account.key, to: "Saved Work")
+        func launch(_ identity: AccountIdentity) -> UsageStore {
+            let snapshot = DemoFixture.cursorSnapshot.withAccountEmail(email).withIdentity(.known(identity))
+            let provider = DemoUsageProvider(id: .cursor, displayName: ProviderID.cursor.displayName, snapshot: snapshot)
+            return UsageStore(providers: [provider], preferences: preferences, accountRegistry: registry,
+                              accountStorage: DemoAccountStorage(), continuityCache: continuity,
+                              defaultLoginRecords: records, now: { DemoFixture.now })
+        }
+        let before = launch(weak)
+        await before.refreshAll()
+        before.setPaceAccount(account.key, included: false)
+        before.setPopoverWindowShown(false, for: account.key, windowID: "billing:Cursor Models")
+
+        for _ in 0..<2 {
+            let after = launch(strong)
+            await after.refreshAll()
+            #expect(after.displayAccounts(for: .grok).first?.label == "Saved Work")
+            #expect(after.hiddenPopoverWindowIDs(for: account.key) == ["billing:Cursor Models"])
+            #expect(!after.isPaceAccountIncluded(account.key))
+            #expect(after.boundIdentityForAccountPreferences(for: account.key) == strong)
+        }
+    }
+
     private func namedHome(_ name: String) throws -> ProviderAccount {
         let path = try #require(CanonicalHomePath(trustedCanonical: "/fixture/\(name)"))
         return ProviderAccount(borrowing: BorrowedHome(path: path, source: .t3Instance(instanceID: name, displayName: name)),

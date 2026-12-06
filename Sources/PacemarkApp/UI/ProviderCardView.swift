@@ -31,7 +31,7 @@ struct ProviderAccountEntry: Identifiable {
     /// carried here so the row draws its "Last read …" tag without a store read of its own.
     /// Nil on every engine row.
     var lastReadAt: Date? = nil
-    var id: AccountID { account.id }
+    var id: AccountKey { account.key }
     var isRemembered: Bool { kind == .remembered }
 }
 

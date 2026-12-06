@@ -12,6 +12,9 @@ struct ProductDefaultsTests {
         let store = UsageStore(providers: [], preferences: prefs, accountStorage: DemoAccountStorage())
         let tolerance = store.paceSettings.tolerance
         let warmUp = WarmUpSettings.load(from: defaults)
+        let fixture = DemoFixture.multiFixture(for: .sixProviders)
+        let composed = UsageStore(providers: fixture.providers, preferences: Preferences(defaults: DemoMemoryDefaults()),
+                                  accounts: fixture.accounts, accountStorage: DemoAccountStorage())
         let actual: [String: Any] = [
             "pollIntervalMinutes": prefs.pollIntervalMinutes,
             "appearance": prefs.appearancePreference.rawValue,
@@ -23,6 +26,7 @@ struct ProductDefaultsTests {
             "popoverSummarySlots": [store.popoverSummarySlot1.rawValue, store.popoverSummarySlot2.rawValue],
             "popoverHiddenWindows": store.popoverHiddenWindows.count,
             "popoverCardOrderOverride": prefs.subscriptionProviderOrder.map(\.raw),
+            "subscriptionCards": composed.accountSettingsProviderOrder.map(\.raw),
             "menuBarMode": store.menuBarMeterSelection.mode.rawValue,
             "menuBarShowLabels": store.showMenuBarLabels,
             "menuBarShownMeters": store.menuBarMeterSelection.items.count,

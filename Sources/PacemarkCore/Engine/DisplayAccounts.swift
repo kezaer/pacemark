@@ -28,7 +28,7 @@ public struct DisplayAccount: Identifiable, Equatable, Hashable, Sendable {
         self.lastReadAt = lastReadAt
     }
 
-    public var id: AccountID { account.id }
+    public var id: AccountKey { account.key }
     public var key: AccountKey { account.key }
     public var label: String { account.label }
     public var isRemembered: Bool { kind == .remembered }
@@ -72,16 +72,17 @@ public enum DisplayAccountsResolver {
         remembered: [RememberedAccountSummary],
         mergeMap: [AccountKey: AccountKey] = [:]
     ) -> DisplayAccountsProjection {
+        let represents: (ProviderID) -> Bool = { $0 == providerID || $0.subscriptionCardID == providerID }
         let engineRows = engine
-            .filter { $0.providerID == providerID && mergeMap[$0.key] == nil }
+            .filter { represents($0.providerID) && mergeMap[$0.key] == nil }
             .map { DisplayAccount(account: $0, kind: .engine) }
         var seen = Set(engine.map(\.key))
         let rememberedRows = remembered.compactMap { summary -> DisplayAccount? in
-            guard summary.providerID == providerID, !summary.isHidden,
+            guard represents(summary.providerID), !summary.isHidden,
                   seen.insert(summary.key).inserted
             else { return nil }
             return DisplayAccount(
-                account: ProviderAccount(id: summary.id, providerID: providerID, label: summary.label),
+                account: ProviderAccount(id: summary.id, providerID: summary.providerID, label: summary.label),
                 kind: .remembered, lastReadAt: summary.lastReadAt
             )
         }

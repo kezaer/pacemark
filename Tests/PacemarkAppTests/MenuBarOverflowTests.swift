@@ -86,7 +86,8 @@ struct MenuBarOverflowTests {
         let full = render()
         #expect(full.meters.map(\.summary.providerID) == [.claude, .codex, .codex, .antigravity, .cursor, .grok])
         #expect(full.meters.compactMap(\.badge) == ["100", "200"])
-        #expect(full.meters.filter { !$0.summary.isNeutral }.count == 5)
+        #expect(full.meters.filter(\.isLiveReading).count == 5)
+        #expect(full.meters.last?.summary.needsAttention == true)
         let narrowWidth = try #require(full.widthWithoutPercentages)
         let constrainedWidth = narrowWidth + 12
         #expect(full.fullWidth > constrainedWidth)

@@ -135,7 +135,7 @@ struct GrokProviderTests {
             Issue.record("expected stale snapshot")
             return
         }
-        #expect(reason == .decode("Couldn’t read Grok usage response"))
+        #expect(reason == .decode("Couldn’t read Grok Build usage response"))
     }
 
     @Test func wrappedACPResultDecodes() async {
@@ -288,6 +288,60 @@ struct GrokProviderTests {
         #expect(result == .identityUnreadable(for: .grok))
     }
 
+    enum AliasCase: Sendable, CaseIterable {
+        case grokOnly, agentOnly, same, differentID, differentReset, signedOut, missing
+    }
+
+    @MainActor @Test(arguments: AliasCase.allCases)
+    func officialAliasesShareACardAndRequireIndependentMergeEvidence(_ scenario: AliasCase) async throws {
+        let grok = try ScriptedGrok()
+        defer { grok.remove() }
+        let agent = try ScriptedGrok(userID: scenario == .differentID ? "another-user" : "fixture-user")
+        defer { agent.remove() }
+        let grokProvider: GrokProvider
+        if scenario == .missing || scenario == .agentOnly {
+            grokProvider = GrokProvider(cli: GrokACPUsageSource(grokPath: nil))
+        } else {
+            grokProvider = GrokProvider(source: grok.source, accountStatus: grok.status)
+        }
+        let hasAgent = scenario != .missing && scenario != .grokOnly
+        let agentProvider = GrokBuildAgentProvider(
+            resolveAgent: { hasAgent ? agent.status : nil },
+            legacy: CursorProvider(source: MissingLegacyAgent())
+        )
+        if scenario != .signedOut {
+            try grok.setUsage(to: 25.5)
+            try agent.setUsage(to: 26, resetsAt: scenario == .differentReset ? "2027-02-20T00:00:00Z" : "2027-01-20T00:00:00Z")
+        }
+        let preferences = Preferences(defaults: DemoMemoryDefaults())
+        preferences.setSurfaceEnabled(true, for: .grokSubscription)
+        let store = UsageStore(providers: [grokProvider, agentProvider], preferences: preferences,
+                               accountStorage: DemoAccountStorage())
+        await store.refreshAll()
+        #expect(store.providerOrder == [.grok])
+        let rows = store.displayAccounts(for: .grok)
+        switch scenario {
+        case .grokOnly, .agentOnly:
+            #expect(rows.map(\.key) == [scenario == .grokOnly ? grokProvider.accountKey : agentProvider.accountKey])
+            #expect(rows.first.map { store.snapshot(for: $0.key).freshness } == .live)
+        case .same:
+            #expect(rows.map(\.key) == [grokProvider.accountKey])
+            #expect(store.isMergedAway(agentProvider.accountKey))
+            #expect(store.menuBarMeterRows.filter(\.isShown).count == 1)
+        case .differentID, .differentReset:
+            #expect(rows.map(\.key) == [grokProvider.accountKey, agentProvider.accountKey])
+            #expect(rows.map(\.label) == ["Grok Build CLI", "Agent CLI"])
+            #expect(store.accounts(for: .grok).first?.label == "Main")
+            #expect(store.accounts(for: .cursor).first?.label == "Main")
+            #expect(rows.allSatisfy { store.snapshot(for: $0.key).freshness == .live })
+        case .signedOut, .missing:
+            let row = try #require(rows.first)
+            #expect(rows.count == 1)
+            let expected: ProviderSetupOutcome = scenario == .signedOut ? .grokAuthAbsent : .grokCLIMissing
+            #expect(store.snapshot(for: row.key).freshness == .stale(.providerSetup(expected)))
+        }
+    }
+
     @Test func builtInCLIEnvironmentDropsInheritedAlternateHome() {
         let builtIn = GrokACPUsageSource.environment(
             inherited: ["GROK_HOME": "/tmp/wrong", "KEEP": "yes"],
@@ -321,13 +375,17 @@ struct GrokProviderTests {
     }
 }
 
+private struct MissingLegacyAgent: CursorUsageSource {
+    func capturePanel() async -> CursorPanelResult { .cliNotFound }
+}
+
 private struct ScriptedGrok {
     let root: URL
     let source: GrokFallbackUsageSource
     let status: GrokCLIUsageSource
 
     init(supportsUsage: Bool = true, usageDelay: TimeInterval? = nil, timeout: TimeInterval = 8,
-         usageTimeout: TimeInterval = GrokCLIUsageSource.defaultUsageTimeout) throws {
+         usageTimeout: TimeInterval = GrokCLIUsageSource.defaultUsageTimeout, userID: String = "fixture-user") throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("pacemark-grok-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let cli = root.appendingPathComponent("grok")
@@ -357,7 +415,7 @@ private struct ScriptedGrok {
             ;;
           "whoami --format json")
             if [ -f signed-in ]; then
-                printf '%s\n' '{"status":"authenticated","isAuthenticated":true,"userInfo":{"userId":"fixture-user","email":" Fixture@Example.COM "}}'
+                printf '{"status":"authenticated","isAuthenticated":true,"userInfo":{"userId":"%s","email":" Fixture@Example.COM "}}\n' "$FIXTURE_USER_ID"
             else
                 printf '%s\n' '{"status":"unauthenticated","isAuthenticated":false}'
             fi
@@ -366,7 +424,8 @@ private struct ScriptedGrok {
         esac
         """#.write(to: cli, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
-        var environment = ["GROK_HOME": root.path, "SUPPORTS_USAGE": supportsUsage ? "yes" : "no"]
+        var environment = ["GROK_HOME": root.path, "SUPPORTS_USAGE": supportsUsage ? "yes" : "no",
+                           "FIXTURE_USER_ID": userID]
         environment["USAGE_DELAY"] = usageDelay.map { String($0) }
         let configuration = GrokACPUsageSource(
             grokPath: cli.path, workingDirectory: root.path,
@@ -376,11 +435,11 @@ private struct ScriptedGrok {
         source = GrokFallbackUsageSource(primary: configuration, fallback: status)
     }
 
-    func setUsage(to percent: Double?) throws {
+    func setUsage(to percent: Double?, resetsAt: String = "2027-01-20T00:00:00Z") throws {
         try Data().write(to: root.appendingPathComponent("signed-in"))
         guard let percent else { return }
         let report = """
-        {"status":"ok","plan":"Free","period":null,"usedPercent":\(percent),"resetsAt":"2027-01-20T00:00:00Z","partialFailure":null}
+        {"status":"ok","plan":"Free","period":null,"usedPercent":\(percent),"resetsAt":"\(resetsAt)","partialFailure":null}
         """
         try report.write(to: root.appendingPathComponent("usage.json"), atomically: true, encoding: .utf8)
     }

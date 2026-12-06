@@ -264,7 +264,10 @@ def measure(image, capture, ax, pose, *, archived=False):
             indices = [i for i in indices if any(selected(nodes[p], spec['inside']) for p in ancestor_indices(i))]
         if 'pick' in spec:
             indices = indices[spec['pick']:spec['pick'] + 1]
-        if not indices:
+        if (count := spec.get('count')) is not None:
+            if len(indices) != count:
+                failures.append(f'{name}: expected {count} visible targets, found {len(indices)}')
+        elif not indices:
             failures.append(f'{name}: target missing or outside the opaque viewport')
         targets[name] = indices
         if 'fit' in spec:

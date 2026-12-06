@@ -66,7 +66,7 @@ public enum MenuBarMeterResolver {
 @MainActor
 extension UsageStore {
     var menuBarTrackedAccounts: [AccountKey] {
-        registeredProviderOrder.flatMap { accounts(for: $0).map(\.key) }
+        registeredSubscriptionSources.flatMap { accounts(for: $0).map(\.key) }
     }
 
     var menuBarProjections: [DisplayAccountsProjection] {

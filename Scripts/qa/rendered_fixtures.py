@@ -16,7 +16,7 @@ STATUS_TUNING = (
 )
 
 
-def target(*, fit=None, inside=None, pick=None, **match):
+def target(*, fit=None, inside=None, pick=None, count=None, **match):
     result = {'match': match}
     if fit is not None:
         result['fit'] = fit
@@ -24,6 +24,8 @@ def target(*, fit=None, inside=None, pick=None, **match):
         result['inside'] = inside
     if pick is not None:
         result['pick'] = pick
+    if count is not None:
+        result['count'] = count
     return result
 
 
@@ -162,6 +164,27 @@ def fixtures():
         }
         targets = {'variant': markers[name], 'viewport': target(id='popover.cards')} if name in markers else None
         yield ledger(name, scenario, *flags, targets=targets)
+    for variant in ('unified', 'separate'):
+        scene = f'grok-build-{variant}'
+        card = {'id': 'popover.card.grok#0'}
+        account_count = 1 if variant == 'unified' else 2
+        targets = {
+            'grok-build.card': target(**card, count=1),
+            'grok-build.title': target(id='pds.card.title', inside=card,
+                                       fit={'full': 'Grok Build', 'size': 11, 'weight': 'semibold'}),
+            'grok-build.accounts': target(id='ledger.account.identity', inside=card, count=account_count),
+            'personal': target(id='ledger.account.identity', titlePrefix='Personal,', inside=card),
+        }
+        if variant == 'separate':
+            targets['work'] = target(id='ledger.account.identity', titlePrefix='Work,', inside=card)
+        yield ledger(f'ledger-{scene}', scene, targets=targets)
+        account_label = '1 account' if variant == 'unified' else '2 accounts'
+        yield settings(f'accounts-{scene}', 'accounts', scene, targets={
+            'grok-build.title': target(title=f'Grok Build, {account_label}', count=1),
+            'grok-build.switch': target(id='accounts.Grok Build', count=1),
+            'grok-build.accounts': target(id='accounts.trackedRow', count=account_count),
+        })
+        yield status(f'status-{scene}', scene)
     for scene in ('spend-states', 'spend-retained', 'six-providers', 'multi-20'):
         yield ledger(f'ledger-{scene}-bottom', scene, actions=[('ax', 'scroll', 'popover.cards', 'bottom')])
     for summary in ('tightest', 'nextReset', 'apiSpend', 'off'):
@@ -229,9 +252,15 @@ def fixtures():
                                                                'reservedWidth': 6, 'nativeEditor': True, 'reveal': 'editor'})}
                                    if labels == 'wide' else {})})
     yield settings('settings-accounts-long', 'accounts', 'menubar', '--stress-identities', minimum=True)
-    antigravity_source = {'source': target(id='accounts.row.source', title='T3 Code')}
+    antigravity_source = {
+        'source': target(id='accounts.row.source', title='T3 Code', count=1),
+        'profile-path': target(id='accounts.row.path', count=0),
+    }
     yield settings('settings-accounts-antigravity-t3-live', 'accounts', 'antigravity-t3-live',
-                   minimum=True, targets=antigravity_source)
+                   minimum=True, targets={
+                       **antigravity_source,
+                       'recovery': target(role='AXButton', titlePrefix='Open T3 Code', count=0),
+                   })
     yield settings('settings-accounts-antigravity-t3-unverified', 'accounts', 'sign-in-t3',
                    minimum=True, targets={
                        **antigravity_source,

@@ -393,7 +393,7 @@ public enum DemoFixture {
     public static var xaiBalanceSpend: APISpendSnapshot {
         APISpendSnapshot(
             providerID: .grok,
-            displayName: "xAI API",
+            displayName: "Grok API",
             amount: 58.90,
             currency: "usd",
             periodLabel: "Prepaid balance",
@@ -406,7 +406,7 @@ public enum DemoFixture {
     public static var cursorOnDemandSpend: APISpendSnapshot {
         APISpendSnapshot(
             providerID: .cursor,
-            displayName: "Cursor on-demand",
+            displayName: "Grok Build on-demand",
             amount: 12.40,
             currency: "usd",
             periodLabel: "Resets Sep 1",
@@ -482,6 +482,8 @@ extension DemoFixture {
         case ledgerReorder = "ledger-reorder"
         case signIn = "sign-in"
         case grokSignInAgain = "grok-sign-in-again"
+        case grokBuildUnified = "grok-build-unified"
+        case grokBuildSeparate = "grok-build-separate"
         case signInT3 = "sign-in-t3"
         case antigravityT3Live = "antigravity-t3-live"
         case multiFive = "multi-5"
@@ -710,7 +712,7 @@ extension DemoFixture {
         generatedAccounts(provider: .claude, count: 20)
             + generatedAccounts(provider: .codex, count: 20)
             + generatedAccounts(provider: .grok, count: 20)
-            + [builtInProviderPair(provider: .cursor, snapshot: cursorSnapshot),
+            + [builtInProviderPair(provider: .cursor, snapshot: cursorSnapshot, label: "Work"),
                builtInProviderPair(provider: .copilot, snapshot: copilotSnapshot)]
     }
 
@@ -941,6 +943,23 @@ extension DemoFixture {
                     UsageContinuityPolicy.mergedSnapshot(signedOut, with: antigravity, at: now)),
                 builtInProviderPair(provider: .copilot, snapshot: copilotSnapshot),
             ]
+        case .grokBuildUnified, .grokBuildSeparate:
+            let separate = scenario == .grokBuildSeparate
+            pairs = [ProviderID.grok, .cursor].map { source in
+                let work = separate && source == .cursor
+                let identity = AccountIdentity.grokBuild(userID: work ? "demo-work" : "demo-personal", source: source)
+                // Both allowances are healthy and have a reset date without a known duration.
+                // The Ledger and menu bar poses exercise the on-pace swatch for both CLI slots.
+                let snapshot = UsageSnapshot(
+                    providerID: source,
+                    windows: [UsageWindow(kind: .unspecifiedBillingPeriod, utilization: work ? 48 : 25.5,
+                                          resetsAt: soon(days: work ? 13 : 16, hours: 5, minutes: 52))],
+                    planLabel: work ? "Pro" : "Free",
+                    accountEmail: work ? "work@example.com" : "personal@example.com",
+                    capturedAt: now, freshness: .live, identity: identity.map(AccountIdentityOutcome.known)
+                )
+                return builtInProviderPair(provider: source, snapshot: snapshot, label: work ? "Work" : "Personal")
+            }
         case .grokSignInAgain:
             pairs = [builtInProviderPair(provider: .grok, snapshot:
                 .stale(for: .grok, reason: .providerSetup(.grokRejectedAuth)))]
@@ -1007,11 +1026,11 @@ extension DemoFixture {
                 let readAt = now.addingTimeInterval(-2 * 3600)
                 let grok = UsageSnapshot(providerID: .grok,
                     windows: grokSnapshot.windows.map { $0.withFreshness(.stale(observedAt: readAt)) },
-                    planLabel: nil, capturedAt: readAt, freshness: .stale(.transient("Couldn’t reach Grok")))
+                    planLabel: nil, capturedAt: readAt, freshness: .stale(.transient("Couldn’t reach Grok Build")))
                 pairs.append(builtInProviderPair(provider: .grok, snapshot: grok, label: "Main"))
-                let cursor = UsageSnapshot(providerID: .cursor, windows: [], planLabel: nil, capturedAt: nil,
-                                           freshness: .stale(.transient("Couldn’t reach Cursor")))
-                pairs.append(builtInProviderPair(provider: .cursor, snapshot: cursor, label: "Main"))
+                let copilot = UsageSnapshot(providerID: .copilot, windows: [], planLabel: nil, capturedAt: nil,
+                                            freshness: .stale(.transient("Couldn’t reach Copilot")))
+                pairs.append(builtInProviderPair(provider: .copilot, snapshot: copilot, label: "Main"))
             }
             pairs.append(builtInProviderPair(provider: .antigravity, snapshot: antigravity, label: "Main"))
         case .ledgerSingleDetail:
@@ -1097,7 +1116,7 @@ extension DemoFixture {
             pairs = generatedAccounts(provider: .claude, count: 20, probeDuration: 4)
                 + generatedAccounts(provider: .codex, count: 20)
                 + generatedAccounts(provider: .grok, count: 20, probeDuration: 4)
-                + [builtInProviderPair(provider: .cursor, snapshot: cursorSnapshot),
+                + [builtInProviderPair(provider: .cursor, snapshot: cursorSnapshot, label: "Work"),
                    builtInProviderPair(provider: .copilot, snapshot: copilotSnapshot)]
         case .popoverSetup:
             pairs = [
@@ -1142,14 +1161,14 @@ extension DemoFixture {
                 demoAccount(provider: .claude, id: "personal", label: "Personal", plan: "Max", fiveHour: 28, weekly: 62, builtIn: true),
                 demoAccount(provider: .codex, id: "codex-main", label: "Personal", plan: "Prolite", fiveHour: 9, weekly: 36, builtIn: true),
                 builtInProviderPair(provider: .grok, snapshot: grokSnapshot),
-                builtInProviderPair(provider: .cursor, snapshot: cursorSnapshot),
+                builtInProviderPair(provider: .cursor, snapshot: cursorSnapshot, label: "Work"),
             ]
         case .fiveProviders:
             pairs = [
                 demoAccount(provider: .claude, id: "personal", label: "Personal", plan: "Max", fiveHour: 28, weekly: 62, builtIn: true),
                 demoAccount(provider: .codex, id: "codex-main", label: "Personal", plan: "Prolite", fiveHour: 9, weekly: 36, builtIn: true),
                 builtInProviderPair(provider: .grok, snapshot: grokSnapshot),
-                builtInProviderPair(provider: .cursor, snapshot: cursorSnapshot),
+                builtInProviderPair(provider: .cursor, snapshot: cursorSnapshot, label: "Work"),
                 builtInProviderPair(provider: .copilot, snapshot: copilotSnapshot),
             ]
         case .copilotNoReading:
@@ -1164,7 +1183,7 @@ extension DemoFixture {
                 demoAccount(provider: .codex, id: "codex-main", label: "Personal", plan: "Prolite", fiveHour: 9, weekly: 36,
                             email: includesLedgerDetails ? "engineering.long-demo-name@example.com" : nil, builtIn: true),
                 builtInProviderPair(provider: .grok, snapshot: grokSnapshot),
-                builtInProviderPair(provider: .cursor, snapshot: cursorSnapshot),
+                builtInProviderPair(provider: .cursor, snapshot: cursorSnapshot, label: "Work"),
                 builtInProviderPair(provider: .antigravity, snapshot: antigravitySnapshot),
                 builtInProviderPair(provider: .copilot, snapshot: copilotSnapshot),
                 builtInProviderPair(provider: .opencode, snapshot: opencodeSnapshot),

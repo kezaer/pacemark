@@ -10,9 +10,9 @@ struct SubscriptionProviderOrderTests {
         let preferences = Preferences(defaults: defaults)
         preferences.subscriptionProviderOrder = [.codex, missing, .claude, .codex]
         let store = makeStore(preferences)
-        #expect(store.registeredProviderOrder == [.codex, .claude, .grok, .cursor, .antigravity, .copilot, .opencode])
+        #expect(store.registeredProviderOrder == [.codex, .claude, .grok, .antigravity, .copilot, .opencode])
         store.moveProviderCard(.claude, by: -1, in: store.accountSettingsProviderOrder)
-        #expect(preferences.subscriptionProviderOrder == [.claude, missing, .codex, .grok, .cursor, .antigravity, .copilot, .opencode])
+        #expect(preferences.subscriptionProviderOrder == [.claude, missing, .codex, .grok, .antigravity, .copilot, .opencode])
     }
 
     @Test func reenableAndRelaunchRestoreTheSlot() {

@@ -360,7 +360,8 @@ enum SetupSessions {
         store.attachSetupCoordinator(coordinator)
         for providerID in store.accountSettingsProviderOrder where providerID == .codex || store.providerOrder.contains(providerID) {
             let available = providerID == .codex ? store.availableCodexLogins() : []
-            for account in store.accounts(for: providerID) + available {
+            let alternate = providerID == .grok ? store.accounts(for: .cursor) : []
+            for account in store.accounts(for: providerID) + alternate + available {
                 guard let setup = SetupCapableAccount(account) else { continue }
                 let marker = completionMarker(
                     for: setup,
@@ -667,9 +668,9 @@ enum SetupSessions {
         case .connectCodexDeviceCode, .connectGrokDeviceCode:
             .setup(.deviceCode)
         case .installGrokCLI:
-            .documentation(URL(string: "https://x.ai/news/grok-build")!)
+            .documentation(URL(string: "https://grok.com/news/cursor-is-now-grok-build")!)
         case .installCursorAgent:
-            .documentation(URL(string: "https://docs.cursor.com/en/cli/installation")!)
+            .documentation(URL(string: "https://grok.com/news/cursor-is-now-grok-build")!)
         case .installCopilotCLI:
             .documentation(CopilotCLI.installationURL)
         case .installOpenCodeCLI:
@@ -924,8 +925,7 @@ enum SetupSessions {
         switch account.providerID {
         case .claude: "Claude Code"
         case .codex: "Codex"
-        case .grok: "Grok Build"
-        case .cursor: "Cursor Agent"
+        case .grok, .cursor: "Grok Build"
         case .copilot: "GitHub Copilot"
         case .opencode: "OpenCode"
         default: account.providerID.raw.capitalized
@@ -1127,6 +1127,13 @@ enum SetupSessions {
         // Read on the main actor, before the detached staging task: the reason belongs to the
         // request that started this `.trust` launch and is not Sendable state to reach for.
         let trustReason = purpose == .trust ? requestedTrustReasons[account.key] : nil
+        let usesLegacyAgent: Bool
+        switch store?.snapshot(for: account.key).accountHealth.readingFailure?.providerSetupOutcome {
+        case .cursorAuthAbsent, .cursorUnknownUI, .cursorTransientCapture:
+            usesLegacyAgent = true
+        default:
+            usesLegacyAgent = false
+        }
         let preparation = await Task.detached(priority: .userInitiated) { () -> Result<PreparedScript, SetupSessionFailure> in
             do {
                 if let owned = setup.ownedHome {
@@ -1245,6 +1252,12 @@ enum SetupSessions {
                         executablePath: executable
                     )
                 case .cursor:
+                    if !usesLegacyAgent, purpose != .trust, purpose != .approval,
+                       let executable = GrokCLIUsageSource.resolveAgentPath() {
+                        script = GrokCLI.loginScript(executablePath: executable, mode: mode, completionMarker: completionMarker)
+                        manualCommand = GrokCLI.accountLoginCommand(grokHome: nil, mode: mode, executablePath: executable)
+                        break
+                    }
                     guard let executable = CursorCLI.resolveExecutable() else {
                         return .failure(.executableMissing)
                     }

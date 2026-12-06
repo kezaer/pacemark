@@ -1,6 +1,6 @@
 # Pacemark
 
-Pacemark shows AI subscription usage in the Mac menu bar. Track Claude, ChatGPT/Codex, Grok, Cursor, Antigravity, GitHub Copilot and OpenCode Go. Open the popover to see each account's remaining allowance, when it resets and how your spending pace compares with the time left.
+Pacemark shows AI subscription usage in the Mac menu bar. Track Claude, ChatGPT/Codex, Grok Build, Antigravity, GitHub Copilot and OpenCode Go. Grok Build uses the official `grok` or `agent` CLI and shows a shared allowance once. Open the popover to see each account's remaining allowance, when it resets and how your spending pace compares with the time left.
 
 <img src="docs/images/popover-light.png" alt="Usage meters and reset times in the light popover" width="384">
 <img src="docs/images/settings-dark.png" alt="Menu Bar settings in dark mode" width="480">
@@ -18,7 +18,7 @@ Sign in to the official CLI for each subscription you want to track, then choose
 
 ## Privacy
 
-Pacemark reads Claude usage from the official CLI's output. It never uses Claude subscription OAuth tokens or calls private Claude endpoints. Codex and Grok can read usage with their CLI's saved sign-in. Routine checks send no model prompts. Optional warm-up sends a short message and consumes quota. See [provider read paths](docs/how-it-works.md) and the [privacy policy](PRIVACY.md).
+Pacemark reads Claude usage from the official CLI's output. It never uses Claude subscription OAuth tokens or calls private Claude endpoints. Codex and Grok Build can read usage with their CLI's saved sign-in. Routine checks send no model prompts. Optional warm-up sends a short message and consumes quota. See [provider read paths](docs/how-it-works.md) and the [privacy policy](PRIVACY.md).
 
 ## Build from source
 

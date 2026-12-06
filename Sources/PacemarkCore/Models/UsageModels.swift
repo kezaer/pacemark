@@ -753,6 +753,14 @@ public enum UsageSurface: String, CaseIterable, Sendable, Codable, Equatable {
     case opencodeSubscription
     case antigravitySubscription
 
+    /// The retired Cursor switch decodes from old settings and captures. It has no current control.
+    public static var allCases: [Self] {
+        [.claudeSubscription, .codexSubscription, .grokSubscription, .copilotSubscription,
+         .anthropicAPI, .openAIAPI, .xaiAPI, .cursorAPI, .opencodeSubscription, .antigravitySubscription]
+    }
+
+    public var current: Self { self == .cursorSubscription ? .grokSubscription : self }
+
     public var providerID: ProviderID {
         switch self {
         case .claudeSubscription, .anthropicAPI: return .claude
@@ -769,13 +777,12 @@ public enum UsageSurface: String, CaseIterable, Sendable, Codable, Equatable {
         switch self {
         case .claudeSubscription: return "Claude subscription"
         case .codexSubscription: return "Codex subscription"
-        case .grokSubscription: return "Grok subscription"
-        case .cursorSubscription: return "Cursor subscription"
+        case .grokSubscription, .cursorSubscription: return "Grok Build subscription"
         case .copilotSubscription: return "Copilot subscription"
         case .anthropicAPI: return "Anthropic API spend"
         case .openAIAPI: return "OpenAI API spend"
-        case .xaiAPI: return "xAI API spend"
-        case .cursorAPI: return "Cursor on-demand spend"
+        case .xaiAPI: return "Grok API spend"
+        case .cursorAPI: return "Grok Build on-demand spend"
         case .opencodeSubscription: return "OpenCode subscription"
         case .antigravitySubscription: return "Antigravity subscription"
         }
@@ -804,7 +811,7 @@ public enum UsageSurface: String, CaseIterable, Sendable, Codable, Equatable {
     }
 
     public static func subscription(for providerID: ProviderID) -> UsageSurface? {
-        allCases.first { $0.providerID == providerID && $0.isSubscription }
+        allCases.first { $0.providerID == providerID.subscriptionCardID && $0.isSubscription }
     }
 
     public static func api(for providerID: ProviderID) -> UsageSurface? {

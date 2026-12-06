@@ -134,17 +134,15 @@ public enum PacemarkBrandColorValues {
 
     public static let claude = PacemarkOKLCH(lightness: 0.672, chroma: 0.131, hue: claudeHue).rgb
     public static let codex = PacemarkOKLCH(lightness: 0.555, chroma: 0.246, hue: codexHue).rgb
-    // Grok and Cursor are monochrome brands (their marks ship as light/dark pairs); these
-    // mid-tone accents exist for the SF Symbol fallback + single-color tints and read on
-    // both schemes. First-pass identity values — Phase 2 owns visual density.
+    // The Grok Build mark ships as a light/dark pair. Its mid-tone fallback
+    // tint reads on either scheme.
     public static let grok = PacemarkRGBColor(red: 0.36, green: 0.40, blue: 0.46)
-    public static let cursor = PacemarkRGBColor(red: 0.33, green: 0.34, blue: 0.38)
     /// GitHub draws the Copilot mark in black or white only, so it is a monochrome brand
-    /// too, given a cooler neutral than Cursor's so the two read apart (U6, Copilot plan).
+    /// with a cool neutral tint (U6, Copilot plan).
     public static let copilot = PacemarkRGBColor(red: 0.34, green: 0.37, blue: 0.43)
     /// OpenCode publishes its mark in black or white only, so it is monochrome too. Its own
     /// palette is a warm neutral (the mark's inner block is `#5A5858`), which keeps it apart
-    /// from Cursor's and Copilot's cooler neutrals (U6, OpenCode plan).
+    /// from the cooler neutrals (U6, OpenCode plan).
     public static let opencode = PacemarkRGBColor(red: 0.35, green: 0.34, blue: 0.34)
     /// Antigravity ships its monochrome mark (the color mark's blurred gradient does not
     /// survive AppKit's SVG renderer), so it takes a neutral like the other monochrome marks.
@@ -234,19 +232,15 @@ public enum PacemarkColorValues {
         // WCAG tuning landed on, re-authored at the artwork's real hue.
         case (ProviderID.claude.raw, _): PacemarkBrandRamp.claudeTextAccent(dark: dark)
         case (ProviderID.codex.raw, _): PacemarkBrandRamp.codexTextAccent(dark: dark)
-        // Grok/Cursor are monochrome brands: their title accent is a legible near-primary
-        // neutral (grok cooler, cursor pure) that clears WCAG AA small-text on the light
-        // container (dark step) and the dark tile (light step).
-        case (ProviderID.grok.raw, false): PacemarkRGBColor(red: 0.20, green: 0.22, blue: 0.25)
-        case (ProviderID.grok.raw, true): PacemarkRGBColor(red: 0.78, green: 0.80, blue: 0.84)
-        case (ProviderID.cursor.raw, false): PacemarkRGBColor(red: 0.17, green: 0.17, blue: 0.18)
-        case (ProviderID.cursor.raw, true): PacemarkRGBColor(red: 0.81, green: 0.81, blue: 0.83)
+        // Grok Build's title accent clears WCAG AA small-text contrast on both surfaces.
+        case (ProviderID.grok.raw, false), (ProviderID.cursor.raw, false): PacemarkRGBColor(red: 0.20, green: 0.22, blue: 0.25)
+        case (ProviderID.grok.raw, true), (ProviderID.cursor.raw, true): PacemarkRGBColor(red: 0.78, green: 0.80, blue: 0.84)
         case (ProviderID.copilot.raw, false): PacemarkRGBColor(red: 0.18, green: 0.20, blue: 0.24)
         case (ProviderID.copilot.raw, true): PacemarkRGBColor(red: 0.79, green: 0.81, blue: 0.86)
-        // OpenCode: the warm neutral of its own palette, at Cursor's legible lightnesses.
+        // OpenCode uses the warm neutral of its palette.
         case (ProviderID.opencode.raw, false): PacemarkRGBColor(red: 0.18, green: 0.17, blue: 0.17)
         case (ProviderID.opencode.raw, true): PacemarkRGBColor(red: 0.82, green: 0.81, blue: 0.81)
-        // Antigravity: a plain neutral at Cursor's legible lightnesses.
+        // Antigravity uses a neutral accent.
         case (ProviderID.antigravity.raw, false): PacemarkRGBColor(red: 0.18, green: 0.18, blue: 0.20)
         case (ProviderID.antigravity.raw, true): PacemarkRGBColor(red: 0.81, green: 0.82, blue: 0.84)
         default: nil
@@ -580,7 +574,7 @@ public enum PacemarkBrandMark {
     ///
     /// This is the dial the rule's own comment predicted: equal ink *boxes* are not equal ink
     /// *mass*. The OpenAI Blossom covers about 37% of its square, close to Claude's 42%.
-    /// Cursor's cube covers 56%, and Grok's hairline slash covers 25%.
+    /// The Grok Build artwork covers about 25% of its box.
     ///
     /// PA9 (Sep 2026): first correction pass, weighting each mark against its coverage —
     /// the sparse marks grow, the dense ones shrink. These are starting values; live
@@ -591,17 +585,11 @@ public enum PacemarkBrandMark {
     /// read a size smaller. At 1.20 the ring lands at ~11.8pt and the hairline tails
     /// overhang the 15pt slot by ~0.3pt a side.
     ///
-    /// Claude 1.05 → 1.00, Cursor 0.94 → 1.03 (Sep 2026): scored in the centred 15pt slot as
-    /// the geometric mean of √(ink box) and √(ink area) — box alone overrates sparse marks,
-    /// area alone overrates dense ones — the four read Claude 11.6, Codex 11.1, Grok 11.2,
-    /// Cursor 10.2. Coverage alone had pushed Cursor down, but its cube is also the narrowest
-    /// box (0.88 aspect), so it read a size small.
     public static func massCorrection(for providerID: String) -> Double {
         switch providerID {
         case ProviderID.claude.raw: 1.00
         case ProviderID.codex.raw: 1.08
-        case ProviderID.grok.raw: 1.20
-        case ProviderID.cursor.raw: 1.03
+        case ProviderID.grok.raw, ProviderID.cursor.raw: 1.20
         // Copilot 1.14 → 1.00 (Nov 2026): its box is 1.20 wide, so at 1.14 the ink spanned
         // 14.8pt of the 15pt slot and sat ~2pt nearer its title than the other marks, which
         // read as a cramped gap in the live five-provider popover. At 1.00 it is 13pt wide,
@@ -609,9 +597,7 @@ public enum PacemarkBrandMark {
         case ProviderID.copilot.raw: 1.00
         // OpenCode 1.00 (Nov 2026): a solid 4:5 block, ~0.74 alpha-weighted coverage (the
         // frame plus its translucent inner block) in a box only 0.8 as wide.
-        // Scored like Claude and Cursor above, it reads level with Codex and
-        // Cursor at 1.00, and its 10.4pt width leaves a wider title gap than Claude's, never
-        // the cramped one Copilot had.
+        // Its 10.4pt width leaves a wider title gap than Claude’s.
         case ProviderID.opencode.raw: 1.00
         // Antigravity 1.00: an arch wider than it is tall, ~0.37 coverage, so
         // like Copilot it scores a little under Claude by optical size. At 1.00 it is 13pt
@@ -630,10 +616,8 @@ public enum PacemarkBrandMark {
         switch providerID {
         case ProviderID.claude.raw: 1.0
         case ProviderID.codex.raw: 1.0
-        // Grok's slash is wider than it is tall; Cursor's cube is taller than it is wide.
-        // Neither is padded back to square — the slot's leftover splits either side.
-        case ProviderID.grok.raw: 24.0 / 23.0332
-        case ProviderID.cursor.raw: 21.0586 / 24.0
+        // The Grok Build slash is wider than it is tall; the artwork keeps that aspect.
+        case ProviderID.grok.raw, ProviderID.cursor.raw: 24.0 / 23.0332
         // Copilot's head is wider than it is tall.
         case ProviderID.copilot.raw: 24.0 / 20.03
         // OpenCode's block is a 4:5 portrait (its official 240 × 300 artboard is all ink).

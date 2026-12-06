@@ -163,13 +163,13 @@ struct LedgerStaleRowTests {
                                             providerName: { $0.displayName }, title: { $0.account.label })
         }
         let grok = entry(windows: windows(readAt: readAt), freshness: offline, capturedAt: readAt)
-        #expect(names([grok]) == ["Grok"])
+        #expect(names([grok]) == ["Grok Build"])
 
         // A remembered Personal row shares the Claude card, so the stale Work row needs its name.
         let personal = entry(.claude, label: "Personal", windows: windows(), freshness: .live,
                              capturedAt: readAt, kind: .remembered)
         let work = entry(.claude, label: "Work", windows: windows(readAt: readAt), freshness: offline, capturedAt: readAt)
-        #expect(names([personal, work, grok]) == ["Claude Work", "Grok"])
+        #expect(names([personal, work, grok]) == ["Claude Work", "Grok Build"])
 
         // An account labelled after its provider is not repeated.
         let claude = entry(.claude, label: "Claude", windows: windows(readAt: readAt), freshness: offline,

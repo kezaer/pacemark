@@ -165,7 +165,7 @@ public struct AnthropicAPISpendProvider: APISpendProvider {
 
 public struct XAIAPISpendProvider: APISpendProvider {
     public let id = ProviderID.grok
-    public let displayName = "xAI API"
+    public let displayName = "Grok API"
     /// management-api.x.ai validates a *management* key and reads team billing with it;
     /// an inference key (`xai-…` from the console) is not the same credential.
     public let credential = APISpendCredentialDescriptor.xAIManagementKey
@@ -222,7 +222,7 @@ public struct XAIAPISpendProvider: APISpendProvider {
             case 200:
                 guard let dto = try? JSONDecoder().decode(XAIPrepaidBalanceDTO.self, from: result.body),
                       let signedCents = dto.total?.val
-                else { return stale("Prepaid balance", .decode("Couldn’t read xAI prepaid balance")) }
+                else { return stale("Prepaid balance", .decode("Couldn’t read Grok API prepaid balance")) }
                 // The documented ledger represents available prepaid credit as a
                 // negative liability (for example -1000 means $10 remaining).
                 let remainingCents = max(0, -signedCents)
@@ -230,9 +230,9 @@ public struct XAIAPISpendProvider: APISpendProvider {
                     return live(amount: remainingCents / 100, label: "Prepaid balance", kind: .balance)
                 }
             case 401:
-                return stale("Prepaid balance", .needsReauth("xAI management key rejected"))
+                return stale("Prepaid balance", .needsReauth("Grok API management key rejected"))
             case 403:
-                return stale("Prepaid balance", .scopeDenied("xAI key lacks billing read access"))
+                return stale("Prepaid balance", .scopeDenied("Grok API key lacks billing read access"))
             default:
                 return stale("Prepaid balance", reportingFailure(for: result.status))
             }
@@ -250,12 +250,12 @@ public struct XAIAPISpendProvider: APISpendProvider {
             case 200:
                 guard let dto = try? JSONDecoder().decode(XAIInvoicePreviewDTO.self, from: result.body),
                       let cents = dto.coreInvoice?.amountAfterVAT ?? dto.coreInvoice?.totalWithCorrections?.val
-                else { return stale("Current billing period", .decode("Couldn’t read xAI invoice preview")) }
+                else { return stale("Current billing period", .decode("Couldn’t read Grok API invoice preview")) }
                 return live(amount: max(0, cents) / 100, label: "Current billing period", kind: .periodSpend)
             case 401:
-                return zeroPrepaidBalance(reason: .needsReauth("xAI management key rejected"))
+                return zeroPrepaidBalance(reason: .needsReauth("Grok API management key rejected"))
             case 403:
-                return zeroPrepaidBalance(reason: .scopeDenied("xAI key lacks billing read access"))
+                return zeroPrepaidBalance(reason: .scopeDenied("Grok API key lacks billing read access"))
             default:
                 return zeroPrepaidBalance(reason: reportingFailure(for: result.status))
             }
@@ -315,7 +315,7 @@ private actor XAIManagementContext {
             switch result.status {
             case 200:
                 guard let dto = try? JSONDecoder().decode(XAIManagementKeyValidationDTO.self, from: result.body)
-                else { return .failure(.decode("Couldn’t validate xAI management key")) }
+                else { return .failure(.decode("Couldn’t validate Grok API management key")) }
                 let teamID: String?
                 switch dto.scope?.uppercased() {
                 case "SCOPE_TEAM":
@@ -326,14 +326,14 @@ private actor XAIManagementContext {
                     teamID = nil
                 }
                 guard let teamID, !teamID.isEmpty else {
-                    return .failure(.scopeDenied("xAI management key must target one team"))
+                    return .failure(.scopeDenied("Grok API management key must target one team"))
                 }
                 cachedTeam = (apiKey, teamID)
                 return .success(teamID)
             case 401:
-                return .failure(.needsReauth("xAI management key rejected"))
+                return .failure(.needsReauth("Grok API management key rejected"))
             case 403:
-                return .failure(.scopeDenied("xAI key lacks management read access"))
+                return .failure(.scopeDenied("Grok API key lacks management read access"))
             default:
                 return .failure(reportingFailure(for: result.status))
             }

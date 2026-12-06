@@ -65,7 +65,7 @@ extension UsageStore {
     func paceCoachLiveState() -> PaceCoachCoordinator.LiveState {
         var rows: [AccountKey: PaceCoachCoordinator.LiveRow] = [:]
         let date = now()
-        for providerID in Set(providers.map(\.id)) {
+        for providerID in registeredProviderOrder {
             if let surface = UsageSurface.subscription(for: providerID), !enabledSurfaces.contains(surface) { continue }
             let displayed = displayAccounts(for: providerID)
             for row in displayed where !row.isRemembered {
@@ -174,8 +174,17 @@ extension UsageStore {
         paceExcludedAccounts = next
     }
 
+    func migrateGrokBuildPaceExclusion(from previous: AccountIdentity, to updated: AccountIdentity) {
+        guard previous.providerID.subscriptionCardID == .grok,
+              paceExcludedAccounts.contains("id:\(previous.providerID.raw):\(previous.digest)")
+        else { return }
+        // Keep the old token until every installed version has moved on from it.
+        setPaceExcludedAccounts(paceExcludedAccounts.union(["id:\(updated.providerID.raw):\(updated.digest)"]))
+    }
+
     public func isPaceAccountIncluded(_ key: AccountKey) -> Bool {
-        paceAccountTokens(for: key).allSatisfy { !paceExcludedAccounts.contains($0) }
+        let keys = key.providerID.subscriptionCardID == .grok ? displayGroupKeys(for: key) : [key]
+        return keys.allSatisfy { paceAccountTokens(for: $0).allSatisfy { !paceExcludedAccounts.contains($0) } }
     }
 
     /// Settings › Notifications › Accounts. Applies to every moment in the Pace section,
@@ -190,9 +199,10 @@ extension UsageStore {
         let current = Set(keys.filter(isPaceAccountIncluded))
         var next = paceExcludedAccounts
         for key in keys where included.contains(key) != current.contains(key) {
-            let tokens = paceAccountTokens(for: key)
+            let group = key.providerID.subscriptionCardID == .grok ? displayGroupKeys(for: key) : [key]
+            let tokens = group.flatMap { paceAccountTokens(for: $0) }
             if included.contains(key) { next.subtract(tokens) }
-            else if let token = tokens.first { next.insert(token) }
+            else { next.formUnion(tokens) }
         }
         setPaceExcludedAccounts(next)
     }

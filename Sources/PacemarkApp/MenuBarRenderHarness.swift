@@ -22,7 +22,7 @@ enum MenuBarRenderHarness {
                 UsageSnapshot(providerID: id, windows: [
                     UsageWindow(kind: .weekly, utilization: Double(100 - $0), resetsAt: date.addingTimeInterval(72 * 3_600))
                 ], planLabel: nil, capturedAt: date, freshness: .live)
-            } ?? .pending(for: id)
+            } ?? DemoFixture.grokSnapshot.markedStale(.providerSetup(.grokAuthAbsent))
             return DemoUsageProvider(id: id, displayName: id.displayName, snapshot: snapshot, accountID: accountID)
         }
         for (id, _, _, _) in sources {

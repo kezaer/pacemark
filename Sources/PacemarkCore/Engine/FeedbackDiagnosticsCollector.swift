@@ -70,7 +70,8 @@ public enum FeedbackDiagnosticsCollector {
             cliVersions: cliVersions,
             registered: store.registeredProviderOrder,
             enabled: store.providerOrder,
-            accounts: { store.accounts(for: $0).map(\.key) },
+            accounts: { id in store.registeredSubscriptionSources.filter { $0.subscriptionCardID == id }
+                .flatMap { store.accounts(for: $0).map(\.key) } },
             freshness: { store.snapshot(for: $0).freshness }
         )
         result.probeFailureCounts = store.probeFailureRecord?.counts ?? []

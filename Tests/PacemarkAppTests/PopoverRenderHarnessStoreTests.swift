@@ -16,21 +16,21 @@ struct PopoverRenderHarnessStoreTests {
 
     @Test func envelopeShowsEveryProviderInTheFixture() {
         let store = PopoverRenderHarness.multiStore(for: .envelope)
-        #expect(store.providerOrder == [.claude, .codex, .grok, .cursor, .copilot])
+        #expect(store.providerOrder == [.claude, .codex, .grok, .copilot])
     }
 
     /// Copilot plan U7: Copilot defaults OFF like Grok and Cursor, so the five-provider
     /// capture must enable it or the card never draws.
     @Test func fiveProviderScenarioShowsEveryRegisteredProvider() {
         let store = PopoverRenderHarness.multiStore(for: .fiveProviders)
-        #expect(store.providerOrder == DemoFixture.registeredProviderOrder.filter { $0 != .opencode && $0 != .antigravity })
+        #expect(store.providerOrder == DemoFixture.registeredProviderOrder.filter { $0 != .cursor && $0 != .opencode && $0 != .antigravity })
     }
 
     /// OpenCode plan U9 (KTD14): OpenCode defaults OFF like Copilot, so the six-provider
     /// capture must enable it or the card never draws.
     @Test func sixProviderScenarioShowsEveryRegisteredProvider() {
         let store = PopoverRenderHarness.multiStore(for: .sixProviders)
-        #expect(store.providerOrder == DemoFixture.registeredProviderOrder)
+        #expect(store.providerOrder == DemoFixture.registeredProviderOrder.filter { $0 != .cursor })
         #expect(store.isSurfaceEnabled(.opencodeSubscription))
     }
 
@@ -38,8 +38,9 @@ struct PopoverRenderHarnessStoreTests {
     /// provider its fixture lists, in registry order (PR #189's two-provider captures).
     @Test(arguments: DemoFixture.MultiAccountScenario.allCases)
     func everyScenarioStoreDrawsEveryFixtureProvider(_ scenario: DemoFixture.MultiAccountScenario) {
-        let listed = Set(DemoFixture.multiFixture(for: scenario).accounts.map(\.providerID))
-        let expected = DemoFixture.registeredProviderOrder.filter(listed.contains)
+        let listed = DemoFixture.multiFixture(for: scenario).accounts.map { $0.providerID.subscriptionCardID }
+        var seen = Set<ProviderID>()
+        let expected = listed.filter { seen.insert($0).inserted }
         let harness = PopoverRenderHarness.multiStore(for: scenario)
         #expect(harness.providerOrder == expected, "\(scenario) harness")
         let defaults = DemoMemoryDefaults()
@@ -48,11 +49,13 @@ struct PopoverRenderHarnessStoreTests {
         #expect(demo.providerOrder == expected, "\(scenario) demo")
     }
 
-    @Test func fourProviderScenariosShowGrokAndCursor() {
+    @Test func fourProviderScenariosShowOneGrokBuildCard() {
         for scenario in [DemoFixture.MultiAccountScenario.multiProviders, .fourDefault] {
             let store = PopoverRenderHarness.multiStore(for: scenario)
             #expect(store.providerOrder.contains(.grok), "\(scenario)")
-            #expect(store.providerOrder.contains(.cursor), "\(scenario)")
+            #expect(!store.providerOrder.contains(.cursor), "\(scenario)")
+            #expect(store.accounts(for: .grok).count == 1)
+            #expect(store.accounts(for: .cursor).count == 1)
         }
     }
 

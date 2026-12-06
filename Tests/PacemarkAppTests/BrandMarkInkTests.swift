@@ -19,7 +19,7 @@ struct BrandMarkInkTests {
         .appendingPathComponent("Sources/PacemarkApp/Resources/BrandIcons")
 
     private static let markFiles = [
-        "claude-color", "codex-dark", "codex-light", "cursor-dark", "cursor-light", "grok-dark", "grok-light",
+        "claude-color", "codex-dark", "codex-light", "grok-dark", "grok-light",
         "copilot-dark", "copilot-light", "opencode-dark", "opencode-light",
         "antigravity-dark", "antigravity-light",
     ]
@@ -118,7 +118,7 @@ struct BrandMarkInkTests {
     /// Grok and Cursor ship a light/dark pair. Both are the same path with a different fill,
     /// so their trimmed boxes must be identical — otherwise the mark would jump sideways
     /// when the appearance changes.
-    @Test(arguments: [("codex-light", "codex-dark"), ("grok-light", "grok-dark"), ("cursor-light", "cursor-dark"), ("copilot-light", "copilot-dark"),
+    @Test(arguments: [("codex-light", "codex-dark"), ("grok-light", "grok-dark"), ("copilot-light", "copilot-dark"),
         ("opencode-light", "opencode-dark"), ("antigravity-light", "antigravity-dark")])
     func lightAndDarkPairsTrimToTheSameBox(_ pair: (String, String)) throws {
         let light = try Self.inkBox(of: pair.0)
@@ -135,7 +135,7 @@ struct BrandMarkInkTests {
         (ProviderID.claude.raw, "claude-color"),
         (ProviderID.codex.raw, "codex-light"),
         (ProviderID.grok.raw, "grok-light"),
-        (ProviderID.cursor.raw, "cursor-light"),
+        (ProviderID.cursor.raw, "grok-light"),
         (ProviderID.copilot.raw, "copilot-light"),
         (ProviderID.opencode.raw, "opencode-light"),
         (ProviderID.opencode.raw, "opencode-dark"),

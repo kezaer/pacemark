@@ -73,7 +73,6 @@ struct BrandColorValuesTests {
         #expect(distance(PacemarkBrandColorValues.codex, PacemarkRGBColor(red: 0.28, green: 0.34, blue: 1.00)) < 0.01)
 
         #expect(PacemarkBrandColorValues.grok == PacemarkRGBColor(red: 0.36, green: 0.40, blue: 0.46))
-        #expect(PacemarkBrandColorValues.cursor == PacemarkRGBColor(red: 0.33, green: 0.34, blue: 0.38))
         #expect(PacemarkBrandColorValues.copilot == PacemarkRGBColor(red: 0.34, green: 0.37, blue: 0.43))
         #expect(PacemarkBrandColorValues.opencode == PacemarkRGBColor(red: 0.35, green: 0.34, blue: 0.34))
         #expect(PacemarkBrandColorValues.antigravity == PacemarkRGBColor(red: 0.36, green: 0.36, blue: 0.38))
@@ -243,8 +242,8 @@ struct BrandColorValuesTests {
     @Test func newProviderTextAccentsMatchCanonicalSpec() {
         #expect(PacemarkColorValues.textAccent(for: ProviderID.grok.raw, dark: false) == PacemarkRGBColor(red: 0.20, green: 0.22, blue: 0.25))
         #expect(PacemarkColorValues.textAccent(for: ProviderID.grok.raw, dark: true) == PacemarkRGBColor(red: 0.78, green: 0.80, blue: 0.84))
-        #expect(PacemarkColorValues.textAccent(for: ProviderID.cursor.raw, dark: false) == PacemarkRGBColor(red: 0.17, green: 0.17, blue: 0.18))
-        #expect(PacemarkColorValues.textAccent(for: ProviderID.cursor.raw, dark: true) == PacemarkRGBColor(red: 0.81, green: 0.81, blue: 0.83))
+        #expect(PacemarkColorValues.textAccent(for: ProviderID.cursor.raw, dark: false) == PacemarkColorValues.textAccent(for: ProviderID.grok.raw, dark: false))
+        #expect(PacemarkColorValues.textAccent(for: ProviderID.cursor.raw, dark: true) == PacemarkColorValues.textAccent(for: ProviderID.grok.raw, dark: true))
         #expect(PacemarkColorValues.textAccent(for: ProviderID.copilot.raw, dark: false) == PacemarkRGBColor(red: 0.18, green: 0.20, blue: 0.24))
         #expect(PacemarkColorValues.textAccent(for: ProviderID.copilot.raw, dark: true) == PacemarkRGBColor(red: 0.79, green: 0.81, blue: 0.86))
         #expect(PacemarkColorValues.textAccent(for: ProviderID.opencode.raw, dark: false) == PacemarkRGBColor(red: 0.18, green: 0.17, blue: 0.17))
@@ -278,7 +277,7 @@ struct BrandColorValuesTests {
     @Test func opencodeAccentIsAWarmNeutralDistinctFromCursor() {
         let opencode = PacemarkBrandColorValues.opencode
         #expect(opencode.red >= opencode.blue)
-        #expect(opencode != PacemarkBrandColorValues.cursor)
+        #expect(opencode != PacemarkBrandColorValues.grok)
         #expect(PacemarkOKLCH(opencode).chroma < 0.02)
     }
 
@@ -313,7 +312,7 @@ struct BrandColorValuesTests {
     @Test func everyProviderRendersItsInkAtThirteenFifteenthsOfTheSlotTimesItsMassCorrection() {
         #expect(PacemarkBrandMark.inkFraction == 13.0 / 15.0)
         let corrections: [(ProviderID, Double)] = [
-            (.claude, 1.00), (.codex, 1.08), (.grok, 1.20), (.cursor, 1.03), (.copilot, 1.00),
+            (.claude, 1.00), (.codex, 1.08), (.grok, 1.20), (.cursor, 1.20), (.copilot, 1.00),
             (.opencode, 1.00), (.antigravity, 1.00),
         ]
         for (id, correction) in corrections {
@@ -324,7 +323,7 @@ struct BrandColorValuesTests {
             )
         }
         #expect(PacemarkBrandMark.massCorrection(for: ProviderID.codex.raw) > 1)
-        for id in [ProviderID.claude, .codex, .cursor, .copilot, .opencode, .antigravity] {
+        for id in [ProviderID.claude, .codex, .copilot, .opencode, .antigravity] {
             #expect(PacemarkBrandMark.massCorrection(for: ProviderID.grok.raw)
                 >= PacemarkBrandMark.massCorrection(for: id.raw))
         }
@@ -353,8 +352,8 @@ struct BrandColorValuesTests {
         }
         #expect(PacemarkBrandMark.markSize(for: ProviderID.grok.raw, slot: 15).height
             < 13 * PacemarkBrandMark.massCorrection(for: ProviderID.grok.raw))
-        #expect(PacemarkBrandMark.markSize(for: ProviderID.cursor.raw, slot: 15).width
-            < 13 * PacemarkBrandMark.massCorrection(for: ProviderID.cursor.raw))
+        #expect(PacemarkBrandMark.markSize(for: ProviderID.cursor.raw, slot: 15)
+            == PacemarkBrandMark.markSize(for: ProviderID.grok.raw, slot: 15))
         // OpenCode's block is a 4:5 portrait: full height, 0.8 of it wide.
         let opencode = PacemarkBrandMark.markSize(for: ProviderID.opencode.raw, slot: 15)
         #expect(abs(opencode.height - 13) < 0.0001)
@@ -886,8 +885,6 @@ private let monochromeMarkFiles: [(URL, Bool)] = {
     return [
         (appIcons.appendingPathComponent("grok-dark.svg"), true),
         (appIcons.appendingPathComponent("grok-light.svg"), false),
-        (appIcons.appendingPathComponent("cursor-dark.svg"), true),
-        (appIcons.appendingPathComponent("cursor-light.svg"), false),
         (appIcons.appendingPathComponent("copilot-dark.svg"), true),
         (appIcons.appendingPathComponent("copilot-light.svg"), false),
         (appIcons.appendingPathComponent("opencode-dark.svg"), true),
