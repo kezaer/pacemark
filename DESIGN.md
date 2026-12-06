@@ -160,7 +160,7 @@ configurations use Base for Icon size, and existing selections retain their save
 | --- | --- |
 | General | Open at login, then Updates with the automatic switches and Check for Updates |
 | Accounts | Provider and account cards, then Background activity with Refresh every and effective CLI intervals |
-| Menu Bar | Meter preview and reorderable Meters table, then Style |
+| Menu Bar | Meter preview and reorderable Meters table, then Style with Icon size, percentage and label visibility. Advanced contains Label size, Show pace tick, Stroke width, Label weight and Logo scale. |
 | Pace | Reading a meter, then Pace tolerance |
 | Popover | Preview, Limits, Summary tiles, Account display |
 | Notifications | Notification controls, scope and examples |

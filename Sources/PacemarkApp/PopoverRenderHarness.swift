@@ -153,11 +153,15 @@ enum PopoverRenderHarness {
                         for compact in [false, true] {
                             let name = "settings-general-\(availability.rawValue)-\(compact ? "compact" : "regular")-\(dark ? "dark" : "light").png"
                             let url = outDir.appendingPathComponent(name)
+                            let updates = DemoSoftwareUpdateController(
+                                availability: availability, lastUpdateCheckDate: Date(timeIntervalSince1970: 1_791_478_920)
+                            )
+                            updates.automaticallyDownloadsUpdates = true
                             if await renderSettings(
                                 pane: .general, percentageMode: .remaining, dark: dark,
                                 height: compact ? SettingsView.minimumWindowHeight : nil,
                                 width: compact ? SettingsView.minimumWindowWidth : nil,
-                                softwareUpdates: DemoSoftwareUpdateController(availability: availability),
+                                softwareUpdates: updates,
                                 to: url
                             ) {
                                 print("✓ \(url.path)")

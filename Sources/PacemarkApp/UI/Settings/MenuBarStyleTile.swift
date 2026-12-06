@@ -21,11 +21,11 @@ struct MenuBarStyleTile: View {
             toggle("Show percentage next to each icon", selection: $tuning.showNumber)
             PDSToggleRow(title: "Show labels", help: "Shows the text you typed under each meter.",
                          isOn: $showLabels)
-            if showLabels {
-                segmented("Label size", selection: $tuning.textSize, options: MenuBarMeterTuning.TextSize.allCases, title: \.title)
-            }
-            toggle("Show pace tick", selection: $tuning.showPaceTick)
             DisclosureGroup("Advanced", isExpanded: $showAdvanced) {
+                if showLabels {
+                    segmented("Label size", selection: $tuning.textSize, options: MenuBarMeterTuning.TextSize.allCases, title: \.title)
+                }
+                toggle("Show pace tick", selection: $tuning.showPaceTick)
                 PDSSliderRow("Stroke width", identifier: "menuBar.strokeWidth",
                              selection: $tuning.ringLineWidth, values: MenuBarMeterTuning.ringWidths) {
                     $0.formatted(.number.precision(.fractionLength(0...2)))

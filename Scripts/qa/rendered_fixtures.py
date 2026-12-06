@@ -297,6 +297,19 @@ def fixtures():
                                                           fit={'size': 10, 'weight': 'semibold',
                                                                'reservedWidth': 6, 'nativeEditor': True, 'reveal': 'editor'})}
                                    if labels == 'wide' else {})})
+    scroll_bottom = ('ax', 'scroll', 'settings.scroll', 'bottom')
+    for expanded in (False, True):
+        actions = [scroll_bottom]
+        if expanded:
+            actions.extend([('ax', 'press', 'menuBar.advanced'), scroll_bottom])
+        yield settings(f'settings-menuBar-style-{"expanded" if expanded else "collapsed"}', 'menuBar',
+                       'multi-20', '--labels', 'one', actions=actions,
+                       targets={
+                           'style': target(title='Style', role='AXHeading'),
+                           'percentage': target(title='Show percentage next to each icon', role='AXStaticText'),
+                           'label-size': target(title='Label size', role='AXStaticText', count=int(expanded)),
+                           'pace-tick': target(title='Show pace tick', role='AXStaticText', count=int(expanded)),
+                       })
     yield settings('settings-accounts-long', 'accounts', 'menubar', '--stress-identities', minimum=True)
     antigravity_source = {
         'source': target(id='accounts.row.source', title='T3 Code', count=1),

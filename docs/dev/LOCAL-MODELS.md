@@ -279,7 +279,7 @@ to store its reference images under `~/Library/Application Support/Pacemark/QA/b
 Hand off the build only when measured checks pass, every changed capture is explained
 in the round's change list or fixed, and independent visual review has no high or medium findings.
 
-The acceptance matrix covers the eight Settings panes and the popover.
+The acceptance matrix covers all ten Settings panes and the popover.
 
 The fixture keeps Settings inactive and uses a nonactivating solid window behind
 the captured panel on its virtual display. The app and its demo data use a pinned
