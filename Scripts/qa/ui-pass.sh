@@ -980,6 +980,8 @@ for status in ("Off in T3", "Signed out"):
             'Expired 1 day ago' '5 minutes before expiry' 'Stale reading' 'Reset inventory unavailable'; do
             grep -Fq "$status" "$tree"
         done
+        grep -E 'Expires in 2 hours.*Scheduled' "$tree"
+        grep -E 'Failed 1 minute ago.*No Codex limit can be reset' "$tree"
         shot expiring-resets-mixed settings
 
         for neighbour in warmUp accounts; do

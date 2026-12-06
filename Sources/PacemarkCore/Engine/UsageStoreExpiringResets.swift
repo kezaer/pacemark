@@ -282,10 +282,9 @@ public struct ExpiringResetPresentation: Equatable, Sendable {
             let isNext = record != nil && record?.event == nextRecord?.event
             let state: State? = if let active, record?.event == active { .inProgress }
                 else if !(now < expiry) { State.expired }
-                else if record?.outcome == .stopped { State.failed }
                 else if let record, record.isPending, canSchedule { Self.state(of: record) }
                 else { nil }
-            let status = [isNext ? "Next" : nil, state == .expired ? nil : state?.title, record?.stop?.message]
+            let status = [isNext ? "Next" : nil, state == .expired ? nil : state?.title]
                 .compactMap { $0 }
             let expiryTime = expiryLabel(expiry)
             let label = Label(expiryTime.text, spoken: ([expiryTime.spoken] + status).joined(separator: ". "),

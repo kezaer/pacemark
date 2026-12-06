@@ -1478,7 +1478,7 @@ extension DemoFixture {
         let active = event(240)
         var retry = ExpiringResetRecord(event: event(480))
         retry.preflightRetryAt = date.addingTimeInterval(260)
-        var failed = ExpiringResetRecord(event: event(7200))
+        var failed = ExpiringResetRecord(event: event(-30))
         failed.outcome = .stopped
         failed.stop = .noEligibleLimit
         failed.completedAt = date.addingTimeInterval(-90)
