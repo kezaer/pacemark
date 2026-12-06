@@ -610,13 +610,10 @@ enum DefaultLoginTransition {
     /// The remembered rows per provider, in stored order, hidden ones included. A row
     /// whose account a slot reads yields to that slot (KTD12) and returns when it stops.
     static func rememberedRows(in state: DefaultLoginRecordsState) -> [ProviderID: [RememberedAccountSummary]] {
-        var read: [ProviderID: Set<String>] = [:]
-        for slot in state.slots {
-            if let digest = slot.binding?.digest { read[slot.key.providerID, default: []].insert(digest) }
-        }
+        let read = Set(state.slots.compactMap { $0.binding?.displayMatchKey })
         var rows: [ProviderID: [RememberedAccountSummary]] = [:]
         for entry in state.remembered where entry.hasRow {
-            if let digest = entry.identity?.digest, read[entry.providerID]?.contains(digest) == true { continue }
+            if let identity = entry.identity, read.contains(identity.displayMatchKey) { continue }
             rows[entry.providerID, default: []].append(RememberedAccountSummary(
                 id: entry.id,
                 providerID: entry.providerID,

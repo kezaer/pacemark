@@ -289,14 +289,14 @@ struct GrokProviderTests {
     }
 
     enum AliasCase: Sendable, CaseIterable {
-        case grokOnly, agentOnly, same, differentID, differentReset, signedOut, missing
+        case grokOnly, agentOnly, same, stringID, differentID, missingID, missingEmail, differentReset, signedOut, missing
     }
 
     @MainActor @Test(arguments: AliasCase.allCases)
     func officialAliasesShareACardAndRequireIndependentMergeEvidence(_ scenario: AliasCase) async throws {
         let grok = try ScriptedGrok()
         defer { grok.remove() }
-        let agent = try ScriptedGrok(userID: scenario == .differentID ? "another-user" : "fixture-user")
+        let agent = try ScriptedGrok()
         defer { agent.remove() }
         let grokProvider: GrokProvider
         if scenario == .missing || scenario == .agentOnly {
@@ -311,7 +311,17 @@ struct GrokProviderTests {
         )
         if scenario != .signedOut {
             try grok.setUsage(to: 25.5)
-            try agent.setUsage(to: 26, resetsAt: scenario == .differentReset ? "2027-02-20T00:00:00Z" : "2027-01-20T00:00:00Z")
+            switch scenario {
+            case .stringID: try agent.setAccount(userID: String(ScriptedGrok.fixtureUserID))
+            case .differentID: try agent.setAccount(userID: ScriptedGrok.fixtureUserID + 1)
+            case .missingID: try agent.setAccount(userID: nil)
+            case .missingEmail: try agent.setAccount(email: nil)
+            default: break
+            }
+            try agent.setUsage(
+                to: scenario == .stringID ? 26 : 25.5,
+                resetsAt: scenario == .differentReset ? "2027-02-20T00:00:00Z" : "2027-01-20T00:00:00Z"
+            )
         }
         let preferences = Preferences(defaults: DemoMemoryDefaults())
         preferences.setSurfaceEnabled(true, for: .grokSubscription)
@@ -324,22 +334,78 @@ struct GrokProviderTests {
         case .grokOnly, .agentOnly:
             #expect(rows.map(\.key) == [scenario == .grokOnly ? grokProvider.accountKey : agentProvider.accountKey])
             #expect(rows.first.map { store.snapshot(for: $0.key).freshness } == .live)
-        case .same:
+        case .same, .stringID, .missingEmail:
             #expect(rows.map(\.key) == [grokProvider.accountKey])
+            #expect(rows.map(\.label) == ["Main"])
             #expect(store.isMergedAway(agentProvider.accountKey))
-            #expect(store.menuBarMeterRows.filter(\.isShown).count == 1)
-        case .differentID, .differentReset:
+            #expect(store.menuBarMeters.count == 1)
+            let settingsRows = store.accountSettingsRows(for: .grok)
+            #expect(settingsRows.count == 1)
+            let row = try #require(settingsRows.first)
+            #expect(store.grokBuildDefaultSources(for: row).map(\.key) == [grokProvider.accountKey, agentProvider.accountKey])
+            #expect(store.strongAccountIdentity(for: agentProvider.accountKey)
+                    == AccountIdentity.grokBuild(userID: String(ScriptedGrok.fixtureUserID), source: .cursor))
+        case .differentID, .missingID, .differentReset:
             #expect(rows.map(\.key) == [grokProvider.accountKey, agentProvider.accountKey])
             #expect(rows.map(\.label) == ["Grok Build CLI", "Agent CLI"])
             #expect(store.accounts(for: .grok).first?.label == "Main")
             #expect(store.accounts(for: .cursor).first?.label == "Main")
             #expect(rows.allSatisfy { store.snapshot(for: $0.key).freshness == .live })
+            #expect(store.menuBarMeters.count == 2)
+            if scenario == .missingID {
+                let snapshot = store.snapshot(for: agentProvider.accountKey)
+                #expect(snapshot.identity?.identity?.strength == .weak)
+                #expect(snapshot.accountEmail == store.snapshot(for: grokProvider.accountKey).accountEmail)
+            }
         case .signedOut, .missing:
             let row = try #require(rows.first)
             #expect(rows.count == 1)
             let expected: ProviderSetupOutcome = scenario == .signedOut ? .grokAuthAbsent : .grokCLIMissing
             #expect(store.snapshot(for: row.key).freshness == .stale(.providerSetup(expected)))
+            let settingsRows = store.accountSettingsRows(for: .grok)
+            #expect(settingsRows.count == (scenario == .signedOut ? 2 : 1))
         }
+    }
+
+    @MainActor @Test func aliasLoginChangesSplitAndRestoreTheOriginalMeterChoices() async throws {
+        let grok = try ScriptedGrok()
+        defer { grok.remove() }
+        let agent = try ScriptedGrok()
+        defer { agent.remove() }
+        try grok.setUsage(to: 25)
+        try agent.setUsage(to: 25)
+        try agent.setAccount(userID: ScriptedGrok.fixtureUserID + 1)
+
+        let grokProvider = GrokProvider(source: grok.source, accountStatus: grok.status)
+        let agentProvider = GrokBuildAgentProvider(
+            resolveAgent: { agent.status }, legacy: CursorProvider(source: MissingLegacyAgent())
+        )
+        let preferences = Preferences(defaults: DemoMemoryDefaults())
+        preferences.setSurfaceEnabled(true, for: .grokSubscription)
+        let items: [MenuBarMeterSelection.Item] = [
+            .init(account: agentProvider.accountKey, window: .limit("billing:fixture"), label: "Agent"),
+            .init(account: grokProvider.accountKey, label: "Grok"),
+        ]
+        preferences.menuBarMeterSelection = MenuBarMeterSelection(items: items)
+        let store = UsageStore(providers: [grokProvider, agentProvider], preferences: preferences,
+                               accountStorage: DemoAccountStorage(), defaultLoginRecords: DemoDefaultLoginRecordStore())
+
+        await store.refreshAll()
+        #expect(store.menuBarMeterRows.map(\.item) == items)
+
+        try agent.setAccount()
+        await store.refreshAll()
+        #expect(store.accountSettingsRows(for: .grok).filter { !$0.isRemembered }.count == 1)
+        #expect(store.menuBarMeterRows.filter(\.isShown).map(\.item) == [items[0]])
+        #expect(store.menuBarMeters.map(\.sourceAccountKey) == [grokProvider.accountKey])
+        #expect(store.menuBarMeterSelection.items == items)
+
+        try agent.setAccount(userID: ScriptedGrok.fixtureUserID + 1)
+        await store.refreshAll()
+        #expect(store.accountSettingsRows(for: .grok).count == 2)
+        #expect(store.menuBarMeterRows.map(\.item) == items)
+        #expect(store.menuBarMeters.map(\.sourceAccountKey) == [agentProvider.accountKey, grokProvider.accountKey])
+        #expect(store.menuBarMeterSelection.items == items)
     }
 
     @Test func builtInCLIEnvironmentDropsInheritedAlternateHome() {
@@ -380,12 +446,13 @@ private struct MissingLegacyAgent: CursorUsageSource {
 }
 
 private struct ScriptedGrok {
+    static let fixtureUserID: UInt64 = 9_007_199_254_740_993
     let root: URL
     let source: GrokFallbackUsageSource
     let status: GrokCLIUsageSource
 
     init(supportsUsage: Bool = true, usageDelay: TimeInterval? = nil, timeout: TimeInterval = 8,
-         usageTimeout: TimeInterval = GrokCLIUsageSource.defaultUsageTimeout, userID: String = "fixture-user") throws {
+         usageTimeout: TimeInterval = GrokCLIUsageSource.defaultUsageTimeout) throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("pacemark-grok-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let cli = root.appendingPathComponent("grok")
@@ -415,7 +482,7 @@ private struct ScriptedGrok {
             ;;
           "whoami --format json")
             if [ -f signed-in ]; then
-                printf '{"status":"authenticated","isAuthenticated":true,"userInfo":{"userId":"%s","email":" Fixture@Example.COM "}}\n' "$FIXTURE_USER_ID"
+                cat whoami.json
             else
                 printf '%s\n' '{"status":"unauthenticated","isAuthenticated":false}'
             fi
@@ -424,8 +491,7 @@ private struct ScriptedGrok {
         esac
         """#.write(to: cli, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
-        var environment = ["GROK_HOME": root.path, "SUPPORTS_USAGE": supportsUsage ? "yes" : "no",
-                           "FIXTURE_USER_ID": userID]
+        var environment = ["GROK_HOME": root.path, "SUPPORTS_USAGE": supportsUsage ? "yes" : "no"]
         environment["USAGE_DELAY"] = usageDelay.map { String($0) }
         let configuration = GrokACPUsageSource(
             grokPath: cli.path, workingDirectory: root.path,
@@ -433,6 +499,17 @@ private struct ScriptedGrok {
         )
         status = GrokCLIUsageSource(configuration: configuration, usageTimeout: usageTimeout)
         source = GrokFallbackUsageSource(primary: configuration, fallback: status)
+        try setAccount()
+    }
+
+    func setAccount(userID: Any? = Self.fixtureUserID, email: String? = " Fixture@Example.COM ") throws {
+        var userInfo: [String: Any] = [:]
+        userInfo["userId"] = userID
+        userInfo["email"] = email
+        let response = try JSONSerialization.data(withJSONObject: [
+            "status": "authenticated", "isAuthenticated": true, "userInfo": userInfo
+        ])
+        try response.write(to: root.appendingPathComponent("whoami.json"), options: .atomic)
     }
 
     func setUsage(to percent: Double?, resetsAt: String = "2027-01-20T00:00:00Z") throws {

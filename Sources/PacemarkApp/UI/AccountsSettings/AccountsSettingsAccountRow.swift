@@ -38,6 +38,7 @@ extension AccountsSettingsTile {
             )
         let email = accountEmail(from: snapshot)
         let source = accountSource(for: row)
+        let grokBuildSources = store.grokBuildDefaultSources(for: row)
         let plan = PlanLabelPresentation.displayName(snapshot.planLabel, provider: account.providerID)
         let showsStatus = !presentation.hidesAccountStatus(isSetupState: status.isSetupState)
             && (health != .live || capabilityRow != .standard)
@@ -48,12 +49,22 @@ extension AccountsSettingsTile {
                         meter: store.popoverMeter(for: row, at: fixtureDate ?? Date(), snapshot: snapshot),
                         tuning: .defaults
                     )
-                    accountIdentity(row, email: email, path: email == nil ? source.path : nil)
+                    accountIdentity(
+                        row, email: email, path: email == nil && grokBuildSources.count < 2 ? source.path : nil
+                    )
                 }
             } source: {
                 VStack(alignment: .leading, spacing: PDS.Space.xs) {
                     if account.providerID == .codex {
                         codexSourceLabel(for: row)
+                    } else if !grokBuildSources.isEmpty {
+                        ForEach(grokBuildSources, id: \.key) { client in
+                            if let name = client.providerID.grokBuildSourceName {
+                                Text(name).font(PDS.Typography.body)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .accessibilityIdentifier("accounts.row.source")
+                            }
+                        }
                     } else {
                         Text(source.kind.rowLabel).font(PDS.Typography.body)
                             .fixedSize(horizontal: false, vertical: true)
@@ -82,7 +93,8 @@ extension AccountsSettingsTile {
                 lastReadCell(row, snapshot: snapshot, health: health,
                              hidesStatus: presentation.hidesAccountStatus(isSetupState: status.isSetupState))
             } actions: {
-                accountMenu(row, source: source.kind, setupState: setupState, reading: snapshot.readingHealth)
+                accountMenu(row, source: source.kind, setupState: setupState, reading: snapshot.readingHealth,
+                            grokBuildSources: grokBuildSources)
             }
             if !row.isRemembered, showsStatus || status.isSetupState || recoveryActions != nil {
                 AccountRecoveryLine {

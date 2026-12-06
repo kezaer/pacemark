@@ -86,6 +86,13 @@ public struct AccountIdentity: Sendable, Equatable, Hashable, Codable {
         make(.cursor, field: "email", value: email, strength: .weak)
     }
 
+    /// Strong Grok Build IDs identify the same account across CLI home slots.
+    var displayMatchKey: AccountIdentity {
+        guard strength == .strong, providerID != providerID.subscriptionCardID else { return self }
+        return AccountIdentity(providerID: providerID.subscriptionCardID, strength: strength,
+                               digest: digest, digestVersion: digestVersion)
+    }
+
     public static func copilot(login: String?) -> AccountIdentity? {
         make(.copilot, field: "login", value: login, strength: .weak)
     }

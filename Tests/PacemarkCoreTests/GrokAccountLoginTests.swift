@@ -9,6 +9,17 @@ import Testing
         #expect(GrokCLI.accountLoginCommand(grokHome: nil) == "env -u GROK_HOME grok login")
     }
 
+    @Test func resetSignsOutOnlyTheSelectedClientBeforeOpeningItsLogin() {
+        let path = "/tmp/fixture-bin/agent"
+        let script = GrokCLI.loginScript(executablePath: path, purpose: .reset)
+        #expect(script.contains("unset GROK_HOME"))
+        #expect(script.contains("'\(path)' help logout >/dev/null 2>&1 && '\(path)' logout && exec '\(path)' login"))
+
+        let command = GrokCLI.accountLoginCommand(grokHome: nil, executablePath: path, purpose: .reset)
+        let client = "env -u GROK_HOME '\(path)'"
+        #expect(command == "\(client) help logout >/dev/null 2>&1 && \(client) logout && \(client) login")
+    }
+
     @Test func extraAccountCommandExportsGrokHomeQuoted() {
         let command = GrokCLI.accountLoginCommand(
             grokHome: "/Users/x/Library/Application Support/Pacemark/Accounts/grok/abc"

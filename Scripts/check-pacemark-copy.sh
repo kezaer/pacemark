@@ -24,7 +24,7 @@ tokens = re.compile(r'//[^\n]*|/\*.*?\*/|"""(.*?)"""|"((?:\\.|[^"\\\n])*)"', re.
 popover_shell_files = {'PopoverView.swift', 'LedgerChrome.swift'}
 live_count_copy = re.compile(r'(?:Pacemark, )?(?:\\\([^)]*\)|\d+) live')
 out_of_scope_copy = re.compile(r'\b(?:widgets?|mobile|iPhone|iPad)\b', re.I)
-shell_command_files = {'ClaudeSetupCommand.swift', 'CLIExecutableResolver.swift', 'CursorConnection.swift', 'SetupCompletionCommand.swift'}
+shell_command_files = {'ClaudeSetupCommand.swift', 'CLIExecutableResolver.swift', 'CursorConnection.swift', 'GrokConnection.swift', 'SetupCompletionCommand.swift'}
 # Developer diagnostics are outside the app and setup handoffs.
 diagnostic_files = {'UIBenchHarness.swift', 'PaceReplay.swift'}
 diagnostic_prints = (

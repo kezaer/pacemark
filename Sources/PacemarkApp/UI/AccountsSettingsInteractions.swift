@@ -407,6 +407,9 @@ enum AccountsSettingsInteractions {
         if account.providerID == .opencode {
             return BuiltInSignInConfirmation.message(for: .reset)
         }
+        if let source = account.providerID.grokBuildSourceName {
+            return "This signs out of \(source) and opens its sign-in in Terminal."
+        }
         return "Signing in again switches the \(providerDisplayName) CLI login across this Mac, including Terminal sessions. If you only want Pacemark to show another login, add it as a separate account and use Make Main."
     }
 

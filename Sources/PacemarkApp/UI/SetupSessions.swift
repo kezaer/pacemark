@@ -1244,18 +1244,22 @@ enum SetupSessions {
                         executablePath: executable,
                         grokHome: configuration.grokHomeDirectory?.path,
                         mode: mode,
+                        purpose: purpose,
                         completionMarker: completionMarker
                     )
                     manualCommand = GrokCLI.accountLoginCommand(
                         grokHome: configuration.grokHomeDirectory?.path,
                         mode: mode,
-                        executablePath: executable
+                        executablePath: executable,
+                        purpose: purpose
                     )
                 case .cursor:
                     if !usesLegacyAgent, purpose != .trust, purpose != .approval,
                        let executable = GrokCLIUsageSource.resolveAgentPath() {
-                        script = GrokCLI.loginScript(executablePath: executable, mode: mode, completionMarker: completionMarker)
-                        manualCommand = GrokCLI.accountLoginCommand(grokHome: nil, mode: mode, executablePath: executable)
+                        script = GrokCLI.loginScript(executablePath: executable, mode: mode, purpose: purpose,
+                                                     completionMarker: completionMarker)
+                        manualCommand = GrokCLI.accountLoginCommand(grokHome: nil, mode: mode,
+                                                                  executablePath: executable, purpose: purpose)
                         break
                     }
                     guard let executable = CursorCLI.resolveExecutable() else {
