@@ -2138,6 +2138,7 @@ private enum QALaunch {
             }
         }
         let sixMeters = CommandLine.arguments.contains("--qa-six-meter-strip")
+        let meterCount = argument("--qa-meter-count").flatMap(Int.init)
         let overflow = CommandLine.arguments.contains("--qa-menu-bar-overflow") || sixMeters ? MenuBarOverflowMonitor() : nil
         let store: UsageStore
         if CommandLine.arguments.contains("--qa-real-shape") {
@@ -2150,7 +2151,8 @@ private enum QALaunch {
                 exit(EX_IOERR)
             }
         } else if sixMeters {
-            store = MenuBarRenderHarness.sixMeterStore(preferences: preferences)
+            // Build the smaller roster before provider reconciliation can discover a legacy Grok source.
+            store = MenuBarRenderHarness.statusStore(preferences: preferences, meterCount: meterCount ?? 6)
         } else if overflow != nil {
             let all = DemoFixture.settledEnvelopePairs()
             let pairs = [ProviderID.claude, .codex, .grok, .cursor].flatMap { provider in
@@ -2205,7 +2207,7 @@ private enum QALaunch {
             }
             store.showMenuBarLabels = pose != "off"
         }
-        if let count = argument("--qa-meter-count").flatMap(Int.init) {
+        if !sixMeters, let count = meterCount {
             for row in store.menuBarMeterRows.filter(\.isShown).dropFirst(count) {
                 store.setMenuBarShown(false, for: row)
             }
