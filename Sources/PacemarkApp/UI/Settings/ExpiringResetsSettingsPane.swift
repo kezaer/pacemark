@@ -122,7 +122,7 @@ private struct ExpiringResetAccountRow: View {
             PDSRowTitle(row.label)
             Spacer(minLength: PDS.Space.s)
             VStack(alignment: .trailing, spacing: PDS.Space.xs) {
-                label(inventory.summary)
+                label(inventory.summary, emphasized: true)
                 if let freshness = inventory.freshness { label(freshness) }
                 if let pauseReason = row.pauseReason { PDSStatusLine("\(pauseReason).") }
             }
@@ -147,8 +147,10 @@ private struct ExpiringResetAccountRow: View {
         }
     }
 
-    private func label(_ label: ExpiringResetPresentation.Label) -> some View {
-        Text(label.text).font(PDS.Typography.numberSmall).foregroundStyle(PDS.Ink.inkSecondary)
+    private func label(_ label: ExpiringResetPresentation.Label, emphasized: Bool = false) -> some View {
+        Text(label.text)
+            .font(emphasized ? PDS.Typography.sectionLabel.monospacedDigit() : PDS.Typography.numberSmall)
+            .foregroundStyle(emphasized ? PDS.Ink.ink : PDS.Ink.inkSecondary)
             .help(label.help)
             .accessibilityLabel(label.spoken)
     }
