@@ -19,7 +19,6 @@ struct LedgerAccountRow: View {
     @Binding var connected: Bool
     /// R6: this row's recent-rate hints by window id, from its own history.
     var recentRateHints: [String: String] = [:]
-    var rowDrag: PDSCardDrag?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
@@ -59,11 +58,12 @@ struct LedgerAccountRow: View {
         VStack(spacing: LedgerMetrics.detailGap) {
             HStack(spacing: LedgerMetrics.rowGap) {
                 if let message = presentation.nameLineMessage {
-                    draggableIdentity(showsStatus: true, count: entry.isRemembered ? bankedCount : nil)
+                    identityColumn(dimmed: Self.dimsName(presentation),
+                                   showsStatus: true, count: entry.isRemembered ? bankedCount : nil)
                     recoveryLine(message)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 } else {
-                    draggableIdentity(showsStatus: false, count: bankedCount)
+                    identityColumn(dimmed: Self.dimsName(presentation), showsStatus: false, count: bankedCount)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if presentation.putsRecoveryActionsOnNameLine {
                         recoveryActions(presentation.recovery)
@@ -142,11 +142,6 @@ struct LedgerAccountRow: View {
                     .accessibilityHidden(true)
             }
         }
-    }
-
-    @ViewBuilder private func draggableIdentity(showsStatus: Bool, count: Int?) -> some View {
-        let identity = identityColumn(dimmed: Self.dimsName(presentation), showsStatus: showsStatus, count: count)
-        if let rowDrag { rowDrag.attach(to: identity) } else { identity }
     }
 
     func inlineQuota(_ window: LedgerRowRecipe.Window) -> some View {
@@ -321,7 +316,7 @@ struct LedgerAccountRow: View {
             if let first = recovery.chips.first {
                 Button(actionLabel(first)) { perform(first) }
                     .buttonStyle(SetupChipButtonStyle(size: .small))
-                    .ledgerCardControlCursor()
+                    .ledgerDragControl()
                     .accessibilityLabel(first.label)
                     .ledgerFrame(.recoveryChip, in: account.key.description)
                     .pdsHoverTip(first.label)
@@ -329,13 +324,13 @@ struct LedgerAccountRow: View {
             if recovery.canContinue {
                 Button(SetupSessionCopy.continueSetup) { SetupSessions.continueSetup(for: account) }
                     .buttonStyle(SetupChipButtonStyle(size: .small))
-                    .ledgerCardControlCursor()
+                    .ledgerDragControl()
                     .ledgerFrame(.continueSetup, in: account.key.description)
             }
             if recovery.canOpenTerminal {
                 Button(SetupSessionCopy.showTerminal) { _ = SetupSessions.showTerminal(for: account) }
                     .buttonStyle(SetupChipButtonStyle(size: .small))
-                    .ledgerCardControlCursor()
+                    .ledgerDragControl()
                     .ledgerFrame(.showTerminal, in: account.key.description)
             }
             if recovery.chips.count > 1 {
@@ -344,12 +339,12 @@ struct LedgerAccountRow: View {
                         Button(chip.label) { perform(chip) }
                     }
                 }
-                .ledgerCardControlCursor()
+                .ledgerDragControl()
                 .ledgerFrame(.overflow, in: account.key.description)
             }
             if recovery.canStop {
                 StopWaitingButton(account: account, style: .glyph, glyphTarget: PDS.Metrics.compactGlyphTarget)
-                    .ledgerCardControlCursor()
+                    .ledgerDragControl()
                     .ledgerFrame(.stopWaiting, in: account.key.description)
             }
         }
@@ -412,7 +407,7 @@ struct LedgerAccountRow: View {
             }
             Button { resetConfirmation = offer } label: { chip }
                 .buttonStyle(LedgerResetChipStyle())
-                .ledgerCardControlCursor()
+                .ledgerDragControl()
                 .disabled(offer == nil)
                 .accessibilityLabel(offer == nil ? "Banked resets, \(count)." : "Use a reset, \(count) left")
                 .accessibilityValue(offer == nil ? help : "")

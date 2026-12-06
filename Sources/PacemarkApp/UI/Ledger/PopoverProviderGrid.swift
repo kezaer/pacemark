@@ -5,6 +5,11 @@ import AppKit
 import SwiftUI
 import PacemarkCore
 
+struct PopoverCardDrag {
+    let changed: (DragGesture.Value) -> Void
+    let ended: (DragGesture.Value) -> Void
+}
+
 struct ProviderMoveActions: ViewModifier {
     let provider: ProviderID?
     let order: [ProviderID]
@@ -115,8 +120,8 @@ final class PopoverAccountReorder {
     }
 
     private(set) var preview: Preview?
-    @ObservationIgnored var frames: [AccountKey: CGRect] = [:]
-    @ObservationIgnored var cardFrame: CGRect = .zero
+    @ObservationIgnored var regions = LedgerDragHitRegions()
+    @ObservationIgnored var origin: LedgerDragHitRegions.Target?
     @ObservationIgnored private var cancelledStart: CGPoint?
     @ObservationIgnored private var escapeMonitor: Any?
 
@@ -129,9 +134,9 @@ final class PopoverAccountReorder {
     }
 
     func track(_ value: DragGesture.Value, source: AccountKey, order: [AccountKey], viewport: CGRect) {
-        guard cancelledStart != value.startLocation, order.count > 1, let row = frames[source] else { return }
+        guard cancelledStart != value.startLocation, order.count > 1, let row = regions.accounts[source] else { return }
         if preview == nil {
-            preview = Preview(source: source, order: order, frames: frames, rowHeight: row.height,
+            preview = Preview(source: source, order: order, frames: regions.accounts, rowHeight: row.height,
                               target: source, translation: .zero)
             let start = value.startLocation
             escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -143,7 +148,7 @@ final class PopoverAccountReorder {
         }
         guard let current = preview, current.source == source, current.order == order else { return }
         preview?.translation = value.translation
-        preview?.target = Self.destination(at: value.location, in: cardFrame.intersection(viewport),
+        preview?.target = Self.destination(at: value.location, in: regions.card.intersection(viewport),
                                             order: order, frames: current.frames) ?? source
     }
 
@@ -154,7 +159,7 @@ final class PopoverAccountReorder {
             cancelledStart = nil
         }
         guard let preview, preview.source == source, preview.order == order,
-              let target = Self.destination(at: value.location, in: cardFrame.intersection(viewport),
+              let target = Self.destination(at: value.location, in: regions.card.intersection(viewport),
                                             order: order, frames: preview.frames), target != source else { return }
         move(source, target)
     }
@@ -187,7 +192,7 @@ struct PopoverProviderGrid<Card: View>: View {
     let columns: PopoverPlanModel
     let store: UsageStore
     var bottomAllowance: (PopoverCardFragment) -> CGFloat = { _ in 0 }
-    @ViewBuilder let card: (PopoverCardFragment, PDSCardDrag?) -> Card
+    @ViewBuilder let card: (PopoverCardFragment, PopoverCardDrag?) -> Card
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -205,7 +210,7 @@ struct PopoverProviderGrid<Card: View>: View {
             ForEach(Array(fragments.enumerated()), id: \.element.id) { index, fragment in
                 let dragged = preview?.fragmentID == fragment.id
                 let cardDrag = store.accountLayout == .ledger && original.count > 1
-                    && fragment.providerID != nil ? PDSCardDrag { value in
+                    && fragment.providerID != nil ? PopoverCardDrag { value in
                         reorder.track(value, from: fragment.id, fragments: baseFragments, order: original, metrics: metrics)
                     } ended: { value in
                         drop(value, from: fragment.id, fragments: baseFragments, original: original)

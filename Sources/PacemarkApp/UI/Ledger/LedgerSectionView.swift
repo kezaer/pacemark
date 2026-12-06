@@ -22,8 +22,8 @@ struct LedgerSectionView: View {
     /// R6: the store's recent-rate hints (engine key → window id → text).
     var recentRateHints: [AccountKey: [String: String]] = [:]
     var width = LedgerMetrics.columnWidth(for: 1)
-    var cardDrag: PDSCardDrag?
-    var accountViewport: () -> CGRect = { .zero }
+    var cardDrag: PopoverCardDrag?
+    var dragViewport: (() -> CGRect)?
     var moveAccount: ((AccountKey, AccountKey) -> Void)?
     @State private var accountReorder = PopoverAccountReorder()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -81,10 +81,11 @@ struct LedgerSectionView: View {
         let rhythm = Self.rhythm(provider: provider, capability: rows.isEmpty ? nil : capability,
                                  lastRow: presentations.last, nameChipHeight: lastChipHeight)
         let order = rows.map(\.account.key)
+        let canMoveAccount = order.count > 1 && moveAccount != nil
         PDSCard(name, titleAccessibilityLabel: PDSSectionHeader.accountLabel(name, count: entries.count),
                 titleHelp: providerPresentation?.titleHelp,
                 rhythm: rhythm,
-                cardDrag: cardDrag, mark: {
+                mark: {
             ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark,
                              measuresLeadingEdge: CommandLine.arguments.contains("--qa-display"), alignment: .leading,
                              glyph: providerPresentation?.glyph)
@@ -111,11 +112,13 @@ struct LedgerSectionView: View {
                             else { connectedAccounts.wrappedValue.remove(entry.account.key) }
                         }
                     ),
-                    recentRateHints: recentRateHints[key] ?? [:],
-                    rowDrag: accountDrag(for: key, order: order)
+                    recentRateHints: recentRateHints[key] ?? [:]
                 )
                 .id(key)
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { accountReorder.frames[key] = $0 }
+                .ledgerFrame(.accountBlock, in: key.description)
+                .transformAnchorPreference(key: LedgerDragRegions.self, value: .bounds) { regions, frame in
+                    if canMoveAccount { regions.accounts[key] = frame }
+                }
                 .background {
                     if active {
                         RoundedRectangle(cornerRadius: PDS.Radius.control)
@@ -131,17 +134,55 @@ struct LedgerSectionView: View {
         }
         // Names and limit rules group each account. The groups have a clear gap between them.
         .environment(\.pdsCardDrawsDividers, false)
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { accountReorder.cardFrame = $0 }
-        .transformPreference(PDSDragTargets.self) { $0.isDraggingAccount = $0.isDraggingAccount || accountReorder.preview != nil }
+        .ledgerFrame(.cardBounds, in: Self.headerFrameID(provider: provider, fragment: fragment))
+        .transformAnchorPreference(key: LedgerDragRegions.self, value: .bounds) { regions, frame in
+            if cardDrag != nil || canMoveAccount {
+                regions.cards.append(.init(frame: frame, accounts: regions.accounts,
+                                           controls: regions.controls, movesProvider: cardDrag != nil))
+                regions.isDraggingAccount = accountReorder.preview != nil
+            }
+            regions.accounts.removeAll()
+            regions.controls.removeAll()
+        }
+        .backgroundPreferenceValue(LedgerDragRegions.self) { regions in
+            if let card = regions.cards.first {
+                GeometryReader { geometry in
+                    let hitRegions = card.resolve(in: geometry, origin: geometry.frame(in: .global).origin)
+                    Color.clear.onChange(of: hitRegions, initial: true) { _, resolved in accountReorder.regions = resolved }
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
+        .contentShape(Rectangle())
+        .simultaneousGesture(DragGesture(minimumDistance: PDS.Space.xs, coordinateSpace: .global)
+            .onChanged { trackDrag($0, order: order) }
+            .onEnded { dropDrag($0, order: order) }, isEnabled: cardDrag != nil || canMoveAccount)
         .onDisappear { accountReorder.finish() }
     }
 
-    private func accountDrag(for key: AccountKey, order: [AccountKey]) -> PDSCardDrag? {
-        guard order.count > 1, let moveAccount else { return nil }
-        return PDSCardDrag { value in
-            accountReorder.track(value, source: key, order: order, viewport: accountViewport())
-        } ended: { value in
-            accountReorder.drop(value, source: key, order: order, viewport: accountViewport(), move: moveAccount)
+    private var viewport: CGRect { dragViewport?() ?? accountReorder.regions.card }
+
+    private func trackDrag(_ value: DragGesture.Value, order: [AccountKey]) {
+        if accountReorder.origin == nil {
+            accountReorder.origin = viewport.contains(value.startLocation)
+                ? accountReorder.regions.target(at: value.startLocation) : LedgerDragHitRegions.Target.none
+        }
+        switch accountReorder.origin {
+        case .provider: cardDrag?.changed(value)
+        case .account(let key):
+            accountReorder.track(value, source: key, order: order, viewport: viewport)
+        default: break
+        }
+    }
+
+    private func dropDrag(_ value: DragGesture.Value, order: [AccountKey]) {
+        defer { accountReorder.origin = nil }
+        switch accountReorder.origin {
+        case .provider: cardDrag?.ended(value)
+        case .account(let key):
+            if let moveAccount { accountReorder.drop(value, source: key, order: order, viewport: viewport, move: moveAccount) }
+        default: break
         }
     }
 
@@ -206,7 +247,7 @@ struct LedgerSectionView: View {
                 CardRowGlyphButton(label: secondary.label, systemImage: "ellipsis", accountLabel: nil) {
                     SetupSessions.performRecovery(secondary.action, for: account, onRetry: retryProvider)
                 }
-                .ledgerCardControlCursor()
+                .ledgerDragControl()
                 .ledgerFrame(.capabilitySecondary, in: rowID)
             }
         }
@@ -254,7 +295,7 @@ struct LedgerSectionView: View {
         let state = recovery.state(for: action)
         return Button(label) { SetupSessions.performRecovery(action, for: account, onRetry: retryProvider) }
             .buttonStyle(SetupChipButtonStyle(size: .small))
-            .ledgerCardControlCursor()
+            .ledgerDragControl()
             .disabled(state != .enabled)
             .pdsHoverTip(state == .enabled ? recovery.recovery.status : SetupSessionCopy.closeSetup)
     }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Capture a Codex account move inside a scoped Pacemark QA display session."""
+"""Capture Ledger drag previews and a saved account move in one QA display session."""
 import argparse
 import json
 from pathlib import Path
@@ -13,8 +13,21 @@ def qa(*args):
 
 
 def name_frames():
-    geometry = json.loads(qa('geometry', '--window', 'popover'))['geometry']
-    return {row['title']: row for row in geometry if row['id'] == 'ledger.account.name'}
+    return {row['title']: row for row in popover_geometry() if row['id'] == 'ledger.account.name'}
+
+
+def popover_geometry():
+    return json.loads(qa('geometry', '--window', 'popover'))['geometry']
+
+
+def card_nodes(provider):
+    geometry = popover_geometry()
+    card = next(i for i, row in enumerate(geometry) if row['id'] == f'popover.card.{provider}#0')
+    members = {card}
+    for i, row in enumerate(geometry):
+        if row['parent'] in members:
+            members.add(i)
+    return [geometry[i] for i in sorted(members)]
 
 
 def center(frame):
@@ -26,6 +39,46 @@ def mouse(phase, point):
     time.sleep(.35)
 
 
+def capture_preview(output, filename, start, end, verify):
+    mouse('down', start)
+    mouse('drag', end)
+    try:
+        verify()
+        qa('shot', output / filename, '--window', 'popover')
+    finally:
+        qa('key', 'escape')
+        mouse('up', end)
+
+
+def header(nodes):
+    return next(row for row in nodes if row['id'] == 'pds.card.title')
+
+
+def verify_preview_regions(output):
+    antigravity = card_nodes('antigravity')
+    x, y = center(next(row for row in antigravity if row['id'] == 'ledger.account.detailLabel'))
+
+    def card_follows_body_drag():
+        if header(card_nodes('antigravity'))['x'] < header(antigravity)['x'] + 4:
+            raise RuntimeError('Expected the single-account card header to follow its body drag')
+
+    capture_preview(output, 'popover-single-card-body-drag-dark-2x.png', (x, y), (x + 8, y - 35), card_follows_body_drag)
+
+    claude = card_nodes('claude')
+    work = next(row for row in claude if row['id'] == 'ledger.account.name' and row['title'] == 'Work')
+    weekly = next(row for row in claude if row['id'] == 'ledger.account.detailLabel' and
+                  row['title'] == 'Weekly' and row['y'] > work['y'])
+    x, y = center(weekly)
+
+    def account_follows_limit_drag():
+        shifted = card_nodes('claude')
+        name = next(row for row in shifted if row['id'] == 'ledger.account.name' and row['title'] == 'Work')
+        if name['x'] < work['x'] + 4 or abs(header(shifted)['x'] - header(claude)['x']) > 1:
+            raise RuntimeError('Expected the account block to move with its limit while the card header stays put')
+
+    capture_preview(output, 'popover-claude-account-subrow-drag-dark-2x.png', (x, y), (x + 8, y - 76), account_follows_limit_drag)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
@@ -35,6 +88,7 @@ def main():
     qa('display', 'up', '--scale', '2')
     try:
         qa('launch', *fixture, '--popover', '--ledger-geometry', '--summary-slots', 'off', 'off')
+        verify_preview_regions(args.output)
         before = name_frames()
         top = center(before['100'])
         bottom = center(before['200'])

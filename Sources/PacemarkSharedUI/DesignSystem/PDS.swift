@@ -202,41 +202,6 @@ public struct PDSCardRhythm: Sendable {
   }
 }
 
-public struct PDSDragTargets: PreferenceKey {
-  public var targets: [Anchor<CGRect>] = []
-  public var controls: [Anchor<CGRect>] = []
-  public var viewport: Anchor<CGRect>?
-  public var isDraggingAccount = false
-
-  public static var defaultValue: Self { Self() }
-
-  public static func reduce(value: inout Self, nextValue: () -> Self) {
-    let next = nextValue()
-    value.targets.append(contentsOf: next.targets)
-    value.controls.append(contentsOf: next.controls)
-    value.isDraggingAccount = value.isDraggingAccount || next.isDraggingAccount
-    if let viewport = next.viewport { value.viewport = viewport }
-  }
-}
-
-public struct PDSCardDrag {
-  public let changed: (DragGesture.Value) -> Void
-  public let ended: (DragGesture.Value) -> Void
-
-  public init(changed: @escaping (DragGesture.Value) -> Void,
-              ended: @escaping (DragGesture.Value) -> Void) {
-    self.changed = changed
-    self.ended = ended
-  }
-
-  @MainActor public func attach<Content: View>(to content: Content) -> some View {
-    content.contentShape(Rectangle())
-      .highPriorityGesture(DragGesture(minimumDistance: PDS.Space.xs, coordinateSpace: .global)
-        .onChanged(changed).onEnded(ended))
-      .transformAnchorPreference(key: PDSDragTargets.self, value: .bounds) { $0.targets.append($1) }
-  }
-}
-
 /// The section surface, including the header gutter and border.
 public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
   private static var isQAFixture: Bool { ProcessInfo.processInfo.arguments.contains("--qa-display") }
@@ -244,14 +209,12 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
   let titleAccessibilityLabel: String?
   let titleHelp: String?
   let rhythm: PDSCardRhythm?
-  let cardDrag: PDSCardDrag?
   let mark: Mark
   let accessory: Accessory
   let content: Content
   public init(
     _ title: String? = nil, titleAccessibilityLabel: String? = nil, titleHelp: String? = nil,
     rhythm: PDSCardRhythm? = nil,
-    cardDrag: PDSCardDrag? = nil,
     @ViewBuilder mark: () -> Mark = { EmptyView() }, @ViewBuilder accessory: () -> Accessory,
     @ViewBuilder content: () -> Content
   ) {
@@ -259,7 +222,6 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
     self.titleAccessibilityLabel = titleAccessibilityLabel
     self.titleHelp = titleHelp
     self.rhythm = rhythm
-    self.cardDrag = cardDrag
     self.mark = mark()
     self.accessory = accessory()
     self.content = content()
@@ -268,8 +230,8 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
   @Environment(\.pdsSettingsCardInsets) private var settingsInsets
   @Environment(\.pdsSettingsCardFrameProbe) private var frameProbe
 
-  @ViewBuilder private func header(_ title: String) -> some View {
-    let line = HStack(spacing: PDS.Space.xs) {
+  private func header(_ title: String) -> some View {
+    HStack(spacing: PDS.Space.xs) {
       mark.pdsOpticalBox()
       let heading = PDSSectionHeader(title)
         .accessibilityLabel(titleAccessibilityLabel ?? title)
@@ -282,7 +244,6 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
       Spacer(minLength: 0)
       accessory
     }
-    if let cardDrag { cardDrag.attach(to: line) } else { line }
   }
 
   public var body: some View {
