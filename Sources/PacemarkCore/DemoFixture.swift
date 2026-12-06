@@ -529,6 +529,8 @@ extension DemoFixture {
         /// Codex banked resets alongside short names, a reported zero and an absent count.
         case bankedResets = "banked-resets"
         case t3BankedResets = "t3-banked-resets"
+        case expiringResetsMany = "expiring-resets-many"
+        case expiringResetsMixed = "expiring-resets-mixed"
         case folderBankedResets = "folder-banked-resets"
         case bankedNames = "banked-names"
         case bankedConnected = "banked-connected"
@@ -1335,6 +1337,34 @@ extension DemoFixture {
             let home = BorrowedHome(path: path, source: .t3Instance(instanceID: "demo-100", displayName: "100"))
             pairs = [demoAccount(provider: .codex, id: "demo-100", label: "100", plan: "Prolite",
                                  fiveHour: 9, weekly: 36, bankedResets: 4, expiryDays: [6, 12, 18, 24], borrowedHome: home)]
+        case .expiringResetsMany:
+            pairs = [demoAccount(provider: .codex, id: "studio", label: "Studio", plan: "Pro",
+                                 fiveHour: 9, weekly: 36, bankedResets: 14, expiryDays: Array((1...14).reversed()),
+                                 builtIn: true)]
+        case .expiringResetsMixed:
+            let account = ProviderAccount(id: .init("research"), providerID: .codex, label: "Research")
+            let retained = ProviderAccount(id: .init("retained"), providerID: .codex, label: "Retained")
+            let date = expiringResetsFixtureDate
+            let snapshot = UsageSnapshot(
+                providerID: .codex, windows: codexSnapshot.windows, planLabel: "Pro", bankedResets: 4,
+                bankedCreditDetails: .init(credits: [7200, 480, 240, 540].map {
+                    .init(expiresAt: date.addingTimeInterval($0), grantedAt: nil)
+                }, observedAt: date),
+                capturedAt: date, freshness: .live
+            ).withIdentity(.known(expiringResetsFixtureOwner))
+            let lastRead = date.addingTimeInterval(-7200)
+            let staleSnapshot = UsageSnapshot(
+                providerID: .codex, windows: codexSnapshot.windows, planLabel: "Plus", bankedResets: 2,
+                bankedCreditDetails: .init(credits: [3, 6].map {
+                    .init(expiresAt: date.addingTimeInterval(Double($0) * 86_400), grantedAt: nil)
+                }, observedAt: lastRead),
+                capturedAt: lastRead, freshness: .stale(.transient("Fixture unavailable"))
+            )
+            pairs = [
+                (account, DemoUsageProvider(id: .codex, displayName: "Codex", snapshot: snapshot, accountID: account.id)),
+                (retained, DemoUsageProvider(id: .codex, displayName: "Codex", snapshot: staleSnapshot, accountID: retained.id)),
+                demoAccount(provider: .codex, id: "unread", label: "Unread", plan: "Plus", fiveHour: 0, weekly: 0),
+            ]
         case .folderBankedResets:
             guard let path = CanonicalHomePath(trustedCanonical: "/fixture/codex/billing-team") else {
                 preconditionFailure("Invalid demo Codex home path")
@@ -1426,6 +1456,44 @@ extension DemoFixture {
             continuitySnapshots: continuitySnapshots,
             defaultLoginRecords: records
         )
+    }
+
+    private static let expiringResetsFixtureDate = now
+    private static let expiringResetsFixtureOwner = AccountIdentity.codex(accountID: "fixture-reset-research")!
+
+    @MainActor
+    public static func expiringResets(for scenario: MultiAccountScenario) -> ExpiringResetAutomation {
+        switch scenario {
+        case .bankedResets, .t3BankedResets, .expiringResetsMany:
+            return ExpiringResetAutomation(fixtureSettings: ExpiringResetSettings(), previewsInventory: true)
+        case .expiringResetsMixed:
+            break
+        default:
+            return ExpiringResetAutomation()
+        }
+        let date = expiringResetsFixtureDate
+        func event(_ offset: TimeInterval) -> ExpiringResetEvent {
+            ExpiringResetEvent(owner: expiringResetsFixtureOwner, expiry: date.addingTimeInterval(offset))
+        }
+        let active = event(240)
+        var retry = ExpiringResetRecord(event: event(480))
+        retry.preflightRetryAt = date.addingTimeInterval(260)
+        var failed = ExpiringResetRecord(event: event(7200))
+        failed.outcome = .stopped
+        failed.stop = .noEligibleLimit
+        failed.completedAt = date.addingTimeInterval(-90)
+        var used = ExpiringResetRecord(event: event(-3600))
+        used.outcome = .used
+        used.completedAt = date.addingTimeInterval(-3900)
+        var expired = ExpiringResetRecord(event: event(-86_400))
+        expired.outcome = .expired
+        expired.completedAt = expired.event.expiry
+        var settings = ExpiringResetSettings()
+        settings.isEnabled = true
+        settings.leadTime = .five
+        return ExpiringResetAutomation(fixtureSettings: settings,
+            records: [.init(event: active), retry, .init(event: event(540)), failed, used, expired], active: active,
+            previewsInventory: true)
     }
 
     /// The live Ledger demo can cross the viewport cap through disclosure alone.

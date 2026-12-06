@@ -14,6 +14,23 @@ public struct ResetPresentation: Sendable, Equatable {
     public let isRetained: Bool
     public let isMissed: Bool
 
+    /// An expiry, attempt or completion has an exact date even when it has no quota window.
+    public static func eventTime(
+        _ date: Date, now: Date, timeZone: TimeZone = .current, locale: Locale = .current
+    ) -> (relative: String, spoken: String, exact: String) {
+        let relative: String
+        let spoken: String
+        if now < date {
+            let duration = Countdown.string(to: date, now: now)
+            relative = "in \(duration)"
+            spoken = "in \(duration == "<1m" ? "less than a minute" : Countdown.spokenDuration(duration))"
+        } else {
+            relative = Countdown.updatedLabel(capturedAt: date, now: now) ?? "just now"
+            spoken = Countdown.spokenAge(relative)
+        }
+        return (relative, spoken, ResetClockFormatter.exact(date, timeZone: timeZone, locale: locale))
+    }
+
     public init(
         window: UsageWindow, now: Date, health: ReadingHealth? = nil, capturedAt: Date? = nil,
         timeZone: TimeZone = .current, locale: Locale = .current

@@ -13,9 +13,9 @@ struct ExpiringResetsSettingsPane: View {
     var body: some View {
         let _ = BenchCounters.hit("ExpiringResetsSettingsPane")
         let enabled = store.expiringResets.settings.isEnabled
-        let rows = store.expiringResetRows
+        let hasAccounts = store.displayAccounts(for: .codex).contains { !$0.isRemembered }
         SettingsPaneScaffold(SettingsPane.expiringResets.label) {
-            if rows.isEmpty {
+            if !hasAccounts {
                 SettingsLedgerTile {
                     PDSEmptyState("No Codex accounts for expiring resets.") {
                         Button("Open Accounts", action: onOpenAccounts)
@@ -35,7 +35,9 @@ struct ExpiringResetsSettingsPane: View {
                         PDSStatusLine("Automatic resets are paused while Pacemark can’t read or save their history.")
                     }
                 }
-                if enabled { accountCard(rows) }
+                TimelineView(.periodic(from: .now, by: 60)) { _ in
+                    accountCard(store.expiringResetRows)
+                }
             }
         }
         .animation(PacemarkMotion.resolved(PacemarkMotion.settle, .movement, reduceMotion: reduceMotion), value: enabled)
@@ -67,23 +69,87 @@ struct ExpiringResetsSettingsPane: View {
                                   titleAccessibilityLabel: PDSSectionHeader.accountLabel(name, count: rows.count),
                                   caption: { EmptyView() }) {
             ForEach(rows) { row in
-                PDSRow {
-                    PDSRowTitle(row.label)
-                } trailing: {
-                    switch row.status {
-                    case .supported(let activity):
-                        TimelineView(.periodic(from: .now, by: 60)) { _ in
-                            let text = activity.text(now: store.expiringResetsDisplayDate)
-                            Text(text).font(PopoverLedgerType.status)
-                                .foregroundStyle(PDS.Ink.inkSecondary)
-                                .accessibilityLabel(Countdown.spokenAge(text))
-                        }
-                    case .paused(let message):
-                        PDSStatusLine("\(message).")
-                    }
-                }
-                .onAppear { LiveSmoke.expiringResetRowAppeared(row) }
+                ExpiringResetAccountRow(row: row)
+                    .onAppear { LiveSmoke.expiringResetRowAppeared(row) }
             }
         }
+    }
+}
+
+private struct ExpiringResetAccountRow: View {
+    // The native disclosure supplies part of the provider mark's leading slot.
+    private static let accountLabelInset = PDS.Metrics.providerMark + PDS.Space.xs
+    private static let disclosureLabelInset = PDS.Metrics.providerMark - PDS.Space.s
+
+    let row: UsageStore.ExpiringResetRow
+    @State private var expanded = false
+    @State private var showingRecent = false
+
+    private var inventory: ExpiringResetPresentation { row.inventory }
+
+    var body: some View {
+        if !inventory.entries.isEmpty || inventory.next != nil || !inventory.recent.isEmpty {
+            PDSDisclosureGroup(isExpanded: $expanded) {
+                VStack(alignment: .leading, spacing: .zero) {
+                    if let next = inventory.next {
+                        label(next.label)
+                            .padding(.vertical, PDS.Space.s)
+                    }
+                    entries(inventory.entries)
+                    if let missing = inventory.unknownExpiryLabel {
+                        Text(missing).font(PDS.Typography.secondary).foregroundStyle(PDS.Ink.inkSecondary)
+                            .padding(.vertical, PDS.Space.s)
+                    }
+                    if !inventory.recent.isEmpty {
+                        PDSDisclosureGroup("Recent outcomes (\(inventory.recent.count))", isExpanded: $showingRecent) {
+                            entries(inventory.recent)
+                        }
+                        .padding(.vertical, PDS.Space.s)
+                    }
+                }
+                .padding(.leading, Self.accountLabelInset)
+            } label: {
+                summary.padding(.leading, Self.disclosureLabelInset)
+            }
+            .accessibilityIdentifier("expiringResets.inventory.\(row.id.accountID.raw)")
+        } else {
+            summary.padding(.leading, Self.accountLabelInset)
+        }
+    }
+
+    private var summary: some View {
+        HStack(spacing: PDS.Space.s) {
+            PDSRowTitle(row.label)
+            Spacer(minLength: PDS.Space.s)
+            VStack(alignment: .trailing, spacing: PDS.Space.xs) {
+                label(inventory.summary)
+                if let freshness = inventory.freshness { label(freshness) }
+                if let pauseReason = row.pauseReason { PDSStatusLine("\(pauseReason).") }
+            }
+            .multilineTextAlignment(.trailing)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func entries(_ entries: [ExpiringResetPresentation.Entry]) -> some View {
+        ForEach(Array(entries.enumerated()), id: \.offset) { _, entry in
+            PDSRow {
+                Text(entry.when.text).font(PDS.Typography.body.monospacedDigit()).foregroundStyle(PDS.Ink.ink)
+            } trailing: {
+                if let status = entry.status {
+                    Text(status).font(PDS.Typography.secondary).foregroundStyle(PDS.Ink.inkSecondary)
+                }
+            }
+            .help(entry.when.help)
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isStaticText)
+            .accessibilityLabel(entry.when.spoken)
+        }
+    }
+
+    private func label(_ label: ExpiringResetPresentation.Label) -> some View {
+        Text(label.text).font(PDS.Typography.numberSmall).foregroundStyle(PDS.Ink.inkSecondary)
+            .help(label.help)
+            .accessibilityLabel(label.spoken)
     }
 }

@@ -1059,9 +1059,13 @@ public struct BankedCreditDetails: Codable, Equatable, Sendable {
     public let credits: [Credit]
     public let observedAt: Date
 
+    func isRecent(at now: Date) -> Bool {
+        now.timeIntervalSince(observedAt) < 86_400
+    }
+
     public static func tip(count: Int, details: Self?, now: Date, calendar: Calendar = .autoupdatingCurrent) -> String {
         let header = "\(count) banked \(count == 1 ? "reset" : "resets")"
-        guard let details, now.timeIntervalSince(details.observedAt) < 86400 else {
+        guard let details, details.isRecent(at: now) else {
             return header + "\nExpiry not available yet."
         }
         let dates = details.credits.compactMap(\.expiresAt).filter { now < $0 }.sorted().prefix(max(0, count))

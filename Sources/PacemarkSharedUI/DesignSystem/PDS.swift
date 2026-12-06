@@ -937,29 +937,35 @@ public struct PDSChip: View {
 }
 
 /// Uses the native disclosure while active and a read-only summary with PDS ink when disabled.
-public struct PDSDisclosureGroup<Content: View>: View {
+public struct PDSDisclosureGroup<Label: View, Content: View>: View {
   @Environment(\.isEnabled) private var enabled
   @Binding private var isExpanded: Bool
-  private let title: String
+  private let label: () -> Label
   private let content: () -> Content
 
-  public init(_ title: String, isExpanded: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) {
-    self.title = title
+  public init(isExpanded: Binding<Bool>, @ViewBuilder content: @escaping () -> Content,
+              @ViewBuilder label: @escaping () -> Label) {
     _isExpanded = isExpanded
     self.content = content
+    self.label = label
+  }
+
+  public init(_ title: String, isExpanded: Binding<Bool>, @ViewBuilder content: @escaping () -> Content)
+  where Label == PDSRowTitle {
+    self.init(isExpanded: isExpanded, content: content) { PDSRowTitle(title) }
   }
 
   public var body: some View {
     if enabled {
-      DisclosureGroup(isExpanded: $isExpanded, content: content) { PDSRowTitle(title) }
+      DisclosureGroup(isExpanded: $isExpanded, content: content, label: label)
     } else {
       HStack(spacing: PDS.Space.s) {
         Image(systemName: "chevron.right").font(PDS.Typography.smallControl)
           .foregroundStyle(PDS.Ink.disabledText).accessibilityHidden(true)
-        PDSRowTitle(title)
+        label()
       }
       .accessibilityRepresentation {
-        DisclosureGroup(title, isExpanded: .constant(false)) { EmptyView() }
+        DisclosureGroup(isExpanded: .constant(false), content: { EmptyView() }, label: label)
       }
     }
   }

@@ -23,7 +23,7 @@ Pacemark keeps its Claude login and usage boundary at the official CLI. The OAut
 
 ## Pacemark behavior
 
-The release app starts with automatic resets off. Opt-in covers enabled Codex subscriptions using the built-in home, a Pacemark-owned home, an attached folder or a T3 Code home. A login marked “Off in T3 Code” remains eligible while Pacemark tracks it. Settings shows the attached source next to the account name and its next scheduled attempt. Manual resets from the popover still require confirmation for each use. Demo and QA builds use in-memory settings and never start the redemption transport.
+The release app starts with automatic resets off. Opt-in covers enabled Codex subscriptions using the built-in home, a Pacemark-owned home, an attached folder or a T3 Code home. A login marked “Off in T3 Code” remains eligible while Pacemark tracks it. Settings shows the source, reported count and nearest known expiry. Opening the account reveals every reported expiry, the next scheduled attempt and a disclosure for recent outcomes. Duplicate credits at the same deadline each get a row and share one scheduled event. The list and recent outcomes are available while automation is off. Settings reuses the scheduler’s inventory and journal. Manual resets from the popover still require confirmation for each use. Demo and QA builds use in-memory settings and never start the redemption transport.
 
 Choose a lead time from 1 to 10 minutes before expiry. The default is 10 minutes. Saved choices of 15 or 30 minutes and invalid values load as 10 minutes. A saved 5-minute lead stays at 5 minutes.
 
@@ -35,4 +35,12 @@ The app rechecks deadlines on wake and when the system clock changes. A one-minu
 
 Turning automation off publishes a local revocation in Preferences before updating the journal. Every instance checks it before sending. If the journal is temporarily unwritable, the app continues retrying the off write on a monotonic timer and clears the revocation only after the journal records the setting.
 
-Capture the Settings pane in both appearances with `Scripts/qa/ui-pass.sh .build/qa-expiring-resets --expiring-resets`. The pass checks the default-off pane, the enabled pane with only eligible Codex accounts, a T3 Code account with a scheduled reset and the empty state in a fixture without Codex. It uses demo data without spending credits.
+Run the Settings pass at both virtual-display scales. Each run captures light and dark appearances, four T3 Code resets, 14 resets, mixed states, automation off and the empty pane. The pass also captures neighboring Settings panes for comparison and drives the disclosures through Accessibility. All reset data is synthetic.
+
+```sh
+Scripts/build-app.sh demo
+for scale in 1 2; do
+    PACEMARK_QA_DISPLAY_SCALE="$scale" PACEMARK_QA_SOURCE_APP="$PWD/Pacemark Demo.app" \
+        Scripts/qa/ui-pass.sh ".build/qa-expiring-resets-$scale" --expiring-resets
+done
+```

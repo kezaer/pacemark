@@ -57,6 +57,7 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
     var sendingOwner: AccountIdentity? { sendingAccount == nil ? nil : activeEvent?.owner }
 
     @ObservationIgnored private let ledger: ExpiringResetLedger?
+    @ObservationIgnored private let previewsInventory: Bool
     @ObservationIgnored private let attempt: Attempt?
     @ObservationIgnored private let sleep: Sleep?
     @ObservationIgnored private let monotonicNow: @Sendable () -> ContinuousClock.Instant
@@ -76,11 +77,20 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
     @ObservationIgnored private var confirmed: [ExpiringResetEvent: (target: Target, sentAt: Date?)] = [:]
     private static let logger = Logger(subsystem: "com.kezaer.pacemark", category: "ExpiringResets")
 
-    public init() {
+    public convenience init() {
+        self.init(fixtureSettings: ExpiringResetSettings())
+    }
+
+    init(fixtureSettings: ExpiringResetSettings, records: [ExpiringResetRecord] = [],
+         active: ExpiringResetEvent? = nil, previewsInventory: Bool = false) {
         ledger = nil
+        self.previewsInventory = previewsInventory
         attempt = nil
         sleep = nil
         monotonicNow = { ContinuousClock.now }
+        settings = fixtureSettings
+        self.records = records
+        activeEvent = active
     }
 
     public convenience init(transport: CodexExpiringResetTransport) {
@@ -97,6 +107,7 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
         attempt: @escaping Attempt
     ) {
         ledger = journal
+        previewsInventory = false
         self.attempt = attempt
         self.sleep = sleep
         self.monotonicNow = monotonicNow
@@ -304,10 +315,12 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
         return records.compactMap { record -> (ExpiringResetRecord, [Target])? in
             guard record.isPending, let homes = byOwner[record.event.owner] else { return nil }
             return (record, homes)
-        }.min {
-            let first = wake(for: $0.0, now: now), second = wake(for: $1.0, now: now)
-            return first == second ? $0.0.event.expiry < $1.0.event.expiry : first < second
-        }
+        }.min { precedes($0.0, $1.0, now: now) }
+    }
+
+    private func precedes(_ lhs: ExpiringResetRecord, _ rhs: ExpiringResetRecord, now: Date) -> Bool {
+        let first = wake(for: lhs, now: now), second = wake(for: rhs, now: now)
+        return first == second ? lhs.event.expiry < rhs.event.expiry : first < second
     }
 
     private func wake(for record: ExpiringResetRecord, now: Date) -> Date {
@@ -598,29 +611,32 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
         }
     }
 
-    func activity(owner: AccountIdentity?, fallbackDates: [Date], now: Date) -> ExpiringResetActivity {
-        if let owner, activeEvent?.owner == owner { return .using }
+    func presentation(
+        owner: AccountIdentity?, readings: [UsageSnapshot], now: Date, eligible: Bool, previewEligible: Bool
+    ) -> ExpiringResetPresentation {
         let history = records.filter { $0.event.owner == owner }
-        let last = history.filter { !$0.isPending && $0.outcome != .gone }.max {
-            ($0.completedAt ?? .distantPast) < ($1.completedAt ?? .distantPast)
+        let active = (settings.isEnabled || sendingAccount != nil)
+            && history.contains { $0.isPending && $0.event == activeEvent } ? activeEvent : nil
+        let inventory = ExpiringResetPresentation.Inventory(readings: readings, now: now)
+        let canSchedule = settings.isEnabled && !journalUnavailable
+            && (ledger != nil && eligible || previewsInventory && previewEligible)
+        var scheduled = history
+        if previewsInventory, canSchedule, !inventory.isStale,
+           let demoOwner = owner ?? AccountIdentity.codex(accountID: "demo-expiring-resets") {
+            // Inert demo stores preview the same schedule without a journal or timer.
+            var observed = Set(history.map(\.event))
+            for expiry in inventory.expiries where now < expiry {
+                let event = ExpiringResetEvent(owner: demoOwner, expiry: expiry)
+                if observed.insert(event).inserted { scheduled.append(.init(event: event)) }
+            }
         }
-        let pending = history.filter(\.isPending).min { wake(for: $0, now: now) < wake(for: $1, now: now) }
-        if pending?.eligibilityRetryAt != nil { return .waitingForEligibleLimit }
-        if pending?.outcome == .retrying || pending?.preflightRetryAt != nil { return .retrying }
-        let next = pending?.nextWake(lead: settings.leadTime)
-        if let last {
-            if let stop = last.stop { return .stopped(stop.message, next: next) }
-            if last.outcome == .used, let time = last.completedAt { return .used(time, next: next) }
-            return .expired(attempted: last.wasAttempted, pinned: last.isPinned, next: next)
-        }
-        if let next { return .next(next) }
-        let fallback = fallbackDates.first { expiry in
-            guard let owner else { return true }
-            let event = ExpiringResetEvent(owner: owner, expiry: expiry)
-            return !history.contains { $0.event == event }
-        }
-        if let fallback { return .next(fallback.addingTimeInterval(-settings.leadTime.interval)) }
-        return .noExpiry
+        let next = canSchedule ? scheduled.filter {
+            $0.isPending && $0.event != active && now < $0.event.expiry && wake(for: $0, now: now) < $0.event.expiry
+        }.min { precedes($0, $1, now: now) } : nil
+        return ExpiringResetPresentation(
+            inventory: inventory, records: scheduled, active: active, next: next,
+            lead: settings.leadTime, canSchedule: canSchedule, now: now
+        )
     }
 
     private var needsJournalRetry: Bool { settings.isEnabled || disablePending || !confirmed.isEmpty }
@@ -662,34 +678,6 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
         } catch {
             journalUnavailable = true
             return nil
-        }
-    }
-}
-public enum ExpiringResetActivity: Equatable, Sendable {
-    case next(Date), used(Date, next: Date? = nil), using, retrying, waitingForEligibleLimit
-    case expired(attempted: Bool, pinned: Bool = false, next: Date? = nil), noExpiry
-    case stopped(String, next: Date? = nil)
-
-    public func text(now: Date) -> String {
-        func nextText(_ date: Date) -> String {
-            now < date ? "Next in \(Countdown.string(to: date, now: now))" : "Next attempt due now"
-        }
-        func following(_ date: Date?) -> String {
-            date.map { " · \(nextText($0))" } ?? ""
-        }
-        switch self {
-        case .next(let date): return nextText(date)
-        case .used(let date, let next):
-            let age = now.timeIntervalSince(date)
-            if age < 60 { return "Used a reset just now" + following(next) }
-            return "Used a reset \(Countdown.string(to: now, now: date)) ago" + following(next)
-        case .using: return "Checking expiring resets…"
-        case .retrying: return "Failed, retrying"
-        case .waitingForEligibleLimit: return "Waiting: no limit to refill yet"
-        case .stopped(let reason, let next): return "Stopped: \(reason)" + following(next)
-        case .expired(let attempted, let pinned, let next):
-            return (attempted && !pinned ? "Couldn’t use an expiring reset" : "Reset expired") + following(next)
-        case .noExpiry: return "No reset with a known expiry"
         }
     }
 }

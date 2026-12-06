@@ -83,6 +83,13 @@ public enum ResetClockFormatter {
         format(date, template: "EEEMMMdjmm", calendar: calendar)
     }
 
+    static func exact(_ date: Date, timeZone: TimeZone, locale: Locale) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        calendar.locale = locale
+        return format(date, template: "yMMMdjmm", calendar: calendar)
+    }
+
     private static func format(_ date: Date, template: String, calendar: Calendar) -> String {
         let formatter = DateFormatter()
         formatter.calendar = calendar

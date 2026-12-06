@@ -15,7 +15,7 @@ case "$mode" in
 esac
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
-if [[ "$mode" == --real-shape ]]; then
+if [[ "$mode" == --real-shape || "$mode" == --expiring-resets ]]; then
     export PACEMARK_QA_BASELINE_DIR="${PACEMARK_QA_BASELINE_DIR:-$out/baseline}"
 fi
 if [[ -e "$out/index.html" || -e "$out/session.log" ]]; then
@@ -928,30 +928,64 @@ for status in ("Off in T3", "Signed out"):
     if [[ "$mode" == --expiring-resets ]]; then
         launch_fixture --scenario banked-resets --appearance "$look" --pane expiringResets
         tree="$out/expiring-resets-off-$look.ax.txt"
+        "$qa" ax press expiringResets.inventory.primary --window settings
         "$qa" ax tree --window settings > "$tree"
         grep -F 'AXCheckBox' "$tree" | grep -Fq 'Use resets before they expire 0'
         forbid 'expiringResets.leadTime' "$tree"
-        forbid 'Codex, ' "$tree"
+        forbid 'Next attempt' "$tree"
+        grep -Fq 'Codex, 4 accounts' "$tree"
+        grep -Fq '12 banked resets · Expiry not available yet' "$tree"
+        grep -Fq 'No banked resets' "$tree"
+        [[ $(grep -c 'AXStaticText .*Expires in [0-9]' "$tree") == 4 ]]
         shot expiring-resets-off settings
         "$qa" ax press 'Use resets before they expire' --window settings
         sleep 2
         tree="$out/expiring-resets-on-$look.ax.txt"
         "$qa" ax tree --window settings > "$tree"
         grep -Fq '10 minutes before expiry' "$tree"
-        grep -Eq 'AXHeading +Codex, [0-9]+ accounts?[[:space:]]*$' "$tree"
-        grep -Fq 'Next in' "$tree"
+        grep -Fq 'Next attempt' "$tree"
         forbid 'Claude, ' "$tree"
-        forbid 'Not supported' "$tree"
         shot expiring-resets-on settings
 
         launch_fixture --scenario t3-banked-resets --appearance "$look" --pane expiringResets
         "$qa" ax press 'Use resets before they expire' --window settings
-        sleep 2
-        tree="$out/expiring-resets-t3-$look.ax.txt"
+        tree="$out/expiring-resets-few-$look.ax.txt"
+        "$qa" ax tree --window settings > "$tree"
+        local_disclosure=$(awk '/AXDisclosureTriangle expiringResets.inventory./ { print $2; exit }' "$tree")
+        "$qa" ax press "$local_disclosure" --window settings
         "$qa" ax tree --window settings > "$tree"
         grep -Fq '100 (T3 Code)' "$tree"
-        grep -Fq 'Next in' "$tree"
-        shot expiring-resets-t3 settings
+        grep -Fq 'Next attempt' "$tree"
+        [[ $(grep -c 'AXStaticText .*Expires in [0-9]' "$tree") == 4 ]]
+        shot expiring-resets-few settings
+        "$qa" ax press "$local_disclosure" --window settings
+        "$qa" ax tree --window settings > "$out/expiring-resets-few-collapsed-$look.ax.txt"
+        forbid 'Next attempt' "$out/expiring-resets-few-collapsed-$look.ax.txt"
+
+        launch_fixture --scenario expiring-resets-many --appearance "$look" --pane expiringResets
+        "$qa" ax press 'Use resets before they expire' --window settings
+        "$qa" ax press expiringResets.inventory.primary --window settings
+        tree="$out/expiring-resets-many-$look.ax.txt"
+        "$qa" ax tree --window settings > "$tree"
+        grep -Fq '14 banked resets' "$tree"
+        [[ $(grep -c 'AXStaticText .*Expires in [0-9]' "$tree") == 14 ]]
+        shot expiring-resets-many settings
+
+        launch_fixture --scenario expiring-resets-mixed --appearance "$look" --pane expiringResets
+        "$qa" ax press expiringResets.inventory.research --window settings
+        "$qa" ax press 'Recent outcomes (3)' --window settings
+        tree="$out/expiring-resets-mixed-$look.ax.txt"
+        "$qa" ax tree --window settings > "$tree"
+        for status in 'In progress' 'Failed, retrying' 'Next. Scheduled' 'Failed' 'Used 1 hour ago' \
+            'Expired 1 day ago' '5 minutes before expiry' 'Stale reading' 'Reset inventory unavailable'; do
+            grep -Fq "$status" "$tree"
+        done
+        shot expiring-resets-mixed settings
+
+        for neighbour in warmUp accounts; do
+            launch_fixture --scenario banked-resets --appearance "$look" --pane "$neighbour"
+            shot "expiring-resets-neighbour-$neighbour" settings
+        done
 
         launch_fixture --scenario copilot-no-reading --appearance "$look" --pane expiringResets
         tree="$out/expiring-resets-no-codex-$look.ax.txt"
