@@ -140,7 +140,7 @@ class RenderedLayoutTests(unittest.TestCase):
     def test_smoke_is_a_bounded_subset_of_the_full_manifest(self):
         cases = manifest()
         smoke = select_profile(cases, 'smoke')
-        self.assertLessEqual(len(smoke) * 2 * len(APPEARANCE), 80)
+        self.assertLessEqual(len(smoke) * 2 * len(APPEARANCE), 84)
         self.assertLess(len(smoke), len(cases))
         with self.assertRaisesRegex(ValueError, 'Smoke poses missing'):
             select_profile([], 'smoke')

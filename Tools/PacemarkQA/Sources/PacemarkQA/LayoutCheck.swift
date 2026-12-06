@@ -254,6 +254,8 @@ func checkLayout(_ root: AXUIElement, statusItem: Bool, expectNoCards: Bool, acc
                     ledgerNameMetrics
                 } else if e.id == "pds.card.title" {
                     ledgerHeadingMetrics
+                } else if e.id == "ledger.account.detailLabel" {
+                    PDSOpticalLayout.TextMetrics(font: .systemFont(ofSize: PDS.Typography.secondarySize))
                 } else if e.isFooterStatus {
                     footerMetrics
                 } else {

@@ -9,6 +9,7 @@ import struct
 import subprocess
 import tempfile
 import unicodedata
+from layout_rules import ledger_rhythm_measurements
 
 ROOT = Path(__file__).resolve().parents[2]
 HELPER = ROOT / 'Tools/PacemarkQA/.build/debug/PacemarkQA'
@@ -415,17 +416,28 @@ def measure(image, capture, ax, pose, *, archived=False):
         ids = [targets[key][0] for key in rule['targets']]
         boxes = [rect(nodes[i]) for i in ids]
         if rule['kind'] == 'opticalInsets':
-            card_box, head, tail = boxes
+            card_box = boxes[0]
             leading = text.get(ids[1], {})
             trailing = text.get(ids[2], {})
             cap_top, base = leading.get('capTop'), trailing.get('baseline')
             if cap_top is None or base is None:
                 failures.append(f'{name}: could not project cap and baseline from both painted targets')
                 continue
-            values = [cap_top - card_box[1], bottom(card_box) - base]
+            top = min(cap_top, boxes[3][1]) if len(boxes) == 4 else cap_top
+            values = [top - card_box[1], bottom(card_box) - base]
             expected = rule['inset']
             passes = abs(values[0] - values[1]) <= tolerance + 1e-6 and all(
                 abs(value - expected) <= tolerance + 1e-6 for value in values)
+        elif rule['kind'] == 'ledgerRhythm':
+            try:
+                rhythm = ledger_rhythm_measurements(ax['geometry'], rule['fixture'], scale)
+            except (ValueError, KeyError) as error:
+                failures.append(f'{name}: {error}')
+                continue
+            measurements.extend(rhythm)
+            failures.extend(f'{item["rule"]}: measured {item["points"][0]:g} pt at {scale}x'
+                            for item in rhythm if not item['pass'])
+            continue
         elif rule['kind'] == 'leadingRail':
             painted = [text.get(i, {}).get('ink') for i in ids]
             if any(value is None for value in painted):

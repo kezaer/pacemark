@@ -124,7 +124,7 @@ Add a token when an existing role cannot express a need shared by multiple views
 - In Settings tables, align account names with their provider heading text, inset past the provider mark. Align numeric headings with the trailing edge of their values. Leave 12 pt between adjacent reading headers and truncate long headings at the tail.
 - In the Ledger, account names start at the card header mark's painted leading edge, at one weight and full ink, stale accounts included. One visible quota sits on the name line. Put its accompanying status and recovery actions on a help line below the name, aligned to its leading edge. With all quotas hidden, show “Limit hidden” or “Limits hidden” on the name line and keep any accompanying status below it.
 - Drag anywhere on a Ledger provider card to move it, including from a button once the pointer moves 4 pt. A click still activates the button. Every draggable card and continuation shows an open hand over its header, account names, reading cells, hover tips and empty space. Buttons and menus show the arrow. While held, a closed hand takes priority across the popover and the card uses the raised-tile shadow. Neighbors move with the reorder spring. With Reduce Motion they move immediately. Release over the cards to save, or press Escape or release outside the list to cancel. The cursor returns to the style under the pointer when the drag ends. VoiceOver offers Move Up and Move Down on provider groups in the Ledger and Accounts settings. The menu-bar meters keep their own order, arranged in the Menu Bar settings. Account order within a provider uses Make Main.
-- Two or more visible quotas each get a detail row. Put sentence-case labels (“5h”, “Weekly”, “Fable”) in secondary ink past the mark slot. Group the rows with a 1.5 pt rounded rule in separator ink at 55%. Centre the rule under a reference “M” of the name font and extend it 6.5 pt beyond the centres of the first and last labels. VoiceOver reads the name and then each limit in order. Accounts in a card retain the divider slot for spacing.
+- Two or more visible quotas each get a detail row. Put sentence-case labels (“5h”, “Weekly”, “Fable”) in secondary ink past the mark slot. Group the rows with a 1.5 pt rounded rule in separator ink at 55%. Centre the rule under a reference “M” of the name font and extend it 6.5 pt beyond the centres of the first and last labels. VoiceOver reads the name and then each limit in order. Leave one 8 pt gap between account groups, including accounts that occupy just the name line. Detail rows keep their 22 pt pitch.
 - `LedgerAccountPresentation` decides quota placement for every provider. Count only the quotas visible in the popover after user settings and provider-specific filters. The row renderer and column planner both consume that presentation. `Scripts/check-design-system.sh` flags separate quota loops in the UI. The geometry tests and live-window QA cover inline and grouped rows.
 - Quota cells and meters render `ResetPresentation` for countdowns, read ages, exact-time help, VoiceOver and numeric transitions. `Scripts/check-design-system.sh` flags direct reset formatting in views.
 - A stale account keeps its last readings in muted ink, with their ages in place of reset countdowns. A reading without a timestamp leaves that cell blank. Transient failures show a Stale badge. Confirmed sign-out and reauthentication show “Signed out · showing last reading” beside the recovery action. Other recovery states keep their specific sentences. A card whose every account shows an age heads that column Read. The footer names up to two stale accounts ("Updated 1m ago · Grok Build stale", with the account name when the provider shows several) and falls back to a count ("3 stale") when more are stale or the names do not fit. Setup and sign-in status ("1 needs sign-in") replace the whole line.
@@ -141,9 +141,9 @@ Settings field always prompts “Add label”. Pacemark never invents a caption.
 
 Ledger provider cards have 6 pt of vertical clearance. Leave 8 pt before API Spend and between columns.
 Ledger provider, setup and API Spend cards share the 12 pt PDS card inset on all sides.
-Measure the top to the heading's cap-height edge (or the topmost recovery control),
-the bottom to the lowest of the final text baseline, the visible edge of a chip or
-control, and the end of a group rule, and the sides to the content rails.
+Measure the top to the highest of the provider mark, heading cap rail and recovery control.
+Measure the bottom to the lowest final text baseline, chip, control or group rule.
+Use the painted content rails for the sides.
 Account names and provider marks start at the
 painted leading rail. The inset follows the last row in each card fragment.
 A signed-out account uses a dotted ring in its configured meter. The status item’s
@@ -160,7 +160,7 @@ The Ledger viewport sits 8 pt from the top and both sides of the shell in one an
 Refresh shows activity and disables itself while a user refresh runs. The sliders button closes the popover and opens Settings on General, including when the window is already open. The popover handles ⌘, and ⌘R. When macOS limits the menu bar item, reopening Pacemark from Spotlight or Finder still takes users directly to Menu Bar settings.
 
 The Ledger aligns the trailing edge of each banked-reset chip 12 pt before the pace bar. Reserve the status badge before fitting the full name and plan, and drop the plan first. Remembered rows share a status start, and rows without a chip can use that space for their identity.
-Centre plan pills, status badges and banked resets on the name’s cap height within the fixed 20 pt name line. When that line ends a card, extend the bottom inset only as far as the lowest visible chip box requires. Detail and help lines keep their established pitch.
+Centre plan pills, status badges and banked resets on the name’s cap height within the fixed 20 pt name line. When that line ends a card, count any chip box that extends below the last text baseline. Detail and help lines keep their established pitch.
 
 In General’s Reading a meter diagram, the three numbered callouts share a row above the artwork. The legend sits to the right, centred alongside the diagram.
 
@@ -176,7 +176,7 @@ with its file, argument, expression, occurrence count, and reason. Remove the en
 Ledger parents own the vertical gaps in `LedgerMetrics`. Headers, account rows, the summary and
 the footer provide their own content heights. Their containers place them with the shared gaps.
 The column planner provides the Ledger card bounds directly to the renderer, including the
-height used to pin the footer. It adds the header and the final row's optical inset once per
+height used to pin the footer. It adds the header and both optical insets once per
 fragment. Account presentations budget the tallest element on the
 name line. Two lines of 11 pt status text occupy 28 pt using the system font's rounded
 line metrics. Small setup chips and compact glyph actions occupy 22 pt. Visible reset

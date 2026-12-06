@@ -34,9 +34,98 @@ def card_header_spacing(card, children):
     ]
     if not header:
         return None
-    above = min(n["y"] for n in header) - card["y"]
-    below = first_item["y"] - max(n["y"] + n["h"] for n in header)
+    band = next((n for n in children if n["id"] == "pds.card.headerBand"), None)
+    above = min(n["y"] for n in header) - (band["y"] if band else card["y"])
+    below = (band["y"] + band["h"] if band else first_item["y"]) - max(n["y"] + n["h"] for n in header)
     return header, above, below
+
+
+LEDGER_RHYTHM_POSES = {
+    "ledger-card-insets": {
+        "claude": [3],
+        "codex": [0, 0],
+        "grok": [0],
+        "antigravity": [0],
+    },
+    "grok-build-separate": {"grok": [0, 0]},
+}
+
+
+def ledger_rhythm_measurements(nodes, fixture, scale):
+    """Measure the provider card edges and the space between complete account groups."""
+    children = defaultdict(list)
+    for index, node in enumerate(nodes):
+        children[node["parent"]].append(index)
+
+    def descendants(index):
+        for child in children[index]:
+            yield nodes[child]
+            yield from descendants(child)
+
+    def matching(elements, identifier):
+        return [node for node in elements if node["id"] == identifier]
+
+    def one(elements, identifier):
+        matches = matching(elements, identifier)
+        if len(matches) != 1:
+            raise ValueError(f"{fixture}: expected one {identifier}, found {len(matches)}")
+        return matches[0]
+
+    def bottom(node):
+        return node["y"] + node["h"]
+
+    def measure(label, value, expected):
+        return {"rule": label, "points": [round(value, 3)], "pass": abs(value - expected) <= 1 / scale}
+
+    measurements = []
+    for provider, counts in LEDGER_RHYTHM_POSES[fixture].items():
+        card = one(nodes, f"popover.card.{provider}#0")
+        siblings = children[nodes.index(card)]
+        rows = [i for i in siblings if nodes[i]["role"] == "AXGroup" and nodes[i]["title"].endswith(" account")]
+        if len(rows) != len(counts):
+            raise ValueError(f"{fixture}: expected {len(counts)} {provider} accounts, found {len(rows)}")
+        items = [nodes[i] for i in siblings if nodes[i]["id"] == "pds.item"]
+        if len(items) != len(rows):
+            raise ValueError(f"{fixture}: missing {provider} account layout frames")
+        leaves = list(descendants(nodes.index(card)))
+        header = one(leaves, "pds.card.title")
+        mark = one(leaves, "ledger.providerMark")
+        inset_top = min(header["capTopY"], mark["y"]) - card["y"]
+        measurements.append(measure(f"{provider} top inset (12 pt)", inset_top, 12))
+        previous_name = None
+        for index, (row, detail_count) in enumerate(zip(rows, counts)):
+            row_nodes = list(descendants(row))
+            name = one(row_nodes, "ledger.account.name")
+            details = matching(row_nodes, "ledger.account.detailLabel")
+            if len(details) != detail_count:
+                raise ValueError(f"{fixture}: expected {provider} row {index + 1} to have {detail_count} detail rows")
+            if details:
+                limits = one(row_nodes, "ledger.account.limitRule")
+                for upper, lower in zip(details, details[1:]):
+                    measurements.append(measure(f"{provider} detail pitch (22 pt)",
+                                                lower["baselineY"] - upper["baselineY"], 22))
+            else:
+                one(row_nodes, "ledger.account.inlineReading")
+            if index:
+                measurements.append(measure(f"{provider} account group gap (8 pt)",
+                                            items[index]["y"] - bottom(items[index - 1]), 8))
+                if detail_count == 0 and counts[index - 1] == 0:
+                    measurements.append(measure(f"{provider} inline account pitch (28 pt)",
+                                                name["baselineY"] - previous_name["baselineY"], 28))
+            previous_name = name
+        if details:
+            tail = max(details[-1]["baselineY"], bottom(limits))
+        else:
+            chips = [n for n in row_nodes if n["id"] in {"ledger.account.badge", "ledger.account.plan", "ledger.bankedResets"}]
+            tail = max(name["baselineY"], max(map(bottom, chips), default=name["baselineY"]))
+        inset_bottom = bottom(card) - tail
+        measurements.append(measure(f"{provider} bottom inset (12 pt)", inset_bottom, 12))
+        # AX snaps the two edges independently. Each must still be within one pixel of 12 pt.
+        symmetry = {"rule": f"{provider} top and bottom inset difference",
+                    "points": [round(inset_top - inset_bottom, 3)],
+                    "pass": abs(inset_top - inset_bottom) <= 2 / scale}
+        measurements.append(symmetry)
+    return measurements
 
 
 def check(path, report):
