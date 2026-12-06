@@ -929,6 +929,8 @@ for status in ("Off in T3", "Signed out"):
         launch_fixture --scenario banked-resets --appearance "$look" --pane expiringResets
         tree="$out/expiring-resets-off-$look.ax.txt"
         "$qa" ax press expiringResets.inventory.primary --window settings
+        # AX exposes the expanded rows before the native disclosure finishes revealing them.
+        sleep 0.4
         "$qa" ax tree --window settings > "$tree"
         grep -F 'AXCheckBox' "$tree" | grep -Fq 'Use resets before they expire 0'
         forbid 'expiringResets.leadTime' "$tree"
@@ -953,6 +955,7 @@ for status in ("Off in T3", "Signed out"):
         "$qa" ax tree --window settings > "$tree"
         local_disclosure=$(awk '/AXDisclosureTriangle expiringResets.inventory./ { print $2; exit }' "$tree")
         "$qa" ax press "$local_disclosure" --window settings
+        sleep 0.4
         "$qa" ax tree --window settings > "$tree"
         grep -Fq '100 (T3 Code)' "$tree"
         grep -Fq 'Next attempt' "$tree"
@@ -965,6 +968,7 @@ for status in ("Off in T3", "Signed out"):
         launch_fixture --scenario expiring-resets-many --appearance "$look" --pane expiringResets
         "$qa" ax press 'Use resets before they expire' --window settings
         "$qa" ax press expiringResets.inventory.primary --window settings
+        sleep 0.4
         tree="$out/expiring-resets-many-$look.ax.txt"
         "$qa" ax tree --window settings > "$tree"
         grep -Fq '14 banked resets' "$tree"
@@ -974,6 +978,7 @@ for status in ("Off in T3", "Signed out"):
         launch_fixture --scenario expiring-resets-mixed --appearance "$look" --pane expiringResets
         "$qa" ax press expiringResets.inventory.research --window settings
         "$qa" ax press 'Recent outcomes (3)' --window settings
+        sleep 0.4
         tree="$out/expiring-resets-mixed-$look.ax.txt"
         "$qa" ax tree --window settings > "$tree"
         for status in 'In progress' 'Failed, retrying' 'Next. Scheduled' 'Failed' 'Used 1 hour ago' \

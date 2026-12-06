@@ -136,6 +136,7 @@ private struct ExpiringResetAccountRow: View {
             }
             .multilineTextAlignment(.trailing)
         }
+        .frame(minHeight: PDS.Metrics.rowCompact)
         .accessibilityElement(children: .combine)
     }
 
