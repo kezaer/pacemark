@@ -299,7 +299,9 @@ def measure(image, capture, ax, pose, *, archived=False):
         if not title:
             continue
         font = typography(node, match)
-        forms = [title, *([match['compact']] if 'compact' in match else [])]
+        compact = match.get('compactAt1x') if scale == 1 else None
+        compact = compact or match.get('compact')
+        forms = [title, *([compact] if compact else [])]
         fonts.extend({'text': text, 'maskScale': scale if i in fit_specs else None, **font} for text in forms)
         rows.append((i, node, match, forms, font))
     shaped = iter(run_tool('text-metrics', data=json.dumps(fonts)))
@@ -494,11 +496,21 @@ def measure(image, capture, ax, pose, *, archived=False):
             values = [value[0] for value in painted]
             passes = max(values) - min(values) <= tolerance + 1e-6
         elif rule['kind'] == 'tableColumnPair':
-            first_heading, second_heading, first_cell, second_cell = boxes
-            gap = second_cell[0] - right(first_cell)
+            first_heading, second_heading, first_cell, second_cell, *accessories = boxes
+            gap = second_cell[0] - max(map(right, [first_cell, *accessories]))
             alignment = [abs(first_heading[0] - first_cell[0]), abs(second_heading[0] - second_cell[0])]
+            alignment.extend(abs((cell[1] + cell[3] / 2) - (first_cell[1] + first_cell[3] / 2))
+                             for cell in accessories)
             values = [gap, *alignment]
             passes = gap + tolerance >= rule['minimum'] and max(alignment) <= 1
+        elif rule['kind'] == 'inlineTableRows':
+            heading, first_row, second_row, first_label, second_label = boxes
+            pitch = second_row[1] - first_row[1]
+            vertical = [abs((row[1] + row[3] / 2) - (label[1] + label[3] / 2))
+                        for row, label in ((first_row, first_label), (second_row, second_label))]
+            horizontal = [abs(heading[0] - label[0]) for label in (first_label, second_label)]
+            values = [pitch, *vertical, *horizontal]
+            passes = abs(pitch - rule['pitch']) <= tolerance and max(vertical + horizontal) <= 1
         elif rule['kind'] == 'dividerClearance':
             divider, _ = boxes
             ink = text.get(ids[1], {}).get('ink')

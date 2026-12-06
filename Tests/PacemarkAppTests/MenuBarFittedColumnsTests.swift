@@ -6,6 +6,9 @@ import Testing
 
 @MainActor
 struct MenuBarFittedColumnsTests {
+    // The rendered pane measures a 289 pt sidebar, scroll and card budget.
+    private let settingsRails = [SettingsView.minimumWindowWidth, SettingsView.windowWidth].map { $0 - 289 }
+
     // P1
     // P3
     @Test func emptyLabelUsesNativePlaceholderInsteadOfAnAccountName() throws {
@@ -38,20 +41,19 @@ struct MenuBarFittedColumnsTests {
         ]
         let accounts = ["Personal", "Personal workspace", "platform-operations@example.com",
                         "תפעול חשבונות", "财务运营账户", "👩🏾‍💻 Engineering operations"]
+        let namesByRow = names.indices.map {
+            let account = accounts[$0 % accounts.count]
+            return stress ? longer(account, font: MenuBarMeterColumns.name) : account
+        }
         let labels = ["WWWWWWWW", "gypqjç🌏★", String(repeating: "🧑🏽‍💻", count: 8)]
         let rows = names.enumerated().map { index, name in
-            let account = accounts[index % accounts.count]
             let name = stress ? longer(name, font: MenuBarMeterColumns.sentence) : name
             let limit = index.isMultiple(of: 2) ? MenuBarMeterColumns.Limit(automaticName: name) : .init(name)
             return MenuBarMeterColumns.Content(
-                account: stress ? longer(account, font: MenuBarMeterColumns.name) : account,
                 limit: limit, label: index.isMultiple(of: 4) ? nil : labels[index % labels.count],
                 left: "100%", resets: stress ? "1234d 23h" : "4h 59m")
         }
         let pixel = 1 / scale
-        // At these Settings widths the audit measured a 289 pt sidebar,
-        // scroll and card budget. The QA capture exercises the actual view.
-        let settingsRails = [SettingsView.minimumWindowWidth, SettingsView.windowWidth].map { $0 - 289 }
         for showLabels in [false, true] {
             let columns = MenuBarMeterColumns(rows: rows, showLabels: showLabels, scale: scale).columns
             let breakpoints = Set(PDSFittedColumns<MenuBarMeterColumns.Column>.Mode.allCases.map {
@@ -69,7 +71,7 @@ struct MenuBarFittedColumnsTests {
                 let headingWidth = naturalTextWidth("Account", font: PDS.Typography.sectionLabel)
                 #expect(account.width - LedgerMetrics.accountNameInset + pixel >= headingWidth)
                 #expect(action.x + action.width <= available)
-                #expect(account.width >= SettingsTableText.identityMinimum)
+                #expect(account.width >= MenuBarMeterColumns.accountMinimum)
                 #expect(limit.x - (account.x + account.width) == PDS.Space.s)
                 #expect(action.x > resets.x && resets.x > left.x)
                 #expect((plan[.label] != nil) == showLabels)
@@ -80,19 +82,20 @@ struct MenuBarFittedColumnsTests {
                     cell.bezelStyle = .roundedBezel
                     let bounds = CGRect(x: 0, y: 0, width: label.width, height: PDS.Metrics.control)
                     let textWidth = cell.drawingRect(forBounds: bounds).width
-                    for text in labels + [MenuBarMeterLabelField.placeholder] {
+                    let samples = label.isStacked ? labels : ["ABCDEFGH"]
+                    for text in samples + [MenuBarMeterLabelField.placeholder] {
                         #expect(naturalTextWidth(text, font: PDS.Typography.smallControl) <= textWidth + pixel)
                     }
                     if label.isStacked {
                         #expect(label.x == account.x + LedgerMetrics.accountNameInset)
                     }
                 }
-                for row in rows {
+                for (row, name) in zip(rows, namesByRow) {
                     let nameWidth = account.width - LedgerMetrics.accountNameInset
-                    let shownName = MenuBarMeterColumns.name.elided(row.account, to: nameWidth)
+                    let shownName = MenuBarMeterColumns.visibleAccountName(name, width: account.width)
                     #expect(shownName != "…")
                     #expect(naturalTextWidth(shownName, font: PopoverLedgerType.name) <= nameWidth + pixel)
-                    if row.account == "Personal" { #expect(shownName == row.account) }
+                    if name == "Personal" { #expect(shownName == name) }
                     let choice = try #require(row.limit)
                     let shownLimit = choice.visible(width: limit.width)
                     #expect(shownLimit == choice.full || shownLimit == choice.compact)
@@ -109,6 +112,36 @@ struct MenuBarFittedColumnsTests {
                 }
             }
         }
+    }
+
+    @Test(arguments: [CGFloat(1), 2])
+    func defaultWidthKeepsLabelsInlineEvenWhenAWideLabelIsSaved(scale: CGFloat) throws {
+        let rows = [
+            MenuBarMeterColumns.Content(limit: .init(automaticName: "Weekly"),
+                                        label: String(repeating: "🧑🏽‍💻", count: 8), left: "38%", resets: "4d"),
+            MenuBarMeterColumns.Content(limit: .init(automaticName: "5h"), label: "", left: "29%", resets: "3h 12m")
+        ]
+        let columns = MenuBarMeterColumns(rows: rows, showLabels: true, scale: scale).columns
+        let narrow = columns.resolve(width: settingsRails[0])
+        let standard = columns.resolve(width: settingsRails[1])
+        let narrowLabel = try #require(narrow[.label])
+        let standardLabel = try #require(standard[.label])
+        #expect(narrowLabel.isStacked)
+        #expect(!standardLabel.isStacked)
+        #expect(narrow.hasStackedTracks)
+        #expect(!standard.hasStackedTracks)
+        let account = try #require(standard[.account])
+        #expect(account.width >= MenuBarMeterColumns.accountMinimum)
+        #expect(MenuBarMeterColumns.visibleAccountName("Personal", width: account.width) == "Personal")
+    }
+
+    @Test func longMenuBarNameUsesTheLongestPrefixThatFits() {
+        let name = "Personal workspace"
+        let prefix = "Personal work…"
+        let text = MenuBarMeterColumns.name
+        let width = LedgerMetrics.accountNameInset + (text.width(prefix) + text.width("Personal works…")) / 2
+        #expect(MenuBarMeterColumns.visibleAccountName(name, width: width) == prefix)
+        #expect(MenuBarMeterColumns.visibleAccountName(name, width: LedgerMetrics.accountNameInset + text.width(name) + 1) == name)
     }
 
     @Test(arguments: [CGFloat(1), 2])

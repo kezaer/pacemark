@@ -31,8 +31,8 @@ struct MenuBarMeterTable: View {
 
         var key: AccountKey { row.key }
 
-        func sizing(at date: Date) -> MenuBarMeterColumns.Content {
-            MenuBarMeterColumns.Content(account: name, limit: limit, label: row.item.label,
+        var sizing: MenuBarMeterColumns.Content {
+            MenuBarMeterColumns.Content(limit: limit, label: row.item.label,
                 left: reading.selected?.value.displayedPercentage.map { "\($0)%" },
                 resets: reading.selected?.reset.text)
         }
@@ -54,7 +54,7 @@ struct MenuBarMeterTable: View {
         }
         let shown = meters.filter { $0.row.isShown }
         let hidden = meters.filter { !$0.row.isShown }
-        let columns = MenuBarMeterColumns(rows: meters.map { $0.sizing(at: date) },
+        let columns = MenuBarMeterColumns(rows: meters.map(\.sizing),
                                           showLabels: store.showMenuBarLabels, scale: scale).columns
         let plan = columns.resolve(width: tableWidth ?? columns.minimumWidth(for: .compactStacked))
         let primaryHeight = primaryHeight(for: plan, meters: meters)
@@ -259,7 +259,7 @@ struct MenuBarMeterTable: View {
 
     private func accountCell(_ meter: Meter, width: CGFloat) -> some View {
         let nameWidth = width - LedgerMetrics.accountNameInset
-        let visibleName = MenuBarMeterColumns.name.elided(meter.name, to: nameWidth)
+        let visibleName = MenuBarMeterColumns.visibleAccountName(meter.name, width: width)
         return HStack(spacing: LedgerMetrics.nameGap) {
             ProviderLogoView(providerID: meter.key.providerID, size: PDS.Metrics.providerMark)
             ViewThatFits(in: .horizontal) {

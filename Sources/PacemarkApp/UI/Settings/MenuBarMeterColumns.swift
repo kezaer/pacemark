@@ -47,7 +47,6 @@ struct MenuBarMeterColumns {
     }
 
     struct Content {
-        let account: String
         let limit: Limit?
         let label: String?
         let left: String?
@@ -69,20 +68,21 @@ struct MenuBarMeterColumns {
     static let heading = PDSFittedText(font: .systemFont(ofSize: PDS.Typography.secondarySize, weight: .semibold))
     static let percentage = PDSFittedText(font: .monospacedDigitSystemFont(ofSize: PDS.Typography.rowTitleSize, weight: .semibold))
     static let time = PDSFittedText(font: .monospacedDigitSystemFont(ofSize: PDS.Typography.secondarySize, weight: .regular))
-    private static let minimumNameCharacters = 8
+    // Reserve the provider mark, a typical account name and its short plan chip.
+    static let accountMinimum = LedgerMetrics.accountNameInset + name.width("Personal") + LedgerMetrics.nameGap
+        + NSHostingView(rootView: LedgerChip(text: "Max")).fittingSize.width
 
     let columns: PDSFittedColumns<Column>
+
+    static func visibleAccountName(_ account: String, width: CGFloat) -> String {
+        name.elided(account, to: width - LedgerMetrics.accountNameInset, prefersWholeWords: false)
+    }
 
     init(rows: [Content], showLabels: Bool, scale: CGFloat) {
         func title(_ column: Column) -> CGFloat { Self.heading.width(column.title) }
         func maximum(_ values: [String], in font: PDSFittedText) -> CGFloat { values.map(font.width).max() ?? 0 }
         let inset = LedgerMetrics.accountNameInset
-        // Keep a short account name whole, or leave room for the first eight graphemes
-        // and the ellipsis for arbitrary names and email addresses.
-        let names = rows.map(\.account).map { name in
-            name.count <= Self.minimumNameCharacters ? name : String(name.prefix(Self.minimumNameCharacters)) + "…"
-        }
-        let account = max(SettingsTableText.identityMinimum, inset + max(title(.account), maximum(names, in: Self.name)))
+        let account = max(Self.accountMinimum, inset + title(.account))
         let limits = rows.compactMap(\.limit)
         let chrome = PDSFittedMenuMetrics.horizontalChrome
         let full = max(title(.limit), chrome + maximum(limits.map(\.full), in: Self.sentence))
@@ -90,7 +90,7 @@ struct MenuBarMeterColumns {
         let words = limits.flatMap { $0.compact.split(whereSeparator: \.isWhitespace).map(String.init) }
         let wrapped = max(title(.limit), chrome + maximum(words, in: Self.sentence))
         let left = max(title(.left), maximum(rows.compactMap(\.left) + ["100%"], in: Self.percentage))
-        let resets = max(LedgerMetrics.resetWidth, title(.resets), maximum(rows.compactMap(\.resets), in: Self.time))
+        let resets = max(title(.resets), maximum(rows.compactMap(\.resets), in: Self.time))
         var tracks: [PDSFittedColumns<Column>.Column] = [
             .init(.grip, .required(Self.grip)),
             .init(.meter, .required(Self.meter)),
@@ -98,7 +98,9 @@ struct MenuBarMeterColumns {
             .init(.limit, .compactable(full: full, compact: compact, wrapped: wrapped))
         ]
         if showLabels {
-            tracks.append(.init(.label, .stack(max(title(.label), MenuBarMeterLabelField.width(saved: rows.compactMap(\.label))))))
+            let labels = rows.compactMap(\.label)
+            tracks.append(.init(.label, .stack(max(title(.label), MenuBarMeterLabelField.width(saved: labels)),
+                                                inline: max(title(.label), MenuBarMeterLabelField.inlineWidth))))
         }
         tracks += [
             .init(.left, .required(left), alignment: .trailing),
