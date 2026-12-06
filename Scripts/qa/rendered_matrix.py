@@ -22,7 +22,7 @@ SETTINGS_AX_READY_TIMEOUT = 10
 SMOKE_POSES = {
     'ledger-name-only', 'ledger-chrome', 'ledger-banked-columns', 'ledger-account-rhythm',
     'ledger-width-384--1', 'ledger-width-750-+1', 'banked-resets-confirmation',
-    'settings-menuBar-720-normal-top', 'settings-menuBar-800-normal-top', 'settings-menuBar-labels-wide',
+    'settings-menuBar-long-name', 'settings-menuBar-800-normal-top', 'settings-menuBar-labels-wide',
     'settings-appearance-720-normal-top', 'settings-accounts-long', 'settings-notification-checklist',
     'settings-reminder-editor', 'settings-source-sheet', 'settings-warm-up-tables',
     'status-single', 'status-overflow-compact', 'status-six-meters-limited', 'callout-weekly', 'callout-fallback',

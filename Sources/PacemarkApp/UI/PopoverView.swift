@@ -325,7 +325,7 @@ struct PopoverView: View {
                     maxHeight: forcedCardsHeight ?? viewportHeight
                 )
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { providerReorder.viewport = $0 }
-                .transformAnchorPreference(key: PopoverCardCursorRegions.self, value: .bounds) { $0.viewport = $1 }
+                .transformAnchorPreference(key: LedgerDragRegions.self, value: .bounds) { $0.viewport = $1 }
                 VStack(spacing: .zero) {
                     let entries = store.providerOrder.flatMap { entriesByProvider[$0] ?? [] }.filter { !$0.isRemembered }
                     let snapshots = entries.map(\.snapshot)
@@ -398,7 +398,7 @@ struct PopoverView: View {
                 settings: surface,
                 forceSolid: forceSolidSurface
             ))
-            .overlayPreferenceValue(PopoverCardCursorRegions.self) { regions in
+            .overlayPreferenceValue(LedgerDragRegions.self) { regions in
                 if !regions.cards.isEmpty {
                     PopoverCardCursorOverlay(regions: regions, reorder: providerReorder)
                 }
@@ -419,7 +419,7 @@ struct PopoverView: View {
 
     private func ledgerSection(
         _ fragment: PopoverCardFragment, provider: ProviderID, entries: [ProviderAccountEntry], now: Date,
-        readings: [AccountKey: LedgerAccountPresentation], width: CGFloat, cardDrag: PDSCardDrag?
+        readings: [AccountKey: LedgerAccountPresentation], width: CGFloat, cardDrag: PopoverCardDrag?
     ) -> some View {
         let presentation = store.subscriptionPresentation(for: provider)
         return LedgerSectionView(
@@ -440,6 +440,8 @@ struct PopoverView: View {
             recentRateHints: store.validRecentRateHints,
             width: width,
             cardDrag: cardDrag,
+            dragViewport: { providerReorder.viewport },
+            moveAccount: store.moveDisplayedAccount(_:past:),
             connectedAccounts: $connectedLedgerAccounts
         )
     }

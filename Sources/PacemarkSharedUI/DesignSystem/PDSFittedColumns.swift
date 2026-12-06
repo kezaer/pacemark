@@ -6,8 +6,8 @@ public struct PDSFittedColumns<ID: Hashable & Sendable>: Sendable {
     public enum Policy: Sendable {
         case required(CGFloat)
         case compactable(full: CGFloat, compact: CGFloat, wrapped: CGFloat)
-        case stack(CGFloat)
-        case elideWithReveal(minimum: CGFloat)
+        case stack(CGFloat, inline: CGFloat? = nil)
+        case elideWithReveal(minimum: CGFloat, preferredInline: CGFloat? = nil)
     }
 
     public enum Mode: CaseIterable, Sendable {
@@ -33,8 +33,12 @@ public struct PDSFittedColumns<ID: Hashable & Sendable>: Sendable {
 
         fileprivate func width(in mode: Mode) -> CGFloat {
             switch policy {
-            case .required(let width), .stack(let width), .elideWithReveal(let width):
+            case .required(let width):
                 width
+            case .stack(let width, let inline):
+                mode.stacks ? width : inline ?? width
+            case .elideWithReveal(let minimum, _):
+                minimum
             case .compactable(let full, let compact, let wrapped):
                 switch mode {
                 case .inline, .stacked: full
@@ -109,6 +113,12 @@ public struct PDSFittedColumns<ID: Hashable & Sendable>: Sendable {
                        stacked: Bool, into tracks: inout [ID: Track]) {
         var remaining = extra
         var widths = columns.map { pixels($0.width(in: mode)) }
+        if !mode.stacks, let index = columns.firstIndex(where: { $0.id == expanding }),
+           case .elideWithReveal(_, let preferred?) = columns[index].policy {
+            let supplement = min(remaining, max(0, pixels(preferred) - widths[index]))
+            widths[index] += supplement
+            remaining -= supplement
+        }
         for (index, column) in columns.enumerated() {
             guard case .compactable = column.policy else { continue }
             let supplement = min(remaining, pixels(column.width(in: .inline)) - widths[index])
@@ -220,9 +230,9 @@ public struct PDSFittedText {
         return max(CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)), ink.maxX) - min(0, ink.minX)
     }
 
-    /// Show complete words when possible. A leading part of an unbroken user
-    /// string can still identify it. Only use this with a full hover and AX reveal.
-    public func elided(_ text: String, to width: CGFloat) -> String {
+    /// Prefer complete words by default. Dense columns can use the longest fitting prefix.
+    /// Provide the full string in hover help and accessibility.
+    public func elided(_ text: String, to width: CGFloat, prefersWholeWords: Bool = true) -> String {
         guard self.width(text) > width else { return text }
         var prefix = ""
         var wordPrefix = ""
@@ -230,7 +240,7 @@ public struct PDSFittedText {
             let candidate = String(text[..<index])
             guard self.width(candidate + "…") <= width else { break }
             prefix = candidate
-            if text[index].isWhitespace { wordPrefix = candidate }
+            if prefersWholeWords, text[index].isWhitespace { wordPrefix = candidate }
         }
         return (wordPrefix.isEmpty ? prefix : wordPrefix) + "…"
     }

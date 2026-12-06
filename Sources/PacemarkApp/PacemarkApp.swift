@@ -2205,7 +2205,11 @@ private enum QALaunch {
         }
         if let pose = argument("--qa-labels") {
             for (index, row) in store.menuBarMeterRows.filter(\.isShown).enumerated() {
-                let label = pose == "wide" ? "WWWWWWWW" : DemoFixture.qaMenuBarCaption(pose: pose, index: index)
+                let label = switch pose {
+                case "wide": "WWWWWWWW"
+                case "accounts": row.account.label
+                default: DemoFixture.qaMenuBarCaption(pose: pose, index: index)
+                }
                 store.setMeterLabel(label, for: row)
             }
             store.showMenuBarLabels = pose != "off"
@@ -2221,6 +2225,10 @@ private enum QALaunch {
             for (index, row) in store.menuBarMeterRows.filter(\.isShown).enumerated() {
                 store.renameAccount(row.key, to: identities[index % identities.count])
             }
+        }
+        if let pose = argument("--qa-menu-bar-account-name"), ["typical", "long"].contains(pose) {
+            let name = pose == "typical" ? "Claude account 1" : "Personal workspace"
+            store.renameAccount(ProviderAccount.builtIn(for: .claude).key, to: name)
         }
         if let tuning = argument("--qa-meter-tuning"), let demoDefaults {
             let values = tuning.split(separator: ",").map(String.init)

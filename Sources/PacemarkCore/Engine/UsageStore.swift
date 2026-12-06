@@ -69,7 +69,9 @@ public final class UsageStore {
     }
     public internal(set) var menuBarMeterSelection = MenuBarMeterSelection() {
         didSet {
-            if menuBarMeterSelection != oldValue { preferences.menuBarMeterSelection = menuBarMeterSelection }
+            if didLoadMenuBarSelection, menuBarMeterSelection != oldValue {
+                preferences.menuBarMeterSelection = menuBarMeterSelection
+            }
         }
     }
     /// Antigravity’s Claude and GPT pool visibility across display and reminder surfaces.
@@ -220,6 +222,7 @@ public final class UsageStore {
     @ObservationIgnored var setupCoordinator: SetupSessionCoordinator?
     private let composedProviderOrder: [ProviderID]
     private(set) var savedProviderOrder: [ProviderID]
+    var savedAccountOrder: [String: [AccountKey]]
     var grokBuildPrimaryAccount: AccountKey?
     let composedAccountCapacities: [ProviderID: Int]
     public private(set) var tracksT3Claude: Bool
@@ -380,6 +383,7 @@ public final class UsageStore {
         })
         preferences.migrateGrokBuildCard()
         self.savedProviderOrder = preferences.subscriptionProviderOrder
+        self.savedAccountOrder = preferences.subscriptionAccountOrder ?? [:]
         self.grokBuildPrimaryAccount = preferences.grokBuildPrimaryAccount
         self.showsAntigravityOtherModels = preferences.showsAntigravityOtherModels
         preferences.migrateCalloutPreferences()
@@ -425,6 +429,11 @@ public final class UsageStore {
         let migratedSelection = preferences.migrateLegacyMenuBarSelection(
             projections: legacyProjections, tracked: menuBarTrackedAccounts, enabled: legacyEnabled,
             badgeFor: legacyCaption)
+        if preferences.subscriptionAccountOrder == nil {
+            savedAccountOrder = Dictionary(grouping: migratedSelection.items.map(\.account).uniqued()) {
+                $0.providerID.subscriptionCardID.raw
+            }.filter { $0.value.count > 1 }
+        }
         var selection = migratedSelection
         if selection.explicitLabels != true {
             let known = accountIndex.values.flatMap { $0 } + menuBarProjections.flatMap { $0.rows.map(\.account) }
@@ -449,8 +458,7 @@ public final class UsageStore {
             selection.migrateLegacyCaptions(shownRows: beforeUpgrade.filter(\.isShown), labelsWereShown: showsLabels,
                                             badgeFor: legacyCaption)
         }
-        selection.preserveLegacyMeterOrder(savedCardOrder: legacyCardOrder,
-                                           cardOrder: legacyOrder.filter(composedProviderOrder.contains))
+        selection.legacyProviderOrderOverride = nil
         selection.appendNewAccounts(menuBarTrackedAccounts.filter { providerOrder.contains($0.providerID.subscriptionCardID) })
         menuBarMeterSelection = selection
         if selection != migratedSelection { preferences.menuBarMeterSelection = selection }
@@ -531,13 +539,6 @@ public final class UsageStore {
         guard updated != merged || savedProviderOrder.isEmpty else { return }
         preferences.subscriptionProviderOrder = updated
         savedProviderOrder = updated
-    }
-
-    /// `ids` in the composed order, ignoring the user's card order.
-    func builtInProviderOrder(_ ids: [ProviderID]) -> [ProviderID] {
-        let set = Set(ids)
-        let cardOrder = composedProviderOrder.map(\.subscriptionCardID).uniqued()
-        return cardOrder.filter(set.contains) + ids.filter { !cardOrder.contains($0) }
     }
 
     public func moveProviderCard(_ provider: ProviderID, by offset: Int, in order: [ProviderID]) {

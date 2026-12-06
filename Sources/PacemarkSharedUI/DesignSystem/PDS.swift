@@ -202,23 +202,6 @@ public struct PDSCardRhythm: Sendable {
   }
 }
 
-public struct PDSCardDrag {
-  public let changed: (DragGesture.Value) -> Void
-  public let ended: (DragGesture.Value) -> Void
-
-  public init(changed: @escaping (DragGesture.Value) -> Void,
-              ended: @escaping (DragGesture.Value) -> Void) {
-    self.changed = changed
-    self.ended = ended
-  }
-
-  @MainActor fileprivate func attach<Content: View>(to content: Content) -> some View {
-    content.contentShape(Rectangle())
-      .highPriorityGesture(DragGesture(minimumDistance: PDS.Space.xs, coordinateSpace: .global)
-        .onChanged(changed).onEnded(ended))
-  }
-}
-
 /// The section surface, including the header gutter and border.
 public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
   private static var isQAFixture: Bool { ProcessInfo.processInfo.arguments.contains("--qa-display") }
@@ -226,14 +209,12 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
   let titleAccessibilityLabel: String?
   let titleHelp: String?
   let rhythm: PDSCardRhythm?
-  let cardDrag: PDSCardDrag?
   let mark: Mark
   let accessory: Accessory
   let content: Content
   public init(
     _ title: String? = nil, titleAccessibilityLabel: String? = nil, titleHelp: String? = nil,
     rhythm: PDSCardRhythm? = nil,
-    cardDrag: PDSCardDrag? = nil,
     @ViewBuilder mark: () -> Mark = { EmptyView() }, @ViewBuilder accessory: () -> Accessory,
     @ViewBuilder content: () -> Content
   ) {
@@ -241,7 +222,6 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
     self.titleAccessibilityLabel = titleAccessibilityLabel
     self.titleHelp = titleHelp
     self.rhythm = rhythm
-    self.cardDrag = cardDrag
     self.mark = mark()
     self.accessory = accessory()
     self.content = content()
@@ -272,7 +252,7 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
     let layout = usesSettingsInsets
       ? AnyLayout(PDSSettingsCardLayout(hasTitle: title != nil))
       : AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
-    let card = layout {
+    layout {
       if let title {
         let header = header(title).controlSize(.small).pdsSettingsCardContentFrame(measuresFrames)
         if let rhythm {
@@ -324,7 +304,6 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
     .environment(\.insidePDSCard, true)
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("pds.card")
-    if let cardDrag { cardDrag.attach(to: card) } else { card }
   }
 }
 

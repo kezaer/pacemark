@@ -1,26 +1,61 @@
 import AppKit
 import SwiftUI
+import PacemarkCore
 
-struct PopoverCardCursorRegions: PreferenceKey {
-    var cards: [Anchor<CGRect>] = []
+struct LedgerDragRegions: PreferenceKey {
+    struct Card {
+        let frame: Anchor<CGRect>
+        let accounts: [AccountKey: Anchor<CGRect>]
+        let controls: [Anchor<CGRect>]
+        let movesProvider: Bool
+
+        func resolve(in geometry: GeometryProxy, origin: CGPoint = .zero) -> LedgerDragHitRegions {
+            func rect(_ anchor: Anchor<CGRect>) -> CGRect {
+                geometry[anchor].offsetBy(dx: origin.x, dy: origin.y)
+            }
+            return LedgerDragHitRegions(card: rect(frame), accounts: accounts.mapValues(rect),
+                                        controls: controls.map(rect), movesProvider: movesProvider)
+        }
+    }
+
+    var cards: [Card] = []
+    var accounts: [AccountKey: Anchor<CGRect>] = [:]
     var controls: [Anchor<CGRect>] = []
     var viewport: Anchor<CGRect>?
+    var isDraggingAccount = false
 
     static var defaultValue: Self { Self() }
 
     static func reduce(value: inout Self, nextValue: () -> Self) {
         let next = nextValue()
         value.cards.append(contentsOf: next.cards)
+        value.accounts.merge(next.accounts) { _, latest in latest }
         value.controls.append(contentsOf: next.controls)
+        value.isDraggingAccount = value.isDraggingAccount || next.isDraggingAccount
         if let viewport = next.viewport { value.viewport = viewport }
     }
 }
 
+struct LedgerDragHitRegions: Equatable {
+    enum Target: Equatable {
+        case none, provider, account(AccountKey)
+    }
+
+    var card: CGRect = .zero
+    var accounts: [AccountKey: CGRect] = [:]
+    var controls: [CGRect] = []
+    var movesProvider = false
+
+    func target(at point: CGPoint) -> Target {
+        guard card.contains(point), !controls.contains(where: { $0.contains(point) }) else { return .none }
+        if let account = accounts.first(where: { $0.value.contains(point) })?.key { return .account(account) }
+        return movesProvider ? .provider : .none
+    }
+}
+
 extension View {
-    func ledgerCardControlCursor() -> some View {
-        anchorPreference(key: PopoverCardCursorRegions.self, value: .bounds) {
-            PopoverCardCursorRegions(controls: [$0])
-        }
+    func ledgerDragControl() -> some View {
+        transformAnchorPreference(key: LedgerDragRegions.self, value: .bounds) { $0.controls.append($1) }
     }
 }
 
@@ -37,29 +72,26 @@ struct PopoverCardCursorPolicy: Equatable {
         }
     }
 
-    var cards: [CGRect] = []
-    var controls: [CGRect] = []
+    var cards: [LedgerDragHitRegions] = []
     var viewport: CGRect = .zero
     var isDragging = false
 
     func cursor(at point: CGPoint) -> Cursor {
         if isDragging { return .closedHand }
-        guard viewport.contains(point), cards.contains(where: { $0.contains(point) }),
-              !controls.contains(where: { $0.contains(point) }) else { return .arrow }
+        guard viewport.contains(point), cards.contains(where: { $0.target(at: point) != .none }) else { return .arrow }
         return .openHand
     }
 }
 
 struct PopoverCardCursorOverlay: View {
-    let regions: PopoverCardCursorRegions
+    let regions: LedgerDragRegions
     let reorder: PopoverProviderReorder
 
     var body: some View {
-        let isDragging = reorder.preview != nil
+        let isDragging = reorder.preview != nil || regions.isDraggingAccount
         GeometryReader { geometry in
             PopoverCardCursor(policy: PopoverCardCursorPolicy(
-                cards: regions.cards.map { geometry[$0] },
-                controls: regions.controls.map { geometry[$0] },
+                cards: regions.cards.map { $0.resolve(in: geometry) },
                 viewport: regions.viewport.map { geometry[$0] } ?? .zero,
                 isDragging: isDragging
             ))

@@ -211,15 +211,17 @@ exit
 
 Run `Scripts/qa/ui-pass.sh <output-directory> --popover-footer` to capture and measure the card viewport, pinned footer, 40 pt Refresh and Settings hit areas, and Codex banked-reset column in light and dark. The pass covers Ledger, Standard and Compact at their natural heights and in a 180 pt fixture window, with a live reading and with a Codex setup card. It presses Settings through Accessibility and checks that the popover closes. Each layout is also captured mid-refresh, with Vision checking that the footer shows progress. Use `pacemark-qa launch --popover --short-popover` with a demo scenario to reproduce the short window.
 
-Provider reordering starts from anywhere on a draggable Ledger card. Verify that moving one card shifts its neighbors and keeps the footer and popover frame in place. Exercise Escape, release outside the card viewport, and a click below the header. Check the Move Up and Move Down accessibility actions in the Ledger and Accounts, and compare the saved provider sequence with the status artwork. The Standard and Compact compatibility previews read the saved sequence. API Spend stays after the subscription cards.
+Drag a single-account Ledger card from the header, body or limit rows. On multi-account cards, the header, padding and spaces between account blocks move the provider. A drag from an account block moves its name, chips and limits. Check buttons and menus by clicking and by attempting to drag from them. Verify that only the target lifts and the footer and popover frame stay in place. Exercise Escape and a release outside the permitted drop area.
 
-Launch `--scenario multi-two --popover --provider-reorder` for an interactive fixture. Use `mouse down`, `mouse drag`, and `mouse up` with x and y in points from the popover's top left. The fixture dispatches these events inside its own window. Add `--reduce-motion` to check the same gesture with movement animations off. Relaunch with `--provider-reorder` to reload the fixture preferences, then use `--status-item --provider-reorder` to compare the strip and its accessibility label. The display session removes its temporary preferences on teardown.
+Launch `--scenario ledger-groups --popover --provider-reorder --labels accounts` for the Codex 100 and 200 rows. Use `mouse down`, `mouse drag`, and `mouse up` with x and y in points from the popover's top left. The fixture dispatches events inside its own window. Add `--reduce-motion` to check the gesture with movement animations off. Relaunch with `--status-item --provider-reorder --labels accounts` in the same session to compare the strip and its accessibility label using the saved order. The display session removes its temporary preferences on teardown.
+
+With the demo bundle built, run `Scripts/check-test-preferences.sh --allow-qa-profile Scripts/qa/pacemark-qa run -- python3 -B Scripts/qa/account-reorder.py .build/qa/account-reorder` to capture a single-account card lifted from its body, a Claude account block lifted from a limit row, and a Codex account reorder with the matching strip. The captures use one dark 2× display session.
 
 For cursor QA, launch `--scenario ledger-reorder --popover --provider-reorder --ledger-geometry --use-reset`.
 Use `check --window popover` for card and control frames, `mouse move x y` to send a fixture hover,
 and `mouse cursor` to record the fixture's current AppKit cursor in its session log. Set
 `PACEMARK_QA_PASS_LOG` to a fresh absolute path before `pacemark-qa run` to save the fixture log.
-Check the header, name, detail rows, reset-time tooltip and card padding for the open hand.
+Check the header, details, read-only chips and padding for the open hand. The whole block moves from a detail on a multi-account card. The whole card moves from a detail on a single-account card.
 Check the banked reset button and recovery controls for the arrow. After moving at least 4 pt
 with the button held, check for the closed hand over the footer. Check again after `key escape`,
 an in-list drop, and a drop outside the card viewport. Fixture input leaves the system pointer in place.
