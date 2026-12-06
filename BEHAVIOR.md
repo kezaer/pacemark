@@ -85,7 +85,9 @@ See [LaneScheduleTests](Tests/PacemarkCoreTests/LaneScheduleTests.swift), [Accou
 
 A scheduled reset describes when a quota window renews. Pacemark displays the countdown or the available reset evidence. Banked credits are separate. A provider count can be shown as a read-only chip. When Codex offers a usable credit and an eligible live limit, click the count and confirm **Use Reset**. The confirmation identifies the account and the source for an attached home. Cancel leaves the credit alone. Each manual use needs its own confirmation. A success requests a new reading and a failed or ineligible attempt shows feedback.
 
-Grok Build uses the cadence named by the official usage report. With no cadence, its reset still uses the reported date and time. The legacy `cursor-agent` panel keeps each pool’s reset day and uses a monthly pace only when the panel reports a monthly plan.
+A reported reset shows the same relative countdown across Ledger, Menu Bar settings and usage meters. Hover help includes the local date or day and clock time, and VoiceOver spells out the countdown. Retained readings show the age of the reading. A remembered limit past its reported reset says when it reset and that it has not been read since.
+
+Grok Build uses the cadence named by the official usage report. With no named cadence, the Ledger heads the reading column **Pace** and still counts down to the reported reset. The legacy `cursor-agent` panel keeps each pool’s reset day and uses a monthly pace only when the panel reports a monthly plan.
 
 **Automatic expiring resets** start off. Enable them in Settings › Expiring Resets and choose 1–10 minutes before expiry. The default is 10 minutes. The lead-time migration clamps saved values above 10 minutes to 10. Missing or otherwise invalid values use the 10-minute default. A saved choice within range stays. Built-in, Pacemark-owned and tracked attached Codex homes can participate. Manual redemption requires app-server support (Codex 0.141.0 or later). Targeted automatic redemption requires 0.143.0 or later. Claude and the other providers currently have no verified equivalent.
 

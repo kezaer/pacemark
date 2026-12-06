@@ -59,7 +59,7 @@ struct LedgerSectionView: View {
         let hasDetailRows = presentations.contains { !$0.detailWindows.isEmpty }
         let shownWindows = presentations.compactMap(\.inlineWindow)
         let kinds = Set(shownWindows.map(\.value.window.kind.persistentID))
-        let names = Set(shownWindows.map(\.column))
+        let names = Set(shownWindows.compactMap(\.column))
         let column = kinds.count == 1 && names.count == 1 ? names.first : nil
         let paceHeading = hasDetailRows ? "Pace" : column.map { "Pace · \($0)" } ?? "Pace"
         let hasReading = presentations.contains { $0.hasReading }
@@ -225,7 +225,7 @@ struct LedgerSectionView: View {
     /// The reset column becomes Read only when every row shows at least one stale reading's age.
     static func showsReadAge(_ accounts: [(ProviderAccountEntry, LedgerAccountPresentation)]) -> Bool {
         !accounts.isEmpty && accounts.allSatisfy { _, presentation in
-            presentation.shownWindows.contains { $0.readAt != nil }
+            presentation.shownWindows.contains { $0.reset.retainedReadAt != nil }
         }
     }
 

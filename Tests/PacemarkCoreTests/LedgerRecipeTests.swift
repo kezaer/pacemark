@@ -71,14 +71,14 @@ struct LedgerRecipeTests {
 
     @Test func readAgeLabelsFitTheResetColumn() {
         func age(_ minutes: Double) -> String? {
-            Countdown.readAgeLabel(capturedAt: now.addingTimeInterval(-minutes * 60), now: now)
+            Countdown.updatedLabel(capturedAt: now.addingTimeInterval(-minutes * 60), now: now)
         }
         #expect(age(0) == "just now")
         #expect(age(4) == "4m ago")
         #expect(age(120) == "2h ago")
         #expect(age(23 * 60 + 59) == "23h ago")
         #expect(age(3 * 24 * 60) == "3d ago")
-        #expect(Countdown.readAgeLabel(capturedAt: nil, now: now) == nil)
+        #expect(Countdown.updatedLabel(capturedAt: nil, now: now) == nil)
     }
 
     @Test func staleReadingExplainsItsFailureAsSoonAsItIsStale() {
@@ -91,7 +91,7 @@ struct LedgerRecipeTests {
         let row = LedgerRowRecipe(snapshot: stale, percentageMode: .remaining, now: now)
         #expect(row.health.isTransientlyStale)
         #expect(row.health.retainedReadingTip == "Stale reading\n\(reason.message)")
-        #expect(row.primary?.visibleTime(at: now) == "just now")
+        #expect(row.primary?.reset.text == "just now")
     }
 
     @Test func weeklyWinsEvenWhenTheSessionRunsOutFirst() {
@@ -122,7 +122,7 @@ struct LedgerRecipeTests {
         let selected = row(windows, choice: choice)
         #expect(selected.primary?.column == "Fable")
         #expect(selected.primary?.value.displayedPercentage == 50)
-        #expect(selected.primary?.resetDeadline == fable.resetSchedule.deadline)
+        #expect(selected.primary?.reset.deadline == fable.resetSchedule.deadline)
         #expect(selected.windows.count == windows.count)
         #expect(row(windows, choice: .fiveHour).primary?.column == "5h")
         #expect(row(windows, choice: .closest).primary?.value.window == session)
@@ -266,12 +266,12 @@ struct LedgerRecipeTests {
         let kind = WindowKind.other("Other weekly")
         let elapsed = row([window(kind, used: 0, resetsIn: -30)], providerID: .antigravity)
         #expect(elapsed.primary?.value.displayedPercentage == 100)
-        #expect(elapsed.primary?.countdown == nil)
-        #expect(elapsed.primary?.resetDeadline == nil)
+        #expect(elapsed.primary?.reset.text == nil)
+        #expect(elapsed.primary?.reset.deadline == nil)
         #expect(elapsed.primary?.pace == nil)
         let future = row([window(kind, used: 0, resetsIn: 10_800)], providerID: .antigravity)
-        #expect(future.primary?.countdown == "3h")
-        #expect(future.primary?.resetDeadline == now.addingTimeInterval(10_800))
+        #expect(future.primary?.reset.text == "3h")
+        #expect(future.primary?.reset.deadline == now.addingTimeInterval(10_800))
         #expect(future.primary?.pace?.expectedRemaining != nil)
     }
 
@@ -279,11 +279,11 @@ struct LedgerRecipeTests {
         let unavailable = window(used: 95, resetsIn: 9_000, freshness: .unavailable(since: now))
         let recipe = row([unavailable])
         #expect(recipe.windows.first?.value.displayedPercentage == nil)
-        #expect(recipe.windows.first?.resetDeadline == nil)
+        #expect(recipe.windows.first?.reset.deadline == nil)
         #expect(recipe.windows.first?.pace == nil)
         let remembered = row([window(used: 70, resetsIn: -100)], remembered: true)
         #expect(remembered.windows.first?.value.displayedPercentage == nil)
-        #expect(remembered.windows.first?.passedReset?.hasPrefix("Not read since reset") == true)
+        #expect(remembered.windows.first?.reset.text?.hasPrefix("Not read since reset") == true)
     }
 
     @Test func tightestPrioritizesRunoutAndNextResetUsesTheSoonestDeadline() {

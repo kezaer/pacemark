@@ -1,57 +1,5 @@
 import Foundation
 
-/// Default-login plan U8 (R7, R8, KTD10): how a remembered account's row reads, decided once
-/// for Standard, Compact and Settings. The treatment is keyed on the row's kind, never on
-/// freshness: an engine row that is stale keeps its "Stale" capsule and its gauges.
-///
-/// - The identity row carries `lastReadLabel` ("Last read 2m ago") where an engine row
-///   would carry "Stale". A remembered row never says "Stale".
-/// - A window whose scheduled reset has passed draws as one line, its label and
-///   `Countdown.resetNotReadLine` ("Not read since reset today at 1:10 PM"), with no gauge
-///   and no number (R8). Every other window keeps its dimmed meter. The reset is read off the
-///   window's own schedule rather than its freshness, so a reading the aging pass has not
-///   reached yet still never states a value past its reset.
-public struct RememberedRowRecipe: Sendable, Equatable {
-    /// `Countdown.lastReadLabel`; nil only when nothing records when the account was read.
-    public let lastReadLabel: String?
-    /// One per window, in the order given — what `UsageBarsStack` lays out: the reset line
-    /// that replaces the window's meter, or nil for its (dimmed) meter.
-    public let resetNotReadLines: [String?]
-    /// The same lines in `Countdown`'s compact form, which is what the row draws.
-    public let compactResetNotReadLines: [String?]
-
-    public init(
-        windows: [UsageWindow],
-        lastReadAt: Date?,
-        now: Date,
-        timeZone: TimeZone = .current,
-        locale: Locale = .current
-    ) {
-        lastReadLabel = Countdown.lastReadLabel(capturedAt: lastReadAt, now: now)
-        resetNotReadLines = windows.map { window in
-            Self.resetNotReadLine(for: window, now: now, timeZone: timeZone, locale: locale)
-        }
-        compactResetNotReadLines = windows.map { window in
-            Self.resetNotReadLine(for: window, now: now, timeZone: timeZone, locale: locale, compact: true)
-        }
-    }
-
-    /// The reset line for one window of a remembered row, or nil while its reset is ahead
-    /// (or it has none: a window with no scheduled reset keeps the ordinary unavailable
-    /// meter, since "Reset …" would name a reset nobody reported).
-    public static func resetNotReadLine(
-        for window: UsageWindow,
-        now: Date,
-        timeZone: TimeZone = .current,
-        locale: Locale = .current,
-        compact: Bool = false
-    ) -> String? {
-        guard let deadline = window.resetSchedule.deadline, !(deadline > now) else { return nil }
-        return Countdown.resetNotReadLine(
-            resetAt: deadline, now: now, timeZone: timeZone, locale: locale, compact: compact)
-    }
-}
-
 /// One meter a Compact account row draws. The window keeps its own per-window freshness, so
 /// a retained stale row stays stale and an unavailable one keeps its label but no value.
 public struct CompactAccountRowWindow: Sendable, Equatable {
@@ -87,7 +35,8 @@ public struct CompactAccountRowRecipe: Sendable, Equatable {
     public static let maximumShownWindows = 2
 
     public let content: Content
-    public let shownWindows: [CompactAccountRowWindow]
+    private let shownCells: [PlacedCell]
+    public var shownWindows: [CompactAccountRowWindow] { shownCells.map(\.window) }
     /// R12: the "+N" count — windows the row has no room for.
     public let overflowCount: Int
     /// R14: the Micro twin of the user's meter style.
@@ -125,7 +74,7 @@ public struct CompactAccountRowRecipe: Sendable, Equatable {
     ///   - showsAntigravityFiveHourWindows: the compatibility flag, the
     ///     other switch `appDisplaySnapshot(for:)` filters with.
     ///   - isRemembered: U8, the row is an account the default login left. Its tooltip
-    ///     names when it was last read and, per window, its reset (`RememberedRowRecipe`).
+    ///     names when it was last read and, per window, its reset (`ResetPresentation`).
     ///   - lastReadAt: U8, when a remembered account was last read; the snapshot's capture
     ///     time stands in when absent.
     public init(
@@ -170,7 +119,7 @@ public struct CompactAccountRowRecipe: Sendable, Equatable {
         )
         guard content == .meters else {
             self.content = content
-            self.shownWindows = []
+            self.shownCells = []
             self.overflowCount = 0
             self.tooltip = ""
             self.accessibilityValue = ""
@@ -181,28 +130,24 @@ public struct CompactAccountRowRecipe: Sendable, Equatable {
         let shown = snapshot.providerID == .antigravity
             ? Self.onePerAntigravityPool(from: windows)
             : Self.shownWindows(from: windows)
-        self.shownWindows = shown.map { window in
-            CompactAccountRowWindow(
+        self.overflowCount = windows.count - shown.count
+
+        let dimmed = isDimmed
+        func reset(for window: UsageWindow) -> ResetPresentation {
+            ResetPresentation(window: window, now: now, health: reading, capturedAt: snapshot.capturedAt,
+                              timeZone: timeZone, locale: locale)
+        }
+        shownCells = shown.map { window in
+            let cell = CompactAccountRowWindow(
                 window: window,
                 shortLabel: Self.shortLabel(for: window.kind),
                 displayedPercentage: UsageMeterReading(window: window).roundedPercentage(for: percentageMode)
             )
+            return PlacedCell(window: cell, ownLabel: nil, reset: reset(for: window))
         }
-        self.overflowCount = windows.count - shown.count
-
-        let dimmed = isDimmed
-        let lines = windows.map { window -> (tooltip: String, spoken: String) in
-            // U8 (R8): a remembered window past its reset says when it reset, never a value.
-            if isRemembered,
-               let line = RememberedRowRecipe.resetNotReadLine(
-                   for: window, now: now, timeZone: timeZone, locale: locale) {
-                let name = window.kind.spokenName
-                return (tooltip: "\(name): \(line)", spoken: "\(name): \(line)")
-            }
-            return Self.windowDescription(
-                window, percentageMode: percentageMode, dimmed: dimmed,
-                showsWindowState: !isRemembered, now: now
-            )
+        let resets = windows.map { reset(for: $0) }
+        let lines = zip(windows, resets).map { window, reset in
+            Self.windowDescription(window, reset: reset, percentageMode: percentageMode, dimmed: dimmed)
         }
         self.tooltip = lines.map(\.tooltip).joined(separator: "\n")
         self.accessibilityValue = lines.map(\.spoken).joined(separator: "; ")
@@ -215,21 +160,21 @@ public struct CompactAccountRowRecipe: Sendable, Equatable {
     public struct PlacedCell: Sendable, Equatable {
         public let window: CompactAccountRowWindow
         public let ownLabel: String?
+        public let reset: ResetPresentation
     }
 
     /// The shown windows under the card header's columns: each under its own kind, then any
     /// left over in the first empty column, so nothing the recipe shows is dropped. With no
     /// columns, the shown windows in order with no labels of their own.
     public func placedWindows(columns: [WindowKind]) -> [PlacedCell?] {
-        guard !columns.isEmpty else { return shownWindows.map { PlacedCell(window: $0, ownLabel: nil) } }
-        var placed: [PlacedCell?] = columns.map { kind in
-            shownWindows.first { $0.window.kind.persistentID == kind.persistentID }
-                .map { PlacedCell(window: $0, ownLabel: nil) }
+        guard !columns.isEmpty else { return shownCells.map(Optional.some) }
+        var placed = columns.map { kind in
+            shownCells.first { $0.window.window.kind.persistentID == kind.persistentID }
         }
         let used = Set(placed.compactMap { $0?.window.window.kind.persistentID })
-        for leftover in shownWindows where !used.contains(leftover.window.kind.persistentID) {
+        for cell in shownCells where !used.contains(cell.window.window.kind.persistentID) {
             if let gap = placed.firstIndex(where: { $0 == nil }) {
-                placed[gap] = PlacedCell(window: leftover, ownLabel: leftover.shortLabel)
+                placed[gap] = PlacedCell(window: cell.window, ownLabel: cell.window.shortLabel, reset: cell.reset)
             }
         }
         return placed
@@ -356,36 +301,15 @@ public struct CompactAccountRowRecipe: Sendable, Equatable {
 
     // MARK: - Tooltip and VoiceOver
 
-    /// A stale window's state words, as `UsageBarView` prints them.
-    private static func lastKnownState(_ window: UsageWindow, now: Date) -> String {
-        Countdown.updatedLabel(capturedAt: window.freshness.observedAt, now: now).map { "Last known \($0)" }
-            ?? "Last known"
-    }
-
-    /// R13: the same pieces, wording and reset formatter `UsageBarView` puts in a Micro row's
-    /// `.help` and accessibility value — the percentage in the chosen mode, the window's own
-    /// state ("Last known …", "Unavailable") and `meterResetLine(now:)`'s "Resets in …".
-    ///
-    /// U8: a remembered row drops the per-window "Last known …" (`showsWindowState: false`);
-    /// the row's own last-read line already says it once.
     private static func windowDescription(
-        _ window: UsageWindow,
-        percentageMode: UsagePercentageMode,
-        dimmed: Bool,
-        showsWindowState: Bool,
-        now: Date
+        _ window: UsageWindow, reset: ResetPresentation, percentageMode: UsagePercentageMode, dimmed: Bool
     ) -> (tooltip: String, spoken: String) {
         let reading = UsageMeterReading(window: window)
         let pct = reading.roundedPercentage(for: percentageMode)
-        let state: String? = switch window.freshness {
-        case .live:
-            nil
-        case .stale:
-            showsWindowState ? lastKnownState(window, now: now) : nil
-        case .unavailable:
-            "Unavailable"
+        let name = window.displayLabel ?? window.kind.spokenName
+        if reset.isMissed {
+            return (tooltip: "\(name): \(reset.help ?? reset.spoken)", spoken: "\(name): \(reset.spoken)")
         }
-        let reset = window.freshness.isUnavailable ? nil : window.meterResetLine(now: now)?.tooltip
 
         var shown: [String] = []
         var spoken: [String] = []
@@ -397,16 +321,13 @@ public struct CompactAccountRowRecipe: Sendable, Equatable {
         if reading.usesCriticalInk(dimmed: dimmed) {
             spoken.append("critical")
         }
-        if let state {
-            shown.append(state)
-            spoken.append(state)
+        if window.freshness.isUnavailable {
+            shown.append("Unavailable")
+            spoken.append("Unavailable")
         }
-        if let reset {
-            shown.append(reset)
-            spoken.append(reset)
-        }
+        if let help = reset.help { shown.append(help) }
+        spoken.append(reset.spoken)
 
-        let name = window.kind.spokenName
         return (
             tooltip: shown.isEmpty ? name : "\(name): \(shown.joined(separator: " · "))",
             spoken: spoken.isEmpty ? name : "\(name): \(spoken.joined(separator: ", "))"

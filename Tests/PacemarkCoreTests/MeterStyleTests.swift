@@ -626,29 +626,6 @@ struct MeterStyleTests {
         }
     }
 
-    @Test func resetLineKeepsBareAndTooltipCopyInSyncAcrossWindowKinds() {
-        let deadline = now.addingTimeInterval(3 * 3_600 + 11 * 60)
-        let rolling = UsageWindow(kind: .fiveHour, utilization: 20, resetsAt: deadline)
-        let billing = UsageWindow(
-            kind: .billingPeriod(label: "Monthly", duration: 30 * 24 * 60 * 60),
-            utilization: 20,
-            resetsAt: deadline
-        )
-
-        for window in [rolling, billing] {
-            #expect(window.resetSchedule.meterResetLine(now: now) == MeterResetLine(
-                countdown: "3h 11m",
-                shortCountdown: "3h",
-                tooltip: "Resets in 3h 11m"
-            ))
-        }
-        #expect(ResetSchedule.scheduled(now).meterResetLine(now: now) == MeterResetLine(
-            countdown: "now",
-            tooltip: "Resets now"
-        ))
-        #expect(ResetSchedule.unresolved(.absent).meterResetLine(now: now) == nil)
-    }
-
     @Test func launchTokensParseExactlyThreeKnownComponents() {
         #expect(MeterStyle(launchToken: "micro.chip.event") == MeterStyle(
             format: .micro,

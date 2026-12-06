@@ -164,6 +164,11 @@ def fixtures():
         }
         targets = {'variant': markers[name], 'viewport': target(id='popover.cards')} if name in markers else None
         yield ledger(name, scenario, *flags, targets=targets)
+    yield ledger('ledger-chip-centering', targets={
+        'grok.reset': target(id='ledger.account.inlineReading',
+                             title='Period, 75 percent left, resets in 16 days and 5 hours',
+                             inside={'id': 'popover.card.grok#0'}),
+    })
     for variant in ('unified', 'separate'):
         scene = f'grok-build-{variant}'
         card = {'id': 'popover.card.grok#0'}
@@ -173,11 +178,17 @@ def fixtures():
             'grok-build.title': target(id='pds.card.title', inside=card,
                                        fit={'full': 'Grok Build', 'size': 11, 'weight': 'semibold'}),
             'grok-build.accounts': target(id='ledger.account.identity', inside=card, count=account_count),
+            'grok-build.pace-heading': target(title='Pace', role='AXStaticText', inside=card),
+            'grok-build.reset': target(id='ledger.account.inlineReading',
+                                       title='Period, 75 percent left, resets in 16 days and 5 hours', inside=card),
             'main': target(id='ledger.account.identity', titlePrefix='Main,' if variant == 'unified' else 'Personal,',
                            inside=card),
         }
         if variant == 'separate':
             targets['work'] = target(id='ledger.account.identity', titlePrefix='Work,', inside=card)
+            targets['grok-build.work-reset'] = target(id='ledger.account.inlineReading',
+                                                     title='Period, 52 percent left, resets in 3 hours and 15 minutes',
+                                                     inside=card)
         yield ledger(f'ledger-{scene}', scene, targets=targets)
         account_label = '1 account' if variant == 'unified' else '2 accounts'
         yield settings(f'accounts-{scene}', 'accounts', scene, targets={
@@ -188,6 +199,13 @@ def fixtures():
             'grok-build.agent-source': target(id='accounts.row.source', title='Agent CLI', count=1),
         })
         yield status(f'status-{scene}', scene)
+        menu_resets = {
+            'grok-build.reset': target(title='resets in 16 days and 5 hours', role='AXStaticText', count=1),
+        }
+        if variant == 'separate':
+            menu_resets['grok-build.work-reset'] = target(title='resets in 3 hours and 15 minutes',
+                                                         role='AXStaticText', count=1)
+        yield settings(f'menu-bar-{scene}', 'menuBar', scene, targets=menu_resets)
     for scene in ('spend-states', 'spend-retained', 'six-providers', 'multi-20'):
         yield ledger(f'ledger-{scene}-bottom', scene, actions=[('ax', 'scroll', 'popover.cards', 'bottom')])
     for summary in ('tightest', 'nextReset', 'apiSpend', 'off'):

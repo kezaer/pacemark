@@ -98,16 +98,15 @@ struct GrokProviderTests {
         #expect(MenuBarPace.duration(for: window) == nil)
         let reset = try #require(DateParsing.iso8601("2026-12-22T17:52:19Z"))
         #expect(window.resetSchedule == .scheduled(reset))
-        let recipe = LedgerRowRecipe(snapshot: snapshot, percentageMode: .remaining, now: reset.addingTimeInterval(-100_000))
-        #expect(recipe.primary?.resetWithoutCadence == reset)
-        #expect(recipe.primary?.column == "Period")
-        let local = ResetClockFormatter.dateAndTime(for: reset)
-        #expect(window.meterResetLine(now: now)?.countdown == "\(local.day) \(local.time)")
-        let clock = ResetClockFormatter.dateAndTime(
-            for: reset, timeZone: TimeZone(secondsFromGMT: 0)!, locale: Locale(identifier: "en_GB")
-        )
-        #expect(clock.day == "22 Dec")
-        #expect(clock.time == "17:52")
+        let now = reset.addingTimeInterval(-16 * 86_400)
+        let recipe = LedgerRowRecipe(snapshot: snapshot, percentageMode: .remaining, now: now)
+        #expect(recipe.primary?.column == nil)
+        #expect(recipe.primary?.reset.text == "16d")
+        #expect(recipe.primary?.reset.spoken == "resets in 16 days")
+        let display = ResetPresentation(window: window, now: now, timeZone: TimeZone(secondsFromGMT: 0)!,
+                                        locale: Locale(identifier: "en_GB"))
+        #expect(display.minutesRemaining == 16 * 24 * 60)
+        #expect(display.help?.contains("22 Dec at 17:52") == true)
     }
 
     @Test func accountStatusStillAcceptsLegacyTopLevelEmail() throws {

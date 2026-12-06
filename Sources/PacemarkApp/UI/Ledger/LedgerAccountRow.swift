@@ -137,7 +137,7 @@ struct LedgerAccountRow: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            if let window = presentation.inlineWindow, window.passedReset == nil {
+            if let window = presentation.inlineWindow, !window.reset.isMissed {
                 resetCell(window)
                     .frame(height: LedgerMetrics.accountContentHeight)
                     .accessibilityHidden(true)
@@ -381,8 +381,10 @@ struct LedgerAccountRow: View {
     @ViewBuilder private func quotaReading(
         _ window: LedgerRowRecipe.Window, showsInlineReset: Bool = true
     ) -> some View {
-        if let passedReset = window.passedReset {
+        if window.reset.isMissed, let passedReset = window.reset.text {
             Text(passedReset)
+                .accessibilityLabel(window.reset.spoken)
+                .ledgerHoverTip(window.reset.help)
                 .font(PopoverLedgerType.sentence)
                 .foregroundStyle(PDS.Ink.inkSecondary)
                 .lineLimit(1)
@@ -453,7 +455,7 @@ struct LedgerAccountRow: View {
         let rateHint = muted || liveWindow.behavior == .rolling ? nil : recentRateHints[liveWindow.kind.persistentID]
         let spokenReading = [
             window.spokenLabel, amount, tier?.label.lowercased(),
-            window.spokenTime(at: now),
+            window.reset.spoken,
             window.bankedResets.map { BankedCreditDetails.tip(count: $0, details: snapshot.bankedCreditDetails, now: now) },
             rateHint
         ].compactMap { $0 }.joined(separator: ", ")
@@ -486,7 +488,7 @@ struct LedgerAccountRow: View {
     }
 
     private func resetCell(_ window: LedgerRowRecipe.Window) -> some View {
-        LedgerReadingTimeCell(window: window, health: recipe.health, now: now, alignsTrailingInk: true)
+        LedgerReadingTimeCell(window: window, alignsTrailingInk: true)
     }
 
     private func paceBar(_ window: LedgerRowRecipe.Window, dimmed: Bool) -> some View {
@@ -705,7 +707,7 @@ struct LedgerAccountPresentation {
     /// The windows the row draws, on the name line or under it.
     var shownWindows: [LedgerRowRecipe.Window] { (inlineWindow.map { [$0] } ?? []) + detailWindows.map(\.window) }
     var hasReading: Bool {
-        shownWindows.contains { $0.value.displayedPercentage != nil || $0.countdown != nil }
+        shownWindows.contains { $0.value.displayedPercentage != nil }
     }
 
     var hiddenWindowsMessage: String? {
@@ -757,15 +759,6 @@ extension View {
     @ViewBuilder
     func ledgerHoverTip(_ text: String?) -> some View {
         if let text { self.pdsHoverTip(text) } else { self }
-    }
-
-    @ViewBuilder
-    func ledgerResetHelp(deadline: Date?, window: UsageWindow, now: Date) -> some View {
-        if let deadline, let text = Countdown.resetClockText(deadline: deadline, windowName: window.displayLabel ?? window.kind.spokenName, now: now) {
-            self.pdsHoverTip(text)
-        } else {
-            self
-        }
     }
 }
 
@@ -821,52 +814,32 @@ enum LedgerStatusClock {
 /// The Ledger and Menu Bar table draw the same reset or read age from the same window.
 struct LedgerReadingTimeCell: View {
     let window: LedgerRowRecipe.Window?
-    let health: AccountHealth
-    let now: Date
     var showsBlankCell = false
     var alignsTrailingInk = false
+    var width = LedgerMetrics.resetWidth
 
     var body: some View {
         Group {
-            if let window, let deadline = window.resetWithoutCadence {
-                let reset = ResetClockFormatter.dateAndTime(for: deadline)
-                VStack(alignment: .trailing, spacing: .zero) {
-                    Text(reset.day)
-                    Text(reset.time)
-                }
-                .font(PopoverLedgerType.countdown)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .fixedSize(horizontal: false, vertical: true)
-                .foregroundStyle(window.isDimmed ? PDS.Ink.disabledText : PDS.Ink.inkTertiary)
-                .pdsColumnGuide("pds.cell.number.resets")
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(window.spokenTime(at: now))
-                .ledgerResetHelp(deadline: deadline, window: window.value.window, now: now)
-            } else if let window, let label = window.visibleTime(at: now) {
-                let text = Text(label)
+            if let window, let label = window.reset.text {
+                Text(label)
                     .font(PopoverLedgerType.countdown)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                     .foregroundStyle(window.isDimmed ? PDS.Ink.disabledText : PDS.Ink.inkTertiary)
-                    .accessibilityLabel(window.spokenTime(at: now))
+                    .accessibilityLabel(window.reset.spoken)
                     .pdsColumnGuide("pds.cell.number.resets")
                     .padding(.trailing, alignsTrailingInk ? -OpticalLeading.trailingInkBearing(
                         for: label, size: PDS.Typography.secondarySize, weight: .regular
                     ) : .zero)
-                if window.isRetainedReading {
-                    text.ledgerHoverTip(health.retainedReadingTip)
-                } else {
-                    text.ledgerResetHelp(deadline: window.resetDeadline, window: window.value.window, now: now)
-                }
+                    .ledgerHoverTip(window.reset.help)
             } else if showsBlankCell {
-                let time = window?.spokenTime(at: now) ?? "reset time unavailable"
+                let time = window?.reset.spoken ?? "reset time unavailable"
                 PDSBlankCell(window?.value.displayedPercentage == nil ? "No reading, \(time)" : time)
             } else {
                 Color.clear.frame(height: .zero)
             }
         }
-        .frame(width: LedgerMetrics.resetWidth, alignment: .trailing)
+        .frame(width: width, alignment: .trailing)
     }
 }
 

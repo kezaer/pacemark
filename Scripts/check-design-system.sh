@@ -458,6 +458,9 @@ def system_ink(code):
 
 
 def violations(path, code, literals):
+    reset_formatters = r"\bResetClockFormatter\s*\.|\bCountdown\s*\.\s*(?:string|shortString|spokenReset|reset\w*)\b"
+    for match in re.finditer(reset_formatters, code):
+        yield "reset-presentation", match, "use PacemarkCore ResetPresentation for quota readings"
     for match in raw_account_health_branches(code, path):
         yield "account-health", match, "use PacemarkCore AccountHealth"
     if path.stem in heading_files:

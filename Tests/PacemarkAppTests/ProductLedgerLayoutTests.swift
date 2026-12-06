@@ -9,6 +9,75 @@ import Testing
 struct ProductLedgerLayoutTests {
     private let now = DemoFixture.now
 
+    private enum ResetState: CaseIterable, Sendable {
+        case live, staleWindow, retainedAccount, remembered, missed, unavailable, unknownSchedule
+    }
+
+    @Test(arguments: [
+        WindowKind.fiveHour, .weekly, .billingPeriod(label: "Quarter", duration: 90 * 86_400),
+        .unspecifiedBillingPeriod, .other("Extended"),
+    ], ResetState.allCases)
+    private func resetSurfacesUseTheSamePresentation(kind: WindowKind, state: ResetState) throws {
+        let readAt = now.addingTimeInterval(-600)
+        let deadline = now.addingTimeInterval(state == .missed ? -60 : 16 * 86_400)
+        let schedule: ResetSchedule = state == .unknownSchedule ? .unresolved(.absent) : .scheduled(deadline)
+        let retained = state == .retainedAccount || state == .remembered || state == .missed
+        let remembered = state == .remembered || state == .missed
+        let freshness: UsageWindowFreshness = switch state {
+        case .staleWindow, .remembered, .missed: .stale(observedAt: readAt)
+        case .unavailable: .unavailable(since: readAt)
+        default: .live
+        }
+        let window = UsageWindow(kind: kind, utilization: 25, resetSchedule: schedule, freshness: freshness)
+        let snapshot = UsageSnapshot(providerID: .grok, windows: [window], planLabel: nil, capturedAt: readAt,
+                                     freshness: retained ? .stale(.transient("Retrying")) : .live)
+        let health = ReadingHealth(snapshot: snapshot, isRemembered: remembered)
+        let expected = ResetPresentation(window: window, now: now, health: health, capturedAt: readAt)
+
+        let ledger = LedgerRowRecipe(snapshot: snapshot, percentageMode: .remaining, now: now, isRemembered: remembered)
+        let table = MenuBarWindowResolver(
+            snapshot: snapshot, choice: .limit(kind.persistentID), ledgerChoice: .weekly, percentageMode: .remaining,
+            now: now, showsCodexSparkCounters: true, showsAntigravityFiveHourWindows: true, isRemembered: remembered
+        )
+        let compact = CompactAccountRowRecipe(
+            snapshot: snapshot, meterStyle: .default, percentageMode: .remaining, now: now,
+            requiresStandardSection: false, showsCodexSparkCounters: true, isRemembered: remembered
+        )
+        let standard = UsageBarsStack(windows: [window], percentageMode: .remaining, now: now, dimmed: retained,
+                                      meterStyle: .default, health: health, capturedAt: readAt)
+        let cell = try #require(compact.placedWindows(columns: [kind]).first ?? nil)
+        let meter = UsageBarView(window: window, percentageMode: .remaining, now: now,
+                                 meterStyle: .default, reset: standard.reset(for: window))
+
+        #expect(ledger.primary?.reset == expected)
+        #expect(table.selected?.reset == expected)
+        #expect(cell.reset == expected)
+        #expect(meter.reset == expected)
+        #expect(compact.accessibilityValue.contains(expected.spoken))
+        if let help = expected.help {
+            #expect(compact.tooltip.contains(help))
+        }
+
+        switch state {
+        case .live, .remembered:
+            #expect(expected.text == "16d")
+            #expect(expected.spoken == "resets in 16 days")
+            #expect(expected.minutesRemaining == 23_040)
+            let later = ResetPresentation(window: window, now: now.addingTimeInterval(60), health: health)
+            #expect(later.minutesRemaining == expected.minutesRemaining - 1)
+        case .staleWindow, .retainedAccount:
+            #expect(expected.text == "10m ago")
+            #expect(expected.spoken == "last read 10 minutes ago")
+            #expect(expected.minutesRemaining == 0)
+        case .missed:
+            #expect(expected.isMissed)
+            #expect(expected.spoken.hasPrefix("Not read since reset "))
+        case .unavailable, .unknownSchedule:
+            #expect(expected.text == nil)
+            #expect(expected.help == nil)
+        }
+    }
+
     // P5
     // P6
     @Test(arguments: [1, 2])
@@ -50,7 +119,7 @@ struct ProductLedgerLayoutTests {
     func everyFixtureWindowHasRoomForItsSingleQuotaHeading(columns: Int) async throws {
         let width = LedgerMetrics.columnWidth(for: columns)
         let font = NSFont.systemFont(ofSize: PDS.Typography.secondarySize, weight: .semibold)
-        let headings = Set(await fixtureWindows().map(\.column))
+        let headings = Set(await fixtureWindows().compactMap(\.column))
         #expect(headings.isSuperset(of: ["5h", "Week"]))
         let readingWidth = min(LedgerMetrics.readingWidth, width - 2 * PDS.Metrics.cardHorizontalInset)
         for column in headings.sorted() {
@@ -66,7 +135,7 @@ struct ProductLedgerLayoutTests {
 
     // P7
     @Test(arguments: [1, 2], UsagePercentageMode.allCases)
-    func aBillingPeriodHeadingUsesCompleteWords(columns: Int, mode: UsagePercentageMode) throws {
+    func anUnknownBillingPeriodUsesThePlainPaceHeading(columns: Int, mode: UsagePercentageMode) throws {
         let kind = BillingPeriodWindowClassifier.kind(periodType: nil, durationSeconds: nil)
         let window = UsageWindow(kind: kind, utilization: 30, resetsAt: now.addingTimeInterval(3_600))
         let snapshot = UsageSnapshot(providerID: .grok, windows: [window], planLabel: nil, capturedAt: now, freshness: .live)
@@ -76,7 +145,7 @@ struct ProductLedgerLayoutTests {
                                         capability: nil, percentageMode: mode, now: now,
                                         paceTolerance: .default, width: width)
         let rows = frames(of: section, width: width)
-        let heading = "Pace · Period"
+        let heading = "Pace"
         let pace = try #require(rows[heading]?[.paceHeading])
         let percentage = try #require(rows[mode == .used ? "Used" : "Left"]?[.percentageHeading])
         let reset = try #require(rows["Resets"]?[.resetHeading])
@@ -118,7 +187,7 @@ struct ProductLedgerLayoutTests {
         let font = LedgerMetrics.statusFont
         let windows = await fixtureWindows()
         let labels = Set(windows.map(\.detailLabel))
-        let times = Set(windows.compactMap { $0.visibleTime(at: now) })
+        let times = Set(windows.compactMap { $0.reset.text })
         #expect(labels.isSuperset(of: ["5h", "Weekly", "Fable"]))
         #expect(times.count > 10)
         for label in labels.sorted() {

@@ -46,7 +46,7 @@ struct LedgerStaleRowTests {
         let readAt = now.addingTimeInterval(-2 * 3_600)
         let read = entry(windows: windows(readAt: readAt), freshness: offline, capturedAt: readAt)
         #expect(readHeading([read]))
-        #expect(presentation(read).shownWindows[0].readAt == readAt)
+        #expect(presentation(read).shownWindows[0].reset.retainedReadAt == readAt)
 
         // First poll failed: stale, but nothing was ever read.
         #expect(!readHeading([entry(windows: [], freshness: offline)]))
@@ -97,8 +97,8 @@ struct LedgerStaleRowTests {
             #expect(shown.nameLineMessage == nil)
             #expect(shown.recovery.chips == recovery.chips)
             #expect(shown.shownWindows.allSatisfy { recipe.dimsReading($0) && $0.pace == nil })
-            #expect(shown.shownWindows.allSatisfy { $0.countdown == nil && $0.resetDeadline == nil })
-            #expect(shown.shownWindows.allSatisfy { $0.readAt == readAt })
+            #expect(shown.shownWindows.allSatisfy { $0.reset.deadline == nil })
+            #expect(shown.shownWindows.allSatisfy { $0.reset.retainedReadAt == readAt })
             #expect(LedgerSectionView.showsReadAge([(retained, shown)]))
         }
         let hidden = LedgerAccountPresentation(recipe: recipe, hidden: ids, recovery: recovery)
@@ -114,8 +114,8 @@ struct LedgerStaleRowTests {
         let undatedRow = presentation(undated)
         #expect(undatedRow.showsSignedOutReading)
         #expect(!LedgerSectionView.showsReadAge([(undated, undatedRow)]))
-        #expect(undatedRow.shownWindows.allSatisfy { $0.countdown == nil && $0.resetDeadline == nil })
-        #expect(undatedRow.shownWindows.allSatisfy { $0.spokenTime(at: now) == "last reading time unknown" })
+        #expect(undatedRow.shownWindows.allSatisfy { $0.reset.deadline == nil })
+        #expect(undatedRow.shownWindows.allSatisfy { $0.reset.spoken == "last reading time unknown" })
     }
 
     @Test(arguments: [
@@ -139,8 +139,8 @@ struct LedgerStaleRowTests {
         #expect(row.helpLineMessage == recovery.message)
         #expect(row.helpLineMessage != "Signed out · showing last reading")
         #expect(!LedgerAccountRow.dimsName(row))
-        #expect(row.shownWindows.allSatisfy { recipe.dimsReading($0) && $0.countdown == nil && $0.readAt == readAt })
-        #expect(row.shownWindows.allSatisfy { $0.spokenTime(at: now) == "last read 10 minutes ago" })
+        #expect(row.shownWindows.allSatisfy { recipe.dimsReading($0) && $0.reset.deadline == nil && $0.reset.retainedReadAt == readAt })
+        #expect(row.shownWindows.allSatisfy { $0.reset.spoken == "last read 10 minutes ago" })
     }
 
     @Test func summaryStripUsesItsPlannedHeight() {

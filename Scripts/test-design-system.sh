@@ -25,6 +25,17 @@ func nativeAlert() {
 SWIFT
 "$fixture/Scripts/check-design-system.sh"
 
+cat > "$ui/Reset.swift" <<'SWIFT'
+let countdown = Countdown.string(to: deadline, now: now)
+let clock = ResetClockFormatter.phrase(for: deadline, now: now)
+SWIFT
+if "$fixture/Scripts/check-design-system.sh" > "$fixture/errors" 2>&1; then
+    echo 'The direct reset formatting fixtures unexpectedly passed.' >&2
+    exit 1
+fi
+test "$(grep -c 'reset-presentation:' "$fixture/errors")" = 2
+rm "$ui/Reset.swift"
+
 cat > "$ui/Bypasses.swift" <<'SWIFT'
 let unrelatedConfirmation = false
 var body: some View {

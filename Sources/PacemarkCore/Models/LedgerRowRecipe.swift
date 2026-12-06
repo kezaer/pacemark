@@ -38,36 +38,17 @@ public struct LedgerRowRecipe: Sendable, Equatable {
     public struct Window: Sendable, Equatable {
         public let value: CompactAccountRowWindow
         public let pace: MenuBarPace?
-        public let countdown: String?
-        public let resetDeadline: Date?
-        public let passedReset: String?
+        public let reset: ResetPresentation
         public let bankedResets: Int?
         public let isDimmed: Bool
-        public let isRetainedReading: Bool
-        public let readAt: Date?
+        public var isRetainedReading: Bool { reset.isRetained }
 
-        public var resetWithoutCadence: Date? {
-            resetDeadline == nil ? nil : value.window.resetWithoutCadence
+        public var column: String? {
+            let window = value.window
+            if window.kind == .unspecifiedBillingPeriod, window.displayLabel == nil { return nil }
+            let heading = LedgerRowRecipe.heading(for: window)
+            return heading.isEmpty ? nil : heading
         }
-
-        public func visibleTime(at now: Date) -> String? {
-            if isRetainedReading { return Countdown.readAgeLabel(capturedAt: readAt, now: now) }
-            return countdown == "resets now" ? "now" : countdown
-        }
-
-        public func spokenTime(at now: Date) -> String {
-            if isRetainedReading {
-                return Countdown.lastReadLabel(capturedAt: readAt, now: now)
-                    .map { Countdown.spokenAge($0.lowercased()) } ?? "last reading time unknown"
-            }
-            if let deadline = resetWithoutCadence {
-                let reset = ResetClockFormatter.dateAndTime(for: deadline)
-                return "resets \(reset.day) at \(reset.time)"
-            }
-            return countdown.map(Countdown.spokenReset) ?? "reset time unavailable"
-        }
-
-        public var column: String { LedgerRowRecipe.heading(for: value.window) }
 
         public var detailLabel: String {
             if let label = value.window.displayLabel { return label }
@@ -89,28 +70,16 @@ public struct LedgerRowRecipe: Sendable, Equatable {
         }
 
         init(
-            value: CompactAccountRowWindow, dimmed: Bool, remembered: Bool, staleAccount: Bool,
+            value: CompactAccountRowWindow, dimmed: Bool, health: ReadingHealth,
             capturedAt: Date?, bankedResets: Int?, now: Date,
             paceTolerance: PaceTolerance
         ) {
             self.value = value
             let window = value.window
             self.bankedResets = PlanCapsulePresentation.resetsWithBankedCredit(window.kind) ? bankedResets : nil
-            // M4: one eligibility rule for the Ledger, the summary tiles and the pace coach.
-            let unusedPool = PaceEligibility.isUnusedPool(window, now: now)
-            let deadline = PaceEligibility.effectiveDeadline(for: window, now: now)
-            let pace = dimmed ? nil : PaceEligibility.pace(for: window, now: now, paceTolerance: paceTolerance)
-            self.pace = pace
-            let hasPercentage = value.displayedPercentage != nil
+            pace = dimmed ? nil : PaceEligibility.pace(for: window, now: now, paceTolerance: paceTolerance)
             isDimmed = dimmed || !window.freshness.isLive
-            isRetainedReading = !remembered && (staleAccount || !window.freshness.isLive) && hasPercentage
-            readAt = isRetainedReading ? window.observedAt ?? capturedAt : nil
-            let showsReset = !isRetainedReading && hasPercentage
-            resetDeadline = showsReset ? deadline : nil
-            countdown = !showsReset || unusedPool ? nil : deadline.map {
-                Countdown.string(to: $0, now: now)
-            } ?? (Countdown.resetText(for: window, now: now) == "Available" ? "Available" : nil)
-            passedReset = remembered ? RememberedRowRecipe.resetNotReadLine(for: window, now: now, compact: true) : nil
+            reset = ResetPresentation(window: window, now: now, health: health, capturedAt: capturedAt)
         }
     }
 
@@ -150,7 +119,7 @@ public struct LedgerRowRecipe: Sendable, Equatable {
                 window: window, shortLabel: Self.column(for: window.kind),
                 displayedPercentage: UsageMeterReading(window: window).roundedPercentage(for: percentageMode)
             )
-            return Window(value: value, dimmed: dimmed, remembered: isRemembered, staleAccount: staleAccount,
+            return Window(value: value, dimmed: dimmed, health: readingHealth,
                           capturedAt: snapshot.capturedAt, bankedResets: bankedResets, now: now, paceTolerance: paceTolerance)
         }
         windows = cells

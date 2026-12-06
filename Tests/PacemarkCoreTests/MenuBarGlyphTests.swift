@@ -18,7 +18,9 @@ struct MenuBarGlyphTests {
         let pace = try #require(MenuBarPace(usedFraction: 0.20, duration: 100, reset: now.addingTimeInterval(75), now: now))
         let summary = MenuBarSummary(text: mode == .used ? "20%" : "80%", providerID: .codex,
                                      detail: "Codex Weekly", isNeutral: false, percentageMode: mode)
-        let meter = MenuBarMeter(summary: summary, fill: nil, isLiveReading: true, pace: pace, countdown: "3d")
+        let window = UsageWindow(kind: .weekly, utilization: 20, resetsAt: now.addingTimeInterval(3 * 86_400))
+        let meter = MenuBarMeter(summary: summary, fill: nil, isLiveReading: true, pace: pace,
+                                 reset: ResetPresentation(window: window, now: now))
         #expect(meter.expectedFill == (mode == .used ? 0.25 : 0.75))
         #expect(meter.accessibilityReading == (mode == .used
             ? "Codex Weekly, 20 percent used, on pace, resets in 3 days"
