@@ -16,7 +16,8 @@ struct MenuBarPaneSizingTests {
         let defaults = DemoMemoryDefaults()
         let key = "t3.menuBar.iconSize"
         if let savedSize { defaults.set(savedSize.rawValue, forKey: key) }
-        let host = NSHostingController(rootView: IconSizeProbe().defaultAppStorage(defaults))
+        let style = MenuBarMeterStyle(defaults: defaults)
+        let host = NSHostingController(rootView: IconSizeProbe().environment(\.menuBarMeterStyle, style))
         let size = host.sizeThatFits(in: CGSize(width: 200, height: 100))
 
         #expect(size.width == CGFloat((savedSize ?? .base).rawValue))
@@ -25,8 +26,25 @@ struct MenuBarPaneSizingTests {
 
     @Test func menuBarDemoSeedsBaseIconSize() {
         let defaults = DemoMemoryDefaults()
-        MenuBarMeterControls.seedMenuBarDemo(defaults: defaults)
+        MenuBarMeterStyle.seedMenuBarDemo(defaults: defaults)
         #expect(defaults.integer(forKey: "t3.menuBar.iconSize") == MenuBarMeterTuning.IconSize.base.rawValue)
+    }
+
+    @Test(arguments: [false, true])
+    func percentageEditsNotifyOtherViewsAndPersist(enabled: Bool) async {
+        let defaults = DemoMemoryDefaults()
+        MenuBarMeterStyle.seedMenuBarDemo(defaults: defaults, showNumber: !enabled)
+        let style = MenuBarMeterStyle(defaults: defaults)
+        let previous = style.tuning
+        var edited = previous
+        edited.showNumber = enabled
+
+        await confirmation("Menu bar style changed") { changed in
+            withObservationTracking { _ = style.tuning.showNumber } onChange: { changed() }
+            style.saveChanges(from: previous, to: edited)
+        }
+        #expect(style.tuning == edited)
+        #expect(MenuBarMeterStyle(defaults: defaults).tuning == edited)
     }
 
     private struct IconSizeProbe: View {

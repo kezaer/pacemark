@@ -90,8 +90,7 @@ For a packaged app, SwiftUI does not expose its `NSStatusItem`. Pacemark finds b
 status-level windows through AppKit and tests each one against the trailing menu-bar region
 on its own display. A visible copy keeps the shared strip reachable, and the placed copy with
 the most room governs expansion. Missing frames are unknown, and display and Space changes
-allow time for windows to settle. The controller leaves eight points of spare room after a confirmed refusal and preserves its retry deadline across
-app activations.
+allow time for windows to settle. The controller accepts an exact fit at the retry deadline and preserves that deadline across app activations. An increase of at least eight points since the last expansion can shorten the wait.
 
 On macOS 27.2.1, a standalone native probe first placed a 56-point window at x = 1017 on the
 right side of the notch. A refused expansion reported a 516-point window at the same x,

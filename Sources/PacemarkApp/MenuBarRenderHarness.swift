@@ -3,9 +3,9 @@ import PacemarkCore
 
 @MainActor
 enum MenuBarRenderHarness {
-    static func sixMeterStore(preferences: Preferences) -> UsageStore {
+    static func statusStore(preferences: Preferences, meterCount: Int = 6) -> UsageStore {
         let date = DemoFixture.now
-        let sources: [(ProviderID, AccountID, String, Int?)] = [
+        let fixtures: [(ProviderID, AccountID, String, Int?)] = [
             (.claude, .primary, "", 25),
             (.codex, AccountID("qa-codex-100"), "100", 62),
             (.codex, AccountID("qa-codex-200"), "200", 75),
@@ -13,6 +13,7 @@ enum MenuBarRenderHarness {
             (.cursor, .primary, "", 90),
             (.grok, .primary, "", nil),
         ]
+        let sources = fixtures.prefix(meterCount)
         let accounts = sources.map { id, accountID, label, _ in
             ProviderAccount(id: accountID, providerID: id, label: label.isEmpty ? "Main" : label,
                             isBuiltIn: accountID == .primary)
