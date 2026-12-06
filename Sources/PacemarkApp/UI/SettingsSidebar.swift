@@ -175,8 +175,14 @@ private struct SettingsSidebarActions: View {
 enum AppVersionLabel {
     static let plain = label(in: Bundle.main.infoDictionary ?? [:])
 
+    static func developmentDescription(in info: [String: Any]) -> String? {
+        guard let description = info["PacemarkBuildDescription"] as? String,
+              !description.isEmpty else { return nil }
+        return description
+    }
+
     static func label(in info: [String: Any]) -> String? {
-        if let description = info["PacemarkBuildDescription"] as? String, !description.isEmpty {
+        if let description = developmentDescription(in: info) {
             return description
         }
         guard let short = info["CFBundleShortVersionString"] as? String,

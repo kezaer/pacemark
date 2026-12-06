@@ -127,7 +127,7 @@ Opening a new Settings window selects **General**. The popover's Settings action
 
 General uses system appearance and leaves **Open at login** off on a fresh install. The user changes appearance and registration there. A release build with the updater enabled checks for updates automatically by default. Automatic download and installation on quit is off. Turning off background checks hides the dependent switch and retains its value. **Check for Updates…** starts a manual check. Sparkle owns the preferences and last-check time. About may show the Pacemark icon. See [ProductDefaultsTests](Tests/PacemarkCoreTests/ProductDefaultsTests.swift), [ProductUpgradeTests](Tests/PacemarkCoreTests/ProductUpgradeTests.swift), [StatusItemContextMenuTests](Tests/PacemarkAppTests/StatusItemContextMenuTests.swift) and [SoftwareUpdateControllerTests](Tests/PacemarkAppTests/SoftwareUpdateControllerTests.swift). [P2](PRODUCT.md#the-user-is-the-only-author), [P8, P12](PRODUCT.md#what-the-user-sees), [P16](PRODUCT.md#freshness-and-trust).
 
-Settings and About show the release version and build number for published bundles. A local build from an untagged commit or a dirty checkout shows a development version such as `1.5.1-dev (8fbaa77)`. Uncommitted changes add `-dirty` to the revision. Sparkle can offer a published release to a development build.
+Settings and About show the release version and build number for published bundles. A local build from an untagged commit or a dirty checkout shows a development version such as `1.5.1-dev (8fbaa77)`. Uncommitted changes add `-dirty` to the revision. Development builds skip automatic checks, downloads and installs while keeping saved update preferences. **Check for Updates…** can offer a published release.
 
 ## Demo and QA
 

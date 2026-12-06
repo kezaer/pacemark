@@ -33,6 +33,7 @@ struct AppVersionLabelTests {
 struct SoftwareUpdateControllerTests {
     private func withPreferencesFixture(
         allowsAutomaticUpdates: Bool = true,
+        developmentDescription: String? = nil,
         _ body: (SoftwareUpdateController, SPUUpdater, String) throws -> Void
     ) throws {
         try PersistentDefaultsFixture.update.run { _, identifier in
@@ -40,12 +41,13 @@ struct SoftwareUpdateControllerTests {
             let contents = root.appendingPathComponent("Fixture.app/Contents")
             defer { try? FileManager.default.removeItem(at: root) }
             try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
-            let info: [String: Any] = [
+            var info: [String: Any] = [
                 "CFBundleIdentifier": identifier, "CFBundleName": "Updater Fixture",
                 "CFBundleVersion": "1", "CFBundlePackageType": "APPL",
                 "SUEnableAutomaticChecks": true, "SUAllowsAutomaticUpdates": allowsAutomaticUpdates,
                 "SUAutomaticallyUpdate": false,
             ]
+            info["PacemarkBuildDescription"] = developmentDescription
             try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
                 .write(to: contents.appendingPathComponent("Info.plist"))
             let bundle = try #require(Bundle(url: contents.deletingLastPathComponent()))
@@ -53,6 +55,40 @@ struct SoftwareUpdateControllerTests {
             let updater = SPUUpdater(hostBundle: bundle, applicationBundle: bundle, userDriver: driver, delegate: nil)
             let subject = SoftwareUpdateController(updater: updater)
             try body(subject, updater, identifier)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func buildPolicyPreservesAutomaticUpdateOptIn(isDevelopmentBuild: Bool) throws {
+        let description = isDevelopmentBuild ? "1.5.3-dev (abcdef0)" : nil
+        try withPreferencesFixture(developmentDescription: description) { _, updater, identifier in
+            updater.automaticallyChecksForUpdates = true
+            updater.automaticallyDownloadsUpdates = true
+
+            let defaults = UserDefaults.standard
+            let domain = UserDefaults.argumentDomain
+            let arguments = defaults.volatileDomain(forName: domain)
+            defer { defaults.setVolatileDomain(arguments, forName: domain) }
+
+            let bundle = updater.hostBundle
+            let policy = SoftwareUpdatePolicy(info: bundle.infoDictionary ?? [:])
+            #expect(policy.isDevelopmentBuild == isDevelopmentBuild)
+            policy.apply(to: defaults)
+            let reopened = SPUUpdater(
+                hostBundle: bundle, applicationBundle: bundle,
+                userDriver: SPUStandardUserDriver(hostBundle: bundle, delegate: nil), delegate: nil
+            )
+            let subject = SoftwareUpdateController(updater: reopened)
+            #expect(subject.automaticallyChecksForUpdates == !isDevelopmentBuild)
+            #expect(subject.automaticallyDownloadsUpdates == !isDevelopmentBuild)
+            if isDevelopmentBuild {
+                subject.automaticallyChecksForUpdates = false
+                subject.automaticallyDownloadsUpdates = false
+            }
+
+            let stored = defaults.persistentDomain(forName: identifier)
+            #expect(stored?["SUEnableAutomaticChecks"] as? Bool == true)
+            #expect(stored?["SUAutomaticallyUpdate"] as? Bool == true)
         }
     }
 
