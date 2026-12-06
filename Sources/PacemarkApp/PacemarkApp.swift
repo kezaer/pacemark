@@ -2092,6 +2092,17 @@ private enum QALaunch {
         case .singleAccount, .multiAccount: break
         default: exit(64)
         }
+        // The virtual-display controller owns the write end. Quit if it disappears.
+        let controllerInput: (any DispatchSourceRead)?
+        if CommandLine.arguments.contains("--qa-controller") {
+            let input = DispatchSource.makeReadSource(fileDescriptor: STDIN_FILENO, queue: .main)
+            input.setEventHandler { exit(0) }
+            input.activate()
+            controllerInput = input
+        } else {
+            controllerInput = nil
+        }
+        defer { controllerInput?.cancel() }
         let app = NSApplication.shared
         app.setActivationPolicy(.prohibited)
         let fixtureDate = DemoFixture.now

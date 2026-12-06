@@ -18,20 +18,18 @@ out=$(cd "$out" && pwd)
 if [[ "$mode" == --real-shape || "$mode" == --expiring-resets ]]; then
     export PACEMARK_QA_BASELINE_DIR="${PACEMARK_QA_BASELINE_DIR:-$out/baseline}"
 fi
-if [[ -e "$out/index.html" || -e "$out/session.log" ]]; then
+if [[ -e "$out/index.html" ]]; then
     echo "Choose a fresh output directory for this pass" >&2
     exit 1
 fi
 cd "$(dirname "$0")/../.."
 qa=Scripts/qa/pacemark-qa
-export PACEMARK_QA_SESSION="pass:$out:$$"
-export PACEMARK_QA_PASS_LOG="$out/session.log"
-display_up=0
+if [[ -z ${PACEMARK_QA_RUN_DIR:-} ]]; then
+    export PACEMARK_QA_PASS_LOG="$out/session.log"
+    exec "$qa" run -- "$PWD/Scripts/qa/ui-pass.sh" --run-pass "$out" "$mode"
+fi
 finish() {
     local status=$?
-    if [[ $display_up == 1 ]] && ! "$qa" display down; then
-        [[ $status != 0 ]] || status=1
-    fi
     if [[ $status != 0 ]]; then
         echo '<p>Partial pass. Only completed captures are listed.</p>' >> "$out/index.html"
     fi
@@ -47,7 +45,6 @@ cat > "$out/index.html" <<'HTML'
 <h1>Pacemark live-window QA</h1><main>
 HTML
 "$qa" display up
-display_up=1
 checks_pass=1
 can_ax=1
 can_shoot=1

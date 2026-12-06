@@ -1,9 +1,10 @@
 """Own a Pacemark virtual display until a fresh process verifies disconnect."""
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 import fcntl
 import os
 from pathlib import Path
 import selectors
+import signal
 import subprocess
 import sys
 import time
@@ -76,17 +77,19 @@ def ready_line(child):
 
 
 @contextmanager
-def virtual_display(helper, *, place=True, scale=None):
+def virtual_display(helper, *, place=True, scale=None, lock=None, beside=None):
     if scale is not None and scale not in (1, 2):
         raise ValueError('Expected a 1x or 2x QA display')
-    with display_lock() as lock:
+    with (display_lock() if lock is None else nullcontext(lock)) as lock:
         # The owner inherits the lock, while this controller alone holds the pipe's writer.
         # On controller death the owner gets EOF and releases the lock as it exits.
         command = [helper, 'display' if place else 'display-smoke']
         if scale is not None:
             command.extend(['--scale', str(scale)])
+        if beside is not None:
+            command.extend(['--beside-owned-display', beside])
         with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
-                              pass_fds=(lock.fileno(),)) as child:
+                              pass_fds=(lock.fileno(),), start_new_session=True) as child:
             display_id = None
             try:
                 line = ready_line(child)
@@ -104,7 +107,72 @@ def virtual_display(helper, *, place=True, scale=None):
                         raise RuntimeError('QA display teardown failed')
 
 
+class DisplayRun:
+    def __init__(self, helper):
+        self.helper = helper
+        self.resources = ExitStack()
+        self.lock = None
+        self.displays = {}
+        self.child = self.id = self.scale = None
+        self.place = None
+        self.closed = False
+        self.creations = {1: 0, 2: 0}
+        self.attempted = set()
+
+    def connect(self, scale, *, place=True):
+        if self.closed:
+            raise RuntimeError('This QA run has already shut down its display')
+        if self.child is not None:
+            if self.place != place:
+                raise RuntimeError('Cannot switch between a placed fixture display and a display probe')
+            if self.child.poll() is not None:
+                raise RuntimeError('The QA display owner exited')
+            if self.scale == scale:
+                return self.id
+            if scale in self.displays:
+                child, display_id = self.displays[scale]
+                result = subprocess.run([self.helper, 'display-mode', display_id, '--scale', str(scale)], timeout=4)
+                if child.poll() is not None or result.returncode != 0:
+                    raise RuntimeError(f'The owned {scale}x QA display is unavailable')
+                self.child, self.id, self.scale = child, display_id, scale
+                return self.id
+            self.child.stdin.write(str(scale))
+            self.child.stdin.flush()
+            response = ready_line(self.child)
+            if response == f'ready {scale}':
+                self.displays[scale] = self.displays.pop(self.scale)
+                self.scale = scale
+                return self.id
+            if not response.startswith('unavailable '):
+                raise RuntimeError(response.removeprefix('failed ') or 'QA display owner stopped during scale change')
+            print(f'QA display {self.id}: {response}', file=sys.stderr, flush=True)
+        if scale in self.attempted:
+            raise RuntimeError(f'QA display creation limit exceeded: already attempted {scale}x in this run')
+        self.attempted.add(scale)
+        if self.lock is None:
+            self.lock = self.resources.enter_context(display_lock())
+        self.child, self.id = self.resources.enter_context(
+            virtual_display(self.helper, scale=scale, place=place, lock=self.lock, beside=self.id)
+        )
+        self.displays[scale] = (self.child, self.id)
+        self.scale, self.place = scale, place
+        self.creations[scale] += 1
+        print(f'QA display {self.id} connected at {scale}x', file=sys.stderr, flush=True)
+        return self.id
+
+    def close(self):
+        self.closed = True
+        self.child = self.id = self.scale = self.place = None
+        self.displays.clear()
+        self.resources.close()
+
+
 if __name__ == '__main__':
+    def interrupt(signum, _frame):
+        raise SystemExit(128 + signum)
+
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, interrupt)
     try:
         with virtual_display(Path(sys.argv[1]), place=False) as (_, display_id):
             print(f'QA display {display_id} connected', flush=True)

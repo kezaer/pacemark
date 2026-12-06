@@ -29,21 +29,22 @@ marker is written after capture, display teardown and the outer guard succeed.
 For diagnostics on a shared Mac, set `PACEMARK_LEAK_GUARD_ATTRIBUTE=1` for SwiftPM, the
 hosted app wrapper or the live pass, or use `--attribute swift|mac|qa` with the guard.
 This mode reports every addition and fails on additions matching that run's known fixture
-names. CI always enforces the full inventory. On first use, macOS can register one root-owned
+names. CI always enforces the full inventory. On first use, macOS can register a root-owned
 `Pacemark QA Fixture-<display UUID>.icc` in `/Library/ColorSync/Profiles/Displays`.
-The display has a fixed name and serial, so later runs reuse that profile. The helper
-disconnects the display on exit. No supported opt-out for automatic profile registration
-was found, and the QA scripts leave system-owned files alone. The pass keeps its session log
-in the chosen output directory. Concurrent checkouts wait up to five minutes on a per-user
-cache lock that the controller holds through disconnect verification. If the controller
-exits unexpectedly, its pipe closes and the display owner disconnects and releases the lock.
+Hosts that need a second display for the scale change can also register one
+`Pacemark QA Fixture Fallback-<display UUID>.icc`. The names and serials are
+fixed, so later runs reuse those profiles. Each
+invocation owns its fixture and display. The controller holds a per-user cache lock
+through disconnect verification. Concurrent runs wait up to five minutes for
+their turn. On exit or interrupt, the controller stops its fixture before releasing
+the display. If the controller dies, its pipes close and the fixture and display
+owner exit. The UI pass keeps its session log in the chosen output directory.
 
-`Scripts/qa/display-smoke.sh` connects and disconnects the fixed display twice. WindowServer
-chooses its position for this profile check. The first cycle permits initialization and the
-second requires zero additions. CI runs the same check and verifies that killing only the
-controller disconnects the display and allows the next run to acquire the lock.
-When its macOS runner cannot create a virtual display, the job reports the smoke test as
-skipped and profile reuse must be verified on a logged-in Mac.
+`Scripts/qa/display-smoke.sh --display-only` requests the fixed display twice in one
+run, verifies that both requests return the same ID, and verifies disconnect on
+exit. WindowServer chooses the position for this check. The default
+`Scripts/qa/display-smoke.sh` runs Ledger rhythm on a placed display. When its macOS
+runner cannot create a virtual display, CI reports the graphical smoke check as skipped.
 
 Wrap ad-hoc probes with `Scripts/check-test-preferences.sh <command>` and use in-memory
 defaults for synthetic settings. `Scripts/clean-test-preferences.sh --count` inventories
@@ -189,9 +190,11 @@ while the bar is hidden. Pacemark loads the read-only SkyLight Space and reveal
 queries at runtime. Remote callouts wait for a confirmed anchor, and the reading
 timer runs only while the panel is on screen.
 
-Open the resulting `index.html` to inspect the captured windows. To drive a single fixture, use the checkout's controller.
+Open the resulting `index.html` to inspect the captured windows. For ad-hoc poses,
+launch a shell inside one controller scope and run the fixture commands there.
 
 ```bash
+Scripts/check-test-preferences.sh --allow-qa-profile Scripts/qa/pacemark-qa run -- bash
 qa=Scripts/qa/pacemark-qa
 "$qa" display up
 "$qa" launch --scenario multi-20 --appearance dark --popover --long-lists scroll
@@ -204,8 +207,7 @@ qa=Scripts/qa/pacemark-qa
 "$qa" ax press <identifier-or-title>
 "$qa" ax set <identifier> <value>
 "$qa" shot .build/display.png
-"$qa" quit
-"$qa" display down
+exit
 ```
 
 Run `Scripts/qa/ui-pass.sh <output-directory> --popover-footer` to capture and measure the card viewport, pinned footer, 40 pt Refresh and Settings hit areas, and Codex banked-reset column in light and dark. The pass covers Ledger, Standard and Compact at their natural heights and in a 180 pt fixture window, with a live reading and with a Codex setup card. It presses Settings through Accessibility and checks that the popover closes. Each layout is also captured mid-refresh, with Vision checking that the footer shows progress. Use `pacemark-qa launch --popover --short-popover` with a demo scenario to reproduce the short window.
@@ -217,7 +219,7 @@ Launch `--scenario multi-two --popover --provider-reorder` for an interactive fi
 For cursor QA, launch `--scenario ledger-reorder --popover --provider-reorder --ledger-geometry --use-reset`.
 Use `check --window popover` for card and control frames, `mouse move x y` to send a fixture hover,
 and `mouse cursor` to record the fixture's current AppKit cursor in its session log. Set
-`PACEMARK_QA_PASS_LOG` to a fresh absolute path before `display up` to find that log easily.
+`PACEMARK_QA_PASS_LOG` to a fresh absolute path before `pacemark-qa run` to save the fixture log.
 Check the header, name, detail rows, reset-time tooltip and card padding for the open hand.
 Check the banked reset button and recovery controls for the arrow. After moving at least 4 pt
 with the button held, check for the closed hand over the footer. Check again after `key escape`,
@@ -327,13 +329,14 @@ Scripts/qa/rendered-matrix.sh .build/qa/spacing
 Scripts/qa/rendered-matrix.sh .build/qa/spacing-smoke --profile smoke --live-only --live-budget 720
 Scripts/qa/rendered-matrix.sh .build/qa/spacing-focus --appearance light \
   --pose ledger-name-only --pose 'settings-menuBar-720-normal-top'
-Scripts/qa/pacemark-qa display up --scale 1
-Scripts/qa/pacemark-qa display down
 ```
 
 Choose a fresh output directory for each run. The manifest assigns a pose to
-each window, appearance, width and interaction. Per-scale results list missing
-poses, elapsed times and fixture teardown. A capture request has 20 seconds to
+each window, appearance, width and interaction. Each pose launches a fresh app
+on the same display. The controller switches backing scale in place when
+WindowServer supports it and otherwise allows a single connection per scale.
+Per-scale results list missing poses, elapsed times and shared display teardown.
+The run report counts creations by starting scale. A capture request has 20 seconds to
 return and the entire pose has 45 seconds, including measurement. A timeout
 fails the run and records the affected pose and remaining work. Each PNG has capture metadata, the AX tree
 and a layout report. The report gives hit areas in points, text paint bounds,
@@ -346,7 +349,7 @@ at those edges. Settings width probes resize the layout host. At 2×, the
 fixture keeps the exact half-point width in the hosting view and crops the
 capture to it when AppKit rounds the outer panel up.
 
-Pull-request CI and `Scripts/ci-local.sh` run the 19 smoke poses in both
+Pull-request CI and `Scripts/ci-local.sh` run the 21 smoke poses in both
 appearances at both scales with a 12-minute live budget. The **Full rendered
 layout** workflow runs daily and on demand. It runs the full manifest in four
 scale-and-appearance jobs. The default local command still runs the full matrix.

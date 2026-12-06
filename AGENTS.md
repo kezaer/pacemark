@@ -26,7 +26,14 @@ when hosted CI reports that it could not complete capture.
 
 Inject `DemoMemoryDefaults` into unit tests. For integration coverage that needs real preferences, declare a suite in `PersistentDefaultsFixture`. It uses the test run's preference ID, resets the domain before each test, and clears the domain and plist during teardown.
 
-Run test and ad-hoc probe commands through `Scripts/check-test-preferences.sh`. The Mac app test wrapper and `Scripts/qa/ui-pass.sh` apply the guard automatically. Local runs check their own persistent fixture suites and new files outside those suites. Isolated CI checks the full inventory. Live QA allows the first registration of its one fixed ColorSync profile. Run `Scripts/qa/display-smoke.sh` to verify reuse across two connections.
+Run test and ad-hoc probe commands through `Scripts/check-test-preferences.sh`. The Mac app test wrapper and `Scripts/qa/ui-pass.sh` apply the guard automatically. Local runs check their own persistent fixture suites and new files outside those suites. Isolated CI checks the full inventory. Live QA allows first registration of the fixed ColorSync profile for each QA display it uses.
+
+Use `Scripts/qa/rendered-matrix.sh`, `Scripts/qa/ui-pass.sh`, or
+`Scripts/qa/ledger-rhythm.sh` for a batch of poses. For ad-hoc poses, wrap the
+whole sequence in `Scripts/qa/pacemark-qa run -- <command>`. Keep all poses
+inside that invocation. The controller gives each run its own display and
+releases it with the fixture at the end. Use `Scripts/qa/display-smoke.sh
+--display-only` to verify a single connection, reuse and teardown.
 
 Verification has three tiers.
 

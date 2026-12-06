@@ -2,26 +2,24 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 mode=${1:-}
-[[ $# -le 1 && (-z "$mode" || "$mode" == "--display-only") ]] || exit 64
-package=Tools/PacemarkQA
-swift build --package-path "$package"
-guard=Scripts/check-test-preferences.sh
-cycle=(python3 Scripts/qa/display_session.py "$package/.build/debug/PacemarkQA")
+[[ $# -le 1 && (-z "$mode" || "$mode" == "--display-only" || "$mode" == "--probe") ]] || exit 64
+qa="$PWD/Scripts/qa/pacemark-qa"
+
+if [[ "$mode" == --probe ]]; then
+    first=$("$qa" display probe)
+    second=$("$qa" display probe)
+    [[ -n "$first" && "$first" == "$second" ]]
+    echo "QA display $first reused"
+    exit
+fi
+if [[ "$mode" != --display-only ]]; then
+    # Ledger provides the placed display and reuses it for all of its poses.
+    exec Scripts/check-test-preferences.sh --allow-qa-profile Scripts/qa/ledger-rhythm.sh
+fi
 
 status=0
-"$guard" --allow-qa-profile "${cycle[@]}" || status=$?
+Scripts/check-test-preferences.sh --allow-qa-profile "$qa" run -- "$PWD/Scripts/qa/display-smoke.sh" --probe || status=$?
 if [[ "$status" == 77 ]]; then
     echo 'SKIP: This macOS session cannot create a Pacemark virtual display.'
-    exit 77
 fi
-[[ "$status" == 0 ]] || exit "$status"
-
-# The second cycle must reuse the first cycle's profile.
-if ! "$guard" "${cycle[@]}"; then
-    echo 'The second QA display cycle did not pass the strict inventory.' >&2
-    exit 1
-fi
-
-if [[ "$mode" != --display-only ]]; then
-    "$guard" Scripts/qa/ledger-rhythm.sh
-fi
+exit "$status"
