@@ -119,22 +119,20 @@ jobs:
           xcodegen generate --quiet
           git diff --exit-code -- Pacemark.xcodeproj || { echo '::error::Pacemark.xcodeproj differs from `xcodegen generate`. Regenerate it and commit the result.'; exit 1; }
       - run: PYTHONDONTWRITEBYTECODE=1 python3 Scripts/qa/test-rendered-layout.py
-      - name: Connect and disconnect the fixed display twice
+      - name: Verify one QA display connection and teardown
         run: |
           status=0
           Scripts/qa/display-smoke.sh --display-only || status=$?
           if [[ "$status" == 77 ]]; then
             echo '::notice title=QA display smoke unavailable::This runner cannot complete the graphical smoke checks.'
             echo '**QA display smoke unavailable.** This runner cannot complete the graphical smoke checks. See the step log for the infrastructure result.' >> "$GITHUB_STEP_SUMMARY"
-          elif [[ "$status" == 0 ]]; then
-            PYTHONDONTWRITEBYTECODE=1 Scripts/check-test-preferences.sh python3 Scripts/qa/test-display-session.py --live Tools/PacemarkQA/.build/debug/PacemarkQA
-          else
+          elif [[ "$status" != 0 ]]; then
             exit "$status"
           fi
       - name: Verify Ledger rhythm geometry
         run: |
           status=0
-          Scripts/check-test-preferences.sh Scripts/qa/ledger-rhythm.sh || status=$?
+          Scripts/check-test-preferences.sh --allow-qa-profile Scripts/qa/ledger-rhythm.sh || status=$?
           if [[ "$status" == 77 ]]; then
             echo '::notice title=Ledger geometry unavailable::A graphical worker with Accessibility must complete the Ledger geometry checks.'
             echo '**Ledger geometry unavailable.** See the QA step log for the infrastructure result.' >> "$GITHUB_STEP_SUMMARY"

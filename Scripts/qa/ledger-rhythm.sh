@@ -1,33 +1,24 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-mode=${1:-}
-[[ $# -le 1 && (-z "$mode" || "$mode" == "--record") ]] || exit 64
-
 qa="$PWD/Scripts/qa/pacemark-qa"
+if [[ ${1:-} != --run-ledger ]]; then
+    mode=${1:-}
+    [[ $# -le 1 && (-z "$mode" || "$mode" == "--record") ]] || exit 64
+    mkdir -p .build/qa
+    out=$(mktemp -d "$PWD/.build/qa/ledger-rhythm.XXXXXX")
+    echo "Ledger capture evidence: $out"
+    if [[ -z "${PACEMARK_QA_SOURCE_APP:-}" ]]; then
+        export PACEMARK_QA_SOURCE_APP="$PWD/Pacemark Demo.app"
+        Scripts/build-app.sh demo > "$out/build.log" 2>&1 || { tail -80 "$out/build.log" >&2; exit 1; }
+    fi
+    export PACEMARK_QA_PASS_LOG="$out/session.log"
+    exec "$qa" run -- "$PWD/Scripts/qa/ledger-rhythm.sh" --run-ledger "$out" "$mode"
+fi
+out=$2
+mode=$3
 helper="$PWD/Tools/PacemarkQA/.build/debug/PacemarkQA"
 reference="$PWD/Scripts/qa/ledger-reference"
-mkdir -p .build/qa
-out=$(mktemp -d "$PWD/.build/qa/ledger-rhythm.XXXXXX")
-echo "Ledger capture evidence: $out"
-if [[ -z "${PACEMARK_QA_SOURCE_APP:-}" ]]; then
-    export PACEMARK_QA_SOURCE_APP="$PWD/Pacemark Demo.app"
-    Scripts/build-app.sh demo > "$out/build.log" 2>&1 || { tail -80 "$out/build.log" >&2; exit 1; }
-fi
-display_up=0
-start_display() {
-    export PACEMARK_QA_DISPLAY_SCALE="$1"
-    export PACEMARK_QA_SESSION="$out-$1"
-    export PACEMARK_QA_PASS_LOG="$out/session-$1x.log"
-    "$qa" display up
-    display_up=1
-}
-stop_display() {
-    if [[ "$display_up" == 1 ]]; then
-        "$qa" display down
-        display_up=0
-    fi
-}
 check_footer() {
     local scale=$1 appearance surface name
     for appearance in light dark; do
@@ -44,10 +35,7 @@ check_footer() {
         done
     done
 }
-trap stop_display EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-start_display 2
+"$qa" display up --scale 2
 "$helper" preflight
 status=0
 fixtures=(ledger-solo ledger-rhythm ledger-groups ledger-single-detail ledger-chip-centering banked-connected capability-failure sign-in spend-states reset-feedback)
@@ -92,11 +80,9 @@ check_card_rhythm() {
 }
 check_card_rhythm 2
 check_footer 2
-stop_display
-start_display 1
+"$qa" display up --scale 1
 check_card_rhythm 1
 check_footer 1
-stop_display
 if [[ "$mode" == --record && "$status" == 0 ]]; then
     mkdir -p "$reference"
     for fixture in "${fixtures[@]}"; do

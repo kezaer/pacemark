@@ -149,14 +149,22 @@ extension Optional {
     }
 }
 
-func displayShutdown() -> AsyncStream<Void> {
+func displayCommands() -> AsyncStream<Int> {
     signal(SIGTERM, SIG_IGN)
     let termination = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
-    // The controller holds the write end and sends no data. Read readiness signals EOF.
     let controller = DispatchSource.makeReadSource(fileDescriptor: FileHandle.standardInput.fileDescriptor, queue: .main)
     return AsyncStream { continuation in
         termination.setEventHandler { continuation.finish() }
-        controller.setEventHandler { continuation.finish() }
+        // The controller sends single-byte scale commands. EOF ends display ownership.
+        controller.setEventHandler {
+            var byte: UInt8 = 0
+            switch read(FileHandle.standardInput.fileDescriptor, &byte, 1) {
+            case 1:
+                if byte == 49 || byte == 50 { continuation.yield(Int(byte) - 48) }
+            default:
+                continuation.finish()
+            }
+        }
         continuation.onTermination = { _ in
             termination.cancel()
             controller.cancel()
@@ -216,24 +224,31 @@ private func rectValues(_ rect: CGRect) -> [CGFloat] {
     [rect.minX, rect.minY, rect.width, rect.height]
 }
 
-private func qaDisplayMode(_ id: CGDirectDisplayID, scale: Int) throws -> CGDisplayMode {
+private func qaDisplayMode(_ id: CGDirectDisplayID, scale: Int) -> CGDisplayMode? {
     let width = Int(fixtureDisplaySize.width), height = Int(fixtureDisplaySize.height)
     let options = [kCGDisplayShowDuplicateLowResolutionModes as String: true] as CFDictionary
     let modes = CGDisplayCopyAllDisplayModes(id, options) as? [CGDisplayMode] ?? []
     // WindowServer can restore the previous mode of this fixed display after reconnecting.
-    guard let mode = modes.first(where: {
+    return modes.first {
         $0.width == width && $0.height == height && $0.pixelWidth == width * scale && $0.pixelHeight == height * scale
-    }) else {
-        let available = modes.map { "\($0.width)×\($0.height) at \($0.pixelWidth)×\($0.pixelHeight)" }
-        throw DisplayUnavailable(reason: "No \(scale)x QA display mode; available: \(available)")
     }
-    return mode
 }
 
-func placeDisplay(_ id: CGDirectDisplayID, beside displays: ArraySlice<CGDirectDisplayID>, main: CGDirectDisplayID,
-                  scale: Int) throws {
+private func resolveDisplayMode(_ id: CGDirectDisplayID, scale: Int) async throws -> CGDisplayMode {
+    if let mode = qaDisplayMode(id, scale: scale) { return mode }
+    guard reconfigureQADisplay(Int32(scale)) else {
+        throw DisplayUnavailable(reason: "CoreGraphics rejected the in-place \(scale)x settings")
+    }
+    for _ in 0..<20 {
+        if let mode = qaDisplayMode(id, scale: scale) { return mode }
+        try await Task.sleep(for: .milliseconds(50))
+    }
+    throw DisplayUnavailable(reason: "No in-place \(scale)x mode")
+}
+
+func placeDisplay(_ id: CGDirectDisplayID, mode: CGDisplayMode, beside displays: ArraySlice<CGDirectDisplayID>,
+                  main: CGDirectDisplayID, scale: Int) throws {
     let right = displays.map { CGDisplayBounds($0).maxX }.max() ?? 0
-    let mode = try qaDisplayMode(id, scale: scale)
     var config: CGDisplayConfigRef?
     guard CGBeginDisplayConfiguration(&config) == .success else { throw Failure("No display configuration") }
     guard CGConfigureDisplayWithDisplayMode(config, id, mode, nil) == .success,
@@ -247,6 +262,34 @@ func placeDisplay(_ id: CGDirectDisplayID, beside displays: ArraySlice<CGDirectD
     // WindowServer can snap the origin to a different position on a virtual machine.
     guard placement == .success, otherBounds.allSatisfy({ bounds.intersection($0).isEmpty }) else {
         throw DisplayUnavailable(reason: "Virtual display placement failed (status \(placement.rawValue), requested x \(right), got \(bounds); existing displays: \(otherBounds))")
+    }
+    try validateDisplay(id, scale: scale, main: main)
+}
+
+private func changeScale(_ id: CGDirectDisplayID, scale: Int, main: CGDirectDisplayID,
+                         origin: CGPoint, beside displays: ArraySlice<CGDirectDisplayID>) async throws {
+    guard id != main, CGMainDisplayID() == main, CGDisplayIsActive(id) != 0,
+          CGDisplayIsInMirrorSet(id) == 0, isQADisplay(id) else {
+        throw Failure("QA display is no longer separate and active")
+    }
+    let mode = try await resolveDisplayMode(id, scale: scale)
+    var config: CGDisplayConfigRef?
+    guard CGBeginDisplayConfiguration(&config) == .success else { throw Failure("No display configuration") }
+    guard CGConfigureDisplayWithDisplayMode(config, id, mode, nil) == .success,
+          CGConfigureDisplayOrigin(config, id, Int32(origin.x), Int32(origin.y)) == .success else {
+        CGCancelDisplayConfiguration(config)
+        throw DisplayUnavailable(reason: "Cannot select the in-place \(scale)x mode")
+    }
+    guard CGCompleteDisplayConfiguration(config, .forSession) == .success else {
+        throw DisplayUnavailable(reason: "Cannot commit the in-place \(scale)x mode")
+    }
+    let bounds = CGDisplayBounds(id)
+    guard bounds.origin == origin, displays.allSatisfy({ !bounds.intersects(CGDisplayBounds($0)) }) else {
+        throw Failure("QA display moved or overlapped another display during the scale change")
+    }
+    let currentMode = CGDisplayCopyDisplayMode(id)
+    guard currentMode?.pixelWidth == mode.pixelWidth, currentMode?.pixelHeight == mode.pixelHeight else {
+        throw DisplayUnavailable(reason: "WindowServer did not retain the in-place \(scale)x mode")
     }
     try validateDisplay(id, scale: scale, main: main)
 }
@@ -299,6 +342,16 @@ func run() async throws {
         scale = requested
         args.removeSubrange(i...i + 1)
     }
+    if args.count == 2, args[0] == "display-mode", let id = UInt32(args[1]) {
+        try validateDisplay(id, scale: scale)
+        return
+    }
+    var existingOwner: CGDirectDisplayID?
+    if args.count == 3, args[0] == "display", args[1] == "--beside-owned-display",
+       let id = UInt32(args[2]) {
+        existingOwner = id
+        args.removeLast(2)
+    }
     if args == ["display"] || args == ["display-smoke"] {
         guard let session, session["CGSSessionScreenIsLocked"] as? Bool != true else {
             throw DisplayUnavailable(reason: "Live window QA requires an unlocked graphical session")
@@ -309,24 +362,27 @@ func run() async throws {
             throw DisplayUnavailable(reason: "No active desktop is available to this process")
         }
         guard count < screens.count else { throw Failure("Display list is too large") }
-        guard !screens.prefix(Int(count)).contains(where: isQADisplay) else {
-            throw Failure("A Pacemark QA display is already in use")
-        }
         let existingDisplays = screens.prefix(Int(count))
-        let shutdown = displayShutdown()
+        guard existingDisplays.filter(isQADisplay) == (existingOwner.map { [$0] } ?? []) else {
+            throw Failure("The QA display list does not match this run's owned displays")
+        }
+        let commands = displayCommands()
         var unavailable = false
-        let id = createQADisplay(Int32(scale), &unavailable)
+        let fallback = existingOwner != nil
+        // A HiDPI descriptor can advertise both backing modes on one display.
+        let id = createQADisplay(Int32(fallback ? scale : 2), fallback, &unavailable)
         defer { destroyQADisplay() }
         if unavailable {
             throw DisplayUnavailable(reason: "CoreGraphics could not create a virtual display in this session")
         }
-        guard id != 0, isQADisplay(id), id != main, CGMainDisplayID() == main, CGDisplayIsInMirrorSet(id) == 0 else {
+        guard id != 0, isQADisplay(id), id != existingOwner, id != main,
+              CGMainDisplayID() == main, CGDisplayIsInMirrorSet(id) == 0 else {
             throw Failure("Separate virtual display unavailable")
         }
+        let mode = try await resolveDisplayMode(id, scale: scale)
         if args == ["display"] {
-            try placeDisplay(id, beside: existingDisplays, main: main, scale: scale)
+            try placeDisplay(id, mode: mode, beside: existingDisplays, main: main, scale: scale)
         } else {
-            let mode = try qaDisplayMode(id, scale: scale)
             guard CGDisplaySetDisplayMode(id, mode, nil) == .success else {
                 throw DisplayUnavailable(reason: "WindowServer could not select the QA display's \(scale)x mode")
             }
@@ -334,7 +390,18 @@ func run() async throws {
         }
         print(id)
         fflush(nil)
-        for await _ in shutdown {}
+        let origin = CGDisplayBounds(id).origin
+        for await requestedScale in commands {
+            do {
+                try await changeScale(id, scale: requestedScale, main: main, origin: origin, beside: existingDisplays)
+                print("ready \(requestedScale)")
+            } catch let error as DisplayUnavailable {
+                print("unavailable \(error.reason)")
+            } catch {
+                print("failed \(error.localizedDescription)")
+            }
+            fflush(nil)
+        }
         return
     }
     guard session?["CGSSessionScreenIsLocked"] as? Bool != true else {

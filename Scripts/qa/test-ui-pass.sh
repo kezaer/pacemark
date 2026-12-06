@@ -17,6 +17,11 @@ exit "$GUARD_RESULT"
 SH
 cat > "$fixture/Scripts/qa/pacemark-qa" <<'SH'
 #!/bin/bash
+if [[ $1 == run ]]; then
+    export PACEMARK_QA_RUN_DIR=test
+    shift 2
+    exec "$@"
+fi
 if [[ $1 == ax && $2 == tree ]]; then
     echo '47–53% left is on pace.'
     echo '43–57% left is on pace.'

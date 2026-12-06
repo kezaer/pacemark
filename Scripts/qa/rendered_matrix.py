@@ -42,8 +42,8 @@ def write(path, body):
     path.write_text(json.dumps(body, ensure_ascii=False, indent=2) + '\n')
 
 
-def command(args, *, env=None, timeout=45):
-    return subprocess.run(args, env=env, capture_output=True, text=True, timeout=timeout, cwd=ROOT)
+def command(args, *, timeout=45):
+    return subprocess.run(args, capture_output=True, text=True, timeout=timeout, cwd=ROOT)
 
 
 def checked(result, allowed=(0,)):
@@ -82,15 +82,14 @@ def read_geometry(qa, window, *, ready_targets=()):
         time.sleep(min(0.25, remaining))
 
 
-def capture_case(case, look, folder, qa, *, reuse_fixture=False):
-    if not reuse_fixture:
-        launch = case['launch']
-        checked(qa('launch', *launch, '--appearance', look, timeout=30))
-        if '--key' in launch and '--pane' in launch:
-            # The native key sidebar can restore another selection as its focus settles.
-            pane = launch[launch.index('--pane') + 1]
-            checked(qa('ax', 'select-pane', pane, '--window', 'settings'))
-            time.sleep(0.45)
+def capture_case(case, look, folder, qa):
+    launch = case['launch']
+    checked(qa('launch', *launch, '--appearance', look, timeout=30))
+    if '--key' in launch and '--pane' in launch:
+        # The native key sidebar can restore another selection as its focus settles.
+        pane = launch[launch.index('--pane') + 1]
+        checked(qa('ax', 'select-pane', pane, '--window', 'settings'))
+        time.sleep(0.45)
     window = case['window']
     for action in case['actions']:
         if action[0] == 'wait':
@@ -131,12 +130,10 @@ def capture_case(case, look, folder, qa, *, reuse_fixture=False):
 def run_scale(root, scale, cases, looks, *, deadline=None):
     folder = root / f'{scale}x'
     folder.mkdir()
-    env = dict(os.environ, PACEMARK_QA_SESSION=f'rendered:{folder}:{os.getpid()}',
-               PACEMARK_QA_PASS_LOG=str(folder / 'session.log'))
 
     def qa(*args, timeout=45):
         try:
-            return command([DRIVER, *args], env=env, timeout=timeout)
+            return command([DRIVER, *args], timeout=timeout)
         except subprocess.TimeoutExpired as error:
             operation = ' '.join(args[:2]) if args[0] == 'display' else args[0]
             raise QATimeout(f'QA {operation} timed out after {timeout:g}s') from error
@@ -153,7 +150,6 @@ def run_scale(root, scale, cases, looks, *, deadline=None):
         'expectedPoses': len(expected), 'poses': {},
     }
     observed = set()
-    started = False
     scale_start = time.monotonic()
     try:
         print(f'{scale}x starting QA display', flush=True)
@@ -162,7 +158,6 @@ def run_scale(root, scale, cases, looks, *, deadline=None):
             report.update(status='infrastructure unavailable', reason=result.stderr.strip())
             return report
         checked(result)
-        started = True
         report['display'] = json.loads(checked(qa('display', 'info', timeout=time_left(15))))
         if report['display']['scale'] != scale:
             raise RuntimeError('Connected display scale does not match the matrix')
@@ -172,22 +167,15 @@ def run_scale(root, scale, cases, looks, *, deadline=None):
             return report
         checked(preflight)
         for look in looks:
-            reusable_launch = None
             for case in cases:
                 key = f'{case["id"]}-{look}'
-                # Capture a pane's top and bottom on the same fixture. Controls
-                # interacted with by a pose stay isolated from later launches.
-                reuse = case['launch'] == reusable_launch
-                reusable_launch = None
                 pose_start = time.monotonic()
                 print(f'{scale}x {key}: starting', flush=True)
                 try:
                     with capture_deadline(time_left(POSE_TIMEOUT)):
-                        result = capture_case(case, look, folder, qa, reuse_fixture=reuse)
+                        result = capture_case(case, look, folder, qa)
                     if 'report' in result:
                         observed.add((case['id'], look))
-                    if not case['actions']:
-                        reusable_launch = case['launch']
                 except (QATimeout, subprocess.TimeoutExpired) as error:
                     report['poses'][key] = {'status': 'timed out', 'violations': [str(error)],
                                             'elapsedSeconds': round(time.monotonic() - pose_start, 2)}
@@ -215,24 +203,38 @@ def run_scale(root, scale, cases, looks, *, deadline=None):
     except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as error:
         report['reason'] = str(error)
     finally:
-        if started:
-            try:
-                checked(qa('display', 'down', timeout=30))
-                report['teardown'] = 'fixture stopped; display disconnect verified'
-            except (RuntimeError, OSError, subprocess.SubprocessError) as error:
-                report.update(status='failed', teardown=f'failed: {error}')
-        for result in report['poses'].values():
-            if 'report' in result:
-                path = folder / result['report']
-                measured = json.loads(path.read_text())
-                measured['capture']['teardown'] = report['teardown']
-                write(path, measured)
-                metadata_path = path.with_suffix('').with_suffix('.capture.json')
-                write(metadata_path, measured['capture'])
         report.setdefault('missing', sorted(f'{case}-{look}' for case, look in expected - observed))
         report['elapsedSeconds'] = round(time.monotonic() - scale_start, 2)
         write(folder / 'result.json', report)
     return report
+
+
+def finish_live(output, results):
+    # Writing per-pose evidence happens as we capture. Record the shared teardown
+    # after both scales finish, including when the matrix runs out of time.
+    teardown = 'fixture stopped; display disconnect verified'
+    creations = {}
+    try:
+        info = json.loads(checked(command([DRIVER, 'display', 'info'], timeout=15)))
+        creations = info['creations']
+        checked(command([DRIVER, 'display', 'down'], timeout=30))
+    except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as error:
+        teardown = f'failed: {error}'
+        for report in results:
+            report['status'] = 'failed'
+    for report in results:
+        if report['display'] is not None or teardown.startswith('failed:'):
+            report['teardown'] = teardown
+        folder = output / f'{report["scale"]}x'
+        for pose in report['poses'].values():
+            if 'report' in pose:
+                path = folder / pose['report']
+                measured = json.loads(path.read_text())
+                measured['capture']['teardown'] = report['teardown']
+                write(path, measured)
+                write(path.with_suffix('').with_suffix('.capture.json'), measured['capture'])
+        write(folder / 'result.json', report)
+    return creations
 
 
 def run_raster(root):
@@ -316,15 +318,19 @@ def main():
     write(output / 'manifest.json', {'profile': args.profile, 'cases': cases, 'appearances': looks, 'scales': scales})
     deadline = time.monotonic() + args.live_budget if args.live_budget else None
     results = []
-    if not args.raster_only:
-        for scale in scales:
-            result = run_scale(output, scale, cases, looks, deadline=deadline)
-            results.append(result)
-            if result.get('timedOut'):
-                # Preserve diagnostics and free the display before returning the timeout.
-                write(output / 'result.json', {'scales': results, 'notRunScales': scales[len(results):]})
-                return 1
     extra = {}
+    if not args.raster_only:
+        try:
+            for scale in scales:
+                result = run_scale(output, scale, cases, looks, deadline=deadline)
+                results.append(result)
+                if result.get('timedOut'):
+                    break
+        finally:
+            extra['displayCreations'] = finish_live(output, results)
+        if any(result.get('timedOut') for result in results):
+            write(output / 'result.json', {'scales': results, 'notRunScales': scales[len(results):], **extra})
+            return 1
     try:
         if HELPER.is_file() and not args.raster_only:
             write(output / 'text-stress.json', measure_stress())
@@ -337,7 +343,7 @@ def main():
     write(output / 'result.json', {'scales': results, **extra})
     for result in results:
         print(f'{result["scale"]}x {result["status"]}: {result.get("reason", result["teardown"])}')
-    if any(result['status'] == 'failed' for result in [*results, *extra.values()]):
+    if any(result['status'] == 'failed' for result in results) or 'rasterOrStress' in extra:
         return 1
     if any(result['status'] == 'infrastructure unavailable' for result in results):
         return DISPLAY_UNAVAILABLE

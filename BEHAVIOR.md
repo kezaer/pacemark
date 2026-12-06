@@ -131,6 +131,8 @@ Settings and About show the release version and build number for published bundl
 
 A regular launch uses the live account roster. Demo launches use named fixtures or a saved developer capture. They can show multiple accounts, stale and loading states, resets, pace and the same Settings and popover surfaces. Demo and QA use isolated or in-memory preferences, stub provider I/O and have inert warm-ups, redemption, API keys, login registration, imports and updates. Changing a demo option affects the demo. Reopening the real app resumes its own preferences. QA's synthetic account names and sample captions are distinct so a name fallback is detectable. Older captured files load supported versions with documented defaults for missing fields. Capture and replay are separate developer actions.
 
+Each virtual-window QA run owns its display. Poses relaunch the fixture on the connected display. The runner switches scale in place when WindowServer supports it, with at most one connection per scale otherwise. At run exit it stops the fixture and releases the display.
+
 See [DemoFixtureTests](Tests/PacemarkCoreTests/DemoFixtureTests.swift), [DemoCaptureTests](Tests/PacemarkCoreTests/DemoCaptureTests.swift), [RealShapeFixtureTests](Tests/PacemarkCoreTests/RealShapeFixtureTests.swift) and [DemoLaunchTokenTests](Tests/PacemarkAppTests/DemoLaunchTokenTests.swift). [P1, P3–P4](PRODUCT.md#the-user-is-the-only-author), [P15–P16](PRODUCT.md#freshness-and-trust).
 
 ## Import from the previous app
