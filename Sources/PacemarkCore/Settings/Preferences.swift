@@ -32,6 +32,7 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         static let accountLayout = "accountLayout"
         static let popoverHiddenWindows = "t3.popover.hiddenWindows"
         static let subscriptionProviderOrder = "subscriptionProviderOrder.v1"
+        static let subscriptionAccountOrder = "subscriptionAccountOrder.v1"
         static let grokBuildPrimaryAccount = "grokBuildPrimaryAccount.v1"
         static let expandAccountsHorizontally = "expandAccountsHorizontally"
         static let useEmailAsAccountName = "useEmailAsAccountName"
@@ -131,6 +132,16 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
     var subscriptionProviderOrder: [ProviderID] {
         get { (defaults.stringArray(forKey: Key.subscriptionProviderOrder) ?? []).map(ProviderID.init) }
         nonmutating set { defaults.set(newValue.map(\.raw), forKey: Key.subscriptionProviderOrder) }
+    }
+
+    var subscriptionAccountOrder: [String: [AccountKey]]? {
+        get {
+            defaults.data(forKey: Key.subscriptionAccountOrder)
+                .flatMap { try? JSONDecoder().decode([String: [AccountKey]].self, from: $0) }
+        }
+        nonmutating set {
+            defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: Key.subscriptionAccountOrder)
+        }
     }
 
     public var accountLayout: AccountLayout {

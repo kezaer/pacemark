@@ -27,17 +27,16 @@ struct LedgerHostedGeometryTests {
     }
 
     @Test(arguments: DragOrigin.allCases)
-    func cardReordersFromAccountContent(origin: DragOrigin) async throws {
+    func singleAccountContentDoesNotDragTheProvider(origin: DragOrigin) async throws {
         let hosted = try await hostedReorder()
         defer { hosted.close() }
         let start = try hosted.dragOrigin(origin)
         let target = try hosted.frame(.nameLine, provider: .grok)
         try await hosted.mouse(.leftMouseDown, at: start)
         try await hosted.mouse(.leftMouseDragged, at: CGPoint(x: target.midX, y: target.midY))
-        let preview = try #require(hosted.reorder.preview)
-        #expect(preview.order == [.grok, .claude])
+        #expect(hosted.reorder.preview == nil)
         try await hosted.mouse(.leftMouseUp, at: CGPoint(x: target.midX, y: target.midY))
-        #expect(hosted.store.providerOrder == [.grok, .claude])
+        #expect(hosted.store.providerOrder == [.claude, .grok])
     }
 
     @Test func escapeCancelsACardDragAndCheckNowStillClicks() async throws {
@@ -51,7 +50,8 @@ struct LedgerHostedGeometryTests {
         #expect(hosted.reorder.preview == nil)
         #expect(hosted.store.providerOrder == [.claude, .grok])
 
-        let start = try hosted.dragOrigin(.detail)
+        let header = try hosted.header(.claude)
+        let start = CGPoint(x: header.midX, y: header.midY)
         try await hosted.mouse(.leftMouseDown, at: start)
         try await hosted.mouse(.leftMouseDragged, at: click)
         try #require(hosted.reorder.preview != nil)
@@ -62,13 +62,13 @@ struct LedgerHostedGeometryTests {
         #expect(hosted.retryCount == 1)
     }
 
-    @Test func draggingFromCheckNowReordersWithoutInvokingIt() async throws {
+    @Test func draggingTheHeaderReordersTheProvider() async throws {
         let hosted = try await hostedReorder()
         defer { hosted.close() }
-        let button = try hosted.frame(.recoveryChip, provider: .grok)
+        let header = try hosted.header(.grok)
         let target = try hosted.frame(.nameLine, provider: .claude)
         let end = CGPoint(x: target.midX, y: target.midY)
-        try await hosted.mouse(.leftMouseDown, at: CGPoint(x: button.midX, y: button.midY))
+        try await hosted.mouse(.leftMouseDown, at: CGPoint(x: header.midX, y: header.midY))
         try await hosted.mouse(.leftMouseDragged, at: end)
         let preview = try #require(hosted.reorder.preview)
         #expect(preview.order == [.grok, .claude])
@@ -91,9 +91,44 @@ struct LedgerHostedGeometryTests {
             return cursor.cursor(at: cursor.convert(location, from: nil))
         }
 
-        #expect(cursorFor(body) == .openHand)
+        #expect(cursorFor(try hosted.header(.claude)) == .openHand)
+        #expect(cursorFor(body) == .arrow)
         #expect(cursorFor(button) == .arrow)
-        #expect(cursorFor(status) == .openHand)
+        #expect(cursorFor(status) == .arrow)
+    }
+
+    @Test func draggingANameMovesItsAccountAndAnOutsideDropCancels() async throws {
+        let fixture = DemoFixture.multiFixture(for: .multiTwo)
+        let store = UsageStore(providers: fixture.providers, preferences: Preferences(defaults: DemoMemoryDefaults()),
+                               accounts: fixture.accounts, previewAccountLayout: .ledger)
+        await store.refreshAll()
+        let hosted = HostedReorder(store: store)
+        defer { hosted.close() }
+        await hosted.mount(PopoverView(store: store, onOpenSettings: { _ in }))
+        let accounts = store.displayAccounts(for: .claude).map(\.key)
+        let main = try #require(accounts.first)
+        let work = try #require(accounts.last)
+        let mainName = try hosted.frame(.name, account: main)
+        let workName = try hosted.frame(.name, account: work)
+        let cursor = try #require(hosted.window.contentView.flatMap(PopoverCardCursorTrackingView.find(in:)))
+        let pointer = CGPoint(x: workName.midX, y: hosted.window.frame.height - workName.midY)
+        #expect(cursor.cursor(at: cursor.convert(pointer, from: nil)) == .openHand)
+        let start = CGPoint(x: workName.midX, y: workName.midY)
+        let drop = CGPoint(x: mainName.midX, y: mainName.midY)
+        let outside = CGPoint(x: 1, y: 1)
+        try await hosted.mouse(.leftMouseDown, at: start)
+        try await hosted.mouse(.leftMouseDragged, at: drop)
+        try await hosted.mouse(.leftMouseDragged, at: outside)
+        try await hosted.mouse(.leftMouseUp, at: outside)
+        #expect(store.displayAccounts(for: .claude).map(\.key) == accounts)
+
+        try await hosted.mouse(.leftMouseDown, at: start)
+        try await hosted.mouse(.leftMouseDragged, at: drop)
+        try await hosted.mouse(.leftMouseUp, at: drop)
+        #expect(store.displayAccounts(for: .claude).map(\.key) == [work, main])
+        #expect(store.menuBarMeters.filter { $0.sourceAccountKey?.providerID == .claude }.map(\.sourceAccountKey) == [work, main])
+        #expect(store.displayPrimaryKey(for: .claude) == main)
+        #expect(store.providerOrder == [.claude, .codex])
     }
 
     private func hostedReorder() async throws -> HostedReorder {
@@ -160,7 +195,15 @@ struct LedgerHostedGeometryTests {
         }
 
         func frame(_ part: LedgerFramePart, provider: ProviderID) throws -> CGRect {
-            try #require(frames[ProviderAccount.builtIn(for: provider).key.description]?[part])
+            try frame(part, account: ProviderAccount.builtIn(for: provider).key)
+        }
+
+        func frame(_ part: LedgerFramePart, account: AccountKey) throws -> CGRect {
+            try #require(frames[account.description]?[part])
+        }
+
+        func header(_ provider: ProviderID) throws -> CGRect {
+            try #require(frames[provider.raw]?[.cardMark])
         }
 
         func dragOrigin(_ origin: DragOrigin) throws -> CGPoint {

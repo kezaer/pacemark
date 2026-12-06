@@ -1,26 +1,12 @@
 import AppKit
 import SwiftUI
-
-struct PopoverCardCursorRegions: PreferenceKey {
-    var cards: [Anchor<CGRect>] = []
-    var controls: [Anchor<CGRect>] = []
-    var viewport: Anchor<CGRect>?
-
-    static var defaultValue: Self { Self() }
-
-    static func reduce(value: inout Self, nextValue: () -> Self) {
-        let next = nextValue()
-        value.cards.append(contentsOf: next.cards)
-        value.controls.append(contentsOf: next.controls)
-        if let viewport = next.viewport { value.viewport = viewport }
-    }
-}
+#if SWIFT_PACKAGE
+import PacemarkSharedUI
+#endif
 
 extension View {
     func ledgerCardControlCursor() -> some View {
-        anchorPreference(key: PopoverCardCursorRegions.self, value: .bounds) {
-            PopoverCardCursorRegions(controls: [$0])
-        }
+        transformAnchorPreference(key: PDSDragTargets.self, value: .bounds) { $0.controls.append($1) }
     }
 }
 
@@ -37,28 +23,28 @@ struct PopoverCardCursorPolicy: Equatable {
         }
     }
 
-    var cards: [CGRect] = []
+    var targets: [CGRect] = []
     var controls: [CGRect] = []
     var viewport: CGRect = .zero
     var isDragging = false
 
     func cursor(at point: CGPoint) -> Cursor {
         if isDragging { return .closedHand }
-        guard viewport.contains(point), cards.contains(where: { $0.contains(point) }),
+        guard viewport.contains(point), targets.contains(where: { $0.contains(point) }),
               !controls.contains(where: { $0.contains(point) }) else { return .arrow }
         return .openHand
     }
 }
 
 struct PopoverCardCursorOverlay: View {
-    let regions: PopoverCardCursorRegions
+    let regions: PDSDragTargets
     let reorder: PopoverProviderReorder
 
     var body: some View {
-        let isDragging = reorder.preview != nil
+        let isDragging = reorder.preview != nil || regions.isDraggingAccount
         GeometryReader { geometry in
             PopoverCardCursor(policy: PopoverCardCursorPolicy(
-                cards: regions.cards.map { geometry[$0] },
+                targets: regions.targets.map { geometry[$0] },
                 controls: regions.controls.map { geometry[$0] },
                 viewport: regions.viewport.map { geometry[$0] } ?? .zero,
                 isDragging: isDragging

@@ -27,6 +27,7 @@ struct MenuBarMeterMigrationTests {
             #expect(store.menuBarMeters.map(\.sourceAccountKey) == grouped.map(\.account))
             #expect(store.menuBarMeterRows.filter { !$0.isShown }.map(\.item) == selection.hidden)
             #expect(defaults.data(forKey: Preferences.menuBarMetersKey) == saved)
+            #expect(preferences.subscriptionAccountOrder == nil)
         }
 
         let store = launch()

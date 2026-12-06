@@ -222,6 +222,7 @@ public final class UsageStore {
     @ObservationIgnored var setupCoordinator: SetupSessionCoordinator?
     private let composedProviderOrder: [ProviderID]
     private(set) var savedProviderOrder: [ProviderID]
+    var savedAccountOrder: [String: [AccountKey]]
     var grokBuildPrimaryAccount: AccountKey?
     let composedAccountCapacities: [ProviderID: Int]
     public private(set) var tracksT3Claude: Bool
@@ -382,6 +383,7 @@ public final class UsageStore {
         })
         preferences.migrateGrokBuildCard()
         self.savedProviderOrder = preferences.subscriptionProviderOrder
+        self.savedAccountOrder = preferences.subscriptionAccountOrder ?? [:]
         self.grokBuildPrimaryAccount = preferences.grokBuildPrimaryAccount
         self.showsAntigravityOtherModels = preferences.showsAntigravityOtherModels
         preferences.migrateCalloutPreferences()
@@ -427,6 +429,11 @@ public final class UsageStore {
         let migratedSelection = preferences.migrateLegacyMenuBarSelection(
             projections: legacyProjections, tracked: menuBarTrackedAccounts, enabled: legacyEnabled,
             badgeFor: legacyCaption)
+        if preferences.subscriptionAccountOrder == nil {
+            savedAccountOrder = Dictionary(grouping: migratedSelection.items.map(\.account).uniqued()) {
+                $0.providerID.subscriptionCardID.raw
+            }.filter { $0.value.count > 1 }
+        }
         var selection = migratedSelection
         if selection.explicitLabels != true {
             let known = accountIndex.values.flatMap { $0 } + menuBarProjections.flatMap { $0.rows.map(\.account) }

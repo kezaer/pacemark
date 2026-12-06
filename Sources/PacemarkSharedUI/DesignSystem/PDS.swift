@@ -202,6 +202,23 @@ public struct PDSCardRhythm: Sendable {
   }
 }
 
+public struct PDSDragTargets: PreferenceKey {
+  public var targets: [Anchor<CGRect>] = []
+  public var controls: [Anchor<CGRect>] = []
+  public var viewport: Anchor<CGRect>?
+  public var isDraggingAccount = false
+
+  public static var defaultValue: Self { Self() }
+
+  public static func reduce(value: inout Self, nextValue: () -> Self) {
+    let next = nextValue()
+    value.targets.append(contentsOf: next.targets)
+    value.controls.append(contentsOf: next.controls)
+    value.isDraggingAccount = value.isDraggingAccount || next.isDraggingAccount
+    if let viewport = next.viewport { value.viewport = viewport }
+  }
+}
+
 public struct PDSCardDrag {
   public let changed: (DragGesture.Value) -> Void
   public let ended: (DragGesture.Value) -> Void
@@ -212,10 +229,11 @@ public struct PDSCardDrag {
     self.ended = ended
   }
 
-  @MainActor fileprivate func attach<Content: View>(to content: Content) -> some View {
+  @MainActor public func attach<Content: View>(to content: Content) -> some View {
     content.contentShape(Rectangle())
       .highPriorityGesture(DragGesture(minimumDistance: PDS.Space.xs, coordinateSpace: .global)
         .onChanged(changed).onEnded(ended))
+      .transformAnchorPreference(key: PDSDragTargets.self, value: .bounds) { $0.targets.append($1) }
   }
 }
 
@@ -250,8 +268,8 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
   @Environment(\.pdsSettingsCardInsets) private var settingsInsets
   @Environment(\.pdsSettingsCardFrameProbe) private var frameProbe
 
-  private func header(_ title: String) -> some View {
-    HStack(spacing: PDS.Space.xs) {
+  @ViewBuilder private func header(_ title: String) -> some View {
+    let line = HStack(spacing: PDS.Space.xs) {
       mark.pdsOpticalBox()
       let heading = PDSSectionHeader(title)
         .accessibilityLabel(titleAccessibilityLabel ?? title)
@@ -264,6 +282,7 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
       Spacer(minLength: 0)
       accessory
     }
+    if let cardDrag { cardDrag.attach(to: line) } else { line }
   }
 
   public var body: some View {
@@ -272,7 +291,7 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
     let layout = usesSettingsInsets
       ? AnyLayout(PDSSettingsCardLayout(hasTitle: title != nil))
       : AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
-    let card = layout {
+    layout {
       if let title {
         let header = header(title).controlSize(.small).pdsSettingsCardContentFrame(measuresFrames)
         if let rhythm {
@@ -324,7 +343,6 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
     .environment(\.insidePDSCard, true)
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("pds.card")
-    if let cardDrag { cardDrag.attach(to: card) } else { card }
   }
 }
 

@@ -118,6 +118,59 @@ struct SubscriptionProviderOrderTests {
         #expect(meterGroups(store) == expected)
     }
 
+    @Test func accountRowsAndMetersSharePersistentOrderWithoutChangingPrimaryOrLimit() throws {
+        let defaults = DemoMemoryDefaults()
+        let preferences = Preferences(defaults: defaults)
+        let fixture = DemoFixture.multiFixture(for: .multiThree)
+        func open() -> UsageStore {
+            UsageStore(providers: fixture.providers, preferences: preferences, accounts: fixture.accounts)
+        }
+        let store = open()
+        let accounts = store.displayAccounts(for: .claude).map(\.key)
+        let primary = try #require(accounts.first)
+        let studio = try #require(accounts.last)
+        let row = try #require(store.menuBarMeterRows.first { $0.key == studio })
+        store.setMenuBarWindow(.limit(WindowKind.weekly.persistentID), for: row)
+        let selection = store.menuBarMeterSelection
+
+        store.moveDisplayedAccount(studio, past: primary)
+        #expect(store.displayAccounts(for: .claude).map(\.key) == [studio] + accounts.dropLast())
+        #expect(store.menuBarMeterRows.filter { $0.providerGroup == .claude }.map(\.key) == [studio] + accounts.dropLast())
+        #expect(store.displayPrimaryKey(for: .claude) == primary)
+        #expect(store.menuBarMeterSelection == selection)
+
+        let reopened = open()
+        #expect(reopened.displayAccounts(for: .claude).first?.key == studio)
+        reopened.moveMenuBarMeter(studio, by: 2)
+        #expect(reopened.displayAccounts(for: .claude).map(\.key) == accounts)
+        #expect(open().displayAccounts(for: .claude).map(\.key) == accounts)
+        #expect(reopened.menuBarMeterSelection == selection)
+    }
+
+    @Test func mergedGrokSourcesMoveAsOneAccountAndKeepBothSlots() async throws {
+        let preferences = Preferences(defaults: DemoMemoryDefaults())
+        preferences.setSurfaceEnabled(true, for: .grokSubscription)
+        let fixture = DemoFixture.multiFixture(for: .grokBuildUnified)
+        let work = ProviderAccount(id: AccountID("work"), providerID: .grok, label: "Work")
+        let workSource = DemoUsageProvider(id: .grok, displayName: "Grok Build", snapshot: .pending(for: .grok),
+                                          accountID: work.id)
+        let store = UsageStore(providers: fixture.providers + [workSource], preferences: preferences,
+                               accounts: fixture.accounts + [work])
+        await store.refreshAll()
+        let projection = store.displayProjection(for: .grok)
+        let merged = try #require(projection.rows.first { $0.key != work.key }?.key)
+        #expect(projection.rows.count == 2)
+        #expect(store.displayGroupKeys(for: merged).count == 2)
+
+        store.moveDisplayedAccount(work.key, past: merged)
+        #expect(store.displayAccounts(for: .grok).map(\.key) == [work.key, merged])
+        #expect(store.menuBarMeterRows.filter(\.isShown).map(\.key) == [work.key, merged])
+
+        store.displayMergeMaps[.grok] = nil
+        #expect(store.displayAccounts(for: .grok).first?.key == work.key)
+        #expect(Set(store.displayAccounts(for: .grok).dropFirst().map(\.key)) == Set(fixture.accounts.map(\.key)))
+    }
+
     private func meterGroups(_ store: UsageStore) -> [ProviderID] {
         store.menuBarMeters.compactMap { $0.summary.providerID?.subscriptionCardID }.uniqued()
     }

@@ -23,6 +23,10 @@ struct LedgerSectionView: View {
     var recentRateHints: [AccountKey: [String: String]] = [:]
     var width = LedgerMetrics.columnWidth(for: 1)
     var cardDrag: PDSCardDrag?
+    var accountViewport: () -> CGRect = { .zero }
+    var moveAccount: ((AccountKey, AccountKey) -> Void)?
+    @State private var accountReorder = PopoverAccountReorder()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var connectedAccounts: Binding<Set<AccountKey>> = .constant([])
 
@@ -74,10 +78,12 @@ struct LedgerSectionView: View {
             width: width, connected: connectedAccounts.wrappedValue
         )
         let lastChipHeight = Self.chipHeight(for: columnLayout.presentations.last, banked: banked.last ?? nil)
+        let rhythm = Self.rhythm(provider: provider, capability: rows.isEmpty ? nil : capability,
+                                 lastRow: presentations.last, nameChipHeight: lastChipHeight)
+        let order = rows.map(\.account.key)
         PDSCard(name, titleAccessibilityLabel: PDSSectionHeader.accountLabel(name, count: entries.count),
                 titleHelp: providerPresentation?.titleHelp,
-                rhythm: Self.rhythm(provider: provider, capability: rows.isEmpty ? nil : capability, lastRow: presentations.last,
-                                    nameChipHeight: lastChipHeight),
+                rhythm: rhythm,
                 cardDrag: cardDrag, mark: {
             ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark,
                              measuresLeadingEdge: CommandLine.arguments.contains("--qa-display"), alignment: .leading,
@@ -91,6 +97,8 @@ struct LedgerSectionView: View {
             }
         }) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, entry in
+                let key = entry.account.key
+                let active = accountReorder.preview?.source == key
                 LedgerAccountRow(
                     entry: entry, identity: identities[index],
                     presentation: presentations[index], identityFit: columnLayout.presentations[index],
@@ -103,13 +111,38 @@ struct LedgerSectionView: View {
                             else { connectedAccounts.wrappedValue.remove(entry.account.key) }
                         }
                     ),
-                    recentRateHints: recentRateHints[entry.account.key] ?? [:]
+                    recentRateHints: recentRateHints[key] ?? [:],
+                    rowDrag: accountDrag(for: key, order: order)
                 )
-                .id(entry.account.key)
+                .id(key)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { accountReorder.frames[key] = $0 }
+                .background {
+                    if active {
+                        RoundedRectangle(cornerRadius: PDS.Radius.control)
+                            .fill(.background)
+                            .overlay(PDS.Ink.cardFill, in: RoundedRectangle(cornerRadius: PDS.Radius.control))
+                            .allowsHitTesting(false)
+                    }
+                }
+                .modifier(PopoverReorderLift(active: active, displacement: accountReorder.displacement(for: key, gap: rhythm.rowGap)))
+                .animation(active ? nil : PacemarkMotion.resolved(PacemarkMotion.reorder, .movement, reduceMotion: reduceMotion),
+                           value: accountReorder.preview?.target)
             }
         }
         // Names and limit rules group each account. The groups have a clear gap between them.
         .environment(\.pdsCardDrawsDividers, false)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { accountReorder.cardFrame = $0 }
+        .transformPreference(PDSDragTargets.self) { $0.isDraggingAccount = $0.isDraggingAccount || accountReorder.preview != nil }
+        .onDisappear { accountReorder.finish() }
+    }
+
+    private func accountDrag(for key: AccountKey, order: [AccountKey]) -> PDSCardDrag? {
+        guard order.count > 1, let moveAccount else { return nil }
+        return PDSCardDrag { value in
+            accountReorder.track(value, source: key, order: order, viewport: accountViewport())
+        } ended: { value in
+            accountReorder.drop(value, source: key, order: order, viewport: accountViewport(), move: moveAccount)
+        }
     }
 
     private static func identityLayout(

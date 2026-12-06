@@ -273,7 +273,11 @@ struct QAProviderOrderPersistence: ViewModifier {
     let save: (() -> Void)?
 
     func body(content: Content) -> some View {
-        content.onChange(of: save == nil ? [] : store.accountSettingsProviderOrder) { save?() }
+        content
+            .onChange(of: save == nil ? [] : store.accountSettingsProviderOrder) { save?() }
+            .onChange(of: save == nil ? [] : store.accountSettingsProviderOrder.flatMap { provider in
+                store.displayAccounts(for: provider).map(\.key)
+            }) { save?() }
     }
 }
 

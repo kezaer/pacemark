@@ -19,6 +19,7 @@ struct LedgerAccountRow: View {
     @Binding var connected: Bool
     /// R6: this row's recent-rate hints by window id, from its own history.
     var recentRateHints: [String: String] = [:]
+    var rowDrag: PDSCardDrag?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
@@ -58,13 +59,11 @@ struct LedgerAccountRow: View {
         VStack(spacing: LedgerMetrics.detailGap) {
             HStack(spacing: LedgerMetrics.rowGap) {
                 if let message = presentation.nameLineMessage {
-                    identityColumn(dimmed: Self.dimsName(presentation),
-                                   showsStatus: true, count: entry.isRemembered ? bankedCount : nil)
+                    draggableIdentity(showsStatus: true, count: entry.isRemembered ? bankedCount : nil)
                     recoveryLine(message)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 } else {
-                    identityColumn(dimmed: Self.dimsName(presentation),
-                                   showsStatus: false, count: bankedCount)
+                    draggableIdentity(showsStatus: false, count: bankedCount)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if presentation.putsRecoveryActionsOnNameLine {
                         recoveryActions(presentation.recovery)
@@ -143,6 +142,11 @@ struct LedgerAccountRow: View {
                     .accessibilityHidden(true)
             }
         }
+    }
+
+    @ViewBuilder private func draggableIdentity(showsStatus: Bool, count: Int?) -> some View {
+        let identity = identityColumn(dimmed: Self.dimsName(presentation), showsStatus: showsStatus, count: count)
+        if let rowDrag { rowDrag.attach(to: identity) } else { identity }
     }
 
     func inlineQuota(_ window: LedgerRowRecipe.Window) -> some View {

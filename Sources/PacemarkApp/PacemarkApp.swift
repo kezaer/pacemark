@@ -2205,7 +2205,11 @@ private enum QALaunch {
         }
         if let pose = argument("--qa-labels") {
             for (index, row) in store.menuBarMeterRows.filter(\.isShown).enumerated() {
-                let label = pose == "wide" ? "WWWWWWWW" : DemoFixture.qaMenuBarCaption(pose: pose, index: index)
+                let label = switch pose {
+                case "wide": "WWWWWWWW"
+                case "accounts": row.account.label
+                default: DemoFixture.qaMenuBarCaption(pose: pose, index: index)
+                }
                 store.setMeterLabel(label, for: row)
             }
             store.showMenuBarLabels = pose != "off"

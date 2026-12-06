@@ -4,9 +4,11 @@ import Testing
 
 struct PopoverCardCursorTests {
     private let layout = PopoverCardCursorPolicy(
-        cards: [
-            CGRect(x: 10, y: 10, width: 230, height: 150),
-            CGRect(x: 260, y: 10, width: 230, height: 205),
+        targets: [
+            CGRect(x: 10, y: 10, width: 230, height: 30),
+            CGRect(x: 22, y: 45, width: 100, height: 20),
+            CGRect(x: 260, y: 10, width: 230, height: 30),
+            CGRect(x: 272, y: 185, width: 100, height: 20),
         ],
         controls: [
             CGRect(x: 140, y: 44, width: 26, height: 18),
@@ -16,13 +18,13 @@ struct PopoverCardCursorTests {
         viewport: CGRect(x: 0, y: 0, width: 500, height: 175)
     )
 
-    @Test func cardAndContinuationUseOpenHand() {
+    @Test func onlyHeadersAndDraggableNamesUseOpenHand() {
         #expect(layout.cursor(at: CGPoint(x: 44, y: 25)) == .openHand) // Header
         #expect(layout.cursor(at: CGPoint(x: 50, y: 55)) == .openHand) // Name
-        #expect(layout.cursor(at: CGPoint(x: 55, y: 80)) == .openHand) // Detail
-        #expect(layout.cursor(at: CGPoint(x: 208, y: 80)) == .openHand) // Reset tooltip
-        #expect(layout.cursor(at: CGPoint(x: 15, y: 156)) == .openHand) // Padding
-        #expect(layout.cursor(at: CGPoint(x: 300, y: 85)) == .openHand) // Continuation
+        #expect(layout.cursor(at: CGPoint(x: 55, y: 80)) == .arrow) // Detail
+        #expect(layout.cursor(at: CGPoint(x: 208, y: 80)) == .arrow) // Reset tooltip
+        #expect(layout.cursor(at: CGPoint(x: 15, y: 156)) == .arrow) // Padding
+        #expect(layout.cursor(at: CGPoint(x: 300, y: 25)) == .openHand) // Continuation header
     }
 
     @Test func controlsGapsAndClippedRowsUseArrow() {

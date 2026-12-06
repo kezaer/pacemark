@@ -84,10 +84,11 @@ extension UsageStore {
     private var menuBarEnabledProviders: Set<ProviderID> { Set(providerOrder) }
 
     public var menuBarMeterRows: [MenuBarMeterResolver.ResolvedMeter] {
+        let projections = menuBarProjections
         let rows = MenuBarMeterResolver.resolve(
-            menuBarMeterSelection, projections: menuBarProjections, enabled: menuBarEnabledProviders)
-        let shown = Dictionary(grouping: rows.filter(\.isShown), by: \.providerGroup)
-        return providerOrder.flatMap { shown[$0] ?? [] } + rows.filter { !$0.isShown }
+            menuBarMeterSelection, projections: projections, enabled: menuBarEnabledProviders)
+        let shown = Dictionary(grouping: rows.filter(\.isShown), by: \.key)
+        return projections.flatMap(\.rows).flatMap { shown[$0.key] ?? [] } + rows.filter { !$0.isShown }
     }
 
     public func setMenuBarMode(_ mode: MenuBarMeterSelection.Mode) {
@@ -124,6 +125,7 @@ extension UsageStore {
     public func setMenuBarShown(_ shown: Bool, for row: MenuBarMeterResolver.ResolvedMeter) {
         guard let row = menuBarMeterRows.first(where: { $0.key == row.key }),
               !row.account.isRemembered, shown != row.isShown else { return }
+        if preferences.subscriptionAccountOrder == nil { preferences.subscriptionAccountOrder = savedAccountOrder }
         var selection = menuBarMeterSelection
         let keys = displayGroupKeys(for: row.key)
         let group = (selection.items + selection.hidden).filter { keys.contains($0.account) }
@@ -167,13 +169,7 @@ extension UsageStore {
             reorderProviderCards(order, from: groups)
             return
         }
-        let keys = displayGroupKeys(for: source.key)
-        var items = menuBarMeterSelection.items
-        let moved = items.filter { keys.contains($0.account) }
-        items.removeAll { keys.contains($0.account) }
-        guard let destination = items.firstIndex(where: { $0.account == target.item.account }) else { return }
-        items.insert(contentsOf: moved, at: offset > 0 ? destination + 1 : destination)
-        menuBarMeterSelection.items = items
+        moveDisplayedAccount(source.key, past: target.key)
     }
 
     /// The saved provider default is used for legacy menu-bar selections.

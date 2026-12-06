@@ -26,13 +26,48 @@ extension UsageStore {
     /// list for a setup whose default login never changes (R15).
     public func displayProjection(for providerID: ProviderID) -> DisplayAccountsProjection {
         let card = providerID.subscriptionCardID
-        guard card == .grok else { return sourceDisplayProjection(for: card) }
-        return grokBuildProjection(engine: grokBuildDisplayAccounts())
+        let projection = card == .grok ? grokBuildProjection(engine: grokBuildDisplayAccounts())
+            : sourceDisplayProjection(for: card)
+        return inSharedAccountOrder(projection)
     }
 
     public func accountSettingsRows(for providerID: ProviderID) -> [DisplayAccount] {
         guard providerID.subscriptionCardID == .grok else { return displayAccounts(for: providerID) }
-        return grokBuildProjection(engine: grokBuildDisplayAccounts(keepingSignedOutSources: true)).rows
+        return inSharedAccountOrder(grokBuildProjection(engine: grokBuildDisplayAccounts(keepingSignedOutSources: true))).rows
+    }
+
+    private func inSharedAccountOrder(_ projection: DisplayAccountsProjection) -> DisplayAccountsProjection {
+        guard let saved = savedAccountOrder[projection.providerID.raw] else { return projection }
+        let rows = Dictionary(uniqueKeysWithValues: projection.rows.map { ($0.key, $0) })
+        let keys = (saved.map { projection.mergeMap[$0] ?? $0 } + projection.rows.map(\.key)).uniqued()
+        return DisplayAccountsProjection(providerID: projection.providerID, rows: keys.compactMap { rows[$0] },
+                                         primaryKey: projection.primaryKey, mergeMap: projection.mergeMap)
+    }
+
+    public func moveDisplayedAccount(_ key: AccountKey, past target: AccountKey) {
+        let provider = key.providerID.subscriptionCardID
+        guard target.providerID.subscriptionCardID == provider, target != key else { return }
+        var order = displayAccounts(for: provider).map(\.key)
+        guard let from = order.firstIndex(of: key), let to = order.firstIndex(of: target) else { return }
+        order.remove(at: from)
+        order.insert(key, at: to)
+        saveDisplayedAccountOrder(order, provider: provider)
+    }
+
+    private func saveDisplayedAccountOrder(_ order: [AccountKey], provider: ProviderID) {
+        let projection = displayProjection(for: provider)
+        let orderedRows = order.map { projection.mergeMap[$0] ?? $0 }.uniqued()
+        let visible = Set(orderedRows)
+        // Retain underlying source and absent slots so a later split or sign-in restores them.
+        let sourceKeys = (savedAccountOrder[provider.raw, default: []] + projection.rows.map(\.key)
+                          + projection.mergeMap.keys.sorted { $0.description < $1.description }).uniqued()
+        let groups = Dictionary(grouping: sourceKeys) { projection.mergeMap[$0] ?? $0 }
+        var replacements = orderedRows.makeIterator()
+        let groupOrder = sourceKeys.map { projection.mergeMap[$0] ?? $0 }.uniqued()
+        let updated = groupOrder.flatMap { key in groups[visible.contains(key) ? replacements.next() ?? key : key] ?? [] }
+        guard updated != savedAccountOrder[provider.raw] else { return }
+        savedAccountOrder[provider.raw] = updated
+        preferences.subscriptionAccountOrder = savedAccountOrder
     }
 
     private func grokBuildProjection(engine: [ProviderAccount]) -> DisplayAccountsProjection {
@@ -442,7 +477,7 @@ extension UsageStore {
     public func canPromoteAccount(_ key: AccountKey) -> Bool {
         guard providerFactory != nil,
               accountRegistry != nil,
-              displayPrimaryKey(for: key.providerID) != key
+              displayPrimaryKey(for: key.providerID) != key || displayAccounts(for: key.providerID).first?.key != key
         else { return false }
         return accounts(for: key.providerID).contains(where: { $0.key == key })
     }
@@ -452,10 +487,14 @@ extension UsageStore {
     /// current snapshots are exported first so compact surfaces flip synchronously.
     @discardableResult
     public func promoteAccount(_ key: AccountKey) -> Bool {
-        guard canPromoteAccount(key),
-              let accountRegistry,
-              accountRegistry.promote(key)
-        else { return false }
+        guard canPromoteAccount(key), let accountRegistry else { return false }
+        let provider = key.providerID.subscriptionCardID
+        let order = [key] + displayAccounts(for: provider).map(\.key).filter { $0 != key }
+        if displayPrimaryKey(for: provider) == key {
+            saveDisplayedAccountOrder(order, provider: provider)
+            return true
+        }
+        guard accountRegistry.promote(key) else { return false }
         accountsByProvider[key.providerID] = accountRegistry.accounts(
             for: key.providerID, capacity: accountCapacity(for: key.providerID)
         )
@@ -464,6 +503,7 @@ extension UsageStore {
             preferences.grokBuildPrimaryAccount = key
             refreshDisplayMerge(for: .grok)
         }
+        saveDisplayedAccountOrder(order, provider: provider)
         refreshAccountNow(key)
         return true
     }

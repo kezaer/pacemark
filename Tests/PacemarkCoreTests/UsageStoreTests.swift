@@ -1817,7 +1817,7 @@ struct UsageStoreTests {
         #expect(store.promoteAccount(work.key))
         #expect(store.displayAccounts(for: .claude).map(\.account) == store.accounts(for: .claude))
         #expect(store.displayPrimaryKey(for: .claude) == work.key)
-        #expect(store.menuBarMeterRows.first { $0.isShown }?.key == ProviderAccount.builtIn(for: .claude).key)
+        #expect(store.menuBarMeterRows.first { $0.isShown }?.key == work.key)
         #expect(store.schedulerIsPrimary(work.key))
         #expect(store.canPromoteAccount(work.key) == false)
     }

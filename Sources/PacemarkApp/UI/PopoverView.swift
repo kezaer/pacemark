@@ -325,7 +325,7 @@ struct PopoverView: View {
                     maxHeight: forcedCardsHeight ?? viewportHeight
                 )
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { providerReorder.viewport = $0 }
-                .transformAnchorPreference(key: PopoverCardCursorRegions.self, value: .bounds) { $0.viewport = $1 }
+                .transformAnchorPreference(key: PDSDragTargets.self, value: .bounds) { $0.viewport = $1 }
                 VStack(spacing: .zero) {
                     let entries = store.providerOrder.flatMap { entriesByProvider[$0] ?? [] }.filter { !$0.isRemembered }
                     let snapshots = entries.map(\.snapshot)
@@ -398,8 +398,8 @@ struct PopoverView: View {
                 settings: surface,
                 forceSolid: forceSolidSurface
             ))
-            .overlayPreferenceValue(PopoverCardCursorRegions.self) { regions in
-                if !regions.cards.isEmpty {
+            .overlayPreferenceValue(PDSDragTargets.self) { regions in
+                if !regions.targets.isEmpty {
                     PopoverCardCursorOverlay(regions: regions, reorder: providerReorder)
                 }
             }
@@ -440,6 +440,8 @@ struct PopoverView: View {
             recentRateHints: store.validRecentRateHints,
             width: width,
             cardDrag: cardDrag,
+            accountViewport: { providerReorder.viewport },
+            moveAccount: store.moveDisplayedAccount(_:past:),
             connectedAccounts: $connectedLedgerAccounts
         )
     }
