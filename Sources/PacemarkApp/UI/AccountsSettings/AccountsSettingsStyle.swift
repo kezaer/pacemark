@@ -7,7 +7,7 @@ import PacemarkCore
 
 @MainActor
 enum AccountsSettingsMetrics {
-    enum Track: Hashable, Sendable { case identity, source, lastRead, actions }
+    enum Track: String, Sendable { case identity, source, lastRead, actions }
 
     static let accountHeading = "Account"
     static let sourceHeading = "Source and plan"
@@ -51,6 +51,7 @@ enum AccountsSettingsMetrics {
 }
 
 struct AccountsColumns<Identity: View, Source: View, LastRead: View, Actions: View>: View {
+    var isHeading = false
     @ViewBuilder let identity: () -> Identity
     @ViewBuilder let source: () -> Source
     @ViewBuilder let lastRead: () -> LastRead
@@ -58,46 +59,25 @@ struct AccountsColumns<Identity: View, Source: View, LastRead: View, Actions: Vi
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
-        AccountsColumnLayout(widths: AccountsSettingsMetrics.productionWidths, scale: displayScale) {
-            cell("identity", content: identity)
-            cell("source", minHeight: PDS.Metrics.control, content: source)
-            cell("lastRead", alignment: .trailing, content: lastRead)
-            cell("actions", alignment: .center, content: actions)
+        PDSSettingsTableRow(columns: AccountsSettingsMetrics.productionWidths.columns(scale: displayScale)) {
+            cell(.identity, content: identity)
+            cell(.source, minHeight: PDS.Metrics.control, content: source)
+            cell(.lastRead, alignment: .trailing, content: lastRead)
+            cell(.actions, alignment: .center, content: actions)
         }
     }
 
-    private func cell<Content: View>(
-        _ name: String, minHeight: CGFloat? = nil, alignment: Alignment = .leading, content: () -> Content
+    @ViewBuilder private func cell<Content: View>(
+        _ track: AccountsSettingsMetrics.Track, minHeight: CGFloat? = nil, alignment: Alignment = .leading,
+        content: () -> Content
     ) -> some View {
         // The stack holds the column open when the builder supplies no view.
-        ZStack(content: content).frame(maxWidth: .infinity, minHeight: minHeight, alignment: alignment)
-            .accountsCell(name)
-    }
-}
-
-private struct AccountsColumnLayout: Layout {
-    let widths: AccountsSettingsMetrics.Widths
-    let scale: CGFloat
-
-    private var columns: PDSFittedColumns<AccountsSettingsMetrics.Track> { widths.columns(scale: scale) }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let columns = columns
-        let idealWidth = columns.minimumWidth(for: .inline)
-        let proposedWidth = proposal.width ?? idealWidth
-        let plan = columns.resolve(width: proposedWidth.isFinite ? proposedWidth : idealWidth)
-        let height = zip(subviews, columns.columns).compactMap { subview, column in
-            plan[column.id].map { subview.sizeThatFits(.init(width: $0.width, height: nil)).height }
-        }.max() ?? 0
-        return CGSize(width: plan.width, height: height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let plan = columns.resolve(width: bounds.width)
-        for (subview, column) in zip(subviews, columns.columns) {
-            guard let track = plan[column.id] else { continue }
-            subview.place(at: CGPoint(x: bounds.minX + track.x, y: bounds.midY), anchor: .leading,
-                          proposal: .init(width: track.width, height: nil))
+        let view = ZStack(content: content).frame(maxWidth: .infinity, minHeight: minHeight, alignment: alignment)
+            .accountsCell(track.rawValue)
+        if isHeading {
+            view.pdsSettingsTableHeadingColumn(track.rawValue)
+        } else {
+            view
         }
     }
 }

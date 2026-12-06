@@ -307,6 +307,14 @@ def fixtures():
                                                              inside={'role': 'AXPopover'})})
     yield settings('settings-warm-up-hours', 'warmUp', 'menubar', '--twelve-hour', minimum=True,
                    actions=[('ax', 'press', 'Warm up idle limits'), ('ax', 'press', 'Set hours')])
+    warm_up_columns = ('account', 'limit', 'weekly', 'attempt')
+    yield settings('settings-warm-up-tables', 'warmUp', 'menubar',
+                   actions=[('ax', 'press', 'Warm up idle limits')],
+                   targets={
+                       **{column: target(id=f'pds.table.column.{column}', count=3) for column in warm_up_columns},
+                       'unavailable': target(id='pds.cell.unavailable', count=3),
+                   }, rules=[{'id': 'Warm-Up provider table rails', 'kind': 'providerTableRails',
+                              'inset': 12, 'targets': warm_up_columns}])
     yield settings('settings-expiring-resets-enabled', 'expiringResets', 'banked-resets', minimum=True,
                    actions=[('ax', 'press', 'Use resets before they expire')])
     yield settings('settings-expiring-resets-paused', 'expiringResets', 'banked-resets', '--paused-controls', minimum=True)
