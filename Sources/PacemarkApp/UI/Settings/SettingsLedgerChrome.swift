@@ -8,30 +8,34 @@ import PacemarkCore
 struct SettingsLedgerTile<Accessory: View, Content: View>: View {
     let title: String?
     let titleAccessibilityLabel: String?
-    var provider: ProviderID? = nil
+    let provider: ProviderID?
+    let providerGlyph: MenuBarGlyphKind?
     @ViewBuilder let caption: () -> Accessory
     @ViewBuilder let content: () -> Content
 
-    init(title: String?, provider: ProviderID? = nil, titleAccessibilityLabel: String? = nil,
+    init(title: String?, provider: ProviderID? = nil, providerGlyph: MenuBarGlyphKind? = nil,
+         titleAccessibilityLabel: String? = nil,
          @ViewBuilder caption: @escaping () -> Accessory,
          @ViewBuilder content: @escaping () -> Content) {
         self.title = title
         self.titleAccessibilityLabel = titleAccessibilityLabel
         self.provider = provider
+        self.providerGlyph = providerGlyph
         self.caption = caption
         self.content = content
     }
 
-    init(accountsProvider title: String, provider: ProviderID, titleAccessibilityLabel: String,
+    init(accountsProvider title: String, provider: ProviderID, providerGlyph: MenuBarGlyphKind,
+         titleAccessibilityLabel: String,
          @ViewBuilder actions: @escaping () -> Accessory,
          @ViewBuilder content: @escaping () -> Content) {
-        self.init(title: title, provider: provider, titleAccessibilityLabel: titleAccessibilityLabel,
+        self.init(title: title, provider: provider, providerGlyph: providerGlyph, titleAccessibilityLabel: titleAccessibilityLabel,
                   caption: actions, content: content)
     }
 
     var body: some View {
         PDSCard(title, titleAccessibilityLabel: titleAccessibilityLabel, mark: {
-            if let provider { ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark) }
+            if let provider { ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark, glyph: providerGlyph) }
         }, accessory: caption, content: content)
     }
 }

@@ -22,7 +22,7 @@ Sources/PacemarkApp/UI/Ledger/LedgerChrome.swift|bare-button-style|1|The button 
 Sources/PacemarkApp/UI/Ledger/LedgerSpendTable.swift|system-ink|1|Existing system ink on this renderer. Retained for contrast review with its surface.
 Sources/PacemarkApp/UI/MeterStyleTile+Settings.swift|help-as-error:text|1|Forwards the shared meter style’s explanatory caption.
 Sources/PacemarkApp/UI/MiniPillPreviewHarness.swift|font|2|Offscreen diagnostic replicates fixed menu bar dimensions.
-Sources/PacemarkApp/UI/NotificationsSettingsPane.swift|help-as-error:NotificationsPanePresentation.appliesToHelp|1|Explains reminder caps, delivery rules or account scope.
+Sources/PacemarkApp/UI/NotificationsSettingsPane.swift|help-as-error:NotificationsPanePresentation.appliesToHelp(providerName:store.subscriptionName(for:))|1|Explains reminder caps, delivery rules or account scope.
 Sources/PacemarkApp/UI/NotificationsSettingsPane.swift|help-as-error:NotificationsPanePresentation.capsHelp|1|Explains reminder caps, delivery rules or account scope.
 Sources/PacemarkApp/UI/NotificationsSettingsPane.swift|help-as-error:NotificationsPanePresentation.emptyListText|1|Explains reminder caps, delivery rules or account scope.
 Sources/PacemarkApp/UI/NotificationsSettingsPane.swift|help-as-error:NotificationsPanePresentation.pacePraiseHelp|1|Describes notification categories and the reminder scope.
@@ -44,7 +44,7 @@ Sources/PacemarkApp/UI/Settings/AboutPane.swift|help-as-error:text|1|Displays at
 Sources/PacemarkApp/UI/Settings/GeneralPane.swift|help-as-error:"Choose an interval from \(bounds.lowerBound) to \(bounds.upperBound) minutes."|1|Explains the bounded refresh interval.
 Sources/PacemarkApp/UI/Settings/MenuBarMeterTable.swift|action-menu-choice|1|A13: the limit cell still uses an action menu.
 Sources/PacemarkApp/UI/Settings/MenuBarMeterTable.swift|bare-button-style|1|A12: the meter visibility buttons await the shared glyph style.
-Sources/PacemarkApp/UI/Settings/MenuBarMeterTable.swift|help-as-error:off.map(\.displayName).formatted(.list(type:.and))+(off.count==1?:)|1|Explains the current meter selection or disabled providers.
+Sources/PacemarkApp/UI/Settings/MenuBarMeterTable.swift|help-as-error:off.map(store.subscriptionName(for:)).formatted(.list(type:.and))+(off.count==1?:)|1|Explains the current meter selection or disabled providers.
 Sources/PacemarkApp/UI/Settings/MenuBarMeterTable.swift|help-as-error:store.menuBarMeterSelection.mode==.chosen?:|2|Explains the current meter selection or disabled providers.
 Sources/PacemarkApp/UI/Settings/MenuBarMeterTable.swift|native-divider|1|Native window-choice menu section separator
 Sources/PacemarkApp/UI/Settings/MenuBarMeterTable.swift|quota-layout:reading.ledger.windows|1|Settings table for selecting menu-bar meters.

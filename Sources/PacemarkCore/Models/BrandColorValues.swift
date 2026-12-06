@@ -618,6 +618,7 @@ public enum PacemarkBrandMark {
         case ProviderID.codex.raw: 1.0
         // The Grok Build slash is wider than it is tall; the artwork keeps that aspect.
         case ProviderID.grok.raw, ProviderID.cursor.raw: 24.0 / 23.0332
+        case "x-subscription": 1200.0 / 1226.37
         // Copilot's head is wider than it is tall.
         case ProviderID.copilot.raw: 24.0 / 20.03
         // OpenCode's block is a 4:5 portrait (its official 240 × 300 artboard is all ink).

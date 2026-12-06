@@ -68,9 +68,9 @@ public struct PaceCoachMember: Sendable, Equatable {
     public var subject: String { accountLabel.map { "\(limitName) (\($0))" } ?? limitName }
 
     /// A3: the same member named as the display names its row now.
-    public func relabelled(_ label: String?) -> PaceCoachMember {
+    public func relabelled(_ label: String?, providerName: String? = nil) -> PaceCoachMember {
         PaceCoachMember(ref: ref, moment: moment, lifetime: lifetime, cycleIndex: cycleIndex, stintStartedAt: stintStartedAt,
-                        evidenceAt: evidenceAt, kind: kind, providerName: providerName, accountLabel: label,
+                        evidenceAt: evidenceAt, kind: kind, providerName: providerName ?? self.providerName, accountLabel: label,
                         reading: reading, direction: direction, revision: revision)
     }
 }

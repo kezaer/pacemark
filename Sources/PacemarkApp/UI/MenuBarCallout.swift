@@ -290,6 +290,7 @@ final class MenuBarCalloutController: NotificationPosting {
     @ObservationIgnored private var placement: (@MainActor () async -> [MenuBarCalloutAnchor.Item])?
     @ObservationIgnored private var resolveTarget: (NotificationContent.Target) -> NotificationContent.Target = { $0 }
     @ObservationIgnored private var resolveAccountName: (NotificationContent.Target) -> String? = { _ in nil }
+    @ObservationIgnored private var resolveProviderName: (ProviderID) -> String = \.displayName
     @ObservationIgnored private var mayDeliver: () -> Bool = { true }
     @ObservationIgnored private var sessionObservers: [AnyCancellable] = []
     @ObservationIgnored private var fixtureAppearance: NSAppearance?
@@ -302,11 +303,13 @@ final class MenuBarCalloutController: NotificationPosting {
         placement: @escaping @MainActor () async -> [MenuBarCalloutAnchor.Item],
         resolveTarget: @escaping @MainActor (NotificationContent.Target) -> NotificationContent.Target,
         resolveAccountName: @escaping @MainActor (NotificationContent.Target) -> String? = { _ in nil },
+        resolveProviderName: @escaping @MainActor (ProviderID) -> String = \.displayName,
         mayDeliver: @escaping @MainActor () -> Bool
     ) {
         self.placement = placement
         self.resolveTarget = resolveTarget
         self.resolveAccountName = resolveAccountName
+        self.resolveProviderName = resolveProviderName
         self.mayDeliver = mayDeliver
         observeSession()
     }
@@ -434,7 +437,7 @@ final class MenuBarCalloutController: NotificationPosting {
             guard let entry else { return nil }
             let content = entry.content
             let target = target(for: content)
-            let fallback = MenuBarCalloutCopy(content: content, accountName: entry.accountName)
+            let fallback = MenuBarCalloutCopy(content: content, accountName: entry.accountName, providerName: resolveProviderName)
             let size = CalloutLayout.size(for: content.calloutText)
             let fallbackSize = CalloutLayout.size(for: fallback.text)
             guard let artwork else {
@@ -466,7 +469,8 @@ final class MenuBarCalloutController: NotificationPosting {
         }
         guard let resolved = anchor(for: entry) else { suspendPresentation(); return }
         let content = entry.content
-        let copy = MenuBarCalloutCopy(content: content, accountName: resolved.pointsToMeter ? nil : entry.accountName)
+        let copy = MenuBarCalloutCopy(content: content, accountName: resolved.pointsToMeter ? nil : entry.accountName,
+                                      providerName: resolveProviderName)
         caretX = resolved.caretX
         var onScreen = panelOnScreen
         if presented != content.identifier {
@@ -721,10 +725,11 @@ struct MenuBarCalloutCopy {
     let text: String
     let announcement: String
 
-    init(content: NotificationContent, accountName: String? = nil) {
+    init(content: NotificationContent, accountName: String? = nil,
+         providerName: (ProviderID) -> String = \.displayName) {
         let prefix: String
         if let accountName, let provider = content.target?.account.providerID {
-            prefix = "\(provider.displayName) (\(accountName)): "
+            prefix = "\(providerName(provider)) (\(accountName)): "
         } else {
             prefix = ""
         }

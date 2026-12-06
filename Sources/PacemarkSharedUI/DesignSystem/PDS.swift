@@ -224,19 +224,22 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
   private static var isQAFixture: Bool { ProcessInfo.processInfo.arguments.contains("--qa-display") }
   let title: String?
   let titleAccessibilityLabel: String?
+  let titleHelp: String?
   let rhythm: PDSCardRhythm?
   let cardDrag: PDSCardDrag?
   let mark: Mark
   let accessory: Accessory
   let content: Content
   public init(
-    _ title: String? = nil, titleAccessibilityLabel: String? = nil, rhythm: PDSCardRhythm? = nil,
+    _ title: String? = nil, titleAccessibilityLabel: String? = nil, titleHelp: String? = nil,
+    rhythm: PDSCardRhythm? = nil,
     cardDrag: PDSCardDrag? = nil,
     @ViewBuilder mark: () -> Mark = { EmptyView() }, @ViewBuilder accessory: () -> Accessory,
     @ViewBuilder content: () -> Content
   ) {
     self.title = title
     self.titleAccessibilityLabel = titleAccessibilityLabel
+    self.titleHelp = titleHelp
     self.rhythm = rhythm
     self.cardDrag = cardDrag
     self.mark = mark()
@@ -250,9 +253,14 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
   private func header(_ title: String) -> some View {
     HStack(spacing: PDS.Space.xs) {
       mark.pdsOpticalBox()
-      PDSSectionHeader(title)
+      let heading = PDSSectionHeader(title)
         .accessibilityLabel(titleAccessibilityLabel ?? title)
         .accessibilityIdentifier("pds.card.title", isEnabled: rhythm != nil)
+      if let titleHelp {
+        heading.pdsHoverTip(titleHelp)
+      } else {
+        heading
+      }
       Spacer(minLength: 0)
       accessory
     }

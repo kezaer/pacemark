@@ -484,6 +484,8 @@ extension DemoFixture {
         case grokSignInAgain = "grok-sign-in-again"
         case grokBuildUnified = "grok-build-unified"
         case grokBuildSeparate = "grok-build-separate"
+        case grokBuildBrandX = "grok-build-brand-x"
+        case grokBuildBrandGrok = "grok-build-brand-grok"
         case signInT3 = "sign-in-t3"
         case antigravityT3Live = "antigravity-t3-live"
         case multiFive = "multi-5"
@@ -982,6 +984,16 @@ extension DemoFixture {
                 let label = separate ? (work ? "Work" : "Personal") : ProviderAccount.builtInDefaultLabel
                 return builtInProviderPair(provider: source, snapshot: snapshot, label: label)
             }
+        case .grokBuildBrandX, .grokBuildBrandGrok:
+            let shared = scenario == .grokBuildBrandX
+            let window = UsageWindow(kind: .weekly, utilization: 32, resetsAt: soon(days: 4))
+            let grok = UsageSnapshot(providerID: .grok, windows: [window], planLabel: shared ? "X Subscription" : "Pro",
+                                     capturedAt: now, freshness: .live, usesUnifiedGrokBilling: shared)
+            pairs = [
+                builtInProviderPair(provider: .claude, snapshot: claudeSnapshot),
+                builtInProviderPair(provider: .codex, snapshot: codexSnapshot),
+                builtInProviderPair(provider: .grok, snapshot: grok, label: ProviderAccount.builtInDefaultLabel),
+            ]
         case .grokSignInAgain:
             pairs = [builtInProviderPair(provider: .grok, snapshot:
                 .stale(for: .grok, reason: .providerSetup(.grokRejectedAuth)))]

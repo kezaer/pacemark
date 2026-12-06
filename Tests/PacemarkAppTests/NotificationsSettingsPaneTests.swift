@@ -33,6 +33,44 @@ struct NotificationsSettingsPaneTests {
         NotificationsPanePresentation(store: store, latenessMinutes: lateness)
     }
 
+    @Test(arguments: [
+        (DemoFixture.MultiAccountScenario.grokBuildBrandX, "X", MenuBarGlyphKind.xSubscription),
+        (.grokBuildBrandGrok, "Grok Build", .providerMark(.grok)),
+    ])
+    func grokSubscriptionPresentationFollowsTheReadingAcrossSurfaces(
+        _ sample: (DemoFixture.MultiAccountScenario, String, MenuBarGlyphKind)
+    ) async throws {
+        let (scenario, name, glyph) = sample
+        let fixture = DemoFixture.multiFixture(for: scenario)
+        let preferences = Preferences(defaults: DemoMemoryDefaults())
+        preferences.setSurfaceEnabled(true, for: .grokSubscription)
+        let store = UsageStore(providers: fixture.providers, preferences: preferences, accounts: fixture.accounts,
+                               now: { DemoFixture.now })
+        await store.refreshAll()
+        let key = ProviderAccount.builtIn(for: .grok).key
+        let presentation = store.subscriptionPresentation(for: .grok)
+        let row = try #require(store.summaryCandidates(at: DemoFixture.now).first { $0.key == key })
+        #expect(row.provider == presentation)
+        #expect(presentation.name == name)
+        #expect(presentation.glyph == glyph)
+        let accounts = NotificationsPanePresentation.paceAccounts(store)
+        #expect(accounts.first { $0.key == key }?.title.hasPrefix("\(name) (") == true)
+        #expect(NotificationsPanePresentation.appliesToHelp(providerName: store.subscriptionName(for:)).contains(name))
+        let renderer = MenuBarGaugeRenderer(palette: MenuBarPalette(isDarkMenuBar: false), tuning: .defaults)
+        let artwork = MenuBarStatusArtwork(store: store, renderer: renderer, presentation: .full, date: DemoFixture.now)
+        #expect(artwork.accessibilityLabel.contains("\(name) \(WindowKind.weekly.menuBarTerm)"))
+        #expect(store.menuBarMeters.first { $0.sourceAccountKey == key }?.glyph == glyph)
+        let event = NotificationContent(identifier: "fixture", threadIdentifier: "fixture", title: "Weekly resets soon",
+                                        body: "", target: .init(account: key, windowID: WindowKind.weekly.persistentID))
+        let callout = MenuBarCalloutCopy(content: event, accountName: "Main", providerName: store.subscriptionName(for:))
+        #expect(callout.text == "\(name) (Main): Weekly resets soon")
+        #expect(callout.announcement.hasPrefix("\(name) (Main): "))
+        if glyph == .xSubscription {
+            #expect(BrandIconImage.image(for: glyph, scheme: .light)?.isTemplate == true)
+            #expect(BrandIconImage.image(for: glyph, scheme: .dark)?.isTemplate == true)
+        }
+    }
+
     // MARK: R3, R6, R8, R9 default state
 
     @Test func defaultStateHasDeliveryOnThreeRulesAndNoReset() {
