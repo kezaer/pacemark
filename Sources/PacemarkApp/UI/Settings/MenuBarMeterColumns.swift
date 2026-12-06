@@ -68,7 +68,7 @@ struct MenuBarMeterColumns {
     static let heading = PDSFittedText(font: .systemFont(ofSize: PDS.Typography.secondarySize, weight: .semibold))
     static let percentage = PDSFittedText(font: .monospacedDigitSystemFont(ofSize: PDS.Typography.rowTitleSize, weight: .semibold))
     static let time = PDSFittedText(font: .monospacedDigitSystemFont(ofSize: PDS.Typography.secondarySize, weight: .regular))
-    // Keep a typical account name whole at both widths. Reserve its short plan chip inline.
+    // Keep a typical account name whole at both widths. Give the plan chip spare room before expanding Limit.
     static let accountMinimum = LedgerMetrics.accountNameInset + name.width("Claude account 1")
     static let inlineAccountMinimum = accountMinimum + LedgerMetrics.nameGap
         + NSHostingView(rootView: LedgerChip(text: "Max")).fittingSize.width
@@ -94,7 +94,7 @@ struct MenuBarMeterColumns {
         var tracks: [PDSFittedColumns<Column>.Column] = [
             .init(.grip, .required(Self.grip)),
             .init(.meter, .required(Self.meter)),
-            .init(.account, .elideWithReveal(minimum: Self.inlineAccountMinimum, stackedMinimum: Self.accountMinimum)),
+            .init(.account, .elideWithReveal(minimum: Self.accountMinimum, preferredInline: Self.inlineAccountMinimum)),
             .init(.limit, .compactable(full: full, compact: compact, wrapped: wrapped))
         ]
         if showLabels {

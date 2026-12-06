@@ -7,7 +7,7 @@ public struct PDSFittedColumns<ID: Hashable & Sendable>: Sendable {
         case required(CGFloat)
         case compactable(full: CGFloat, compact: CGFloat, wrapped: CGFloat)
         case stack(CGFloat, inline: CGFloat? = nil)
-        case elideWithReveal(minimum: CGFloat, stackedMinimum: CGFloat? = nil)
+        case elideWithReveal(minimum: CGFloat, preferredInline: CGFloat? = nil)
     }
 
     public enum Mode: CaseIterable, Sendable {
@@ -37,8 +37,8 @@ public struct PDSFittedColumns<ID: Hashable & Sendable>: Sendable {
                 width
             case .stack(let width, let inline):
                 mode.stacks ? width : inline ?? width
-            case .elideWithReveal(let minimum, let stackedMinimum):
-                mode.stacks ? stackedMinimum ?? minimum : minimum
+            case .elideWithReveal(let minimum, _):
+                minimum
             case .compactable(let full, let compact, let wrapped):
                 switch mode {
                 case .inline, .stacked: full
@@ -113,6 +113,12 @@ public struct PDSFittedColumns<ID: Hashable & Sendable>: Sendable {
                        stacked: Bool, into tracks: inout [ID: Track]) {
         var remaining = extra
         var widths = columns.map { pixels($0.width(in: mode)) }
+        if !mode.stacks, let index = columns.firstIndex(where: { $0.id == expanding }),
+           case .elideWithReveal(_, let preferred?) = columns[index].policy {
+            let supplement = min(remaining, max(0, pixels(preferred) - widths[index]))
+            widths[index] += supplement
+            remaining -= supplement
+        }
         for (index, column) in columns.enumerated() {
             guard case .compactable = column.policy else { continue }
             let supplement = min(remaining, pixels(column.width(in: .inline)) - widths[index])

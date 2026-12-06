@@ -124,6 +124,14 @@ struct MenuBarFittedColumnsTests {
         let columns = MenuBarMeterColumns(rows: rows, showLabels: true, scale: scale).columns
         let narrow = columns.resolve(width: settingsRails[0])
         let standard = columns.resolve(width: settingsRails[1])
+        let legacyScrollbarWidth = NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
+        let standardWithScrollbar = settingsRails[1] - legacyScrollbarWidth
+        // Leave room for different system control and font metrics on the hosted runner.
+        #expect(columns.minimumWidth(for: .compactInline) <= standardWithScrollbar - 16)
+        let insetStandard = columns.resolve(width: standardWithScrollbar)
+        let insetAccount = try #require(insetStandard[.account])
+        #expect(!insetStandard.hasStackedTracks)
+        #expect(MenuBarMeterColumns.visibleAccountName("Claude account 1", width: insetAccount.width) == "Claude account 1")
         let narrowLabel = try #require(narrow[.label])
         let standardLabel = try #require(standard[.label])
         #expect(narrowLabel.isStacked)
