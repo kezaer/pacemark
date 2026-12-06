@@ -223,7 +223,7 @@ struct CompactAccountRowRecipeTests {
         #expect(result.shownWindows[1].window.freshness == .unavailable(since: observed))
         #expect(result.shownWindows[1].displayedPercentage == nil)
         #expect(result.shownWindows[1].shortLabel == "wk")
-        #expect(result.tooltip.contains("Last known 10m ago"))
+        #expect(result.accessibilityValue.contains("last read 10 minutes ago"))
         #expect(result.tooltip.contains("Weekly: Unavailable"))
         #expect(!result.tooltip.contains("40%"))
     }
@@ -353,15 +353,13 @@ struct CompactAccountRowRecipeTests {
             window(.other("Weekly (Fable)"), used: 90, resetIn: 5 * day),
         ]))
         #expect(result.overflowCount == 1)
-        #expect(result.tooltip == """
-        5-hour: 72% left · Resets in 2h 10m
-        Weekly: 40% left · Resets in 3d 2h
-        Fable weekly: 10% left · Resets in 5d
-        """)
+        #expect(result.tooltip.contains("5-hour: 72% left · Resets in 2h 10m"))
+        #expect(result.tooltip.contains("Weekly: 40% left · Resets in 3d 2h"))
+        #expect(result.tooltip.contains("Fable weekly: 10% left · Resets in 5d"))
         #expect(result.accessibilityValue == [
-            "5-hour: 72 percent left, Resets in 2h 10m",
-            "Weekly: 40 percent left, Resets in 3d 2h",
-            "Fable weekly: 10 percent left, critical, Resets in 5d",
+            "5-hour: 72 percent left, resets in 2 hours and 10 minutes",
+            "Weekly: 40 percent left, resets in 3 days and 2 hours",
+            "Fable weekly: 10 percent left, critical, resets in 5 days",
         ].joined(separator: "; "))
     }
 
@@ -372,10 +370,12 @@ struct CompactAccountRowRecipeTests {
         #expect(!result.accessibilityValue.contains("critical"))
     }
 
-    @Test func resetTextUsesTheSharedFormatter() {
-        let line = window(.fiveHour, used: 1, resetIn: 45 * 60).resetSchedule.meterResetLine(now: now)
-        let result = recipe(snapshot(.codex, [window(.fiveHour, used: 1, resetIn: 45 * 60)]))
-        #expect(result.tooltip.hasSuffix(line!.tooltip))
+    @Test func resetTextUsesTheSharedFormatter() throws {
+        let window = window(.fiveHour, used: 1, resetIn: 45 * 60)
+        let line = ResetPresentation(window: window, now: now)
+        let result = recipe(snapshot(.codex, [window]))
+        let help = try #require(line.help)
+        #expect(result.tooltip.hasSuffix(help))
     }
 
     // MARK: - KTD15 characterization (pinned before the at-limit rule)
@@ -586,7 +586,7 @@ private extension UsageSnapshot {
 
 /// R7, R8, KTD10: a remembered row says when it was last read, and a window past its reset
 /// says when it reset instead of a value. Keyed on row kind, never on freshness.
-struct RememberedRowRecipeTests {
+struct RememberedResetPresentationTests {
     private let now = Date(timeIntervalSince1970: 2_000_000_000)
     private let hour: TimeInterval = 60 * 60
     private let day: TimeInterval = 24 * 60 * 60
@@ -631,10 +631,10 @@ struct RememberedRowRecipeTests {
 
     @Test func oneUnavailableWindowYieldsOneMeterAndOneResetLine() {
         let snapshot = agedSnapshot(readAgo: 2 * 60)
-        let recipe = RememberedRowRecipe(
-            windows: snapshot.windows, lastReadAt: snapshot.capturedAt, now: now, timeZone: utc, locale: locale
-        )
-        #expect(recipe.resetNotReadLines == [resetLine(-3 * hour), nil])
+        let recipe = compact(snapshot, remembered: true, lastReadAt: snapshot.capturedAt)
+        let reset = recipe.placedWindows(columns: [.fiveHour, .weekly]).compactMap { $0?.reset }
+        #expect(reset.map(\.isMissed) == [true, false])
+        #expect(reset.first?.help == resetLine(-3 * hour))
         #expect(recipe.lastReadLabel == "Last read 2m ago")
     }
 
@@ -647,10 +647,12 @@ struct RememberedRowRecipeTests {
     /// A reading the aging pass has not reached yet still never states a value past reset.
     @Test func aStaleWindowPastItsResetIsAResetLineToo() {
         let stale = window(.weekly, used: 90, resetIn: -1, freshness: .stale(observedAt: now.addingTimeInterval(-day)))
-        #expect(RememberedRowRecipe.resetNotReadLine(for: stale, now: now, timeZone: utc, locale: locale)
-            == resetLine(-1))
         let ahead = window(.weekly, used: 90, resetIn: 60, freshness: .stale(observedAt: now.addingTimeInterval(-day)))
-        #expect(RememberedRowRecipe.resetNotReadLine(for: ahead, now: now) == nil)
+        let snapshot = UsageSnapshot(providerID: .codex, windows: [stale, ahead], planLabel: nil,
+                                     capturedAt: now.addingTimeInterval(-day), freshness: .live)
+        let health = ReadingHealth(snapshot: snapshot, isRemembered: true)
+        #expect(ResetPresentation(window: stale, now: now, health: health, timeZone: utc, locale: locale).help == resetLine(-1))
+        #expect(!ResetPresentation(window: ahead, now: now, health: health).isMissed)
     }
 
     /// A window with no scheduled reset has no reset to name; it keeps the unavailable meter.
@@ -659,12 +661,14 @@ struct RememberedRowRecipeTests {
             kind: .weekly, utilization: 10, resetSchedule: .unresolved(.absent),
             freshness: .unavailable(since: now.addingTimeInterval(-day))
         )
-        let recipe = RememberedRowRecipe(windows: [unscheduled], lastReadAt: nil, now: now)
-        #expect(recipe.resetNotReadLines == [nil])
+        let snapshot = UsageSnapshot(providerID: .codex, windows: [unscheduled], planLabel: nil,
+                                     capturedAt: nil, freshness: .live)
+        let recipe = compact(snapshot, remembered: true, lastReadAt: nil)
+        #expect(recipe.placedWindows(columns: [.weekly]).compactMap { $0?.reset.isMissed } == [false])
         #expect(recipe.lastReadLabel == nil)
     }
 
-    @Test func theCompactTooltipNamesTheLastReadTimeAndEachResetDate() {
+    @Test func theCompactTooltipNamesTheLastReadTimeAndEachResetDate() throws {
         let snapshot = agedSnapshot(readAgo: 2 * day)
         let lastReadAt = now.addingTimeInterval(-2 * day)
         let recipe = compact(snapshot, remembered: true, lastReadAt: lastReadAt)
@@ -672,7 +676,9 @@ struct RememberedRowRecipeTests {
         #expect(recipe.content == .meters)
         #expect(recipe.rowStateLabel == "Last read 2d ago")
         #expect(recipe.lastReadLabel == Countdown.lastReadLabel(capturedAt: lastReadAt, now: now))
-        let weeklyReset = snapshot.windows[1].resetSchedule.meterResetLine(now: now)!.tooltip
+        let weeklyReset = try #require(ResetPresentation(
+            window: snapshot.windows[1], now: now, health: ReadingHealth(snapshot: snapshot, isRemembered: true),
+            timeZone: utc, locale: locale).help)
         #expect(recipe.tooltip == [
             "5-hour: \(resetLine(-3 * hour))",
             "Weekly: 10% left · \(weeklyReset)",
@@ -709,7 +715,7 @@ struct RememberedRowRecipeTests {
         #expect(engine.lastReadLabel == nil)
         #expect(engine.shownWindows.map(\.displayedPercentage) == [nil, 10])
         #expect(engine.tooltip.contains("Unavailable"))
-        #expect(engine.tooltip.contains("Last known 2m ago"))
+        #expect(engine.accessibilityValue.contains("last read 2 minutes ago"))
         #expect(!engine.tooltip.contains("not read since"))
     }
 

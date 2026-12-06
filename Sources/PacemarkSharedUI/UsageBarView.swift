@@ -87,6 +87,7 @@ public struct UsageBarView: View {
     public let reading: UsageMeterReading
     public let percentageMode: UsagePercentageMode
     public let now: Date
+    public let reset: ResetPresentation
     public let meterStyle: MeterStyle
     public var dimmed: Bool = false
     /// M4A: the account this row belongs to, and the row's opt-in to the once-per-launch
@@ -101,12 +102,6 @@ public struct UsageBarView: View {
     /// tooltip of its own. The Compact row owns those (R13), so this cell stays out of the
     /// accessibility tree.
     public var compactLabel: String? = nil
-    /// Default-login plan U8 (R8): a remembered account's window whose reset has passed
-    /// (`RememberedRowRecipe.resetNotReadLine`). Set, the row draws its window label and
-    /// this line in place of the gauge and the number, inside the height a meter row takes,
-    /// so the card does not jump when a reset passes. Ignored by a Compact cell, whose row
-    /// carries the wording in its tooltip. Nil, the default, draws the meter as before.
-    public var resetNotReadLine: String? = nil
     /// U8 (R7): false on a remembered account's rows, whose identity row already says when
     /// they were last read, so Full's per-window "· Last known …" label is not repeated under
     /// it. VoiceOver keeps the state. True, the default, is every existing row.
@@ -122,15 +117,9 @@ public struct UsageBarView: View {
     /// x ("5-hour" and "Weekly" are not the same width). Empty, the default, sizes the label
     /// to itself.
     public var resetLabelPeers: [String] = []
-    /// `resetNotReadLine` in its compact form ("Not read since reset Wed 10:00 AM"), which
-    /// is what the row draws; the sentence form stays in the tooltip and for VoiceOver. Nil
-    /// draws the sentence.
-    public var resetNotReadCompactLine: String? = nil
-
-    public func resetLine(peers: [String], compact: String?) -> UsageBarView {
+    public func withResetLabelPeers(_ peers: [String]) -> UsageBarView {
         var copy = self
         copy.resetLabelPeers = peers
-        copy.resetNotReadCompactLine = compact
         return copy
     }
 
@@ -143,7 +132,7 @@ public struct UsageBarView: View {
         arrivalKey: AccountKey? = nil,
         scale: CGFloat = 1,
         compactLabel: String? = nil,
-        resetNotReadLine: String? = nil,
+        reset: ResetPresentation? = nil,
         showsWindowState: Bool = true,
         dimsLabels: Bool = false
     ) {
@@ -155,7 +144,7 @@ public struct UsageBarView: View {
         self.arrivalKey = arrivalKey
         self.scale = scale
         self.compactLabel = compactLabel
-        self.resetNotReadLine = resetNotReadLine
+        self.reset = reset ?? ResetPresentation(window: reading.window, now: now)
         self.showsWindowState = showsWindowState
         self.dimsLabels = dimsLabels
     }
@@ -170,7 +159,7 @@ public struct UsageBarView: View {
         arrivalKey: AccountKey? = nil,
         scale: CGFloat = 1,
         compactLabel: String? = nil,
-        resetNotReadLine: String? = nil,
+        reset: ResetPresentation? = nil,
         showsWindowState: Bool = true,
         dimsLabels: Bool = false
     ) {
@@ -183,7 +172,7 @@ public struct UsageBarView: View {
             arrivalKey: arrivalKey,
             scale: scale,
             compactLabel: compactLabel,
-            resetNotReadLine: resetNotReadLine,
+            reset: reset,
             showsWindowState: showsWindowState,
             dimsLabels: dimsLabels
         )
@@ -285,19 +274,6 @@ public struct UsageBarView: View {
         case .unavailable:
             "Unavailable"
         }
-    }
-
-    private var resetLine: MeterResetLine? {
-        guard !window.freshness.isUnavailable else { return nil }
-        return window.meterResetLine(now: now)
-    }
-
-    /// M2A: `MeterResetLine` carries formatted text only, so the roll is keyed on whole
-    /// minutes remaining derived from the same scheduled deadline. It shrinks monotonically,
-    /// which is what makes the digits roll *down* as the countdown runs out.
-    private var minutesUntilReset: Double {
-        guard window.resetWithoutCadence == nil, let deadline = window.resetSchedule.deadline else { return 0 }
-        return max(0, (deadline.timeIntervalSince(now) / 60).rounded(.down))
     }
 
     private var rowSignal: RowSignal {
@@ -444,8 +420,8 @@ public struct UsageBarView: View {
     public var body: some View {
         let _ = SharedBenchCounters.hit("UsageBarView")
         Group {
-            if compactLabel == nil, let resetNotReadLine {
-                resetNotReadRow(resetNotReadLine)
+            if compactLabel == nil, reset.isMissed, let text = reset.text {
+                resetNotReadRow(text)
                     .transition(PacemarkMotion.fade(PacemarkMotion.settle, reduceMotion: reduceMotion))
             } else {
                 switch meterStyle.format {
@@ -513,7 +489,7 @@ public struct UsageBarView: View {
                     Spacer(minLength: 0)
                 }
             }
-            .pdsHoverTip("\(spokenLabel): \(line)")
+            .pdsHoverTip("\(spokenLabel): \(reset.help ?? reset.spoken)")
         }
     }
 
@@ -537,7 +513,7 @@ public struct UsageBarView: View {
     /// …") does not fit a Micro row, and two forms in one account read as two different
     /// things. The tooltip and VoiceOver keep the sentence.
     private func resetHint(_ line: String) -> some View {
-        Text(resetNotReadCompactLine ?? line)
+        Text(line)
             .font(.system(size: resetSize).monospacedDigit())
             .foregroundStyle(hintInk)
             .lineLimit(1)
@@ -675,8 +651,8 @@ public struct UsageBarView: View {
 
     @ViewBuilder
     private func resetLabel(fixedSize: Bool, short: Bool = false) -> some View {
-        if let resetLine {
-            Text(short ? resetLine.shortCountdown : resetLine.countdown)
+        if let text = short ? reset.shortText : reset.text {
+            Text(text)
                 .font(.system(size: resetSize).monospacedDigit())
                 .foregroundStyle(countdownInk)
                 .lineLimit(1)
@@ -684,10 +660,10 @@ public struct UsageBarView: View {
                 // M2A: the minute tick is the row's quietest motion — the digits roll down
                 // with the countdown instead of cutting once a minute.
                 .contentTransition(
-                    PacemarkMotion.numericText(value: minutesUntilReset, reduceMotion: reduceMotion)
+                    PacemarkMotion.numericText(value: reset.minutesRemaining, reduceMotion: reduceMotion)
                 )
-                .animation(countdownMovement, value: minutesUntilReset)
-                .pdsHoverTip(resetLine.tooltip)
+                .animation(countdownMovement, value: reset.minutesRemaining)
+                .pdsHoverTip(reset.help ?? reset.spoken)
                 // PA6: inert in Full's baseline row; in Micro it puts the countdown's cap
                 // centre on the same axis as the label beside it.
                 .capHeightCentered(size: resetSize, weight: .regular)
@@ -793,8 +769,9 @@ public struct UsageBarView: View {
     /// M3A′: the tooltip is where a Micro row's state lives. It always says something, so the
     /// row keeps one stable view identity rather than gaining and losing a modifier.
     private var microHelp: String {
+        if let help = reset.help { return help }
         if showsWindowState, let stateText { return stateText }
-        return resetLine?.tooltip ?? "\(spokenLabel) usage"
+        return "\(spokenLabel) usage"
     }
 
     /// The word VoiceOver adds to a live Critical row's value.
@@ -802,7 +779,7 @@ public struct UsageBarView: View {
 
     private var accessibilityValue: String {
         // U8 (R8): the reset line is the row's whole statement; it carries no number.
-        if compactLabel == nil, let resetNotReadLine { return resetNotReadLine }
+        if compactLabel == nil, reset.isMissed { return reset.spoken }
         var parts: [String] = []
         if let pct {
             parts.append("\(pct) percent \(percentageMode.term)")
@@ -815,9 +792,7 @@ public struct UsageBarView: View {
         if let stateText {
             parts.append(stateText)
         }
-        if let resetLine {
-            parts.append(resetLine.tooltip)
-        }
+        parts.append(reset.spoken)
         return parts.joined(separator: ", ")
     }
 }

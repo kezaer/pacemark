@@ -248,10 +248,10 @@ struct LedgerHostedGeometryTests {
         let deadline = now.addingTimeInterval(3_600)
         let period = BillingPeriodWindowClassifier.kind(periodType: nil, durationSeconds: nil)
         let window = UsageWindow(kind: period, utilization: 44, resetsAt: deadline)
-        try checkReadingHeadings(snapshot.replacingWindows([window]), pace: "Pace · Period",
+        try checkReadingHeadings(snapshot.replacingWindows([window]), pace: "Pace",
                                  columns: columns, mode: mode)
         try checkReadingHeadings(snapshot.replacingWindows([window], freshness: .stale(.transient("Retrying"))),
-                                 pace: "Pace · Period", columns: columns, mode: mode, reset: "Read")
+                                 pace: "Pace", columns: columns, mode: mode, reset: "Read")
 
         let longName = WindowKind.other("A provider-supplied window name too long for the header")
         let longWindow = UsageWindow(kind: longName, utilization: 44, resetsAt: deadline)

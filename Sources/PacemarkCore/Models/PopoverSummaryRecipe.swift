@@ -39,7 +39,7 @@ public struct PopoverSummaryRecipe {
             return row.windows.compactMap { cell in
                 guard cell.value.displayedPercentage != nil else { return nil }
                 let window = cell.value.window
-                let reading = cell.resetDeadline == nil && window.resetSchedule.deadline != nil
+                let reading = cell.reset.deadline == nil && window.resetSchedule.deadline != nil
                     ? window.withResetSchedule(.unresolved(.elapsed)) : window
                 return Self(key: key, title: title, window: reading)
             }
@@ -50,9 +50,11 @@ public struct PopoverSummaryRecipe {
         public let candidate: Candidate
         public let pace: MenuBarPace
         public let projection: PaceProjection?
-        public let countdown: String?
+        public let reset: ResetPresentation
 
-        public var tightestDetail: String? { projection?.emptyLine ?? countdown.map { "resets in \($0)" } }
+        public var countdown: String? { reset.deadline == nil ? nil : reset.text }
+
+        public var tightestDetail: String? { projection?.emptyLine ?? reset.countdownSentence?.lowercased() }
         public var nextResetDetail: String? {
             UsageMeterReading(window: candidate.window).roundedPercentage(for: .remaining).map { "\($0)% left" }
         }
@@ -121,10 +123,9 @@ public struct PopoverSummaryRecipe {
             let window = candidate.window
             // M4: the same eligibility as the Ledger row and the pace coach.
             guard let pace = PaceEligibility.summaryPace(for: window, now: now, paceTolerance: paceTolerance) else { return nil }
-            let deadline = PaceEligibility.effectiveDeadline(for: window, now: now)
             return Reading(candidate: candidate, pace: pace,
                            projection: PaceProjection(window: window, pace: pace, now: now),
-                           countdown: deadline.map { Countdown.string(to: $0, now: now) })
+                           reset: ResetPresentation(window: window, now: now))
         }
     }
 }

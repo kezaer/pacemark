@@ -5,16 +5,6 @@ import Foundation
 /// relative half stays with `Countdown`; this formats in the user's zone and locale,
 /// both injected, because a source's own zone is provenance only.
 public enum ResetClockFormatter {
-    public static func dateAndTime(
-        for date: Date, timeZone: TimeZone = .current, locale: Locale = .current
-    ) -> (day: String, time: String) {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        calendar.locale = locale
-        return (format(date, template: "MMMd", calendar: calendar),
-                format(date, template: "jmm", calendar: calendar))
-    }
-
     public static func phrase(
         for date: Date,
         now: Date,

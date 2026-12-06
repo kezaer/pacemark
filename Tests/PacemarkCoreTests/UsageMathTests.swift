@@ -66,9 +66,9 @@ struct UsageMathTests {
         )
         let codex = UsageWindow(kind: .weekly, utilization: 20, resetsAt: reset)
 
-        #expect(Countdown.resetText(for: claude, now: now) == "Resets in 3d 4h")
-        #expect(Countdown.resetText(for: codex, now: now) == "Resets in 3d 4h")
-        #expect(Countdown.resetText(for: claude, now: now) == Countdown.resetText(for: codex, now: now))
+        #expect(ResetPresentation(window: claude, now: now).countdownSentence == "Resets in 3d 4h")
+        #expect(ResetPresentation(window: codex, now: now).countdownSentence == "Resets in 3d 4h")
+        #expect(ResetPresentation(window: claude, now: now).countdownSentence == ResetPresentation(window: codex, now: now).countdownSentence)
     }
 
     @Test func resetTextHandlesShortAndElapsedWindows() {
@@ -76,8 +76,8 @@ struct UsageMathTests {
         let soon = UsageWindow(kind: .fiveHour, utilization: 20, resetsAt: now.addingTimeInterval(4 * 3600 + 59 * 60))
         let elapsed = UsageWindow(kind: .fiveHour, utilization: 20, resetsAt: now.addingTimeInterval(-1))
 
-        #expect(Countdown.resetText(for: soon, now: now) == "Resets in 4h 59m")
-        #expect(Countdown.resetText(for: elapsed, now: now) == "Resets now")
+        #expect(ResetPresentation(window: soon, now: now).countdownSentence == "Resets in 4h 59m")
+        #expect(ResetPresentation(window: elapsed, now: now).countdownSentence == "Resets now")
     }
 
     @Test func otherWindowKindRoundTripsLabel() {

@@ -494,8 +494,6 @@ struct IdentityRowHelpTests {
 @Suite(.sharedAppState)
 struct RememberedRowPresentationTests {
     private let now = Date(timeIntervalSince1970: 2_000_000_000)
-    private let utc = TimeZone(identifier: "UTC")!
-    private let locale = Locale(identifier: "en_US_POSIX")
 
     /// AE2's aged snapshot: the 5-hour window reset three hours ago, the weekly one is ahead.
     private func agedSnapshot(readAt: Date) -> UsageSnapshot {
@@ -523,7 +521,7 @@ struct RememberedRowPresentationTests {
     }
 
     private func presentation(_ entry: ProviderAccountEntry) -> AccountRowKindPresentation {
-        AccountRowKindPresentation(entry: entry, now: now, timeZone: utc, locale: locale)
+        AccountRowKindPresentation(entry: entry, now: now)
     }
 
     @Test func aRememberedRowCarriesLastReadInPlaceOfStale() {
@@ -533,16 +531,6 @@ struct RememberedRowPresentationTests {
         #expect(shown.showsWindowState == false)
     }
 
-    /// R8: one meter, one reset line, in window order, with the shared wording.
-    @Test func aRememberedRowDrawsItsResetWindowAsOneLine() {
-        let shown = presentation(entry(.remembered))
-        let resetAt = now.addingTimeInterval(-3 * 3_600)
-        #expect(shown.resetNotReadLines == [
-            Countdown.resetNotReadLine(resetAt: resetAt, now: now, timeZone: utc, locale: locale),
-            nil,
-        ])
-    }
-
     /// Keyed on kind, not freshness: the same stale snapshot with an unavailable window on an
     /// engine row keeps "Stale", its gauges and its retry.
     @Test func anEngineRowThatIsStaleRendersAsBefore() {
@@ -550,7 +538,6 @@ struct RememberedRowPresentationTests {
         #expect(shown.isStale == providerCardHasTransientStaleState(entry(.engine).snapshot))
         #expect(shown.isStale)
         #expect(shown.lastReadLabel == nil)
-        #expect(shown.resetNotReadLines.isEmpty)
         #expect(shown.showsWindowState)
         #expect(shown.dimsWholeRow == false)
         #expect(AccountSectionContent(health: entry(.engine).snapshot.accountHealth) == .meters)

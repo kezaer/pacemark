@@ -64,7 +64,7 @@ struct LedgerSummaryTile: View {
                 reading.candidate.key.providerID.displayName, reading.candidate.title,
                 window.displayLabel ?? window.kind.spokenName,
                 amount.map { "\($0) percent \(unit)" } ?? "No reading", reading.pace.tier?.label.lowercased(),
-                reading.countdown.map(Countdown.spokenReset) ?? "Reset time unavailable", reading.projection?.emptyLine
+                reading.reset.spoken, reading.projection?.emptyLine
             ].compactMap { $0 }.joined(separator: ", ")
             card().accessibilityElement(children: .ignore).accessibilityLabel(spoken)
                 .pdsHoverTip("\(reading.candidate.title)\n\(tile.slot == .tightest ? reading.tightestCaption : reading.nextResetCaption)")
@@ -110,11 +110,10 @@ struct LedgerSummaryTile: View {
                     value(amount.map { "\($0)%" }, unit: mode == .used ? "used" : "left", ink: ink)
                     paceBar(reading, mode: mode)
                     footnote(reading.tightestCaption, compact: reading.tightestDetail)
-                        .ledgerResetHelp(deadline: window.resetSchedule.deadline, window: window, now: now)
+                        .ledgerHoverTip(reading.reset.help)
                 case .nextReset(let reading):
                     value(reading.countdown)
-                        .ledgerResetHelp(deadline: reading.candidate.window.resetSchedule.deadline,
-                                         window: reading.candidate.window, now: now)
+                        .ledgerHoverTip(reading.reset.help)
                     paceBar(reading, mode: .remaining)
                     footnote(reading.nextResetCaption, compact: reading.nextResetDetail)
                 case .apiSpend:

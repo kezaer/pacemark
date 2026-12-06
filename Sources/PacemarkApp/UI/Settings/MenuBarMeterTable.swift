@@ -34,7 +34,7 @@ struct MenuBarMeterTable: View {
         func sizing(at date: Date) -> MenuBarMeterColumns.Content {
             MenuBarMeterColumns.Content(account: name, limit: limit, label: row.item.label,
                 left: reading.selected?.value.displayedPercentage.map { "\($0)%" },
-                resets: reading.selected?.visibleTime(at: date))
+                resets: reading.selected?.reset.text)
         }
     }
 
@@ -331,25 +331,8 @@ struct MenuBarMeterTable: View {
         }
     }
 
-    @ViewBuilder
     private func resetTime(_ reading: MenuBarWindowResolver, width: CGFloat) -> some View {
-        // The usual reading shares the Ledger cell and its help. Very long ages
-        // or countdowns can use the wider fitted track without narrowing the font.
-        if let window = reading.selected, window.resetWithoutCadence == nil, let label = window.visibleTime(at: date),
-           MenuBarMeterColumns.time.width(label) > LedgerMetrics.resetWidth {
-            let time = Text(label).font(PopoverLedgerType.countdown).fixedSize()
-                .foregroundStyle(window.isDimmed ? PDS.Ink.disabledText : PDS.Ink.inkTertiary)
-                .accessibilityLabel(window.spokenTime(at: date))
-                .pdsColumnGuide("pds.cell.number.resets")
-                .frame(width: width, alignment: .trailing)
-            if window.isRetainedReading {
-                time.ledgerHoverTip(reading.ledger.health.retainedReadingTip)
-            } else {
-                time.ledgerResetHelp(deadline: window.resetDeadline, window: window.value.window, now: date)
-            }
-        } else {
-            LedgerReadingTimeCell(window: reading.selected, health: reading.ledger.health, now: date, showsBlankCell: true)
-        }
+        LedgerReadingTimeCell(window: reading.selected, showsBlankCell: true, width: width)
     }
 
     @ViewBuilder

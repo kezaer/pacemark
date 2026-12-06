@@ -311,7 +311,7 @@ extension UsageStore {
             fill: number == nil ? nil : reading?.fraction(for: usagePercentageMode), awaitingFirstReading: readingHealth.isPending,
             isLiveReading: readingHealth.isLive && cell?.isDimmed == false, health: health, readingHealth: readingHealth,
             sourceAccountKey: key, sourceWindowID: cell?.value.window.kind.persistentID,
-            glyph: .providerMark(key.providerID), badge: badge, pace: cell?.pace, countdown: cell?.countdown
+            glyph: .providerMark(key.providerID), badge: badge, pace: cell?.pace, reset: cell?.reset
         )
     }
 

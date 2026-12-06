@@ -30,14 +30,13 @@ struct DemoFixtureTests {
         #expect(remaining(codex, .fiveHour) == nil)
     }
 
-    /// The popover renders reset text from `resetsAt` via `Countdown.resetText`, NOT
-    /// `resetLabel` (KTD5). Assert the computed relative durations match the artboard.
+    /// The popover renders reset text from `resetsAt` via `ResetPresentation` (KTD5). Assert the computed relative durations match the artboard.
     /// The fixture's `soon(...)` buffer keeps truncation on the intended value.
     @Test func demoResetTextMatchesArtboard() {
         let now = Date()
         func resetText(_ snapshot: UsageSnapshot, _ kind: WindowKind) -> String? {
             snapshot.windows.first { $0.kind == kind }
-                .map { Countdown.resetText(for: $0, now: now) }
+                .flatMap { ResetPresentation(window: $0, now: now).countdownSentence }
         }
         #expect(resetText(DemoFixture.claudeSnapshot, .weekly) == "Resets in 4d")
         #expect(resetText(DemoFixture.claudeSnapshot, .fiveHour) == "Resets in 3h 15m")
