@@ -167,7 +167,11 @@ struct SettingsCardContainmentTests {
         private let scale: CGFloat
 
         var cardTitles: [String?] {
-            cards.values.sorted { $0.bounds.minY < $1.bounds.minY }.map(\.title)
+            cards.values.filter { card in
+                !cards.values.contains { $0.bounds != card.bounds && $0.bounds.contains(card.bounds) }
+            }
+            .sorted { $0.bounds.minY < $1.bounds.minY }
+            .map(\.title)
         }
 
         init(_ view: some View, scale: CGFloat, width: CGFloat = SettingsView.minimumWindowWidth) {
