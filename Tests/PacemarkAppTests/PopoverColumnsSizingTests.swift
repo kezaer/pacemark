@@ -45,7 +45,7 @@ struct PopoverColumnsSizingTests {
             ("Two-column card width", LedgerMetrics.columnWidth(for: 2), 363),
             ("Summary to provider cards", LedgerMetrics.summaryToCards, 8),
             ("Header to first account", LedgerMetrics.headerToFirstAccount, 0),
-            ("Account to account", CGFloat(metrics.accountGap), 17),
+            ("Account group gap", CGFloat(metrics.accountGap), 8),
             ("Detail row to detail row", LedgerMetrics.detailGap, 0),
             ("Optical card inset", PDS.Metrics.cardHorizontalInset, 12),
             ("Footer top and bottom plate clearance", LedgerMetrics.footerClearance, 8),
@@ -310,7 +310,7 @@ struct PopoverColumnsSizingTests {
         #expect(slots.map(\.fixedHeight) == [86, 42])
         let width = CGFloat(LedgerMetrics.columns.columnWidth)
         let height = NSHostingView(rootView: section.frame(width: width)).fittingSize.height
-        #expect(abs(height - (32 + 86 + 42 + 17 + 5)) <= 0.5)
+        #expect(abs(height - (34 + 86 + 42 + 8 + 5)) <= 0.5)
 
         let row = LedgerAccountRow(entry: entry, identity: LedgerSectionView.identity(for: entry, usesEmailAsName: false),
                                    presentation: inline,
@@ -398,7 +398,7 @@ struct PopoverColumnsSizingTests {
         let capability = try #require(capabilityRecoveryPresentation(state: .confirmedAbsent, hasActiveSetupSession: hasActiveSetup))
         let slots = LedgerSectionView.slots(provider: .claude, entries: entries, readings: [:], capability: capability)
         #expect(slots.map(\.fragmentHeader) == [
-            hasActiveSetup ? 46 : 50, 32, 32,
+            hasActiveSetup ? 46 : 50, 34, 34,
         ])
         #expect(slots.allSatisfy { $0.fixedHeight == Double(LedgerMetrics.accountContentHeight) })
     }

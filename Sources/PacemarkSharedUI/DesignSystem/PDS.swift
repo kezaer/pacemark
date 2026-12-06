@@ -169,12 +169,16 @@ public struct PDSCardRhythm: Sendable {
   }
 
   /// Preserve the centered header's whole-point height and the final row's half-point rhythm.
-  public init(header: PDSOpticalLayout.Band, headerGap: CGFloat, rowGap: CGFloat, lastRow: PDSOpticalLayout.Band) {
+  public init(header: PDSOpticalLayout.Band, headerGap: CGFloat, rowGap: CGFloat,
+              lastRow: PDSOpticalLayout.Band, headerMarkHeight: CGFloat? = nil) {
     let inset = PDS.Metrics.cardHorizontalInset
     let headerPadding = inset - header.top.rounded()
+    let headerHeight = header.height + 2 * headerPadding
+    // Reserve space above the mark without changing the header-to-first-row pitch.
+    let topPadding = headerMarkHeight.map { max(0, inset - (headerHeight - $0).rounded() / 2) } ?? 0
     let bottomPadding = inset - (lastRow.bottomClearance * 2).rounded() / 2
-    self.init(headerHeight: header.height + 2 * headerPadding,
-              headerGap: headerGap, rowGap: rowGap, bottomInset: bottomPadding)
+    self.init(headerHeight: headerHeight, headerGap: headerGap, rowGap: rowGap,
+              topInset: topPadding, bottomInset: bottomPadding)
   }
 }
 
@@ -245,6 +249,12 @@ public struct PDSCard<Mark: View, Accessory: View, Content: View>: View {
         let header = header(title).controlSize(.small).pdsSettingsCardContentFrame(measuresFrames)
         if let rhythm {
           header.frame(height: rhythm.headerHeight)
+            .background {
+              if Self.isQAFixture {
+                Color.clear.accessibilityElement(children: .ignore)
+                  .accessibilityLabel("Card header").accessibilityIdentifier("pds.card.headerBand")
+              }
+            }
           Color.clear.frame(height: rhythm.headerGap)
         } else {
           header.padding(.vertical, PDS.Space.s).frame(minHeight: PDS.Metrics.cardHeader)

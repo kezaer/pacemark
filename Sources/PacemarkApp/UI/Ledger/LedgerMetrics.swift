@@ -43,8 +43,8 @@ enum LedgerMetrics {
     static let capabilityHeaderContentHeight = PDS.Metrics.row
     static let capabilityHeaderHeight = capabilityHeaderContentHeight + 2 * PDS.Space.s
     static let headerToFirstAccount: CGFloat = .zero
-    // Keep the former row insets and divider slot between accounts.
-    static let accountGap = 2 * PDS.Space.s + PDS.Metrics.dividerSlot
+    // A single gap separates account groups, including a group with only a name line.
+    static let accountGroupGap = PDS.Space.s
     static let detailGap: CGFloat = .zero
     static let rowHeight: CGFloat = PDS.Metrics.row
     static let accountContentHeight = rowHeight - PDS.Space.s
@@ -98,14 +98,21 @@ enum LedgerMetrics {
                              topInset: insets.top, bottomInset: insets.bottom)
     }
 
-    static func cardRhythm(capabilityControlHeight: CGFloat? = nil, lastRow: PDSOpticalLayout.Band) -> PDSCardRhythm {
+    static func cardRhythm(
+        provider: ProviderID? = nil, capabilityControlHeight: CGFloat? = nil,
+        rowGap: CGFloat = accountGroupGap, lastRow: PDSOpticalLayout.Band
+    ) -> PDSCardRhythm {
         let headerHeight = capabilityControlHeight == nil ? PDS.Metrics.cardHeader : capabilityHeaderHeight
         var edges = [headingText.capRail(firstBaseline: headingText.baseline(in: headerHeight))]
         if let capabilityControlHeight {
             edges.append(PDSOpticalLayout.centeredControl(height: capabilityControlHeight, in: headerHeight))
         }
         let header = PDSOpticalLayout.Band(height: headerHeight, edges: edges)
-        return PDSCardRhythm(header: header, headerGap: headerToFirstAccount, rowGap: accountGap, lastRow: lastRow)
+        let markHeight = provider.map {
+            CGFloat(PacemarkBrandMark.markSize(for: $0.raw, slot: Double(PDS.Metrics.providerMark)).height)
+        }
+        return PDSCardRhythm(header: header, headerGap: headerToFirstAccount, rowGap: rowGap,
+                             lastRow: lastRow, headerMarkHeight: markHeight)
     }
 
     static func statusLineCount(for text: String, width: CGFloat) -> Int {
@@ -123,7 +130,7 @@ enum LedgerMetrics {
 
     static let columns = AccountColumnsMetrics(
         cardPadding: 0, cardGap: Double(providerCardGap),
-        accountGap: Double(accountGap), columnWidth: Double(columnWidth(for: 1)),
+        accountGap: Double(accountGroupGap), columnWidth: Double(columnWidth(for: 1)),
         horizontalGap: Double(columnGap), spendGap: Double(PDS.Space.s)
     )
 

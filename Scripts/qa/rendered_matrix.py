@@ -20,7 +20,7 @@ POSE_TIMEOUT = 45
 SETTINGS_AX_READY_TIMEOUT = 10
 # Keep the normal CI pass small while checking both bounding widths, theme and scale.
 SMOKE_POSES = {
-    'ledger-name-only', 'ledger-chrome', 'ledger-banked-columns',
+    'ledger-name-only', 'ledger-chrome', 'ledger-banked-columns', 'ledger-account-rhythm',
     'ledger-width-384--1', 'ledger-width-750-+1', 'banked-resets-confirmation',
     'settings-menuBar-720-normal-top', 'settings-menuBar-800-normal-top', 'settings-menuBar-labels-wide',
     'settings-appearance-720-normal-top', 'settings-accounts-long', 'settings-notification-checklist',
