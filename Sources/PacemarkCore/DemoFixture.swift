@@ -947,7 +947,16 @@ extension DemoFixture {
             let separate = scenario == .grokBuildSeparate
             pairs = [ProviderID.grok, .cursor].map { source in
                 let work = separate && source == .cursor
-                let identity = AccountIdentity.grokBuild(userID: work ? "demo-work" : "demo-personal", source: source)
+                let id = work ? 424243 : 424242
+                // Current status replies use an integer. The other alias exercises the
+                // supported string form without changing the account it identifies.
+                let userID = source == .grok ? "\(id)" : "\"\(id)\""
+                let email = work ? "work@example.com" : "personal@example.com"
+                let response = """
+                {"status":"authenticated","isAuthenticated":true,"userInfo":{"userId":\(userID),"email":"\(email)"}}
+                """
+                let status = try? JSONDecoder().decode(GrokCLIAuthStatusDTO.self, from: Data(response.utf8))
+                let identity = AccountIdentity.grokBuild(userID: status?.userID, source: source)
                 // Both allowances are healthy and have a reset date without a known duration.
                 // The Ledger and menu bar poses exercise the on-pace swatch for both CLI slots.
                 let snapshot = UsageSnapshot(
@@ -955,10 +964,11 @@ extension DemoFixture {
                     windows: [UsageWindow(kind: .unspecifiedBillingPeriod, utilization: work ? 48 : 25.5,
                                           resetsAt: soon(days: work ? 13 : 16, hours: 5, minutes: 52))],
                     planLabel: work ? "Pro" : "Free",
-                    accountEmail: work ? "work@example.com" : "personal@example.com",
+                    accountEmail: status?.email,
                     capturedAt: now, freshness: .live, identity: identity.map(AccountIdentityOutcome.known)
                 )
-                return builtInProviderPair(provider: source, snapshot: snapshot, label: work ? "Work" : "Personal")
+                let label = separate ? (work ? "Work" : "Personal") : ProviderAccount.builtInDefaultLabel
+                return builtInProviderPair(provider: source, snapshot: snapshot, label: label)
             }
         case .grokSignInAgain:
             pairs = [builtInProviderPair(provider: .grok, snapshot:

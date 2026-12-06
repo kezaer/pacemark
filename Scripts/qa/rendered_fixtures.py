@@ -173,7 +173,8 @@ def fixtures():
             'grok-build.title': target(id='pds.card.title', inside=card,
                                        fit={'full': 'Grok Build', 'size': 11, 'weight': 'semibold'}),
             'grok-build.accounts': target(id='ledger.account.identity', inside=card, count=account_count),
-            'personal': target(id='ledger.account.identity', titlePrefix='Personal,', inside=card),
+            'main': target(id='ledger.account.identity', titlePrefix='Main,' if variant == 'unified' else 'Personal,',
+                           inside=card),
         }
         if variant == 'separate':
             targets['work'] = target(id='ledger.account.identity', titlePrefix='Work,', inside=card)
@@ -183,6 +184,8 @@ def fixtures():
             'grok-build.title': target(title=f'Grok Build, {account_label}', count=1),
             'grok-build.switch': target(id='accounts.Grok Build', count=1),
             'grok-build.accounts': target(id='accounts.trackedRow', count=account_count),
+            'grok-build.grok-source': target(id='accounts.row.source', title='Grok Build CLI', count=1),
+            'grok-build.agent-source': target(id='accounts.row.source', title='Agent CLI', count=1),
         })
         yield status(f'status-{scene}', scene)
     for scene in ('spend-states', 'spend-retained', 'six-providers', 'multi-20'):

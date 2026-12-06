@@ -181,7 +181,7 @@ struct AccountsSettingsTile: View {
     }
 
     private func displayRow(for key: AccountKey) -> DisplayAccount? {
-        store.displayProjection(for: key.providerID).row(for: key)
+        store.accountSettingsRows(for: key.providerID).first { $0.key == key }
     }
     // MARK: - Rename plumbing
 
@@ -211,7 +211,7 @@ struct AccountsSettingsTile: View {
         for providerID in store.accountSettingsProviderOrder {
             for row in AccountsSettingsInteractions.pendingLabelCommits(
                 drafts: labelDrafts,
-                rows: store.displayAccounts(for: providerID),
+                rows: store.accountSettingsRows(for: providerID),
                 in: store
             ) {
                 commitLabel(for: row)

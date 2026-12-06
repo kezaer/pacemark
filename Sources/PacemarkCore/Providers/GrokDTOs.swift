@@ -1,11 +1,6 @@
 import Foundation
 
 struct GrokCLIAuthStatusDTO: Decodable {
-    private struct UserInfo: Decodable {
-        let email: String?
-        let userId: String?
-    }
-
     let status: String
     let isAuthenticated: Bool
     let email: String?
@@ -17,9 +12,15 @@ struct GrokCLIAuthStatusDTO: Decodable {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         status = try fields.decode(String.self, forKey: .status)
         isAuthenticated = try fields.decode(Bool.self, forKey: .isAuthenticated)
-        let userInfo = try? fields.decode(UserInfo.self, forKey: .userInfo)
-        email = userInfo?.email ?? (try? fields.decode(String.self, forKey: .email))
-        userID = userInfo?.userId ?? (try? fields.decode(String.self, forKey: .userId))
+        let userInfo = try? fields.nestedContainer(keyedBy: CodingKeys.self, forKey: .userInfo)
+        email = (try? userInfo?.decode(String.self, forKey: .email)) ?? (try? fields.decode(String.self, forKey: .email))
+        userID = userInfo.flatMap(Self.decodeUserID) ?? Self.decodeUserID(fields)
+    }
+
+    private static func decodeUserID(_ fields: KeyedDecodingContainer<CodingKeys>) -> String? {
+        if let id = try? fields.decode(String.self, forKey: .userId) { return id }
+        // Current clients use JSON integers. Decode directly to preserve precision.
+        return (try? fields.decode(UInt64.self, forKey: .userId)).map(String.init)
     }
 }
 

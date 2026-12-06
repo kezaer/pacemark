@@ -12,6 +12,15 @@ public struct ProviderID: Hashable, Sendable, Codable, CustomStringConvertible {
     public static let cursor = ProviderID("cursor")
 
     public var subscriptionCardID: ProviderID { self == .cursor ? .grok : self }
+
+    public var grokBuildSourceName: String? {
+        switch self {
+        case .grok: "Grok Build CLI"
+        case .cursor: "Agent CLI"
+        default: nil
+        }
+    }
+
     public static let copilot = ProviderID("copilot")
     /// KTD13 (OpenCode plan): the raw value is stored and synced, so it never changes.
     public static let opencode = ProviderID("opencode")

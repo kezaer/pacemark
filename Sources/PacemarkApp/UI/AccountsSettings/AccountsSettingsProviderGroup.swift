@@ -9,7 +9,7 @@ extension AccountsSettingsTile {
         // Engine rows drive capacity, the switch and capability recovery;
         // the list draws the display rows, remembered ones after the engine rows (KTD8).
         let accounts = store.accounts(for: providerID)
-        let rows = store.displayAccounts(for: providerID)
+        let rows = store.accountSettingsRows(for: providerID)
         let available = providerID == .codex ? store.availableCodexLogins() : []
         let capacity = store.accountCapacity(for: providerID)
         let atCapacity = accounts.count >= capacity

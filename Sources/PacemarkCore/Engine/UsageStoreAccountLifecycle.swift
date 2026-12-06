@@ -27,23 +27,32 @@ extension UsageStore {
     public func displayProjection(for providerID: ProviderID) -> DisplayAccountsProjection {
         let card = providerID.subscriptionCardID
         guard card == .grok else { return sourceDisplayProjection(for: card) }
+        return grokBuildProjection(engine: grokBuildDisplayAccounts())
+    }
+
+    public func accountSettingsRows(for providerID: ProviderID) -> [DisplayAccount] {
+        guard providerID.subscriptionCardID == .grok else { return displayAccounts(for: providerID) }
+        return grokBuildProjection(engine: grokBuildDisplayAccounts(keepingSignedOutSources: true)).rows
+    }
+
+    private func grokBuildProjection(engine: [ProviderAccount]) -> DisplayAccountsProjection {
         let projection = DisplayAccountsResolver.resolve(
-            providerID: card,
-            engine: grokBuildDisplayAccounts(),
+            providerID: .grok,
+            engine: engine,
             remembered: (rememberedAccountRows[.grok] ?? []) + (rememberedAccountRows[.cursor] ?? []),
-            mergeMap: displayMergeMaps[card] ?? [:]
+            mergeMap: displayMergeMaps[.grok] ?? [:]
         )
         guard projection.rows.filter({ $0.account.isBuiltIn }).count > 1 else { return projection }
         let rows = projection.rows.map { row in
             guard row.account.isBuiltIn, row.label == ProviderAccount.builtInDefaultLabel,
-                  accountNameForEditing(row.account).isEmpty else { return row }
+                  accountNameForEditing(row.account).isEmpty,
+                  let label = row.key.providerID.grokBuildSourceName else { return row }
             let source = row.key.providerID
             let displayed = ProviderAccount(id: row.key.accountID, providerID: source,
-                                            label: source == .cursor ? "Agent CLI" : "Grok Build CLI",
-                                            isBuiltIn: true)
+                                            label: label, isBuiltIn: true)
             return DisplayAccount(account: displayed, kind: row.kind, lastReadAt: row.lastReadAt)
         }
-        return DisplayAccountsProjection(providerID: card, rows: rows, primaryKey: projection.primaryKey,
+        return DisplayAccountsProjection(providerID: .grok, rows: rows, primaryKey: projection.primaryKey,
                                          mergeMap: projection.mergeMap)
     }
 
@@ -57,7 +66,7 @@ extension UsageStore {
         )
     }
 
-    private func grokBuildDisplayAccounts() -> [ProviderAccount] {
+    private func grokBuildDisplayAccounts(keepingSignedOutSources: Bool = false) -> [ProviderAccount] {
         let all = accounts(for: .grok) + accounts(for: .cursor)
         var ordered = all
         if let main = all.firstIndex(where: { $0.key == grokBuildPrimaryAccount }) {
@@ -67,9 +76,13 @@ extension UsageStore {
         let defaults = ordered.filter(\.isBuiltIn)
         guard defaults.count > 1 else { return ordered }
         let readable = defaults.filter { !(snapshots[$0.key]?.windows.isEmpty ?? true) }
-        if !readable.isEmpty {
+        let signedOut = keepingSignedOutSources ? defaults.filter {
+            snapshots[$0.key]?.accountHealth.confirmsSignOut == true
+        } : []
+        if !readable.isEmpty || !signedOut.isEmpty {
             return ordered.filter { account in
-                !account.isBuiltIn || readable.contains(account) || isInSetupForDisplayMerge(account.key)
+                !account.isBuiltIn || readable.contains(account) || signedOut.contains(account)
+                    || isInSetupForDisplayMerge(account.key)
             }
         }
         // Until a report can establish a second account, keep one default recovery row.
@@ -99,6 +112,12 @@ extension UsageStore {
         let shown = displayKey(for: key)
         let hidden = displayMergeMaps[key.providerID.subscriptionCardID]?.keys.filter { displayKey(for: $0) == shown } ?? []
         return Set(hidden).union([shown])
+    }
+
+    public func grokBuildDefaultSources(for row: DisplayAccount) -> [ProviderAccount] {
+        guard row.account.isBuiltIn, row.key.providerID.subscriptionCardID == .grok else { return [] }
+        let group = displayGroupKeys(for: row.key)
+        return (accounts(for: .grok) + accounts(for: .cursor)).filter { group.contains($0.key) }
     }
 
     /// Evidence from this engine slot's snapshot, without substituting another merged slot.
@@ -231,9 +250,7 @@ extension UsageStore {
 
     private func identitiesMatch(_ lhs: AccountIdentity, _ rhs: AccountIdentity) -> Bool {
         guard lhs.strength == .strong, rhs.strength == .strong else { return false }
-        if lhs.providerID == rhs.providerID { return lhs == rhs }
-        return lhs.providerID.subscriptionCardID == .grok && rhs.providerID.subscriptionCardID == .grok
-            && lhs.digestVersion == rhs.digestVersion && lhs.digest == rhs.digest
+        return lhs.displayMatchKey == rhs.displayMatchKey
     }
 
     private static func sameGrokBuildAllowance(_ lhs: UsageSnapshot, _ rhs: UsageSnapshot) -> Bool {

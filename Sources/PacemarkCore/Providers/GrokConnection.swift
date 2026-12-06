@@ -13,17 +13,21 @@ public enum GrokCLI {
     public static func accountLoginCommand(
         grokHome: String?,
         mode: SetupHandoffMode = .standard,
-        executablePath: String? = nil
+        executablePath: String? = nil,
+        purpose: SetupHandoffPurpose = .setup
     ) -> String {
         let home = grokHome.map { "GROK_HOME=\(shellQuoted($0)) " } ?? "env -u GROK_HOME "
         let executable = executablePath.map(shellQuoted) ?? "grok"
-        return "\(home)\(executable) \(loginArguments(for: mode).joined(separator: " "))"
+        let command = home + executable
+        let login = "\(command) \(loginArguments(for: mode).joined(separator: " "))"
+        return logoutPrefix(command: command, purpose: purpose) + login
     }
 
     public static func loginScript(
         executablePath: String?,
         grokHome: String? = nil,
         mode: SetupHandoffMode = .standard,
+        purpose: SetupHandoffPurpose = .setup,
         completionMarker: SetupCompletionMarker? = nil
     ) -> String {
         let accountExport = grokHome.map { "export GROK_HOME=\(shellQuoted($0))\n" } ?? "unset GROK_HOME\n"
@@ -61,9 +65,10 @@ public enum GrokCLI {
 
         let executable = shellQuoted(executablePath)
         let invocation = "\(executable) \(loginArguments(for: mode).joined(separator: " "))"
+        let logout = logoutPrefix(command: executable, purpose: purpose)
         let launch = completionMarker.map {
-            SetupCompletionCommand.wrap(invocation, marker: $0, mode: mode)
-        } ?? "exec \(invocation)"
+            SetupCompletionCommand.wrap(logout + invocation, marker: $0, mode: mode)
+        } ?? "\(logout)exec \(invocation)"
         return introduction + "\n" + """
         if [[ ! -x \(executable) ]]; then
           echo "The Grok Build CLI moved or is no longer executable. Reopen Pacemark and try again."
@@ -74,6 +79,11 @@ public enum GrokCLI {
         fi
         \(launch)
         """
+    }
+
+    private static func logoutPrefix(command: String, purpose: SetupHandoffPurpose) -> String {
+        guard purpose == .reset else { return "" }
+        return "\(command) help logout >/dev/null 2>&1 && \(command) logout && "
     }
 
     private static func loginArguments(for mode: SetupHandoffMode) -> [String] {

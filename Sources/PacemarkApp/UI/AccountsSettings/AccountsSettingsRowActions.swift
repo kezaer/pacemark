@@ -24,39 +24,72 @@ func settingsStopWaitingAccount(
 
 extension AccountsSettingsTile {
     func accountMenu(
-        _ row: DisplayAccount, source: AccountSourceKind, setupState: SetupSessionState, reading: ReadingHealth
+        _ row: DisplayAccount, source: AccountSourceKind, setupState: SetupSessionState, reading: ReadingHealth,
+        grokBuildSources: [ProviderAccount]
     ) -> some View {
         let account = row.account
         let ownsLogin = AccountsSettingsInteractions.removalIsDestructive(for: row)
         let canReset = account.isBuiltIn && store.canResetBuiltInAccount(for: account.providerID)
             && source == .existingCLI
-        let needsReset = reading.needsLoginReset
+        let canResetGrokBuildSource = !grokBuildSources.isEmpty && !reading.status.needsSignIn
+            && store.strongAccountIdentity(for: row.key) != nil
         let merged = AccountsSettingsInteractions.mergedBuiltIn(for: account.providerID, in: store)
         let showsMerged = merged.map { store.displayProjection(for: account.providerID).mergeMap[$0.key] == row.key } ?? false
         return PDSOverflowMenu("Actions for \(store.accountSettingsName(for: account))") {
             if AccountsSettingsInteractions.promotionState(for: row, in: store) == .available {
                 Button("Make Main") { makeMain(account) }
             }
-            if canReset && needsReset {
-                Button("Sign Out and Set Up Again") { requestReset(account) }
-            }
-            if showsMerged, let merged {
-                Button(account.providerID == .codex ? "Stop Tracking CLI" : "Stop Tracking Default CLI") {
-                    stopTracking(DisplayAccount(account: merged, kind: .engine))
+            if grokBuildSources.count > 1 {
+                ForEach(grokBuildSources, id: \.key) { client in
+                    grokBuildSourceMenu(client)
                 }
-            }
-            Button(AccountsSettingsInteractions.removalActionTitle(for: row), role: ownsLogin ? .destructive : nil) {
-                if ownsLogin {
-                    removalOrigin = row.key
-                    removalCandidate = row
-                } else {
-                    stopTracking(row)
+            } else {
+                if canReset && (reading.needsLoginReset || canResetGrokBuildSource) {
+                    resetMenuItem(account)
+                }
+                if showsMerged, let merged {
+                    Button(account.providerID == .codex ? "Stop Tracking CLI" : "Stop Tracking Default CLI") {
+                        stopTracking(DisplayAccount(account: merged, kind: .engine))
+                    }
+                }
+                Button(AccountsSettingsInteractions.removalActionTitle(for: row), role: ownsLogin ? .destructive : nil) {
+                    if ownsLogin {
+                        removalOrigin = row.key
+                        removalCandidate = row
+                    } else {
+                        stopTracking(row)
+                    }
                 }
             }
         }
         .focused($focusedRemovalAction, equals: account.key)
         .accessibilityIdentifier("accounts.row.menu")
         .disabled(setupRowRecovery(for: setupState) == .sessionOnly && SetupSessions.hasActiveHandoff(for: account))
+    }
+
+    @ViewBuilder private func grokBuildSourceMenu(_ account: ProviderAccount) -> some View {
+        if let name = account.providerID.grokBuildSourceName {
+            let snapshot = store.snapshot(for: account.key)
+            let health = store.accountHealth(for: account.key, snapshot: snapshot)
+            Menu("\(name) · \(health.shortLabel)") {
+                if let path = AccountsSettingsInteractions.defaultCLIPath(for: account.providerID) {
+                    Text(path)
+                }
+                Button("Check Now") { store.refreshAccountNow(account.key) }
+                if let recovery = health.recoveryOutcome(for: account.providerID)?.recoveryPresentation,
+                   recovery.primaryAction != .checkNow {
+                    Button(recovery.primaryLabel) {
+                        SetupSessions.performRecovery(
+                            recovery.primaryAction, for: account,
+                            onRetry: { store.refreshAccountNow(account.key) }
+                        )
+                    }
+                } else if store.canResetBuiltInAccount(for: account.providerID) {
+                    resetMenuItem(account)
+                }
+                Button("Stop Tracking") { stopTracking(DisplayAccount(account: account, kind: .engine)) }
+            }
+        }
     }
 
     private func stopTracking(_ row: DisplayAccount) {
@@ -118,9 +151,11 @@ extension AccountsSettingsTile {
             store.refreshAccountNow(account.key)
         })
     }
-    private func requestReset(_ account: ProviderAccount) {
-        removalOrigin = account.key
-        resetCandidate = account
+    private func resetMenuItem(_ account: ProviderAccount) -> some View {
+        Button("Sign Out and Set Up Again") {
+            removalOrigin = store.displayProjection(for: account.providerID).mergeMap[account.key] ?? account.key
+            resetCandidate = account
+        }
     }
 
     private func makeMain(_ account: ProviderAccount) {
