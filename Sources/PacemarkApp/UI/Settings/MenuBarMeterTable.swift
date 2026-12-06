@@ -289,15 +289,15 @@ struct MenuBarMeterTable: View {
         switch row.item.window {
         case .auto:
             // Use the whole provider term, including any source display override.
-            Limit(automaticName: reading.selected?.detailLabel)
+            return Limit(automaticName: reading.selected?.detailLabel)
         case .limit(let id):
-            if let reported = reading.reportedLimit {
-                Limit(reported.detailLabel + (reading.isMissingLimit ? " (unavailable)" : ""))
-            } else {
-                Limit((WindowKind(persistentID: id).map { kind in
-                    AntigravityOtherModels.displayLabel(for: kind, showsOtherModels: store.showsAntigravityOtherModels) ?? kind.compactName
-                } ?? "Limit") + " (not reported)")
-            }
+            let name = reading.reportedLimit?.detailLabel ?? WindowKind(persistentID: id).map { kind in
+                AntigravityOtherModels.displayLabel(for: kind, showsOtherModels: store.showsAntigravityOtherModels) ?? kind.compactName
+            } ?? "Limit"
+            guard reading.isMissingLimit else { return Limit(name) }
+            let status = reading.reportedLimit == nil ? "not reported" : "unavailable"
+            let compact = name == WindowKind.weekly.compactName ? "Weekly · N/A" : nil
+            return Limit("\(name) (\(status))", compact: compact)
         }
     }
 
