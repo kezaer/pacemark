@@ -58,6 +58,7 @@ Sources/PacemarkApp/UI/Settings/PaceToleranceSettingsTile.swift|help-as-error:he
 Sources/PacemarkApp/UI/Settings/PopoverPane.swift|quota-layout:windows|1|Settings checklist includes all quotas so hidden ones can be shown again.
 Sources/PacemarkApp/UI/Settings/WarmUpSettingsTile.swift|help-as-error:"Only at 0% used, at most once every \(spacing) and \(WarmUpPlanner.dailyLimit) times a day per account."|1|Explains warm-up spacing, attempt limits and provider exclusions.
 Sources/PacemarkApp/UI/Settings/WarmUpSettingsTile.swift|help-as-error:"Skips \(billingProviders) (billing periods) and OpenCode."|1|Explains warm-up spacing, attempt limits and provider exclusions.
+Sources/PacemarkApp/UI/Settings/WarmUpSettingsTile.swift|quota-layout:kinds|1|Warm-up renders an opt-in cell for each of its supported limits, even without a reading.
 Sources/PacemarkApp/UI/SettingsView.swift|native-divider|1|Native vertical split between sidebar and detail
 Sources/PacemarkSharedUI/APISpendRow.swift|scaled-font|3|Spend rows measure their optical type.
 Sources/PacemarkSharedUI/DesignSystem/PDS.swift|bare-button-style|4|Implements pop-up triggers, the inline disclosure and native control specimens.

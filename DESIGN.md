@@ -283,6 +283,16 @@ editor mounted across plan changes so resizing preserves focus and the draft. Re
 room for the complete control on the secondary line. Assess the minimum-width plan for
 every required label, quantity, unit and action.
 
+For Settings pages with a table in each provider card, build one column specification for
+the page, including the widest required headings and any shared control space. Use
+`PDSSettingsTableRow` for headings and rows, taking the width from the card's actual
+content proposal. Let one track absorb the remaining width so the outer columns and
+the header divider meet both card content rails. Corresponding column ranges must
+match across provider cards within 0.5 pt at 1× and 2×. Use `PDSSettingsTable` for a
+heading and its rows as one card item. It owns the heading padding, leaving the
+title-to-table spacing to the Settings card layout. A limit without a reading gets a
+dimmed dash with hover and VoiceOver help.
+
 The footer’s former multi-vessel Refresh animation and its reprint recipe are retired. The loading fixture still captures active refresh receipts, account checks, spend, and guided setup.
 
 ## Controls: which control for which job
