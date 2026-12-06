@@ -813,6 +813,21 @@ public final class UsageStore {
         setReminderScope(ReminderScope.defaults)
     }
 
+    public func subscriptionPresentation(for provider: ProviderID) -> SubscriptionProviderPresentation {
+        // Read both source groups before identity-based display merging can hide an alias.
+        let liveReadings = provider.subscriptionCardID == .grok
+            ? (accounts(for: .grok) + accounts(for: .cursor))
+                .compactMap { snapshots[$0.key] }.filter { $0.freshness == .live }
+            : []
+        return SubscriptionProviderPresentation(
+            providerID: provider, name: displayNames[provider], liveReadings: liveReadings
+        )
+    }
+
+    public func subscriptionName(for provider: ProviderID) -> String {
+        subscriptionPresentation(for: provider).name
+    }
+
     /// W4: how the footer receipt names an account — the provider alone while it has one
     /// account (labels are hidden then), "Claude Work" once it has several.
     public func refreshReceiptTitle(for key: AccountKey) -> String {
@@ -821,7 +836,7 @@ public final class UsageStore {
         // U10: a merged built-in's probe lands under the row that shows it.
         let shown = displayKey(for: key)
         return RefreshReceiptPresentation.title(
-            providerName: displayNames[key.providerID] ?? key.providerID.displayName,
+            providerName: subscriptionName(for: key.providerID),
             accountTitle: accounts.first(where: { $0.key == shown }).map { desktopAccountName(for: $0) },
             providerAccountCount: accounts.count)
     }
@@ -1149,7 +1164,8 @@ public final class UsageStore {
         let generation = attachmentGenerations[key, default: 0]
         notificationCoordinator.receiveSignInObservation(
             snapshot.readingHealth, for: key, accountLabel: account.map { desktopAccountName(for: $0) },
-            namesAccount: displayAccounts(for: key.providerID).count > 1
+            namesAccount: displayAccounts(for: key.providerID).count > 1,
+            providerName: subscriptionName(for: key.providerID)
         ) { [weak self] in
             guard let self, self.acceptsResult(for: key, attachmentGeneration: generation) else { return false }
             return self.signOutNotificationAccount(for: key) != nil
@@ -1171,7 +1187,7 @@ public final class UsageStore {
         // KTD8: the label appears once the provider shows several rows, remembered included.
         let visible = displayAccounts(for: key.providerID).map(\.account)
         let context = NotificationEvaluationContext(
-            providerName: key.providerID.displayName,
+            providerName: subscriptionName(for: key.providerID),
             accountLabel: visible.count > 1 ? visible.first { $0.key == key }?.label : nil,
             useItUp: UseItUpSettings(
                 // §3.7: Settings › Notifications › Accounts covers the reminders too.

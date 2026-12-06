@@ -8,6 +8,15 @@ public enum MenuBarIconStyle: String, Sendable, CaseIterable, Identifiable, Coda
 public enum MenuBarGlyphKind: Sendable, Hashable {
     case capsule
     case providerMark(ProviderID)
+    case xSubscription
+
+    public var markKey: String? {
+        switch self {
+        case .capsule: nil
+        case .providerMark(let provider): provider.raw
+        case .xSubscription: "x-subscription"
+        }
+    }
 }
 
 public struct MenuBarGlyphSize: Sendable, Equatable {
@@ -26,6 +35,8 @@ public enum MenuBarGlyph {
     /// Outward-rounded radial ink bounds of the trimmed monochrome SVGs, measured
     /// from their center and divided by the longer side. The capsule fits its circle.
     public static func normalizedRingInkRadius(of kind: MenuBarGlyphKind) -> Double {
+        // The X has painted corners at opposite ends of its trimmed box.
+        if kind == .xSubscription { return maximumNormalizedRingInkRadius }
         guard case .providerMark(let provider) = kind else { return 0.50 }
         switch provider {
         case .claude: return 0.56
@@ -57,6 +68,9 @@ public enum MenuBarGlyph {
             case .claude, .codex: opticalScale = 1
             default: opticalScale = 0.9
             }
+        case .xSubscription:
+            aspect = PacemarkBrandMark.inkAspect(for: "x-subscription")
+            opticalScale = 0.9
         case .capsule:
             aspect = 11.0 / 18.0
             opticalScale = 0.9

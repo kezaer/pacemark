@@ -103,8 +103,12 @@ public struct GrokProvider: UsageProvider {
             kind: GrokPeriodType.kind(report.period), utilization: used, resetSchedule: schedule,
             utilizationQuantumTenths: UtilizationQuantum.asDelivered(used)
         )
-        return UsageSnapshot(providerID: id, windows: [window], planLabel: report.plan,
-                             capturedAt: now(), freshness: .live)
+        return UsageSnapshot(
+            providerID: id, windows: [window], planLabel: report.plan, capturedAt: now(), freshness: .live,
+            usesUnifiedGrokBilling: GrokUnifiedBillingFlag.confirmsSharedPool(
+                report.isUnifiedBillingUser, plan: report.plan, requiresBrandedPlan: false
+            )
+        )
     }
 
     private func decode(_ body: Data) -> UsageSnapshot {
@@ -119,7 +123,10 @@ public struct GrokProvider: UsageProvider {
             windows: [window],
             planLabel: dto.subscriptionTier,
             capturedAt: now(),
-            freshness: .live
+            freshness: .live,
+            usesUnifiedGrokBilling: GrokUnifiedBillingFlag.confirmsSharedPool(
+                config.isUnifiedBillingUser, plan: dto.subscriptionTier, requiresBrandedPlan: true
+            )
         )
     }
 

@@ -79,17 +79,18 @@ struct PopoverSettingsPane: View {
                            tracks: SettingsTableTracks.Plan) -> some View {
         let key = account.key
         let title = store.desktopAccountName(for: account.account)
+        let brand = store.subscriptionPresentation(for: key.providerID)
         let windowID = window.value.window.kind.persistentID
-        let name = "\(key.providerID.displayName), \(title), \(window.spokenLabel)"
+        let name = "\(brand.name), \(title), \(window.spokenLabel)"
         return windowColumns(tracks,
             account: HStack(spacing: LedgerMetrics.nameGap) {
-                ProviderLogoView(providerID: key.providerID, size: PDS.Metrics.providerMark)
+                ProviderLogoView(providerID: key.providerID, size: PDS.Metrics.providerMark, glyph: brand.glyph)
                 Text(title).font(PopoverLedgerType.name).lineLimit(1)
                     .pdsColumnGuide("pds.cell.text.account")
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(key.providerID.displayName), \(title)")
-            .pdsHoverTip("\(key.providerID.displayName) · \(title)"),
+            .accessibilityLabel("\(brand.name), \(title)")
+            .pdsHoverTip("\(brand.name) · \(title)"),
             window: Text(window.detailLabel).font(PopoverLedgerType.sentence)
                 .fixedSize(horizontal: false, vertical: true)
                 .pdsHoverTip(window.spokenLabel).pdsColumnGuide("pds.cell.text.window"),
