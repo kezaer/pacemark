@@ -137,7 +137,9 @@ struct MenuBarGaugeRenderer {
     private func gauge(_ meter: MenuBarMeter, layout: UniformRingLayout) -> Piece {
         let tier = meter.pace?.tier
         let severity = tier?.severity ?? meter.summary.severity
-        let kind = meter.summary.providerID.map(MenuBarGlyphKind.providerMark) ?? meter.glyph
+        let kind = meter.glyph == .capsule
+            ? (meter.summary.providerID.map(MenuBarGlyphKind.providerMark) ?? .capsule)
+            : meter.glyph
         let fill = min(1, max(0, meter.fill ?? 0))
         let number = tuning.showNumber && !meter.summary.isNeutral ? meter.summary.text : nil
         let dotted = meter.drawsDottedGauge
@@ -317,12 +319,7 @@ struct MenuBarGaugeRenderer {
         let width = size.width
         let height = size.height
         guard width > 0, height > 0 else { return .empty }
-        let image: NSImage?
-        if case .providerMark(let provider) = kind {
-            image = BrandIconImage.image(for: provider, scheme: .light)
-        } else {
-            image = nil
-        }
+        let image = BrandIconImage.image(for: kind, scheme: .light)
         return Piece(width: width) { x in
             let rect = NSRect(x: x, y: y - height / 2, width: width, height: height)
             guard let image, let context = NSGraphicsContext.current?.cgContext else {

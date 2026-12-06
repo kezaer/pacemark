@@ -309,6 +309,7 @@ struct ProviderCardView: View {
     var showsCodexSparkCounters: Bool = false
     /// Antigravity's "Show 5-hour windows" switch, for the same reason.
     var showsAntigravityFiveHourWindows: Bool = true
+    var providerGlyph: MenuBarGlyphKind? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showsConnectedChip = false
@@ -530,7 +531,8 @@ struct ProviderCardView: View {
                         isStale: false,
                         email: nil,
                         showsPersistentEmail: false,
-                        showsConnectedChip: false
+                        showsConnectedChip: false,
+                        providerGlyph: providerGlyph
                     )
                     ProviderCapabilityRecoveryView(
                         presentation: presentation,
@@ -930,7 +932,8 @@ struct ProviderCardView: View {
             bankedResets: entry?.snapshot.bankedResets,
             percentageMode: percentageMode,
             now: now,
-            arrivalKey: announcesAccessibilityEvents ? account.key : nil
+            arrivalKey: announcesAccessibilityEvents ? account.key : nil,
+            providerGlyph: providerGlyph
         )
     }
 
@@ -961,6 +964,7 @@ struct ProviderCardView: View {
             showsStopWaiting: showsStopWaiting,
             onRetry: entry.kind.offersRetry ? { (onRetryAccount ?? { _ in onRetrySetup() })(entry.account) } : {},
             showsMark: showsMark,
+            providerGlyph: providerGlyph,
             claimBankedResetReveal: claimBankedResetReveal,
             readLoading: { loadingForAccount(entry.account.key) }
         )
@@ -1110,6 +1114,7 @@ struct ProviderCardView: View {
             bankedResets: entry?.snapshot.bankedResets,
             isCritical: entry?.snapshot.hasLiveCriticalResettableWindow ?? false,
             isRevealing: isRevealingBankedResets,
+            providerGlyph: providerGlyph,
             loadingAccessory: { loadingForAccount(account.key) }
         )
     }

@@ -15,6 +15,7 @@ struct LedgerSectionView: View {
     let paceTolerance: PaceTolerance
     var usesEmailAsName = false
     var capabilityMessage: String?
+    var providerPresentation: SubscriptionProviderPresentation?
     var actions: LedgerAccountActions?
     var retryProvider: () -> Void = {}
     var readings: [AccountKey: LedgerAccountPresentation] = [:]
@@ -74,11 +75,13 @@ struct LedgerSectionView: View {
         )
         let lastChipHeight = Self.chipHeight(for: columnLayout.presentations.last, banked: banked.last ?? nil)
         PDSCard(name, titleAccessibilityLabel: PDSSectionHeader.accountLabel(name, count: entries.count),
+                titleHelp: providerPresentation?.titleHelp,
                 rhythm: Self.rhythm(provider: provider, capability: rows.isEmpty ? nil : capability, lastRow: presentations.last,
                                     nameChipHeight: lastChipHeight),
                 cardDrag: cardDrag, mark: {
             ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark,
-                             measuresLeadingEdge: CommandLine.arguments.contains("--qa-display"), alignment: .leading)
+                             measuresLeadingEdge: CommandLine.arguments.contains("--qa-display"), alignment: .leading,
+                             glyph: providerPresentation?.glyph)
                 .ledgerFrame(.cardMark, in: Self.headerFrameID(provider: provider, fragment: fragment))
         }, accessory: {
             if let capability, let account = entries.first?.account {

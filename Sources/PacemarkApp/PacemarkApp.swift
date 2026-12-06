@@ -738,6 +738,7 @@ struct PacemarkApp: App {
                 },
                 resolveTarget: { store.displayTarget(for: $0) },
                 resolveAccountName: { store.calloutAccountName(for: $0) },
+                resolveProviderName: store.subscriptionName(for:),
                 mayDeliver: { store.notificationsEnabled }
             )
         }
@@ -1535,6 +1536,8 @@ enum AppComposition {
             prefs.menuBarMeterSelection = MenuBarMeterSelection(items: fixture.accounts.map {
                 .init(account: $0.key, label: $0.label)
             })
+        } else if scenario == .grokBuildBrandX || scenario == .grokBuildBrandGrok {
+            prefs.menuBarMeterSelection = .init(items: fixture.accounts.map { .init(account: $0.key) })
         }
         let continuityCache = UsageContinuityCache(defaults: prefsDefaults)
         for (key, snapshot) in fixture.continuitySnapshots {
@@ -1596,7 +1599,7 @@ enum AppComposition {
         switch scenario {
         case .paceStates, .paceColors, .paceSides, .popoverWindows, .ledgerGroups, .ledgerSingleDetail, .ledgerSolo,
              .ledgerCardInsets, .ledgerChipCentering, .popoverSetup, .signIn, .grokSignInAgain, .signInT3,
-             .grokBuildUnified, .grokBuildSeparate, .antigravityT3Live, .empty:
+             .grokBuildUnified, .grokBuildSeparate, .grokBuildBrandX, .grokBuildBrandGrok, .antigravityT3Live, .empty:
             []
         case .spendStates:
             [
@@ -2440,6 +2443,7 @@ private enum QALaunch {
                 },
                 resolveTarget: { store.displayTarget(for: $0) },
                 resolveAccountName: { store.calloutAccountName(for: $0) },
+                resolveProviderName: store.subscriptionName(for:),
                 mayDeliver: { store.notificationsEnabled }
             )
         }
@@ -2594,6 +2598,7 @@ private enum QALaunch {
             placement: { [.init(display: displayID, screen: screen.frame, span: status.frame, frame: status.frame)] },
             resolveTarget: { store.displayTarget(for: $0) },
             resolveAccountName: { store.calloutAccountName(for: $0) },
+            resolveProviderName: store.subscriptionName(for:),
             mayDeliver: { true }
         )
         Task {

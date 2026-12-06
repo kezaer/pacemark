@@ -23,7 +23,7 @@ extension UsageStore {
         }
         guard !inputs.isEmpty else { return }
         let context = PaceCoachCoordinator.AccountContext(
-            providerName: key.providerID.displayName,
+            providerName: subscriptionName(for: key.providerID),
             accountLabel: accountLabel,
             trackedAccounts: providers.count,
             settings: paceCoachSettings
@@ -87,7 +87,8 @@ extension UsageStore {
                     ))
                 }, uniquingKeysWith: { first, _ in first })
                 rows[key] = PaceCoachCoordinator.LiveRow(
-                    owner: owner, accountLabel: displayed.count > 1 ? row.label : nil, windows: windows
+                    owner: owner, accountLabel: displayed.count > 1 ? row.label : nil, windows: windows,
+                    providerName: subscriptionName(for: providerID)
                 )
             }
         }

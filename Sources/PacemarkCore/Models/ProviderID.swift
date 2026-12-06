@@ -44,3 +44,25 @@ public struct ProviderID: Hashable, Sendable, Codable, CustomStringConvertible {
 
     public var description: String { raw }
 }
+
+/// Presentation for a subscription card and all of its sources. Its mark may change
+/// with the reading. ProviderID and AccountKey continue to identify the source.
+public struct SubscriptionProviderPresentation: Equatable, Sendable {
+    public let name: String
+    public let glyph: MenuBarGlyphKind
+    public let titleHelp: String?
+
+    public init(providerID: ProviderID, name: String? = nil, liveReadings: [UsageSnapshot] = []) {
+        let isGrokBuild = providerID.subscriptionCardID == .grok
+        let isShared = isGrokBuild && !liveReadings.isEmpty && liveReadings.allSatisfy(\.usesUnifiedGrokBilling)
+        self.name = isShared ? "X" : (name ?? providerID.displayName)
+        glyph = isShared ? .xSubscription : .providerMark(providerID)
+        titleHelp = if isShared {
+            "Shared X Subscription usage: Grok chat, Grok Build and Grok Bot draw from this pool."
+        } else if isGrokBuild {
+            "Grok Build coding allowance. Grok chat usage on X Premium isn’t reported by any official tool."
+        } else {
+            nil
+        }
+    }
+}

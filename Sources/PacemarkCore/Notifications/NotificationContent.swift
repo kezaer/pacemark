@@ -16,9 +16,9 @@ public enum SignOutCallout {
     }
 
     static func content(
-        for account: AccountKey, accountLabel: String?, health: AccountHealth, episode: UUID
+        for account: AccountKey, accountLabel: String?, health: AccountHealth, episode: UUID, providerName: String? = nil
     ) -> NotificationContent {
-        let name = account.providerID.displayName
+        let name = providerName ?? account.providerID.displayName
         return NotificationContent(
             identifier: identifier(for: episode),
             threadIdentifier: NotificationContent.threadIdentifier(for: account),

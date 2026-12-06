@@ -21,7 +21,7 @@ struct BrandMarkInkTests {
     private static let markFiles = [
         "claude-color", "codex-dark", "codex-light", "grok-dark", "grok-light",
         "copilot-dark", "copilot-light", "opencode-dark", "opencode-light",
-        "antigravity-dark", "antigravity-light",
+        "antigravity-dark", "antigravity-light", "x-logo",
     ]
 
     /// The ink box as a fraction of the drawn image, plus the image's own aspect. Drawn into
@@ -136,6 +136,7 @@ struct BrandMarkInkTests {
         (ProviderID.codex.raw, "codex-light"),
         (ProviderID.grok.raw, "grok-light"),
         (ProviderID.cursor.raw, "grok-light"),
+        ("x-subscription", "x-logo"),
         (ProviderID.copilot.raw, "copilot-light"),
         (ProviderID.opencode.raw, "opencode-light"),
         (ProviderID.opencode.raw, "opencode-dark"),

@@ -96,11 +96,14 @@ public final class PaceCoachCoordinator {
         public let owner: HistoryOwner
         public let accountLabel: String?
         public let windows: [String: LiveWindow]
+        public let providerName: String?
 
-        public init(owner: HistoryOwner, accountLabel: String?, windows: [String: LiveWindow]) {
+        public init(owner: HistoryOwner, accountLabel: String?, windows: [String: LiveWindow],
+                    providerName: String? = nil) {
             self.owner = owner
             self.accountLabel = accountLabel
             self.windows = windows
+            self.providerName = providerName
         }
     }
 
@@ -237,7 +240,7 @@ public final class PaceCoachCoordinator {
             guard isStillValid(member, live: live, now: date), let row = live.rows[member.ref.slot],
                   let current = row.windows[member.ref.windowID]?.current
             else { return nil }
-            return member.relabelled(row.accountLabel).withReading(current.at(date))
+            return member.relabelled(row.accountLabel, providerName: row.providerName).withReading(current.at(date))
         }
         var warningSubmitted = false
         for category in PaceCoachCategory.allCases {

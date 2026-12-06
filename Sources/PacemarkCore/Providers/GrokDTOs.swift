@@ -24,12 +24,34 @@ struct GrokCLIAuthStatusDTO: Decodable {
     }
 }
 
+/// Only a literal JSON boolean supplies evidence. An unknown value keeps the usage readable
+/// and prevents a plan label from overriding the explicit field.
+enum GrokUnifiedBillingFlag: Decodable {
+    case unified, other
+
+    init(from decoder: Decoder) throws {
+        self = (try? decoder.singleValueContainer().decode(Bool.self)) == true ? .unified : .other
+    }
+
+    static func confirmsSharedPool(_ flag: Self?, plan: String?, requiresBrandedPlan: Bool) -> Bool {
+        let plan = plan?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        // Free accounts have their own limits even if they are on the new account system.
+        if plan == "free" { return false }
+        if flag == .other { return false }
+        // Legacy ACP billing reported the flag even on a Free account before the X
+        // Subscription launched. ACP needs an explicit product name to distinguish it.
+        if flag == .unified && !requiresBrandedPlan { return true }
+        return plan == "x subscription" || plan == "the x subscription"
+    }
+}
+
 struct GrokCLIUsageReportDTO: Decodable {
     let status: String
     let plan: String?
     let period: String?
     let usedPercent: Double?
     let resetsAt: String?
+    let isUnifiedBillingUser: GrokUnifiedBillingFlag?
 }
 
 /// Wire shape returned by the Grok Build billing surface. The endpoint has shipped
@@ -48,7 +70,7 @@ struct GrokBillingConfigDTO: Decodable {
     let onDemandCap: GrokCentDTO?
     let onDemandUsed: GrokCentDTO?
     let prepaidBalance: GrokCentDTO?
-    let isUnifiedBillingUser: Bool?
+    let isUnifiedBillingUser: GrokUnifiedBillingFlag?
     let billingPeriodStart: String?
     let billingPeriodEnd: String?
 }

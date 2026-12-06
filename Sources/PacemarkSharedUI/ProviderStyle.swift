@@ -9,6 +9,14 @@ import PacemarkCore
 /// SF Symbol so Claude and Codex cards are distinguishable at a glance. Static only —
 /// no pulsing/animated indicators (user's standing rule).
 public enum ProviderStyle {
+    public static func svgResourceName(for glyph: MenuBarGlyphKind, scheme: ColorScheme) -> String? {
+        switch glyph {
+        case .capsule: nil
+        case .providerMark(let provider): svgResourceName(for: provider, scheme: scheme)
+        case .xSubscription: "x-logo"
+        }
+    }
+
     /// Claude keeps its brand colour. Ink marks follow the surface appearance.
     public static func svgResourceName(for id: ProviderID, scheme: ColorScheme) -> String? {
         switch id {
