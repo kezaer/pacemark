@@ -27,21 +27,25 @@ public struct PopoverSummaryRecipe {
         public let key: AccountKey
         public let title: String
         public let window: UsageWindow
+        public let provider: SubscriptionProviderPresentation
 
-        public init(key: AccountKey, title: String, window: UsageWindow) {
+        public init(key: AccountKey, title: String, window: UsageWindow,
+                    provider: SubscriptionProviderPresentation? = nil) {
             self.key = key
             self.title = title
             self.window = window
+            self.provider = provider ?? SubscriptionProviderPresentation(providerID: key.providerID)
         }
 
-        public static func readings(key: AccountKey, title: String, row: LedgerRowRecipe) -> [Self] {
+        public static func readings(key: AccountKey, title: String, row: LedgerRowRecipe,
+                                    provider: SubscriptionProviderPresentation? = nil) -> [Self] {
             guard row.message == nil, !row.isDimmed else { return [] }
             return row.windows.compactMap { cell in
                 guard cell.value.displayedPercentage != nil else { return nil }
                 let window = cell.value.window
                 let reading = cell.reset.deadline == nil && window.resetSchedule.deadline != nil
                     ? window.withResetSchedule(.unresolved(.elapsed)) : window
-                return Self(key: key, title: title, window: reading)
+                return Self(key: key, title: title, window: reading, provider: provider)
             }
         }
     }

@@ -13,7 +13,7 @@ from unittest.mock import Mock, patch
 from display_session import QA_TIMED_OUT, QATimeout, ready_line
 from rendered_fixtures import STATUS_TUNING, live_tuning, manifest, meter_targets
 from rendered_layout import baseline, mask_distance, measure, normalized, run_tool
-from rendered_matrix import APPEARANCE, capture_case, capture_deadline, run_scale, select_profile
+from rendered_matrix import APPEARANCE, capture_case, capture_deadline, finish_live, run_scale, select_profile
 
 
 class RenderedLayoutTests(unittest.TestCase):
@@ -221,11 +221,14 @@ class RenderedLayoutTests(unittest.TestCase):
                  for name in ('stalled', 'later')]
         responses = [
             (0, '88', ''), (0, '{"scale":1}', ''), (0, '', ''), (0, '', ''),
-            (QA_TIMED_OUT, '', 'QA shot timed out after 20s'), (0, '', ''),
+            (QA_TIMED_OUT, '', 'QA shot timed out after 20s'),
+            (0, '{"creations":{"1":1,"2":0}}', ''), (0, '', ''),
         ]
         with tempfile.TemporaryDirectory() as tmp, patch('rendered_matrix.command') as command:
             command.side_effect = [subprocess.CompletedProcess([], *values) for values in responses]
             result = run_scale(Path(tmp), 1, cases, ['light'])
+            self.assertNotIn('down', [call.args[0][-1] for call in command.call_args_list])
+            self.assertEqual(finish_live(Path(tmp), [result]), {'1': 1, '2': 0})
             saved = json.loads((Path(tmp) / '1x/result.json').read_text())
         self.assertEqual(result, saved)
         self.assertTrue(result['timedOut'])

@@ -14,6 +14,7 @@ struct ProviderLogoView: View {
     var hugsInk = false
     var measuresLeadingEdge = false
     var alignment: Alignment = .center
+    var glyph: MenuBarGlyphKind? = nil
 
     @Environment(\.colorScheme) private var scheme
 
@@ -24,15 +25,17 @@ struct ProviderLogoView: View {
         // (Sep 2026): the marks differ in width by up to 3pt, and a shared left edge put all
         // of that difference into the gap before the title, which is the gap the eye reads.
         // Vertical centring already lines the mark up on the title's cap.
-        let mark = PacemarkBrandMark.markSize(for: providerID.raw, slot: Double(size))
+        let glyph = glyph ?? .providerMark(providerID)
+        let mark = PacemarkBrandMark.markSize(for: glyph.markKey ?? providerID.raw, slot: Double(size))
         let markWidth = CGFloat(mark.width)
         let markHeight = CGFloat(mark.height)
         Group {
-            if let image = BrandIconImage.image(for: providerID, scheme: scheme) {
+            if let image = BrandIconImage.image(for: glyph, scheme: scheme) {
                 Image(nsImage: image)
                     .resizable()
-                    .renderingMode(.original)
+                    .renderingMode(image.isTemplate ? .template : .original)
                     .scaledToFit()
+                    .foregroundStyle(PDS.Ink.ink)
             } else {
                 Image(systemName: ProviderStyle.symbol(for: providerID))
                     .font(PDS.Typography.secondary.weight(.semibold))
@@ -61,21 +64,21 @@ enum BrandIconImage {
     @MainActor private static var cache: [Key: NSImage] = [:]
 
     private struct Key: Hashable {
-        let providerID: String
+        let glyph: MenuBarGlyphKind
         let isDark: Bool
     }
 
     @MainActor
-    static func image(for providerID: ProviderID, scheme: ColorScheme) -> NSImage? {
-        let key = Key(providerID: providerID.raw, isDark: scheme == .dark)
+    static func image(for glyph: MenuBarGlyphKind, scheme: ColorScheme) -> NSImage? {
+        let key = Key(glyph: glyph, isDark: scheme == .dark)
         if let cached = cache[key] { return cached }
-        guard let baked = bake(for: providerID, scheme: scheme) else { return nil }
+        guard let baked = bake(for: glyph, scheme: scheme) else { return nil }
         cache[key] = baked
         return baked
     }
 
-    private static func bake(for providerID: ProviderID, scheme: ColorScheme) -> NSImage? {
-        guard let name = ProviderStyle.svgResourceName(for: providerID, scheme: scheme),
+    private static func bake(for glyph: MenuBarGlyphKind, scheme: ColorScheme) -> NSImage? {
+        guard let name = ProviderStyle.svgResourceName(for: glyph, scheme: scheme),
               let url = url(forResource: name),
               let svg = NSImage(contentsOf: url) else {
             return nil
@@ -97,6 +100,7 @@ enum BrandIconImage {
         hi.lockFocus()
         svg.draw(in: NSRect(origin: .zero, size: pixels))
         hi.unlockFocus()
+        hi.isTemplate = glyph == .xSubscription
         return hi
     }
 

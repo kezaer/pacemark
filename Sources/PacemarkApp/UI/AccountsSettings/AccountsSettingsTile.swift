@@ -151,8 +151,7 @@ struct AccountsSettingsTile: View {
         } message: { account in
             Text(AccountsSettingsInteractions.resetDialogMessage(
                 for: account,
-                providerDisplayName: store.displayNames[account.providerID]
-                    ?? account.providerID.raw.capitalized
+                providerDisplayName: store.subscriptionName(for: account.providerID)
             ))
         }
         // Commit a pending rename when the field loses focus — Enter-only commit

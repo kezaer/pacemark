@@ -40,6 +40,7 @@ extension IdentityRow where Mark == ProviderLogoView, Accessory == IdentityLoadi
         isCritical: Bool = false,
         isRevealing: Bool = false,
         lastReadLabel: String? = nil,
+        providerGlyph: MenuBarGlyphKind? = nil,
         loadingAccessory: (() -> AccountLoadingState)? = nil
     ) {
         self.init(
@@ -56,7 +57,7 @@ extension IdentityRow where Mark == ProviderLogoView, Accessory == IdentityLoadi
             isCritical: isCritical,
             isRevealing: isRevealing,
             lastReadLabel: lastReadLabel,
-            mark: { ProviderLogoView(providerID: providerID, size: $0) },
+            mark: { ProviderLogoView(providerID: providerID, size: $0, glyph: providerGlyph) },
             accessory: { IdentityLoadingAccessory(readLoading: loadingAccessory) }
         )
     }
@@ -214,6 +215,7 @@ struct AccountSectionView: View {
     let onRetry: () -> Void
     /// R2C22: false for the account rows nested under a capability card's own provider row.
     var showsMark: Bool = true
+    var providerGlyph: MenuBarGlyphKind? = nil
     var claimBankedResetReveal: ((AccountKey, Int?) -> Bool)? = nil
     var readLoading: () -> AccountLoadingState = { .init() }
 
@@ -337,6 +339,7 @@ struct AccountSectionView: View {
             isCritical: snapshot.hasLiveCriticalResettableWindow,
             isRevealing: isRevealingBankedResets,
             lastReadLabel: kind.lastReadLabel,
+            providerGlyph: providerGlyph,
             loadingAccessory: readLoading
         )
     }

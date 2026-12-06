@@ -31,6 +31,7 @@ struct CompactAccountRow: View {
     /// M4A: the once-per-launch draw-in, keyed like the Standard rows so a layout switch never
     /// replays it.
     let arrivalKey: AccountKey?
+    var providerGlyph: MenuBarGlyphKind? = nil
 
     static let height: CGFloat = 26
     /// The gap between two Compact rows in one card.
@@ -44,7 +45,7 @@ struct CompactAccountRow: View {
     var body: some View {
         let _ = BenchCounters.hit("CompactAccountRow")
         HStack(spacing: IdentityRowMetrics.spacing) {
-            ProviderLogoView(providerID: providerID, size: IdentityRowMetrics.markSlotWidth)
+            ProviderLogoView(providerID: providerID, size: IdentityRowMetrics.markSlotWidth, glyph: providerGlyph)
                 .frame(width: IdentityRowMetrics.markSlotWidth, height: IdentityRowMetrics.markSlotWidth)
             CompactIdentityLayout(spacing: IdentityRowMetrics.spacing) {
                 Text(title)

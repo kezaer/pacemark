@@ -128,9 +128,10 @@ def live_tuning():
         yield candidates[index]
 
 
-def status(name, scenario, *flags):
+def status(name, scenario, *flags, spoken=None):
+    artwork = target(role='AXImage', titleContains=spoken) if spoken else target(role='AXImage')
     return pose(name, scenario, 'status', '--status-item', *flags,
-                targets={'status.artwork': target(role='AXImage')},
+                targets={'status.artwork': artwork},
                 rules=[{'id': 'status artwork paints', 'kind': 'paintPresent', 'targets': ['status.artwork']}])
 
 
@@ -237,6 +238,21 @@ def fixtures():
             menu_resets['grok-build.work-reset'] = target(title='resets in 3 hours and 15 minutes',
                                                          role='AXStaticText', count=1)
         yield settings(f'menu-bar-{scene}', 'menuBar', scene, targets=menu_resets)
+    for brand, title in [('x', 'X'), ('grok', 'Grok Build')]:
+        scene = f'grok-build-brand-{brand}'
+        card = {'id': 'popover.card.grok#0'}
+        yield ledger(f'ledger-{scene}', scene, '--summary-slots', 'off', 'off', targets={
+            'grok-build.title': target(id='pds.card.title', title=f'{title}, 1 account', inside=card,
+                                       fit={'full': title, 'size': 11, 'weight': 'semibold'}),
+            'grok-build.mark': target(id='ledger.providerMark', inside=card),
+            'claude.mark': target(id='ledger.providerMark', inside={'id': 'popover.card.claude#0'}),
+            'codex.mark': target(id='ledger.providerMark', inside={'id': 'popover.card.codex#0'}),
+        })
+        yield settings(f'accounts-{scene}', 'accounts', scene, targets={
+            'grok-build.title': target(title=f'{title}, 1 account', count=1),
+            'grok-build.switch': target(id='accounts.Grok Build', title=f'{title} subscription', count=1),
+        })
+        yield status(f'status-{scene}', scene, spoken=f'{title} weekly')
     for scene in ('spend-states', 'spend-retained', 'six-providers', 'multi-20'):
         yield ledger(f'ledger-{scene}-bottom', scene, actions=[('ax', 'scroll', 'popover.cards', 'bottom')])
     for summary in ('tightest', 'nextReset', 'apiSpend', 'off'):

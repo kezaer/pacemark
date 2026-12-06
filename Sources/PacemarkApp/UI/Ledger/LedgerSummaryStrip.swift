@@ -61,7 +61,7 @@ struct LedgerSummaryTile: View {
             let unit = readingMode == .used ? "used" : "left"
             let spoken = [
                 tile.slot == .tightest ? "Tightest" : tile.slot.label,
-                reading.candidate.key.providerID.displayName, reading.candidate.title,
+                reading.candidate.provider.name, reading.candidate.title,
                 window.displayLabel ?? window.kind.spokenName,
                 amount.map { "\($0) percent \(unit)" } ?? "No reading", reading.pace.tier?.label.lowercased(),
                 reading.reset.spoken, reading.projection?.emptyLine
@@ -86,8 +86,9 @@ struct LedgerSummaryTile: View {
                     Spacer(minLength: .zero)
                     switch tile {
                     case .tightest(let reading), .nextReset(let reading):
-                        ProviderLogoView(providerID: reading.candidate.key.providerID, size: PDS.Metrics.rowMark)
-                            .accessibilityLabel(reading.candidate.key.providerID.displayName)
+                        ProviderLogoView(providerID: reading.candidate.key.providerID, size: PDS.Metrics.rowMark,
+                                         glyph: reading.candidate.provider.glyph)
+                            .accessibilityLabel(reading.candidate.provider.name)
                         Text(reading.candidate.title).lineLimit(1)
                             .truncationMode(.middle)
                     case .apiSpend:

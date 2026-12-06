@@ -256,10 +256,11 @@ struct MenuBarMeterTable: View {
     }
 
     private func accountCell(_ meter: Meter, width: CGFloat) -> some View {
+        let brand = store.subscriptionPresentation(for: meter.key.providerID)
         let nameWidth = width - LedgerMetrics.accountNameInset
         let visibleName = MenuBarMeterColumns.visibleAccountName(meter.name, width: width)
         return HStack(spacing: LedgerMetrics.nameGap) {
-            ProviderLogoView(providerID: meter.key.providerID, size: PDS.Metrics.providerMark)
+            ProviderLogoView(providerID: meter.key.providerID, size: PDS.Metrics.providerMark, glyph: brand.glyph)
             ViewThatFits(in: .horizontal) {
                 if visibleName == meter.name,
                    let plan = PlanLabelPresentation.displayName(store.appDisplaySnapshot(for: meter.key).planLabel,
@@ -273,7 +274,7 @@ struct MenuBarMeterTable: View {
             }
             .frame(width: nameWidth, alignment: .leading)
         }
-        .help("\(meter.key.providerID.displayName) · \(meter.name)")
+        .help("\(brand.name) · \(meter.name)")
     }
 
     private func accountName(_ visible: String, full: String) -> some View {

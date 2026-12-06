@@ -126,6 +126,7 @@ public final class NotificationCoordinator {
 
     func receiveSignInObservation(
         _ reading: ReadingHealth, for account: AccountKey, accountLabel: String?, namesAccount: Bool = true,
+        providerName: String? = nil,
         canDeliver: @escaping @MainActor () -> Bool
     ) {
         if reading.isLive {
@@ -144,7 +145,7 @@ public final class NotificationCoordinator {
         let state = SignOutNotificationState.signedOut(outcome: reason.providerSetupOutcome, episode: episode)
         signOutStates[account] = state
         let content = SignOutCallout.content(for: account, accountLabel: namesAccount ? accountLabel : nil,
-                                            health: reading.status, episode: episode)
+                                            health: reading.status, episode: episode, providerName: providerName)
         post(content, canDeliver: { self.signOutStates[account] == state && canDeliver() }) { accepted in
             guard !accepted, self.signOutStates[account] == state else { return }
             self.signOutStates[account] = nil

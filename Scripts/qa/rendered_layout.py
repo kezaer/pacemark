@@ -105,9 +105,9 @@ def mask_distance(actual, expected):
 
 
 def selected(node, matcher):
-    return all(node.get(key) == value for key, value in matcher.items() if key != 'titlePrefix') and (
+    return all(node.get(key) == value for key, value in matcher.items() if key not in ('titlePrefix', 'titleContains')) and (
         'titlePrefix' not in matcher or node['title'].startswith(matcher['titlePrefix'])
-    )
+    ) and ('titleContains' not in matcher or matcher['titleContains'] in node['title'])
 
 
 def typography(node, spec):

@@ -1,55 +1,48 @@
 #!/usr/bin/env python3
-"""Own one fixture process and display per checkout, using child handles rather than saved PIDs."""
+"""Run fixture commands inside an invocation that owns the app and virtual display."""
 import argparse
-from contextlib import ExitStack
-import hashlib
+from contextlib import nullcontext
 import json
 import os
 from pathlib import Path
-import shutil
 import signal
 import socket
 import subprocess
 import sys
 import tempfile
 from display_session import (DISPLAY_UNAVAILABLE, QA_TIMED_OUT, WINDOW_CAPTURE_TIMEOUT,
-                             DisplayUnavailable, QATimeout, ready_line, stop, virtual_display)
+                             DisplayRun, DisplayUnavailable, QATimeout, ready_line, stop)
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / 'Tools/PacemarkQA'
 HELPER = PACKAGE / '.build/debug/PacemarkQA'
-STATE = Path(tempfile.gettempdir()) / ('pmqa-' + hashlib.sha256(os.fsencode(ROOT) + os.getenv("PACEMARK_QA_SESSION", "").encode()).hexdigest()[:12])
-SOCKET = STATE / 'control'
-BUNDLE = STATE / 'QA Fixture.app'
-FIXTURE_HOME = STATE / 'fixture-home'
+RUN_DIR = 'PACEMARK_QA_RUN_DIR'
 QA_ID = 'org.pacemark.qa.fixture'
-PASS_LOG = os.getenv('PACEMARK_QA_PASS_LOG')
-LOG = Path(PASS_LOG) if PASS_LOG else STATE / 'session.log'
 
 
-def build_helper():
-    subprocess.run(['swift', 'build', '--package-path', PACKAGE], check=True, stdout=sys.stderr)
+def build_helper(log):
+    subprocess.run(['swift', 'build', '--package-path', PACKAGE], check=True, stdout=log, stderr=log)
 
 
-def prepare():
+def prepare(state, log):
+    bundle = state / 'QA Fixture.app'
     source_override = os.getenv('PACEMARK_QA_SOURCE_APP')
     source = Path(source_override) if source_override else ROOT / 'Pacemark.app'
     if source_override and not source.is_dir():
         raise FileNotFoundError(source)
     if not source_override and not source.exists():
-        subprocess.run([ROOT / 'Scripts/build-app.sh', 'debug'], cwd=ROOT, check=True)
-    with tempfile.TemporaryDirectory(dir=STATE) as directory:
-        staged = Path(directory) / BUNDLE.name
+        subprocess.run([ROOT / 'Scripts/build-app.sh', 'debug'], cwd=ROOT, check=True, stdout=log, stderr=log)
+    with tempfile.TemporaryDirectory(dir=state) as directory:
+        staged = Path(directory) / bundle.name
         subprocess.run(['ditto', source, staged], check=True)
         plist = staged / 'Contents/Info.plist'
         subprocess.run(['plutil', '-replace', 'CFBundleIdentifier', '-string', QA_ID, plist], check=True)
-        subprocess.run(['codesign', '--force', '--sign', '-', staged], check=True)
-        if BUNDLE.exists():
-            shutil.rmtree(BUNDLE)
-        staged.rename(BUNDLE)
+        subprocess.run(['codesign', '--force', '--sign', '-', staged], check=True, stderr=log)
+        staged.rename(bundle)
 
 
-def launch(arguments, display, scale):
+def launch(arguments, display, scale, state, log):
+    fixture_home = state / 'fixture-home'
     parser = argparse.ArgumentParser(exit_on_error=False)
     parser.add_argument('--scenario', required=True)
     parser.add_argument('--appearance', choices=['light', 'dark'], default='light')
@@ -105,7 +98,7 @@ def launch(arguments, display, scale):
         parser.error('--short-popover requires --popover')
     if options.accounts_layout and (not options.real_shape or options.pane != 'accounts'):
         parser.error('--accounts-layout requires --real-shape --pane accounts')
-    args = ['--qa-display', display, '--qa-scale', str(scale), '--appearance', options.appearance, '--demo']
+    args = ['--qa-display', display, '--qa-scale', str(scale), '--appearance', options.appearance, '--qa-controller', '--demo']
     if options.scenario != 'single-account':
         if not options.scenario.isalnum() and not options.scenario.replace('-', '').isalnum():
             raise ValueError('Invalid fixture name')
@@ -117,7 +110,7 @@ def launch(arguments, display, scale):
     if options.accounts_layout:
         args.extend(['--qa-accounts-layout', options.accounts_layout])
     if options.provider_reorder:
-        FIXTURE_HOME.mkdir(exist_ok=True)
+        fixture_home.mkdir(exist_ok=True)
         args.append('--qa-provider-reorder')
     if options.reduce_motion:
         args.append('--qa-reduce-motion')
@@ -179,18 +172,18 @@ def launch(arguments, display, scale):
     if options.pane:
         args.extend(['--pane', options.pane])
     if options.t3_codex_homes:
-        settings = FIXTURE_HOME / '.t3/userdata/settings.json'
+        settings = fixture_home / '.t3/userdata/settings.json'
         settings.parent.mkdir(parents=True, exist_ok=True)
         instances = {}
         for name, enabled in [('100', True), ('200', False)]:
-            shadow = FIXTURE_HOME / '.codex-t3' / f'pro{name}'
+            shadow = fixture_home / '.codex-t3' / f'pro{name}'
             shadow.mkdir(parents=True, exist_ok=True)
             (shadow / 'auth.json').touch()  # Sign-in presence marker for the fixture.
             instances[f'codex_pro{name}'] = {
                 'driver': 'codex', 'displayName': name, 'enabled': enabled,
                 'config': {'shadowHomePath': str(shadow)},
             }
-        local = FIXTURE_HOME / '.codex-local'
+        local = fixture_home / '.codex-local'
         local.mkdir(parents=True, exist_ok=True)
         instances['codex_local'] = {
             'driver': 'codex', 'displayName': 'Local', 'enabled': True,
@@ -216,115 +209,149 @@ def launch(arguments, display, scale):
         args.extend(['--qa-menu-bar-account-name', options.menu_bar_account_name])
     if options.meter_style:
         args.extend(['--meter-style', options.meter_style])
-    return subprocess.Popen([BUNDLE / 'Contents/MacOS/Pacemark', *args], stdout=subprocess.PIPE, text=True)
+    return subprocess.Popen([state / 'QA Fixture.app/Contents/MacOS/Pacemark', *args],
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log,
+                            start_new_session=True, text=True)
 
 
-def ready(child):
-    try:
-        line = ready_line(child)
-    except QATimeout as error:
-        raise QATimeout(f'{error} (see {LOG})') from error
-    if line:
-        return line
-    raise RuntimeError(f'QA child failed readiness check (see {LOG})')
-
-
-def remove_fixture():
-    if BUNDLE.exists():
-        shutil.rmtree(BUNDLE)
-    if FIXTURE_HOME.exists():
-        shutil.rmtree(FIXTURE_HOME)
-    SOCKET.unlink(missing_ok=True)
-    if PASS_LOG and STATE.exists():
-        STATE.rmdir()
-
-
-def serve(server, scale):
+def serve(server, body, state, log):
     app = None
-    def interrupt(*_):
-        raise KeyboardInterrupt
-    signal.signal(signal.SIGTERM, interrupt)
-    attempted_start = False
+    display = DisplayRun(HELPER)
+    helper_built = False
+    prepared = False
+
+    def stop_fixture():
+        nonlocal app
+        if app is not None:
+            stop(app)
+            app.stdout.close()
+            app.stdin.close()
+            app = None
+
     try:
-        build_helper()
-        with ExitStack() as session:
-            display, display_id = session.enter_context(virtual_display(HELPER, scale=scale))
-            prepare()
-            session.callback(lambda: stop(app))
-            server.settimeout(1)
-            while display.poll() is None:
+        server.settimeout(.2)
+        while body.poll() is None:
+            try:
+                client, _ = server.accept()
+            except socket.timeout:
+                continue
+            with client, client.makefile('rb') as stream:
+                # A short-lived client sends one command and waits for its result.
+                client.settimeout(2)
                 try:
-                    client, _ = server.accept()
-                except socket.timeout:
-                    continue
-                with client, client.makefile('rb') as stream:
-                    try:
-                        args = json.loads(stream.readline())
-                        if args == ['display', 'down']:
-                            session.close()
-                            remove_fixture()
-                            client.sendall(b'[0,""]\n')
-                            break
-                        if args[:2] == ['display', 'up']:
-                            attempted_start = True
-                            if requested_scale(args) != scale:
-                                raise RuntimeError(f'QA display already running at {scale}x; disconnect it first')
-                            message = display_id
-                        elif args == ['display', 'info']:
-                            message = json.dumps({"id": int(display_id), "scale": scale})
-                        elif args == ['quit']:
-                            stop(app)
-                            message = ''
-                        elif args[0] == 'launch':
-                            stop(app)
-                            app = launch(args[1:], display_id, scale)
-                            message = ready(app)
-                            prefix = f'QA ready {display_id} {scale}x '
+                    args = json.loads(stream.readline())
+                    if args == ['display', 'down']:
+                        stop_fixture()
+                        display.close()
+                        message = ''
+                    elif args == ['display', 'info']:
+                        message = json.dumps({'id': int(display.id) if display.id else None,
+                                              'scale': display.scale, 'creations': display.creations})
+                    elif args[:2] == ['display', 'up'] or args == ['display', 'probe']:
+                        place = args[1] == 'up'
+                        scale = requested_scale(args) if place else 2
+                        if scale != display.scale:
+                            stop_fixture()
+                        if not helper_built:
+                            build_helper(log)
+                            helper_built = True
+                        if place and not prepared:
+                            prepare(state, log)
+                            prepared = True
+                        message = display.connect(scale, place=place)
+                    elif args == ['quit']:
+                        stop_fixture()
+                        message = ''
+                    elif args[0] == 'launch':
+                        if display.id is None or not display.place or display.child.poll() is not None:
+                            raise RuntimeError('Start a placed QA display before launching a fixture')
+                        stop_fixture()
+                        app = launch(args[1:], display.id, display.scale, state, log)
+                        try:
+                            message = ready_line(app)
+                            prefix = f'QA ready {display.id} {display.scale}x '
+                            if not message:
+                                raise RuntimeError(f'QA child failed readiness check (see {log.name})')
                             if not message.startswith(prefix):
                                 raise RuntimeError('Unexpected QA placement: ' + message)
                             appearance, _, content_width = message.removeprefix(prefix).partition(' width=')
                             message += ' PID ' + str(app.pid)
-                        else:
-                            if app is None or app.poll() is not None:
-                                raise RuntimeError('No live QA fixture')
-                            command = [HELPER, str(app.pid), display_id, *args, '--scale', str(scale)]
-                            if (args[0] == 'shot' and content_width and '--window' in args
-                                    and args[args.index('--window') + 1:] in (['settings'], ['popover'])):
-                                command.extend(['--content-width', content_width])
-                            timeout = WINDOW_CAPTURE_TIMEOUT if args[0] == 'shot' else 45
-                            result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
-                            if result.returncode:
-                                raise RuntimeError(result.stderr.strip())
-                            message = result.stdout
-                            if args[0] == 'shot':
-                                metadata = Path(args[1]).with_suffix('.capture.json')
-                                capture = json.loads(metadata.read_text())
-                                capture['appearance'] = appearance
-                                metadata.write_text(json.dumps(capture, indent=2) + '\n')
-                        response = [0, message]
-                    except subprocess.TimeoutExpired as error:
-                        response = [QA_TIMED_OUT, f'QA {args[0]} timed out after {error.timeout:g}s (see {LOG})']
-                    except QATimeout as error:
-                        response = [QA_TIMED_OUT, str(error)]
-                    except (Exception, SystemExit) as error:
-                        response = [1, str(error)]
+                        except Exception:
+                            stop_fixture()
+                            raise
+                    else:
+                        if app is None or app.poll() is not None or display.child.poll() is not None:
+                            raise RuntimeError('No live QA fixture and display')
+                        command = [HELPER, str(app.pid), display.id, *args, '--scale', str(display.scale)]
+                        if (args[0] == 'shot' and content_width and '--window' in args
+                                and args[args.index('--window') + 1:] in (['settings'], ['popover'])):
+                            command.extend(['--content-width', content_width])
+                        timeout = WINDOW_CAPTURE_TIMEOUT if args[0] == 'shot' else 45
+                        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+                        if result.returncode:
+                            raise RuntimeError(result.stderr.strip())
+                        message = result.stdout
+                        if args[0] == 'shot':
+                            metadata = Path(args[1]).with_suffix('.capture.json')
+                            capture = json.loads(metadata.read_text())
+                            capture['appearance'] = appearance
+                            metadata.write_text(json.dumps(capture, indent=2) + '\n')
+                    response = [0, message]
+                except DisplayUnavailable as error:
+                    response = [DISPLAY_UNAVAILABLE, str(error)]
+                except subprocess.TimeoutExpired as error:
+                    response = [QA_TIMED_OUT, f'QA {args[0]} timed out after {error.timeout:g}s (see {log.name})']
+                except QATimeout as error:
+                    response = [QA_TIMED_OUT, f'{error} (see {log.name})']
+                except (Exception, SystemExit) as error:
+                    response = [1, str(error)]
+                try:
                     client.sendall(json.dumps(response).encode() + b'\n')
-    except (DisplayUnavailable, RuntimeError, OSError, subprocess.SubprocessError) as error:
-        if attempted_start:
-            raise
-        # The requesting client is already waiting on the bound socket.
-        server.settimeout(3)
-        with server.accept()[0] as client:
-            client.recv(4096)
-            if isinstance(error, DisplayUnavailable):
-                status = DISPLAY_UNAVAILABLE
-            elif isinstance(error, (QATimeout, subprocess.TimeoutExpired)):
-                status = QA_TIMED_OUT
-            else:
-                status = 1
-            client.sendall(json.dumps([status, str(error)]).encode() + b'\n')
+                except (BrokenPipeError, ConnectionResetError):
+                    continue
     finally:
-        remove_fixture()
+        try:
+            stop_fixture()
+        finally:
+            try:
+                display.close()
+            finally:
+                print(f'QA display creations: 1x={display.creations[1]}, 2x={display.creations[2]}',
+                      file=sys.stderr, flush=True)
+    return body.returncode
+
+
+class RunInterrupted(BaseException):
+    def __init__(self, signum):
+        self.signum = signum
+
+
+def run_scope(args):
+    if not args:
+        raise RuntimeError('Usage: pacemark-qa run -- command [args...]')
+
+    def interrupt(signum, _frame):
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(sig, signal.SIG_IGN)
+        raise RunInterrupted(signum)
+
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, interrupt)
+    pass_log = os.getenv('PACEMARK_QA_PASS_LOG')
+    with tempfile.TemporaryDirectory(prefix='pmqa-') as directory, \
+         socket.socket(socket.AF_UNIX) as server, \
+         (Path(pass_log).open('x') if pass_log else nullcontext(sys.stderr)) as log:
+        server.bind(str(Path(directory) / 'control'))
+        server.listen()
+        env = dict(os.environ, **{RUN_DIR: directory})
+        body = subprocess.Popen(args, env=env)
+        try:
+            status = serve(server, body, Path(directory), log)
+            return status if status >= 0 else 128 - status
+        except RunInterrupted as error:
+            return 128 + error.signum
+        finally:
+            stop(body)
 
 
 def requested_scale(args):
@@ -339,25 +366,15 @@ def requested_scale(args):
 
 
 def main(args):
-    os.umask(0o077)
-    if args[0] == 'serve':
-        serve(socket.socket(fileno=int(args[1])), int(args[2]))
-        return
-    if args[:2] == ['display', 'up'] and not SOCKET.exists():
-        scale = requested_scale(args)
-        STATE.mkdir(mode=0o700, exist_ok=True)
-        with LOG.open('x' if PASS_LOG else 'w') as log, socket.socket(socket.AF_UNIX) as server:
-            server.bind(str(SOCKET))
-            server.listen()
-            try:
-                subprocess.Popen([sys.executable, __file__, 'serve', str(server.fileno()), str(scale)],
-                                 stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                                 pass_fds=(server.fileno(),), start_new_session=True)
-            except OSError:
-                SOCKET.unlink()
-                if PASS_LOG:
-                    STATE.rmdir()
-                raise
+    if args and args[0] == 'run':
+        sys.exit(run_scope(args[2:] if args[1:2] == ['--'] else args[1:]))
+    directory = os.getenv(RUN_DIR)
+    if not directory:
+        raise RuntimeError('Start a scoped session with pacemark-qa run -- command [args...]')
+    if not args:
+        raise RuntimeError('Expected a QA fixture command')
+    if args[:2] == ['display', 'up']:
+        args = [*args[:2], '--scale', str(requested_scale(args))]
     if args and args[0] == 'shot' and len(args) > 1:
         args[1] = os.path.abspath(args[1])
     capture = None
@@ -366,12 +383,12 @@ def main(args):
         capture = Path(args[index + 1]).resolve()
         del args[index:index + 2]
     with socket.socket(socket.AF_UNIX) as client:
-        client.connect(str(SOCKET))
+        client.connect(str(Path(directory) / 'control'))
         client.sendall(json.dumps(args).encode() + b'\n')
         with client.makefile('rb') as stream:
             response = stream.readline()
             if not response:
-                raise RuntimeError(f'QA service stopped; see {LOG}')
+                raise RuntimeError('QA run stopped before replying')
             status, message = json.loads(response)
             if capture and not status:
                 from contrast import check
@@ -390,5 +407,7 @@ def main(args):
 if __name__ == '__main__':
     try:
         main(sys.argv[1:])
+    except RunInterrupted as error:
+        sys.exit(128 + error.signum)
     except (OSError, RuntimeError, IndexError) as error:
         sys.exit(str(error))

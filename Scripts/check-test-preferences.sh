@@ -46,7 +46,7 @@ legacy_fixture="$persistent_fixture"'[.]plist$'
 clean="$(dirname "$0")/clean-test-preferences.sh"
 preferences="$HOME/Library/Preferences"
 profiles=/Library/ColorSync/Profiles/Displays
-fixed_profile='^Pacemark QA Fixture-.*[.]icc$'
+fixed_profile='^Pacemark QA Fixture( Fallback)?-.*[.]icc$'
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 export LC_ALL=C
@@ -73,7 +73,7 @@ snapshot() {
 
 count() { awk 'END {print NR}' "$1"; }
 count_fixed_profiles() {
-    awk -v pattern="$fixed_profile" '$0 ~ pattern {n++} END {print n+0}' "$1"
+    awk -v pattern="$1" '$0 ~ pattern {n++} END {print n+0}' "$2"
 }
 report() {
     local label="$1" kind="$2"
@@ -151,19 +151,21 @@ if [[ -s "$new_preferences" ]]; then
 fi
 
 if [[ "$allow_qa_profile" == 1 ]]; then
-    # The display name distinguishes this one-time ColorSync registration from
-    # historical profiles. The suffix is the display UUID assigned by macOS.
-    fixed_before=$(count_fixed_profiles "$scratch/profiles.before")
-    fixed_after=$(count_fixed_profiles "$scratch/profiles.after")
-    if [[ "$fixed_after" -gt 1 ]]; then
-        echo 'QA has more than one profile for its fixed display.' >&2
-        exit 1
-    fi
-    if [[ "$fixed_before" == 0 && $(count "$new_profiles") == 1 &&
-          $(count_fixed_profiles "$new_profiles") == 1 ]]; then
-        echo 'Allowed first registration of the fixed QA display profile.'
-        exit "$status"
-    fi
+    # ColorSync may register each fixed display identity on first use.
+    for name in 'Pacemark QA Fixture' 'Pacemark QA Fixture Fallback'; do
+        pattern="^$name-.*[.]icc$"
+        fixed_before=$(count_fixed_profiles "$pattern" "$scratch/profiles.before")
+        fixed_after=$(count_fixed_profiles "$pattern" "$scratch/profiles.after")
+        if [[ "$fixed_after" -gt 1 ]]; then
+            echo "QA has more than one profile for $name." >&2
+            exit 1
+        fi
+        if [[ "$fixed_before" == 0 && $(count_fixed_profiles "$pattern" "$new_profiles") == 1 ]]; then
+            echo "Allowed first registration of the $name display profile."
+            awk -v pattern="$pattern" '$0 !~ pattern' "$new_profiles" > "$scratch/profiles.filtered"
+            mv "$scratch/profiles.filtered" "$new_profiles"
+        fi
+    done
 fi
 
 if [[ -s "$new_profiles" ]]; then
