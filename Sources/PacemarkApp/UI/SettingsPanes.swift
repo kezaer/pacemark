@@ -51,16 +51,11 @@ struct SettingsPaneScaffold<Content: View>: View {
             - 2 * (PDS.Space.xl + PDS.Metrics.cardHorizontalInset))
     }
 }
-// MARK: - Accounts
-
-/// R9/KD7: one room per provider. The old "Subscription Usage" tile is gone — each
-/// provider's on/off switch now rides its own group header in `AccountsSettingsTile`,
-/// next to the accounts it governs, and its two display preferences moved to Appearance
-/// in U3.
 struct AccountsSettingsPane: View {
     let store: UsageStore
     let duplicateLoginLabels: [AccountKey: String]
     let surfaceBinding: (UsageSurface) -> Binding<Bool>
+    @Binding var refreshInterval: Int
 
     var body: some View {
         let _ = BenchCounters.hit("AccountsSettingsPane")
@@ -69,6 +64,90 @@ struct AccountsSettingsPane: View {
                 store: store,
                 duplicateLoginLabels: duplicateLoginLabels,
                 surfaceBinding: surfaceBinding
+            )
+            AccountRefreshTile(store: store, refreshInterval: $refreshInterval)
+        }
+    }
+}
+
+private struct AccountRefreshTile: View {
+    let store: UsageStore
+    @Binding var refreshInterval: Int
+
+    @Environment(\.settingsCardContentWidth) private var contentWidth
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        let slower = PollCadencePresentation.effectiveIntervals(
+            for: store.providerOrder, cadences: store.pollCadences
+        )
+        SettingsLedgerTile("Background activity") {
+            let bounds = Preferences.minimumIntervalMinutes...Preferences.maximumIntervalMinutes
+            PDSPickerRow("Refresh every", help: "Choose an interval from \(bounds.lowerBound) to \(bounds.upperBound) minutes.") {
+                PDSNumberField("Refresh every", unit: "min", value: $refreshInterval,
+                               in: bounds, identifier: "accounts.refreshInterval")
+            }
+            if !slower.isEmpty {
+                cadenceTable(slower)
+                SettingsLedgerHelp("Providers read through a CLI take turns, so when one has many accounts, Pacemark reads each of them less often than you chose.")
+                    .padding(.vertical, PDS.Space.xs)
+            }
+        }
+    }
+
+    private enum CadenceColumn { case provider, interval }
+
+    private func cadenceTable(_ rows: [PollCadencePresentation.EffectiveInterval]) -> some View {
+        let valueFont = PDSFittedText(font: .monospacedDigitSystemFont(ofSize: PDS.Typography.rowTitleSize, weight: .semibold))
+        let values = rows.map { "Every \($0.minutes)\u{00A0}min" }
+        let valueWidth = values.map { valueFont.width($0) }.reduce(SettingsTableText.heading.width("Effective interval"), max)
+        let plan = PDSFittedColumns<CadenceColumn>(columns: [
+            .init(.provider, .elideWithReveal(minimum: SettingsTableText.identityMinimum)),
+            .init(.interval, .required(valueWidth), alignment: .trailing)
+        ], spacing: PDS.Space.s, scale: displayScale, expanding: .provider).resolve(width: contentWidth)
+        return VStack(spacing: .zero) {
+            PDSFittedRow(plan: plan, primaryHeight: PDS.Metrics.rowCompact) {
+                SettingsTableHeading("Provider").pdsFittedColumn(CadenceColumn.provider)
+                SettingsTableHeading("Effective interval").pdsFittedColumn(CadenceColumn.interval)
+            }
+            PDSTableRows(followsHeadings: true) {
+                ForEach(rows, id: \.providerID) { row in
+                    let name = store.displayNames[row.providerID] ?? row.providerID.displayName
+                    PDSFittedRow(plan: plan, primaryHeight: PDS.Metrics.row) {
+                        HStack(spacing: PDS.Space.xs) {
+                            ProviderLogoView(providerID: row.providerID, size: PDS.Metrics.providerMark)
+                            Text(name).font(PDS.Typography.body).lineLimit(1)
+                        }
+                        .help(name)
+                        .accessibilityLabel(name)
+                        .pdsFittedColumn(CadenceColumn.provider)
+
+                        Text("Every \(row.minutes)\u{00A0}min")
+                            .font(PopoverLedgerType.value)
+                            .fixedSize()
+                            .pdsFittedColumn(CadenceColumn.interval)
+                    }
+                }
+            }
+        }
+        .pdsTableStart()
+    }
+}
+
+struct PaceSettingsPane: View {
+    let store: UsageStore
+    @Environment(\.loadingDate) private var pinnedDate
+    private var controls = MenuBarMeterControls()
+
+    var body: some View {
+        let _ = BenchCounters.hit("PaceSettingsPane")
+        SettingsPaneScaffold(SettingsPane.pace.label) {
+            MenuBarMeterLegend(
+                tuning: controls.tuning, date: pinnedDate ?? Date(), tolerance: store.paceTolerance,
+                linked: store.paceSettings.linked
+            )
+            PaceToleranceSettingsTile(
+                settings: Binding(get: { store.paceSettings }, set: store.setPaceSettings)
             )
         }
     }

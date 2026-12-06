@@ -17,14 +17,14 @@ struct PopoverSettingsPane: View {
         let _ = BenchCounters.hit("PopoverSettingsPane")
         SettingsPaneScaffold(SettingsPane.appearance.label) {
             SettingsLedgerTile("Preview") { preview.pdsOpticalBox().frame(maxWidth: .infinity) }
+            windowVisibility
+            summaryTiles
             SettingsLedgerTile("Account display") {
                 numbers.padding(.vertical, PDS.Space.s)
                 PDSSwatchGroup("Long lists") {
                     longLists
                 }.padding(.vertical, PDS.Space.s)
             }
-            summaryTiles
-            windowVisibility
         }
     }
 

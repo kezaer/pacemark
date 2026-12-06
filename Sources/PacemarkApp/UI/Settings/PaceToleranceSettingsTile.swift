@@ -21,7 +21,7 @@ struct PaceToleranceSettingsTile: View {
             SettingsLedgerSwitch(title: "Same on both sides", isOn: Binding(
                 get: { settings.linked }, set: { settings.setLinked($0) }
             ))
-                .accessibilityIdentifier("general.samePaceOnBothSides")
+                .accessibilityIdentifier("pace.samePaceOnBothSides")
             if settings.linked {
                 sliders()
             } else {
@@ -40,7 +40,7 @@ struct PaceToleranceSettingsTile: View {
             Button("Reset Colors") { settings.resetColors() }
                 .buttonStyle(SetupChipButtonStyle(size: .small))
                 .disabled(!settings.canResetColors)
-                .accessibilityIdentifier("general.restorePaceColors")
+                .accessibilityIdentifier("pace.restorePaceColors")
                 .pdsOpticalBox()
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
@@ -71,11 +71,11 @@ struct PaceToleranceSettingsTile: View {
         let limits = Binding(get: { settings.tolerance.limits(for: direction ?? .fast) },
                              set: { settings.setLimits($0, for: direction ?? .fast) })
         let idSuffix = direction == .fast ? ".below" : direction == .slow ? ".above" : ""
-        limitRow("On pace within", id: "general.paceGreenLimit\(idSuffix)", side: side,
+        limitRow("On pace within", id: "pace.paceGreenLimit\(idSuffix)", side: side,
                  range: PaceTolerance.Limits.greenRange,
                  points: Binding(get: { limits.wrappedValue.greenLimit },
                                  set: { limits.wrappedValue = limits.wrappedValue.settingGreenLimit($0) }))
-        limitRow("Warn up to", id: "general.paceYellowLimit\(idSuffix)", side: side,
+        limitRow("Warn up to", id: "pace.paceYellowLimit\(idSuffix)", side: side,
                  range: PaceTolerance.Limits.yellowRange,
                  points: Binding(get: { limits.wrappedValue.yellowLimit },
                                  set: { limits.wrappedValue = limits.wrappedValue.settingYellowLimit($0) }),
@@ -116,7 +116,7 @@ struct PaceToleranceSettingsTile: View {
         case .custom: "Custom"
         }
         let usesNeutralByDefault = PaceColors.default.choice(for: band) == .neutral
-        let identifier = "general.paceColor.\(id ?? band.rawValue)"
+        let identifier = "pace.paceColor.\(id ?? band.rawValue)"
         let pickedOption = Binding {
             ColorOption(settings.colors.choice(for: band))
         } set: { option in
@@ -244,7 +244,7 @@ private struct PaceToleranceExample: View {
                 Button("Reset to Default") { settings.resetTolerance() }
                     .buttonStyle(SetupChipButtonStyle(size: .small))
                     .disabled(!settings.canResetTolerance)
-                    .accessibilityIdentifier("general.resetPaceTolerance")
+                    .accessibilityIdentifier("pace.resetPaceTolerance")
             }
         }
     }

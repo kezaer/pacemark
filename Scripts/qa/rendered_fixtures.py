@@ -2,9 +2,9 @@
 from itertools import combinations, product
 
 PANES = {
-    'general': 'General', 'menuBar': 'Menu Bar', 'appearance': 'Popover', 'accounts': 'Accounts',
-    'notifications': 'Notifications', 'about': 'About', 'apiSpend': 'API Spend',
-    'warmUp': 'Warm-Up', 'expiringResets': 'Expiring Resets',
+    'general': 'General', 'accounts': 'Accounts', 'menuBar': 'Menu Bar', 'pace': 'Pace',
+    'appearance': 'Popover', 'notifications': 'Notifications', 'warmUp': 'Warm-Up',
+    'expiringResets': 'Expiring Resets', 'apiSpend': 'API Spend', 'about': 'About',
 }
 STATUS_TUNING = (
     (100, 110, 120, 130, 140, 150, 160),
@@ -246,6 +246,25 @@ def fixtures():
             if pane == 'menuBar':
                 flags.extend(['--labels', 'one'])
             targets = {'pane-scroll': target(id='settings.scroll'), 'sidebar-selection': target(id=f'pane.{pane}')}
+            if pane == 'general':
+                targets.update({
+                    'launch-at-login': target(title='Open at login'),
+                    'automatic-checks': target(title='Automatically check for updates'),
+                    'automatic-downloads': target(title='Download and install updates automatically'),
+                    'manual-check': target(title='Check for Updates…', role='AXButton'),
+                })
+            if pane == 'accounts' and position == 'bottom':
+                targets['refresh-interval'] = target(id='accounts.refreshInterval', role='AXTextField')
+            if pane == 'pace':
+                if position == 'top':
+                    targets['reading-a-meter'] = target(title='Reading a meter', role='AXHeading')
+                else:
+                    targets['reset-pace-colors'] = target(id='pace.restorePaceColors', role='AXButton')
+            if pane == 'appearance':
+                if position == 'top':
+                    targets['preview'] = target(title='Preview', role='AXHeading')
+                else:
+                    targets['account-display'] = target(title='Account display', role='AXHeading')
             if position == 'top':
                 targets['pane-heading'] = target(title=title, role='AXHeading')
                 if pane == 'menuBar':
@@ -264,7 +283,7 @@ def fixtures():
                     {'id': 'about divider clearance', 'kind': 'dividerClearance', 'minimum': 8,
                      'targets': ['about.first-divider', 'about.description']},
                 ])
-            actions = [('ax', 'scroll', 'settings.scroll', 'bottom')] if position == 'bottom' else []
+            actions = [('ax', 'scroll', 'settings.scroll', 'bottom')] if position == 'bottom' and pane != 'general' else []
             yield settings(f'settings-{pane}-{width}-{"key" if key else "normal"}-{position}',
                            pane, 'multi-20', *flags, minimum=minimum, actions=actions, targets=targets, rules=rules)
     for minimum, step in product((True, False), (-1, 1)):

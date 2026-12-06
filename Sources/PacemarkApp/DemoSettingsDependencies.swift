@@ -8,6 +8,34 @@ final class DemoLaunchAtLogin: LaunchAtLoginControlling, @unchecked Sendable {
     func setEnabled(_ enabled: Bool) throws { lock.withLock { self.enabled = enabled } }
 }
 
+/// Exercises update controls in a fixture without starting Sparkle.
+@MainActor
+final class DemoSoftwareUpdateController: SoftwareUpdateControlling {
+    let canCheckForUpdates = true
+    let allowsAutomaticUpdates = true
+    let presentation = SoftwareUpdatePresentation()
+    let lastUpdateCheckDate: Date?
+
+    init(availability: SoftwareUpdatePresentation.Availability = .none, lastUpdateCheckDate: Date? = nil) {
+        self.lastUpdateCheckDate = lastUpdateCheckDate
+        presentation.availability = availability
+        presentation.canCheckForUpdates = true
+        presentation.automaticChecks = true
+    }
+
+    var automaticallyChecksForUpdates: Bool {
+        get { presentation.automaticChecks }
+        set { presentation.automaticChecks = newValue }
+    }
+
+    var automaticallyDownloadsUpdates: Bool {
+        get { presentation.automaticDownloads }
+        set { presentation.automaticDownloads = newValue }
+    }
+
+    func checkForUpdates() {}
+}
+
 extension AppComposition {
     static func makeSettingsCredentialStore(isDemo: Bool, apiKeyStore: (any APIKeyStoring)? = nil) -> CredentialStore {
         CredentialStore(apiKeyStore: isDemo ? DemoAPIKeyStore() : apiKeyStore ?? KeychainAPIKeyStore())

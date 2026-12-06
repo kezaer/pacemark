@@ -2329,7 +2329,7 @@ private enum QALaunch {
                 AppComposition.settingsCredentialStore
             }
             let view = SettingsView(store: store, navigation: navigation,
-                softwareUpdates: SoftwareUpdateController(enabled: false),
+                softwareUpdates: DemoSoftwareUpdateController(),
                 preferences: preferences, credentialStore: credentialStore,
                 launchControl: AppComposition.settingsLaunchControl, duplicateDetector: AppComposition.settingsDuplicateDetector,
                 callouts: callouts)

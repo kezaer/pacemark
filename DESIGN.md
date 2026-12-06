@@ -74,7 +74,7 @@ Add a token when an existing role cannot express a need shared by multiple views
    direction uses neutral label ink within 7 percentage points, orange up to 15 points,
    and red beyond 15 points by default. The neutral fill is near-black on light
    surfaces and near-white on dark surfaces, with stronger Increase Contrast variants.
-   Settings › General links both sides initially. Turning off
+   Settings › Pace links both sides initially. Turning off
    Same on both sides shows separate inclusive limits and colors for Below pace and
    Above pace. Each group has On pace, Off pace, and Far off pace wells in that order.
    The diagram clears both sides of its midpoint mark to the card so the mark stays visible across all swatches.
@@ -154,6 +154,21 @@ Fresh Settings windows open on General unless the action specifies a pane. A sta
 Settings action brings a visible window forward on its current pane. New menu-bar
 configurations use Base for Icon size, and existing selections retain their saved size.
 
+### Settings map
+
+| Sidebar destination | Cards and controls in order |
+| --- | --- |
+| General | Open at login, then Updates with the automatic switches and Check for Updates |
+| Accounts | Provider and account cards, then Background activity with Refresh every and effective CLI intervals |
+| Menu Bar | Meter preview and reorderable Meters table, then Style |
+| Pace | Reading a meter, then Pace tolerance |
+| Popover | Preview, Limits, Summary tiles, Account display |
+| Notifications | Notification controls, scope and examples |
+| Warm-Up | Consent and schedule, then provider tables |
+| Expiring Resets | Automation controls, then the Codex reset inventory |
+| API Spend | Spending period, then provider key and spending cards |
+| About | App details and feedback, then credits and license |
+
 The popover starts with the scrollable card list at the shell’s top inset. Optional summary tiles scroll with the cards. The footer stays visible as the window shortens. It shows setup status in place of the freshness stamp while a card needs input.
 
 The Ledger viewport sits 8 pt from the top and both sides of the shell in one and two columns. Leave 8 pt from the last card border to the footer action plates and 8 pt from the plates to the shell bottom. Centre each plate and icon on the status cap height. Align the footer text's leading ink with the provider marks and account names, and the power icon's trailing ink with the resets and read-age column. These rails sit 12 pt inside the card borders. Refresh, Settings and Quit have separate 40 pt hit areas with 4 pt between them in every layout.
@@ -163,7 +178,7 @@ Refresh shows activity and disables itself while a user refresh runs. The slider
 The Ledger aligns the trailing edge of each banked-reset chip 12 pt before the pace bar. Reserve the status badge before fitting the full name and plan, and drop the plan first. Remembered rows share a status start, and rows without a chip can use that space for their identity.
 Centre plan pills, status badges and banked resets on the name’s cap height within the fixed 20 pt name line. When that line ends a card, count any chip box that extends below the last text baseline. Detail and help lines keep their established pitch.
 
-In General’s Reading a meter diagram, the three numbered callouts share a row above the artwork. The legend sits to the right, centred alongside the diagram.
+In Pace’s Reading a meter diagram, the three numbered callouts share a row above the artwork. The legend sits to the right, centred alongside the diagram.
 
 ### Spacing checks
 
@@ -350,7 +365,7 @@ native control as described, and add the component once a second view needs it (
    pop-up, or a number field with a stepper when any value in the range is valid. Count
    the options at their largest, including options that only appear on some displays.
    A pop-up placed inside a sentence (the reminder unit) may have 2–4 options.
-   General’s Refresh every uses a number field and stepper for 1–60 minutes, with a
+   Accounts’ Refresh every uses a number field and stepper for 1–60 minutes, with a
    default of 1 minute until the user saves a choice.
 3. **Every single-choice menu marks the current value** with a checkmark. Build it as a
    `Picker` so the mark comes for free. A `Menu` of `Button`s is for actions only.

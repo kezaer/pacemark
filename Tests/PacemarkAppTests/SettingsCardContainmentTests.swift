@@ -64,6 +64,25 @@ struct SettingsCardContainmentTests {
         }
     }
 
+    @Test func reorganizedCardsRenderOnTheirDestinationPanes() async {
+        let fixture = await Fixture(scale: 2)
+        let general = fixture.host(.general)
+        await general.layout()
+        #expect(general.cardTitles == [nil, "Updates"])
+
+        let accounts = fixture.host(.accounts)
+        await accounts.layout()
+        #expect(accounts.cardTitles.last == "Background activity")
+
+        let pace = fixture.host(.pace)
+        await pace.layout()
+        #expect(pace.cardTitles == ["Reading a meter", "Pace tolerance"])
+
+        let popover = fixture.host(.appearance)
+        await popover.layout()
+        #expect(popover.cardTitles == ["Preview", "Limits", "Summary tiles", "Account display"])
+    }
+
     @Test(arguments: [CGFloat(1), 2], [false, true])
     func providerTableColumnsAlignAndSpanTheirCards(scale: CGFloat, minimum: Bool) async throws {
         let width = minimum ? SettingsView.minimumWindowWidth : SettingsView.windowWidth
@@ -123,6 +142,7 @@ struct SettingsCardContainmentTests {
         func host(_ pane: SettingsPane, width: CGFloat = SettingsView.minimumWindowWidth) -> Host {
             Host(
                 SettingsView(store: store, navigation: SettingsNavigation(pane: pane),
+                             softwareUpdates: DemoSoftwareUpdateController(),
                              preferences: Preferences(defaults: defaults),
                              credentialStore: AppComposition.makeSettingsCredentialStore(isDemo: true),
                              launchControl: DemoLaunchAtLogin(),
@@ -145,6 +165,10 @@ struct SettingsCardContainmentTests {
         private var cards: [Namespace.ID: Card] = [:]
         private var columns: [Namespace.ID: (name: String, frame: CGRect)] = [:]
         private let scale: CGFloat
+
+        var cardTitles: [String?] {
+            cards.values.sorted { $0.bounds.minY < $1.bounds.minY }.map(\.title)
+        }
 
         init(_ view: some View, scale: CGFloat, width: CGFloat = SettingsView.minimumWindowWidth) {
             self.scale = scale

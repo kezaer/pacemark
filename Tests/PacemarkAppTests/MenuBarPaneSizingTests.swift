@@ -11,22 +11,28 @@ import PacemarkCore
 @MainActor
 @Suite(.sharedAppState)
 struct MenuBarPaneSizingTests {
-    @Test(arguments: [nil, MenuBarMeterTuning.IconSize.plus20])
-    func iconSizeResolvesFromTheDefaultsDomain(savedSize: MenuBarMeterTuning.IconSize?) {
-        let defaults = DemoMemoryDefaults()
+    @Test func iconSizeResolvesFromTheDefaultsDomain() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/settings-meter-defaults.json")
+        let json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let sizes = try #require(json["iconSizes"] as? [[String: Int]])
         let key = "t3.menuBar.iconSize"
-        if let savedSize { defaults.set(savedSize.rawValue, forKey: key) }
-        let host = NSHostingController(rootView: IconSizeProbe().defaultAppStorage(defaults))
-        let size = host.sizeThatFits(in: CGSize(width: 200, height: 100))
+        for values in sizes {
+            let defaults = DemoMemoryDefaults()
+            let savedSize = values[key]
+            if let savedSize { defaults.set(savedSize, forKey: key) }
+            let host = NSHostingController(rootView: IconSizeProbe().defaultAppStorage(defaults))
+            let size = host.sizeThatFits(in: CGSize(width: 200, height: 100))
 
-        #expect(size.width == CGFloat((savedSize ?? .base).rawValue))
-        #expect(defaults.object(forKey: key) as? Int == savedSize?.rawValue)
+            #expect(size.width == CGFloat(savedSize ?? MenuBarMeterTuning.IconSize.base.rawValue))
+            #expect(defaults.object(forKey: key) as? Int == savedSize)
+        }
     }
 
-    @Test func menuBarDemoSeedsBaseIconSize() {
+    @Test func menuBarDemoDoesNotSeedIconSize() {
         let defaults = DemoMemoryDefaults()
         MenuBarMeterControls.seedMenuBarDemo(defaults: defaults)
-        #expect(defaults.integer(forKey: "t3.menuBar.iconSize") == MenuBarMeterTuning.IconSize.base.rawValue)
+        #expect(defaults.object(forKey: "t3.menuBar.iconSize") == nil)
     }
 
     private struct IconSizeProbe: View {
@@ -420,17 +426,14 @@ struct MenuBarPaneSizingTests {
         PaceSettings(tolerance: .init(greenLimit: 30, yellowLimit: 31)),
         PaceSettings(tolerance: .init(greenLimit: 30, yellowLimit: 50)), DemoFixture.asymmetricPaceSettings,
     ], [ColorScheme.light, .dark])
-    func generalPaneFitsAtMinimumSettingsSize(settings: PaceSettings, scheme: ColorScheme) {
+    func pacePaneFitsAtMinimumSettingsSize(settings: PaceSettings, scheme: ColorScheme) {
         let tolerance = settings.tolerance
         let defaults = DemoMemoryDefaults()
         let preferences = Preferences(defaults: defaults)
         preferences.paceSettings = settings
         let store = UsageStore(providers: [], preferences: preferences)
-        let controller = NSHostingController(rootView: GeneralSettingsPane(
-            intervalMinutes: .constant(15), launchAtLogin: .constant(false),
-            softwareUpdates: DisabledSoftwareUpdateController(), store: store,
-            onIntervalChange: { _ in }, onLaunchAtLoginChange: { _ in }
-        ).defaultAppStorage(defaults).environment(\.colorScheme, scheme))
+        let controller = NSHostingController(rootView: PaceSettingsPane(store: store)
+            .defaultAppStorage(defaults).environment(\.colorScheme, scheme))
         // Reserve the sidebar and its divider in the minimum window proposal.
         let proposal = CGSize(width: SettingsView.minimumWindowWidth - 216 - PDS.Metrics.dividerSlot,
                               height: SettingsView.minimumWindowHeight)

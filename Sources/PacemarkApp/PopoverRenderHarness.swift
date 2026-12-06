@@ -89,8 +89,12 @@ enum PopoverRenderHarness {
             if CommandLine.arguments.contains("--settings-layouts") {
                 for dark in [false, true] {
                     for compact in [false, true] {
-                        for pane in [SettingsPane.general, .appearance, .menuBar, .accounts, .notifications, .apiSpend, .about] {
-                            let poses = pane == .menuBar ? ["labels", "empty", "legend"] : pane == .appearance ? ["bottom"] : ["top"]
+                        for pane in SettingsPane.allCases {
+                            let poses: [String] = switch pane {
+                            case .menuBar: ["labels", "empty", "bottom"]
+                            case .appearance, .accounts, .pace: ["top", "bottom"]
+                            default: ["top"]
+                            }
                             for pose in poses {
                                 let style = dark ? "dark" : "light"
                                 let name = "settings-\(pane.rawValue)-\(pose)-\(compact ? "minimum" : "default")-\(style).png"
@@ -153,7 +157,7 @@ enum PopoverRenderHarness {
                                 pane: .general, percentageMode: .remaining, dark: dark,
                                 height: compact ? SettingsView.minimumWindowHeight : nil,
                                 width: compact ? SettingsView.minimumWindowWidth : nil,
-                                softwareUpdates: RenderSoftwareUpdateController(availability: availability),
+                                softwareUpdates: DemoSoftwareUpdateController(availability: availability),
                                 to: url
                             ) {
                                 print("✓ \(url.path)")
@@ -941,24 +945,6 @@ enum PopoverRenderHarness {
             return DemoFixture.codexSnapshot
         }
     }
-}
-
-/// Inert update fixtures for offscreen Settings captures; never starts Sparkle.
-@MainActor
-private final class RenderSoftwareUpdateController: SoftwareUpdateControlling {
-    let canCheckForUpdates = true
-    let allowsAutomaticUpdates = true
-    let presentation = SoftwareUpdatePresentation()
-    var automaticallyChecksForUpdates = true
-    var automaticallyDownloadsUpdates = true
-    let lastUpdateCheckDate: Date? = Date(timeIntervalSince1970: 1_791_478_920)
-
-    init(availability: SoftwareUpdatePresentation.Availability) {
-        presentation.availability = availability
-        presentation.canCheckForUpdates = true
-    }
-
-    func checkForUpdates() {}
 }
 
 /// Fixture sheet for comparing both appearances without any account data.
