@@ -11,7 +11,6 @@ struct WarmUpSettingsTile: View {
     @Environment(\.timeZone) private var timeZone
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
-    @Environment(\.settingsCardContentWidth) private var contentWidth
 
     var body: some View {
         let _ = BenchCounters.hit("WarmUpSettingsTile")
@@ -37,22 +36,34 @@ struct WarmUpSettingsTile: View {
                 }
                 rules
             }
-            if settings.isEnabled {
-                ForEach(store.accountSettingsProviderOrder.filter { WarmUpCapability.forProvider($0) == .supported }, id: \.self) { provider in
-                    let accounts = store.displayAccounts(for: provider).filter { !$0.isRemembered }.map(\.account)
-                    let name = provider.displayName
-                    SettingsLedgerTile(title: name, provider: provider,
-                                       titleAccessibilityLabel: PDSSectionHeader.accountLabel(name, count: accounts.count),
-                                       caption: { EmptyView() }) {
-                        accountTable(provider, accounts)
-                        if provider == .antigravity {
-                            SettingsLedgerHelp("A Gemini message starts only Gemini limits. Claude and GPT models use a separate pool.")
-                        }
-                    }
+            if settings.isEnabled { providerCards }
+        }
+        .animation(PacemarkMotion.resolved(PacemarkMotion.settle, .movement, reduceMotion: reduceMotion), value: settings.isEnabled)
+    }
+
+    private var providerCards: some View {
+        let providers = store.accountSettingsProviderOrder.filter { WarmUpCapability.forProvider($0) == .supported }
+        let statesByProvider = Dictionary(uniqueKeysWithValues: providers.map { provider in
+            (provider, store.displayAccounts(for: provider).filter { !$0.isRemembered }.map { accountState($0.account) })
+        })
+        let states = statesByProvider.values.flatMap { $0 }
+        let showsGemini = providers.contains(.antigravity) && store.showsAntigravityOtherModels
+        let columns = Self.accountTracks(first: showsGemini ? "Gemini 5h" : "5h",
+                                         second: showsGemini ? "Gemini weekly" : "Weekly",
+                                         statuses: states.map(\.status), hasTurnOff: states.contains(where: \.canTurnOff),
+                                         scale: displayScale)
+        return ForEach(providers, id: \.self) { provider in
+            let accounts = statesByProvider[provider, default: []]
+            let name = provider.displayName
+            SettingsLedgerTile(title: name, provider: provider,
+                               titleAccessibilityLabel: PDSSectionHeader.accountLabel(name, count: accounts.count),
+                               caption: { EmptyView() }) {
+                accountTable(accounts, geminiHeadings: provider == .antigravity && showsGemini, columns: columns)
+                if provider == .antigravity {
+                    SettingsLedgerHelp("A Gemini message starts only Gemini limits. Claude and GPT models use a separate pool.")
                 }
             }
         }
-        .animation(PacemarkMotion.resolved(PacemarkMotion.settle, .movement, reduceMotion: reduceMotion), value: settings.isEnabled)
     }
 
     private var rules: some View {
@@ -134,32 +145,24 @@ struct WarmUpSettingsTile: View {
         ], spacing: PDS.Space.s, scale: scale, expanding: .account)
     }
 
-    private func accountTable(_ provider: ProviderID, _ accounts: [ProviderAccount]) -> some View {
-        let includesGemini = provider == .antigravity && store.showsAntigravityOtherModels
-        let first = includesGemini ? "Gemini 5h" : "5h"
-        let second = includesGemini ? "Gemini weekly" : "Weekly"
-        let states = accounts.map(accountState)
-        let tracks = Self.accountTracks(first: first, second: second, statuses: states.map(\.status),
-                                        hasTurnOff: states.contains(where: \.canTurnOff), scale: displayScale)
-            .resolve(width: contentWidth)
-        return VStack(alignment: .leading, spacing: .zero) {
-            HStack(spacing: PDS.Space.s) {
-                SettingsTableHeading("Account").pdsColumnGuide("pds.heading.text.account").padding(.leading, PDS.Metrics.providerMark + PDS.Space.xs)
-                    .frame(width: tracks[.account]?.width, alignment: .leading)
-                SettingsTableHeading(first).frame(width: tracks[.limit]?.width)
-                SettingsTableHeading(second).frame(width: tracks[.weekly]?.width)
-                SettingsTableHeading("Last attempt").pdsColumnGuide("pds.heading.text.attempt")
-                    .frame(width: tracks[.attempt]?.width, alignment: .leading)
-            }
-            .padding(.vertical, PDS.Space.s)
-            PDSTableRows(followsHeadings: true) {
-                ForEach(states, id: \.account.key) { state in
-                    accountRow(state, tracks: tracks)
-                        .frame(minHeight: PDS.Metrics.control + 2 * PDS.Space.s)
-                }
+    private func accountTable(_ accounts: [AccountState], geminiHeadings: Bool, columns: SettingsTableTracks) -> some View {
+        PDSSettingsTable(columns: columns) {
+            SettingsTableHeading("Account").pdsColumnGuide("pds.heading.text.account")
+                .padding(.leading, PDS.Metrics.providerMark + PDS.Space.xs)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .pdsSettingsTableHeadingColumn(SettingsTableColumn.account.rawValue)
+            SettingsTableHeading(geminiHeadings ? "Gemini 5h" : "5h").frame(maxWidth: .infinity)
+                .pdsSettingsTableHeadingColumn(SettingsTableColumn.limit.rawValue)
+            SettingsTableHeading(geminiHeadings ? "Gemini weekly" : "Weekly").frame(maxWidth: .infinity)
+                .pdsSettingsTableHeadingColumn(SettingsTableColumn.weekly.rawValue)
+            SettingsTableHeading("Last attempt").pdsColumnGuide("pds.heading.text.attempt")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .pdsSettingsTableHeadingColumn(SettingsTableColumn.attempt.rawValue)
+        } rows: { columns in
+            ForEach(accounts, id: \.account.key) { state in
+                accountRow(state, columns: columns)
             }
         }
-        .pdsTableStart()
     }
 
     private struct AccountState {
@@ -180,25 +183,26 @@ struct WarmUpSettingsTile: View {
         return AccountState(account: account, enabled: enabled, canEdit: canEdit, canTurnOff: canTurnOff, status: status)
     }
 
-    private func accountRow(_ state: AccountState, tracks: SettingsTableTracks.Plan) -> some View {
+    private func accountRow(_ state: AccountState, columns: SettingsTableTracks) -> some View {
         let account = state.account
         let key = account.key
         let selections = store.warmUpSelections(for: key)
         let title = store.desktopAccountName(for: account)
         let reported = store.snapshot(for: key).windows.filter { !$0.freshness.isUnavailable }
         let kinds = WarmUpSettings.windows(for: key.providerID)
-        return HStack(spacing: PDS.Space.s) {
+        return PDSSettingsTableRow(columns: columns) {
             Text(title).font(PopoverLedgerType.name)
                 .foregroundStyle(state.enabled ? PDS.Ink.ink : PDS.Ink.disabledText)
                 .lineLimit(1).pdsColumnGuide("pds.cell.text.account").help(title)
                 .padding(.leading, PDS.Metrics.providerMark + PDS.Space.xs)
-                .frame(width: tracks[.account]?.width, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityLabel("\(account.providerID.displayName), \(title)")
-            ForEach(Array(kinds.enumerated()), id: \.element.persistentID) { index, kind in
+            ForEach(kinds, id: \.persistentID) { kind in
                 let label = AntigravityOtherModels.displayLabel(for: kind, showsOtherModels: store.showsAntigravityOtherModels) ?? kind.spokenName
+                let description = "\(account.providerID.displayName), \(title), \(label)"
                 Group {
                     if reported.contains(where: { $0.kind == kind }) {
-                        PDSCheckboxCell("\(account.providerID.displayName), \(title), \(label)", isOn: Binding(
+                        PDSCheckboxCell(description, isOn: Binding(
                             get: { selections.contains { $0.windowID == kind.persistentID } },
                             set: { store.setWarmUpEnabled($0, for: key, window: kind) }
                         ), outlined: true)
@@ -206,9 +210,10 @@ struct WarmUpSettingsTile: View {
                         .accessibilityIdentifier("warmUp.\(account.providerID.displayName).\(title).\(kind.spokenName)")
                         .pdsOpticalBox()
                     } else {
-                        PDSBlankCell("\(account.providerID.displayName), \(title), \(label), unavailable", height: PDS.Metrics.control)
+                        PDSUnavailableTableCell(description, explanation: "Pacemark has no reading for this limit.")
                     }
-                }.frame(width: tracks[index == 0 ? .limit : .weekly]?.width)
+                }
+                .frame(maxWidth: .infinity, minHeight: PDS.Metrics.control)
             }
             HStack(spacing: PDS.Space.xs) {
                 // A column of times ("Started 5h · 7:02"), so its figures are tabular.
@@ -226,8 +231,9 @@ struct WarmUpSettingsTile: View {
                 }
             }
             // Keep the header and last-attempt text aligned as individual statuses change.
-            .frame(width: tracks[.attempt]?.width, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .padding(.vertical, PDS.Space.s)
     }
 
     private func activity(_ attempt: WarmUpLedger.Attempt) -> String {

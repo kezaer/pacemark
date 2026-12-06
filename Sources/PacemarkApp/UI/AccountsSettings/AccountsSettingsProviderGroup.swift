@@ -103,7 +103,7 @@ extension AccountsSettingsTile {
                             .disabled(providerID != .codex && atCapacity)
                     }
                 } else {
-                    AccountsColumns {
+                    AccountsColumns(isHeading: true) {
                         SettingsTableHeading(AccountsSettingsMetrics.accountHeading).fixedSize()
                             .accessibilityIdentifier("accounts.row.heading")
                             .padding(.leading, MenuBarMeterGlyph.defaultSize + PDS.Space.xs)

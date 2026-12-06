@@ -69,7 +69,7 @@ struct SettingsTableHeading: View {
     }
 }
 
-enum SettingsTableColumn: Hashable {
+enum SettingsTableColumn: String, Sendable {
     case account, limit, weekly, visibility, attempt
 }
 

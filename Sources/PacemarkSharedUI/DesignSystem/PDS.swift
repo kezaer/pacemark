@@ -114,6 +114,26 @@ public struct PDSBlankCell: View {
   }
 }
 
+/// A missing limit has visible ink and an explanation for hover and VoiceOver.
+public struct PDSUnavailableTableCell: View {
+  private let label: String
+  private let explanation: String
+
+  public init(_ label: String, explanation: String) {
+    self.label = label
+    self.explanation = explanation
+  }
+
+  public var body: some View {
+    Text("–")
+      .font(PDS.Typography.number)
+      .foregroundStyle(PDS.Ink.disabledText)
+      .help(explanation)
+      .accessibilityLabel("\(label). \(explanation)")
+      .accessibilityIdentifier("pds.cell.unavailable")
+  }
+}
+
 /// An icon-only native checkbox within a table column.
 public struct PDSCheckboxCell: View {
   private static let outlineRadius: CGFloat = 3
@@ -304,9 +324,11 @@ public extension EnvironmentValues {
   /// Form cards use the same inset at the cap rail, last baseline or visible box, and sides.
   @Entry var pdsSettingsCardInsets = false
   @Entry var pdsSettingsCardFrameProbe: PDSSettingsCardFrameProbe? = nil
+  @Entry var pdsSettingsColumnFrameProbe: PDSSettingsColumnFrameProbe? = nil
 }
 
 public typealias PDSSettingsCardFrameProbe = @MainActor (Namespace.ID, String?, CGRect, [CGRect]) -> Void
+public typealias PDSSettingsColumnFrameProbe = @MainActor (Namespace.ID, String, CGRect) -> Void
 
 private struct PDSSettingsCardContentFrames: PreferenceKey {
   static var defaultValue: [Anchor<CGRect>] { [] }
@@ -470,6 +492,33 @@ public struct PDSTableRows<Content: View>: View {
         }
       }
     }
+  }
+}
+
+/// A card table has its own header padding and shares the card's content rails.
+public struct PDSSettingsTable<Column: Hashable & Sendable, Heading: View, Rows: View>: View {
+  private let columns: PDSFittedColumns<Column>
+  private let heading: () -> Heading
+  private let rows: (PDSFittedColumns<Column>) -> Rows
+
+  public init(
+    columns: PDSFittedColumns<Column>, @ViewBuilder heading: @escaping () -> Heading,
+    @ViewBuilder rows: @escaping (PDSFittedColumns<Column>) -> Rows
+  ) {
+    self.columns = columns
+    self.heading = heading
+    self.rows = rows
+  }
+
+  public var body: some View {
+    VStack(alignment: .leading, spacing: .zero) {
+      PDSSettingsTableRow(columns: columns) { heading() }
+        .padding(.vertical, PDS.Space.s)
+      PDSTableRows(followsHeadings: true) { rows(columns) }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .pdsTableStart()
+    .containerValue(\.ownsFormPadding, true)
   }
 }
 
@@ -1393,6 +1442,11 @@ public extension View {
   /// A table starts with its headings and draws its first divider beneath them.
   func pdsTableStart() -> some View { containerValue(\.startsTable, true) }
 
+  /// Measure the allocated heading track, including the space around its text.
+  func pdsSettingsTableHeadingColumn(_ column: String) -> some View {
+    modifier(PDSSettingsHeadingTrack(column: column))
+  }
+
   /// Preserve the text's own frame when SwiftUI coalesces the enclosing control for VoiceOver.
   func pdsColumnGuide(_ id: String, label: String = "Column guide") -> some View {
     background {
@@ -1400,6 +1454,23 @@ public extension View {
         Color.clear.accessibilityElement(children: .ignore)
           .accessibilityLabel(label).accessibilityIdentifier(id)
       }
+    }
+  }
+}
+
+private struct PDSSettingsHeadingTrack: ViewModifier {
+  let column: String
+  @Environment(\.pdsSettingsColumnFrameProbe) private var report
+  @Namespace private var id
+
+  func body(content: Content) -> some View {
+    let guided = content.pdsColumnGuide("pds.table.column.\(column)", label: "Table column")
+    if let report {
+      guided.onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { frame in
+        report(id, column, frame)
+      }
+    } else {
+      guided
     }
   }
 }

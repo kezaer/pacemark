@@ -64,18 +64,35 @@ struct SettingsCardContainmentTests {
         }
     }
 
+    @Test(arguments: [CGFloat(1), 2], [false, true])
+    func providerTableColumnsAlignAndSpanTheirCards(scale: CGFloat, minimum: Bool) async throws {
+        let width = minimum ? SettingsView.minimumWindowWidth : SettingsView.windowWidth
+        let fixture = await Fixture(scale: scale, warmUpSample: true)
+        fixture.store.warmUp.setEnabled(true)
+        for (pane, columns) in [
+            (SettingsPane.warmUp, ["account", "limit", "weekly", "attempt"]),
+            (SettingsPane.accounts, ["identity", "source", "lastRead", "actions"]),
+        ] {
+            let host = fixture.host(pane, width: width)
+            await host.layout()
+            try host.checkProviderTableColumns(columns, state: "\(pane.label) at \(width) pt, \(scale)x")
+        }
+    }
+
     @MainActor private struct Fixture {
         let defaults = DemoMemoryDefaults()
         let store: UsageStore
         let scale: CGFloat
 
-        init(scale: CGFloat) async {
+        init(scale: CGFloat, warmUpSample: Bool = false) async {
             self.scale = scale
-            store = AppComposition.demoMultiAccountStore(scenario: .sixProviders, defaults: defaults)
+            store = warmUpSample
+                ? MenuBarRenderHarness.fixtureStore(preferences: Preferences(defaults: defaults), warmUpSample: true)
+                : AppComposition.demoMultiAccountStore(scenario: .sixProviders, defaults: defaults)
             await store.refreshAll()
         }
 
-        func host(_ pane: SettingsPane) -> Host {
+        func host(_ pane: SettingsPane, width: CGFloat = SettingsView.minimumWindowWidth) -> Host {
             Host(
                 SettingsView(store: store, navigation: SettingsNavigation(pane: pane),
                              preferences: Preferences(defaults: defaults),
@@ -84,7 +101,7 @@ struct SettingsCardContainmentTests {
                              duplicateDetector: AppComposition.makeSettingsDuplicateDetector(isDemo: true))
                     .environment(\.loadingDate, DemoFixture.now)
                     .defaultAppStorage(defaults),
-                scale: scale
+                scale: scale, width: width
             )
         }
     }
@@ -98,18 +115,22 @@ struct SettingsCardContainmentTests {
 
         private let hosting: NSHostingView<AnyView>
         private var cards: [Namespace.ID: Card] = [:]
+        private var columns: [Namespace.ID: (name: String, frame: CGRect)] = [:]
         private let scale: CGFloat
 
-        init(_ view: some View, scale: CGFloat) {
+        init(_ view: some View, scale: CGFloat, width: CGFloat = SettingsView.minimumWindowWidth) {
             self.scale = scale
             // Keep every card in the scroll view's viewport without ordering a window.
-            let size = CGSize(width: SettingsView.minimumWindowWidth, height: 3 * SettingsView.windowHeight)
+            let size = CGSize(width: width, height: 3 * SettingsView.windowHeight)
             hosting = NSHostingView(rootView: AnyView(EmptyView()))
             hosting.rootView = AnyView(view
                 .frame(width: size.width, height: size.height)
                 .environment(\.displayScale, scale)
                 .environment(\.pdsSettingsCardFrameProbe, { [weak self] id, title, bounds, content in
                     self?.cards[id] = Card(title: title, bounds: bounds, content: content)
+                })
+                .environment(\.pdsSettingsColumnFrameProbe, { [weak self] id, column, frame in
+                    self?.columns[id] = (column, frame)
                 }))
             hosting.frame.size = size
         }
@@ -160,6 +181,41 @@ struct SettingsCardContainmentTests {
                 for frame in card.content where !frame.isEmpty {
                     check(frame, in: card, state: state)
                 }
+            }
+        }
+
+        func checkProviderTableColumns(_ names: [String], state: String) throws {
+            let tolerance: CGFloat = 0.5
+            let tables = cards.values.compactMap { card -> (Card, [(name: String, frame: CGRect)])? in
+                let tracks = columns.values.filter { card.bounds.contains($0.frame) }
+                return tracks.isEmpty ? nil : (card, tracks)
+            }
+            #expect(Set(tables.compactMap { $0.0.title }).isSuperset(of: ["Claude", "Codex", "Antigravity"]),
+                    "Missing provider tables in \(state)")
+            var rails: [String: CGRect] = [:]
+            for (card, tracks) in tables {
+                let name = card.title ?? "Untitled card"
+                let byName = Dictionary(grouping: tracks, by: \.name)
+                #expect(tracks.count == names.count, "Unexpected heading tracks for \(name) in \(state)")
+                for column in names {
+                    let cells = try #require(byName[column], "Missing \(column) in \(name), \(state)")
+                    #expect(cells.count == 1)
+                    let frame = try #require(cells.first?.frame)
+                    #expect(frame.width > 0)
+                    if let reference = rails[column] {
+                        #expect(abs(reference.minX - frame.minX) <= tolerance,
+                                "\(name) \(column) leading edge in \(state)")
+                        #expect(abs(reference.maxX - frame.maxX) <= tolerance,
+                                "\(name) \(column) trailing edge in \(state)")
+                    } else {
+                        rails[column] = frame
+                    }
+                }
+                let left = try #require(tracks.map(\.frame.minX).min())
+                let right = try #require(tracks.map(\.frame.maxX).max())
+                let inset = PDS.Metrics.cardHorizontalInset
+                #expect(abs(left - card.bounds.minX - inset) <= tolerance, "\(name) leading rail in \(state)")
+                #expect(abs(card.bounds.maxX - right - inset) <= tolerance, "\(name) trailing rail in \(state)")
             }
         }
 

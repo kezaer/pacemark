@@ -410,6 +410,44 @@ def measure(image, capture, ax, pose, *, archived=False):
     measurements = []
     for rule in pose.get('rules', []):
         name = rule['id']
+        if rule['kind'] == 'providerTableRails':
+            failure_count = len(failures)
+            peak = 0
+            tracks_by_card = {}
+            for column in rule['targets']:
+                indices = targets[column]
+                if len(indices) < 2:
+                    failures.append(f'{name}: expected multiple visible {column} tracks')
+                    continue
+                boxes = [rect(nodes[i]) for i in indices]
+                peak = max(peak, max(box[0] for box in boxes) - min(box[0] for box in boxes),
+                           max(map(right, boxes)) - min(map(right, boxes)))
+                for i, box in zip(indices, boxes):
+                    card = next((j for j in ancestor_indices(i) if nodes[j]['id'] == 'pds.card'), None)
+                    tracks = tracks_by_card.setdefault(card, {})
+                    if column in tracks:
+                        failures.append(f'{name}: duplicate {column} track in a provider card')
+                    tracks[column] = box
+            for card, tracks in tracks_by_card.items():
+                if card is None or tracks.keys() != set(rule['targets']):
+                    failures.append(f'{name}: incomplete heading tracks in a provider card')
+                    continue
+                card_box = rect(nodes[card])
+                left, trailing = card_box[0] + rule['inset'], right(card_box) - rule['inset']
+                heading_bottom = max(map(bottom, tracks.values()))
+                divider = next((rect(node) for i, node in enumerate(nodes)
+                                if node['id'] == 'pds.divider' and node['y'] >= heading_bottom
+                                and card in ancestor_indices(i)), None)
+                if divider is None:
+                    failures.append(f'{name}: missing header divider')
+                    continue
+                peak = max(peak, abs(min(box[0] for box in tracks.values()) - left),
+                           abs(max(map(right, tracks.values())) - trailing),
+                           abs(divider[0] - left), abs(right(divider) - trailing))
+            if peak > 0.5:
+                failures.append(f'{name}: maximum edge difference {peak:.2f} pt exceeds 0.5 pt')
+            measurements.append({'rule': name, 'points': [peak], 'pass': len(failures) == failure_count})
+            continue
         if any(len(targets[key]) != 1 for key in rule['targets']):
             failures.append(f'{name}: expected one visible target for each measurement edge')
             continue

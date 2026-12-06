@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Resolves one set of tracks for a header and all of its rows. Widths include
 /// cell chrome as well as text. An expanding track receives the remaining space.
-public struct PDSFittedColumns<ID: Hashable & Sendable> {
+public struct PDSFittedColumns<ID: Hashable & Sendable>: Sendable {
     public enum Policy: Sendable {
         case required(CGFloat)
         case compactable(full: CGFloat, compact: CGFloat, wrapped: CGFloat)
@@ -20,7 +20,7 @@ public struct PDSFittedColumns<ID: Hashable & Sendable> {
         case leading, trailing
     }
 
-    public struct Column {
+    public struct Column: Sendable {
         public let id: ID
         public let policy: Policy
         public let alignment: Alignment
@@ -158,6 +158,35 @@ public struct PDSFittedRow<ID: Hashable & Sendable>: Layout {
             let y = bounds.minY + (track.isStacked ? primaryHeight + secondaryHeight / 2 : primaryHeight / 2)
             cell.place(at: CGPoint(x: x, y: y), anchor: trailing ? .trailing : .leading,
                        proposal: ProposedViewSize(width: track.width, height: nil))
+        }
+    }
+}
+
+/// Settings cells share one line of tracks and may grow vertically as their text wraps.
+/// Use the same column specification for every provider card on a page.
+public struct PDSSettingsTableRow<ID: Hashable & Sendable>: Layout {
+    public let columns: PDSFittedColumns<ID>
+
+    public init(columns: PDSFittedColumns<ID>) {
+        self.columns = columns
+    }
+
+    public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let idealWidth = columns.minimumWidth(for: .inline)
+        let width = proposal.width ?? idealWidth
+        let plan = columns.resolve(width: width.isFinite ? width : idealWidth)
+        let height = zip(subviews, columns.columns).compactMap { subview, column in
+            plan[column.id].map { subview.sizeThatFits(.init(width: $0.width, height: nil)).height }
+        }.max() ?? 0
+        return CGSize(width: plan.width, height: height)
+    }
+
+    public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let plan = columns.resolve(width: bounds.width)
+        for (subview, column) in zip(subviews, columns.columns) {
+            guard let track = plan[column.id] else { continue }
+            subview.place(at: CGPoint(x: bounds.minX + track.x, y: bounds.midY), anchor: .leading,
+                          proposal: .init(width: track.width, height: nil))
         }
     }
 }
