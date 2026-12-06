@@ -1196,6 +1196,8 @@ if [[ $can_ax != 1 || $can_shoot != 1 || $checks_pass != 1 ]]; then
 fi
 if [[ "$mode" == --callouts ]]; then
     echo "Callout placement, spoken copy, example playback and accessibility actions passed"
+elif [[ "$mode" == --expiring-resets ]]; then
+    python3 Scripts/qa/validate-run.py "$out" --expiring-resets
 else
     python3 Scripts/qa/validate-run.py "$out"
 fi

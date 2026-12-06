@@ -66,12 +66,11 @@ struct ExpiringResetsSettingsPane: View {
 
     private func accountCard(_ rows: [UsageStore.ExpiringResetRow]) -> some View {
         let name = ProviderID.codex.displayName
-        let lines = rows.flatMap(\.inventory.lines).filter { $0.absolute != nil }
         let columns = SettingsTableTracks(columns: [
             .init(.account, .elideWithReveal(minimum: SettingsTableText.identityMinimum)),
-            .init(.expires, .required(timeWidth(heading: "Expires", values: lines.compactMap(\.absolute)))),
-            .init(.remaining, .required(timeWidth(heading: "In", values: lines.map(\.text))))
-        ], spacing: PDS.Space.s, scale: displayScale, expanding: .account)
+            .init(.expires, .required(PDS.Space.xl * 6)),
+            .init(.remaining, .required(PDS.Space.xl * 3))
+        ], spacing: PDS.Space.m, scale: displayScale, expanding: .account)
         return SettingsLedgerTile(title: name, provider: .codex,
                                   titleAccessibilityLabel: PDSSectionHeader.accountLabel(name, count: rows.count),
                                   caption: { EmptyView() }) {
@@ -93,10 +92,6 @@ struct ExpiringResetsSettingsPane: View {
                 }
             }
         }
-    }
-
-    private func timeWidth(heading: String, values: [String]) -> CGFloat {
-        max(SettingsTableText.heading.width(heading), values.map { SettingsTableText.number.width($0) }.max() ?? 0)
     }
 
     private func timeHeading(_ title: String, column: SettingsTableColumn) -> some View {
@@ -137,7 +132,8 @@ struct ExpiringResetsSettingsPane: View {
         Text(title)
             .font(PopoverLedgerType.status)
             .foregroundStyle(PDS.Ink.inkSecondary)
-            .fixedSize()
+            .multilineTextAlignment(.trailing)
+            .fixedSize(horizontal: false, vertical: true)
             .help(help)
             .accessibilityLabel(spoken)
             .accessibilityIdentifier(identifier)

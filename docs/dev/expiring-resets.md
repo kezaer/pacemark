@@ -35,7 +35,7 @@ The app rechecks deadlines on wake and when the system clock changes. A one-minu
 
 Turning automation off publishes a local revocation in Preferences before updating the journal. Every instance checks it before sending. If the journal is temporarily unwritable, the app continues retrying the off write on a monotonic timer and clears the revocation only after the journal records the setting.
 
-Run the Settings pass at both virtual-display scales. Each run captures light and dark appearances, two T3 Code accounts with six resets in total, 14 resets, stale and unknown inventory, automation off and the empty pane. Accessibility checks verify the account groups, expiry order, exact date and time, and last-read age. All reset data is synthetic.
+Run the Settings pass at both virtual-display scales. Each run keeps one display connection for light and dark and captures two T3 Code accounts with six resets in total, 14 resets, stale and unknown inventory, automation off and the empty pane. Accessibility checks verify the account groups, expiry order, exact date and time, and last-read age. The few, many and stale poses also check that both edges of each time column stay aligned across data and appearances. All reset data is synthetic.
 
 ```sh
 Scripts/build-app.sh demo
