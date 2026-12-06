@@ -211,8 +211,8 @@ struct MenuBarMeterSelectionTests {
         store.moveMenuBarMeter(work.key, by: 2)
         #expect(store.menuBarMeterRows.filter(\.isShown).map(\.key) == [claude.key, work.key, studio.key])
         store.resetMenuBarOrder()
-        #expect(store.menuBarMeterRows.filter(\.isShown).map(\.key) == [work.key, studio.key, claude.key])
-        #expect(store.menuBarMeterSelection.items.map(\.account) == [builtIn.key, work.key, studio.key, claude.key])
+        #expect(store.menuBarMeterRows.filter(\.isShown).map(\.key) == [claude.key, work.key, studio.key])
+        #expect(store.menuBarMeterSelection.items.map(\.account) == [claude.key, builtIn.key, work.key, studio.key])
 
         store.setMenuBarShown(false, for: row)
         #expect(store.menuBarMeterSelection.hidden.map(\.account) == [builtIn.key, work.key])
@@ -227,7 +227,7 @@ struct MenuBarMeterSelectionTests {
         #expect(store.menuBarMeterSelection.hidden.map(\.window) == [weekly, weekly])
         store.setMenuBarShown(true, for: hidden)
         #expect(store.menuBarMeterSelection.hidden.isEmpty)
-        #expect(store.menuBarMeterRows.filter(\.isShown).map(\.key) == [studio.key, work.key, claude.key])
+        #expect(store.menuBarMeterRows.filter(\.isShown).map(\.key) == [claude.key, studio.key, work.key])
         store.displayMergeMaps[.codex] = nil
         #expect(store.menuBarMeterRows.filter { mergeKeys.contains($0.key) }.map(\.item.window) == [weekly, weekly])
         #expect(store.menuBarMeterRows.allSatisfy { $0.isShown })

@@ -534,13 +534,6 @@ public final class UsageStore {
         savedProviderOrder = updated
     }
 
-    /// `ids` in the composed order, ignoring the user's card order.
-    func builtInProviderOrder(_ ids: [ProviderID]) -> [ProviderID] {
-        let set = Set(ids)
-        let cardOrder = composedProviderOrder.map(\.subscriptionCardID).uniqued()
-        return cardOrder.filter(set.contains) + ids.filter { !cardOrder.contains($0) }
-    }
-
     public func moveProviderCard(_ provider: ProviderID, by offset: Int, in order: [ProviderID]) {
         reorderProviderCards(SubscriptionProviderOrder.moving(provider, by: offset, in: order), from: order)
     }

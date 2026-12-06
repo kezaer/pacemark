@@ -63,6 +63,7 @@ def meter_targets(identity='Personal', elided_name=None):
     return {
         'meter-table.account-heading': target(title='Account', role='AXStaticText',
                                               fit={'size': 11, 'weight': 'semibold'}),
+        'meter-table.limit-heading': target(title='Limit', role='AXStaticText'),
         'meter-table.first-name': target(title=identity, role='AXStaticText', pick=0,
                                          fit=name_fit),
         'meter-table.first-limit': target(titlePrefix=f'Limit for {identity}, ', role='AXMenuButton', pick=0,
@@ -70,6 +71,15 @@ def meter_targets(identity='Personal', elided_name=None):
                                                'reservedWidth': 12, 'inkThreshold': 50,
                                                'reveal': 'hover and accessibility'}),
     }
+
+
+METER_COLUMN_RULE = {
+    'id': 'Menu Bar Account and Limit column gap and alignment',
+    'kind': 'tableColumnPair',
+    'minimum': 8,
+    'targets': ['meter-table.account-heading', 'meter-table.limit-heading',
+                'meter-table.first-name', 'meter-table.first-limit'],
+}
 
 
 def ledger_solo():
@@ -251,6 +261,8 @@ def fixtures():
                 if pane == 'menuBar':
                     targets.update(meter_targets())
             rules = []
+            if pane == 'menuBar' and position == 'top':
+                rules.append(METER_COLUMN_RULE)
             if pane == 'about' and position == 'top':
                 targets.update({
                     'credits.heading': target(title='Credits and license', role='AXHeading'),
@@ -270,14 +282,16 @@ def fixtures():
     for minimum, step in product((True, False), (-1, 1)):
         width = 720 if minimum else 800
         yield settings(f'settings-menuBar-{width}-{step:+d}', 'menuBar', 'multi-20', '--labels', 'one',
-                       minimum=minimum, step=step, targets=meter_targets())
+                       minimum=minimum, step=step, targets=meter_targets(), rules=[METER_COLUMN_RULE])
     for labels in ('off', 'numbers', 'wide'):
         yield settings(f'settings-menuBar-labels-{labels}', 'menuBar', 'menubar', '--labels', labels, minimum=True,
                        targets={**meter_targets('Claude account 1', elided_name='Claude…'),
                                 **({'saved-label': target(role='AXTextField', value='WWWWWWWW', pick=0,
                                                           fit={'size': 10, 'weight': 'semibold',
                                                                'reservedWidth': 6, 'nativeEditor': True, 'reveal': 'editor'})}
-                                   if labels == 'wide' else {})})
+                                   if labels == 'wide' else {})}, rules=[METER_COLUMN_RULE])
+    yield settings('settings-menuBar-long-name', 'menuBar', 'multi-2', '--menu-bar-long-name', minimum=True,
+                   targets=meter_targets('Personal workspace', elided_name='Personal…'), rules=[METER_COLUMN_RULE])
     yield settings('settings-accounts-long', 'accounts', 'menubar', '--stress-identities', minimum=True)
     antigravity_source = {
         'source': target(id='accounts.row.source', title='T3 Code', count=1),

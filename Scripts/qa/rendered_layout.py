@@ -493,6 +493,12 @@ def measure(image, capture, ax, pose, *, archived=False):
                 continue
             values = [value[0] for value in painted]
             passes = max(values) - min(values) <= tolerance + 1e-6
+        elif rule['kind'] == 'tableColumnPair':
+            first_heading, second_heading, first_cell, second_cell = boxes
+            gap = second_cell[0] - right(first_cell)
+            alignment = [abs(first_heading[0] - first_cell[0]), abs(second_heading[0] - second_cell[0])]
+            values = [gap, *alignment]
+            passes = gap + tolerance >= rule['minimum'] and max(alignment) <= 1
         elif rule['kind'] == 'dividerClearance':
             divider, _ = boxes
             ink = text.get(ids[1], {}).get('ink')

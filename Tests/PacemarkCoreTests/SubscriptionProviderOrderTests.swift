@@ -55,7 +55,6 @@ struct SubscriptionProviderOrderTests {
         let defaults = DemoMemoryDefaults()
         let preferences = Preferences(defaults: defaults)
         let store = makeStore(preferences)
-        let initialOrder = store.providerOrder
         let selection = defaults.data(forKey: Preferences.menuBarMetersKey)
         store.moveProviderCard(.grok, by: -2, in: store.providerOrder)
         #expect(meterGroups(store) == store.providerOrder)
@@ -72,8 +71,8 @@ struct SubscriptionProviderOrderTests {
         #expect(defaults.data(forKey: Preferences.menuBarMetersKey) == selection)
 
         reopened.resetMenuBarOrder()
-        #expect(reopened.providerOrder == initialOrder)
-        #expect(meterGroups(reopened) == initialOrder)
+        #expect(reopened.providerOrder == store.providerOrder)
+        #expect(meterGroups(reopened) == store.providerOrder)
     }
 
     @Test func enablingAndDisablingProvidersUsesTheirCardSlots() {

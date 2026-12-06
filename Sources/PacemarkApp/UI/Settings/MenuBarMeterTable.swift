@@ -97,7 +97,7 @@ struct MenuBarMeterTable: View {
                         }
                     }
                 }
-                disabledProviders
+                meterOrderFooter(shown: shown)
             }
             .frame(minWidth: .zero, maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGFloat.self) { proxy in
@@ -258,7 +258,8 @@ struct MenuBarMeterTable: View {
     }
 
     private func accountCell(_ meter: Meter, width: CGFloat) -> some View {
-        let visibleName = MenuBarMeterColumns.name.elided(meter.name, to: width - LedgerMetrics.accountNameInset)
+        let nameWidth = width - LedgerMetrics.accountNameInset
+        let visibleName = MenuBarMeterColumns.name.elided(meter.name, to: nameWidth)
         return HStack(spacing: LedgerMetrics.nameGap) {
             ProviderLogoView(providerID: meter.key.providerID, size: PDS.Metrics.providerMark)
             ViewThatFits(in: .horizontal) {
@@ -272,6 +273,7 @@ struct MenuBarMeterTable: View {
                 }
                 accountName(visibleName, full: meter.name)
             }
+            .frame(width: nameWidth, alignment: .leading)
         }
         .help("\(meter.key.providerID.displayName) · \(meter.name)")
     }
@@ -349,9 +351,10 @@ struct MenuBarMeterTable: View {
     }
 
     @ViewBuilder
-    private var disabledProviders: some View {
+    private func meterOrderFooter(shown: [Meter]) -> some View {
         let enabled = Set(store.providerOrder)
         let off = store.registeredProviderOrder.filter { !enabled.contains($0) }
+        let canReset = Dictionary(grouping: shown, by: \.row.providerGroup).values.contains { $0.count > 1 }
         HStack(spacing: PDS.Space.s) {
             VStack(alignment: .leading, spacing: PDS.Space.xs) {
                 SettingsLedgerHelp("Hidden meters still show in the popover.")
@@ -362,10 +365,10 @@ struct MenuBarMeterTable: View {
             .fixedSize(horizontal: false, vertical: true)
             Spacer()
             HStack(spacing: PDS.Space.s) {
-                Button("Reset Order", action: store.resetMenuBarOrder)
+                Button("Reset Meter Order", action: store.resetMenuBarOrder)
                     .buttonStyle(SetupChipButtonStyle(size: .small))
-                    .disabled(store.menuBarMeterRows.filter(\.isShown).count < 2)
-                    .help("Restore the default provider order for shown meters and the account order within each provider.")
+                    .disabled(!canReset)
+                    .help("Use each card’s account order for its meters.")
                 if !off.isEmpty {
                     Button("Turn On in Accounts", action: onOpenAccounts)
                         .buttonStyle(SetupChipButtonStyle(size: .small))

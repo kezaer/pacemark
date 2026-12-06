@@ -36,7 +36,7 @@ struct MenuBarFittedColumnsTests {
             "Billing period", "GPT-5.3-Codex-Spark · Weekly",
             "Other Models (unavailable)", "Billing period (not reported)"
         ]
-        let accounts = ["Personal", "Personal billing team", "platform-operations@example.com",
+        let accounts = ["Personal", "Personal workspace", "platform-operations@example.com",
                         "תפעול חשבונות", "财务运营账户", "👩🏾‍💻 Engineering operations"]
         let labels = ["WWWWWWWW", "gypqjç🌏★", String(repeating: "🧑🏽‍💻", count: 8)]
         let rows = names.enumerated().map { index, name in
@@ -69,7 +69,9 @@ struct MenuBarFittedColumnsTests {
                 let headingWidth = naturalTextWidth("Account", font: PDS.Typography.sectionLabel)
                 #expect(account.width - LedgerMetrics.accountNameInset + pixel >= headingWidth)
                 #expect(action.x + action.width <= available)
-                #expect(action.x > resets.x && resets.x > left.x && limit.x > account.x)
+                #expect(account.width >= SettingsTableText.identityMinimum)
+                #expect(limit.x - (account.x + account.width) == PDS.Space.s)
+                #expect(action.x > resets.x && resets.x > left.x)
                 #expect((plan[.label] != nil) == showLabels)
                 if let label = plan[.label] {
                     let cell = NSTextFieldCell(textCell: "")

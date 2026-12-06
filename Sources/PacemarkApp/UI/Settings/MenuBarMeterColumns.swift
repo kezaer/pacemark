@@ -63,7 +63,7 @@ struct MenuBarMeterColumns {
     // Keep each row's Label editor in its small native control band when stacked.
     static let secondaryHeight = PDS.Metrics.control + PDS.Space.m
     static let headingHeight = PDS.Metrics.row + PDS.Space.xs
-    static let spacing = PDS.Space.xs
+    static let spacing = PDS.Space.s
     static let name = PDSFittedText(font: PopoverLedgerType.nameFont)
     static let sentence = PDSFittedText(font: .systemFont(ofSize: PDS.Typography.secondarySize))
     static let heading = PDSFittedText(font: .systemFont(ofSize: PDS.Typography.secondarySize, weight: .semibold))
@@ -82,7 +82,7 @@ struct MenuBarMeterColumns {
         let names = rows.map(\.account).map { name in
             name.count <= Self.minimumNameCharacters ? name : String(name.prefix(Self.minimumNameCharacters)) + "…"
         }
-        let account = inset + max(title(.account), maximum(names, in: Self.name))
+        let account = max(SettingsTableText.identityMinimum, inset + max(title(.account), maximum(names, in: Self.name)))
         let limits = rows.compactMap(\.limit)
         let chrome = PDSFittedMenuMetrics.horizontalChrome
         let full = max(title(.limit), chrome + maximum(limits.map(\.full), in: Self.sentence))

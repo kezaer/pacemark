@@ -155,10 +155,8 @@ extension UsageStore {
         }
     }
 
-    /// Restore the default order of shown providers and the display order of their accounts.
+    /// Restore the account order used on each provider's card.
     public func resetMenuBarOrder() {
-        let shownProviders = menuBarMeterRows.filter(\.isShown).map(\.providerGroup).uniqued()
-        reorderProviderCards(builtInProviderOrder(shownProviders), from: shownProviders)
         let canonical = providerOrder.flatMap { displayAccounts(for: $0).filter { !$0.isRemembered }.map(\.key) }
         let grouped = Dictionary(grouping: menuBarMeterSelection.items) { item in
             displayKey(for: item.account)

@@ -79,6 +79,7 @@ def launch(arguments, display, scale):
     parser.add_argument('--meter-tuning')
     parser.add_argument('--import-notice', choices=['running', 'closed'])
     parser.add_argument('--stress-identities', action='store_true')
+    parser.add_argument('--menu-bar-long-name', action='store_true')
     parser.add_argument('--summary-slots', nargs=2, choices=['tightest', 'nextReset', 'apiSpend', 'off'])
     parser.add_argument('--labels', choices=['empty', 'one', 'off', 'numbers', 'wide'])
     parser.add_argument('--bank-tip', action='store_true')
@@ -211,6 +212,8 @@ def launch(arguments, display, scale):
         args.extend(['--qa-import-notice', options.import_notice])
     if options.stress_identities:
         args.append('--qa-stress-identities')
+    if options.menu_bar_long_name:
+        args.append('--qa-menu-bar-long-name')
     if options.meter_style:
         args.extend(['--meter-style', options.meter_style])
     return subprocess.Popen([BUNDLE / 'Contents/MacOS/Pacemark', *args], stdout=subprocess.PIPE, text=True)

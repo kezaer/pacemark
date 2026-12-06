@@ -69,10 +69,27 @@ class RenderedLayoutTests(unittest.TestCase):
                 nodes.append({'id': '', 'title': title, 'value': title, 'parent': 0, 'role': 'AXStaticText',
                               'x': 10, 'y': 20, 'w': 4, 'h': 14, 'visibleCharacterRange': [0, len(title)]})
             capture = {'scale': 1, 'captureSizePixels': [100, 100]}
-            pose = {'targets': {key: spec for key, spec in meter_targets().items() if not key.endswith('-limit')}}
+            expected = ('meter-table.account-heading', 'meter-table.first-name')
+            pose = {'targets': {key: meter_targets()[key] for key in expected}}
             result = measure(Path('synthetic.png'), capture, {'geometry': nodes}, pose, archived=True)
             self.assertEqual([item['mode'] for item in result['text']], ['fragment', 'fragment'])
             self.assertEqual(len(result['violations']), 2)
+
+    def test_table_column_rule_rejects_collisions_and_misaligned_headings(self):
+        with patch('rendered_layout.Raster') as raster, patch('rendered_layout.run_tool', return_value=[]):
+            raster.return_value.width = raster.return_value.height = 100
+            raster.return_value.points = [0, 0, 100, 100]
+            ids = ['account-heading', 'limit-heading', 'account', 'limit']
+            capture = {'scale': 1, 'captureSizePixels': [100, 100]}
+            pose = {'targets': {key: {'match': {'id': key}} for key in ids},
+                    'rules': [{'id': 'columns', 'kind': 'tableColumnPair', 'minimum': 8, 'targets': ids}]}
+            for gap, heading_shift, passes in [(8, 0, True), (0, 0, False), (8, 2, False)]:
+                with self.subTest(gap=gap, heading_shift=heading_shift):
+                    nodes = [{'id': '', 'role': 'AXWindow', 'parent': -1, 'x': 0, 'y': 0, 'w': 100, 'h': 100}]
+                    nodes.extend({'id': key, 'role': 'AXGroup', 'parent': 0, 'x': x, 'y': y, 'w': 24, 'h': 12}
+                                 for key, x, y in zip(ids, [10, 34 + gap + heading_shift, 10, 34 + gap], [8, 8, 28, 28]))
+                    result = measure(Path('synthetic.png'), capture, {'geometry': nodes}, pose, archived=True)
+                    self.assertEqual(result['measurements'][0]['pass'], passes)
 
     def measure_checkbox(self, title, *, mirrored, clip=0):
         for scale in (1, 2):
