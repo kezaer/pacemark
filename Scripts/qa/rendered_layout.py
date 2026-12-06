@@ -338,6 +338,10 @@ def measure(image, capture, ax, pose, *, archived=False):
             paint_box = [box[0] + 4, box[1] + 3, width - 4, box[3] - 6]
             substrate = right(box) - 10
             threshold = 45
+        elif spec.get('plainMenuLabel'):
+            # The preceding column gap shares the borderless menu's background.
+            # The label itself can fill most of the crop at 1x.
+            substrate = box[0] - 3
         ink, projection = raster.ink(paint_box, substrate, threshold)
         ocr = recognized(paint_box, words)
         reveal = spec.get('reveal', 'none')

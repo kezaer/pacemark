@@ -68,7 +68,7 @@ def meter_targets(identity='Personal', elided_name=None):
                                          fit=name_fit),
         'meter-table.first-limit': target(titlePrefix=f'Limit for {identity}, ', role='AXMenuButton', pick=0,
                                           fit={'fullAfter': ', ', 'compact': 'Runs out first', 'size': 11,
-                                               'reservedWidth': 12, 'inkThreshold': 50,
+                                               'reservedWidth': 12, 'inkThreshold': 50, 'plainMenuLabel': True,
                                                'reveal': 'hover and accessibility'}),
     }
 
