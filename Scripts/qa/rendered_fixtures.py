@@ -355,6 +355,17 @@ def fixtures():
                                                              inside={'role': 'AXPopover'})})
     yield settings('settings-warm-up-hours', 'warmUp', 'menubar', '--twelve-hour', minimum=True,
                    actions=[('ax', 'press', 'Warm up idle limits'), ('ax', 'press', 'Set hours')])
+    limits_columns = ('account', 'limit', 'visibility')
+    for minimum in (False, True):
+        width = 720 if minimum else 800
+        yield settings(f'settings-popover-limits-table-{width}', 'appearance', 'popover-windows',
+                       minimum=minimum, actions=[('ax', 'scroll', 'settings.scroll', '0.35')],
+                       targets={
+                           **{column: target(id=f'pds.table.column.{column}', count=1) for column in limits_columns},
+                           **{f'cell.{column}': target(id=f'pds.table.column.cell.{column}') for column in limits_columns},
+                       }, rules=[{'id': 'Popover Limits table rails', 'kind': 'providerTableRails', 'minimumCards': 1,
+                                  'inset': 12, 'targets': limits_columns,
+                                  'cells': {f'cell.{column}': (column, column) for column in limits_columns}}])
     warm_up_columns = ('account', 'limit', 'weekly', 'attempt')
     yield settings('settings-warm-up-tables', 'warmUp', 'menubar',
                    actions=[('ax', 'press', 'Warm up idle limits')],

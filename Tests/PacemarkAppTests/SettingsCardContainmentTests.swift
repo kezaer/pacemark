@@ -84,7 +84,7 @@ struct SettingsCardContainmentTests {
     }
 
     @Test(arguments: [CGFloat(1), 2], [false, true])
-    func providerTableColumnsAlignAndSpanTheirCards(scale: CGFloat, minimum: Bool) async throws {
+    func settingsTableColumnsAlignAndSpanTheirCards(scale: CGFloat, minimum: Bool) async throws {
         let width = minimum ? SettingsView.minimumWindowWidth : SettingsView.windowWidth
         let fixture = await Fixture(scale: scale, warmUpSample: true)
         fixture.store.warmUp.setEnabled(true)
@@ -94,8 +94,14 @@ struct SettingsCardContainmentTests {
         ] {
             let host = fixture.host(pane, width: width)
             await host.layout()
-            try host.checkProviderTableColumns(columns, state: "\(pane.label) at \(width) pt, \(scale)x")
+            try host.checkTableColumns(columns, state: "\(pane.label) at \(width) pt, \(scale)x")
         }
+        let popoverFixture = await Fixture(scale: scale, scenario: .popoverWindows)
+        let limits = popoverFixture.host(.appearance, width: width)
+        await limits.layout()
+        try limits.checkTableColumns(["account", "limit", "visibility"],
+                                      state: "Popover Limits at \(width) pt, \(scale)x",
+                                      cardTitles: ["Limits"], cellCounts: ["account": 7, "limit": 7, "visibility": 7])
         let scenarios: [(DemoFixture.MultiAccountScenario, Int, Int)] = [
             (.t3BankedResets, 6, 0), (.expiringResetsMany, 14, 0), (.expiringResetsStale, 2, 1),
         ]
@@ -105,8 +111,8 @@ struct SettingsCardContainmentTests {
             let host = fixture.host(.expiringResets, width: width)
             await host.layout()
             let state = "Expiring Resets (\(scenario.rawValue)) at \(width) pt, \(scale)x"
-            let rails = try host.checkProviderTableColumns(
-                ["account", "expires", "remaining"], state: state, providers: ["Codex"],
+            let rails = try host.checkTableColumns(
+                ["account", "expires", "remaining"], state: state, cardTitles: ["Codex"],
                 cellCounts: ["account": dated + undated, "expires": dated, "remaining": dated, "availability": undated]
             )
             let expires = try #require(rails["expires"])
@@ -241,16 +247,16 @@ struct SettingsCardContainmentTests {
         }
 
         @discardableResult
-        func checkProviderTableColumns(_ names: [String], state: String,
-                                       providers: Set<String> = ["Claude", "Codex", "Antigravity"],
-                                       cellCounts: [String: Int] = [:]) throws -> [String: CGRect] {
+        func checkTableColumns(_ names: [String], state: String,
+                               cardTitles: Set<String> = ["Claude", "Codex", "Antigravity"],
+                               cellCounts: [String: Int] = [:]) throws -> [String: CGRect] {
             let tolerance: CGFloat = 0.5
             let tables = cards.values.compactMap { card -> (Card, [(name: String, frame: CGRect)])? in
                 let tracks = columns.values.filter { card.bounds.contains($0.frame) }
                 return tracks.isEmpty ? nil : (card, tracks)
             }
-            #expect(Set(tables.compactMap { $0.0.title }).isSuperset(of: providers),
-                    "Missing provider tables in \(state)")
+            #expect(Set(tables.compactMap { $0.0.title }).isSuperset(of: cardTitles),
+                    "Missing tables in \(state)")
             var rails: [String: CGRect] = [:]
             for (card, columns) in tables {
                 let name = card.title ?? "Untitled card"
