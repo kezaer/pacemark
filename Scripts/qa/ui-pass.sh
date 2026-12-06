@@ -15,7 +15,7 @@ case "$mode" in
 esac
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
-if [[ "$mode" == --real-shape ]]; then
+if [[ "$mode" == --real-shape || "$mode" == --expiring-resets ]]; then
     export PACEMARK_QA_BASELINE_DIR="${PACEMARK_QA_BASELINE_DIR:-$out/baseline}"
 fi
 if [[ -e "$out/index.html" || -e "$out/session.log" ]]; then
@@ -668,7 +668,7 @@ controls() {
 
     launch_controls_pane expiringResets banked-resets --paused-controls
     "$qa" ax tree --window settings > "$tree"
-    grep -Fq 'Turned off in Accounts.' "$tree"
+    grep -F 'expiringResets.expiry' "$tree" | grep -Fq 'Reset expiry dates are unavailable'
     shot status-expiring-resets settings
 
     launch_controls_pane apiSpend spend-states --key
@@ -931,27 +931,61 @@ for status in ("Off in T3", "Signed out"):
         "$qa" ax tree --window settings > "$tree"
         grep -F 'AXCheckBox' "$tree" | grep -Fq 'Use resets before they expire 0'
         forbid 'expiringResets.leadTime' "$tree"
-        forbid 'Codex, ' "$tree"
+        forbid 'AXDisclosureTriangle' "$tree"
+        grep -Fq 'Codex, 4 accounts' "$tree"
+        [[ $(awk '/expiringResets[.]expiry.*Expires in/ { count++ } END { print count+0 }' "$tree") == 4 ]]
+        grep -Fq 'Reset expiry dates are unavailable' "$tree"
+        grep -Fq 'No banked resets' "$tree"
         shot expiring-resets-off settings
         "$qa" ax press 'Use resets before they expire' --window settings
-        sleep 2
+        sleep 0.4
         tree="$out/expiring-resets-on-$look.ax.txt"
         "$qa" ax tree --window settings > "$tree"
         grep -Fq '10 minutes before expiry' "$tree"
-        grep -Eq 'AXHeading +Codex, [0-9]+ accounts?[[:space:]]*$' "$tree"
-        grep -Fq 'Next in' "$tree"
+        [[ $(awk '/expiringResets[.]expiry.*Expires in/ { count++ } END { print count+0 }' "$tree") == 4 ]]
         forbid 'Claude, ' "$tree"
-        forbid 'Not supported' "$tree"
         shot expiring-resets-on settings
 
         launch_fixture --scenario t3-banked-resets --appearance "$look" --pane expiringResets
-        "$qa" ax press 'Use resets before they expire' --window settings
-        sleep 2
-        tree="$out/expiring-resets-t3-$look.ax.txt"
+        tree="$out/expiring-resets-few-$look.ax.txt"
         "$qa" ax tree --window settings > "$tree"
-        grep -Fq '100 (T3 Code)' "$tree"
-        grep -Fq 'Next in' "$tree"
-        shot expiring-resets-t3 settings
+        for column in account expires remaining; do
+            grep -Fq "pds.table.column.$column " "$tree"
+        done
+        awk '
+            /expiringResets[.]account / {
+                account++
+                if ($0 !~ (account <= 4 ? "100 [(]T3 Code[)]" : "200 [(]T3 Code[)]")) exit 1
+            }
+            /expiringResets[.]absolute .*Expires / && /[0-9]:[0-9][0-9]/ { absolute++ }
+            /expiringResets[.]expiry.*Expires in/ {
+                split("6 12 18 24 7 13", days)
+                if ($0 !~ ("Expires in " days[++relative] " days")) exit 1
+            }
+            END { if (account != 6 || absolute != 6 || relative != 6) exit 1 }
+        ' "$tree"
+        shot expiring-resets-few settings
+
+        launch_fixture --scenario expiring-resets-many --appearance "$look" --pane expiringResets
+        tree="$out/expiring-resets-many-$look.ax.txt"
+        "$qa" ax tree --window settings > "$tree"
+        awk '/expiringResets[.]expiry.*Expires in/ {
+            count++
+            if ($0 !~ ("Expires in " count " day")) exit 1
+        } END { if (count != 14) exit 1 }' "$tree"
+        [[ $(grep -Ec 'expiringResets[.]account +Studio' "$tree") == 14 ]]
+        [[ $(grep -Ec 'expiringResets[.]absolute +Expires ' "$tree") == 14 ]]
+        shot expiring-resets-many settings
+
+        launch_fixture --scenario expiring-resets-stale --appearance "$look" --pane expiringResets
+        tree="$out/expiring-resets-stale-$look.ax.txt"
+        "$qa" ax tree --window settings > "$tree"
+        grep -F 'expiringResets.account' "$tree" | grep -Fq 'Work, Last read 2 hours ago'
+        [[ $(grep -c 'Last read 2 hours ago' "$tree") == 1 ]]
+        [[ $(awk '/expiringResets[.]expiry.*Expires in/ { count++ } END { print count+0 }' "$tree") == 2 ]]
+        grep -Fq 'Reset expiry dates are unavailable' "$tree"
+        forbid 'AXDisclosureTriangle' "$tree"
+        shot expiring-resets-stale settings
 
         launch_fixture --scenario copilot-no-reading --appearance "$look" --pane expiringResets
         tree="$out/expiring-resets-no-codex-$look.ax.txt"
@@ -1162,6 +1196,8 @@ if [[ $can_ax != 1 || $can_shoot != 1 || $checks_pass != 1 ]]; then
 fi
 if [[ "$mode" == --callouts ]]; then
     echo "Callout placement, spoken copy, example playback and accessibility actions passed"
+elif [[ "$mode" == --expiring-resets ]]; then
+    python3 Scripts/qa/validate-run.py "$out" --expiring-resets
 else
     python3 Scripts/qa/validate-run.py "$out"
 fi

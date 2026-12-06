@@ -77,6 +77,34 @@ struct SettingsCardContainmentTests {
             await host.layout()
             try host.checkProviderTableColumns(columns, state: "\(pane.label) at \(width) pt, \(scale)x")
         }
+        let scenarios: [(DemoFixture.MultiAccountScenario, Int, Int)] = [
+            (.t3BankedResets, 6, 0), (.expiringResetsMany, 14, 0), (.expiringResetsStale, 2, 1),
+        ]
+        var reference: [String: CGRect]?
+        for (scenario, dated, undated) in scenarios {
+            let fixture = await Fixture(scale: scale, scenario: scenario)
+            let host = fixture.host(.expiringResets, width: width)
+            await host.layout()
+            let state = "Expiring Resets (\(scenario.rawValue)) at \(width) pt, \(scale)x"
+            let rails = try host.checkProviderTableColumns(
+                ["account", "expires", "remaining"], state: state, providers: ["Codex"],
+                cellCounts: ["account": dated + undated, "expires": dated, "remaining": dated, "availability": undated]
+            )
+            let expires = try #require(rails["expires"])
+            let remaining = try #require(rails["remaining"])
+            #expect(expires.width >= SettingsTableText.number.width("28. Jan · 16:00") + PDS.Space.m)
+            #expect(remaining.width >= SettingsTableText.number.width("24d 23h"))
+            #expect(abs(remaining.minX - expires.maxX - PDS.Space.m) <= 0.5, "Time column gap in \(state)")
+            if let reference {
+                for (column, frame) in [("expires", expires), ("remaining", remaining)] {
+                    let expected = try #require(reference[column])
+                    #expect(abs(frame.minX - expected.minX) <= 0.5, "\(column) leading edge in \(state)")
+                    #expect(abs(frame.maxX - expected.maxX) <= 0.5, "\(column) trailing edge in \(state)")
+                }
+            } else {
+                reference = rails
+            }
+        }
     }
 
     @MainActor private struct Fixture {
@@ -84,11 +112,11 @@ struct SettingsCardContainmentTests {
         let store: UsageStore
         let scale: CGFloat
 
-        init(scale: CGFloat, warmUpSample: Bool = false) async {
+        init(scale: CGFloat, warmUpSample: Bool = false, scenario: DemoFixture.MultiAccountScenario = .sixProviders) async {
             self.scale = scale
             store = warmUpSample
                 ? MenuBarRenderHarness.fixtureStore(preferences: Preferences(defaults: defaults), warmUpSample: true)
-                : AppComposition.demoMultiAccountStore(scenario: .sixProviders, defaults: defaults)
+                : AppComposition.demoMultiAccountStore(scenario: scenario, defaults: defaults)
             await store.refreshAll()
         }
 
@@ -184,17 +212,21 @@ struct SettingsCardContainmentTests {
             }
         }
 
-        func checkProviderTableColumns(_ names: [String], state: String) throws {
+        @discardableResult
+        func checkProviderTableColumns(_ names: [String], state: String,
+                                       providers: Set<String> = ["Claude", "Codex", "Antigravity"],
+                                       cellCounts: [String: Int] = [:]) throws -> [String: CGRect] {
             let tolerance: CGFloat = 0.5
             let tables = cards.values.compactMap { card -> (Card, [(name: String, frame: CGRect)])? in
                 let tracks = columns.values.filter { card.bounds.contains($0.frame) }
                 return tracks.isEmpty ? nil : (card, tracks)
             }
-            #expect(Set(tables.compactMap { $0.0.title }).isSuperset(of: ["Claude", "Codex", "Antigravity"]),
+            #expect(Set(tables.compactMap { $0.0.title }).isSuperset(of: providers),
                     "Missing provider tables in \(state)")
             var rails: [String: CGRect] = [:]
-            for (card, tracks) in tables {
+            for (card, columns) in tables {
                 let name = card.title ?? "Untitled card"
+                let tracks = columns.filter { !$0.name.hasPrefix("cell.") }
                 let byName = Dictionary(grouping: tracks, by: \.name)
                 #expect(tracks.count == names.count, "Unexpected heading tracks for \(name) in \(state)")
                 for column in names {
@@ -216,7 +248,18 @@ struct SettingsCardContainmentTests {
                 let inset = PDS.Metrics.cardHorizontalInset
                 #expect(abs(left - card.bounds.minX - inset) <= tolerance, "\(name) leading rail in \(state)")
                 #expect(abs(card.bounds.maxX - right - inset) <= tolerance, "\(name) trailing rail in \(state)")
+                for (column, count) in cellCounts {
+                    let cells = columns.filter { $0.name == "cell.\(column)" }
+                    #expect(cells.count == count, "\(name) \(column) cell count in \(state)")
+                    let start = try #require(rails[column == "availability" ? "expires" : column])
+                    let end = try #require(rails[column == "availability" ? "remaining" : column])
+                    for cell in cells {
+                        #expect(abs(cell.frame.minX - start.minX) <= tolerance, "\(name) \(column) cell leading edge in \(state)")
+                        #expect(abs(cell.frame.maxX - end.maxX) <= tolerance, "\(name) \(column) cell trailing edge in \(state)")
+                    }
+                }
             }
+            return rails
         }
 
         private func check(_ frame: CGRect, in card: Card, state: String) {

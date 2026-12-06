@@ -318,6 +318,16 @@ def fixtures():
     yield settings('settings-expiring-resets-enabled', 'expiringResets', 'banked-resets', minimum=True,
                    actions=[('ax', 'press', 'Use resets before they expire')])
     yield settings('settings-expiring-resets-paused', 'expiringResets', 'banked-resets', '--paused-controls', minimum=True)
+    expiry_columns = ('account', 'expires', 'remaining')
+    yield settings('settings-expiring-resets-tables', 'expiringResets', 'expiring-resets-stale', minimum=True,
+                   targets={
+                       **{column: target(id=f'pds.table.column.{column}') for column in expiry_columns},
+                       **{f'cell.{column}': target(id=f'pds.table.column.cell.{column}', count=count)
+                          for column, count in [('account', 3), ('expires', 2), ('remaining', 2), ('availability', 1)]},
+                   }, rules=[{'id': 'Expiring Resets table rails', 'kind': 'providerTableRails', 'minimumCards': 1,
+                              'inset': 12, 'targets': expiry_columns,
+                              'cells': {**{f'cell.{column}': (column, column) for column in expiry_columns},
+                                        'cell.availability': ('expires', 'remaining')}}])
     yield settings('settings-spend-saved', 'apiSpend', 'spend-states', minimum=True)
     for name, action, marker in [
         ('source-sheet', 'Add Codex source', 'accounts.codex.sourceDone'),

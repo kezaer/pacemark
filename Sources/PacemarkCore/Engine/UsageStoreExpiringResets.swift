@@ -1,8 +1,6 @@
 import Foundation
 
 extension UsageStore {
-    public var expiringResetsDisplayDate: Date { now() }
-
     public func systemClockDidChange() { expiringResets.reconcile(self) }
 
     public func setExpiringResetsEnabled(_ enabled: Bool) {
@@ -14,35 +12,25 @@ extension UsageStore {
     }
 
     public struct ExpiringResetRow: Identifiable, Equatable, Sendable {
-        public enum Status: Equatable, Sendable {
-            case supported(ExpiringResetActivity)
-            case paused(String)
-        }
-
         public let id: AccountKey
         public let label: String
-        public let status: Status
+        public let inventory: ExpiringResetPresentation
     }
 
     public var expiringResetRows: [ExpiringResetRow] {
-        displayAccounts(for: .codex).compactMap(expiringResetRow)
+        displayAccounts(for: .codex).compactMap(expiringResetRow).sorted { left, right in
+            guard let first = left.inventory.firstExpiry else { return false }
+            guard let second = right.inventory.firstExpiry else { return true }
+            return first < second
+        }
     }
 
     func expiringResetRow(for row: DisplayAccount) -> ExpiringResetRow? {
         guard row.account.providerID == .codex, !row.isRemembered else { return nil }
         let name = desktopAccountName(for: row.account)
         let title = row.account.borrowedHome?.source.accountNameIncludingSource(name) ?? name
-        guard providerOrder.contains(.codex) else {
-            return .init(id: row.key, label: title, status: .paused(SettingsCopy.turnedOffInAccounts))
-        }
-        let key = row.key
-        let date = now()
-        let group = expiringResetRefreshKeys(for: key)
-        let dates = group.flatMap { expiringResetDates(for: $0, after: date) }
-        return .init(id: row.key, label: title, status: .supported(expiringResets.activity(
-            owner: group.lazy.compactMap { self.strongAccountIdentity(for: $0) }.first,
-            fallbackDates: dates.sorted(), now: date
-        )))
+        let group = expiringResetRefreshKeys(for: row.key)
+        return .init(id: row.key, label: title, inventory: .init(readings: group.map(snapshot(for:)), now: now()))
     }
 
     func expiringResetTargets() -> [ExpiringResetAutomation.Target] {
@@ -131,6 +119,62 @@ extension UsageStore {
         notificationCoordinator?.postExpiringReset(content) { [weak self] in
             guard let self else { return false }
             return self.notificationsEnabled && self.isCurrentExpiringResetTarget(target)
+        }
+    }
+}
+
+/// Banked expiry rows from the latest reading of one display account.
+public struct ExpiringResetPresentation: Equatable, Sendable {
+    public struct Line: Equatable, Sendable {
+        public let text: String
+        public let absolute: String?
+        public let lastRead: String?
+        public let spoken: String
+        public let help: String
+
+        public var spokenLastRead: String? { lastRead.map(Countdown.spokenAge) }
+    }
+
+    public let lines: [Line]
+    let firstExpiry: Date?
+
+    init(readings: [UsageSnapshot], now: Date,
+         timeZone: TimeZone = .current, locale: Locale = .current) {
+        // Merged homes report the same inventory. Never add their credits together.
+        let counted = readings.filter { $0.bankedResets != nil }
+        let live = counted.filter { $0.freshness == .live }
+        let latest = (live.isEmpty ? counted : live).max {
+            ($0.capturedAt ?? .distantPast) < ($1.capturedAt ?? .distantPast)
+        }
+        let count = latest?.bankedResets
+        let detailed = counted.filter { $0.bankedResets == count && $0.bankedCreditDetails != nil }.max {
+            ($0.bankedCreditDetails?.observedAt ?? .distantPast) < ($1.bankedCreditDetails?.observedAt ?? .distantPast)
+        }
+        let details = detailed?.bankedCreditDetails
+        let dates = (details?.credits.compactMap(\.expiresAt) ?? [])
+            .filter { $0.timeIntervalSinceReferenceDate.isFinite && now < $0 }
+            .sorted().prefix(max(0, count ?? 0))
+        firstExpiry = dates.first
+        let source = detailed ?? latest
+        let isStale = source.map { $0.freshness != .live } == true || details?.isRecent(at: now) == false
+        let lastRead = details?.observedAt ?? latest?.capturedAt
+        let age = isStale ? Countdown.updatedLabel(capturedAt: lastRead, now: now).map { "Last read \($0)" } : nil
+
+        if dates.isEmpty {
+            let text = count == 0 ? "None" : "Unknown"
+            let help = count == 0 ? "No banked resets" : "Reset expiry dates are unavailable"
+            lines = [Line(text: text, absolute: nil, lastRead: age, spoken: help, help: help)]
+        } else {
+            lines = dates.enumerated().map { index, date in
+                let time = ResetPresentation.expiryTime(date, now: now, timeZone: timeZone, locale: locale)
+                return Line(
+                    text: time.countdown,
+                    absolute: time.absolute,
+                    lastRead: index == 0 ? age : nil,
+                    spoken: "Expires in \(time.spokenDuration)",
+                    help: "Expires \(time.exact)"
+                )
+            }
         }
     }
 }

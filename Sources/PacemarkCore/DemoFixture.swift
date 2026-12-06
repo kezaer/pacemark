@@ -529,6 +529,8 @@ extension DemoFixture {
         /// Codex banked resets alongside short names, a reported zero and an absent count.
         case bankedResets = "banked-resets"
         case t3BankedResets = "t3-banked-resets"
+        case expiringResetsMany = "expiring-resets-many"
+        case expiringResetsStale = "expiring-resets-stale"
         case folderBankedResets = "folder-banked-resets"
         case bankedNames = "banked-names"
         case bankedConnected = "banked-connected"
@@ -650,7 +652,7 @@ extension DemoFixture {
             bankedResets: bankedResets,
             bankedCreditDetails: expiryDays.isEmpty ? nil : .init(credits: expiryDays.map {
                 .init(expiresAt: DemoFixture.now.addingTimeInterval(Double($0) * 86400), grantedAt: nil)
-            }, observedAt: DemoFixture.now),
+            }, observedAt: DemoFixture.now.addingTimeInterval(-capturedSecondsAgo)),
             capturedAt: DemoFixture.now.addingTimeInterval(-capturedSecondsAgo),
             freshness: freshness
         )
@@ -1329,12 +1331,28 @@ extension DemoFixture {
                             fiveHour: 0, weekly: 0, freshness: .pending),
             ] + Array(generatedAccounts(provider: .codex, count: 16).dropFirst())
         case .t3BankedResets:
-            guard let path = CanonicalHomePath(trustedCanonical: "/fixture/t3/pro100") else {
-                preconditionFailure("Invalid demo Codex home path")
+            pairs = [("100", [6, 12, 18, 24]), ("200", [7, 13])].map { label, expiryDays in
+                guard let path = CanonicalHomePath(trustedCanonical: "/fixture/t3/pro\(label)") else {
+                    preconditionFailure("Invalid demo Codex home path")
+                }
+                let id = "demo-\(label)"
+                let home = BorrowedHome(path: path, source: .t3Instance(instanceID: id, displayName: label))
+                return demoAccount(provider: .codex, id: id, label: label, plan: "Prolite",
+                                   fiveHour: 9, weekly: 36, bankedResets: expiryDays.count,
+                                   expiryDays: expiryDays, borrowedHome: home)
             }
-            let home = BorrowedHome(path: path, source: .t3Instance(instanceID: "demo-100", displayName: "100"))
-            pairs = [demoAccount(provider: .codex, id: "demo-100", label: "100", plan: "Prolite",
-                                 fiveHour: 9, weekly: 36, bankedResets: 4, expiryDays: [6, 12, 18, 24], borrowedHome: home)]
+        case .expiringResetsMany:
+            pairs = [demoAccount(provider: .codex, id: "studio", label: "Studio", plan: "Pro",
+                                 fiveHour: 9, weekly: 36, bankedResets: 14, expiryDays: Array((1...14).reversed()),
+                                 builtIn: true)]
+        case .expiringResetsStale:
+            pairs = [
+                demoAccount(provider: .codex, id: "codex-work", label: "Work", plan: "Pro", fiveHour: 18, weekly: 35,
+                            bankedResets: 2, expiryDays: [3, 6], freshness: .stale(.transient("Fixture unavailable")),
+                            capturedSecondsAgo: 7200, builtIn: true),
+                demoAccount(provider: .codex, id: "codex-personal", label: "Personal", plan: "Plus",
+                            fiveHour: 22, weekly: 48, bankedResets: 4),
+            ]
         case .folderBankedResets:
             guard let path = CanonicalHomePath(trustedCanonical: "/fixture/codex/billing-team") else {
                 preconditionFailure("Invalid demo Codex home path")

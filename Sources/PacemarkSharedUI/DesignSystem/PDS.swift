@@ -1438,7 +1438,11 @@ public extension View {
 
   /// Measure the allocated heading track, including the space around its text.
   func pdsSettingsTableHeadingColumn(_ column: String) -> some View {
-    modifier(PDSSettingsHeadingTrack(column: column))
+    modifier(PDSSettingsColumnTrack(column: column))
+  }
+
+  func pdsSettingsTableCellColumn(_ column: String) -> some View {
+    modifier(PDSSettingsColumnTrack(column: "cell.\(column)"))
   }
 
   /// Preserve the text's own frame when SwiftUI coalesces the enclosing control for VoiceOver.
@@ -1452,7 +1456,7 @@ public extension View {
   }
 }
 
-private struct PDSSettingsHeadingTrack: ViewModifier {
+private struct PDSSettingsColumnTrack: ViewModifier {
   let column: String
   @Environment(\.pdsSettingsColumnFrameProbe) private var report
   @Namespace private var id
