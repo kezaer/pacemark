@@ -45,18 +45,31 @@ rejects Scripts/check-product-rules.sh 'Update PRODUCT.md in the same diff' "$ba
 printf '\nExplain the default change.\n' >> PRODUCT.md
 Scripts/check-product-rules.sh "$base"
 
-mkdir -p "Fixture.app/Contents"
-printf '{"packaged":{"SUEnableAutomaticChecks":true}}\n' > Tests/Fixtures/product-defaults.json
+printf '{"packaged":{"SUEnableAutomaticChecks":true,"SUAutomaticallyUpdate":false,"SUAllowsAutomaticUpdates":true}}\n' > Tests/Fixtures/product-defaults.json
 python3 - <<'PYPLIST'
-from pathlib import Path
+import json
 import plistlib
+from pathlib import Path
 
-path = Path("Fixture.app/Contents/Info.plist")
-path.write_bytes(plistlib.dumps({"SUEnableAutomaticChecks": True}))
+release = json.loads(Path("Tests/Fixtures/product-defaults.json").read_text())["packaged"]
+development = dict(release, PacemarkBuildDescription="1.5.3-dev (abcdef0)", SUAllowsAutomaticUpdates=False)
+for name, info in {
+    "Release": release,
+    "Development": development,
+    "ReleaseWithoutAutomaticUpdates": dict(release, SUAllowsAutomaticUpdates=False),
+    "ReleaseWithIntegerFlag": dict(release, SUAllowsAutomaticUpdates=1),
+    "DevelopmentWithAutomaticUpdates": dict(development, SUAllowsAutomaticUpdates=True),
+    "DevelopmentWithWrongCheckDefault": dict(development, SUEnableAutomaticChecks=False),
+}.items():
+    path = Path(f"{name}.app/Contents/Info.plist")
+    path.parent.mkdir(parents=True)
+    path.write_bytes(plistlib.dumps(info))
 PYPLIST
-Scripts/check-product-rules.sh --packaged-defaults "Fixture.app"
-printf '{"packaged":{"SUEnableAutomaticChecks":false}}\n' > Tests/Fixtures/product-defaults.json
-rejects Scripts/check-product-rules.sh 'Packaged defaults differ' --packaged-defaults "Fixture.app"
+Scripts/check-product-rules.sh --packaged-defaults Release.app
+Scripts/check-product-rules.sh --packaged-defaults Development.app
+for bundle in ReleaseWithoutAutomaticUpdates ReleaseWithIntegerFlag DevelopmentWithAutomaticUpdates DevelopmentWithWrongCheckDefault; do
+    rejects Scripts/check-product-rules.sh 'Packaged defaults differ' --packaged-defaults "$bundle.app"
+done
 
 ui=Sources/PacemarkApp/UI
 cat > "$ui/Ledger/LedgerSectionView.swift" <<'SWIFT'
