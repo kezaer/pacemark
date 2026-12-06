@@ -20,11 +20,11 @@ struct ProductUpgradeTests {
                                   .init(account: claude.key, window: .limit("weekly"))],
                           hidden: [.init(account: hidden.key)], hadAutomaticLabels: true)
         defaults.set(["key:\(claude.key.description)": ["fiveHour"]], forKey: "t3.popover.hiddenWindows")
-        let expectedKeys = [homeA.key, homeB.key, claude.key]
+        let expectedKeys = [claude.key, homeA.key, homeB.key]
         let states = try twice(accounts: [claude, homeA, homeB, hidden, antigravity]) { store in
             #expect(store.menuBarMeterRows.filter(\.isShown).map(\.key) == expectedKeys)
             #expect(store.menuBarMeterRows.filter { !$0.isShown }.map(\.key) == [hidden.key])
-            #expect(store.menuBarMeters.map(\.badge) == ["Work", "200", nil])
+            #expect(store.menuBarMeters.map(\.badge) == [nil, "Work", "200"])
             #expect(store.menuBarMeterSelection.hidden.first?.label == "")
             #expect(store.hiddenPopoverWindowIDs(for: claude.key) == ["fiveHour"])
             #expect(store.enabledSurfaces == [.claudeSubscription, .codexSubscription])
@@ -34,12 +34,12 @@ struct ProductUpgradeTests {
     }
 
     // P2
-    @Test func pre74ManualOverrideKeepsTheAlreadyVisibleMeterOrder() throws {
+    @Test func pre74ManualOverrideUsesTheCurrentCardOrder() throws {
         preferences.subscriptionProviderOrder = [.claude, .codex]
         try seedSelection(shown: [.init(account: codex.key), .init(account: claude.key)], orderOverride: [.claude, .codex])
         _ = try twice(accounts: [claude, codex]) { store in
             #expect(store.providerOrder == [.claude, .codex])
-            #expect(store.menuBarMeterRows.filter(\.isShown).map(\.key) == [codex.key, claude.key])
+            #expect(store.menuBarMeterRows.filter(\.isShown).map(\.key) == [claude.key, codex.key])
         }
     }
 
@@ -51,7 +51,7 @@ struct ProductUpgradeTests {
             #expect(store.menuBarMeterRows.filter(\.isShown).map(\.key) == [codex.key, claude.key])
             #expect(store.menuBarMeterSelection.legacyProviderOrderOverride == nil)
         }
-        #expect(preferences.menuBarMeterSelection?.items.map(\.account) == [codex.key, claude.key])
+        #expect(preferences.menuBarMeterSelection?.items.map(\.account) == [claude.key, codex.key])
     }
 
     // P1

@@ -38,6 +38,14 @@ public enum MenuBarMeterResolver {
         public let item: MenuBarMeterSelection.Item
         public let isShown: Bool
         public var key: AccountKey { account.key }
+        public var providerGroup: ProviderID { key.providerID.subscriptionCardID }
+    }
+
+    /// Move a whole provider past the target provider, keeping the order in both groups.
+    public static func movingProvider(_ source: ProviderID, past target: ProviderID, in meterProviders: [ProviderID]) -> [ProviderID] {
+        let order = meterProviders.uniqued()
+        guard let from = order.firstIndex(of: source), let to = order.firstIndex(of: target) else { return order }
+        return SubscriptionProviderOrder.moving(source, by: to - from, in: order)
     }
 
     public static func resolve(
@@ -76,7 +84,11 @@ extension UsageStore {
     private var menuBarEnabledProviders: Set<ProviderID> { Set(providerOrder) }
 
     public var menuBarMeterRows: [MenuBarMeterResolver.ResolvedMeter] {
-        MenuBarMeterResolver.resolve(menuBarMeterSelection, projections: menuBarProjections, enabled: menuBarEnabledProviders)
+        let projections = menuBarProjections
+        let rows = MenuBarMeterResolver.resolve(
+            menuBarMeterSelection, projections: projections, enabled: menuBarEnabledProviders)
+        let shown = Dictionary(grouping: rows.filter(\.isShown), by: \.key)
+        return projections.flatMap(\.rows).flatMap { shown[$0.key] ?? [] } + rows.filter { !$0.isShown }
     }
 
     public func setMenuBarMode(_ mode: MenuBarMeterSelection.Mode) {
@@ -113,6 +125,7 @@ extension UsageStore {
     public func setMenuBarShown(_ shown: Bool, for row: MenuBarMeterResolver.ResolvedMeter) {
         guard let row = menuBarMeterRows.first(where: { $0.key == row.key }),
               !row.account.isRemembered, shown != row.isShown else { return }
+        if preferences.subscriptionAccountOrder == nil { preferences.subscriptionAccountOrder = savedAccountOrder }
         var selection = menuBarMeterSelection
         let keys = displayGroupKeys(for: row.key)
         let group = (selection.items + selection.hidden).filter { keys.contains($0.account) }
@@ -144,29 +157,19 @@ extension UsageStore {
         }
     }
 
-    /// The menu bar keeps its own order: resetting it uses the built-in provider order, not the cards.
-    public func resetMenuBarOrder() {
-        let canonical = builtInProviderOrder(providerOrder).flatMap { displayAccounts(for: $0).filter { !$0.isRemembered }.map(\.key) }
-        let grouped = Dictionary(grouping: menuBarMeterSelection.items) { item in
-            displayKey(for: item.account)
-        }
-        let ordered = canonical.flatMap { grouped[$0] ?? [] }
-        let orderedKeys = Set(ordered.map(\.account))
-        menuBarMeterSelection.items = ordered + menuBarMeterSelection.items.filter { !orderedKeys.contains($0.account) }
-    }
-
     public func moveMenuBarMeter(_ key: AccountKey, by offset: Int) {
         let visible = menuBarMeterRows.filter(\.isShown)
         guard let origin = visible.firstIndex(where: { $0.key == key }), offset != 0,
               offset >= -origin, offset < visible.count - origin else { return }
-        let keys = displayGroupKeys(for: visible[origin].key)
-        let target = visible[origin + offset].item.account
-        var items = menuBarMeterSelection.items
-        let moved = items.filter { keys.contains($0.account) }
-        items.removeAll { keys.contains($0.account) }
-        guard let destination = items.firstIndex(where: { $0.account == target }) else { return }
-        items.insert(contentsOf: moved, at: offset > 0 ? destination + 1 : destination)
-        menuBarMeterSelection.items = items
+        let source = visible[origin]
+        let target = visible[origin + offset]
+        if source.providerGroup != target.providerGroup {
+            let groups = visible.map(\.providerGroup).uniqued()
+            let order = MenuBarMeterResolver.movingProvider(source.providerGroup, past: target.providerGroup, in: groups)
+            reorderProviderCards(order, from: groups)
+            return
+        }
+        moveDisplayedAccount(source.key, past: target.key)
     }
 
     /// The saved provider default is used for legacy menu-bar selections.

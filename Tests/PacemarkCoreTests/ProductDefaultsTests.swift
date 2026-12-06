@@ -30,6 +30,7 @@ struct ProductDefaultsTests {
             "subscriptionCards": composed.accountSettingsProviderOrder.map(\.raw),
             "menuBarMode": store.menuBarMeterSelection.mode.rawValue,
             "menuBarDefaultLimit": defaultMeterLimit,
+            "menuBarProviderGroups": composed.menuBarMeterRows.filter(\.isShown).map(\.providerGroup.raw).uniqued(),
             "menuBarShowLabels": store.showMenuBarLabels,
             "menuBarShownMeters": store.menuBarMeterSelection.items.count,
             "menuBarHiddenMeters": store.menuBarMeterSelection.hidden.count,

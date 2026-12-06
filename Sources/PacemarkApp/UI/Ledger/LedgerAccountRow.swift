@@ -63,8 +63,7 @@ struct LedgerAccountRow: View {
                     recoveryLine(message)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 } else {
-                    identityColumn(dimmed: Self.dimsName(presentation),
-                                   showsStatus: false, count: bankedCount)
+                    identityColumn(dimmed: Self.dimsName(presentation), showsStatus: false, count: bankedCount)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if presentation.putsRecoveryActionsOnNameLine {
                         recoveryActions(presentation.recovery)
@@ -317,7 +316,7 @@ struct LedgerAccountRow: View {
             if let first = recovery.chips.first {
                 Button(actionLabel(first)) { perform(first) }
                     .buttonStyle(SetupChipButtonStyle(size: .small))
-                    .ledgerCardControlCursor()
+                    .ledgerDragControl()
                     .accessibilityLabel(first.label)
                     .ledgerFrame(.recoveryChip, in: account.key.description)
                     .pdsHoverTip(first.label)
@@ -325,13 +324,13 @@ struct LedgerAccountRow: View {
             if recovery.canContinue {
                 Button(SetupSessionCopy.continueSetup) { SetupSessions.continueSetup(for: account) }
                     .buttonStyle(SetupChipButtonStyle(size: .small))
-                    .ledgerCardControlCursor()
+                    .ledgerDragControl()
                     .ledgerFrame(.continueSetup, in: account.key.description)
             }
             if recovery.canOpenTerminal {
                 Button(SetupSessionCopy.showTerminal) { _ = SetupSessions.showTerminal(for: account) }
                     .buttonStyle(SetupChipButtonStyle(size: .small))
-                    .ledgerCardControlCursor()
+                    .ledgerDragControl()
                     .ledgerFrame(.showTerminal, in: account.key.description)
             }
             if recovery.chips.count > 1 {
@@ -340,12 +339,12 @@ struct LedgerAccountRow: View {
                         Button(chip.label) { perform(chip) }
                     }
                 }
-                .ledgerCardControlCursor()
+                .ledgerDragControl()
                 .ledgerFrame(.overflow, in: account.key.description)
             }
             if recovery.canStop {
                 StopWaitingButton(account: account, style: .glyph, glyphTarget: PDS.Metrics.compactGlyphTarget)
-                    .ledgerCardControlCursor()
+                    .ledgerDragControl()
                     .ledgerFrame(.stopWaiting, in: account.key.description)
             }
         }
@@ -408,7 +407,7 @@ struct LedgerAccountRow: View {
             }
             Button { resetConfirmation = offer } label: { chip }
                 .buttonStyle(LedgerResetChipStyle())
-                .ledgerCardControlCursor()
+                .ledgerDragControl()
                 .disabled(offer == nil)
                 .accessibilityLabel(offer == nil ? "Banked resets, \(count)." : "Use a reset, \(count) left")
                 .accessibilityValue(offer == nil ? help : "")

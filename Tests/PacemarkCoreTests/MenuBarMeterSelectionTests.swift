@@ -158,7 +158,7 @@ struct MenuBarMeterSelectionTests {
         #expect(store.menuBarMeterRows.map(\.key) == [claude.key])
         #expect(store.menuBarMeterSelection.items.map(\.account) == [claude.key, added.key])
         store.setSurfaceEnabled(true, for: .grokSubscription)
-        #expect(store.menuBarMeterRows.filter(\.isShown).map(\.key) == [claude.key, added.key, grok.key])
+        #expect(store.menuBarMeterRows.filter(\.isShown).map(\.key) == [claude.key, grok.key, added.key])
         let main = try #require(store.menuBarMeterRows.first { $0.key == grok.key })
         store.setMenuBarShown(false, for: main)
         store.setSurfaceEnabled(false, for: .grokSubscription)
@@ -209,10 +209,8 @@ struct MenuBarMeterSelectionTests {
             .allSatisfy { $0.window == .auto && $0.label == "Account" })
 
         store.moveMenuBarMeter(work.key, by: 2)
-        #expect(store.menuBarMeterRows.filter(\.isShown).map(\.key) == [claude.key, studio.key, work.key])
-        store.resetMenuBarOrder()
-        #expect(store.menuBarMeterRows.filter(\.isShown).map(\.key) == [work.key, studio.key, claude.key])
-        #expect(store.menuBarMeterSelection.items.map(\.account) == [builtIn.key, work.key, studio.key, claude.key])
+        #expect(store.menuBarMeterRows.filter(\.isShown).map(\.key) == [claude.key, work.key, studio.key])
+        #expect(store.menuBarMeterSelection == selection)
 
         store.setMenuBarShown(false, for: row)
         #expect(store.menuBarMeterSelection.hidden.map(\.account) == [builtIn.key, work.key])
@@ -227,9 +225,9 @@ struct MenuBarMeterSelectionTests {
         #expect(store.menuBarMeterSelection.hidden.map(\.window) == [weekly, weekly])
         store.setMenuBarShown(true, for: hidden)
         #expect(store.menuBarMeterSelection.hidden.isEmpty)
-        #expect(store.menuBarMeterRows.filter(\.isShown).map(\.key) == [studio.key, claude.key, work.key])
+        #expect(store.menuBarMeterRows.filter(\.isShown).map(\.key) == [claude.key, work.key, studio.key])
         store.displayMergeMaps[.codex] = nil
-        #expect(store.menuBarMeterRows.suffix(2).map(\.item.window) == [weekly, weekly])
+        #expect(store.menuBarMeterRows.filter { mergeKeys.contains($0.key) }.map(\.item.window) == [weekly, weekly])
         #expect(store.menuBarMeterRows.allSatisfy { $0.isShown })
         #expect(preferences.menuBarMeterSelection == store.menuBarMeterSelection)
     }
@@ -275,7 +273,8 @@ struct MenuBarMeterSelectionTests {
         store.setSurfaceEnabled(false, for: .claudeSubscription)
         #expect(store.menuBarMeterRows.map(\.key) == [codex.key])
         store.setSurfaceEnabled(true, for: .claudeSubscription)
-        #expect(store.menuBarMeterRows.map(\.item) == ordered.items)
+        #expect(store.menuBarMeterRows.map(\.key) == [work.key, claude.key, codex.key])
+        #expect(store.menuBarMeterSelection == ordered)
         #expect(store.menuBarLabelOverride(for: work.key) == "WK")
 
         store.setMenuBarShown(false, for: workRow)
@@ -307,7 +306,7 @@ struct MenuBarMeterSelectionTests {
         #expect(store.menuBarMeters.map(\.sourceAccountKey) == [claude.key])
     }
 
-    @Test func choosingHidingAndReorderingAffectsOnlyTheMenuBarAndPersists() throws {
+    @Test func choosingHidingAndReorderingPersists() throws {
         let preferences = Preferences(defaults: DemoMemoryDefaults())
         preferences.menuBarFillSource = .both
         let fixture = DemoFixture.multiFixture(for: .multiTwo)

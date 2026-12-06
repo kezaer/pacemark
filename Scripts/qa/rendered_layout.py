@@ -338,6 +338,10 @@ def measure(image, capture, ax, pose, *, archived=False):
             paint_box = [box[0] + 4, box[1] + 3, width - 4, box[3] - 6]
             substrate = right(box) - 10
             threshold = 45
+        elif spec.get('plainMenuLabel'):
+            # The preceding column gap shares the borderless menu's background.
+            # The label itself can fill most of the crop at 1x.
+            substrate = box[0] - 3
         ink, projection = raster.ink(paint_box, substrate, threshold)
         ocr = recognized(paint_box, words)
         reveal = spec.get('reveal', 'none')
@@ -493,6 +497,22 @@ def measure(image, capture, ax, pose, *, archived=False):
                 continue
             values = [value[0] for value in painted]
             passes = max(values) - min(values) <= tolerance + 1e-6
+        elif rule['kind'] == 'tableColumnPair':
+            first_heading, second_heading, first_cell, second_cell, *accessories = boxes
+            gap = second_cell[0] - max(map(right, [first_cell, *accessories]))
+            alignment = [abs(first_heading[0] - first_cell[0]), abs(second_heading[0] - second_cell[0])]
+            alignment.extend(abs((cell[1] + cell[3] / 2) - (first_cell[1] + first_cell[3] / 2))
+                             for cell in accessories)
+            values = [gap, *alignment]
+            passes = gap + tolerance >= rule['minimum'] and max(alignment) <= 1
+        elif rule['kind'] == 'inlineTableRows':
+            heading, first_row, second_row, first_label, second_label = boxes
+            pitch = second_row[1] - first_row[1]
+            vertical = [abs((row[1] + row[3] / 2) - (label[1] + label[3] / 2))
+                        for row, label in ((first_row, first_label), (second_row, second_label))]
+            horizontal = [abs(heading[0] - label[0]) for label in (first_label, second_label)]
+            values = [pitch, *vertical, *horizontal]
+            passes = abs(pitch - rule['pitch']) <= tolerance and max(vertical + horizontal) <= 1
         elif rule['kind'] == 'dividerClearance':
             divider, _ = boxes
             ink = text.get(ids[1], {}).get('ink')
@@ -516,6 +536,9 @@ def measure(image, capture, ax, pose, *, archived=False):
             ink, _ = raster.ink(boxes[0])
             values = ink or []
             passes = ink is not None
+        elif rule['kind'] == 'widthRange':
+            values = [boxes[0][2]]
+            passes = rule.get('minimum', 0) - tolerance <= values[0] <= rule.get('maximum', float('inf')) + tolerance
         elif rule['kind'] == 'equalGaps':
             outer, inner = boxes
             values = [inner[0] - outer[0], inner[1] - outer[1], right(outer) - right(inner)]

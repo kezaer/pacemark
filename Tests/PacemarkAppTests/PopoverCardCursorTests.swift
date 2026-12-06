@@ -1,43 +1,48 @@
 import SwiftUI
 import Testing
+import PacemarkCore
 @testable import Pacemark
 
 struct PopoverCardCursorTests {
-    private let layout = PopoverCardCursorPolicy(
-        cards: [
-            CGRect(x: 10, y: 10, width: 230, height: 150),
-            CGRect(x: 260, y: 10, width: 230, height: 205),
-        ],
-        controls: [
-            CGRect(x: 140, y: 44, width: 26, height: 18),
-            CGRect(x: 30, y: 125, width: 64, height: 24),
-            CGRect(x: 375, y: 20, width: 82, height: 24),
-        ],
-        viewport: CGRect(x: 0, y: 0, width: 500, height: 175)
-    )
+    private let main = AccountKey(providerID: .claude, accountID: .primary)
+    private let work = AccountKey(providerID: .claude, accountID: AccountID("work"))
+    private let card = CGRect(x: 10, y: 10, width: 230, height: 190)
 
-    @Test func cardAndContinuationUseOpenHand() {
-        #expect(layout.cursor(at: CGPoint(x: 44, y: 25)) == .openHand) // Header
-        #expect(layout.cursor(at: CGPoint(x: 50, y: 55)) == .openHand) // Name
-        #expect(layout.cursor(at: CGPoint(x: 55, y: 80)) == .openHand) // Detail
-        #expect(layout.cursor(at: CGPoint(x: 208, y: 80)) == .openHand) // Reset tooltip
-        #expect(layout.cursor(at: CGPoint(x: 15, y: 156)) == .openHand) // Padding
-        #expect(layout.cursor(at: CGPoint(x: 300, y: 85)) == .openHand) // Continuation
+    private var multi: LedgerDragHitRegions {
+        LedgerDragHitRegions(card: card, accounts: [
+            main: CGRect(x: 22, y: 45, width: 206, height: 68),
+            work: CGRect(x: 22, y: 121, width: 206, height: 68),
+        ], controls: [CGRect(x: 180, y: 50, width: 26, height: 18)], movesProvider: true)
     }
 
-    @Test func controlsGapsAndClippedRowsUseArrow() {
-        #expect(layout.cursor(at: CGPoint(x: 150, y: 50)) == .arrow) // Reset button
-        #expect(layout.cursor(at: CGPoint(x: 55, y: 133)) == .arrow) // Row recovery
-        #expect(layout.cursor(at: CGPoint(x: 405, y: 32)) == .arrow) // Header recovery
-        #expect(layout.cursor(at: CGPoint(x: 250, y: 20)) == .arrow) // Column gap
-        #expect(layout.cursor(at: CGPoint(x: 300, y: 195)) == .arrow) // Clipped card under footer
-        #expect(PopoverCardCursorPolicy().cursor(at: CGPoint(x: 50, y: 55)) == .arrow)
+    @Test func aSingleAccountCardDragsFromItsHeaderBodyAndLimits() {
+        let single = LedgerDragHitRegions(card: card, movesProvider: true)
+        for point in [CGPoint(x: 44, y: 25), CGPoint(x: 50, y: 55), CGPoint(x: 55, y: 80), CGPoint(x: 55, y: 105)] {
+            #expect(single.target(at: point) == .provider)
+        }
     }
 
-    @Test func cursorReturnsToTheRegionUnderThePointerWhenDragEnds() {
-        let points = [CGPoint(x: 50, y: 55), CGPoint(x: 150, y: 50), CGPoint(x: 300, y: 195)]
-        var policy = layout
+    @Test func accountBlocksIncludeTheirLimitsAndInternalSpace() {
+        for y in [55, 74, 80, 105] {
+            #expect(multi.target(at: CGPoint(x: 55, y: y)) == .account(main))
+        }
+        #expect(multi.target(at: CGPoint(x: 55, y: 163)) == .account(work))
+        #expect(multi.target(at: CGPoint(x: 160, y: 55)) == .account(main)) // Passive chip.
+    }
+
+    @Test func headerPaddingAndInterAccountGapDragTheProvider() {
+        for y in [12, 25, 117, 196] {
+            #expect(multi.target(at: CGPoint(x: 50, y: y)) == .provider)
+        }
+        #expect(multi.target(at: CGPoint(x: 250, y: 25)) == .none)
+    }
+
+    @Test func controlsAndClippedRowsUseArrow() {
+        var policy = PopoverCardCursorPolicy(cards: [multi], viewport: CGRect(x: 0, y: 0, width: 500, height: 175))
+        #expect(multi.target(at: CGPoint(x: 190, y: 55)) == .none)
+        let points = [CGPoint(x: 50, y: 55), CGPoint(x: 190, y: 55), CGPoint(x: 50, y: 183)]
         for (point, restingCursor) in zip(points, [.openHand, .arrow, .arrow] as [PopoverCardCursorPolicy.Cursor]) {
+            #expect(policy.cursor(at: point) == restingCursor)
             policy.isDragging = true
             #expect(policy.cursor(at: point) == .closedHand)
             policy.isDragging = false

@@ -765,7 +765,7 @@ enum PopoverRenderHarness {
         if [.menuBar, .accounts, .apiSpend, .notifications, .appearance, .warmUp].contains(pane) { await store.refreshAll() }
         let width = widthOverride ?? SettingsView.windowWidth
         let controls = DemoMemoryDefaults()
-        MenuBarMeterControls.seedMenuBarDemo(defaults: controls)
+        MenuBarMeterStyle.seedMenuBarDemo(defaults: controls)
         if pose != nil, pane == .menuBar {
             controls.set(true, forKey: "t3.menuBar.showNumber")
             if pose == "empty" {
@@ -784,6 +784,7 @@ enum PopoverRenderHarness {
             duplicateDetector: AppComposition.makeSettingsDuplicateDetector(isDemo: true),
             frameHeightOverride: height
         )
+            .environment(\.menuBarMeterStyle, MenuBarMeterStyle(defaults: controls))
             .defaultAppStorage(controls)
             .environment(\.colorScheme, dark ? .dark : .light)
             .environment(\.loadingDate, pane == .menuBar ? Date() : nil)

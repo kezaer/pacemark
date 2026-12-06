@@ -23,6 +23,7 @@ enum UIBenchHarness {
         logHandle: OSLog(subsystem: "org.pacemark.bench", category: .pointsOfInterest)
     )
     private static let menuBarControlDefaults = DemoMemoryDefaults()
+    private static let menuBarMeterStyle = MenuBarMeterStyle(defaults: menuBarControlDefaults)
     private static var report: UIBenchReport?
     private static var framePassesDone = 0
     /// `--account-layout`, seeded into every store the run builds (popover account layout plan).
@@ -388,6 +389,7 @@ enum UIBenchHarness {
             // Never read the user's real `.claude.json` from the bench.
             duplicateDetector: ClaudeDuplicateLoginDetector(readIdentity: { _ in nil })
         )
+        .environment(\.menuBarMeterStyle, menuBarMeterStyle)
         .defaultAppStorage(menuBarControlDefaults)
         .environment(\.colorScheme, .light)
     }
@@ -416,7 +418,7 @@ enum UIBenchHarness {
     /// (fonts, images, metadata) before anything opens.
     private static func primeMenuBarLabel(_ store: UsageStore) async {
         let primer = makeHost(
-            MenuBarStatusLabel(store: store).defaultAppStorage(menuBarControlDefaults),
+            MenuBarStatusLabel(store: store).environment(\.menuBarMeterStyle, menuBarMeterStyle),
             size: NSSize(width: 160, height: 22), titled: false
         )
         _ = await primer.settle(maxTurns: 5)
@@ -1208,7 +1210,9 @@ enum UIBenchHarness {
                         store: store,
                         preferences: preferences,
                         credentialStore: credentialStore
-                    ).defaultAppStorage(menuBarControlDefaults),
+                    )
+                        .environment(\.menuBarMeterStyle, menuBarMeterStyle)
+                        .defaultAppStorage(menuBarControlDefaults),
                     size: size,
                     titled: true
                 )

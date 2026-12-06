@@ -4,6 +4,7 @@ user-name-write	Sources/PacemarkApp/MenuBarRenderHarness.swift	store.renameRemem
 user-name-write	Sources/PacemarkApp/PacemarkApp.swift	if index < count { store.setMeterLabel("Meter \(index + 1)", for: row) }	Isolated demo and QA configuration.
 user-name-write	Sources/PacemarkApp/PacemarkApp.swift	store.setMeterLabel(label, for: row)	Isolated demo and QA configuration.
 user-name-write	Sources/PacemarkApp/PacemarkApp.swift	store.renameAccount(row.key, to: identities[index % identities.count])	Isolated QA fixture for bidirectional and long account names.
+user-name-write	Sources/PacemarkApp/PacemarkApp.swift	store.renameAccount(ProviderAccount.builtIn(for: .claude).key, to: name)	Isolated QA fixture for the Menu Bar account column.
 user-name-write	Sources/PacemarkApp/PopoverRenderHarness.swift	for row in store.menuBarMeterRows { store.setMeterLabel("", for: row) }	Offscreen popover fixture.
 user-name-write	Sources/PacemarkApp/UI/AccountsSettings/AddAccountSourceSheet.swift	switch store.addExternalCodexHome(at: URL(fileURLWithPath: path, isDirectory: true),	User submits the Add Source sheet.
 user-name-write	Sources/PacemarkApp/UI/AccountsSettingsInteractions.swift	store.renameAccount(account.key, to: trimmed)	User commits an account rename.

@@ -53,8 +53,8 @@ public struct MenuBarOverflowPolicy: Sendable {
 
     // Give layout time to settle after a Space change or an image resize.
     private static let settleTime: TimeInterval = 0.35
-    // Leave room for rounding, native spacing changes and small variations in the strip.
-    private static let restoreMargin: CGFloat = 8
+    // Ignore minor changes in the measured span when deciding to skip the retry delay.
+    private static let capacityImprovement: CGFloat = 8
     private static let compactDwell: TimeInterval = 2
     private static let maximumRetryDelay: TimeInterval = 60
     private static let compactCheckDuration: TimeInterval = 3
@@ -203,15 +203,16 @@ public struct MenuBarOverflowPolicy: Sendable {
                 return presentation == .compact ? .compactHidden : .compact
             }
             guard sample.placement == .visible else { return presentation }
-            let margin = observedRefusal ? Self.restoreMargin : 0
             let capacityImproved = sample.availableWidth.map { width in
-                expansionCapacity.map { width >= $0 + Self.restoreMargin } ?? false
+                expansionCapacity.map { width >= $0 + Self.capacityImprovement } ?? false
             } ?? false
             let canRetry = now >= retryAt || (capacityImproved && now >= compactSince + Self.compactDwell)
             func canFit(_ width: CGFloat) -> Bool {
                 // The visible artwork already proves this width fits without spare room.
                 if let displayedWidth, width <= displayedWidth { return true }
-                return canRetry && (sample.availableWidth.map { $0 >= width + margin } ?? true)
+                // At the retry deadline, ask for an exact fit too. macOS may place it,
+                // and a refusal backs off again if the measured span overestimated room.
+                return canRetry && (sample.availableWidth.map { $0 >= width } ?? true)
             }
             if canFit(fullWidth) { return .full }
             if presentation == .compact, let withoutPercentages, canFit(withoutPercentages) {

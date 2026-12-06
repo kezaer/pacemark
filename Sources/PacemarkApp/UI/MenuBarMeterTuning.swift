@@ -60,15 +60,38 @@ struct MenuBarMeterTuning: Equatable {
     var textSize = TextSize.medium
 }
 
-struct MenuBarMeterControls: DynamicProperty {
-    private static let showNumberKey = "t3.menuBar.showNumber"
-    private static let labelWeightKey = "t3.menuBar.labelWeight"
-    private static let ringLineWidthKey = "t3.menuBar.ringLineWidth"
-    private static let markScaleKey = "t3.menuBar.markScale"
-    private static let iconSizeKey = "t3.menuBar.iconSize"
-    private static let textSizeKey = "t3.menuBar.textSize"
+extension EnvironmentValues {
+    @Entry var menuBarMeterStyle: MenuBarMeterStyle? = nil
+}
 
-    static func seedMenuBarDemo(defaults: UserDefaults, showNumber: Bool = false) {
+struct MenuBarMeterControls: DynamicProperty {
+    @Environment(\.menuBarMeterStyle) private var style
+
+    @MainActor var tuning: MenuBarMeterTuning { style?.tuning ?? .defaults }
+
+    @MainActor func saveChanges(from previous: MenuBarMeterTuning, to updated: MenuBarMeterTuning) {
+        guard let style else {
+            assertionFailure("Menu Bar settings require a style from the host")
+            return
+        }
+        style.saveChanges(from: previous, to: updated)
+    }
+}
+
+/// Settings and the status item share this value across their separate SwiftUI scenes.
+/// The saved keys contain dots, which defaults observation interprets as key path separators.
+@MainActor
+@Observable
+final class MenuBarMeterStyle {
+    nonisolated private static let showNumberKey = "t3.menuBar.showNumber"
+    nonisolated private static let labelWeightKey = "t3.menuBar.labelWeight"
+    nonisolated private static let showPaceTickKey = "t3.menuBar.showPaceTick"
+    nonisolated private static let ringLineWidthKey = "t3.menuBar.ringLineWidth"
+    nonisolated private static let markScaleKey = "t3.menuBar.markScale"
+    nonisolated private static let iconSizeKey = "t3.menuBar.iconSize"
+    nonisolated private static let textSizeKey = "t3.menuBar.textSize"
+
+    nonisolated static func seedMenuBarDemo(defaults: UserDefaults, showNumber: Bool = false) {
         defaults.set(showNumber, forKey: showNumberKey)
         defaults.set(MenuBarMeterTuning.LabelWeight.regular.rawValue, forKey: labelWeightKey)
         defaults.set(1.0, forKey: ringLineWidthKey)
@@ -76,34 +99,36 @@ struct MenuBarMeterControls: DynamicProperty {
         defaults.set(MenuBarMeterTuning.TextSize.medium.rawValue, forKey: textSizeKey)
     }
 
-    @AppStorage(showNumberKey) var showNumber = MenuBarMeterTuning.defaults.showNumber
-    @AppStorage(labelWeightKey) var labelWeight = MenuBarMeterTuning.defaults.labelWeight
-    @AppStorage("t3.menuBar.showPaceTick") var showPaceTick = MenuBarMeterTuning.defaults.showPaceTick
-    @AppStorage(ringLineWidthKey) var ringLineWidth = MenuBarMeterTuning.defaults.ringLineWidth
-    @AppStorage(markScaleKey) var markScale = MenuBarMeterTuning.defaults.markScale
-    @AppStorage(iconSizeKey) var iconSize = MenuBarMeterTuning.defaults.iconSize
-    @AppStorage(textSizeKey) var textSize = MenuBarMeterTuning.defaults.textSize
+    private let defaults: UserDefaults
+    private(set) var tuning: MenuBarMeterTuning
 
-    func saveChanges(from previous: MenuBarMeterTuning, to updated: MenuBarMeterTuning) {
-        if previous.showNumber != updated.showNumber { showNumber = updated.showNumber }
-        if previous.labelWeight != updated.labelWeight { labelWeight = updated.labelWeight }
-        if previous.showPaceTick != updated.showPaceTick { showPaceTick = updated.showPaceTick }
-        if previous.ringLineWidth != updated.ringLineWidth { ringLineWidth = updated.ringLineWidth }
-        if previous.markScale != updated.markScale { markScale = updated.markScale }
-        if previous.iconSize != updated.iconSize { iconSize = updated.iconSize }
-        if previous.textSize != updated.textSize { textSize = updated.textSize }
+    init(defaults: UserDefaults) {
+        self.defaults = defaults
+        let initial = MenuBarMeterTuning.defaults
+        let stroke = defaults.double(forKey: Self.ringLineWidthKey)
+        let mark = defaults.double(forKey: Self.markScaleKey)
+        tuning = MenuBarMeterTuning(
+            showNumber: defaults.object(forKey: Self.showNumberKey) as? Bool ?? initial.showNumber,
+            labelWeight: defaults.string(forKey: Self.labelWeightKey)
+                .flatMap(MenuBarMeterTuning.LabelWeight.init(rawValue:)) ?? initial.labelWeight,
+            showPaceTick: defaults.object(forKey: Self.showPaceTickKey) as? Bool ?? initial.showPaceTick,
+            ringLineWidth: MenuBarMeterTuning.ringWidths.contains(stroke) ? stroke : initial.ringLineWidth,
+            markScale: MenuBarMeterTuning.markScales.contains(mark) ? mark : initial.markScale,
+            iconSize: MenuBarMeterTuning.IconSize(rawValue: defaults.integer(forKey: Self.iconSizeKey)) ?? initial.iconSize,
+            textSize: defaults.string(forKey: Self.textSizeKey)
+                .flatMap(MenuBarMeterTuning.TextSize.init(rawValue:)) ?? initial.textSize
+        )
     }
 
-    var tuning: MenuBarMeterTuning {
-        let defaults = MenuBarMeterTuning.defaults
-        return MenuBarMeterTuning(
-            showNumber: showNumber,
-            labelWeight: labelWeight,
-            showPaceTick: showPaceTick,
-            ringLineWidth: MenuBarMeterTuning.ringWidths.contains(ringLineWidth) ? ringLineWidth : defaults.ringLineWidth,
-            markScale: MenuBarMeterTuning.markScales.contains(markScale) ? markScale : defaults.markScale,
-            iconSize: iconSize,
-            textSize: textSize
-        )
+    func saveChanges(from previous: MenuBarMeterTuning, to updated: MenuBarMeterTuning) {
+        guard previous != updated else { return }
+        if previous.showNumber != updated.showNumber { defaults.set(updated.showNumber, forKey: Self.showNumberKey) }
+        if previous.labelWeight != updated.labelWeight { defaults.set(updated.labelWeight.rawValue, forKey: Self.labelWeightKey) }
+        if previous.showPaceTick != updated.showPaceTick { defaults.set(updated.showPaceTick, forKey: Self.showPaceTickKey) }
+        if previous.ringLineWidth != updated.ringLineWidth { defaults.set(updated.ringLineWidth, forKey: Self.ringLineWidthKey) }
+        if previous.markScale != updated.markScale { defaults.set(updated.markScale, forKey: Self.markScaleKey) }
+        if previous.iconSize != updated.iconSize { defaults.set(updated.iconSize.rawValue, forKey: Self.iconSizeKey) }
+        if previous.textSize != updated.textSize { defaults.set(updated.textSize.rawValue, forKey: Self.textSizeKey) }
+        tuning = updated
     }
 }
