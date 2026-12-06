@@ -102,7 +102,8 @@ struct CompactAccountRow: View {
                             arrivalKey: arrivalKey,
                             // KTD15: a window under another kind's header column names itself,
                             // so a limit-promoted "mo" never reads as the column's "5h".
-                            compactLabel: cell.ownLabel ?? ""
+                            compactLabel: cell.ownLabel ?? "",
+                            reset: cell.reset
                         )
                         .frame(width: Self.cellWidth, alignment: .trailing)
                     } else {

@@ -1,31 +1,85 @@
 import Foundation
 
-public struct MeterResetLine: Sendable, Equatable {
-    public let countdown: String
-    /// The coarsest single-unit form of `countdown` ("22h 54m" → "22h"). A Micro row shows
-    /// this instead of the full countdown when the full precision would push the meter off the
-    /// row; the full countdown and reset time still live in the tooltip. Defaults to
-    /// `countdown` so callers that never shorten stay unchanged.
-    public let shortCountdown: String
-    public let tooltip: String
+/// Reset text shared by subscription readings. Freshness decides whether the cell shows a
+/// countdown, a retained reading's age, or the reset a remembered account has missed.
+public struct ResetPresentation: Sendable, Equatable {
+    public let text: String?
+    public let shortText: String?
+    public let spoken: String
+    public let help: String?
+    public let minutesRemaining: Double
+    public let deadline: Date?
+    public let countdownSentence: String?
+    public let retainedReadAt: Date?
+    public let isRetained: Bool
+    public let isMissed: Bool
 
-    public init(countdown: String, shortCountdown: String? = nil, tooltip: String) {
-        self.countdown = countdown
-        self.shortCountdown = shortCountdown ?? countdown
-        self.tooltip = tooltip
+    public init(
+        window: UsageWindow, now: Date, health: ReadingHealth? = nil, capturedAt: Date? = nil,
+        timeZone: TimeZone = .current, locale: Locale = .current
+    ) {
+        let remembered = health?.isRemembered == true
+        if remembered, let missed = Self.missedReset(for: window, now: now, timeZone: timeZone, locale: locale) {
+            self = missed
+        } else if UsageMeterReading(window: window).hidesValue {
+            self.init(spoken: "reset time unavailable")
+        } else if !remembered, health?.failure != nil || !window.freshness.isLive {
+            let readAt = window.observedAt ?? capturedAt
+            let age = Countdown.updatedLabel(capturedAt: readAt, now: now)
+            let spoken = age.map { Countdown.spokenAge("last read \($0)") } ?? "last reading time unknown"
+            self.init(text: age, spoken: spoken, help: health?.status.retainedReadingTip ?? AccountHealth.lastReadingLabel,
+                      retainedReadAt: readAt, isRetained: true)
+        } else if let deadline = PaceEligibility.effectiveDeadline(for: window, now: now),
+                  deadline.timeIntervalSinceReferenceDate.isFinite {
+            let countdown = Countdown.string(to: deadline, now: now)
+            let clock = ResetClockFormatter.phrase(
+                for: deadline, now: now, timeZone: timeZone, locale: locale, includesTimeOnDistantDates: true)
+            let when = deadline < now ? "Reset \(clock)" : clock
+            let relative = switch countdown {
+            case "resets now": "Resets now"
+            case "<1m": "Resets in less than a minute"
+            default: "Resets in \(countdown)"
+            }
+            self.init(text: countdown == "resets now" ? "now" : countdown,
+                      shortText: Countdown.shortString(to: deadline, now: now),
+                      spoken: Countdown.spokenReset(countdown), help: "\(relative) · \(when)", deadline: deadline,
+                      countdownSentence: relative,
+                      minutesRemaining: max(0, (deadline.timeIntervalSince(now) / 60).rounded(.down)))
+        } else if window.freshness.isLive, window.utilization == 0,
+                  window.resetSchedule == .unresolved(.absent) || window.resetSchedule == .unresolved(.elapsed),
+                  !PaceEligibility.isUnusedPool(window, now: now) {
+            self.init(text: "Available", spoken: "available")
+        } else {
+            self.init(spoken: "reset time unavailable")
+        }
     }
-}
 
-public extension UsageWindow {
-    var resetWithoutCadence: Date? {
-        guard kind == .unspecifiedBillingPeriod, resetPrecision == .exact else { return nil }
-        return resetSchedule.deadline
+    private static func missedReset(for window: UsageWindow, now: Date, timeZone: TimeZone, locale: Locale) -> Self? {
+        guard let deadline = window.resetSchedule.deadline,
+              deadline.timeIntervalSinceReferenceDate.isFinite, !(deadline > now) else { return nil }
+        let short = Countdown.resetNotReadLine(
+            resetAt: deadline, now: now, timeZone: timeZone, locale: locale, compact: true)
+        let sentence = Countdown.resetNotReadLine(
+            resetAt: deadline, now: now, timeZone: timeZone, locale: locale)
+        return Self(text: short, spoken: sentence, help: sentence, isMissed: true)
     }
 
-    func meterResetLine(now: Date) -> MeterResetLine? {
-        guard let resetWithoutCadence else { return resetSchedule.meterResetLine(now: now) }
-        let reset = ResetClockFormatter.dateAndTime(for: resetWithoutCadence)
-        return MeterResetLine(countdown: "\(reset.day) \(reset.time)", tooltip: "Resets \(reset.day) at \(reset.time)")
+    private init(
+        text: String? = nil, shortText: String? = nil, spoken: String, help: String? = nil,
+        deadline: Date? = nil, countdownSentence: String? = nil, minutesRemaining: Double = 0,
+        retainedReadAt: Date? = nil,
+        isRetained: Bool = false, isMissed: Bool = false
+    ) {
+        self.text = text
+        self.shortText = shortText == "resets now" ? "now" : shortText ?? text
+        self.spoken = spoken
+        self.help = help
+        self.deadline = deadline
+        self.countdownSentence = countdownSentence
+        self.minutesRemaining = minutesRemaining
+        self.retainedReadAt = retainedReadAt
+        self.isRetained = isRetained
+        self.isMissed = isMissed
     }
 }
 
@@ -120,68 +174,6 @@ public enum Countdown {
         return "<1m"
     }
 
-    /// Complete provider-independent reset sentence for subscription presentation.
-    /// Deliberately derives from scheduled evidence instead of `resetLabel`, so Claude and Codex
-    /// use the same compact relative grammar while source labels remain available to
-    /// diagnostics and snapshot consumers.
-    public static func resetText(resetsAt: Date, now: Date) -> String {
-        resetLine(resetsAt: resetsAt, now: now)?.tooltip ?? "Reset info unavailable"
-    }
-
-    public static func resetLine(resetsAt: Date, now: Date) -> MeterResetLine? {
-        let interval = resetsAt.timeIntervalSince(now)
-        guard interval > 60 else {
-            return MeterResetLine(countdown: "now", tooltip: "Resets now")
-        }
-        let countdown = string(to: resetsAt, now: now)
-        return MeterResetLine(
-            countdown: countdown,
-            shortCountdown: shortString(to: resetsAt, now: now),
-            tooltip: "Resets in \(countdown)"
-        )
-    }
-
-    public static func resetText(for window: UsageWindow, now: Date) -> String {
-        resetText(
-            schedule: window.resetSchedule,
-            utilization: window.utilization,
-            isLive: window.freshness.isLive,
-            now: now
-        )
-    }
-
-    public static func resetText(
-        schedule: ResetSchedule,
-        utilization: Double?,
-        isLive: Bool,
-        now: Date
-    ) -> String {
-        switch schedule {
-        case .scheduled(let deadline):
-            return resetText(resetsAt: deadline, now: now)
-        case .unresolved(let reason):
-            if isLive,
-               utilization == 0,
-               reason == .absent || reason == .elapsed {
-                return "Available"
-            }
-            return "Reset info unavailable"
-        }
-    }
-
-    /// The clock time behind a reset countdown, using the user's time zone and locale.
-    public static func resetClockText(
-        deadline: Date?, windowName: String, now: Date,
-        timeZone: TimeZone = .current, locale: Locale = .current
-    ) -> String? {
-        guard let deadline, deadline.timeIntervalSinceReferenceDate.isFinite else { return nil }
-        let when = ResetClockFormatter.phrase(
-            for: deadline, now: now, timeZone: timeZone, locale: locale, includesTimeOnDistantDates: true
-        )
-        let verb = deadline < now ? "reset" : "resets"
-        return "\(windowName) \(verb) \(when)"
-    }
-
     /// Relative "updated" label for a captured snapshot, e.g. "just now", "3m ago",
     /// "2h ago", "4d ago". Ages use the countdowns' compact units ("4h 59m") so a reset
     /// column, the footer and Settings speak one unit style. Returns nil when there is no
@@ -195,12 +187,6 @@ public enum Countdown {
         if hours < 24 { return "\(hours)h ago" }
         // A remembered account can go unread for days (default-login plan, R7).
         return "\(hours / 24)d ago"
-    }
-
-    /// The Ledger reset column's age for a stale reading: the same compact age as
-    /// `updatedLabel`, which fits the column without scaling ("11m ago", "2h ago").
-    public static func readAgeLabel(capturedAt: Date?, now: Date) -> String? {
-        updatedLabel(capturedAt: capturedAt, now: now)
     }
 
     public static func lastReadLabel(capturedAt: Date?, now: Date) -> String? {

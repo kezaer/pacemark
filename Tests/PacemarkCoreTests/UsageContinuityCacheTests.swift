@@ -290,7 +290,7 @@ struct UsageContinuityCacheTests {
         #expect(restored.observedAt == capturedAt)
         #expect(defaults.data(forKey: "usageContinuitySnapshots.v2") != nil)
         #expect(defaults.data(forKey: "usageContinuitySnapshots.v1") != nil)
-        #expect(Countdown.resetText(for: restored, now: capturedAt) == "Reset info unavailable")
+        #expect(ResetPresentation(window: restored, now: capturedAt).countdownSentence == nil)
     }
 
     @Test func futureVersionedPayloadIsNotOverwrittenBySaveOrRemove() throws {

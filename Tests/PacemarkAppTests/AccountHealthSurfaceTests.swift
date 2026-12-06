@@ -157,10 +157,10 @@ struct AccountHealthSurfaceTests {
             #expect(status.health == .needsAction(.setupOpen))
             #expect(text == SetupSessionCopy.closeSetup)
             #expect(ledger.recovery.message == text)
-            #expect(ledger.recipe.primary?.pace != nil && ledger.recipe.primary?.countdown != nil)
+            #expect(ledger.recipe.primary?.pace != nil && ledger.recipe.primary?.reset.deadline != nil)
             #expect(!ledger.recipe.isDimmed && !ledger.showsStaleBadge)
             #expect(store.summaryCandidates(at: now).contains { $0.key == row.key })
-            #expect(meter.isLiveReading && meter.fill != nil && meter.countdown != nil)
+            #expect(meter.isLiveReading && meter.fill != nil && meter.reset?.deadline != nil)
             #expect(!after.accessibilityLabel.contains("last reading"))
             #expect(after.image.tiffRepresentation == before)
         }

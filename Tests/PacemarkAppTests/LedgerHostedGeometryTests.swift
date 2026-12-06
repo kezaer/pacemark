@@ -248,10 +248,10 @@ struct LedgerHostedGeometryTests {
         let deadline = now.addingTimeInterval(3_600)
         let period = BillingPeriodWindowClassifier.kind(periodType: nil, durationSeconds: nil)
         let window = UsageWindow(kind: period, utilization: 44, resetsAt: deadline)
-        try checkReadingHeadings(snapshot.replacingWindows([window]), pace: "Pace · Period",
+        try checkReadingHeadings(snapshot.replacingWindows([window]), pace: "Pace",
                                  columns: columns, mode: mode)
         try checkReadingHeadings(snapshot.replacingWindows([window], freshness: .stale(.transient("Retrying"))),
-                                 pace: "Pace · Period", columns: columns, mode: mode, reset: "Read")
+                                 pace: "Pace", columns: columns, mode: mode, reset: "Read")
 
         let longName = WindowKind.other("A provider-supplied window name too long for the header")
         let longWindow = UsageWindow(kind: longName, utilization: 44, resetsAt: deadline)
@@ -395,7 +395,7 @@ struct LedgerHostedGeometryTests {
             if recoveryInHeader != nil {
                 top = try #require(rows["capability:\(provider.raw)"]?[.capabilitySecondary]).minY - card.minY
             } else {
-                top = titleCapTop(center: mark.midY) - card.minY
+                top = providerHeaderTop(provider, mark: mark) - card.minY
             }
             let bottom = try opticalBottom(of: parts, in: row)
             checkInsets(top: top, bottom: card.maxY - bottom, leading: leading, scale: scale, label: label)
@@ -430,23 +430,31 @@ struct LedgerHostedGeometryTests {
                     try checkNameChipCentres(row, scale: scale, label: sample.providerID.raw)
                     let bottom = try opticalBottom(of: finalParts(reading, frames: row), in: row)
                     #expect(abs(card.maxY - bottom - 12) <= 1 / scale, "\(sample.providerID)")
-                    if reading.detailWindows.isEmpty {
-                        if plan == nil {
-                            #expect(card.height == 60, "\(sample.providerID) main-branch card height")
-                        } else {
-                            let allowance = 8 - PopoverLedgerType.nameFont.capHeight / 2
-                            #expect(abs(card.height - 60 - allowance) <= 1 / scale, "\(sample.providerID) card height")
-                        }
-                    }
-                    return (height: card.height, name: name.minY - mark.midY,
+                    return (height: card.height, bottom: bottom, name: name.minY - mark.midY,
                             lastDetail: row[.detailLabel].map { $0.minY - mark.midY })
                 }
                 #expect(cards[0].name == cards[1].name, "\(sample.providerID)")
                 #expect(cards[0].lastDetail == cards[1].lastDetail, "\(sample.providerID)")
-                if cards[0].lastDetail != nil {
-                    #expect(cards[0].height == cards[1].height, "\(sample.providerID) grouped card height")
-                }
+                #expect(abs((cards[1].height - cards[0].height) - (cards[1].bottom - cards[0].bottom)) <= 1 / scale)
             }
+        }
+    }
+
+    @Test(arguments: [1.0, 2.0] as [CGFloat])
+    func accountGroupsShareOneGapBetweenCompleteRows(scale: CGFloat) throws {
+        let grouped = DemoFixture.claudeSnapshot
+        let inline = grouped.replacingWindows(Array(grouped.windows.prefix(1)))
+        let entries = [entry(inline, label: "Personal"), entry(grouped, label: "Work"), entry(inline, label: "Studio")]
+        let readings = Dictionary(uniqueKeysWithValues: entries.map { ($0.account.key, presentation($0)) })
+        let section = LedgerSectionView(provider: .claude, name: "Claude", entries: entries, fragment: nil,
+                                        capability: nil, percentageMode: .remaining, now: now, paceTolerance: .default,
+                                        readings: readings)
+        let (_, frames) = hostedCard(section, scale: scale)
+        for (upper, lower) in zip(entries, entries.dropFirst()) {
+            let upperName = try #require(frames[upper.account.key.description]?[.nameLine])
+            let lowerName = try #require(frames[lower.account.key.description]?[.nameLine])
+            let upperReading = try #require(readings[upper.account.key])
+            #expect(abs(lowerName.minY - upperName.minY - upperReading.height - 8) <= 1 / scale)
         }
     }
 
@@ -599,6 +607,11 @@ struct LedgerHostedGeometryTests {
         let font = NSFont.systemFont(ofSize: 11, weight: .semibold)
         // SwiftUI reports a baseline at 11 in its centered 14 pt section-label line.
         return center + (11 - 14 / 2) - font.capHeight
+    }
+
+    private func providerHeaderTop(_ provider: ProviderID, mark: CGRect) -> CGFloat {
+        let height = PacemarkBrandMark.markSize(for: provider.raw, slot: mark.height).height
+        return min(titleCapTop(center: mark.midY), mark.midY - height / 2)
     }
 
     private func opticalBottom(of parts: [LedgerFramePart], in row: [LedgerFramePart: CGRect]) throws -> CGFloat {
@@ -838,7 +851,7 @@ struct LedgerHostedGeometryTests {
                 let leading = nameFrame.minX + PopoverLedgerType.nameBearing(name) - frame.minX
                 let top = last.account.providerID == .cursor && fragment.isFirstFragment
                     ? try #require(rowFrames["capability:cursor"]?[.capabilitySecondary]).minY
-                    : titleCapTop(center: mark.midY)
+                    : providerHeaderTop(last.account.providerID, mark: mark)
                 let bottom = try opticalBottom(of: finalParts(reading, frames: row), in: row)
                 checkInsets(top: top - frame.minY, bottom: frame.maxY - bottom,
                             leading: leading, scale: scale, label: fragment.id)

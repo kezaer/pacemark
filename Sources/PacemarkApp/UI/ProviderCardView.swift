@@ -1178,7 +1178,9 @@ struct ProviderCardView: View {
             now: now,
             dimmed: dimmed,
             meterStyle: meterStyle,
-            arrivalKey: meterArrivalKey
+            arrivalKey: meterArrivalKey,
+            health: snapshot.readingHealth,
+            capturedAt: snapshot.capturedAt
         )
         .padding(.leading, tuning.meterContentInset)
         .padding(.trailing, tuning.meterContentInset)
@@ -1990,11 +1992,8 @@ struct UsageBarsStack: View {
     /// M4A: passed straight through so both of an account's rows draw in together on the
     /// first live view of that account this launch. `nil` keeps a stack static.
     var arrivalKey: AccountKey? = nil
-    /// U8 (R8): per window, in `windows` order, the line that replaces a remembered row's
-    /// meter once its reset has passed. Empty (every engine row) draws every meter.
-    var resetNotReadLines: [String?] = []
-    /// The same lines in the compact form the row draws.
-    var compactResetNotReadLines: [String?] = []
+    var health: ReadingHealth? = nil
+    var capturedAt: Date? = nil
     /// U8 (R7): false on a remembered row, whose identity row already says "Last read …".
     var showsWindowState: Bool = true
     /// U8: true on a remembered row, whose labels and countdowns dim with its meters.
@@ -2002,6 +2001,10 @@ struct UsageBarsStack: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.pacemarkTuning) private var tuning
+
+    func reset(for window: UsageWindow) -> ResetPresentation {
+        ResetPresentation(window: window, now: now, health: health, capturedAt: capturedAt)
+    }
 
     var body: some View {
         if windows.isEmpty {
@@ -2021,9 +2024,9 @@ struct UsageBarsStack: View {
                 // claimed a value changed when a row had only moved. Now a row keeps its
                 // window, and one that arrives or leaves fades.
                 let keyedRows = Self.keyedRows(windows)
-                let resetLabelPeers = keyedRows.enumerated().compactMap { index, row in
-                    resetNotReadLines.indices.contains(index) && resetNotReadLines[index] != nil
-                        ? row.window.kind.displayName : nil
+                let resets = keyedRows.map { reset(for: $0.window) }
+                let resetLabelPeers = zip(keyedRows, resets).compactMap { row, reset in
+                    reset.isMissed ? row.window.kind.displayName : nil
                 }
                 ForEach(Array(keyedRows.enumerated()), id: \.element.key) { index, row in
                     UsageBarView(
@@ -2033,15 +2036,11 @@ struct UsageBarsStack: View {
                         meterStyle: meterStyle,
                         dimmed: dimmed,
                         arrivalKey: arrivalKey,
-                        resetNotReadLine: resetNotReadLines.indices.contains(index) ? resetNotReadLines[index] : nil,
+                        reset: resets[index],
                         showsWindowState: showsWindowState,
                         dimsLabels: dimsLabels
                     )
-                    .resetLine(
-                        peers: resetLabelPeers,
-                        compact: compactResetNotReadLines.indices.contains(index)
-                            ? compactResetNotReadLines[index] : nil
-                    )
+                    .withResetLabelPeers(resetLabelPeers)
                     .transition(PacemarkMotion.fade(PacemarkMotion.valueSpring, reduceMotion: reduceMotion))
                 }
             }

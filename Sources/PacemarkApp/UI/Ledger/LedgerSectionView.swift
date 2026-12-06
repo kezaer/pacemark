@@ -59,7 +59,7 @@ struct LedgerSectionView: View {
         let hasDetailRows = presentations.contains { !$0.detailWindows.isEmpty }
         let shownWindows = presentations.compactMap(\.inlineWindow)
         let kinds = Set(shownWindows.map(\.value.window.kind.persistentID))
-        let names = Set(shownWindows.map(\.column))
+        let names = Set(shownWindows.compactMap(\.column))
         let column = kinds.count == 1 && names.count == 1 ? names.first : nil
         let paceHeading = hasDetailRows ? "Pace" : column.map { "Pace · \($0)" } ?? "Pace"
         let hasReading = presentations.contains { $0.hasReading }
@@ -74,7 +74,7 @@ struct LedgerSectionView: View {
         )
         let lastChipHeight = Self.chipHeight(for: columnLayout.presentations.last, banked: banked.last ?? nil)
         PDSCard(name, titleAccessibilityLabel: PDSSectionHeader.accountLabel(name, count: entries.count),
-                rhythm: Self.rhythm(capability: rows.isEmpty ? nil : capability, lastRow: presentations.last,
+                rhythm: Self.rhythm(provider: provider, capability: rows.isEmpty ? nil : capability, lastRow: presentations.last,
                                     nameChipHeight: lastChipHeight),
                 cardDrag: cardDrag, mark: {
             ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark,
@@ -105,7 +105,7 @@ struct LedgerSectionView: View {
                 .id(entry.account.key)
             }
         }
-        // Names and limit rules group each account, so reserve the gap with no divider.
+        // Names and limit rules group each account. The groups have a clear gap between them.
         .environment(\.pdsCardDrawsDividers, false)
     }
 
@@ -149,7 +149,8 @@ struct LedgerSectionView: View {
         let fit = identityLayout(accounts: accounts, identities: identities, banked: banked,
                                  width: width, connected: connected).presentations.last
         let chipHeight = chipHeight(for: fit, banked: banked.last ?? nil)
-        return last.lastRowOptics(nameChipHeight: chipHeight).bottom - last.lastRowOptics().bottom
+        return rhythm(provider: key.providerID, capability: nil, lastRow: last, nameChipHeight: chipHeight).bottomInset
+            - rhythm(provider: key.providerID, capability: nil, lastRow: last).bottomInset
     }
 
     private func capabilityHeader(_ capability: CapabilityRecoveryPresentation, account: ProviderAccount) -> some View {
@@ -225,7 +226,7 @@ struct LedgerSectionView: View {
     /// The reset column becomes Read only when every row shows at least one stale reading's age.
     static func showsReadAge(_ accounts: [(ProviderAccountEntry, LedgerAccountPresentation)]) -> Bool {
         !accounts.isEmpty && accounts.allSatisfy { _, presentation in
-            presentation.shownWindows.contains { $0.readAt != nil }
+            presentation.shownWindows.contains { $0.reset.retainedReadAt != nil }
         }
     }
 
@@ -250,9 +251,9 @@ struct LedgerSectionView: View {
         entries.enumerated().map { index, entry in
             let key = entry.account.key
             let reading = readings[key]
-            let rhythm = rhythm(capability: index == 0 ? capability : nil, lastRow: reading)
+            let rhythm = rhythm(provider: provider, capability: index == 0 ? capability : nil, lastRow: reading)
             return PopoverColumnSlot(id: "ledger:\(key.description)", providerID: provider,
-                                     fragmentHeader: Double(rhythm.headerHeight + rhythm.headerGap),
+                                     fragmentHeader: Double(rhythm.topInset + rhythm.headerHeight + rhythm.headerGap),
                                      fragmentFooter: Double(rhythm.bottomInset),
                                      fixedHeight: Double(reading?.height ?? LedgerMetrics.accountContentHeight),
                                      hiddenWindowIDs: reading?.hiddenWindowIDs ?? [])
@@ -260,11 +261,12 @@ struct LedgerSectionView: View {
     }
 
     private static func rhythm(
-        capability: CapabilityRecoveryPresentation?, lastRow: LedgerAccountPresentation?, nameChipHeight: CGFloat? = nil
+        provider: ProviderID, capability: CapabilityRecoveryPresentation?,
+        lastRow: LedgerAccountPresentation?, nameChipHeight: CGFloat? = nil
     ) -> PDSCardRhythm {
         let height = LedgerMetrics.accountContentHeight
         return LedgerMetrics.cardRhythm(
-            capabilityControlHeight: capability?.ledgerControlHeight,
+            provider: provider, capabilityControlHeight: capability?.ledgerControlHeight,
             lastRow: lastRow?.lastRowOptics(nameChipHeight: nameChipHeight)
                 ?? .init(height: height, edges: [LedgerMetrics.nameEdge(in: height)])
         )

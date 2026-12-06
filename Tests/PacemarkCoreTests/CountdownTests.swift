@@ -18,10 +18,11 @@ struct CountdownTests {
         #expect(Countdown.spokenReset("later today") == "later today")
     }
 
-    @Test func immediateResetCopyStartsAtTheSourceBoundary() {
+    @Test func subMinuteResetUsesTheSamePrecisionAcrossSurfaces() {
         #expect(text(after: 61) == "Resets in 1m")
-        #expect(text(after: 60) == "Resets now")
-        #expect(text(after: -60) == "Resets now")
+        #expect(text(after: 60) == "Resets in 1m")
+        #expect(text(after: 59) == "Resets in less than a minute")
+        #expect(text(after: 0) == "Resets now")
     }
 
     @Test func resetClockShowsTimeForBothNearAndDistantDeadlines() throws {
@@ -30,13 +31,14 @@ struct CountdownTests {
         let now = try #require(DateParsing.iso8601("2025-12-01T08:00:00Z"))
         let tomorrow = now.addingTimeInterval(25 * 3_600)
         let distant = now.addingTimeInterval(7 * 86_400 + 8 * 3_600)
-        func clockText(_ deadline: Date, windowName: String) -> String? {
-            Countdown.resetClockText(deadline: deadline, windowName: windowName, now: now, timeZone: utc, locale: locale)?
+        func help(_ schedule: ResetSchedule) -> String? {
+            let window = UsageWindow(kind: .weekly, utilization: 50, resetSchedule: schedule)
+            return ResetPresentation(window: window, now: now, timeZone: utc, locale: locale).help?
                 .replacingOccurrences(of: "\u{202F}", with: " ")
         }
-        #expect(clockText(tomorrow, windowName: "Weekly") == "Weekly resets tomorrow at 9:00 AM")
-        #expect(clockText(distant, windowName: "Monthly") == "Monthly resets Mon, Dec 8 at 4:00 PM")
-        #expect(Countdown.resetClockText(deadline: nil, windowName: "Monthly", now: now, timeZone: utc, locale: locale) == nil)
+        #expect(help(.scheduled(tomorrow))?.hasSuffix("· tomorrow at 9:00 AM") == true)
+        #expect(help(.scheduled(distant))?.hasSuffix("· Mon, Dec 8 at 4:00 PM") == true)
+        #expect(help(.unresolved(.absent)) == nil)
     }
 
     /// R2M3: past the deadline the countdown holds "now" rather than blanking — the
@@ -47,10 +49,12 @@ struct CountdownTests {
         #expect(text(after: -37 * 60) == "Resets now")
         #expect(text(after: -4 * 3_600) == "Resets now")
 
-        let elapsed = Countdown.resetLine(resetsAt: now.addingTimeInterval(-3_600), now: now)
-        #expect(elapsed?.countdown == "now")
-        #expect(elapsed?.shortCountdown == "now")
-        #expect(elapsed?.tooltip == "Resets now")
+        let window = UsageWindow(kind: .fiveHour, utilization: 50, resetsAt: now.addingTimeInterval(-3_600))
+        let elapsed = ResetPresentation(window: window, now: now)
+        #expect(elapsed.text == "now")
+        #expect(elapsed.shortText == "now")
+        #expect(elapsed.spoken == "resets now")
+        #expect(elapsed.minutesRemaining == 0)
     }
 
     /// A new capture is what ends the hold: a later deadline resumes the countdown.
@@ -81,18 +85,18 @@ struct CountdownTests {
             freshness: .stale(observedAt: now.addingTimeInterval(-300))
         )
 
-        #expect(Countdown.resetText(for: liveZeroAbsent, now: now) == "Available")
-        #expect(Countdown.resetText(for: liveZeroElapsed, now: now) == "Available")
-        #expect(Countdown.resetText(for: liveNonzeroAbsent, now: now) == "Reset info unavailable")
-        #expect(Countdown.resetText(for: staleZeroAbsent, now: now) == "Reset info unavailable")
+        #expect(ResetPresentation(window: liveZeroAbsent, now: now).text == "Available")
+        #expect(ResetPresentation(window: liveZeroElapsed, now: now).text == "Available")
+        #expect(ResetPresentation(window: liveNonzeroAbsent, now: now).text == nil)
+        #expect(ResetPresentation(window: staleZeroAbsent, now: now).isRetained)
     }
 
-    private func text(after interval: TimeInterval) -> String {
+    private func text(after interval: TimeInterval) -> String? {
         let window = UsageWindow(
             kind: .weekly,
             utilization: 20,
             resetSchedule: .scheduled(now.addingTimeInterval(interval))
         )
-        return Countdown.resetText(for: window, now: now)
+        return ResetPresentation(window: window, now: now).countdownSentence
     }
 }

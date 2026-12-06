@@ -80,9 +80,21 @@ for fixture in "${fixtures[@]}"; do
         "${geometry[@]}" "$out/$fixture-dark.geometry.json" --compare "$out/$fixture-light.geometry.json" || status=1
     fi
 done
+check_card_rhythm() {
+    local scale=$1 appearance name
+    for appearance in light dark; do
+        name="$out/ledger-card-insets-${scale}x-$appearance"
+        "$qa" launch --scenario ledger-card-insets --appearance "$appearance" --account-layout ledger \
+            --popover --ledger-geometry --summary-slots off off
+        "$qa" geometry --window popover > "$name.ax.json"
+        "${geometry[@]}" "$name.ax.json" --fixture ledger-card-insets --scale "$scale" > "$name.geometry.json"
+    done
+}
+check_card_rhythm 2
 check_footer 2
 stop_display
 start_display 1
+check_card_rhythm 1
 check_footer 1
 stop_display
 if [[ "$mode" == --record && "$status" == 0 ]]; then

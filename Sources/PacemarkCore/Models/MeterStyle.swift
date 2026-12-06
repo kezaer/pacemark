@@ -561,12 +561,3 @@ public enum MeterRecipe {
     }
 
 }
-
-public extension ResetSchedule {
-    /// Produces the row's bare countdown and tooltip sentence from the same scheduled
-    /// evidence. Unresolved or elapsed evidence has no reset line to display.
-    func meterResetLine(now: Date) -> MeterResetLine? {
-        guard case .scheduled(let deadline) = self else { return nil }
-        return Countdown.resetLine(resetsAt: deadline, now: now)
-    }
-}

@@ -211,8 +211,8 @@ struct ClaudeProviderTests {
         #expect(snap.freshness == .live)
         #expect(session?.resetSchedule == .unresolved(.absent))
         #expect(weekly?.resetSchedule == .unresolved(.absent))
-        #expect(session.map { Countdown.resetText(for: $0, now: snap.capturedAt!) } == "Available")
-        #expect(weekly.map { Countdown.resetText(for: $0, now: snap.capturedAt!) } == "Reset info unavailable")
+        #expect(session.map { ResetPresentation(window: $0, now: snap.capturedAt!).text } == "Available")
+        #expect(weekly.flatMap { ResetPresentation(window: $0, now: snap.capturedAt!).text } == nil)
     }
 
     @Test func malformedAndInvalidZoneResetEvidenceRemainTyped() async throws {

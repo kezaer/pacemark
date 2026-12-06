@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import re
 import sys
-from layout_rules import card_header_spacing
+from layout_rules import LEDGER_RHYTHM_POSES, card_header_spacing, ledger_rhythm_measurements
 
 CHIP_IDS = {
     "ledger.account.badge": "badge",
@@ -264,6 +264,12 @@ if __name__ == "__main__":
         sys.exit(compare(json.loads(options.compare.read_text()), report, options.scale))
     measurements = snapshot(report["geometry"], options.fixture)
     failures = centred_chips(measurements, options.scale)
+    if options.fixture in LEDGER_RHYTHM_POSES:
+        for result in ledger_rhythm_measurements(report["geometry"], options.fixture, options.scale):
+            label, (value,) = result["rule"], result["points"]
+            measurements[label] = value
+            if not result["pass"]:
+                failures.append(f"{label}: measured {value:g} pt at {options.scale}x")
     if options.rhythm_against:
         baseline = json.loads(options.rhythm_against.read_text())
         failures += compare_rhythm(snapshot(baseline["geometry"], options.fixture), measurements, options.scale)

@@ -68,7 +68,7 @@ extension IdentityRow where Mark == ProviderLogoView, Accessory == IdentityLoadi
 /// its snapshot. Keyed on kind, never on freshness: an engine row that is stale or has an
 /// unavailable window keeps the "Stale" capsule, its gauges and its retry, exactly as before.
 /// A remembered row carries "Last read …" where "Stale" would be, draws a window past its
-/// reset as one line (`RememberedRowRecipe`), dims its whole meter stack (mock dl-a2), and
+/// reset as one line (`ResetPresentation`), dims its whole meter stack (mock dl-a2), and
 /// offers no retry: it is never probed (`DisplayAccountKind.offersRetry`). No kind carries a
 /// default-login marker (R16).
 struct AccountRowKindPresentation: Equatable {
@@ -76,11 +76,6 @@ struct AccountRowKindPresentation: Equatable {
     let isStale: Bool
     /// The remembered row's tag; nil on engine rows.
     let lastReadLabel: String?
-    /// Per window, in `snapshot.windows` order: the reset line that replaces its meter, or
-    /// nil for a meter. Empty on engine rows.
-    let resetNotReadLines: [String?]
-    /// The same lines in the compact form the row draws.
-    let compactResetNotReadLines: [String?]
     /// Full's per-window "· Last known …" label.
     let showsWindowState: Bool
     /// The whole stack reads as secondary: gauges and numbers dimmed whatever the
@@ -90,30 +85,17 @@ struct AccountRowKindPresentation: Equatable {
 
     init(
         entry: ProviderAccountEntry,
-        now: Date,
-        timeZone: TimeZone = .current,
-        locale: Locale = .current
+        now: Date
     ) {
         switch entry.kind {
         case .engine:
             isStale = providerCardHasTransientStaleState(entry.snapshot)
             lastReadLabel = nil
-            resetNotReadLines = []
-            compactResetNotReadLines = []
             showsWindowState = true
             dimsWholeRow = false
         case .remembered:
-            let recipe = RememberedRowRecipe(
-                windows: entry.snapshot.windows,
-                lastReadAt: entry.lastReadAt ?? entry.snapshot.capturedAt,
-                now: now,
-                timeZone: timeZone,
-                locale: locale
-            )
             isStale = false
-            lastReadLabel = recipe.lastReadLabel
-            resetNotReadLines = recipe.resetNotReadLines
-            compactResetNotReadLines = recipe.compactResetNotReadLines
+            lastReadLabel = Countdown.lastReadLabel(capturedAt: entry.lastReadAt ?? entry.snapshot.capturedAt, now: now)
             showsWindowState = false
             dimsWholeRow = true
         }
@@ -420,8 +402,8 @@ struct AccountSectionView: View {
             dimmed: dimmed,
             meterStyle: meterStyle,
             arrivalKey: account.key,
-            resetNotReadLines: kind?.resetNotReadLines ?? [],
-            compactResetNotReadLines: kind?.compactResetNotReadLines ?? [],
+            health: ReadingHealth(snapshot: snapshot, isRemembered: kind?.dimsWholeRow == true),
+            capturedAt: snapshot.capturedAt,
             showsWindowState: kind?.showsWindowState ?? true,
             dimsLabels: kind?.dimsWholeRow ?? false
         )

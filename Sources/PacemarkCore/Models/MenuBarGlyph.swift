@@ -151,7 +151,7 @@ public struct MenuBarMeter: Sendable, Equatable {
     public let glyph: MenuBarGlyphKind
     public let badge: String?
     public let pace: MenuBarPace?
-    public let countdown: String?
+    public let reset: ResetPresentation?
 
     public var drawsDottedGauge: Bool {
         let readingNeedsAttention = readingHealth?.status.needsSetupAttention ?? summary.needsAttention
@@ -167,10 +167,10 @@ public struct MenuBarMeter: Sendable, Equatable {
         let unit = summary.percentageMode == .used ? "used" : "left"
         let amount = summary.text.replacingOccurrences(of: "%", with: " percent \(unit)")
         if !isLiveReading {
-            return [detail, status, AccountHealth.lastReadingLabel.lowercased(), amount]
+            return [detail, status, AccountHealth.lastReadingLabel.lowercased(), amount, reset?.spoken]
                 .compactMap { $0 }.joined(separator: ", ")
         }
-        return [detail, status, amount, pace?.tier?.label.lowercased(), countdown.map(Countdown.spokenReset)]
+        return [detail, status, amount, pace?.tier?.label.lowercased(), reset?.spoken]
             .compactMap { $0 }.joined(separator: ", ")
     }
 
@@ -182,7 +182,7 @@ public struct MenuBarMeter: Sendable, Equatable {
                 isLiveReading: Bool = false, health: AccountHealth? = nil, readingHealth: ReadingHealth? = nil,
                 sourceAccountKey: AccountKey? = nil, sourceWindowID: String? = nil,
                 glyph: MenuBarGlyphKind = .capsule, badge: String? = nil, pace: MenuBarPace? = nil,
-                countdown: String? = nil) {
+                reset: ResetPresentation? = nil) {
         self.summary = summary
         self.fill = fill
         self.awaitingFirstReading = awaitingFirstReading
@@ -194,6 +194,6 @@ public struct MenuBarMeter: Sendable, Equatable {
         self.glyph = glyph
         self.badge = badge
         self.pace = pace
-        self.countdown = countdown
+        self.reset = reset
     }
 }

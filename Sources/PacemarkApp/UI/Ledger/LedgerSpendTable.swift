@@ -79,7 +79,9 @@ struct LedgerSpendTable: View {
                 edges.append(PDSOpticalLayout.centeredControl(height: LedgerMetrics.setupChipHeight, in: height))
             }
         }
-        return LedgerMetrics.cardRhythm(lastRow: .init(height: height, edges: edges))
+        // Spend rows share a painted divider with clearance on both sides.
+        return LedgerMetrics.cardRhythm(rowGap: 2 * PDS.Space.s + PDS.Metrics.dividerSlot,
+                                        lastRow: .init(height: height, edges: edges))
     }
 
     static func slot(snapshots: [APISpendSnapshot]) -> PopoverColumnSlot {

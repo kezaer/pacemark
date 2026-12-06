@@ -432,7 +432,7 @@ public enum DemoFixture {
     // MARK: Helpers
 
     /// A future `resetsAt` for demo windows. The popover renders these live via
-    /// `Countdown.resetText`, which *truncates* the remaining time — so callers add a
+    /// `ResetPresentation`, which *truncates* the remaining time — so callers add a
     /// small `minutes:`/`seconds:` buffer to keep the displayed value on the intended
     /// minute/hour despite the ~1s capture delay (KTD5: the popover derives reset text
     /// from `resetsAt`, not `resetLabel`).
@@ -903,12 +903,22 @@ extension DemoFixture {
                     .stale(for: .grok, reason: .providerSetup(.grokTransientCapture)), label: "Main"),
             ]
         case .ledgerCardInsets:
-            let antigravity = UsageSnapshot(providerID: .antigravity,
-                                            windows: [UsageWindow(kind: .weekly, utilization: 42, resetsAt: soon(days: 3))],
-                                            planLabel: nil, capturedAt: now, freshness: .live)
+            let weekly = UsageWindow(kind: .weekly, utilization: 42, resetsAt: soon(days: 3))
+            let codexLite = UsageSnapshot(providerID: .codex, windows: [weekly], planLabel: "Prolite",
+                                          capturedAt: now, freshness: .live)
+            let codexPro = UsageSnapshot(providerID: .codex, windows: [weekly], planLabel: "Pro",
+                                         capturedAt: now, freshness: .live)
+            let work = ProviderAccount(id: AccountID("work"), providerID: .codex, label: "200")
+            let grok = UsageSnapshot(providerID: .grok, windows: [
+                UsageWindow(kind: .unspecifiedBillingPeriod, utilization: 25.5, resetsAt: soon(days: 16)),
+            ], planLabel: "Free", capturedAt: now, freshness: .live)
+            let antigravity = UsageSnapshot(providerID: .antigravity, windows: [weekly], planLabel: nil,
+                                            capturedAt: now, freshness: .live)
             pairs = [
-                builtInProviderPair(provider: .grok, snapshot:
-                    .stale(for: .grok, reason: .providerSetup(.grokTransientCapture)), label: "Main"),
+                builtInProviderPair(provider: .claude, snapshot: claudeSnapshot, label: "Main"),
+                builtInProviderPair(provider: .codex, snapshot: codexLite, label: "100"),
+                (work, DemoUsageProvider(id: .codex, displayName: "Codex", snapshot: codexPro, accountID: work.id)),
+                builtInProviderPair(provider: .grok, snapshot: grok, label: "Main"),
                 builtInProviderPair(provider: .antigravity, snapshot: antigravity, label: "Main"),
             ]
         case .ledgerChipCentering:
@@ -958,11 +968,11 @@ extension DemoFixture {
                 let status = try? JSONDecoder().decode(GrokCLIAuthStatusDTO.self, from: Data(response.utf8))
                 let identity = AccountIdentity.grokBuild(userID: status?.userID, source: source)
                 // Both allowances are healthy and have a reset date without a known duration.
-                // The Ledger and menu bar poses exercise the on-pace swatch for both CLI slots.
+                // The separate rows exercise day/hour and hour/minute countdowns alongside the on-pace swatch.
                 let snapshot = UsageSnapshot(
                     providerID: source,
                     windows: [UsageWindow(kind: .unspecifiedBillingPeriod, utilization: work ? 48 : 25.5,
-                                          resetsAt: soon(days: work ? 13 : 16, hours: 5, minutes: 52))],
+                                          resetsAt: work ? soon(hours: 3, minutes: 15) : soon(days: 16, hours: 5, minutes: 52))],
                     planLabel: work ? "Pro" : "Free",
                     accountEmail: status?.email,
                     capturedAt: now, freshness: .live, identity: identity.map(AccountIdentityOutcome.known)
