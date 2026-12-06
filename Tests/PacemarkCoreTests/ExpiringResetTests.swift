@@ -36,7 +36,10 @@ struct ExpiringResetTests {
             readings: [snapshot, snapshot], now: now,
             timeZone: TimeZone(secondsFromGMT: 3600)!, locale: Locale(identifier: "en_GB")
         )
-        #expect(presentation.lines.map(\.text) == ["Next in 1d"] + (1...13).map { "\($0)d" })
+        #expect(presentation.lines.map(\.text) == ["1d"] + (1...13).map { "\($0)d" })
+        #expect(presentation.firstExpiry == dates[0])
+        #expect(presentation.lines[0].absolute == "16 Jan · 09:00")
+        #expect(presentation.lines[13].absolute == "28 Jan · 09:00")
         #expect(presentation.lines[0].help.contains("09:00"))
         #expect(presentation.lines[0].spoken.contains("Expires in 1 day"))
         #expect(presentation.lines[13].spoken.contains("Expires in 13 days"))
@@ -53,14 +56,16 @@ struct ExpiringResetTests {
             ExpiringResetPresentation(readings: snapshots, now: now).lines
         }
         #expect(inventory(.pending(for: .codex)).map(\.text) == ["Unknown"])
+        #expect(inventory(.pending(for: .codex)).first?.absolute == nil)
         #expect(inventory(reading(count: 12, at: now)).map(\.text) == ["Unknown"])
         #expect(inventory(reading(count: 1, expiries: [now], at: now)).map(\.text) == ["Unknown"])
         #expect(inventory(reading(count: 0, at: now), stale).map(\.text) == ["None"])
-        #expect(inventory(old).first?.lastRead == "last read 1d ago")
+        #expect(inventory(old).first?.lastRead == "Last read 1d ago")
         for retained in [inventory(stale), inventory(reading(count: 2, at: now), stale)] {
-            #expect(retained.map(\.text) == ["Next in 20m", "30m"])
-            #expect(retained.map(\.lastRead) == ["last read 2h ago", nil])
-            #expect(retained.first?.spoken.contains("last read 2 hours ago") == true)
+            #expect(retained.map(\.text) == ["20m", "30m"])
+            #expect(retained.compactMap(\.absolute).count == 2)
+            #expect(retained.map(\.lastRead) == ["Last read 2h ago", nil])
+            #expect(retained.first?.spokenLastRead == "Last read 2 hours ago")
         }
     }
 
@@ -151,7 +156,7 @@ struct ExpiringResetTests {
         #expect(!store.expiringResets.settings.isEnabled)
         #expect(store.expiringResets.settings.leadTime == .ten)
         let inventory = try #require(store.expiringResetRow(for: row)?.inventory)
-        #expect(inventory.lines.map(\.text) == ["Next in 11m", "11m", "1h 11m"])
+        #expect(inventory.lines.map(\.text) == ["11m", "11m", "1h 11m"])
         await store.expiringResets.advance(store)
         #expect(rig.transport.reads == 0)
 
@@ -419,13 +424,30 @@ struct ExpiringResetTests {
         let borrowed = ProviderAccount(borrowing: .init(path: homePath, source: .manual), providerID: .codex, label: "Attached")
         let store = await rig.store(extra: [borrowed, .builtIn(for: .claude)])
         #expect(!store.displayAccounts(for: .claude).isEmpty)
+        #expect(!store.expiringResets.settings.isEnabled)
         #expect(store.expiringResetRows.map(\.id) == [rig.account.key, borrowed.key])
+        #expect(store.expiringResetRows.first?.inventory.lines.first?.text == "11m")
         store.setExpiringResetsEnabled(true)
         store.setSurfaceEnabled(false, for: .codexSubscription)
-        #expect(store.expiringResetRows.first?.inventory.lines.first?.text == "Next in 11m")
+        #expect(store.expiringResetRows.first?.inventory.lines.first?.text == "11m")
         #expect(store.expiringResetRows.last?.inventory.lines.first?.text == "Unknown")
         rig.clock.advance(360)
         await store.expiringResets.advance(store)
+        #expect(rig.transport.reads == 0)
+    }
+
+    @Test func settingsSortsAccountGroupsByEarliestKnownExpiry() async throws {
+        let rig = try Rig()
+        defer { rig.cleanUp() }
+        let first = ProviderAccount(id: AccountID("first"), providerID: .codex, label: "First")
+        let unknown = ProviderAccount(id: AccountID("unknown"), providerID: .codex, label: "Unknown")
+        let store = await rig.store(extra: [unknown, first])
+        let now = rig.clock.now
+        store.snapshots[first.key] = reading(count: 2, expiries: [rig.later, now.addingTimeInterval(60)], at: now)
+
+        let rows = store.expiringResetRows
+        #expect(rows.map(\.id) == [first.key, rig.account.key, unknown.key])
+        #expect(rows.map { $0.inventory.lines.map(\.text) } == [["1m", "1h 11m"], ["11m", "11m", "1h 11m"], ["Unknown"]])
         #expect(rig.transport.reads == 0)
     }
 
@@ -446,7 +468,7 @@ struct ExpiringResetTests {
         #expect(store.expiringResetTargets().map(\.account.key) == [attached.key])
         let row = try #require(store.expiringResetRows.first { $0.id == attached.key })
         #expect(row.label == (source.isT3 ? "200 (T3 Code)" : "200 (Folder)"))
-        #expect(row.inventory.lines.map(\.text) == ["Next in 11m", "11m", "1h 11m"])
+        #expect(row.inventory.lines.map(\.text) == ["11m", "11m", "1h 11m"])
         rig.transport.beforeReply = { #expect(store.expiringResets.sendingAccount == attached.key) }
         store.setExpiringResetsEnabled(true)
         rig.clock.advance(60)

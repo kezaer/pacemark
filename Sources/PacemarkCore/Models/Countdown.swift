@@ -17,10 +17,11 @@ public struct ResetPresentation: Sendable, Equatable {
     /// A banked expiry has a deadline even though it has no quota window.
     static func expiryTime(
         _ date: Date, now: Date, timeZone: TimeZone = .current, locale: Locale = .current
-    ) -> (countdown: String, spokenDuration: String, exact: String) {
+    ) -> (countdown: String, spokenDuration: String, absolute: String, exact: String) {
         let countdown = Countdown.string(to: date, now: now)
         let spoken = countdown == "<1m" ? "less than a minute" : Countdown.spokenDuration(countdown)
-        return (countdown, spoken, ResetClockFormatter.exact(date, timeZone: timeZone, locale: locale))
+        let clock = ResetClockFormatter.expiry(date, now: now, timeZone: timeZone, locale: locale)
+        return (countdown, spoken, clock.absolute, clock.exact)
     }
 
     public init(

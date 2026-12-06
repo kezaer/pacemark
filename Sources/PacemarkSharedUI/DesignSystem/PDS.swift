@@ -592,16 +592,6 @@ public struct PDSRow<Leading: View, Trailing: View>: View {
   }
 }
 
-/// Keep related form rows together, with the card's divider between groups.
-public struct PDSRowGroup<Content: View>: View {
-  let content: Content
-  public init(@ViewBuilder content: () -> Content) { self.content = content() }
-  public var body: some View {
-    VStack(spacing: .zero) { content }
-      .containerValue(\.ownsFormPadding, true)
-  }
-}
-
 /// Geometry shared by column labels and their values.
 public enum PDSColumns {
   case text, number
@@ -1448,7 +1438,11 @@ public extension View {
 
   /// Measure the allocated heading track, including the space around its text.
   func pdsSettingsTableHeadingColumn(_ column: String) -> some View {
-    modifier(PDSSettingsHeadingTrack(column: column))
+    modifier(PDSSettingsColumnTrack(column: column))
+  }
+
+  func pdsSettingsTableCellColumn(_ column: String) -> some View {
+    modifier(PDSSettingsColumnTrack(column: "cell.\(column)"))
   }
 
   /// Preserve the text's own frame when SwiftUI coalesces the enclosing control for VoiceOver.
@@ -1462,7 +1456,7 @@ public extension View {
   }
 }
 
-private struct PDSSettingsHeadingTrack: ViewModifier {
+private struct PDSSettingsColumnTrack: ViewModifier {
   let column: String
   @Environment(\.pdsSettingsColumnFrameProbe) private var report
   @Namespace private var id

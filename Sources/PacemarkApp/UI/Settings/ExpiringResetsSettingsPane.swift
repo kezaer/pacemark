@@ -9,6 +9,7 @@ struct ExpiringResetsSettingsPane: View {
     let onOpenAccounts: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         let _ = BenchCounters.hit("ExpiringResetsSettingsPane")
@@ -65,37 +66,81 @@ struct ExpiringResetsSettingsPane: View {
 
     private func accountCard(_ rows: [UsageStore.ExpiringResetRow]) -> some View {
         let name = ProviderID.codex.displayName
+        let lines = rows.flatMap(\.inventory.lines).filter { $0.absolute != nil }
+        let columns = SettingsTableTracks(columns: [
+            .init(.account, .elideWithReveal(minimum: SettingsTableText.identityMinimum)),
+            .init(.expires, .required(timeWidth(heading: "Expires", values: lines.compactMap(\.absolute)))),
+            .init(.remaining, .required(timeWidth(heading: "In", values: lines.map(\.text))))
+        ], spacing: PDS.Space.s, scale: displayScale, expanding: .account)
         return SettingsLedgerTile(title: name, provider: .codex,
                                   titleAccessibilityLabel: PDSSectionHeader.accountLabel(name, count: rows.count),
                                   caption: { EmptyView() }) {
-            ForEach(rows) { row in
-                PDSRowGroup {
-                    ForEach(row.inventory.lines.indices, id: \.self) { index in
-                        PDSRow {
-                            if index == 0 {
-                                PDSRowTitle(row.label)
-                            } else {
-                                PDSRowTitle("").accessibilityHidden(true)
-                            }
-                        } trailing: {
-                            expiryLabel(row.inventory.lines[index])
+            PDSSettingsTable(columns: columns) {
+                SettingsTableHeading("Account")
+                    .padding(.leading, PDS.Metrics.providerMark + PDS.Space.xs)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .pdsSettingsTableHeadingColumn(SettingsTableColumn.account.rawValue)
+                timeHeading("Expires", column: .expires)
+                timeHeading("In", column: .remaining)
+            } rows: { columns in
+                ForEach(rows) { row in
+                    VStack(spacing: .zero) {
+                        ForEach(row.inventory.lines.indices, id: \.self) { index in
+                            expiryRow(row.inventory.lines[index], account: row.label, columns: columns)
                         }
                     }
+                    .onAppear { LiveSmoke.expiringResetRowAppeared(row) }
                 }
-                .onAppear { LiveSmoke.expiringResetRowAppeared(row) }
             }
         }
     }
 
-    private func expiryLabel(_ line: ExpiringResetPresentation.Line) -> some View {
-        let age = line.lastRead.map { Text(" · \($0)").foregroundStyle(PDS.Ink.inkTertiary) } ?? Text("")
-        return Text("\(Text(line.text))\(age)")
+    private func timeWidth(heading: String, values: [String]) -> CGFloat {
+        max(SettingsTableText.heading.width(heading), values.map { SettingsTableText.number.width($0) }.max() ?? 0)
+    }
+
+    private func timeHeading(_ title: String, column: SettingsTableColumn) -> some View {
+        SettingsTableHeading(title)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .pdsSettingsTableHeadingColumn(column.rawValue)
+    }
+
+    private func expiryRow(_ line: ExpiringResetPresentation.Line, account: String, columns: SettingsTableTracks) -> some View {
+        PDSSettingsTableRow(columns: columns, lastCellSpansRemainingColumns: line.absolute == nil) {
+            VStack(alignment: .leading, spacing: PDS.Space.xs) {
+                Text(account).font(PopoverLedgerType.name).lineLimit(1)
+                    .help(account)
+                    .accessibilityLabel(line.spokenLastRead.map { "\(account), \($0)" } ?? account)
+                    .accessibilityIdentifier("expiringResets.account")
+                if let age = line.lastRead {
+                    Text(age).font(PDS.Typography.secondary).foregroundStyle(PDS.Ink.inkTertiary)
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(.leading, PDS.Metrics.providerMark + PDS.Space.xs)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .pdsSettingsTableCellColumn(SettingsTableColumn.account.rawValue)
+            if let absolute = line.absolute {
+                timeCell(absolute, spoken: line.help, help: line.help, identifier: "expiringResets.absolute")
+                    .pdsSettingsTableCellColumn(SettingsTableColumn.expires.rawValue)
+                timeCell(line.text, spoken: line.spoken, help: line.help, identifier: "expiringResets.expiry")
+                    .pdsSettingsTableCellColumn(SettingsTableColumn.remaining.rawValue)
+            } else {
+                timeCell(line.text, spoken: line.spoken, help: line.help, identifier: "expiringResets.expiry")
+                    .pdsSettingsTableCellColumn("availability")
+            }
+        }
+        .padding(.vertical, PDS.Space.s + PDS.Metrics.dividerSlot)
+    }
+
+    private func timeCell(_ title: String, spoken: String, help: String, identifier: String) -> some View {
+        Text(title)
             .font(PopoverLedgerType.status)
             .foregroundStyle(PDS.Ink.inkSecondary)
-            .multilineTextAlignment(.trailing)
-            .fixedSize(horizontal: false, vertical: true)
-            .help(line.help)
-            .accessibilityLabel(line.spoken)
-            .accessibilityIdentifier("expiringResets.expiry")
+            .fixedSize()
+            .help(help)
+            .accessibilityLabel(spoken)
+            .accessibilityIdentifier(identifier)
+            .frame(maxWidth: .infinity, alignment: .trailing)
     }
 }

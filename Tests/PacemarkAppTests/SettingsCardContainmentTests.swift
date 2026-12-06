@@ -77,6 +77,13 @@ struct SettingsCardContainmentTests {
             await host.layout()
             try host.checkProviderTableColumns(columns, state: "\(pane.label) at \(width) pt, \(scale)x")
         }
+        let expiringResets = await Fixture(scale: scale, scenario: .expiringResetsStale)
+        let host = expiringResets.host(.expiringResets, width: width)
+        await host.layout()
+        try host.checkProviderTableColumns(["account", "expires", "remaining"],
+                                           state: "Expiring Resets at \(width) pt, \(scale)x",
+                                           providers: ["Codex"],
+                                           cellCounts: ["account": 3, "expires": 2, "remaining": 2, "availability": 1])
     }
 
     @MainActor private struct Fixture {
@@ -84,11 +91,11 @@ struct SettingsCardContainmentTests {
         let store: UsageStore
         let scale: CGFloat
 
-        init(scale: CGFloat, warmUpSample: Bool = false) async {
+        init(scale: CGFloat, warmUpSample: Bool = false, scenario: DemoFixture.MultiAccountScenario = .sixProviders) async {
             self.scale = scale
             store = warmUpSample
                 ? MenuBarRenderHarness.fixtureStore(preferences: Preferences(defaults: defaults), warmUpSample: true)
-                : AppComposition.demoMultiAccountStore(scenario: .sixProviders, defaults: defaults)
+                : AppComposition.demoMultiAccountStore(scenario: scenario, defaults: defaults)
             await store.refreshAll()
         }
 
@@ -184,17 +191,20 @@ struct SettingsCardContainmentTests {
             }
         }
 
-        func checkProviderTableColumns(_ names: [String], state: String) throws {
+        func checkProviderTableColumns(_ names: [String], state: String,
+                                       providers: Set<String> = ["Claude", "Codex", "Antigravity"],
+                                       cellCounts: [String: Int] = [:]) throws {
             let tolerance: CGFloat = 0.5
             let tables = cards.values.compactMap { card -> (Card, [(name: String, frame: CGRect)])? in
                 let tracks = columns.values.filter { card.bounds.contains($0.frame) }
                 return tracks.isEmpty ? nil : (card, tracks)
             }
-            #expect(Set(tables.compactMap { $0.0.title }).isSuperset(of: ["Claude", "Codex", "Antigravity"]),
+            #expect(Set(tables.compactMap { $0.0.title }).isSuperset(of: providers),
                     "Missing provider tables in \(state)")
             var rails: [String: CGRect] = [:]
-            for (card, tracks) in tables {
+            for (card, columns) in tables {
                 let name = card.title ?? "Untitled card"
+                let tracks = columns.filter { !$0.name.hasPrefix("cell.") }
                 let byName = Dictionary(grouping: tracks, by: \.name)
                 #expect(tracks.count == names.count, "Unexpected heading tracks for \(name) in \(state)")
                 for column in names {
@@ -216,6 +226,16 @@ struct SettingsCardContainmentTests {
                 let inset = PDS.Metrics.cardHorizontalInset
                 #expect(abs(left - card.bounds.minX - inset) <= tolerance, "\(name) leading rail in \(state)")
                 #expect(abs(card.bounds.maxX - right - inset) <= tolerance, "\(name) trailing rail in \(state)")
+                for (column, count) in cellCounts {
+                    let cells = columns.filter { $0.name == "cell.\(column)" }
+                    #expect(cells.count == count, "\(name) \(column) cell count in \(state)")
+                    let start = try #require(rails[column == "availability" ? "expires" : column])
+                    let end = try #require(rails[column == "availability" ? "remaining" : column])
+                    for cell in cells {
+                        #expect(abs(cell.frame.minX - start.minX) <= tolerance, "\(name) \(column) cell leading edge in \(state)")
+                        #expect(abs(cell.frame.maxX - end.maxX) <= tolerance, "\(name) \(column) cell trailing edge in \(state)")
+                    }
+                }
             }
         }
 

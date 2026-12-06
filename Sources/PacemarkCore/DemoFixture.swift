@@ -1331,12 +1331,16 @@ extension DemoFixture {
                             fiveHour: 0, weekly: 0, freshness: .pending),
             ] + Array(generatedAccounts(provider: .codex, count: 16).dropFirst())
         case .t3BankedResets:
-            guard let path = CanonicalHomePath(trustedCanonical: "/fixture/t3/pro100") else {
-                preconditionFailure("Invalid demo Codex home path")
+            pairs = [("100", [6, 12, 18, 24]), ("200", [7, 13])].map { label, expiryDays in
+                guard let path = CanonicalHomePath(trustedCanonical: "/fixture/t3/pro\(label)") else {
+                    preconditionFailure("Invalid demo Codex home path")
+                }
+                let id = "demo-\(label)"
+                let home = BorrowedHome(path: path, source: .t3Instance(instanceID: id, displayName: label))
+                return demoAccount(provider: .codex, id: id, label: label, plan: "Prolite",
+                                   fiveHour: 9, weekly: 36, bankedResets: expiryDays.count,
+                                   expiryDays: expiryDays, borrowedHome: home)
             }
-            let home = BorrowedHome(path: path, source: .t3Instance(instanceID: "demo-100", displayName: "100"))
-            pairs = [demoAccount(provider: .codex, id: "demo-100", label: "100", plan: "Prolite",
-                                 fiveHour: 9, weekly: 36, bankedResets: 4, expiryDays: [6, 12, 18, 24], borrowedHome: home)]
         case .expiringResetsMany:
             pairs = [demoAccount(provider: .codex, id: "studio", label: "Studio", plan: "Pro",
                                  fiveHour: 9, weekly: 36, bankedResets: 14, expiryDays: Array((1...14).reversed()),

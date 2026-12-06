@@ -949,8 +949,21 @@ for status in ("Off in T3", "Signed out"):
         launch_fixture --scenario t3-banked-resets --appearance "$look" --pane expiringResets
         tree="$out/expiring-resets-few-$look.ax.txt"
         "$qa" ax tree --window settings > "$tree"
-        grep -Fq '100 (T3 Code)' "$tree"
-        [[ $(awk '/expiringResets[.]expiry.*Expires in/ { count++ } END { print count+0 }' "$tree") == 4 ]]
+        for column in account expires remaining; do
+            grep -Fq "pds.table.column.$column " "$tree"
+        done
+        awk '
+            /expiringResets[.]account / {
+                account++
+                if ($0 !~ (account <= 4 ? "100 [(]T3 Code[)]" : "200 [(]T3 Code[)]")) exit 1
+            }
+            /expiringResets[.]absolute .*Expires / && /[0-9]:[0-9][0-9]/ { absolute++ }
+            /expiringResets[.]expiry.*Expires in/ {
+                split("6 12 18 24 7 13", days)
+                if ($0 !~ ("Expires in " days[++relative] " days")) exit 1
+            }
+            END { if (account != 6 || absolute != 6 || relative != 6) exit 1 }
+        ' "$tree"
         shot expiring-resets-few settings
 
         launch_fixture --scenario expiring-resets-many --appearance "$look" --pane expiringResets
@@ -960,13 +973,15 @@ for status in ("Off in T3", "Signed out"):
             count++
             if ($0 !~ ("Expires in " count " day")) exit 1
         } END { if (count != 14) exit 1 }' "$tree"
+        [[ $(grep -Ec 'expiringResets[.]account +Studio' "$tree") == 14 ]]
+        [[ $(grep -Ec 'expiringResets[.]absolute +Expires ' "$tree") == 14 ]]
         shot expiring-resets-many settings
 
         launch_fixture --scenario expiring-resets-stale --appearance "$look" --pane expiringResets
         tree="$out/expiring-resets-stale-$look.ax.txt"
         "$qa" ax tree --window settings > "$tree"
-        grep -F 'expiringResets.expiry' "$tree" | grep -Fq 'last read 2 hours ago'
-        [[ $(grep -c 'last read 2 hours ago' "$tree") == 1 ]]
+        grep -F 'expiringResets.account' "$tree" | grep -Fq 'Work, Last read 2 hours ago'
+        [[ $(grep -c 'Last read 2 hours ago' "$tree") == 1 ]]
         [[ $(awk '/expiringResets[.]expiry.*Expires in/ { count++ } END { print count+0 }' "$tree") == 2 ]]
         grep -Fq 'Reset expiry dates are unavailable' "$tree"
         forbid 'AXDisclosureTriangle' "$tree"

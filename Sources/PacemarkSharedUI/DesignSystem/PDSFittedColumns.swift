@@ -166,27 +166,40 @@ public struct PDSFittedRow<ID: Hashable & Sendable>: Layout {
 /// Use the same column specification for every provider card on a page.
 public struct PDSSettingsTableRow<ID: Hashable & Sendable>: Layout {
     public let columns: PDSFittedColumns<ID>
+    /// A single availability cell can cover all remaining time columns.
+    public let lastCellSpansRemainingColumns: Bool
 
-    public init(columns: PDSFittedColumns<ID>) {
+    public init(columns: PDSFittedColumns<ID>, lastCellSpansRemainingColumns: Bool = false) {
         self.columns = columns
+        self.lastCellSpansRemainingColumns = lastCellSpansRemainingColumns
     }
 
     public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let idealWidth = columns.minimumWidth(for: .inline)
         let width = proposal.width ?? idealWidth
         let plan = columns.resolve(width: width.isFinite ? width : idealWidth)
-        let height = zip(subviews, columns.columns).compactMap { subview, column in
-            plan[column.id].map { subview.sizeThatFits(.init(width: $0.width, height: nil)).height }
+        let height = cells(in: subviews, plan: plan).map { cell, _, width in
+            cell.sizeThatFits(.init(width: width, height: nil)).height
         }.max() ?? 0
         return CGSize(width: plan.width, height: height)
     }
 
     public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let plan = columns.resolve(width: bounds.width)
-        for (subview, column) in zip(subviews, columns.columns) {
-            guard let track = plan[column.id] else { continue }
-            subview.place(at: CGPoint(x: bounds.minX + track.x, y: bounds.midY), anchor: .leading,
-                          proposal: .init(width: track.width, height: nil))
+        for (cell, x, width) in cells(in: subviews, plan: plan) {
+            cell.place(at: CGPoint(x: bounds.minX + x, y: bounds.midY), anchor: .leading,
+                       proposal: .init(width: width, height: nil))
+        }
+    }
+
+    private func cells(in subviews: Subviews, plan: PDSFittedColumns<ID>.Plan) -> [(LayoutSubview, CGFloat, CGFloat)] {
+        let lastTrack = lastCellSpansRemainingColumns ? columns.columns.last.flatMap { plan[$0.id] } : nil
+        return zip(subviews.indices, columns.columns).compactMap { index, column in
+            guard let track = plan[column.id] else { return nil }
+            if index == subviews.count - 1, let lastTrack {
+                return (subviews[index], track.x, lastTrack.x + lastTrack.width - track.x)
+            }
+            return (subviews[index], track.x, track.width)
         }
     }
 }

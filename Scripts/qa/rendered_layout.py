@@ -416,8 +416,9 @@ def measure(image, capture, ax, pose, *, archived=False):
             tracks_by_card = {}
             for column in rule['targets']:
                 indices = targets[column]
-                if len(indices) < 2:
-                    failures.append(f'{name}: expected multiple visible {column} tracks')
+                minimum = rule.get('minimumCards', 2)
+                if len(indices) < minimum:
+                    failures.append(f'{name}: expected {minimum} or more visible {column} heading tracks')
                     continue
                 boxes = [rect(nodes[i]) for i in indices]
                 peak = max(peak, max(box[0] for box in boxes) - min(box[0] for box in boxes),
@@ -444,6 +445,15 @@ def measure(image, capture, ax, pose, *, archived=False):
                 peak = max(peak, abs(min(box[0] for box in tracks.values()) - left),
                            abs(max(map(right, tracks.values())) - trailing),
                            abs(divider[0] - left), abs(right(divider) - trailing))
+            for key, (start, end) in rule.get('cells', {}).items():
+                for i in targets[key]:
+                    card = next((j for j in ancestor_indices(i) if nodes[j]['id'] == 'pds.card'), None)
+                    tracks = tracks_by_card.get(card, {})
+                    if start not in tracks or end not in tracks:
+                        failures.append(f'{name}: missing heading tracks for {key}')
+                        continue
+                    box = rect(nodes[i])
+                    peak = max(peak, abs(box[0] - tracks[start][0]), abs(right(box) - right(tracks[end])))
             if peak > 0.5:
                 failures.append(f'{name}: maximum edge difference {peak:.2f} pt exceeds 0.5 pt')
             measurements.append({'rule': name, 'points': [peak], 'pass': len(failures) == failure_count})

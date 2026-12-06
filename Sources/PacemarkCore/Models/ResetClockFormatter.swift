@@ -83,11 +83,14 @@ public enum ResetClockFormatter {
         format(date, template: "EEEMMMdjmm", calendar: calendar)
     }
 
-    static func exact(_ date: Date, timeZone: TimeZone, locale: Locale) -> String {
+    static func expiry(_ date: Date, now: Date, timeZone: TimeZone, locale: Locale) -> (absolute: String, exact: String) {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         calendar.locale = locale
-        return format(date, template: "yMMMdjmm", calendar: calendar)
+        let day = format(date, template: calendar.isDate(date, equalTo: now, toGranularity: .year) ? "MMMd" : "yMMMd",
+                         calendar: calendar)
+        let time = format(date, template: "jmm", calendar: calendar)
+        return ("\(day) · \(time)", format(date, template: "yMMMdjmm", calendar: calendar))
     }
 
     private static func format(_ date: Date, template: String, calendar: Calendar) -> String {
