@@ -681,7 +681,7 @@ private final class IgnoringSetupScheduler: SetupRetryScheduling {
         #expect(store.promoteAccount(extra.key))
         #expect(store.primaryAccount(for: .claude)?.key == extra.key)
         #expect(store.snapshot(for: .claude).windows.first?.utilization == 95)
-        #expect(store.menuBarMeterRows.filter(\.isShown).first?.key == ProviderAccount.builtIn(for: .claude).key)
+        #expect(store.menuBarMeterRows.filter(\.isShown).first?.key == extra.key)
     }
 
     @Test func storeRestoresPersistedPrimaryOrderRegardlessOfProviderConstructionOrder() {

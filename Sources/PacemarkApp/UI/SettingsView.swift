@@ -213,9 +213,7 @@ struct SettingsView: View {
         case .appearance:
             PopoverSettingsPane(store: store)
         case .menuBar:
-            MenuBarSettingsPane(store: store, onOpenAccounts: {
-                navigation.select(.accounts, instantly: false)
-            })
+            MenuBarSettingsPane(store: store)
         case .warmUp:
             WarmUpSettingsTile(store: store)
         case .expiringResets:

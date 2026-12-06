@@ -1,0 +1,44 @@
+{
+  "cardOrder": ["codex", "claude"],
+  "meterSelection": {
+    "mode": "chosen",
+    "explicitLabels": true,
+    "materializedAutomaticLabels": true,
+    "seenAccounts": [
+      {"providerID": {"raw": "claude"}, "accountID": {"raw": "primary"}},
+      {"providerID": {"raw": "claude"}, "accountID": {"raw": "work"}},
+      {"providerID": {"raw": "claude"}, "accountID": {"raw": "studio"}},
+      {"providerID": {"raw": "codex"}, "accountID": {"raw": "primary"}},
+      {"providerID": {"raw": "codex"}, "accountID": {"raw": "codex-work"}}
+    ],
+    "items": [
+      {
+        "account": {"providerID": {"raw": "claude"}, "accountID": {"raw": "work"}},
+        "window": {"limit": {"_0": "weekly"}},
+        "label": "Work"
+      },
+      {
+        "account": {"providerID": {"raw": "codex"}, "accountID": {"raw": "codex-work"}},
+        "window": {"limit": {"_0": "fiveHour"}},
+        "label": "200"
+      },
+      {
+        "account": {"providerID": {"raw": "claude"}, "accountID": {"raw": "primary"}},
+        "window": {"limit": {"_0": "fiveHour"}},
+        "label": "Personal"
+      },
+      {
+        "account": {"providerID": {"raw": "codex"}, "accountID": {"raw": "primary"}},
+        "window": {"auto": {}},
+        "label": "100"
+      }
+    ],
+    "hidden": [
+      {
+        "account": {"providerID": {"raw": "claude"}, "accountID": {"raw": "studio"}},
+        "window": {"limit": {"_0": "weekly"}},
+        "label": "Studio"
+      }
+    ]
+  }
+}

@@ -108,17 +108,6 @@ public struct MenuBarMeterSelection: Codable, Equatable, Sendable {
         seenAccounts = known
     }
 
-    /// Before the orders became independent, changing the cards after a manual meter move
-    /// made the strip follow the cards again. Save the order that strip was showing.
-    mutating func preserveLegacyMeterOrder(savedCardOrder: [ProviderID], cardOrder: [ProviderID]) {
-        guard let override = legacyProviderOrderOverride else { return }
-        legacyProviderOrderOverride = nil
-        guard !savedCardOrder.isEmpty, override != savedCardOrder else { return }
-        let groups = Dictionary(grouping: items, by: \.account.providerID)
-        let known = Set(cardOrder)
-        items = cardOrder.flatMap { groups[$0] ?? [] } + items.filter { !known.contains($0.account.providerID) }
-    }
-
     /// Carry the caption of the same legacy meter. Replay the old shared-mark rule
     /// only on the shown, pre-upgrade strip and only when captions were enabled.
     mutating func migrateLegacyCaptions(

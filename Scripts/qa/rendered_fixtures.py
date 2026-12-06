@@ -63,13 +63,38 @@ def meter_targets(identity='Personal', elided_name=None):
     return {
         'meter-table.account-heading': target(title='Account', role='AXStaticText',
                                               fit={'size': 11, 'weight': 'semibold'}),
+        'meter-table.limit-heading': target(title='Limit', role='AXStaticText'),
         'meter-table.first-name': target(title=identity, role='AXStaticText', pick=0,
                                          fit=name_fit),
         'meter-table.first-limit': target(titlePrefix=f'Limit for {identity}, ', role='AXMenuButton', pick=0,
                                           fit={'fullAfter': ', ', 'compact': 'Runs out first', 'size': 11,
-                                               'reservedWidth': 12, 'inkThreshold': 50,
+                                               'reservedWidth': 12, 'inkThreshold': 50, 'plainMenuLabel': True,
                                                'reveal': 'hover and accessibility'}),
     }
+
+
+METER_COLUMN_RULE = {
+    'id': 'Menu Bar Account and Limit column gap and alignment',
+    'kind': 'tableColumnPair',
+    'minimum': 8,
+    'targets': ['meter-table.account-heading', 'meter-table.limit-heading',
+                'meter-table.first-name', 'meter-table.first-limit'],
+}
+
+INLINE_METER_TARGETS = {
+    'meter-table.label-heading': target(title='Label', role='AXStaticText', pick=0),
+    'meter-table.first-chip': target(id='pds.table.chip', pick=0),
+    **{f'meter-table.grip-{i}': target(id='line.3.horizontal', pick=i) for i in range(2)},
+    **{f'meter-table.label-{i}': target(titlePrefix='Menu bar label for ', role='AXTextField', pick=i)
+       for i in range(2)},
+}
+
+INLINE_METER_RULES = [
+    {**METER_COLUMN_RULE, 'targets': [*METER_COLUMN_RULE['targets'], 'meter-table.first-chip']},
+    {'id': 'Menu Bar Label column and 40 pt row pitch', 'kind': 'inlineTableRows', 'pitch': 40,
+     'targets': ['meter-table.label-heading', 'meter-table.grip-0', 'meter-table.grip-1',
+                 'meter-table.label-0', 'meter-table.label-1']},
+]
 
 
 def ledger_solo():
@@ -267,6 +292,12 @@ def fixtures():
                 if pane == 'menuBar':
                     targets.update(meter_targets())
             rules = []
+            if pane == 'menuBar' and position == 'top':
+                if minimum:
+                    rules.append(METER_COLUMN_RULE)
+                else:
+                    targets.update(INLINE_METER_TARGETS)
+                    rules.extend(INLINE_METER_RULES)
             if pane == 'about' and position == 'top':
                 targets.update({
                     'credits.heading': target(title='Credits and license', role='AXHeading'),
@@ -286,14 +317,22 @@ def fixtures():
     for minimum, step in product((True, False), (-1, 1)):
         width = 720 if minimum else 800
         yield settings(f'settings-menuBar-{width}-{step:+d}', 'menuBar', 'multi-20', '--labels', 'one',
-                       minimum=minimum, step=step, targets=meter_targets())
+                       minimum=minimum, step=step,
+                       targets=meter_targets() if minimum else {**meter_targets(), **INLINE_METER_TARGETS},
+                       rules=[METER_COLUMN_RULE] if minimum else INLINE_METER_RULES)
     for labels in ('off', 'numbers', 'wide'):
         yield settings(f'settings-menuBar-labels-{labels}', 'menuBar', 'menubar', '--labels', labels, minimum=True,
-                       targets={**meter_targets('Claude account 1', elided_name='Claude…'),
+                       targets={**meter_targets('Claude account 1'),
                                 **({'saved-label': target(role='AXTextField', value='WWWWWWWW', pick=0,
                                                           fit={'size': 10, 'weight': 'semibold',
                                                                'reservedWidth': 6, 'nativeEditor': True, 'reveal': 'editor'})}
-                                   if labels == 'wide' else {})})
+                                   if labels == 'wide' else {})}, rules=[METER_COLUMN_RULE])
+    yield settings('settings-menuBar-typical-name', 'menuBar', 'multi-2', '--menu-bar-account-name', 'typical',
+                   targets={**meter_targets('Claude account 1'), **INLINE_METER_TARGETS}, rules=INLINE_METER_RULES)
+    yield settings('settings-menuBar-long-name', 'menuBar', 'multi-2', '--menu-bar-account-name', 'long', minimum=True,
+                   targets={**meter_targets('Personal workspace', elided_name='Personal works…'),
+                            'meter-table.label-heading': target(title='Label', role='AXStaticText', count=0)},
+                   rules=[METER_COLUMN_RULE])
     yield settings('settings-accounts-long', 'accounts', 'menubar', '--stress-identities', minimum=True)
     antigravity_source = {
         'source': target(id='accounts.row.source', title='T3 Code', count=1),

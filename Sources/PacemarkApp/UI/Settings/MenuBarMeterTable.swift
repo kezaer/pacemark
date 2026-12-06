@@ -10,7 +10,6 @@ struct MenuBarMeterTable: View {
     let tuning: MenuBarMeterTuning
     let date: Date
     @Binding var hoveredAccount: AccountKey?
-    let onOpenAccounts: () -> Void
     var modeFocused: AccessibilityFocusState<Bool>.Binding
 
     @Environment(\.menuBarOverflow) private var overflow
@@ -31,8 +30,8 @@ struct MenuBarMeterTable: View {
 
         var key: AccountKey { row.key }
 
-        func sizing(at date: Date) -> MenuBarMeterColumns.Content {
-            MenuBarMeterColumns.Content(account: name, limit: limit, label: row.item.label,
+        var sizing: MenuBarMeterColumns.Content {
+            MenuBarMeterColumns.Content(limit: limit, label: row.item.label,
                 left: reading.selected?.value.displayedPercentage.map { "\($0)%" },
                 resets: reading.selected?.reset.text)
         }
@@ -54,7 +53,7 @@ struct MenuBarMeterTable: View {
         }
         let shown = meters.filter { $0.row.isShown }
         let hidden = meters.filter { !$0.row.isShown }
-        let columns = MenuBarMeterColumns(rows: meters.map { $0.sizing(at: date) },
+        let columns = MenuBarMeterColumns(rows: meters.map(\.sizing),
                                           showLabels: store.showMenuBarLabels, scale: scale).columns
         let plan = columns.resolve(width: tableWidth ?? columns.minimumWidth(for: .compactStacked))
         let primaryHeight = primaryHeight(for: plan, meters: meters)
@@ -62,7 +61,7 @@ struct MenuBarMeterTable: View {
             PDSSectionHeader(isCompact ? "Selected \(shown.count)" : "In menu bar \(shown.count)")
         } content: {
             PDSPickerRow("Show", help: store.menuBarMeterSelection.mode == .chosen
-                ? "Shows the meters below, in this order." : "Shows only the account that will run out first.") {
+                ? "Provider groups follow the popover’s card order." : "Shows only the account that will run out first.") {
                 Picker("Show", selection: Binding(get: { store.menuBarMeterSelection.mode }, set: store.setMenuBarMode)) {
                     Text("Chosen meters").tag(MenuBarMeterSelection.Mode.chosen)
                     Text("Tightest only").tag(MenuBarMeterSelection.Mode.tightest)
@@ -97,7 +96,6 @@ struct MenuBarMeterTable: View {
                         }
                     }
                 }
-                disabledProviders
             }
             .frame(minWidth: .zero, maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGFloat.self) { proxy in
@@ -145,7 +143,9 @@ struct MenuBarMeterTable: View {
         let origin = drag.flatMap { drag in rows.firstIndex { $0.key == drag.key } }
         let offset = drag?.offset ?? 0
         let destination = origin.map { landing(from: $0, offset: offset, count: rows.count, rowHeight: rowHeight) }
-        return MeterRowsLayout(height: rowHeight, dragOrigin: origin, destination: destination, offset: offset) {
+        let groupPositions = groupPositions(for: rows, from: origin, to: destination)
+        return MeterRowsLayout(height: rowHeight, dragOrigin: origin, destination: destination,
+                               offset: offset, groupPositions: groupPositions) {
             PDSTableRows(followsHeadings: true) {
                 ForEach(Array(rows.enumerated()), id: \.element.key) { index, meter in
                     meterRow(meter, plan: plan, primaryHeight: primaryHeight) {
@@ -156,6 +156,17 @@ struct MenuBarMeterTable: View {
                 }
             }
         }
+    }
+
+    private func groupPositions(for rows: [Meter], from origin: Int?, to destination: Int?) -> [Int: Int]? {
+        guard let origin, let destination else { return nil }
+        let source = rows[origin].row.providerGroup
+        let target = rows[destination].row.providerGroup
+        guard source != target else { return nil }
+        let groups = Dictionary(grouping: rows.indices) { rows[$0].row.providerGroup }
+        let order = MenuBarMeterResolver.movingProvider(source, past: target, in: rows.map(\.row.providerGroup))
+        let indices = order.flatMap { groups[$0] ?? [] }
+        return Dictionary(uniqueKeysWithValues: indices.enumerated().map { ($0.element, $0.offset) })
     }
 
     private func landing(from origin: Int, offset: CGFloat, count: Int, rowHeight: CGFloat) -> Int {
@@ -182,7 +193,7 @@ struct MenuBarMeterTable: View {
             .accessibilityLabel("Reorder \(name)")
             .accessibilityAction(named: "Move Up") { store.moveMenuBarMeter(row.key, by: -1) }
             .accessibilityAction(named: "Move Down") { store.moveMenuBarMeter(row.key, by: 1) }
-            .help("Drag to reorder, or press Option-Command-Up Arrow or Option-Command-Down Arrow.")
+            .help("Drag to reorder, or press Option-Command-Up Arrow or Option-Command-Down Arrow. Moving across providers moves the whole group and its card.")
     }
 
     private func move(_ key: AccountKey, by offset: Int, modifiers: EventModifiers) -> KeyPress.Result {
@@ -246,7 +257,8 @@ struct MenuBarMeterTable: View {
 
     private func accountCell(_ meter: Meter, width: CGFloat) -> some View {
         let brand = store.subscriptionPresentation(for: meter.key.providerID)
-        let visibleName = MenuBarMeterColumns.name.elided(meter.name, to: width - LedgerMetrics.accountNameInset)
+        let nameWidth = width - LedgerMetrics.accountNameInset
+        let visibleName = MenuBarMeterColumns.visibleAccountName(meter.name, width: width)
         return HStack(spacing: LedgerMetrics.nameGap) {
             ProviderLogoView(providerID: meter.key.providerID, size: PDS.Metrics.providerMark, glyph: brand.glyph)
             ViewThatFits(in: .horizontal) {
@@ -260,6 +272,7 @@ struct MenuBarMeterTable: View {
                 }
                 accountName(visibleName, full: meter.name)
             }
+            .frame(width: nameWidth, alignment: .leading)
         }
         .help("\(brand.name) · \(meter.name)")
     }
@@ -335,41 +348,15 @@ struct MenuBarMeterTable: View {
     private func resetTime(_ reading: MenuBarWindowResolver, width: CGFloat) -> some View {
         LedgerReadingTimeCell(window: reading.selected, showsBlankCell: true, width: width)
     }
-
-    @ViewBuilder
-    private var disabledProviders: some View {
-        let enabled = Set(store.providerOrder)
-        let off = store.registeredProviderOrder.filter { !enabled.contains($0) }
-        HStack(spacing: PDS.Space.s) {
-            VStack(alignment: .leading, spacing: PDS.Space.xs) {
-                SettingsLedgerHelp("Hidden meters still show in the popover.")
-                if !off.isEmpty {
-                    SettingsLedgerHelp(off.map(store.subscriptionName(for:)).formatted(.list(type: .and)) + (off.count == 1 ? " is off." : " are off."))
-                }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            Spacer()
-            HStack(spacing: PDS.Space.s) {
-                Button("Reset Order", action: store.resetMenuBarOrder)
-                    .buttonStyle(SetupChipButtonStyle(size: .small))
-                    .disabled(store.menuBarMeterRows.filter(\.isShown).count < 2)
-                if !off.isEmpty {
-                    Button("Turn On in Accounts", action: onOpenAccounts)
-                        .buttonStyle(SetupChipButtonStyle(size: .small))
-                }
-            }
-            .fixedSize()
-        }
-        .padding(.vertical, PDS.Space.xs)
-    }
 }
 
-/// Layout owns the dragged row and its neighbors, so the drop lands at the same position as its preview.
+/// Layout previews the destination of a row or its entire provider group.
 private struct MeterRowsLayout: Layout {
     let height: CGFloat
     let dragOrigin: Int?
     let destination: Int?
     let offset: CGFloat
+    let groupPositions: [Int: Int]?
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         CGSize(width: proposal.width ?? subviews.first?.sizeThatFits(.unspecified).width ?? 0,
@@ -379,7 +366,9 @@ private struct MeterRowsLayout: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         for (index, subview) in subviews.enumerated() {
             var y = CGFloat(index) * height
-            if let dragOrigin, let destination {
+            if let position = groupPositions?[index] {
+                y = CGFloat(position) * height
+            } else if let dragOrigin, let destination {
                 if index == dragOrigin {
                     y = min(bounds.height - height, max(0, y + offset))
                 } else if dragOrigin < index, index <= destination {

@@ -6,7 +6,6 @@ import PacemarkCore
 
 struct MenuBarSettingsPane: View {
     let store: UsageStore
-    var onOpenAccounts: () -> Void = {}
     @Environment(\.menuBarOverflow) private var overflow
     @Environment(\.colorScheme) private var scheme
     @Environment(\.loadingDate) private var pinnedDate
@@ -40,7 +39,7 @@ struct MenuBarSettingsPane: View {
                         .id("menuBar.meters")
                         .accessibilityHidden(true)
                     MenuBarMeterTable(store: store, tuning: tuning, date: date, hoveredAccount: $hoveredAccount,
-                                      onOpenAccounts: onOpenAccounts, modeFocused: $metersFocused)
+                                      modeFocused: $metersFocused)
                 }
                 MenuBarStyleTile(tuning: tuningBinding,
                                  showLabels: Binding(get: { store.showMenuBarLabels }, set: { store.showMenuBarLabels = $0 }))
