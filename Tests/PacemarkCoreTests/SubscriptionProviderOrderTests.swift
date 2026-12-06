@@ -51,25 +51,46 @@ struct SubscriptionProviderOrderTests {
     }
 
     // P10
-    @Test func cardMovesLeaveTheMenuBarOrderAlone() throws {
-        let preferences = Preferences(defaults: DemoMemoryDefaults())
+    @Test func cardAndMeterGroupMovesShareTheSavedOrder() throws {
+        let defaults = DemoMemoryDefaults()
+        let preferences = Preferences(defaults: defaults)
         let store = makeStore(preferences)
-        let meters = store.menuBarMeterRows.filter(\.isShown).map(\.key)
+        let initialOrder = store.providerOrder
+        let selection = defaults.data(forKey: Preferences.menuBarMetersKey)
         store.moveProviderCard(.grok, by: -2, in: store.providerOrder)
-        #expect(store.menuBarMeterRows.filter(\.isShown).map(\.key) == meters)
+        #expect(meterGroups(store) == store.providerOrder)
+        #expect(meterGroups(store).first == .grok)
 
-        let codex = try #require(meters.first { $0.providerID == .codex })
-        let cardOrder = store.providerOrder
+        let codex = try #require(store.menuBarMeterRows.first { $0.providerGroup == .codex }?.key)
         store.moveMenuBarMeter(codex, by: -1)
-        #expect(store.providerOrder == cardOrder)
-        let moved = store.menuBarMeterRows.filter(\.isShown).map(\.key)
-        #expect(moved.first == codex)
-        store.moveProviderCard(.claude, by: 1, in: store.providerOrder)
+        #expect(Array(store.providerOrder.prefix(3)) == [.grok, .codex, .claude])
+        #expect(meterGroups(store) == store.providerOrder)
+        #expect(defaults.data(forKey: Preferences.menuBarMetersKey) == selection)
+
         let reopened = makeStore(preferences)
-        #expect(reopened.menuBarMeterRows.filter(\.isShown).map(\.key) == moved)
+        #expect(meterGroups(reopened) == store.providerOrder)
+        #expect(defaults.data(forKey: Preferences.menuBarMetersKey) == selection)
 
         reopened.resetMenuBarOrder()
-        #expect(reopened.menuBarMeterRows.filter(\.isShown).map(\.key) == meters)
+        #expect(reopened.providerOrder == initialOrder)
+        #expect(meterGroups(reopened) == initialOrder)
+    }
+
+    @Test func enablingAndDisablingProvidersUsesTheirCardSlots() {
+        let preferences = Preferences(defaults: DemoMemoryDefaults())
+        preferences.subscriptionProviderOrder = [.codex, .grok, .claude]
+        let store = makeStore(preferences, enableAll: false)
+        #expect(meterGroups(store) == [.codex, .claude])
+        store.setSurfaceEnabled(true, for: .grokSubscription)
+        #expect(meterGroups(store) == [.codex, .grok, .claude])
+        store.setSurfaceEnabled(false, for: .codexSubscription)
+        #expect(meterGroups(store) == [.grok, .claude])
+        store.setSurfaceEnabled(true, for: .codexSubscription)
+        #expect(meterGroups(store) == [.codex, .grok, .claude])
+    }
+
+    private func meterGroups(_ store: UsageStore) -> [ProviderID] {
+        store.menuBarMeters.compactMap { $0.summary.providerID?.subscriptionCardID }.uniqued()
     }
 
     private func makeStore(_ preferences: Preferences, enableAll: Bool = true) -> UsageStore {

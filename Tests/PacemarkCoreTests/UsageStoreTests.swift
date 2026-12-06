@@ -1202,7 +1202,7 @@ struct UsageStoreTests {
     /// The pill shelf drops a card between two pills, so an add can land at a position. It
     /// leaves the automatic summary exactly as the old "Add pill" button did.
 
-    @Test func menuBarRestoresIndependentOrderForAllFourProviders() async {
+    @Test func legacyMenuBarOrderFollowsCardsIncludingGrokBuildSources() async {
         let defaults = DemoMemoryDefaults()
         let preferences = Preferences(defaults: defaults)
         preferences.setSurfaceEnabled(true, for: .grokSubscription)
@@ -1218,11 +1218,11 @@ struct UsageStoreTests {
         let store = UsageStore(providers: providers, preferences: preferences)
         await store.refreshAll()
 
-        #expect(store.menuBarMeters.map(\.summary.providerID) == [.cursor, .codex, .claude, .grok])
+        #expect(store.menuBarMeters.map(\.summary.providerID) == [.claude, .codex, .cursor, .grok])
         #expect(store.providerOrder == [.claude, .codex, .grok])
         let reloaded = UsageStore(providers: providers, preferences: preferences)
         await reloaded.refreshAll()
-        #expect(reloaded.menuBarMeters.map(\.summary.providerID) == [.cursor, .codex, .claude, .grok])
+        #expect(reloaded.menuBarMeters.map(\.summary.providerID) == [.claude, .codex, .cursor, .grok])
     }
 
     @Test func billingPeriodOnlyProviderFallsBackToItsRealWindow() async {

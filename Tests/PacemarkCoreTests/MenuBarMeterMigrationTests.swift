@@ -4,6 +4,43 @@ import Testing
 
 @MainActor
 struct MenuBarMeterMigrationTests {
+    // P2 and P10
+    @Test func interleavedSelectionIsGroupedOnReadWithoutChangingStoredChoices() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/menu-bar-interleaved.json")
+        let json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let saved = try JSONSerialization.data(withJSONObject: #require(json["meterSelection"]))
+        let selection = try JSONDecoder().decode(MenuBarMeterSelection.self, from: saved)
+        let defaults = DemoMemoryDefaults()
+        defaults.set(try #require(json["cardOrder"] as? [String]), forKey: "subscriptionProviderOrder.v1")
+        defaults.set(saved, forKey: Preferences.menuBarMetersKey)
+        let preferences = Preferences(defaults: defaults)
+        let fixture = DemoFixture.multiFixture(for: .multiThree)
+        func launch() -> UsageStore {
+            UsageStore(providers: fixture.providers, preferences: preferences, accounts: fixture.accounts)
+        }
+
+        let grouped = [selection.items[1], selection.items[3], selection.items[0], selection.items[2]]
+        for _ in 0..<2 {
+            let store = launch()
+            #expect(store.menuBarMeterRows.filter(\.isShown).map(\.item) == grouped)
+            #expect(store.menuBarMeters.map(\.sourceAccountKey) == grouped.map(\.account))
+            #expect(store.menuBarMeterRows.filter { !$0.isShown }.map(\.item) == selection.hidden)
+            #expect(defaults.data(forKey: Preferences.menuBarMetersKey) == saved)
+        }
+
+        let store = launch()
+        store.moveMenuBarMeter(selection.items[2].account, by: -1)
+        let withinProvider = [selection.items[1], selection.items[3], selection.items[2], selection.items[0]]
+        #expect(launch().menuBarMeterRows.filter(\.isShown).map(\.item) == withinProvider)
+        #expect(store.providerOrder == [.codex, .claude])
+
+        store.moveMenuBarMeter(selection.items[2].account, by: -1)
+        #expect(store.providerOrder == [.claude, .codex])
+        let groupMoved = Array(withinProvider[2...]) + Array(withinProvider[..<2])
+        #expect(launch().menuBarMeterRows.filter(\.isShown).map(\.item) == groupMoved)
+    }
+
     @Test func accountsPartitionPreservesOrderInsideEachGroup() {
         let preferences = Preferences(defaults: DemoMemoryDefaults())
         preferences.setSurfaceEnabled(false, for: .claudeSubscription)

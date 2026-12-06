@@ -62,7 +62,7 @@ struct MenuBarMeterTable: View {
             PDSSectionHeader(isCompact ? "Selected \(shown.count)" : "In menu bar \(shown.count)")
         } content: {
             PDSPickerRow("Show", help: store.menuBarMeterSelection.mode == .chosen
-                ? "Shows the meters below, in this order." : "Shows only the account that will run out first.") {
+                ? "Provider groups follow the popover’s card order." : "Shows only the account that will run out first.") {
                 Picker("Show", selection: Binding(get: { store.menuBarMeterSelection.mode }, set: store.setMenuBarMode)) {
                     Text("Chosen meters").tag(MenuBarMeterSelection.Mode.chosen)
                     Text("Tightest only").tag(MenuBarMeterSelection.Mode.tightest)
@@ -145,7 +145,9 @@ struct MenuBarMeterTable: View {
         let origin = drag.flatMap { drag in rows.firstIndex { $0.key == drag.key } }
         let offset = drag?.offset ?? 0
         let destination = origin.map { landing(from: $0, offset: offset, count: rows.count, rowHeight: rowHeight) }
-        return MeterRowsLayout(height: rowHeight, dragOrigin: origin, destination: destination, offset: offset) {
+        let groupPositions = groupPositions(for: rows, from: origin, to: destination)
+        return MeterRowsLayout(height: rowHeight, dragOrigin: origin, destination: destination,
+                               offset: offset, groupPositions: groupPositions) {
             PDSTableRows(followsHeadings: true) {
                 ForEach(Array(rows.enumerated()), id: \.element.key) { index, meter in
                     meterRow(meter, plan: plan, primaryHeight: primaryHeight) {
@@ -156,6 +158,17 @@ struct MenuBarMeterTable: View {
                 }
             }
         }
+    }
+
+    private func groupPositions(for rows: [Meter], from origin: Int?, to destination: Int?) -> [Int: Int]? {
+        guard let origin, let destination else { return nil }
+        let source = rows[origin].row.providerGroup
+        let target = rows[destination].row.providerGroup
+        guard source != target else { return nil }
+        let groups = Dictionary(grouping: rows.indices) { rows[$0].row.providerGroup }
+        let order = MenuBarMeterResolver.movingProvider(source, past: target, in: rows.map(\.row.providerGroup))
+        let indices = order.flatMap { groups[$0] ?? [] }
+        return Dictionary(uniqueKeysWithValues: indices.enumerated().map { ($0.element, $0.offset) })
     }
 
     private func landing(from origin: Int, offset: CGFloat, count: Int, rowHeight: CGFloat) -> Int {
@@ -182,7 +195,7 @@ struct MenuBarMeterTable: View {
             .accessibilityLabel("Reorder \(name)")
             .accessibilityAction(named: "Move Up") { store.moveMenuBarMeter(row.key, by: -1) }
             .accessibilityAction(named: "Move Down") { store.moveMenuBarMeter(row.key, by: 1) }
-            .help("Drag to reorder, or press Option-Command-Up Arrow or Option-Command-Down Arrow.")
+            .help("Drag to reorder, or press Option-Command-Up Arrow or Option-Command-Down Arrow. Moving across providers moves the whole group and its card.")
     }
 
     private func move(_ key: AccountKey, by offset: Int, modifiers: EventModifiers) -> KeyPress.Result {
@@ -352,6 +365,7 @@ struct MenuBarMeterTable: View {
                 Button("Reset Order", action: store.resetMenuBarOrder)
                     .buttonStyle(SetupChipButtonStyle(size: .small))
                     .disabled(store.menuBarMeterRows.filter(\.isShown).count < 2)
+                    .help("Restore the default provider order for shown meters and the account order within each provider.")
                 if !off.isEmpty {
                     Button("Turn On in Accounts", action: onOpenAccounts)
                         .buttonStyle(SetupChipButtonStyle(size: .small))
@@ -363,12 +377,13 @@ struct MenuBarMeterTable: View {
     }
 }
 
-/// Layout owns the dragged row and its neighbors, so the drop lands at the same position as its preview.
+/// Layout previews the destination of a row or its entire provider group.
 private struct MeterRowsLayout: Layout {
     let height: CGFloat
     let dragOrigin: Int?
     let destination: Int?
     let offset: CGFloat
+    let groupPositions: [Int: Int]?
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         CGSize(width: proposal.width ?? subviews.first?.sizeThatFits(.unspecified).width ?? 0,
@@ -378,7 +393,9 @@ private struct MeterRowsLayout: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         for (index, subview) in subviews.enumerated() {
             var y = CGFloat(index) * height
-            if let dragOrigin, let destination {
+            if let position = groupPositions?[index] {
+                y = CGFloat(position) * height
+            } else if let dragOrigin, let destination {
                 if index == dragOrigin {
                     y = min(bounds.height - height, max(0, y + offset))
                 } else if dragOrigin < index, index <= destination {

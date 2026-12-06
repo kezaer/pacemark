@@ -26,7 +26,7 @@ Each rule is a decision the owner made. Every rule has at least one test whose n
 - **P8 Marks identify their source.** No generic Pacemark logo in the popover (the popover has no header) or as a stand-in for a provider. Provider marks identify providers, and About may show the app icon.
 - **P9 Alerts are Pacemark callouts only and name the one meter they are about.** When that meter isn’t in the menu bar, the callout anchors to a visible Pacemark item. Its text names the provider and account as well as the limit, when the alert concerns a limit.
   The Under pace switch starts on and covers limits that are far below pace at least halfway through a cycle.
-- **P10 Card order and meter order are separate.** Drag cards in the popover and arrange the combined menu bar meters in Settings › Menu Bar. Moving a card never moves a meter, and moving a meter never moves a card.
+- **P10 Cards and meter groups share one provider order.** Reorder providers in the popover, Accounts settings or Menu Bar settings. The menu bar keeps each provider’s chosen meters together, in the order the user sets within that provider.
 - **P11 The reset chip sits at the edge of its pace line**, on every provider and row type.
 - **P12 Settings opens on General.**
 

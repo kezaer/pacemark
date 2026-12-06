@@ -69,7 +69,9 @@ public final class UsageStore {
     }
     public internal(set) var menuBarMeterSelection = MenuBarMeterSelection() {
         didSet {
-            if menuBarMeterSelection != oldValue { preferences.menuBarMeterSelection = menuBarMeterSelection }
+            if didLoadMenuBarSelection, menuBarMeterSelection != oldValue {
+                preferences.menuBarMeterSelection = menuBarMeterSelection
+            }
         }
     }
     /// Antigravity’s Claude and GPT pool visibility across display and reminder surfaces.
@@ -449,8 +451,7 @@ public final class UsageStore {
             selection.migrateLegacyCaptions(shownRows: beforeUpgrade.filter(\.isShown), labelsWereShown: showsLabels,
                                             badgeFor: legacyCaption)
         }
-        selection.preserveLegacyMeterOrder(savedCardOrder: legacyCardOrder,
-                                           cardOrder: legacyOrder.filter(composedProviderOrder.contains))
+        selection.legacyProviderOrderOverride = nil
         selection.appendNewAccounts(menuBarTrackedAccounts.filter { providerOrder.contains($0.providerID.subscriptionCardID) })
         menuBarMeterSelection = selection
         if selection != migratedSelection { preferences.menuBarMeterSelection = selection }

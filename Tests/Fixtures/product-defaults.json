@@ -12,6 +12,7 @@
     "popoverCardOrderOverride": [],
     "subscriptionCards": ["claude", "codex", "grok", "antigravity", "copilot", "opencode"],
     "menuBarMode": "chosen",
+    "menuBarProviderGroups": ["claude", "codex"],
     "menuBarShowLabels": true,
     "menuBarShownMeters": 0,
     "menuBarHiddenMeters": 0,
