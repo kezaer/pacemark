@@ -82,7 +82,7 @@ struct MenuBarFittedColumnsTests {
                     cell.bezelStyle = .roundedBezel
                     let bounds = CGRect(x: 0, y: 0, width: label.width, height: PDS.Metrics.control)
                     let textWidth = cell.drawingRect(forBounds: bounds).width
-                    let samples = label.isStacked ? labels : ["ABCDEFGH"]
+                    let samples = label.isStacked ? labels : []
                     for text in samples + [MenuBarMeterLabelField.placeholder] {
                         #expect(naturalTextWidth(text, font: PDS.Typography.smallControl) <= textWidth + pixel)
                     }
@@ -130,9 +130,12 @@ struct MenuBarFittedColumnsTests {
         #expect(!standardLabel.isStacked)
         #expect(narrow.hasStackedTracks)
         #expect(!standard.hasStackedTracks)
-        let account = try #require(standard[.account])
-        #expect(account.width >= MenuBarMeterColumns.accountMinimum)
-        #expect(MenuBarMeterColumns.visibleAccountName("Personal", width: account.width) == "Personal")
+        let narrowAccount = try #require(narrow[.account])
+        let standardAccount = try #require(standard[.account])
+        #expect(MenuBarMeterColumns.visibleAccountName("Claude account 1", width: narrowAccount.width) == "Claude account 1")
+        #expect(MenuBarMeterColumns.visibleAccountName("Personal workspace", width: narrowAccount.width) != "Personal workspace")
+        #expect(standardAccount.width >= MenuBarMeterColumns.inlineAccountMinimum)
+        #expect(MenuBarMeterColumns.visibleAccountName("Claude account 1", width: standardAccount.width) == "Claude account 1")
     }
 
     @Test func longMenuBarNameUsesTheLongestPrefixThatFits() {

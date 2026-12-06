@@ -68,8 +68,9 @@ struct MenuBarMeterColumns {
     static let heading = PDSFittedText(font: .systemFont(ofSize: PDS.Typography.secondarySize, weight: .semibold))
     static let percentage = PDSFittedText(font: .monospacedDigitSystemFont(ofSize: PDS.Typography.rowTitleSize, weight: .semibold))
     static let time = PDSFittedText(font: .monospacedDigitSystemFont(ofSize: PDS.Typography.secondarySize, weight: .regular))
-    // Reserve the provider mark, a typical account name and its short plan chip.
-    static let accountMinimum = LedgerMetrics.accountNameInset + name.width("Personal") + LedgerMetrics.nameGap
+    // Keep a typical account name whole at both widths. Reserve its short plan chip inline.
+    static let accountMinimum = LedgerMetrics.accountNameInset + name.width("Claude account 1")
+    static let inlineAccountMinimum = accountMinimum + LedgerMetrics.nameGap
         + NSHostingView(rootView: LedgerChip(text: "Max")).fittingSize.width
 
     let columns: PDSFittedColumns<Column>
@@ -82,7 +83,6 @@ struct MenuBarMeterColumns {
         func title(_ column: Column) -> CGFloat { Self.heading.width(column.title) }
         func maximum(_ values: [String], in font: PDSFittedText) -> CGFloat { values.map(font.width).max() ?? 0 }
         let inset = LedgerMetrics.accountNameInset
-        let account = max(Self.accountMinimum, inset + title(.account))
         let limits = rows.compactMap(\.limit)
         let chrome = PDSFittedMenuMetrics.horizontalChrome
         let full = max(title(.limit), chrome + maximum(limits.map(\.full), in: Self.sentence))
@@ -94,7 +94,7 @@ struct MenuBarMeterColumns {
         var tracks: [PDSFittedColumns<Column>.Column] = [
             .init(.grip, .required(Self.grip)),
             .init(.meter, .required(Self.meter)),
-            .init(.account, .elideWithReveal(minimum: account)),
+            .init(.account, .elideWithReveal(minimum: Self.inlineAccountMinimum, stackedMinimum: Self.accountMinimum)),
             .init(.limit, .compactable(full: full, compact: compact, wrapped: wrapped))
         ]
         if showLabels {

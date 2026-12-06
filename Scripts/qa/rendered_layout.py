@@ -299,9 +299,7 @@ def measure(image, capture, ax, pose, *, archived=False):
         if not title:
             continue
         font = typography(node, match)
-        compact = match.get('compactAt1x') if scale == 1 else None
-        compact = compact or match.get('compact')
-        forms = [title, *([compact] if compact else [])]
+        forms = [title, *([match['compact']] if 'compact' in match else [])]
         fonts.extend({'text': text, 'maskScale': scale if i in fit_specs else None, **font} for text in forms)
         rows.append((i, node, match, forms, font))
     shaped = iter(run_tool('text-metrics', data=json.dumps(fonts)))

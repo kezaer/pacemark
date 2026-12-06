@@ -10,7 +10,6 @@ struct MenuBarMeterTable: View {
     let tuning: MenuBarMeterTuning
     let date: Date
     @Binding var hoveredAccount: AccountKey?
-    let onOpenAccounts: () -> Void
     var modeFocused: AccessibilityFocusState<Bool>.Binding
 
     @Environment(\.menuBarOverflow) private var overflow
@@ -97,7 +96,6 @@ struct MenuBarMeterTable: View {
                         }
                     }
                 }
-                meterOrderFooter(shown: shown)
             }
             .frame(minWidth: .zero, maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGFloat.self) { proxy in
@@ -348,35 +346,6 @@ struct MenuBarMeterTable: View {
 
     private func resetTime(_ reading: MenuBarWindowResolver, width: CGFloat) -> some View {
         LedgerReadingTimeCell(window: reading.selected, showsBlankCell: true, width: width)
-    }
-
-    @ViewBuilder
-    private func meterOrderFooter(shown: [Meter]) -> some View {
-        let enabled = Set(store.providerOrder)
-        let off = store.registeredProviderOrder.filter { !enabled.contains($0) }
-        let canReset = Dictionary(grouping: shown, by: \.row.providerGroup).values.contains { $0.count > 1 }
-        HStack(spacing: PDS.Space.s) {
-            VStack(alignment: .leading, spacing: PDS.Space.xs) {
-                SettingsLedgerHelp("Hidden meters still show in the popover.")
-                if !off.isEmpty {
-                    SettingsLedgerHelp(off.map(\.displayName).formatted(.list(type: .and)) + (off.count == 1 ? " is off." : " are off."))
-                }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            Spacer()
-            HStack(spacing: PDS.Space.s) {
-                Button("Reset Meter Order", action: store.resetMenuBarOrder)
-                    .buttonStyle(SetupChipButtonStyle(size: .small))
-                    .disabled(!canReset)
-                    .help("Use each card’s account order for its meters.")
-                if !off.isEmpty {
-                    Button("Turn On in Accounts", action: onOpenAccounts)
-                        .buttonStyle(SetupChipButtonStyle(size: .small))
-                }
-            }
-            .fixedSize()
-        }
-        .padding(.vertical, PDS.Space.xs)
     }
 }
 

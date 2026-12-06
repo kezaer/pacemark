@@ -155,17 +155,6 @@ extension UsageStore {
         }
     }
 
-    /// Restore the account order used on each provider's card.
-    public func resetMenuBarOrder() {
-        let canonical = providerOrder.flatMap { displayAccounts(for: $0).filter { !$0.isRemembered }.map(\.key) }
-        let grouped = Dictionary(grouping: menuBarMeterSelection.items) { item in
-            displayKey(for: item.account)
-        }
-        let ordered = canonical.flatMap { grouped[$0] ?? [] }
-        let orderedKeys = Set(ordered.map(\.account))
-        menuBarMeterSelection.items = ordered + menuBarMeterSelection.items.filter { !orderedKeys.contains($0.account) }
-    }
-
     public func moveMenuBarMeter(_ key: AccountKey, by offset: Int) {
         let visible = menuBarMeterRows.filter(\.isShown)
         guard let origin = visible.firstIndex(where: { $0.key == key }), offset != 0,

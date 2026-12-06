@@ -210,9 +210,7 @@ struct MenuBarMeterSelectionTests {
 
         store.moveMenuBarMeter(work.key, by: 2)
         #expect(store.menuBarMeterRows.filter(\.isShown).map(\.key) == [claude.key, work.key, studio.key])
-        store.resetMenuBarOrder()
-        #expect(store.menuBarMeterRows.filter(\.isShown).map(\.key) == [claude.key, work.key, studio.key])
-        #expect(store.menuBarMeterSelection.items.map(\.account) == [claude.key, builtIn.key, work.key, studio.key])
+        #expect(store.menuBarMeterSelection == selection)
 
         store.setMenuBarShown(false, for: row)
         #expect(store.menuBarMeterSelection.hidden.map(\.account) == [builtIn.key, work.key])

@@ -12,9 +12,9 @@ struct MenuBarMeterLabelField: View {
     // AppKit counterpart of PDS.Typography.smallControl for sizing the native field.
     private static let font = NSFont.systemFont(ofSize: PDS.Typography.smallControlSize, weight: .semibold)
     private static let widestDraftSample = String(repeating: "🧑🏽‍💻", count: 8)
-    // Keep the inline column stable as labels change. The native editor scrolls
-    // wider drafts, and the saved label is available in help and accessibility.
-    static let inlineWidth = width(sample: "ABCDEFGH", saved: [])
+    // Keep the placeholder visible while reserving the inline space for the
+    // account and its plan. Wider drafts scroll in the native editor.
+    static let inlineWidth = width(sample: placeholder, saved: [])
     let onCommit: (String?) -> Void
     @State private var draft = ""
     @FocusState private var editing: Bool

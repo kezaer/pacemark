@@ -7,7 +7,7 @@ public struct PDSFittedColumns<ID: Hashable & Sendable>: Sendable {
         case required(CGFloat)
         case compactable(full: CGFloat, compact: CGFloat, wrapped: CGFloat)
         case stack(CGFloat, inline: CGFloat? = nil)
-        case elideWithReveal(minimum: CGFloat)
+        case elideWithReveal(minimum: CGFloat, stackedMinimum: CGFloat? = nil)
     }
 
     public enum Mode: CaseIterable, Sendable {
@@ -33,10 +33,12 @@ public struct PDSFittedColumns<ID: Hashable & Sendable>: Sendable {
 
         fileprivate func width(in mode: Mode) -> CGFloat {
             switch policy {
-            case .required(let width), .elideWithReveal(let width):
+            case .required(let width):
                 width
             case .stack(let width, let inline):
                 mode.stacks ? width : inline ?? width
+            case .elideWithReveal(let minimum, let stackedMinimum):
+                mode.stacks ? stackedMinimum ?? minimum : minimum
             case .compactable(let full, let compact, let wrapped):
                 switch mode {
                 case .inline, .stacked: full

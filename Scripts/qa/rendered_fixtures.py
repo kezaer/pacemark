@@ -56,12 +56,10 @@ def ledger(name, situation=None, *args, targets=None, width=None, step=0, action
                 step=step, actions=actions, rules=rules)
 
 
-def meter_targets(identity='Personal', elided_name=None, *, elided_name_at_1x=None):
+def meter_targets(identity='Personal', elided_name=None):
     name_fit = {'size': 13, 'weight': 'semibold'}
     if elided_name:
         name_fit.update(compact=elided_name, reveal='hover and accessibility')
-    if elided_name_at_1x:
-        name_fit['compactAt1x'] = elided_name_at_1x
     return {
         'meter-table.account-heading': target(title='Account', role='AXStaticText',
                                               fit={'size': 11, 'weight': 'semibold'}),
@@ -308,13 +306,15 @@ def fixtures():
                        rules=[METER_COLUMN_RULE] if minimum else INLINE_METER_RULES)
     for labels in ('off', 'numbers', 'wide'):
         yield settings(f'settings-menuBar-labels-{labels}', 'menuBar', 'menubar', '--labels', labels, minimum=True,
-                       targets={**meter_targets('Claude account 1', elided_name='Claude acco…', elided_name_at_1x='Claude acc…'),
+                       targets={**meter_targets('Claude account 1'),
                                 **({'saved-label': target(role='AXTextField', value='WWWWWWWW', pick=0,
                                                           fit={'size': 10, 'weight': 'semibold',
                                                                'reservedWidth': 6, 'nativeEditor': True, 'reveal': 'editor'})}
                                    if labels == 'wide' else {})}, rules=[METER_COLUMN_RULE])
-    yield settings('settings-menuBar-long-name', 'menuBar', 'multi-2', '--menu-bar-long-name', minimum=True,
-                   targets={**meter_targets('Personal workspace', elided_name='Personal wo…'),
+    yield settings('settings-menuBar-typical-name', 'menuBar', 'multi-2', '--menu-bar-account-name', 'typical',
+                   targets={**meter_targets('Claude account 1'), **INLINE_METER_TARGETS}, rules=INLINE_METER_RULES)
+    yield settings('settings-menuBar-long-name', 'menuBar', 'multi-2', '--menu-bar-account-name', 'long', minimum=True,
+                   targets={**meter_targets('Personal workspace', elided_name='Personal works…'),
                             'meter-table.label-heading': target(title='Label', role='AXStaticText', count=0)},
                    rules=[METER_COLUMN_RULE])
     yield settings('settings-accounts-long', 'accounts', 'menubar', '--stress-identities', minimum=True)

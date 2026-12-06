@@ -39,16 +39,6 @@ struct MenuBarMeterMigrationTests {
         #expect(store.providerOrder == [.claude, .codex])
         let groupMoved = Array(withinProvider[2...]) + Array(withinProvider[..<2])
         #expect(launch().menuBarMeterRows.filter(\.isShown).map(\.item) == groupMoved)
-
-        store.moveProviderCard(.codex, by: -1, in: store.providerOrder)
-        let cardOrder = preferences.subscriptionProviderOrder
-        store.resetMenuBarOrder()
-        let reset = launch()
-        #expect(reset.providerOrder == [.codex, .claude])
-        #expect(preferences.subscriptionProviderOrder == cardOrder)
-        #expect(reset.menuBarMeterRows.filter(\.isShown).map(\.item) ==
-                [selection.items[3], selection.items[1], selection.items[2], selection.items[0]])
-        #expect(reset.menuBarMeterSelection.hidden == selection.hidden)
     }
 
     @Test func accountsPartitionPreservesOrderInsideEachGroup() {

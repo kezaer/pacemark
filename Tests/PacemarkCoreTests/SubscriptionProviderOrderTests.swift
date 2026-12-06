@@ -69,10 +69,6 @@ struct SubscriptionProviderOrderTests {
         let reopened = makeStore(preferences)
         #expect(meterGroups(reopened) == store.providerOrder)
         #expect(defaults.data(forKey: Preferences.menuBarMetersKey) == selection)
-
-        reopened.resetMenuBarOrder()
-        #expect(reopened.providerOrder == store.providerOrder)
-        #expect(meterGroups(reopened) == store.providerOrder)
     }
 
     @Test func enablingAndDisablingProvidersUsesTheirCardSlots() {

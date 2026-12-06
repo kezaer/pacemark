@@ -2197,8 +2197,9 @@ private enum QALaunch {
                 store.renameAccount(row.key, to: identities[index % identities.count])
             }
         }
-        if CommandLine.arguments.contains("--qa-menu-bar-long-name") {
-            store.renameAccount(ProviderAccount.builtIn(for: .claude).key, to: "Personal workspace")
+        if let pose = argument("--qa-menu-bar-account-name"), ["typical", "long"].contains(pose) {
+            let name = pose == "typical" ? "Claude account 1" : "Personal workspace"
+            store.renameAccount(ProviderAccount.builtIn(for: .claude).key, to: name)
         }
         if let tuning = argument("--qa-meter-tuning"), let demoDefaults {
             let values = tuning.split(separator: ",").map(String.init)
