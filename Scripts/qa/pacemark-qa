@@ -68,7 +68,7 @@ def launch(arguments, display, scale, state, log):
     parser.add_argument('--long-lists', choices=['columns', 'scroll'], default='columns')
     parser.add_argument('--account-layout', choices=['ledger', 'standard', 'compact'])
     parser.add_argument('--meter-style')
-    parser.add_argument('--meter-count', type=int, choices=[0, 1])
+    parser.add_argument('--meter-count', type=int, choices=range(7))
     parser.add_argument('--meter-tuning')
     parser.add_argument('--import-notice', choices=['running', 'closed'])
     parser.add_argument('--stress-identities', action='store_true')

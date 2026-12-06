@@ -516,6 +516,9 @@ def measure(image, capture, ax, pose, *, archived=False):
             ink, _ = raster.ink(boxes[0])
             values = ink or []
             passes = ink is not None
+        elif rule['kind'] == 'widthRange':
+            values = [boxes[0][2]]
+            passes = rule.get('minimum', 0) - tolerance <= values[0] <= rule.get('maximum', float('inf')) + tolerance
         elif rule['kind'] == 'equalGaps':
             outer, inner = boxes
             values = [inner[0] - outer[0], inner[1] - outer[1], right(outer) - right(inner)]

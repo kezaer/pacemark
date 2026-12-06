@@ -830,6 +830,7 @@ struct PacemarkApp: App {
         } label: {
             MenuBarStatusLabel(store: store, callouts: AppComposition.menuBarCallouts)
                 .environment(\.menuBarOverflow, menuBarOverflow)
+                .environment(\.menuBarMeterStyle, AppComposition.menuBarMeterStyle)
                 .defaultAppStorage(AppComposition.menuBarControlDefaults)
 
                 .task { await store.start() }
@@ -901,6 +902,7 @@ struct PacemarkApp: App {
                 duplicateDetector: AppComposition.settingsDuplicateDetector
             )
             .environment(\.menuBarOverflow, menuBarOverflow)
+            .environment(\.menuBarMeterStyle, AppComposition.menuBarMeterStyle)
             .defaultAppStorage(AppComposition.menuBarControlDefaults)
             .environment(\.loadingDate, paceDate)
             .modifier(CapturedDemoLinks(isReplaying: store.isReplayingDemoCapture))
@@ -1303,6 +1305,7 @@ enum AppComposition {
     }
 
     @MainActor static let menuBarControlDefaults = launchDefaults
+    @MainActor static let menuBarMeterStyle = MenuBarMeterStyle(defaults: launchDefaults)
 
     /// `arguments` is injected so the demo isolation can be tested from a process that was
     /// not itself launched with `--demo`.
@@ -1317,7 +1320,7 @@ enum AppComposition {
                 if let value = QALaunch.argument("-" + key, in: arguments) { defaults.set(value, forKey: key) }
             }
             if DemoFixture.scenarioRequest(arguments: arguments).pinnedPaceDate != nil {
-                MenuBarMeterControls.seedMenuBarDemo(defaults: defaults, showNumber: true)
+                MenuBarMeterStyle.seedMenuBarDemo(defaults: defaults, showNumber: true)
             }
             return defaults
         }
@@ -1333,9 +1336,9 @@ enum AppComposition {
         if case .multiAccount = request {
             let defaults = DemoMemoryDefaults()
             if request == .multiAccount(.menubar) {
-                MenuBarMeterControls.seedMenuBarDemo(defaults: defaults)
+                MenuBarMeterStyle.seedMenuBarDemo(defaults: defaults)
             } else if request.pinnedPaceDate != nil {
-                MenuBarMeterControls.seedMenuBarDemo(defaults: defaults, showNumber: true)
+                MenuBarMeterStyle.seedMenuBarDemo(defaults: defaults, showNumber: true)
             }
             return defaults
         }
@@ -2014,7 +2017,7 @@ private enum QALaunch {
     }
 
     private struct OverflowStatus: View {
-        private enum Room { case full, compact, none }
+        private enum Room: Equatable { case full, exact(CGFloat), compact, none }
         static let size = NSSize(width: 640, height: 94)
 
         let store: UsageStore
@@ -2029,6 +2032,11 @@ private enum QALaunch {
                 HStack(spacing: PDS.Space.s) {
                     Button(sixMeters ? "Limit room" : "Fit only the compact meter") { room = .compact }
                     Button("Hide all meters") { room = .none }
+                    if sixMeters {
+                        Button("Restore exact fit") {
+                            if let width = monitor.fullWidth { room = .exact(width) }
+                        }
+                    }
                     Button("Restore room") { room = .full }
                 }
             }
@@ -2037,15 +2045,16 @@ private enum QALaunch {
             .frame(width: Self.size.width, height: Self.size.height, alignment: .trailing)
             .background(dark ? Color(white: 0.13) : Color(white: 0.91))
             .environment(\.menuBarOverflow, monitor)
-            .defaultAppStorage(AppComposition.launchDefaults)
+            .environment(\.menuBarMeterStyle, AppComposition.menuBarMeterStyle)
             .task(id: room) {
                 // The virtual display has no system menu bar. Feed the production controller
                 // the same placements the native probe would see, including failed compact.
                 let capacity: CGFloat = 240
-                for _ in 0..<18 {
-                    guard !Task.isCancelled else { return }
+                while !Task.isCancelled {
                     let sample: MenuBarOverflowPolicy.Sample = switch room {
                     case .full: .init(.visible, availableWidth: 900)
+                    case .exact(let width):
+                        monitor.displayedWidth <= width ? .init(.visible, availableWidth: width) : .init(.hidden)
                     case .compact:
                         if sixMeters {
                             monitor.displayedWidth <= capacity ? .init(.visible, availableWidth: capacity) : .init(.hidden)
@@ -2284,7 +2293,7 @@ private enum QALaunch {
         } else if CommandLine.arguments.contains("--status-item") {
             // The virtual display has no system status bar. Model its button inset around the production label.
             let view = MenuBarStatusLabel(store: store, appearanceOverride: dark)
-                .defaultAppStorage(AppComposition.launchDefaults)
+                .environment(\.menuBarMeterStyle, AppComposition.menuBarMeterStyle)
                 .qaIncreasedContrast(increasedContrast)
                 .padding(.horizontal, MenuBarGaugeRenderer.meterGap / 2)
                 .background {
@@ -2334,6 +2343,7 @@ private enum QALaunch {
                 launchControl: AppComposition.settingsLaunchControl, duplicateDetector: AppComposition.settingsDuplicateDetector,
                 callouts: callouts)
                 .environment(\.menuBarOverflow, overflow)
+                .environment(\.menuBarMeterStyle, AppComposition.menuBarMeterStyle)
                 .defaultAppStorage(AppComposition.launchDefaults)
                 .environment(\.loadingDate, fixtureDate)
                 .environment(\.openURL, OpenURLAction { _ in .discarded })
@@ -2408,6 +2418,7 @@ private enum QALaunch {
             status.setContentSize(OverflowStatus.size)
             status.setFrameTopLeftPoint(NSPoint(x: screen.frame.maxX - OverflowStatus.size.width - 24,
                                                 y: screen.frame.minY + 120))
+            guard screen.frame.contains(status.frame) else { exit(65) }
             status.orderFrontRegardless()
             return status
         }
@@ -2631,7 +2642,7 @@ private enum QALaunch {
     ) -> NSPanel {
         let status = CapturePanel(contentViewController: NSHostingController(rootView:
             MenuBarStatusLabel(store: store, appearanceOverride: dark, callouts: callouts)
-                .defaultAppStorage(AppComposition.launchDefaults)
+                .environment(\.menuBarMeterStyle, AppComposition.menuBarMeterStyle)
                 .fixedSize()
                 .padding(.horizontal, PDS.Space.s)
         ))
