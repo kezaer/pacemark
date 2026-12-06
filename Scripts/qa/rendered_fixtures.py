@@ -403,6 +403,7 @@ def fixtures():
                            **{column: target(id=f'pds.table.column.{column}', count=1) for column in limits_columns},
                            **{f'cell.{column}': target(id=f'pds.table.column.cell.{column}') for column in limits_columns},
                        }, rules=[{'id': 'Popover Limits table rails', 'kind': 'providerTableRails', 'minimumCards': 1,
+                                  'cardID': 'popoverSettings.windows',
                                   'inset': 12, 'targets': limits_columns,
                                   'cells': {f'cell.{column}': (column, column) for column in limits_columns}}])
     warm_up_columns = ('account', 'limit', 'weekly', 'attempt')
