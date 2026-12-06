@@ -49,9 +49,9 @@ struct NotificationsPanePresentation: Equatable {
     /// §3.7 fix: every provider whose limits count as billing periods, OpenCode included.
     static let billingPeriodProviders: [ProviderID] = [.grok, .copilot, .opencode]
     /// L4: the chip says "Billing periods"; the providers are named here.
-    static var appliesToHelp: String {
+    static func appliesToHelp(providerName: (ProviderID) -> String) -> String {
         "Applies to pace alerts and reminders. Billing periods include the limits for "
-            + "\(billingPeriodProviders.map(\.displayName).formatted(.list(type: .and))). "
+            + "\(billingPeriodProviders.map(providerName).formatted(.list(type: .and))). "
             + "5-hour limits reset too often for most people to want a notification. A reminder applies "
             + "only to limits that last longer than its lead time."
     }
@@ -132,13 +132,15 @@ struct NotificationsPanePresentation: Equatable {
     /// N4: the display list's accounts (no merged-away or remembered rows), in provider order.
     @MainActor
     static func paceAccounts(_ store: UsageStore) -> [(key: AccountKey, title: String)] {
-        accountChoices(store.paceSelectableAccounts.map(\.account), name: store.desktopAccountName(for:))
+        accountChoices(store.paceSelectableAccounts.map(\.account), name: store.desktopAccountName(for:),
+                       providerName: store.subscriptionName(for:))
     }
 
     static func accountChoices(
-        _ accounts: [ProviderAccount], name: (ProviderAccount) -> String
+        _ accounts: [ProviderAccount], name: (ProviderAccount) -> String,
+        providerName: (ProviderID) -> String = \.displayName
     ) -> [(key: AccountKey, title: String)] {
-        let names = accounts.map { "\($0.providerID.displayName) (\(name($0)))" }
+        let names = accounts.map { "\(providerName($0.providerID)) (\(name($0)))" }
         let repeatedNames = Dictionary(grouping: names, by: { $0 }).filter { $0.value.count > 1 }.keys
         let contextual = zip(accounts, names).map { account, title in
             guard repeatedNames.contains(title) else { return title }
@@ -369,7 +371,7 @@ struct NotificationsSettingsPane: View {
         VStack(alignment: .leading, spacing: PDS.Space.xs) {
             PDSSectionHeader("Applies to")
             scopeChips
-            SettingsLedgerHelp(NotificationsPanePresentation.appliesToHelp)
+            SettingsLedgerHelp(NotificationsPanePresentation.appliesToHelp(providerName: store.subscriptionName(for:)))
         }
         .padding(.vertical, PDS.Space.s)
     }

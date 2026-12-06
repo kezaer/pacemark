@@ -245,9 +245,10 @@ struct MenuBarMeterTable: View {
     }
 
     private func accountCell(_ meter: Meter, width: CGFloat) -> some View {
+        let brand = store.subscriptionPresentation(for: meter.key.providerID)
         let visibleName = MenuBarMeterColumns.name.elided(meter.name, to: width - LedgerMetrics.accountNameInset)
         return HStack(spacing: LedgerMetrics.nameGap) {
-            ProviderLogoView(providerID: meter.key.providerID, size: PDS.Metrics.providerMark)
+            ProviderLogoView(providerID: meter.key.providerID, size: PDS.Metrics.providerMark, glyph: brand.glyph)
             ViewThatFits(in: .horizontal) {
                 if visibleName == meter.name,
                    let plan = PlanLabelPresentation.displayName(store.appDisplaySnapshot(for: meter.key).planLabel,
@@ -260,7 +261,7 @@ struct MenuBarMeterTable: View {
                 accountName(visibleName, full: meter.name)
             }
         }
-        .help("\(meter.key.providerID.displayName) · \(meter.name)")
+        .help("\(brand.name) · \(meter.name)")
     }
 
     private func accountName(_ visible: String, full: String) -> some View {
@@ -343,7 +344,7 @@ struct MenuBarMeterTable: View {
             VStack(alignment: .leading, spacing: PDS.Space.xs) {
                 SettingsLedgerHelp("Hidden meters still show in the popover.")
                 if !off.isEmpty {
-                    SettingsLedgerHelp(off.map(\.displayName).formatted(.list(type: .and)) + (off.count == 1 ? " is off." : " are off."))
+                    SettingsLedgerHelp(off.map(store.subscriptionName(for:)).formatted(.list(type: .and)) + (off.count == 1 ? " is off." : " are off."))
                 }
             }
             .fixedSize(horizontal: false, vertical: true)

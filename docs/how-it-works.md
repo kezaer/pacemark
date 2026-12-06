@@ -23,7 +23,9 @@ allowance. API spend reporting uses separate keys you add to Pacemark.
   identifies the login. The legacy `cursor-agent` path uses its official `/usage` panel
   and `status --format json`. Reports with the same verified user ID and allowance
   share one account row. Accounts keeps independent controls for each CLI home.
-  Consumer Grok chat and X Premium+ allowance are outside these reports.
+  A confirmed shared X Subscription pool appears as **X** across subscription surfaces.
+  The CLI reports the shared reading without a separate Grok chat or X Premium counter.
+  See [the evidence Pacemark requires](../BEHAVIOR.md#accounts).
 - **Antigravity** is off by default; turn it on in Settings → Accounts. The official `agy` CLI
   1.5.9 or newer reports the Gemini and Claude & GPT quota pools, each with 5-hour and weekly
   windows, plus any AI-credits balance. Pacemark reads only `/usage` and `/credits` and checks

@@ -335,7 +335,7 @@ struct PopoverView: View {
                         setup: isLedger ? ledgerSetupStatus(entries, readings: ledgerReadings) : compatibilitySetupStatus,
                         ledgerStaleNames: isLedger ? PopoverFooter.staleNames(
                             shown: store.providerOrder.flatMap { entriesByProvider[$0] ?? [] }, readings: ledgerReadings,
-                            providerName: { store.displayNames[$0] ?? $0.displayName },
+                            providerName: store.subscriptionName(for:),
                             title: { LedgerSectionView.identity(for: $0, usesEmailAsName: store.useEmailAsAccountName).title }
                         ) : nil,
                         openGeneralSettings: { Self.openGeneralSettings(from: popoverWindow, using: onOpenSettings) },
@@ -421,13 +421,15 @@ struct PopoverView: View {
         _ fragment: PopoverCardFragment, provider: ProviderID, entries: [ProviderAccountEntry], now: Date,
         readings: [AccountKey: LedgerAccountPresentation], width: CGFloat, cardDrag: PDSCardDrag?
     ) -> some View {
-        LedgerSectionView(
-            provider: provider, name: store.displayNames[provider] ?? provider.displayName,
+        let presentation = store.subscriptionPresentation(for: provider)
+        return LedgerSectionView(
+            provider: provider, name: presentation.name,
             entries: entries, fragment: fragment.accountRange,
             capability: fragment.isFirstFragment ? ledgerCapability(for: provider, entries: entries) : nil,
             percentageMode: store.usagePercentageMode, now: now, paceTolerance: store.paceTolerance,
             usesEmailAsName: store.useEmailAsAccountName,
             capabilityMessage: ledgerCapabilityMessage(for: provider),
+            providerPresentation: presentation,
             actions: LedgerAccountActions(
                 retry: { store.refreshAccountNow($0) }, canMakeMain: { store.canPromoteAccount($0) },
                 makeMain: { _ = store.promoteAccount($0) }, settings: openSettingsDismissingPopover,
@@ -514,7 +516,7 @@ struct PopoverView: View {
         ZStack(alignment: .topLeading) {
             ProviderCardView(
                 providerID: id,
-                displayName: store.displayNames[id] ?? id.raw,
+                displayName: store.subscriptionName(for: id),
                 entries: entries,
                 capabilityStatus: store.providerCapabilities[id],
                 percentageMode: store.usagePercentageMode,
@@ -539,7 +541,8 @@ struct PopoverView: View {
                     MainActor.assumeIsolated { columns.record(height, for: id) }
                 },
                 accountLayout: store.accountLayout,
-                useEmailAsAccountName: store.useEmailAsAccountName
+                useEmailAsAccountName: store.useEmailAsAccountName,
+                providerGlyph: store.subscriptionPresentation(for: id).glyph
             )
             .id(meterRecipeKey)
             .transition(.opacity)

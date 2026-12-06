@@ -113,10 +113,11 @@ private struct AccountRefreshTile: View {
             }
             PDSTableRows(followsHeadings: true) {
                 ForEach(rows, id: \.providerID) { row in
-                    let name = store.displayNames[row.providerID] ?? row.providerID.displayName
+                    let brand = store.subscriptionPresentation(for: row.providerID)
+                    let name = brand.name
                     PDSFittedRow(plan: plan, primaryHeight: PDS.Metrics.row) {
                         HStack(spacing: PDS.Space.xs) {
-                            ProviderLogoView(providerID: row.providerID, size: PDS.Metrics.providerMark)
+                            ProviderLogoView(providerID: row.providerID, size: PDS.Metrics.providerMark, glyph: brand.glyph)
                             Text(name).font(PDS.Typography.body).lineLimit(1)
                         }
                         .help(name)

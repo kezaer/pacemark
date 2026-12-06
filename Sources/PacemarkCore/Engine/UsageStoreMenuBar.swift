@@ -197,7 +197,8 @@ extension UsageStore {
                 let reading = menuBarReading(for: row, choice: .auto, at: date)
                 guard reading.ledger.readingHealth.isLive else { return [] }
                 return PopoverSummaryRecipe.Candidate.readings(
-                    key: row.key, title: desktopAccountName(for: row.account), row: reading.ledger)
+                    key: row.key, title: desktopAccountName(for: row.account), row: reading.ledger,
+                    provider: subscriptionPresentation(for: id))
             }
         }
     }
@@ -299,7 +300,7 @@ extension UsageStore {
         let windowName = cell.map { " \($0.value.window.kind.menuBarTerm)" } ?? ""
         let account = row.account.account
         let name = account.hasCodexSourceName
-            ? "\(displayNames[key.providerID] ?? key.providerID.displayName) \(desktopAccountName(for: account))"
+            ? "\(subscriptionName(for: key.providerID)) \(desktopAccountName(for: account))"
             : refreshReceiptTitle(for: key)
         let customLabel = row.item.label.flatMap { $0.isEmpty ? nil : $0 }
         let badge = showsLabel ? customLabel : nil
@@ -311,7 +312,7 @@ extension UsageStore {
             fill: number == nil ? nil : reading?.fraction(for: usagePercentageMode), awaitingFirstReading: readingHealth.isPending,
             isLiveReading: readingHealth.isLive && cell?.isDimmed == false, health: health, readingHealth: readingHealth,
             sourceAccountKey: key, sourceWindowID: cell?.value.window.kind.persistentID,
-            glyph: .providerMark(key.providerID), badge: badge, pace: cell?.pace, reset: cell?.reset
+            glyph: subscriptionPresentation(for: key.providerID).glyph, badge: badge, pace: cell?.pace, reset: cell?.reset
         )
     }
 

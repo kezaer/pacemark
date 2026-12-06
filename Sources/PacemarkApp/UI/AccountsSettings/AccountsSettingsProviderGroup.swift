@@ -14,6 +14,7 @@ extension AccountsSettingsTile {
         let capacity = store.accountCapacity(for: providerID)
         let atCapacity = accounts.count >= capacity
         let capabilityState = store.providerCapabilities[providerID]?.state
+        let brand = store.subscriptionPresentation(for: providerID)
         let displayName = providerName(providerID)
         let surface = UsageSurface.subscription(for: providerID)
         let presentation = AccountsSettingsInteractions.providerGroupPresentation(
@@ -37,7 +38,8 @@ extension AccountsSettingsTile {
         let titleLabel = providerID == .grok
             ? PDSSectionHeader.accountLabel(displayName, count: rows.count)
             : PDSSectionHeader.accountLabel(displayName, count: accounts.count, capacity: capacity)
-        SettingsLedgerTile(accountsProvider: displayName, provider: providerID, titleAccessibilityLabel: titleLabel) {
+        SettingsLedgerTile(accountsProvider: displayName, provider: providerID, providerGlyph: brand.glyph,
+                           titleAccessibilityLabel: titleLabel) {
             if !enabled {
                 Button {
                     expandedOffProviders.formSymmetricDifference([providerID])
@@ -155,7 +157,7 @@ extension AccountsSettingsTile {
     }
 
     func providerName(_ id: ProviderID) -> String {
-        id == .copilot ? "GitHub Copilot" : store.displayNames[id] ?? id.displayName
+        id == .copilot ? "GitHub Copilot" : store.subscriptionName(for: id)
     }
 
     func enableProvider(_ id: ProviderID) {
@@ -173,7 +175,7 @@ extension AccountsSettingsTile {
     ) -> some View {
         Toggle(displayName, isOn: surfaceBinding(surface))
             .toggleStyle(.switch)
-            .accessibilityIdentifier("accounts.\(displayName)")
+            .accessibilityIdentifier("accounts.\(surface.providerID == .copilot ? "GitHub Copilot" : surface.providerID.displayName)")
             .controlSize(.small)
             .labelsHidden()
             .disabled(!presentation.isEnabled)

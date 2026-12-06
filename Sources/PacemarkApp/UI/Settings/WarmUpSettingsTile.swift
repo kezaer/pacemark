@@ -54,8 +54,9 @@ struct WarmUpSettingsTile: View {
                                          scale: displayScale)
         return ForEach(providers, id: \.self) { provider in
             let accounts = statesByProvider[provider, default: []]
-            let name = provider.displayName
-            SettingsLedgerTile(title: name, provider: provider,
+            let brand = store.subscriptionPresentation(for: provider)
+            let name = brand.name
+            SettingsLedgerTile(title: name, provider: provider, providerGlyph: brand.glyph,
                                titleAccessibilityLabel: PDSSectionHeader.accountLabel(name, count: accounts.count),
                                caption: { EmptyView() }) {
                 accountTable(accounts, geminiHeadings: provider == .antigravity && showsGemini, columns: columns)
@@ -68,7 +69,7 @@ struct WarmUpSettingsTile: View {
 
     private var rules: some View {
         let spacing = Countdown.spelledDuration("\(Int(WarmUpPlanner.minimumSpacing / 60))m")
-        let billingProviders = WarmUpCapability.billingPeriodProviders.map(\.displayName).formatted(.list(type: .and))
+        let billingProviders = WarmUpCapability.billingPeriodProviders.map(store.subscriptionName(for:)).formatted(.list(type: .and))
         return VStack(alignment: .leading, spacing: PDS.Space.xs) {
             PDSHelpText("Only at 0% used, at most once every \(spacing) and \(WarmUpPlanner.dailyLimit) times a day per account.")
             PDSHelpText("Skips \(billingProviders) (billing periods) and OpenCode.")
@@ -188,6 +189,7 @@ struct WarmUpSettingsTile: View {
         let key = account.key
         let selections = store.warmUpSelections(for: key)
         let title = store.desktopAccountName(for: account)
+        let providerName = store.subscriptionName(for: key.providerID)
         let reported = store.snapshot(for: key).windows.filter { !$0.freshness.isUnavailable }
         let kinds = WarmUpSettings.windows(for: key.providerID)
         return PDSSettingsTableRow(columns: columns) {
@@ -196,10 +198,10 @@ struct WarmUpSettingsTile: View {
                 .lineLimit(1).pdsColumnGuide("pds.cell.text.account").help(title)
                 .padding(.leading, PDS.Metrics.providerMark + PDS.Space.xs)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityLabel("\(account.providerID.displayName), \(title)")
+                .accessibilityLabel("\(providerName), \(title)")
             ForEach(kinds, id: \.persistentID) { kind in
                 let label = AntigravityOtherModels.displayLabel(for: kind, showsOtherModels: store.showsAntigravityOtherModels) ?? kind.spokenName
-                let description = "\(account.providerID.displayName), \(title), \(label)"
+                let description = "\(providerName), \(title), \(label)"
                 Group {
                     if reported.contains(where: { $0.kind == kind }) {
                         PDSCheckboxCell(description, isOn: Binding(

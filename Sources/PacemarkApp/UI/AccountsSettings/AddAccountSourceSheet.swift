@@ -106,7 +106,8 @@ struct AddAccountSourceSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: PDS.Space.m) {
             HStack(spacing: PDS.Space.xs) {
-                ProviderLogoView(providerID: providerID, size: 16)
+                ProviderLogoView(providerID: providerID, size: 16,
+                                 glyph: store.subscriptionPresentation(for: providerID).glyph)
                 Text(title).font(PDS.Typography.rowTitle)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("accounts.sheet.title")
