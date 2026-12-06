@@ -57,7 +57,6 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
     var sendingOwner: AccountIdentity? { sendingAccount == nil ? nil : activeEvent?.owner }
 
     @ObservationIgnored private let ledger: ExpiringResetLedger?
-    @ObservationIgnored private let previewsInventory: Bool
     @ObservationIgnored private let attempt: Attempt?
     @ObservationIgnored private let sleep: Sleep?
     @ObservationIgnored private let monotonicNow: @Sendable () -> ContinuousClock.Instant
@@ -77,20 +76,11 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
     @ObservationIgnored private var confirmed: [ExpiringResetEvent: (target: Target, sentAt: Date?)] = [:]
     private static let logger = Logger(subsystem: "com.kezaer.pacemark", category: "ExpiringResets")
 
-    public convenience init() {
-        self.init(fixtureSettings: ExpiringResetSettings())
-    }
-
-    init(fixtureSettings: ExpiringResetSettings, records: [ExpiringResetRecord] = [],
-         active: ExpiringResetEvent? = nil, previewsInventory: Bool = false) {
+    public init() {
         ledger = nil
-        self.previewsInventory = previewsInventory
         attempt = nil
         sleep = nil
         monotonicNow = { ContinuousClock.now }
-        settings = fixtureSettings
-        self.records = records
-        activeEvent = active
     }
 
     public convenience init(transport: CodexExpiringResetTransport) {
@@ -107,7 +97,6 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
         attempt: @escaping Attempt
     ) {
         ledger = journal
-        previewsInventory = false
         self.attempt = attempt
         self.sleep = sleep
         self.monotonicNow = monotonicNow
@@ -315,12 +304,10 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
         return records.compactMap { record -> (ExpiringResetRecord, [Target])? in
             guard record.isPending, let homes = byOwner[record.event.owner] else { return nil }
             return (record, homes)
-        }.min { precedes($0.0, $1.0, now: now) }
-    }
-
-    private func precedes(_ lhs: ExpiringResetRecord, _ rhs: ExpiringResetRecord, now: Date) -> Bool {
-        let first = wake(for: lhs, now: now), second = wake(for: rhs, now: now)
-        return first == second ? lhs.event.expiry < rhs.event.expiry : first < second
+        }.min {
+            let first = wake(for: $0.0, now: now), second = wake(for: $1.0, now: now)
+            return first == second ? $0.0.event.expiry < $1.0.event.expiry : first < second
+        }
     }
 
     private func wake(for record: ExpiringResetRecord, now: Date) -> Date {
@@ -609,34 +596,6 @@ enum ExpiringResetResult: Sendable, Equatable, Error {
             confirmed.removeValue(forKey: event)
             if let receipt { await store.confirmExpiringReset(target: confirmation.target, eventID: receipt.idempotencyKey) }
         }
-    }
-
-    func presentation(
-        owner: AccountIdentity?, readings: [UsageSnapshot], now: Date, eligible: Bool, previewEligible: Bool
-    ) -> ExpiringResetPresentation {
-        let history = records.filter { $0.event.owner == owner }
-        let active = (settings.isEnabled || sendingAccount != nil)
-            && history.contains { $0.isPending && $0.event == activeEvent } ? activeEvent : nil
-        let inventory = ExpiringResetPresentation.Inventory(readings: readings, now: now)
-        let canSchedule = settings.isEnabled && !journalUnavailable
-            && (ledger != nil && eligible || previewsInventory && previewEligible)
-        var scheduled = history
-        if previewsInventory, canSchedule, !inventory.isStale,
-           let demoOwner = owner ?? AccountIdentity.codex(accountID: "demo-expiring-resets") {
-            // Inert demo stores preview the same schedule without a journal or timer.
-            var observed = Set(history.map(\.event))
-            for expiry in inventory.expiries where now < expiry {
-                let event = ExpiringResetEvent(owner: demoOwner, expiry: expiry)
-                if observed.insert(event).inserted { scheduled.append(.init(event: event)) }
-            }
-        }
-        let next = canSchedule ? scheduled.filter {
-            $0.isPending && $0.event != active && now < $0.event.expiry && wake(for: $0, now: now) < $0.event.expiry
-        }.min { precedes($0, $1, now: now) } : nil
-        return ExpiringResetPresentation(
-            inventory: inventory, records: scheduled, active: active, next: next,
-            lead: settings.leadTime, canSchedule: canSchedule, now: now
-        )
     }
 
     private var needsJournalRetry: Bool { settings.isEnabled || disablePending || !confirmed.isEmpty }

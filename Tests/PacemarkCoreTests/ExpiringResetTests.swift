@@ -27,122 +27,41 @@ struct ExpiringResetTests {
         #expect(settings.leadTime == .ten)
     }
 
-    @Test func inventoryKeepsEveryReportedExpiryAndMarksOneEventPerDeadline() throws {
+    @Test func listsAllKnownExpiriesInOrderIncludingSharedDeadlines() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
-        let owner = try #require(AccountIdentity.codex(accountID: "fixture-many-resets"))
         let dates = (1...13).map { now.addingTimeInterval(Double($0) * 86_400) }
         let expected = [dates[0]] + dates
-        let snapshot = reading(count: 15, expiries: Array(expected.reversed()) + [nil], at: now)
-        var settings = ExpiringResetSettings()
-        settings.isEnabled = true
-        settings.leadTime = .five
-        let automation = ExpiringResetAutomation(fixtureSettings: settings, previewsInventory: true)
-        let enabled = automation.presentation(owner: owner, readings: [snapshot], now: now,
-                                              eligible: true, previewEligible: true)
-        #expect(enabled.entries.map(\.expiry) == expected)
-        #expect(enabled.entries.filter(\.isNext).map(\.expiry) == [dates[0]])
-        #expect(enabled.entries[1].state == nil)
-        #expect(enabled.entries.last?.state == .scheduled)
-        #expect(enabled.next?.date == dates[0].addingTimeInterval(-300))
-        #expect(enabled.next?.label.text.hasSuffix("5 minutes before expiry") == true)
-        #expect(enabled.next?.label.spoken.contains("1 day") == true)
-        #expect(enabled.entries.first?.when.help.contains("2027") == true)
-        #expect(enabled.unknownExpiries == 1)
-
-        let off = ExpiringResetAutomation().presentation(owner: owner, readings: [snapshot], now: now,
-                                                        eligible: true, previewEligible: true)
-        #expect(off.entries.map(\.expiry) == expected)
-        #expect(off.next == nil)
-        #expect(off.entries.allSatisfy { !$0.isNext && $0.state == nil })
-        #expect(off.summary == enabled.summary)
+        let snapshot = reading(count: 16, expiries: Array(expected.reversed()) + [nil, now], at: now)
+        let presentation = ExpiringResetPresentation(
+            readings: [snapshot, snapshot], now: now,
+            timeZone: TimeZone(secondsFromGMT: 3600)!, locale: Locale(identifier: "en_GB")
+        )
+        #expect(presentation.lines.map(\.text) == ["Next in 1d"] + (1...13).map { "\($0)d" })
+        #expect(presentation.lines[0].help.contains("09:00"))
+        #expect(presentation.lines[0].spoken.contains("Expires in 1 day"))
+        #expect(presentation.lines[13].spoken.contains("Expires in 13 days"))
+        #expect(presentation.lines[13].help.contains("2027"))
     }
 
-    @Test func inventoryHandlesMissingZeroAndRetainedEvidence() throws {
+    @Test func inventoryHandlesUnknownZeroAndStaleDates() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let expiry = now.addingTimeInterval(1200)
-        let stale = reading(count: 2, expiries: [expiry, nil], at: now.addingTimeInterval(-7200))
+        let stale = reading(count: 2, expiries: [expiry, expiry.addingTimeInterval(600)], at: now.addingTimeInterval(-7200))
             .markedStale(.transient("Fixture unavailable"))
         let old = reading(count: 2, expiries: [expiry], at: now.addingTimeInterval(-86_400))
-        let automation = ExpiringResetAutomation()
-        func inventory(_ snapshots: UsageSnapshot...) -> ExpiringResetPresentation {
-            automation.presentation(owner: nil, readings: snapshots, now: now, eligible: false, previewEligible: false)
+        func inventory(_ snapshots: UsageSnapshot...) -> [ExpiringResetPresentation.Line] {
+            ExpiringResetPresentation(readings: snapshots, now: now).lines
         }
-        let unknown = inventory(.pending(for: .codex))
-        #expect(unknown.summary.text == "Reset inventory unavailable")
-        #expect(unknown.entries.isEmpty && unknown.freshness == nil)
-        let countOnly = inventory(reading(count: 12, at: now))
-        #expect(countOnly.summary.text == "12 banked resets · Expiry not available yet")
-        #expect(countOnly.entries.isEmpty && countOnly.unknownExpiries == 12)
-        let zero = inventory(reading(count: 0, at: now), stale)
-        #expect(zero.summary.text == "No banked resets")
-        #expect(zero.entries.isEmpty && zero.freshness == nil)
-        for retained in [inventory(stale), inventory(old), inventory(stale, reading(count: 2, at: now))] {
-            #expect(retained.freshness?.spoken.contains("Stale reading. Last read") == true)
-            #expect(retained.entries.map(\.expiry) == [expiry])
-            #expect(retained.next == nil)
+        #expect(inventory(.pending(for: .codex)).map(\.text) == ["Unknown"])
+        #expect(inventory(reading(count: 12, at: now)).map(\.text) == ["Unknown"])
+        #expect(inventory(reading(count: 1, expiries: [now], at: now)).map(\.text) == ["Unknown"])
+        #expect(inventory(reading(count: 0, at: now), stale).map(\.text) == ["None"])
+        #expect(inventory(old).first?.lastRead == "last read 1d ago")
+        for retained in [inventory(stale), inventory(reading(count: 2, at: now), stale)] {
+            #expect(retained.map(\.text) == ["Next in 20m", "30m"])
+            #expect(retained.map(\.lastRead) == ["last read 2h ago", nil])
+            #expect(retained.first?.spoken.contains("last read 2 hours ago") == true)
         }
-    }
-
-    @Test func actualNextAttemptSkipsAnEarlierExpiryInBackoffAndHistoryStaysWithItsOwner() throws {
-        let now = Date(timeIntervalSince1970: 1_800_000_000)
-        let owner = try #require(AccountIdentity.codex(accountID: "fixture-reset-owner"))
-        let other = try #require(AccountIdentity.codex(accountID: "fixture-other-owner"))
-        let retryExpiry = now.addingTimeInterval(480)
-        let nextExpiry = now.addingTimeInterval(540)
-        func event(_ expiry: Date) -> ExpiringResetEvent { .init(owner: owner, expiry: expiry) }
-        let active = event(now.addingTimeInterval(240))
-        var retry = ExpiringResetRecord(event: event(retryExpiry))
-        retry.preflightRetryAt = now.addingTimeInterval(260)
-        var used = ExpiringResetRecord(event: event(now.addingTimeInterval(-60)))
-        used.outcome = .used
-        used.completedAt = now.addingTimeInterval(-120)
-        var expired = ExpiringResetRecord(event: event(now.addingTimeInterval(-86_400)))
-        expired.outcome = .expired
-        expired.completedAt = expired.event.expiry
-        var old = ExpiringResetRecord(event: event(now.addingTimeInterval(-31 * 86_400)))
-        old.outcome = .used
-        old.completedAt = old.event.expiry
-        var anotherOwner = ExpiringResetRecord(event: .init(owner: other, expiry: used.event.expiry))
-        anotherOwner.outcome = .used
-        anotherOwner.completedAt = used.completedAt
-        let records = [anotherOwner, old, expired, used, retry, ExpiringResetRecord(event: active)]
-        let snapshot = reading(count: 3, expiries: [retryExpiry, nextExpiry, active.expiry], at: now)
-        var settings = ExpiringResetSettings()
-        settings.isEnabled = true
-        settings.leadTime = .five
-        let automation = ExpiringResetAutomation(fixtureSettings: settings, records: records, active: active,
-                                               previewsInventory: true)
-        let projection = automation.presentation(owner: owner, readings: [snapshot], now: now,
-                                                 eligible: true, previewEligible: true)
-        #expect(projection.entries.map(\.state) == [.inProgress, .retrying, .scheduled])
-        #expect(projection.entries.filter(\.isNext).map(\.expiry) == [nextExpiry])
-        #expect(projection.next?.date == now.addingTimeInterval(240))
-        #expect(projection.recent.map(\.state) == [.used, .expired])
-        #expect(projection.recent.first?.when.spoken.contains("2 minutes ago") == true)
-
-        settings.isEnabled = false
-        let disabled = ExpiringResetAutomation(fixtureSettings: settings, records: records)
-        let readOnly = disabled.presentation(owner: owner, readings: [snapshot], now: now,
-                                            eligible: true, previewEligible: true)
-        #expect(readOnly.next == nil)
-        #expect(readOnly.recent == projection.recent)
-    }
-
-    @Test func unsupportedHomeShowsOnlyReportedInventoryWithoutAnAttempt() async throws {
-        let rig = try Rig()
-        defer { rig.cleanUp() }
-        let store = await rig.store()
-        store.setExpiringResetsEnabled(true)
-        await store.expiringResets.waitForSettingsEdit()
-        await store.expiringResets.waitForReconciliation()
-        store.observedCLIVersions[rig.account.key] = "v0.142.0"
-        let row = try #require(store.expiringResetRows.first)
-        #expect(row.pauseReason == "Update Codex to use resets")
-        #expect(row.inventory.entries.map(\.expiry) == [rig.expiry, rig.expiry, rig.later])
-        #expect(row.inventory.next == nil)
-        store.snapshots[rig.account.key] = reading(count: nil, at: rig.clock.now)
-        #expect(store.expiringResetRows.first?.inventory.summary.text == "Reset inventory unavailable")
-        #expect(rig.transport.reads == 0)
     }
 
     private func reading(count: Int?, expiries: [Date?] = [], at now: Date) -> UsageSnapshot {
@@ -186,8 +105,6 @@ struct ExpiringResetTests {
         rig.transport.beforeReply = {
             #expect(store.expiringResets.sendingAccount == rig.account.key)
             #expect(store.manualResetStatus(for: key) == .automatic)
-            let inventory = store.expiringResetRows.first { $0.id == key }?.inventory
-            #expect(inventory?.entries.first?.state == .inProgress)
             await store.useManualReset(offer)
         }
         store.setExpiringResetsEnabled(true)
@@ -234,10 +151,7 @@ struct ExpiringResetTests {
         #expect(!store.expiringResets.settings.isEnabled)
         #expect(store.expiringResets.settings.leadTime == .ten)
         let inventory = try #require(store.expiringResetRow(for: row)?.inventory)
-        #expect(inventory.next == nil)
-        #expect(inventory.entries.map(\.expiry) == [rig.expiry, rig.expiry, rig.later])
-        #expect(inventory.entries.allSatisfy { $0.state == nil })
-        #expect(inventory.unknownExpiries == 1)
+        #expect(inventory.lines.map(\.text) == ["Next in 11m", "11m", "1h 11m"])
         await store.expiringResets.advance(store)
         #expect(rig.transport.reads == 0)
 
@@ -249,8 +163,7 @@ struct ExpiringResetTests {
         await store.expiringResets.advance(store)
         await rig.notifications.waitForPendingPosts()
         #expect(rig.transport.sent.map(\.credit) == ["a"])
-        #expect(store.expiringResetRow(for: row)?.inventory.recent.first?.state == .used)
-        #expect(store.expiringResetRow(for: row)?.inventory.next?.date == rig.nextOpportunity)
+        #expect(try await rig.records.first { $0.event.expiry == rig.expiry }?.outcome == .used)
         let alert = try #require(await rig.poster.posts.first)
         #expect(alert.calloutText == "Used a reset before it expired")
         #expect(alert.target?.account == row.key)
@@ -273,9 +186,8 @@ struct ExpiringResetTests {
         let original = try #require(rig.transport.sent.first)
 
         let second = await rig.store()
-        let row = try #require(second.displayAccounts(for: .codex).first)
         #expect(second.expiringResets.settings.isEnabled)
-        #expect(second.expiringResetRow(for: row)?.inventory.entries.first?.state == .retrying)
+        #expect(try await rig.records.first { $0.event.expiry == rig.expiry }?.outcome == .retrying)
         rig.clock.advance(59)
         await second.expiringResets.advance(second)
         #expect(rig.transport.reads == 1)
@@ -307,7 +219,7 @@ struct ExpiringResetTests {
         rig.clock.advance(60)
         await store.expiringResets.advance(store)
         await rig.notifications.waitForPendingPosts()
-        #expect(store.expiringResetRows.first?.inventory.entries.first?.state == .retrying)
+        #expect(try await rig.records.first { $0.event.expiry == rig.expiry }?.outcome == .retrying)
         #expect(rig.transport.sent == [original])
         #expect(await rig.poster.posts.isEmpty)
         #expect(rig.provider.invalidationCount == 0)
@@ -317,8 +229,7 @@ struct ExpiringResetTests {
         await store.expiringResets.advance(store)
         await rig.notifications.waitForPendingPosts()
         #expect(rig.transport.sent == [original])
-        #expect(store.expiringResetRows.first?.inventory.recent.first?.state == .used)
-        #expect(store.expiringResetRows.first?.inventory.next?.date == rig.nextOpportunity)
+        #expect(try await rig.records.first { $0.event.expiry == rig.expiry }?.outcome == .used)
         #expect(await rig.poster.posts.map(\.calloutText) == ["Used a reset before it expired"])
         #expect(rig.provider.invalidationCount == 1)
     }
@@ -334,7 +245,7 @@ struct ExpiringResetTests {
         await first.expiringResets.advance(first)
         let original = try #require(rig.transport.sent.first)
         let store = await rig.store()
-        #expect(store.expiringResetRows.first?.inventory.entries.first?.state == .waitingForLimit)
+        #expect(try await rig.records.first { $0.event.expiry == rig.expiry }?.eligibilityRetryAt != nil)
         rig.clock.advance(299)
         await store.expiringResets.advance(store)
         #expect(rig.transport.reads == 1)
@@ -345,13 +256,12 @@ struct ExpiringResetTests {
         await store.expiringResets.advance(store)
         #expect(rig.transport.sent == [original, original])
         if laterEligible {
-            #expect(store.expiringResetRows.first?.inventory.recent.first?.state == .used)
-            #expect(store.expiringResetRows.first?.inventory.next?.date == rig.nextOpportunity)
+            #expect(try await rig.records.first { $0.event.expiry == rig.expiry }?.outcome == .used)
         } else {
-            #expect(store.expiringResetRows.first?.inventory.entries.first?.state == .waitingForLimit)
+            #expect(try await rig.records.first { $0.event.expiry == rig.expiry }?.eligibilityRetryAt != nil)
             rig.clock.advance(300)
             await store.expiringResets.advance(store)
-            #expect(store.expiringResetRows.first?.inventory.recent.first?.state == .expired)
+            #expect(try await rig.records.first { $0.event.expiry == rig.expiry }?.outcome == .expired)
             #expect(rig.transport.sent == [original, original])
         }
         await rig.notifications.waitForPendingPosts()
@@ -374,7 +284,6 @@ struct ExpiringResetTests {
         await rig.notifications.waitForPendingPosts()
 
         #expect(try await rig.records.first { $0.event.expiry == rig.expiry }?.outcome == .expired)
-        #expect(store.expiringResetRows.first?.inventory.recent.first?.state == .expired)
         #expect(rig.transport.reads == 2)
         #expect(rig.transport.sent.map(\.credit) == ["a"])
         #expect(await rig.poster.posts.map(\.calloutText) == ["Couldn’t use an expiring reset"])
@@ -429,7 +338,6 @@ struct ExpiringResetTests {
         let rig = try Rig()
         defer { rig.cleanUp() }
         let store = await rig.store()
-        let row = try #require(store.displayAccounts(for: .codex).first)
         store.setExpiringResetsEnabled(true)
         rig.transport.outcome = .unconfirmed(.transient("fixture reply timed out"))
         rig.clock.advance(500)
@@ -446,8 +354,7 @@ struct ExpiringResetTests {
         await rig.notifications.waitForPendingPosts()
         #expect(rig.transport.reads == 2)
         #expect(rig.transport.sent.count == 1)
-        #expect(store.expiringResetRow(for: row)?.inventory.recent.first?.state == .expired)
-        #expect(store.expiringResetRow(for: row)?.inventory.next?.date == rig.nextOpportunity)
+        #expect(try await rig.records.first { $0.event.expiry == rig.expiry }?.outcome == .expired)
         #expect(await rig.poster.posts.map(\.calloutText) == ["Couldn’t use an expiring reset"])
     }
 
@@ -455,16 +362,14 @@ struct ExpiringResetTests {
         let rig = try Rig()
         defer { rig.cleanUp() }
         let store = await rig.store()
-        let row = try #require(store.displayAccounts(for: .codex).first)
         store.setExpiringResetsEnabled(true)
         rig.transport.preflightFailure = .retry(.transient("Fixture preflight timed out"))
         rig.clock.advance(500)
         await store.expiringResets.advance(store)
-        #expect(store.expiringResetRow(for: row)?.inventory.entries.first?.state == .retrying)
+        #expect(try await rig.records.first { $0.event.expiry == rig.expiry }?.preflightRetryAt != nil)
         rig.clock.advance(160)
         await store.expiringResets.advance(store)
-        #expect(store.expiringResetRow(for: row)?.inventory.recent.first?.state == .expired)
-        #expect(store.expiringResetRow(for: row)?.inventory.next?.date == rig.nextOpportunity)
+        #expect(try await rig.records.first { $0.event.expiry == rig.expiry }?.outcome == .expired)
         #expect(rig.transport.reads == 1 && rig.transport.sent.isEmpty)
         await rig.notifications.waitForPendingPosts()
         #expect(await rig.poster.posts.map(\.calloutText) == ["Couldn’t use an expiring reset"])
@@ -482,8 +387,7 @@ struct ExpiringResetTests {
         second.systemDidWake()
         await second.expiringResets.advance(second)
         await rig.notifications.waitForPendingPosts()
-        let row = try #require(second.displayAccounts(for: .codex).first)
-        #expect(second.expiringResetRow(for: row)?.inventory.recent.first?.state == .expired)
+        #expect(try await rig.records.first { $0.event.expiry == rig.expiry }?.outcome == .expired)
         #expect(rig.transport.reads == 0)
         #expect(await rig.poster.posts.isEmpty)
     }
@@ -518,8 +422,8 @@ struct ExpiringResetTests {
         #expect(store.expiringResetRows.map(\.id) == [rig.account.key, borrowed.key])
         store.setExpiringResetsEnabled(true)
         store.setSurfaceEnabled(false, for: .codexSubscription)
-        #expect(store.expiringResetRows.map(\.pauseReason) == Array(repeating: "Turned off in Accounts", count: 2))
-        #expect(store.expiringResetRows.allSatisfy { $0.inventory.next == nil })
+        #expect(store.expiringResetRows.first?.inventory.lines.first?.text == "Next in 11m")
+        #expect(store.expiringResetRows.last?.inventory.lines.first?.text == "Unknown")
         rig.clock.advance(360)
         await store.expiringResets.advance(store)
         #expect(rig.transport.reads == 0)
@@ -542,8 +446,7 @@ struct ExpiringResetTests {
         #expect(store.expiringResetTargets().map(\.account.key) == [attached.key])
         let row = try #require(store.expiringResetRows.first { $0.id == attached.key })
         #expect(row.label == (source.isT3 ? "200 (T3 Code)" : "200 (Folder)"))
-        #expect(row.inventory.entries.first?.expiry == rig.expiry)
-        #expect(row.inventory.next == nil)
+        #expect(row.inventory.lines.map(\.text) == ["Next in 11m", "11m", "1h 11m"])
         rig.transport.beforeReply = { #expect(store.expiringResets.sendingAccount == attached.key) }
         store.setExpiringResetsEnabled(true)
         rig.clock.advance(60)
@@ -801,14 +704,10 @@ struct ExpiringResetTests {
         await store.expiringResets.advance(store)
         rig.clock.advance(120)
         await store.expiringResets.advance(store)
-        let row = try #require(store.displayAccounts(for: .codex).first)
-        let inventory = try #require(store.expiringResetRow(for: row)?.inventory)
-        #expect(inventory.recent.first?.state == .failed)
-        #expect(inventory.recent.first?.status == reason.message)
-        #expect(inventory.recent.first?.expiry == rig.expiry)
-        #expect(inventory.entries.filter { $0.expiry == rig.expiry }.allSatisfy { $0.state == nil && $0.status == nil })
-        #expect(inventory.entries.first { $0.expiry == rig.later }?.state == .scheduled)
-        #expect(inventory.next?.date == rig.nextOpportunity)
+        let records = try await rig.records
+        #expect(records.first { $0.event.expiry == rig.expiry }?.outcome == .stopped)
+        #expect(records.first { $0.event.expiry == rig.expiry }?.stop == reason)
+        #expect(records.first { $0.event.expiry == rig.later }?.isPending == true)
         #expect(rig.transport.reads == 1)
         await rig.notifications.waitForPendingPosts()
         #expect(await rig.poster.posts.count == 1)
@@ -1142,7 +1041,6 @@ struct ExpiringResetTests {
 
         let later: Date
         var journal: URL { directory.appendingPathComponent("journal.json") }
-        var nextOpportunity: Date { later.addingTimeInterval(-600) }
         var records: [ExpiringResetRecord] {
             get async throws { try await ExpiringResetLedger(file: journal).transaction { $0.records }.1 }
         }

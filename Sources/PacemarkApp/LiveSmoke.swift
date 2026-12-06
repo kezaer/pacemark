@@ -16,7 +16,6 @@ enum LiveSmoke {
     private static var expiringResetRows: Set<String>?
 
     static func expiringResetRowAppeared(_ row: UsageStore.ExpiringResetRow) {
-        guard expiringResetRows != nil, row.pauseReason == nil else { return }
         expiringResetRows?.insert(row.label)
     }
 

@@ -29,11 +29,7 @@ struct ExpiringResetEvent: Codable, Hashable, Sendable {
 
     init(owner: AccountIdentity, expiry: Date) {
         self.owner = owner
-        self.expiry = Self.expiryKey(expiry)
-    }
-
-    static func expiryKey(_ date: Date) -> Date {
-        Date(timeIntervalSince1970: date.timeIntervalSince1970.rounded(.down))
+        self.expiry = Date(timeIntervalSince1970: expiry.timeIntervalSince1970.rounded(.down))
     }
 }
 
@@ -95,7 +91,6 @@ struct ExpiringResetRecord: Codable, Equatable, Sendable {
 
 final class ExpiringResetLedger: Sendable {
     struct State: Codable, Equatable, Sendable {
-        static let retention: TimeInterval = 30 * 24 * 60 * 60
         var settings = ExpiringResetSettings()
         var records: [ExpiringResetRecord] = []
 
@@ -127,7 +122,7 @@ final class ExpiringResetLedger: Sendable {
         }
 
         mutating func prune(now: Date) {
-            let cutoff = now.addingTimeInterval(-Self.retention)
+            let cutoff = now.addingTimeInterval(-30 * 24 * 60 * 60)
             records.removeAll { record in record.completedAt.map { $0 < cutoff } == true }
         }
     }

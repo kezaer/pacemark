@@ -69,102 +69,33 @@ struct ExpiringResetsSettingsPane: View {
                                   titleAccessibilityLabel: PDSSectionHeader.accountLabel(name, count: rows.count),
                                   caption: { EmptyView() }) {
             ForEach(rows) { row in
-                ExpiringResetAccountRow(row: row)
-                    .onAppear { LiveSmoke.expiringResetRowAppeared(row) }
-            }
-        }
-    }
-}
-
-private struct ExpiringResetAccountRow: View {
-    // The native disclosure supplies part of the provider mark's leading slot.
-    private static let accountLabelInset = PDS.Metrics.providerMark + PDS.Space.xs
-    private static let disclosureLabelInset = PDS.Metrics.providerMark - PDS.Space.s
-    // The native label reserves a trailing inset that the disclosure's content does not.
-    private static let disclosureTrailingInset = PDS.Space.xs
-
-    let row: UsageStore.ExpiringResetRow
-    @State private var expanded = false
-    @State private var showingRecent = false
-
-    private var inventory: ExpiringResetPresentation { row.inventory }
-
-    var body: some View {
-        if !inventory.entries.isEmpty || inventory.next != nil || !inventory.recent.isEmpty {
-            PDSDisclosureGroup(isExpanded: $expanded) {
-                VStack(alignment: .leading, spacing: .zero) {
-                    if let next = inventory.next {
-                        label(next.label)
-                            .frame(minHeight: PDS.Metrics.row)
-                    }
-                    entries(inventory.entries)
-                    if let missing = inventory.unknownExpiryLabel {
-                        trailingText(missing)
-                            .frame(minHeight: PDS.Metrics.row)
-                    }
-                    if !inventory.recent.isEmpty {
-                        PDSDisclosureGroup(isExpanded: $showingRecent) {
-                            VStack(alignment: .leading, spacing: .zero) {
-                                entries(inventory.recent)
+                PDSRowGroup {
+                    ForEach(row.inventory.lines.indices, id: \.self) { index in
+                        PDSRow {
+                            if index == 0 {
+                                PDSRowTitle(row.label)
+                            } else {
+                                PDSRowTitle("").accessibilityHidden(true)
                             }
-                        } label: {
-                            PDSRowTitle("Recent outcomes (\(inventory.recent.count))")
-                                .frame(minHeight: PDS.Metrics.row)
+                        } trailing: {
+                            expiryLabel(row.inventory.lines[index])
                         }
                     }
                 }
-                .padding(.leading, Self.accountLabelInset)
-            } label: {
-                summary
-                    .padding(.leading, Self.disclosureLabelInset)
-                    .padding(.trailing, -Self.disclosureTrailingInset)
+                .onAppear { LiveSmoke.expiringResetRowAppeared(row) }
             }
-            .accessibilityIdentifier("expiringResets.inventory.\(row.id.accountID.raw)")
-        } else {
-            summary.padding(.leading, Self.accountLabelInset)
         }
     }
 
-    private var summary: some View {
-        HStack(spacing: PDS.Space.s) {
-            PDSRowTitle(row.label)
-            Spacer(minLength: PDS.Space.s)
-            VStack(alignment: .trailing, spacing: PDS.Space.xs) {
-                label(inventory.summary)
-                if let freshness = inventory.freshness { label(freshness) }
-                if let pauseReason = row.pauseReason { trailingText("\(pauseReason).") }
-            }
+    private func expiryLabel(_ line: ExpiringResetPresentation.Line) -> some View {
+        let age = line.lastRead.map { Text(" · \($0)").foregroundStyle(PDS.Ink.inkTertiary) } ?? Text("")
+        return Text("\(Text(line.text))\(age)")
+            .font(PopoverLedgerType.status)
+            .foregroundStyle(PDS.Ink.inkSecondary)
             .multilineTextAlignment(.trailing)
-        }
-        .frame(minHeight: PDS.Metrics.rowCompact)
-        .accessibilityElement(children: .combine)
-    }
-
-    private func entries(_ entries: [ExpiringResetPresentation.Entry]) -> some View {
-        ForEach(Array(entries.enumerated()), id: \.offset) { _, entry in
-            HStack(spacing: PDS.Space.s) {
-                Text(entry.when.text).font(PDS.Typography.body.monospacedDigit()).foregroundStyle(PDS.Ink.ink)
-                Spacer(minLength: PDS.Space.s)
-                if let status = entry.status {
-                    trailingText(status)
-                        .multilineTextAlignment(.trailing)
-                }
-            }
-            .frame(minHeight: PDS.Metrics.row)
-            .help(entry.when.help)
-            .accessibilityElement(children: .ignore)
-            .accessibilityAddTraits(.isStaticText)
-            .accessibilityLabel(entry.when.spoken)
-        }
-    }
-
-    private func label(_ label: ExpiringResetPresentation.Label) -> some View {
-        trailingText(label.text)
-            .help(label.help)
-            .accessibilityLabel(label.spoken)
-    }
-
-    private func trailingText(_ text: String) -> some View {
-        Text(text).font(PDS.Typography.numberSmall).foregroundStyle(PDS.Ink.ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .help(line.help)
+            .accessibilityLabel(line.spoken)
+            .accessibilityIdentifier("expiringResets.expiry")
     }
 }

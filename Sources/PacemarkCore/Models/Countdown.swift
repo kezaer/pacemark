@@ -14,21 +14,13 @@ public struct ResetPresentation: Sendable, Equatable {
     public let isRetained: Bool
     public let isMissed: Bool
 
-    /// An expiry, attempt or completion has an exact date even when it has no quota window.
-    public static func eventTime(
+    /// A banked expiry has a deadline even though it has no quota window.
+    static func expiryTime(
         _ date: Date, now: Date, timeZone: TimeZone = .current, locale: Locale = .current
-    ) -> (relative: String, spoken: String, exact: String) {
-        let relative: String
-        let spoken: String
-        if now < date {
-            let duration = Countdown.string(to: date, now: now)
-            relative = "in \(duration)"
-            spoken = "in \(duration == "<1m" ? "less than a minute" : Countdown.spokenDuration(duration))"
-        } else {
-            relative = Countdown.updatedLabel(capturedAt: date, now: now) ?? "just now"
-            spoken = Countdown.spokenAge(relative)
-        }
-        return (relative, spoken, ResetClockFormatter.exact(date, timeZone: timeZone, locale: locale))
+    ) -> (countdown: String, spokenDuration: String, exact: String) {
+        let countdown = Countdown.string(to: date, now: now)
+        let spoken = countdown == "<1m" ? "less than a minute" : Countdown.spokenDuration(countdown)
+        return (countdown, spoken, ResetClockFormatter.exact(date, timeZone: timeZone, locale: locale))
     }
 
     public init(

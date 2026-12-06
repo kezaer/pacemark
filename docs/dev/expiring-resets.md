@@ -23,7 +23,7 @@ Pacemark keeps its Claude login and usage boundary at the official CLI. The OAut
 
 ## Pacemark behavior
 
-The release app starts with automatic resets off. Opt-in covers enabled Codex subscriptions using the built-in home, a Pacemark-owned home, an attached folder or a T3 Code home. A login marked “Off in T3 Code” remains eligible while Pacemark tracks it. Settings shows the source, reported count and nearest known expiry. Opening the account reveals every reported expiry, the next scheduled attempt and a disclosure for recent outcomes. Duplicate credits at the same deadline each get a row and share one scheduled event. The list and recent outcomes are available while automation is off. Settings reuses the scheduler’s inventory and journal. Manual resets from the popover still require confirmation for each use. Demo and QA builds use in-memory settings and never start the redemption transport.
+The release app starts with automatic resets off. Opt-in covers enabled Codex subscriptions using the built-in home, a Pacemark-owned home, an attached folder or a T3 Code home. A login marked “Off in T3 Code” remains eligible while Pacemark tracks it. Settings lists the known banked expiry dates one per row, soonest first, whether automation is on or off. Duplicate credits at the same deadline each get a row and share one scheduled event. Settings reads the existing credit inventory. Manual resets from the popover still require confirmation for each use. Demo and QA builds use in-memory settings and never start the redemption transport.
 
 Choose a lead time from 1 to 10 minutes before expiry. The default is 10 minutes. Saved choices of 15 or 30 minutes and invalid values load as 10 minutes. A saved 5-minute lead stays at 5 minutes.
 
@@ -35,7 +35,7 @@ The app rechecks deadlines on wake and when the system clock changes. A one-minu
 
 Turning automation off publishes a local revocation in Preferences before updating the journal. Every instance checks it before sending. If the journal is temporarily unwritable, the app continues retrying the off write on a monotonic timer and clears the revocation only after the journal records the setting.
 
-Run the Settings pass at both virtual-display scales. Each run captures light and dark appearances, four T3 Code resets, 14 resets, mixed states, automation off and the empty pane. The pass also captures neighboring Settings panes for comparison and drives the disclosures through Accessibility. All reset data is synthetic.
+Run the Settings pass at both virtual-display scales. Each run captures light and dark appearances, four T3 Code resets, 14 resets, stale and unknown inventory, automation off and the empty pane. Accessibility checks verify the expiry order and the last-read age. All reset data is synthetic.
 
 ```sh
 Scripts/build-app.sh demo

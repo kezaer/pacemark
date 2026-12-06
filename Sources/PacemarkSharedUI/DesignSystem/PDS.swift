@@ -592,6 +592,16 @@ public struct PDSRow<Leading: View, Trailing: View>: View {
   }
 }
 
+/// Keep related form rows together, with the card's divider between groups.
+public struct PDSRowGroup<Content: View>: View {
+  let content: Content
+  public init(@ViewBuilder content: () -> Content) { self.content = content() }
+  public var body: some View {
+    VStack(spacing: .zero) { content }
+      .containerValue(\.ownsFormPadding, true)
+  }
+}
+
 /// Geometry shared by column labels and their values.
 public enum PDSColumns {
   case text, number
@@ -986,35 +996,29 @@ public struct PDSChip: View {
 }
 
 /// Uses the native disclosure while active and a read-only summary with PDS ink when disabled.
-public struct PDSDisclosureGroup<Label: View, Content: View>: View {
+public struct PDSDisclosureGroup<Content: View>: View {
   @Environment(\.isEnabled) private var enabled
   @Binding private var isExpanded: Bool
-  private let label: () -> Label
+  private let title: String
   private let content: () -> Content
 
-  public init(isExpanded: Binding<Bool>, @ViewBuilder content: @escaping () -> Content,
-              @ViewBuilder label: @escaping () -> Label) {
+  public init(_ title: String, isExpanded: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) {
+    self.title = title
     _isExpanded = isExpanded
     self.content = content
-    self.label = label
-  }
-
-  public init(_ title: String, isExpanded: Binding<Bool>, @ViewBuilder content: @escaping () -> Content)
-  where Label == PDSRowTitle {
-    self.init(isExpanded: isExpanded, content: content) { PDSRowTitle(title) }
   }
 
   public var body: some View {
     if enabled {
-      DisclosureGroup(isExpanded: $isExpanded, content: content, label: label)
+      DisclosureGroup(isExpanded: $isExpanded, content: content) { PDSRowTitle(title) }
     } else {
       HStack(spacing: PDS.Space.s) {
         Image(systemName: "chevron.right").font(PDS.Typography.smallControl)
           .foregroundStyle(PDS.Ink.disabledText).accessibilityHidden(true)
-        label()
+        PDSRowTitle(title)
       }
       .accessibilityRepresentation {
-        DisclosureGroup(isExpanded: .constant(false), content: { EmptyView() }, label: label)
+        DisclosureGroup(title, isExpanded: .constant(false)) { EmptyView() }
       }
     }
   }

@@ -668,7 +668,7 @@ controls() {
 
     launch_controls_pane expiringResets banked-resets --paused-controls
     "$qa" ax tree --window settings > "$tree"
-    grep -Fq 'Turned off in Accounts.' "$tree"
+    grep -F 'expiringResets.expiry' "$tree" | grep -Fq 'Reset expiry dates are unavailable'
     shot status-expiring-resets settings
 
     launch_controls_pane apiSpend spend-states --key
@@ -928,71 +928,49 @@ for status in ("Off in T3", "Signed out"):
     if [[ "$mode" == --expiring-resets ]]; then
         launch_fixture --scenario banked-resets --appearance "$look" --pane expiringResets
         tree="$out/expiring-resets-off-$look.ax.txt"
-        "$qa" ax press expiringResets.inventory.primary --window settings
-        # AX exposes the expanded rows before the native disclosure finishes revealing them.
-        sleep 0.4
         "$qa" ax tree --window settings > "$tree"
         grep -F 'AXCheckBox' "$tree" | grep -Fq 'Use resets before they expire 0'
         forbid 'expiringResets.leadTime' "$tree"
-        forbid 'Next attempt' "$tree"
+        forbid 'AXDisclosureTriangle' "$tree"
         grep -Fq 'Codex, 4 accounts' "$tree"
-        grep -Fq '12 banked resets · Expiry not available yet' "$tree"
+        [[ $(awk '/expiringResets[.]expiry.*Expires in/ { count++ } END { print count+0 }' "$tree") == 4 ]]
+        grep -Fq 'Reset expiry dates are unavailable' "$tree"
         grep -Fq 'No banked resets' "$tree"
-        [[ $(grep -c 'AXStaticText .*Expires in [0-9]' "$tree") == 4 ]]
         shot expiring-resets-off settings
         "$qa" ax press 'Use resets before they expire' --window settings
-        sleep 2
+        sleep 0.4
         tree="$out/expiring-resets-on-$look.ax.txt"
         "$qa" ax tree --window settings > "$tree"
         grep -Fq '10 minutes before expiry' "$tree"
-        grep -Fq 'Next attempt' "$tree"
+        [[ $(awk '/expiringResets[.]expiry.*Expires in/ { count++ } END { print count+0 }' "$tree") == 4 ]]
         forbid 'Claude, ' "$tree"
         shot expiring-resets-on settings
 
         launch_fixture --scenario t3-banked-resets --appearance "$look" --pane expiringResets
-        "$qa" ax press 'Use resets before they expire' --window settings
         tree="$out/expiring-resets-few-$look.ax.txt"
         "$qa" ax tree --window settings > "$tree"
-        local_disclosure=$(awk '/AXDisclosureTriangle expiringResets.inventory./ { print $2; exit }' "$tree")
-        "$qa" ax press "$local_disclosure" --window settings
-        sleep 0.4
-        "$qa" ax tree --window settings > "$tree"
         grep -Fq '100 (T3 Code)' "$tree"
-        grep -Fq 'Next attempt' "$tree"
-        [[ $(grep -c 'AXStaticText .*Expires in [0-9]' "$tree") == 4 ]]
+        [[ $(awk '/expiringResets[.]expiry.*Expires in/ { count++ } END { print count+0 }' "$tree") == 4 ]]
         shot expiring-resets-few settings
-        "$qa" ax press "$local_disclosure" --window settings
-        "$qa" ax tree --window settings > "$out/expiring-resets-few-collapsed-$look.ax.txt"
-        forbid 'Next attempt' "$out/expiring-resets-few-collapsed-$look.ax.txt"
 
         launch_fixture --scenario expiring-resets-many --appearance "$look" --pane expiringResets
-        "$qa" ax press 'Use resets before they expire' --window settings
-        "$qa" ax press expiringResets.inventory.primary --window settings
-        sleep 0.4
         tree="$out/expiring-resets-many-$look.ax.txt"
         "$qa" ax tree --window settings > "$tree"
-        grep -Fq '14 banked resets' "$tree"
-        [[ $(grep -c 'AXStaticText .*Expires in [0-9]' "$tree") == 14 ]]
+        awk '/expiringResets[.]expiry.*Expires in/ {
+            count++
+            if ($0 !~ ("Expires in " count " day")) exit 1
+        } END { if (count != 14) exit 1 }' "$tree"
         shot expiring-resets-many settings
 
-        launch_fixture --scenario expiring-resets-mixed --appearance "$look" --pane expiringResets
-        "$qa" ax press expiringResets.inventory.research --window settings
-        "$qa" ax press 'Recent outcomes (3)' --window settings
-        sleep 0.4
-        tree="$out/expiring-resets-mixed-$look.ax.txt"
+        launch_fixture --scenario expiring-resets-stale --appearance "$look" --pane expiringResets
+        tree="$out/expiring-resets-stale-$look.ax.txt"
         "$qa" ax tree --window settings > "$tree"
-        for status in 'In progress' 'Failed, retrying' 'Next. Scheduled' 'Failed' 'Used 1 hour ago' \
-            'Expired 1 day ago' '5 minutes before expiry' 'Stale reading' 'Reset inventory unavailable'; do
-            grep -Fq "$status" "$tree"
-        done
-        grep -E 'Expires in 2 hours.*Scheduled' "$tree"
-        grep -E 'Failed 1 minute ago.*No Codex limit can be reset' "$tree"
-        shot expiring-resets-mixed settings
-
-        for neighbour in warmUp accounts; do
-            launch_fixture --scenario banked-resets --appearance "$look" --pane "$neighbour"
-            shot "expiring-resets-neighbour-$neighbour" settings
-        done
+        grep -F 'expiringResets.expiry' "$tree" | grep -Fq 'last read 2 hours ago'
+        [[ $(grep -c 'last read 2 hours ago' "$tree") == 1 ]]
+        [[ $(awk '/expiringResets[.]expiry.*Expires in/ { count++ } END { print count+0 }' "$tree") == 2 ]]
+        grep -Fq 'Reset expiry dates are unavailable' "$tree"
+        forbid 'AXDisclosureTriangle' "$tree"
+        shot expiring-resets-stale settings
 
         launch_fixture --scenario copilot-no-reading --appearance "$look" --pane expiringResets
         tree="$out/expiring-resets-no-codex-$look.ax.txt"
