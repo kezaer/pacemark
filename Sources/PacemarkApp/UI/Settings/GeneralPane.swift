@@ -118,10 +118,14 @@ struct SoftwareUpdatesTile: View {
 
     var body: some View {
         SettingsLedgerTile("Updates") {
-            SettingsLedgerSwitch(title: "Automatically check for updates", isOn: automaticChecks)
-            if softwareUpdates.automaticallyChecksForUpdates {
-                SettingsLedgerSwitch(title: "Download and install updates automatically", help: "Installs when you quit Pacemark.", isOn: automaticDownloads)
-                    .disabled(!softwareUpdates.allowsAutomaticUpdates)
+            if softwareUpdates.isDevelopmentBuild {
+                PDSEmptyState("Automatic updates are off for development builds.")
+            } else {
+                SettingsLedgerSwitch(title: "Automatically check for updates", isOn: automaticChecks)
+                if softwareUpdates.automaticallyChecksForUpdates {
+                    SettingsLedgerSwitch(title: "Download and install updates automatically", help: "Installs when you quit Pacemark.", isOn: automaticDownloads)
+                        .disabled(!softwareUpdates.allowsAutomaticUpdates)
+                }
             }
 
             checkRow
