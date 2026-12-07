@@ -141,6 +141,16 @@ jobs:
           fi
       - name: Check packaged product defaults
         run: Scripts/check-product-rules.sh --packaged-defaults "Pacemark Demo.app"
+      - name: Verify Ledger hover tips
+        run: |
+          status=0
+          PACEMARK_QA_SOURCE_APP="$PWD/Pacemark Demo.app" Scripts/check-test-preferences.sh --allow-qa-profile \
+            Scripts/qa/pacemark-qa run -- python3 -B Scripts/qa/ledger-hover-tips.py .build/qa/ledger-hover-tips || status=$?
+          if [[ "$status" == 77 ]]; then
+            echo '**Ledger hover tips unavailable.** A graphical worker with Accessibility and Screen Recording must complete this check.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            exit "$status"
+          fi
       - name: Render offscreen status combinations
         run: |
           output=".build/qa/rendered-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
