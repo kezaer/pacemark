@@ -99,7 +99,8 @@ struct PopoverFooterGlyph: View {
 
     var body: some View {
         Image(systemName: symbol.rawValue)
-            .symbolEffect(.rotate.clockwise.wholeSymbol, options: .repeating, isActive: spinning && !reduceMotion)
+            // Use the arrow layer's rotation anchor to keep the ring centred.
+            .symbolEffect(.rotate.clockwise.byLayer, options: .repeating, isActive: spinning && !reduceMotion)
             .font(PDS.Typography.rowTitle)
             .foregroundStyle(isEnabled ? PDS.Ink.inkSecondary : PDS.Ink.disabledText)
             .offset(x: alignsToStatus ? LedgerMetrics.footerSymbolTrailingOffset : .zero,
