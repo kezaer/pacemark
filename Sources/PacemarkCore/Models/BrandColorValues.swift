@@ -564,6 +564,8 @@ public struct PacemarkBrandMarkSize: Sendable, Equatable {
 }
 
 public enum PacemarkBrandMark {
+    static let xSubscriptionKey = "x-subscription"
+
     /// The ink's larger dimension as a fraction of the slot *before* mass correction: 13pt of
     /// ink in the card's 15pt mark slot. That is what the accepted Claude/Codex rendering
     /// already measured at, so it is the rule the other two marks are brought onto rather
@@ -603,6 +605,8 @@ public enum PacemarkBrandMark {
         // like Copilot it scores a little under Claude by optical size. At 1.00 it is 13pt
         // wide, Claude's width, which keeps the title gap level with the other marks.
         case ProviderID.antigravity.raw: 1.00
+        // The X's 95% ink radius was 6.69 pt in the base gauge. Its peers' median was 6.02 pt.
+        case xSubscriptionKey: 0.90
         default: 1.0
         }
     }
@@ -618,7 +622,7 @@ public enum PacemarkBrandMark {
         case ProviderID.codex.raw: 1.0
         // The Grok Build slash is wider than it is tall; the artwork keeps that aspect.
         case ProviderID.grok.raw, ProviderID.cursor.raw: 24.0 / 23.0332
-        case "x-subscription": 1200.0 / 1226.37
+        case xSubscriptionKey: 1200.0 / 1226.37
         // Copilot's head is wider than it is tall.
         case ProviderID.copilot.raw: 24.0 / 20.03
         // OpenCode's block is a 4:5 portrait (its official 240 × 300 artboard is all ink).

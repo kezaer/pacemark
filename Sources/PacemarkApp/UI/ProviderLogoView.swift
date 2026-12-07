@@ -20,9 +20,11 @@ struct ProviderLogoView: View {
     @Environment(\.colorScheme) private var scheme
 
     // Ledger padding uses the provider's established optical height inside the shared slot.
-    // A replacement glyph fits that height with its own aspect ratio.
+    // A replacement glyph applies its optical correction to that height.
     nonisolated static func ledgerHeaderInkHeight(for provider: ProviderID) -> CGFloat {
-        CGFloat(PacemarkBrandMark.markSize(for: provider.raw, slot: Double(PDS.Metrics.providerMark)).height)
+        let height = CGFloat(PacemarkBrandMark.markSize(for: provider.raw, slot: Double(PDS.Metrics.providerMark)).height)
+        guard let key = provider.subscriptionGlyph.markKey, key != provider.raw else { return height }
+        return height * CGFloat(PacemarkBrandMark.massCorrection(for: key))
     }
 
     var body: some View {

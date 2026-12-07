@@ -70,6 +70,26 @@ struct MenuBarRingLayoutTests {
         }
     }
 
+    @Test(arguments: [
+        (MenuBarGlyphKind.capsule, 6.93000000, 11.34000000),
+        (.providerMark(.claude), 12.60000000, 12.60000000),
+        (.providerMark(.codex), 12.60000000, 12.60000000),
+        (.providerMark(.antigravity), 10.80000000, 9.94891500),
+        (.providerMark(.grok), 10.71428571, 10.28267857),
+        (.providerMark(.cursor), 10.71428571, 10.28267857),
+        (.providerMark(.copilot), 11.34000000, 9.46417500),
+        (.providerMark(.opencode), 9.07200000, 11.34000000),
+        (.xSubscription, 10.48390197, 10.71428571),
+    ])
+    func xSubscriptionAloneScalesDownFromItsFittedSize(kind: MenuBarGlyphKind, oldWidth: Double, oldHeight: Double) {
+        // At a 9pt inner radius, the X reaches the radial clamp before its preferred size.
+        let size = MenuBarGlyph.ringLogoSize(of: kind, preferredSize: 12.6, innerRadius: 9,
+                                           minimumSize: 10.8, usesRadialInkBounds: true)
+        let scale = kind == .xSubscription ? 0.90 : 1
+        #expect(abs(size.width - oldWidth * scale) < 0.000_001)
+        #expect(abs(size.height - oldHeight * scale) < 0.000_001)
+    }
+
     @Test func defaultLogoClearsTheRingWithEveryIconAndTextPreset() {
         let kinds: [MenuBarGlyphKind] = [.capsule, .providerMark(.claude), .providerMark(.codex),
             .providerMark(.antigravity), .providerMark(.grok), .providerMark(.cursor),
