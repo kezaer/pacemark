@@ -164,10 +164,10 @@ struct ProductUpgradeTests {
         defaults.set(try JSONSerialization.data(withJSONObject: meters), forKey: Preferences.menuBarMetersKey)
 
         let registry = AccountRegistry(defaults: defaults)
-        let fixture = DemoFixture.multiFixture(for: .grokBuildSeparate)
+        let fixture = DemoFixture.multiFixture(for: .xSubscriptionSeparate)
         let grok = ProviderAccount.builtIn(for: .grok).key
         let agent = ProviderAccount.builtIn(for: .cursor).key
-        registry.renameAccount(grok, to: "Weekend Account")
+        registry.renameAccount(grok, to: "Grok Build")
         registry.renameAccount(agent, to: "Studio Account")
         defaults.set(["key:cursor/primary"], forKey: "paceExcludedAccounts.v2")
         preferences.popoverHiddenWindows = [grok: ["billing:Weekly"]]
@@ -179,11 +179,14 @@ struct ProductUpgradeTests {
             let store = UsageStore(providers: all, preferences: preferences, accountRegistry: registry,
                                    accountStorage: DemoAccountStorage(), now: { DemoFixture.now })
             await store.refreshAll()
+            #expect(store.subscriptionName(for: .grok) == "X Subscription")
+            #expect(store.subscriptionName(for: .cursor) == "X Subscription")
+            #expect(store.menuBarMeters.first?.glyph == .xSubscription)
             #expect(store.accountSettingsProviderOrder == [.grok, .copilot, .claude])
             #expect(store.providerOrder == [.grok, .claude])
             #expect(!store.isSurfaceEnabled(.copilotSubscription))
             #expect(store.displayPrimaryKey(for: .grok) == (bothEnabled ? grok : agent))
-            #expect(Set(store.displayAccounts(for: .grok).map(\.label)) == ["Weekend Account", "Studio Account"])
+            #expect(Set(store.displayAccounts(for: .grok).map(\.label)) == ["Grok Build", "Studio Account"])
             #expect(store.menuBarMeterRows.filter(\.isShown).map(\.key) == [agent, claude.key])
             #expect(store.menuBarMeterSelection.items.map(\.label) == ["Studio", "Claude"])
             #expect(store.menuBarMeterSelection.items.first?.window == .limit("billing:Cursor Models"))
@@ -194,61 +197,6 @@ struct ProductUpgradeTests {
         }
         #expect(defaults.object(forKey: "surfaceEnabled.cursorSubscription") == nil)
         #expect(preferences.subscriptionProviderOrder == [.grok, .copilot, .claude])
-    }
-
-    @Test func grokBrandingUsesBothLiveSourcesWithoutChangingTheirSavedIdentity() async throws {
-        let now = Date(timeIntervalSince1970: 1_800_000_000)
-        let registry = AccountRegistry(defaults: defaults)
-        preferences.setSurfaceEnabled(true, for: .grokSubscription)
-        preferences.subscriptionProviderOrder = [.grok, .claude]
-        let grok = ProviderAccount.builtIn(for: .grok)
-        let agent = ProviderAccount.builtIn(for: .cursor)
-        registry.renameAccount(grok.key, to: "Weekend Account")
-        let weeklyID = WindowKind.weekly.persistentID
-        preferences.menuBarMeterSelection = MenuBarMeterSelection(items: [
-            .init(account: grok.key, window: .limit(weeklyID), label: "Weekend"),
-            .init(account: agent.key, window: .limit(weeklyID), label: "CLI"),
-        ])
-
-        func source(_ id: ProviderID, shared: Bool, live: Bool = true) -> DemoUsageProvider {
-            let snapshot = UsageSnapshot(
-                providerID: id, windows: [.init(kind: .weekly, utilization: 30, resetsAt: now.addingTimeInterval(86400))],
-                planLabel: "Plus", capturedAt: now,
-                freshness: live ? .live : .stale(.transient("Retry")),
-                identity: AccountIdentity.grokBuild(userID: "fixture-shared", source: id).map(AccountIdentityOutcome.known),
-                usesUnifiedGrokBilling: shared
-            )
-            return DemoUsageProvider(id: id, displayName: id.displayName, snapshot: snapshot)
-        }
-        func store(agentShared: Bool) -> UsageStore {
-            UsageStore(providers: [source(.grok, shared: true), source(.cursor, shared: agentShared)],
-                       preferences: preferences, accountRegistry: registry, accountStorage: DemoAccountStorage(),
-                       now: { now })
-        }
-
-        let mixed = store(agentShared: false)
-        await mixed.refreshAll()
-        #expect(mixed.displayAccounts(for: .grok).count == 1)
-        #expect(mixed.subscriptionName(for: .grok) == "Grok Build")
-        #expect(mixed.subscriptionName(for: .cursor) == "Grok Build")
-        let before = mixed.menuBarMeterSelection
-        let account = try #require(mixed.menuBarMeterRows.first?.key)
-
-        let unified = store(agentShared: true)
-        await unified.refreshAll()
-        #expect(unified.subscriptionName(for: .grok) == "X")
-        #expect(unified.subscriptionName(for: .cursor) == "X")
-        #expect(unified.menuBarMeterSelection == before)
-        #expect(unified.menuBarMeterRows.first?.key == account)
-        #expect(unified.displayAccounts(for: .grok).first?.label == "Weekend Account")
-        #expect(preferences.subscriptionProviderOrder == [.grok, .claude])
-        #expect(preferences.isSurfaceEnabled(.grokSubscription))
-        #expect(unified.menuBarMeters.first?.glyph == .xSubscription)
-
-        unified.snapshots[agent.key] = await source(.cursor, shared: false, live: false).fetchSnapshot()
-        #expect(unified.subscriptionName(for: .grok) == "X")
-        unified.snapshots[grok.key] = await source(.grok, shared: true, live: false).fetchSnapshot()
-        #expect(unified.subscriptionName(for: .grok) == "Grok Build")
     }
 
     @Test func aDisabledLegacyCardStaysOffAndTheUpgradeDoesNotReenableIt() {

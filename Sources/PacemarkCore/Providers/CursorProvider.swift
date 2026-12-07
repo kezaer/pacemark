@@ -320,7 +320,7 @@ public actor CursorUsageCaptureCache: CursorUsageSource {
 
 public struct CursorProvider: UsageProvider {
     public let id = ProviderID.cursor
-    public let displayName = "Grok Build"
+    public var displayName: String { id.displayName }
     public let pollingLane: ProviderPollingLane = .serial("grok-cli")
     public let accountCapacity = 1
 

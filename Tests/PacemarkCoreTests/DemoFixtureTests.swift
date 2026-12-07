@@ -463,7 +463,7 @@ struct DemoFixtureTests {
                 in: accountsByProvider[account.providerID] ?? [],
                 providerDisplayName: account.providerID.displayName
             )
-        } == ["Claude", "CLI", "Grok Build", "Grok Build"])
+        } == ["Claude", "CLI", "X Subscription", "X Subscription"])
     }
 
     @Test func duplicateLabelsScenarioHasDistinctExplicitEmails() async {

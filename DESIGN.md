@@ -101,8 +101,9 @@ Add a token when an existing role cannot express a need shared by multiple views
    drop per 1.8s while waiting on the user, with a 0.45s fall and 0.6s ripple; no scale or
    opacity pulse. Slosh, end hold and drain durations live in
    `PacemarkCore/Models/LoadingMotion.swift` (loading-language KTD21).
-7. **Provider parity** (AGENTS.md): styling reaches Claude, Codex, Grok Build, Antigravity, Copilot, and OpenCode alike.
-   Per-provider values go through `ProviderStyle`. Never special-case one provider's look inline.
+7. **Provider parity** (AGENTS.md): styling reaches Claude, Codex, X Subscription, Antigravity, Copilot, and OpenCode alike.
+   Per-provider values go through `ProviderStyle`. The X Subscription card uses the X logo
+   for both CLI sources and every plan. Never special-case one provider's look inline.
 8. **Chrome is restrained and layered.** Low-alpha fill + faint ring + 1pt inset lip + 1pt
    shadow. Never a bright rim (keep it ≤ ~0.15 white in dark). Content tiles are never a
    second `.glassEffect` (glass is only for the shell and controls).
@@ -128,7 +129,7 @@ Add a token when an existing role cannot express a need shared by multiple views
 - Two or more visible quotas each get a detail row. Put sentence-case labels (“5h”, “Weekly”, “Fable”) in secondary ink past the mark slot. Group the rows with a 1.5 pt rounded rule in separator ink at 55%. Centre the rule under a reference “M” of the name font and extend it 6.5 pt beyond the centres of the first and last labels. VoiceOver reads the name and then each limit in order. Leave one 8 pt gap between account groups, including accounts that occupy just the name line. Detail rows keep their 22 pt pitch.
 - `LedgerAccountPresentation` decides quota placement for every provider. Count only the quotas visible in the popover after user settings and provider-specific filters. The row renderer and column planner both consume that presentation. `Scripts/check-design-system.sh` flags separate quota loops in the UI. The geometry tests and live-window QA cover inline and grouped rows.
 - Quota cells and meters render `ResetPresentation` for countdowns, read ages, exact-time help, VoiceOver and numeric transitions. `Scripts/check-design-system.sh` flags direct reset formatting in views.
-- A stale account keeps its last readings in muted ink, with their ages in place of reset countdowns. A reading without a timestamp leaves that cell blank. Transient failures show a Stale badge. Confirmed sign-out and reauthentication show “Signed out · showing last reading” beside the recovery action. Other recovery states keep their specific sentences. A card whose every account shows an age heads that column Read. The footer names up to two stale accounts ("Updated 1m ago · Grok Build stale", with the account name when the provider shows several) and falls back to a count ("3 stale") when more are stale or the names do not fit. Setup and sign-in status ("1 needs sign-in") replace the whole line.
+- A stale account keeps its last readings in muted ink, with their ages in place of reset countdowns. A reading without a timestamp leaves that cell blank. Transient failures show a Stale badge. Confirmed sign-out and reauthentication show “Signed out · showing last reading” beside the recovery action. Other recovery states keep their specific sentences. A card whose every account shows an age heads that column Read. The footer names up to two stale accounts ("Updated 1m ago · X Subscription stale", with the account name when the provider shows several) and falls back to a count ("3 stale") when more are stale or the names do not fit. Setup and sign-in status ("1 needs sign-in") replace the whole line.
 - The Settings header mark fits the navigation glyph column. The title and version share the navigation labels' leading edge. Leave 12 pt between the header and list.
 - Beside percentages use a font size equal to half the rendered ring diameter. Label size controls only the label band. Reserve at least 2 pt above and below labeled status-item artwork.
 - Center pane specimens in a full-width Preview card. Summary tiles and their pickers share equal columns.

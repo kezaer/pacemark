@@ -79,7 +79,7 @@ Scripts/qa/ui-pass.sh .build/qa/menu-bar-overflow --menu-bar-overflow
 
 The virtual display has no system menu bar, so an inactive fixture panel runs the production
 label and overflow controller with 13 labeled demo meters, including a dotted meter for a
-signed-out Grok Build account. The pass checks the sign-in announcement in the full and compact
+signed-out X Subscription account. The pass checks the sign-in announcement in the full and compact
 accessibility labels. Accessibility actions hide the full strip with room for the compact meter,
 then hide the compact meter, then restore room for the full strip. The pass captures each
 appearance, checks that the restored artwork matches the original
@@ -228,7 +228,7 @@ an in-list drop, and a drop outside the card viewport. Fixture input leaves the 
 
 Run `Scripts/qa/ui-pass.sh <output-directory> --banked-connected` to measure rendered account names, banked-reset gaps, and remembered status alignment in both appearances. The 363 pt Codex card exercises Connected badges beside names and banked resets, including rows where the badge yields to the name.
 
-The `ledger-chip-centering` scenario includes the Grok Build Free plan, Codex Pro Lite and a banked reset, Antigravity’s stale badge, and a grouped Claude account. Add `--ledger-geometry` at launch to expose the rendered name and chip boxes individually in `check --window popover`. To capture at 1x, set `PACEMARK_QA_DISPLAY_SCALE=1` before connecting the virtual display and pass `--scale 1` to `Scripts/qa/ledger-geometry.py`.
+The `ledger-chip-centering` scenario includes an X Subscription account on the Free plan, Codex Pro Lite and a banked reset, Antigravity’s stale badge, and a grouped Claude account. Add `--ledger-geometry` at launch to expose the rendered name and chip boxes individually in `check --window popover`. To capture at 1x, set `PACEMARK_QA_DISPLAY_SCALE=1` before connecting the virtual display and pass `--scale 1` to `Scripts/qa/ledger-geometry.py`.
 
 Run `Scripts/qa/ui-pass.sh <output-directory> --t3-codex-homes` to rescan and capture the T3 Code · Codex sheet in both appearances. The fixture has two Codex homes with empty sign-in marker files, including a disabled instance, and one signed-out home. The pass checks that the signed-out home is available in the sheet and absent from the popover and its sign-in count.
 

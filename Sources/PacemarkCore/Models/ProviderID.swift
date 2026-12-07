@@ -13,6 +13,10 @@ public struct ProviderID: Hashable, Sendable, Codable, CustomStringConvertible {
 
     public var subscriptionCardID: ProviderID { self == .cursor ? .grok : self }
 
+    public var subscriptionGlyph: MenuBarGlyphKind {
+        subscriptionCardID == .grok ? .xSubscription : .providerMark(self)
+    }
+
     public var grokBuildSourceName: String? {
         switch self {
         case .grok: "Grok Build CLI"
@@ -34,7 +38,7 @@ public struct ProviderID: Hashable, Sendable, Codable, CustomStringConvertible {
         switch self {
         case .claude: "Claude"
         case .codex: "Codex"
-        case .grok, .cursor: "Grok Build"
+        case .grok, .cursor: "X Subscription"
         case .copilot: "Copilot"
         case .opencode: "OpenCode"
         case .antigravity: "Antigravity"
@@ -45,24 +49,18 @@ public struct ProviderID: Hashable, Sendable, Codable, CustomStringConvertible {
     public var description: String { raw }
 }
 
-/// Presentation for a subscription card and all of its sources. Its mark may change
-/// with the reading. ProviderID and AccountKey continue to identify the source.
+/// Presentation for a subscription card and all of its sources.
 public struct SubscriptionProviderPresentation: Equatable, Sendable {
     public let name: String
     public let glyph: MenuBarGlyphKind
     public let titleHelp: String?
 
-    public init(providerID: ProviderID, name: String? = nil, liveReadings: [UsageSnapshot] = []) {
-        let isGrokBuild = providerID.subscriptionCardID == .grok
-        let isShared = isGrokBuild && !liveReadings.isEmpty && liveReadings.allSatisfy(\.usesUnifiedGrokBilling)
-        self.name = isShared ? "X" : (name ?? providerID.displayName)
-        glyph = isShared ? .xSubscription : .providerMark(providerID)
-        titleHelp = if isShared {
-            "Shared X Subscription usage: Grok chat, Grok Build and Grok Bot draw from this pool."
-        } else if isGrokBuild {
-            "Grok Build coding allowance. Grok chat usage on X Premium isn’t reported by any official tool."
-        } else {
-            nil
-        }
+    public init(providerID: ProviderID, name: String? = nil) {
+        let card = providerID.subscriptionCardID
+        self.name = card == .grok ? card.displayName : (name ?? card.displayName)
+        glyph = card.subscriptionGlyph
+        titleHelp = card == .grok
+            ? "Usage reported by the Grok Build CLI or Agent CLI. A shared allowance can include Grok chat usage."
+            : nil
     }
 }

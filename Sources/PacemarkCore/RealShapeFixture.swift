@@ -101,7 +101,7 @@ public struct RealShapeFixture: Sendable {
         let makeSnapshot: @Sendable (ProviderAccount) -> UsageSnapshot = { account in
             if account.providerID == .grok {
                 if !account.isBuiltIn {
-                    return .stale(for: .grok, reason: .scopeDenied("Grok Build refused access to usage."))
+                    return .stale(for: .grok, reason: .scopeDenied("The Grok Build CLI refused access to usage."))
                 }
                 return UsageSnapshot(
                     providerID: .grok, windows: [.init(kind: .fiveHour, utilization: 20, resetsAt: now.addingTimeInterval(7_200))],

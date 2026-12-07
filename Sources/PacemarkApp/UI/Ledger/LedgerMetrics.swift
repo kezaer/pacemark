@@ -109,7 +109,8 @@ enum LedgerMetrics {
         }
         let header = PDSOpticalLayout.Band(height: headerHeight, edges: edges)
         let markHeight = provider.map {
-            CGFloat(PacemarkBrandMark.markSize(for: $0.raw, slot: Double(PDS.Metrics.providerMark)).height)
+            CGFloat(PacemarkBrandMark.markSize(for: $0.subscriptionGlyph.markKey ?? $0.raw,
+                                               slot: Double(PDS.Metrics.providerMark)).height)
         }
         return PDSCardRhythm(header: header, headerGap: headerToFirstAccount, rowGap: rowGap,
                              lastRow: lastRow, headerMarkHeight: markHeight)

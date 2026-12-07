@@ -47,7 +47,7 @@ LEDGER_RHYTHM_POSES = {
         "grok": [0],
         "antigravity": [0],
     },
-    "grok-build-separate": {"grok": [0, 0]},
+    "x-subscription-separate": {"grok": [0, 0]},
 }
 
 
@@ -476,12 +476,12 @@ def check(path, report):
                 record("Ledger", f"{upper['id']} to {lower['id']} gap (pt)", gap, abs(gap - 6) <= 0.5)
         footer = next((n["title"] for n in nodes if n["id"] == "popover.footer.status"), "")
         record("L5", f"footer names the stale accounts: {footer!r}", 0,
-               footer.replace("1 minute ago", "1m ago") in ("Updated 1m ago · Grok Build, Copilot stale", "Updated 1m ago · 2 stale"))
+               footer.replace("1 minute ago", "1m ago") in ("Updated 1m ago · X Subscription, Copilot stale", "Updated 1m ago · 2 stale"))
         grok = next((j for j, n in enumerate(nodes) if n["id"] == "popover.card.grok#0"), None)
         leaves = [n for j in groups.get(grok, []) for n in [nodes[j]] + [nodes[k] for k in groups[j]]]
         kept = any("Stale" in n["title"] for n in leaves) and any("2h ago" in n["title"] or "2 hours ago" in n["title"]
                                                                for n in leaves)
-        record("L5", "stale Grok Build keeps its badge, reading and age", 0, kept)
+        record("L5", "stale X Subscription keeps its badge, reading and age", 0, kept)
         multi = sum(n["id"] == "ledger.account.limitRule" for n in nodes)
         record("L5", "limit rules (Claude Main, Claude Work, Antigravity Main)", multi, multi == 3)
         headings = {n["title"] for n in nodes if n["role"] == "AXStaticText" and n["title"] in ("Read", "Resets")

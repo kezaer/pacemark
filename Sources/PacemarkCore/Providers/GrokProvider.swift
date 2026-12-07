@@ -91,7 +91,7 @@ public struct GrokProvider: UsageProvider {
         guard let report = try? JSONDecoder().decode(GrokCLIUsageReportDTO.self, from: body),
               report.status == "ok", let used = report.usedPercent, used.isFinite,
               (0...100).contains(used)
-        else { return stale(.decode("Couldn’t read Grok Build usage response")) }
+        else { return stale(.decode("Couldn’t read the \(ProviderSignInCopy.cliName(for: id)) usage response")) }
 
         let schedule: ResetSchedule
         if let reset = DateParsing.iso8601(report.resetsAt) {
@@ -104,10 +104,7 @@ public struct GrokProvider: UsageProvider {
             utilizationQuantumTenths: UtilizationQuantum.asDelivered(used)
         )
         return UsageSnapshot(
-            providerID: id, windows: [window], planLabel: report.plan, capturedAt: now(), freshness: .live,
-            usesUnifiedGrokBilling: GrokUnifiedBillingFlag.confirmsSharedPool(
-                report.isUnifiedBillingUser, plan: report.plan, requiresBrandedPlan: false
-            )
+            providerID: id, windows: [window], planLabel: report.plan, capturedAt: now(), freshness: .live
         )
     }
 
@@ -116,17 +113,14 @@ public struct GrokProvider: UsageProvider {
               let dto = try? JSONDecoder().decode(GrokBillingResponseDTO.self, from: normalized),
               let config = dto.config,
               let window = usageWindow(config)
-        else { return stale(.decode("Couldn’t read Grok Build usage response")) }
+        else { return stale(.decode("Couldn’t read the Grok Build CLI usage response")) }
 
         return UsageSnapshot(
             providerID: id,
             windows: [window],
             planLabel: dto.subscriptionTier,
             capturedAt: now(),
-            freshness: .live,
-            usesUnifiedGrokBilling: GrokUnifiedBillingFlag.confirmsSharedPool(
-                config.isUnifiedBillingUser, plan: dto.subscriptionTier, requiresBrandedPlan: true
-            )
+            freshness: .live
         )
     }
 

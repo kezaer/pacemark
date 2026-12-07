@@ -23,7 +23,7 @@ public enum CursorCLI {
         clear
         export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
         unset CURSOR_API_KEY CURSOR_API_ENDPOINT
-        echo "Pacemark is opening the official Grok Build sign-in flow."
+        echo "Pacemark is opening sign-in for the Agent CLI."
         echo "Complete sign-in in the browser, then return to Pacemark."
         echo "Pacemark never receives your password or sign-in details."
         echo
@@ -31,7 +31,7 @@ public enum CursorCLI {
 
         guard let executablePath else {
             return introduction + "\n" + """
-            echo "The Grok Build CLI was not found. Install or update it, then run: \(loginCommand)"
+            echo "The Agent CLI was not found. Install or update it, then run: \(loginCommand)"
             echo
             echo "Press any key to close this window."
             read -k 1
@@ -46,7 +46,7 @@ public enum CursorCLI {
         } ?? "exec \(invocation)"
         return introduction + "\n" + """
         if [[ ! -x \(executable) ]]; then
-          echo "The Grok Build CLI moved or is no longer executable. Reopen Pacemark and try again."
+          echo "The Agent CLI moved or is no longer executable. Reopen Pacemark and try again."
           echo
           echo "Press any key to close this window."
           read -k 1
@@ -76,7 +76,7 @@ public enum CursorCLI {
             executablePath: executablePath,
             workspaceDirectory: workspaceDirectory,
             completionMarker: completionMarker,
-            reason: "Pacemark needs the Grok Build CLI to trust its empty usage workspace.",
+            reason: "Pacemark needs the Agent CLI to trust its empty usage workspace.",
             instruction: "Choose [a] Trust this workspace. When the prompt appears, type /quit and press Return (or press Ctrl+C twice)."
         )
     }
@@ -90,8 +90,8 @@ public enum CursorCLI {
             executablePath: executablePath,
             workspaceDirectory: workspaceDirectory,
             completionMarker: completionMarker,
-            reason: "The Grok Build CLI wants approval for configured external tools.",
-            instruction: "Review the Grok Build CLI’s external tools. Approve only ones you trust; then type /quit and press Return (or press Ctrl+C twice)."
+            reason: "The Agent CLI wants approval for configured external tools.",
+            instruction: "Review the Agent CLI’s external tools. Approve only ones you trust. Then type /quit and press Return (or press Ctrl+C twice)."
         )
     }
 
@@ -120,7 +120,7 @@ public enum CursorCLI {
         echo "Pacemark will check your usage again after this window closes."
         echo
         if [[ ! -x \(executable) ]]; then
-          echo "The Grok Build CLI moved or is no longer executable. Reopen Pacemark and try again."
+          echo "The Agent CLI moved or is no longer executable. Reopen Pacemark and try again."
           exit 127
         fi
         \(launch)

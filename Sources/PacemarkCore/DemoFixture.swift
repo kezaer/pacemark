@@ -482,10 +482,9 @@ extension DemoFixture {
         case ledgerReorder = "ledger-reorder"
         case signIn = "sign-in"
         case grokSignInAgain = "grok-sign-in-again"
-        case grokBuildUnified = "grok-build-unified"
-        case grokBuildSeparate = "grok-build-separate"
-        case grokBuildBrandX = "grok-build-brand-x"
-        case grokBuildBrandGrok = "grok-build-brand-grok"
+        case xSubscriptionMerged = "x-subscription-merged"
+        case xSubscriptionSeparate = "x-subscription-separate"
+        case xSubscriptionSiblingCards = "x-subscription-siblings"
         case signInT3 = "sign-in-t3"
         case antigravityT3Live = "antigravity-t3-live"
         case multiFive = "multi-5"
@@ -957,8 +956,8 @@ extension DemoFixture {
                     UsageContinuityPolicy.mergedSnapshot(signedOut, with: antigravity, at: now)),
                 builtInProviderPair(provider: .copilot, snapshot: copilotSnapshot),
             ]
-        case .grokBuildUnified, .grokBuildSeparate:
-            let separate = scenario == .grokBuildSeparate
+        case .xSubscriptionMerged, .xSubscriptionSeparate:
+            let separate = scenario == .xSubscriptionSeparate
             pairs = [ProviderID.grok, .cursor].map { source in
                 let work = separate && source == .cursor
                 let id = work ? 424243 : 424242
@@ -984,11 +983,10 @@ extension DemoFixture {
                 let label = separate ? (work ? "Work" : "Personal") : ProviderAccount.builtInDefaultLabel
                 return builtInProviderPair(provider: source, snapshot: snapshot, label: label)
             }
-        case .grokBuildBrandX, .grokBuildBrandGrok:
-            let shared = scenario == .grokBuildBrandX
+        case .xSubscriptionSiblingCards:
             let window = UsageWindow(kind: .weekly, utilization: 32, resetsAt: soon(days: 4))
-            let grok = UsageSnapshot(providerID: .grok, windows: [window], planLabel: shared ? "X Subscription" : "Pro",
-                                     capturedAt: now, freshness: .live, usesUnifiedGrokBilling: shared)
+            let grok = UsageSnapshot(providerID: .grok, windows: [window], planLabel: "X Premium+",
+                                     capturedAt: now, freshness: .live)
             pairs = [
                 builtInProviderPair(provider: .claude, snapshot: claudeSnapshot),
                 builtInProviderPair(provider: .codex, snapshot: codexSnapshot),
@@ -1060,7 +1058,7 @@ extension DemoFixture {
                 let readAt = now.addingTimeInterval(-2 * 3600)
                 let grok = UsageSnapshot(providerID: .grok,
                     windows: grokSnapshot.windows.map { $0.withFreshness(.stale(observedAt: readAt)) },
-                    planLabel: nil, capturedAt: readAt, freshness: .stale(.transient("Couldn’t reach Grok Build")))
+                    planLabel: nil, capturedAt: readAt, freshness: .stale(.transient("Couldn’t reach the Grok Build CLI")))
                 pairs.append(builtInProviderPair(provider: .grok, snapshot: grok, label: "Main"))
                 let copilot = UsageSnapshot(providerID: .copilot, windows: [], planLabel: nil, capturedAt: nil,
                                             freshness: .stale(.transient("Couldn’t reach Copilot")))

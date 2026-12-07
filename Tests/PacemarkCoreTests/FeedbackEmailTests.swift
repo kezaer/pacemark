@@ -28,7 +28,7 @@ struct FeedbackEmailTests {
         #expect(macDiagnostics().lines == [
             "Pacemark 1.5.3 (53) · macOS 26.1 · arm64",
             "CLIs: Claude 2.1.317 · Codex 0.155.1 · Copilot not installed",
-            "Off: Grok Build",
+            "Off: X Subscription",
             "Claude #1: live",
             "Claude #2: stale (notLoggedIn)",
             "Codex #1: waiting",

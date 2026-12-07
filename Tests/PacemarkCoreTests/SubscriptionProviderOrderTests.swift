@@ -84,37 +84,36 @@ struct SubscriptionProviderOrderTests {
         #expect(meterGroups(store) == [.codex, .grok, .claude])
     }
 
-    @Test func brandingChangesKeepTheReorderedProviderGroup() async throws {
+    @Test func refreshedReadingsKeepTheReorderedXSubscriptionGroup() async throws {
         let preferences = Preferences(defaults: DemoMemoryDefaults())
         preferences.setSurfaceEnabled(true, for: .grokSubscription)
-        let fixture = DemoFixture.multiFixture(for: .grokBuildBrandX)
+        let fixture = DemoFixture.multiFixture(for: .xSubscriptionSiblingCards)
         let store = UsageStore(providers: fixture.providers, preferences: preferences, accounts: fixture.accounts,
                                now: { DemoFixture.now })
         await store.refreshAll()
 
         let grokKey = try #require(store.menuBarMeterRows.first { $0.providerGroup == .grok }?.key)
-        let shared = try #require(store.snapshots[grokKey])
-        let coding = try #require(DemoFixture.multiFixture(for: .grokBuildBrandGrok).providers.first { $0.id == .grok })
+        let live = try #require(store.snapshots[grokKey])
         store.moveMenuBarMeter(grokKey, by: -1)
 
         let expected: [ProviderID] = [.claude, .grok, .codex]
         let selection = store.menuBarMeterSelection
         let keys = store.menuBarMeterRows.map(\.key)
-        #expect(store.subscriptionName(for: .grok) == "X")
+        #expect(store.subscriptionName(for: .grok) == "X Subscription")
         #expect(store.menuBarMeters.first { $0.summary.providerID == .grok }?.glyph == .xSubscription)
         #expect(meterGroups(store) == expected)
 
-        store.snapshots[grokKey] = await coding.fetchSnapshot()
-        #expect(store.subscriptionName(for: .grok) == "Grok Build")
-        #expect(store.menuBarMeters.first { $0.summary.providerID == .grok }?.glyph == .providerMark(.grok))
+        store.snapshots[grokKey] = live.markedStale(.transient("Retry"))
+        #expect(store.subscriptionName(for: .grok) == "X Subscription")
+        #expect(store.menuBarMeters.first { $0.summary.providerID == .grok }?.glyph == .xSubscription)
         #expect(store.providerOrder == expected)
         #expect(meterGroups(store) == expected)
         #expect(store.menuBarMeterRows.map(\.key) == keys)
         #expect(store.menuBarMeterSelection == selection)
         #expect(Array(preferences.subscriptionProviderOrder.prefix(3)) == expected)
 
-        store.snapshots[grokKey] = shared
-        #expect(store.subscriptionName(for: .grok) == "X")
+        store.snapshots[grokKey] = live
+        #expect(store.subscriptionName(for: .grok) == "X Subscription")
         #expect(meterGroups(store) == expected)
     }
 
@@ -157,10 +156,10 @@ struct SubscriptionProviderOrderTests {
                 .init(kind: .weekly, utilization: 30, resetsAt: now.addingTimeInterval(86_400)),
             ], planLabel: "Pro", capturedAt: now, freshness: .live,
                identity: AccountIdentity.grokBuild(userID: "fixture-shared", source: account.providerID).map(AccountIdentityOutcome.known))
-            return DemoUsageProvider(id: account.providerID, displayName: "Grok Build", snapshot: snapshot)
+            return DemoUsageProvider(id: account.providerID, displayName: account.providerID.displayName, snapshot: snapshot)
         }
         let work = ProviderAccount(id: AccountID("work"), providerID: .grok, label: "Work")
-        let workSource = DemoUsageProvider(id: .grok, displayName: "Grok Build", snapshot: .pending(for: .grok),
+        let workSource = DemoUsageProvider(id: .grok, displayName: ProviderID.grok.displayName, snapshot: .pending(for: .grok),
                                           accountID: work.id)
         let store = UsageStore(providers: providers + [workSource], preferences: preferences,
                                accounts: sources + [work], now: { now })

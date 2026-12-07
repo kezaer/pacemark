@@ -15,7 +15,7 @@ enum QAMenuBarRaster {
                                    pace: pace)
         let signedOut = MenuBarMeter(summary: .init(text: "", providerID: .grok, detail: "Billing period",
                                                     isNeutral: true, needsAttention: true),
-                                     fill: nil, glyph: .providerMark(.grok))
+                                     fill: nil, glyph: ProviderID.grok.subscriptionGlyph)
         for tuning in tunings {
             let key: [String] = [String(tuning.iconSize.rawValue), tuning.textSize.rawValue, tuning.labelWeight.rawValue,
                                  String(tuning.showNumber), String(tuning.showPaceTick), String(tuning.ringLineWidth),
