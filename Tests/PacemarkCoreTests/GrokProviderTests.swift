@@ -15,42 +15,11 @@ struct GrokProviderTests {
         return try Data(contentsOf: url)
     }
 
-    @Test(arguments: [
-        (#""isUnifiedBillingUser":true,"#, "Plus", true, false),
-        (#""isUnifiedBillingUser":true,"#, "X Subscription", true, true),
-        (#""isUnifiedBillingUser":true,"#, "Free", false, false),
-        (#""isUnifiedBillingUser":false,"#, "The X Subscription", false, false),
-        (#""isUnifiedBillingUser":"true","#, "X Subscription", false, false),
-        ("", "THE X SUBSCRIPTION", true, true),
-        ("", "X Subscription", true, true),
-        ("", "Free", false, false),
-        ("", "SuperGrok", false, false),
-        ("", "Premium", false, false),
-        ("", "", false, false),
-    ])
-    func detectsOnlyPositiveSharedPoolEvidence(_ sample: (flag: String, plan: String, cliShared: Bool, acpShared: Bool)) async {
-        let cli = Data("""
-        {"status":"ok",\(sample.flag)"plan":"\(sample.plan)","period":"weekly","usedPercent":32}
-        """.utf8)
-        let acp = Data("""
-        {"config":{\(sample.flag)"creditUsagePercent":32,"currentPeriod":{"type":"weekly","end":"2026-12-22T17:52:19Z"}},"subscriptionTier":"\(sample.plan)"}
-        """.utf8)
-        for (body, transport) in [(cli, GrokUsageTransport.cli), (acp, .stdio)] {
-            let snapshot = await provider(.payload(body, transport: transport)).fetchSnapshot()
-            #expect(snapshot.freshness == .live)
-            let shared = transport == .cli ? sample.cliShared : sample.acpShared
-            #expect(snapshot.usesUnifiedGrokBilling == shared)
-            let presentation = SubscriptionProviderPresentation(providerID: .grok, liveReadings: [snapshot])
-            #expect(presentation.name == (shared ? "X" : "Grok Build"))
-        }
-    }
-
     @Test func liveCaptureFixtureDecodesWeeklyZeroUsage() async throws {
         let snapshot = await provider(.payload(try fixture(), transport: .stdio)).fetchSnapshot()
         #expect(snapshot.freshness == .live)
         #expect(snapshot.providerID == .grok)
         #expect(snapshot.planLabel == nil)
-        #expect(!snapshot.usesUnifiedGrokBilling)
         #expect(snapshot.windows.count == 1)
         let window = try #require(snapshot.windows.first)
         #expect(window.utilization == 0)
@@ -165,7 +134,7 @@ struct GrokProviderTests {
             Issue.record("expected stale snapshot")
             return
         }
-        #expect(reason == .decode("Couldn’t read Grok Build usage response"))
+        #expect(reason == .decode("Couldn’t read the Grok Build CLI usage response"))
     }
 
     @Test func wrappedACPResultDecodes() async {

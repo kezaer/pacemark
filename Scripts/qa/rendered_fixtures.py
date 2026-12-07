@@ -198,61 +198,61 @@ def fixtures():
                              title='Period, 75 percent left, resets in 16 days and 5 hours',
                              inside={'id': 'popover.card.grok#0'}),
     })
-    for variant in ('unified', 'separate'):
-        scene = f'grok-build-{variant}'
+    for variant in ('merged', 'separate'):
+        scene = f'x-subscription-{variant}'
         card = {'id': 'popover.card.grok#0'}
-        account_count = 1 if variant == 'unified' else 2
+        account_count = 1 if variant == 'merged' else 2
+        account_label = '1 account' if variant == 'merged' else '2 accounts'
         targets = {
-            'grok-build.card': target(**card, count=1),
-            'grok-build.title': target(id='pds.card.title', inside=card,
-                                       fit={'full': 'Grok Build', 'size': 11, 'weight': 'semibold'}),
-            'grok-build.accounts': target(id='ledger.account.identity', inside=card, count=account_count),
-            'grok-build.pace-heading': target(title='Pace', role='AXStaticText', inside=card),
-            'grok-build.reset': target(id='ledger.account.inlineReading',
-                                       title='Period, 75 percent left, resets in 16 days and 5 hours', inside=card),
-            'main': (target(id='ledger.account.identity', titlePrefix='Main,', inside=card) if variant == 'unified'
+            'x-subscription.card': target(**card, count=1),
+            'x-subscription.title': target(id='pds.card.title', title=f'X Subscription, {account_label}', inside=card,
+                                           fit={'full': 'X Subscription', 'size': 11, 'weight': 'semibold'}),
+            'x-subscription.accounts': target(id='ledger.account.identity', inside=card, count=account_count),
+            'x-subscription.pace-heading': target(title='Pace', role='AXStaticText', inside=card),
+            'x-subscription.reset': target(id='ledger.account.inlineReading',
+                                           title='Period, 75 percent left, resets in 16 days and 5 hours', inside=card),
+            'main': (target(id='ledger.account.identity', titlePrefix='Main,', inside=card) if variant == 'merged'
                      else target(id='ledger.account.name', title='Personal', inside=card)),
         }
         if variant == 'separate':
             targets['work'] = target(id='ledger.account.name', title='Work', inside=card)
-            targets['grok-build.work-reset'] = target(id='ledger.account.inlineReading',
-                                                     title='Period, 52 percent left, resets in 3 hours and 15 minutes',
-                                                     inside=card)
-        rules = ([{'id': 'separate Grok account rhythm', 'kind': 'ledgerRhythm',
-                   'fixture': scene, 'targets': ['grok-build.card']}] if variant == 'separate' else [])
+            targets['x-subscription.work-reset'] = target(id='ledger.account.inlineReading',
+                                                         title='Period, 52 percent left, resets in 3 hours and 15 minutes',
+                                                         inside=card)
+        rules = ([{'id': 'separate X Subscription account rhythm', 'kind': 'ledgerRhythm',
+                   'fixture': scene, 'targets': ['x-subscription.card']}] if variant == 'separate' else [])
         flags = ('--ledger-geometry',) if variant == 'separate' else ()
         yield ledger(f'ledger-{scene}', scene, *flags, targets=targets, rules=rules)
-        account_label = '1 account' if variant == 'unified' else '2 accounts'
         yield settings(f'accounts-{scene}', 'accounts', scene, targets={
-            'grok-build.title': target(title=f'Grok Build, {account_label}', count=1),
-            'grok-build.switch': target(id='accounts.Grok Build', count=1),
-            'grok-build.accounts': target(id='accounts.trackedRow', count=account_count),
-            'grok-build.grok-source': target(id='accounts.row.source', title='Grok Build CLI', count=1),
-            'grok-build.agent-source': target(id='accounts.row.source', title='Agent CLI', count=1),
+            'x-subscription.title': target(title=f'X Subscription, {account_label}', count=1),
+            'x-subscription.switch': target(id='accounts.X Subscription', title='X Subscription', count=1),
+            'x-subscription.accounts': target(id='accounts.trackedRow', count=account_count),
+            'x-subscription.grok-source': target(id='accounts.row.source', title='Grok Build CLI', count=1),
+            'x-subscription.agent-source': target(id='accounts.row.source', title='Agent CLI', count=1),
         })
-        yield status(f'status-{scene}', scene)
+        yield status(f'status-{scene}', scene, spoken='X Subscription')
         menu_resets = {
-            'grok-build.reset': target(title='resets in 16 days and 5 hours', role='AXStaticText', count=1),
+            'x-subscription.reset': target(title='resets in 16 days and 5 hours', role='AXStaticText', count=1),
         }
         if variant == 'separate':
-            menu_resets['grok-build.work-reset'] = target(title='resets in 3 hours and 15 minutes',
-                                                         role='AXStaticText', count=1)
+            menu_resets['x-subscription.work-reset'] = target(title='resets in 3 hours and 15 minutes',
+                                                             role='AXStaticText', count=1)
         yield settings(f'menu-bar-{scene}', 'menuBar', scene, targets=menu_resets)
-    for brand, title in [('x', 'X'), ('grok', 'Grok Build')]:
-        scene = f'grok-build-brand-{brand}'
-        card = {'id': 'popover.card.grok#0'}
-        yield ledger(f'ledger-{scene}', scene, '--summary-slots', 'off', 'off', targets={
-            'grok-build.title': target(id='pds.card.title', title=f'{title}, 1 account', inside=card,
-                                       fit={'full': title, 'size': 11, 'weight': 'semibold'}),
-            'grok-build.mark': target(id='ledger.providerMark', inside=card),
-            'claude.mark': target(id='ledger.providerMark', inside={'id': 'popover.card.claude#0'}),
-            'codex.mark': target(id='ledger.providerMark', inside={'id': 'popover.card.codex#0'}),
-        })
-        yield settings(f'accounts-{scene}', 'accounts', scene, targets={
-            'grok-build.title': target(title=f'{title}, 1 account', count=1),
-            'grok-build.switch': target(id='accounts.Grok Build', title=f'{title} subscription', count=1),
-        })
-        yield status(f'status-{scene}', scene, spoken=f'{title} weekly')
+    scene = 'x-subscription-siblings'
+    card = {'id': 'popover.card.grok#0'}
+    yield ledger(f'ledger-{scene}', scene, '--summary-slots', 'off', 'off', targets={
+        'x-subscription.title': target(id='pds.card.title', title='X Subscription, 1 account', inside=card,
+                                       fit={'full': 'X Subscription', 'size': 11, 'weight': 'semibold'}),
+        'x-subscription.mark': target(id='ledger.providerMark', inside=card),
+        'claude.mark': target(id='ledger.providerMark', inside={'id': 'popover.card.claude#0'}),
+        'codex.mark': target(id='ledger.providerMark', inside={'id': 'popover.card.codex#0'}),
+    })
+    yield settings(f'accounts-{scene}', 'accounts', scene, targets={
+        'x-subscription.title': target(title='X Subscription, 1 account', count=1),
+        'x-subscription.switch': target(id='accounts.X Subscription', title='X Subscription', count=1),
+    })
+    yield settings(f'menu-bar-{scene}', 'menuBar', scene)
+    yield status(f'status-{scene}', scene, spoken='X Subscription weekly')
     for scene in ('spend-states', 'spend-retained', 'six-providers', 'multi-20'):
         yield ledger(f'ledger-{scene}-bottom', scene, actions=[('ax', 'scroll', 'popover.cards', 'bottom')])
     for summary in ('tightest', 'nextReset', 'apiSpend', 'off'):

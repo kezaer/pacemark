@@ -2,7 +2,7 @@
 
 Pacemark answers one question from the Mac menu bar in a few seconds: **how much room do I have left on each AI subscription, and am I on pace?** It reads usage from each provider's official client, shows every provider as a peer, and never exposes credentials.
 
-**Users.** People who pay for one or more AI subscriptions (Claude, Codex, Grok Build, Antigravity, Copilot, OpenCode), often several accounts each, and want to spend them evenly over each limit window.
+**Users.** People who pay for one or more AI subscriptions (Claude, Codex, X Subscription, Antigravity, Copilot, OpenCode), often several accounts each, and want to spend them evenly over each limit window.
 
 **Not in scope.** Widgets, an iPhone app, a web dashboard, editing provider settings, and any sign-in that bypasses the official client.
 

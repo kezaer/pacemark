@@ -1241,7 +1241,7 @@ struct UsageStoreTests {
         await store.refreshAll()
 
         #expect(store.menuBarMeters.map(\.summary.text) == ["64%"])
-        #expect(store.menuBarMeters.map(\.summary.detail) == ["Grok monthly"])
+        #expect(store.menuBarMeters.map(\.summary.detail) == ["X Subscription monthly"])
         #expect(store.menuBarReading(for: store.menuBarMeterRows[0], at: .now).selected?.value.window.kind == .billingPeriod(label: "Monthly", duration: 30 * 86_400))
         #expect(store.menuBarReading(for: store.menuBarMeterRows[0], at: .now).ledger.windows.count == 1)
     }
@@ -1262,7 +1262,7 @@ struct UsageStoreTests {
         await store.refreshAll()
 
         #expect(store.menuBarMeters.first?.summary.text == "37%")
-        #expect(store.menuBarMeters.first?.summary.detail == "Cursor other models")
+        #expect(store.menuBarMeters.first?.summary.detail == "X Subscription other models")
         #expect(store.menuBarMeters.first?.fill == 0.37)
         #expect(store.appDisplaySnapshot(for: .cursor).windows.map(\.kind) == [cursorModels, otherModels])
     }
@@ -1288,7 +1288,7 @@ struct UsageStoreTests {
         ], preferences: preferences)
         await store.refreshAll()
 
-        #expect(store.menuBarMeters.first?.summary.detail == "Cursor models")
+        #expect(store.menuBarMeters.first?.summary.detail == "X Subscription models")
     }
 
     @Test func menuBarGhostTracksPendingMainsRatherThanNilFill() async {

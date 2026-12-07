@@ -567,8 +567,6 @@ public struct UsageSnapshot: Sendable, Equatable {
     /// only OpenCode's signed-in workspace without Go (KTD7, OpenCode plan). Nil on every
     /// other reading.
     public let planStatus: PlanStatus?
-    /// Positive evidence from this official Grok Build usage response. Never restored from disk.
-    public let usesUnifiedGrokBilling: Bool
 
     /// KTD7 (OpenCode plan): a stored value, so its raw value is permanent once shipped.
     public enum PlanStatus: String, Sendable, Equatable, Codable {
@@ -592,8 +590,7 @@ public struct UsageSnapshot: Sendable, Equatable {
         capturedAt: Date?,
         freshness: Freshness,
         identity: AccountIdentityOutcome? = nil,
-        planStatus: PlanStatus? = nil,
-        usesUnifiedGrokBilling: Bool = false
+        planStatus: PlanStatus? = nil
     ) {
         self.providerID = providerID
         self.windows = windows
@@ -606,7 +603,6 @@ public struct UsageSnapshot: Sendable, Equatable {
         self.freshness = freshness
         self.identity = identity
         self.planStatus = planStatus
-        self.usesUnifiedGrokBilling = usesUnifiedGrokBilling
     }
 
     /// `--probe-codex` line. Three live states stay distinguishable: an integer
@@ -667,8 +663,7 @@ public struct UsageSnapshot: Sendable, Equatable {
             capturedAt: capturedAt,
             freshness: .stale(reason),
             identity: identity,
-            planStatus: planStatus,
-            usesUnifiedGrokBilling: usesUnifiedGrokBilling
+            planStatus: planStatus
         )
     }
 
@@ -685,8 +680,7 @@ public struct UsageSnapshot: Sendable, Equatable {
             capturedAt: capturedAt,
             freshness: freshness,
             identity: identity,
-            planStatus: planStatus,
-            usesUnifiedGrokBilling: usesUnifiedGrokBilling
+            planStatus: planStatus
         )
     }
 
@@ -702,8 +696,7 @@ public struct UsageSnapshot: Sendable, Equatable {
             capturedAt: capturedAt,
             freshness: freshness,
             identity: identity,
-            planStatus: planStatus,
-            usesUnifiedGrokBilling: usesUnifiedGrokBilling
+            planStatus: planStatus
         )
     }
 
@@ -721,8 +714,7 @@ public struct UsageSnapshot: Sendable, Equatable {
             capturedAt: capturedAt,
             freshness: freshness ?? self.freshness,
             identity: identity,
-            planStatus: planStatus,
-            usesUnifiedGrokBilling: usesUnifiedGrokBilling
+            planStatus: planStatus
         )
     }
 }
@@ -785,7 +777,7 @@ public enum UsageSurface: String, CaseIterable, Sendable, Codable, Equatable {
         switch self {
         case .claudeSubscription: return "Claude subscription"
         case .codexSubscription: return "Codex subscription"
-        case .grokSubscription, .cursorSubscription: return "Grok Build subscription"
+        case .grokSubscription, .cursorSubscription: return providerID.displayName
         case .copilotSubscription: return "Copilot subscription"
         case .anthropicAPI: return "Anthropic API spend"
         case .openAIAPI: return "OpenAI API spend"

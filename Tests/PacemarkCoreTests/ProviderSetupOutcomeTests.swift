@@ -264,7 +264,7 @@ import Testing
         #expect(ProviderSetupOutcome.claudeLoginRequired.message == "Sign in with the official Claude CLI")
         #expect(ProviderSetupOutcome.codexAuthAbsent.message == "Sign in with the official Codex CLI")
         #expect(ProviderSetupOutcome.grokAuthAbsent.message == "Sign in with the official Grok Build CLI")
-        #expect(ProviderSetupOutcome.cursorAuthAbsent.message == "Sign in with the official Grok Build CLI")
+        #expect(ProviderSetupOutcome.cursorAuthAbsent.message == "Sign in with the official Agent CLI")
         #expect(ProviderSetupOutcome.copilotSignedOut.message == "Sign in with the official GitHub Copilot CLI")
         #expect(ProviderSetupOutcome.codexRejectedAuth.message == "Sign in again with the official Codex CLI")
         #expect(ProviderSetupOutcome.grokRejectedAuth.message == "Sign in again with the official Grok Build CLI")
@@ -314,7 +314,7 @@ import Testing
         #expect(ProviderSetupOutcome.claudeCLIMissing.message == "Pacemark can’t find the Claude Code CLI on this Mac")
         #expect(ProviderSetupOutcome.codexCLIMissing.message == "Codex CLI isn’t installed on this Mac")
         #expect(ProviderSetupOutcome.grokCLIMissing.message == "Grok Build CLI isn’t installed on this Mac")
-        #expect(ProviderSetupOutcome.cursorCLIMissing.message == "Grok Build CLI isn’t installed on this Mac")
+        #expect(ProviderSetupOutcome.cursorCLIMissing.message == "Agent CLI isn’t installed on this Mac")
         #expect(ProviderSetupOutcome.copilotCLIMissing.message == "GitHub Copilot CLI isn’t installed on this Mac")
         for outcome in [ProviderSetupOutcome.claudeCLIMissing, .codexCLIMissing,
                         .grokCLIMissing, .cursorCLIMissing] {

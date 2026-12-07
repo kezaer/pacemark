@@ -32,13 +32,13 @@ public enum GrokCLI {
     ) -> String {
         let accountExport = grokHome.map { "export GROK_HOME=\(shellQuoted($0))\n" } ?? "unset GROK_HOME\n"
         let accountNote = grokHome == nil ? "" : """
-        echo "Sign in with the Grok Build account you want to add."
-        echo "This login is kept separate from your main Grok Build account."
+        echo "Sign in with the account you want to add to X Subscription."
+        echo "This login is kept separate from your main account."
         echo
         """
         let flowTitle = mode == .deviceCode
-            ? "Pacemark is opening the official Grok Build device-code sign-in flow."
-            : "Pacemark is opening the official Grok Build sign-in flow."
+            ? "Pacemark is opening device-code sign-in for the Grok Build CLI."
+            : "Pacemark is opening sign-in for the Grok Build CLI."
         let flowInstruction = mode == .deviceCode
             ? "Follow the device-code instructions in this window, then return to Pacemark."
             : "Complete sign-in in the browser, then return to Pacemark."

@@ -27,10 +27,10 @@ public enum ProviderSignInCopy {
 
     /// The official CLI a provider's sign-in runs in, named the way its own docs name it.
     public static func cliName(for providerID: ProviderID) -> String {
-        switch providerID {
+        if let source = providerID.grokBuildSourceName { return source }
+        return switch providerID {
         case .claude: "Claude CLI"
         case .codex: "Codex CLI"
-        case .grok, .cursor: "Grok Build CLI"
         case .copilot: "GitHub Copilot CLI"
         default: "\(providerID.displayName) CLI"
         }
@@ -258,20 +258,20 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
         case .codexStorageMismatch: "Codex saved its sign-in where Pacemark can’t\u{00A0}read\u{00A0}it"
         case .codexCallbackIncomplete: "Codex sign-in didn’t finish"
         case .grokCLIMissing: ProviderSignInCopy.cliMissing(for: .grok)
-        case .grokUpdateRequired: "Update Grok Build to read usage"
+        case .grokUpdateRequired: "Update the Grok Build CLI to read usage"
         case .grokAuthAbsent: ProviderSignInCopy.status(for: .grok)
-        case .grokPermissionDenied: "Couldn’t check Grok Build sign-in"
-        case .grokUnsafePermissions: "Grok Build sign-in isn’t stored privately. Sign in again"
-        case .grokMalformedAuth: "Grok Build sign-in data is unreadable. Sign in again"
-        case .grokCredentialIO: "Couldn’t read Grok Build sign-in data"
+        case .grokPermissionDenied: "Couldn’t check Grok Build CLI sign-in"
+        case .grokUnsafePermissions: "Grok Build CLI sign-in isn’t stored privately. Sign in again"
+        case .grokMalformedAuth: "Grok Build CLI sign-in data is unreadable. Sign in again"
+        case .grokCredentialIO: "Couldn’t read Grok Build CLI sign-in data"
         case .grokRejectedAuth: ProviderSignInCopy.status(for: .grok, again: true)
-        case .grokTransientCapture: "Couldn’t read Grok Build usage, retrying"
+        case .grokTransientCapture: "Couldn’t read usage from the Grok Build CLI, retrying"
         case .cursorCLIMissing: ProviderSignInCopy.cliMissing(for: .cursor)
         case .cursorAuthAbsent: ProviderSignInCopy.status(for: .cursor)
-        case .cursorTrustRequired: "Approve Pacemark’s workspace in the Grok Build CLI"
-        case .cursorMCPApprovalRequired: "Review the Grok Build CLI’s external tools"
-        case .cursorUnknownUI: "The Grok Build CLI opened an unrecognized screen"
-        case .cursorTransientCapture: "Couldn’t read Grok Build usage, retrying"
+        case .cursorTrustRequired: "Approve Pacemark’s workspace in the Agent CLI"
+        case .cursorMCPApprovalRequired: "Review the Agent CLI’s external tools"
+        case .cursorUnknownUI: "The Agent CLI opened an unrecognized screen"
+        case .cursorTransientCapture: "Couldn’t read usage from the Agent CLI, retrying"
         case .copilotCLIMissing: ProviderSignInCopy.cliMissing(for: .copilot)
         case .copilotSignedOut: ProviderSignInCopy.status(for: .copilot)
         case .copilotLogsUnreadable: "Couldn’t read Copilot session logs, retrying"
@@ -430,7 +430,7 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
             .init(status: message, primaryLabel: "Reopen Codex Login", primaryAction: .reconnectCodex,
                   secondaryLabel: "Use Device Code", secondaryAction: .connectCodexDeviceCode)
         case .grokCLIMissing:
-            .init(status: message, primaryLabel: "Install Grok Build", primaryAction: .installGrokCLI)
+            .init(status: message, primaryLabel: "Install Grok Build CLI", primaryAction: .installGrokCLI)
         case .grokUpdateRequired:
             .init(status: message, primaryLabel: "Check Now", primaryAction: .checkNow)
         case .grokAuthAbsent:
@@ -446,7 +446,7 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
         case .grokCredentialIO, .grokTransientCapture:
             .init(status: message, primaryLabel: "Check Now", primaryAction: .checkNow)
         case .cursorCLIMissing:
-            .init(status: message, primaryLabel: "Install Grok Build", primaryAction: .installCursorAgent)
+            .init(status: message, primaryLabel: "Install Agent CLI", primaryAction: .installCursorAgent)
         case .cursorAuthAbsent:
             .init(status: message, primaryLabel: ProviderSignInCopy.button, primaryAction: .connectCursor,
                   secondaryLabel: "Check Now", secondaryAction: .checkNow,

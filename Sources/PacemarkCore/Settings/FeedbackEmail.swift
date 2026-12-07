@@ -139,7 +139,7 @@ public struct FeedbackDiagnostics: Sendable, Equatable {
         var lines = [header.joined(separator: " · ")]
         if !cliVersions.isEmpty {
             lines.append("CLIs: " + cliVersions
-                .map { "\($0.providerID.displayName) \($0.version.text)" }
+                .map { "\($0.providerID.grokBuildSourceName ?? $0.providerID.displayName) \($0.version.text)" }
                 .joined(separator: " · "))
         }
         if !providersOff.isEmpty {

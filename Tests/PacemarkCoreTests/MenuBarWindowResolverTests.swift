@@ -58,7 +58,7 @@ struct MenuBarWindowResolverTests {
         let now = DemoFixture.now
         let grok = UsageSnapshot(providerID: .grok, windows: [
             .init(kind: .fiveHour, utilization: 65, resetsAt: now.addingTimeInterval(3600))
-        ], planLabel: nil, capturedAt: now, freshness: .live, usesUnifiedGrokBilling: true)
+        ], planLabel: nil, capturedAt: now, freshness: .live)
         let snapshots = [grok, DemoFixture.copilotSnapshot]
         let preferences = Preferences(defaults: DemoMemoryDefaults())
         preferences.setSurfaceEnabled(true, for: .grokSubscription)

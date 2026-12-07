@@ -132,7 +132,8 @@ enum AccountsSettingsInteractions {
         isSurfaceEnabled: Bool,
         hasActiveHandoff: @MainActor (ProviderAccount) -> Bool = SetupSessions.hasActiveHandoff(for:)
     ) -> SubscriptionSwitchPresentation {
-        let accessibilityLabel = "\(providerDisplayName) subscription"
+        let accessibilityLabel = providerDisplayName == ProviderID.grok.displayName
+            ? providerDisplayName : "\(providerDisplayName) subscription"
         guard accounts.contains(where: hasActiveHandoff) else {
             return SubscriptionSwitchPresentation(
                 isEnabled: true,

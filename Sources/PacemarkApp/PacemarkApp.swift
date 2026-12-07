@@ -1532,11 +1532,11 @@ enum AppComposition {
         }
 
         let fixture = DemoFixture.multiFixture(for: scenario, includesLedgerDetails: prefs.accountLayout == .ledger)
-        if scenario == .grokBuildUnified || scenario == .grokBuildSeparate {
+        if scenario == .xSubscriptionMerged || scenario == .xSubscriptionSeparate {
             prefs.menuBarMeterSelection = MenuBarMeterSelection(items: fixture.accounts.map {
                 .init(account: $0.key, label: $0.label)
             })
-        } else if scenario == .grokBuildBrandX || scenario == .grokBuildBrandGrok {
+        } else if scenario == .xSubscriptionSiblingCards {
             prefs.menuBarMeterSelection = .init(items: fixture.accounts.map { .init(account: $0.key) })
         }
         let continuityCache = UsageContinuityCache(defaults: prefsDefaults)
@@ -1599,7 +1599,7 @@ enum AppComposition {
         switch scenario {
         case .paceStates, .paceColors, .paceSides, .popoverWindows, .ledgerGroups, .ledgerSingleDetail, .ledgerSolo,
              .ledgerCardInsets, .ledgerChipCentering, .popoverSetup, .signIn, .grokSignInAgain, .signInT3,
-             .grokBuildUnified, .grokBuildSeparate, .grokBuildBrandX, .grokBuildBrandGrok, .antigravityT3Live, .empty:
+             .xSubscriptionMerged, .xSubscriptionSeparate, .xSubscriptionSiblingCards, .antigravityT3Live, .empty:
             []
         case .spendStates:
             [
@@ -2163,7 +2163,7 @@ private enum QALaunch {
             }
             let providers = pairs.map { pair -> any UsageProvider in
                 guard pair.account.providerID == .grok, pair.account.isBuiltIn else { return pair.provider }
-                return DemoUsageProvider(id: .grok, displayName: "Grok Build",
+                return DemoUsageProvider(id: .grok, displayName: ProviderID.grok.displayName,
                                          snapshot: DemoFixture.grokSnapshot.markedStale(.providerSetup(.grokAuthAbsent)),
                                          accountID: pair.account.id)
             }

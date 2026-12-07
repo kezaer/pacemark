@@ -515,7 +515,7 @@ struct MenuBarOverflowTests {
         let store = UsageStore(
             providers: [
                 DemoUsageProvider(id: .claude, displayName: "Claude", snapshot: DemoFixture.claudeSnapshot),
-                DemoUsageProvider(id: .grok, displayName: "Grok",
+                DemoUsageProvider(id: .grok, displayName: ProviderID.grok.displayName,
                                   snapshot: .stale(for: .grok, reason: .providerSetup(.grokAuthAbsent))),
             ],
             preferences: preferences, accounts: [claude, grok], now: { DemoFixture.now }
@@ -527,7 +527,7 @@ struct MenuBarOverflowTests {
         let full = MenuBarStatusArtwork(store: store, renderer: renderer, presentation: .full)
         #expect(full.meters.map(\.sourceAccountKey) == [claude.key, grok.key])
         #expect(full.image.size == renderer.image(meters: full.meters).size)
-        #expect(full.accessibilityLabel.contains("Grok, signed out"))
+        #expect(full.accessibilityLabel.contains("X Subscription, signed out"))
         #expect(full.accessibilityLabel.hasSuffix("Account sign-in required"))
 
         let signedOut = try #require(full.meters.last)
@@ -535,7 +535,7 @@ struct MenuBarOverflowTests {
         #expect(signedOut.summary.isNeutral)
         #expect(signedOut.fill == nil)
         let neutral = MenuBarMeter(summary: .init(text: "", providerID: .grok, detail: nil, isNeutral: true),
-                                   fill: nil, glyph: .providerMark(.grok))
+                                   fill: nil, glyph: signedOut.glyph)
         let dottedImage = renderer.image(meters: [signedOut])
         let solidImage = renderer.image(meters: [neutral])
         #expect(dottedImage.size == solidImage.size)

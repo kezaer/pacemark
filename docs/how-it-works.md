@@ -17,14 +17,14 @@ allowance. API spend reporting uses separate keys you add to Pacemark.
   reset details. When the client confirms sign-out, the sign-in action opens the official
   `codex login` flow for that home. Manual resets require confirmation, and automatic
   redemption runs only when you enable Expiring Resets.
-- **Grok Build** reads an official report from `grok` or `agent`. The `grok` path
-  tries ACP billing before falling back to `usage --json`. Pacemark checks signed-in identity
+- **X Subscription** reads an official report from the Grok Build CLI (`grok`) or Agent CLI
+  (`agent`). The `grok` path tries ACP billing before falling back to `usage --json`. Pacemark checks signed-in identity
   with `whoami --format json` where available. A numeric or string `userInfo.userId`
   identifies the login. The legacy `cursor-agent` path uses its official `/usage` panel
   and `status --format json`. Reports with the same verified user ID and allowance
   share one account row. Accounts keeps independent controls for each CLI home.
-  A confirmed shared X Subscription pool appears as **X** across subscription surfaces.
-  The CLI reports the shared reading without a separate Grok chat or X Premium counter.
+  The card uses the X Subscription name and X logo for every plan. Plan chips show the tier
+  the source reports. A shared allowance can include Grok chat usage.
   See [the evidence Pacemark requires](../BEHAVIOR.md#accounts).
 - **Antigravity** is off by default; turn it on in Settings → Accounts. The official `agy` CLI
   1.5.9 or newer reports the Gemini and Claude & GPT quota pools, each with 5-hour and weekly
@@ -67,7 +67,7 @@ allowance. API spend reporting uses separate keys you add to Pacemark.
 
 ## Multiple accounts
 
-Pacemark shows any number of Claude, Codex, Grok Build and OpenCode subscriptions side by side,
+Pacemark shows any number of Claude, Codex, X Subscription and OpenCode subscriptions side by side,
 tested up to 20 per provider. Each account refreshes on its own schedule, so one slow read
 delays the others by at most one read, and Settings › Accounts shows when a provider's accounts
 run slower than the interval you chose.
@@ -77,11 +77,11 @@ The built-in account uses the CLI's normal `~/.claude`, `~/.codex`, `~/.grok` or
 Pacemark-owned, owner-only config homes selected with `CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
 `GROK_HOME` or (for OpenCode) the four `XDG_*_HOME` variables, and sign in through the same
 official CLIs in Terminal. Pacemark never copies one account's credentials into another home.
-Codex and Grok Build through `grok` also offer device-code sign-in for each account; OpenCode signs in with the
+Codex and the Grok Build CLI also offer device-code sign-in for each account; OpenCode signs in with the
 Console device code. OpenCode reports only the active Console workspace, so track a second
 workspace as a second account.
 
-Grok Build’s separate-login setup uses the `grok` CLI and `GROK_HOME`. Pacemark can also show
+X Subscription’s separate-login setup uses the `grok` CLI and `GROK_HOME`. Pacemark can also show
 a different login from `agent` or legacy `cursor-agent` on the same card. Copilot is single-account: its usage comes from the session logs of the CLI's default home, which a
 separate Pacemark-owned home would never receive.
 Antigravity is single-account because its CLI keeps sign-in in its own home and the Keychain;

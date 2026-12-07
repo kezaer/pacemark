@@ -925,7 +925,7 @@ enum SetupSessions {
         switch account.providerID {
         case .claude: "Claude Code"
         case .codex: "Codex"
-        case .grok, .cursor: "Grok Build"
+        case .grok, .cursor: ProviderSignInCopy.cliName(for: account.providerID)
         case .copilot: "GitHub Copilot"
         case .opencode: "OpenCode"
         default: account.providerID.raw.capitalized

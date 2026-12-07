@@ -815,14 +815,7 @@ public final class UsageStore {
     }
 
     public func subscriptionPresentation(for provider: ProviderID) -> SubscriptionProviderPresentation {
-        // Read both source groups before identity-based display merging can hide an alias.
-        let liveReadings = provider.subscriptionCardID == .grok
-            ? (accounts(for: .grok) + accounts(for: .cursor))
-                .compactMap { snapshots[$0.key] }.filter { $0.freshness == .live }
-            : []
-        return SubscriptionProviderPresentation(
-            providerID: provider, name: displayNames[provider], liveReadings: liveReadings
-        )
+        SubscriptionProviderPresentation(providerID: provider, name: displayNames[provider])
     }
 
     public func subscriptionName(for provider: ProviderID) -> String {

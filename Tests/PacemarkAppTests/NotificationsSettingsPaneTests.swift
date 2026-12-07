@@ -33,15 +33,10 @@ struct NotificationsSettingsPaneTests {
         NotificationsPanePresentation(store: store, latenessMinutes: lateness)
     }
 
-    @Test(arguments: [
-        (DemoFixture.MultiAccountScenario.grokBuildBrandX, "X", MenuBarGlyphKind.xSubscription),
-        (.grokBuildBrandGrok, "Grok Build", .providerMark(.grok)),
-    ])
-    func grokSubscriptionPresentationFollowsTheReadingAcrossSurfaces(
-        _ sample: (DemoFixture.MultiAccountScenario, String, MenuBarGlyphKind)
-    ) async throws {
-        let (scenario, name, glyph) = sample
-        let fixture = DemoFixture.multiFixture(for: scenario)
+    @Test func xSubscriptionUsesItsNameAndMarkAcrossSurfaces() async throws {
+        let name = "X Subscription"
+        let glyph = MenuBarGlyphKind.xSubscription
+        let fixture = DemoFixture.multiFixture(for: .xSubscriptionSiblingCards)
         let preferences = Preferences(defaults: DemoMemoryDefaults())
         preferences.setSurfaceEnabled(true, for: .grokSubscription)
         let store = UsageStore(providers: fixture.providers, preferences: preferences, accounts: fixture.accounts,
@@ -65,10 +60,8 @@ struct NotificationsSettingsPaneTests {
         let callout = MenuBarCalloutCopy(content: event, accountName: "Main", providerName: store.subscriptionName(for:))
         #expect(callout.text == "\(name) (Main): Weekly resets soon")
         #expect(callout.announcement.hasPrefix("\(name) (Main): "))
-        if glyph == .xSubscription {
-            #expect(BrandIconImage.image(for: glyph, scheme: .light)?.isTemplate == true)
-            #expect(BrandIconImage.image(for: glyph, scheme: .dark)?.isTemplate == true)
-        }
+        #expect(BrandIconImage.image(for: glyph, scheme: .light)?.isTemplate == true)
+        #expect(BrandIconImage.image(for: glyph, scheme: .dark)?.isTemplate == true)
     }
 
     // MARK: R3, R6, R8, R9 default state
