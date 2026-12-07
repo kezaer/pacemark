@@ -10,6 +10,7 @@ protocol SoftwareUpdateControlling: AnyObject {
     /// Whether this build has an updater. Temporary busy state is in `presentation` so
     /// update preferences stay visible while Sparkle downloads in the background.
     var canCheckForUpdates: Bool { get }
+    var isDevelopmentBuild: Bool { get }
     var presentation: SoftwareUpdatePresentation { get }
     var allowsAutomaticUpdates: Bool { get }
     /// L13: Sparkle's own persisted background-check preference, surfaced as a switch in
@@ -25,6 +26,29 @@ protocol SoftwareUpdateControlling: AnyObject {
     /// "Last checked …" under the Updates rows. Nil before the first check.
     var lastUpdateCheckDate: Date? { get }
     func checkForUpdates()
+}
+
+extension SoftwareUpdateControlling {
+    var isDevelopmentBuild: Bool { false }
+}
+
+struct SoftwareUpdatePolicy {
+    let isDevelopmentBuild: Bool
+
+    init(info: [String: Any]) {
+        isDevelopmentBuild = AppVersionLabel.developmentDescription(in: info) != nil
+    }
+
+    func apply(to defaults: UserDefaults) {
+        guard isDevelopmentBuild else { return }
+        // Sparkle reads the argument domain before persisted preferences. Install the
+        // process-only overrides before Sparkle reads its settings or starts its scheduler.
+        let domain = UserDefaults.argumentDomain
+        var arguments = defaults.volatileDomain(forName: domain)
+        arguments["SUEnableAutomaticChecks"] = false
+        arguments["SUAutomaticallyUpdate"] = false
+        defaults.setVolatileDomain(arguments, forName: domain)
+    }
 }
 
 /// Transient Sparkle state, observed only by Settings. Never persisted: an old download
@@ -60,6 +84,7 @@ final class SoftwareUpdatePresentation {
 @MainActor
 final class SoftwareUpdateController: NSObject, ObservableObject, SoftwareUpdateControlling {
     let canCheckForUpdates: Bool
+    let isDevelopmentBuild: Bool
     let presentation = SoftwareUpdatePresentation()
 
     #if canImport(Sparkle)
@@ -69,6 +94,8 @@ final class SoftwareUpdateController: NSObject, ObservableObject, SoftwareUpdate
     #endif
 
     init(enabled: Bool = true) {
+        let policy = SoftwareUpdatePolicy(info: Bundle.main.infoDictionary ?? [:])
+        isDevelopmentBuild = policy.isDevelopmentBuild
         #if canImport(Sparkle)
         canCheckForUpdates = enabled && Self.hasReleaseConfiguration
         #else
@@ -77,6 +104,7 @@ final class SoftwareUpdateController: NSObject, ObservableObject, SoftwareUpdate
         super.init()
         #if canImport(Sparkle)
         if canCheckForUpdates {
+            policy.apply(to: .standard)
             let controller = SPUStandardUpdaterController(
                 startingUpdater: false,
                 updaterDelegate: self,
@@ -93,6 +121,7 @@ final class SoftwareUpdateController: NSObject, ObservableObject, SoftwareUpdate
     /// Inject an unstarted updater with an isolated host bundle for preference tests.
     init(updater: SPUUpdater) {
         canCheckForUpdates = true
+        isDevelopmentBuild = SoftwareUpdatePolicy(info: updater.hostBundle.infoDictionary ?? [:]).isDevelopmentBuild
         super.init()
         observe(updater)
     }
@@ -128,6 +157,7 @@ final class SoftwareUpdateController: NSObject, ObservableObject, SoftwareUpdate
         }
         set {
             #if canImport(Sparkle)
+            guard !isDevelopmentBuild else { return }
             updater?.automaticallyChecksForUpdates = newValue
             readPreferences()
             #endif
@@ -140,6 +170,7 @@ final class SoftwareUpdateController: NSObject, ObservableObject, SoftwareUpdate
         }
         set {
             #if canImport(Sparkle)
+            guard !isDevelopmentBuild else { return }
             updater?.automaticallyDownloadsUpdates = newValue
             readPreferences()
             #endif

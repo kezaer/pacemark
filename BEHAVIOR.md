@@ -132,7 +132,7 @@ General leaves **Open at login** off on a fresh install. A release build with th
 
 **Accounts** ends with **Refresh every** and any effective CLI intervals. **Pace** starts with **Reading a meter**, followed by **Pace tolerance**. **Popover** shows **Preview**, **Limits**, **Summary tiles** and **Account display** in that order.
 
-Settings and About show the release version and build number for published bundles. A local build from an untagged commit or a dirty checkout shows a development version such as `1.5.1-dev (8fbaa77)`. Uncommitted changes add `-dirty` to the revision. Sparkle can offer a published release to a development build.
+Settings and About show the release version and build number for published bundles. A local build from an untagged commit or a dirty checkout shows a development version such as `1.5.1-dev (8fbaa77)`. Uncommitted changes add `-dirty` to the revision. Development builds skip automatic checks, downloads and installs while keeping saved update preferences. **Check for Updates…** can offer a published release.
 
 ## Demo and QA
 

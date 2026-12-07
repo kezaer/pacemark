@@ -65,8 +65,11 @@ def check_packaged_defaults(bundle):
     with (Path(bundle) / "Contents/Info.plist").open("rb") as plist:
         info = plistlib.load(plist)
     expected = json.loads(Path("Tests/Fixtures/product-defaults.json").read_text())["packaged"]
+    if "PacemarkBuildDescription" in info:
+        expected["SUAllowsAutomaticUpdates"] = False
     actual = {key: info.get(key) for key in expected}
-    if actual != expected:
+    if any(type(actual[key]) is not type(value) or actual[key] != value
+           for key, value in expected.items()):
         raise SystemExit(f"Packaged defaults differ. Expected {expected}, got {actual}.")
 
 
