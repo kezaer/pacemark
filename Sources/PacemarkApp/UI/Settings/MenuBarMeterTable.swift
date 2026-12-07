@@ -49,7 +49,7 @@ struct MenuBarMeterTable: View {
         let meters = store.menuBarMeterRows.map { row in
             let reading = store.menuBarReading(for: row, at: date)
             return Meter(row: row, reading: reading, name: store.desktopAccountName(for: row.account.account),
-                         limit: row.account.isRemembered ? nil : limitTitle(for: row, reading: reading))
+                         limit: row.account.isRemembered ? nil : limitTitle(for: reading))
         }
         let shown = meters.filter { $0.row.isShown }
         let hidden = meters.filter { !$0.row.isShown }
@@ -285,8 +285,10 @@ struct MenuBarMeterTable: View {
             .pdsColumnGuide("pds.cell.text.account")
     }
 
-    private func limitTitle(for row: MenuBarMeterResolver.ResolvedMeter, reading: MenuBarWindowResolver) -> Limit {
-        switch row.item.window {
+    private func limitTitle(for reading: MenuBarWindowResolver) -> Limit {
+        switch reading.savedChoice {
+        case nil:
+            return Limit(reading.reportedLimit?.detailLabel ?? "Limit")
         case .auto:
             // Use the whole provider term, including any source display override.
             return Limit(automaticName: reading.selected?.detailLabel)
