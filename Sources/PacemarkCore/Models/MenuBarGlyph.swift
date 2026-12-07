@@ -14,7 +14,7 @@ public enum MenuBarGlyphKind: Sendable, Hashable {
         switch self {
         case .capsule: nil
         case .providerMark(let provider): provider.raw
-        case .xSubscription: "x-subscription"
+        case .xSubscription: PacemarkBrandMark.xSubscriptionKey
         }
     }
 }
@@ -60,6 +60,7 @@ public enum MenuBarGlyph {
     ) -> MenuBarGlyphSize {
         let aspect: Double
         let opticalScale: Double
+        var massCorrection = 1.0
         switch kind {
         case let .providerMark(provider):
             aspect = PacemarkBrandMark.inkAspect(for: provider.raw)
@@ -69,8 +70,10 @@ public enum MenuBarGlyph {
             default: opticalScale = 0.9
             }
         case .xSubscription:
-            aspect = PacemarkBrandMark.inkAspect(for: "x-subscription")
+            let key = PacemarkBrandMark.xSubscriptionKey
+            aspect = PacemarkBrandMark.inkAspect(for: key)
             opticalScale = 0.9
+            massCorrection = PacemarkBrandMark.massCorrection(for: key)
         case .capsule:
             aspect = 11.0 / 18.0
             opticalScale = 0.9
@@ -89,7 +92,9 @@ public enum MenuBarGlyph {
         let boxLimit = (sqrt(crossTerm * crossTerm + cornerSquared * (clearRadius * clearRadius - offset * offset))
                            - crossTerm) / cornerSquared
         let radialLimit = usesRadialInkBounds ? (clearRadius - offset) / normalizedRingInkRadius(of: kind) : boxLimit
-        let size = max(0, min(max(minimumSize, preferredSize * opticalScale), radialLimit, maximumInkHeight / heightFactor))
+        let fittedSize = max(0, min(max(minimumSize, preferredSize * opticalScale), radialLimit, maximumInkHeight / heightFactor))
+        // Scale the fitted ink so the size floor and clearance clamp cannot absorb the correction.
+        let size = fittedSize * massCorrection
         return .init(width: size * widthFactor, height: size * heightFactor)
     }
 }
