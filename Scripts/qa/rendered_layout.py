@@ -147,7 +147,7 @@ def checkbox_label_frame(raster, frame):
     return candidates[0] if len(candidates) == 1 else None
 
 
-def crop_words(image, box, scale, unpadded_edges=()):
+def crop_words(image, box, scale, unpadded_edges=(), *, invert=False):
     # Give Vision enough substrate to recover glyphs touching the AX box.
     padding = 2 * scale
     left = max(0, math.floor(box[0] * scale) - (0 if 'left' in unpadded_edges else padding))
@@ -156,8 +156,9 @@ def crop_words(image, box, scale, unpadded_edges=()):
     height = math.ceil(bottom(box) * scale) - top + padding
     with tempfile.TemporaryDirectory() as directory:
         crop = Path(directory) / 'text.png'
+        polarity = ['-alpha', 'off', '-negate'] if invert else []
         subprocess.run(['magick', str(image), '-crop', f'{width}x{height}{left:+d}{top:+d}',
-                        '+repage', '-filter', 'Lanczos', '-resize', '300%', str(crop)],
+                        '+repage', '-filter', 'Lanczos', '-resize', '300%', *polarity, str(crop)],
                        check=True, capture_output=True, timeout=5)
         return ' '.join(word['text'] for word in run_tool('words-fast', str(crop), timeout=5))
 
@@ -365,13 +366,18 @@ def measure(image, capture, ax, pose, *, archived=False):
                 # Keep the entire painted label with a small border. A wide
                 # blank editor can drown out the characters in Vision's crop.
                 recognition_box = intersect(paint_box, [ink[0] - 2, ink[1] - 2, ink[2] + 4, ink[3] + 4])
-            try:
-                second_read = crop_words(image, recognition_box, scale, unpadded_edges)
-            except (subprocess.SubprocessError, ValueError):
-                second_read = ''
-            second_match = [normalized(second_read) == normalized(form) for form in forms]
-            if any(second_match):
-                ocr, exact = second_read, second_match
+            # Vision can misread light glyphs on dark material. Invert the same crop
+            # for a second pass and still require an exact text match.
+            polarities = (False, True) if capture.get('appearance') == 'NSAppearanceNameDarkAqua' else (False,)
+            for invert in polarities:
+                try:
+                    second_read = crop_words(image, recognition_box, scale, unpadded_edges, invert=invert)
+                except (subprocess.SubprocessError, ValueError):
+                    continue
+                second_match = [normalized(second_read) == normalized(form) for form in forms]
+                if any(second_match):
+                    ocr, exact = second_read, second_match
+                    break
         if ink and exact[0] and ax_complete and line_fits:
             mode = 'full'
         elif ink and compact and exact[1] and line_fits:
