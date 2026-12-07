@@ -1,12 +1,13 @@
 name: CI
 
-# Runs on pushes to main and on pull requests, including ones from forks. It uses
+# Runs on pushes to main, on pull requests (including ones from forks) and on manual dispatch. It uses
 # `pull_request` (never `pull_request_target`), so fork code runs without repository secrets,
 # and it needs none: everything builds with signing turned off.
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
