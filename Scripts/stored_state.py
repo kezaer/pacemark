@@ -155,8 +155,7 @@ struct Probe {
     model = root / "Sources/PacemarkCore/Models/MenuBarMeterSelection.swift"
     source = model.read_text().replace("public var label: String?",
                                        "public var label: String?\n        var newField: String?", 1)
-    model.write_text(source.replace("public var window: MenuBarMeterWindow", "public var removedWindow: MenuBarMeterWindow", 1)
-                           .replace("case account, window, label", "case account, removedWindow, label", 1))
+    model.write_text(source.replace('case savedWindow = "window"', 'case savedWindow = "removedWindow"', 1))
     expected_additions = {
         ("defaults", "probe.wrapper"), ("defaults", "probe.defaults"),
         ("support", "probe.json"), ("keychain", "probe.keychain"),

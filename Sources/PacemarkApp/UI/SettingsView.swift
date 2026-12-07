@@ -198,20 +198,16 @@ struct SettingsView: View {
         switch navigation.pane {
         case .general:
             GeneralSettingsPane(
-                intervalMinutes: $intervalMinutes,
                 launchAtLogin: $launchAtLogin,
                 softwareUpdates: softwareUpdates,
-                store: store,
-                onIntervalChange: { newValue in
-                    preferences.pollIntervalMinutes = newValue
-                    store.reschedulePolling()
-                },
                 onLaunchAtLoginChange: { newValue in
                     try? launchControl.setEnabled(newValue)
                 }
             )
         case .appearance:
             PopoverSettingsPane(store: store)
+        case .pace:
+            PaceSettingsPane(store: store)
         case .menuBar:
             MenuBarSettingsPane(store: store)
         case .warmUp:
@@ -230,7 +226,12 @@ struct SettingsView: View {
             AccountsSettingsPane(
                 store: store,
                 duplicateLoginLabels: duplicateLoginLabels,
-                surfaceBinding: surfaceBinding
+                surfaceBinding: surfaceBinding,
+                refreshInterval: Binding(get: { intervalMinutes }, set: { minutes in
+                    intervalMinutes = minutes
+                    preferences.pollIntervalMinutes = minutes
+                    store.reschedulePolling()
+                })
             )
         case .apiSpend:
             APISpendSettingsPane(

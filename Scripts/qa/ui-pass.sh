@@ -107,11 +107,11 @@ check_pace_limits() {
     local name="$1" green="$2" yellow="$3"
     local tree="$out/$name-$look.ax.txt"
     "$qa" ax tree --window settings > "$tree"
-    grep -Eq "AXSlider general[.]paceGreenLimit .*On pace within $green $green points?$" "$tree"
-    grep -Eq "AXSlider general[.]paceYellowLimit .*Warn up to $yellow $yellow points?$" "$tree"
+    grep -Eq "AXSlider pace[.]paceGreenLimit .*On pace within $green $green points?$" "$tree"
+    grep -Eq "AXSlider pace[.]paceYellowLimit .*Warn up to $yellow $yellow points?$" "$tree"
 }
 pace_colors() {
-    launch_fixture --scenario pace-colors --appearance "$look" --pane general
+    launch_fixture --scenario pace-colors --appearance "$look" --pane pace
     "$qa" ax scroll settings.scroll bottom --window settings
     sleep 2
     local tree="$out/pace-colors-settings-$look.ax.txt"
@@ -120,20 +120,20 @@ pace_colors() {
         grep -Fq "$label rgb" "$tree" || return 1
     done
     shot pace-colors-settings settings
-    "$qa" ax press general.restorePaceColors --window settings
+    "$qa" ax press pace.restorePaceColors --window settings
     local restored="$out/pace-colors-restored-$look.ax.txt"
     "$qa" ax tree --window settings > "$restored"
     shot pace-colors-restored settings
-    launch_fixture --scenario pace-states --appearance "$look" --pane general
+    launch_fixture --scenario pace-states --appearance "$look" --pane pace
     "$qa" ax scroll settings.scroll bottom --window settings
     sleep 2
     local defaults="$out/pace-colors-default-$look.ax.txt"
     "$qa" ax tree --window settings > "$defaults"
-    diff -u <(grep 'AXColorWell general[.]paceColor[.]' "$defaults") \
-        <(grep 'AXColorWell general[.]paceColor[.]' "$restored")
-    [[ $(grep -c 'AXColorWell general[.]paceColor[.]' "$restored") == 3 ]]
-    if cmp -s <(grep 'AXColorWell general[.]paceColor[.]' "$tree") \
-        <(grep 'AXColorWell general[.]paceColor[.]' "$restored"); then
+    diff -u <(grep 'AXColorWell pace[.]paceColor[.]' "$defaults") \
+        <(grep 'AXColorWell pace[.]paceColor[.]' "$restored")
+    [[ $(grep -c 'AXColorWell pace[.]paceColor[.]' "$restored") == 3 ]]
+    if cmp -s <(grep 'AXColorWell pace[.]paceColor[.]' "$tree") \
+        <(grep 'AXColorWell pace[.]paceColor[.]' "$restored"); then
         echo "Reset Colors left the custom swatches in place ($look)." >&2
         return 1
     fi
@@ -146,29 +146,29 @@ pace_colors() {
     shot pace-colors-menu-bar-settings settings
 }
 pace_tolerance() {
-    launch_fixture --scenario pace-states --appearance "$look" --pane general
+    launch_fixture --scenario pace-states --appearance "$look" --pane pace
     check_pace_limits pace-tolerance-default 7 15
     shot pace-tolerance-default settings
 
-    "$qa" ax increment general.paceGreenLimit --window settings
+    "$qa" ax increment pace.paceGreenLimit --window settings
     check_pace_limits pace-tolerance-increment 8 15
-    "$qa" ax decrement general.paceGreenLimit --window settings
+    "$qa" ax decrement pace.paceGreenLimit --window settings
     check_pace_limits pace-tolerance-decrement 7 15
 
-    "$qa" ax set general.paceGreenLimit 3 --window settings
-    "$qa" ax set general.paceYellowLimit 8 --window settings
+    "$qa" ax set pace.paceGreenLimit 3 --window settings
+    "$qa" ax set pace.paceYellowLimit 8 --window settings
     check_pace_limits pace-tolerance-custom 3 8
     shot pace-tolerance-custom settings
 
-    "$qa" ax set general.paceGreenLimit 30 --window settings
+    "$qa" ax set pace.paceGreenLimit 30 --window settings
     check_pace_limits pace-tolerance-green-crossover 30 30
-    "$qa" ax set general.paceYellowLimit 50 --window settings
+    "$qa" ax set pace.paceYellowLimit 50 --window settings
     check_pace_limits pace-tolerance-maximum 30 50
     shot pace-tolerance-maximum settings
 
-    "$qa" ax set general.paceYellowLimit 2 --window settings
+    "$qa" ax set pace.paceYellowLimit 2 --window settings
     check_pace_limits pace-tolerance-yellow-crossover 2 2
-    "$qa" ax press general.resetPaceTolerance --window settings
+    "$qa" ax press pace.resetPaceTolerance --window settings
     check_pace_limits pace-tolerance-reset 7 15
 
 }
@@ -176,22 +176,22 @@ pace_tolerance() {
 pace_sides() {
     local tree="$out/pace-sides-$look.ax.txt" linked_tree="$out/pace-sides-linked-$look.ax.txt"
     local below_rgb above_rgb
-    launch_fixture --scenario pace-states --appearance "$look" --pane general
+    launch_fixture --scenario pace-states --appearance "$look" --pane pace
     "$qa" ax scroll settings.scroll bottom --window settings
     sleep 2
     "$qa" ax tree --window settings > "$linked_tree"
-    grep -Eq 'AXColorWell general[.]paceColor[.]onPace +On pace color rgb ' "$linked_tree"
-    [[ $(grep -c 'AXColorWell general[.]paceColor[.]' "$linked_tree") == 3 ]]
+    grep -Eq 'AXColorWell pace[.]paceColor[.]onPace +On pace color rgb ' "$linked_tree"
+    [[ $(grep -c 'AXColorWell pace[.]paceColor[.]' "$linked_tree") == 3 ]]
     shot pace-sides-linked settings
 
-    launch_fixture --scenario pace-sides --appearance "$look" --pane general
+    launch_fixture --scenario pace-sides --appearance "$look" --pane pace
     "$qa" ax scroll settings.scroll 0.9 --window settings
     sleep 2
     "$qa" ax tree --window settings > "$tree"
-    grep -Eq 'AXSlider general[.]paceGreenLimit[.]below .*Below pace, on pace within 6 6 points$' "$tree"
-    grep -Eq 'AXSlider general[.]paceYellowLimit[.]below .*Below pace, warn up to 18 18 points$' "$tree"
-    grep -Eq 'AXSlider general[.]paceGreenLimit[.]above .*Above pace, on pace within 12 12 points$' "$tree"
-    grep -Eq 'AXSlider general[.]paceYellowLimit[.]above .*Above pace, warn up to 25 25 points$' "$tree"
+    grep -Eq 'AXSlider pace[.]paceGreenLimit[.]below .*Below pace, on pace within 6 6 points$' "$tree"
+    grep -Eq 'AXSlider pace[.]paceYellowLimit[.]below .*Below pace, warn up to 18 18 points$' "$tree"
+    grep -Eq 'AXSlider pace[.]paceGreenLimit[.]above .*Above pace, on pace within 12 12 points$' "$tree"
+    grep -Eq 'AXSlider pace[.]paceYellowLimit[.]above .*Above pace, warn up to 25 25 points$' "$tree"
     for label in 'Below pace, on pace color' 'Below pace, off pace color' 'Below pace, far off pace color' \
                  'Above pace, on pace color' 'Above pace, off pace color' 'Above pace, far off pace color'; do
         grep -Fq "$label rgb" "$tree"
@@ -199,10 +199,10 @@ pace_sides() {
     awk '
         BEGIN { split("onPaceBelow below farBelow onPaceAbove above farAbove", expected) }
         /AXCheckBox .*Same on both sides/ { toggle = NR }
-        /AXSlider general[.]paceGreenLimit[.]below / { below = NR }
-        /AXSlider general[.]paceGreenLimit[.]above / { above = NR }
-        /AXColorWell general[.]paceColor[.]/ {
-            if ($2 != "general.paceColor." expected[++wells]) exit 1
+        /AXSlider pace[.]paceGreenLimit[.]below / { below = NR }
+        /AXSlider pace[.]paceGreenLimit[.]above / { above = NR }
+        /AXColorWell pace[.]paceColor[.]/ {
+            if ($2 != "pace.paceColor." expected[++wells]) exit 1
             order[wells] = NR
         }
         /Halfway through a cycle/ { diagram = NR }
@@ -213,25 +213,25 @@ pace_sides() {
     above_rgb=$(sed -n 's/^.*Above pace, on pace color \(rgb .*\)$/\1/p' "$tree")
     [[ -n "$below_rgb" && -n "$above_rgb" && "$below_rgb" != "$above_rgb" ]]
     shot pace-sides-unlinked settings
-    "$qa" ax set general.paceGreenLimit.above 9 --window settings
-    "$qa" ax set general.paceYellowLimit.above 18 --window settings
+    "$qa" ax set pace.paceGreenLimit.above 9 --window settings
+    "$qa" ax set pace.paceYellowLimit.above 18 --window settings
     "$qa" ax press 'Same on both sides' --window settings
     check_pace_limits pace-sides-relinked 6 18
     grep -Fq "On pace color $below_rgb" "$out/pace-sides-relinked-$look.ax.txt"
     for step in 7 8 9 10; do
-        "$qa" ax set general.paceGreenLimit "$step" --window settings
+        "$qa" ax set pace.paceGreenLimit "$step" --window settings
     done
     check_pace_limits pace-sides-linked-edit 10 18
     "$qa" ax press 'Same on both sides' --window settings
     "$qa" ax tree --window settings > "$out/pace-sides-unlinked-again-$look.ax.txt"
-    grep -Eq 'AXSlider general[.]paceGreenLimit[.]above .*Above pace, on pace within 9 9 points$' \
+    grep -Eq 'AXSlider pace[.]paceGreenLimit[.]above .*Above pace, on pace within 9 9 points$' \
         "$out/pace-sides-unlinked-again-$look.ax.txt"
     grep -Fq "Below pace, on pace color $below_rgb" "$out/pace-sides-unlinked-again-$look.ax.txt"
     grep -Fq "Above pace, on pace color $above_rgb" "$out/pace-sides-unlinked-again-$look.ax.txt"
-    "$qa" ax press general.resetPaceTolerance --window settings
+    "$qa" ax press pace.resetPaceTolerance --window settings
     check_pace_limits pace-sides-reset-tolerance 7 15
     "$qa" ax press 'Same on both sides' --window settings
-    "$qa" ax press general.restorePaceColors --window settings
+    "$qa" ax press pace.restorePaceColors --window settings
     check_pace_limits pace-sides-reset-colors 7 15
 
     launch_fixture --scenario pace-sides --appearance "$look" --popover --summary-slots tightest nextReset
@@ -279,20 +279,20 @@ pace_states() {
     shot pace-states-ic-status status
     launch_fixture --scenario pace-states --appearance "$look" --pace-status-comparison
     shot pace-states-status-red popover
-    for pane in general menuBar appearance; do
+    for pane in pace menuBar appearance; do
         launch_fixture --scenario pace-states --appearance "$look" --pane "$pane"
         "$qa" ax select-pane "$pane" --window settings
         sleep 0.3
         shot "pace-states-$pane" settings
-        if [[ "$pane" == general ]]; then
-            "$qa" ax set general.paceGreenLimit 3 --window settings
-            "$qa" ax set general.paceYellowLimit 8 --window settings
-            "$qa" ax tree --window settings > "$out/pace-states-general-custom-$look.ax.txt"
-            grep -Fq '47–53% left is on pace.' "$out/pace-states-general-custom-$look.ax.txt"
-            shot "pace-states-general-custom" settings
-            "$qa" ax press general.resetPaceTolerance --window settings
-            "$qa" ax tree --window settings > "$out/pace-states-general-reset-$look.ax.txt"
-            grep -Fq '43–57% left is on pace.' "$out/pace-states-general-reset-$look.ax.txt"
+        if [[ "$pane" == pace ]]; then
+            "$qa" ax set pace.paceGreenLimit 3 --window settings
+            "$qa" ax set pace.paceYellowLimit 8 --window settings
+            "$qa" ax tree --window settings > "$out/pace-states-pace-custom-$look.ax.txt"
+            grep -Fq '47–53% left is on pace.' "$out/pace-states-pace-custom-$look.ax.txt"
+            shot "pace-states-pace-custom" settings
+            "$qa" ax press pace.resetPaceTolerance --window settings
+            "$qa" ax tree --window settings > "$out/pace-states-pace-reset-$look.ax.txt"
+            grep -Fq '43–57% left is on pace.' "$out/pace-states-pace-reset-$look.ax.txt"
         else
             bottom settings.scroll "pace-states-$pane" settings
         fi
@@ -301,7 +301,7 @@ pace_states() {
     # Match the names and fixture settings in the approved baseline for changed surfaces.
     launch_fixture --scenario single-account --appearance "$look" --popover
     shot single-account popover
-    for pane in general menuBar appearance; do
+    for pane in general pace menuBar appearance; do
         launch_fixture --scenario multi-20 --appearance "$look" --pane "$pane"
         "$qa" ax select-pane "$pane" --window settings
         sleep 0.3
@@ -628,17 +628,17 @@ ledger_states() {
 }
 controls() {
     local tree="$out/controls-$look.ax.txt"
-    launch_controls_pane general pace-states --key
+    launch_controls_pane accounts pace-states --key
     "$qa" ax scroll settings.scroll bottom --window settings
     sleep 1
     "$qa" ax tree --window settings > "$tree"
-    grep -Eq 'AXTextField general[.]refreshInterval .* 1$' "$tree"
+    grep -Eq 'AXTextField accounts[.]refreshInterval .* 1$' "$tree"
     forbid 'general.forgetHistory' "$tree"
     forbid 'Usage history is kept' "$tree"
-    shot general-controls settings
-    "$qa" ax increment general.refreshInterval.stepper --window settings
+    shot accounts-controls settings
+    "$qa" ax increment accounts.refreshInterval.stepper --window settings
     "$qa" ax tree --window settings > "$tree"
-    grep -Eq 'AXTextField general[.]refreshInterval .* 2$' "$tree"
+    grep -Eq 'AXTextField accounts[.]refreshInterval .* 2$' "$tree"
     launch_controls_pane menuBar single-account --labels off
     "$qa" ax press menuBar.advanced --window settings
     sleep 0.4
@@ -1158,7 +1158,7 @@ PY
         shot "$scene" popover
     done
     ledger_popovers
-    for pane in general appearance menuBar notifications warmUp expiringResets accounts apiSpend about; do
+    for pane in general accounts menuBar pace appearance notifications warmUp expiringResets apiSpend about; do
         launch_fixture --scenario multi-20 --appearance "$look" --pane "$pane"
         if [[ $can_ax == 1 ]]; then
             "$qa" ax select-pane "$pane" --window settings

@@ -11,7 +11,7 @@ extension Preferences {
         let selection = menuBarFillSource.providerIDs
         func item(_ key: AccountKey) -> MenuBarMeterSelection.Item {
             let window = hasChosenMenuBarWindow(for: key.providerID)
-                ? MenuBarMeterWindow(legacyChoice: menuBarWindowChoice(for: key.providerID)) : .auto
+                ? MenuBarMeterWindow(legacyChoice: menuBarWindowChoice(for: key.providerID)) : nil
             return .init(account: key, window: window, label: badgeFor(key) ?? "")
         }
         let shown = ordered.flatMap { id -> [AccountKey] in
@@ -178,11 +178,11 @@ extension UsageStore {
     }
 
     public func menuBarReading(for row: MenuBarMeterResolver.ResolvedMeter, at date: Date) -> MenuBarWindowResolver {
-        menuBarReading(for: row.account, choice: row.item.window, at: date)
+        menuBarReading(for: row.account, choice: row.item.savedWindow, at: date)
     }
 
     private func menuBarReading(
-        for account: DisplayAccount, choice: MenuBarMeterWindow, at date: Date,
+        for account: DisplayAccount, choice: MenuBarMeterWindow?, at date: Date,
         snapshot: UsageSnapshot? = nil
     ) -> MenuBarWindowResolver {
         let snapshot = snapshot ?? appDisplaySnapshot(for: account.key)

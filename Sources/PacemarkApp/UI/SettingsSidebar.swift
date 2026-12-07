@@ -6,7 +6,7 @@ import SwiftUI
 import PacemarkCore
 
 /// Sidebar column of the Settings window (R1/R3): identity block on top, then the
-/// destinations in their sections. Order and section membership are read straight off
+/// destinations below it. Their order is read straight off
 /// `SettingsPane`, so there is no second list to keep in sync.
 ///
 /// KTD1: the list is a value-driven `List(selection:)`, never `NavigationLink(destination:)`
@@ -138,6 +138,7 @@ extension SettingsPane {
         case .general: "slider.horizontal.3"
         case .appearance: "rectangle.portrait.topthird.inset.filled"
         case .menuBar: "menubar.rectangle"
+        case .pace: "speedometer"
         // R1 (notifications plan): the outline bell, matching the sidebar's outline family.
         case .warmUp: "sunrise"
         case .expiringResets: "clock.arrow.circlepath"

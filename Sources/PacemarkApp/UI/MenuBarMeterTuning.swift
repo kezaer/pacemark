@@ -96,7 +96,6 @@ final class MenuBarMeterStyle {
         defaults.set(MenuBarMeterTuning.LabelWeight.regular.rawValue, forKey: labelWeightKey)
         defaults.set(1.0, forKey: ringLineWidthKey)
         defaults.set(MenuBarMeterTuning.defaults.markScale, forKey: markScaleKey)
-        defaults.set(MenuBarMeterTuning.defaults.iconSize.rawValue, forKey: iconSizeKey)
         defaults.set(MenuBarMeterTuning.TextSize.medium.rawValue, forKey: textSizeKey)
     }
 

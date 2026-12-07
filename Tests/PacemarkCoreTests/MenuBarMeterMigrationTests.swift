@@ -110,7 +110,7 @@ struct MenuBarMeterMigrationTests {
         ], preferences: preferences, accounts: fixture.accounts)
         #expect(store.menuBarMeterSelection.mode == .chosen)
         #expect(store.menuBarMeterSelection.items.map(\.account) == store.providerOrder.flatMap { store.accounts(for: $0).map(\.key) })
-        #expect(store.menuBarMeterSelection.items.allSatisfy { $0.window == .auto })
+        #expect(store.menuBarMeterSelection.items.allSatisfy { $0.window == .limit("weekly") && $0.savedWindow == nil })
         #expect(store.menuBarMeterSelection.hidden.isEmpty)
         #expect(preferences.menuBarWindowChoice(for: .claude) == .fiveHour)
     }

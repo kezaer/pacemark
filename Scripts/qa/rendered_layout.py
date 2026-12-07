@@ -418,6 +418,7 @@ def measure(image, capture, ax, pose, *, archived=False):
             failure_count = len(failures)
             peak = 0
             tracks_by_card = {}
+            card_id = rule.get('cardID', 'pds.card')
             for column in rule['targets']:
                 indices = targets[column]
                 minimum = rule.get('minimumCards', 2)
@@ -428,7 +429,7 @@ def measure(image, capture, ax, pose, *, archived=False):
                 peak = max(peak, max(box[0] for box in boxes) - min(box[0] for box in boxes),
                            max(map(right, boxes)) - min(map(right, boxes)))
                 for i, box in zip(indices, boxes):
-                    card = next((j for j in ancestor_indices(i) if nodes[j]['id'] == 'pds.card'), None)
+                    card = next((j for j in ancestor_indices(i) if nodes[j]['id'] == card_id), None)
                     tracks = tracks_by_card.setdefault(card, {})
                     if column in tracks:
                         failures.append(f'{name}: duplicate {column} track in a provider card')
@@ -451,7 +452,7 @@ def measure(image, capture, ax, pose, *, archived=False):
                            abs(divider[0] - left), abs(right(divider) - trailing))
             for key, (start, end) in rule.get('cells', {}).items():
                 for i in targets[key]:
-                    card = next((j for j in ancestor_indices(i) if nodes[j]['id'] == 'pds.card'), None)
+                    card = next((j for j in ancestor_indices(i) if nodes[j]['id'] == card_id), None)
                     tracks = tracks_by_card.get(card, {})
                     if start not in tracks or end not in tracks:
                         failures.append(f'{name}: missing heading tracks for {key}')

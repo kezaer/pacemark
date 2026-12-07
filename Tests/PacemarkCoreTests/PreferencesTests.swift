@@ -679,13 +679,13 @@ struct PreferencesTests {
         #expect(defaults.integer(forKey: "t3.menuBar.iconSize") == 120)
     }
 
-    @Test func settingsPaneOrderAndGroupsMatchTheSidebar() {
-        #expect(SettingsPane.allCases == [.general, .appearance, .menuBar, .notifications, .warmUp, .expiringResets, .accounts, .apiSpend, .about])
+    @Test func settingsPaneOrderMatchesTheSidebar() {
+        #expect(SettingsPane.allCases == [.general, .accounts, .menuBar, .pace, .appearance,
+                                        .notifications, .warmUp, .expiringResets, .apiSpend, .about])
         #expect(SettingsPane.appearance.rawValue == "appearance")
         #expect(SettingsPane.appearance.label == "Popover")
-        #expect(SettingsPane.Group.allCases.map(\.label) == ["App", "Sources", nil])
-        #expect(SettingsPane.Group.about.panes == [.about])
-        #expect(SettingsPane.Group.allCases.flatMap(\.panes) == SettingsPane.allCases)
+        #expect(SettingsPane(rawValue: "pace") == .pace)
+        #expect(SettingsPane.pace.label == "Pace")
     }
 
     @Test func antigravityOtherPoolDefaultsOffIndependentlyOfTheLegacyKey() {

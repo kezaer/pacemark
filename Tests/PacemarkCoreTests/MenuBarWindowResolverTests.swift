@@ -3,6 +3,56 @@ import Testing
 @testable import PacemarkCore
 
 struct MenuBarWindowResolverTests {
+    // P1, P2
+    @MainActor @Test func storedMeterLimitsUseWeeklyOnlyWhenTheChoiceIsMissing() async throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/settings-meter-defaults.json")
+        let json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let encoded = try JSONSerialization.data(withJSONObject: #require(json["meterSelection"]))
+        let defaults = DemoMemoryDefaults()
+        defaults.set(encoded, forKey: Preferences.menuBarMetersKey)
+        let preferences = Preferences(defaults: defaults)
+        let now = DemoFixture.now
+        let windows: [UsageWindow] = [
+            .init(kind: .fiveHour, utilization: 90, resetsAt: now.addingTimeInterval(3600)),
+            .init(kind: .weekly, utilization: 40, resetsAt: now.addingTimeInterval(86_400))
+        ]
+        let providers = [ProviderID.claude, .codex, .grok].map {
+            StubProvider(id: $0, displayName: $0.displayName, snapshot: .live($0, windows: windows))
+        }
+        let store = UsageStore(providers: providers, preferences: preferences,
+                               accountStorage: DemoAccountStorage(), now: { now })
+        await store.refreshAll()
+        let shown = store.menuBarMeterRows.filter(\.isShown)
+        #expect(shown.map(\.item.window) == [.limit("weekly"), .auto])
+        #expect(shown.map { store.menuBarReading(for: $0, at: now).selected?.value.window.kind } == [.weekly, .fiveHour])
+        #expect(store.menuBarMeterSelection.hidden.first?.window == .limit("billing:Weekly"))
+        #expect(defaults.data(forKey: Preferences.menuBarMetersKey) == encoded)
+
+        let claude = try #require(shown.first)
+        store.setMeterLabel("Work", for: claude)
+        #expect(preferences.menuBarMeterSelection?.items.first?.savedWindow == nil)
+        store.setMenuBarWindow(.limit("weekly"), for: claude)
+        #expect(preferences.menuBarMeterSelection?.items.first?.savedWindow == .limit("weekly"))
+    }
+
+    @Test(arguments: [WindowKind.weekly, .billingPeriod(label: "Weekly", duration: 7 * 86_400),
+                      .other("Gemini weekly")])
+    func anUnsetChoiceFindsTheProvidersWeeklyWindow(kind: WindowKind) {
+        let now = DemoFixture.now
+        let windows: [UsageWindow] = [
+            .init(kind: .fiveHour, utilization: 90, resetsAt: now.addingTimeInterval(3600)),
+            .init(kind: kind, utilization: 40, resetsAt: now.addingTimeInterval(86_400)),
+        ]
+        let reading = MenuBarWindowResolver(
+            snapshot: .live(.claude, windows: windows), choice: nil, ledgerChoice: .fiveHour,
+            percentageMode: .remaining, now: now, showsCodexSparkCounters: false,
+            showsAntigravityFiveHourWindows: true
+        )
+        #expect(reading.reportedLimit?.value.window.kind == kind)
+        #expect(reading.selected?.value.window.kind == kind)
+    }
+
     @Test func autoPrefersEarlierProjectedRunOutEvenWithMoreQuotaLeft() {
         let now = Date()
         let snapshot = UsageSnapshot(providerID: .claude, windows: [

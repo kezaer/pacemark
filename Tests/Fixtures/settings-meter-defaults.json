@@ -1,0 +1,20 @@
+{
+  "iconSizes": [{}, {"t3.menuBar.iconSize": 120}],
+  "meterSelection": {
+    "mode": "chosen",
+    "explicitLabels": true,
+    "materializedAutomaticLabels": true,
+    "seenAccounts": [
+      {"providerID": {"raw": "claude"}, "accountID": {"raw": "primary"}},
+      {"providerID": {"raw": "codex"}, "accountID": {"raw": "primary"}},
+      {"providerID": {"raw": "grok"}, "accountID": {"raw": "primary"}}
+    ],
+    "items": [
+      {"account": {"providerID": {"raw": "claude"}, "accountID": {"raw": "primary"}}, "label": "Personal"},
+      {"account": {"providerID": {"raw": "codex"}, "accountID": {"raw": "primary"}}, "window": {"auto": {}}}
+    ],
+    "hidden": [
+      {"account": {"providerID": {"raw": "grok"}, "accountID": {"raw": "primary"}}, "window": {"limit": {"_0": "billing:Weekly"}}}
+    ]
+  }
+}

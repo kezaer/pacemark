@@ -15,6 +15,7 @@ struct ProductDefaultsTests {
         let fixture = DemoFixture.multiFixture(for: .sixProviders)
         let composed = UsageStore(providers: fixture.providers, preferences: Preferences(defaults: DemoMemoryDefaults()),
                                   accounts: fixture.accounts, accountStorage: DemoAccountStorage())
+        let defaultMeterLimit = if case .limit(let id) = MenuBarMeterSelection.Item.defaultWindow { id } else { "auto" }
         let actual: [String: Any] = [
             "pollIntervalMinutes": prefs.pollIntervalMinutes,
             "appearance": prefs.appearancePreference.rawValue,
@@ -28,6 +29,7 @@ struct ProductDefaultsTests {
             "popoverCardOrderOverride": prefs.subscriptionProviderOrder.map(\.raw),
             "subscriptionCards": composed.accountSettingsProviderOrder.map(\.raw),
             "menuBarMode": store.menuBarMeterSelection.mode.rawValue,
+            "menuBarDefaultLimit": defaultMeterLimit,
             "menuBarProviderGroups": composed.menuBarMeterRows.filter(\.isShown).map(\.providerGroup.raw).uniqued(),
             "menuBarShowLabels": store.showMenuBarLabels,
             "menuBarShownMeters": store.menuBarMeterSelection.items.count,
