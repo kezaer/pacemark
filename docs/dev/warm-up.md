@@ -22,8 +22,7 @@ attempt ledger on the Mac and stores no prompt output, email address, or token.
 | Antigravity | One Gemini prompt in the selected official CLI home, with the browser shim and sign-in guard from the usage probe. `agy models` selects the first Gemini Flash model, otherwise the first Gemini (Low) model, otherwise the first Gemini model listed. A failed lookup or empty Gemini list stops the attempt before sending. |
 | GitHub Copilot | Usage reads only. Its renewal follows a calendar period. |
 | OpenCode | Pending support for its isolated XDG homes. |
-| Grok | Messages cannot advance its billing periods. |
-| Cursor | Messages cannot advance its billing periods. |
+| X Subscription | Messages cannot advance its billing periods. |
 
 ## When it runs
 
