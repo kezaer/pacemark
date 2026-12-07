@@ -51,6 +51,33 @@ struct MenuBarWindowResolverTests {
         )
         #expect(reading.reportedLimit?.value.window.kind == kind)
         #expect(reading.selected?.value.window.kind == kind)
+        #expect(!reading.isMissingLimit)
+    }
+
+    @MainActor @Test func unsetLimitsUseTheMeterReadingForGrokAndCopilot() async throws {
+        let now = DemoFixture.now
+        let grok = UsageSnapshot(providerID: .grok, windows: [
+            .init(kind: .fiveHour, utilization: 65, resetsAt: now.addingTimeInterval(3600))
+        ], planLabel: nil, capturedAt: now, freshness: .live, usesUnifiedGrokBilling: true)
+        let snapshots = [grok, DemoFixture.copilotSnapshot]
+        let preferences = Preferences(defaults: DemoMemoryDefaults())
+        preferences.setSurfaceEnabled(true, for: .grokSubscription)
+        preferences.setSurfaceEnabled(true, for: .copilotSubscription)
+        let store = UsageStore(providers: snapshots.map {
+            StubProvider(id: $0.providerID, displayName: $0.providerID.displayName, snapshot: $0)
+        }, preferences: preferences, accountStorage: DemoAccountStorage(), now: { now })
+        await store.refreshAll()
+
+        for (snapshot, name) in zip(snapshots, ["5h", "Monthly"]) {
+            let row = try #require(store.menuBarMeterRows.first { $0.key.providerID == snapshot.providerID })
+            let reading = store.menuBarReading(for: row, at: now)
+            let meter = try #require(store.menuBarMeters.first { $0.sourceAccountKey == row.key })
+            #expect(row.item.savedWindow == nil)
+            #expect(reading.reportedLimit?.detailLabel == name)
+            #expect(reading.reportedLimit == reading.selected)
+            #expect(!reading.isMissingLimit)
+            #expect(meter.sourceWindowID == reading.reportedLimit?.value.window.kind.persistentID)
+        }
     }
 
     @Test func autoPrefersEarlierProjectedRunOutEvenWithMoreQuotaLeft() {
@@ -86,9 +113,10 @@ struct MenuBarWindowResolverTests {
         let unavailableSession = session.withFreshness(.unavailable(since: now))
         let weekly = MenuBarMeterWindow.limit(WindowKind.weekly.persistentID)
 
-        let cases: [(choice: MenuBarMeterWindow, windows: [UsageWindow],
+        let cases: [(choice: MenuBarMeterWindow?, windows: [UsageWindow],
                      selected: WindowKind?, reported: WindowKind?, missing: Bool, used: Int?)] = [
             (.auto, [session, week], .fiveHour, nil, false, 80),
+            (nil, [session, unavailableWeek], .fiveHour, .fiveHour, false, 80),
             (weekly, [session, week], .weekly, .weekly, false, 30),
             (weekly, [session], .fiveHour, nil, true, 80),
             (weekly, [session, unavailableWeek], .fiveHour, .weekly, true, 80),
@@ -103,7 +131,7 @@ struct MenuBarWindowResolverTests {
                 percentageMode: .used, now: now,
                 showsCodexSparkCounters: false, showsAntigravityFiveHourWindows: true
             )
-            let context = Comment(rawValue: "\(entry.choice), expected \(String(describing: entry.selected))")
+            let context = Comment(rawValue: "\(String(describing: entry.choice)), expected \(String(describing: entry.selected))")
             #expect(resolution.selected?.value.window.kind == entry.selected, context)
             #expect(resolution.reportedLimit?.value.window.kind == entry.reported, context)
             #expect(resolution.isMissingLimit == entry.missing, context)
