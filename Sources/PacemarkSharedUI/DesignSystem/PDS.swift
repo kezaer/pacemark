@@ -1238,26 +1238,42 @@ public struct PDSSidebarRow: View {
 }
 
 #if os(macOS)
-/// Anchors are inert tracking views. A window shares one delayed presentation.
+private extension EnvironmentValues {
+  @Entry var pdsWindowTracksHoverTips = false
+}
+
+/// Anchors supply help and its placement to the window's delayed presenter.
 private struct PDSTipAnchor: NSViewRepresentable {
   let text: String
   var pinned: Bool
+  @Environment(\.pdsWindowTracksHoverTips) private var windowTracksHoverTips
   private static let fixturePrefix: String? = {
     guard Bundle.main.bundleIdentifier == "org.pacemark.qa.fixture",
           let index = CommandLine.arguments.firstIndex(of: "--qa-tip-prefix") else { return nil }
     return CommandLine.arguments.dropFirst(index + 1).first
   }()
-  func makeNSView(context: Context) -> Anchor { Anchor() }
+  func makeNSView(context: Context) -> Anchor {
+    Anchor(windowTracksHoverTips: windowTracksHoverTips)
+  }
   func updateNSView(_ view: Anchor, context: Context) {
     view.text = text
     view.pinned = pinned || Self.fixturePrefix.map(text.hasPrefix) == true
     view.schedulePinnedTip()
   }
   final class Anchor: NSView {
+    let windowTracksHoverTips: Bool
     var text = ""
     var pinned = false
+
+    init(windowTracksHoverTips: Bool) {
+      self.windowTracksHoverTips = windowTracksHoverTips
+      super.init(frame: .zero)
+    }
+    required init?(coder: NSCoder) { nil }
+
     override func viewDidMoveToWindow() {
       super.viewDidMoveToWindow()
+      if windowTracksHoverTips, let window { TipHost.host(for: window).anchors.add(self) }
       schedulePinnedTip()
     }
     func schedulePinnedTip() {
@@ -1271,6 +1287,7 @@ private struct PDSTipAnchor: NSViewRepresentable {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func updateTrackingAreas() {
       super.updateTrackingAreas()
+      guard !windowTracksHoverTips else { return }
       for area in trackingAreas { removeTrackingArea(area) }
       addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeAlways, .inVisibleRect, .mouseEnteredAndExited], owner: self))
     }
@@ -1279,7 +1296,28 @@ private struct PDSTipAnchor: NSViewRepresentable {
       TipHost.host(for: window).schedule(self)
     }
     override func mouseExited(with event: NSEvent) { dismiss() }
-    override func viewWillMove(toWindow newWindow: NSWindow?) { dismiss(); super.viewWillMove(toWindow: newWindow) }
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+      if newWindow !== window {
+        if let window { TipHost.hosts.object(forKey: window)?.anchors.remove(self) }
+        dismiss()
+      }
+      super.viewWillMove(toWindow: newWindow)
+    }
+
+    func hoverArea(at location: NSPoint) -> CGFloat? {
+      // SwiftUI's representable containers can report a visibleRect larger than the anchor.
+      guard !text.isEmpty, !isHiddenOrHasHiddenAncestor,
+            bounds.intersection(visibleRect).contains(convert(location, from: nil)) else { return nil }
+      var ancestor = superview
+      while let view = ancestor {
+        if (view is NSClipView || view.clipsToBounds), !view.bounds.contains(view.convert(location, from: nil)) {
+          return nil
+        }
+        ancestor = view.superview
+      }
+      return bounds.width * bounds.height
+    }
+
     private func dismiss() {
       if let window, let host = TipHost.hosts.object(forKey: window), host.anchor === self { host.hide() }
     }
@@ -1292,35 +1330,57 @@ private struct PDSTipAnchor: NSViewRepresentable {
 
   @MainActor final class TipHost {
     static let hosts = NSMapTable<NSWindow, TipHost>.weakToStrongObjects()
+    let anchors = NSHashTable<Anchor>.weakObjects()
     weak var anchor: Anchor?
     var pending: Task<Void, Never>?
     var monitor: Any?
-    let panel = TipPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+    private var panel: TipPanel?
     static func host(for window: NSWindow) -> TipHost {
       if let host = hosts.object(forKey: window) { return host }
       let host = TipHost()
       hosts.setObject(host, forKey: window)
       return host
     }
+
+    func updatePointer(at location: NSPoint?) {
+      if anchor?.pinned == true { return }
+      var hovered: Anchor?
+      var smallestArea = CGFloat.infinity
+      if let location {
+        // An exact reset time inside a summary tile takes precedence over the tile's help.
+        for candidate in anchors.allObjects {
+          if let area = candidate.hoverArea(at: location), area < smallestArea {
+            hovered = candidate
+            smallestArea = area
+          }
+        }
+      }
+      guard hovered !== anchor else { return }
+      if let hovered { schedule(hovered) }
+      else { hide() }
+    }
+
     func schedule(_ source: Anchor) {
       hide()
       anchor = source
-      monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] event in
+      monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]) { [weak self] event in
         self?.hide()
         return event
       }
       pending = Task { [weak self, weak source] in
         try? await Task.sleep(for: .milliseconds(400))
         guard !Task.isCancelled, let self, let source, let owner = source.window, owner.isVisible, let container = owner.contentView else { return }
+        let panel = self.panel ?? TipPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                                           backing: .buffered, defer: true)
+        self.panel = panel
         let bounds = owner.convertToScreen(container.convert(container.bounds, to: nil))
-        let label = NSHostingView(rootView: PDSTipLabel(source.text, maximumWidth: bounds.width))
-        let size = label.fittingSize
+        let label = NSHostingController(rootView: PDSTipLabel(source.text, maximumWidth: bounds.width))
+        // Resolve the height at the tip's actual width so long lines get space to wrap.
+        let width = label.view.fittingSize.width
+        let size = label.sizeThatFits(in: NSSize(width: width, height: .greatestFiniteMagnitude))
         // Keep SwiftUI size negotiation from resizing the panel after placement.
         label.sizingOptions = []
-        label.frame = NSRect(origin: .zero, size: size)
-        let surface = NSView(frame: label.frame)
-        surface.addSubview(label)
-        panel.contentView = surface
+        panel.contentViewController = label
         panel.appearance = owner.effectiveAppearance
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -1344,8 +1404,10 @@ private struct PDSTipAnchor: NSViewRepresentable {
       pending = nil
       if let monitor { NSEvent.removeMonitor(monitor) }
       monitor = nil
-      panel.parent?.removeChildWindow(panel)
-      panel.orderOut(nil)
+      if let panel {
+        panel.parent?.removeChildWindow(panel)
+        panel.orderOut(nil)
+      }
       anchor = nil
     }
   }
@@ -1395,6 +1457,14 @@ public struct PDSHoverTip: ViewModifier {
       content.accessibilityHint(text)
     #endif
   }
+
+  #if os(macOS)
+  /// The popover's passive cursor tracker already receives window-local AppKit pointer events.
+  /// A nil location means the pointer left or began dragging.
+  @MainActor public static func updatePointer(in window: NSWindow, at location: NSPoint?) {
+    PDSTipAnchor.TipHost.hosts.object(forKey: window)?.updatePointer(at: location)
+  }
+  #endif
 }
 
 extension View {
@@ -1406,6 +1476,10 @@ extension View {
     pickerStyle(.menu).labelsHidden().buttonStyle(.bordered).controlSize(.small)
   }
   #if os(macOS)
+  public func pdsTrackHoverTipsFromWindow() -> some View {
+    environment(\.pdsWindowTracksHoverTips, true)
+  }
+
   public func pdsCellMenu() -> some View {
     menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).controlSize(.small)
   }

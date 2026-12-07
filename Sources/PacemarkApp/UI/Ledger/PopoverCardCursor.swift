@@ -1,6 +1,9 @@
 import AppKit
 import SwiftUI
 import PacemarkCore
+#if SWIFT_PACKAGE
+import PacemarkSharedUI
+#endif
 
 struct LedgerDragRegions: PreferenceKey {
     struct Card {
@@ -137,6 +140,9 @@ final class PopoverCardCursorTrackingView: NSView {
         guard self.policy != policy else { return }
         let wasDragging = self.policy.isDragging
         self.policy = policy
+        if policy.isDragging, !wasDragging, let window {
+            PDSHoverTip.updatePointer(in: window, at: nil)
+        }
         if hovering || wasDragging || policy.isDragging {
             guard let location = fixtureLocation ?? window?.mouseLocationOutsideOfEventStream else { return }
             updateCursor(at: location)
@@ -160,16 +166,21 @@ final class PopoverCardCursorTrackingView: NSView {
     override func mouseMoved(with event: NSEvent) {
         hovering = true
         updateCursor(at: event.locationInWindow)
+        if !policy.isDragging, let window, window.isVisible {
+            PDSHoverTip.updatePointer(in: window, at: event.locationInWindow)
+        }
     }
 
     override func mouseExited(with event: NSEvent) {
         hovering = false
+        if let window { PDSHoverTip.updatePointer(in: window, at: nil) }
         if !policy.isDragging { releaseCursor() }
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         if newWindow !== window {
             hovering = false
+            if let window { PDSHoverTip.updatePointer(in: window, at: nil) }
             releaseCursor()
         }
         super.viewWillMove(toWindow: newWindow)
@@ -177,7 +188,8 @@ final class PopoverCardCursorTrackingView: NSView {
 
     private func updateCursor(at locationInWindow: CGPoint) {
         let point = convert(locationInWindow, from: nil)
-        guard window?.isVisible == true, policy.isDragging || visibleRect.contains(point) else {
+        guard window?.isVisible == true, !policy.cards.isEmpty,
+              policy.isDragging || visibleRect.contains(point) else {
             releaseCursor()
             return
         }

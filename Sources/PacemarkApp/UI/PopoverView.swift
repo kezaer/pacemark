@@ -399,10 +399,9 @@ struct PopoverView: View {
                 forceSolid: forceSolidSurface
             ))
             .overlayPreferenceValue(LedgerDragRegions.self) { regions in
-                if !regions.cards.isEmpty {
-                    PopoverCardCursorOverlay(regions: regions, reorder: providerReorder)
-                }
+                PopoverCardCursorOverlay(regions: regions, reorder: providerReorder)
             }
+            .pdsTrackHoverTipsFromWindow()
             // Capture the popover's hosting window so opening Settings can dismiss it.
             .background(WindowAccessor(surface: surface, cornerRadius: shellCorner) {
                 configurePopoverWindow($0, from: $1)
