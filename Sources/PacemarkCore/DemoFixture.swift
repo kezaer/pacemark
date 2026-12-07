@@ -1192,7 +1192,7 @@ extension DemoFixture {
             pairs = [
                 demoAccount(provider: .claude, id: "personal", label: "Personal", plan: "Max", fiveHour: 28, weekly: 62, builtIn: true),
                 demoAccount(provider: .codex, id: "codex-main", label: "Personal", plan: "Prolite", fiveHour: 9, weekly: 36, builtIn: true),
-                builtInProviderPair(provider: .grok, snapshot: grokSnapshot),
+                builtInProviderPair(provider: .grok, snapshot: grokSnapshot, label: "Personal"),
                 builtInProviderPair(provider: .cursor, snapshot: cursorSnapshot, label: "Work"),
             ]
         case .fiveProviders:
