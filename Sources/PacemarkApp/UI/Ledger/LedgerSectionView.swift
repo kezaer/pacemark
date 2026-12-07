@@ -86,9 +86,9 @@ struct LedgerSectionView: View {
                 titleHelp: providerPresentation?.titleHelp,
                 rhythm: rhythm,
                 mark: {
-            ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark,
+            ProviderLogoView(providerID: provider,
                              measuresLeadingEdge: CommandLine.arguments.contains("--qa-display"), alignment: .leading,
-                             glyph: providerPresentation?.glyph ?? provider.subscriptionGlyph)
+                             glyph: providerPresentation?.glyph ?? provider.subscriptionGlyph, isLedgerHeader: true)
                 .ledgerFrame(.cardMark, in: Self.headerFrameID(provider: provider, fragment: fragment))
         }, accessory: {
             if let capability, let account = entries.first?.account {

@@ -15,8 +15,15 @@ struct ProviderLogoView: View {
     var measuresLeadingEdge = false
     var alignment: Alignment = .center
     var glyph: MenuBarGlyphKind? = nil
+    var isLedgerHeader = false
 
     @Environment(\.colorScheme) private var scheme
+
+    // Ledger padding uses the provider's established optical height inside the shared slot.
+    // A replacement glyph fits that height with its own aspect ratio.
+    nonisolated static func ledgerHeaderInkHeight(for provider: ProviderID) -> CGFloat {
+        CGFloat(PacemarkBrandMark.markSize(for: provider.raw, slot: Double(PDS.Metrics.providerMark)).height)
+    }
 
     var body: some View {
         // OA2: the SVGs are trimmed to their ink, so the mark's rendered size is the shared
@@ -26,9 +33,10 @@ struct ProviderLogoView: View {
         // of that difference into the gap before the title, which is the gap the eye reads.
         // Vertical centring already lines the mark up on the title's cap.
         let glyph = glyph ?? .providerMark(providerID)
-        let mark = PacemarkBrandMark.markSize(for: glyph.markKey ?? providerID.raw, slot: Double(size))
-        let markWidth = CGFloat(mark.width)
-        let markHeight = CGFloat(mark.height)
+        let slot = isLedgerHeader ? PDS.Metrics.providerMark : size
+        let mark = PacemarkBrandMark.markSize(for: glyph.markKey ?? providerID.raw, slot: Double(slot))
+        let markHeight = isLedgerHeader ? Self.ledgerHeaderInkHeight(for: providerID) : CGFloat(mark.height)
+        let markWidth = isLedgerHeader ? markHeight * CGFloat(mark.width / mark.height) : CGFloat(mark.width)
         Group {
             if let image = BrandIconImage.image(for: glyph, scheme: scheme) {
                 Image(nsImage: image)
@@ -51,7 +59,7 @@ struct ProviderLogoView: View {
                     .accessibilityIdentifier("ledger.providerMark")
             }
         }
-        .frame(width: hugsInk ? markWidth : size, height: size, alignment: alignment)
+        .frame(width: hugsInk ? markWidth : slot, height: slot, alignment: alignment)
     }
 }
 

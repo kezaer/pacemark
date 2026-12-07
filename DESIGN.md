@@ -144,6 +144,8 @@ Settings field always prompts “Add label”. Pacemark never invents a caption.
 Ledger provider cards have 6 pt of vertical clearance. Leave 8 pt before API Spend and between columns.
 Ledger provider, setup and API Spend cards share the 12 pt PDS card inset on all sides.
 Measure the top to the highest of the provider mark, heading cap rail and recovery control.
+Every Ledger provider header uses the same 14 pt mark slot. Fit the artwork to the
+provider's established optical height within that slot, preserving the artwork's aspect ratio.
 Measure the bottom to the lowest final text baseline, chip, control or group rule.
 Use the painted content rails for the sides.
 Account names and provider marks start at the
