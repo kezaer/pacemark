@@ -108,10 +108,7 @@ public struct T3Installation: Sendable {
         for instance in eligible {
             let hash = Self.instanceHash(instance.id)
             guard instanceHash == nil || hash == instanceHash else { continue }
-            let directory = root.appendingPathComponent(
-                "userdata/providers/antigravity/\(hash)/antigravity-acp",
-                isDirectory: true
-            )
+            let directory = Self.antigravityDataDirectory(userHome: userHome, instanceHash: hash)
             guard files.fileExists(atPath: directory.path, isDirectory: &isDirectory), isDirectory.boolValue
             else { continue }
             return T3AntigravityInstall(
@@ -119,6 +116,13 @@ public struct T3Installation: Sendable {
             )
         }
         return nil
+    }
+
+    static func antigravityDataDirectory(userHome: URL, instanceHash: String) -> URL {
+        userHome.appendingPathComponent(
+            ".t3/userdata/providers/antigravity/\(instanceHash)/antigravity-acp",
+            isDirectory: true
+        )
     }
 
     static func instanceHash(_ id: String) -> String {

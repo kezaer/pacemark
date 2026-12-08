@@ -43,7 +43,8 @@ public struct AntigravityProvider: UsageProvider {
                 windows: Self.windows(for: usage.buckets),
                 planLabel: creditsLabel(usage.credits),
                 capturedAt: now(),
-                freshness: .live
+                freshness: .live,
+                antigravitySource: usage.signInTarget
             )
         case .failed(let failure):
             .stale(for: id, reason: failure.failureReason)
