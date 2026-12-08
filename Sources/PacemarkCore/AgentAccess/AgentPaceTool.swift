@@ -21,11 +21,12 @@ public enum AgentPaceTool {
 
         Each entry has a provider ID, an account label and a home. The grok ID includes the Agent CLI.
         Home is the client’s config directory, with ~ for the user’s home. A path containing @ gets an opaque
-        identifier. An unresolved config directory reads as unavailable. The observed_at timestamp is the
-        reading time in UTC.
+        identifier. An unresolved config directory reads as unavailable. Observed_at gives the oldest
+        reading time among the limit blocks shown, in UTC.
 
-        The main block shows the weekly or longer limit with the highest pace. If no long limit has pace,
-        Pacemark shows an exhausted one if available, otherwise the longest. For the Agent CLI usage panel,
+        The main block shows an exhausted weekly or longer limit with a future reset first. Otherwise
+        Pacemark shows the highest pace, an exhausted limit with unknown timing, or the longest limit
+        in that order. For the Agent CLI usage panel,
         main shows the pool with the highest percentage used. Accounts without a long limit omit main.
         Period is weekly or monthly when known. Used_pct is the percentage used. Resets_in_hours is the
         rounded time left now, when the reset is known.
@@ -43,7 +44,7 @@ public enum AgentPaceTool {
         The fable block appears when Claude reports a Fable limit and has the same fields as main.
         Fable work counts against both Claude’s main weekly limit and the Fable limit. The tighter limit
         determines the room left for Fable. Antigravity reports gemini and claude_gpt entries under pool.
-        An unused pool shows a weekly period and 0 used.
+        An unused pool shows a weekly period and 0 used. A missing pool shows unreadable with its pool name.
 
         An account without a usable reading returns only provider, account, home and unreadable.
         The reason is signed_out or unavailable.

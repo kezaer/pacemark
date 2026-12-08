@@ -61,6 +61,145 @@ struct AgentPaceReportTests {
         #expect(json.compactMap { $0["unreadable"] as? String } == ["signed_out", "unavailable", "unavailable", "unavailable"])
     }
 
+    @MainActor
+    @Test func onlyTransientContinuityExportsRetainedQuota() throws {
+        let key = ProviderAccount.builtIn(for: .codex).key
+        let reading = UsageSnapshot(providerID: .codex, windows: [
+            .init(kind: .weekly, utilization: 25, resetsAt: now.addingTimeInterval(86_400))
+        ], planLabel: nil, capturedAt: now, freshness: .live)
+        let provider = StubProvider(id: .codex, displayName: "Codex", snapshot: reading)
+        let store = UsageStore(providers: [provider], preferences: .init(defaults: DemoMemoryDefaults()),
+                               accountStorage: DemoAccountStorage(), now: { now })
+        func merge(_ snapshot: UsageSnapshot) {
+            #expect(store.schedulerMerge(key: key, result: .init(snapshot: snapshot), attachmentGeneration: 0))
+        }
+        merge(reading)
+        merge(.stale(for: .codex, reason: .transient("Fixture timeout")))
+        let retained = AgentPaceReport.entries(store.agentPaceInput(now: now), provider: .codex)
+        #expect(retained.first?.main?.usedPercent == 25)
+        #expect(retained.first?.observedAt == now)
+
+        merge(.stale(for: .codex, reason: .providerSetup(.codexAuthAbsent)))
+        #expect(store.snapshot(for: key).windows.first?.utilization == 25)
+        let signedOut = AgentPaceReport.entries(store.agentPaceInput(now: now), provider: .codex)
+        let encoded = try #require(objects(signedOut).first)
+        #expect(Set(encoded.keys) == ["provider", "account", "home", "unreadable"])
+        #expect(encoded["unreadable"] as? String == "signed_out")
+    }
+
+    @Test func theOldestEmittedObservationWinsAndAnOmittedWindowDoesNotCount() {
+        let previous = now.addingTimeInterval(-1800)
+        let weekly = UsageWindow(kind: .weekly, utilization: 10, resetsAt: now.addingTimeInterval(86_400))
+        let fable = UsageWindow(kind: .other("Weekly (Fable)"), utilization: 30,
+                                resetsAt: now.addingTimeInterval(86_400), freshness: .stale(observedAt: previous))
+        let quiet = UsageWindow(kind: .fiveHour, utilization: 0, resetsAt: now.addingTimeInterval(3600),
+                                observedAt: now.addingTimeInterval(-3600))
+        let snapshot = UsageSnapshot(providerID: .claude, windows: [weekly, fable, quiet], planLabel: nil,
+                                     capturedAt: now, freshness: .live)
+        let entry = AgentPaceReport.entries(.init(accounts: [input(snapshot)], now: now), provider: .claude).first
+        #expect(entry?.main?.usedPercent == 10)
+        #expect(entry?.fable?.usedPercent == 30)
+        #expect(entry?.fiveHour == nil)
+        #expect(entry?.observedAt == previous)
+    }
+
+    @Test(arguments: [true, false])
+    func aliasesWithTheSameOrUnknownIdentityShareTheirBestWindow(verified: Bool) throws {
+        let captured = now.addingTimeInterval(-3600)
+        let reset = now.addingTimeInterval(5 * 86_400)
+        let older = UsageSnapshot(providerID: .grok, windows: [
+            .init(kind: .weekly, utilization: 100, resetsAt: reset)
+        ], planLabel: nil, capturedAt: captured, freshness: .live,
+           identity: AccountIdentity.grokBuild(userID: "fixture").map(AccountIdentityOutcome.known))
+        let newer = UsageSnapshot(providerID: .cursor, windows: [
+            .init(kind: OpenCodeProvider.monthlyKind, utilization: 20, resetsAt: reset)
+        ], planLabel: nil, capturedAt: now, freshness: .live,
+           identity: verified ? AccountIdentity.grokBuild(userID: "fixture", source: .cursor).map(AccountIdentityOutcome.known) : nil)
+        let entries = AgentPaceReport.entries(.init(accounts: [input(newer), input(older)], now: now), provider: .grok)
+        let entry = try #require(entries.first)
+        #expect(entries.count == 1)
+        #expect(entry.main?.period == .weekly)
+        #expect(entry.main?.exhaustedUntil == reset)
+        #expect(entry.observedAt == captured)
+    }
+
+    @Test func eachProviderHomeAndPoolAppearsOnlyOnce() {
+        let codex = UsageSnapshot.pending(for: .codex)
+        let antigravity = UsageSnapshot(providerID: .antigravity, windows: [
+            .init(kind: AntigravityProvider.windowKind(.gemini, .weekly), utilization: 0,
+                  resetSchedule: .unresolved(.elapsed))
+        ], planLabel: nil, capturedAt: now, freshness: .live)
+        let entries = AgentPaceReport.entries(
+            .init(accounts: [codex, codex, antigravity, antigravity].map { input($0) }, now: now), provider: nil
+        )
+        let keys = entries.map { "\($0.provider)|\($0.home)|\($0.pool?.rawValue ?? "")" }
+        #expect(entries.count == 3)
+        #expect(Set(keys).count == entries.count)
+    }
+
+    @Test func continuityRoundTripsADeclaredCodexWindowAndReadsOlderRecords() throws {
+        let cache = UsageContinuityCache(defaults: DemoMemoryDefaults())
+        let key = ProviderAccount.builtIn(for: .codex).key
+        let duration: TimeInterval = 14 * 86_400
+        let limit = CodexLimitWindow(usedPercent: 34, windowSeconds: duration,
+                                     resetsAt: now.addingTimeInterval(86_400))
+        let windows = CodexWindowMapping.windows([.init(label: nil, primary: limit, secondary: nil)])
+        let original = UsageSnapshot(providerID: .codex, windows: windows, planLabel: nil,
+                                     capturedAt: now, freshness: .live)
+        func report(_ reading: UsageSnapshot) -> AgentPaceEntry? {
+            AgentPaceReport.entries(.init(accounts: [input(reading)], now: now), provider: .codex).first
+        }
+        cache.save(original, for: key)
+        let restored = try #require(cache.load()[key])
+        #expect(restored.windows.first?.declaredDuration == duration)
+        #expect(report(original)?.main?.usedPercent == 34)
+        #expect(report(restored) == report(original))
+
+        let oldRecord = try #require(JSONSerialization.jsonObject(
+            with: JSONEncoder().encode(StoredSnapshot(key: key, snapshot: original))) as? [String: Any])
+        var oldWindows = try #require(oldRecord["windows"] as? [[String: Any]])
+        oldWindows[0].removeValue(forKey: "declaredDuration")
+        var wire = oldRecord
+        wire["windows"] = oldWindows
+        let old = try JSONDecoder().decode(StoredSnapshot.self, from: JSONSerialization.data(withJSONObject: wire))
+        #expect(old.snapshot?.windows.first?.declaredDuration == nil)
+    }
+
+    @MainActor
+    @Test(arguments: [AntigravitySignInTarget.system, .t3Instance(T3Installation.instanceHash("fixture"))])
+    func antigravityKeepsItsOriginalHomeThroughTransientMergeAndRelaunch(source: AntigravitySignInTarget) throws {
+        let home = userHome
+        let borrowed = BorrowedHomeEnvironment(scanT3: { .unreadable }, canonicalize: { _ in .failure(.unsupportedProvider) },
+                                               userHome: home)
+        let preferences = Preferences(defaults: DemoMemoryDefaults())
+        preferences.setSurfaceEnabled(true, for: .antigravitySubscription)
+        preferences.antigravitySourcePreference = source == .system ? .t3Managed : .systemCLI
+        let cache = UsageContinuityCache(defaults: DemoMemoryDefaults())
+        let reading = UsageSnapshot(providerID: .antigravity, windows: [
+            .init(kind: AntigravityProvider.windowKind(.gemini, .weekly), utilization: 25,
+                  resetsAt: now.addingTimeInterval(86_400))
+        ], planLabel: nil, capturedAt: now, freshness: .live, antigravitySource: source)
+        let provider = StubProvider(id: .antigravity, displayName: "Antigravity", snapshot: reading)
+        func store() -> UsageStore {
+            UsageStore(providers: [provider], preferences: preferences, accountStorage: DemoAccountStorage(),
+                       borrowedHomes: borrowed, continuityCache: cache, now: { now })
+        }
+        let first = store()
+        let key = ProviderAccount.builtIn(for: .antigravity).key
+        #expect(first.schedulerMerge(key: key, result: .init(snapshot: reading), attachmentGeneration: 0))
+        #expect(first.schedulerMerge(key: key, result: .init(snapshot: .stale(for: .antigravity, reason: .transient("Fixture timeout"))),
+                                     attachmentGeneration: 0))
+        let expected = source == .system ? home.appendingPathComponent(".gemini", isDirectory: true)
+            : T3Installation.antigravityDataDirectory(userHome: home, instanceHash: T3Installation.instanceHash("fixture"))
+        for phase in [first, store()] {
+            let input = phase.agentPaceInput(now: now)
+            #expect(input.trackedHomes.first?.homeURL == expected)
+            let entries = AgentPaceReport.entries(input, provider: .antigravity)
+            #expect(entries.first { $0.pool == .gemini }?.home == AgentAccountHome.displayPath(expected, userHome: home))
+            #expect(entries.first { $0.pool == .gemini }?.observedAt == now)
+        }
+    }
+
     @Test func accountLabelsAndHomesUseOnlyExplicitSafeNamesAndConfiguredPaths() throws {
         let supportPath = "Library/Application Support/\(AccountStorage.sharedSupportFolder)/Accounts"
         let base = userHome.appendingPathComponent(supportPath)

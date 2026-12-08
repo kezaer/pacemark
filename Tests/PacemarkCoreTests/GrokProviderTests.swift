@@ -318,7 +318,7 @@ struct GrokProviderTests {
             default: break
             }
             try agent.setUsage(
-                to: scenario == .stringID ? 26 : 25.5,
+                to: scenario == .stringID || scenario == .differentID ? 26 : 25.5,
                 resetsAt: scenario == .differentReset ? "2027-02-20T00:00:00Z" : "2027-01-20T00:00:00Z"
             )
         }
@@ -351,6 +351,18 @@ struct GrokProviderTests {
             #expect(store.accounts(for: .cursor).first?.label == "Main")
             #expect(rows.allSatisfy { store.snapshot(for: $0.key).freshness == .live })
             #expect(store.menuBarMeters.count == 2)
+            let reportTime = try #require(DateParsing.iso8601("2027-01-01T00:00:00Z"))
+            let entries = AgentPaceReport.entries(store.agentPaceInput(now: reportTime), provider: .grok)
+            let entry = try #require(entries.first)
+            #expect(entries.count == 1)
+            #expect(entry.home == "~/.grok")
+            let latest = try #require(rows.map { store.snapshot(for: $0.key) }.max {
+                ($1.capturedAt ?? .distantPast) > ($0.capturedAt ?? .distantPast)
+            })
+            #expect(entry.observedAt == latest.capturedAt)
+            #expect(entry.main?.usedPercent == latest.windows.first.flatMap(UsagePercentageMode.used.displayedPercentage))
+            let reset = try #require(latest.windows.first?.resetSchedule.deadline)
+            #expect(entry.main?.resetsInHours == Int((reset.timeIntervalSince(reportTime) / 3600).rounded()))
             if scenario == .missingID {
                 let snapshot = store.snapshot(for: agentProvider.accountKey)
                 #expect(snapshot.identity?.identity?.strength == .weak)

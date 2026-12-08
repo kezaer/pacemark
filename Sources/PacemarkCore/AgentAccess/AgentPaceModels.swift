@@ -12,10 +12,6 @@ public enum AgentPool: String, Encodable, Sendable {
 public enum AgentUnreadableReason: String, Encodable, Sendable {
     case signedOut = "signed_out"
     case unavailable
-
-    init(health: AccountHealth) {
-        self = health.confirmsSignOut ? .signedOut : .unavailable
-    }
 }
 
 public struct AgentPaceMain: Encodable, Equatable, Sendable {

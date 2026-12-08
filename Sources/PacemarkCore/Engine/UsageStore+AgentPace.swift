@@ -4,13 +4,12 @@ extension UsageStore: AgentPaceSource {
     public func agentPaceInput(now: Date) -> AgentPaceInput {
         let userHome = borrowedHomes?.userHome ?? FileManager.default.homeDirectoryForCurrentUser
         let sourceIDs = providers.map(\.id).uniqued()
-        let antigravityInstall = sourceIDs.contains(.antigravity) ? agentAntigravityInstall() : nil
         var homesByAccount: [AccountKey: URL] = [:]
         var trackedHomes: [AgentTrackedHome] = []
 
         for source in sourceIDs {
             for account in accounts(for: source) {
-                guard let homeURL = agentHome(for: account, userHome: userHome, antigravityInstall: antigravityInstall)
+                guard let homeURL = agentHome(for: account, userHome: userHome)
                 else { continue }
                 homesByAccount[account.key] = homeURL
                 trackedHomes.append(.init(provider: source, homeURL: homeURL, isBuiltIn: account.isBuiltIn))
@@ -34,11 +33,19 @@ extension UsageStore: AgentPaceSource {
         return AgentPaceInput(accounts: rows, now: now, trackedHomes: trackedHomes)
     }
 
-    private func agentHome(
-        for account: ProviderAccount, userHome: URL, antigravityInstall: T3AntigravityInstall?
-    ) -> URL? {
-        if account.providerID == .antigravity, antigravitySignInTarget?.isT3Managed == true,
-           antigravityInstall == nil { return nil }
+    private func agentHome(for account: ProviderAccount, userHome: URL) -> URL? {
+        if account.providerID == .antigravity {
+            let reading = snapshot(for: account.key)
+            // Unattributed cached readings can predate a source change. A current selection
+            // only supplies a home before a reading has been captured.
+            let source = reading.antigravitySource ?? (reading.capturedAt == nil ? antigravitySignInTarget : nil)
+            switch source {
+            case .system: return userHome.appendingPathComponent(".gemini", isDirectory: true)
+            case .t3Instance(let hash):
+                return T3Installation.antigravityDataDirectory(userHome: userHome, instanceHash: hash)
+            case .t3Managed, nil: return nil
+            }
+        }
         if account.providerID == .codex {
             if account.isBuiltIn, let home = accountRegistry?.codexDefaultHome { return home }
             if let owned = PacemarkOwnedHome(account), let home = accountStorage.codexHome(for: owned) { return home }
@@ -46,8 +53,7 @@ extension UsageStore: AgentPaceSource {
         let configuration = ProviderAccountConfiguration.make(for: account, userHome: userHome)
         return AgentAccountHome.url(
             for: account, configuration: configuration, userHome: userHome,
-            usesLegacyCursor: account.providerID == .cursor && agentUsesLegacyCursor(for: account.key),
-            antigravityInstall: antigravityInstall
+            usesLegacyCursor: account.providerID == .cursor && agentUsesLegacyCursor(for: account.key)
         )
     }
 
@@ -60,18 +66,6 @@ extension UsageStore: AgentPaceSource {
             return true
         default:
             return providers.contains { $0.accountKey == key && $0 is CursorProvider }
-        }
-    }
-
-    private func agentAntigravityInstall() -> T3AntigravityInstall? {
-        // T3 discovery here uses only install metadata. Never resolve a launch plan, which
-        // can create or link a probe home. Isolated stores have no live home environment.
-        guard let home = borrowedHomes?.userHome else { return nil }
-        let installation = T3Installation(userHome: home)
-        switch antigravitySignInTarget {
-        case .system: return nil
-        case .t3Instance(let hash): return installation.antigravity(instanceHash: hash)
-        case .t3Managed, nil: return installation.antigravity()
         }
     }
 }

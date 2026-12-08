@@ -39,6 +39,7 @@ public struct AntigravityUsage: Sendable, Equatable {
     public let buckets: [AntigravityBucket]
     /// Nil when `/credits` failed or printed something unreadable; that never fails the usage.
     public let credits: Double?
+    var signInTarget: AntigravitySignInTarget?
 
     public init(buckets: [AntigravityBucket], credits: Double?) {
         self.buckets = buckets
@@ -720,7 +721,7 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
             return .failed(.transient(.spawnFailed))
         }
         let usageCapture = AntigravityUsageClassifier.classifyUsage(usageOutput)
-        guard case .usage(let usage) = usageCapture else {
+        guard case .usage(var usage) = usageCapture else {
             if usageCapture == .failed(.unsupportedClient) { stoppedClients[stoppedKey] = Stop(key: key, version: version) }
             if usageCapture == .failed(.signedOut) { return handleSignInPrompt(for: home) }
             if home != .system, usageCapture == .failed(.transient(.authenticationFailed)) {
@@ -728,19 +729,22 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
             }
             return usageCapture
         }
+        usage.signInTarget = home.signInTarget
 
         let creditsOutput = await spawn(.credits, executable: executable, environment: environment, prepared: &preparedWorkingDirectory)
         switch AntigravityUsageClassifier.classifyCredits(creditsOutput) {
         case .balance(let credits):
             noteLiveReading(for: signInKey)
             verifiedLaunch = key.map { (resolved.plan, $0) }
-            return .usage(AntigravityUsage(buckets: usage.buckets, credits: credits))
+            var reading = AntigravityUsage(buckets: usage.buckets, credits: credits)
+            reading.signInTarget = usage.signInTarget
+            return .usage(reading)
         case .signedOut where home == .system:
             return handleSignInPrompt(for: home)
         case .unavailable, .signedOut:
             noteLiveReading(for: signInKey)
             verifiedLaunch = key.map { (resolved.plan, $0) }
-            return usageCapture
+            return .usage(usage)
         case .unsupportedClient:
             stoppedClients[stoppedKey] = Stop(key: key, version: version)
             return .failed(.unsupportedClient)

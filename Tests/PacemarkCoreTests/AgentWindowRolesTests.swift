@@ -118,7 +118,19 @@ struct AgentWindowRolesTests {
                                 resetsAt: now.addingTimeInterval(15 * 86_400))
         #expect(report(.opencode, windows: [weekly, monthly]).first?.main?.period == .monthly)
         #expect(report(.opencode, windows: [exhausted, monthly]).first?.main?.period == .weekly)
-        #expect(report(.opencode, windows: [exhausted, paced]).first?.main?.period == .monthly)
+        #expect(report(.opencode, windows: [exhausted, paced]).first?.main?.period == .weekly)
+        let expired = UsageWindow(kind: .weekly, utilization: 100, resetsAt: now)
+        #expect(report(.opencode, windows: [expired, paced]).first?.main?.period == .monthly)
+    }
+
+    @Test func longWindowRankingUsesUnroundedPace() {
+        let weekly = UsageWindow(kind: .weekly, utilization: 50.02,
+                                 resetsAt: now.addingTimeInterval(3.5 * 86_400))
+        let monthly = UsageWindow(kind: OpenCodeProvider.monthlyKind, utilization: 50.01,
+                                  resetsAt: now.addingTimeInterval(15 * 86_400))
+        let entry = report(.opencode, windows: [weekly, monthly]).first
+        #expect(entry?.main?.period == .weekly)
+        #expect(entry?.main?.pace == 1)
     }
 
     @Test func restoredOpenCodeFiveHourStillSuppressesRollingForecasts() throws {
@@ -142,6 +154,11 @@ struct AgentWindowRolesTests {
         let bothActive = report(.antigravity, windows: windows, now: now.addingTimeInterval(5 * 86_400))
         #expect(bothActive.map(\.pool) == [.gemini, .claudeGPT])
         #expect(bothActive[1].main?.resetsInHours != nil)
+        let geminiOnly = AntigravityProvider.windows(for: usage.buckets.filter { $0.pool == .gemini })
+        let missing = try #require(report(.antigravity, windows: geminiOnly).first { $0.pool == .claudeGPT })
+        #expect(missing.unreadable == .unavailable)
+        #expect(missing.observedAt == nil)
+        #expect(missing.main == nil)
 
         let afterReset = try #require(DateParsing.iso8601("2026-11-24T01:00:00Z"))
         let unused = report(.antigravity, windows: windows, now: afterReset)
