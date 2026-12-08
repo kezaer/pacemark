@@ -854,7 +854,7 @@ agents_pose() {
 agents() {
     local scale surface pane pose name look tree
     local -a flags
-    for scale in 2 1; do
+    for scale in 1 2; do
         "$qa" display up --scale "$scale"
         for look in light dark; do
             for pane in general warmUp expiringResets apiSpend; do
