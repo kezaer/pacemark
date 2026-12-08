@@ -16,11 +16,15 @@ struct AgentsSettingsPaneTests {
         #expect(row.error == nil)
     }
 
-    @Test func outdatedRegistrationExplainsHowToReconnect() {
-        let row = AgentAppRowPresentation(status: .needsUpdate, activity: .idle, error: nil)
+    @Test(arguments: [
+        (true, "Pacemark’s entry is out of date. Connect again to update it."),
+        (false, "Pacemark’s entry is out of date."),
+    ])
+    func outdatedRegistrationOnlyPromptsReconnectIfItCanConnect(canConnect: Bool, message: String) {
+        let row = AgentAppRowPresentation(status: .needsUpdate, activity: .idle, error: nil, canConnect: canConnect)
         #expect(row.action == .connect)
         #expect(row.status == nil)
-        #expect(row.error == .message("Address changed or entry disabled. Connect again to update it."))
+        #expect(row.error == .message(message))
     }
 
     @Test func replacesTheActionWhileAnOperationIsInProgress() {

@@ -149,7 +149,7 @@ Settings and About show the release version and build number for published bundl
 
 Connect and Remove check the registration in each tracked home before changing it through the official CLI. Claude uses its legacy registration file when present. Pacemark refuses a Claude config link that points outside its allowed path. Settings flags an outdated address or disabled Pacemark entry and offers Connect to update it. Pacemark checks the result through the official CLI or its registration metadata.
 
-Settings checks installed apps and their registration status when the pane requests it. Connect requires the listener to be running. Remove stays available for a connected app if the listener cannot start. If you add another tracked home after connecting, Settings reports partial registration. Use Connect again to register the new home. Pacemark leaves a foreign entry named `pacemark` in place. **Show Setup…** displays the copyable JSON for manual setup once the listener is running.
+Settings checks installed apps and their registration status when the pane requests it. Connect requires the listener to be running. Remove stays available for a connected app if the listener cannot start. If you add another tracked home after connecting, Settings reports partial registration. Use Connect again to register the new home. Pacemark leaves a foreign entry named `pacemark` in place. **Show Setup…** provides separate copy controls for the address and JSON once the listener is running. The command-line tool row shows installation status and any PATH or file conflict that needs attention.
 
 ## Demo and QA
 

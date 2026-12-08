@@ -11,10 +11,13 @@ struct OtherAgentAppsSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: PDS.Space.m) {
-            Text("Other Agent Apps")
+            Text("Other agent apps")
                 .font(PDS.Typography.paneTitle)
                 .accessibilityAddTraits(.isHeader)
             SettingsLedgerHelp("Add an HTTP MCP server with this address. No sign-in or key needed.")
+            SettingsLedgerTile {
+                AgentServerAddressRow(url: url, copyIdentifier: "agents.sheet.copyAddress")
+            }
             SettingsLedgerTile {
                 HStack(alignment: .top, spacing: PDS.Space.s) {
                     Text(snippet)
@@ -54,5 +57,25 @@ struct OtherAgentAppsSheet: View {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         return pasteboard.setString(text, forType: .string)
+    }
+}
+
+struct AgentServerAddressRow: View {
+    let url: URL
+    let copyIdentifier: String
+
+    var body: some View {
+        PDSRow {
+            PDSRowTitle("Address")
+        } trailing: {
+            HStack(spacing: PDS.Space.s) {
+                Text(url.absoluteString)
+                    .font(PDS.Typography.code)
+                CopyFeedbackButton(copy: { OtherAgentAppsSheet.copy(url.absoluteString) }, label: "Copy address",
+                                   horizontalPadding: .zero, verticalPadding: .zero)
+                    .pdsOpticalBox()
+                    .accessibilityIdentifier(copyIdentifier)
+            }
+        }
     }
 }

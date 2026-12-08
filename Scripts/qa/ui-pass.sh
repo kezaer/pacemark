@@ -804,19 +804,20 @@ agents_pose() {
         off)
             forbid 'agents.copyAddress' "$tree"
             forbid 'Connect your agents' "$tree"
-            forbid 'Command line' "$tree"
+            forbid 'Command-line tool' "$tree"
             ;;
         on-port-failed)
             grep -Fq 'Another app is using port 47231.' "$tree"
             grep -Fq 'Connect your agents' "$tree"
-            grep -Fq 'Connect is unavailable until the local server starts.' "$tree"
+            grep -Fq 'Pacemark’s entry is out of date.' "$tree"
+            forbid 'Connect again to update it.' "$tree"
             forbid 'agents.copyAddress' "$tree"
             ;;
         *)
             grep -Fq 'agents.copyAddress' "$tree"
             grep -Fq 'http://127.0.0.1:47231/mcp' "$tree"
             grep -Fq 'agents.otherApps' "$tree"
-            grep -Fq 'Command line' "$tree"
+            grep -Fq 'Command-line tool' "$tree"
             ;;
     esac
     case "$pose" in
@@ -833,7 +834,7 @@ agents_pose() {
             forbid 'agents.app.claudeCode ' "$tree"
             ;;
         on-empty)
-            grep -Fq 'No supported agent apps were found on this Mac.' "$tree"
+            grep -Fq 'Supported agent apps on this Mac appear here.' "$tree"
             ;;
         command-installed|command-not-on-path)
             grep -Fq 'Installed in ~/.local/bin' "$tree"
@@ -849,7 +850,7 @@ agents_pose() {
             forbid 'agents.command.action' "$tree"
             ;;
         command-conflict)
-            grep -Fq 'Another command named pacemark' "$tree"
+            grep -Fq 'Another file named pacemark' "$tree"
             forbid 'agents.command.action' "$tree"
             ;;
     esac
@@ -888,6 +889,7 @@ agents() {
                         "$qa" ax tree --window settings > "$tree"
                         grep -Fq 'Add an HTTP MCP server with this address. No sign-in or key needed.' "$tree"
                         grep -Fq 'mcpServers' "$tree"
+                        grep -Fq 'agents.sheet.copyAddress' "$tree"
                         grep -Fq 'agents.copySnippet' "$tree"
                         shot "$name-sheet" settings
                         "$qa" ax press agents.otherApps.done --window settings
