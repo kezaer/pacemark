@@ -176,7 +176,7 @@ struct AgentAccessControllerTests {
     func connectChecksTheServerAndHomeAfterExecutableLookup(change: ListenerChange, detachHome: Bool) async throws {
         let lookup = AsyncGate()
         defer { lookup.release() }
-        let runner = PausingCodexRunner(lookup: lookup)
+        let runner = PausingRegistrationRunner(lookup: lookup)
         let fixture = try Fixture(registrationRunner: runner)
         defer { fixture.cleanUp() }
         fixture.source.trackedHomes = Array(fixture.source.trackedHomes.prefix(1))
@@ -207,6 +207,50 @@ struct AgentAccessControllerTests {
             #expect(controller.apps.first?.status == .connected(connected: 1, total: 1))
         }
         #expect(controller.apps.first?.activity == .idle)
+    }
+
+    @Test(arguments: [false, true])
+    func antigravityConnectRechecksTheT3ProfileAfterLookup(switchProfile: Bool) async throws {
+        let lookup = AsyncGate()
+        defer { lookup.release() }
+        let runner = PausingRegistrationRunner(lookup: lookup)
+        let fixture = try Fixture(registrationRunner: runner, installedApps: { [.antigravity] })
+        defer { fixture.cleanUp() }
+
+        let standalone = fixture.directory.appendingPathComponent(".gemini/config/mcp_config.json")
+        let linked = T3Installation.antigravityDataDirectory(userHome: fixture.directory, instanceHash: "linked")
+        let separate = T3Installation.antigravityDataDirectory(userHome: fixture.directory, instanceHash: "separate")
+        let linkedConfig = linked.deletingLastPathComponent().appendingPathComponent("config/mcp_config.json")
+        let separateConfig = separate.deletingLastPathComponent().appendingPathComponent("config/mcp_config.json")
+        for config in [linkedConfig, separateConfig] {
+            try FileManager.default.createDirectory(at: config.deletingLastPathComponent(), withIntermediateDirectories: true)
+        }
+        try FileManager.default.createSymbolicLink(at: linkedConfig, withDestinationURL: standalone)
+        try Data("{}".utf8).write(to: separateConfig)
+        fixture.source.trackedHomes = [.init(provider: .antigravity, homeURL: linked, isBuiltIn: true)]
+
+        let controller = fixture.controller
+        controller.setEnabled(true)
+        await controller.waitForStartup()
+        await controller.refreshApps()
+        #expect(controller.apps.first?.status == .notConnected)
+
+        let connect = Task { await controller.connect(.antigravity) }
+        await lookup.waitUntilEntered()
+        if switchProfile {
+            fixture.source.trackedHomes = [.init(provider: .antigravity, homeURL: separate, isBuiltIn: true)]
+        }
+        lookup.release()
+        await connect.value
+
+        #expect(runner.addCalls == (switchProfile ? 0 : 1))
+        if switchProfile {
+            #expect(controller.apps.first?.status != .connected(connected: 1, total: 1))
+            await controller.refreshApps()
+            #expect(controller.apps.first?.status == .antigravityManualSetup)
+        } else {
+            #expect(controller.apps.first?.status == .connected(connected: 1, total: 1))
+        }
     }
 
     @Test(arguments: [AgentAppID.codex, .antigravity])
@@ -543,7 +587,7 @@ struct AgentAccessControllerTests {
             preferences.agentAccessPort = port
             controller = AgentAccessController(
                 preferences: preferences, source: source, runtimeFile: runtime,
-                installedApps: installedApps, registrar: registration, command: command
+                installedApps: installedApps, registrar: registration, command: command, userHome: directory
             ) { tool, onFailure in
                 if useRealServer {
                     return EphemeralServer(server: .init(
@@ -728,7 +772,7 @@ struct AgentAccessControllerTests {
         func release() { released.continuation.finish() }
     }
 
-    private final class PausingCodexRunner: AgentCLIRunner, Sendable {
+    private final class PausingRegistrationRunner: AgentCLIRunner, Sendable {
         private let lookup: AsyncGate
         private let lookups = Mutex(0)
         private let additions = Mutex(0)
@@ -742,7 +786,7 @@ struct AgentAccessControllerTests {
                 return $0
             }
             if lookupCount == 2 { await lookup.pause() }
-            return "/fixture/codex"
+            return "/fixture/agent"
         }
 
         func run(executable: String, arguments: [String], environment: [String: String], timeout: TimeInterval)

@@ -75,6 +75,7 @@ extension PacemarkCommandInstaller: AgentCommandInstalling {}
         let installedApps: @Sendable () async -> [AgentAppID]
         let registrar: any AgentAppRegistrar
         let command: any AgentCommandInstalling
+        let userHome: URL
         let makeServer: ServerFactory
     }
 
@@ -129,10 +130,11 @@ extension PacemarkCommandInstaller: AgentCommandInstalling {}
 
     init(preferences: Preferences, source: any AgentPaceSource, runtimeFile: AgentAccessRuntimeFile,
          installedApps: @escaping @Sendable () async -> [AgentAppID], registrar: any AgentAppRegistrar,
-         command: any AgentCommandInstalling, makeServer: @escaping ServerFactory) {
+         command: any AgentCommandInstalling, userHome: URL = FileManager.default.homeDirectoryForCurrentUser,
+         makeServer: @escaping ServerFactory) {
         live = Live(preferences: preferences, readPace: { source.agentPaceInput(now: Date()) },
                     runtimeFile: runtimeFile, installedApps: installedApps,
-                    registrar: registrar, command: command, makeServer: makeServer)
+                    registrar: registrar, command: command, userHome: userHome, makeServer: makeServer)
         demo = nil
         isEnabled = preferences.agentAccessEnabled
         serverState = .off
@@ -249,7 +251,7 @@ extension PacemarkCommandInstaller: AgentCommandInstalling {}
                 for app in idleApps {
                     _ = group.addTaskUnlessCancelled {
                         guard !Task.isCancelled else { return nil }
-                        let targets = Self.registrationTargets(for: app, homes: homes)
+                        let targets = Self.registrationTargets(for: app, homes: homes, userHome: live.userHome)
                         guard !Task.isCancelled else { return nil }
                         return (app, await live.registrar.status(app: app, targets: targets, url: url))
                     }
@@ -409,7 +411,9 @@ extension PacemarkCommandInstaller: AgentCommandInstalling {}
         var errorMessage: String?
         if let live {
             let homes = live.readPace().trackedHomes
-            let targets = await CLIProcessThread.run { Self.registrationTargets(for: app, homes: homes) }
+            let targets = await CLIProcessThread.run {
+                Self.registrationTargets(for: app, homes: homes, userHome: live.userHome)
+            }
             switch action {
             case .connect(let url, let generation):
                 if !isCurrentServer(generation) {
@@ -487,11 +491,13 @@ extension PacemarkCommandInstaller: AgentCommandInstalling {}
         }
     }
 
-    private nonisolated static func registrationTargets(for app: AgentAppID, homes: [AgentTrackedHome]) -> [AgentRegistrationTarget] {
+    private nonisolated static func registrationTargets(
+        for app: AgentAppID, homes: [AgentTrackedHome], userHome: URL
+    ) -> [AgentRegistrationTarget] {
         let references = homes.map {
             AgentTrackedHomeRef(provider: $0.provider, homeURL: $0.homeURL, isBuiltIn: $0.isBuiltIn)
         }
-        return AgentRegistrationTarget.make(app: app, homes: references)
+        return AgentRegistrationTarget.make(app: app, homes: references, userHome: userHome)
     }
 
     private func isCurrentServer(_ generation: Int) -> Bool {
@@ -506,9 +512,8 @@ extension PacemarkCommandInstaller: AgentCommandInstalling {}
                 guard let self, self.isCurrentServer(generation) else { return nil }
                 return live.readPace().trackedHomes
             }
-            guard let homes, Self.registrationTargets(for: target.app, homes: homes).contains(where: {
-                $0.configFile == target.configFile && $0.environment == target.environment
-            }) else { return false }
+            guard let homes, Self.registrationTargets(for: target.app, homes: homes, userHome: live.userHome)
+                .contains(target) else { return false }
             return DispatchQueue.main.sync {
                 guard let self, self.isCurrentServer(generation) else { return false }
                 return homes == live.readPace().trackedHomes

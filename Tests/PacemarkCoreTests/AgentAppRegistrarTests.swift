@@ -344,7 +344,8 @@ import Testing
         #expect(runner.calls.allSatisfy { $0.environment == ["HOME": fixture.home.path] })
     }
 
-    @Test func separateAntigravityProfileRequiresT3SetupEvenWhenStandaloneIsConnected() async throws {
+    @Test(arguments: [false, true])
+    func separateAntigravityProfileRequiresT3SetupRegardlessOfStandaloneConfig(redirectedStandalone: Bool) async throws {
         let fixture = try AgentRegistrationFixture()
         let profile = fixture.home.appendingPathComponent(".t3/userdata/providers/antigravity/fixture")
         let profileConfig = profile.appendingPathComponent("config/mcp_config.json")
@@ -354,7 +355,12 @@ import Testing
                                           homeURL: profile.appendingPathComponent("antigravity-acp"), isBuiltIn: true)
         let targets = AgentRegistrationTarget.make(app: .antigravity, homes: [tracked], userHome: fixture.home)
         let target = try #require(targets.first)
-        try fixture.writeServer(url: endpoint.absoluteString, target: target)
+        if redirectedStandalone {
+            try FileManager.default.createDirectory(at: target.configFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.createSymbolicLink(at: target.configFile, withDestinationURL: profileConfig)
+        } else {
+            try fixture.writeServer(url: endpoint.absoluteString, target: target)
+        }
         let runner = FakeAgentCLIRunner([])
         let registrar = DefaultAgentAppRegistrar(runner: runner)
         #expect(await registrar.status(app: .antigravity, targets: targets, url: endpoint) == .antigravityManualSetup)
@@ -403,6 +409,24 @@ import Testing
         }
         #expect(result == .failed(message: "The agent returned an unreadable registration status."))
         #expect(runner.calls.isEmpty)
+    }
+
+    @Test func antigravityPreservesAForeignEntryWrittenDuringTheConnectGuard() async throws {
+        let fixture = try AgentRegistrationFixture()
+        let targets = fixture.targets(.antigravity)
+        let target = try #require(targets.first)
+        let runner = FakeAgentCLIRunner([ok])
+        let registrar = DefaultAgentAppRegistrar(runner: runner)
+        let foreign = #"{"mcpServers":{"pacemark":{"serverUrl":"https://fixture.test/mcp"}}}"#
+        let status = await registrar.connect(app: .antigravity, targets: targets, url: endpoint) { _ in
+            do {
+                try fixture.writeConfig(foreign, target: target)
+                return true
+            } catch { return false }
+        }
+        #expect(status == .conflict)
+        #expect(runner.calls.isEmpty)
+        #expect(try String(contentsOf: target.configFile, encoding: .utf8) == foreign)
     }
 
     @Test func codexSymlinkedConfigIsOnlyWrittenOnce() async throws {

@@ -274,8 +274,7 @@ private struct RegistrationOperation: Sendable {
     ) throws(FailureReason) -> RegistrationEntry {
         let latest = try read(target: target, executable: executable)
         guard case .owned = latest, latest != keeping else { return latest }
-        guard try mutate(removeArguments, target: target, executable: executable) else { return .aborted }
-        return .absent
+        return try mutate(removeArguments, success: .absent, target: target, executable: executable)
     }
 
     private func add(
@@ -286,20 +285,19 @@ private struct RegistrationOperation: Sendable {
         if app == .claudeCode, latest != .absent {
             throw .transient("The Claude registration changed. Try connecting again.")
         }
-        guard try mutate(addArguments(url: url), target: target, executable: executable) else { return .aborted }
-        if case .owned(_, false) = latest {
+        let result = try mutate(addArguments(url: url), success: desired, target: target, executable: executable)
+        if result == desired, case .owned(_, false) = latest {
             let verified = try read(target: target, executable: executable)
             guard verified == desired else { throw .transient("Couldn’t re-enable the agent registration.") }
         }
-        return desired
+        return result
     }
 
     private func read(target: AgentRegistrationTarget, executable: String) throws(FailureReason) -> RegistrationEntry {
         switch app {
         case .antigravity:
-            let file = try regularConfigFile(target.openAntigravityConfig())
             guard !target.requiresT3Setup else { return .antigravityManualSetup }
-            return try readConfig(file)
+            return try readConfig(regularConfigFile(target.openAntigravityConfig()))
         case .claudeCode, .geminiCLI:
             return try readConfig(target.activeConfigFile())
         case .codex:
@@ -361,15 +359,17 @@ private struct RegistrationOperation: Sendable {
         }
     }
 
-    private func mutate(_ arguments: [String], target: AgentRegistrationTarget, executable: String) throws(FailureReason) -> Bool {
-        if case .connect(_, let mayWrite) = action, !mayWrite(target) { return false }
+    private func mutate(_ arguments: [String], success: RegistrationEntry, target: AgentRegistrationTarget,
+                        executable: String) throws(FailureReason) -> RegistrationEntry {
+        if case .connect(_, let mayWrite) = action, !mayWrite(target) { return .aborted }
         if app == .antigravity {
-            guard !target.requiresT3Setup else { return false }
-            _ = try regularConfigFile(target.openAntigravityConfig())
+            let latest = try read(target: target, executable: executable)
+            if latest == .conflict || latest == .antigravityManualSetup || latest == success { return latest }
+            // agy opens the path itself, so a concurrent edit can still land between this read and its open.
         }
         let result = try run(arguments, target: target, executable: executable)
         guard result.exitCode == 0 else { throw .transient("Couldn’t change the agent registration.") }
-        return true
+        return success
     }
 
     private func run(
