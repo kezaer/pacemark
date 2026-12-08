@@ -170,6 +170,48 @@ struct AgentAccessControllerTests {
                 == "Another server named pacemark is set up in this app. Remove it there first.")
     }
 
+    @Test(arguments: [false, true])
+    func replacementRefreshKeepsResultsWhenTheFirstCallerIsCancelled(enableDuringScan: Bool) async throws {
+        let (scanStarted, signalScan) = AsyncStream.makeStream(of: Void.self)
+        let (scanGate, releaseScan) = AsyncStream.makeStream(of: Void.self)
+        defer { releaseScan.finish() }
+        let fixture = try Fixture(occupied: [47_231], firstStatusRead: {
+            signalScan.yield(())
+            for await _ in scanGate { break }
+        })
+        defer { fixture.cleanUp() }
+        let controller = fixture.controller
+        await fixture.registrar.setResult(.connected(connected: 1, total: 2))
+
+        let first = Task { await controller.refreshApps() }
+        var scans = scanStarted.makeAsyncIterator()
+        await scans.next()
+        #expect(controller.isLoadingApps)
+        first.cancel()
+        if enableDuringScan {
+            controller.setEnabled(true)
+            await controller.waitForStartup()
+            #expect(controller.serverState == .running(port: 47_232))
+        }
+
+        let (replacementStarted, signalReplacement) = AsyncStream.makeStream(of: Void.self)
+        let replacement = Task {
+            signalReplacement.yield(())
+            await controller.refreshApps()
+        }
+        var replacements = replacementStarted.makeAsyncIterator()
+        await replacements.next()
+        releaseScan.finish()
+        await first.value
+        await replacement.value
+
+        #expect(!controller.isLoadingApps)
+        #expect(controller.apps.map(\.id) == [.codex])
+        #expect(controller.apps.first?.status == .connected(connected: 1, total: 2))
+        #expect(await fixture.registrar.calls == (enableDuringScan ? [.status, .status] : [.status]))
+        #expect(await fixture.registrar.url?.port == (enableDuringScan ? 47_232 : 47_231))
+    }
+
     @Test func commandReadsAndChangesOnlyOnRequest() async throws {
         let fixture = try Fixture()
         defer { fixture.cleanUp() }
@@ -255,18 +297,20 @@ struct AgentAccessControllerTests {
         let source: FakeSource
         let runtime: AgentAccessRuntimeFile
         let factory: FakeServerFactory
-        let registrar = FakeRegistrar()
+        let registrar: FakeRegistrar
         let command = FakeCommand()
         let controller: AgentAccessController
 
         init(enabled: Bool = false, port: UInt16? = nil, occupied: Set<UInt16> = [],
-             firstStartGate: AsyncStream<Void>? = nil, useRealServer: Bool = false) throws {
+             firstStartGate: AsyncStream<Void>? = nil, useRealServer: Bool = false,
+             firstStatusRead: @escaping @Sendable () async -> Void = {}) throws {
             directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             runtime = AgentAccessRuntimeFile(directory: directory)
             source = FakeSource(home: directory)
             let factory = FakeServerFactory(occupied: occupied, firstStartGate: firstStartGate)
             self.factory = factory
+            registrar = FakeRegistrar(firstStatusRead: firstStatusRead)
             preferences.agentAccessEnabled = enabled
             preferences.agentAccessPort = port
             controller = AgentAccessController(
@@ -379,16 +423,21 @@ struct AgentAccessControllerTests {
 
     private actor FakeRegistrar: AgentAppRegistrar {
         enum Call { case status, connect, remove }
+        private let firstStatusRead: @Sendable () async -> Void
         private(set) var calls: [Call] = []
         private(set) var targetCount = 0
         private(set) var url: URL?
         private var result: AgentAppStatus = .notConnected
+
+        init(firstStatusRead: @escaping @Sendable () async -> Void) { self.firstStatusRead = firstStatusRead }
 
         func setResult(_ result: AgentAppStatus) { self.result = result }
 
         func status(app: AgentAppID, targets: [AgentRegistrationTarget], url: URL) async -> AgentAppStatus {
             calls.append(.status)
             targetCount = targets.count
+            self.url = url
+            if calls.count == 1 { await firstStatusRead() }
             return result
         }
 

@@ -75,6 +75,7 @@ extension PacemarkCommandInstaller: AgentCommandInstalling {}
     @ObservationIgnored private var server: (any AgentAccessServing)?
     @ObservationIgnored private var startup: Task<Void, Never>?
     @ObservationIgnored private var serverGeneration = 0
+    @ObservationIgnored private var appScan: Task<Void, Never>?
     @ObservationIgnored private var appRevisions: [AgentAppID: Int] = [:]
     @ObservationIgnored private var commandRevision = 0
     @ObservationIgnored private var isChangingCommand = false
@@ -145,18 +146,53 @@ extension PacemarkCommandInstaller: AgentCommandInstalling {}
     /// Stop serving before the app enters the asynchronous quit cleanup. Preserve the saved switch.
     public func stopForTermination() {
         isTerminating = true
+        appScan?.cancel()
         stopServer()
     }
 
     public func refreshApps() async {
-        guard let live, !isLoadingApps, !isTerminating else { return }
+        guard let live, !Task.isCancelled, !isTerminating else { return }
+        if let appScan {
+            await appScan.value
+            return
+        }
         isLoadingApps = true
-        defer { isLoadingApps = false }
+        // A Settings task can be cancelled when the pane closes or the switch changes.
+        // Keep the scan alive so the next pane task can await the same results.
+        let scan = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                appScan = nil
+                isLoadingApps = false
+            }
+            await scanApps(live)
+        }
+        appScan = scan
+        await scan.value
+    }
+
+    private func scanApps(_ live: Live) async {
         let installed = await live.installedApps()
         await waitForStartup()
         guard !Task.isCancelled, !isTerminating else { return }
         apps = installed.map { app in apps.first { $0.id == app } ?? AppRow(id: app, status: .notConnected) }
-        let url = serverURL ?? Self.endpoint(port: live.preferences.agentAccessPort ?? Self.defaultPort)
+        var url = registrationURL(live)
+        while true {
+            await scanAppStatuses(live, url: url)
+            await waitForStartup()
+            guard !Task.isCancelled, !isTerminating else { return }
+            let currentURL = registrationURL(live)
+            // Enabling during the scan can choose a different port on the first start.
+            guard currentURL != url else { return }
+            url = currentURL
+        }
+    }
+
+    private func registrationURL(_ live: Live) -> URL {
+        serverURL ?? Self.endpoint(port: live.preferences.agentAccessPort ?? Self.defaultPort)
+    }
+
+    private func scanAppStatuses(_ live: Live, url: URL) async {
         let homes = trackedHomes(live)
         let revisions = appRevisions
         let idleApps = apps.filter { $0.activity == .idle }
