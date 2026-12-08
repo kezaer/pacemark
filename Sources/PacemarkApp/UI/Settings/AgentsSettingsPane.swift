@@ -121,6 +121,7 @@ struct AgentsSettingsPane: View {
                     PDSRowTitle("Other agent apps")
                     SettingsLedgerHelp("Add Pacemark by hand to any app that supports MCP.")
                 }
+                .padding(.vertical, PDS.Metrics.dividerSlot)
             } trailing: {
                 otherAppsButton.pdsOpticalBox()
             }
