@@ -13,12 +13,12 @@ struct AgentsSettingsPane: View {
     @State private var statusRefresh = 0
     private static let commandName = Text("pacemark").font(PDS.Typography.code)
     private static let commandPath = Text("~/.local/bin").font(PDS.Typography.code)
+    private static let paceCommand = Text("pacemark pace --json").font(PDS.Typography.code)
     private static let registrationHelp = Text(
         "Connect adds a server named \(commandName) to every account Pacemark tracks for that app. Remove deletes only that entry."
     )
-    private static let commandHelp = Text(
-        "Run \(Text("pacemark pace --json").font(PDS.Typography.code)) to print each account’s pace as JSON."
-    )
+    private static let installHelp = Text("Installs \(commandName) so agents and scripts can run \(paceCommand).")
+    private static let commandHelp = Text("Run \(paceCommand) to print each account’s pace as JSON.")
 
     var body: some View {
         let _ = BenchCounters.hit("AgentsSettingsPane")
@@ -87,9 +87,12 @@ struct AgentsSettingsPane: View {
             if !controller.apps.isEmpty {
                 SettingsLedgerHelp(Self.registrationHelp)
                     .padding(.vertical, PDS.Metrics.dividerSlot)
+                    // The registration note is a section caption. Use the preceding header’s padding.
+                    .padding(.top, -PDS.Space.s)
             }
             if controller.apps.isEmpty && !controller.isLoadingApps {
                 PDSEmptyState("Supported agent apps on this Mac appear here.")
+                    .padding(.top, -PDS.Space.s)
             } else {
                 if controller.isLoadingApps && controller.apps.isEmpty {
                     SettingsLedgerHelp("Looking for agent apps…")
@@ -143,7 +146,11 @@ struct AgentsSettingsPane: View {
                     }
                     switch row.error {
                     case .conflict:
-                        PDSStatusLine(Text("Another server named \(Self.commandName) is set up in this app. Remove it there first."))
+                        if canConnect {
+                            PDSStatusLine(Text("Another server named \(Self.commandName) is set up in this app. Remove it there, then connect here."))
+                        } else {
+                            PDSStatusLine(Text("Another server named \(Self.commandName) is set up in this app."))
+                        }
                     case .message(let message):
                         PDSStatusLine(message)
                             .accessibilityIdentifier("agents.app.\(app.id.rawValue).\(row.status == nil ? "status" : "feedback")")
@@ -186,15 +193,23 @@ struct AgentsSettingsPane: View {
                             .foregroundStyle(PDS.Ink.inkSecondary)
                     }
                     if row.isConflict {
-                        PDSStatusLine(Text("Another file named \(Self.commandName) is already in \(Self.commandPath). Remove or rename it to install Pacemark’s."))
+                        PDSStatusLine(Text("Another file named \(Self.commandName) is already in \(Self.commandPath). Rename or remove it, then install."))
                     } else if let error = controller.commandError {
                         PDSStatusLine(error)
                     }
                     if row.missingPATH {
-                        let executable = Text("~/.local/bin/pacemark").font(PDS.Typography.code)
-                        PDSStatusLine(Text("\(Self.commandPath) isn’t on your PATH. Add it to your PATH, or run \(executable)."))
+                        PDSStatusLine(Text("\(Self.commandPath) isn’t on your PATH. Add it to run \(Self.commandName) from any folder."))
                     }
-                    SettingsLedgerHelp(Self.commandHelp)
+                    switch controller.commandStatus {
+                    case .notInstalled:
+                        SettingsLedgerHelp(Self.installHelp)
+                    case .installed:
+                        SettingsLedgerHelp(Self.commandHelp)
+                    case .installedByHomebrew:
+                        SettingsLedgerHelp("Installed with the Pacemark Homebrew cask.")
+                    case .conflict, nil:
+                        EmptyView()
+                    }
                 }
             } trailing: {
                 if let action = row.action {
@@ -279,7 +294,7 @@ struct AgentCommandRowPresentation: Equatable {
     init(status: PacemarkCommandStatus?) {
         let presentation: (String?, Action?, Bool, Bool) = switch status {
         case nil: ("Checking…", nil, false, false)
-        case .notInstalled: (nil, .install, false, false)
+        case .notInstalled: ("Not installed", .install, false, false)
         case .installed(_, let onPATH): ("Installed in ~/.local/bin", .remove, !onPATH, false)
         case .installedByHomebrew: ("Installed by Homebrew", nil, false, false)
         case .conflict: (nil, nil, false, true)

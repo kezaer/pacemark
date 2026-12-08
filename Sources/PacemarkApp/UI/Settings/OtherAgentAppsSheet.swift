@@ -14,10 +14,11 @@ struct OtherAgentAppsSheet: View {
             Text("Other agent apps")
                 .font(PDS.Typography.paneTitle)
                 .accessibilityAddTraits(.isHeader)
-            SettingsLedgerHelp("Add an HTTP MCP server with this address. No sign-in or key needed.")
+            SettingsLedgerHelp("Add an HTTP MCP server with this address. It needs no sign-in or key.")
             SettingsLedgerTile {
                 AgentServerAddressRow(url: url, copyIdentifier: "agents.sheet.copyAddress")
             }
+            SettingsLedgerHelp("Or paste this into the app’s MCP settings.")
             SettingsLedgerTile {
                 HStack(alignment: .top, spacing: PDS.Space.s) {
                     Text(snippet)

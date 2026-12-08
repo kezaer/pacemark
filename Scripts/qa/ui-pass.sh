@@ -822,13 +822,13 @@ agents_pose() {
     esac
     case "$pose" in
         on-mixed)
-            for label in 'Connected' 'Connected to 2 of 3 accounts' 'Not connected' 'Connect again to update it.'; do
+            for label in 'Connected' 'Connected to 2 of 3 accounts' 'Not connected' 'Connect again to update it.' 'Not installed' 'Installs pacemark so agents and scripts'; do
                 grep -Fq "$label" "$tree"
             done
             grep -F 'agents.command.action' "$tree" | grep -Fq 'Install pacemark command'
             ;;
         on-conflict)
-            grep -Fq 'Another server named pacemark is set up in this app.' "$tree"
+            grep -Fq 'Another server named pacemark is set up in this app. Remove it there, then connect here.' "$tree"
             grep -Fq 'Couldn’t connect.' "$tree"
             grep -F 'agents.app.codex ' "$tree" | grep -Fq 'Connect Codex CLI'
             forbid 'agents.app.claudeCode ' "$tree"
@@ -840,17 +840,18 @@ agents_pose() {
             grep -Fq 'Installed in ~/.local/bin' "$tree"
             grep -F 'agents.command.action' "$tree" | grep -Fq 'Remove pacemark command'
             if [[ "$pose" == command-not-on-path ]]; then
-                grep -Fq '~/.local/bin isn’t on your PATH.' "$tree"
+                grep -Fq '~/.local/bin isn’t on your PATH. Add it to run pacemark from any folder.' "$tree"
             else
                 forbid 'isn’t on your PATH' "$tree"
             fi
             ;;
         command-homebrew)
             grep -Fq 'Installed by Homebrew' "$tree"
+            grep -Fq 'Installed with the Pacemark Homebrew cask.' "$tree"
             forbid 'agents.command.action' "$tree"
             ;;
         command-conflict)
-            grep -Fq 'Another file named pacemark' "$tree"
+            grep -Fq 'Rename or remove it, then install.' "$tree"
             forbid 'agents.command.action' "$tree"
             ;;
     esac
@@ -887,7 +888,7 @@ agents() {
                         sleep 0.5
                         tree="$out/$name-sheet-$look.ax.txt"
                         "$qa" ax tree --window settings > "$tree"
-                        grep -Fq 'Add an HTTP MCP server with this address. No sign-in or key needed.' "$tree"
+                        grep -Fq 'Add an HTTP MCP server with this address. It needs no sign-in or key.' "$tree"
                         grep -Fq 'mcpServers' "$tree"
                         grep -Fq 'agents.sheet.copyAddress' "$tree"
                         grep -Fq 'agents.copySnippet' "$tree"

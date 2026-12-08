@@ -56,6 +56,7 @@ struct AgentsSettingsPaneTests {
     @Test func commandActionsRespectOwnershipAndPATH() {
         #expect(AgentCommandRowPresentation(status: nil).action == nil)
         #expect(AgentCommandRowPresentation(status: .notInstalled).action == .install)
+        #expect(AgentCommandRowPresentation(status: .notInstalled).status == "Not installed")
         let installed = AgentCommandRowPresentation(status: .installed(path: "/demo/.local/bin/pacemark", onPATH: false))
         #expect(installed.status == "Installed in ~/.local/bin")
         #expect(installed.action == .remove)
