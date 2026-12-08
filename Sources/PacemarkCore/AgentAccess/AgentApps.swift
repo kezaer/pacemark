@@ -11,30 +11,36 @@ public enum AgentAppID: String, CaseIterable, Sendable {
         }
     }
 
-    func resolveExecutable() -> String? {
+    func resolveExecutable(claudeLocator: any CLIExecutableLocating = Self.claudeLocator) async -> String? {
+        if self == .claudeCode { return await claudeLocator.locate().path }
+        return await CLIProcessThread.run { resolveOtherExecutable() }
+    }
+
+    private static let claudeLocator = CLIExecutableLocator.claude()
+
+    private func resolveOtherExecutable() -> String? {
         switch self {
-        case .claudeCode:
-            CLIExecutableResolver.resolve(named: "claude", fallbackPaths: [
-                "\(NSHomeDirectory())/.local/bin/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude",
-            ])
+        case .claudeCode: nil
         case .codex: CodexCLI.resolveExecutable()
         case .grokBuild: GrokCLI.resolveExecutable() ?? GrokCLIUsageSource.resolveAgentPath()
         case .antigravity: AntigravityCLI.resolveExecutable()
         case .geminiCLI: CLIExecutableResolver.resolve(named: "gemini", fallbackPaths: [])
-        case .copilotCLI: CLIExecutableResolver.resolve(named: "copilot", fallbackPaths: [])
+        case .copilotCLI: CopilotCLI.resolveExecutable()
         }
     }
 }
 
 public enum AgentAppCatalog {
     public static func installed() async -> [AgentAppID] {
-        await installed(resolve: { $0.resolveExecutable() })
+        await installed(resolve: { await $0.resolveExecutable() })
     }
 
-    static func installed(resolve: @escaping @Sendable (AgentAppID) -> String?) async -> [AgentAppID] {
-        await CLIProcessThread.run {
-            AgentAppID.allCases.filter { $0.registrationVerified && resolve($0) != nil }
+    static func installed(resolve: @Sendable (AgentAppID) async -> String?) async -> [AgentAppID] {
+        var installed: [AgentAppID] = []
+        for app in AgentAppID.allCases where app.registrationVerified {
+            if await resolve(app) != nil { installed.append(app) }
         }
+        return installed
     }
 }
 
@@ -66,7 +72,7 @@ public struct AgentRegistrationTarget: Equatable, Sendable {
         var targetIndices: [String: Int] = [:]
         for home in homes {
             guard let target = target(app: app, home: home, userHome: userHome) else { continue }
-            let path = target.configFile.resolvingSymlinksInPath().path
+            let path = canonicalConfigURL((try? target.activeConfigFile()) ?? target.configFile).path
             if let index = targetIndices[path] {
                 targets[index].accountCount += 1
             } else {
@@ -75,6 +81,19 @@ public struct AgentRegistrationTarget: Equatable, Sendable {
             }
         }
         return targets
+    }
+
+    private static func canonicalConfigURL(_ url: URL, linksRemaining: Int = 40) -> URL {
+        let fileManager = FileManager.default
+        if fileManager.fileExists(atPath: url.path) { return url.resolvingSymlinksInPath() }
+        let parent = url.deletingLastPathComponent()
+        guard parent.path != url.path else { return url }
+        if linksRemaining > 0, let destination = try? fileManager.destinationOfSymbolicLink(atPath: url.path) {
+            let target = destination.hasPrefix("/")
+                ? URL(fileURLWithPath: destination) : parent.appendingPathComponent(destination)
+            return canonicalConfigURL(target.standardizedFileURL, linksRemaining: linksRemaining - 1)
+        }
+        return canonicalConfigURL(parent, linksRemaining: linksRemaining).appendingPathComponent(url.lastPathComponent)
     }
 
     private static func target(app: AgentAppID, home: AgentTrackedHomeRef, userHome: URL) -> Self? {

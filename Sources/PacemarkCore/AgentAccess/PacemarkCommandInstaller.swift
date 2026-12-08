@@ -17,6 +17,7 @@ public struct PacemarkCommandInstaller: Sendable {
     private let executableURL: URL
     private let binDirectory: URL
     private let loginPath: @Sendable () -> String
+    private let renameExclusively: @Sendable (URL, URL) -> Int32
     private let lock = NSLock()
 
     public init(
@@ -24,9 +25,17 @@ public struct PacemarkCommandInstaller: Sendable {
         executableURL: URL,
         loginPath: @escaping @Sendable () -> String = { CLIExecutableResolver.resolveLoginPath(fallback: "") }
     ) {
+        self.init(home: home, executableURL: executableURL, loginPath: loginPath, renameExclusively: Self.renameEntry)
+    }
+
+    init(
+        home: URL, executableURL: URL, loginPath: @escaping @Sendable () -> String,
+        renameExclusively: @escaping @Sendable (URL, URL) -> Int32
+    ) {
         self.executableURL = executableURL
         self.binDirectory = home.appendingPathComponent(".local/bin", isDirectory: true)
         self.loginPath = loginPath
+        self.renameExclusively = renameExclusively
     }
 
     public func status() async -> PacemarkCommandStatus {
@@ -61,9 +70,17 @@ public struct PacemarkCommandInstaller: Sendable {
                 let path = loginPath()
                 let current = readStatus(path: path)
                 guard case .installed = current else { return .success(current) }
-                // Unlink a single directory entry, even if its executable no longer exists.
-                guard unlink(linkURL.path) == 0 || errno == ENOENT else { return .failure(.removeFailed) }
-                return .success(readStatus(path: path))
+                let staged = binDirectory.appendingPathComponent(".pacemark-removal-\(UUID().uuidString)")
+                switch renameExclusively(linkURL, staged) {
+                case ENOENT: return .success(readStatus(path: path))
+                case 0: break
+                default: return .failure(.removeFailed)
+                }
+                if ownsLink(at: staged), unlink(staged.path) == 0 { return .success(readStatus(path: path)) }
+                // Restore a foreign replacement without displacing a newer entry at the original path.
+                guard renameExclusively(staged, linkURL) == 0 else { return .failure(.removeFailed) }
+                let restored = readStatus(path: path)
+                return restored == .conflict ? .success(restored) : .failure(.removeFailed)
             }
         }
         return try result.get()
@@ -74,7 +91,7 @@ public struct PacemarkCommandInstaller: Sendable {
     private func readStatus(path: String? = nil) -> PacemarkCommandStatus {
         var entry = stat()
         if lstat(linkURL.path, &entry) == 0 {
-            guard ownsLink() else { return .conflict }
+            guard ownsLink(at: linkURL) else { return .conflict }
             return installedStatus(path: path ?? loginPath())
         }
         guard errno == ENOENT else { return .conflict }
@@ -86,14 +103,18 @@ public struct PacemarkCommandInstaller: Sendable {
             ? .installedByHomebrew : .notInstalled
     }
 
-    private func ownsLink() -> Bool {
-        guard let destination = try? FileManager.default.destinationOfSymbolicLink(atPath: linkURL.path) else {
+    private func ownsLink(at url: URL) -> Bool {
+        guard let destination = try? FileManager.default.destinationOfSymbolicLink(atPath: url.path) else {
             return false
         }
         let target = destination.hasPrefix("/")
             ? URL(fileURLWithPath: destination)
             : binDirectory.appendingPathComponent(destination)
         return target.resolvingSymlinksInPath().path == executableURL.resolvingSymlinksInPath().path
+    }
+
+    static func renameEntry(from source: URL, to destination: URL) -> Int32 {
+        renamex_np(source.path, destination.path, UInt32(RENAME_EXCL)) == 0 ? 0 : errno
     }
 
     private func installedStatus(path: String) -> PacemarkCommandStatus {

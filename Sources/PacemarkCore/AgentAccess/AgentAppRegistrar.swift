@@ -1,7 +1,21 @@
+import Darwin
 import Foundation
+import os
 
 extension AgentRegistrationTarget {
     static let claudeMetadataFileName = ".claude.json"
+
+    func activeConfigFile() throws(FailureReason) -> URL {
+        guard app == .claudeCode else { return configFile }
+        let directory = environment["CLAUDE_CONFIG_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? configFile.deletingLastPathComponent().appendingPathComponent(".claude", isDirectory: true)
+        let legacy = directory.appendingPathComponent(".config.json")
+        // Claude selects the legacy file if present, including when the modern file still exists.
+        var info = stat()
+        if lstat(legacy.path, &info) == 0 { return legacy }
+        guard errno == ENOENT else { throw .transient("Couldn’t determine the Claude registration file.") }
+        return configFile
+    }
 }
 
 public protocol AgentAppRegistrar: Sendable {
@@ -10,9 +24,9 @@ public protocol AgentAppRegistrar: Sendable {
     func remove(app: AgentAppID, targets: [AgentRegistrationTarget]) async -> AgentAppStatus
 }
 
-/// Blocking CLI operations used exclusively on a dedicated process thread.
 public protocol AgentCLIRunner: Sendable {
-    func executable(for app: AgentAppID) -> String?
+    func executable(for app: AgentAppID) async -> String?
+    /// Runs on a dedicated process thread.
     func run(
         executable: String, arguments: [String], environment: [String: String], timeout: TimeInterval
     ) -> Result<AgentCLIResult, FailureReason>
@@ -31,11 +45,18 @@ public struct AgentCLIResult: Equatable, Sendable {
 }
 
 struct SystemAgentCLIRunner: AgentCLIRunner {
-    var resolve: @Sendable (AgentAppID) -> String? = { $0.resolveExecutable() }
+    var resolve: @Sendable (AgentAppID) async -> String? = { await $0.resolveExecutable() }
     var loginPath: @Sendable () -> String = { CLIExecutableResolver.resolveLoginPath(fallback: "/usr/bin:/bin") }
     var baseEnvironment: @Sendable () -> [String: String] = { ProcessInfo.processInfo.environment }
+    private let preparedLoginPath = OSAllocatedUnfairLock<String?>(initialState: nil)
 
-    func executable(for app: AgentAppID) -> String? { resolve(app) }
+    func executable(for app: AgentAppID) async -> String? {
+        guard let executable = await resolve(app) else { return nil }
+        // Resolve PATH before reading ownership so shell startup cannot delay a mutation.
+        let path = await CLIProcessThread.run(loginPath)
+        preparedLoginPath.withLock { $0 = path }
+        return executable
+    }
 
     func run(
         executable: String, arguments: [String], environment: [String: String], timeout: TimeInterval
@@ -46,7 +67,7 @@ struct SystemAgentCLIRunner: AgentCLIRunner {
             childEnvironment.removeValue(forKey: key)
         }
         childEnvironment.merge(environment, uniquingKeysWith: { _, target in target })
-        childEnvironment["PATH"] = loginPath()
+        childEnvironment["PATH"] = preparedLoginPath.withLock { $0 } ?? loginPath()
 
         let readsCodex = arguments == ["mcp", "get", "pacemark", "--json"]
         let readsList = arguments == ["mcp", "list", "--json"]
@@ -119,9 +140,7 @@ public actor DefaultAgentAppRegistrar: AgentAppRegistrar {
         let runner = self.runner
         let task = Task {
             _ = await previous?.value
-            return await CLIProcessThread.run {
-                RegistrationOperation(runner: runner, app: app, action: action).perform(on: targets)
-            }
+            return await RegistrationOperation(runner: runner, app: app, action: action).perform(on: targets)
         }
         pending[app] = task
         return await task.value
@@ -141,14 +160,14 @@ private enum RegistrationAction: Sendable {
     }
 }
 
-private enum RegistrationEntry {
+private enum RegistrationEntry: Equatable {
     case absent
-    case owned(String)
+    case owned(url: String, enabled: Bool)
     case conflict
 
-    init(presentURL: String?) {
+    init(presentURL: String?, enabled: Bool = true) {
         if let url = presentURL, Self.isOwnedURL(url) {
-            self = .owned(url)
+            self = .owned(url: url, enabled: enabled)
         } else {
             self = .conflict
         }
@@ -159,20 +178,24 @@ private enum RegistrationEntry {
     }
 }
 
-private struct RegistrationOperation {
+private struct RegistrationOperation: Sendable {
     let runner: any AgentCLIRunner
     let app: AgentAppID
     let action: RegistrationAction
 
-    func perform(on targets: [AgentRegistrationTarget]) -> AgentAppStatus {
+    func perform(on targets: [AgentRegistrationTarget]) async -> AgentAppStatus {
         let targets = targets.filter { $0.app == app }
         guard !targets.isEmpty else { return .notConnected }
         if let url = action.expectedURL, !RegistrationEntry.isOwnedURL(url) {
             return .failed(message: "The Pacemark server address is invalid.")
         }
-        guard let executable = runner.executable(for: app) else {
+        guard let executable = await runner.executable(for: app) else {
             return .failed(message: "The agent command couldn’t be found.")
         }
+        return await CLIProcessThread.run { perform(on: targets, executable: executable) }
+    }
+
+    private func perform(on targets: [AgentRegistrationTarget], executable: String) -> AgentAppStatus {
         var connected = 0
         var needsUpdate = false
         var conflict = false
@@ -182,8 +205,8 @@ private struct RegistrationOperation {
                 switch try apply(target: target, executable: executable) {
                 case .absent: break
                 case .conflict: conflict = true
-                case .owned(let url):
-                    if url == action.expectedURL { connected += target.accountCount } else { needsUpdate = true }
+                case .owned(let url, let enabled):
+                    if enabled, url == action.expectedURL { connected += target.accountCount } else { needsUpdate = true }
                 }
             } catch {
                 failure = failure ?? error
@@ -203,30 +226,57 @@ private struct RegistrationOperation {
         switch (action, entry) {
         case (.status, _), (_, .conflict), (.remove, .absent): return entry
         case (.remove, .owned):
-            try mutate(removeArguments, target: target, executable: executable)
-            return .absent
-        case (.connect(let url), .owned(let previous)):
-            guard previous != url else { return entry }
-            // Claude rejects an add when this name already exists in the selected scope.
-            if app == .claudeCode { try mutate(removeArguments, target: target, executable: executable) }
-            fallthrough
-        case (.connect(let url), .absent):
-            try mutate(addArguments(url: url), target: target, executable: executable)
-            return .owned(url)
+            return try removeOwnedEntry(target: target, executable: executable)
+        case (.connect(let url), _):
+            let desired = RegistrationEntry.owned(url: url, enabled: true)
+            guard entry != desired else { return entry }
+            if app == .claudeCode, case .owned = entry {
+                // Claude rejects add when the name already exists in the selected scope.
+                let result = try removeOwnedEntry(target: target, executable: executable, keeping: desired)
+                guard result == .absent else { return result }
+            }
+            return try add(url: url, desired: desired, target: target, executable: executable)
         }
+    }
+
+    // The official clients provide no conditional mutation. Recheck immediately before each command,
+    // but a concurrent edit by another client can still land between that read and the command.
+    private func removeOwnedEntry(
+        target: AgentRegistrationTarget, executable: String, keeping: RegistrationEntry? = nil
+    ) throws(FailureReason) -> RegistrationEntry {
+        let latest = try read(target: target, executable: executable)
+        guard case .owned = latest, latest != keeping else { return latest }
+        try mutate(removeArguments, target: target, executable: executable)
+        return .absent
+    }
+
+    private func add(
+        url: String, desired: RegistrationEntry, target: AgentRegistrationTarget, executable: String
+    ) throws(FailureReason) -> RegistrationEntry {
+        let latest = try read(target: target, executable: executable)
+        guard latest != .conflict, latest != desired else { return latest }
+        if app == .claudeCode, latest != .absent {
+            throw .transient("The Claude registration changed. Try connecting again.")
+        }
+        try mutate(addArguments(url: url), target: target, executable: executable)
+        if case .owned(_, false) = latest {
+            let verified = try read(target: target, executable: executable)
+            guard verified == desired else { throw .transient("Couldn’t re-enable the agent registration.") }
+        }
+        return desired
     }
 
     private func read(target: AgentRegistrationTarget, executable: String) throws(FailureReason) -> RegistrationEntry {
         switch app {
         case .claudeCode, .antigravity, .geminiCLI:
-            return try readConfig(target.configFile)
+            return try readConfig(target.activeConfigFile())
         case .codex:
             let reply = try run(["mcp", "get", "pacemark", "--json"], target: target, executable: executable)
             if reply.exitCode == 1, reply.codexEntryMissing { return .absent }
             guard reply.exitCode == 0 else { throw .transient("Couldn’t read the agent registration.") }
             guard let record = try? JSONDecoder().decode(CodexRegistration.self, from: reply.output),
                   record.name == "pacemark" else { throw unreadableStatus }
-            return RegistrationEntry(presentURL: record.transport?.url)
+            return RegistrationEntry(presentURL: record.transport?.url, enabled: record.enabled ?? true)
         case .grokBuild, .copilotCLI:
             let reply = try run(["mcp", "list", "--json"], target: target, executable: executable)
             guard reply.exitCode == 0 else { throw .transient("Couldn’t read the agent registration.") }
@@ -239,20 +289,31 @@ private struct RegistrationOperation {
             let matches = named.filter { app != .grokBuild || $0.scope == "user" }
             guard let record = matches.first else { return .absent }
             guard matches.count == 1 else { return .conflict }
-            return RegistrationEntry(presentURL: record.url)
+            return RegistrationEntry(presentURL: record.url, enabled: record.enabled ?? true)
         }
     }
 
     private var unreadableStatus: FailureReason { .decode("The agent returned an unreadable registration status.") }
 
     private func readConfig(_ configFile: URL) throws(FailureReason) -> RegistrationEntry {
+        let resolved = configFile.resolvingSymlinksInPath()
+        if app == .claudeCode {
+            let allowed = configFile.deletingLastPathComponent().resolvingSymlinksInPath()
+                .appendingPathComponent(configFile.lastPathComponent)
+            guard resolved.path == allowed.path else { return .conflict }
+        }
         do {
-            let data = try Data(contentsOf: configFile)
+            let descriptor = open(resolved.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+            if descriptor < 0, errno == ENOENT { return .absent }
+            if descriptor < 0, errno == ELOOP, app == .claudeCode { return .conflict }
+            guard descriptor >= 0 else { throw unreadableStatus }
+            let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+            var info = stat()
+            guard fstat(descriptor, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
+                  let data = try file.readToEnd() else { throw unreadableStatus }
             let config = try JSONDecoder().decode(MCPConfig.self, from: data)
             guard config.hasPacemark else { return .absent }
             return RegistrationEntry(presentURL: config.server?.url(for: app))
-        } catch where ClaudeAccountEmailFileReader.isMissingFile(error) {
-            return .absent
         } catch {
             throw unreadableStatus
         }
@@ -324,10 +385,12 @@ private struct ServerAddress: Decodable {
 private struct CodexRegistration: Decodable {
     let name: String
     let transport: ServerAddress?
+    let enabled: Bool?
 }
 
 private struct ListedRegistration: Decodable {
     let name: String
     let scope: String?
     let url: String?
+    let enabled: Bool?
 }

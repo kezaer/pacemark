@@ -73,13 +73,13 @@ import Testing
                 [{"name":"pacemark","url":"\(address)"}]
                 """)
         }
-        let runner = FakeAgentCLIRunner(status.isEmpty ? [ok, ok] : [before, ok, after, after, ok])
+        let runner = FakeAgentCLIRunner(status.isEmpty ? [ok, ok] : [before, before, ok, after, after, after, ok])
         let registrar = DefaultAgentAppRegistrar(runner: runner)
         #expect(await registrar.connect(app: app, targets: [target], url: endpoint) == .connected(connected: 1, total: 1))
         if status.isEmpty { try fixture.writeServer(url: address, target: target) }
         #expect(await registrar.status(app: app, targets: [target], url: endpoint) == .connected(connected: 1, total: 1))
         #expect(await registrar.remove(app: app, targets: [target]) == .notConnected)
-        let arguments = status.isEmpty ? [add, remove] : [status, add, status, status, remove]
+        let arguments = status.isEmpty ? [add, remove] : [status, status, add, status, status, status, remove]
         let environment = providerEnvironment.merging(["HOME": fixture.home.path], uniquingKeysWith: { _, home in home })
         #expect(runner.calls == arguments.map {
             FakeAgentCLIRunner.Call(executable: "/fixture/agent", arguments: $0, environment: environment, timeout: 15)
@@ -97,7 +97,11 @@ import Testing
         #expect(targets.count == 2)
         #expect(builtIn.configFile == fixture.home.appendingPathComponent(".claude.json"))
         try fixture.writeServer(url: oldEndpoint.absoluteString, target: builtIn)
-        let runner = FakeAgentCLIRunner([ok, ok, ok])
+        let runner = FakeAgentCLIRunner([ok, ok, ok]) { call in
+            if call.arguments.starts(with: ["mcp", "remove"]) {
+                try? FileManager.default.removeItem(at: builtIn.configFile)
+            }
+        }
         let registrar = DefaultAgentAppRegistrar(runner: runner)
         #expect(await registrar.status(app: .claudeCode, targets: targets, url: endpoint) == .needsUpdate)
         #expect(await registrar.connect(app: .claudeCode, targets: targets, url: endpoint) == .connected(connected: 2, total: 2))
@@ -110,6 +114,62 @@ import Testing
             ["HOME": fixture.home.path], ["HOME": fixture.home.path],
             ["HOME": fixture.home.path, "CLAUDE_CONFIG_DIR": fixture.extra.path],
         ])
+    }
+
+    @Test(arguments: [true, false])
+    func claudeUsesTheLegacyFileWhenBothLayoutsExist(builtIn: Bool) async throws {
+        let fixture = try AgentRegistrationFixture()
+        let home = builtIn ? fixture.home.appendingPathComponent(".claude") : fixture.extra
+        let ref = AgentTrackedHomeRef(provider: .claude, homeURL: home, isBuiltIn: builtIn)
+        let targets = AgentRegistrationTarget.make(app: .claudeCode, homes: [ref], userHome: fixture.home)
+        let target = try #require(targets.first)
+        let legacy = home.appendingPathComponent(".config.json")
+        try fixture.writeServer(url: endpoint.absoluteString, target: target)
+        let foreign = Data(#"{"mcpServers":{"pacemark":{"url":"https://fixture.test/mcp"}}}"#.utf8)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        try foreign.write(to: legacy)
+        let runner = FakeAgentCLIRunner([])
+        let registrar = DefaultAgentAppRegistrar(runner: runner)
+        #expect(await registrar.status(app: .claudeCode, targets: targets, url: endpoint) == .conflict)
+        #expect(await registrar.connect(app: .claudeCode, targets: targets, url: endpoint) == .conflict)
+        #expect(await registrar.remove(app: .claudeCode, targets: targets) == .conflict)
+        #expect(runner.calls.isEmpty)
+        #expect(try Data(contentsOf: legacy) == foreign)
+    }
+
+    @Test(arguments: ["credentials.json", ".claude.json"], [false, true])
+    func claudeRejectsConfigSymlinksOutsideItsAllowedPath(name: String, legacy: Bool) async throws {
+        let fixture = try AgentRegistrationFixture()
+        let targets = fixture.targets(.claudeCode)
+        let target = try #require(targets.first)
+        let foreign = fixture.home.appendingPathComponent(name)
+        // If read, this sentinel would pass the ownership check and authorize a mutation.
+        try Data("""
+            {"mcpServers":{"pacemark":{"url":"\(endpoint.absoluteString)"}}}
+            """.utf8).write(to: foreign)
+        let config = legacy ? fixture.extra.appendingPathComponent(".config.json") : target.configFile
+        try FileManager.default.createSymbolicLink(at: config, withDestinationURL: foreign)
+        let runner = FakeAgentCLIRunner([])
+        let registrar = DefaultAgentAppRegistrar(runner: runner)
+        #expect(await registrar.status(app: .claudeCode, targets: targets, url: endpoint) == .conflict)
+        #expect(await registrar.connect(app: .claudeCode, targets: targets, url: endpoint) == .conflict)
+        #expect(await registrar.remove(app: .claudeCode, targets: targets) == .conflict)
+        #expect(runner.calls.isEmpty)
+    }
+
+    @Test func claudeRechecksBeforeAddingAfterARemoval() async throws {
+        let fixture = try AgentRegistrationFixture()
+        let targets = fixture.targets(.claudeCode)
+        let target = try #require(targets.first)
+        try fixture.writeServer(url: oldEndpoint.absoluteString, target: target)
+        let foreign = Data(#"{"mcpServers":{"pacemark":{"url":"https://fixture.test/mcp"}}}"#.utf8)
+        let runner = FakeAgentCLIRunner([ok]) { call in
+            if call.arguments.starts(with: ["mcp", "remove"]) { try? foreign.write(to: target.configFile) }
+        }
+        let registrar = DefaultAgentAppRegistrar(runner: runner)
+        #expect(await registrar.connect(app: .claudeCode, targets: targets, url: endpoint) == .conflict)
+        #expect(runner.calls.map(\.arguments) == [["mcp", "remove", "--scope", "user", "pacemark"]])
+        #expect(try Data(contentsOf: target.configFile) == foreign)
     }
 
     @Test(arguments: [
@@ -155,6 +215,44 @@ import Testing
         #expect(runner.calls.map(\.arguments) == Array(repeating: ["mcp", "get", "pacemark", "--json"], count: 2))
     }
 
+    @Test(arguments: [true, false])
+    func cliMutationRechecksForAForeignReplacement(removing: Bool) async throws {
+        let fixture = try AgentRegistrationFixture()
+        let targets = fixture.targets(.codex)
+        let owned = codexEntry(url: endpoint.absoluteString)
+        let foreign = codexEntry(url: "https://fixture.test/mcp")
+        let runner = FakeAgentCLIRunner([removing ? owned : missing, foreign])
+        let registrar = DefaultAgentAppRegistrar(runner: runner)
+        let result = if removing {
+            await registrar.remove(app: .codex, targets: targets)
+        } else {
+            await registrar.connect(app: .codex, targets: targets, url: endpoint)
+        }
+        #expect(result == .conflict)
+        #expect(runner.calls.map(\.arguments) == Array(repeating: ["mcp", "get", "pacemark", "--json"], count: 2))
+    }
+
+    @Test(arguments: [AgentAppID.codex, .grokBuild], [true, false])
+    func disabledOwnedEntriesNeedUpdateAndMustBeEnabledAfterConnect(app: AgentAppID, reenables: Bool) async throws {
+        let fixture = try AgentRegistrationFixture()
+        let targets = fixture.targets(app)
+        let address = endpoint.absoluteString
+        func entry(_ enabled: Bool) -> AgentCLIResult {
+            if app == .codex { return codexEntry(url: address, enabled: enabled) }
+            return cliJSON("""
+                [{"name":"pacemark","scope":"user","url":"\(address)","enabled":\(enabled)}]
+                """)
+        }
+        let disabled = entry(false)
+        let runner = FakeAgentCLIRunner([disabled, disabled, disabled, ok, entry(reenables)])
+        let registrar = DefaultAgentAppRegistrar(runner: runner)
+        #expect(await registrar.status(app: app, targets: targets, url: endpoint) == .needsUpdate)
+        let expected: AgentAppStatus = reenables
+            ? .connected(connected: 1, total: 1) : .failed(message: "Couldn’t re-enable the agent registration.")
+        #expect(await registrar.connect(app: app, targets: targets, url: endpoint) == expected)
+        #expect(runner.calls.filter { $0.arguments.starts(with: ["mcp", "add"]) }.count == 1)
+    }
+
     @Test func statusReportsPartialWithoutWritingAndConnectPreservesExistingCurrentEntries() async throws {
         let fixture = try AgentRegistrationFixture()
         let homes = (0..<3).map { index in
@@ -162,7 +260,7 @@ import Testing
         }
         let targets = AgentRegistrationTarget.make(app: .codex, homes: homes, userHome: fixture.home)
         let current = codexEntry(url: endpoint.absoluteString)
-        let runner = FakeAgentCLIRunner([current, current, missing, current, current, missing, ok])
+        let runner = FakeAgentCLIRunner([current, current, missing, current, current, missing, missing, ok])
         let registrar = DefaultAgentAppRegistrar(runner: runner)
         #expect(await registrar.status(app: .codex, targets: targets, url: endpoint) == .connected(connected: 2, total: 3))
         #expect(await registrar.connect(app: .codex, targets: targets, url: endpoint) == .connected(connected: 3, total: 3))
@@ -177,7 +275,8 @@ import Testing
         let legacy = AgentTrackedHomeRef(provider: .cursor, homeURL: fixture.home.appendingPathComponent(".cursor"), isBuiltIn: true)
         let targets = AgentRegistrationTarget.make(app: .grokBuild, homes: [grok, alias, legacy], userHome: fixture.home)
         #expect(targets.count == 1)
-        let runner = FakeAgentCLIRunner([cliJSON(#"[{"name":"pacemark","scope":"project","url":"https://example.test"}]"#), ok])
+        let projectOnly = cliJSON(#"[{"name":"pacemark","scope":"project","url":"https://example.test"}]"#)
+        let runner = FakeAgentCLIRunner([projectOnly, projectOnly, ok])
         let registrar = DefaultAgentAppRegistrar(runner: runner)
         #expect(await registrar.connect(app: .grokBuild, targets: targets, url: endpoint) == .connected(connected: 2, total: 2))
         #expect(runner.calls.last?.arguments.starts(with: ["mcp", "add"]) == true)
@@ -203,21 +302,43 @@ import Testing
         ]
         let targets = AgentRegistrationTarget.make(app: .codex, homes: homes, userHome: fixture.home)
         let current = codexEntry(url: endpoint.absoluteString)
-        let runner = FakeAgentCLIRunner([current, missing, current, missing, ok])
+        let runner = FakeAgentCLIRunner([current, missing, current, missing, missing, ok])
         let registrar = DefaultAgentAppRegistrar(runner: runner)
         #expect(targets.count == 2)
         #expect(await registrar.status(app: .codex, targets: targets, url: endpoint) == .connected(connected: 2, total: 3))
         #expect(await registrar.connect(app: .codex, targets: targets, url: endpoint) == .connected(connected: 3, total: 3))
-        #expect(runner.calls.filter { $0.arguments.starts(with: ["mcp", "get"]) }.count == 4)
+        #expect(runner.calls.filter { $0.arguments.starts(with: ["mcp", "get"]) }.count == 5)
         #expect(runner.calls.filter { $0.arguments.starts(with: ["mcp", "add"]) }.count == 1)
+    }
+
+    @Test(arguments: [true, false])
+    func codexDeduplicatesAliasesBeforeTheConfigExists(directoryAlias: Bool) throws {
+        let fixture = try AgentRegistrationFixture()
+        let alias = fixture.home.appendingPathComponent("alias")
+        let config = fixture.extra.appendingPathComponent("config.toml")
+        if directoryAlias {
+            try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: fixture.extra)
+        } else {
+            try FileManager.default.createDirectory(at: alias, withIntermediateDirectories: true)
+            try FileManager.default.createSymbolicLink(at: alias.appendingPathComponent("config.toml"), withDestinationURL: config)
+        }
+        let homes = [
+            AgentTrackedHomeRef(provider: .codex, homeURL: fixture.extra, isBuiltIn: true),
+            AgentTrackedHomeRef(provider: .codex, homeURL: alias, isBuiltIn: false),
+        ]
+        #expect(!FileManager.default.fileExists(atPath: config.path))
+        let targets = AgentRegistrationTarget.make(app: .codex, homes: homes, userHome: fixture.home)
+        #expect(targets.count == 1)
+        #expect(targets.first?.accountCount == 2)
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["AGENT_REAL_CLI"] == "1"), arguments: [
         AgentAppID.claudeCode, .codex, .grokBuild, .antigravity,
     ])
     func realCLILifecycleInScratchHome(app: AgentAppID) async throws {
-        let fixture = try AgentRegistrationFixture()
-        let executable = try #require(app.resolveExecutable())
+        let cache = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches/pacemark-ci")
+        let fixture = try AgentRegistrationFixture(root: cache)
+        let executable = try #require(await app.resolveExecutable(claudeLocator: CLIExecutableLocator.claude(hintStore: FixtureHintStore())))
         let loginPath = CLIExecutableResolver.resolveLoginPath(fallback: "/usr/bin:/bin")
         let runner = SystemAgentCLIRunner(resolve: { _ in executable }, loginPath: { loginPath }, baseEnvironment: {
             ["CI": "1", "TERM": "dumb", "XDG_CONFIG_HOME": fixture.home.appendingPathComponent("xdg-config").path]
@@ -250,6 +371,25 @@ import Testing
         if !shadow.isEmpty {
             #expect(await registrar.status(app: app, targets: shadow, url: oldEndpoint) == .connected(connected: 1, total: 1))
         }
+        if app == .codex || app == .grokBuild {
+            let target = try #require(targets.first)
+            if app == .codex {
+                let realConfig = try #require(shadow.first?.configFile)
+                try Data("""
+                    [mcp_servers.pacemark]
+                    url = "\(oldEndpoint.absoluteString)"
+                    enabled = false
+                    """.utf8).write(to: realConfig)
+            } else {
+                let result = try await CLIProcessThread.run {
+                    runner.run(executable: executable, arguments: ["mcp", "disable", "pacemark"], environment: target.environment, timeout: 15)
+                }.get()
+                try #require(result.exitCode == 0)
+            }
+            #expect(await registrar.status(app: app, targets: targets, url: oldEndpoint) == .needsUpdate)
+            #expect(await registrar.connect(app: app, targets: targets, url: oldEndpoint) == connected)
+            #expect(await registrar.status(app: app, targets: targets, url: oldEndpoint) == connected)
+        }
         #expect(await registrar.remove(app: app, targets: targets) == .notConnected)
         #expect(await registrar.status(app: app, targets: targets, url: oldEndpoint) == .notConnected)
         if !shadow.isEmpty {
@@ -257,10 +397,10 @@ import Testing
         }
     }
 
-    private func codexEntry(url: String) -> AgentCLIResult {
+    private func codexEntry(url: String, enabled: Bool = true) -> AgentCLIResult {
         let data = try! JSONEncoder().encode(url)
         return cliJSON("""
-            {"name":"pacemark","transport":{"url":\(String(decoding: data, as: UTF8.self))}}
+            {"name":"pacemark","enabled":\(enabled),"transport":{"url":\(String(decoding: data, as: UTF8.self))}}
             """)
     }
 
@@ -273,8 +413,8 @@ final class AgentRegistrationFixture: Sendable {
     let home: URL
     let extra: URL
 
-    init() throws {
-        home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    init(root: URL = FileManager.default.temporaryDirectory) throws {
+        home = root.appendingPathComponent("agent-fixture-\(UUID().uuidString)", isDirectory: true)
         extra = home.appendingPathComponent("extra home", isDirectory: true)
         try FileManager.default.createDirectory(at: extra, withIntermediateDirectories: true)
     }
@@ -322,8 +462,12 @@ private final class FakeAgentCLIRunner: AgentCLIRunner, @unchecked Sendable {
     private let lock = NSLock()
     private var recorded: [Call] = []
     private let results: [AgentCLIResult]
+    private let onCall: @Sendable (Call) -> Void
 
-    init(_ results: [AgentCLIResult]) { self.results = results }
+    init(_ results: [AgentCLIResult], onCall: @escaping @Sendable (Call) -> Void = { _ in }) {
+        self.results = results
+        self.onCall = onCall
+    }
 
     var calls: [Call] { lock.withLock { recorded } }
 
@@ -335,7 +479,13 @@ private final class FakeAgentCLIRunner: AgentCLIRunner, @unchecked Sendable {
         lock.withLock {
             recorded.append(Call(executable: executable, arguments: arguments, environment: environment, timeout: timeout))
             guard recorded.count <= results.count else { return .failure(.transient("Unexpected CLI call.")) }
+            onCall(recorded[recorded.count - 1])
             return .success(results[recorded.count - 1])
         }
     }
+}
+
+private struct FixtureHintStore: CLIExecutableHintStoring {
+    func hint(for executableName: String) -> String? { nil }
+    func setHint(_ path: String?, for executableName: String) {}
 }

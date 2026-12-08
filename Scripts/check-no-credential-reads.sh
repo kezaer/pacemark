@@ -71,9 +71,12 @@ allowed = {
     claude: {
         "Claude account metadata reader": ["return try Data(contentsOf: metadata)"],
     },
-    # The registrar decodes only mcpServers.pacemark, ignoring account and credential fields.
+    # The registrar validates the Claude config path and opens it without following a final symlink.
+    # It decodes only mcpServers.pacemark.
     "Sources/PacemarkCore/AgentAccess/AgentAppRegistrar.swift": {
-        "Claude account metadata reader": ["let data = try Data(contentsOf: configFile)"],
+        "Claude account metadata reader": [
+            "let descriptor = open(resolved.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)",
+        ],
     },
 }
 

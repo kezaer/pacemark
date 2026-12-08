@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Testing
 @testable import PacemarkCore
@@ -66,6 +67,42 @@ import Testing
         let installer = fixture.installer(path: fixture.bin.path)
         await #expect(throws: PacemarkCommandInstallError.installFailed) { try await installer.install() }
         #expect(await installer.status() == .notInstalled)
+    }
+
+    @Test(arguments: [false, true])
+    func removeRestoresAForeignReplacementWithoutClobberingAnotherEntry(originalReplaced: Bool) async throws {
+        let fixture = try InstallerFixture()
+        let foreign = Data("foreign command".utf8)
+        let newer = Data("newer command".utf8)
+        let installer = PacemarkCommandInstaller(
+            home: fixture.home, executableURL: fixture.executable, loginPath: { fixture.bin.path }
+        ) { source, destination in
+            if source == fixture.link {
+                do {
+                    try FileManager.default.removeItem(at: source)
+                    try foreign.write(to: source)
+                    let outcome = PacemarkCommandInstaller.renameEntry(from: source, to: destination)
+                    if outcome == 0, originalReplaced { try newer.write(to: source) }
+                    return outcome
+                } catch {
+                    return EIO
+                }
+            }
+            return PacemarkCommandInstaller.renameEntry(from: source, to: destination)
+        }
+        _ = try await installer.install()
+        if originalReplaced {
+            await #expect(throws: PacemarkCommandInstallError.removeFailed) { try await installer.remove() }
+            #expect(try Data(contentsOf: fixture.link) == newer)
+            let staged = try FileManager.default.contentsOfDirectory(at: fixture.bin, includingPropertiesForKeys: nil)
+                .filter { $0.lastPathComponent.hasPrefix(".pacemark-removal-") }
+            #expect(staged.count == 1)
+            #expect(try Data(contentsOf: #require(staged.first)) == foreign)
+        } else {
+            #expect(try await installer.remove() == .conflict)
+            #expect(try Data(contentsOf: fixture.link) == foreign)
+            #expect(try FileManager.default.contentsOfDirectory(atPath: fixture.bin.path) == ["pacemark"])
+        }
     }
 }
 
