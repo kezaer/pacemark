@@ -6,18 +6,53 @@ public enum AgentAccessServerError: Error, Equatable, Sendable {
     case other(String)
 }
 
+protocol AgentAccessListener: AnyObject, Sendable {
+    var port: NWEndpoint.Port? { get }
+    var newConnectionHandler: (@Sendable (NWConnection) -> Void)? { get set }
+    var stateUpdateHandler: (@Sendable (NWListener.State) -> Void)? { get set }
+    func start(queue: DispatchQueue)
+    func cancel()
+}
+
+extension NWListener: AgentAccessListener {}
+
 /// A stateless MCP endpoint. Construction does not open a socket.
 public final class AgentAccessServer: @unchecked Sendable {
     private let messages: MCPMessages
+    private let onFailure: @Sendable (AgentAccessServerError) -> Void
+    private let makeListener: @Sendable (NWParameters) throws -> any AgentAccessListener
     private let queue = DispatchQueue(label: "Pacemark.AgentAccess")
+    private let failureQueue = DispatchQueue(label: "Pacemark.AgentAccess.Failure")
     // All mutable state and all Network.framework callbacks are confined to queue.
-    private var listener: NWListener?
+    private var listener: (any AgentAccessListener)?
     private var listenerRelease: DispatchGroup?
+    private var boundPort: UInt16?
     private var starting: CheckedContinuation<Result<UInt16, AgentAccessServerError>, Never>?
     private var connections: [ObjectIdentifier: MCPConnection] = [:]
 
-    public init(tools: [MCPToolHandler], serverVersion: String, instructions: String) {
+    /// Reports a terminal failure after start succeeds, on a separate serial queue.
+    /// Startup failures are thrown by start(port:). Explicit stop does not call onFailure.
+    public convenience init(
+        tools: [MCPToolHandler],
+        serverVersion: String,
+        instructions: String,
+        onFailure: @escaping @Sendable (AgentAccessServerError) -> Void = { _ in }
+    ) {
+        self.init(tools: tools, serverVersion: serverVersion, instructions: instructions, onFailure: onFailure) {
+            try NWListener(using: $0)
+        }
+    }
+
+    init(
+        tools: [MCPToolHandler],
+        serverVersion: String,
+        instructions: String,
+        onFailure: @escaping @Sendable (AgentAccessServerError) -> Void,
+        makeListener: @escaping @Sendable (NWParameters) throws -> any AgentAccessListener
+    ) {
         messages = MCPMessages(tools: tools, serverVersion: serverVersion, instructions: instructions)
+        self.onFailure = onFailure
+        self.makeListener = makeListener
     }
 
     public func start(port: UInt16) async throws(AgentAccessServerError) -> UInt16 {
@@ -48,9 +83,8 @@ public final class AgentAccessServer: @unchecked Sendable {
     private func start(
         port: UInt16, continuation: CheckedContinuation<Result<UInt16, AgentAccessServerError>, Never>
     ) {
-        if let listener {
-            if listener.state == .ready, let boundPort = listener.port?.rawValue,
-               port == 0 || port == boundPort {
+        if listener != nil {
+            if let boundPort, port == 0 || port == boundPort {
                 continuation.resume(returning: .success(boundPort))
             } else {
                 continuation.resume(returning: .failure(.other("Listener already started")))
@@ -64,7 +98,7 @@ public final class AgentAccessServer: @unchecked Sendable {
         parameters.allowLocalEndpointReuse = false
 
         do {
-            let pending = try NWListener(using: parameters)
+            let pending = try makeListener(parameters)
             let release = DispatchGroup()
             release.enter()
             listener = pending
@@ -79,22 +113,33 @@ public final class AgentAccessServer: @unchecked Sendable {
                 switch state {
                 case .ready:
                     guard let boundPort = pending.port?.rawValue, boundPort != 0 else {
-                        self.close(.other("Listener did not report a port"))
+                        self.fail(.other("Listener did not report a port"))
                         return
                     }
+                    if let previous = self.boundPort, previous != boundPort {
+                        self.fail(.other("Listener changed ports"))
+                        return
+                    }
+                    self.boundPort = boundPort
                     self.starting?.resume(returning: .success(boundPort))
                     self.starting = nil
-                case let .waiting(error), let .failed(error):
-                    self.close(Self.startError(error, port: port))
+                case let .waiting(error):
+                    // A bind conflict at startup lets the caller try another port.
+                    // Other waiting states can recover on the same listener.
+                    if self.starting != nil, case .posix(.EADDRINUSE) = error {
+                        self.fail(.portInUse(port))
+                    }
+                case let .failed(error):
+                    self.fail(Self.listenerError(error, port: self.boundPort ?? port, running: self.boundPort != nil))
                 case .cancelled:
-                    self.close(.other("Listener cancelled"))
+                    self.fail(.other("Listener cancelled"))
                 default:
                     break
                 }
             }
             pending.newConnectionHandler = { [weak self, weak pending] connection in
                 guard let self, let pending, self.listener === pending,
-                      let boundPort = pending.port?.rawValue else {
+                      let boundPort = self.boundPort else {
                     connection.cancel()
                     return
                 }
@@ -102,13 +147,13 @@ public final class AgentAccessServer: @unchecked Sendable {
             }
             pending.start(queue: queue)
         } catch {
-            continuation.resume(returning: .failure(Self.startError(error, port: port)))
+            continuation.resume(returning: .failure(Self.listenerError(error, port: port)))
         }
     }
 
-    private static func startError(_ error: Error, port: UInt16) -> AgentAccessServerError {
+    private static func listenerError(_ error: Error, port: UInt16, running: Bool = false) -> AgentAccessServerError {
         if case NWError.posix(.EADDRINUSE) = error { return .portInUse(port) }
-        return .other("Couldn’t start the local listener")
+        return .other(running ? "Local listener stopped unexpectedly" : "Couldn’t start the local listener")
     }
 
     private func accept(_ connection: NWConnection, port: UInt16) {
@@ -127,11 +172,21 @@ public final class AgentAccessServer: @unchecked Sendable {
     }
 
     private func close(_ error: AgentAccessServerError) {
+        let listener = self.listener
+        self.listener = nil
+        boundPort = nil
         listener?.cancel()
-        listener = nil
         for client in Array(connections.values) { client.finish() }
         starting?.resume(returning: .failure(error))
         starting = nil
+    }
+
+    private func fail(_ error: AgentAccessServerError) {
+        let wasRunning = boundPort != nil
+        close(error)
+        if wasRunning {
+            failureQueue.async { [onFailure] in onFailure(error) }
+        }
     }
 }
 

@@ -3,15 +3,19 @@ import Testing
 @testable import PacemarkCore
 
 @Suite struct MCPProtocolTests {
-    @Test(arguments: ["2025-11-25", "2025-06-18", "2025-03-26", "2099-12-01"])
-    func initializeNegotiatesVersionAndDescribesServer(_ version: String) async throws {
+    @Test(arguments: [
+        ("2025-11-25", "2025-11-25"), ("2025-06-18", "2025-06-18"),
+        ("2025-03-26", "2025-11-25"), ("2099-12-01", "2025-11-25"),
+    ])
+    func initializeNegotiatesVersionAndDescribesServer(_ version: String, _ expected: String) async throws {
         let response = try await send(#"""
-            {"jsonrpc":"2.0","id":"init","method":"initialize","params":{"protocolVersion":"\#(version)"}}
+            {"jsonrpc":"2.0","id":"init","method":"initialize","params":{
+                "protocolVersion":"\#(version)","capabilities":{},"clientInfo":{"name":"fixture","version":"1"}
+            }}
             """#)
         #expect(response["jsonrpc"] as? String == "2.0")
         #expect(response["id"] as? String == "init")
         let result = try #require(response["result"] as? [String: Any])
-        let expected = version == "2099-12-01" ? "2025-11-25" : version
         #expect(result["protocolVersion"] as? String == expected)
         #expect(result["serverInfo"] as? [String: String] == ["name": "pacemark", "version": "1.5.8"])
         #expect(result["capabilities"] as? [String: [String: Bool]] == ["tools": ["listChanged": false]])
@@ -37,19 +41,43 @@ import Testing
         #expect(result["structuredContent"] == nil)
     }
 
-    @Test func handlerErrorsAndUnknownToolsAreToolResults() async throws {
+    @Test func handlerErrorsAreToolResults() async throws {
         let tool = MCPToolHandler(name: "fixture", description: "", inputSchema: Data(#"{"type":"object"}"#.utf8)) {
             _ in MCPToolResult(text: "Fixture failure", isError: true)
         }
         let messages = MCPMessages(tools: [tool], serverVersion: "test", instructions: "")
-        for (name, text) in [("fixture", "Fixture failure"), ("missing", "Unknown tool")] {
-            let call = try await send(#"""
-                {"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"\#(name)"}}
-                """#, through: messages)
-            let result = try #require(call["result"] as? [String: Any])
-            #expect(result["isError"] as? Bool == true)
-            #expect(result["content"] as? [[String: String]] == [["type": "text", "text": text]])
-        }
+        let call = try await send(#"""
+            {"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"fixture"}}
+            """#, through: messages)
+        let result = try #require(call["result"] as? [String: Any])
+        #expect(result["isError"] as? Bool == true)
+        #expect(result["content"] as? [[String: String]] == [["type": "text", "text": "Fixture failure"]])
+    }
+
+    @Test func unknownToolIsAnInvalidParamsErrorWithTheRequestID() async throws {
+        let response = try await send(#"""
+            {"jsonrpc":"2.0","id":"missing-call","method":"tools/call","params":{"name":"missing"}}
+            """#)
+        let error = try #require(response["error"] as? [String: Any])
+        #expect(error["code"] as? Int == -32602)
+        #expect(response["id"] as? String == "missing-call")
+        #expect(response["result"] == nil)
+    }
+
+    @Test(arguments: [
+        "",
+        #","params":[]"#,
+        #","params":{"protocolVersion":"2025-06-18","capabilities":{}}"#,
+        #","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"fixture","version":"1"}}"#,
+        #","params":{"capabilities":{},"clientInfo":{"name":"fixture","version":"1"}}"#,
+        #","params":{"protocolVersion":"2025-06-18","capabilities":[],"clientInfo":{"name":"fixture","version":"1"}}"#,
+        #","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"fixture"}}"#,
+    ])
+    func initializeRequiresClientHandshakeFields(_ params: String) async throws {
+        let response = try await send(#"{"jsonrpc":"2.0","id":42,"method":"initialize"\#(params)}"#)
+        let error = try #require(response["error"] as? [String: Any])
+        #expect(error["code"] as? Int == -32602)
+        #expect(response["id"] as? Int == 42)
     }
 
     @Test(arguments: [
@@ -57,6 +85,9 @@ import Testing
         ("[{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}]", -32600),
         (#"{"jsonrpc":"1.0","id":1,"method":"ping"}"#, -32600),
         (#"{"jsonrpc":"2.0","id":true,"method":"ping"}"#, -32600),
+        (#"{"jsonrpc":"2.0","id":null,"method":"ping"}"#, -32600),
+        (#"{"jsonrpc":"2.0","id":1.5,"method":"ping"}"#, -32600),
+        (#"{"jsonrpc":"2.0","id":9007199254740992.5,"method":"ping"}"#, -32600),
         (#"{"jsonrpc":"2.0","id":15,"method":"unknown"}"#, -32601),
         (#"{"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"fixture","arguments":[]}}"#, -32602),
     ])
@@ -69,6 +100,12 @@ import Testing
         } else {
             #expect(response["id"] is NSNull)
         }
+    }
+
+    @Test func largeIntegerIDIsPreserved() async throws {
+        let response = try await send(#"{"jsonrpc":"2.0","id":18446744073709551615,"method":"ping"}"#)
+        #expect(response["id"] as? UInt64 == UInt64.max)
+        #expect((response["result"] as? [String: String])?.isEmpty == true)
     }
 
     @Test func toolNotificationsNeverRunHandlers() async {

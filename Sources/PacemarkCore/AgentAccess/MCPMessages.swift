@@ -36,10 +36,10 @@ public struct MCPToolResult: Sendable {
 }
 
 enum MCPVersion {
-    static let supported = ["2025-11-25", "2025-06-18", "2025-03-26"]
+    static let supported = ["2025-11-25", "2025-06-18"]
 
-    static func negotiate(_ requested: String?) -> String {
-        supported.first { $0 == requested } ?? supported[0]
+    static func negotiate(_ requested: String) -> String {
+        supported.contains(requested) ? requested : supported[0]
     }
 }
 
@@ -55,11 +55,13 @@ struct MCPMessages: Sendable {
         }
         guard let request = json as? [String: Any],
               request["jsonrpc"] as? String == "2.0",
-              let method = request["method"] as? String,
-              Self.validID(request["id"]) else {
+              let method = request["method"] as? String else {
             return Self.error(-32600, "Invalid request")
         }
-        guard let id = request["id"] else { return nil }
+        guard let rawID = request["id"] else { return nil }
+        guard let id = Self.requestID(rawID, from: body) else {
+            return Self.error(-32600, "Invalid request")
+        }
         let params = request["params"] as? [String: Any]
         guard request["params"] == nil || params != nil || request["params"] is [Any] else {
             return Self.error(-32602, "Invalid params", id: id)
@@ -67,12 +69,14 @@ struct MCPMessages: Sendable {
 
         switch method {
         case "initialize":
-            guard request["params"] == nil || params != nil,
-                  params?["protocolVersion"] == nil || params?["protocolVersion"] is String else {
+            guard let version = params?["protocolVersion"] as? String,
+                  params?["capabilities"] is [String: Any],
+                  let client = params?["clientInfo"] as? [String: Any],
+                  client["name"] is String, client["version"] is String else {
                 return Self.error(-32602, "Invalid params", id: id)
             }
             return Self.result([
-                "protocolVersion": MCPVersion.negotiate(params?["protocolVersion"] as? String),
+                "protocolVersion": MCPVersion.negotiate(version),
                 "capabilities": ["tools": ["listChanged": false]],
                 "serverInfo": ["name": "pacemark", "version": serverVersion],
                 "instructions": instructions,
@@ -92,7 +96,7 @@ struct MCPMessages: Sendable {
                 return Self.error(-32602, "Invalid params", id: id)
             }
             guard let tool = tools.first(where: { $0.name == name }) else {
-                return Self.result(Self.content(MCPToolResult(text: "Unknown tool", isError: true)), id: id)
+                return Self.error(-32602, "Unknown tool", id: id)
             }
             let result = await tool.call(data)
             var content = Self.content(result)
@@ -108,11 +112,20 @@ struct MCPMessages: Sendable {
         }
     }
 
-    private static func validID(_ id: Any?) -> Bool {
-        if id == nil || id is String || id is NSNull { return true }
+    private struct NumericID: Decodable {
+        var id: Decimal
+    }
+
+    private static func requestID(_ id: Any, from body: Data) -> Any? {
+        if let text = id as? String { return text }
         // JSONSerialization bridges numbers and booleans to NSNumber.
-        guard let number = id as? NSNumber else { return false }
-        return CFGetTypeID(number) != CFBooleanGetTypeID()
+        guard let number = id as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+              var value = (try? JSONDecoder().decode(NumericID.self, from: body))?.id else { return nil }
+        // Decode the source number as Decimal so a Double cannot round away a fractional part.
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &value, 0, .down)
+        guard !value.isNaN, value == rounded else { return nil }
+        return NSDecimalNumber(decimal: value)
     }
 
     private static func definition(_ tool: MCPToolHandler) -> [String: Any]? {
