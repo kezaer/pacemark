@@ -844,6 +844,10 @@ agents_pose() {
             grep -F 'agents.app.codex ' "$tree" | grep -Fq 'Remove Codex CLI'
             forbid 'Connect Codex CLI' "$tree"
             ;;
+        on-antigravity-manual-setup)
+            grep -F 'agents.app.antigravity.status' "$tree" | grep -Fq 'Connect Pacemark in T3’s MCP settings.'
+            forbid 'agents.app.antigravity ' "$tree"
+            ;;
         on-empty)
             grep -Fq 'Supported agent apps on this Mac appear here.' "$tree"
             ;;
@@ -908,7 +912,7 @@ agents() {
             for surface in standard contrast; do
                 flags=()
                 if [[ "$surface" == contrast ]]; then flags+=(--increase-contrast); fi
-                for pose in off on-mixed on-conflict on-checking on-remove-failed on-empty on-port-failed command-installed \
+                for pose in off on-mixed on-conflict on-checking on-remove-failed on-antigravity-manual-setup on-empty on-port-failed command-installed \
                     command-homebrew command-conflict command-not-on-path; do
                     name="agents-${scale}x-$surface-$pose"
                     launch_fixture --scenario single-account --appearance "$look" --pane agents \

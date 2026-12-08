@@ -5,6 +5,7 @@ public struct DemoAgentAccess {
         case onConflict = "on-conflict"
         case onChecking = "on-checking"
         case onRemoveFailed = "on-remove-failed"
+        case onAntigravityManualSetup = "on-antigravity-manual-setup"
         case onEmpty = "on-empty"
         case onPortFailed = "on-port-failed"
         case commandInstalled = "command-installed"
@@ -41,6 +42,8 @@ public struct DemoAgentAccess {
             [.init(id: .claudeCode, status: nil), .init(id: .codex, status: nil)]
         case .onRemoveFailed:
             [.init(id: .codex, status: .failed(message: ""), failedAction: .remove)]
+        case .onAntigravityManualSetup:
+            [.init(id: .antigravity, status: .antigravityManualSetup)]
         default:
             [
                 .init(id: .claudeCode, status: .connected(connected: 1, total: 1)),
@@ -65,7 +68,7 @@ public struct DemoAgentAccess {
 
     static func registrationResult(for status: AgentAppStatus, activity: AgentAccessController.AppActivity) -> AgentAppStatus {
         switch (activity, status) {
-        case (_, .conflict), (_, .failed), (.idle, _): status
+        case (_, .conflict), (_, .failed), (_, .antigravityManualSetup), (.idle, _): status
         case (.removing, _): .notConnected
         case (.connecting, .connected(_, let total)): .connected(connected: total, total: total)
         case (.connecting, _): .connected(connected: 1, total: 1)

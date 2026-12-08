@@ -6,10 +6,10 @@ public protocol AgentPaceSource: AnyObject {
 
 public struct AgentTrackedHome: Sendable, Equatable {
     public let provider: ProviderID
-    public let homeURL: URL
+    public let homeURL: URL?
     public let isBuiltIn: Bool
 
-    public init(provider: ProviderID, homeURL: URL, isBuiltIn: Bool) {
+    public init(provider: ProviderID, homeURL: URL?, isBuiltIn: Bool) {
         self.provider = provider
         self.homeURL = homeURL
         self.isBuiltIn = isBuiltIn

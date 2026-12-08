@@ -31,7 +31,7 @@ if not reports:
     failures.append("No measured captures")
 
 if "--agents" in sys.argv[2:]:
-    poses = ("off", "on-mixed", "on-conflict", "on-checking", "on-remove-failed", "on-empty", "on-port-failed", "command-installed",
+    poses = ("off", "on-mixed", "on-conflict", "on-checking", "on-remove-failed", "on-antigravity-manual-setup", "on-empty", "on-port-failed", "command-installed",
              "command-homebrew", "command-conflict", "command-not-on-path", "on-mixed-sheet")
     siblings = ("general", "warmUp", "expiringResets", "apiSpend")
     largest_offset = 0

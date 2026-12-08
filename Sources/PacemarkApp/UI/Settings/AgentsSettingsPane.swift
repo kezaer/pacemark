@@ -16,7 +16,7 @@ struct AgentsSettingsPane: View {
     private static let commandPath = Text("~/.local/bin").font(PDS.Typography.code)
     private static let paceCommand = Text("pacemark pace --json").font(PDS.Typography.code)
     private static let registrationHelp = Text(
-        "Connect adds a server named \(commandName) to every account Pacemark tracks for that app. Remove deletes only that entry."
+        "Connect adds a server named \(commandName) to the app’s settings. Remove deletes only that entry."
     )
     private static let installHelp = Text("Installs \(commandName) so agents and scripts can run \(paceCommand).")
     private static let commandHelp = Text("Run \(paceCommand) to print each account’s pace as JSON.")
@@ -280,6 +280,8 @@ struct AgentAppRowPresentation: Equatable {
                 ("Connected", .remove, feedback)
             case .notConnected:
                 ("Not connected", .connect, feedback)
+            case .antigravityManualSetup:
+                ("Connect Pacemark in T3’s MCP settings.", nil, nil)
             case .needsUpdate:
                 (nil, retry, feedback ?? .message(canConnect ? "\(outdatedEntry) Connect again to update it." : outdatedEntry))
             case .conflict:

@@ -42,6 +42,12 @@ struct AgentsSettingsPaneTests {
         #expect(row.action == nil && row.error == nil)
     }
 
+    @Test func separateT3ProfileShowsManualSetupWithoutAConnectAction() {
+        let row = AgentAppRowPresentation(status: .antigravityManualSetup, activity: .idle, error: nil)
+        #expect(row.status == "Connect Pacemark in T3’s MCP settings.")
+        #expect(row.action == nil && row.error == nil)
+    }
+
     @Test(arguments: [AgentAppStatus.failed(message: "Private diagnostic"), .connected(connected: 1, total: 2)])
     func failedRemovalOffersRemoveEvenAfterAPartialRecheck(status: AgentAppStatus) {
         let message = "Couldn’t remove Pacemark. Codex CLI reported an error."

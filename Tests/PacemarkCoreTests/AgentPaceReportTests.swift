@@ -176,8 +176,8 @@ struct AgentPaceReportTests {
     }
 
     @MainActor
-    @Test(arguments: [AntigravitySignInTarget.system, .t3Instance(T3Installation.instanceHash("fixture"))])
-    func antigravityKeepsItsOriginalHomeThroughTransientMergeAndRelaunch(source: AntigravitySignInTarget) throws {
+    @Test(arguments: [AntigravitySignInTarget?.some(.system), .some(.t3Instance(T3Installation.instanceHash("fixture"))), nil])
+    func antigravityKeepsTrackedAccountThroughTransientMergeAndRelaunch(source: AntigravitySignInTarget?) throws {
         let home = userHome
         let borrowed = BorrowedHomeEnvironment(scanT3: { .unreadable }, canonicalize: { _ in .failure(.unsupportedProvider) },
                                                userHome: home)
@@ -199,13 +199,17 @@ struct AgentPaceReportTests {
         #expect(first.schedulerMerge(key: key, result: .init(snapshot: reading), attachmentGeneration: 0))
         #expect(first.schedulerMerge(key: key, result: .init(snapshot: .stale(for: .antigravity, reason: .transient("Fixture timeout"))),
                                      attachmentGeneration: 0))
-        let expected = source == .system ? home.appendingPathComponent(".gemini", isDirectory: true)
-            : T3Installation.antigravityDataDirectory(userHome: home, instanceHash: T3Installation.instanceHash("fixture"))
+        let expected: URL? = switch source {
+        case .system: home.appendingPathComponent(".gemini", isDirectory: true)
+        case .t3Instance(let hash): T3Installation.antigravityDataDirectory(userHome: home, instanceHash: hash)
+        case .t3Managed, nil: nil
+        }
         for phase in [first, store()] {
             let input = phase.agentPaceInput(now: now)
-            #expect(input.trackedHomes.first?.homeURL == expected)
+            let tracked = try #require(input.trackedHomes.first { $0.provider == .antigravity })
+            #expect(tracked.homeURL == expected)
             let entries = AgentPaceReport.entries(input, provider: .antigravity)
-            #expect(entries.first { $0.pool == .gemini }?.home == AgentAccountHome.displayPath(expected, userHome: home))
+            #expect(entries.first { $0.pool == .gemini }?.home == (expected.map { AgentAccountHome.displayPath($0, userHome: home) } ?? "unavailable"))
             #expect(entries.first { $0.pool == .gemini }?.observedAt == now)
         }
     }
