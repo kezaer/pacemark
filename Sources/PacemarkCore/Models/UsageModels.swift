@@ -342,7 +342,8 @@ public struct UsageWindow: Sendable, Equatable {
     /// N1: the source's reporting resolution in tenths of a point. Mac-local.
     public let utilizationQuantumTenths: UInt8
     /// D2: the window length the source declared, when its kind does not imply one (Codex's
-    /// non-standard `limit_window_seconds`, a Grok billing period of unusual length). Mac-local.
+    /// non-standard `limit_window_seconds`, a Grok billing period of unusual length).
+    /// The continuity cache retains this duration across launches.
     public let declaredDuration: TimeInterval?
 
     public init(
@@ -567,6 +568,8 @@ public struct UsageSnapshot: Sendable, Equatable {
     /// only OpenCode's signed-in workspace without Go (KTD7, OpenCode plan). Nil on every
     /// other reading.
     public let planStatus: PlanStatus?
+    /// The client source that produced an Antigravity reading, independent of the current selection.
+    let antigravitySource: AntigravitySignInTarget?
 
     /// KTD7 (OpenCode plan): a stored value, so its raw value is permanent once shipped.
     public enum PlanStatus: String, Sendable, Equatable, Codable {
@@ -590,7 +593,8 @@ public struct UsageSnapshot: Sendable, Equatable {
         capturedAt: Date?,
         freshness: Freshness,
         identity: AccountIdentityOutcome? = nil,
-        planStatus: PlanStatus? = nil
+        planStatus: PlanStatus? = nil,
+        antigravitySource: AntigravitySignInTarget? = nil
     ) {
         self.providerID = providerID
         self.windows = windows
@@ -603,6 +607,7 @@ public struct UsageSnapshot: Sendable, Equatable {
         self.freshness = freshness
         self.identity = identity
         self.planStatus = planStatus
+        self.antigravitySource = antigravitySource
     }
 
     /// `--probe-codex` line. Three live states stay distinguishable: an integer
@@ -663,7 +668,8 @@ public struct UsageSnapshot: Sendable, Equatable {
             capturedAt: capturedAt,
             freshness: .stale(reason),
             identity: identity,
-            planStatus: planStatus
+            planStatus: planStatus,
+            antigravitySource: antigravitySource
         )
     }
 
@@ -680,7 +686,8 @@ public struct UsageSnapshot: Sendable, Equatable {
             capturedAt: capturedAt,
             freshness: freshness,
             identity: identity,
-            planStatus: planStatus
+            planStatus: planStatus,
+            antigravitySource: antigravitySource
         )
     }
 
@@ -696,7 +703,8 @@ public struct UsageSnapshot: Sendable, Equatable {
             capturedAt: capturedAt,
             freshness: freshness,
             identity: identity,
-            planStatus: planStatus
+            planStatus: planStatus,
+            antigravitySource: antigravitySource
         )
     }
 
@@ -714,7 +722,8 @@ public struct UsageSnapshot: Sendable, Equatable {
             capturedAt: capturedAt,
             freshness: freshness ?? self.freshness,
             identity: identity,
-            planStatus: planStatus
+            planStatus: planStatus,
+            antigravitySource: antigravitySource
         )
     }
 }
