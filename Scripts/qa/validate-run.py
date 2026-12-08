@@ -1,7 +1,23 @@
 """Check every layout report before marking a live capture pass complete."""
 import json
+import subprocess
 import sys
 from pathlib import Path
+
+
+def tile_surface(capture, card, scale):
+    # The access tile stays visible above the setup sheet. Sample its top inset, above the content.
+    x = round((card["x"] + card["w"] / 2 - 2) * scale)
+    y = round((card["y"] + 7) * scale)
+    size = 4 * scale
+    pixels = subprocess.check_output([
+        "magick", str(capture), "-crop", f"{size}x{size}+{x}+{y}", "+repage",
+        "-colorspace", "sRGB", "-depth", "8", "rgb:-",
+    ])
+    if len(pixels) != size * size * 3:
+        raise ValueError("unexpected tile surface raster size")
+    return sum(pixels) / len(pixels)
+
 
 run = Path(sys.argv[1])
 reports = {path: json.loads(path.read_text()) for path in sorted(run.glob("*.check.json"))}
@@ -15,10 +31,11 @@ if not reports:
     failures.append("No measured captures")
 
 if "--agents" in sys.argv[2:]:
-    poses = ("off", "on-mixed", "on-conflict", "on-empty", "on-port-failed", "command-installed",
+    poses = ("off", "on-mixed", "on-conflict", "on-checking", "on-remove-failed", "on-empty", "on-port-failed", "command-installed",
              "command-homebrew", "command-conflict", "command-not-on-path", "on-mixed-sheet")
     siblings = ("general", "warmUp", "expiringResets", "apiSpend")
     largest_offset = 0
+    tile_deltas = []
     for scale in (1, 2):
         for look in ("light", "dark"):
             prefix = f"agents-{scale}x"
@@ -34,10 +51,21 @@ if "--agents" in sys.argv[2:]:
                         failures.append(f"{name} is missing")
                         continue
                     if surface == "contrast":
-                        standard = run / f"{prefix}-standard-{pose}-{look}.png"
+                        standard_name = f"{prefix}-standard-{pose}-{look}"
+                        standard = run / f"{standard_name}.png"
                         contrast = run / f"{name}.png"
-                        if standard.is_file() and contrast.is_file() and standard.read_bytes() == contrast.read_bytes():
-                            failures.append(f"{name} is identical to its standard capture")
+                        standard_report = reports.get(run / f"{standard_name}.check.json")
+                        if standard_report and standard.is_file() and contrast.is_file():
+                            try:
+                                card = next(node for node in standard_report["geometry"] if node["id"] == "pds.card")
+                                delta = abs(tile_surface(contrast, card, scale) - tile_surface(standard, card, scale))
+                                tile_deltas.append(delta)
+                                if delta < 1.5:
+                                    failures.append(f"{name} tile surface differs by only {delta:.1f}/255 from standard")
+                            except StopIteration:
+                                failures.append(f"{name} is missing the access tile")
+                            except (OSError, subprocess.CalledProcessError, ValueError) as error:
+                                failures.append(f"{name} could not measure Increase Contrast: {error}")
                     nodes = {node["id"]: node for node in report["geometry"] if node["id"]}
                     if pose == "on-port-failed":
                         remove = nodes.get("agents.app.claudeCode")
@@ -73,6 +101,7 @@ if "--agents" in sys.argv[2:]:
                             failures.append(f"{name} {app} action is {offset:.2f} pt from the row centre")
     if not failures:
         print(f"Largest Agents chip-to-row centre offset: {largest_offset:.2f} pt")
+        print(f"Smallest Increase Contrast tile surface difference: {min(tile_deltas):.1f}/255 across {len(tile_deltas)} pairs")
 
 if "--expiring-resets" in sys.argv[2:]:
     reference = None

@@ -8,6 +8,7 @@ struct AgentsSettingsPane: View {
     let controller: AgentAccessController
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.controlActiveState) private var controlState
     @State private var showsOtherApps = false
     @State private var isChangingCommand = false
     @State private var statusRefresh = 0
@@ -55,6 +56,9 @@ struct AgentsSettingsPane: View {
         .onChange(of: controller.isEnabled) { _, enabled in
             if enabled { statusRefresh += 1 }
         }
+        .onChange(of: controlState) { _, state in
+            if state == .key { statusRefresh += 1 }
+        }
     }
 
     private var accessTile: some View {
@@ -90,13 +94,14 @@ struct AgentsSettingsPane: View {
                     // The registration note is a section caption. Use the preceding header’s padding.
                     .padding(.top, -PDS.Space.s)
             }
-            if controller.apps.isEmpty && !controller.isLoadingApps {
-                PDSEmptyState("Supported agent apps on this Mac appear here.")
-                    .padding(.top, -PDS.Space.s)
-            } else {
-                if controller.isLoadingApps && controller.apps.isEmpty {
+            if controller.apps.isEmpty {
+                if controller.hasDiscoveredApps {
+                    PDSEmptyState("Supported agent apps on this Mac appear here.")
+                        .padding(.top, -PDS.Space.s)
+                } else {
                     SettingsLedgerHelp("Looking for agent apps…")
                 }
+            } else {
                 ForEach(controller.apps) { app in
                     appRow(app)
                 }
@@ -123,7 +128,7 @@ struct AgentsSettingsPane: View {
     private func appRow(_ app: AgentAccessController.AppRow) -> some View {
         let canConnect = controller.serverURL != nil
         let row = AgentAppRowPresentation(status: app.status, activity: app.activity, error: app.errorMessage,
-                                          canConnect: canConnect)
+                                          failedAction: app.failedAction, canConnect: canConnect)
         return PDSRow {
             VStack(alignment: .leading, spacing: PDS.Space.xs) {
                 HStack(spacing: PDS.Space.xs) {
@@ -253,18 +258,22 @@ struct AgentAppRowPresentation: Equatable {
     let action: Action?
     let error: Issue?
 
-    init(status: AgentAppStatus, activity: AgentAccessController.AppActivity, error: String?, canConnect: Bool = true) {
+    init(status: AgentAppStatus?, activity: AgentAccessController.AppActivity, error: String?,
+         failedAction: AgentAccessController.AppAction? = nil, canConnect: Bool = true) {
         switch activity {
         case .connecting:
             (self.status, action, self.error) = ("Connecting…", nil, nil)
         case .removing:
             (self.status, action, self.error) = ("Removing…", nil, nil)
         case .idle:
-            let feedback = (canConnect ? error : nil).map(Issue.message)
+            let retry: Action = failedAction == .remove ? .remove : .connect
+            let feedback = (canConnect || retry == .remove ? error : nil).map(Issue.message)
             let outdatedEntry = "Pacemark’s entry is out of date."
             let presentation: (String?, Action?, Issue?) = switch status {
+            case nil:
+                ("Checking…", nil, nil)
             case .connected(let connected, let total) where connected < total:
-                ("Connected to \(connected) of \(total) accounts", .connect, feedback)
+                ("Connected to \(connected) of \(total) accounts", retry, feedback)
             case .connected(let connected, _) where connected > 1:
                 ("Connected to \(connected) accounts", .remove, feedback)
             case .connected:
@@ -272,11 +281,11 @@ struct AgentAppRowPresentation: Equatable {
             case .notConnected:
                 ("Not connected", .connect, feedback)
             case .needsUpdate:
-                (nil, .connect, feedback ?? .message(canConnect ? "\(outdatedEntry) Connect again to update it." : outdatedEntry))
+                (nil, retry, feedback ?? .message(canConnect ? "\(outdatedEntry) Connect again to update it." : outdatedEntry))
             case .conflict:
                 (nil, nil, .conflict)
             case .failed(let message):
-                (nil, .connect, error.map(Issue.message) ?? .message(message))
+                (nil, retry, error.map(Issue.message) ?? .message(message))
             }
             (self.status, action, self.error) = presentation
         }

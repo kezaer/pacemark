@@ -36,13 +36,29 @@ struct AgentsSettingsPaneTests {
         #expect(removing.action == nil)
     }
 
+    @Test func anUncheckedAppHasNoAction() {
+        let row = AgentAppRowPresentation(status: nil, activity: .idle, error: nil)
+        #expect(row.status == "Checking…")
+        #expect(row.action == nil && row.error == nil)
+    }
+
+    @Test(arguments: [AgentAppStatus.failed(message: "Private diagnostic"), .connected(connected: 1, total: 2)])
+    func failedRemovalOffersRemoveEvenAfterAPartialRecheck(status: AgentAppStatus) {
+        let message = "Couldn’t remove Pacemark. Codex CLI reported an error."
+        let row = AgentAppRowPresentation(status: status, activity: .idle, error: message,
+                                          failedAction: .remove, canConnect: false)
+        #expect(row.action == .remove)
+        #expect(row.error == .message(message))
+    }
+
     @Test func conflictHasNoActionAndAFailedConnectionCanBeRetried() {
         let conflict = AgentAppRowPresentation(status: .conflict, activity: .idle, error: nil)
-        let failed = AgentAppRowPresentation(status: .failed(message: "Can’t read status."), activity: .idle, error: nil)
+        let failed = AgentAppRowPresentation(status: .failed(message: "Couldn’t connect."), activity: .idle,
+                                             error: nil, failedAction: .connect)
         #expect(conflict.action == nil)
         #expect(conflict.error == .conflict)
         #expect(failed.action == .connect)
-        #expect(failed.error == .message("Can’t read status."))
+        #expect(failed.error == .message("Couldn’t connect."))
     }
 
     @Test func keepsTheKnownStatusAndActionAfterAnOperationFails() {

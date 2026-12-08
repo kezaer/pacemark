@@ -833,6 +833,17 @@ agents_pose() {
             grep -F 'agents.app.codex ' "$tree" | grep -Fq 'Connect Codex CLI'
             forbid 'agents.app.claudeCode ' "$tree"
             ;;
+        on-checking)
+            for app in claudeCode codex; do
+                grep -F "agents.app.$app.status" "$tree" | grep -Fq 'Checking…'
+                forbid "agents.app.$app " "$tree"
+            done
+            ;;
+        on-remove-failed)
+            grep -Fq 'Couldn’t remove Pacemark. Codex CLI reported an error.' "$tree"
+            grep -F 'agents.app.codex ' "$tree" | grep -Fq 'Remove Codex CLI'
+            forbid 'Connect Codex CLI' "$tree"
+            ;;
         on-empty)
             grep -Fq 'Supported agent apps on this Mac appear here.' "$tree"
             ;;
@@ -870,7 +881,7 @@ agents() {
             for surface in standard contrast; do
                 flags=()
                 if [[ "$surface" == contrast ]]; then flags+=(--increase-contrast); fi
-                for pose in off on-mixed on-conflict on-empty on-port-failed command-installed \
+                for pose in off on-mixed on-conflict on-checking on-remove-failed on-empty on-port-failed command-installed \
                     command-homebrew command-conflict command-not-on-path; do
                     name="agents-${scale}x-$surface-$pose"
                     launch_fixture --scenario single-account --appearance "$look" --pane agents \
