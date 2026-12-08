@@ -170,6 +170,62 @@ struct AgentAccessControllerTests {
                 == "Another server named pacemark is set up in this app. Remove it there first.")
     }
 
+    enum ListenerChange: CaseIterable, Sendable { case none, stop, restart }
+
+    @Test(arguments: ListenerChange.allCases, [false, true])
+    func connectChecksTheServerAndHomeAfterExecutableLookup(change: ListenerChange, detachHome: Bool) async throws {
+        let lookup = AsyncGate()
+        defer { lookup.release() }
+        let runner = PausingCodexRunner(lookup: lookup)
+        let fixture = try Fixture(registrationRunner: runner)
+        defer { fixture.cleanUp() }
+        fixture.source.trackedHomes = Array(fixture.source.trackedHomes.prefix(1))
+        let controller = fixture.controller
+        controller.setEnabled(true)
+        await controller.waitForStartup()
+        await controller.refreshApps()
+        let firstURL = try #require(controller.serverURL)
+
+        let connect = Task { await controller.connect(.codex) }
+        await lookup.waitUntilEntered()
+        #expect(runner.addCalls == 0)
+        if change != .none { controller.setEnabled(false) }
+        if change == .restart {
+            controller.setEnabled(true)
+            await controller.waitForStartup()
+            #expect(controller.serverURL == firstURL)
+        }
+        if detachHome { fixture.source.trackedHomes = [] }
+        lookup.release()
+        await connect.value
+
+        if change != .none || detachHome {
+            #expect(runner.addCalls == 0)
+            #expect(controller.apps.first?.status != .connected(connected: 1, total: 1))
+        } else {
+            #expect(runner.addCalls == 1)
+            #expect(controller.apps.first?.status == .connected(connected: 1, total: 1))
+        }
+        #expect(controller.apps.first?.activity == .idle)
+    }
+
+    @Test func connectWithoutTrackedHomesExplainsHowToAddAnAccount() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        fixture.source.trackedHomes.removeAll { $0.provider == .codex }
+        let controller = fixture.controller
+        controller.setEnabled(true)
+        await controller.waitForStartup()
+        await controller.refreshApps()
+
+        await controller.connect(.codex)
+        #expect(await fixture.registrar.calls == [.status])
+        #expect(controller.apps.first?.status == .notConnected)
+        #expect(controller.apps.first?.activity == .idle)
+        #expect(controller.apps.first?.errorMessage
+                == "Pacemark doesn’t track an account for Codex CLI yet. Add one in Accounts, then connect.")
+    }
+
     @Test(arguments: [false, true])
     func replacementRefreshKeepsResultsWhenTheFirstCallerIsCancelled(enableDuringScan: Bool) async throws {
         let (scanStarted, signalScan) = AsyncStream.makeStream(of: Void.self)
@@ -212,6 +268,44 @@ struct AgentAccessControllerTests {
         #expect(await fixture.registrar.url?.port == (enableDuringScan ? 47_232 : 47_231))
     }
 
+    @Test func replacementRefreshWaitsForStatusFromTheCurrentHomes() async throws {
+        let originalScan = AsyncGate()
+        let updatedScan = AsyncGate()
+        defer {
+            originalScan.release()
+            updatedScan.release()
+        }
+        let fixture = try Fixture(readStatus: { targetCount in
+            await (targetCount == 1 ? originalScan : updatedScan).pause()
+            return .connected(connected: 1, total: targetCount)
+        })
+        defer { fixture.cleanUp() }
+        let allHomes = fixture.source.trackedHomes
+        fixture.source.trackedHomes = Array(allHomes.prefix(1))
+        let controller = fixture.controller
+        let first = Task { await controller.refreshApps() }
+        await originalScan.waitUntilEntered()
+        fixture.source.trackedHomes = allHomes
+        let (replacementStarted, signalReplacement) = AsyncStream.makeStream(of: Void.self)
+        let replacement = Task {
+            signalReplacement.yield(())
+            await controller.refreshApps()
+        }
+        var replacements = replacementStarted.makeAsyncIterator()
+        await replacements.next()
+        originalScan.release()
+
+        await updatedScan.waitUntilEntered()
+        #expect(controller.apps.first?.status == .notConnected)
+        #expect(controller.isLoadingApps)
+        updatedScan.release()
+        await first.value
+        await replacement.value
+        #expect(await fixture.registrar.calls == [.status, .status])
+        #expect(controller.apps.first?.status == .connected(connected: 1, total: 2))
+        #expect(!controller.isLoadingApps)
+    }
+
     @Test func commandReadsAndChangesOnlyOnRequest() async throws {
         let fixture = try Fixture()
         defer { fixture.cleanUp() }
@@ -227,8 +321,44 @@ struct AgentAccessControllerTests {
         #expect(await fixture.command.calls == [.status, .install, .remove])
     }
 
+    enum NewerCommandAction: CaseIterable, Sendable { case refresh, install, remove }
+
+    @Test(arguments: NewerCommandAction.allCases)
+    func oldCommandStatusCannotOverwriteNewerState(action: NewerCommandAction) async throws {
+        let firstRead = AsyncGate()
+        defer { firstRead.release() }
+        let fixture = try Fixture(readCommand: { read in
+            if read == 1 {
+                await firstRead.pause()
+                return .conflict
+            }
+            return .installedByHomebrew
+        })
+        defer { fixture.cleanUp() }
+        let controller = fixture.controller
+        let old = Task { await controller.refreshCommandStatus() }
+        await firstRead.waitUntilEntered()
+
+        let expected: PacemarkCommandStatus
+        switch action {
+        case .refresh:
+            await controller.refreshCommandStatus()
+            expected = .installedByHomebrew
+        case .install:
+            await controller.installCommand()
+            expected = .installed(path: "/fixture/bin/pacemark", onPATH: true)
+        case .remove:
+            await controller.removeCommand()
+            expected = .notInstalled
+        }
+        #expect(controller.commandStatus == expected)
+        firstRead.release()
+        await old.value
+        #expect(controller.commandStatus == expected)
+    }
+
     // P19
-    @Test func getPaceOverLoopbackReturnsOneCachedSnapshotAndNoRefresh() async throws {
+    @Test func getPaceOverLoopbackReadsOneCachedSnapshot() async throws {
         let fixture = try Fixture(useRealServer: true)
         defer { fixture.cleanUp() }
         fixture.controller.setEnabled(true)
@@ -270,7 +400,6 @@ struct AgentAccessControllerTests {
         #expect(rejected["structuredContent"] == nil)
         #expect((rejected["content"] as? [[String: String]])?.first?["text"] == AgentPaceToolError.unknownProvider.errorDescription)
         #expect(fixture.source.reads == 1)
-        #expect(fixture.source.refreshes == 0)
     }
 
     private func waitUntil(_ condition: @MainActor () -> Bool) async throws {
@@ -298,24 +427,31 @@ struct AgentAccessControllerTests {
         let runtime: AgentAccessRuntimeFile
         let factory: FakeServerFactory
         let registrar: FakeRegistrar
-        let command = FakeCommand()
+        let command: FakeCommand
         let controller: AgentAccessController
 
         init(enabled: Bool = false, port: UInt16? = nil, occupied: Set<UInt16> = [],
              firstStartGate: AsyncStream<Void>? = nil, useRealServer: Bool = false,
-             firstStatusRead: @escaping @Sendable () async -> Void = {}) throws {
+             registrationRunner: (any AgentCLIRunner)? = nil,
+             firstStatusRead: @escaping @Sendable () async -> Void = {},
+             readStatus: @escaping @Sendable (Int) async -> AgentAppStatus? = { _ in nil },
+             readCommand: @escaping @Sendable (Int) async -> PacemarkCommandStatus = { _ in .notInstalled }) throws {
             directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             runtime = AgentAccessRuntimeFile(directory: directory)
             source = FakeSource(home: directory)
             let factory = FakeServerFactory(occupied: occupied, firstStartGate: firstStartGate)
             self.factory = factory
-            registrar = FakeRegistrar(firstStatusRead: firstStatusRead)
+            registrar = FakeRegistrar(firstStatusRead: firstStatusRead, readStatus: readStatus)
+            command = FakeCommand(readStatus: readCommand)
+            let registration: any AgentAppRegistrar
+            if let registrationRunner { registration = DefaultAgentAppRegistrar(runner: registrationRunner) }
+            else { registration = registrar }
             preferences.agentAccessEnabled = enabled
             preferences.agentAccessPort = port
             controller = AgentAccessController(
                 preferences: preferences, source: source, runtimeFile: runtime,
-                installedApps: { [.codex] }, registrar: registrar, command: command
+                installedApps: { [.codex] }, registrar: registration, command: command
             ) { tool, onFailure in
                 if useRealServer {
                     return EphemeralServer(server: .init(
@@ -335,11 +471,16 @@ struct AgentAccessControllerTests {
     @MainActor private final class FakeSource: AgentPaceSource {
         let home: URL
         private(set) var reads = 0
-        private(set) var refreshes = 0
+        var trackedHomes: [AgentTrackedHome]
 
-        init(home: URL) { self.home = home }
-
-        func refresh() { refreshes += 1 }
+        init(home: URL) {
+            self.home = home
+            trackedHomes = [
+                .init(provider: .codex, homeURL: home.appendingPathComponent(".codex"), isBuiltIn: true),
+                .init(provider: .codex, homeURL: home.appendingPathComponent(".codex-extra"), isBuiltIn: false),
+                .init(provider: .grok, homeURL: home.appendingPathComponent(".grok"), isBuiltIn: true),
+            ]
+        }
 
         func agentPaceInput(now: Date) -> AgentPaceInput {
             reads += 1
@@ -352,11 +493,7 @@ struct AgentAccessControllerTests {
                                              homeURL: home.appendingPathComponent(".\(provider.raw)"), userHome: home,
                                              snapshot: reading)
             }
-            return .init(accounts: accounts, now: now, trackedHomes: [
-                .init(provider: .codex, homeURL: home.appendingPathComponent(".codex"), isBuiltIn: true),
-                .init(provider: .codex, homeURL: home.appendingPathComponent(".codex-extra"), isBuiltIn: false),
-                .init(provider: .grok, homeURL: home.appendingPathComponent(".grok"), isBuiltIn: true),
-            ])
+            return .init(accounts: accounts, now: now, trackedHomes: trackedHomes)
         }
     }
 
@@ -424,12 +561,17 @@ struct AgentAccessControllerTests {
     private actor FakeRegistrar: AgentAppRegistrar {
         enum Call { case status, connect, remove }
         private let firstStatusRead: @Sendable () async -> Void
+        private let readStatus: @Sendable (Int) async -> AgentAppStatus?
         private(set) var calls: [Call] = []
         private(set) var targetCount = 0
         private(set) var url: URL?
         private var result: AgentAppStatus = .notConnected
 
-        init(firstStatusRead: @escaping @Sendable () async -> Void) { self.firstStatusRead = firstStatusRead }
+        init(firstStatusRead: @escaping @Sendable () async -> Void,
+             readStatus: @escaping @Sendable (Int) async -> AgentAppStatus?) {
+            self.firstStatusRead = firstStatusRead
+            self.readStatus = readStatus
+        }
 
         func setResult(_ result: AgentAppStatus) { self.result = result }
 
@@ -438,10 +580,11 @@ struct AgentAccessControllerTests {
             targetCount = targets.count
             self.url = url
             if calls.count == 1 { await firstStatusRead() }
-            return result
+            return await readStatus(targets.count) ?? result
         }
 
-        func connect(app: AgentAppID, targets: [AgentRegistrationTarget], url: URL) async -> AgentAppStatus {
+        func connect(app: AgentAppID, targets: [AgentRegistrationTarget], url: URL,
+                     mayWrite: @escaping @Sendable (AgentRegistrationTarget) -> Bool) async -> AgentAppStatus {
             calls.append(.connect)
             self.url = url
             return result
@@ -456,10 +599,13 @@ struct AgentAccessControllerTests {
     private actor FakeCommand: AgentCommandInstalling {
         enum Call { case status, install, remove }
         private(set) var calls: [Call] = []
+        private let readStatus: @Sendable (Int) async -> PacemarkCommandStatus
+
+        init(readStatus: @escaping @Sendable (Int) async -> PacemarkCommandStatus) { self.readStatus = readStatus }
 
         func status() async -> PacemarkCommandStatus {
             calls.append(.status)
-            return .notInstalled
+            return await readStatus(calls.filter { $0 == .status }.count)
         }
 
         func install() async throws(PacemarkCommandInstallError) -> PacemarkCommandStatus {
@@ -470,6 +616,53 @@ struct AgentAccessControllerTests {
         func remove() async throws(PacemarkCommandInstallError) -> PacemarkCommandStatus {
             calls.append(.remove)
             return .notInstalled
+        }
+    }
+
+    private struct AsyncGate: Sendable {
+        private let entered = AsyncStream.makeStream(of: Void.self)
+        private let released = AsyncStream.makeStream(of: Void.self)
+
+        func pause() async {
+            entered.continuation.yield(())
+            for await _ in released.stream { break }
+        }
+
+        func waitUntilEntered() async {
+            var iterator = entered.stream.makeAsyncIterator()
+            _ = await iterator.next()
+        }
+
+        func release() { released.continuation.finish() }
+    }
+
+    private final class PausingCodexRunner: AgentCLIRunner, Sendable {
+        private let lookup: AsyncGate
+        private let lookups = Mutex(0)
+        private let additions = Mutex(0)
+        var addCalls: Int { additions.withLock { $0 } }
+
+        init(lookup: AsyncGate) { self.lookup = lookup }
+
+        func executable(for app: AgentAppID) async -> String? {
+            let lookupCount = lookups.withLock {
+                $0 += 1
+                return $0
+            }
+            if lookupCount == 2 { await lookup.pause() }
+            return "/fixture/codex"
+        }
+
+        func run(executable: String, arguments: [String], environment: [String: String], timeout: TimeInterval)
+            -> Result<AgentCLIResult, FailureReason> {
+            if arguments.starts(with: ["mcp", "get"]) {
+                return .success(AgentCLIResult(exitCode: 1, codexEntryMissing: true))
+            }
+            if arguments.starts(with: ["mcp", "add"]) {
+                additions.withLock { $0 += 1 }
+                return .success(AgentCLIResult(exitCode: 0))
+            }
+            return .failure(.transient("Unexpected registration command."))
         }
     }
 }

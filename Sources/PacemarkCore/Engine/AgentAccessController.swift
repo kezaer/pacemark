@@ -176,15 +176,21 @@ extension PacemarkCommandInstaller: AgentCommandInstalling {}
         await waitForStartup()
         guard !Task.isCancelled, !isTerminating else { return }
         apps = installed.map { app in apps.first { $0.id == app } ?? AppRow(id: app, status: .notConnected) }
-        var url = registrationURL(live)
         while true {
-            await scanAppStatuses(live, url: url)
+            let homes = live.readPace().trackedHomes
+            let url = registrationURL(live)
+            let revisions = appRevisions
+            let idleApps = apps.filter { $0.activity == .idle }.map(\.id)
+            let statuses = await Self.scanAppStatuses(live, apps: idleApps, homes: homes, url: url)
             await waitForStartup()
             guard !Task.isCancelled, !isTerminating else { return }
-            let currentURL = registrationURL(live)
-            // Enabling during the scan can choose a different port on the first start.
-            guard currentURL != url else { return }
-            url = currentURL
+            // Homes may change while a caller is waiting, and first startup may choose a new port.
+            guard homes == live.readPace().trackedHomes, url == registrationURL(live) else { continue }
+            for (app, status) in statuses {
+                guard revisions[app] == appRevisions[app], let index = rowIndex(app) else { continue }
+                updateRow(index, status: status, activity: .idle)
+            }
+            return
         }
     }
 
@@ -192,22 +198,19 @@ extension PacemarkCommandInstaller: AgentCommandInstalling {}
         serverURL ?? Self.endpoint(port: live.preferences.agentAccessPort ?? Self.defaultPort)
     }
 
-    private func scanAppStatuses(_ live: Live, url: URL) async {
-        let homes = trackedHomes(live)
-        let revisions = appRevisions
-        let idleApps = apps.filter { $0.activity == .idle }
+    private nonisolated static func scanAppStatuses(
+        _ live: Live, apps: [AgentAppID], homes: [AgentTrackedHome], url: URL
+    ) async -> [(AgentAppID, AgentAppStatus)] {
         await withTaskGroup(of: (AgentAppID, AgentAppStatus).self) { group in
-            for row in idleApps {
+            for app in apps {
                 group.addTask {
-                    let targets = AgentRegistrationTarget.make(app: row.id, homes: homes)
-                    return (row.id, await live.registrar.status(app: row.id, targets: targets, url: url))
+                    let targets = registrationTargets(for: app, homes: homes)
+                    return (app, await live.registrar.status(app: app, targets: targets, url: url))
                 }
             }
-            for await (app, status) in group {
-                guard !Task.isCancelled, !isTerminating,
-                      revisions[app] == appRevisions[app], let index = rowIndex(app) else { continue }
-                updateRow(index, status: status, activity: .idle)
-            }
+            var statuses: [(AgentAppID, AgentAppStatus)] = []
+            for await status in group { statuses.append(status) }
+            return statuses
         }
     }
 
@@ -217,7 +220,7 @@ extension PacemarkCommandInstaller: AgentCommandInstalling {}
             apps[index].errorMessage = "Turn on agent access before connecting."
             return
         }
-        await changeRegistration(app, action: .connect(url))
+        await changeRegistration(app, action: .connect(url, generation: serverGeneration))
     }
 
     public func remove(_ app: AgentAppID) async {
@@ -225,7 +228,8 @@ extension PacemarkCommandInstaller: AgentCommandInstalling {}
     }
 
     public func refreshCommandStatus() async {
-        guard let live, !isChangingCommand, !isTerminating else { return }
+        guard let live, !Task.isCancelled, !isChangingCommand, !isTerminating else { return }
+        commandRevision += 1
         let revision = commandRevision
         let status = await live.command.status()
         guard revision == commandRevision, !Task.isCancelled, !isTerminating else { return }
@@ -312,7 +316,7 @@ extension PacemarkCommandInstaller: AgentCommandInstalling {}
     }
 
     private enum RegistrationAction: Sendable {
-        case connect(URL)
+        case connect(URL, generation: Int)
         case remove
 
         var activity: AppActivity {
@@ -326,47 +330,71 @@ extension PacemarkCommandInstaller: AgentCommandInstalling {}
     private func changeRegistration(_ app: AgentAppID, action: RegistrationAction) async {
         guard let index = rowIndex(app), apps[index].activity == .idle, !isTerminating else { return }
         appRevisions[app, default: 0] += 1
+        let revision = appRevisions[app]
         apps[index].activity = action.activity
         apps[index].errorMessage = nil
         let status: AgentAppStatus
+        var errorMessage: String?
         if let live {
-            let homes = trackedHomes(live)
-            status = await Self.register(app, action: action, homes: homes, registrar: live.registrar)
+            let homes = live.readPace().trackedHomes
+            let targets = await CLIProcessThread.run { Self.registrationTargets(for: app, homes: homes) }
+            switch action {
+            case .connect(let url, let generation):
+                if !isCurrentServer(generation) {
+                    status = .notConnected
+                } else if targets.isEmpty {
+                    status = .notConnected
+                    errorMessage = "Pacemark doesn’t track an account for \(Self.appTitle(app)) yet. Add one in Accounts, then connect."
+                } else {
+                    status = await live.registrar.connect(app: app, targets: targets, url: url,
+                                                          mayWrite: registrationWriteGuard(live, generation: generation))
+                }
+            case .remove:
+                status = await live.registrar.remove(app: app, targets: targets)
+            }
         } else {
             status = DemoAgentAccess.registrationResult(for: apps[index].status, activity: action.activity)
         }
-        guard let finishedIndex = rowIndex(app), !isTerminating else { return }
-        updateRow(finishedIndex, status: status, activity: action.activity)
+        guard let finishedIndex = rowIndex(app), appRevisions[app] == revision, !isTerminating else { return }
+        if live != nil, case .connect(_, let generation) = action, !isCurrentServer(generation) {
+            updateRow(finishedIndex, status: .notConnected, activity: .connecting,
+                      errorMessage: "Agent access changed. Try connecting again.")
+            return
+        }
+        updateRow(finishedIndex, status: status, activity: action.activity, errorMessage: errorMessage)
     }
 
     private func rowIndex(_ app: AgentAppID) -> Int? {
         apps.firstIndex { $0.id == app }
     }
 
-    private func updateRow(_ index: Int, status: AgentAppStatus, activity: AppActivity) {
+    private func updateRow(_ index: Int, status: AgentAppStatus, activity: AppActivity, errorMessage: String? = nil) {
         let id = apps[index].id
-        let errorMessage: String?
+        let message: String?
         switch status {
         case .conflict:
-            errorMessage = "Another server named pacemark is set up in this app. Remove it there first."
+            message = "Another server named pacemark is set up in this app. Remove it there first."
         case .failed:
-            errorMessage = Self.registrationError(app: id, activity: activity)
+            message = Self.registrationError(app: id, activity: activity)
         default:
-            errorMessage = nil
+            message = nil
         }
-        apps[index] = AppRow(id: id, status: status, errorMessage: errorMessage)
+        apps[index] = AppRow(id: id, status: status, errorMessage: errorMessage ?? message)
+    }
+
+    private static func appTitle(_ app: AgentAppID) -> String {
+        switch app {
+        case .claudeCode: "Claude Code"
+        case .codex: "Codex CLI"
+        case .grokBuild: "Grok Build"
+        case .antigravity: "Antigravity"
+        case .geminiCLI: "Gemini CLI"
+        case .copilotCLI: "Copilot CLI"
+        }
     }
 
     private static func registrationError(app: AgentAppID, activity: AppActivity) -> String {
-        let title: String
-        switch app {
-        case .claudeCode: title = "Claude Code"
-        case .codex: title = "Codex CLI"
-        case .grokBuild: title = "Grok Build"
-        case .antigravity: title = "Antigravity"
-        case .geminiCLI: title = "Gemini CLI"
-        case .copilotCLI: title = "Copilot CLI"
-        }
+        let title = appTitle(app)
         switch activity {
         case .connecting: return "Couldn’t connect. \(title) reported an error."
         case .removing: return "Couldn’t remove Pacemark. \(title) reported an error."
@@ -374,20 +402,32 @@ extension PacemarkCommandInstaller: AgentCommandInstalling {}
         }
     }
 
-    private func trackedHomes(_ live: Live) -> [AgentTrackedHomeRef] {
-        live.readPace().trackedHomes.map {
+    private nonisolated static func registrationTargets(for app: AgentAppID, homes: [AgentTrackedHome]) -> [AgentRegistrationTarget] {
+        let references = homes.map {
             AgentTrackedHomeRef(provider: $0.provider, homeURL: $0.homeURL, isBuiltIn: $0.isBuiltIn)
         }
+        return AgentRegistrationTarget.make(app: app, homes: references)
     }
 
-    private nonisolated static func register(
-        _ app: AgentAppID, action: RegistrationAction, homes: [AgentTrackedHomeRef],
-        registrar: any AgentAppRegistrar
-    ) async -> AgentAppStatus {
-        let targets = AgentRegistrationTarget.make(app: app, homes: homes)
-        switch action {
-        case .connect(let url): return await registrar.connect(app: app, targets: targets, url: url)
-        case .remove: return await registrar.remove(app: app, targets: targets)
+    private func isCurrentServer(_ generation: Int) -> Bool {
+        !isTerminating && serverGeneration == generation && serverURL != nil
+    }
+
+    private func registrationWriteGuard(_ live: Live, generation: Int) -> @Sendable (AgentRegistrationTarget) -> Bool {
+        { [weak self] target in
+            // The registrar calls this on its process thread. Resolve symlinks there and
+            // recheck the main actor state again immediately before releasing the write.
+            let homes = DispatchQueue.main.sync { () -> [AgentTrackedHome]? in
+                guard let self, self.isCurrentServer(generation) else { return nil }
+                return live.readPace().trackedHomes
+            }
+            guard let homes, Self.registrationTargets(for: target.app, homes: homes).contains(where: {
+                $0.configFile == target.configFile && $0.environment == target.environment
+            }) else { return false }
+            return DispatchQueue.main.sync {
+                guard let self, self.isCurrentServer(generation) else { return false }
+                return homes == live.readPace().trackedHomes
+            }
         }
     }
 

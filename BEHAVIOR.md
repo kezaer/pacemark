@@ -135,6 +135,8 @@ The loopback MCP endpoint supports protocol versions `2025-11-25` and `2025-06-1
 
 The listener stays open through recoverable waits. A startup failure goes to the caller of `start(port:)`. A terminal failure after startup closes the listener and notifies its owner.
 
+The `pacemark pace --json` command runs without starting the app interface or polling. It checks `--provider` against the same provider IDs as `get_pace` and returns exit 64 for an unknown ID before reading the runtime record. It returns exit 69 with instructions to open Pacemark and enable agent access if the listener is unavailable. It expects `serverInfo.name` to be `pacemark` in the initialize response. A different or missing name returns exit 69 before the CLI sends the initialized notification or requests pace data.
+
 ## Settings navigation and General
 
 Opening a new Settings window selects **General**. The popover's Settings action, including Command-comma in the popover, selects General even if Settings is open. A plain Settings action brings an already visible window forward on its current pane. Named shortcuts, including menu bar overflow recovery, select their named pane. The sidebar offers General, Accounts, Menu Bar, Pace, Popover, Notifications, Warm-Up, Expiring Resets, API Spend, Agents and About. Picking a pane only changes the current window. The old saved pane setting is cleared on launch.
@@ -149,7 +151,9 @@ Settings and About show the release version and build number for published bundl
 
 Connect and Remove check the registration in each tracked home before changing it through the official CLI. Claude uses its legacy registration file when present. Pacemark refuses a Claude config link that points outside its allowed path. Settings flags an outdated address or disabled Pacemark entry and offers Connect to update it. Pacemark checks the result through the official CLI or its registration metadata.
 
-Settings checks installed apps and their registration status when the pane requests it. Connect requires the listener to be running. Remove stays available for a connected app if the listener cannot start. If you add another tracked home after connecting, Settings reports partial registration. Use Connect again to register the new home. Pacemark leaves a foreign entry named `pacemark` in place. **Show Setup…** provides separate copy controls for the address and JSON once the listener is running. The command-line tool row shows installation status and any PATH or file conflict that needs attention.
+Settings checks installed apps and their registration status when the pane requests it. It repeats a check if the tracked homes or listener address change during the check. Connect requires the listener to be running and checks that the same listener and target home are still current before each write. Remove stays available for a connected app if the listener cannot start. If the app has no eligible tracked home, Settings directs you to Accounts. If you add another tracked home after connecting, Settings reports partial registration. Use Connect again to register the new home. Pacemark leaves a foreign entry named `pacemark` in place.
+
+**Show Setup…** provides separate copy controls for the address and JSON once the listener is running. The command-line tool row shows installation status and any PATH or file conflict that needs attention.
 
 ## Demo and QA
 

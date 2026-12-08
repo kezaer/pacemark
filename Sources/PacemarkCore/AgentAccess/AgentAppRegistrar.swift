@@ -20,8 +20,16 @@ extension AgentRegistrationTarget {
 
 public protocol AgentAppRegistrar: Sendable {
     func status(app: AgentAppID, targets: [AgentRegistrationTarget], url: URL) async -> AgentAppStatus
-    func connect(app: AgentAppID, targets: [AgentRegistrationTarget], url: URL) async -> AgentAppStatus
+    /// Check `mayWrite` on the process thread immediately before each Connect mutation.
+    func connect(app: AgentAppID, targets: [AgentRegistrationTarget], url: URL,
+                 mayWrite: @escaping @Sendable (AgentRegistrationTarget) -> Bool) async -> AgentAppStatus
     func remove(app: AgentAppID, targets: [AgentRegistrationTarget]) async -> AgentAppStatus
+}
+
+public extension AgentAppRegistrar {
+    func connect(app: AgentAppID, targets: [AgentRegistrationTarget], url: URL) async -> AgentAppStatus {
+        await connect(app: app, targets: targets, url: url, mayWrite: { _ in true })
+    }
 }
 
 public protocol AgentCLIRunner: Sendable {
@@ -127,8 +135,9 @@ public actor DefaultAgentAppRegistrar: AgentAppRegistrar {
         await perform(.status(url.absoluteString), app: app, targets: targets)
     }
 
-    public func connect(app: AgentAppID, targets: [AgentRegistrationTarget], url: URL) async -> AgentAppStatus {
-        await perform(.connect(url.absoluteString), app: app, targets: targets)
+    public func connect(app: AgentAppID, targets: [AgentRegistrationTarget], url: URL,
+                        mayWrite: @escaping @Sendable (AgentRegistrationTarget) -> Bool) async -> AgentAppStatus {
+        await perform(.connect(url.absoluteString, mayWrite), app: app, targets: targets)
     }
 
     public func remove(app: AgentAppID, targets: [AgentRegistrationTarget]) async -> AgentAppStatus {
@@ -149,12 +158,12 @@ public actor DefaultAgentAppRegistrar: AgentAppRegistrar {
 
 private enum RegistrationAction: Sendable {
     case status(String)
-    case connect(String)
+    case connect(String, @Sendable (AgentRegistrationTarget) -> Bool)
     case remove
 
     var expectedURL: String? {
         switch self {
-        case .status(let url), .connect(let url): url
+        case .status(let url), .connect(let url, _): url
         case .remove: nil
         }
     }
@@ -164,6 +173,7 @@ private enum RegistrationEntry: Equatable {
     case absent
     case owned(url: String, enabled: Bool)
     case conflict
+    case aborted
 
     init(presentURL: String?, enabled: Bool = true) {
         if let url = presentURL, Self.isOwnedURL(url) {
@@ -205,6 +215,7 @@ private struct RegistrationOperation: Sendable {
                 switch try apply(target: target, executable: executable) {
                 case .absent: break
                 case .conflict: conflict = true
+                case .aborted: return .failed(message: "The agent access settings changed. Try connecting again.")
                 case .owned(let url, let enabled):
                     if enabled, url == action.expectedURL { connected += target.accountCount } else { needsUpdate = true }
                 }
@@ -224,10 +235,10 @@ private struct RegistrationOperation: Sendable {
     private func apply(target: AgentRegistrationTarget, executable: String) throws(FailureReason) -> RegistrationEntry {
         let entry = try read(target: target, executable: executable)
         switch (action, entry) {
-        case (.status, _), (_, .conflict), (.remove, .absent): return entry
+        case (.status, _), (_, .conflict), (_, .aborted), (.remove, .absent): return entry
         case (.remove, .owned):
             return try removeOwnedEntry(target: target, executable: executable)
-        case (.connect(let url), _):
+        case (.connect(let url, _), _):
             let desired = RegistrationEntry.owned(url: url, enabled: true)
             guard entry != desired else { return entry }
             if app == .claudeCode, case .owned = entry {
@@ -246,7 +257,7 @@ private struct RegistrationOperation: Sendable {
     ) throws(FailureReason) -> RegistrationEntry {
         let latest = try read(target: target, executable: executable)
         guard case .owned = latest, latest != keeping else { return latest }
-        try mutate(removeArguments, target: target, executable: executable)
+        guard try mutate(removeArguments, target: target, executable: executable) else { return .aborted }
         return .absent
     }
 
@@ -258,7 +269,7 @@ private struct RegistrationOperation: Sendable {
         if app == .claudeCode, latest != .absent {
             throw .transient("The Claude registration changed. Try connecting again.")
         }
-        try mutate(addArguments(url: url), target: target, executable: executable)
+        guard try mutate(addArguments(url: url), target: target, executable: executable) else { return .aborted }
         if case .owned(_, false) = latest {
             let verified = try read(target: target, executable: executable)
             guard verified == desired else { throw .transient("Couldn’t re-enable the agent registration.") }
@@ -319,9 +330,11 @@ private struct RegistrationOperation: Sendable {
         }
     }
 
-    private func mutate(_ arguments: [String], target: AgentRegistrationTarget, executable: String) throws(FailureReason) {
+    private func mutate(_ arguments: [String], target: AgentRegistrationTarget, executable: String) throws(FailureReason) -> Bool {
+        if case .connect(_, let mayWrite) = action, !mayWrite(target) { return false }
         let result = try run(arguments, target: target, executable: executable)
         guard result.exitCode == 0 else { throw .transient("Couldn’t change the agent registration.") }
+        return true
     }
 
     private func run(
