@@ -131,6 +131,8 @@ Hover over a supported reading for a rate over the last hour for a 5-hour window
 
 Agent access starts off. Turning it on starts a read-only MCP listener on `127.0.0.1`. The `get_pace` tool and `pacemark pace --json` report cached readings with their observation times and accept an optional provider filter. A query never triggers a refresh. The first successful start saves the port. It tries 47231 first and tries the next nine ports only if earlier ones are occupied. Subsequent starts reuse the saved port and report a conflict if it is occupied. Pacemark restores the switch on launch. Turning it off, quitting, or losing the listener removes the running app’s endpoint file. [P19](PRODUCT.md#quality-gates).
 
+Claude's `main` uses the all-models weekly quota, and its Fable quota appears in `fable`. Other Claude model quotas and Codex model counters are omitted. JSON reports pace as a number rounded to at most two decimal places.
+
 The loopback MCP endpoint supports protocol versions `2025-11-25` and `2025-06-18`. An initialize request supplies the protocol version, client capabilities and client name and version. Pacemark offers its newest version when the requested version is unsupported. The endpoint accepts one JSON-RPC message per request and requires a string or integer ID on requests that expect a response. An unknown tool returns an invalid-params error. A failure reported by a tool appears in the tool result.
 
 The listener stays open through recoverable waits. A startup failure goes to the caller of `start(port:)`. A terminal failure after startup closes the listener and notifies its owner.

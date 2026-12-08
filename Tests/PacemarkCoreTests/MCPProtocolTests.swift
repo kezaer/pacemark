@@ -54,6 +54,16 @@ import Testing
         #expect(result["content"] as? [[String: String]] == [["type": "text", "text": "Fixture failure"]])
     }
 
+    @Test func structuredContentPreservesDecimalNumbers() async throws {
+        let tool = MCPToolHandler(name: "fixture", description: "", inputSchema: Data(#"{"type":"object"}"#.utf8)) {
+            _ in MCPToolResult(structuredContent: Data(#"{"accounts":[{"main":{"pace":1.16}}]}"#.utf8), text: "Fixture")
+        }
+        let messages = MCPMessages(tools: [tool], serverVersion: "test", instructions: "")
+        let request = Data(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"fixture"}}"#.utf8)
+        let response = try #require(await messages.response(to: request))
+        #expect(String(decoding: response, as: UTF8.self).contains(#""structuredContent":{"accounts":[{"main":{"pace":1.16}}]}"#))
+    }
+
     @Test func unknownToolIsAnInvalidParamsErrorWithTheRequestID() async throws {
         let response = try await send(#"""
             {"jsonrpc":"2.0","id":"missing-call","method":"tools/call","params":{"name":"missing"}}

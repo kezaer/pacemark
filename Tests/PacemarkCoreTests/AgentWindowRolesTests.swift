@@ -7,19 +7,25 @@ struct AgentWindowRolesTests {
 
     @Test(arguments: [true, false])
     func claudeKeepsFableSeparateFromAllModels(hasFable: Bool) {
+        let reset = now.addingTimeInterval(6 * 86_400)
         let text = """
             Current session: 6% used · resets Jul 31 at 5:20pm (America/Los_Angeles)
-            Current week (all models): 4% used · resets Aug 6 at 10am (America/Los_Angeles)
+            Current week (all models): 14% used · resets Aug 6 at 10am (America/Los_Angeles)
             Current week (Sonnet): 99% used · resets Aug 6 at 10am (America/Los_Angeles)
             """
-        let fable = "Current week (Fable): 7% used · resets Aug 6 at 10am (America/Los_Angeles)"
+        let fable = "Current week (Fable): 15% used · resets Aug 6 at 10am (America/Los_Angeles)"
         let windows = ClaudeUsageParser.parse(hasFable ? text + "\n" + fable : text).map {
-            UsageWindow(kind: $0.kind, utilization: $0.percentUsed, resetSchedule: .unresolved(.absent))
+            UsageWindow(kind: $0.kind, utilization: $0.percentUsed, resetsAt: reset)
         }
         let entry = report(.claude, windows: windows).first
         #expect(entry?.main?.period == .weekly)
-        #expect(entry?.main?.usedPercent == 4)
-        #expect(entry?.fable?.usedPercent == (hasFable ? 7 : nil))
+        #expect(entry?.main?.usedPercent == 14)
+        #expect(entry?.main?.pace == 0.98)
+        #expect(entry?.fable?.usedPercent == (hasFable ? 15 : nil))
+        #expect(entry?.fable?.pace == (hasFable ? 1.06 : nil))
+        let partial = report(.claude, windows: windows.filter { $0.kind != .weekly }).first
+        #expect(partial?.main == nil)
+        #expect(partial?.fable == entry?.fable)
     }
 
     @Test func codexSkipsModelCountersAndCanLackAMainWindow() {

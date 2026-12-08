@@ -27,6 +27,18 @@ public struct AgentPaceMain: Encodable, Equatable, Sendable {
         case resetsInHours = "resets_in_hours"
         case exhaustedUntil = "exhausted_until"
     }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(period, forKey: .period)
+        if let pace, let decimal = Decimal(string: String(format: "%.2f", pace),
+                                           locale: Locale(identifier: "en_US_POSIX")) {
+            try container.encode(decimal, forKey: .pace)
+        }
+        try container.encodeIfPresent(usedPercent, forKey: .usedPercent)
+        try container.encodeIfPresent(resetsInHours, forKey: .resetsInHours)
+        try container.encodeIfPresent(exhaustedUntil, forKey: .exhaustedUntil)
+    }
 }
 
 public enum AgentFiveHour: Encodable, Equatable, Sendable {

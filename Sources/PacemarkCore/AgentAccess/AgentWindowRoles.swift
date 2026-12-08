@@ -28,6 +28,12 @@ struct AgentWindowRoles {
             LongWindow(window: window, period: period, capturedAt: snapshot.capturedAt)
         }
         switch snapshot.providerID {
+        case .claude:
+            let weekly = windows.first { $0.kind == .weekly }
+            let fiveHour = windows.first { $0.kind == .fiveHour }
+            let fable = windows.first(where: isFable)
+            return [Self(main: weekly.map { long($0, .weekly) }, fiveHour: fiveHour,
+                         fable: fable.map { long($0, .weekly) })]
         case .antigravity:
             return AntigravityRowLabels.Pool.allCases.map { pool in
                 let poolWindows = windows.filter { AntigravityRowLabels.parse($0.kind)?.pool == pool }
@@ -66,9 +72,7 @@ struct AgentWindowRoles {
             }
             let main = tightest(candidates, now: now)
             let fiveHour = windows.first { $0.kind == .fiveHour }
-            let fable = snapshot.providerID == .claude ? windows.first(where: isFable) : nil
-            return [Self(main: main, fiveHour: fiveHour,
-                         fable: fable.map { long($0, .weekly) })]
+            return [Self(main: main, fiveHour: fiveHour)]
         }
     }
 

@@ -77,10 +77,9 @@ public enum AgentCLIClient {
                     .compactMap { $0["text"] as? String }.filter { !$0.isEmpty }.joined(separator: "\n")
                 return Output(EX_SOFTWARE, stderr: message.isEmpty ? protocolError : message)
             }
-            guard let structured = tool["structuredContent"] as? [String: Any] else {
-                throw ProtocolError.invalidResponse
-            }
-            var json = try JSONSerialization.data(withJSONObject: structured, options: [.prettyPrinted, .sortedKeys])
+            let structured = try JSONDecoder().decode(ToolReply.self, from: called).result.structuredContent
+            var json = try JSONSerialization.data(withJSONObject: structured.mapValues(\.value),
+                                                  options: [.prettyPrinted, .sortedKeys])
             json.append(0x0a)
             return Output(EX_OK, stdout: json)
         } catch let error as URLError where error.code == .cannotConnectToHost {
@@ -114,6 +113,14 @@ public enum AgentCLIClient {
     private enum ProtocolError: Error {
         case invalidResponse
         case remote(String)
+    }
+
+    private struct ToolReply: Decodable {
+        struct Result: Decodable {
+            let structuredContent: [String: MCPJSONValue]
+        }
+
+        let result: Result
     }
 
     private static func result(from data: Data, id: String) throws -> [String: Any] {

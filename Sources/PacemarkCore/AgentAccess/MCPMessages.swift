@@ -35,6 +35,30 @@ public struct MCPToolResult: Sendable {
     }
 }
 
+/// Keeps decimal numbers intact when structured content passes through JSONSerialization.
+struct MCPJSONValue: Decodable {
+    let value: Any
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if container.decodeNil() {
+            value = NSNull()
+        } else if let boolean = try? container.decode(Bool.self) {
+            value = boolean
+        } else if let string = try? container.decode(String.self) {
+            value = string
+        } else if let decimal = try? container.decode(Decimal.self) {
+            value = NSDecimalNumber(decimal: decimal)
+        } else if let object = try? container.decode([String: Self].self) {
+            value = object.mapValues(\.value)
+        } else if let array = try? container.decode([Self].self) {
+            value = array.map(\.value)
+        } else {
+            value = try container.decode(Double.self)
+        }
+    }
+}
+
 enum MCPVersion {
     static let supported = ["2025-11-25", "2025-06-18"]
 
@@ -101,10 +125,10 @@ struct MCPMessages: Sendable {
             let result = await tool.call(data)
             var content = Self.content(result)
             if let structuredContent = result.structuredContent {
-                guard let object = Self.object(from: structuredContent) else {
+                guard let object = try? JSONDecoder().decode([String: MCPJSONValue].self, from: structuredContent) else {
                     return Self.error(-32603, "Invalid structured content", id: id)
                 }
-                content["structuredContent"] = object
+                content["structuredContent"] = object.mapValues(\.value)
             }
             return Self.result(content, id: id)
         default:
