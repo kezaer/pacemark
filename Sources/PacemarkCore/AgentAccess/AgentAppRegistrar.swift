@@ -183,6 +183,7 @@ private enum RegistrationEntry: Equatable {
     case absent
     case owned(url: String, enabled: Bool)
     case conflict
+    case antigravityManualSetup
     case aborted
 
     init(presentURL: String?, enabled: Bool = true) {
@@ -227,7 +228,10 @@ private struct RegistrationOperation: Sendable {
                 switch try apply(target: target, executable: executable) {
                 case .absent: break
                 case .conflict: conflict = true
-                case .aborted: return .failed(message: "The agent access settings changed. Try connecting again.")
+                case .antigravityManualSetup: return .antigravityManualSetup
+                case .aborted:
+                    if target.requiresT3Setup { return .antigravityManualSetup }
+                    return .failed(message: "The agent access settings changed. Try connecting again.")
                 case .owned(let url, let enabled):
                     if enabled, url == action.expectedURL { connected += target.accountCount } else { needsUpdate = true }
                 }
@@ -239,6 +243,7 @@ private struct RegistrationOperation: Sendable {
         if let failure { return .failed(message: failure.message) }
         if needsUpdate { return .needsUpdate }
         if connected > 0 {
+            if targets.contains(where: \.requiresT3Setup) { return .antigravityManualSetup }
             return .connected(connected: connected, total: targets.reduce(0) { $0 + $1.accountCount })
         }
         return .notConnected
@@ -247,7 +252,7 @@ private struct RegistrationOperation: Sendable {
     private func apply(target: AgentRegistrationTarget, executable: String) throws(FailureReason) -> RegistrationEntry {
         let entry = try read(target: target, executable: executable)
         switch (action, entry) {
-        case (.status, _), (_, .conflict), (_, .aborted), (.remove, .absent): return entry
+        case (.status, _), (_, .conflict), (_, .antigravityManualSetup), (_, .aborted), (.remove, .absent): return entry
         case (.remove, .owned):
             return try removeOwnedEntry(target: target, executable: executable)
         case (.connect(let url, _), _):
@@ -277,7 +282,7 @@ private struct RegistrationOperation: Sendable {
         url: String, desired: RegistrationEntry, target: AgentRegistrationTarget, executable: String
     ) throws(FailureReason) -> RegistrationEntry {
         let latest = try read(target: target, executable: executable)
-        guard latest != .conflict, latest != desired else { return latest }
+        guard latest != .conflict, latest != .antigravityManualSetup, latest != desired else { return latest }
         if app == .claudeCode, latest != .absent {
             throw .transient("The Claude registration changed. Try connecting again.")
         }
@@ -291,7 +296,11 @@ private struct RegistrationOperation: Sendable {
 
     private func read(target: AgentRegistrationTarget, executable: String) throws(FailureReason) -> RegistrationEntry {
         switch app {
-        case .claudeCode, .antigravity, .geminiCLI:
+        case .antigravity:
+            let file = try regularConfigFile(target.openAntigravityConfig())
+            guard !target.requiresT3Setup else { return .antigravityManualSetup }
+            return try readConfig(file)
+        case .claudeCode, .geminiCLI:
             return try readConfig(target.activeConfigFile())
         case .codex:
             let reply = try run(["mcp", "get", "pacemark", "--json"], target: target, executable: executable)
@@ -316,7 +325,7 @@ private struct RegistrationOperation: Sendable {
         }
     }
 
-    private var unreadableStatus: FailureReason { .decode("The agent returned an unreadable registration status.") }
+    private var unreadableStatus: FailureReason { AgentRegistrationTarget.unreadableConfig }
 
     private func readConfig(_ configFile: URL) throws(FailureReason) -> RegistrationEntry {
         let resolved = configFile.resolvingSymlinksInPath()
@@ -325,15 +334,25 @@ private struct RegistrationOperation: Sendable {
                 .appendingPathComponent(configFile.lastPathComponent)
             guard resolved.path == allowed.path else { return .conflict }
         }
+        let descriptor = open(resolved.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        if descriptor < 0, errno == ENOENT { return .absent }
+        if descriptor < 0, errno == ELOOP, app == .claudeCode { return .conflict }
+        return try readConfig(regularConfigFile(descriptor))
+    }
+
+    private func regularConfigFile(_ descriptor: Int32?) throws(FailureReason) -> FileHandle? {
+        guard let descriptor else { return nil }
+        guard descriptor >= 0 else { throw unreadableStatus }
+        let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(descriptor, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { throw unreadableStatus }
+        return file
+    }
+
+    private func readConfig(_ file: FileHandle?) throws(FailureReason) -> RegistrationEntry {
+        guard let file else { return .absent }
         do {
-            let descriptor = open(resolved.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
-            if descriptor < 0, errno == ENOENT { return .absent }
-            if descriptor < 0, errno == ELOOP, app == .claudeCode { return .conflict }
-            guard descriptor >= 0 else { throw unreadableStatus }
-            let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-            var info = stat()
-            guard fstat(descriptor, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
-                  let data = try file.readToEnd() else { throw unreadableStatus }
+            guard let data = try file.readToEnd() else { throw unreadableStatus }
             let config = try JSONDecoder().decode(MCPConfig.self, from: data)
             guard config.hasPacemark else { return .absent }
             return RegistrationEntry(presentURL: config.server?.url(for: app))
@@ -344,6 +363,10 @@ private struct RegistrationOperation: Sendable {
 
     private func mutate(_ arguments: [String], target: AgentRegistrationTarget, executable: String) throws(FailureReason) -> Bool {
         if case .connect(_, let mayWrite) = action, !mayWrite(target) { return false }
+        if app == .antigravity {
+            guard !target.requiresT3Setup else { return false }
+            _ = try regularConfigFile(target.openAntigravityConfig())
+        }
         let result = try run(arguments, target: target, executable: executable)
         guard result.exitCode == 0 else { throw .transient("Couldn’t change the agent registration.") }
         return true

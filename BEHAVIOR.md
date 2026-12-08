@@ -137,8 +137,6 @@ The loopback MCP endpoint supports protocol versions `2025-11-25` and `2025-06-1
 
 The listener stays open through recoverable waits. A startup failure goes to the caller of `start(port:)`. A terminal failure after startup closes the listener and notifies its owner.
 
-The Antigravity Connect action uses standalone `agy` and its `~/.gemini/config/mcp_config.json` whenever Pacemark tracks Antigravity, including when usage comes from a T3-managed account. A T3 profile linked to that file sees the same registration. For separate T3 profiles, configure the server in T3’s MCP settings.
-
 The `pacemark pace --json` command runs without starting the app interface or polling. It checks `--provider` against the same provider IDs as `get_pace` and returns exit 64 for an unknown ID before reading the runtime record. It returns exit 69 with instructions to open Pacemark and enable agent access if the listener is unavailable. It expects `serverInfo.name` to be `pacemark` in the initialize response. A different or missing name returns exit 69 before the CLI sends the initialized notification or requests pace data.
 
 ## Settings navigation and General
@@ -155,9 +153,11 @@ Settings and About show the release version and build number for published bundl
 
 Connect and Remove check the registration in each tracked home before changing it through the official CLI. Claude uses its legacy registration file when present. Pacemark refuses a Claude config link that points outside its allowed path. Settings flags an outdated address or disabled Pacemark entry and offers Connect to update it. Pacemark checks the result through the official CLI or its registration metadata.
 
+Antigravity Connect uses standalone `agy` and `~/.gemini/config/mcp_config.json` for the system account or a tracked account whose usage home is unknown. For a known T3-managed home, its profile config must resolve to the standalone file. A separate profile shows **Connect Pacemark in T3’s MCP settings.** Pacemark refuses symlinks at the standalone config or any of its directories below the user’s home before reading the file or calling `agy` to change it.
+
 Agents checks installed apps and command status when the pane opens, when access turns on, and when the Settings window becomes key while Agents is selected. Leaving the pane cancels discovery and any remaining registration reads once the last requester leaves. New app rows show **Checking…** and offer no registration action until their first status arrives. Pacemark repeats a check if the tracked homes or listener address change during it.
 
-Connect requires the listener to be running and checks that the same listener and target home are still current before each write. Remove stays available for a connected app if the listener cannot start. A failed Connect offers Connect again. A failed Remove keeps Remove available, including when a recheck finds that only some homes still have the entry. If the app has no eligible tracked home, Settings directs you to Accounts. If you add another tracked home after connecting, Settings reports partial registration. Use Connect again to register the new home. Pacemark leaves a foreign entry named `pacemark` in place.
+Connect requires the listener to be running and checks that the same listener and target home are still current before each write. Remove stays available for a connected app if the listener cannot start. A failed Connect offers Connect again. A failed Remove keeps Remove available, including when a recheck finds that only some homes still have the entry. If Pacemark tracks no matching account, Settings directs you to Accounts. If a tracked account has no supported configuration, Settings offers manual setup. If you add another tracked home after connecting, Settings reports partial registration. Use Connect again to register the new home. Pacemark leaves a foreign entry named `pacemark` in place.
 
 **Show Setup…** provides separate copy controls for the address and JSON once the listener is running. The command-line tool row shows installation status and any PATH or file conflict that needs attention.
 

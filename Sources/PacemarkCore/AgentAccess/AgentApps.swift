@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 public enum AgentAppID: String, CaseIterable, Sendable {
@@ -72,6 +73,37 @@ public struct AgentRegistrationTarget: Equatable, Sendable {
     public let configFile: URL
     public private(set) var accountCount = 1
     let environment: [String: String]
+    private var antigravityProfileConfigs: Set<URL> = []
+
+    private static let antigravityConfigDirectories = [".gemini", "config"]
+    private static let antigravityConfigFileName = "mcp_config.json"
+    static let unreadableConfig = FailureReason.decode("The agent returned an unreadable registration status.")
+
+    var requiresT3Setup: Bool {
+        guard !antigravityProfileConfigs.isEmpty, let home = environment["HOME"] else { return false }
+        let standalone = Self.antigravityConfig(in: URL(fileURLWithPath: home).resolvingSymlinksInPath())
+        return antigravityProfileConfigs.contains { Self.canonicalConfigURL($0).path != standalone.path }
+    }
+
+    func openAntigravityConfig() throws(FailureReason) -> Int32? {
+        guard let home = environment["HOME"] else { throw Self.unreadableConfig }
+        var directory = open(home, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard directory >= 0 else { throw Self.unreadableConfig }
+        defer { close(directory) }
+
+        // Walk below HOME by descriptor so a parent symlink can never redirect a read.
+        for component in Self.antigravityConfigDirectories {
+            let child = openat(directory, component, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            if child < 0, errno == ENOENT { return nil }
+            guard child >= 0 else { throw Self.unreadableConfig }
+            close(directory)
+            directory = child
+        }
+        let descriptor = openat(directory, Self.antigravityConfigFileName, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        if descriptor < 0, errno == ENOENT { return nil }
+        guard descriptor >= 0 else { throw Self.unreadableConfig }
+        return descriptor
+    }
 
     /// Resolves config-file symlinks. Call off the main actor with the current tracked homes.
     public static func make(app: AgentAppID, homes: [AgentTrackedHomeRef]) -> [Self] {
@@ -83,15 +115,21 @@ public struct AgentRegistrationTarget: Equatable, Sendable {
         var targetIndices: [String: Int] = [:]
         for home in homes {
             guard let target = target(app: app, home: home, userHome: userHome) else { continue }
-            let path = canonicalConfigURL((try? target.activeConfigFile()) ?? target.configFile).path
+            let path = app == .antigravity ? target.configFile.path
+                : canonicalConfigURL((try? target.activeConfigFile()) ?? target.configFile).path
             if let index = targetIndices[path] {
                 targets[index].accountCount += 1
+                targets[index].antigravityProfileConfigs.formUnion(target.antigravityProfileConfigs)
             } else {
                 targetIndices[path] = targets.count
                 targets.append(target)
             }
         }
         return targets
+    }
+
+    private static func antigravityConfig(in userHome: URL) -> URL {
+        userHome.appendingPathComponent((antigravityConfigDirectories + [antigravityConfigFileName]).joined(separator: "/"))
     }
 
     private static func canonicalConfigURL(_ url: URL, linksRemaining: Int = 40) -> URL {
@@ -129,7 +167,13 @@ public struct AgentRegistrationTarget: Equatable, Sendable {
             environment["GROK_HOME"] = path
             configFile = registrationHome.appendingPathComponent("config.toml")
         case .antigravity:
-            configFile = registrationHome.appendingPathComponent("config/mcp_config.json")
+            configFile = antigravityConfig(in: userHome)
+            if let dataDirectory = home.homeURL, dataDirectory.lastPathComponent == "antigravity-acp" {
+                let profileConfig = dataDirectory.deletingLastPathComponent()
+                    .appendingPathComponent("config").appendingPathComponent(antigravityConfigFileName)
+                return Self(app: app, configFile: configFile, environment: environment,
+                            antigravityProfileConfigs: [profileConfig])
+            }
         case .geminiCLI:
             guard matches(home, ".gemini", in: userHome) else { return nil }
             configFile = userHome.appendingPathComponent(".gemini/settings.json")
@@ -151,6 +195,7 @@ public enum AgentAppStatus: Equatable, Sendable {
     /// A positive count below total is a partial connection.
     case connected(connected: Int, total: Int)
     case notConnected
+    case antigravityManualSetup
     case needsUpdate
     case conflict
     case failed(message: String)

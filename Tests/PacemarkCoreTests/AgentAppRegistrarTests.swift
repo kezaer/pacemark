@@ -317,7 +317,6 @@ import Testing
         let connected = """
             {"mcpServers":{"other":{"command":"fixture-tool"},"pacemark":{"serverUrl":"\(endpoint.absoluteString)"}}}
             """
-        try fixture.writeConfig(unrelated, target: target)
         let shared = profile.appendingPathComponent("config/mcp_config.json")
         try FileManager.default.createDirectory(at: shared.deletingLastPathComponent(), withIntermediateDirectories: true)
         try FileManager.default.createSymbolicLink(at: shared, withDestinationURL: target.configFile)
@@ -327,6 +326,8 @@ import Testing
             try? Data(contents.utf8).write(to: target.configFile)
         }
         let registrar = DefaultAgentAppRegistrar(runner: runner)
+        #expect(await registrar.status(app: .antigravity, targets: targets, url: endpoint) == .notConnected)
+        try fixture.writeConfig(unrelated, target: target)
         #expect(await registrar.connect(app: .antigravity, targets: targets, url: endpoint) == .connected(connected: 1, total: 1))
         #expect(await registrar.status(app: .antigravity, targets: targets, url: endpoint) == .connected(connected: 1, total: 1))
         #expect(try String(contentsOf: shared, encoding: .utf8) == connected)
@@ -341,6 +342,67 @@ import Testing
             ["mcp", "add", "pacemark", endpoint.absoluteString], ["mcp", "remove", "pacemark"],
         ])
         #expect(runner.calls.allSatisfy { $0.environment == ["HOME": fixture.home.path] })
+    }
+
+    @Test func separateAntigravityProfileRequiresT3SetupEvenWhenStandaloneIsConnected() async throws {
+        let fixture = try AgentRegistrationFixture()
+        let profile = fixture.home.appendingPathComponent(".t3/userdata/providers/antigravity/fixture")
+        let profileConfig = profile.appendingPathComponent("config/mcp_config.json")
+        try FileManager.default.createDirectory(at: profileConfig.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: profileConfig)
+        let tracked = AgentTrackedHomeRef(provider: .antigravity,
+                                          homeURL: profile.appendingPathComponent("antigravity-acp"), isBuiltIn: true)
+        let targets = AgentRegistrationTarget.make(app: .antigravity, homes: [tracked], userHome: fixture.home)
+        let target = try #require(targets.first)
+        try fixture.writeServer(url: endpoint.absoluteString, target: target)
+        let runner = FakeAgentCLIRunner([])
+        let registrar = DefaultAgentAppRegistrar(runner: runner)
+        #expect(await registrar.status(app: .antigravity, targets: targets, url: endpoint) == .antigravityManualSetup)
+        #expect(await registrar.connect(app: .antigravity, targets: targets, url: endpoint) == .antigravityManualSetup)
+        #expect(await registrar.remove(app: .antigravity, targets: targets) == .antigravityManualSetup)
+        #expect(runner.calls.isEmpty)
+    }
+
+    // P15: A redirected config can never satisfy the ownership check or reach a CLI mutation.
+    @Test(arguments: [".gemini", ".gemini/config", ".gemini/config/mcp_config.json"])
+    func antigravityRejectsSymlinksBelowHome(linkPath: String) async throws {
+        let fixture = try AgentRegistrationFixture()
+        let targets = fixture.targets(.antigravity)
+        let target = try #require(targets.first)
+        let link = fixture.home.appendingPathComponent(linkPath)
+        let outside = fixture.extra.appendingPathComponent("redirected")
+        let outsideConfig = URL(fileURLWithPath: outside.path + target.configFile.path.dropFirst(link.path.count))
+        try FileManager.default.createDirectory(at: outsideConfig.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let sentinel = Data("{\"mcpServers\":{\"pacemark\":{\"serverUrl\":\"\(endpoint.absoluteString)\"}}}".utf8)
+        try sentinel.write(to: outsideConfig)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: outside)
+
+        let runner = FakeAgentCLIRunner([])
+        let registrar = DefaultAgentAppRegistrar(runner: runner)
+        let unreadable = AgentAppStatus.failed(message: "The agent returned an unreadable registration status.")
+        #expect(await registrar.status(app: .antigravity, targets: targets, url: endpoint) == unreadable)
+        #expect(await registrar.connect(app: .antigravity, targets: targets, url: endpoint) == unreadable)
+        #expect(await registrar.remove(app: .antigravity, targets: targets) == unreadable)
+        #expect(runner.calls.isEmpty)
+        #expect(try Data(contentsOf: outsideConfig) == sentinel)
+    }
+
+    @Test func antigravityRechecksStandalonePathImmediatelyBeforeRunningCLI() async throws {
+        let fixture = try AgentRegistrationFixture()
+        let targets = fixture.targets(.antigravity)
+        let target = try #require(targets.first)
+        let root = target.configFile.deletingLastPathComponent().deletingLastPathComponent()
+        let runner = FakeAgentCLIRunner([])
+        let registrar = DefaultAgentAppRegistrar(runner: runner)
+        let result = await registrar.connect(app: .antigravity, targets: targets, url: endpoint) { _ in
+            do {
+                try FileManager.default.createSymbolicLink(at: root, withDestinationURL: fixture.extra)
+                return true
+            } catch { return false }
+        }
+        #expect(result == .failed(message: "The agent returned an unreadable registration status."))
+        #expect(runner.calls.isEmpty)
     }
 
     @Test func codexSymlinkedConfigIsOnlyWrittenOnce() async throws {

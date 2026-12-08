@@ -280,6 +280,8 @@ struct AgentAppRowPresentation: Equatable {
                 ("Connected", .remove, feedback)
             case .notConnected:
                 ("Not connected", .connect, feedback)
+            case .antigravityManualSetup:
+                ("Connect Pacemark in T3’s MCP settings.", nil, nil)
             case .needsUpdate:
                 (nil, retry, feedback ?? .message(canConnect ? "\(outdatedEntry) Connect again to update it." : outdatedEntry))
             case .conflict:
