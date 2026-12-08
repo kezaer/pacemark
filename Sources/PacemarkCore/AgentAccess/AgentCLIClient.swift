@@ -22,6 +22,13 @@ public enum AgentCLIClient {
 
     /// Takes the arguments after `pace`. Does not start the app.
     public static func run(arguments: [String], runtimeFile: AgentAccessRuntimeFile, clientVersion: String) async -> Output {
+        await run(arguments: arguments, runtimeFile: runtimeFile, clientVersion: clientVersion, configuration: .ephemeral)
+    }
+
+    static func run(
+        arguments: [String], runtimeFile: AgentAccessRuntimeFile, clientVersion: String,
+        configuration: URLSessionConfiguration
+    ) async -> Output {
         if arguments == ["--help"] {
             return Output(EX_OK, stdout: Data((usage + "\n").utf8))
         }
@@ -30,7 +37,6 @@ public enum AgentCLIClient {
             return Output(EX_UNAVAILABLE, stderr: unavailable)
         }
 
-        let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 5
         configuration.timeoutIntervalForResource = 5
         configuration.connectionProxyDictionary = [:]
@@ -48,6 +54,10 @@ public enum AgentCLIClient {
                 ],
             ], to: endpoint.url, using: session)
             let info = try result(from: initialized, id: "initialize")
+            let serverInfo = info["serverInfo"] as? [String: Any]
+            guard serverInfo?["name"] as? String == "pacemark" else {
+                return Output(EX_UNAVAILABLE, stderr: unavailable)
+            }
             guard let version = info["protocolVersion"] as? String, MCPVersion.supported.contains(version) else {
                 throw ProtocolError.invalidResponse
             }
@@ -57,10 +67,10 @@ public enum AgentCLIClient {
 
             let providerArguments = options.provider.map { ["provider": $0] } ?? [:]
             let called = try await post([
-                "jsonrpc": "2.0", "id": "get_pace", "method": "tools/call",
-                "params": ["name": "get_pace", "arguments": providerArguments],
+                "jsonrpc": "2.0", "id": AgentPaceTool.name, "method": "tools/call",
+                "params": ["name": AgentPaceTool.name, "arguments": providerArguments],
             ], to: endpoint.url, using: session, version: version)
-            let tool = try result(from: called, id: "get_pace", provider: options.provider)
+            let tool = try result(from: called, id: AgentPaceTool.name)
             if tool["isError"] as? Bool == true {
                 let content = tool["content"] as? [[String: Any]] ?? []
                 let message = content.filter { $0["type"] as? String == "text" }
@@ -75,8 +85,8 @@ public enum AgentCLIClient {
             return Output(EX_OK, stdout: json)
         } catch let error as URLError where error.code == .cannotConnectToHost {
             return Output(EX_UNAVAILABLE, stderr: unavailable)
-        } catch let ProtocolError.remote(message, badProvider) {
-            return Output(badProvider ? EX_USAGE : EX_SOFTWARE, stderr: message)
+        } catch let ProtocolError.remote(message) {
+            return Output(EX_SOFTWARE, stderr: message)
         } catch {
             return Output(EX_SOFTWARE, stderr: protocolError)
         }
@@ -101,20 +111,19 @@ public enum AgentCLIClient {
         return data
     }
 
-    enum ProtocolError: Error, Equatable {
+    private enum ProtocolError: Error {
         case invalidResponse
-        case remote(String, badProvider: Bool)
+        case remote(String)
     }
 
-    static func result(from data: Data, id: String, provider: String? = nil) throws -> [String: Any] {
+    private static func result(from data: Data, id: String) throws -> [String: Any] {
         guard let response = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               response["jsonrpc"] as? String == "2.0", response["id"] as? String == id else {
             throw ProtocolError.invalidResponse
         }
         if let error = response["error"] as? [String: Any], response["result"] == nil,
-           let code = error["code"] as? Int, let message = error["message"] as? String, !message.isEmpty {
-            let badProvider = provider != nil && code == -32602 && message.lowercased().contains("provider")
-            throw ProtocolError.remote(message, badProvider: badProvider)
+           error["code"] is Int, let message = error["message"] as? String, !message.isEmpty {
+            throw ProtocolError.remote(message)
         }
         guard response["error"] == nil, let result = response["result"] as? [String: Any] else {
             throw ProtocolError.invalidResponse
@@ -133,7 +142,9 @@ public enum AgentCLIClient {
                 case "--json" where !hasJSON:
                     hasJSON = true
                 case "--provider" where provider == nil:
-                    guard let value = flags.next(), !value.isEmpty, !value.hasPrefix("-") else { return nil }
+                    guard let value = flags.next(), AgentPaceTool.supportedProviders.contains(ProviderID(value)) else {
+                        return nil
+                    }
                     provider = value
                 default:
                     return nil

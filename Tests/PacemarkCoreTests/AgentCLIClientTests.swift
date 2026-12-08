@@ -67,6 +67,21 @@ import Testing
         expectUnavailable(await fixture.run())
     }
 
+    @Test func refusesAnEndpointIdentifyingAsAnotherMCPServer() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let endpoint = try #require(URL(string: "http://127.0.0.1:47231/mcp"))
+        try fixture.runtimeFile.write(url: endpoint, pid: getpid())
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [UnrelatedMCPServer.self]
+
+        let output = await AgentCLIClient.run(
+            arguments: ["--json"], runtimeFile: fixture.runtimeFile, clientVersion: "fixture",
+            configuration: configuration
+        )
+        expectUnavailable(output)
+    }
+
     @Test func toolErrorPrintsTextAndExits70() async throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
@@ -95,14 +110,21 @@ import Testing
         #expect(output.stderr == "Unknown tool")
     }
 
-    @Test func invalidParamsIdentifiesAnExplicitBadProvider() {
-        let reply = Data(#"{"jsonrpc":"2.0","id":"get_pace","error":{"code":-32602,"message":"Unknown provider"}}"#.utf8)
-        #expect(throws: AgentCLIClient.ProtocolError.remote("Unknown provider", badProvider: true)) {
-            try AgentCLIClient.result(from: reply, id: "get_pace", provider: "invalid")
+    @Test(arguments: [false, true])
+    func unknownProviderExits64WhetherOrNotTheAppIsRunning(_ appIsRunning: Bool) async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let server = makeServer { _ in
+            Issue.record("The CLI sent an invalid provider to the server")
+            return MCPToolResult(text: "Unknown provider", isError: true)
         }
-        #expect(throws: AgentCLIClient.ProtocolError.remote("Unknown provider", badProvider: false)) {
-            try AgentCLIClient.result(from: reply, id: "get_pace")
-        }
+        defer { server.stop() }
+        if appIsRunning { try await fixture.publish(server) }
+
+        let output = await fixture.run(["--json", "--provider", "typo"])
+        #expect(output.exitCode == 64)
+        #expect(output.stdout == nil)
+        #expect(output.stderr?.contains("pacemark pace --json") == true)
     }
 
     @Test(arguments: [[], ["--provider", "codex"], ["--json", "--provider"], ["--json", "--bogus"],
@@ -163,5 +185,27 @@ import Testing
         func remove() {
             try? FileManager.default.removeItem(at: directory)
         }
+    }
+
+    private final class UnrelatedMCPServer: URLProtocol, @unchecked Sendable {
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+        override func startLoading() {
+            #expect(request.value(forHTTPHeaderField: "MCP-Protocol-Version") == nil,
+                    "A request after initialize reached the unrelated MCP server")
+            guard let url = request.url,
+                  let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                                 headerFields: ["Content-Type": "application/json"]) else {
+                client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+                return
+            }
+            let body = Data(#"{"jsonrpc":"2.0","id":"initialize","result":{"protocolVersion":"2025-11-25","capabilities":{},"serverInfo":{"name":"another-server","version":"1"}}}"#.utf8)
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: body)
+            client?.urlProtocolDidFinishLoading(self)
+        }
+
+        override func stopLoading() {}
     }
 }
