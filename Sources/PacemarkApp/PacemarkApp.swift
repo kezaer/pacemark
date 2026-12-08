@@ -2359,6 +2359,7 @@ private enum QALaunch {
         } else {
             guard let pane = SettingsPane(rawValue: argument("--pane") ?? SettingsPane.general.rawValue) else { exit(64) }
             let navigation = SettingsNavigation(pane: pane)
+            let agentAccess = AgentAccessController(demo: .init(arguments: CommandLine.arguments))
             let credentialStore = if pane == .apiSpend && DemoFixture.scenarioRequest() == .multiAccount(.spendStates) {
                 CredentialStore(apiKeyStore: PopoverRenderHarness.SettingsRenderKeyStore(hasSavedKey: true))
             } else {
@@ -2369,7 +2370,7 @@ private enum QALaunch {
                 preferences: preferences, credentialStore: credentialStore,
                 launchControl: AppComposition.settingsLaunchControl, duplicateDetector: AppComposition.settingsDuplicateDetector,
                 callouts: callouts)
-                .environment(AgentAccessController(demo: DemoAgentAccess.Pose(arguments: CommandLine.arguments)))
+                .environment(agentAccess)
                 .environment(\.menuBarOverflow, overflow)
                 .environment(\.menuBarMeterStyle, AppComposition.menuBarMeterStyle)
                 .defaultAppStorage(AppComposition.launchDefaults)

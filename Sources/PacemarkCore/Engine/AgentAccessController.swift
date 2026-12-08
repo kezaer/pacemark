@@ -153,7 +153,7 @@ extension PacemarkCommandInstaller: AgentCommandInstalling {}
         isLoadingApps = true
         defer { isLoadingApps = false }
         let installed = await live.installedApps()
-        await startup?.value
+        await waitForStartup()
         guard !Task.isCancelled, !isTerminating else { return }
         apps = installed.map { app in apps.first { $0.id == app } ?? AppRow(id: app, status: .notConnected) }
         let url = serverURL ?? Self.endpoint(port: live.preferences.agentAccessPort ?? Self.defaultPort)
@@ -202,6 +202,10 @@ extension PacemarkCommandInstaller: AgentCommandInstalling {}
 
     public func removeCommand() async {
         await changeCommand(install: false)
+    }
+
+    func waitForStartup() async {
+        await startup?.value
     }
 
     private func startServer() {
@@ -321,7 +325,7 @@ extension PacemarkCommandInstaller: AgentCommandInstalling {}
         let title: String
         switch app {
         case .claudeCode: title = "Claude Code"
-        case .codex: title = "Codex"
+        case .codex: title = "Codex CLI"
         case .grokBuild: title = "Grok Build"
         case .antigravity: title = "Antigravity"
         case .geminiCLI: title = "Gemini CLI"

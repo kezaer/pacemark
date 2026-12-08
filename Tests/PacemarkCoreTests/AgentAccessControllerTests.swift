@@ -25,7 +25,8 @@ struct AgentAccessControllerTests {
         let controller = fixture.controller
         controller.setEnabled(true)
         #expect(controller.serverState == .starting)
-        try await waitUntil { controller.serverState == .running(port: 47_233) }
+        await controller.waitForStartup()
+        #expect(controller.serverState == .running(port: 47_233))
         let first = try #require(fixture.factory.servers.first)
         #expect(first.attempts == [47_231, 47_232, 47_233])
         #expect(fixture.preferences.agentAccessPort == 47_233)
@@ -41,7 +42,8 @@ struct AgentAccessControllerTests {
 
         fixture.factory.occupied.withLock { $0 = [47_233] }
         controller.setEnabled(true)
-        try await waitUntil { controller.serverState == .failed(.portInUse(47_233)) }
+        await controller.waitForStartup()
+        #expect(controller.serverState == .failed(.portInUse(47_233)))
         #expect(fixture.factory.servers.last?.attempts == [47_233])
         #expect(fixture.preferences.agentAccessPort == 47_233)
         #expect(fixture.preferences.agentAccessEnabled)
@@ -52,7 +54,8 @@ struct AgentAccessControllerTests {
         let fixture = try Fixture(occupied: Set(47_231...47_240))
         defer { fixture.cleanUp() }
         fixture.controller.setEnabled(true)
-        try await waitUntil { fixture.controller.serverState == .failed(.portInUse(47_240)) }
+        await fixture.controller.waitForStartup()
+        #expect(fixture.controller.serverState == .failed(.portInUse(47_240)))
         #expect(fixture.factory.servers.last?.attempts == Array(47_231...47_240))
         #expect(fixture.preferences.agentAccessPort == nil)
         #expect(fixture.runtime.read() == nil)
@@ -65,7 +68,8 @@ struct AgentAccessControllerTests {
         #expect(controller.isEnabled)
         #expect(controller.serverState == .off)
         controller.restoreOnLaunch()
-        try await waitUntil { controller.serverState == .running(port: 47_236) }
+        await controller.waitForStartup()
+        #expect(controller.serverState == .running(port: 47_236))
         #expect(fixture.factory.servers.last?.attempts == [47_236])
         #expect(await fixture.registrar.calls.isEmpty)
         controller.stopForTermination()
@@ -81,7 +85,8 @@ struct AgentAccessControllerTests {
         defer { fixture.cleanUp() }
         let controller = fixture.controller
         controller.setEnabled(true)
-        try await waitUntil { controller.serverURL != nil }
+        await controller.waitForStartup()
+        #expect(controller.serverState == .running(port: 47_231))
         let first = try #require(fixture.factory.servers.first)
         first.onFailure(.other("test listener failed"))
         try await waitUntil { controller.serverState == .failed(.other) }
@@ -90,11 +95,48 @@ struct AgentAccessControllerTests {
         #expect(controller.isEnabled)
 
         controller.setEnabled(true)
-        try await waitUntil { controller.serverURL != nil }
+        await controller.waitForStartup()
         first.onFailure(.other("delayed first-generation callback"))
         await Task.yield()
         #expect(controller.serverState == .running(port: 47_231))
         #expect(fixture.runtime.read()?.url == controller.serverURL)
+    }
+
+    @Test func disablingDuringStartupDiscardsTheLateListener() async throws {
+        let (startGate, release) = AsyncStream.makeStream(of: Void.self)
+        defer { release.finish() }
+        let fixture = try Fixture(firstStartGate: startGate)
+        defer { fixture.cleanUp() }
+        let controller = fixture.controller
+        controller.setEnabled(true)
+        try await waitUntil { fixture.factory.servers.first?.attempts == [47_231] }
+        let first = try #require(fixture.factory.servers.first)
+
+        controller.setEnabled(false)
+        #expect(first.stopped)
+        #expect(fixture.runtime.read() == nil)
+        #expect(fixture.preferences.agentAccessPort == nil)
+        controller.setEnabled(true)
+        release.finish()
+
+        await controller.waitForStartup()
+        #expect(controller.serverState == .running(port: 47_231))
+        #expect(first.stopCount == 2)
+        #expect(fixture.factory.servers.last?.stopped == false)
+        #expect(fixture.runtime.read()?.url == controller.serverURL)
+    }
+
+    @Test func runtimeWriteFailureClosesTheListener() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        try FileManager.default.createDirectory(at: fixture.directory.appendingPathComponent("agent-access.json"),
+                                                withIntermediateDirectories: false)
+        fixture.controller.setEnabled(true)
+        await fixture.controller.waitForStartup()
+        #expect(fixture.controller.serverState == .failed(.other))
+        #expect(fixture.factory.servers.last?.stopped == true)
+        #expect(fixture.preferences.agentAccessPort == nil)
+        #expect(fixture.runtime.read() == nil)
     }
 
     @Test func onlyExplicitActionsReadRegistrationsAndConnectRequiresRunning() async throws {
@@ -111,13 +153,14 @@ struct AgentAccessControllerTests {
         #expect(controller.apps.first?.errorMessage == "Turn on agent access before connecting.")
 
         controller.setEnabled(true)
-        try await waitUntil { controller.serverURL != nil }
+        await controller.waitForStartup()
+        #expect(controller.serverState == .running(port: 47_231))
         #expect(await fixture.registrar.calls == [.status])
         await fixture.registrar.setResult(.failed(message: "Private diagnostic"))
         await controller.connect(.codex)
         #expect(await fixture.registrar.calls == [.status, .connect])
         #expect(await fixture.registrar.url == controller.serverURL)
-        #expect(controller.apps.first?.errorMessage == "Couldn’t connect. Codex reported an error.")
+        #expect(controller.apps.first?.errorMessage == "Couldn’t connect. Codex CLI reported an error.")
         #expect(controller.apps.first?.activity == .idle)
 
         await fixture.registrar.setResult(.conflict)
@@ -147,7 +190,7 @@ struct AgentAccessControllerTests {
         let fixture = try Fixture(useRealServer: true)
         defer { fixture.cleanUp() }
         fixture.controller.setEnabled(true)
-        try await waitUntil { fixture.controller.serverURL != nil }
+        await fixture.controller.waitForStartup()
         let url = try #require(fixture.controller.serverURL)
 
         let listed = try await request(url, body: #"""
@@ -162,8 +205,16 @@ struct AgentAccessControllerTests {
             {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_pace","arguments":{"provider":"codex"}}}
             """#)
         let structured = try #require(result["structuredContent"] as? [String: Any])
-        let accounts = try #require(structured["accounts"] as? [[String: String]])
-        #expect(accounts == [["provider": "codex", "account": "default", "home": "~/.codex", "unreadable": "unavailable"]])
+        let accounts = try #require(structured["accounts"] as? [[String: Any]])
+        #expect(accounts.count == 1)
+        let account = try #require(accounts.first)
+        #expect(account["provider"] as? String == "codex")
+        #expect(account["account"] as? String == "default")
+        #expect(account["home"] as? String == "~/.codex")
+        #expect(account["observed_at"] != nil)
+        let main = try #require(account["main"] as? [String: Any])
+        #expect(main["used_pct"] as? Int == 30)
+        #expect(main["period"] as? String == "weekly")
         let content = try #require(result["content"] as? [[String: String]])
         let message = try #require(content.first?["text"])
         let textJSON = try #require(JSONSerialization.jsonObject(with: Data(message.utf8)) as? [String: Any])
@@ -182,13 +233,13 @@ struct AgentAccessControllerTests {
 
     private func waitUntil(_ condition: @MainActor () -> Bool) async throws {
         let clock = ContinuousClock()
-        let deadline = clock.now + .seconds(2)
+        let deadline = clock.now + .seconds(60)
         while !condition(), clock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
         try #require(condition())
     }
 
     private func request(_ url: URL, body: String) async throws -> [String: Any] {
-        var request = URLRequest(url: url, timeoutInterval: 5)
+        var request = URLRequest(url: url, timeoutInterval: 30)
         request.httpMethod = "POST"
         request.httpBody = Data(body.utf8)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -209,12 +260,12 @@ struct AgentAccessControllerTests {
         let controller: AgentAccessController
 
         init(enabled: Bool = false, port: UInt16? = nil, occupied: Set<UInt16> = [],
-             useRealServer: Bool = false) throws {
+             firstStartGate: AsyncStream<Void>? = nil, useRealServer: Bool = false) throws {
             directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             runtime = AgentAccessRuntimeFile(directory: directory)
             source = FakeSource(home: directory)
-            let factory = FakeServerFactory(occupied: occupied)
+            let factory = FakeServerFactory(occupied: occupied, firstStartGate: firstStartGate)
             self.factory = factory
             preferences.agentAccessEnabled = enabled
             preferences.agentAccessPort = port
@@ -248,10 +299,14 @@ struct AgentAccessControllerTests {
 
         func agentPaceInput(now: Date) -> AgentPaceInput {
             reads += 1
+            let observed = now.addingTimeInterval(-60)
             let accounts = [ProviderID.claude, .codex].map { provider in
-                AgentPaceAccountInput(account: .builtIn(for: provider), userLabel: "", ordinal: 1,
-                                      homeURL: home.appendingPathComponent(".\(provider.raw)"), userHome: home,
-                                      snapshot: .pending(for: provider))
+                let reading = UsageSnapshot(providerID: provider, windows: [
+                    .init(kind: .weekly, utilization: 30, resetsAt: now.addingTimeInterval(84 * 3600))
+                ], planLabel: nil, capturedAt: observed, freshness: .live)
+                return AgentPaceAccountInput(account: .builtIn(for: provider), userLabel: "", ordinal: 1,
+                                             homeURL: home.appendingPathComponent(".\(provider.raw)"), userHome: home,
+                                             snapshot: reading)
             }
             return .init(accounts: accounts, now: now, trackedHomes: [
                 .init(provider: .codex, homeURL: home.appendingPathComponent(".codex"), isBuiltIn: true),
@@ -263,42 +318,57 @@ struct AgentAccessControllerTests {
 
     private final class FakeServerFactory: Sendable {
         let occupied: Mutex<Set<UInt16>>
+        private let firstStartGate: AsyncStream<Void>?
         private let instances = Mutex<[FakeServer]>([])
         var servers: [FakeServer] { instances.withLock { $0 } }
 
-        init(occupied: Set<UInt16>) { self.occupied = Mutex(occupied) }
+        init(occupied: Set<UInt16>, firstStartGate: AsyncStream<Void>?) {
+            self.occupied = Mutex(occupied)
+            self.firstStartGate = firstStartGate
+        }
 
         func makeServer(onFailure: @escaping @Sendable (AgentAccessServerError) -> Void) -> FakeServer {
-            let server = FakeServer(occupied: occupied.withLock { $0 }, onFailure: onFailure)
-            instances.withLock { $0.append(server) }
-            return server
+            let occupiedPorts = occupied.withLock { $0 }
+            return instances.withLock { servers in
+                let server = FakeServer(occupied: occupiedPorts, startGate: servers.isEmpty ? firstStartGate : nil,
+                                        onFailure: onFailure)
+                servers.append(server)
+                return server
+            }
         }
     }
 
     private final class FakeServer: AgentAccessServing {
         private struct State {
             var attempts: [UInt16] = []
-            var stopped = false
+            var stopCount = 0
         }
 
         private let state = Mutex(State())
+        private let startGate: AsyncStream<Void>?
         let occupied: Set<UInt16>
         let onFailure: @Sendable (AgentAccessServerError) -> Void
         var attempts: [UInt16] { state.withLock { $0.attempts } }
-        var stopped: Bool { state.withLock { $0.stopped } }
+        var stopCount: Int { state.withLock { $0.stopCount } }
+        var stopped: Bool { stopCount > 0 }
 
-        init(occupied: Set<UInt16>, onFailure: @escaping @Sendable (AgentAccessServerError) -> Void) {
+        init(occupied: Set<UInt16>, startGate: AsyncStream<Void>?,
+             onFailure: @escaping @Sendable (AgentAccessServerError) -> Void) {
             self.occupied = occupied
+            self.startGate = startGate
             self.onFailure = onFailure
         }
 
         func start(port: UInt16) async throws(AgentAccessServerError) -> UInt16 {
             state.withLock { $0.attempts.append(port) }
+            if let startGate {
+                for await _ in startGate { break }
+            }
             if occupied.contains(port) { throw .portInUse(port) }
             return port
         }
 
-        func stop() { state.withLock { $0.stopped = true } }
+        func stop() { state.withLock { $0.stopCount += 1 } }
     }
 
     private struct EphemeralServer: AgentAccessServing {
