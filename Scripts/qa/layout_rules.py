@@ -136,6 +136,7 @@ def check(path, report):
         if node["role"] == "AXDateTimeArea" and not node["title"]:
             node["title"] = "Time of day"
     width, height = nodes[0]["w"], nodes[0]["h"]
+    max_single_line_label_height = 17
     sheets = {i for i, node in enumerate(nodes) if node["role"] == "AXSheet"}
     measurements = report["measurements"] = []
     violations = report["violations"]
@@ -251,13 +252,15 @@ def check(path, report):
                 labels = [n for n in leaves if n["role"] == "AXStaticText"]
                 if labels:
                     first_label = labels[0]
-                    has_help = any(label["y"] >= bottom(first_label) for label in labels[1:])
+                    help_labels = [label for label in labels[1:] if label["y"] >= bottom(first_label)]
                     kind = (
                         "stacked controls"
                         if any(n["role"] == "AXDateTimeArea" for n in leaves)
-                        else ("form with help" if has_help else "form single line")
+                        else ("form with help" if help_labels else "form single line")
                     )
-                    heights[kind].append((labels[0]["title"], marker["h"]))
+                    # Wrapped help legitimately increases the row's height.
+                    wrapped_help = tuple(label["h"] for label in help_labels if label["h"] > max_single_line_label_height)
+                    heights[kind, wrapped_help].append((first_label["title"], marker["h"]))
         for item in (n for n in children if n["id"] == "pds.item"):
             if not visible(item):
                 continue
@@ -270,7 +273,7 @@ def check(path, report):
             ]
             if len(members) == 1:
                 n = members[0]
-                if n["role"] == "AXStaticText" and n["h"] <= 17 or n["role"] == "AXLink":
+                if n["role"] == "AXStaticText" and n["h"] <= max_single_line_label_height or n["role"] == "AXLink":
                     heights["one line"].append((n["title"], item["h"]))
         for entries in heights.values():
             for title, h in entries:
