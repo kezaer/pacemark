@@ -145,6 +145,10 @@ General leaves **Open at login** off on a fresh install. A release build with th
 
 Settings and About show the release version and build number for published bundles. A local build from an untagged commit or a dirty checkout shows a development version such as `1.5.1-dev (8fbaa77)`. Uncommitted changes add `-dirty` to the revision. Development builds skip automatic checks, downloads and installs while keeping saved update preferences. **Check for Updates…** can offer a published release.
 
+## Agent app registration
+
+Connect and Remove check the registration in each tracked home before changing it through the official CLI. Claude uses its legacy registration file when present. Pacemark refuses a Claude config link that points outside its allowed path. Codex and Grok report a disabled Pacemark entry as **Needs update**. Connect uses the official CLI to re-enable it and checks the result.
+
 ## Demo and QA
 
 A regular launch uses the live account roster. Demo launches use named fixtures or a saved developer capture. They can show multiple accounts, stale and loading states, resets, pace and the same Settings and popover surfaces. Demo and QA use isolated or in-memory preferences, stub provider I/O and have inert warm-ups, redemption, API keys, login registration, imports and updates. Changing a demo option affects the demo. Reopening the real app resumes its own preferences. QA's synthetic account names and sample captions are distinct so a name fallback is detectable. Older captured files load supported versions with documented defaults for missing fields. Capture and replay are separate developer actions.
@@ -166,7 +170,7 @@ After an import with values, Pacemark shows a welcome notice. If the previous ap
 - **P1.** Launch may fill missing label visibility and pace switches with their displayed defaults. The one-time import notice applies its displayed **Open Pacemark at login** choice on close, including the pre-checked default.
 - **P2 and P4.** Migrate automatic-reset lead times above 10 minutes to 10. The first-launch importer may copy eligible unknown keys without overwriting Pacemark choices.
 - **P9.** A callout anchored to the Pacemark item identifies its provider, account and any applicable limit.
-- **P15.** Usage, identity and resets come only from the official clients. Codex homes use the app-server, and X Subscription uses ACP or an official CLI report. Pacemark never reads Codex or Grok Build CLI token files, and it never sends a provider's sign-in token. API Spend keys you enter go only to the official reporting APIs. `~/.claude.json` is read only for its non-secret account fields. [Read paths](docs/how-it-works.md).
+- **P15.** Usage, identity and resets come only from the official clients. Codex homes use the app-server, and X Subscription uses ACP or an official CLI report. Pacemark never reads Codex or Grok Build CLI token files, and it never sends a provider's sign-in token. API Spend keys you enter go only to the official reporting APIs. Pacemark reads only non-secret account and MCP registration fields from Claude's config files. [Read paths](docs/how-it-works.md).
 
 ## Stored-state inventory
 
