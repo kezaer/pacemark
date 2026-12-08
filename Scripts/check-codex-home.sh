@@ -16,6 +16,8 @@ path_or_override = re.compile(
 allowed = {
     ("Sources/PacemarkApp/UI/AccountsSettingsInteractions.swift", 'case .codex: "~/.codex"'),
     ("Sources/PacemarkCore/RealShapeFixture.swift", 'try Data().write(to: CodexCLI.authFile(in: directory))'),
+    # Grok independently uses this filename in its own home.
+    ("Sources/PacemarkCore/AgentAccess/AgentApps.swift", 'configFile = home.homeURL.appendingPathComponent("config.toml")'),
 }
 unexpected = []
 for path in sorted(Path("Sources").rglob("*.swift")):

@@ -1,0 +1,331 @@
+import Foundation
+
+extension AgentRegistrationTarget {
+    static let claudeMetadataFileName = ".claude.json"
+}
+
+public protocol AgentAppRegistrar: Sendable {
+    func status(app: AgentAppID, targets: [AgentRegistrationTarget], url: URL) async -> AgentAppStatus
+    func connect(app: AgentAppID, targets: [AgentRegistrationTarget], url: URL) async -> AgentAppStatus
+    func remove(app: AgentAppID, targets: [AgentRegistrationTarget]) async -> AgentAppStatus
+}
+
+/// Blocking CLI operations used exclusively on a dedicated process thread.
+public protocol AgentCLIRunner: Sendable {
+    func executable(for app: AgentAppID) -> String?
+    func run(
+        executable: String, arguments: [String], environment: [String: String], timeout: TimeInterval
+    ) -> Result<AgentCLIResult, FailureReason>
+}
+
+public struct AgentCLIResult: Equatable, Sendable {
+    public let exitCode: Int32
+    public let output: Data
+    public let codexEntryMissing: Bool
+
+    public init(exitCode: Int32, output: Data = Data(), codexEntryMissing: Bool = false) {
+        self.exitCode = exitCode
+        self.output = output
+        self.codexEntryMissing = codexEntryMissing
+    }
+}
+
+struct SystemAgentCLIRunner: AgentCLIRunner {
+    var resolve: @Sendable (AgentAppID) -> String? = { $0.resolveExecutable() }
+    var loginPath: @Sendable () -> String = { CLIExecutableResolver.resolveLoginPath(fallback: "/usr/bin:/bin") }
+    var baseEnvironment: @Sendable () -> [String: String] = { ProcessInfo.processInfo.environment }
+
+    func executable(for app: AgentAppID) -> String? { resolve(app) }
+
+    func run(
+        executable: String, arguments: [String], environment: [String: String], timeout: TimeInterval
+    ) -> Result<AgentCLIResult, FailureReason> {
+        let deadline = Date().addingTimeInterval(timeout)
+        var childEnvironment = baseEnvironment()
+        for key in ["CLAUDE_CONFIG_DIR", CodexCLI.homeVariable, "GROK_HOME", "COPILOT_HOME"] {
+            childEnvironment.removeValue(forKey: key)
+        }
+        childEnvironment.merge(environment, uniquingKeysWith: { _, target in target })
+        childEnvironment["PATH"] = loginPath()
+
+        let readsCodex = arguments == ["mcp", "get", "pacemark", "--json"]
+        let readsList = arguments == ["mcp", "list", "--json"]
+        guard let process = StdioChildProcess.spawn(
+            path: executable, arguments: [executable] + arguments, environment: childEnvironment,
+            workingDirectory: "/", stdin: .nullDevice, stdout: readsCodex || readsList ? .pipe : .discard,
+            stderr: readsCodex ? .watch : .discard
+        ) else { return .failure(.transient("Couldn’t start the agent command.")) }
+        defer { process.terminate() }
+
+        var output = Data()
+        var confirmsMissingEntry = false
+        if readsCodex {
+            var diagnostic = Data()
+            var errorOpen = true
+            let captureLimit = 1_048_576
+            func captureError(_ data: Data) {
+                diagnostic.append(data.prefix(max(0, captureLimit - diagnostic.count)))
+            }
+            while Date() < deadline, output.count < captureLimit,
+                  process.readOutput(into: &output, errorOpen: &errorOpen, deadline: deadline, onError: captureError) {}
+            if errorOpen {
+                process.drainError(until: deadline) { data in
+                    captureError(data)
+                    return diagnostic.count < captureLimit
+                }
+            }
+            guard output.count < captureLimit else {
+                return .failure(.decode("The agent returned an unreadable registration status."))
+            }
+            // Codex also exits 1 for invalid configs. Only its absence diagnostic permits an add.
+            confirmsMissingEntry = diagnostic.split(separator: 0x0A).contains {
+                $0.elementsEqual("Error: No MCP server named 'pacemark' found.".utf8)
+            }
+        } else if readsList {
+            let capture = process.collectOutput(within: max(0, deadline.timeIntervalSinceNow))
+            guard !capture.timedOut else { return .failure(.transient("The agent command timed out.")) }
+            output = capture.data
+        }
+        guard let exitCode = process.exitCode(within: max(0, deadline.timeIntervalSinceNow)) else {
+            return .failure(.transient("The agent command didn’t finish."))
+        }
+        return .success(AgentCLIResult(exitCode: exitCode, output: output, codexEntryMissing: confirmsMissingEntry))
+    }
+}
+
+/// Only explicit callers run the registrar. A per-app queue keeps each preflight and mutation
+/// together across overlapping Settings actions while allowing other apps to finish independently.
+public actor DefaultAgentAppRegistrar: AgentAppRegistrar {
+    private let runner: any AgentCLIRunner
+    private var pending: [AgentAppID: Task<AgentAppStatus, Never>] = [:]
+
+    public init() { runner = SystemAgentCLIRunner() }
+    public init(runner: any AgentCLIRunner) { self.runner = runner }
+
+    public func status(app: AgentAppID, targets: [AgentRegistrationTarget], url: URL) async -> AgentAppStatus {
+        await perform(.status(url.absoluteString), app: app, targets: targets)
+    }
+
+    public func connect(app: AgentAppID, targets: [AgentRegistrationTarget], url: URL) async -> AgentAppStatus {
+        await perform(.connect(url.absoluteString), app: app, targets: targets)
+    }
+
+    public func remove(app: AgentAppID, targets: [AgentRegistrationTarget]) async -> AgentAppStatus {
+        await perform(.remove, app: app, targets: targets)
+    }
+
+    private func perform(_ action: RegistrationAction, app: AgentAppID, targets: [AgentRegistrationTarget]) async -> AgentAppStatus {
+        let previous = pending[app]
+        let runner = self.runner
+        let task = Task {
+            _ = await previous?.value
+            return await CLIProcessThread.run {
+                RegistrationOperation(runner: runner, app: app, action: action).perform(on: targets)
+            }
+        }
+        pending[app] = task
+        return await task.value
+    }
+}
+
+private enum RegistrationAction: Sendable {
+    case status(String)
+    case connect(String)
+    case remove
+
+    var expectedURL: String? {
+        switch self {
+        case .status(let url), .connect(let url): url
+        case .remove: nil
+        }
+    }
+}
+
+private enum RegistrationEntry {
+    case absent
+    case owned(String)
+    case conflict
+
+    init(presentURL: String?) {
+        if let url = presentURL, Self.isOwnedURL(url) {
+            self = .owned(url)
+        } else {
+            self = .conflict
+        }
+    }
+
+    static func isOwnedURL(_ url: String) -> Bool {
+        url.wholeMatch(of: /http:\/\/127\.0\.0\.1:[0-9]+\/mcp/) != nil
+    }
+}
+
+private struct RegistrationOperation {
+    let runner: any AgentCLIRunner
+    let app: AgentAppID
+    let action: RegistrationAction
+
+    func perform(on targets: [AgentRegistrationTarget]) -> AgentAppStatus {
+        let targets = targets.filter { $0.app == app }
+        guard !targets.isEmpty else { return .notConnected }
+        if let url = action.expectedURL, !RegistrationEntry.isOwnedURL(url) {
+            return .failed(message: "The Pacemark server address is invalid.")
+        }
+        guard let executable = runner.executable(for: app) else {
+            return .failed(message: "The agent command couldn’t be found.")
+        }
+        var connected = 0
+        var needsUpdate = false
+        var conflict = false
+        var failure: FailureReason?
+        for target in targets {
+            do {
+                switch try apply(target: target, executable: executable) {
+                case .absent: break
+                case .conflict: conflict = true
+                case .owned(let url):
+                    if url == action.expectedURL { connected += 1 } else { needsUpdate = true }
+                }
+            } catch {
+                failure = failure ?? error
+            }
+        }
+        if conflict { return .conflict }
+        if let failure { return .failed(message: failure.message) }
+        if needsUpdate { return .needsUpdate }
+        if connected > 0 { return .connected(connected: connected, total: targets.count) }
+        return .notConnected
+    }
+
+    private func apply(target: AgentRegistrationTarget, executable: String) throws(FailureReason) -> RegistrationEntry {
+        let entry = try read(target: target, executable: executable)
+        switch (action, entry) {
+        case (.status, _), (_, .conflict), (.remove, .absent): return entry
+        case (.remove, .owned):
+            try mutate(removeArguments, target: target, executable: executable)
+            return .absent
+        case (.connect(let url), .owned(let previous)):
+            guard previous != url else { return entry }
+            // Claude rejects an add when this name already exists in the selected scope.
+            if app == .claudeCode { try mutate(removeArguments, target: target, executable: executable) }
+            fallthrough
+        case (.connect(let url), .absent):
+            try mutate(addArguments(url: url), target: target, executable: executable)
+            return .owned(url)
+        }
+    }
+
+    private func read(target: AgentRegistrationTarget, executable: String) throws(FailureReason) -> RegistrationEntry {
+        switch app {
+        case .claudeCode, .antigravity, .geminiCLI:
+            return try readConfig(target.configFile)
+        case .codex:
+            let reply = try run(["mcp", "get", "pacemark", "--json"], target: target, executable: executable)
+            if reply.exitCode == 1, reply.codexEntryMissing { return .absent }
+            guard reply.exitCode == 0 else { throw .transient("Couldn’t read the agent registration.") }
+            guard let record = try? JSONDecoder().decode(CodexRegistration.self, from: reply.output),
+                  record.name == "pacemark" else { throw unreadableStatus }
+            return RegistrationEntry(presentURL: record.transport?.url)
+        case .grokBuild, .copilotCLI:
+            let reply = try run(["mcp", "list", "--json"], target: target, executable: executable)
+            guard reply.exitCode == 0 else { throw .transient("Couldn’t read the agent registration.") }
+            guard let records = try? JSONDecoder().decode([ListedRegistration].self, from: reply.output) else {
+                throw unreadableStatus
+            }
+            let named = records.filter { $0.name == "pacemark" }
+            let grokScopes = ["user", "project", "local"]
+            if app == .grokBuild, named.contains(where: { !grokScopes.contains($0.scope ?? "") }) { return .conflict }
+            let matches = named.filter { app != .grokBuild || $0.scope == "user" }
+            guard let record = matches.first else { return .absent }
+            guard matches.count == 1 else { return .conflict }
+            return RegistrationEntry(presentURL: record.url)
+        }
+    }
+
+    private var unreadableStatus: FailureReason { .decode("The agent returned an unreadable registration status.") }
+
+    private func readConfig(_ configFile: URL) throws(FailureReason) -> RegistrationEntry {
+        do {
+            let data = try Data(contentsOf: configFile)
+            let config = try JSONDecoder().decode(MCPConfig.self, from: data)
+            guard config.hasPacemark else { return .absent }
+            return RegistrationEntry(presentURL: config.server?.url(for: app))
+        } catch where ClaudeAccountEmailFileReader.isMissingFile(error) {
+            return .absent
+        } catch {
+            throw unreadableStatus
+        }
+    }
+
+    private func mutate(_ arguments: [String], target: AgentRegistrationTarget, executable: String) throws(FailureReason) {
+        let result = try run(arguments, target: target, executable: executable)
+        guard result.exitCode == 0 else { throw .transient("Couldn’t change the agent registration.") }
+    }
+
+    private func run(
+        _ arguments: [String], target: AgentRegistrationTarget, executable: String
+    ) throws(FailureReason) -> AgentCLIResult {
+        try runner.run(executable: executable, arguments: arguments, environment: target.environment, timeout: 15).get()
+    }
+
+    private func addArguments(url: String) -> [String] {
+        switch app {
+        case .claudeCode, .grokBuild: ["mcp", "add", "--transport", "http", "--scope", "user", "pacemark", url]
+        case .codex: ["mcp", "add", "pacemark", "--url", url]
+        case .antigravity: ["mcp", "add", "pacemark", url]
+        case .geminiCLI: ["mcp", "add", "--scope", "user", "--transport", "http", "pacemark", url]
+        case .copilotCLI: ["mcp", "add", "--transport", "http", "pacemark", url]
+        }
+    }
+
+    private var removeArguments: [String] {
+        switch app {
+        case .claudeCode, .grokBuild, .geminiCLI: ["mcp", "remove", "--scope", "user", "pacemark"]
+        case .codex, .antigravity, .copilotCLI: ["mcp", "remove", "pacemark"]
+        }
+    }
+}
+
+private struct MCPConfig: Decodable {
+    let hasPacemark: Bool
+    let server: ServerAddress?
+
+    private enum Root: String, CodingKey { case mcpServers }
+    private enum Servers: String, CodingKey { case pacemark }
+
+    init(from decoder: any Decoder) throws {
+        let root = try decoder.container(keyedBy: Root.self)
+        guard root.contains(.mcpServers) else {
+            hasPacemark = false
+            server = nil
+            return
+        }
+        let servers = try root.nestedContainer(keyedBy: Servers.self, forKey: .mcpServers)
+        hasPacemark = servers.contains(.pacemark)
+        server = try? servers.decode(ServerAddress.self, forKey: .pacemark)
+    }
+}
+
+private struct ServerAddress: Decodable {
+    let url: String?
+    let serverUrl: String?
+    let httpUrl: String?
+
+    func url(for app: AgentAppID) -> String? {
+        switch app {
+        case .antigravity: serverUrl
+        case .geminiCLI: httpUrl ?? url
+        default: url
+        }
+    }
+}
+
+private struct CodexRegistration: Decodable {
+    let name: String
+    let transport: ServerAddress?
+}
+
+private struct ListedRegistration: Decodable {
+    let name: String
+    let scope: String?
+    let url: String?
+}

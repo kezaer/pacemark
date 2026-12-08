@@ -41,7 +41,7 @@ public enum CodexCLI {
     public static let executableName = "codex"
     public static let loginArguments = ["login"]
     public static let loginCommand = "codex login"
-    fileprivate static let homeVariable = "CODEX_HOME"
+    static let homeVariable = "CODEX_HOME"
     public static var configuredHome: String? { ProcessInfo.processInfo.environment[homeVariable] }
 
     public static func resolveExecutable() -> String? {
@@ -70,6 +70,10 @@ public enum CodexCLI {
         home.appendingPathComponent("auth.json")
     }
 
+    static func configFile(in home: URL) -> URL {
+        home.appendingPathComponent("config.toml")
+    }
+
     static func hasAuthFile(in directory: URL) -> Bool {
         var isDirectory: ObjCBool = false
         return FileManager.default.fileExists(atPath: authFile(in: directory).path, isDirectory: &isDirectory)
@@ -81,7 +85,7 @@ public enum CodexCLI {
     static func codexSignInFileStatus(in directory: URL) -> Bool? {
         if hasAuthFile(in: directory) { return true }
         // A configured home may use the Keychain. Leave its status to the CLI.
-        return FileManager.default.fileExists(atPath: directory.appendingPathComponent("config.toml").path)
+        return FileManager.default.fileExists(atPath: configFile(in: directory).path)
             ? nil : false
     }
 

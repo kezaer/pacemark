@@ -120,7 +120,9 @@
 		546C4A156DE835DD1E35B598 /* CLIVersionReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0537604B3599B4BED2E7C380 /* CLIVersionReader.swift */; };
 		55D779BE9A6BAFC7037D3E14 /* ProviderCardIdentityRowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D13CB54F4BB24F119889A67 /* ProviderCardIdentityRowTests.swift */; };
 		575D8386D833C31A6B5134FC /* LedgerSpendTable.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24BE86927CC0D2F8DEE8BFF6 /* LedgerSpendTable.swift */; };
+		5BCF92161558E1D6678BDFF2 /* AgentApps.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D5EA35FF591A0454EC1FD81 /* AgentApps.swift */; };
 		5C2E8B8BA35965CAEE9940E9 /* ConnectedPayoffClaimTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F390C245D25D96FB0D6F350 /* ConnectedPayoffClaimTests.swift */; };
+		5CB2AADFDD7ACF855B521B96 /* PacemarkCommandInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16E43BD653FB8DAC3CB3A127 /* PacemarkCommandInstaller.swift */; };
 		5DE05987F85F807313EB1400 /* AccountHealth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 898DC959C61787F9D037F9C3 /* AccountHealth.swift */; };
 		5E65E0D7FAC3BE9A8A874AE2 /* AccountsSettingsWaitTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA3C89874821A9902FFBE61A /* AccountsSettingsWaitTests.swift */; };
 		5E8368CE1D5D7ACB3A74B336 /* SignOutRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99BC77E46278B57F3E8F95E4 /* SignOutRecord.swift */; };
@@ -254,6 +256,7 @@
 		BFC183F871619BDC39BF8DB8 /* CLIProcessThread.swift in Sources */ = {isa = PBXBuildFile; fileRef = 794021670063CC49FBA35CAB /* CLIProcessThread.swift */; };
 		C08FC6B9081750413C27A866 /* APISpendProviders.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98AB85CF8B126A208F636FA8 /* APISpendProviders.swift */; };
 		C0ABE6702425231DC70B8C54 /* SettingsRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE4F208CA61643BBB627D02A /* SettingsRows.swift */; };
+		C2EB49E1227E982DF9A9A66C /* AgentAppRegistrar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F35D0A191F7F16DDE0DD1BF /* AgentAppRegistrar.swift */; };
 		C593388FE5800CF558307239 /* PacemarkApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E99AFB99EDBF3EAAECE7C17 /* PacemarkApp.swift */; };
 		C61CE023769EFE56C5B6E4D9 /* AntigravityLaunch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EB2B935AF76EBA9D6E15E45 /* AntigravityLaunch.swift */; };
 		C69AC9161E39DB1A20D5383E /* GrokAccountStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8710669427108C6144EBE0D /* GrokAccountStatus.swift */; };
@@ -391,6 +394,7 @@
 		09E94661C9F580CA761994EE /* UsageHistoryPersistence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageHistoryPersistence.swift; sourceTree = "<group>"; };
 		0A7B5123D5AE82B844294785 /* WarmUpSettingsTile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WarmUpSettingsTile.swift; sourceTree = "<group>"; };
 		0D153D2A53A1FB9F0155DAFE /* LoadingMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoadingMotion.swift; sourceTree = "<group>"; };
+		0D5EA35FF591A0454EC1FD81 /* AgentApps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentApps.swift; sourceTree = "<group>"; };
 		0D75186501D95E3246348591 /* DevCaptureCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DevCaptureCommand.swift; sourceTree = "<group>"; };
 		0FB71D995CFB657C05A5F82F /* StatusItemContextMenuTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusItemContextMenuTests.swift; sourceTree = "<group>"; };
 		10185F2AD0C99ABA28F2647F /* CopilotStatusSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CopilotStatusSource.swift; sourceTree = "<group>"; };
@@ -401,6 +405,7 @@
 		14407D7518B9EA4BFBDA3D46 /* OpenCodeDTOs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenCodeDTOs.swift; sourceTree = "<group>"; };
 		154466B69A94CF32585A2BBE /* RefreshReceiptPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RefreshReceiptPresentation.swift; sourceTree = "<group>"; };
 		15BEBD168BB8E441FBE29880 /* ProviderAccountConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderAccountConfiguration.swift; sourceTree = "<group>"; };
+		16E43BD653FB8DAC3CB3A127 /* PacemarkCommandInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PacemarkCommandInstaller.swift; sourceTree = "<group>"; };
 		179AA7B5D963BBA421FDB286 /* Account.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Account.swift; sourceTree = "<group>"; };
 		184C27060C4547B8404B4648 /* PaceTolerance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaceTolerance.swift; sourceTree = "<group>"; };
 		18F7C7E09BE036F6BCAA1E63 /* MiniPillPreviewHarness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPillPreviewHarness.swift; sourceTree = "<group>"; };
@@ -606,6 +611,7 @@
 		9CE252CEC5FA4F668CD734BA /* Redaction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Redaction.swift; sourceTree = "<group>"; };
 		9CFE8B3884A10D51C539161C /* grok-dark.svg */ = {isa = PBXFileReference; path = "grok-dark.svg"; sourceTree = "<group>"; };
 		9DC3B3470BAE213E90CBF32A /* BorrowedHomes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BorrowedHomes.swift; sourceTree = "<group>"; };
+		9F35D0A191F7F16DDE0DD1BF /* AgentAppRegistrar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentAppRegistrar.swift; sourceTree = "<group>"; };
 		9F36A7BEC09E8EA7669EB019 /* SettingsPreviewFixtures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsPreviewFixtures.swift; sourceTree = "<group>"; };
 		A063554A4BE0112BB5A4DEBA /* FeedbackDiagnosticsCollector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedbackDiagnosticsCollector.swift; sourceTree = "<group>"; };
 		A0E10DFB312C4A1DCE41A623 /* SystemWakeObserver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemWakeObserver.swift; sourceTree = "<group>"; };
@@ -852,6 +858,7 @@
 				8292E1D653519F32D378532E /* DemoCaptureSettings.swift */,
 				07A66547C687DE52B04E35D2 /* DemoFixture.swift */,
 				ABEC5E39C37D7F0CCD51B54B /* RealShapeFixture.swift */,
+				EAE4C57EE6CA8E8E9005157F /* AgentAccess */,
 				048AD90D2BEA7B50E89CA8F9 /* Credentials */,
 				5E4556BE9727A5962FA7B5ED /* Engine */,
 				DB0BA981FC9B73A1559F0B59 /* History */,
@@ -1248,6 +1255,16 @@
 			path = DesignSystem;
 			sourceTree = "<group>";
 		};
+		EAE4C57EE6CA8E8E9005157F /* AgentAccess */ = {
+			isa = PBXGroup;
+			children = (
+				9F35D0A191F7F16DDE0DD1BF /* AgentAppRegistrar.swift */,
+				0D5EA35FF591A0454EC1FD81 /* AgentApps.swift */,
+				16E43BD653FB8DAC3CB3A127 /* PacemarkCommandInstaller.swift */,
+			);
+			path = AgentAccess;
+			sourceTree = "<group>";
+		};
 		F3DB793923D13C3DBCBD8E9C /* Settings */ = {
 			isa = PBXGroup;
 			children = (
@@ -1446,6 +1463,8 @@
 				B97511B1F8A736FF9DA0E89E /* AccountRegistry.swift in Sources */,
 				DA63684EE91ADB39998BD1A4 /* AccountRowPolicy.swift in Sources */,
 				AA3BF01C768205A4C7BC0706 /* AccountStorage.swift in Sources */,
+				C2EB49E1227E982DF9A9A66C /* AgentAppRegistrar.swift in Sources */,
+				5BCF92161558E1D6678BDFF2 /* AgentApps.swift in Sources */,
 				F246DD5C2038B995607FD713 /* AntigravityConnection.swift in Sources */,
 				DA84A922310E43A7F5F251A0 /* AntigravityDTOs.swift in Sources */,
 				C61CE023769EFE56C5B6E4D9 /* AntigravityLaunch.swift in Sources */,
@@ -1537,6 +1556,7 @@
 				DE75FCD58F04B23C6FCFE5C1 /* PaceRecentRate.swift in Sources */,
 				FC138985DACD00325457C21B /* PaceReplay.swift in Sources */,
 				A9A0A1326FD145CBBF1303E5 /* PaceTolerance.swift in Sources */,
+				5CB2AADFDD7ACF855B521B96 /* PacemarkCommandInstaller.swift in Sources */,
 				41DF4D80B0DF738662DB9F1A /* PacemarkImport.swift in Sources */,
 				1173DC3B1552793005D4388B /* PlanCapsulePresentation.swift in Sources */,
 				278BCCED0A823969963DC2A9 /* PlanLabelPresentation.swift in Sources */,

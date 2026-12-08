@@ -71,6 +71,10 @@ allowed = {
     claude: {
         "Claude account metadata reader": ["return try Data(contentsOf: metadata)"],
     },
+    # The registrar decodes only mcpServers.pacemark, ignoring account and credential fields.
+    "Sources/PacemarkCore/AgentAccess/AgentAppRegistrar.swift": {
+        "Claude account metadata reader": ["let data = try Data(contentsOf: configFile)"],
+    },
 }
 
 
