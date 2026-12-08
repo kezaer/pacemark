@@ -124,13 +124,47 @@ bundle_version() {
     printf '%s (%s)%s\n' "$short" "$build" "${description:+ [$description]}"
 }
 
+verify_install_bundle() {
+    local app=$1 executable
+    if ! executable=$(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist" 2>/dev/null) ||
+        [[ -z "$executable" || "$executable" == */* ||
+           ! -f "$app/Contents/MacOS/$executable" || ! -x "$app/Contents/MacOS/$executable" ]]; then
+        echo "Pacemark installation canceled. The build has no executable." >&2
+        return 1
+    fi
+    if ! codesign --verify --deep --strict "$app"; then
+        echo "Pacemark installation canceled. The build's code signature failed verification." >&2
+        return 1
+    fi
+}
+
+exchange_bundles() {
+    /usr/bin/python3 - "$1" "$2" <<'PYTHON'
+import ctypes
+import os
+import sys
+
+rename = ctypes.CDLL(None, use_errno=True).renamex_np
+rename.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint)
+rename.restype = ctypes.c_int
+RENAME_SWAP = 0x00000002  # macOS sys/stdio.h
+
+if rename(os.fsencode(sys.argv[1]), os.fsencode(sys.argv[2]), RENAME_SWAP):
+    raise SystemExit(f"Could not exchange Pacemark bundles: {os.strerror(ctypes.get_errno())}")
+PYTHON
+}
+
 register_pacemark() {
     /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$1"
 }
 
 finish_install() {
     local status=$?
-    if [[ -n "$stage" ]]; then rm -rf "$stage"; fi
+    if [[ "$keep_stage" == true && ( -e "$stage/Pacemark.app" || -L "$stage/Pacemark.app" ) ]]; then
+        printf 'Pacemark bundle retained at %s\n' "$stage/Pacemark.app" >&2
+    elif [[ -n "$stage" ]]; then
+        rm -rf "$stage"
+    fi
     if [[ "$was_running" == true && "$can_relaunch" == true && -d "$target" ]]; then
       open "$target" || { [[ $status != 0 ]] || status=1; }
     fi
@@ -141,11 +175,15 @@ install_pacemark() (
     set -euo pipefail
     source_app=$1 target=$2 root=$3 cache_root=$4 bundle_id=$5
     cache="$cache_root/$bundle_id/org.sparkle-project.Sparkle"
-    stage= was_running=false can_relaunch=true backup=
+    stage= was_running=false can_relaunch=true keep_stage=false backup=
     trap finish_install EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
     stage=$(mktemp -d "$(dirname "$target")/.pacemark-install.XXXXXX")
     staged_app="$stage/Pacemark.app"
     ditto "$source_app" "$staged_app"
+    verify_install_bundle "$staged_app"
     if ! expected_version=$(bundle_version "$staged_app"); then
         echo "Pacemark installation canceled. Could not read the build's bundle version." >&2
         exit 1
@@ -157,15 +195,19 @@ install_pacemark() (
     can_relaunch=false
     cancel_sparkle_update "$bundle_id" "$cache"
     can_relaunch=true
-    if [[ -e "$target" ]]; then
+    if [[ -e "$target" || -L "$target" ]]; then
       mkdir -p "$root"
       backup=$(mktemp -d "$root/$(date +%Y%m%d-%H%M%S).XXXXXX")
-      mv "$target" "$backup/"
-    fi
-    can_relaunch=false
-    if ! mv "$staged_app" "$target"; then
-      if [[ -n "$backup" ]] && mv "$backup/Pacemark.app" "$target"; then can_relaunch=true; fi
-      exit 1
+      can_relaunch=false
+      # The exchange leaves the old app in staging. Preserve it if interrupted
+      # before the backup move, including during the exchange itself.
+      keep_stage=true
+      exchange_bundles "$staged_app" "$target"
+      mv "$staged_app" "$backup/Pacemark.app"
+      keep_stage=false
+    else
+      can_relaunch=false
+      mv "$staged_app" "$target"
     fi
     sleep 1
     cancel_sparkle_update "$bundle_id" "$cache"

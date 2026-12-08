@@ -15,6 +15,7 @@ autoupdate="$scratch/Pacemark With Spaces.app/Contents/Frameworks/Sparkle.framew
 updater="$cache/Launcher/fixture/Updater.app/Contents/MacOS/Updater"
 registered="$scratch/registered"
 reopened="$scratch/reopened"
+quit_requested="$scratch/quit"
 services="$scratch/services"
 cleanup() {
     local pid
@@ -27,15 +28,26 @@ cleanup() {
 trap cleanup EXIT
 mkdir -p "$services"
 
-make_bundle() {
+make_plist() {
     local plist="$1/Contents/Info.plist"
     mkdir -p "$(dirname "$plist")"
     plutil -create xml1 "$plist"
+    plutil -insert CFBundleIdentifier -string "$bundle_id" "$plist"
+    plutil -insert CFBundlePackageType -string APPL "$plist"
+    plutil -insert CFBundleExecutable -string Pacemark "$plist"
     plutil -insert CFBundleShortVersionString -string 1.5.8 "$plist"
     plutil -insert CFBundleVersion -string "$2" "$plist"
     if [[ $# == 3 ]]; then plutil -insert PacemarkBuildDescription -string "$3" "$plist"; fi
 }
 
+make_bundle() {
+    make_plist "$@"
+    mkdir -p "$1/Contents/MacOS"
+    cp "$scratch/executable" "$1/Contents/MacOS/Pacemark"
+    codesign --sign - "$1"
+}
+
+printf '%s\n' 'int main(void) { return 0; }' | cc -x c -o "$scratch/executable" -
 make_bundle "$source_app" 1 '1.5.8-dev (fixture)'
 make_bundle "$target" 18
 mkdir -p "$(dirname "$autoupdate")" "$(dirname "$updater")" \
@@ -69,6 +81,7 @@ launchctl() {
 }
 
 quit_pacemark() {
+    touch "$quit_requested"
     if [[ -n $(sparkle_helper_pids "$bundle_id" "$cache") || -e "$cache/Installation" ]]; then
         echo "Sparkle was still staging an update when Pacemark quit." >&2
         return 1
@@ -102,8 +115,32 @@ for ((attempt=0; attempt<40; attempt++)); do
 done
 grep -Fxq "$installer" <<< "$pids"
 grep -Fxq "$progress" <<< "$pids"
+
+reject_bundle() {
+    local status
+    set +e
+    install_pacemark "$1" "$target" "$backups" "$caches" "$bundle_id" > "$scratch/rejected" 2>&1
+    status=$?
+    set -e
+    [[ "$status" == 1 ]]
+    grep -F "$2" "$scratch/rejected"
+    [[ $(bundle_version "$target") == '1.5.8 (18)' ]]
+    [[ -d "$cache/Installation/staged" && -f "$services/$bundle_id-sparkle-updater" ]]
+    [[ ! -e "$quit_requested" && ! -e "$registered" && ! -e "$reopened" && ! -e "$backups" ]]
+    kill -0 "$installer" "$progress"
+}
+
+make_plist "$scratch/Incomplete.app" 1 '1.5.8-dev (fixture)'
+reject_bundle "$scratch/Incomplete.app" 'The build has no executable.'
+ditto "$source_app" "$scratch/Tampered.app"
+plutil -replace CFBundleVersion -string 2 "$scratch/Tampered.app/Contents/Info.plist"
+reject_bundle "$scratch/Tampered.app" "The build's code signature failed verification."
+
 install_pacemark "$source_app" "$target" "$backups" "$caches" "$bundle_id"
 [[ $(bundle_version "$target") == '1.5.8 (1) [1.5.8-dev (fixture)]' ]]
+saved_apps=("$backups"/*/Pacemark.app)
+[[ ${#saved_apps[@]} == 1 && $(bundle_version "${saved_apps[0]}") == '1.5.8 (18)' ]]
+codesign --verify --deep --strict "${saved_apps[0]}"
 [[ $(cat "$registered") == "$target" && $(cat "$reopened") == "$target" ]]
 [[ -z $(sparkle_helper_pids "$bundle_id" "$cache") ]]
 [[ ! -e "$cache/Installation" && ! -e "$cache/PersistentDownloads" && ! -e "$cache/Launcher" ]]
@@ -123,6 +160,26 @@ grep -F 'Could not stop Sparkle job' "$scratch/refused"
 [[ $(bundle_version "$target") == '1.5.8 (1) [1.5.8-dev (fixture)]' ]]
 [[ ! -e "$registered" && ! -e "$reopened" ]]
 rm "$services/refuse"
+
+make_bundle "$scratch/Interrupted.app" 2 '1.5.8-dev (interrupted)'
+(
+    mv() {
+        # Interrupt the installer just after the exchange and before the backup move.
+        /usr/bin/python3 -c 'import os, signal; os.kill(os.getppid(), signal.SIGTERM)'
+        exit 99
+    }
+    set +e
+    install_pacemark "$scratch/Interrupted.app" "$target" "$backups" "$caches" "$bundle_id" \
+        > "$scratch/interrupted" 2>&1
+    [[ $? == 143 ]]
+)
+[[ $(bundle_version "$target") == '1.5.8 (2) [1.5.8-dev (interrupted)]' ]]
+codesign --verify --deep --strict "$target"
+retained_apps=("${target%/*}"/.pacemark-install.*/Pacemark.app)
+[[ ${#retained_apps[@]} == 1 && $(bundle_version "${retained_apps[0]}") == '1.5.8 (1) [1.5.8-dev (fixture)]' ]]
+codesign --verify --deep --strict "${retained_apps[0]}"
+grep -Fx "Pacemark bundle retained at ${retained_apps[0]}" "$scratch/interrupted"
+[[ ! -e "$registered" && ! -e "$reopened" ]]
 
 sleep() {
     # Simulate an external replacement during the post-install settle.
