@@ -529,6 +529,7 @@ The inventory covers Pacemark-owned preferences, files and Keychain items. Provi
 | `Headroom`, `Library/Application Support`, `Pacemark` | Directory | Created as needed | app-derived | Base for account, probe or usage-history data in the user's Application Support. |
 | `Library/Application Support/Pacemark/DevCapture`, `latest.json`, `previous.json` | Directory / versioned JSON | Absent | user | Developer --capture-demo saves the latest capture in Pacemark/DevCapture and rotates the last one. |
 | `Library/Preferences/com.kezaer.pacemark.expiring-resets/pending-disable` | Revocation marker | Absent | app-derived | Write when automatic resets are switched off, then remove once the journal agrees. This marker is under Preferences. |
+| `agent-access.json` | JSON object | Absent | app-derived | Pacemark/agent-access.json. The MCP server URL and app PID for the command line client. Replaced atomically with permissions 0600. |
 | `expiring-resets.v1.json` | Versioned JSON | Absent | app-derived | Headroom/expiring-resets.v1.json. Stores opt-in and lead time plus scheduled attempts and results. See its fields below. |
 | `settings.local.json` | JSON object | Absent | app-derived | Claude probe sets remoteControlAtStartup to false and preserves other existing keys. |
 | `usage-history.v1.bin` | PMUH v1 binary | Absent | provider | Pacemark/usage-history.v1.bin. Live readings, compressed series, gaps, reset-cycle summaries and erasure generation. |

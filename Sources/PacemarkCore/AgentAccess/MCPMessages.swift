@@ -1,0 +1,150 @@
+import CoreFoundation
+import Foundation
+
+public struct MCPToolHandler: Sendable {
+    public let name: String
+    public let description: String
+    public let inputSchema: Data
+    public let outputSchema: Data?
+    public let call: @Sendable (_ arguments: Data) async -> MCPToolResult
+
+    public init(
+        name: String,
+        description: String,
+        inputSchema: Data,
+        outputSchema: Data? = nil,
+        call: @escaping @Sendable (_ arguments: Data) async -> MCPToolResult
+    ) {
+        self.name = name
+        self.description = description
+        self.inputSchema = inputSchema
+        self.outputSchema = outputSchema
+        self.call = call
+    }
+}
+
+public struct MCPToolResult: Sendable {
+    public let structuredContent: Data?
+    public let text: String
+    public let isError: Bool
+
+    public init(structuredContent: Data? = nil, text: String, isError: Bool = false) {
+        self.structuredContent = structuredContent
+        self.text = text
+        self.isError = isError
+    }
+}
+
+enum MCPVersion {
+    static let supported = ["2025-11-25", "2025-06-18", "2025-03-26"]
+
+    static func negotiate(_ requested: String?) -> String {
+        supported.first { $0 == requested } ?? supported[0]
+    }
+}
+
+struct MCPMessages: Sendable {
+    let tools: [MCPToolHandler]
+    let serverVersion: String
+    let instructions: String
+
+    /// A nil response acknowledges a notification.
+    func response(to body: Data) async -> Data? {
+        guard let json = try? JSONSerialization.jsonObject(with: body, options: .fragmentsAllowed) else {
+            return Self.error(-32700, "Parse error")
+        }
+        guard let request = json as? [String: Any],
+              request["jsonrpc"] as? String == "2.0",
+              let method = request["method"] as? String,
+              Self.validID(request["id"]) else {
+            return Self.error(-32600, "Invalid request")
+        }
+        guard let id = request["id"] else { return nil }
+        let params = request["params"] as? [String: Any]
+        guard request["params"] == nil || params != nil || request["params"] is [Any] else {
+            return Self.error(-32602, "Invalid params", id: id)
+        }
+
+        switch method {
+        case "initialize":
+            guard request["params"] == nil || params != nil,
+                  params?["protocolVersion"] == nil || params?["protocolVersion"] is String else {
+                return Self.error(-32602, "Invalid params", id: id)
+            }
+            return Self.result([
+                "protocolVersion": MCPVersion.negotiate(params?["protocolVersion"] as? String),
+                "capabilities": ["tools": ["listChanged": false]],
+                "serverInfo": ["name": "pacemark", "version": serverVersion],
+                "instructions": instructions,
+            ], id: id)
+        case "ping":
+            return Self.result([:], id: id)
+        case "tools/list":
+            let definitions = tools.compactMap(Self.definition)
+            guard definitions.count == tools.count else {
+                return Self.error(-32603, "Invalid tool schema", id: id)
+            }
+            return Self.result(["tools": definitions], id: id)
+        case "tools/call":
+            guard let params, let name = params["name"] as? String,
+                  let arguments = (params["arguments"] ?? [:]) as? [String: Any],
+                  let data = try? JSONSerialization.data(withJSONObject: arguments) else {
+                return Self.error(-32602, "Invalid params", id: id)
+            }
+            guard let tool = tools.first(where: { $0.name == name }) else {
+                return Self.result(Self.content(MCPToolResult(text: "Unknown tool", isError: true)), id: id)
+            }
+            let result = await tool.call(data)
+            var content = Self.content(result)
+            if let structuredContent = result.structuredContent {
+                guard let object = Self.object(from: structuredContent) else {
+                    return Self.error(-32603, "Invalid structured content", id: id)
+                }
+                content["structuredContent"] = object
+            }
+            return Self.result(content, id: id)
+        default:
+            return Self.error(-32601, "Method not found", id: id)
+        }
+    }
+
+    private static func validID(_ id: Any?) -> Bool {
+        if id == nil || id is String || id is NSNull { return true }
+        // JSONSerialization bridges numbers and booleans to NSNumber.
+        guard let number = id as? NSNumber else { return false }
+        return CFGetTypeID(number) != CFBooleanGetTypeID()
+    }
+
+    private static func definition(_ tool: MCPToolHandler) -> [String: Any]? {
+        guard let input = object(from: tool.inputSchema) else { return nil }
+        var definition: [String: Any] = [
+            "name": tool.name,
+            "description": tool.description,
+            "inputSchema": input,
+        ]
+        if let data = tool.outputSchema {
+            guard let output = object(from: data) else { return nil }
+            definition["outputSchema"] = output
+        }
+        return definition
+    }
+
+    private static func object(from data: Data) -> [String: Any]? {
+        (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    }
+
+    private static func content(_ result: MCPToolResult) -> [String: Any] {
+        ["content": [["type": "text", "text": result.text]], "isError": result.isError]
+    }
+
+    private static func result(_ result: [String: Any], id: Any) -> Data {
+        (try? JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": id, "result": result]))
+            ?? error(-32603, "Internal error")
+    }
+
+    private static func error(_ code: Int, _ message: String, id: Any = NSNull()) -> Data {
+        let response: [String: Any] = ["jsonrpc": "2.0", "id": id, "error": ["code": code, "message": message]]
+        return (try? JSONSerialization.data(withJSONObject: response))
+            ?? Data(#"{"jsonrpc":"2.0","id":null,"error":{"code":-32603,"message":"Internal error"}}"#.utf8)
+    }
+}
