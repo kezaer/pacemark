@@ -917,12 +917,16 @@ struct UsageStoreTests {
     @Test func concurrentStartCoalescesInitialRefresh() async {
         let provider = SlowCountingProvider(id: .claude)
         let store = makeStore(providers: [provider])
+        var started = false
 
-        let firstStart = Task { await store.start() }
+        let firstStart = Task { await store.start { started = true } }
         await provider.waitUntilFetchStarts()
-        let secondStart = Task { await store.start() }
+        #expect(started)
+        var alreadyStarted = false
+        let secondStart = Task { await store.start { alreadyStarted = true } }
 
         await secondStart.value
+        #expect(alreadyStarted)
         #expect(provider.fetchCount == 1)
 
         provider.releaseFetch()

@@ -1,5 +1,6 @@
 {
   "core": {
+    "agentAccessEnabled": false,
     "pollIntervalMinutes": 1,
     "appearance": "system",
     "percentageMode": "remaining",

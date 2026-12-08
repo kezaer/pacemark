@@ -17,6 +17,7 @@ struct ProductDefaultsTests {
                                   accounts: fixture.accounts, accountStorage: DemoAccountStorage())
         let defaultMeterLimit = if case .limit(let id) = MenuBarMeterSelection.Item.defaultWindow { id } else { "auto" }
         let actual: [String: Any] = [
+            "agentAccessEnabled": prefs.agentAccessEnabled,
             "pollIntervalMinutes": prefs.pollIntervalMinutes,
             "appearance": prefs.appearancePreference.rawValue,
             "percentageMode": store.usagePercentageMode.rawValue,
