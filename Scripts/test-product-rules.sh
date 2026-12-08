@@ -52,14 +52,17 @@ import plistlib
 from pathlib import Path
 
 release = json.loads(Path("Tests/Fixtures/product-defaults.json").read_text())["packaged"]
-development = dict(release, PacemarkBuildDescription="1.5.3-dev (abcdef0)", SUAllowsAutomaticUpdates=False)
+development = dict(
+    release, PacemarkBuildDescription="1.5.3-dev (abcdef0)",
+    SUEnableAutomaticChecks=False, SUAllowsAutomaticUpdates=False,
+)
 for name, info in {
     "Release": release,
     "Development": development,
     "ReleaseWithoutAutomaticUpdates": dict(release, SUAllowsAutomaticUpdates=False),
     "ReleaseWithIntegerFlag": dict(release, SUAllowsAutomaticUpdates=1),
     "DevelopmentWithAutomaticUpdates": dict(development, SUAllowsAutomaticUpdates=True),
-    "DevelopmentWithWrongCheckDefault": dict(development, SUEnableAutomaticChecks=False),
+    "DevelopmentWithWrongCheckDefault": dict(development, SUEnableAutomaticChecks=True),
 }.items():
     path = Path(f"{name}.app/Contents/Info.plist")
     path.parent.mkdir(parents=True)

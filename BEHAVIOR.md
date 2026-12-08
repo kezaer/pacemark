@@ -149,6 +149,8 @@ General leaves **Open at login** off on a fresh install. A release build with th
 
 Settings and About show the release version and build number for published bundles. A local build from an untagged commit or a dirty checkout shows a development version such as `1.5.1-dev (8fbaa77)`. Uncommitted changes add `-dirty` to the revision. Development builds skip automatic checks, downloads and installs while keeping saved update preferences. **Check for Updates…** can offer a published release.
 
+`Scripts/pacemark.sh install` checks the staged app's executable and signature before asking the installed app to quit or canceling any staged Sparkle update. It checks for Sparkle again after quit, atomically exchanges the existing app with the new bundle, and backs up the previous app. An interruption during the exchange leaves a bundle at the installed path. The command verifies the installed app's version, build number and development label before reopening it, and reports a failure if Sparkle cannot be stopped or the bundle changes during verification.
+
 ## Agent app registration
 
 Connect and Remove check the registration in each tracked home before changing it through the official CLI. Claude uses its legacy registration file when present. Pacemark refuses a Claude config link that points outside its allowed path. Settings flags an outdated address or disabled Pacemark entry and offers Connect to update it. Pacemark checks the result through the official CLI or its registration metadata.

@@ -208,6 +208,15 @@ final class SoftwareUpdateController: NSObject, ObservableObject, SoftwareUpdate
 extension SoftwareUpdateController: SPUUpdaterDelegate, @preconcurrency SPUStandardUserDriverDelegate {
     var supportsGentleScheduledUpdateReminders: Bool { true }
 
+    func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
+        if isDevelopmentBuild && updateCheck != .updates {
+            throw NSError(
+                domain: "Pacemark.SoftwareUpdate", code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "Development builds only check for updates on request."]
+            )
+        }
+    }
+
     func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
         presentation.availability = .available
     }
