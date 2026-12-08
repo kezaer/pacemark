@@ -137,6 +137,8 @@ The loopback MCP endpoint supports protocol versions `2025-11-25` and `2025-06-1
 
 The listener stays open through recoverable waits. A startup failure goes to the caller of `start(port:)`. A terminal failure after startup closes the listener and notifies its owner.
 
+The Antigravity Connect action uses standalone `agy` and its `~/.gemini/config/mcp_config.json` whenever Pacemark tracks Antigravity, including when usage comes from a T3-managed account. A T3 profile linked to that file sees the same registration. For separate T3 profiles, configure the server in T3’s MCP settings.
+
 The `pacemark pace --json` command runs without starting the app interface or polling. It checks `--provider` against the same provider IDs as `get_pace` and returns exit 64 for an unknown ID before reading the runtime record. It returns exit 69 with instructions to open Pacemark and enable agent access if the listener is unavailable. It expects `serverInfo.name` to be `pacemark` in the initialize response. A different or missing name returns exit 69 before the CLI sends the initialized notification or requests pace data.
 
 ## Settings navigation and General

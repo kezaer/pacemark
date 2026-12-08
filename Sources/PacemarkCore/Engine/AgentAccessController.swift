@@ -416,7 +416,11 @@ extension PacemarkCommandInstaller: AgentCommandInstalling {}
                     status = .notConnected
                 } else if targets.isEmpty {
                     status = .notConnected
-                    errorMessage = "Pacemark doesn’t track an account for \(Self.appTitle(app)) yet. Add one in Accounts, then connect."
+                    if homes.contains(where: { app.tracks($0.provider) }) {
+                        errorMessage = "Pacemark couldn’t find a supported configuration for \(Self.appTitle(app)). See Other agent apps… to connect manually."
+                    } else {
+                        errorMessage = "Pacemark doesn’t track an account for \(Self.appTitle(app)) yet. Add one in Accounts, then connect."
+                    }
                 } else {
                     status = await live.registrar.connect(app: app, targets: targets, url: url,
                                                           mayWrite: registrationWriteGuard(live, generation: generation))

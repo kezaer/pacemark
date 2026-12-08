@@ -209,10 +209,29 @@ struct AgentAccessControllerTests {
         #expect(controller.apps.first?.activity == .idle)
     }
 
-    @Test func connectWithoutTrackedHomesExplainsHowToAddAnAccount() async throws {
-        let fixture = try Fixture()
+    @Test(arguments: [AgentAppID.codex, .antigravity])
+    func connectWithoutTrackedAccountsExplainsHowToAddOne(app: AgentAppID) async throws {
+        let fixture = try Fixture(installedApps: { [app] })
         defer { fixture.cleanUp() }
         fixture.source.trackedHomes.removeAll { $0.provider == .codex }
+        let controller = fixture.controller
+        controller.setEnabled(true)
+        await controller.waitForStartup()
+        await controller.refreshApps()
+
+        await controller.connect(app)
+        #expect(await fixture.registrar.calls == [.status])
+        #expect(controller.apps.first?.status == .notConnected)
+        #expect(controller.apps.first?.activity == .idle)
+        let title = app == .codex ? "Codex CLI" : "Antigravity"
+        #expect(controller.apps.first?.errorMessage
+                == "Pacemark doesn’t track an account for \(title) yet. Add one in Accounts, then connect.")
+    }
+
+    @Test func connectWithTrackedAccountButNoHomeOffersManualSetup() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        fixture.source.trackedHomes = [.init(provider: .codex, homeURL: nil, isBuiltIn: true)]
         let controller = fixture.controller
         controller.setEnabled(true)
         await controller.waitForStartup()
@@ -221,9 +240,8 @@ struct AgentAccessControllerTests {
         await controller.connect(.codex)
         #expect(await fixture.registrar.calls == [.status])
         #expect(controller.apps.first?.status == .notConnected)
-        #expect(controller.apps.first?.activity == .idle)
         #expect(controller.apps.first?.errorMessage
-                == "Pacemark doesn’t track an account for Codex CLI yet. Add one in Accounts, then connect.")
+                == "Pacemark couldn’t find a supported configuration for Codex CLI. See Other agent apps… to connect manually.")
     }
 
     @Test(arguments: [false, true])

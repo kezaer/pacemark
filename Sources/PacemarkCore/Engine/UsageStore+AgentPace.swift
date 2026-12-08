@@ -9,8 +9,7 @@ extension UsageStore: AgentPaceSource {
 
         for source in sourceIDs {
             for account in accounts(for: source) {
-                guard let homeURL = agentHome(for: account, userHome: userHome)
-                else { continue }
+                let homeURL = agentHome(for: account, userHome: userHome)
                 homesByAccount[account.key] = homeURL
                 trackedHomes.append(.init(provider: source, homeURL: homeURL, isBuiltIn: account.isBuiltIn))
             }

@@ -11,6 +11,17 @@ public enum AgentAppID: String, CaseIterable, Sendable {
         }
     }
 
+    func tracks(_ provider: ProviderID) -> Bool {
+        switch self {
+        case .claudeCode: provider == .claude
+        case .codex: provider == .codex
+        case .grokBuild: provider == .grok || provider == .cursor
+        case .antigravity: provider == .antigravity
+        case .geminiCLI: provider == ProviderID("gemini")
+        case .copilotCLI: provider == .copilot
+        }
+    }
+
     func resolveExecutable(claudeLocator: any CLIExecutableLocating = Self.claudeLocator) async -> String? {
         if self == .claudeCode { return await claudeLocator.locate().path }
         return await CLIProcessThread.run { resolveOtherExecutable() }
@@ -46,10 +57,10 @@ public enum AgentAppCatalog {
 
 public struct AgentTrackedHomeRef: Sendable {
     public let provider: ProviderID
-    public let homeURL: URL
+    public let homeURL: URL?
     public let isBuiltIn: Bool
 
-    public init(provider: ProviderID, homeURL: URL, isBuiltIn: Bool) {
+    public init(provider: ProviderID, homeURL: URL?, isBuiltIn: Bool) {
         self.provider = provider
         self.homeURL = homeURL
         self.isBuiltIn = isBuiltIn
@@ -97,42 +108,41 @@ public struct AgentRegistrationTarget: Equatable, Sendable {
     }
 
     private static func target(app: AgentAppID, home: AgentTrackedHomeRef, userHome: URL) -> Self? {
-        guard home.homeURL.isFileURL, home.homeURL.path.hasPrefix("/") else { return nil }
-        let path = home.homeURL.path
+        guard app.tracks(home.provider) else { return nil }
+        // Standalone agy always registers in the system home, including when usage comes from T3.
+        let registrationHome = app == .antigravity ? userHome.appendingPathComponent(".gemini") : home.homeURL
+        guard let registrationHome, registrationHome.isFileURL, registrationHome.path.hasPrefix("/") else { return nil }
+        let path = registrationHome.path
         var environment = ["HOME": userHome.path]
         let configFile: URL
         switch app {
         case .claudeCode:
-            guard home.provider == .claude, !home.isBuiltIn || matches(home, ".claude", in: userHome) else { return nil }
+            guard !home.isBuiltIn || matches(home, ".claude", in: userHome) else { return nil }
             if !home.isBuiltIn { environment["CLAUDE_CONFIG_DIR"] = path }
-            configFile = (home.isBuiltIn ? userHome : home.homeURL).appendingPathComponent(claudeMetadataFileName)
+            configFile = (home.isBuiltIn ? userHome : registrationHome).appendingPathComponent(claudeMetadataFileName)
         case .codex:
-            guard home.provider == .codex else { return nil }
             environment[CodexCLI.homeVariable] = path
-            configFile = CodexCLI.configFile(in: home.homeURL)
+            configFile = CodexCLI.configFile(in: registrationHome)
         case .grokBuild:
             // The Agent CLI shares the default Grok home. Legacy cursor-agent has its own home.
-            guard home.provider == .grok || (home.provider == .cursor && matches(home, ".grok", in: userHome)) else {
-                return nil
-            }
+            guard home.provider == .grok || matches(home, ".grok", in: userHome) else { return nil }
             environment["GROK_HOME"] = path
-            configFile = home.homeURL.appendingPathComponent("config.toml")
+            configFile = registrationHome.appendingPathComponent("config.toml")
         case .antigravity:
-            guard home.provider == .antigravity, matches(home, ".gemini", in: userHome) else { return nil }
-            configFile = userHome.appendingPathComponent(".gemini/config/mcp_config.json")
+            configFile = registrationHome.appendingPathComponent("config/mcp_config.json")
         case .geminiCLI:
-            guard home.provider == ProviderID("gemini"), matches(home, ".gemini", in: userHome) else { return nil }
+            guard matches(home, ".gemini", in: userHome) else { return nil }
             configFile = userHome.appendingPathComponent(".gemini/settings.json")
         case .copilotCLI:
-            guard home.provider == .copilot, matches(home, ".copilot", in: userHome) else { return nil }
+            guard matches(home, ".copilot", in: userHome) else { return nil }
             environment["COPILOT_HOME"] = path
-            configFile = home.homeURL.appendingPathComponent("mcp-config.json")
+            configFile = registrationHome.appendingPathComponent("mcp-config.json")
         }
         return Self(app: app, configFile: configFile, environment: environment)
     }
 
     private static func matches(_ home: AgentTrackedHomeRef, _ directory: String, in userHome: URL) -> Bool {
-        home.isBuiltIn && home.homeURL.resolvingSymlinksInPath().path
+        home.isBuiltIn && home.homeURL?.resolvingSymlinksInPath().path
             == userHome.appendingPathComponent(directory).resolvingSymlinksInPath().path
     }
 }

@@ -284,7 +284,7 @@ import Testing
         #expect(await registrar.status(app: .codex, targets: targets, url: endpoint) == .connected(connected: 2, total: 3))
         #expect(await registrar.connect(app: .codex, targets: targets, url: endpoint) == .connected(connected: 3, total: 3))
         let adds = runner.calls.filter { $0.arguments.starts(with: ["mcp", "add"]) }
-        #expect(adds.map { $0.environment["CODEX_HOME"] } == [homes[2].homeURL.path])
+        #expect(adds.map { $0.environment["CODEX_HOME"] } == [homes[2].homeURL?.path])
     }
 
     @Test func grokIgnoresProjectEntriesAndHidesLegacyCursor() async throws {
@@ -301,10 +301,46 @@ import Testing
         #expect(runner.calls.last?.arguments.starts(with: ["mcp", "add"]) == true)
     }
 
-    @Test func antigravityRejectsT3Homes() throws {
+    @Test(arguments: [true, false])
+    func antigravityConnectsStandaloneWhenTrackingT3(managedHomeKnown: Bool) async throws {
         let fixture = try AgentRegistrationFixture()
-        let foreign = AgentTrackedHomeRef(provider: .antigravity, homeURL: fixture.extra, isBuiltIn: true)
-        #expect(AgentRegistrationTarget.make(app: .antigravity, homes: [foreign], userHome: fixture.home).isEmpty)
+        let profile = fixture.home.appendingPathComponent(".t3/userdata/providers/antigravity/fixture")
+        let dataDirectory = profile.appendingPathComponent("antigravity-acp")
+        try FileManager.default.createDirectory(at: dataDirectory, withIntermediateDirectories: true)
+        let tracked = AgentTrackedHomeRef(provider: .antigravity, homeURL: managedHomeKnown ? dataDirectory : nil, isBuiltIn: true)
+        let targets = AgentRegistrationTarget.make(app: .antigravity, homes: [tracked], userHome: fixture.home)
+        let target = try #require(targets.first)
+        #expect(targets.count == 1)
+        #expect(target.configFile == fixture.home.appendingPathComponent(".gemini/config/mcp_config.json"))
+
+        let unrelated = #"{"mcpServers":{"other":{"command":"fixture-tool"}}}"#
+        let connected = """
+            {"mcpServers":{"other":{"command":"fixture-tool"},"pacemark":{"serverUrl":"\(endpoint.absoluteString)"}}}
+            """
+        try fixture.writeConfig(unrelated, target: target)
+        let shared = profile.appendingPathComponent("config/mcp_config.json")
+        try FileManager.default.createDirectory(at: shared.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: shared, withDestinationURL: target.configFile)
+
+        let runner = FakeAgentCLIRunner([ok, ok]) { call in
+            let contents = call.arguments[1] == "add" ? connected : unrelated
+            try? Data(contents.utf8).write(to: target.configFile)
+        }
+        let registrar = DefaultAgentAppRegistrar(runner: runner)
+        #expect(await registrar.connect(app: .antigravity, targets: targets, url: endpoint) == .connected(connected: 1, total: 1))
+        #expect(await registrar.status(app: .antigravity, targets: targets, url: endpoint) == .connected(connected: 1, total: 1))
+        #expect(try String(contentsOf: shared, encoding: .utf8) == connected)
+        #expect(await registrar.remove(app: .antigravity, targets: targets) == .notConnected)
+        #expect(try String(contentsOf: shared, encoding: .utf8) == unrelated)
+
+        let foreign = #"{"mcpServers":{"pacemark":{"serverUrl":"https://fixture.test/mcp"}}}"#
+        try fixture.writeConfig(foreign, target: target)
+        #expect(await registrar.remove(app: .antigravity, targets: targets) == .conflict)
+        #expect(try String(contentsOf: shared, encoding: .utf8) == foreign)
+        #expect(runner.calls.map(\.arguments) == [
+            ["mcp", "add", "pacemark", endpoint.absoluteString], ["mcp", "remove", "pacemark"],
+        ])
+        #expect(runner.calls.allSatisfy { $0.environment == ["HOME": fixture.home.path] })
     }
 
     @Test func codexSymlinkedConfigIsOnlyWrittenOnce() async throws {
