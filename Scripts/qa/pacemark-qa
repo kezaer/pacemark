@@ -47,6 +47,7 @@ def launch(arguments, display, scale, state, log):
     parser.add_argument('--scenario', required=True)
     parser.add_argument('--appearance', choices=['light', 'dark'], default='light')
     parser.add_argument('--pane')
+    parser.add_argument('--demo-agents')
     parser.add_argument('--t3-codex-homes', action='store_true')
     parser.add_argument('--minimum-settings-size', action='store_true')
     parser.add_argument('--width-step', type=int, choices=[-1, 1])
@@ -171,6 +172,8 @@ def launch(arguments, display, scale, state, log):
         args.append('--qa-short-popover')
     if options.pane:
         args.extend(['--pane', options.pane])
+    if options.demo_agents:
+        args.extend(['--demo-agents', options.demo_agents])
     if options.t3_codex_homes:
         settings = fixture_home / '.t3/userdata/settings.json'
         settings.parent.mkdir(parents=True, exist_ok=True)

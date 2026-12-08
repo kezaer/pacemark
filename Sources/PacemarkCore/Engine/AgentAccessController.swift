@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 
 protocol AgentAccessServing: Sendable {
     func start(port: UInt16) async throws(AgentAccessServerError) -> UInt16
@@ -36,11 +37,17 @@ extension PacemarkCommandInstaller: AgentCommandInstalling {}
         case idle, connecting, removing
     }
 
+    public enum AppAction: Equatable, Sendable {
+        case connect, remove
+    }
+
     public struct AppRow: Identifiable, Equatable, Sendable {
         public let id: AgentAppID
-        public var status: AgentAppStatus
+        /// The first registration check is pending while this is nil.
+        public var status: AgentAppStatus?
         public var activity: AppActivity = .idle
         public var errorMessage: String?
+        public var failedAction: AppAction?
     }
 
     public private(set) var isEnabled: Bool
@@ -51,6 +58,7 @@ extension PacemarkCommandInstaller: AgentCommandInstalling {}
     }
     public private(set) var apps: [AppRow] = []
     public private(set) var isLoadingApps = false
+    public private(set) var hasDiscoveredApps = false
     public private(set) var commandStatus: PacemarkCommandStatus?
     public private(set) var commandError: String?
 
@@ -70,12 +78,36 @@ extension PacemarkCommandInstaller: AgentCommandInstalling {}
         let makeServer: ServerFactory
     }
 
+    private struct AppScan: Sendable {
+        let id: UUID
+        let task: Task<Void, Never>
+        var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+        // Cancellation must reach the registrar even if the main actor has work queued.
+        private let waiterCount = OSAllocatedUnfairLock(initialState: 1)
+
+        func retainWaiter() -> Bool {
+            waiterCount.withLock { count in
+                guard count > 0 else { return false }
+                count += 1
+                return true
+            }
+        }
+
+        func cancelWaiter() {
+            let isLast = waiterCount.withLock { count in
+                count -= 1
+                return count == 0
+            }
+            if isLast { task.cancel() }
+        }
+    }
+
     private let live: Live?
     private let demo: DemoAgentAccess?
     @ObservationIgnored private var server: (any AgentAccessServing)?
     @ObservationIgnored private var startup: Task<Void, Never>?
     @ObservationIgnored private var serverGeneration = 0
-    @ObservationIgnored private var appScan: Task<Void, Never>?
+    @ObservationIgnored private var appScan: AppScan?
     @ObservationIgnored private var appRevisions: [AgentAppID: Int] = [:]
     @ObservationIgnored private var commandRevision = 0
     @ObservationIgnored private var isChangingCommand = false
@@ -114,9 +146,12 @@ extension PacemarkCommandInstaller: AgentCommandInstalling {}
         isEnabled = enabled
         serverState = demo.serverState(isEnabled: enabled)
         apps = demo.apps
+        hasDiscoveredApps = true
         commandStatus = demo.commandStatus
         for index in apps.indices {
-            updateRow(index, status: apps[index].status, activity: .connecting)
+            if let status = apps[index].status {
+                updateRow(index, status: status, action: apps[index].failedAction ?? .connect)
+            }
         }
     }
 
@@ -146,51 +181,95 @@ extension PacemarkCommandInstaller: AgentCommandInstalling {}
     /// Stop serving before the app enters the asynchronous quit cleanup. Preserve the saved switch.
     public func stopForTermination() {
         isTerminating = true
-        appScan?.cancel()
+        if let scan = appScan {
+            scan.task.cancel()
+            finishAppScan(scan.id)
+        }
         stopServer()
     }
 
     public func refreshApps() async {
         guard let live, !Task.isCancelled, !isTerminating else { return }
-        if let appScan {
-            await appScan.value
-            return
-        }
-        isLoadingApps = true
-        // A Settings task can be cancelled when the pane closes or the switch changes.
-        // Keep the scan alive so the next pane task can await the same results.
-        let scan = Task { [weak self] in
-            guard let self else { return }
-            defer {
-                appScan = nil
-                isLoadingApps = false
+        let waiter = UUID()
+        let scan: AppScan
+        if let pending = appScan, pending.retainWaiter() {
+            scan = pending
+        } else {
+            if let previous = appScan { finishAppScan(previous.id) }
+            isLoadingApps = true
+            hasDiscoveredApps = false
+            let task = Task { [weak self] in
+                guard let self else { return }
+                await scanApps(live)
+                finishAppScan(waiter)
             }
-            await scanApps(live)
+            scan = AppScan(id: waiter, task: task)
+            appScan = scan
         }
-        appScan = scan
-        await scan.value
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                guard appScan?.id == scan.id else { return continuation.resume() }
+                appScan?.waiters[waiter] = continuation
+            }
+        } onCancel: {
+            scan.cancelWaiter()
+            Task { @MainActor [weak self] in self?.cancelAppScanWaiter(waiter) }
+        }
+    }
+
+    private func cancelAppScanWaiter(_ waiter: UUID) {
+        guard let continuation = appScan?.waiters.removeValue(forKey: waiter) else { return }
+        if let scan = appScan, scan.waiters.isEmpty {
+            finishAppScan(scan.id)
+        }
+        continuation.resume()
+    }
+
+    private func finishAppScan(_ id: UUID) {
+        guard let scan = appScan, scan.id == id else { return }
+        appScan = nil
+        isLoadingApps = false
+        for waiter in scan.waiters.values { waiter.resume() }
     }
 
     private func scanApps(_ live: Live) async {
+        guard !Task.isCancelled else { return }
         let installed = await live.installedApps()
-        await waitForStartup()
         guard !Task.isCancelled, !isTerminating else { return }
-        apps = installed.map { app in apps.first { $0.id == app } ?? AppRow(id: app, status: .notConnected) }
-        while true {
+        apps = installed.map { app in apps.first { $0.id == app } ?? AppRow(id: app, status: nil) }
+        hasDiscoveredApps = true
+        while !Task.isCancelled {
+            await waitForStartup()
+            guard !Task.isCancelled, !isTerminating else { return }
             let homes = live.readPace().trackedHomes
             let url = registrationURL(live)
             let revisions = appRevisions
             let idleApps = apps.filter { $0.activity == .idle }.map(\.id)
-            let statuses = await Self.scanAppStatuses(live, apps: idleApps, homes: homes, url: url)
-            await waitForStartup()
-            guard !Task.isCancelled, !isTerminating else { return }
-            // Homes may change while a caller is waiting, and first startup may choose a new port.
-            guard homes == live.readPace().trackedHomes, url == registrationURL(live) else { continue }
-            for (app, status) in statuses {
-                guard revisions[app] == appRevisions[app], let index = rowIndex(app) else { continue }
-                updateRow(index, status: status, activity: .idle)
+            let shouldRepeat = await withTaskGroup(of: (AgentAppID, AgentAppStatus)?.self) { group in
+                for app in idleApps {
+                    _ = group.addTaskUnlessCancelled {
+                        guard !Task.isCancelled else { return nil }
+                        let targets = Self.registrationTargets(for: app, homes: homes)
+                        guard !Task.isCancelled else { return nil }
+                        return (app, await live.registrar.status(app: app, targets: targets, url: url))
+                    }
+                }
+                for await result in group {
+                    guard let (app, status) = result else { continue }
+                    guard !Task.isCancelled, !isTerminating else { return false }
+                    await waitForStartup()
+                    guard !Task.isCancelled, !isTerminating else { return false }
+                    // Homes may change during a check, and first startup may choose a new port.
+                    guard homes == live.readPace().trackedHomes, url == registrationURL(live) else {
+                        group.cancelAll()
+                        return true
+                    }
+                    guard revisions[app] == appRevisions[app], let index = rowIndex(app) else { continue }
+                    updateRow(index, status: status)
+                }
+                return false
             }
-            return
+            if !shouldRepeat { return }
         }
     }
 
@@ -198,24 +277,9 @@ extension PacemarkCommandInstaller: AgentCommandInstalling {}
         serverURL ?? Self.endpoint(port: live.preferences.agentAccessPort ?? Self.defaultPort)
     }
 
-    private nonisolated static func scanAppStatuses(
-        _ live: Live, apps: [AgentAppID], homes: [AgentTrackedHome], url: URL
-    ) async -> [(AgentAppID, AgentAppStatus)] {
-        await withTaskGroup(of: (AgentAppID, AgentAppStatus).self) { group in
-            for app in apps {
-                group.addTask {
-                    let targets = registrationTargets(for: app, homes: homes)
-                    return (app, await live.registrar.status(app: app, targets: targets, url: url))
-                }
-            }
-            var statuses: [(AgentAppID, AgentAppStatus)] = []
-            for await status in group { statuses.append(status) }
-            return statuses
-        }
-    }
-
     public func connect(_ app: AgentAppID) async {
-        guard let index = rowIndex(app), apps[index].activity == .idle, !isTerminating else { return }
+        guard let index = rowIndex(app), apps[index].status != nil, apps[index].activity == .idle,
+              !isTerminating else { return }
         guard let url = serverURL else {
             apps[index].errorMessage = "Turn on agent access before connecting."
             return
@@ -325,10 +389,18 @@ extension PacemarkCommandInstaller: AgentCommandInstalling {}
             case .remove: .removing
             }
         }
+
+        var kind: AppAction {
+            switch self {
+            case .connect: .connect
+            case .remove: .remove
+            }
+        }
     }
 
     private func changeRegistration(_ app: AgentAppID, action: RegistrationAction) async {
-        guard let index = rowIndex(app), apps[index].activity == .idle, !isTerminating else { return }
+        guard let index = rowIndex(app), let currentStatus = apps[index].status, apps[index].activity == .idle,
+              !isTerminating else { return }
         appRevisions[app, default: 0] += 1
         let revision = appRevisions[app]
         apps[index].activity = action.activity
@@ -353,33 +425,42 @@ extension PacemarkCommandInstaller: AgentCommandInstalling {}
                 status = await live.registrar.remove(app: app, targets: targets)
             }
         } else {
-            status = DemoAgentAccess.registrationResult(for: apps[index].status, activity: action.activity)
+            status = DemoAgentAccess.registrationResult(for: currentStatus, activity: action.activity)
         }
         guard let finishedIndex = rowIndex(app), appRevisions[app] == revision, !isTerminating else { return }
         if live != nil, case .connect(_, let generation) = action, !isCurrentServer(generation) {
-            updateRow(finishedIndex, status: .notConnected, activity: .connecting,
+            updateRow(finishedIndex, status: .notConnected, action: .connect,
                       errorMessage: "Agent access changed. Try connecting again.")
             return
         }
-        updateRow(finishedIndex, status: status, activity: action.activity, errorMessage: errorMessage)
+        updateRow(finishedIndex, status: status, action: action.kind, errorMessage: errorMessage)
     }
 
     private func rowIndex(_ app: AgentAppID) -> Int? {
         apps.firstIndex { $0.id == app }
     }
 
-    private func updateRow(_ index: Int, status: AgentAppStatus, activity: AppActivity, errorMessage: String? = nil) {
+    private func updateRow(_ index: Int, status: AgentAppStatus, action: AppAction? = nil, errorMessage: String? = nil) {
         let id = apps[index].id
         let message: String?
+        let failedAction: AppAction?
+        // A recheck after partial removal can still report a registered home. Keep Remove as the retry.
+        let removalPending = action == nil && apps[index].failedAction == .remove
         switch status {
         case .conflict:
             message = "Another server named pacemark is set up in this app. Remove it there first."
+            failedAction = nil
         case .failed:
-            message = Self.registrationError(app: id, activity: activity)
+            failedAction = removalPending ? .remove : action
+            message = Self.registrationError(app: id, action: failedAction)
+        case .connected where removalPending, .needsUpdate where removalPending:
+            failedAction = .remove
+            message = Self.registrationError(app: id, action: .remove)
         default:
             message = nil
+            failedAction = nil
         }
-        apps[index] = AppRow(id: id, status: status, errorMessage: errorMessage ?? message)
+        apps[index] = AppRow(id: id, status: status, errorMessage: errorMessage ?? message, failedAction: failedAction)
     }
 
     private static func appTitle(_ app: AgentAppID) -> String {
@@ -393,12 +474,12 @@ extension PacemarkCommandInstaller: AgentCommandInstalling {}
         }
     }
 
-    private static func registrationError(app: AgentAppID, activity: AppActivity) -> String {
+    private static func registrationError(app: AgentAppID, action: AppAction?) -> String {
         let title = appTitle(app)
-        switch activity {
-        case .connecting: return "Couldn’t connect. \(title) reported an error."
-        case .removing: return "Couldn’t remove Pacemark. \(title) reported an error."
-        case .idle: return "Couldn’t read the connection. \(title) reported an error."
+        switch action {
+        case .connect: return "Couldn’t connect. \(title) reported an error."
+        case .remove: return "Couldn’t remove Pacemark. \(title) reported an error."
+        case nil: return "Couldn’t read the connection. \(title) reported an error."
         }
     }
 

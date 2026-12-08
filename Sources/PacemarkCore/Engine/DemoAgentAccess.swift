@@ -3,6 +3,8 @@ public struct DemoAgentAccess {
         case off
         case onMixed = "on-mixed"
         case onConflict = "on-conflict"
+        case onChecking = "on-checking"
+        case onRemoveFailed = "on-remove-failed"
         case onEmpty = "on-empty"
         case onPortFailed = "on-port-failed"
         case commandInstalled = "command-installed"
@@ -35,6 +37,10 @@ public struct DemoAgentAccess {
             []
         case .onConflict:
             [.init(id: .claudeCode, status: .conflict), .init(id: .codex, status: .failed(message: ""))]
+        case .onChecking:
+            [.init(id: .claudeCode, status: nil), .init(id: .codex, status: nil)]
+        case .onRemoveFailed:
+            [.init(id: .codex, status: .failed(message: ""), failedAction: .remove)]
         default:
             [
                 .init(id: .claudeCode, status: .connected(connected: 1, total: 1)),

@@ -26,7 +26,9 @@ struct SettingsView: View {
     var duplicateDetector = AppComposition.settingsDuplicateDetector
     var callouts = AppComposition.menuBarCallouts
 
+    @Environment(AgentAccessController.self) private var agentAccessController: AgentAccessController?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var offlineAgentAccess = AgentAccessController(demo: .off)
     @State private var hasVisitedAccounts = false
     @State private var intervalMinutes: Int = Preferences.defaultIntervalMinutes
     @State private var launchAtLogin = false
@@ -96,6 +98,9 @@ struct SettingsView: View {
             detailColumn
         }
         .modifier(PopoverSurfaceModifier(cornerRadius: 0))
+        .qaIncreasedContrast(
+            CommandLine.arguments.contains("--qa-controller") && CommandLine.arguments.contains("--qa-increase-contrast")
+        )
         .ignoresSafeArea(.container, edges: .top)
         .containerBackground(.clear, for: .window)
         .environment(\.paceColors, store.paceColors)
@@ -246,6 +251,8 @@ struct SettingsView: View {
                 onRequestRemoval: { removalCandidate = $0 },
                 cancelMessageDismissal: { messageDismissals[$0]?.cancel() }
             )
+        case .agents:
+            AgentsSettingsPane(controller: agentAccessController ?? offlineAgentAccess)
         case .about:
             AboutSettingsPane(store: store)
         }

@@ -243,12 +243,12 @@ struct AgentAccessControllerTests {
         var scans = scanStarted.makeAsyncIterator()
         await scans.next()
         #expect(controller.isLoadingApps)
-        first.cancel()
-        if enableDuringScan {
-            controller.setEnabled(true)
-            await controller.waitForStartup()
-            #expect(controller.serverState == .running(port: 47_232))
-        }
+        #expect(controller.hasDiscoveredApps)
+        #expect(controller.apps.count == 1)
+        #expect(controller.apps.first?.status == nil)
+        await controller.connect(.codex)
+        await controller.remove(.codex)
+        #expect(await fixture.registrar.calls == [.status])
 
         let (replacementStarted, signalReplacement) = AsyncStream.makeStream(of: Void.self)
         let replacement = Task {
@@ -257,8 +257,15 @@ struct AgentAccessControllerTests {
         }
         var replacements = replacementStarted.makeAsyncIterator()
         await replacements.next()
-        releaseScan.finish()
+        first.cancel()
         await first.value
+        #expect(controller.isLoadingApps)
+        if enableDuringScan {
+            controller.setEnabled(true)
+            await controller.waitForStartup()
+            #expect(controller.serverState == .running(port: 47_232))
+        }
+        releaseScan.finish()
         await replacement.value
 
         #expect(!controller.isLoadingApps)
@@ -266,6 +273,72 @@ struct AgentAccessControllerTests {
         #expect(controller.apps.first?.status == .connected(connected: 1, total: 2))
         #expect(await fixture.registrar.calls == (enableDuringScan ? [.status, .status] : [.status]))
         #expect(await fixture.registrar.url?.port == (enableDuringScan ? 47_232 : 47_231))
+    }
+
+    @Test func leavingAgentsDuringDiscoveryDoesNotStartRegistrationReads() async throws {
+        let discovery = AsyncGate()
+        defer { discovery.release() }
+        let fixture = try Fixture(installedApps: {
+            await discovery.pause()
+            return [.codex]
+        })
+        defer { fixture.cleanUp() }
+        let controller = fixture.controller
+        let refresh = Task { await controller.refreshApps() }
+        await discovery.waitUntilEntered()
+        #expect(!controller.hasDiscoveredApps)
+
+        refresh.cancel()
+        await refresh.value
+        discovery.release()
+        #expect(!controller.isLoadingApps)
+        #expect(controller.apps.isEmpty)
+        #expect(await fixture.registrar.calls.isEmpty)
+
+        await controller.refreshApps()
+        #expect(controller.hasDiscoveredApps)
+        #expect(controller.apps.first?.status == .notConnected)
+        #expect(await fixture.registrar.calls == [.status])
+    }
+
+    @Test func leavingAgentsDuringAHomeReadSkipsTheRemainingHomes() async throws {
+        let runner = BlockingStatusRunner()
+        let fixture = try Fixture(registrationRunner: runner)
+        defer { fixture.cleanUp() }
+        let refresh = Task { await fixture.controller.refreshApps() }
+        await runner.waitUntilReading()
+
+        refresh.cancel()
+        await refresh.value
+        runner.releaseRead()
+        // A queued empty check waits behind the cancelled read without making any CLI calls.
+        let url = try #require(URL(string: "http://127.0.0.1:47231/mcp"))
+        _ = await fixture.registration.status(app: .codex, targets: [], url: url)
+        #expect(runner.readCount == 1)
+        #expect(fixture.controller.apps.first?.status == nil)
+    }
+
+    @Test func aRecheckPreservesRemovalRetryUntilTheRemainingEntriesAreGone() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let controller = fixture.controller
+        await fixture.registrar.setResult(.connected(connected: 2, total: 2))
+        await controller.refreshApps()
+
+        await fixture.registrar.setResult(.failed(message: "Private diagnostic"))
+        await controller.remove(.codex)
+        #expect(controller.apps.first?.failedAction == .remove)
+        #expect(controller.apps.first?.errorMessage == "Couldn’t remove Pacemark. Codex CLI reported an error.")
+
+        await fixture.registrar.setResult(.connected(connected: 1, total: 2))
+        await controller.refreshApps()
+        #expect(controller.apps.first?.status == .connected(connected: 1, total: 2))
+        #expect(controller.apps.first?.failedAction == .remove)
+
+        await fixture.registrar.setResult(.notConnected)
+        await controller.refreshApps()
+        #expect(controller.apps.first?.failedAction == nil)
+        #expect(controller.apps.first?.errorMessage == nil)
     }
 
     @Test func replacementRefreshWaitsForStatusFromTheCurrentHomes() async throws {
@@ -296,7 +369,7 @@ struct AgentAccessControllerTests {
         originalScan.release()
 
         await updatedScan.waitUntilEntered()
-        #expect(controller.apps.first?.status == .notConnected)
+        #expect(controller.apps.first?.status == nil)
         #expect(controller.isLoadingApps)
         updatedScan.release()
         await first.value
@@ -427,12 +500,14 @@ struct AgentAccessControllerTests {
         let runtime: AgentAccessRuntimeFile
         let factory: FakeServerFactory
         let registrar: FakeRegistrar
+        let registration: any AgentAppRegistrar
         let command: FakeCommand
         let controller: AgentAccessController
 
         init(enabled: Bool = false, port: UInt16? = nil, occupied: Set<UInt16> = [],
              firstStartGate: AsyncStream<Void>? = nil, useRealServer: Bool = false,
              registrationRunner: (any AgentCLIRunner)? = nil,
+             installedApps: @escaping @Sendable () async -> [AgentAppID] = { [.codex] },
              firstStatusRead: @escaping @Sendable () async -> Void = {},
              readStatus: @escaping @Sendable (Int) async -> AgentAppStatus? = { _ in nil },
              readCommand: @escaping @Sendable (Int) async -> PacemarkCommandStatus = { _ in .notInstalled }) throws {
@@ -444,14 +519,13 @@ struct AgentAccessControllerTests {
             self.factory = factory
             registrar = FakeRegistrar(firstStatusRead: firstStatusRead, readStatus: readStatus)
             command = FakeCommand(readStatus: readCommand)
-            let registration: any AgentAppRegistrar
             if let registrationRunner { registration = DefaultAgentAppRegistrar(runner: registrationRunner) }
             else { registration = registrar }
             preferences.agentAccessEnabled = enabled
             preferences.agentAccessPort = port
             controller = AgentAccessController(
                 preferences: preferences, source: source, runtimeFile: runtime,
-                installedApps: { [.codex] }, registrar: registration, command: command
+                installedApps: installedApps, registrar: registration, command: command
             ) { tool, onFailure in
                 if useRealServer {
                     return EphemeralServer(server: .init(
@@ -663,6 +737,36 @@ struct AgentAccessControllerTests {
                 return .success(AgentCLIResult(exitCode: 0))
             }
             return .failure(.transient("Unexpected registration command."))
+        }
+    }
+
+    private final class BlockingStatusRunner: AgentCLIRunner, Sendable {
+        private let started = AsyncStream.makeStream(of: Void.self)
+        private let release = DispatchSemaphore(value: 0)
+        private let reads = Mutex(0)
+
+        var readCount: Int { reads.withLock { $0 } }
+
+        func waitUntilReading() async {
+            var iterator = started.stream.makeAsyncIterator()
+            _ = await iterator.next()
+        }
+
+        func releaseRead() { release.signal() }
+
+        func executable(for app: AgentAppID) async -> String? { "/fixture/codex" }
+
+        func run(executable: String, arguments: [String], environment: [String: String], timeout: TimeInterval)
+            -> Result<AgentCLIResult, FailureReason> {
+            let count = reads.withLock {
+                $0 += 1
+                return $0
+            }
+            if count == 1 {
+                started.continuation.yield(())
+                release.wait()
+            }
+            return .success(AgentCLIResult(exitCode: 1, codexEntryMissing: true))
         }
     }
 }

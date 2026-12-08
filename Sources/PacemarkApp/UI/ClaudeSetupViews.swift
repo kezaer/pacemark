@@ -763,6 +763,7 @@ struct SetupChipButtonStyle: ButtonStyle {
         let chrome: Chrome
         let dark: Bool
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.colorSchemeContrast) private var contrast
         @Environment(\.insidePDSCard) private var insideCard
         @Environment(\.isEnabled) private var isEnabled
         @State private var hovering = false
@@ -776,7 +777,7 @@ struct SetupChipButtonStyle: ButtonStyle {
                 .font(PDS.SetupChip.font)
                 // R2C18: was a byte-copy of the shared light neutral beside an unrelated
                 // `Color(white: 0.85)`; both steps now read `setupChipInk`.
-                .foregroundStyle(isEnabled ? ProviderStyle.setupChipInk(dark: dark) : PDS.Ink.disabledText)
+                .foregroundStyle(labelInk)
                 .padding(.horizontal, size.horizontalPadding)
                 .padding(.vertical, size.verticalPadding)
                 .background {
@@ -787,24 +788,26 @@ struct SetupChipButtonStyle: ButtonStyle {
                     // shadow underneath so the chip sits *on* the card rather than being
                     // outlined on it. Each layer is near-invisible alone; together they read
                     // as a physical control.
-                    shape
-                        .fill(fillColor)
-                        .overlay {
-                            shape
-                                .inset(by: 1)
-                                .strokeBorder(topHighlight, lineWidth: 1)
-                                // Fade the lip out down the sides rather than cutting it —
-                                // a hard mask leaves a ledge where the highlight stops.
-                                .mask {
-                                    LinearGradient(
-                                        colors: [.white, .clear],
-                                        startPoint: .top,
-                                        endPoint: .init(x: 0.5, y: 0.55)
-                                    )
-                                }
-                        }
-                        .overlay(shape.strokeBorder(ringColor, lineWidth: 1))
-                        .shadow(color: shadowColor, radius: 0.5, y: 1)
+                    if !usesDisabledContrastStyle {
+                        shape
+                            .fill(fillColor)
+                            .overlay {
+                                shape
+                                    .inset(by: 1)
+                                    .strokeBorder(topHighlight, lineWidth: 1)
+                                    // Fade the lip out down the sides rather than cutting it —
+                                    // a hard mask leaves a ledge where the highlight stops.
+                                    .mask {
+                                        LinearGradient(
+                                            colors: [.white, .clear],
+                                            startPoint: .top,
+                                            endPoint: .init(x: 0.5, y: 0.55)
+                                        )
+                                    }
+                            }
+                            .overlay(shape.strokeBorder(ringColor, lineWidth: 1))
+                            .shadow(color: shadowColor, radius: 0.5, y: 1)
+                    }
                 }
                 // S2A: the fill is a colour change and survives Reduce Motion; the press scale
                 // below is the only movement here, so it resolves separately.
@@ -823,6 +826,14 @@ struct SetupChipButtonStyle: ButtonStyle {
                 .animation(PacemarkMotion.resolved(pressAnimation, .movement, reduceMotion: reduceMotion),
                            value: configuration.isPressed)
                 .onHover { hovering = $0 }
+        }
+
+        private var usesDisabledContrastStyle: Bool { !isEnabled && contrast == .increased }
+
+        private var labelInk: Color {
+            if isEnabled { return ProviderStyle.setupChipInk(dark: dark) }
+            // Keep disabled labels legible without the visual weight of an actionable chip.
+            return usesDisabledContrastStyle ? PDS.Ink.disabledText.opacity(0.85) : PDS.Ink.disabledText
         }
 
         /// PA11b: one three-step ladder — rest, hover one step up, pressed one step further.

@@ -405,6 +405,7 @@ enum UIBenchHarness {
         case .notifications: "NotificationsSettingsPane"
         case .accounts: "AccountsSettingsPane"
         case .apiSpend: "APISpendSettingsPane"
+        case .agents: "AgentsSettingsPane"
         case .about: "AboutSettingsPane"
         }
     }

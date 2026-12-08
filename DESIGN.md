@@ -170,6 +170,7 @@ configurations use Base for Icon size, and existing selections retain their save
 | Warm-Up | Consent and schedule, then provider tables |
 | Expiring Resets | Automation controls, then the Codex reset inventory |
 | API Spend | Spending period, then provider key and spending cards |
+| Agents | Access switch and address, Connect your agents, command-line tool |
 | About | App details and feedback, then credits and license |
 
 The popover starts with the scrollable card list at the shell’s top inset. Optional summary tiles scroll with the cards. The footer stays visible as the window shortens. It shows setup status in place of the freshness stamp while a card needs input.

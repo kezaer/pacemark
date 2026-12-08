@@ -132,7 +132,15 @@ public actor DefaultAgentAppRegistrar: AgentAppRegistrar {
     public init(runner: any AgentCLIRunner) { self.runner = runner }
 
     public func status(app: AgentAppID, targets: [AgentRegistrationTarget], url: URL) async -> AgentAppStatus {
-        await perform(.status(url.absoluteString), app: app, targets: targets)
+        guard !Task.isCancelled else { return .notConnected }
+        // Status reads run on a dedicated thread. Pass cancellation across that boundary.
+        let cancelled = OSAllocatedUnfairLock(initialState: false)
+        return await withTaskCancellationHandler {
+            await perform(.status(url.absoluteString), app: app, targets: targets,
+                          isCancelled: { cancelled.withLock { $0 } })
+        } onCancel: {
+            cancelled.withLock { $0 = true }
+        }
     }
 
     public func connect(app: AgentAppID, targets: [AgentRegistrationTarget], url: URL,
@@ -144,12 +152,14 @@ public actor DefaultAgentAppRegistrar: AgentAppRegistrar {
         await perform(.remove, app: app, targets: targets)
     }
 
-    private func perform(_ action: RegistrationAction, app: AgentAppID, targets: [AgentRegistrationTarget]) async -> AgentAppStatus {
+    private func perform(_ action: RegistrationAction, app: AgentAppID, targets: [AgentRegistrationTarget],
+                         isCancelled: @escaping @Sendable () -> Bool = { false }) async -> AgentAppStatus {
         let previous = pending[app]
         let runner = self.runner
         let task = Task {
             _ = await previous?.value
-            return await RegistrationOperation(runner: runner, app: app, action: action).perform(on: targets)
+            return await RegistrationOperation(runner: runner, app: app, action: action, isCancelled: isCancelled)
+                .perform(on: targets)
         }
         pending[app] = task
         return await task.value
@@ -192,10 +202,11 @@ private struct RegistrationOperation: Sendable {
     let runner: any AgentCLIRunner
     let app: AgentAppID
     let action: RegistrationAction
+    let isCancelled: @Sendable () -> Bool
 
     func perform(on targets: [AgentRegistrationTarget]) async -> AgentAppStatus {
         let targets = targets.filter { $0.app == app }
-        guard !targets.isEmpty else { return .notConnected }
+        guard !isCancelled(), !targets.isEmpty else { return .notConnected }
         if let url = action.expectedURL, !RegistrationEntry.isOwnedURL(url) {
             return .failed(message: "The Pacemark server address is invalid.")
         }
@@ -211,6 +222,7 @@ private struct RegistrationOperation: Sendable {
         var conflict = false
         var failure: FailureReason?
         for target in targets {
+            guard !isCancelled() else { return .notConnected }
             do {
                 switch try apply(target: target, executable: executable) {
                 case .absent: break

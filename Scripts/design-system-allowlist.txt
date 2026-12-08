@@ -41,6 +41,10 @@ Sources/PacemarkApp/UI/Settings/APISpendSettingsPane.swift|segment-count|1|APISp
 Sources/PacemarkApp/UI/Settings/AboutPane.swift|bare-button-style|2|The full-width About links use custom row and tile hover surfaces.
 Sources/PacemarkApp/UI/Settings/AboutPane.swift|help-as-error:AboutLinks.tagline|1|Displays attribution and version information from About Links.
 Sources/PacemarkApp/UI/Settings/AboutPane.swift|help-as-error:text|1|Displays attribution and version information from About Links.
+Sources/PacemarkApp/UI/Settings/AgentsSettingsPane.swift|help-as-error|1|The access switch explains the read-only boundary.
+Sources/PacemarkApp/UI/Settings/AgentsSettingsPane.swift|help-as-error:Self.commandHelp|1|Explains the command with inline code typography.
+Sources/PacemarkApp/UI/Settings/AgentsSettingsPane.swift|help-as-error:Self.installHelp|1|Explains what the command installation enables with inline code typography.
+Sources/PacemarkApp/UI/Settings/AgentsSettingsPane.swift|help-as-error:Self.registrationHelp|1|Explains registration with an inline server name.
 Sources/PacemarkApp/UI/SettingsPanes.swift|help-as-error:"Choose an interval from \(bounds.lowerBound) to \(bounds.upperBound) minutes."|1|Explains the bounded refresh interval.
 Sources/PacemarkApp/UI/Settings/MenuBarMeterTable.swift|action-menu-choice|1|A13: the limit cell still uses an action menu.
 Sources/PacemarkApp/UI/Settings/MenuBarMeterTable.swift|bare-button-style|1|A12: the meter visibility buttons await the shared glyph style.

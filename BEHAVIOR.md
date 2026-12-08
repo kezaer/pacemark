@@ -139,7 +139,7 @@ The `pacemark pace --json` command runs without starting the app interface or po
 
 ## Settings navigation and General
 
-Opening a new Settings window selects **General**. The popover's Settings action, including Command-comma in the popover, selects General even if Settings is open. A plain Settings action brings an already visible window forward on its current pane. Named shortcuts, including menu bar overflow recovery, select their named pane. The sidebar offers General, Accounts, Menu Bar, Pace, Popover, Notifications, Warm-Up, Expiring Resets, API Spend and About. Picking a pane only changes the current window. The old saved pane setting is cleared on launch.
+Opening a new Settings window selects **General**. The popover's Settings action, including Command-comma in the popover, selects General even if Settings is open. A plain Settings action brings an already visible window forward on its current pane. Named shortcuts, including menu bar overflow recovery, select their named pane. The sidebar offers General, Accounts, Menu Bar, Pace, Popover, Notifications, Warm-Up, Expiring Resets, API Spend, Agents and About. Picking a pane only changes the current window. The old saved pane setting is cleared on launch.
 
 General leaves **Open at login** off on a fresh install. A release build with the updater enabled checks for updates automatically by default. Automatic download and installation on quit is off. Turning off background checks hides the dependent switch and retains its value. **Check for Updates…** starts a manual check. Sparkle owns the preferences and last-check time. About may show the Pacemark icon. See [ProductDefaultsTests](Tests/PacemarkCoreTests/ProductDefaultsTests.swift), [ProductUpgradeTests](Tests/PacemarkCoreTests/ProductUpgradeTests.swift), [StatusItemContextMenuTests](Tests/PacemarkAppTests/StatusItemContextMenuTests.swift) and [SoftwareUpdateControllerTests](Tests/PacemarkAppTests/SoftwareUpdateControllerTests.swift). [P2](PRODUCT.md#the-user-is-the-only-author), [P8, P12](PRODUCT.md#what-the-user-sees), [P16](PRODUCT.md#freshness-and-trust).
 
@@ -149,9 +149,13 @@ Settings and About show the release version and build number for published bundl
 
 ## Agent app registration
 
-Connect and Remove check the registration in each tracked home before changing it through the official CLI. Claude uses its legacy registration file when present. Pacemark refuses a Claude config link that points outside its allowed path. Codex and Grok report a disabled Pacemark entry as **Needs update**. Connect uses the official CLI to re-enable it and checks the result.
+Connect and Remove check the registration in each tracked home before changing it through the official CLI. Claude uses its legacy registration file when present. Pacemark refuses a Claude config link that points outside its allowed path. Settings flags an outdated address or disabled Pacemark entry and offers Connect to update it. Pacemark checks the result through the official CLI or its registration metadata.
 
-Settings checks installed apps and their registration status when the pane requests it. It repeats a check if the tracked homes or listener address change during the check. Connect requires the listener to be running and checks that the same listener and target home are still current before each write. If the app has no eligible tracked home, Settings directs you to Accounts. If you add another tracked home after connecting, Settings reports partial registration. Use Connect again to register the new home. Pacemark leaves a foreign entry named `pacemark` in place.
+Agents checks installed apps and command status when the pane opens, when access turns on, and when the Settings window becomes key while Agents is selected. Leaving the pane cancels discovery and any remaining registration reads once the last requester leaves. New app rows show **Checking…** and offer no registration action until their first status arrives. Pacemark repeats a check if the tracked homes or listener address change during it.
+
+Connect requires the listener to be running and checks that the same listener and target home are still current before each write. Remove stays available for a connected app if the listener cannot start. A failed Connect offers Connect again. A failed Remove keeps Remove available, including when a recheck finds that only some homes still have the entry. If the app has no eligible tracked home, Settings directs you to Accounts. If you add another tracked home after connecting, Settings reports partial registration. Use Connect again to register the new home. Pacemark leaves a foreign entry named `pacemark` in place.
+
+**Show Setup…** provides separate copy controls for the address and JSON once the listener is running. The command-line tool row shows installation status and any PATH or file conflict that needs attention.
 
 ## Demo and QA
 

@@ -1050,16 +1050,20 @@ public struct PDSHelpText: View {
   private static let readableWidth: CGFloat = 460
   private static let readableLineSpacing: CGFloat = 2
   @Environment(\.isEnabled) private var enabled
-  let text: String
+  let text: Text
   private let readableMeasure: Bool
 
   public init(_ text: String, readableMeasure: Bool = false) {
+    self.init(Text(text), readableMeasure: readableMeasure)
+  }
+
+  public init(_ text: Text, readableMeasure: Bool = false) {
     self.text = text
     self.readableMeasure = readableMeasure
   }
 
   public var body: some View {
-    let label = Text(text).font(PDS.Typography.secondary)
+    let label = text.font(PDS.Typography.secondary)
       .foregroundStyle(enabled ? PDS.Ink.inkSecondary : PDS.Ink.disabledText)
     if readableMeasure {
       label.lineSpacing(Self.readableLineSpacing).fixedSize(horizontal: false, vertical: true)
@@ -1108,11 +1112,15 @@ public struct PDSSheetFooter<Leading: View, Trailing: View>: View {
 public struct PDSStatusLine: View {
   public enum Severity: Equatable { case attention, critical, success }
 
-  let text: String
+  let text: Text
   let severity: Severity
   @Environment(\.colorScheme) private var scheme
 
   public init(_ text: String, severity: Severity = .attention) {
+    self.init(Text(text), severity: severity)
+  }
+
+  public init(_ text: Text, severity: Severity = .attention) {
     self.text = text
     self.severity = severity
   }
@@ -1120,7 +1128,7 @@ public struct PDSStatusLine: View {
   public var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: PDS.Space.xs) {
       Image(systemName: symbol).accessibilityHidden(true)
-      Text(text).fixedSize(horizontal: false, vertical: true)
+      text.fixedSize(horizontal: false, vertical: true)
     }
     .font(PDS.Typography.secondary)
     .foregroundStyle(ink)
