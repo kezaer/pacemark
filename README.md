@@ -16,6 +16,12 @@ brew install --cask kezaer/tap/pacemark
 
 Sign in to the official CLI for each subscription you want to track, then choose your providers in **Settings › Accounts**.
 
+## Agents
+
+Agent access is off by default. In **Settings › Agents**, turn on **Allow agents to read pace**. Copy the address shown there (usually `http://127.0.0.1:47231/mcp`) to connect an MCP client. Agents on this Mac can read the pace data Pacemark already has. Agent requests are read-only and start no new readings.
+
+With Pacemark running, use `pacemark pace --json` or add `--provider codex` to filter by provider. Homebrew puts `pacemark` on your PATH. For DMG installs, use **Install** in the **Command line** section of Agents settings.
+
 ## Privacy
 
 Pacemark reads Claude usage from the official CLI's output. It never uses Claude subscription OAuth tokens or calls private Claude endpoints. Codex and X Subscription can read usage with their CLI's saved sign-in. Routine checks send no model prompts. Optional warm-up sends a short message and consumes quota. See [provider read paths](docs/how-it-works.md) and the [privacy policy](PRIVACY.md).

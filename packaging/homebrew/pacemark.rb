@@ -12,4 +12,5 @@ cask "pacemark" do
   depends_on macos: :sequoia
 
   app "Pacemark.app"
+  binary "#{appdir}/Pacemark.app/Contents/MacOS/Pacemark", target: "pacemark"
 end
