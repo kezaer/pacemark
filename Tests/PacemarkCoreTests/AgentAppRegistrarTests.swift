@@ -179,7 +179,7 @@ import Testing
         #expect(targets.count == 1)
         let runner = FakeAgentCLIRunner([cliJSON(#"[{"name":"pacemark","scope":"project","url":"https://example.test"}]"#), ok])
         let registrar = DefaultAgentAppRegistrar(runner: runner)
-        #expect(await registrar.connect(app: .grokBuild, targets: targets, url: endpoint) == .connected(connected: 1, total: 1))
+        #expect(await registrar.connect(app: .grokBuild, targets: targets, url: endpoint) == .connected(connected: 2, total: 2))
         #expect(runner.calls.last?.arguments.starts(with: ["mcp", "add"]) == true)
     }
 
@@ -199,13 +199,17 @@ import Testing
         let homes = [
             AgentTrackedHomeRef(provider: .codex, homeURL: original, isBuiltIn: true),
             AgentTrackedHomeRef(provider: .codex, homeURL: fixture.extra, isBuiltIn: false),
+            AgentTrackedHomeRef(provider: .codex, homeURL: fixture.home.appendingPathComponent("other"), isBuiltIn: false),
         ]
         let targets = AgentRegistrationTarget.make(app: .codex, homes: homes, userHome: fixture.home)
-        let runner = FakeAgentCLIRunner([missing, ok])
+        let current = codexEntry(url: endpoint.absoluteString)
+        let runner = FakeAgentCLIRunner([current, missing, current, missing, ok])
         let registrar = DefaultAgentAppRegistrar(runner: runner)
-        #expect(targets.count == 1)
-        #expect(await registrar.connect(app: .codex, targets: targets, url: endpoint) == .connected(connected: 1, total: 1))
-        #expect(runner.calls.count == 2)
+        #expect(targets.count == 2)
+        #expect(await registrar.status(app: .codex, targets: targets, url: endpoint) == .connected(connected: 2, total: 3))
+        #expect(await registrar.connect(app: .codex, targets: targets, url: endpoint) == .connected(connected: 3, total: 3))
+        #expect(runner.calls.filter { $0.arguments.starts(with: ["mcp", "get"]) }.count == 4)
+        #expect(runner.calls.filter { $0.arguments.starts(with: ["mcp", "add"]) }.count == 1)
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["AGENT_REAL_CLI"] == "1"), arguments: [
@@ -236,14 +240,15 @@ import Testing
             shadow = fixture.targets(app)
             #expect(targets.count == 1)
         }
-        let connected = AgentAppStatus.connected(connected: targets.count, total: targets.count)
+        let accountCount = targets.reduce(0) { $0 + $1.accountCount }
+        let connected = AgentAppStatus.connected(connected: accountCount, total: accountCount)
         #expect(await registrar.status(app: app, targets: targets, url: endpoint) == .notConnected)
         #expect(await registrar.connect(app: app, targets: targets, url: endpoint) == connected)
         #expect(await registrar.status(app: app, targets: targets, url: oldEndpoint) == .needsUpdate)
         #expect(await registrar.connect(app: app, targets: targets, url: oldEndpoint) == connected)
         #expect(await registrar.status(app: app, targets: targets, url: oldEndpoint) == connected)
         if !shadow.isEmpty {
-            #expect(await registrar.status(app: app, targets: shadow, url: oldEndpoint) == connected)
+            #expect(await registrar.status(app: app, targets: shadow, url: oldEndpoint) == .connected(connected: 1, total: 1))
         }
         #expect(await registrar.remove(app: app, targets: targets) == .notConnected)
         #expect(await registrar.status(app: app, targets: targets, url: oldEndpoint) == .notConnected)

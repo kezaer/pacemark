@@ -183,7 +183,7 @@ private struct RegistrationOperation {
                 case .absent: break
                 case .conflict: conflict = true
                 case .owned(let url):
-                    if url == action.expectedURL { connected += 1 } else { needsUpdate = true }
+                    if url == action.expectedURL { connected += target.accountCount } else { needsUpdate = true }
                 }
             } catch {
                 failure = failure ?? error
@@ -192,7 +192,9 @@ private struct RegistrationOperation {
         if conflict { return .conflict }
         if let failure { return .failed(message: failure.message) }
         if needsUpdate { return .needsUpdate }
-        if connected > 0 { return .connected(connected: connected, total: targets.count) }
+        if connected > 0 {
+            return .connected(connected: connected, total: targets.reduce(0) { $0 + $1.accountCount })
+        }
         return .notConnected
     }
 

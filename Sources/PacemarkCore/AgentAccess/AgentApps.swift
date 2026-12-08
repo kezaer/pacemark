@@ -53,6 +53,7 @@ public struct AgentTrackedHomeRef: Sendable {
 public struct AgentRegistrationTarget: Equatable, Sendable {
     public let app: AgentAppID
     public let configFile: URL
+    public private(set) var accountCount = 1
     let environment: [String: String]
 
     /// Resolves config-file symlinks. Call off the main actor with the current tracked homes.
@@ -61,12 +62,19 @@ public struct AgentRegistrationTarget: Equatable, Sendable {
     }
 
     static func make(app: AgentAppID, homes: [AgentTrackedHomeRef], userHome: URL) -> [Self] {
-        var seen = Set<String>()
-        return homes.compactMap { home in
-            guard let target = target(app: app, home: home, userHome: userHome),
-                  seen.insert(target.configFile.resolvingSymlinksInPath().path).inserted else { return nil }
-            return target
+        var targets: [Self] = []
+        var targetIndices: [String: Int] = [:]
+        for home in homes {
+            guard let target = target(app: app, home: home, userHome: userHome) else { continue }
+            let path = target.configFile.resolvingSymlinksInPath().path
+            if let index = targetIndices[path] {
+                targets[index].accountCount += 1
+            } else {
+                targetIndices[path] = targets.count
+                targets.append(target)
+            }
         }
+        return targets
     }
 
     private static func target(app: AgentAppID, home: AgentTrackedHomeRef, userHome: URL) -> Self? {
