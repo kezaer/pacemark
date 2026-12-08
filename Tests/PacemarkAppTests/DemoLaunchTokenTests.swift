@@ -9,6 +9,30 @@ import PacemarkCore
 @MainActor
 @Suite(.sharedAppState)
 struct DemoLaunchTokenTests {
+    @Test func demoAgentAccessDoesNotCreateLiveListenerOrRuntimeFileDependencies() async throws {
+        let controller = AppComposition.makeAgentAccess(
+            arguments: ["Pacemark", "--demo", "--demo-agents", "on-mixed"], environment: [:]
+        ) {
+            Issue.record("A demo tried to construct the live agent access controller.")
+            return AgentAccessController(demo: .off)
+        }
+
+        controller.restoreOnLaunch()
+        #expect(controller.isEnabled)
+        #expect(controller.serverURL?.absoluteString == "http://127.0.0.1:47231/mcp")
+        await controller.refreshApps()
+        #expect(controller.apps.map(\.id) == [.claudeCode, .codex, .grokBuild, .antigravity])
+        await controller.connect(.codex)
+        #expect(controller.apps.first { $0.id == .codex }?.status == .connected(connected: 3, total: 3))
+        await controller.installCommand()
+        #expect(controller.commandStatus == .installed(path: "/Users/demo/.local/bin/pacemark", onPATH: true))
+        controller.setEnabled(false)
+        #expect(controller.serverURL == nil)
+        controller.setEnabled(true)
+        controller.stopForTermination()
+        #expect(controller.serverState == .off)
+    }
+
     @Test func liveSmokeRequiresItsBundleAndARealDirectoryInsideTheRunnerTempRoot() throws {
         let files = FileManager.default
         let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)

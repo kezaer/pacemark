@@ -37,6 +37,18 @@ final class DemoSoftwareUpdateController: SoftwareUpdateControlling {
 }
 
 extension AppComposition {
+    @MainActor
+    static func makeAgentAccess(
+        arguments: [String] = CommandLine.arguments,
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        live: () -> AgentAccessController
+    ) -> AgentAccessController {
+        if usesIsolatedServices(arguments: arguments, environment: environment) || arguments.contains("--qa-display") {
+            return AgentAccessController(demo: DemoAgentAccess.Pose(arguments: arguments))
+        }
+        return live()
+    }
+
     static func makeSettingsCredentialStore(isDemo: Bool, apiKeyStore: (any APIKeyStoring)? = nil) -> CredentialStore {
         CredentialStore(apiKeyStore: isDemo ? DemoAPIKeyStore() : apiKeyStore ?? KeychainAPIKeyStore())
     }

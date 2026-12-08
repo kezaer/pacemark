@@ -1,6 +1,8 @@
 [
   {"kind": "defaults", "key": "accountLayout", "type": "String", "default": "standard (Ledger in production)", "writer": "migration", "source": "Read old layout for capture/replay. Shipping popover uses Ledger."},
   {"kind": "defaults", "key": "accountTitleInk", "type": "String", "default": "neutral", "writer": "migration", "source": "Prior name-ink preference retained for capture/replay."},
+  {"kind": "defaults", "key": "agentAccess.enabled", "type": "Bool", "default": "false", "writer": "user", "source": "Settings › Agents › agent access switch."},
+  {"kind": "defaults", "key": "agentAccess.port", "type": "Integer", "default": "Absent (tries 47231 first)", "writer": "app-derived", "source": "Save the first successful listener port and reuse it on later starts."},
   {"kind": "defaults", "key": "alertStyle", "type": "Legacy value formerly used by the UI", "default": "Absent", "writer": "migration", "source": "Remove obsolete callout presentation state on launch."},
   {"kind": "defaults", "key": "antigravityPreviouslyLiveHomes", "type": "[String] of home IDs", "default": "Empty", "writer": "app-derived", "source": "Antigravity uses healthy and confirmed signed-out homes to distinguish a transient prompt."},
   {"kind": "defaults", "key": "antigravitySignedOut", "type": "Bool", "default": "false", "writer": "app-derived", "source": "Antigravity's former sign-out latch for the default client."},

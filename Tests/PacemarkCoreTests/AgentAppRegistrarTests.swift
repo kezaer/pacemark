@@ -172,6 +172,25 @@ import Testing
         #expect(try Data(contentsOf: target.configFile) == foreign)
     }
 
+    @Test func claudeRevalidatesEachWriteWhenReplacingAnOwnedRegistration() async throws {
+        let fixture = try AgentRegistrationFixture()
+        let targets = fixture.targets(.claudeCode)
+        let target = try #require(targets.first)
+        try fixture.writeServer(url: oldEndpoint.absoluteString, target: target)
+        let runner = FakeAgentCLIRunner([ok]) { call in
+            if call.arguments.starts(with: ["mcp", "remove"]) {
+                try? FileManager.default.removeItem(at: target.configFile)
+            }
+        }
+        let registrar = DefaultAgentAppRegistrar(runner: runner)
+
+        let result = await registrar.connect(app: .claudeCode, targets: targets, url: endpoint) { _ in
+            runner.calls.isEmpty
+        }
+        #expect(result == .failed(message: "The agent access settings changed. Try connecting again."))
+        #expect(runner.calls.map(\.arguments) == [["mcp", "remove", "--scope", "user", "pacemark"]])
+    }
+
     @Test(arguments: [
         "https://127.0.0.1:32108/mcp", "http://localhost:32108/mcp", "http://127.0.0.1:32108/mcp/",
         "http://127.0.0.1:32108/mcp?abc", "http://127.0.0.1:32108/mcp\n", "http://127.0.0.1:/mcp",

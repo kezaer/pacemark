@@ -39,3 +39,4 @@ Each rule is a decision the owner made. Every rule has at least one test whose n
 ### Quality gates
 - **P17 Layout is measured, not eyeballed.** Card and popover insets are equal optically on all sides (cap top, baseline, visible box edge), verified at 1x and 2x.
 - **P18 Main is green.** Local CI and hosted CI pass before every merge; a red check is fixed immediately.
+- **P19 Agent access is read-only, local only and off by default.**
