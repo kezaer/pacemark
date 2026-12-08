@@ -92,6 +92,8 @@ struct AgentsSettingsPane: View {
                 }
                 PDSRow {
                     SettingsLedgerHelp("Connect adds a server named pacemark to every account Pacemark tracks for that app. Remove deletes only that entry.")
+                        // Preserve divider clearance when the wrapped text frame rounds at 1×.
+                        .padding(.vertical, PDS.Metrics.dividerSlot)
                 } trailing: {
                     otherAppsButton
                 }
