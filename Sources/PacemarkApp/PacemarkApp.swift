@@ -681,6 +681,7 @@ struct PacemarkApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     private let preferences: Preferences
     private let demoController: LoadingDemoController?
+    private let agentAccess: AgentAccessController
 
     @MainActor
     init() {
@@ -703,6 +704,15 @@ struct PacemarkApp: App {
         } else {
             store = AppComposition.store(preferences: preferences, demoController: demoController)
         }
+        let agentAccess = AppComposition.makeAgentAccess {
+            AgentAccessController(
+                preferences: preferences, source: store,
+                executableURL: Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0]),
+                serverVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+            )
+        }
+        self.agentAccess = agentAccess
+        AppDelegate.stopAgentAccess = { agentAccess.stopForTermination() }
         demoController?.configure(store: store)
         if !AppComposition.usesIsolatedServices() {
             AppComposition.systemWakeObserver.attach(to: store)
@@ -745,7 +755,7 @@ struct PacemarkApp: App {
         AppDelegate.startUsageStore = {
             if demoController?.loading == true { demoController?.start() }
             else {
-                Task { await store.start() }
+                Task { await store.start(onPollingStarted: agentAccess.restoreOnLaunch) }
             }
             if demoCallouts, !DemoCallouts.opensSettings {
                 AppComposition.menuBarCallouts.startExamples(loop: true)
@@ -902,6 +912,7 @@ struct PacemarkApp: App {
                 launchControl: AppComposition.settingsLaunchControl,
                 duplicateDetector: AppComposition.settingsDuplicateDetector
             )
+            .environment(agentAccess)
             .environment(\.menuBarOverflow, menuBarOverflow)
             .environment(\.menuBarMeterStyle, AppComposition.menuBarMeterStyle)
             .defaultAppStorage(AppComposition.menuBarControlDefaults)
@@ -1124,6 +1135,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) var finishedLaunching = false
     static var startUsageStore: (() -> Void)?
     static var stopPolling: (@MainActor () -> Void)?
+    static var stopAgentAccess: (@MainActor () -> Void)?
     static var stopDemo: (@MainActor () async -> Void)?
     /// P3/P4 §1: unsaved usage history is written before the process exits.
     static var flushUsageHistory: (@MainActor () async -> Void)?
@@ -1170,6 +1182,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !isTerminating else { return .terminateLater }
         isTerminating = true
+        Self.stopAgentAccess?()
+        Self.stopAgentAccess = nil
         Self.stopPolling?()
         Self.stopPolling = nil
         CLIProcessGroups.shared.stopForTermination()
@@ -2345,6 +2359,7 @@ private enum QALaunch {
         } else {
             guard let pane = SettingsPane(rawValue: argument("--pane") ?? SettingsPane.general.rawValue) else { exit(64) }
             let navigation = SettingsNavigation(pane: pane)
+            let agentAccess = AgentAccessController(demo: .init(arguments: CommandLine.arguments))
             let credentialStore = if pane == .apiSpend && DemoFixture.scenarioRequest() == .multiAccount(.spendStates) {
                 CredentialStore(apiKeyStore: PopoverRenderHarness.SettingsRenderKeyStore(hasSavedKey: true))
             } else {
@@ -2355,6 +2370,7 @@ private enum QALaunch {
                 preferences: preferences, credentialStore: credentialStore,
                 launchControl: AppComposition.settingsLaunchControl, duplicateDetector: AppComposition.settingsDuplicateDetector,
                 callouts: callouts)
+                .environment(agentAccess)
                 .environment(\.menuBarOverflow, overflow)
                 .environment(\.menuBarMeterStyle, AppComposition.menuBarMeterStyle)
                 .defaultAppStorage(AppComposition.launchDefaults)

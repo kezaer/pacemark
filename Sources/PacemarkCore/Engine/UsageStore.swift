@@ -566,8 +566,12 @@ public final class UsageStore {
     /// Begin polling: an immediate refresh, then the interval loop. Idempotent — a
     /// second call (e.g. the popover re-appearing) does not restart the loop or
     /// reset the cadence.
-    public func start() async {
-        guard engine == nil, !isPreparingToQuit else { return }
+    public func start(onPollingStarted: @MainActor () -> Void = {}) async {
+        guard !isPreparingToQuit else { return }
+        guard engine == nil else {
+            onPollingStarted()
+            return
+        }
         // Schedule independently of the first full refresh. A slow launch probe or spend read
         // must not delay another account's next scheduled attempt.
         let engine = PollingEngine(
@@ -585,6 +589,7 @@ public final class UsageStore {
         self.engine = engine
         engine.start()
         expiringResets.reconcile(self)
+        onPollingStarted()
         await refreshAll()
     }
 

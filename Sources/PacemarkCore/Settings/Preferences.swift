@@ -24,6 +24,8 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
     public init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
     private enum Key {
+        static let agentAccessEnabled = "agentAccess.enabled"
+        static let agentAccessPort = "agentAccess.port"
         static let interval = "pollIntervalMinutes"
         static let appearancePreference = "appearancePreference"
         static let showMenuBarPercentage = "showMenuBarPercentage"
@@ -81,6 +83,23 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
     public static let defaultIntervalMinutes = 1
     public static let minimumIntervalMinutes = 1
     public static let maximumIntervalMinutes = 60
+
+    public var agentAccessEnabled: Bool {
+        get { defaults.bool(forKey: Key.agentAccessEnabled) }
+        nonmutating set { defaults.set(newValue, forKey: Key.agentAccessEnabled) }
+    }
+
+    var agentAccessPort: UInt16? {
+        get {
+            let port = defaults.integer(forKey: Key.agentAccessPort)
+            guard port > 0 else { return nil }
+            return UInt16(exactly: port)
+        }
+        nonmutating set {
+            if let newValue { defaults.set(Int(newValue), forKey: Key.agentAccessPort) }
+            else { defaults.removeObject(forKey: Key.agentAccessPort) }
+        }
+    }
 
     public var pollIntervalMinutes: Int {
         get {
