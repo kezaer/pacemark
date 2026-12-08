@@ -52,12 +52,18 @@ struct AgentsSettingsPane: View {
     }
 
     private var accessTile: some View {
-        SettingsLedgerTile {
+        let failure: AgentAccessController.AgentAccessFailure? = if case .failed(let reason) = controller.serverState {
+            reason
+        } else {
+            nil
+        }
+        return SettingsLedgerTile {
             PDSToggleRow(
                 title: "Allow agents to read pace",
                 help: "Agents on this Mac can read each account’s pace from a local server. They can’t change anything in Pacemark, and asking never starts a new reading.",
                 isOn: Binding(get: { controller.isEnabled }, set: controller.setEnabled)
             )
+            .padding(.vertical, failure == nil ? .zero : PDS.Metrics.dividerSlot)
             if let url = controller.serverURL {
                 PDSRow {
                     PDSRowTitle("Address")
@@ -72,7 +78,7 @@ struct AgentsSettingsPane: View {
                 .transition(.settingsReveal(reduceMotion: reduceMotion))
             } else if controller.serverState == .starting {
                 SettingsLedgerHelp("Starting the local server…")
-            } else if case .failed(let failure) = controller.serverState {
+            } else if let failure {
                 PDSStatusLine(Self.serverError(failure))
                     .transition(.settingsReveal(reduceMotion: reduceMotion))
             }
@@ -134,6 +140,7 @@ struct AgentsSettingsPane: View {
                 }
                 .padding(.leading, PDS.Metrics.providerMark + PDS.Space.s)
             }
+            .padding(.vertical, row.error == nil ? .zero : PDS.Metrics.dividerSlot)
             .capHeightCentered(size: PDS.Typography.rowTitleSize, weight: .regular)
         } trailing: {
             if let action = row.action {
