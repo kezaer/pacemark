@@ -808,6 +808,7 @@ agents_pose() {
             ;;
         on-port-failed)
             grep -Fq 'Another app is using port 47231.' "$tree"
+            grep -Fq 'Connect your agents' "$tree"
             forbid 'agents.copyAddress' "$tree"
             ;;
         *)
@@ -827,6 +828,8 @@ agents_pose() {
         on-conflict)
             grep -Fq 'Another server named pacemark is set up in this app.' "$tree"
             grep -Fq 'Couldn’t connect.' "$tree"
+            grep -F 'agents.app.codex ' "$tree" | grep -Fq 'Connect Codex CLI'
+            forbid 'agents.app.claudeCode ' "$tree"
             ;;
         on-empty)
             grep -Fq 'No supported agent apps were found on this Mac.' "$tree"
@@ -870,12 +873,19 @@ agents() {
                     launch_fixture --scenario single-account --appearance "$look" --pane agents \
                         --demo-agents "$pose" ${flags[@]+"${flags[@]}"}
                     agents_pose "$pose" "$name"
+                    if [[ "$pose-$scale-$surface-$look" == on-port-failed-2-standard-light ]]; then
+                        "$qa" ax press agents.app.claudeCode --window settings
+                        sleep 0.5
+                        tree="$out/agents-port-failed-removed.ax.txt"
+                        "$qa" ax tree --window settings > "$tree"
+                        grep -F 'agents.app.claudeCode ' "$tree" | grep -Fq 'Connect Claude Code'
+                    fi
                     if [[ "$pose" == on-mixed ]]; then
                         "$qa" ax press agents.otherApps --window settings
                         sleep 0.5
                         tree="$out/$name-sheet-$look.ax.txt"
                         "$qa" ax tree --window settings > "$tree"
-                        grep -Fq 'Add an HTTP MCP server with this address.' "$tree"
+                        grep -Fq 'Add an HTTP MCP server with the address in this JSON.' "$tree"
                         grep -Fq 'mcpServers' "$tree"
                         grep -Fq 'agents.copySnippet' "$tree"
                         shot "$name-sheet" settings

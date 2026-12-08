@@ -33,21 +33,33 @@ if "--agents" in sys.argv[2:]:
                     if report is None:
                         failures.append(f"{name} is missing")
                         continue
+                    if surface == "contrast":
+                        standard = run / f"{prefix}-standard-{pose}-{look}.png"
+                        contrast = run / f"{name}.png"
+                        if standard.is_file() and contrast.is_file() and standard.read_bytes() == contrast.read_bytes():
+                            failures.append(f"{name} is identical to its standard capture")
+                    nodes = {node["id"]: node for node in report["geometry"] if node["id"]}
+                    if pose == "on-port-failed":
+                        remove = nodes.get("agents.app.claudeCode")
+                        connect = nodes.get("agents.app.codex")
+                        if not remove or not remove["enabled"] or not connect or connect["enabled"]:
+                            failures.append(f"{name} should allow removal and disable connection while the server is unavailable")
                     if pose != "on-mixed":
                         continue
-                    nodes = {node["id"]: node for node in report["geometry"] if node["id"]}
                     for app in ("claudeCode", "codex", "grokBuild", "antigravity"):
                         label = nodes.get(f"agents.app.{app}.name")
+                        status = nodes.get(f"agents.app.{app}.status")
                         chip = nodes.get(f"agents.app.{app}")
-                        if label is None or chip is None:
-                            failures.append(f"{name} is missing the {app} label or action")
+                        if label is None or status is None or chip is None:
+                            failures.append(f"{name} is missing the {app} name, status or action")
                             continue
-                        offset = abs(label["y"] + label["h"] / 2 - chip["y"] - chip["h"] / 2)
+                        row_centre = (label["y"] + status["y"] + status["h"]) / 2
+                        offset = abs(row_centre - chip["y"] - chip["h"] / 2)
                         largest_offset = max(largest_offset, offset)
                         if offset > 1:
-                            failures.append(f"{name} {app} action is {offset:.2f} pt from the name centre")
+                            failures.append(f"{name} {app} action is {offset:.2f} pt from the row centre")
     if not failures:
-        print(f"Largest Agents chip-to-name centre offset: {largest_offset:.2f} pt")
+        print(f"Largest Agents chip-to-row centre offset: {largest_offset:.2f} pt")
 
 if "--expiring-resets" in sys.argv[2:]:
     reference = None

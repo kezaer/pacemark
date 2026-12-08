@@ -11,16 +11,22 @@ struct AgentsSettingsPane: View {
     @State private var showsOtherApps = false
     @State private var isChangingCommand = false
     @State private var statusRefresh = 0
+    private static let commandName = Text("pacemark").font(PDS.Typography.code)
+    private static let commandPath = Text("~/.local/bin").font(PDS.Typography.code)
+    private static let registrationHelp = Text(
+        "Connect adds a server named \(commandName) to every account Pacemark tracks for that app. Remove deletes only that entry."
+    )
+    private static let commandHelp = Text(
+        "Run \(Text("pacemark pace --json").font(PDS.Typography.code)) to print the same data."
+    )
 
     var body: some View {
         let _ = BenchCounters.hit("AgentsSettingsPane")
         SettingsPaneScaffold(SettingsPane.agents.label) {
             accessTile
-            if controller.serverURL != nil {
+            if controller.isEnabled {
                 appsTile
                     .transition(.settingsReveal(reduceMotion: reduceMotion))
-            }
-            if controller.isEnabled {
                 commandTile
                     .transition(.settingsReveal(reduceMotion: reduceMotion))
             }
@@ -71,7 +77,9 @@ struct AgentsSettingsPane: View {
                     HStack(spacing: PDS.Space.s) {
                         Text(url.absoluteString)
                             .font(PDS.Typography.code)
-                        CopyFeedbackButton(copy: { OtherAgentAppsSheet.copy(url.absoluteString) }, label: "Copy address")
+                        CopyFeedbackButton(copy: { OtherAgentAppsSheet.copy(url.absoluteString) },
+                                           label: "Copy address", horizontalPadding: .zero, verticalPadding: .zero)
+                            .pdsOpticalBox()
                             .accessibilityIdentifier("agents.copyAddress")
                     }
                 }
@@ -97,7 +105,7 @@ struct AgentsSettingsPane: View {
                     appRow(app)
                 }
                 PDSRow {
-                    SettingsLedgerHelp("Connect adds a server named pacemark to every account Pacemark tracks for that app. Remove deletes only that entry.")
+                    SettingsLedgerHelp(Self.registrationHelp)
                         // Preserve divider clearance when the wrapped text frame rounds at 1×.
                         .padding(.vertical, PDS.Metrics.dividerSlot)
                 } trailing: {
@@ -108,8 +116,9 @@ struct AgentsSettingsPane: View {
     }
 
     private var otherAppsButton: some View {
-        Button("Other agent apps…") { showsOtherApps = true }
+        Button("Other Agent Apps…") { showsOtherApps = true }
             .buttonStyle(SetupChipButtonStyle(size: .small))
+            .disabled(controller.serverURL == nil)
             .accessibilityIdentifier("agents.otherApps")
     }
 
@@ -133,15 +142,20 @@ struct AgentsSettingsPane: View {
                         Text(status)
                             .font(PDS.Typography.numberSmall)
                             .foregroundStyle(PDS.Ink.inkSecondary)
+                            .accessibilityIdentifier("agents.app.\(app.id.rawValue).status")
                     }
-                    if let error = row.error {
-                        PDSStatusLine(error)
+                    switch row.error {
+                    case .conflict:
+                        PDSStatusLine(Text("Another server named \(Self.commandName) is set up in this app. Remove it there first."))
+                    case .message(let message):
+                        PDSStatusLine(message)
+                    case nil:
+                        EmptyView()
                     }
                 }
                 .padding(.leading, PDS.Metrics.providerMark + PDS.Space.s)
             }
             .padding(.vertical, row.error == nil ? .zero : PDS.Metrics.dividerSlot)
-            .capHeightCentered(size: PDS.Typography.rowTitleSize, weight: .regular)
         } trailing: {
             if let action = row.action {
                 Button(action.rawValue) {
@@ -153,6 +167,7 @@ struct AgentsSettingsPane: View {
                     }
                 }
                 .buttonStyle(SetupChipButtonStyle(size: .small))
+                .disabled(action == .connect && controller.serverURL == nil)
                 .accessibilityLabel("\(action.rawValue) \(app.id.settingsName)")
                 .accessibilityIdentifier("agents.app.\(app.id.rawValue)")
             }
@@ -164,13 +179,15 @@ struct AgentsSettingsPane: View {
         return SettingsLedgerTile("Command line") {
             PDSRow {
                 VStack(alignment: .leading, spacing: PDS.Space.xs) {
-                    PDSRowTitle("pacemark command")
-                    SettingsLedgerHelp("Run pacemark pace --json to print the same data.")
+                    Text("\(Self.commandName) command")
+                        .font(PDS.Typography.body)
+                    SettingsLedgerHelp(Self.commandHelp)
                 }
             } trailing: {
                 HStack(spacing: PDS.Space.s) {
                     if let status = row.status {
-                        Text(status)
+                        let label = row.action == .remove ? Text("Installed in \(Self.commandPath)") : Text(status)
+                        label
                             .font(PDS.Typography.secondary)
                             .foregroundStyle(PDS.Ink.inkSecondary)
                     }
@@ -184,10 +201,13 @@ struct AgentsSettingsPane: View {
                 }
             }
             if row.missingPATH {
-                SettingsLedgerHelp("~/.local/bin isn’t on your PATH.")
+                let executable = Text("~/.local/bin/pacemark").font(PDS.Typography.code)
+                PDSStatusLine(Text("\(Self.commandPath) isn’t on your PATH. Add it to your PATH, or run \(executable)."))
             }
-            if let error = controller.commandError ?? row.error {
+            if let error = controller.commandError {
                 PDSStatusLine(error)
+            } else if row.isConflict {
+                PDSStatusLine(Text("Another command named \(Self.commandName) is already in \(Self.commandPath)."))
             }
         }
     }
@@ -216,10 +236,11 @@ struct AgentsSettingsPane: View {
 
 struct AgentAppRowPresentation: Equatable {
     enum Action: String { case connect = "Connect", remove = "Remove" }
+    enum Issue: Equatable { case conflict, message(String) }
 
     let status: String?
     let action: Action?
-    let error: String?
+    let error: Issue?
 
     init(status: AgentAppStatus, activity: AgentAccessController.AppActivity, error: String?) {
         switch activity {
@@ -228,21 +249,22 @@ struct AgentAppRowPresentation: Equatable {
         case .removing:
             (self.status, action, self.error) = ("Removing…", nil, nil)
         case .idle:
-            let presentation: (String?, Action?, String?) = switch status {
+            let feedback = error.map(Issue.message)
+            let presentation: (String?, Action?, Issue?) = switch status {
             case .connected(let connected, let total) where connected < total:
-                ("Connected to \(connected) of \(total) accounts", .connect, error)
+                ("Connected to \(connected) of \(total) accounts", .connect, feedback)
             case .connected(let connected, _) where connected > 1:
-                ("Connected to \(connected) accounts", .remove, error)
+                ("Connected to \(connected) accounts", .remove, feedback)
             case .connected:
-                ("Connected", .remove, error)
+                ("Connected", .remove, feedback)
             case .notConnected:
-                ("Not connected", .connect, error)
+                ("Not connected", .connect, feedback)
             case .needsUpdate:
-                ("Needs update", .connect, error)
+                ("Needs update", .connect, feedback)
             case .conflict:
-                (nil, nil, "Another server named pacemark is set up in this app. Remove it there first.")
+                (nil, nil, .conflict)
             case .failed(let message):
-                (nil, nil, error ?? message)
+                (nil, .connect, feedback ?? .message(message))
             }
             (self.status, action, self.error) = presentation
         }
@@ -255,17 +277,17 @@ struct AgentCommandRowPresentation: Equatable {
     let status: String?
     let action: Action?
     let missingPATH: Bool
-    let error: String?
+    let isConflict: Bool
 
     init(status: PacemarkCommandStatus?) {
-        let presentation: (String?, Action?, Bool, String?) = switch status {
-        case nil: ("Checking…", nil, false, nil)
-        case .notInstalled: (nil, .install, false, nil)
-        case .installed(_, let onPATH): ("Installed in ~/.local/bin", .remove, !onPATH, nil)
-        case .installedByHomebrew: ("Installed by Homebrew", nil, false, nil)
-        case .conflict: (nil, nil, false, "Another command named pacemark is already in ~/.local/bin.")
+        let presentation: (String?, Action?, Bool, Bool) = switch status {
+        case nil: ("Checking…", nil, false, false)
+        case .notInstalled: (nil, .install, false, false)
+        case .installed(_, let onPATH): ("Installed in ~/.local/bin", .remove, !onPATH, false)
+        case .installedByHomebrew: ("Installed by Homebrew", nil, false, false)
+        case .conflict: (nil, nil, false, true)
         }
-        (self.status, action, missingPATH, error) = presentation
+        (self.status, action, missingPATH, isConflict) = presentation
     }
 }
 

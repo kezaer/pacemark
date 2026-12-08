@@ -11,20 +11,17 @@ struct OtherAgentAppsSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: PDS.Space.m) {
-            Text("Other agent apps")
+            Text("Other Agent Apps")
                 .font(PDS.Typography.paneTitle)
                 .accessibilityAddTraits(.isHeader)
-            SettingsLedgerHelp("Add an HTTP MCP server with this address. No sign-in or key is needed.")
-            Text(url.absoluteString)
-                .font(PDS.Typography.code)
-                .textSelection(.enabled)
+            SettingsLedgerHelp("Add an HTTP MCP server with the address in this JSON. No sign-in or key is needed.")
             SettingsLedgerTile {
-                PDSRow {
+                HStack(alignment: .top, spacing: PDS.Space.s) {
                     Text(snippet)
                         .font(PDS.Typography.code)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: true, vertical: false)
-                } trailing: {
+                    Spacer(minLength: .zero)
                     Button("Copy") { _ = Self.copy(snippet) }
                         .buttonStyle(SetupChipButtonStyle(size: .small))
                         .accessibilityLabel("Copy JSON snippet")

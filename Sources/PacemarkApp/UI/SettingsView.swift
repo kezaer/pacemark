@@ -98,6 +98,9 @@ struct SettingsView: View {
             detailColumn
         }
         .modifier(PopoverSurfaceModifier(cornerRadius: 0))
+        .qaIncreasedContrast(
+            CommandLine.arguments.contains("--qa-controller") && CommandLine.arguments.contains("--qa-increase-contrast")
+        )
         .ignoresSafeArea(.container, edges: .top)
         .containerBackground(.clear, for: .window)
         .environment(\.paceColors, store.paceColors)

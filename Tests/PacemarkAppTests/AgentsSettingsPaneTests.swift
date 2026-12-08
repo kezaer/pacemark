@@ -26,13 +26,13 @@ struct AgentsSettingsPaneTests {
         #expect(removing.action == nil)
     }
 
-    @Test func conflictAndUnknownStatusOfferNoAction() {
+    @Test func conflictHasNoActionAndAFailedConnectionCanBeRetried() {
         let conflict = AgentAppRowPresentation(status: .conflict, activity: .idle, error: nil)
         let failed = AgentAppRowPresentation(status: .failed(message: "Can’t read status."), activity: .idle, error: nil)
         #expect(conflict.action == nil)
-        #expect(conflict.error == "Another server named pacemark is set up in this app. Remove it there first.")
-        #expect(failed.action == nil)
-        #expect(failed.error == "Can’t read status.")
+        #expect(conflict.error == .conflict)
+        #expect(failed.action == .connect)
+        #expect(failed.error == .message("Can’t read status."))
     }
 
     @Test func keepsTheKnownStatusAndActionAfterAnOperationFails() {
@@ -40,7 +40,7 @@ struct AgentsSettingsPaneTests {
         let row = AgentAppRowPresentation(status: .notConnected, activity: .idle, error: message)
         #expect(row.action == .connect)
         #expect(row.status == "Not connected")
-        #expect(row.error == message)
+        #expect(row.error == .message(message))
     }
 
     @Test func commandActionsRespectOwnershipAndPATH() {
@@ -54,7 +54,7 @@ struct AgentsSettingsPaneTests {
         #expect(homebrew.status == "Installed by Homebrew")
         #expect(homebrew.action == nil)
         let conflict = AgentCommandRowPresentation(status: .conflict)
-        #expect(conflict.error != nil)
+        #expect(conflict.isConflict)
         #expect(conflict.action == nil)
     }
 }
