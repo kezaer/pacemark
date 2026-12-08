@@ -25,9 +25,10 @@ struct SettingsView: View {
     var launchControl: LaunchAtLoginControlling = LaunchAtLogin()
     var duplicateDetector = AppComposition.settingsDuplicateDetector
     var callouts = AppComposition.menuBarCallouts
-    var agentAccessController = AgentAccessController()
 
+    @Environment(AgentAccessController.self) private var agentAccessController: AgentAccessController?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var offlineAgentAccess = AgentAccessController(demo: .off)
     @State private var hasVisitedAccounts = false
     @State private var intervalMinutes: Int = Preferences.defaultIntervalMinutes
     @State private var launchAtLogin = false
@@ -248,7 +249,7 @@ struct SettingsView: View {
                 cancelMessageDismissal: { messageDismissals[$0]?.cancel() }
             )
         case .agents:
-            AgentsSettingsPane(controller: agentAccessController)
+            AgentsSettingsPane(controller: agentAccessController ?? offlineAgentAccess)
         case .about:
             AboutSettingsPane(store: store)
         }
