@@ -125,6 +125,12 @@ History supplies the recent-rate hint and the pace coach. A fresh history is emp
 
 Hover over a supported reading for a rate over the last hour for a 5-hour window, 24 hours for weekly, or 7 days for monthly, when there is enough evidence. Otherwise Pacemark can show the average since reset. Removing or forgetting an account can erase its series. Core has a full-history erase operation. The Mac UI does not expose a **Forget History** control. Erasing history does not create a new provider quota cycle. A newer or unreadable history format blocks writes until a full erase. See [UsageHistoryOwnershipTests](Tests/PacemarkCoreTests/UsageHistoryOwnershipTests.swift), [UsageHistoryRecorderTests](Tests/PacemarkCoreTests/UsageHistoryRecorderTests.swift), [UsageHistoryFormatTests](Tests/PacemarkCoreTests/UsageHistoryFormatTests.swift), [UsageHistoryStoreTests](Tests/PacemarkCoreTests/UsageHistoryStoreTests.swift) and [PaceCoachFixRoundTwoTests](Tests/PacemarkCoreTests/PaceCoachFixRoundTwoTests.swift). [P1–P2](PRODUCT.md#the-user-is-the-only-author), [P13, P15](PRODUCT.md#freshness-and-trust).
 
+## Agent access transport
+
+The loopback MCP endpoint supports protocol versions `2025-11-25` and `2025-06-18`. An initialize request supplies the protocol version, client capabilities and client name and version. Pacemark offers its newest version when the requested version is unsupported. The endpoint accepts one JSON-RPC message per request and requires a string or integer ID on requests that expect a response. An unknown tool returns an invalid-params error. A failure reported by a tool appears in the tool result.
+
+The listener stays open through recoverable waits. A startup failure goes to the caller of `start(port:)`. A terminal failure after startup closes the listener and notifies its owner.
+
 ## Settings navigation and General
 
 Opening a new Settings window selects **General**. The popover's Settings action, including Command-comma in the popover, selects General even if Settings is open. A plain Settings action brings an already visible window forward on its current pane. Named shortcuts, including menu bar overflow recovery, select their named pane. The sidebar offers General, Accounts, Menu Bar, Pace, Popover, Notifications, Warm-Up, Expiring Resets, API Spend and About. Picking a pane only changes the current window. The old saved pane setting is cleared on launch.
@@ -529,6 +535,7 @@ The inventory covers Pacemark-owned preferences, files and Keychain items. Provi
 | `Headroom`, `Library/Application Support`, `Pacemark` | Directory | Created as needed | app-derived | Base for account, probe or usage-history data in the user's Application Support. |
 | `Library/Application Support/Pacemark/DevCapture`, `latest.json`, `previous.json` | Directory / versioned JSON | Absent | user | Developer --capture-demo saves the latest capture in Pacemark/DevCapture and rotates the last one. |
 | `Library/Preferences/com.kezaer.pacemark.expiring-resets/pending-disable` | Revocation marker | Absent | app-derived | Write when automatic resets are switched off, then remove once the journal agrees. This marker is under Preferences. |
+| `agent-access.json` | JSON object | Absent | app-derived | Pacemark/agent-access.json. The MCP server URL and app PID for the command line client. Replaced atomically with permissions 0600. |
 | `expiring-resets.v1.json` | Versioned JSON | Absent | app-derived | Headroom/expiring-resets.v1.json. Stores opt-in and lead time plus scheduled attempts and results. See its fields below. |
 | `settings.local.json` | JSON object | Absent | app-derived | Claude probe sets remoteControlAtStartup to false and preserves other existing keys. |
 | `usage-history.v1.bin` | PMUH v1 binary | Absent | provider | Pacemark/usage-history.v1.bin. Live readings, compressed series, gaps, reset-cycle summaries and erasure generation. |
