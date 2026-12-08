@@ -25,6 +25,7 @@ struct SettingsView: View {
     var launchControl: LaunchAtLoginControlling = LaunchAtLogin()
     var duplicateDetector = AppComposition.settingsDuplicateDetector
     var callouts = AppComposition.menuBarCallouts
+    var agentAccessController = AgentAccessController()
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hasVisitedAccounts = false
@@ -246,6 +247,8 @@ struct SettingsView: View {
                 onRequestRemoval: { removalCandidate = $0 },
                 cancelMessageDismissal: { messageDismissals[$0]?.cancel() }
             )
+        case .agents:
+            AgentsSettingsPane(controller: agentAccessController)
         case .about:
             AboutSettingsPane(store: store)
         }

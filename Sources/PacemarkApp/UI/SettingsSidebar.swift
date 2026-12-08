@@ -145,6 +145,7 @@ extension SettingsPane {
         case .notifications: "bell"
         case .accounts: "person.2"
         case .apiSpend: "key"
+        case .agents: "point.3.filled.connected.trianglepath.dotted"
         case .about: "info.circle"
         }
     }

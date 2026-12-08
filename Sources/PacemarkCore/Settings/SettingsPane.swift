@@ -11,6 +11,7 @@ public enum SettingsPane: String, CaseIterable, Identifiable, Sendable {
     case warmUp
     case expiringResets
     case apiSpend
+    case agents
     case about
 
     public var id: String { rawValue }
@@ -26,6 +27,7 @@ public enum SettingsPane: String, CaseIterable, Identifiable, Sendable {
         case .warmUp: "Warm-Up"
         case .expiringResets: "Expiring Resets"
         case .apiSpend: "API Spend"
+        case .agents: "Agents"
         case .about: "About"
         }
     }

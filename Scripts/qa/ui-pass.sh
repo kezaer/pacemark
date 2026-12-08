@@ -6,11 +6,11 @@ if [[ ${1:-} != --run-pass ]]; then
     exit
 fi
 shift
-usage='Usage: ui-pass.sh output-directory [--controls|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states|--use-reset|--t3-codex-homes|--real-shape|--accounts-layout]'
+usage='Usage: ui-pass.sh output-directory [--controls|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states|--use-reset|--t3-codex-homes|--real-shape|--accounts-layout|--agents]'
 out=${1:?$usage}
 mode=${2:-}
 case "$mode" in
-    ''|--controls|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states|--use-reset|--t3-codex-homes|--real-shape|--accounts-layout) ;;
+    ''|--controls|--pace-colors|--pace-states|--pace-tolerance|--menu-bar-overflow|--popover-footer|--notifications-master|--pace-notifications|--banked-connected|--logo-sidebar|--always-open|--callouts|--expiring-resets|--warm-up|--ledger-states|--use-reset|--t3-codex-homes|--real-shape|--accounts-layout|--agents) ;;
     *) echo "$usage" >&2; exit 64 ;;
 esac
 mkdir -p "$out"
@@ -44,7 +44,7 @@ cat > "$out/index.html" <<'HTML'
 <style>body{font:16px system-ui}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}img{width:100%}</style>
 <h1>Pacemark live-window QA</h1><main>
 HTML
-"$qa" display up
+if [[ "$mode" != --agents ]]; then "$qa" display up; fi
 checks_pass=1
 can_ax=1
 can_shoot=1
@@ -796,6 +796,139 @@ accounts_layout() {
     "$qa" ax tree --window settings > "$out/$look-claude-closed.ax.txt"
     forbid 'Add a Claude source' "$out/$look-claude-closed.ax.txt"
 }
+agents_pose() {
+    local pose=$1 name=$2 tree="$out/$2-$look.ax.txt"
+    "$qa" ax tree --window settings > "$tree"
+    grep -Fq 'Allow agents to read pace' "$tree"
+    case "$pose" in
+        off)
+            forbid 'agents.copyAddress' "$tree"
+            forbid 'Connect your agents' "$tree"
+            forbid 'Command line' "$tree"
+            ;;
+        on-port-failed)
+            grep -Fq 'Another app is using port 47231.' "$tree"
+            forbid 'agents.copyAddress' "$tree"
+            ;;
+        *)
+            grep -Fq 'agents.copyAddress' "$tree"
+            grep -Fq 'http://127.0.0.1:47231/mcp' "$tree"
+            grep -Fq 'agents.otherApps' "$tree"
+            grep -Fq 'Command line' "$tree"
+            ;;
+    esac
+    case "$pose" in
+        on-mixed)
+            for label in 'Connected' 'Connected to 2 of 3 accounts' 'Not connected' 'Needs update'; do
+                grep -Fq "$label" "$tree"
+            done
+            grep -F 'agents.command.action' "$tree" | grep -Fq 'Install pacemark command'
+            ;;
+        on-conflict)
+            grep -Fq 'Another server named pacemark is set up in this app.' "$tree"
+            grep -Fq 'Couldn’t connect.' "$tree"
+            ;;
+        on-empty)
+            grep -Fq 'No supported agent apps were found on this Mac.' "$tree"
+            ;;
+        command-installed|command-not-on-path)
+            grep -Fq 'Installed in ~/.local/bin' "$tree"
+            grep -F 'agents.command.action' "$tree" | grep -Fq 'Remove pacemark command'
+            if [[ "$pose" == command-not-on-path ]]; then
+                grep -Fq '~/.local/bin isn’t on your PATH.' "$tree"
+            else
+                forbid 'isn’t on your PATH' "$tree"
+            fi
+            ;;
+        command-homebrew)
+            grep -Fq 'Installed by Homebrew' "$tree"
+            forbid 'agents.command.action' "$tree"
+            ;;
+        command-conflict)
+            grep -Fq 'Another command named pacemark' "$tree"
+            forbid 'agents.command.action' "$tree"
+            ;;
+    esac
+    shot "$name" settings
+}
+agents() {
+    local scale surface pane pose name look tree
+    local -a flags
+    for scale in 2 1; do
+        "$qa" display up --scale "$scale"
+        for look in light dark; do
+            for pane in general warmUp expiringResets apiSpend; do
+                launch_fixture --scenario single-account --appearance "$look" --pane "$pane"
+                shot "agents-reference-${scale}x-$pane" settings
+            done
+            for surface in standard contrast; do
+                flags=()
+                if [[ "$surface" == contrast ]]; then flags+=(--increase-contrast); fi
+                for pose in off on-mixed on-conflict on-empty on-port-failed command-installed \
+                    command-homebrew command-conflict command-not-on-path; do
+                    name="agents-${scale}x-$surface-$pose"
+                    launch_fixture --scenario single-account --appearance "$look" --pane agents \
+                        --demo-agents "$pose" ${flags[@]+"${flags[@]}"}
+                    agents_pose "$pose" "$name"
+                    if [[ "$pose" == on-mixed ]]; then
+                        "$qa" ax press agents.otherApps --window settings
+                        sleep 0.5
+                        tree="$out/$name-sheet-$look.ax.txt"
+                        "$qa" ax tree --window settings > "$tree"
+                        grep -Fq 'Add an HTTP MCP server with this address.' "$tree"
+                        grep -Fq 'mcpServers' "$tree"
+                        grep -Fq 'agents.copySnippet' "$tree"
+                        shot "$name-sheet" settings
+                        "$qa" ax press agents.otherApps.done --window settings
+                        sleep 0.5
+                        "$qa" ax tree --window settings > "$out/$name-sheet-closed-$look.ax.txt"
+                        forbid 'agents.copySnippet' "$out/$name-sheet-closed-$look.ax.txt"
+                        if [[ "$scale-$surface-$look" == 2-standard-light ]]; then
+                            agents_actions
+                        fi
+                    fi
+                done
+            done
+        done
+    done
+}
+agents_actions() {
+    local tree="$out/agents-actions.ax.txt"
+    "$qa" ax press agents.app.codex --window settings
+    sleep 0.5
+    "$qa" ax tree --window settings > "$tree"
+    grep -Fq 'Connected to 3 accounts' "$tree"
+    grep -F 'agents.app.codex ' "$tree" | grep -Fq 'Remove Codex CLI'
+    "$qa" ax press agents.app.codex --window settings
+    sleep 0.5
+    "$qa" ax tree --window settings > "$tree"
+    grep -F 'agents.app.codex ' "$tree" | grep -Fq 'Connect Codex CLI'
+    "$qa" ax press agents.command.action --window settings
+    sleep 0.5
+    "$qa" ax tree --window settings > "$tree"
+    grep -Fq 'Installed in ~/.local/bin' "$tree"
+    "$qa" ax press agents.command.action --window settings
+    sleep 0.5
+    "$qa" ax tree --window settings > "$tree"
+    grep -F 'agents.command.action' "$tree" | grep -Fq 'Install pacemark command'
+    "$qa" ax press 'Allow agents to read pace' --window settings
+    sleep 0.5
+    "$qa" ax tree --window settings > "$out/agents-actions-off.ax.txt"
+    forbid 'Connect your agents' "$out/agents-actions-off.ax.txt"
+    "$qa" ax press 'Allow agents to read pace' --window settings
+    sleep 0.5
+    "$qa" ax tree --window settings > "$out/agents-actions-on.ax.txt"
+    grep -Fq 'agents.copyAddress' "$out/agents-actions-on.ax.txt"
+}
+if [[ "$mode" == --agents ]]; then
+    agents
+    if [[ $can_ax != 1 || $can_shoot != 1 || $checks_pass != 1 ]]; then
+        echo "The Agents capture matrix has missing evidence or failed measurements." >&2
+        exit 2
+    fi
+    python3 Scripts/qa/validate-run.py "$out" --agents
+    exit
+fi
 for look in light dark; do
     if [[ "$mode" == --accounts-layout ]]; then
         accounts_layout
@@ -1158,7 +1291,7 @@ PY
         shot "$scene" popover
     done
     ledger_popovers
-    for pane in general accounts menuBar pace appearance notifications warmUp expiringResets apiSpend about; do
+    for pane in general accounts menuBar pace appearance notifications warmUp expiringResets apiSpend agents about; do
         launch_fixture --scenario multi-20 --appearance "$look" --pane "$pane"
         if [[ $can_ax == 1 ]]; then
             "$qa" ax select-pane "$pane" --window settings
