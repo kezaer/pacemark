@@ -189,11 +189,12 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: kezaer/homebrew-tap
-          token: ${{ secrets.TAP_TOKEN }}
+          ssh-key: ${{ secrets.TAP_DEPLOY_KEY }}
           path: tap
       - run: |
           mkdir -p "$(brew --repository)/Library/Taps/kezaer"
           ln -s "$PWD/tap" "$(brew --repository kezaer/tap)"
+          brew trust kezaer/tap
           git -C tap config user.name 'Pacemark Releases'
           git -C tap config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           export OPENSSL="$(brew --prefix openssl@3)/bin/openssl"
