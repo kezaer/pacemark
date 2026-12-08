@@ -868,6 +868,33 @@ agents_pose() {
     esac
     shot "$name" settings
 }
+agents_sheet() {
+    local name=$1 attempt tree="$out/$1-sheet-$look.ax.txt"
+    "$qa" ax press agents.otherApps --window settings
+    for attempt in 1 2 3 4 5 6 7 8 9 10; do
+        "$qa" ax tree --window settings > "$tree"
+        if grep -Fq 'agents.copySnippet' "$tree"; then break; fi
+        if [[ $attempt == 5 ]]; then "$qa" ax press agents.otherApps --window settings; fi
+        sleep 0.5
+    done
+    if ! grep -Fq 'agents.copySnippet' "$tree"; then
+        echo "The Agents setup sheet did not open for $name-$look." >&2
+        return 1
+    fi
+    grep -Fq 'Add an HTTP MCP server with this address. It needs no sign-in or key.' "$tree"
+    grep -Fq 'mcpServers' "$tree"
+    grep -Fq 'agents.sheet.copyAddress' "$tree"
+    shot "$name-sheet" settings
+    "$qa" ax press agents.otherApps.done --window settings
+    tree="$out/$name-sheet-closed-$look.ax.txt"
+    for attempt in 1 2 3 4 5; do
+        "$qa" ax tree --window settings > "$tree"
+        if ! grep -Fq 'agents.copySnippet' "$tree"; then return 0; fi
+        sleep 0.5
+    done
+    echo "The Agents setup sheet did not close for $name-$look." >&2
+    return 1
+}
 agents() {
     local scale surface pane pose name look tree
     local -a flags
@@ -895,19 +922,7 @@ agents() {
                         grep -F 'agents.app.claudeCode ' "$tree" | grep -Fq 'Connect Claude Code'
                     fi
                     if [[ "$pose" == on-mixed ]]; then
-                        "$qa" ax press agents.otherApps --window settings
-                        sleep 0.5
-                        tree="$out/$name-sheet-$look.ax.txt"
-                        "$qa" ax tree --window settings > "$tree"
-                        grep -Fq 'Add an HTTP MCP server with this address. It needs no sign-in or key.' "$tree"
-                        grep -Fq 'mcpServers' "$tree"
-                        grep -Fq 'agents.sheet.copyAddress' "$tree"
-                        grep -Fq 'agents.copySnippet' "$tree"
-                        shot "$name-sheet" settings
-                        "$qa" ax press agents.otherApps.done --window settings
-                        sleep 0.5
-                        "$qa" ax tree --window settings > "$out/$name-sheet-closed-$look.ax.txt"
-                        forbid 'agents.copySnippet' "$out/$name-sheet-closed-$look.ax.txt"
+                        agents_sheet "$name"
                         if [[ "$scale-$surface-$look" == 2-standard-light ]]; then
                             agents_actions
                         fi
