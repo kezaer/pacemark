@@ -14,6 +14,10 @@ on:
       promote_tag:
         description: Published tag to promote
         type: string
+      verified_locally:
+        description: Promote on Linux because a Mac already ran Scripts/release.sh promote on this tag (when macOS runners are unavailable)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -35,9 +39,11 @@ jobs:
       - env:
           RELEASE_TAG: ${{ inputs.release_tag }}
           PROMOTE_TAG: ${{ inputs.promote_tag }}
+          VERIFIED_LOCALLY: ${{ inputs.verified_locally }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           [[ -n "$RELEASE_TAG" && -z "$PROMOTE_TAG" || -z "$RELEASE_TAG" && -n "$PROMOTE_TAG" ]]
+          [[ "$VERIFIED_LOCALLY" != true || -n "$PROMOTE_TAG" ]]
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           git merge-base --is-ancestor "refs/tags/$TAG^{commit}" "origin/$DEFAULT_BRANCH"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -153,13 +159,20 @@ jobs:
   promote:
     needs: [check, publish]
     if: always() && needs.check.result == 'success' && (needs.publish.result == 'success' || inputs.promote_tag != '')
-    runs-on: macos-latest
+    runs-on: ${{ inputs.verified_locally && 'ubuntu-latest' || 'macos-latest' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: refs/tags/${{ env.TAG }}
+          # A verified-locally promotion runs the default branch's release.sh, since older tags lack that mode.
+          ref: ${{ inputs.verified_locally && github.sha || format('refs/tags/{0}', env.TAG) }}
           fetch-depth: 0
-      - run: OPENSSL="$(brew --prefix openssl@3)/bin/openssl" Scripts/release.sh promote "$TAG"
+      - run: |
+          if [[ $RUNNER_OS == macOS ]]; then
+            export OPENSSL="$(brew --prefix openssl@3)/bin/openssl"
+          else
+            export PACEMARK_PROMOTE_VERIFIED_LOCALLY=1
+          fi
+          Scripts/release.sh promote "$TAG"
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
         with:
           path: dist/pages
@@ -177,7 +190,7 @@ jobs:
 
   tap:
     needs: deploy
-    if: always() && needs.deploy.result == 'success'
+    if: always() && needs.deploy.result == 'success' && !inputs.verified_locally
     runs-on: macos-latest
     environment: homebrew-tap
     steps:

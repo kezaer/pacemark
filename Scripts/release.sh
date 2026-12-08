@@ -44,7 +44,7 @@ PYLOCK
 fi
 if $candidate; then
   [[ -z $(git status --porcelain --untracked-files=normal) ]] || die "Modified candidate checkout"
-elif ! $test_mode; then
+elif ! $test_mode && ! [[ $action == promote && ${PACEMARK_PROMOTE_VERIFIED_LOCALLY:-} == 1 ]]; then
   [[ $(git rev-parse "refs/tags/$tag^{commit}") == "$(git rev-parse HEAD)" ]] || die "Check out the release tag"
   git diff --quiet HEAD || die "Modified release checkout"
   case "$(git remote get-url origin)" in
@@ -220,6 +220,9 @@ p = pathlib.Path(directory)
 PY
   "${OPENSSL:-openssl}" pkeyutl -verify -pubin -keyform DER -inkey "$work/public.der" \
     -rawin -in "$dir/$name" -sigfile "$work/signature.bin"
+  # A Mac already assessed this release (local publish and a local promote run), so a
+  # Linux promotion checks only the checksum, feed entry and Sparkle signature above.
+  [[ $action == promote && ${PACEMARK_PROMOTE_VERIFIED_LOCALLY:-} == 1 ]] && return
   spctl -a -t open --context context:primary-signature -vv "$dir/$name" 2>&1 | tee "$work/dmg.assessment"
   grep -Fx 'source=Notarized Developer ID' "$work/dmg.assessment"
   (
