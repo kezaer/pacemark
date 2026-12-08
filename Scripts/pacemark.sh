@@ -1,6 +1,5 @@
 #!/bin/bash
 set -euo pipefail
-cd "$(dirname "$0")/.."
 quit_pacemark() {
     osascript -l JavaScript - "$@" <<'JXA'
 ObjC.import('AppKit')
@@ -56,42 +55,143 @@ function run(args) {
 JXA
 }
 
+sparkle_helper_pids() {
+    local bundle_id=$1 cache=$2 pids= status=0 pid command
+    pids=$(/usr/bin/pgrep -x 'Autoupdate|Updater') || status=$?
+    if [[ "$status" == 1 ]]; then return 0; fi
+    if [[ "$status" != 0 ]]; then return "$status"; fi
+    for pid in $pids; do
+        command=$(/bin/ps -ww -p "$pid" -o command=) || continue
+        case "$command" in
+            /*/Sparkle.framework/Autoupdate" $bundle_id "*|\
+            /*/Sparkle.framework/Versions/*/Autoupdate" $bundle_id "*|\
+            "$cache"/Launcher/*/Updater.app/Contents/MacOS/Updater" "*)
+                printf '%s\n' "$pid" ;;
+        esac
+    done
+}
+
+cancel_sparkle_update() {
+    local bundle_id=$1 cache=$2 domain job service pids pid signaled=' '
+    local deadline=$((SECONDS + 10))
+    if [[ -L "$cache" || -L "${cache%/*}" ]]; then
+        echo "Pacemark installation canceled. The Sparkle cache path is a symbolic link." >&2
+        return 1
+    fi
+
+    # Sparkle submits launch-once jobs. Unload them before signaling any helper
+    # still exiting or already detached from its job.
+    for domain in system "gui/$UID" "user/$UID"; do
+        for job in updater progress; do
+            service="$domain/$bundle_id-sparkle-$job"
+            if launchctl print "$service" >/dev/null 2>&1; then
+                if ! launchctl bootout "$service" && launchctl print "$service" >/dev/null 2>&1; then
+                    echo "Pacemark installation canceled. Could not stop Sparkle job $service." >&2
+                    return 1
+                fi
+            fi
+        done
+    done
+    while :; do
+        pids=$(sparkle_helper_pids "$bundle_id" "$cache") || {
+            echo "Pacemark installation canceled. Could not inspect Sparkle helpers." >&2
+            return 1
+        }
+        [[ -n "$pids" ]] || break
+        if (( SECONDS >= deadline )); then
+            echo "Pacemark installation canceled. A Sparkle helper is still running." >&2
+            return 1
+        fi
+        for pid in $pids; do
+            if [[ "$signaled" != *" $pid "* ]]; then
+                kill -TERM "$pid" || true
+                signaled+="$pid "
+            fi
+        done
+        sleep 0.1
+    done
+    if ! rm -rf -- "$cache/Installation" "$cache/PersistentDownloads" "$cache/Launcher"; then
+        echo "Pacemark installation canceled. Could not remove Sparkle's staged update." >&2
+        return 1
+    fi
+}
+
+bundle_version() {
+    local plist="$1/Contents/Info.plist" short build description
+    short=$(plutil -extract CFBundleShortVersionString raw "$plist") || return 1
+    build=$(plutil -extract CFBundleVersion raw "$plist") || return 1
+    description=$(plutil -extract PacemarkBuildDescription raw "$plist" 2>/dev/null) || description=
+    printf '%s (%s)%s\n' "$short" "$build" "${description:+ [$description]}"
+}
+
+register_pacemark() {
+    /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$1"
+}
+
 finish_install() {
     local status=$?
     if [[ -n "$stage" ]]; then rm -rf "$stage"; fi
-    if [[ "$was_running" == true && -d "$target" ]]; then
+    if [[ "$was_running" == true && "$can_relaunch" == true && -d "$target" ]]; then
       open "$target" || { [[ $status != 0 ]] || status=1; }
     fi
     exit "$status"
 }
 
-case "${1:-}" in
-  build) exec Scripts/build-app.sh ;;
-  run)
-    shift
-    [[ -d Pacemark.app ]] || Scripts/build-app.sh
-    exec open Pacemark.app --args "$@" ;;
-  install)
-    [[ -d Pacemark.app ]] || Scripts/build-app.sh
-    target=/Applications/Pacemark.app
-    was_running=$(quit_pacemark "$target")
-    stage=
+install_pacemark() (
+    set -euo pipefail
+    source_app=$1 target=$2 root=$3 cache_root=$4 bundle_id=$5
+    cache="$cache_root/$bundle_id/org.sparkle-project.Sparkle"
+    stage= was_running=false can_relaunch=true backup=
     trap finish_install EXIT
-    stage=$(mktemp -d /Applications/.pacemark-install.XXXXXX)
-    ditto Pacemark.app "$stage/Pacemark.app"
-    backup=
+    stage=$(mktemp -d "$(dirname "$target")/.pacemark-install.XXXXXX")
+    staged_app="$stage/Pacemark.app"
+    ditto "$source_app" "$staged_app"
+    if ! expected_version=$(bundle_version "$staged_app"); then
+        echo "Pacemark installation canceled. Could not read the build's bundle version." >&2
+        exit 1
+    fi
+
+    cancel_sparkle_update "$bundle_id" "$cache"
+    was_running=$(quit_pacemark "$target")
+    # Catch helpers submitted while the old app was shutting down.
+    can_relaunch=false
+    cancel_sparkle_update "$bundle_id" "$cache"
+    can_relaunch=true
     if [[ -e "$target" ]]; then
-      root="$HOME/Library/Application Support/Pacemark/Backups"
       mkdir -p "$root"
       backup=$(mktemp -d "$root/$(date +%Y%m%d-%H%M%S).XXXXXX")
       mv "$target" "$backup/"
     fi
-    if ! mv "$stage/Pacemark.app" "$target"; then
-      if [[ -n "$backup" ]]; then mv "$backup/Pacemark.app" "$target"; fi
+    can_relaunch=false
+    if ! mv "$staged_app" "$target"; then
+      if [[ -n "$backup" ]] && mv "$backup/Pacemark.app" "$target"; then can_relaunch=true; fi
       exit 1
     fi
-    /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$target" ;;
-  quit)
-    quit_pacemark ;;
-  *) echo 'Usage: pacemark.sh build | run [--demo scenario] | install | quit' >&2; exit 64 ;;
-esac
+    sleep 1
+    cancel_sparkle_update "$bundle_id" "$cache"
+    if ! installed_version=$(bundle_version "$target") || [[ "$installed_version" != "$expected_version" ]]; then
+        printf 'Pacemark installation failed. Expected %s but found %s after installation.\n' \
+            "$expected_version" "${installed_version:-no readable bundle version}" >&2
+        if [[ -n "$backup" ]]; then printf 'Previous app backed up at %s\n' "$backup" >&2; fi
+        exit 1
+    fi
+    can_relaunch=true
+    register_pacemark "$target"
+)
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    cd "$(dirname "$0")/.."
+    case "${1:-}" in
+      build) exec Scripts/build-app.sh ;;
+      run)
+        shift
+        [[ -d Pacemark.app ]] || Scripts/build-app.sh
+        exec open Pacemark.app --args "$@" ;;
+      install)
+        [[ -d Pacemark.app ]] || Scripts/build-app.sh
+        install_pacemark Pacemark.app /Applications/Pacemark.app \
+          "$HOME/Library/Application Support/Pacemark/Backups" "$HOME/Library/Caches" com.kezaer.pacemark ;;
+      quit) quit_pacemark ;;
+      *) echo 'Usage: pacemark.sh build | run [--demo scenario] | install | quit' >&2; exit 64 ;;
+    esac
+fi
