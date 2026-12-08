@@ -155,7 +155,8 @@ struct AgentsSettingsPane: View {
                 }
                 .padding(.leading, PDS.Metrics.providerMark + PDS.Space.s)
             }
-            .padding(.vertical, row.error == nil ? .zero : PDS.Metrics.dividerSlot)
+            // Keep the name and status clear of the dividers after rounding at 1×.
+            .padding(.vertical, PDS.Metrics.dividerSlot)
         } trailing: {
             if let action = row.action {
                 Button(action.rawValue) {

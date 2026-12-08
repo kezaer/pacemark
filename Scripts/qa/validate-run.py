@@ -46,6 +46,19 @@ if "--agents" in sys.argv[2:]:
                             failures.append(f"{name} should allow removal and disable connection while the server is unavailable")
                     if pose != "on-mixed":
                         continue
+                    address = nodes.get("agents.copyAddress")
+                    if address:
+                        access_card = next((node for node in report["geometry"]
+                                            if node["id"] == "pds.card" and node["y"] <= address["y"]
+                                            and address["y"] + address["h"] <= node["y"] + node["h"]), None)
+                        if access_card:
+                            inset = access_card["y"] + access_card["h"] - address["y"] - address["h"]
+                            if abs(inset - 12) > 1 / scale:
+                                failures.append(f"{name} address control bottom inset is {inset:.2f} pt, expected 12 pt")
+                        else:
+                            failures.append(f"{name} address control is outside its card")
+                    else:
+                        failures.append(f"{name} address control is missing")
                     for app in ("claudeCode", "codex", "grokBuild", "antigravity"):
                         label = nodes.get(f"agents.app.{app}.name")
                         status = nodes.get(f"agents.app.{app}.status")
