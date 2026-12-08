@@ -10,6 +10,7 @@ enum Entry {
     static let dumpFailuresFlag = "--dump-failures"
 
     static func main() {
+        if CommandLine.arguments.dropFirst().first == "pace" { Task.detached { exit(await AgentCLICommand.run(arguments: Array(CommandLine.arguments.dropFirst(2)))) }; dispatchMain() }
         if LiveSmoke.requested {
             guard LiveSmoke.directory != nil else {
                 FileHandle.standardError.write(Data("Live smoke needs its isolated bundle and runner directory.\n".utf8))

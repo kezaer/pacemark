@@ -135,7 +135,7 @@ The loopback MCP endpoint supports protocol versions `2025-11-25` and `2025-06-1
 
 The listener stays open through recoverable waits. A startup failure goes to the caller of `start(port:)`. A terminal failure after startup closes the listener and notifies its owner.
 
-The `pacemark pace --json` command checks `--provider` against the same provider IDs as `get_pace` and returns exit 64 for an unknown ID before reading the runtime record. It expects `serverInfo.name` to be `pacemark` in the initialize response. A different or missing name returns exit 69 before the CLI sends the initialized notification or requests pace data.
+The `pacemark pace --json` command runs without starting the app interface or polling. It checks `--provider` against the same provider IDs as `get_pace` and returns exit 64 for an unknown ID before reading the runtime record. It returns exit 69 with instructions to open Pacemark and enable agent access if the listener is unavailable. It expects `serverInfo.name` to be `pacemark` in the initialize response. A different or missing name returns exit 69 before the CLI sends the initialized notification or requests pace data.
 
 ## Settings navigation and General
 
