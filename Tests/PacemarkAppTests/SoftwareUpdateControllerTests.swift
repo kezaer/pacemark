@@ -116,13 +116,13 @@ struct SoftwareUpdateControllerTests {
     func developmentBuildsRequireUserInitiatedUpdateChecks(isDevelopmentBuild: Bool) throws {
         let description = isDevelopmentBuild ? "1.5.3-dev (abcdef0)" : nil
         try withPreferencesFixture(developmentDescription: description) { subject, updater, _ in
-            let delegate: SPUUpdaterDelegate = subject
-            try delegate.updater?(updater, mayPerform: .updates)
+            #expect(subject.responds(to: NSSelectorFromString("updater:mayPerformUpdateCheck:error:")))
+            try subject.updater(updater, mayPerform: .updates)
             for check in [SPUUpdateCheck.updatesInBackground, .updateInformation] {
                 if isDevelopmentBuild {
-                    #expect(throws: NSError.self) { try delegate.updater?(updater, mayPerform: check) }
+                    #expect(throws: NSError.self) { try subject.updater(updater, mayPerform: check) }
                 } else {
-                    try delegate.updater?(updater, mayPerform: check)
+                    try subject.updater(updater, mayPerform: check)
                 }
             }
         }
