@@ -85,6 +85,8 @@ Pacemark keeps the last usable reading while it asks for a new one. Fresh instal
 - **Read paths on main.** Claude reads its official usage report. Antigravity checks official no-turn usage and credits. Copilot combines local usage records with an allowance from the official CLI's local server. OpenCode uses the official standalone usage operation. Every Codex home (built-in, Pacemark-owned and attached) uses the official app-server for usage, identity and resets. X Subscription reads ACP billing on `grok` where supported, or `usage --json` and `whoami --format json` through either alias. Legacy `cursor-agent` uses its official usage panel and status. The shared X Subscription pool can include Grok chat usage. These reports have no separate Grok chat or X Premium allowance. Pacemark never reads a sign-in credential written by a provider's client. Routine polling sends no model prompts.
 - **CLI cleanup.** Probes close their terminal or pipes before terminating their process group. If a child is still exiting at the end of the bounded wait after SIGKILL, a background thread waits for it so the probe can return. See [StdioChildProcessTests](Tests/PacemarkCoreTests/StdioChildProcessTests.swift).
 
+The agent pace report shows retained quota after transient failures and reports a confirmed sign-out as unreadable. Each provider, config home and pool combination appears once. Reports for the same or unverified login in a shared home combine their limits. If the sources report different account IDs, the latest reading represents the home. A long limit still exhausted until a future reset takes priority over a finite pace. The entry dates its oldest reported limit. Antigravity reports both pools and marks an absent pool unreadable. Antigravity readings keep the source that supplied them, and the continuity cache retains reported durations for nonstandard windows.
+
 See [LaneScheduleTests](Tests/PacemarkCoreTests/LaneScheduleTests.swift), [AccountProbeSchedulerTests](Tests/PacemarkCoreTests/AccountProbeSchedulerTests.swift), [FreshnessStampTests](Tests/PacemarkCoreTests/FreshnessStampTests.swift), [UsageContinuityCacheTests](Tests/PacemarkCoreTests/UsageContinuityCacheTests.swift), [FullRefreshGuardTests](Tests/PacemarkCoreTests/FullRefreshGuardTests.swift), [SetupSessionCoordinatorTests](Tests/PacemarkCoreTests/SetupSessionCoordinatorTests.swift) and [ProviderSetupOutcomeTests](Tests/PacemarkCoreTests/ProviderSetupOutcomeTests.swift). [P13–P15](PRODUCT.md#freshness-and-trust).
 
 ## Resets
@@ -483,6 +485,7 @@ The inventory covers Pacemark-owned preferences, files and Keychain items. Provi
 | `StoredRecord.previousCycle` | CycleEnd? | None | app-derived | Pace coach evidence, decision or accepted delivery. Lossy values use the wrapped value's wire form. |
 | `StoredRecord.tier` | StoredTierState? | None | app-derived | Pace coach evidence, decision or accepted delivery. Lossy values use the wrapped value's wire form. |
 | `StoredResetEvidence.kind` | Kind | No record | provider | Retained usage, plan, email, credits or reset evidence and its original observation time. |
+| `StoredSnapshot.antigravitySource` | String? | None | app-derived | System source or hashed T3 instance of the accepted Antigravity reading. |
 | `StoredSnapshot.bankedCreditDetails` | BankedCreditDetails? | None | provider | Retained usage, plan, email, credits or reset evidence and its original observation time. |
 | `StoredSnapshot.bankedResets` | Int? | None | provider | Retained usage, plan, email, credits or reset evidence and its original observation time. |
 | `StoredSnapshot.identityDigest` | String? | None | app-derived | Stored account, provider or history identifier or format metadata. |
@@ -493,6 +496,7 @@ The inventory covers Pacemark-owned preferences, files and Keychain items. Provi
 | `StoredTierState.above` | PaceTolerance.Limits? | None | app-derived | Pace coach evidence, decision or accepted delivery. Lossy values use the wrapped value's wire form. |
 | `StoredTierState.candidate` | Candidate? | None | app-derived | Pace coach evidence, decision or accepted delivery. Lossy values use the wrapped value's wire form. |
 | `StoredTierState.stint` | Stint? | None | app-derived | Pace coach evidence, decision or accepted delivery. Lossy values use the wrapped value's wire form. |
+| `StoredWindow.declaredDuration` | TimeInterval? | None | provider | Window length in seconds as declared by the source. |
 | `StoredWindow.reset` | StoredResetEvidence | No record | provider | Retained usage, plan, email, credits or reset evidence and its original observation time. |
 | `T3CodexHome.binaryPath`, `T3CodexHome.displayName` | String? | None | provider | T3 settings supply the source ID, name, canonical path and executable metadata. |
 | `T3CodexHome.instanceID` | String | None | provider | T3 settings supply the source ID, name, canonical path and executable metadata. |

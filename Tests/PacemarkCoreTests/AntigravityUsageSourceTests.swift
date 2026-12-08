@@ -603,6 +603,14 @@ struct AntigravityUsageSourceProcessTests {
         #expect(fake.argv == ["--version"])
     }
 
+    @Test func systemProbeAttachesTheSourceThatProducedItsReading() async throws {
+        let fake = try FakeAgy()
+        defer { fake.remove() }
+        let snapshot = await AntigravityProvider(source: fake.source()).fetchSnapshot()
+        #expect(snapshot.freshness == .live)
+        #expect(snapshot.antigravitySource == .system)
+    }
+
     @Test func theCapturedSignedOutAnswerIsTransient() async throws {
         let fake = try FakeAgy()
         defer { fake.remove() }

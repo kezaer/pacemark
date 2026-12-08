@@ -140,6 +140,7 @@ struct StoredSnapshot: Codable, Equatable, Sendable {
     /// key and drops it on rewrite. Stored as the raw string and mapped leniently, so a value
     /// a later build adds reads as nil here instead of failing the whole record on rollback.
     let planStatus: String?
+    let antigravitySource: String?
 
     init(key: AccountKey, snapshot: UsageSnapshot) {
         self.key = key
@@ -154,6 +155,7 @@ struct StoredSnapshot: Codable, Equatable, Sendable {
         self.identityDigestVersion = identity?.digestVersion
         self.identityStrength = identity?.strength
         self.planStatus = snapshot.planStatus?.rawValue
+        self.antigravitySource = snapshot.antigravitySource?.recordValue
     }
 
     private var identity: AccountIdentityOutcome? {
@@ -180,6 +182,7 @@ struct StoredSnapshot: Codable, Equatable, Sendable {
         self.identityDigestVersion = nil
         self.identityStrength = nil
         self.planStatus = nil
+        self.antigravitySource = nil
     }
 
     var snapshot: UsageSnapshot? {
@@ -195,7 +198,8 @@ struct StoredSnapshot: Codable, Equatable, Sendable {
             capturedAt: capturedAt,
             freshness: .stale(.transient("Last known usage, refreshing")),
             identity: identity,
-            planStatus: planStatus.flatMap(UsageSnapshot.PlanStatus.init(rawValue:))
+            planStatus: planStatus.flatMap(UsageSnapshot.PlanStatus.init(rawValue:)),
+            antigravitySource: antigravitySource.flatMap(AntigravitySignInTarget.init(recordValue:))
         )
     }
 }
@@ -212,6 +216,7 @@ struct StoredWindow: Codable, Equatable, Sendable {
     let otherLabel: String?
     let billingPeriodDuration: TimeInterval?
     let utilization: Double
+    let declaredDuration: TimeInterval?
     let reset: StoredResetEvidence
     let resetLabel: String?
     let resetTimeZoneIdentifier: String?
@@ -239,6 +244,7 @@ struct StoredWindow: Codable, Equatable, Sendable {
             self.billingPeriodDuration = nil
         }
         self.utilization = window.utilization
+        self.declaredDuration = window.declaredDuration
         self.reset = StoredResetEvidence(window.resetSchedule)
         self.resetLabel = window.resetLabel
         self.resetTimeZoneIdentifier = window.resetTimeZoneIdentifier
@@ -261,6 +267,7 @@ struct StoredWindow: Codable, Equatable, Sendable {
         self.otherLabel = legacy.otherLabel
         self.billingPeriodDuration = legacy.billingPeriodDuration
         self.utilization = legacy.utilization
+        self.declaredDuration = nil
         self.reset = StoredResetEvidence(
             LegacyResetClassifier.schedule(
                 providerID: providerID,
@@ -306,7 +313,8 @@ struct StoredWindow: Codable, Equatable, Sendable {
             freshness: unavailableSince.map(UsageWindowFreshness.unavailable(since:))
                 ?? staleObservedAt.map(UsageWindowFreshness.stale(observedAt:))
                 ?? .live,
-            observedAt: observedAt
+            observedAt: observedAt,
+            declaredDuration: declaredDuration
         )
     }
 }
@@ -399,7 +407,8 @@ enum UsageContinuityPolicy {
             capturedAt: cached.capturedAt,
             freshness: .stale(.transient("Last known usage, refreshing")),
             identity: cached.identity,
-            planStatus: cached.planStatus
+            planStatus: cached.planStatus,
+            antigravitySource: cached.antigravitySource
         )
     }
 
@@ -484,7 +493,8 @@ enum UsageContinuityPolicy {
             freshness: .stale(reason),
             identity: prior.identity,
             // KTD7: a failed poll says nothing about the plan, so the no-Go row survives it.
-            planStatus: prior.planStatus
+            planStatus: prior.planStatus,
+            antigravitySource: prior.antigravitySource
         )
     }
 
