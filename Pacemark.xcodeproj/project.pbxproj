@@ -122,11 +122,13 @@
 		5383079AB2225A9DE00FD20B /* ProductLedgerLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55E31A54453BA81D7A4C16BB /* ProductLedgerLayoutTests.swift */; };
 		546C4A156DE835DD1E35B598 /* CLIVersionReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0537604B3599B4BED2E7C380 /* CLIVersionReader.swift */; };
 		55D779BE9A6BAFC7037D3E14 /* ProviderCardIdentityRowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D13CB54F4BB24F119889A67 /* ProviderCardIdentityRowTests.swift */; };
+		5630D5C6E9214276ACE87053 /* AgentAccessController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1171146352A028D6512A006C /* AgentAccessController.swift */; };
 		575D8386D833C31A6B5134FC /* LedgerSpendTable.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24BE86927CC0D2F8DEE8BFF6 /* LedgerSpendTable.swift */; };
 		5BCF92161558E1D6678BDFF2 /* AgentApps.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D5EA35FF591A0454EC1FD81 /* AgentApps.swift */; };
 		5C2E8B8BA35965CAEE9940E9 /* ConnectedPayoffClaimTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F390C245D25D96FB0D6F350 /* ConnectedPayoffClaimTests.swift */; };
 		5CB2AADFDD7ACF855B521B96 /* PacemarkCommandInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16E43BD653FB8DAC3CB3A127 /* PacemarkCommandInstaller.swift */; };
 		5DE05987F85F807313EB1400 /* AccountHealth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 898DC959C61787F9D037F9C3 /* AccountHealth.swift */; };
+		5E0095A4EEC1CCE1817560D3 /* DemoAgentAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBA29EE0D3640B8A1EED0826 /* DemoAgentAccess.swift */; };
 		5E65E0D7FAC3BE9A8A874AE2 /* AccountsSettingsWaitTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA3C89874821A9902FFBE61A /* AccountsSettingsWaitTests.swift */; };
 		5E8368CE1D5D7ACB3A74B336 /* SignOutRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99BC77E46278B57F3E8F95E4 /* SignOutRecord.swift */; };
 		5ED8B77336DA678D22261157 /* AgentAccessRuntimeFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5702EBB4A8FFCA6172D2C280 /* AgentAccessRuntimeFile.swift */; };
@@ -411,6 +413,7 @@
 		0D75186501D95E3246348591 /* DevCaptureCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DevCaptureCommand.swift; sourceTree = "<group>"; };
 		0FB71D995CFB657C05A5F82F /* StatusItemContextMenuTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusItemContextMenuTests.swift; sourceTree = "<group>"; };
 		10185F2AD0C99ABA28F2647F /* CopilotStatusSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CopilotStatusSource.swift; sourceTree = "<group>"; };
+		1171146352A028D6512A006C /* AgentAccessController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentAccessController.swift; sourceTree = "<group>"; };
 		11B48250DD7260C75E7CA0FF /* AccountHealthSurfaceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountHealthSurfaceTests.swift; sourceTree = "<group>"; };
 		1226043CDEBAB7E7998DE33F /* CodexResetCreditCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexResetCreditCache.swift; sourceTree = "<group>"; };
 		1243E0C09E89FCE5FBAC1534 /* MiniPillTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPillTests.swift; sourceTree = "<group>"; };
@@ -662,6 +665,7 @@
 		B7F220172F5F5E356744EA20 /* AccountsSettingsInteractionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountsSettingsInteractionTests.swift; sourceTree = "<group>"; };
 		B89D6DE8252C11FFC3C9D483 /* SetupWaitingClockRestoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupWaitingClockRestoreTests.swift; sourceTree = "<group>"; };
 		BA4950877D8A02C52FA7205F /* CursorConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CursorConnection.swift; sourceTree = "<group>"; };
+		BBA29EE0D3640B8A1EED0826 /* DemoAgentAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoAgentAccess.swift; sourceTree = "<group>"; };
 		BC17A47B10E883367A608BBD /* NotificationsSettingsPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationsSettingsPane.swift; sourceTree = "<group>"; };
 		BC5902385AE77FC4B816937E /* AccountsSettingsTile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountsSettingsTile.swift; sourceTree = "<group>"; };
 		BD14476890F52A8AEEA3ED0B /* ClaudeExecutableDiscoveryInteractionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeExecutableDiscoveryInteractionTests.swift; sourceTree = "<group>"; };
@@ -978,7 +982,9 @@
 			isa = PBXGroup;
 			children = (
 				FECF906B67392B2B6B573F1C /* AccountProbeScheduler.swift */,
+				1171146352A028D6512A006C /* AgentAccessController.swift */,
 				C70BAA73C98849771D2CE395 /* DefaultLoginRecords.swift */,
+				BBA29EE0D3640B8A1EED0826 /* DemoAgentAccess.swift */,
 				073C0AB5A3AE80C0F68C1199 /* DisplayAccounts.swift */,
 				209B00C09A4B9201AC9348AA /* ExpiringResetAutomation.swift */,
 				DB1E1B817AAFD48233D697FD /* ExpiringResetLedger.swift */,
@@ -1496,6 +1502,7 @@
 				B97511B1F8A736FF9DA0E89E /* AccountRegistry.swift in Sources */,
 				DA63684EE91ADB39998BD1A4 /* AccountRowPolicy.swift in Sources */,
 				AA3BF01C768205A4C7BC0706 /* AccountStorage.swift in Sources */,
+				5630D5C6E9214276ACE87053 /* AgentAccessController.swift in Sources */,
 				5ED8B77336DA678D22261157 /* AgentAccessRuntimeFile.swift in Sources */,
 				CA597A04F718ADD1671C6132 /* AgentAccessServer.swift in Sources */,
 				BD3381B4B84DE0603C4AF837 /* AgentAccountIdentity.swift in Sources */,
@@ -1549,6 +1556,7 @@
 				518D1E92FC2A080AEDB1EF9A /* CursorUsageCLIProbe.swift in Sources */,
 				45AD6A3A3E8054AE7D0B9E2D /* DefaultLoginRecords.swift in Sources */,
 				29BE17EAE3545F7D4633E4F1 /* DemoAccountStorage.swift in Sources */,
+				5E0095A4EEC1CCE1817560D3 /* DemoAgentAccess.swift in Sources */,
 				DA2C86774AA84EF9ECF9FDB6 /* DemoCapture.swift in Sources */,
 				C9B6A70BEB348AA7CD1C18B5 /* DemoCaptureReplay.swift in Sources */,
 				CAAEE1A8F4BD527432FC7511 /* DemoCaptureSettings.swift in Sources */,
