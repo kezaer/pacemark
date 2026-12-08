@@ -112,6 +112,22 @@ struct SoftwareUpdateControllerTests {
         }
     }
 
+    @Test(arguments: [false, true])
+    func developmentBuildsRequireUserInitiatedUpdateChecks(isDevelopmentBuild: Bool) throws {
+        let description = isDevelopmentBuild ? "1.5.3-dev (abcdef0)" : nil
+        try withPreferencesFixture(developmentDescription: description) { subject, updater, _ in
+            let delegate: SPUUpdaterDelegate = subject
+            try delegate.updater?(updater, mayPerform: .updates)
+            for check in [SPUUpdateCheck.updatesInBackground, .updateInformation] {
+                if isDevelopmentBuild {
+                    #expect(throws: NSError.self) { try delegate.updater?(updater, mayPerform: check) }
+                } else {
+                    try delegate.updater?(updater, mayPerform: check)
+                }
+            }
+        }
+    }
+
     @Test func rejectedPreferenceNeverLooksEnabled() throws {
         try withPreferencesFixture(allowsAutomaticUpdates: false) { subject, _, _ in
             #expect(!subject.allowsAutomaticUpdates)

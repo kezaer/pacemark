@@ -125,6 +125,18 @@ xcodebuild \
   ${architecture[@]+"${architecture[@]}"} \
   build
 
+project_build_version=$(awk '$1 == "CURRENT_PROJECT_VERSION:" { print $2 }' project.yml)
+if [[ ! "$project_build_version" =~ ^[1-9][0-9]*$ ]]; then
+  echo "Expected one numeric CURRENT_PROJECT_VERSION in project.yml." >&2
+  exit 1
+fi
+# Check Xcode's product before stamping the development build number.
+built_version=$(plutil -extract CFBundleVersion raw "${BUILT_APP}/Contents/Info.plist")
+if [[ "$built_version" != "$project_build_version" ]]; then
+  echo "Built CFBundleVersion $built_version differs from CURRENT_PROJECT_VERSION $project_build_version in project.yml." >&2
+  exit 1
+fi
+
 echo "→ assembling ${APP}"
 if [[ -e "${APP}" ]]; then
   ARCHIVE_DIR="${DERIVED_DATA}/ArchivedApps"

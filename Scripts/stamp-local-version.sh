@@ -18,5 +18,6 @@ plutil -insert PacemarkBuildDescription -string "$version-dev ($revision)" "$pli
 # Sparkle orders by CFBundleVersion. Published Pacemark builds start at 2,
 # so a dev build can always be replaced by a published build.
 plutil -replace CFBundleVersion -string 1 "$plist"
+plutil -replace SUEnableAutomaticChecks -bool NO "$plist"
 # Hide Sparkle's own automatic-install option in manual update dialogs.
 plutil -replace SUAllowsAutomaticUpdates -bool NO "$plist"

@@ -66,6 +66,7 @@ def check_packaged_defaults(bundle):
         info = plistlib.load(plist)
     expected = json.loads(Path("Tests/Fixtures/product-defaults.json").read_text())["packaged"]
     if "PacemarkBuildDescription" in info:
+        expected["SUEnableAutomaticChecks"] = False
         expected["SUAllowsAutomaticUpdates"] = False
     actual = {key: info.get(key) for key in expected}
     if any(type(actual[key]) is not type(value) or actual[key] != value
