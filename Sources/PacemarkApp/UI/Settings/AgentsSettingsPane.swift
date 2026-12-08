@@ -95,8 +95,19 @@ struct AgentsSettingsPane: View {
 
     private var appsTile: some View {
         SettingsLedgerTile("Connect your agents") {
+            if !controller.apps.isEmpty || controller.serverURL == nil {
+                VStack(alignment: .leading, spacing: PDS.Space.xs) {
+                    if !controller.apps.isEmpty {
+                        SettingsLedgerHelp(Self.registrationHelp)
+                    }
+                    if controller.serverURL == nil {
+                        SettingsLedgerHelp("Connect is unavailable until the local server starts.")
+                    }
+                }
+                .padding(.vertical, PDS.Metrics.dividerSlot)
+            }
             if controller.apps.isEmpty && !controller.isLoadingApps {
-                PDSEmptyState("No supported agent apps were found on this Mac.") { otherAppsButton }
+                PDSEmptyState("No supported agent apps were found on this Mac.")
             } else {
                 if controller.isLoadingApps && controller.apps.isEmpty {
                     SettingsLedgerHelp("Looking for agent apps…")
@@ -104,19 +115,20 @@ struct AgentsSettingsPane: View {
                 ForEach(controller.apps) { app in
                     appRow(app)
                 }
-                PDSRow {
-                    SettingsLedgerHelp(Self.registrationHelp)
-                        // Preserve divider clearance when the wrapped text frame rounds at 1×.
-                        .padding(.vertical, PDS.Metrics.dividerSlot)
-                } trailing: {
-                    otherAppsButton
+            }
+            PDSRow {
+                VStack(alignment: .leading, spacing: PDS.Space.xs) {
+                    PDSRowTitle("Other agent apps")
+                    SettingsLedgerHelp("Add Pacemark by hand to any app that supports MCP.")
                 }
+            } trailing: {
+                otherAppsButton.pdsOpticalBox()
             }
         }
     }
 
     private var otherAppsButton: some View {
-        Button("Other Agent Apps…") { showsOtherApps = true }
+        Button("Show Setup…") { showsOtherApps = true }
             .buttonStyle(SetupChipButtonStyle(size: .small))
             .disabled(controller.serverURL == nil)
             .accessibilityIdentifier("agents.otherApps")
@@ -126,7 +138,7 @@ struct AgentsSettingsPane: View {
         let row = AgentAppRowPresentation(status: app.status, activity: app.activity, error: app.errorMessage)
         return PDSRow {
             VStack(alignment: .leading, spacing: PDS.Space.xs) {
-                HStack(spacing: PDS.Space.s) {
+                HStack(spacing: PDS.Space.xs) {
                     if let provider = app.id.settingsProvider {
                         ProviderLogoView(providerID: provider, size: PDS.Metrics.providerMark,
                                          glyph: provider.subscriptionGlyph)
@@ -149,11 +161,12 @@ struct AgentsSettingsPane: View {
                         PDSStatusLine(Text("Another server named \(Self.commandName) is set up in this app. Remove it there first."))
                     case .message(let message):
                         PDSStatusLine(message)
+                            .accessibilityIdentifier("agents.app.\(app.id.rawValue).\(row.status == nil ? "status" : "feedback")")
                     case nil:
                         EmptyView()
                     }
                 }
-                .padding(.leading, PDS.Metrics.providerMark + PDS.Space.s)
+                .padding(.leading, PDS.Metrics.providerMark + PDS.Space.xs)
             }
             // Keep the name and status clear of the dividers after rounding at 1×.
             .padding(.vertical, PDS.Metrics.dividerSlot)
@@ -180,8 +193,7 @@ struct AgentsSettingsPane: View {
         return SettingsLedgerTile("Command line") {
             PDSRow {
                 VStack(alignment: .leading, spacing: PDS.Space.xs) {
-                    Text("\(Self.commandName) command")
-                        .font(PDS.Typography.body)
+                    PDSRowTitle("Command-line tool")
                     SettingsLedgerHelp(Self.commandHelp)
                 }
             } trailing: {
@@ -261,7 +273,7 @@ struct AgentAppRowPresentation: Equatable {
             case .notConnected:
                 ("Not connected", .connect, feedback)
             case .needsUpdate:
-                ("Needs update", .connect, feedback)
+                (nil, .connect, feedback ?? .message("Address changed or entry disabled. Connect again to update it."))
             case .conflict:
                 (nil, nil, .conflict)
             case .failed(let message):

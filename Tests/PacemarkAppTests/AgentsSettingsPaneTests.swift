@@ -5,7 +5,6 @@ import Testing
 struct AgentsSettingsPaneTests {
     @Test(arguments: [
         (AgentAppStatus.notConnected, "Not connected", AgentAppRowPresentation.Action.connect),
-        (.needsUpdate, "Needs update", .connect),
         (.connected(connected: 1, total: 1), "Connected", .remove),
         (.connected(connected: 3, total: 3), "Connected to 3 accounts", .remove),
         (.connected(connected: 2, total: 3), "Connected to 2 of 3 accounts", .connect),
@@ -15,6 +14,13 @@ struct AgentsSettingsPaneTests {
         #expect(row.status == label)
         #expect(row.action == action)
         #expect(row.error == nil)
+    }
+
+    @Test func outdatedRegistrationExplainsHowToReconnect() {
+        let row = AgentAppRowPresentation(status: .needsUpdate, activity: .idle, error: nil)
+        #expect(row.action == .connect)
+        #expect(row.status == nil)
+        #expect(row.error == .message("Address changed or entry disabled. Connect again to update it."))
     }
 
     @Test func replacesTheActionWhileAnOperationIsInProgress() {

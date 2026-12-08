@@ -14,7 +14,7 @@ struct OtherAgentAppsSheet: View {
             Text("Other Agent Apps")
                 .font(PDS.Typography.paneTitle)
                 .accessibilityAddTraits(.isHeader)
-            SettingsLedgerHelp("Add an HTTP MCP server with the address in this JSON. No sign-in or key is needed.")
+            SettingsLedgerHelp("Add an HTTP MCP server with this address. No sign-in or key needed.")
             SettingsLedgerTile {
                 HStack(alignment: .top, spacing: PDS.Space.s) {
                     Text(snippet)
@@ -22,9 +22,8 @@ struct OtherAgentAppsSheet: View {
                         .textSelection(.enabled)
                         .fixedSize(horizontal: true, vertical: false)
                     Spacer(minLength: .zero)
-                    Button("Copy") { _ = Self.copy(snippet) }
-                        .buttonStyle(SetupChipButtonStyle(size: .small))
-                        .accessibilityLabel("Copy JSON snippet")
+                    CopyFeedbackButton(copy: { Self.copy(snippet) }, label: "Copy",
+                                       horizontalPadding: .zero, verticalPadding: .zero)
                         .accessibilityIdentifier("agents.copySnippet")
                 }
             }

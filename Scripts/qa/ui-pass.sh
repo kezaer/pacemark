@@ -809,6 +809,7 @@ agents_pose() {
         on-port-failed)
             grep -Fq 'Another app is using port 47231.' "$tree"
             grep -Fq 'Connect your agents' "$tree"
+            grep -Fq 'Connect is unavailable until the local server starts.' "$tree"
             forbid 'agents.copyAddress' "$tree"
             ;;
         *)
@@ -820,7 +821,7 @@ agents_pose() {
     esac
     case "$pose" in
         on-mixed)
-            for label in 'Connected' 'Connected to 2 of 3 accounts' 'Not connected' 'Needs update'; do
+            for label in 'Connected' 'Connected to 2 of 3 accounts' 'Not connected' 'Connect again to update it.'; do
                 grep -Fq "$label" "$tree"
             done
             grep -F 'agents.command.action' "$tree" | grep -Fq 'Install pacemark command'
@@ -885,7 +886,7 @@ agents() {
                         sleep 0.5
                         tree="$out/$name-sheet-$look.ax.txt"
                         "$qa" ax tree --window settings > "$tree"
-                        grep -Fq 'Add an HTTP MCP server with the address in this JSON.' "$tree"
+                        grep -Fq 'Add an HTTP MCP server with this address. No sign-in or key needed.' "$tree"
                         grep -Fq 'mcpServers' "$tree"
                         grep -Fq 'agents.copySnippet' "$tree"
                         shot "$name-sheet" settings

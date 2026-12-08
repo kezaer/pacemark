@@ -137,7 +137,7 @@ The listener stays open through recoverable waits. A startup failure goes to the
 
 ## Settings navigation and General
 
-Opening a new Settings window selects **General**. The popover's Settings action, including Command-comma in the popover, selects General even if Settings is open. A plain Settings action brings an already visible window forward on its current pane. Named shortcuts, including menu bar overflow recovery, select their named pane. The sidebar offers General, Accounts, Menu Bar, Pace, Popover, Notifications, Warm-Up, Expiring Resets, API Spend and About. Picking a pane only changes the current window. The old saved pane setting is cleared on launch.
+Opening a new Settings window selects **General**. The popover's Settings action, including Command-comma in the popover, selects General even if Settings is open. A plain Settings action brings an already visible window forward on its current pane. Named shortcuts, including menu bar overflow recovery, select their named pane. The sidebar offers General, Accounts, Menu Bar, Pace, Popover, Notifications, Warm-Up, Expiring Resets, API Spend, Agents and About. Picking a pane only changes the current window. The old saved pane setting is cleared on launch.
 
 General leaves **Open at login** off on a fresh install. A release build with the updater enabled checks for updates automatically by default. Automatic download and installation on quit is off. Turning off background checks hides the dependent switch and retains its value. **Check for Updates…** starts a manual check. Sparkle owns the preferences and last-check time. About may show the Pacemark icon. See [ProductDefaultsTests](Tests/PacemarkCoreTests/ProductDefaultsTests.swift), [ProductUpgradeTests](Tests/PacemarkCoreTests/ProductUpgradeTests.swift), [StatusItemContextMenuTests](Tests/PacemarkAppTests/StatusItemContextMenuTests.swift) and [SoftwareUpdateControllerTests](Tests/PacemarkAppTests/SoftwareUpdateControllerTests.swift). [P2](PRODUCT.md#the-user-is-the-only-author), [P8, P12](PRODUCT.md#what-the-user-sees), [P16](PRODUCT.md#freshness-and-trust).
 
@@ -147,9 +147,9 @@ Settings and About show the release version and build number for published bundl
 
 ## Agent app registration
 
-Connect and Remove check the registration in each tracked home before changing it through the official CLI. Claude uses its legacy registration file when present. Pacemark refuses a Claude config link that points outside its allowed path. Codex and Grok report a disabled Pacemark entry as **Needs update**. Connect uses the official CLI to re-enable it and checks the result.
+Connect and Remove check the registration in each tracked home before changing it through the official CLI. Claude uses its legacy registration file when present. Pacemark refuses a Claude config link that points outside its allowed path. Settings flags an outdated address or disabled Pacemark entry and offers Connect to update it. Pacemark checks the result through the official CLI or its registration metadata.
 
-Settings checks installed apps and their registration status when the pane requests it. Connect requires the listener to be running. If you add another tracked home after connecting, Settings reports partial registration. Use Connect again to register the new home. Pacemark leaves a foreign entry named `pacemark` in place.
+Settings checks installed apps and their registration status when the pane requests it. Connect requires the listener to be running. Remove stays available for a connected app if the listener cannot start. If you add another tracked home after connecting, Settings reports partial registration. Use Connect again to register the new home. Pacemark leaves a foreign entry named `pacemark` in place. **Show Setup…** displays the copyable JSON for manual setup once the listener is running.
 
 ## Demo and QA
 
