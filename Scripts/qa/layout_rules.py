@@ -136,6 +136,7 @@ def check(path, report):
         if node["role"] == "AXDateTimeArea" and not node["title"]:
             node["title"] = "Time of day"
     width, height = nodes[0]["w"], nodes[0]["h"]
+    sheets = {i for i, node in enumerate(nodes) if node["role"] == "AXSheet"}
     measurements = report["measurements"] = []
     violations = report["violations"]
 
@@ -154,14 +155,17 @@ def check(path, report):
         if n["y"] < 0 or bottom(n) > height or n["x"] < 0 or right(n) > width:
             return False
         parent = n["parent"]
+        # Native sheets dim the window behind them without removing its AX nodes.
+        in_sheet = not sheets or n["role"] == "AXSheet"
         while parent >= 0:
+            in_sheet = in_sheet or parent in sheets
             ancestor = nodes[parent]
             if ancestor["role"] == "AXScrollArea":
                 lower_edge = bottom(ancestor) if include_feather else ink_bottom.get(parent, bottom(ancestor))
                 if n["y"] < ancestor["y"] or bottom(n) > lower_edge:
                     return False
             parent = ancestor["parent"]
-        return True
+        return in_sheet
 
     groups = defaultdict(list)
     for i, n in enumerate(nodes):
@@ -246,10 +250,12 @@ def check(path, report):
                 leaves = [nodes[k] for k in groups[row_index]]
                 labels = [n for n in leaves if n["role"] == "AXStaticText"]
                 if labels:
+                    first_label = labels[0]
+                    has_help = any(label["y"] >= bottom(first_label) for label in labels[1:])
                     kind = (
                         "stacked controls"
                         if any(n["role"] == "AXDateTimeArea" for n in leaves)
-                        else ("form with help" if len(labels) > 1 else "form single line")
+                        else ("form with help" if has_help else "form single line")
                     )
                     heights[kind].append((labels[0]["title"], marker["h"]))
         for item in (n for n in children if n["id"] == "pds.item"):

@@ -33,6 +33,7 @@ struct OtherAgentAppsSheet: View {
             }
             PDSSheetFooter {
                 Button("Done") { dismiss() }
+                    .buttonStyle(SetupChipButtonStyle(size: .small))
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("agents.otherApps.done")
             }

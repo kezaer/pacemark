@@ -120,7 +120,6 @@ struct AgentsSettingsPane: View {
                     PDSRowTitle(app.id.settingsName)
                         .accessibilityIdentifier("agents.app.\(app.id.rawValue).name")
                 }
-                .alignmentGuide(VerticalAlignment.center) { $0[VerticalAlignment.center] }
                 VStack(alignment: .leading, spacing: PDS.Space.xs) {
                     if let status = row.status {
                         Text(status)
@@ -133,6 +132,7 @@ struct AgentsSettingsPane: View {
                 }
                 .padding(.leading, PDS.Metrics.providerMark + PDS.Space.s)
             }
+            .capHeightCentered(size: PDS.Typography.rowTitleSize, weight: .regular)
         } trailing: {
             if let action = row.action {
                 Button(action.rawValue) {
