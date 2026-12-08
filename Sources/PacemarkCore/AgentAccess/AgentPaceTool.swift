@@ -14,6 +14,7 @@ public enum AgentPaceToolError: LocalizedError, Equatable {
 
 public enum AgentPaceTool {
     public static let name = "get_pace"
+    public static let supportedProviders: Set<ProviderID> = [.claude, .codex, .grok, .copilot, .opencode, .antigravity]
 
     public static let description = """
         Read Pacemark’s cached quota pace when starting new work. Readings can be a few minutes old by design.
@@ -117,9 +118,7 @@ public enum AgentPaceTool {
         guard let value = arguments["provider"] else { return nil }
         guard let provider = value as? String else { throw .invalidArguments }
         let id = ProviderID(provider)
-        switch id {
-        case .claude, .codex, .grok, .copilot, .opencode, .antigravity: return id
-        default: throw .unknownProvider
-        }
+        guard supportedProviders.contains(id) else { throw .unknownProvider }
+        return id
     }
 }
