@@ -62,7 +62,8 @@ struct AgentPaceReportTests {
     }
 
     @Test func accountLabelsAndHomesUseOnlyExplicitSafeNamesAndConfiguredPaths() throws {
-        let base = userHome.appendingPathComponent("Library/Application Support/Headroom/Accounts")
+        let supportPath = "Library/Application Support/\(AccountStorage.sharedSupportFolder)/Accounts"
+        let base = userHome.appendingPathComponent(supportPath)
         let path = try #require(CanonicalHomePath(trustedCanonical: "/fake-home/.codex-t3/pro200"))
         let attached = ProviderAccount(borrowing: .init(path: path, source: .t3Instance(instanceID: "id", displayName: "T3 Work")),
                                        providerID: .codex, label: "display label")
@@ -78,11 +79,11 @@ struct AgentPaceReportTests {
         let expected: [(ProviderAccount, String)] = [
             (attached, "~/.codex-t3/pro200"),
             (.builtIn(for: .codex), "~/.codex-custom"),
-            (owned, "~/Library/Application Support/Headroom/Accounts/claude/owned/config"),
+            (owned, "~/\(supportPath)/claude/owned/config"),
             (.init(id: AccountID("other"), providerID: .grok, label: ""),
-             "~/Library/Application Support/Headroom/Accounts/grok/other"),
+             "~/\(supportPath)/grok/other"),
             (.init(id: AccountID("other"), providerID: .opencode, label: ""),
-             "~/Library/Application Support/Headroom/Accounts/opencode/other/config/opencode"),
+             "~/\(supportPath)/opencode/other/config/opencode"),
             (.builtIn(for: .opencode), "~/.config/opencode"),
             (.builtIn(for: .grok), "~/.grok"),
             (.builtIn(for: .cursor), "~/.grok"),
