@@ -194,6 +194,7 @@ jobs:
       - run: |
           mkdir -p "$(brew --repository)/Library/Taps/kezaer"
           ln -s "$PWD/tap" "$(brew --repository kezaer/tap)"
+          brew trust kezaer/tap
           git -C tap config user.name 'Pacemark Releases'
           git -C tap config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           export OPENSSL="$(brew --prefix openssl@3)/bin/openssl"
