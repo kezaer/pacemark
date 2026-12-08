@@ -13,7 +13,7 @@ import Testing
             let decoded = try? JSONDecoder().decode([String: String].self, from: arguments)
             #expect(decoded == expected)
             return MCPToolResult(
-                structuredContent: Data(#"{"accounts":[{"provider":"codex","used_pct":64}]}"#.utf8),
+                structuredContent: Data(#"{"accounts":[{"provider":"codex","main":{"pace":1.16,"used_pct":64}}]}"#.utf8),
                 text: "Text fallback"
             )
         }
@@ -30,7 +30,9 @@ import Testing
         let accounts = try #require(json["accounts"] as? [[String: Any]])
         #expect(accounts.count == 1)
         #expect(accounts.first?["provider"] as? String == "codex")
-        #expect(accounts.first?["used_pct"] as? Int == 64)
+        let main = try #require(accounts.first?["main"] as? [String: Any])
+        #expect(main["used_pct"] as? Int == 64)
+        #expect(String(decoding: data, as: UTF8.self).contains(#""pace" : 1.16,"#))
     }
 
     @Test func missingRuntimeFileIsUnavailable() async throws {

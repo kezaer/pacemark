@@ -30,6 +30,16 @@ struct AgentPaceReportTests {
         #expect(!encoded.contains("private plan"))
     }
 
+    @Test(arguments: [(1.1599999999999999, "1.16"), (1.2, "1.2"), (1.0, "1")])
+    func jsonEncoderWritesPaceAsADecimalNumber(_ pace: Double, _ literal: String) throws {
+        let main = AgentPaceMain(period: .weekly, pace: pace, usedPercent: 54,
+                                 resetsInHours: 84, exhaustedUntil: nil)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let json = String(decoding: try encoder.encode(main), as: UTF8.self)
+        #expect(json == #"{"pace":\#(literal),"period":"weekly","resets_in_hours":84,"used_pct":54}"#)
+    }
+
     @Test func expiredKnownPeriodKeepsOnlyPeriodAndExpiredUnknownPeriodIsOmitted() throws {
         let known = UsageSnapshot(providerID: .codex, windows: [
             .init(kind: .weekly, utilization: 100, resetsAt: now)
