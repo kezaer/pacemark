@@ -600,13 +600,25 @@ public enum PacemarkBrandMark {
         // frame plus its translucent inner block) in a box only 0.8 as wide.
         // Its 10.4pt width leaves a wider title gap than Claude’s.
         case ProviderID.opencode.raw: 1.00
-        // Google AI's Gemini sparkle covers ~0.35 of its square with thin tips, the
-        // same mass the OpenAI Blossom scores at 1.08. Its tips are thinner, so live light and dark captures settled it at 1.12.
-        case ProviderID.antigravity.raw: 1.12
+        // Google AI 1.12 → 1.06 (Dec 2026, measured): rendered at the header's ink size, the
+        // alpha-weighted ink area at 1.12 was 75.2 pt², 12% over Claude's 67.2 pt² and above
+        // OpenAI's 72.4 pt², so it read as the largest mark. Area scales with the square, so
+        // matching Claude, its colored sibling, needs 1.12 × √(67.2 / 75.2) ≈ 1.06 (66.8 pt²).
+        case ProviderID.antigravity.raw: 1.06
         // The X's 95% ink radius was 6.69 pt in the base gauge. Its peers' median was 6.02 pt.
         case xSubscriptionKey: 0.90
         default: 1.0
         }
+    }
+
+    /// Saturation applied to a full-colour mark on a dark surface. Google AI's gradient has the
+    /// highest chroma of the marks (C* 55.9 vs Claude's 48.8), and saturated reds and blues read
+    /// brighter than their L* (Helmholtz–Kohlrausch). With Fairchild–Pirrotta lightness L**, its
+    /// mean contrast with the dark card was 45.1 against Claude's 43.1; at 0.85 it is 43.0 and its
+    /// chroma 48.6. On a light card it already contrasts less than Claude (23.9 vs 25.9), so it
+    /// keeps full saturation there.
+    public static func darkSurfaceSaturation(for providerID: String) -> Double {
+        providerID == ProviderID.antigravity.raw ? 0.85 : 1
     }
 
     /// The fraction of the slot the mark's ink should occupy along its larger dimension.

@@ -46,6 +46,8 @@ struct ProviderLogoView: View {
                     .renderingMode(image.isTemplate ? .template : .original)
                     .scaledToFit()
                     .foregroundStyle(PDS.Ink.ink)
+                    .saturation(image.isTemplate || scheme != .dark ? 1
+                        : PacemarkBrandMark.darkSurfaceSaturation(for: glyph.markKey ?? providerID.raw))
             } else {
                 Image(systemName: ProviderStyle.symbol(for: providerID))
                     .font(PDS.Typography.secondary.weight(.semibold))

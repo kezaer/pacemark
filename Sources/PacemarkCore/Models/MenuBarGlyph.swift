@@ -65,7 +65,10 @@ public enum MenuBarGlyph {
         case let .providerMark(provider):
             aspect = PacemarkBrandMark.inkAspect(for: provider.raw)
             switch provider {
-            case .antigravity: opticalScale = 1.1
+            // 1.10 → 1.04 (Dec 2026, measured): as a gauge silhouette its ink area at 1.10 was
+            // 72.4 pt² against Claude's 67.2 and OpenAI's 62.4 at 1.0. Matching their median,
+            // 64.8, needs √(64.8 / 60.0) ≈ 1.04 of its 1.0 area.
+            case .antigravity: opticalScale = 1.04
             case .claude, .codex: opticalScale = 1
             default: opticalScale = 0.9
             }
