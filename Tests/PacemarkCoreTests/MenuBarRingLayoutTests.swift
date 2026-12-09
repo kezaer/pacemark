@@ -74,7 +74,7 @@ struct MenuBarRingLayoutTests {
         (MenuBarGlyphKind.capsule, 6.93000000, 11.34000000),
         (.providerMark(.claude), 12.60000000, 12.60000000),
         (.providerMark(.codex), 12.60000000, 12.60000000),
-        (.providerMark(.antigravity), 13.86000000, 13.86000000),
+        (.providerMark(.antigravity), 13.10400000, 13.10400000),
         (.providerMark(.grok), 10.71428571, 10.28267857),
         (.providerMark(.cursor), 10.71428571, 10.28267857),
         (.providerMark(.copilot), 11.34000000, 9.46417500),
