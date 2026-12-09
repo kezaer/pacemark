@@ -6,6 +6,16 @@ trap 'rm -rf "$scratch"' EXIT
 export RUNNER_TEMP="$scratch" GITHUB_STEP_SUMMARY="$scratch/summary"
 export GITHUB_RUN_ID="local-$(date +%Y%m%d-%H%M%S)" GITHUB_RUN_ATTEMPT=1 CI=true
 export PACEMARK_SHARED_TEST_MACHINE=1
+# Xiabo runners check out the revision without a base branch. The workflow compares against
+# origin/main (GitHub fetches full history), so supply the base the way GitHub would know it.
+if ! git rev-parse --verify --quiet origin/main >/dev/null; then
+    if [[ $(git rev-list --parents -n 1 HEAD | wc -w) -ge 3 ]]; then
+        # A PR merge result: its first parent is the base tip.
+        git update-ref refs/remotes/origin/main HEAD^1
+    else
+        git fetch --quiet --no-tags origin main:refs/remotes/origin/main || echo "ci-local: no origin/main base available" >&2
+    fi
+fi
 # Keep command order, step environment, and suite filters in the workflow.
 ruby -ryaml - "$@" <<'RUBY'
 jobs = YAML.load_file('.github/workflows/ci.yml').fetch('jobs')
