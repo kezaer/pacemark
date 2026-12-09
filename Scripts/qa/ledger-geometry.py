@@ -83,6 +83,9 @@ def snapshot(nodes, fixture):
         raise ValueError("Expected a wrapped no-reading sign-in row")
 
     signed_out_actions = 0
+    spend_actions = 0
+    column_names = defaultdict(list)
+    header_offsets = []
     for column, (_, pieces) in enumerate(sorted(columns.items()), 1):
         previous = None
         for piece, (index, card) in enumerate(sorted(pieces, key=lambda pair: pair[1]["y"])):
@@ -101,6 +104,7 @@ def snapshot(nodes, fixture):
             if not spacing:
                 raise ValueError(f"{name}: missing B9 header padding measurement")
             _, above, below = spacing
+            header_offsets.append((name, header["x"] - card["x"]))
             record(f"{name}: padding above header (B9)", above)
             record(f"{name}: padding below header (B9)", below)
             if min(above, below) < 7.5 or abs(above - below) > 1:
@@ -122,25 +126,32 @@ def snapshot(nodes, fixture):
                 row_children = [node for _, node in descendants(row_index)]
                 items = [node for node in row_children if node["role"] == "AXStaticText"]
                 chips = [node for node in row_children if node["id"] in CHIP_IDS]
+                # Spend rows are checked like account rows: same name, chips and help line.
+                identity = next((node for node in items if node["id"] == "ledger.account.name"), None)
+                if identity is None or "capCenterY" not in identity:
+                    raise ValueError(f"{prefix}: missing rendered account name cap centre")
+                if row_number == 1:
+                    record(f"{name}: header cap top → first name cap top", identity["capTopY"] - header["capTopY"])
+                    record(f"{name}: header cap top → first name baseline", identity["baselineY"] - header["capTopY"])
+                for chip in chips:
+                    label = CHIP_IDS[chip["id"]]
+                    record(f"{prefix}: {label}{CHIP_CENTRE}",
+                           chip["y"] + chip["h"] / 2 - identity["capCenterY"])
+                if row_number == len(rows) and chips:
+                    record(f"{name}: last name chip relative to row bottom",
+                           max(map(bottom, chips)) - bottom(row))
+                ink = identity.get("inkX", identity["x"])
+                column_names[column].append((prefix, ink, row["id"] == "ledger.spend.row"))
                 if row["id"] == "ledger.spend.row":
-                    identity = items[0]
-                    if row_number == 1:
-                        record(f"{name}: header → first name (line centres)",
-                               identity["y"] + identity["h"] / 2 - header["y"] - header["h"] / 2)
-                else:
-                    identity = next((node for node in items if node["id"] == "ledger.account.name"), None)
-                    if identity is None or "capCenterY" not in identity:
-                        raise ValueError(f"{prefix}: missing rendered account name cap centre")
-                    if row_number == 1:
-                        record(f"{name}: header cap top → first name cap top", identity["capTopY"] - header["capTopY"])
-                        record(f"{name}: header cap top → first name baseline", identity["baselineY"] - header["capTopY"])
-                    for chip in chips:
-                        label = CHIP_IDS[chip["id"]]
-                        record(f"{prefix}: {label}{CHIP_CENTRE}",
-                               chip["y"] + chip["h"] / 2 - identity["capCenterY"])
-                    if row_number == len(rows) and chips:
-                        record(f"{name}: last name chip relative to row bottom",
-                               max(map(bottom, chips)) - bottom(row))
+                    # The action sits on a help line beneath the name, never on the name line.
+                    action = next((node for node in row_children if node["role"] == "AXButton"), None)
+                    if action:
+                        if action["y"] < bottom(identity) - 0.5:
+                            raise ValueError(f"{prefix}: spend action shares the name line")
+                        help_text = next((node for node in items if node["id"] == "ledger.account.helpLine"), None)
+                        lead = min(node.get("inkX", node["x"]) for node in (help_text, action) if node)
+                        record(f"{prefix}: help line leading edge relative to name ink", lead - ink)
+                        spend_actions += 1
                 record(f"{prefix}: row top → name centre", identity["y"] + identity["h"] / 2 - row["y"])
                 last_line = identity
                 detail = [node for node in items if node["id"] in (
@@ -173,11 +184,18 @@ def snapshot(nodes, fixture):
                                 raise ValueError(f"{prefix}: signed-out message has only {gap:g} pt of action clearance")
                 record(f"{prefix}: last line → row bottom", bottom(row) - bottom(last_line))
             record(f"{name}: last row → card bottom", bottom(card) - bottom(last))
+        # Every name in a column, spend names included, shares one ink x.
+        reference = next((ink for _, ink, spend in column_names[column] if not spend), None)
+        for prefix, ink, spend in column_names[column]:
+            if spend and reference is not None:
+                record(f"{prefix}: name ink x relative to account names", ink - reference)
         if bottom(previous) > bottom(viewport) + 0.5:
             record(f"Column {column}: content below viewport", bottom(previous) - bottom(viewport))
         else:
             adjacent(f"Column {column}: last card → footer", previous, footer)
             adjacent(f"Column {column}: last card → footer text", previous, footer_text)
+    for label, offset in header_offsets[1:]:
+        record(f"{label}: header title x relative to {header_offsets[0][0]}", offset - header_offsets[0][1])
     adjacent("Card viewport → footer content", viewport, footer)
     record("Footer top → text", footer_text["y"] - footer["y"])
     record("Footer content height", footer["h"])
@@ -200,6 +218,12 @@ def snapshot(nodes, fixture):
                 raise ValueError(f"Footer {identifier} target overlaps {card_control['title']} in {fixture}")
     if fixture == "ledger-rhythm" and signed_out_actions == 0:
         raise ValueError("Expected recovery actions alongside the signed-out message")
+    if fixture == "spend-states":
+        spend_chips = [label for label in gaps if label.startswith("spend#0: row") and CHIP_CENTRE in label]
+        if not spend_chips:
+            raise ValueError("Expected status chips on the spend rows")
+        if not spend_actions:
+            raise ValueError("Expected a recovery action on a spend row")
     if fixture == "ledger-chip-centering":
         expected = (("claude", "plan"), ("codex", "plan"), ("codex", "banked reset"),
                     ("grok", "plan"), ("antigravity", "badge"))
@@ -209,10 +233,21 @@ def snapshot(nodes, fixture):
     return gaps
 
 
+ALIGNED = (": name ink x relative to account names", ": help line leading edge relative to name ink")
+HEADER_ALIGNED = re.compile(r": header title x relative to ")
+
+
 def centred_chips(measurements, scale):
     return [f"{label}: off-centre by {delta:g} pt at {scale}x"
             for label, delta in measurements.items()
             if label.endswith(CHIP_CENTRE) and abs(delta) > 1 / scale]
+
+
+def aligned(measurements, scale):
+    """Spend names share the account name x, card titles share one x, help lines start at the name."""
+    return [f"{label}: misaligned by {delta:g} pt at {scale}x"
+            for label, delta in measurements.items()
+            if (label.endswith(ALIGNED) or HEADER_ALIGNED.search(label)) and abs(delta) > 1 / scale]
 
 
 def compare_rhythm(before, after, scale):
@@ -240,7 +275,8 @@ def compare_rhythm(before, after, scale):
 
 
 def compare(expected, actual, scale):
-    failures = centred_chips(expected, scale) + centred_chips(actual, scale)
+    failures = (centred_chips(expected, scale) + centred_chips(actual, scale)
+                + aligned(expected, scale) + aligned(actual, scale))
     failures += [f"Missing measurement: {label}" for label in expected if label not in actual]
     failures += [f"Unexpected measurement: {label}" for label in actual if label not in expected]
     failures += [f"{label}: expected {value:g} pt, measured {actual[label]:g} pt"
@@ -263,7 +299,7 @@ if __name__ == "__main__":
     if options.compare:
         sys.exit(compare(json.loads(options.compare.read_text()), report, options.scale))
     measurements = snapshot(report["geometry"], options.fixture)
-    failures = centred_chips(measurements, options.scale)
+    failures = centred_chips(measurements, options.scale) + aligned(measurements, options.scale)
     if options.fixture in LEDGER_RHYTHM_POSES:
         for result in ledger_rhythm_measurements(report["geometry"], options.fixture, options.scale):
             label, (value,) = result["rule"], result["points"]

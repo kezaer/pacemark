@@ -52,7 +52,6 @@ struct PopoverColumnsSizingTests {
             ("Footer content height", LedgerMetrics.footerContentHeight, 24),
             ("Row height", LedgerMetrics.rowHeight, 28),
             ("Account name line", LedgerMetrics.accountContentHeight, 20),
-            ("API spend row", LedgerMetrics.spendRowHeight, 22),
             ("Row gap", LedgerMetrics.rowGap, 8),
             ("Banked chip to pace gap", LedgerMetrics.bankedChipPaceGap, 12),
             ("Summary strip height on a 2x display", (LedgerMetrics.summaryHeight * 2).rounded() / 2, 91),
@@ -358,11 +357,21 @@ struct PopoverColumnsSizingTests {
             provider: .grok, name: "Grok", entries: [grok], fragment: nil, capability: capability,
             percentageMode: .remaining, now: DemoFixture.now, paceTolerance: .default
         )
+        let metrics = LedgerMetrics.columns
         let spend = LedgerSpendTable(snapshots: [DemoFixture.anthropicSpend], period: "Current month", onOpenSettings: {})
+        let spendWithHelp = LedgerSpendTable(
+            snapshots: [DemoFixture.anthropicSpendKeyRejected, DemoFixture.openAISpend],
+            period: "Current month", onOpenSettings: {}
+        )
+        let spendWithHelpHeight = NSHostingView(rootView: spendWithHelp.frame(width: metrics.columnWidth)).fittingSize.height
+        let spendWithHelpPlanned = AccountColumnsPlanner.singleColumnHeight(
+            items: [LedgerSpendTable.slot(snapshots: spendWithHelp.snapshots).placeholderItem], metrics: metrics
+        )
+        #expect(abs(spendWithHelpHeight - spendWithHelpPlanned) <= 0.5,
+                "Spend with help rendered \(spendWithHelpHeight) pt, planned \(spendWithHelpPlanned) pt")
         let slots = LedgerSectionView.slots(provider: .claude, entries: [claude], readings: [:])
             + LedgerSectionView.slots(provider: .grok, entries: [grok], readings: [:], capability: capability)
             + [LedgerSpendTable.slot(snapshots: spend.snapshots)]
-        let metrics = LedgerMetrics.columns
         let plan = AccountColumnsPlanner.plan(items: slots.map(\.placeholderItem), cap: 640,
                                               generation: 0, previous: nil, metrics: metrics)
         let fragments = PopoverCardFragment.fragments(slots: slots, plan: plan)

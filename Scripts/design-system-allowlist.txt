@@ -19,7 +19,6 @@ Sources/PacemarkApp/UI/Ledger/LedgerAccountRow.swift|help-as-error:message|2|Exi
 Sources/PacemarkApp/UI/Ledger/LedgerAccountRow.swift|help-as-error:resetFeedback|1|Existing Ledger feedback and confirmation copy pending the Ledger component migration.
 Sources/PacemarkApp/UI/Ledger/LedgerAccountRow.swift|quota-layout:presentation.detailWindows|1|Renders quota rows assigned by LedgerAccountPresentation.
 Sources/PacemarkApp/UI/Ledger/LedgerChrome.swift|bare-button-style|1|The button is hidden and only registers the Settings shortcut.
-Sources/PacemarkApp/UI/Ledger/LedgerSpendTable.swift|system-ink|1|Existing system ink on this renderer. Retained for contrast review with its surface.
 Sources/PacemarkApp/UI/MeterStyleTile+Settings.swift|help-as-error:text|1|Forwards the shared meter style’s explanatory caption.
 Sources/PacemarkApp/UI/MiniPillPreviewHarness.swift|font|2|Offscreen diagnostic replicates fixed menu bar dimensions.
 Sources/PacemarkApp/UI/NotificationsSettingsPane.swift|help-as-error:NotificationsPanePresentation.appliesToHelp(providerName:store.subscriptionName(for:))|1|Explains reminder caps, delivery rules or account scope.
