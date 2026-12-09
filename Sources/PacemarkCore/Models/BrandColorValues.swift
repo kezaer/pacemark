@@ -144,7 +144,7 @@ public enum PacemarkBrandColorValues {
     /// palette is a warm neutral (the mark's inner block is `#5A5858`), which keeps it apart
     /// from the cooler neutrals (U6, OpenCode plan).
     public static let opencode = PacemarkRGBColor(red: 0.35, green: 0.34, blue: 0.34)
-    /// Google AI Ultra's Gemini mark is a four-colour gradient, so its accent is a neutral
+    /// Google AI's Gemini mark is a four-colour gradient, so its accent is a neutral
     /// like the monochrome marks'. The mark, not this accent, tells them apart.
     public static let antigravity = PacemarkRGBColor(red: 0.36, green: 0.36, blue: 0.38)
 
@@ -239,7 +239,7 @@ public enum PacemarkColorValues {
         // OpenCode uses the warm neutral of its palette.
         case (ProviderID.opencode.raw, false): PacemarkRGBColor(red: 0.18, green: 0.17, blue: 0.17)
         case (ProviderID.opencode.raw, true): PacemarkRGBColor(red: 0.82, green: 0.81, blue: 0.81)
-        // Google AI Ultra uses a neutral accent.
+        // Google AI uses a neutral accent.
         case (ProviderID.antigravity.raw, false): PacemarkRGBColor(red: 0.18, green: 0.18, blue: 0.20)
         case (ProviderID.antigravity.raw, true): PacemarkRGBColor(red: 0.81, green: 0.82, blue: 0.84)
         default: nil
@@ -600,7 +600,7 @@ public enum PacemarkBrandMark {
         // frame plus its translucent inner block) in a box only 0.8 as wide.
         // Its 10.4pt width leaves a wider title gap than Claude’s.
         case ProviderID.opencode.raw: 1.00
-        // Google AI Ultra's Gemini sparkle covers ~0.35 of its square with thin tips, the
+        // Google AI's Gemini sparkle covers ~0.35 of its square with thin tips, the
         // same mass the OpenAI Blossom scores at 1.08. Its tips are thinner, so live light and dark captures settled it at 1.12.
         case ProviderID.antigravity.raw: 1.12
         // The X's 95% ink radius was 6.69 pt in the base gauge. Its peers' median was 6.02 pt.

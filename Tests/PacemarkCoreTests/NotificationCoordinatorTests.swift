@@ -183,7 +183,7 @@ struct NotificationCoordinatorTests {
         await settle(harness)
         let banner = try #require(harness.poster.posted.first)
         #expect(harness.poster.posted.count == 1)
-        #expect(banner.title == "Google AI Ultra signed out")
+        #expect(banner.title == "Google AI signed out")
         #expect(banner.identifier.hasPrefix(SignOutCallout.prefix))
         #expect(banner.target?.account == key)
         #expect(banner.calloutText == "Signed out, sign in again")

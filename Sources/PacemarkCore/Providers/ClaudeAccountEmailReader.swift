@@ -12,10 +12,20 @@ public protocol ClaudeAccountEmailReading: Sendable {
     /// (signed out, gate V1), is `.absent`; a file that is present but cannot be read or
     /// decoded is `.unreadable`. Never throws.
     func readAccountIdentity() -> AccountIdentityRead
+    /// The subscription tier the CLI recorded in the same account block ("Max", "Pro"),
+    /// or nil when the file is absent, unreadable or names no tier Pacemark knows. Never
+    /// throws. Only the plan chip uses it, and only when the usage report names no tier.
+    func readPlanLabel() -> String?
 }
 
-/// Decodes **only** `oauthAccount.emailAddress`, `oauthAccount.accountUuid` and
-/// `oauthAccount.organizationUuid` out of `.claude.json`. The typed decoder ignores
+extension ClaudeAccountEmailReading {
+    public func readPlanLabel() -> String? { nil }
+}
+
+/// Decodes **only** `oauthAccount.emailAddress`, `oauthAccount.accountUuid`,
+/// `oauthAccount.organizationUuid`, `oauthAccount.organizationType` (the plan name, a
+/// non-secret label such as `claude_max`) and `oauthAccount.organizationRateLimitTier`
+/// (its usage multiple, such as `default_claude_max_5x`) out of `.claude.json`. The typed decoder ignores
 /// all other fields.
 public enum ClaudeAccountBlob {
     /// One field, read on its own so a wrong-typed neighbour cannot make the whole block
@@ -38,9 +48,11 @@ public enum ClaudeAccountBlob {
             let emailAddress: Field
             let accountUuid: Field
             let organizationUuid: Field
+            let organizationType: Field
+            let organizationRateLimitTier: Field
 
             private enum CodingKeys: String, CodingKey {
-                case emailAddress, accountUuid, organizationUuid
+                case emailAddress, accountUuid, organizationUuid, organizationType, organizationRateLimitTier
             }
 
             init(from decoder: Decoder) throws {
@@ -48,6 +60,8 @@ public enum ClaudeAccountBlob {
                 emailAddress = Self.field(container, .emailAddress)
                 accountUuid = Self.field(container, .accountUuid)
                 organizationUuid = Self.field(container, .organizationUuid)
+                organizationType = Self.field(container, .organizationType)
+                organizationRateLimitTier = Self.field(container, .organizationRateLimitTier)
             }
 
             private static func field(_ container: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> Field {
@@ -87,6 +101,38 @@ public enum ClaudeAccountBlob {
 
     public static func email(in data: Data) -> String? {
         AccountEmail.normalized(decode(data)?.oauthAccount?.emailAddress.string)
+    }
+
+    /// The plan chip text for `oauthAccount.organizationType` (`claude_max` → "Max"). The
+    /// official CLI's print-mode `/usage` report names no tier, so this is where the chip
+    /// reads it. An unknown or missing type is nil: a new plan hides the chip rather than
+    /// showing a raw identifier.
+    public static func planLabel(in data: Data) -> String? {
+        let account = decode(data)?.oauthAccount
+        return planLabel(forOrganizationType: account?.organizationType.string,
+                         rateLimitTier: account?.organizationRateLimitTier.string)
+    }
+
+    /// Max comes in usage multiples. The rate-limit tier names it (`default_claude_max_20x`),
+    /// so the chip reads "Max 20x" in the same form the CLI's own banner prints.
+    static func planLabel(forOrganizationType type: String?, rateLimitTier: String?) -> String? {
+        guard let plan = planLabel(forOrganizationType: type) else { return nil }
+        guard plan == "Max", let tier = rateLimitTier?.lowercased(),
+              let match = tier.firstMatch(of: /claude_max_(\d{1,2})x$/) else { return plan }
+        return "Max \(match.1)x"
+    }
+
+    static func planLabel(forOrganizationType type: String?) -> String? {
+        guard var key = type?.trimmingCharacters(in: .whitespaces).lowercased() else { return nil }
+        if key.hasPrefix("claude_") { key.removeFirst("claude_".count) }
+        return switch key {
+        case "max": "Max"
+        case "pro": "Pro"
+        case "team": "Team"
+        case "enterprise": "Enterprise"
+        case "free": "Free"
+        default: nil
+        }
     }
 
     private static func decode(_ data: Data) -> Root? {
@@ -147,6 +193,11 @@ public struct ClaudeAccountEmailFileReader: ClaudeAccountEmailReading {
     public func readAccountEmail() -> String? {
         guard let data = try? readData(path) else { return nil }
         return ClaudeAccountBlob.email(in: data)
+    }
+
+    public func readPlanLabel() -> String? {
+        guard let data = try? readData(path) else { return nil }
+        return ClaudeAccountBlob.planLabel(in: data)
     }
 
     /// One read of the file: identity and email together (KTD2).

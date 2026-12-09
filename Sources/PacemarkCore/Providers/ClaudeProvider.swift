@@ -36,7 +36,11 @@ public struct ClaudeProvider: UsageProvider {
     public func fetchResult() async -> UsageProviderFetchResult {
         let before = emailSource?.readAccountIdentity()
         let capture = await source.captureWithTrace()
-        let result = reading(from: capture.result).withCLIVersion(capture.trace.cliVersion)
+        // The print-mode report names no tier, so the chip falls back to the account block.
+        var metadataPlan: String?
+        if case .panel = capture.result { metadataPlan = emailSource?.readPlanLabel() }
+        let result = reading(from: capture.result, metadataPlan: metadataPlan)
+            .withCLIVersion(capture.trace.cliVersion)
         guard result.snapshot.freshness == .live else {
             // Discovery failures take precedence over any trace from an invalidated launch.
             guard result.capability == .available else { return result }
@@ -55,7 +59,7 @@ public struct ClaudeProvider: UsageProvider {
             .withCLIVersion(result.cliVersion)
     }
 
-    private func reading(from panel: ClaudePanelResult) -> UsageProviderFetchResult {
+    private func reading(from panel: ClaudePanelResult, metadataPlan: String?) -> UsageProviderFetchResult {
         switch panel {
         case .cliNotFound:
             return capabilityFailure(.confirmedAbsent)
@@ -114,8 +118,8 @@ public struct ClaudeProvider: UsageProvider {
             return accountResult(UsageSnapshot(
                 providerID: id,
                 windows: windows,
-                // Prefer the tier in the report, then use the PTY startup banner.
-                planLabel: ClaudeUsageParser.plan(in: text) ?? planHint,
+                // The tier in the report, then the PTY startup banner, then the CLI's account block.
+                planLabel: ClaudeUsageParser.plan(in: text) ?? planHint ?? metadataPlan,
                 capturedAt: capturedAt,
                 freshness: .live
             ))

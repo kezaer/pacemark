@@ -3,15 +3,15 @@ import Testing
 
 /// Cards follow the product the user pays for; tools and machine identifiers keep their names.
 struct SubscriptionBrandNameTests {
-    @Test func codexIsBrandedChatGPTAndAntigravityGoogleAIUltra() {
+    @Test func codexIsBrandedChatGPTAndAntigravityGoogleAI() {
         #expect(ProviderID.codex.displayName == "ChatGPT")
-        #expect(ProviderID.antigravity.displayName == "Google AI Ultra")
+        #expect(ProviderID.antigravity.displayName == "Google AI")
         #expect(UsageSurface.codexSubscription.displayName == "ChatGPT subscription")
-        #expect(UsageSurface.antigravitySubscription.displayName == "Google AI Ultra")
+        #expect(UsageSurface.antigravitySubscription.displayName == "Google AI")
     }
 
     @Test func aProviderReportedNameNeverOverridesTheBrandedCard() {
-        for (id, brand) in [(ProviderID.codex, "ChatGPT"), (.antigravity, "Google AI Ultra")] {
+        for (id, brand) in [(ProviderID.codex, "ChatGPT"), (.antigravity, "Google AI")] {
             let presentation = SubscriptionProviderPresentation(providerID: id, name: id.toolName)
             #expect(presentation.name == brand)
             #expect(presentation.glyph == .providerMark(id))

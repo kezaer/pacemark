@@ -63,8 +63,12 @@ The probe now tries this first and keeps the PTY panel as fallback. Details that
   least one window. A logged-out or API-key login prints a `Total cost: $0.0000` report
   instead — parse-empty, so it falls through to the existing typed degrade paths.
 - **Plan pill.** Routine captures no longer launch `auth status` to obtain a tier.
-  Panel text supplies it when present; a print report without a tier omits the pill.
-  Missing metadata must not cause another credential-mutating process to start.
+  Panel text supplies it when present. Claude 2.1.332's print report names no tier
+  (its first line reads "You are currently using your subscription…"), so the pill falls
+  back to `oauthAccount.organizationType` (`claude_max`, `claude_pro`, …) in the account
+  file the CLI keeps for the same config home, the file Pacemark already reads for identity.
+  It is a plan name, not a credential, and the read adds no process. An unknown type shows
+  no pill. Missing metadata must not cause another credential-mutating process to start.
 - **Multi-account unchanged.** The same `CLAUDE_CONFIG_DIR` override routes print-mode runs;
   a print miss falls through to the PTY's recognized login/trust/unknown-screen checks.
   Unknown screens never receive input.

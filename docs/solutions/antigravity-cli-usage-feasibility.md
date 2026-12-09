@@ -142,6 +142,10 @@ seen, and that alone does not prove the account is signed out (synthetic fixture
 - Pools keep the order the CLI first reports them; within a pool the row with less left comes
   first. So the Compact popover shows one meter per pool (each pool's tighter row, all four rows
   in the tooltip), and the menu bar meter shows the row with the least left across both pools.
+- Neither answer carries the subscription tier (Ultra, Pro). `command.data` of `/usage` holds
+  only `description`, `groups` and `buckets`, and of `/credits` only `remaining_credits`; the
+  CLI's interactive header shows the tier but print mode does not. The card therefore has no
+  tier chip.
 - `/credits` `command.data.remaining_credits` becomes the plan badge (`planLabel`), formatted for
   the locale (for example "1,200 credits"), only when above zero. Zero or unavailable credits
   draw no badge (live: the contributor's account reads 0).

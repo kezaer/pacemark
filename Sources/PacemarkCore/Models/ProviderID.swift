@@ -59,7 +59,7 @@ public struct ProviderID: Hashable, Sendable, Codable, CustomStringConvertible {
         case .grok, .cursor: "X Subscription"
         case .copilot: "Copilot"
         case .opencode: "OpenCode"
-        case .antigravity: "Google AI Ultra"
+        case .antigravity: "Google AI"
         default: raw.capitalized
         }
     }

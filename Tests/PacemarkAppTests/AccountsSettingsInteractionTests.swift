@@ -1775,7 +1775,7 @@ private final class GrokDeviceCodeSetupHarness {
         }
     }
 
-    @Test func googleAIUltraKeepsItsColourMarkInBothSchemes() {
+    @Test func googleAIKeepsItsColourMarkInBothSchemes() {
         #expect(ProviderStyle.svgResourceName(for: .antigravity, scheme: .light) == "gemini-color")
         #expect(ProviderStyle.svgResourceName(for: .antigravity, scheme: .dark) == "gemini-color")
         #expect(ProviderStyle.svgResourceName(for: ProviderID.antigravity.subscriptionGlyph, scheme: .dark) == "gemini-color")

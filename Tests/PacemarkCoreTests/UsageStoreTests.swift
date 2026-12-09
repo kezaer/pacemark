@@ -1491,7 +1491,7 @@ struct UsageStoreTests {
         #expect(store.appDisplaySnapshot(for: .antigravity).windows.map(\.kind) == [
             .other("Gemini 5h"),
         ])
-        #expect(store.menuBarMeters.first?.summary.detail == "Google AI Ultra Gemini 5-hour")
+        #expect(store.menuBarMeters.first?.summary.detail == "Google AI Gemini 5-hour")
     }
 
     @Test func summariesExcludeBothAntigravityOtherWindowsWhenHidden() async throws {
