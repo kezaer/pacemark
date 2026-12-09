@@ -78,3 +78,31 @@ pinned jobs: give another Mac a logged-in console session plus those permissions
 `requires`. `ci.sh local --worker ID` overrides the pin for one run.
 
 Xiabo stops a job after 15 minutes without output or 60 minutes in total.
+
+## Live QA that could not run fails the job
+
+The live-window steps of `qa-display-smoke` (display connection, Ledger geometry, hover tips and
+the 1×/2× rendered matrix) need an unlocked graphical session, a virtual display, Accessibility
+and Screen Recording. A runner without them used to report "infrastructure unavailable" and
+pass, so a green job could mean nothing was checked. Each of those steps now runs through
+`Scripts/qa/require-live.sh`. When the step exits 77 (unavailable):
+
+- **In CI** (`CI=true`, which GitHub and `Scripts/ci-local.sh` set) the job fails. The last line
+  of the step log is `live QA could not run: <step>: <reason>`, where the reason is the
+  tool's own message, for example `Accessibility permission required for python3.14
+  (~/Library/Application Support/Xiabo/Runner/python/bin/python3.14)`.
+- **Outside CI** (an ad-hoc run by a developer) the step is skipped with a `SKIPPED (not CI)`
+  notice and exits 0, as before.
+
+`Scripts/ci.sh local` posts a failure status whose description says so, for example
+`Xiabo #32 on local · failed: live QA could not run: Accessibility permission required…`, and
+prints `live QA could not run: …  (not a code failure …)` above the log tail. It is a
+runner problem, not a code problem.
+
+**To fix it:** on the runner Mac, unlock the console session, then in System Settings → Privacy &
+Security grant **Accessibility** and **Screen Recording** to the process path in the message
+(for Xiabo that is `~/Library/Application Support/Xiabo/Runner/python/bin/python3.14`; add it
+with the + button, or add the app that launches the runner). Restart the runner if the
+permission was added while it ran, then rerun `Scripts/ci.sh local --pr N`.
+`Scripts/qa/test-require-live.sh` covers this behaviour and also fails if a workflow step
+handles exit 77 on its own again.
