@@ -9,6 +9,16 @@ permissions:
   contents: read
 
 jobs:
+  # Moved from the PR app tests: the layout suites again at a 1x backing scale.
+  app-layout-1x:
+    name: App layout tests at 1x
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./Scripts/build-app.sh --deps-only
+      - run: Scripts/qa/test-app-layout-1x.sh
+
   render:
     name: Full matrix (${{ matrix.scale }}x ${{ matrix.appearance }})
     runs-on: xcode-27

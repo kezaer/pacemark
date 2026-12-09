@@ -17,6 +17,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Decides whether the change can affect what the app draws (Scripts/ci-ui-changed.sh). It is a
+  # helper, not a check: ci-local.sh and ci.sh evaluate the same script for the jobs gated on it.
+  changes:
+    name: Changed paths
+    runs-on: ubuntu-latest
+    outputs:
+      ui: ${{ steps.paths.outputs.ui }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: paths
+        run: echo "ui=$(Scripts/ci-ui-changed.sh)" >> "$GITHUB_OUTPUT"
+
   # P18 Run build, fixture, hosted app and display checks on every pull request.
   swift-package:
     name: swift build + swift test
@@ -53,6 +67,7 @@ jobs:
       - run: ./Scripts/check-product-lints.sh
       - run: ./Scripts/test-product-rules.sh
       - run: ./Scripts/test-stored-state.sh
+      - run: ./Scripts/test-ci-ui-changed.sh
       - run: ./Scripts/test-ci-tool.sh
       - run: ./Scripts/test-clean-test-preferences.sh
       - run: bash Scripts/test-stamp-local-version.sh
@@ -96,11 +111,13 @@ jobs:
           Scripts/test-mac-app.sh -only-testing:PacemarkAppTests/ClaudeExecutableDiscoveryInteractionTests
       - name: PacemarkAppTests
         run: Scripts/test-mac-app.sh
-      - name: App layout tests at 1x
-        run: Scripts/qa/test-app-layout-1x.sh
+      # The 1x rerun of the layout suites runs nightly (rendered-layout.yml); PRs test at 2x.
 
   qa-display-smoke:
     name: QA display and rendered layout
+    # Skipped when every changed file is on the non-UI list; pushes to main always run it.
+    needs: changes
+    if: needs.changes.outputs.ui == 'true'
     runs-on: xcode-27
     # On the xcode-27 runners the timeout includes time queued for a machine, so allow
     # the same 60 minutes as the app tests; a 15 minute limit cancelled the job unstarted.
@@ -141,12 +158,13 @@ jobs:
           output=".build/qa/rendered-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           swift build
           PACEMARK_QA_RASTER_BINARY="$PWD/.build/debug/Pacemark" Scripts/qa/rendered-matrix.sh "$output-raster" --raster-only
-      - name: Render smoke fixtures at 1x and 2x
+      # 2x on PRs; the nightly full matrix (rendered-layout.yml) renders every fixture at 1x and 2x.
+      - name: Render smoke fixtures at 2x
         timeout-minutes: 15
         run: |
           output=".build/qa/rendered-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          PACEMARK_QA_SOURCE_APP="$PWD/Pacemark Demo.app" Scripts/qa/require-live.sh "live 1x/2x rendered matrix" -- \
-            Scripts/qa/rendered-matrix.sh "$output" --profile smoke --live-only --live-budget 720
+          PACEMARK_QA_SOURCE_APP="$PWD/Pacemark Demo.app" Scripts/qa/require-live.sh "live 2x rendered matrix" -- \
+            Scripts/qa/rendered-matrix.sh "$output" --profile smoke --live-only --live-budget 720 --scale 2
       - name: Upload QA display diagnostics
         if: always()
         uses: actions/upload-artifact@v4

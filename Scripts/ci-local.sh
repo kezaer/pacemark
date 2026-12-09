@@ -19,11 +19,18 @@ fi
 # Keep command order, step environment, and suite filters in the workflow.
 ruby -ryaml - "$@" <<'RUBY'
 jobs = YAML.load_file('.github/workflows/ci.yml').fetch('jobs')
+# `changes` is GitHub's path helper, not a check; jobs gated on it ask the same script here.
+jobs.delete('changes')
 selected = ARGV.empty? ? jobs.keys : ARGV
 missing = selected - jobs.keys
 abort "Unknown CI jobs: #{missing.join(', ')}" unless missing.empty?
 failed = []
 selected.each do |job|
+  gate = jobs.fetch(job)['if'].to_s
+  if gate.include?('needs.changes.outputs.ui') && `Scripts/ci-ui-changed.sh`.strip != 'true'
+    puts "\n#{job} / skipped: no UI paths changed (Scripts/ci-ui-changed.sh)"
+    next
+  end
   jobs.fetch(job).fetch('steps').each do |step|
     next unless step.key?('run')
     abort "Conditional shell step needs a local equivalent: #{step}" if step.key?('if')

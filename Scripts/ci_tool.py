@@ -71,7 +71,24 @@ def parse_jobs(workflow_text):
     """Return [(job key, hosted job name)] in workflow order, read with ruby like ci-local.sh."""
     script = 'require "yaml"; require "json"; puts JSON.generate(YAML.load(STDIN.read).fetch("jobs").map { |k, v| [k, v.fetch("name", k)] })'
     out = run(["ruby", "-e", script], input_text=workflow_text).stdout
-    return [tuple(pair) for pair in json.loads(out)]
+    # `changes` is GitHub's path helper (Scripts/ci-ui-changed.sh), not a check with a status.
+    return [tuple(pair) for pair in json.loads(out) if pair[0] != HELPER_JOB]
+
+
+HELPER_JOB = "changes"
+UI_GATE = "needs.changes.outputs.ui"
+
+
+def ui_gated_jobs(workflow_text):
+    """Job keys that run only when Scripts/ci-ui-changed.sh says the change can affect the UI."""
+    script = 'require "yaml"; require "json"; puts JSON.generate(YAML.load(STDIN.read).fetch("jobs").map { |k, v| [k, v["if"].to_s] })'
+    out = run(["ruby", "-e", script], input_text=workflow_text).stdout
+    return {key for key, gate in json.loads(out) if UI_GATE in gate}
+
+
+def ui_changed(root, rev):
+    """The same decision GitHub's `changes` job makes, for the tested revision."""
+    return run([os.path.join(root, "Scripts", "ci-ui-changed.sh"), "--rev", rev], cwd=root).stdout.strip() == "true"
 
 
 def resolve_jobs(jobs, requested):
@@ -168,7 +185,9 @@ def parse_time(text):
 def check_run_state(run_):
     if run_.get("status") != "completed":
         return "pending"
-    return {"success": "success", "failure": "failure", "timed_out": "failure"}.get(run_.get("conclusion"), "error")
+    # GitHub skips the UI-gated job when Scripts/ci-ui-changed.sh finds no UI paths: that is green.
+    return {"success": "success", "skipped": "success", "failure": "failure",
+            "timed_out": "failure"}.get(run_.get("conclusion"), "error")
 
 
 def latest_reports(job_names, statuses, check_runs):
@@ -431,7 +450,17 @@ def command_local(args):
         raise CIError("xiabo is not installed. Run `xiabo install-cli`, or use `ci.sh gh` to run on GitHub.")
 
     submitted = {}
+    gated = ui_gated_jobs(git("show", f"{tested}:{WORKFLOW_PATH}", cwd=root))
+    skipped = [key for key in selected if key in gated and not ui_changed(root, tested)]
+    for key in skipped:
+        say(f"  skipped {names[key]}: no UI paths changed (Scripts/ci-ui-changed.sh)")
+        post_status(slug, head, names[key], "success",
+                    describe_status("success", job_id=0, runner="skipped", tested=tested, base=base,
+                                    note=None).replace(" · passed · ", " · skipped: no UI paths changed · "),
+                    dry_run=args.dry_run)
     for key in selected:
+        if key in skipped:
+            continue
         argv = xiabo_submit_argv(root, tested, key, recipes[key], args.worker)
         if args.dry_run:
             say(f"  would run: {show_command(argv)}")
@@ -448,6 +477,7 @@ def command_local(args):
         cancel_hosted(slug, head, dry_run=args.dry_run)
     else:
         say("  hosted runs left alone: only some jobs were selected")
+    selected = [key for key in selected if key not in skipped]
     if args.dry_run:
         for key in selected:
             post_status(slug, head, names[key], "success",
