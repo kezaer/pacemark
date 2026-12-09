@@ -103,20 +103,33 @@ final class PopoverPlanModel {
         }
     }
 
-    /// A measured content height, without card padding. Height changes alone never replan (R6);
-    /// they only complete a replan that was waiting on them. Heights arrive from inside layout
+    /// A measured content height, without card padding. Height changes alone don't replan (R6);
+    /// they complete a replan that was waiting on them, with one exception: a one-column plan
+    /// made while rows were still loading upgrades to two columns once the measured content no
+    /// longer fits, instead of leaving a long scrolling column until the popover closes. It
+    /// never drops back to one column while open. Heights arrive from inside layout
     /// (`ColumnItemsStack`), so a replan they complete runs after the pass, not during it.
     func record(_ height: CGFloat, for id: String) {
         let value = Double(height)
         if let old = heights[id], abs(old - value) <= AccountColumnsPlanner.heightTolerance { return }
         heights[id] = value
-        guard !replanScheduled, needsReplan else { return }
+        guard !replanScheduled, needsReplan || outgrowsOneColumn() else { return }
         replanScheduled = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             replanScheduled = false
+            if !needsReplan, outgrowsOneColumn() { generation += 1 }
             replanIfNeeded()
         }
+    }
+
+    /// A one-column plan that a fresh plan from the measured heights would split into two.
+    private func outgrowsOneColumn() -> Bool {
+        guard allowsHorizontalExpansion, let plan, plan.columnCount == 1, let items = measuredItems() else { return false }
+        return AccountColumnsPlanner.plan(
+            items: items, cap: cap, generation: generation + 1, previous: nil,
+            allowsHorizontalExpansion: true, metrics: metrics
+        ).columnCount > 1
     }
 
     func popoverDidClose() {

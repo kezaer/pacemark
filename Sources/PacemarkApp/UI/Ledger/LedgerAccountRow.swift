@@ -17,6 +17,9 @@ struct LedgerAccountRow: View {
     @Binding var connected: Bool
     /// R6: this row's recent-rate hints by window id, from its own history.
     var recentRateHints: [String: String] = [:]
+    /// The hover plate marks one account among several (to move or act on). A card's only
+    /// account is the card itself, so it gets none; its context menu stays.
+    var highlightsOnHover = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
@@ -100,7 +103,7 @@ struct LedgerAccountRow: View {
             if let span = presentation.limitRuleSpan { limitRule(span) }
         }
         .contentShape(Rectangle())
-        .background(.primary.opacity(hovering ? 0.055 : 0), in: RoundedRectangle(cornerRadius: 5))
+        .background(.primary.opacity(hovering && highlightsOnHover ? 0.055 : 0), in: RoundedRectangle(cornerRadius: 5))
         .onHover { entered in
             withAnimation(PacemarkMotion.resolved(
                 entered ? PacemarkMotion.rowHoverIn : PacemarkMotion.rowHoverOut, .crossfade,

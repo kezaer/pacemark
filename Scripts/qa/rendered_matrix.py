@@ -108,6 +108,11 @@ def capture_case(case, look, folder, qa):
             time.sleep(0.45)
     ax = None
     targets = case.get('targets', {})
+    if case['actions'] and window == 'settings-confirmation' and targets:
+        # A sheet opened by an action animates in; a fixed pause raced it on a busy machine
+        # (settings-source-sheet: "dialog: target missing"). Wait for its targets to appear,
+        # then capture; geometry is read again after the shot so it matches the image.
+        read_geometry(qa, window, ready_targets=[spec['match'] for spec in targets.values()])
     if window == 'settings' and {'pane-scroll', 'pane-heading'} <= targets.keys():
         # A composited Settings panel can precede its SwiftUI AX children. Wait for
         # the intended pane before capturing and keep the same AX snapshot to measure.

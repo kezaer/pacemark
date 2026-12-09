@@ -41,7 +41,7 @@ struct LedgerSpendTable: View {
     private func row(_ snapshot: APISpendSnapshot) -> some View {
         let rowID = "spend:\(snapshot.providerID.raw)"
         let (status, amount, ctaLabel) = Self.rowPresentation(snapshot)
-        let message = Self.helpMessage(status, ctaLabel: ctaLabel)
+        let message = Self.helpMessage(status, ctaLabel: ctaLabel, snapshot: snapshot)
         // Like an account that needs sign-in: the name and its explanation stack on the left,
         // and the action sits at the trailing edge, centred on the whole block.
         return HStack(alignment: .center, spacing: LedgerMetrics.rowGap) {
@@ -86,9 +86,10 @@ struct LedgerSpendTable: View {
         .pdsHoverTip([snapshot.displayName, amount, status.message].compactMap { $0 }.joined(separator: "\n"))
     }
 
-    /// The help line under the name appears only with an action that has words to explain it.
-    private static func helpMessage(_ status: APISpendRowStatus, ctaLabel: String?) -> String? {
-        guard ctaLabel != nil, let message = status.message, !message.isEmpty else { return nil }
+    /// The help line under the name explains an action, or says the first reading is still on its
+    /// way ("Waiting for cost data") so a loading row never shows a bare name.
+    private static func helpMessage(_ status: APISpendRowStatus, ctaLabel: String?, snapshot: APISpendSnapshot) -> String? {
+        guard ctaLabel != nil || APISpendPresentation.isAwaitingFirstReading(snapshot), let message = status.message, !message.isEmpty else { return nil }
         return message
     }
 
@@ -108,9 +109,9 @@ struct LedgerSpendTable: View {
         guard let snapshot = snapshots.last else { return LedgerMetrics.cardRhythm(lastRow: LedgerMetrics.nameLineOptics()) }
         let (status, _, ctaLabel) = rowPresentation(snapshot)
         let chipHeight = status.shortBadge == nil ? nil : PDS.Metrics.metadataChipHeight
-        let height = rowHeight(status, ctaLabel: ctaLabel)
+        let height = rowHeight(status, ctaLabel: ctaLabel, snapshot: snapshot)
         var edges = LedgerMetrics.nameLineEdges(chipHeight: chipHeight)
-        if helpMessage(status, ctaLabel: ctaLabel) != nil {
+        if helpMessage(status, ctaLabel: ctaLabel, snapshot: snapshot) != nil {
             let lineTop = LedgerMetrics.accountContentHeight + LedgerMetrics.detailGap
             edges.append(.textBaseline(lineTop + LedgerMetrics.statusText.baseline(in: LedgerMetrics.detailRowHeight)))
         }
@@ -120,16 +121,17 @@ struct LedgerSpendTable: View {
         return LedgerMetrics.cardRhythm(lastRow: .init(height: height, edges: edges))
     }
 
-    private static func rowHeight(_ status: APISpendRowStatus, ctaLabel: String?) -> CGFloat {
+    private static func rowHeight(_ status: APISpendRowStatus, ctaLabel: String?, snapshot: APISpendSnapshot) -> CGFloat {
         LedgerMetrics.accountContentHeight
-            + (helpMessage(status, ctaLabel: ctaLabel) == nil ? .zero : LedgerMetrics.detailGap + LedgerMetrics.detailRowHeight)
+            + (helpMessage(status, ctaLabel: ctaLabel, snapshot: snapshot) == nil
+                ? .zero : LedgerMetrics.detailGap + LedgerMetrics.detailRowHeight)
     }
 
     static func slot(snapshots: [APISpendSnapshot]) -> PopoverColumnSlot {
         let rhythm = rhythm(snapshots: snapshots)
         let rowsHeight = snapshots.reduce(CGFloat.zero) { total, snapshot in
             let (status, _, ctaLabel) = rowPresentation(snapshot)
-            return total + rowHeight(status, ctaLabel: ctaLabel)
+            return total + rowHeight(status, ctaLabel: ctaLabel, snapshot: snapshot)
         }
         return PopoverColumnSlot(
             id: PopoverColumnSlot.spendID, providerID: nil,
