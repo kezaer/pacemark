@@ -33,6 +33,7 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         static let accountTitleInk = "accountTitleInk"
         static let accountLayout = "accountLayout"
         static let popoverHiddenWindows = "t3.popover.hiddenWindows"
+        static let popoverPaceColorChoices = "popover.paceColorChoices.v1"
         static let subscriptionProviderOrder = "subscriptionProviderOrder.v1"
         static let subscriptionAccountOrder = "subscriptionAccountOrder.v1"
         static let grokBuildPrimaryAccount = "grokBuildPrimaryAccount.v1"
@@ -185,6 +186,21 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         }
         nonmutating set {
             defaults.set(try? JSONEncoder().encode(newValue), forKey: Key.popoverHiddenWindows)
+        }
+    }
+
+    /// Per account, the limits whose pace color departs from the default (true = colour by pace).
+    var popoverPaceColorChoices: [AccountKey: [String: Bool]] {
+        get {
+            guard let data = defaults.data(forKey: Key.popoverPaceColorChoices) else { return [:] }
+            return (try? JSONDecoder().decode([AccountKey: [String: Bool]].self, from: data)) ?? [:]
+        }
+        nonmutating set {
+            if newValue.isEmpty {
+                defaults.removeObject(forKey: Key.popoverPaceColorChoices)
+            } else {
+                defaults.set(try? JSONEncoder().encode(newValue), forKey: Key.popoverPaceColorChoices)
+            }
         }
     }
 

@@ -55,10 +55,14 @@ struct PopoverSettingsPane: View {
                     SettingsTableHeading("Show in popover")
                         .frame(maxWidth: .infinity)
                         .pdsSettingsTableHeadingColumn(SettingsTableColumn.visibility.rawValue)
+                    SettingsTableHeading("Color by pace")
+                        .frame(maxWidth: .infinity)
+                        .pdsSettingsTableHeadingColumn(SettingsTableColumn.paceColor.rawValue)
                 } rows: { columns in
                     ForEach(accounts, id: \.0.key) { account, windows in
+                        let kinds = windows.map(\.value.window.kind)
                         ForEach(windows, id: \.value.window.kind.persistentID) { window in
-                            windowRow(account, window: window, columns: columns)
+                            windowRow(account, window: window, kinds: kinds, columns: columns)
                         }
                     }
                 }
@@ -71,11 +75,12 @@ struct PopoverSettingsPane: View {
         SettingsTableTracks(columns: [
             .init(.account, .elideWithReveal(minimum: SettingsTableText.identityMinimum)),
             .init(.limit, SettingsTableText.wrapping(labels, heading: "Limit", text: SettingsTableText.caption)),
-            .init(.visibility, .required(max(PDS.Metrics.control, SettingsTableText.heading.width("Show in popover"))))
+            .init(.visibility, .required(max(PDS.Metrics.control, SettingsTableText.heading.width("Show in popover")))),
+            .init(.paceColor, .required(max(PDS.Metrics.control, SettingsTableText.heading.width("Color by pace"))))
         ], spacing: PDS.Space.s, scale: scale, expanding: .account)
     }
 
-    private func windowRow(_ account: DisplayAccount, window: LedgerRowRecipe.Window,
+    private func windowRow(_ account: DisplayAccount, window: LedgerRowRecipe.Window, kinds: [WindowKind],
                            columns: SettingsTableTracks) -> some View {
         let key = account.key
         let title = store.desktopAccountName(for: account.account)
@@ -106,6 +111,16 @@ struct PopoverSettingsPane: View {
             .pdsOpticalBox()
             .frame(maxWidth: .infinity)
             .pdsSettingsTableCellColumn(SettingsTableColumn.visibility.rawValue)
+            let kind = window.value.window.kind
+            PDSCheckboxCell("Color \(name) by pace", isOn: Binding(
+                get: { store.colorsPopoverWindowByPace(for: key, kind: kind, among: kinds) },
+                set: { store.setPopoverWindowColorsByPace($0, for: key, kind: kind, among: kinds) }
+            ))
+            .accessibilityIdentifier("popoverSettings.paceColor.\(key.description).\(windowID)")
+            .pdsHoverTip("Off: this limit always draws in neutral, whatever its pace")
+            .pdsOpticalBox()
+            .frame(maxWidth: .infinity)
+            .pdsSettingsTableCellColumn(SettingsTableColumn.paceColor.rawValue)
         }
         .frame(minHeight: PDS.Metrics.row)
     }

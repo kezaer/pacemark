@@ -429,7 +429,8 @@ struct LedgerAccountRow: View {
                     if let percentage {
                         Text("\(percentage)%")
                             .font(PopoverLedgerType.value)
-                            .foregroundStyle(LedgerInk.reading(window, scheme: scheme, paceColors: paceColors))
+                            .foregroundStyle(LedgerInk.reading(window, scheme: scheme, paceColors: paceColors,
+                                                               colorsByPace: presentation.colorsByPace(window)))
                             .contentTransition(PacemarkMotion.numericText(value: Double(percentage), reduceMotion: reduceMotion))
                             .animation(PacemarkMotion.resolved(PacemarkMotion.valueSpring, .movement, reduceMotion: reduceMotion),
                                        value: percentage)
@@ -458,7 +459,8 @@ struct LedgerAccountRow: View {
         let remaining = window.value.displayedPercentage == nil ? 0 : window.value.window.percentRemaining / 100
         let severity = UsageMeterReading(window: window.value.window).severity ?? .healthy
         return LedgerPaceBar(remaining: remaining, pace: window.pace, severity: severity,
-                             dimmed: dimmed, mode: window.value.displayedPercentage == nil ? .remaining : percentageMode)
+                             dimmed: dimmed, mode: window.value.displayedPercentage == nil ? .remaining : percentageMode,
+                             colorsByPace: presentation.colorsByPace(window))
             .ledgerFrame(.paceBar, in: account.key.description)
     }
 
@@ -559,11 +561,16 @@ struct LedgerAccountPresentation {
     let detailWindows: [DetailRow]
     let hidesAllWindows: Bool
     let hiddenWindowIDs: Set<String>
+    /// Limits the user excluded from pace colors (Settings › Popover › Color by pace).
+    let neutralWindowIDs: Set<String>
     let bankedCount: Int?
     private let manualResetStatus: UsageStore.ManualResetStatus?
     private let manualResetFeedback: String?
 
     let health: AccountHealth
+    func colorsByPace(_ window: LedgerRowRecipe.Window) -> Bool {
+        !neutralWindowIDs.contains(window.value.window.kind.persistentID)
+    }
     var showsStaleBadge: Bool { recipe.health.isTransientlyStale }
     var needsSetupAttention: Bool { health.needsSetupAttention }
 
@@ -682,7 +689,12 @@ struct LedgerAccountPresentation {
             for: entry, percentageMode: store.usagePercentageMode, now: now, paceTolerance: store.paceTolerance
         )
         let health = store.accountHealth(for: entry.account.key, reading: recipe.readingHealth)
+        let kinds = recipe.windows.map(\.value.window.kind)
+        let neutral = Set(kinds.filter {
+            !store.colorsPopoverWindowByPace(for: entry.account.key, kind: $0, among: kinds)
+        }.map(\.persistentID))
         self.init(recipe: recipe, health: health, hidden: store.hiddenPopoverWindowIDs(for: entry.account.key),
+                  neutral: neutral,
                   recovery: LedgerAccountRow.recovery(for: entry, health: health, capabilityMessage: capabilityMessage),
                   resetStatus: store.manualResetStatus(for: entry.account.key),
                   resetFeedback: Self.showsFixtureResetFeedback && entry.account.isBuiltIn
@@ -692,6 +704,7 @@ struct LedgerAccountPresentation {
 
     init(
         recipe: LedgerRowRecipe, health: AccountHealth? = nil, hidden: Set<String> = [],
+        neutral: Set<String> = [],
         recovery: LedgerAccountRow.Recovery = .init(),
         resetStatus: UsageStore.ManualResetStatus? = nil, resetFeedback: String? = nil
     ) {
@@ -701,6 +714,7 @@ struct LedgerAccountPresentation {
         manualResetStatus = resetStatus
         manualResetFeedback = resetFeedback
         hiddenWindowIDs = hidden
+        neutralWindowIDs = neutral
         let windows = recipe.windows.filter { !hidden.contains($0.value.window.kind.persistentID) }
         hidesAllWindows = !recipe.windows.isEmpty && windows.isEmpty
         // Credits belong to the account. Keep their chip on the identity line when a
@@ -916,9 +930,12 @@ struct LedgerHelpLineText: View {
 }
 
 enum LedgerInk {
-    static func reading(_ window: LedgerRowRecipe.Window, scheme: ColorScheme, paceColors: PaceColors) -> Color {
+    static func reading(_ window: LedgerRowRecipe.Window, scheme: ColorScheme, paceColors: PaceColors,
+                        colorsByPace: Bool = true) -> Color {
         if window.isDimmed { return PDS.Ink.disabledText }
         let severity = UsageMeterReading(window: window.value.window).severity
+        // A limit excluded from pace colors reads in plain ink, whatever its pace or quota.
+        guard colorsByPace else { return severity == nil ? PDS.Ink.inkTertiary : .primary }
         return usage(window.pace, fallback: severity, scheme: scheme, paceColors: paceColors)
     }
 
