@@ -66,6 +66,8 @@ class Statuses(unittest.TestCase):
         self.assertIn("failed: live QA could not run", text)
         self.assertEqual(ci.parse_status_description(text), {"job": 32, "runner": "local", "merge": "1111111", "base": "2222222", "rev": None})
         self.assertTrue(text.endswith("12m34s"))
+        self.assertEqual(ci.live_qa_note("**live QA could not run: Ledger rhythm geometry: Screen Recording permission required for x**\n"),
+                         "live QA could not run: Screen Recording permission required for x")
         self.assertIsNone(ci.live_qa_note("ordinary failure\n"))
         self.assertIn("failed", ci.describe_status("failure", job_id=1, runner="local", tested="1" * 40, base=None))
         self.assertNotIn("live QA", ci.describe_status("success", job_id=1, runner="local", tested="1" * 40, base=None, note=note))

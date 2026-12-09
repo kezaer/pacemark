@@ -142,7 +142,7 @@ def live_qa_note(log_text):
     found = None
     for found in LIVE_QA_MARKER.finditer(log_text or ""):
         pass
-    return f"live QA could not run: {found.group('reason').strip()}" if found else None
+    return f"live QA could not run: {found.group('reason').strip().rstrip('*').strip()}" if found else None
 
 
 STATUS_PATTERN = re.compile(r"^Xiabo #(\d+) on (\S+) · .*? · (?:merge (\w+) on (\w+)|rev (\w+))")
