@@ -19,10 +19,24 @@ Scripts/build-app.sh --deps-only
 Scripts/test-mac-app.sh
 ```
 
-Run `Scripts/ci-local.sh` before pushing. It executes the workflow’s shell steps,
-including the serial timed suites and hosted layout tests with an explicit 1×
-backing scale. Run the rendered 1×/2× matrix on an unlocked graphical worker
-when hosted CI reports that it could not complete capture.
+`.github/workflows/ci.yml` is the one definition of CI. Hosted and local runs are
+interchangeable: iterate locally, and run on GitHub when there is no hurry. Local runs go
+through Xiabo with [`Scripts/ci.sh`](docs/ci.md), never bare `Scripts/ci-local.sh` (the
+engine Xiabo runs). It executes the workflow’s shell steps, including the serial timed
+suites and hosted layout tests with an explicit 1× backing scale. Run the rendered 1×/2×
+matrix on an unlocked graphical worker when hosted CI reports that it could not complete
+capture.
+
+```sh
+Scripts/ci.sh local --pr N      # Xiabo runs the PR's merge result, then posts one commit status per job
+Scripts/ci.sh gh --pr N         # run the hosted workflow instead
+Scripts/ci.sh status --pr N     # per job: which source reported last, and its state
+```
+
+**Merge rule.** A PR may merge when every CI job is green for its current head, from
+either source (hosted check run or Xiabo commit status), and the result tested contains
+the current base. `Scripts/ci.sh status --pr N` applies this rule. A push, or a new commit
+on the base, makes older results stale.
 
 Inject `DemoMemoryDefaults` into unit tests. For integration coverage that needs real preferences, declare a suite in `PersistentDefaultsFixture`. It uses the test run's preference ID, resets the domain before each test, and clears the domain and plist during teardown.
 
