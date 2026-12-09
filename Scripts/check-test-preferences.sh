@@ -40,7 +40,7 @@ run_id=$(uuidgen | tr '[:upper:]' '[:lower:]')
 export PACEMARK_TEST_PREFERENCES_RUN_ID="$run_id"
 export TEST_RUNNER_PACEMARK_TEST_PREFERENCES_RUN_ID="$run_id"
 persistent_fixture='^org[.]pacemark[.]tests[.](pace-tolerance|update|warm-up)'
-run_fixture="$persistent_fixture"'[.]run-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}[.]plist$'
+run_fixture="$persistent_fixture"'[.]run-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}([.][0-9a-f]{8})?[.]plist$'
 legacy_fixture="$persistent_fixture"'[.]plist$'
 
 clean="$(dirname "$0")/clean-test-preferences.sh"
@@ -85,7 +85,7 @@ report() {
 run_preferences() {
     local name
     while IFS= read -r name; do
-        if [[ "$name" =~ $run_fixture && "$name" != *".run-$run_id.plist" ]]; then
+        if [[ "$name" =~ $run_fixture && "$name" != *".run-$run_id."* ]]; then
             continue
         fi
         if [[ "$scope" == global && "$name" =~ $legacy_fixture ]]; then
@@ -99,7 +99,7 @@ run_preferences() {
 attribute_preferences() {
     local name
     while IFS= read -r name; do
-        if [[ "$name" =~ $run_fixture && "$name" == *".run-$run_id.plist" ]]; then
+        if [[ "$name" =~ $run_fixture && "$name" == *".run-$run_id."* ]]; then
             printf '%s\n' "$name"
             continue
         fi
@@ -118,6 +118,14 @@ status=0
 "$@" || status=$?
 # cfprefsd and ColorSync can flush after the child process exits.
 sleep 1
+# Persistent-defaults fixtures (Tests/PacemarkTestSupport) don't wait for cfprefsd in teardown.
+# After a test run, give it one ~10 s write batch, then remove this run's fixture files.
+case "${1##*/}:${2:-}" in
+    swift:test|xcodebuild:*)
+        sleep 11
+        find "$preferences" -maxdepth 1 -type f -name "org.pacemark.tests.*.run-$run_id*.plist" -delete 2>/dev/null || true
+        ;;
+esac
 snapshot after
 report "Preference files" preferences
 report "QA display profiles" profiles
