@@ -508,16 +508,30 @@ struct PopoverColumnsSizingTests {
         #expect(model.plan?.columnCount == 1)
     }
 
-    @Test func aHeightChangeWhileOpenKeepsThePlanUntilThePopoverCloses() async {
+    @Test func aHeightChangeWhileOpenKeepsTwoColumnsUntilThePopoverCloses() async {
+        let model = PopoverPlanModel(cap: 640)
+        let all = slots(.claude, 20)
+        model.update(slots: all)
+        await measure(model, all, height: 74)
+        #expect(model.plan?.columnCount == 2)
+        let open = try! #require(model.plan)
+        // Rows shrink (say, readings drop out): same plan while open (R6).
+        await measure(model, all, height: 20)
+        #expect(model.plan == open)
+    }
+
+    @Test func aOneColumnPlanMadeWhileLoadingSplitsOnceItsContentOverflows() async {
         let model = PopoverPlanModel(cap: 640)
         let all = slots(.claude, 5)
         model.update(slots: all)
+        // Rows report their loading height first: everything fits in one column.
         await measure(model, all, height: 74)
         #expect(model.plan?.columnCount == 1)
-        // Data lands and every section grows past the cap: same plan while open (R6).
+        // Readings land and the column outgrows the cap: split now instead of scrolling (R6 exception).
         await measure(model, all, height: 160)
-        #expect(model.plan?.columnCount == 1)
-        model.popoverDidClose()
+        #expect(model.plan?.columnCount == 2)
+        // It never drops back to one column while open.
+        await measure(model, all, height: 74)
         #expect(model.plan?.columnCount == 2)
     }
 

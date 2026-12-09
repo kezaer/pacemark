@@ -112,7 +112,8 @@ struct LedgerSectionView: View {
                             else { connectedAccounts.wrappedValue.remove(entry.account.key) }
                         }
                     ),
-                    recentRateHints: recentRateHints[key] ?? [:]
+                    recentRateHints: recentRateHints[key] ?? [:],
+                    highlightsOnHover: rows.count > 1
                 )
                 .id(key)
                 .ledgerFrame(.accountBlock, in: key.description)
