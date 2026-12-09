@@ -36,8 +36,8 @@ Scripts/ci.sh run -- <any command>                       # ad hoc; add --qa for 
 Scripts/ci.sh run dev-swift-test --rev <sha>             # a specific commit (default HEAD)
 ```
 
-QA display work needs Accessibility and Screen Recording, so it is pinned to the `local`
-runner. Receipts, logs and QA output are under `xiabo receipt <id>`.
+QA display work needs Accessibility and Screen Recording, and the hosted Mac app tests need a
+console GUI session, so those runs are pinned to the `local` runner. Receipts, logs and QA output are under `xiabo receipt <id>`.
 
 `.github/workflows/ci.yml` is the one definition of CI. Hosted and local runs are
 interchangeable: iterate locally, and run on GitHub when there is no hurry. Before pushing,

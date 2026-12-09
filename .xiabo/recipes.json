@@ -17,7 +17,11 @@
     "requires": [
       "os=macos",
       "xcode=27"
-    ]
+    ],
+    "ci": {
+      "pin": "local",
+      "why": "The hosted app tests read window-server geometry (MenuBarOverflowTests.calloutFrames... returned no frames on air32, a runner without a console GUI session). Only `local` is known to pass. See docs/ci.md to widen."
+    }
   },
   "qa-display-smoke": {
     "command": [
@@ -51,7 +55,11 @@
     "requires": [
       "os=macos",
       "xcode=27"
-    ]
+    ],
+    "ci": {
+      "pin": "local",
+      "why": "The hosted app tests read window-server geometry (MenuBarOverflowTests.calloutFrames... returned no frames on air32, a runner without a console GUI session). Only `local` is known to pass. See docs/ci.md to widen."
+    }
   },
   "dev-ui-pass": {
     "command": [

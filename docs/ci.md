@@ -68,10 +68,13 @@ macOS with the Xcode 27 SDK. Xiabo reads the recipe from the revision it tests, 
 result must contain the file. A test (`Scripts/test-ci-tool.sh`) fails if a recipe and a job
 in `ci.yml` drift apart.
 
-`qa-display-smoke` needs a virtual display plus Accessibility and Screen Recording, which
-only the `local` runner is known to have. Its recipe carries `"ci": {"pin": "local"}`, which
-`ci.sh` turns into `--worker local`. To widen it: grant those permissions on another Mac,
-tag that runner (`xiabo workers tag ID qa-display`), then replace the pin with
-`"tag=qa-display"` in that recipe's `requires`.
+`qa-display-smoke` needs a virtual display plus Accessibility and Screen Recording, and
+`mac-app-tests` reads window-server geometry (on `air32`, which has no console GUI session,
+`MenuBarOverflowTests.calloutFrames…` saw no frames and failed). Only the `local` runner is
+known to have what both need, so their recipes carry `"ci": {"pin": "local"}`, which
+`ci.sh` turns into `--worker local`. `swift-package` runs on any Mac runner. To widen the
+pinned jobs: give another Mac a logged-in console session plus those permissions, tag it
+(`xiabo workers tag ID gui`), then replace the pin with `"tag=gui"` in that recipe's
+`requires`. `ci.sh local --worker ID` overrides the pin for one run.
 
 Xiabo stops a job after 15 minutes without output or 60 minutes in total.

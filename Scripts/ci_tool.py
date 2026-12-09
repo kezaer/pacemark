@@ -234,11 +234,28 @@ def pull_request(slug, number):
     raise CIError(f"GitHub has not computed whether PR #{number} is mergeable. Try again in a minute.")
 
 
+def local_merge(root, number, head_sha, base_ref, base_tip):
+    """Merge head into the base tip the way GitHub does, for when its merge ref lags the base."""
+    ref = f"refs/pacemark-ci/pr-{number}-local-merge"
+    run(["git", "fetch", "--quiet", "origin", f"+refs/pull/{number}/head:refs/pacemark-ci/pr-{number}-head",
+         f"+refs/heads/{base_ref}:refs/pacemark-ci/base-{base_ref}"], cwd=root)
+    merged = run(["git", "merge-tree", "--write-tree", "--no-messages", base_tip, head_sha], cwd=root, check=False)
+    if merged.returncode:
+        raise CIError(f"PR #{number} does not merge cleanly into {base_ref} {short(base_tip)}.")
+    env = {**os.environ, "GIT_AUTHOR_NAME": "Pacemark CI", "GIT_AUTHOR_EMAIL": "ci@invalid", "GIT_AUTHOR_DATE": "@0 +0000",
+           "GIT_COMMITTER_NAME": "Pacemark CI", "GIT_COMMITTER_EMAIL": "ci@invalid", "GIT_COMMITTER_DATE": "@0 +0000"}
+    tree = merged.stdout.split()[0]
+    commit = subprocess.run(["git", "commit-tree", tree, "-p", base_tip, "-p", head_sha, "-m", f"Merge PR #{number} into {base_ref}"],
+                            cwd=root, env=env, text=True, capture_output=True, check=True).stdout.strip()
+    run(["git", "update-ref", ref, commit], cwd=root)
+    return commit
+
+
 def fetch_merge_ref(root, slug, number, head_sha, base_ref):
-    """Fetch refs/pull/N/merge, retrying until it is the merge of the current head and base."""
+    """The PR's merge result: GitHub's refs/pull/N/merge when it is current, else the same merge made locally."""
     ref = f"refs/pacemark-ci/pr-{number}-merge"
     last = ""
-    for attempt in range(6):
+    for attempt in range(3):
         run(["git", "fetch", "--quiet", "origin", f"+refs/pull/{number}/merge:{ref}"], cwd=root)
         merge = git("rev-parse", ref, cwd=root)
         parents = git("rev-list", "--parents", "-n", "1", merge, cwd=root).split()[1:]
@@ -248,7 +265,8 @@ def fetch_merge_ref(root, slug, number, head_sha, base_ref):
         last = f"merge ref {short(merge)} has parents {[short(p) for p in parents]}; want head {short(head_sha)} on base {short(base_tip)}"
         pull_request(slug, number)  # asking for mergeability makes GitHub refresh the merge ref
         time.sleep(5)
-    raise CIError(f"GitHub's merge ref for PR #{number} is not up to date ({last}). Try again in a minute.")
+    say(f"  GitHub's merge ref lags ({last}); merging {short(head_sha)} into {base_ref} {short(base_tip)} locally")
+    return local_merge(root, number, head_sha, base_ref, base_tip), base_tip
 
 
 def post_status(slug, sha, context, state, description, *, dry_run, target_url=None):

@@ -39,12 +39,12 @@ class JobMapping(unittest.TestCase):
         with self.assertRaises(ci.CIError):
             ci.resolve_jobs(JOBS, ["nope"])
 
-    def test_only_the_display_job_is_pinned(self):
+    def test_only_the_graphical_jobs_are_pinned(self):
         pins = {k: (v.get("ci") or {}).get("pin") for k, v in RECIPES.items() if k in dict(JOBS)}
-        self.assertEqual(pins, {"swift-package": None, "mac-app-tests": None, "qa-display-smoke": "local"})
+        self.assertEqual(pins, {"swift-package": None, "mac-app-tests": "local", "qa-display-smoke": "local"})
         argv = ci.xiabo_submit_argv("/r", "abc", "qa-display-smoke", RECIPES["qa-display-smoke"])
         self.assertEqual(argv[argv.index("--worker") + 1], "local")
-        self.assertNotIn("--worker", ci.xiabo_submit_argv("/r", "abc", "mac-app-tests", RECIPES["mac-app-tests"]))
+        self.assertNotIn("--worker", ci.xiabo_submit_argv("/r", "abc", "swift-package", RECIPES["swift-package"]))
         self.assertEqual(ci.xiabo_submit_argv("/r", "abc", "mac-app-tests", RECIPES["mac-app-tests"], "air32")[-2:], ["--worker", "air32"])
 
 
@@ -86,7 +86,7 @@ class AdHoc(unittest.TestCase):
         for key in dev:
             self.assertEqual(RECIPES[key]["command"][0], "Scripts/dev-run.sh")
         self.assertEqual({k: (RECIPES[k].get("ci") or {}).get("pin") for k in dev},
-                         {"dev-swift-test": None, "dev-mac-app-tests": None, "dev-ui-pass": "local", "dev-ledger-rhythm": "local"})
+                         {"dev-swift-test": None, "dev-mac-app-tests": "local", "dev-ui-pass": "local", "dev-ledger-rhythm": "local"})
         self.assertIn("recipe stray has no job in ci.yml (name non-CI recipes dev-*)", ci.check_recipes(JOBS, {**RECIPES, "stray": {"command": ["x"], "requires": ["os=macos"]}}))
 
     def test_adhoc_command_form(self):
@@ -120,6 +120,7 @@ if git rev-parse --verify HEAD >/dev/null 2>&1 && git cat-file -e "HEAD:.xiabo/r
     grep -F "would run: xiabo submit" <<<"$out" >/dev/null
     [[ $(grep -c "would run: xiabo submit" <<<"$out") == 3 ]]
     [[ $(grep -c -- "--recipe qa-display-smoke --worker local" <<<"$out") == 1 ]]
+    [[ $(grep -c -- "--recipe mac-app-tests --worker local" <<<"$out") == 1 ]]
     [[ $(grep -c "would post status success" <<<"$out") == 3 ]]
     grep -F "[swift build + swift test]" <<<"$out" >/dev/null
     grep -F "[Mac app tests]" <<<"$out" >/dev/null
