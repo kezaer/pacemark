@@ -51,6 +51,11 @@ public final class UsageStore {
             if popoverHiddenWindows != oldValue { preferences.popoverHiddenWindows = popoverHiddenWindows }
         }
     }
+    var popoverPaceColorChoices: [AccountKey: [String: Bool]] {
+        didSet {
+            if popoverPaceColorChoices != oldValue { preferences.popoverPaceColorChoices = popoverPaceColorChoices }
+        }
+    }
     public var popoverSummarySlot1: PopoverSummarySlot {
         didSet { preferences.popoverSummarySlot1 = popoverSummarySlot1 }
     }
@@ -368,6 +373,7 @@ public final class UsageStore {
         self.usagePercentageMode = preferences.usagePercentageMode
         self.accountLayout = previewAccountLayout ?? preferences.effectiveAccountLayout
         self.popoverHiddenWindows = preferences.popoverHiddenWindows
+        self.popoverPaceColorChoices = preferences.popoverPaceColorChoices
         preferences.removeLegacyPopoverExpansion()
         self.popoverSummarySlot1 = preferences.popoverSummarySlot1
         self.popoverSummarySlot2 = preferences.popoverSummarySlot2 == preferences.popoverSummarySlot1 ? .off : preferences.popoverSummarySlot2

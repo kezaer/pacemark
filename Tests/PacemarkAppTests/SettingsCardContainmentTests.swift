@@ -99,9 +99,9 @@ struct SettingsCardContainmentTests {
         let popoverFixture = await Fixture(scale: scale, scenario: .popoverWindows)
         let limits = popoverFixture.host(.appearance, width: width)
         await limits.layout()
-        try limits.checkTableColumns(["account", "limit", "visibility"],
+        try limits.checkTableColumns(["account", "limit", "visibility", "paceColor"],
                                       state: "Popover Limits at \(width) pt, \(scale)x",
-                                      cardTitles: ["Limits"], cellCounts: ["account": 7, "limit": 7, "visibility": 7])
+                                      cardTitles: ["Limits"], cellCounts: ["account": 7, "limit": 7, "visibility": 7, "paceColor": 7])
         let scenarios: [(DemoFixture.MultiAccountScenario, Int, Int)] = [
             (.t3BankedResets, 6, 0), (.expiringResetsMany, 14, 0), (.expiringResetsStale, 2, 1),
         ]

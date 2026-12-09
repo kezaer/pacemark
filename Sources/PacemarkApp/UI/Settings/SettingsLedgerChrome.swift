@@ -74,7 +74,7 @@ struct SettingsTableHeading: View {
 }
 
 enum SettingsTableColumn: String, Sendable {
-    case account, limit, weekly, visibility, attempt, expires, remaining
+    case account, limit, weekly, visibility, paceColor, attempt, expires, remaining
 }
 
 typealias SettingsTableTracks = PDSFittedColumns<SettingsTableColumn>

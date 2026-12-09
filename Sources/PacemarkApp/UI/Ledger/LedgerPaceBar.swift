@@ -13,6 +13,8 @@ struct LedgerPaceBar: View {
     var height: CGFloat = 4
     var dimmed = false
     var mode: UsagePercentageMode = .remaining
+    /// Off for a limit the user excluded from pace colors: the fill stays neutral ink.
+    var colorsByPace = true
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -24,7 +26,9 @@ struct LedgerPaceBar: View {
                                      paceColors: paceColors)
         // The dimmed fill keeps 3:1 against the light card; dark already clears it at 30%.
         let fill = dimmed ? Color.primary.opacity(scheme == .dark ? 0.30 : 0.45)
-            : Color(nsColor: palette.liquid(for: severity, paceBand: pace?.colorBand).menuBarColor)
+            : colorsByPace ? Color(nsColor: palette.liquid(for: severity, paceBand: pace?.colorBand).menuBarColor)
+            : Color(nsColor: PaceColors.default.fill(for: .onPaceBelow, dark: scheme == .dark,
+                                                     increasedContrast: contrast == .increased).menuBarColor)
         let track = Color(nsColor: palette.ink.menuBarColor).opacity(0.16)
         ZStack(alignment: .leading) {
             Capsule().fill(track)

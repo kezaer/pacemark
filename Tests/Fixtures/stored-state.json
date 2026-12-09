@@ -82,6 +82,7 @@
   {"kind": "defaults", "key": "t3.menuBar.textSize", "type": "String", "default": "medium", "writer": "user", "source": "Menu Bar › Advanced › Label size"},
   {"kind": "defaults", "key": "t3.popover.expandedAccounts", "type": "Legacy state", "default": "Absent", "writer": "migration", "source": "Remove the old expanded-account state when switching to fully expanded Ledger."},
   {"kind": "defaults", "key": "t3.popover.hiddenWindows", "type": "JSON map from AccountKey to [String]", "default": "Empty", "writer": "user", "source": "Popover › Windows. Upgrades resolve old account keys and retain their selected windows."},
+  {"kind": "defaults", "key": "popover.paceColorChoices.v1", "type": "JSON map from AccountKey to [String: Bool]", "default": "Absent", "writer": "user", "source": "Popover › Limits › Color by pace. Stores only choices that differ from the default; at most 32 per account."},
   {"kind": "defaults", "key": "t3.popover.summarySlot1", "type": "String", "default": "off", "writer": "user", "source": "Popover › Summary tiles › First tile / Second tile"},
   {"kind": "defaults", "key": "t3.popover.summarySlot2", "type": "String", "default": "off", "writer": "user", "source": "Popover › Summary tiles › First tile / Second tile"},
   {"kind": "defaults", "key": "t3.showsAntigravityOtherModels", "type": "Bool", "default": "false", "writer": "user", "source": "Accounts › Google AI › Show Claude and GPT models"},
