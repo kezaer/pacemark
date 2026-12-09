@@ -1,0 +1,80 @@
+# Run CI on GitHub or locally
+
+CI is one set of jobs, defined once in `.github/workflows/ci.yml`. A PR gets the same three
+results whichever machine ran them. When iterating, run locally. When there is no hurry,
+run on GitHub.
+
+| Job key | Hosted name (the status context) |
+| --- | --- |
+| `swift-package` | `swift build + swift test` |
+| `mac-app-tests` | `Mac app tests` |
+| `qa-display-smoke` | `QA display and rendered layout` |
+
+## Commands
+
+```sh
+Scripts/ci.sh local --pr 164                  # all jobs on the PR's merge result, through Xiabo
+Scripts/ci.sh local --pr 164 --job "Mac app tests"
+Scripts/ci.sh local --rev <sha>               # a pushed branch without a PR; statuses go on that SHA
+Scripts/ci.sh local --pr 164 --dry-run        # show the Xiabo submissions and status posts
+Scripts/ci.sh gh --pr 164                     # rerun (or start) the hosted workflow
+Scripts/ci.sh status --pr 164                 # which source reported each job last
+```
+
+`local` tests what GitHub would test: `refs/pull/N/merge`, the PR merged into its current
+base. It stops if the PR is not mergeable or GitHub's merge ref lags the head or base. It
+submits one Xiabo recipe per job, so the three jobs spread across Mac runners, waits for
+the receipts, and posts a commit status on the **PR head SHA** per job. The context is the
+hosted job name, so required checks and the PR checks list see one name per job whichever
+source reported. The description names the runner, the Xiabo job and the merge and base
+SHAs. A full run also cancels queued or running hosted CI for that head so the PR keeps no
+stale pending check. It exits non-zero if any job did not pass and prints the log tail of
+each failure.
+
+Rerunning the same command while jobs are queued or running attaches to them (Xiabo reuses
+an identical queued request). Use `Scripts/ci.sh`, not bare `Scripts/ci-local.sh`: local
+runs go through Xiabo so they share the build queue and leave a receipt.
+
+## Merge rule
+
+A PR may merge when every CI job is green for its current head, from either source, and the
+result tested contains the current base. `Scripts/ci.sh status --pr N` prints each job's
+newest report and applies the rule. For a Xiabo status it compares the recorded base SHA with
+the branch tip. For a hosted run it checks that the run started after the base tip landed.
+A job whose newest report is a failure or pending is not green, even if an older report
+passed.
+
+## Other local runs
+
+Local builds, tests and QA also go through Xiabo, so agents on one Mac do not collide.
+Xiabo builds the committed revision, so commit first.
+
+```sh
+Scripts/ci.sh run dev-swift-test        # also dev-mac-app-tests, dev-ui-pass, dev-ledger-rhythm
+Scripts/ci.sh run --qa -- Scripts/dev-run.sh ui-pass --pace-states
+Scripts/ci.sh run -- Scripts/check-product-lints.sh
+```
+
+A recipe's command is fixed, so a mode or argument needs the ad hoc `--` form. `--qa` pins
+the run to `local`. Underneath, `ci.sh` calls
+`xiabo submit --repo . --rev SHA --app Pacemark --platform macos --requires os=macos
+--requires xcode=27 [--worker local] [--recipe NAME | -- COMMAND]`. QA output of `dev-run.sh`
+is kept with the receipt (`xiabo receipt ID`).
+
+## Recipes and runners
+
+`.xiabo/recipes.json` has one recipe per CI job, plus `dev-*` recipes for the other runs. Each runs `Scripts/ci-local.sh <job>` and requires
+macOS with the Xcode 27 SDK. Xiabo reads the recipe from the revision it tests, so the merge
+result must contain the file. A test (`Scripts/test-ci-tool.sh`) fails if a recipe and a job
+in `ci.yml` drift apart.
+
+`qa-display-smoke` needs a virtual display plus Accessibility and Screen Recording, and
+`mac-app-tests` reads window-server geometry (on `air32`, which has no console GUI session,
+`MenuBarOverflowTests.calloutFrames…` saw no frames and failed). Only the `local` runner is
+known to have what both need, so their recipes carry `"ci": {"pin": "local"}`, which
+`ci.sh` turns into `--worker local`. `swift-package` runs on any Mac runner. To widen the
+pinned jobs: give another Mac a logged-in console session plus those permissions, tag it
+(`xiabo workers tag ID gui`), then replace the pin with `"tag=gui"` in that recipe's
+`requires`. `ci.sh local --worker ID` overrides the pin for one run.
+
+Xiabo stops a job after 15 minutes without output or 60 minutes in total.

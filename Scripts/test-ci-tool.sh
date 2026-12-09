@@ -1,0 +1,143 @@
+#!/bin/bash
+# Self-test for Scripts/ci.sh: job names, recipes, argument handling and the dry run.
+set -euo pipefail
+scripts=$(cd "$(dirname "$0")" && pwd)
+root=$(dirname "$scripts")
+cd "$root"
+PYTHONDONTWRITEBYTECODE=1 python3 -B - "$scripts" <<'PY'
+import json, os, sys, unittest
+sys.path.insert(0, sys.argv[1])
+import ci_tool as ci
+
+ROOT = os.path.dirname(sys.argv[1])
+WORKFLOW = open(os.path.join(ROOT, ".github/workflows/ci.yml")).read()
+RECIPES = json.load(open(os.path.join(ROOT, ".xiabo/recipes.json")))
+JOBS = ci.parse_jobs(WORKFLOW)
+
+
+class JobMapping(unittest.TestCase):
+    def test_hosted_names_are_the_status_contexts(self):
+        self.assertEqual(dict(JOBS), {
+            "swift-package": "swift build + swift test",
+            "mac-app-tests": "Mac app tests",
+            "qa-display-smoke": "QA display and rendered layout",
+        })
+
+    def test_every_job_has_one_recipe_that_replays_it(self):
+        self.assertEqual(ci.check_recipes(JOBS, RECIPES), [])
+
+    def test_recipe_drift_is_reported(self):
+        self.assertIn("no recipe for job mac-app-tests", ci.check_recipes(JOBS, {k: v for k, v in RECIPES.items() if k != "mac-app-tests"}))
+        self.assertIn("recipe extra has no job in ci.yml (name non-CI recipes dev-*)", ci.check_recipes(JOBS, {**RECIPES, "extra": {}}))
+        self.assertTrue(ci.check_recipes(JOBS, {**RECIPES, "swift-package": {"command": ["true"], "requires": ["os=macos"]}}))
+
+    def test_job_selection(self):
+        keys = [k for k, _ in JOBS]
+        self.assertEqual(ci.resolve_jobs(JOBS, None), keys)
+        self.assertEqual(ci.resolve_jobs(JOBS, ["Mac app tests"]), ["mac-app-tests"])
+        self.assertEqual(ci.resolve_jobs(JOBS, ["qa-display-smoke", "swift-package", "swift-package"]), ["swift-package", "qa-display-smoke"])
+        with self.assertRaises(ci.CIError):
+            ci.resolve_jobs(JOBS, ["nope"])
+
+    def test_only_the_graphical_jobs_are_pinned(self):
+        pins = {k: (v.get("ci") or {}).get("pin") for k, v in RECIPES.items() if k in dict(JOBS)}
+        self.assertEqual(pins, {"swift-package": None, "mac-app-tests": "local", "qa-display-smoke": "local"})
+        argv = ci.xiabo_submit_argv("/r", "abc", "qa-display-smoke", RECIPES["qa-display-smoke"])
+        self.assertEqual(argv[argv.index("--worker") + 1], "local")
+        self.assertNotIn("--worker", ci.xiabo_submit_argv("/r", "abc", "swift-package", RECIPES["swift-package"]))
+        self.assertEqual(ci.xiabo_submit_argv("/r", "abc", "mac-app-tests", RECIPES["mac-app-tests"], "air32")[-2:], ["--worker", "air32"])
+
+
+class Statuses(unittest.TestCase):
+    def test_description_round_trips(self):
+        text = ci.describe_status("success", job_id=12, runner="air32", tested="1" * 40, base="2" * 40, seconds=754)
+        self.assertLessEqual(len(text), 140)
+        self.assertEqual(ci.parse_status_description(text), {"job": 12, "runner": "air32", "merge": "1111111", "base": "2222222", "rev": None})
+        rev = ci.describe_status("failure", job_id=3, runner="local", tested="a" * 40, base=None)
+        self.assertEqual(ci.parse_status_description(rev)["rev"], "aaaaaaa")
+        self.assertIsNone(ci.parse_status_description("Build succeeded"))
+
+    def test_xiabo_states(self):
+        self.assertEqual([ci.state_for(s) for s in ("passed", "failed", "unresolved", "withdrawn")], ["success", "failure", "error", "error"])
+
+    def reports(self, statuses, runs):
+        return ci.latest_reports(["Mac app tests"], statuses, runs)
+
+    def test_newest_source_wins_and_base_must_be_current(self):
+        base, date = "b" * 40, ci.parse_time("2026-12-09T10:00:00Z")
+        local = {"context": "Mac app tests", "state": "success", "updated_at": "2026-12-09T11:00:00Z",
+                 "description": ci.describe_status("success", job_id=1, runner="local", tested="m" * 40, base=base)}
+        hosted = {"name": "Mac app tests", "status": "completed", "conclusion": "failure", "started_at": "2026-12-09T09:00:00Z", "completed_at": "2026-12-09T09:30:00Z"}
+        rows, problems = ci.assess(self.reports([local], [hosted]), base, date)
+        self.assertEqual((rows[0][1], problems), ("xiabo", []))
+        _, problems = ci.assess(self.reports([local], [hosted]), "c" * 40, date)
+        self.assertEqual(problems, ["Mac app tests: result does not contain the current base"])
+        newer = dict(hosted, started_at="2026-12-09T12:00:00Z", completed_at="2026-12-09T12:10:00Z")
+        rows, problems = ci.assess(self.reports([local], [newer]), base, date)
+        self.assertEqual(rows[0][1], "github")
+        self.assertEqual(problems, ["Mac app tests: latest report is failure (github)"])
+        self.assertEqual(ci.assess(self.reports([], []), base, date)[1], ["Mac app tests: no report for this head"])
+
+
+class AdHoc(unittest.TestCase):
+    def test_dev_recipes_are_valid_and_not_ci_jobs(self):
+        dev = [k for k in RECIPES if k.startswith("dev-")]
+        self.assertEqual(sorted(dev), ["dev-ledger-rhythm", "dev-mac-app-tests", "dev-swift-test", "dev-ui-pass"])
+        for key in dev:
+            self.assertEqual(RECIPES[key]["command"][0], "Scripts/dev-run.sh")
+        self.assertEqual({k: (RECIPES[k].get("ci") or {}).get("pin") for k in dev},
+                         {"dev-swift-test": None, "dev-mac-app-tests": "local", "dev-ui-pass": "local", "dev-ledger-rhythm": "local"})
+        self.assertIn("recipe stray has no job in ci.yml (name non-CI recipes dev-*)", ci.check_recipes(JOBS, {**RECIPES, "stray": {"command": ["x"], "requires": ["os=macos"]}}))
+
+    def test_adhoc_command_form(self):
+        argv = ci.xiabo_adhoc_argv("/r", "abc", ["Scripts/dev-run.sh", "ui-pass", "--pace-states"], pin_local=True)
+        self.assertEqual(argv[argv.index("--"):], ["--", "Scripts/dev-run.sh", "ui-pass", "--pace-states"])
+        self.assertEqual(argv[argv.index("--worker") + 1], "local")
+        self.assertEqual([argv[i + 1] for i, a in enumerate(argv) if a == "--requires"], ["os=macos", "xcode=27"])
+        self.assertNotIn("--worker", ci.xiabo_adhoc_argv("/r", "abc", ["true"], pin_local=False))
+
+
+class Arguments(unittest.TestCase):
+    def parse(self, *argv):
+        return ci.build_parser().parse_args(argv)
+
+    def test_targets(self):
+        self.assertEqual(self.parse("local", "--pr", "7", "--job", "Mac app tests").pr, 7)
+        self.assertEqual(self.parse("local", "--rev", "abc").rev, "abc")
+        for bad in (("local",), ("local", "--pr", "1", "--rev", "x"), ("status",), ("nope", "--pr", "1")):
+            with self.assertRaises(SystemExit), open(os.devnull, "w") as sink:
+                import contextlib
+                with contextlib.redirect_stderr(sink):
+                    self.parse(*bad)
+
+
+unittest.main(argv=["ci-tool"], verbosity=1, exit=True)
+PY
+
+# The dry run needs no network, xiabo or credentials.
+if git rev-parse --verify HEAD >/dev/null 2>&1 && git cat-file -e "HEAD:.xiabo/recipes.json" 2>/dev/null; then
+    out=$("$scripts/ci.sh" local --rev HEAD --dry-run --repo-slug example/pacemark)
+    grep -F "would run: xiabo submit" <<<"$out" >/dev/null
+    [[ $(grep -c "would run: xiabo submit" <<<"$out") == 3 ]]
+    [[ $(grep -c -- "--recipe qa-display-smoke --worker local" <<<"$out") == 1 ]]
+    [[ $(grep -c -- "--recipe mac-app-tests --worker local" <<<"$out") == 1 ]]
+    [[ $(grep -c "would post status success" <<<"$out") == 3 ]]
+    grep -F "[swift build + swift test]" <<<"$out" >/dev/null
+    grep -F "[Mac app tests]" <<<"$out" >/dev/null
+    grep -F "[QA display and rendered layout]" <<<"$out" >/dev/null
+    one=$("$scripts/ci.sh" local --rev HEAD --dry-run --repo-slug example/pacemark --job "Mac app tests")
+    [[ $(grep -c "would run: xiabo submit" <<<"$one") == 1 ]]
+    ran=$("$scripts/ci.sh" run dev-swift-test --dry-run)
+    grep -F -- "--recipe dev-swift-test" <<<"$ran" >/dev/null
+    ran=$("$scripts/ci.sh" run --qa --dry-run -- Scripts/dev-run.sh ui-pass --pace-states)
+    grep -F -- "--worker local" <<<"$ran" >/dev/null
+    grep -F -- "-- Scripts/dev-run.sh ui-pass --pace-states" <<<"$ran" >/dev/null
+    if "$scripts/ci.sh" run --dry-run >/dev/null 2>err; then echo "run without a target accepted" >&2; exit 1; fi
+    if "$scripts/ci.sh" local --rev HEAD --dry-run --repo-slug example/pacemark --job nope >/dev/null 2>err; then
+        echo "unknown job accepted" >&2; exit 1
+    fi
+    grep -F "Unknown CI job" err >/dev/null; rm -f err
+else
+    echo "dry-run check skipped: no committed .xiabo/recipes.json at HEAD"
+fi
+echo "ci tool self-test passed"

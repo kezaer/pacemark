@@ -53,6 +53,7 @@ jobs:
       - run: ./Scripts/check-product-lints.sh
       - run: ./Scripts/test-product-rules.sh
       - run: ./Scripts/test-stored-state.sh
+      - run: ./Scripts/test-ci-tool.sh
       - run: ./Scripts/test-clean-test-preferences.sh
       - run: bash Scripts/test-stamp-local-version.sh
       - run: Scripts/check-test-preferences.sh bash Scripts/test-pacemark-install.sh
