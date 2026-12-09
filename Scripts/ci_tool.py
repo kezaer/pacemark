@@ -261,7 +261,14 @@ def hosted_runs(slug, head):
 
 def cancel_hosted(slug, head, *, dry_run):
     cancelled = []
-    for item in hosted_runs(slug, head):
+    try:
+        runs = hosted_runs(slug, head)
+    except CIError as error:
+        if not dry_run:
+            raise
+        say(f"  would cancel any queued or running hosted run for {short(head)} (not looked up: {str(error)[-60:]})")
+        return cancelled
+    for item in runs:
         if item["status"] not in HOSTED_ACTIVE:
             continue
         if dry_run:
