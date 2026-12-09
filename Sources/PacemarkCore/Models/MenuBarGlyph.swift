@@ -44,7 +44,7 @@ public enum MenuBarGlyph {
         case .grok, .cursor: return maximumNormalizedRingInkRadius
         case .copilot: return 0.56
         case .opencode: return 0.65
-        case .antigravity: return 0.685
+        case .antigravity: return 0.50
         default: return 0.50
         }
     }
@@ -65,7 +65,7 @@ public enum MenuBarGlyph {
         case let .providerMark(provider):
             aspect = PacemarkBrandMark.inkAspect(for: provider.raw)
             switch provider {
-            case .antigravity: opticalScale = 0.78
+            case .antigravity: opticalScale = 1.1
             case .claude, .codex: opticalScale = 1
             default: opticalScale = 0.9
             }

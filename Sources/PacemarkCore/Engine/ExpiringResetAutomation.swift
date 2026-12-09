@@ -18,7 +18,7 @@ enum ExpiringResetStop: String, Codable, Sendable {
         case .signIn: .needsReauth("Sign in to Codex again")
         case .subscriptionRequired: .scopeDenied("Sign in to Codex with a ChatGPT subscription")
         case .updateCodex: .providerSetup(.codexAppServerUnsupported)
-        case .identityChanged: .needsReauth("The Codex account changed")
+        case .identityChanged: .needsReauth("The ChatGPT account changed")
         case .installCodex: .providerSetup(.codexCLIMissing)
         case .noCredit: .scopeDenied("Codex reports no reset available")
         case .noEligibleLimit: .scopeDenied("No Codex limit can be reset")

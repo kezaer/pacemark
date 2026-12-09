@@ -144,9 +144,8 @@ public enum PacemarkBrandColorValues {
     /// palette is a warm neutral (the mark's inner block is `#5A5858`), which keeps it apart
     /// from the cooler neutrals (U6, OpenCode plan).
     public static let opencode = PacemarkRGBColor(red: 0.35, green: 0.34, blue: 0.34)
-    /// Antigravity ships its monochrome mark (the color mark's blurred gradient does not
-    /// survive AppKit's SVG renderer), so it takes a neutral like the other monochrome marks.
-    /// The mark, not this accent, tells them apart.
+    /// Google AI Ultra's Gemini mark is a four-colour gradient, so its accent is a neutral
+    /// like the monochrome marks'. The mark, not this accent, tells them apart.
     public static let antigravity = PacemarkRGBColor(red: 0.36, green: 0.36, blue: 0.38)
 
     public static func monochromeMarkInk(dark: Bool) -> PacemarkRGBColor {
@@ -240,7 +239,7 @@ public enum PacemarkColorValues {
         // OpenCode uses the warm neutral of its palette.
         case (ProviderID.opencode.raw, false): PacemarkRGBColor(red: 0.18, green: 0.17, blue: 0.17)
         case (ProviderID.opencode.raw, true): PacemarkRGBColor(red: 0.82, green: 0.81, blue: 0.81)
-        // Antigravity uses a neutral accent.
+        // Google AI Ultra uses a neutral accent.
         case (ProviderID.antigravity.raw, false): PacemarkRGBColor(red: 0.18, green: 0.18, blue: 0.20)
         case (ProviderID.antigravity.raw, true): PacemarkRGBColor(red: 0.81, green: 0.82, blue: 0.84)
         default: nil
@@ -601,10 +600,9 @@ public enum PacemarkBrandMark {
         // frame plus its translucent inner block) in a box only 0.8 as wide.
         // Its 10.4pt width leaves a wider title gap than Claude’s.
         case ProviderID.opencode.raw: 1.00
-        // Antigravity 1.00: an arch wider than it is tall, ~0.37 coverage, so
-        // like Copilot it scores a little under Claude by optical size. At 1.00 it is 13pt
-        // wide, Claude's width, which keeps the title gap level with the other marks.
-        case ProviderID.antigravity.raw: 1.00
+        // Google AI Ultra's Gemini sparkle covers ~0.35 of its square with thin tips, the
+        // same mass the OpenAI Blossom scores at 1.08. Its tips are thinner, so live light and dark captures settled it at 1.12.
+        case ProviderID.antigravity.raw: 1.12
         // The X's 95% ink radius was 6.69 pt in the base gauge. Its peers' median was 6.02 pt.
         case xSubscriptionKey: 0.90
         default: 1.0
@@ -627,7 +625,8 @@ public enum PacemarkBrandMark {
         case ProviderID.copilot.raw: 24.0 / 20.03
         // OpenCode's block is a 4:5 portrait (its official 240 × 300 artboard is all ink).
         case ProviderID.opencode.raw: 240.0 / 300.0
-        case ProviderID.antigravity.raw: 24.0 / 22.1087
+        // The Gemini sparkle's trimmed artwork is square.
+        case ProviderID.antigravity.raw: 1.0
         default: 1.0
         }
     }

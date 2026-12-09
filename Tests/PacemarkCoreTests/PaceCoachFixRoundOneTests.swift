@@ -105,7 +105,7 @@ struct PaceCoachFixRoundOneTests {
         harness.store.renameAccount(harness.keys[0], to: "Renamed")
         harness.scheduler.runAll()
         await harness.coordinator.waitForPendingPosts()
-        #expect(harness.paceBanners.first?.title == "Codex Weekly (Renamed): limit reached")
+        #expect(harness.paceBanners.first?.title == "ChatGPT Weekly (Renamed): limit reached")
     }
 
     @Test func aDisabledSurfaceOrARemovedRowDropsTheProposal() async {

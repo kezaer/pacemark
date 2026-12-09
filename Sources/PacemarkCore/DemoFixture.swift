@@ -920,7 +920,7 @@ extension DemoFixture {
             pairs = [
                 builtInProviderPair(provider: .claude, snapshot: claudeSnapshot, label: "Main"),
                 builtInProviderPair(provider: .codex, snapshot: codexLite, label: "100"),
-                (work, DemoUsageProvider(id: .codex, displayName: "Codex", snapshot: codexPro, accountID: work.id)),
+                (work, DemoUsageProvider(id: .codex, displayName: ProviderID.codex.displayName, snapshot: codexPro, accountID: work.id)),
                 builtInProviderPair(provider: .grok, snapshot: grok, label: "Main"),
                 builtInProviderPair(provider: .antigravity, snapshot: antigravity, label: "Main"),
             ]
@@ -1044,7 +1044,7 @@ extension DemoFixture {
             pairs = [
                 builtInProviderPair(provider: .claude, snapshot: claude, label: "Main"),
                 builtInProviderPair(provider: .codex, snapshot: mainCodex, label: "100"),
-                (work, DemoUsageProvider(id: .codex, displayName: "Codex", snapshot: workCodex, accountID: work.id)),
+                (work, DemoUsageProvider(id: .codex, displayName: ProviderID.codex.displayName, snapshot: workCodex, accountID: work.id)),
             ]
             if groups {
                 let account = ProviderAccount(id: AccountID("work"), providerID: .claude, label: "Work")

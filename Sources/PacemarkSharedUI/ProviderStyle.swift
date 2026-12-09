@@ -17,7 +17,7 @@ public enum ProviderStyle {
         }
     }
 
-    /// Claude keeps its brand colour. Ink marks follow the surface appearance.
+    /// Claude and Google AI Ultra keep their brand colours. Ink marks follow the surface appearance.
     public static func svgResourceName(for id: ProviderID, scheme: ColorScheme) -> String? {
         switch id {
         case .claude: return "claude-color"
@@ -25,7 +25,7 @@ public enum ProviderStyle {
         case .grok, .cursor: return scheme == .dark ? "grok-dark" : "grok-light"
         case .copilot: return scheme == .dark ? "copilot-dark" : "copilot-light"
         case .opencode: return scheme == .dark ? "opencode-dark" : "opencode-light"
-        case .antigravity: return scheme == .dark ? "antigravity-dark" : "antigravity-light"
+        case .antigravity: return "gemini-color"
         default: return nil
         }
     }

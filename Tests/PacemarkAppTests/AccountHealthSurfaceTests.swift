@@ -268,7 +268,7 @@ struct AccountHealthSurfaceTests {
             #expect(text == ledger.recovery.message)
             #expect(ledger.recipe.readingHealth.needsLoginReset)
         }
-        #expect(recorder.posts.map(\.title) == ["Codex signed out"])
+        #expect(recorder.posts.map(\.title) == ["ChatGPT signed out"])
     }
 
     private func preferences(for id: ProviderID) -> Preferences {

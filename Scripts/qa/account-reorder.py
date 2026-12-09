@@ -93,24 +93,24 @@ def main():
         top = center(before['100'])
         bottom = center(before['200'])
         if top[1] >= bottom[1]:
-            raise RuntimeError('Expected Codex 100 above 200 before the drag')
+            raise RuntimeError('Expected ChatGPT 100 above 200 before the drag')
         mouse('down', bottom)
         lifted = (bottom[0] + 32, top[1])
         mouse('drag', lifted)
         qa('shot', args.output / 'popover-account-preview-dark-2x.png', '--window', 'popover')
         if name_frames()['200']['x'] < before['200']['x'] + 24:
-            raise RuntimeError('Expected the Codex 200 row to follow the drag')
+            raise RuntimeError('Expected the ChatGPT 200 row to follow the drag')
         mouse('up', lifted)
         after = name_frames()
         if after['200']['y'] >= after['100']['y'] or abs(after['200']['x'] - before['200']['x']) > 2:
-            raise RuntimeError('Expected Codex 200 above 100 and aligned after the drop')
+            raise RuntimeError('Expected ChatGPT 200 above 100 and aligned after the drop')
         qa('shot', args.output / 'popover-account-reordered-dark-2x.png', '--window', 'popover')
 
         qa('launch', *fixture, '--status-item')
         geometry = json.loads(qa('geometry', '--window', 'status'))
         label = next(row['title'] for row in geometry['geometry'] if row['role'] == 'AXImage')
-        if 'Codex 200' not in label or 'Codex 100' not in label or label.index('Codex 200') >= label.index('Codex 100'):
-            raise RuntimeError(f'Expected the status item to read Codex 200 before 100: {label}')
+        if 'ChatGPT 200' not in label or 'ChatGPT 100' not in label or label.index('ChatGPT 200') >= label.index('ChatGPT 100'):
+            raise RuntimeError(f'Expected the status item to read ChatGPT 200 before 100: {label}')
         qa('shot', args.output / 'status-account-reordered-dark-2x.png', '--window', 'status')
         print(label)
     finally:

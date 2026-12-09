@@ -785,7 +785,7 @@ public enum UsageSurface: String, CaseIterable, Sendable, Codable, Equatable {
     public var displayName: String {
         switch self {
         case .claudeSubscription: return "Claude subscription"
-        case .codexSubscription: return "Codex subscription"
+        case .codexSubscription: return "\(providerID.displayName) subscription"
         case .grokSubscription, .cursorSubscription: return providerID.displayName
         case .copilotSubscription: return "Copilot subscription"
         case .anthropicAPI: return "Anthropic API spend"
@@ -793,7 +793,7 @@ public enum UsageSurface: String, CaseIterable, Sendable, Codable, Equatable {
         case .xaiAPI: return "Grok API spend"
         case .cursorAPI: return "Grok Build on-demand spend"
         case .opencodeSubscription: return "OpenCode subscription"
-        case .antigravitySubscription: return "Antigravity subscription"
+        case .antigravitySubscription: return providerID.displayName
         }
     }
 

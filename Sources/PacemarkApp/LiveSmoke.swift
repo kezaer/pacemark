@@ -171,7 +171,7 @@ enum LiveSmoke {
 
         func deliver(_ name: String) async throws {
             let content = NotificationContent(
-                identifier: name, threadIdentifier: "live-smoke", title: "Codex has banked resets",
+                identifier: name, threadIdentifier: "live-smoke", title: "ChatGPT has banked resets",
                 body: "", target: store.displayAccounts(for: .codex).first.map { .init(account: $0.key) }
             )
             _ = await callouts.post(content)

@@ -5,9 +5,9 @@ Sources/PacemarkApp/UI/AccountsSettings/AccountsSettingsProviderGroup.swift|help
 Sources/PacemarkApp/UI/AccountsSettings/AccountsSettingsProviderGroup.swift|raw-switch|1|The provider-wide switch is allowed in the card header beside Add Source.
 Sources/PacemarkApp/UI/AccountsSettings/AccountsSettingsRowActions.swift|destructive-confirm:Sign Out and Set Up Again|1|requestReset opens AccountsSettingsTile's reset confirmation across views.
 Sources/PacemarkApp/UI/AccountsSettings/AddAccountSourceSheet.swift|help-as-error:"Choose where Pacemark should read \(displayName) usage from."|1|Explains source choices, provider support or a folder path.
-Sources/PacemarkApp/UI/AccountsSettings/AddAccountSourceSheet.swift|help-as-error:"No T3 Code \(displayName) logins found."|1|Explains source choices, provider support or a folder path.
-Sources/PacemarkApp/UI/AccountsSettings/AddAccountSourceSheet.swift|help-as-error:"Pacemark creates a separate configuration folder and opens Terminal so you can sign in with the official \(displayName) CLI."|1|Explains source choices, provider support or a folder path.
-Sources/PacemarkApp/UI/AccountsSettings/AddAccountSourceSheet.swift|help-as-error:"\(displayName) supports one CLI account. Use Existing CLI to track that login."|1|Explains source choices, provider support or a folder path.
+Sources/PacemarkApp/UI/AccountsSettings/AddAccountSourceSheet.swift|help-as-error:"No T3 Code \(toolName) logins found."|1|Explains source choices, provider support or a folder path.
+Sources/PacemarkApp/UI/AccountsSettings/AddAccountSourceSheet.swift|help-as-error:"Pacemark creates a separate configuration folder and opens Terminal so you can sign in with the official \(toolName) CLI."|1|Explains source choices, provider support or a folder path.
+Sources/PacemarkApp/UI/AccountsSettings/AddAccountSourceSheet.swift|help-as-error:"\(toolName) supports one CLI account. Use Existing CLI to track that login."|1|Explains source choices, provider support or a folder path.
 Sources/PacemarkApp/UI/AccountsSettings/AddAccountSourceSheet.swift|help-as-error:detail|2|Explains source choices, provider support or a folder path.
 Sources/PacemarkApp/UI/AccountsSettings/AddAccountSourceSheet.swift|help-as-error:note|1|Explains source choices, provider support or a folder path.
 Sources/PacemarkApp/UI/AccountsSettings/AddAccountSourceSheet.swift|help-as-error:path|1|Explains source choices, provider support or a folder path.

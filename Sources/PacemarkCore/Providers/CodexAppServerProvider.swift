@@ -804,7 +804,7 @@ public struct CodexAppServerProvider: UsageProvider, CodexResetDetailsRefreshing
     private let creditCache = ResetCreditCache()
     public let id = ProviderID.codex
     public let accountID: AccountID
-    public let displayName = "Codex"
+    public let displayName = ProviderID.codex.displayName
     public var pollingLane: ProviderPollingLane { .serial("codex-app-server") }
 
     private let home: CodexHome

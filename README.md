@@ -1,6 +1,6 @@
 # Pacemark
 
-Pacemark shows AI subscription usage in the Mac menu bar. Track Claude, ChatGPT/Codex, X Subscription, Antigravity, GitHub Copilot and OpenCode Go. X Subscription reads the Grok Build CLI (`grok`) or Agent CLI (`agent`) and shows a shared allowance once. Open the popover to see each account's remaining allowance, when it resets and how your spending pace compares with the time left.
+Pacemark shows AI subscription usage in the Mac menu bar. Track Claude, ChatGPT (Codex CLI), X Subscription, Google AI Ultra (Antigravity CLI), GitHub Copilot and OpenCode Go. X Subscription reads the Grok Build CLI (`grok`) or Agent CLI (`agent`) and shows a shared allowance once. Open the popover to see each account's remaining allowance, when it resets and how your spending pace compares with the time left.
 
 <img src="docs/images/popover-light.png" alt="Usage meters and reset times in the light popover" width="384">
 <img src="docs/images/settings-dark.png" alt="Menu Bar settings in dark mode" width="480">

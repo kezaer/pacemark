@@ -112,7 +112,7 @@ struct SettingsCardContainmentTests {
             await host.layout()
             let state = "Expiring Resets (\(scenario.rawValue)) at \(width) pt, \(scale)x"
             let rails = try host.checkTableColumns(
-                ["account", "expires", "remaining"], state: state, cardTitles: ["Codex"],
+                ["account", "expires", "remaining"], state: state, cardTitles: ["ChatGPT"],
                 cellCounts: ["account": dated + undated, "expires": dated, "remaining": dated, "availability": undated]
             )
             let expires = try #require(rails["expires"])
@@ -248,7 +248,7 @@ struct SettingsCardContainmentTests {
 
         @discardableResult
         func checkTableColumns(_ names: [String], state: String,
-                               cardTitles: Set<String> = ["Claude", "Codex", "Antigravity"],
+                               cardTitles: Set<String> = ["Claude", "ChatGPT", "Google AI Ultra"],
                                cellCounts: [String: Int] = [:]) throws -> [String: CGRect] {
             let tolerance: CGFloat = 0.5
             let tables = cards.values.compactMap { card -> (Card, [(name: String, frame: CGRect)])? in

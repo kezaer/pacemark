@@ -7,7 +7,7 @@ public enum SetupSessionCopy {
     public static let waitingForDeviceCode = "Waiting for device code…"
 
     public static func blockedByProviderLogin(_ provider: ProviderID) -> String {
-        "Another \(provider.displayName) sign-in is open"
+        "Another \(provider.toolName) sign-in is open"
     }
 }
 
@@ -32,7 +32,7 @@ public enum ProviderSignInCopy {
         case .claude: "Claude CLI"
         case .codex: "Codex CLI"
         case .copilot: "GitHub Copilot CLI"
-        default: "\(providerID.displayName) CLI"
+        default: "\(providerID.toolName) CLI"
         }
     }
 
@@ -51,15 +51,15 @@ public enum ProviderSignInCopy {
     /// PA10's one-line popover setup status, derived from the same state the card switches on.
     public static func popoverSetup(for providerID: ProviderID, again: Bool = false) -> String {
         again
-            ? "Sign in to \(providerID.displayName) again"
-            : "Sign in to \(providerID.displayName) to begin"
+            ? "Sign in to \(providerID.toolName) again"
+            : "Sign in to \(providerID.toolName) to begin"
     }
 
     /// The guided setup card's title.
     public static func cardTitle(for providerID: ProviderID, again: Bool = false) -> String {
         again
-            ? "Sign in to \(providerID.displayName) again"
-            : "Sign in to \(providerID.displayName)"
+            ? "Sign in to \(providerID.toolName) again"
+            : "Sign in to \(providerID.toolName)"
     }
 
     /// R2C7: the sentence states the cause; the button beside it names the act. "Install

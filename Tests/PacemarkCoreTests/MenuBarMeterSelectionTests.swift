@@ -41,7 +41,7 @@ struct MenuBarMeterSelectionTests {
         let row = try #require(store.menuBarMeterRows.first { $0.key == codex.key })
         #expect(row.account.account.compactAccountName == "CLI")
         #expect(store.menuBarMeters.map(\.badge) == [nil, nil, nil])
-        #expect(store.menuBarMeters.first { $0.sourceAccountKey == codex.key }?.accessibilityReading?.hasPrefix("Codex CLI,") == true)
+        #expect(store.menuBarMeters.first { $0.sourceAccountKey == codex.key }?.accessibilityReading?.hasPrefix("ChatGPT CLI,") == true)
 
         store.setMeterLabel("Workforce", for: row)
         #expect(store.menuBarMeters.first { $0.sourceAccountKey == codex.key }?.badge == "Workforc")

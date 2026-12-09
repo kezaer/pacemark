@@ -18,7 +18,7 @@ struct ExpiringResetsSettingsPane: View {
         SettingsPaneScaffold(SettingsPane.expiringResets.label) {
             if !hasAccounts {
                 SettingsLedgerTile {
-                    PDSEmptyState("No Codex accounts for expiring resets.") {
+                    PDSEmptyState("No ChatGPT accounts for expiring resets.") {
                         Button("Open Accounts", action: onOpenAccounts)
                             .buttonStyle(SetupChipButtonStyle(size: .small))
                             .accessibilityIdentifier("expiringResets.openAccounts")
@@ -28,7 +28,7 @@ struct ExpiringResetsSettingsPane: View {
                 SettingsLedgerTile {
                     PDSToggleRow(
                         title: "Use resets before they expire",
-                        help: "Pacemark uses one banked reset per expiry on eligible Codex accounts, including T3 Code and attached folders. If a temporary error occurs, it retries every minute until the reset expires.",
+                        help: "Pacemark uses one banked reset per expiry on eligible ChatGPT accounts, including T3 Code and attached folders. If a temporary error occurs, it retries every minute until the reset expires.",
                         isOn: Binding(get: { enabled }, set: store.setExpiringResetsEnabled)
                     )
                     if enabled { leadTimePicker }

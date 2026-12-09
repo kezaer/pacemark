@@ -389,7 +389,7 @@ def fixtures():
                    minimum=True, window='settings-confirmation',
                    actions=[('ax', 'press', 'notifications.accounts', '--window', 'settings')],
                    targets={'checklist': target(role='AXPopover'),
-                            'checklist.long-account': target(role='AXCheckBox', titlePrefix='Codex (مختبر',
+                            'checklist.long-account': target(role='AXCheckBox', titlePrefix='ChatGPT (مختبر',
                                                              fit={'size': 13, 'checkboxLabel': True},
                                                              inside={'role': 'AXPopover'})})
     yield settings('settings-warm-up-hours', 'warmUp', 'menubar', '--twelve-hour', minimum=True,
@@ -429,7 +429,7 @@ def fixtures():
                                         'cell.availability': ('expires', 'remaining')}}])
     yield settings('settings-spend-saved', 'apiSpend', 'spend-states', minimum=True)
     for name, action, marker in [
-        ('source-sheet', 'Add Codex source', 'accounts.codex.sourceDone'),
+        ('source-sheet', 'Add ChatGPT source', 'accounts.codex.sourceDone'),
         ('merged-source-details', 'accounts.codex.mergedSources', 'accounts.codex.detailDone'),
     ]:
         yield settings(f'settings-{name}', 'accounts', 'menubar', '--real-shape', minimum=True,
@@ -482,7 +482,7 @@ def fixtures():
         is_limited = state == 'limited'
         yield pose(f'status-six-meters-{state}', 'menubar', 'status', *six, actions=actions,
                    targets={'status.artwork': target(
-                       role='AXImage', titlePrefix='Claude weekly, 25 percent left, using very fast, resets in 3 days. Codex 100 weekly')},
+                       role='AXImage', titlePrefix='Claude weekly, 25 percent left, using very fast, resets in 3 days. ChatGPT 100 weekly')},
                    rules=[{'id': 'chosen meters still paint', 'kind': 'paintPresent', 'targets': ['status.artwork']},
                           {'id': 'percentage artwork width', 'kind': 'widthRange', 'targets': ['status.artwork'],
                            **({'maximum': 240} if is_limited else {'minimum': 300})}])

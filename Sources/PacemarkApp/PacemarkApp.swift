@@ -1504,7 +1504,7 @@ enum AppComposition {
         return UsageStore(
             providers: [
                 DemoUsageProvider(id: .claude, displayName: "Claude", snapshot: DemoFixture.claudeSnapshot),
-                DemoUsageProvider(id: .codex, displayName: "Codex", snapshot: DemoFixture.codexSnapshot),
+                DemoUsageProvider(id: .codex, displayName: ProviderID.codex.displayName, snapshot: DemoFixture.codexSnapshot),
             ],
             apiSpendProviders: [
                 DemoSpendProvider(id: .claude, displayName: "Anthropic API", snapshot: DemoFixture.anthropicSpend),
@@ -2207,7 +2207,7 @@ private enum QALaunch {
             let factory: @MainActor (ProviderAccount) -> any UsageProvider = { account in
                 let snapshot: UsageSnapshot = account.label == "Local"
                     ? .stale(for: .codex, reason: .providerSetup(.codexSignedOutInT3)) : DemoFixture.codexSnapshot
-                return DemoUsageProvider(id: .codex, displayName: "Codex", snapshot: snapshot,
+                return DemoUsageProvider(id: .codex, displayName: ProviderID.codex.displayName, snapshot: snapshot,
                                   accountID: account.id)
             }
             store = UsageStore(

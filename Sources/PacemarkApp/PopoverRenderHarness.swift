@@ -440,7 +440,7 @@ enum PopoverRenderHarness {
         let store = UsageStore(
             providers: [
                 DemoUsageProvider(id: .claude, displayName: "Claude", snapshot: claudeSnapshot(for: state)),
-                DemoUsageProvider(id: .codex, displayName: "Codex", snapshot: codexSnapshot(for: state)),
+                DemoUsageProvider(id: .codex, displayName: ProviderID.codex.displayName, snapshot: codexSnapshot(for: state)),
             ],
             apiSpendProviders: spendProviders(for: state),
             preferences: preferences,
@@ -585,7 +585,7 @@ enum PopoverRenderHarness {
         let store = UsageStore(
             providers: [
                 DemoUsageProvider(id: .claude, displayName: "Claude", snapshot: DemoFixture.claudeSnapshot),
-                DemoUsageProvider(id: .codex, displayName: "Codex", snapshot: DemoFixture.codexSnapshot),
+                DemoUsageProvider(id: .codex, displayName: ProviderID.codex.displayName, snapshot: DemoFixture.codexSnapshot),
             ],
             apiSpendProviders: [
                 DemoSpendProvider(id: .claude, displayName: "Anthropic API", snapshot: DemoFixture.anthropicSpend),
@@ -750,7 +750,7 @@ enum PopoverRenderHarness {
             store = UsageStore(
                 providers: [
                     DemoUsageProvider(id: .claude, displayName: "Claude", snapshot: DemoFixture.claudeSnapshot),
-                    DemoUsageProvider(id: .codex, displayName: "Codex", snapshot: DemoFixture.codexSnapshot),
+                    DemoUsageProvider(id: .codex, displayName: ProviderID.codex.displayName, snapshot: DemoFixture.codexSnapshot),
                 ],
                 apiSpendProviders: [
                     DemoSpendProvider(id: .claude, displayName: "Anthropic API", snapshot: DemoFixture.anthropicSpend),
@@ -795,7 +795,7 @@ enum PopoverRenderHarness {
     private static func renderAddSource(dark: Bool, to url: URL) async -> Bool {
         NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         let store = MenuBarRenderHarness.fixtureStore(preferences: renderPreferences(mode: .remaining))
-        let source = AddAccountSourceSheet(providerID: .codex, displayName: "Codex", store: store,
+        let source = AddAccountSourceSheet(providerID: .codex, displayName: ProviderID.codex.displayName, store: store,
                                            t3Sources: .constant(SharedT3AccountSources()),
                                            enableProvider: {}, addSeparateLogin: { false })
             .background(Color(nsColor: .windowBackgroundColor))

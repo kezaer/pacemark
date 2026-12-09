@@ -306,7 +306,7 @@ enum UIBenchHarness {
         case .single:
             providers = [
                 DemoUsageProvider(id: .claude, displayName: "Claude", snapshot: DemoFixture.claudeSnapshot),
-                DemoUsageProvider(id: .codex, displayName: "Codex", snapshot: DemoFixture.codexSnapshot),
+                DemoUsageProvider(id: .codex, displayName: ProviderID.codex.displayName, snapshot: DemoFixture.codexSnapshot),
             ]
         case .multi3, .multi5, .multi7:
             let demoScenario: DemoFixture.MultiAccountScenario = switch scenario {

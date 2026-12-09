@@ -1045,7 +1045,7 @@ struct AccountProbeSchedulerTests {
                        .builtIn(for: .codex)]
         )
         #expect(store.refreshReceiptTitle(for: work.accountKey) == "Claude Work")
-        #expect(store.refreshReceiptTitle(for: codex.accountKey) == "Codex")
+        #expect(store.refreshReceiptTitle(for: codex.accountKey) == "ChatGPT")
     }
 }
 

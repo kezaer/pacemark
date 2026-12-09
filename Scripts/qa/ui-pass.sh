@@ -430,7 +430,7 @@ notifications_master() {
     grep -Fq 'Warn when clearly off pace' "$tree"
     grep -Fq 'Celebrate good pace' "$tree"
     grep -Fq 'Remind me before unused usage resets' "$tree"
-    grep -Fq 'Tell me when Codex banks a new reset' "$tree"
+    grep -Fq 'Tell me when ChatGPT banks a new reset' "$tree"
     grep -Fq 'Billing periods' "$tree"
     forbid 'Alert style' "$tree"
     shot notifications settings
@@ -564,7 +564,7 @@ PYTHON
     "$qa" ax tree --window settings > "$tree"
     [[ $(grep -c 'AXCheckBox popoverSettings.show.* 1$' "$tree") == 7 ]]
     grep -Fq 'pds.cell.text.account  Claude, Main' "$tree"
-    grep -Fq 'pds.cell.text.account  Antigravity, Main' "$tree"
+    grep -Fq 'pds.cell.text.account  Google AI Ultra, Main' "$tree"
     grep -F "$fable" "$tree" | grep -Eq ' 1$'
     "$qa" ax press "$fable" --window settings
     "$qa" ax tree --window settings > "$tree"
@@ -765,9 +765,9 @@ accounts_layout() {
             done
             "$qa" ax scroll settings.scroll top --window settings
             sleep 0.4
-            "$qa" ax press 'Add Codex source' --window settings
+            "$qa" ax press 'Add ChatGPT source' --window settings
             sleep 0.5
-            "$qa" ax tree --window settings | grep -F 'Add a Codex source'
+            "$qa" ax tree --window settings | grep -F 'Add a ChatGPT source'
             capture_accounts_layout "$name-add-source"
             python3 Scripts/qa/accounts-layout.py "$out" "$name" "$width" "$source" || checks_pass=0
         done
@@ -1011,18 +1011,18 @@ for look in light dark; do
         grep -Fq '~/.codex-t3/pro100' "$tree"
         grep -Eq 'AXStaticText +CLI$' "$tree"
         capture_window "$out/merged-$look.png" settings
-        printf '<figure><img src="merged-%s.png" alt="Merged Codex sources"><figcaption>Merged sources (%s)</figcaption></figure>\n' \
+        printf '<figure><img src="merged-%s.png" alt="Merged ChatGPT sources"><figcaption>Merged sources (%s)</figcaption></figure>\n' \
             "$look" "$look" >> "$out/index.html"
         "$qa" ax press accounts.codex.detailDone --window settings
 
-        "$qa" ax press 'Add Codex source' --window settings
+        "$qa" ax press 'Add ChatGPT source' --window settings
         sleep 0.5
         tree="$out/add-$look.ax.txt"
         "$qa" ax tree --window settings > "$tree"
-        grep -Fq 'Add a Codex source' "$tree"
+        grep -Fq 'Add a ChatGPT source' "$tree"
         grep -F 'accounts.codex.sheet.signIn' "$tree" | grep -Fq 'Sign In for Local (T3 Code)'
         capture_window "$out/add-$look.png" settings
-        printf '<figure><img src="add-%s.png" alt="Add a Codex source"><figcaption>Add or sign in (%s)</figcaption></figure>\n' \
+        printf '<figure><img src="add-%s.png" alt="Add a ChatGPT source"><figcaption>Add or sign in (%s)</figcaption></figure>\n' \
             "$look" "$look" >> "$out/index.html"
 
         "$qa" ax press accounts.codex.sheet.add --window settings
@@ -1106,7 +1106,7 @@ for status in ("Off in T3", "Signed out"):
         grep -F 'AXCheckBox' "$tree" | grep -Fq 'Use resets before they expire 0'
         forbid 'expiringResets.leadTime' "$tree"
         forbid 'AXDisclosureTriangle' "$tree"
-        grep -Fq 'Codex, 4 accounts' "$tree"
+        grep -Fq 'ChatGPT, 4 accounts' "$tree"
         [[ $(awk '/expiringResets[.]expiry.*Expires in/ { count++ } END { print count+0 }' "$tree") == 4 ]]
         grep -Fq 'Reset expiry dates are unavailable' "$tree"
         grep -Fq 'No banked resets' "$tree"
@@ -1164,7 +1164,7 @@ for status in ("Off in T3", "Signed out"):
         launch_fixture --scenario copilot-no-reading --appearance "$look" --pane expiringResets
         tree="$out/expiring-resets-no-codex-$look.ax.txt"
         "$qa" ax tree --window settings > "$tree"
-        grep -Fq 'No Codex accounts for expiring resets.' "$tree"
+        grep -Fq 'No ChatGPT accounts for expiring resets.' "$tree"
         grep -Fq 'Open Accounts' "$tree"
         forbid 'Use resets before they expire' "$tree"
         shot expiring-resets-no-codex settings

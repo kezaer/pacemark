@@ -1775,6 +1775,12 @@ private final class GrokDeviceCodeSetupHarness {
         }
     }
 
+    @Test func googleAIUltraKeepsItsColourMarkInBothSchemes() {
+        #expect(ProviderStyle.svgResourceName(for: .antigravity, scheme: .light) == "gemini-color")
+        #expect(ProviderStyle.svgResourceName(for: .antigravity, scheme: .dark) == "gemini-color")
+        #expect(ProviderStyle.svgResourceName(for: ProviderID.antigravity.subscriptionGlyph, scheme: .dark) == "gemini-color")
+    }
+
     @Test func monochromeProvidersSelectSchemeSpecificMarks() {
         #expect(ProviderStyle.svgResourceName(for: .grok, scheme: .light) == "grok-light")
         #expect(ProviderStyle.svgResourceName(for: .grok, scheme: .dark) == "grok-dark")
@@ -1784,8 +1790,6 @@ private final class GrokDeviceCodeSetupHarness {
         #expect(ProviderStyle.svgResourceName(for: .copilot, scheme: .dark) == "copilot-dark")
         #expect(ProviderStyle.svgResourceName(for: .opencode, scheme: .light) == "opencode-light")
         #expect(ProviderStyle.svgResourceName(for: .opencode, scheme: .dark) == "opencode-dark")
-        #expect(ProviderStyle.svgResourceName(for: .antigravity, scheme: .light) == "antigravity-light")
-        #expect(ProviderStyle.svgResourceName(for: .antigravity, scheme: .dark) == "antigravity-dark")
     }
 
 }

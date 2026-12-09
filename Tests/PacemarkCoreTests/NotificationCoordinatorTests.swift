@@ -131,7 +131,7 @@ struct NotificationCoordinatorTests {
         let epochMinutes = Int(now.addingTimeInterval(5 * 3_600).timeIntervalSince1970 / 60)
         #expect(posted.identifier == "use-it-up.codex.primary.weekly.\(epochMinutes)")
         #expect(posted.threadIdentifier == "codex.primary")
-        #expect(posted.title.hasPrefix("27% of Codex"))
+        #expect(posted.title.hasPrefix("27% of ChatGPT"))
         #expect(!posted.title.contains("("))
         #expect(harness.ledger.entry(for: codexBuiltIn, windowID: "weekly") != nil)
 
@@ -183,7 +183,7 @@ struct NotificationCoordinatorTests {
         await settle(harness)
         let banner = try #require(harness.poster.posted.first)
         #expect(harness.poster.posted.count == 1)
-        #expect(banner.title == "Antigravity signed out")
+        #expect(banner.title == "Google AI Ultra signed out")
         #expect(banner.identifier.hasPrefix(SignOutCallout.prefix))
         #expect(banner.target?.account == key)
         #expect(banner.calloutText == "Signed out, sign in again")
@@ -355,7 +355,7 @@ struct NotificationCoordinatorTests {
         #expect(harness.poster.posted.count == 1)
         #expect(posted.identifier == "codex-banked.primary.2")
         #expect(posted.threadIdentifier == "codex.primary")
-        #expect(posted.title == "Codex banked a reset")
+        #expect(posted.title == "ChatGPT banked a reset")
         #expect(posted.body == "You now have 2 banked resets.")
         #expect(harness.baseline.baselineCount(for: codexBuiltIn) == 2)
     }

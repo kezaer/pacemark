@@ -111,7 +111,7 @@ struct DisplayAccountsTests {
         #expect(projection.primaryKey == rig.store.primaryAccount(for: .codex)?.key)
         #expect(projection.mergeMap.isEmpty)
         #expect(rig.store.menuBarMeterRows.filter(\.isShown).first?.key == rig.key)
-        #expect(rig.store.refreshReceiptTitle(for: rig.key) == "Codex CLI")
+        #expect(rig.store.refreshReceiptTitle(for: rig.key) == "ChatGPT CLI")
     }
 
     @Test func oneRememberedAccountFollowsTheEngineRows() async {
@@ -127,8 +127,8 @@ struct DisplayAccountsTests {
         #expect(rig.store.menuBarMeterRows.filter(\.isShown).first?.key == rig.key)
         #expect(rig.store.snapshot(for: .codex).windows.last?.utilization == 3)
         // The receipt names accounts once the provider shows several rows.
-        #expect(rig.store.refreshReceiptTitle(for: rig.key) == "Codex CLI")
-        #expect(rig.store.refreshReceiptTitle(for: work) == "Codex Work")
+        #expect(rig.store.refreshReceiptTitle(for: rig.key) == "ChatGPT CLI")
+        #expect(rig.store.refreshReceiptTitle(for: work) == "ChatGPT Work")
         // The row draws its last reading.
         #expect(rig.store.snapshot(for: work).windows.last?.utilization == 90)
         #expect(rig.store.snapshot(for: work).freshness != .live)
@@ -152,7 +152,7 @@ struct DisplayAccountsTests {
         #expect(rig.store.displayAccounts(for: .codex).map(\.key) == [rig.key])
         #expect(rig.store.snapshot(for: work).freshness == .pending)
         #expect(rig.store.snapshot(for: work).windows.isEmpty)
-        #expect(rig.store.refreshReceiptTitle(for: rig.key) == "Codex")
+        #expect(rig.store.refreshReceiptTitle(for: rig.key) == "ChatGPT")
         #expect(rig.store.displayProjection(for: .codex).row(for: work) == nil)
     }
 
@@ -205,7 +205,7 @@ struct DisplayAccountsTests {
         #expect(rig.defaults.data(forKey: "defaultLoginRecords.v1") != recordsBefore)
         #expect(rig.store.accounts(for: .codex).map(\.label) == ["Main"])
         #expect(rig.store.displayAccounts(for: .codex).map(\.label) == ["Main", "Esper Labs"])
-        #expect(rig.store.refreshReceiptTitle(for: work) == "Codex Esper Labs")
+        #expect(rig.store.refreshReceiptTitle(for: work) == "ChatGPT Esper Labs")
     }
 
     // MARK: Aging (KTD10, U6 mode)

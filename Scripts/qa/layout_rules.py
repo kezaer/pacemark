@@ -776,7 +776,7 @@ def check(path, report):
         # The upper tolerance allows for different letter shapes and the chip outline.
         reference = disabled_labels.get("Using very fast, or out of quota early.", 0)
         record("Disabled labels", "Pace help provides a contrast reference", reference, reference >= 3)
-        expected = ("Applies to", "3 reminders", "Codex", *scope_chips) if "-bottom-" in pose else (
+        expected = ("Applies to", "3 reminders", "ChatGPT", *scope_chips) if "-bottom-" in pose else (
             "Account activity", "Account sign-outs", "Accounts", "All accounts", "Pace"
         )
         for title in expected:
