@@ -313,7 +313,7 @@ struct BrandColorValuesTests {
         #expect(PacemarkBrandMark.inkFraction == 13.0 / 15.0)
         let corrections: [(ProviderID, Double)] = [
             (.claude, 1.00), (.codex, 1.08), (.grok, 1.20), (.cursor, 1.20), (.copilot, 1.00),
-            (.opencode, 1.00), (.antigravity, 1.00),
+            (.opencode, 1.00), (.antigravity, 1.12),
         ]
         for (id, correction) in corrections {
             #expect(PacemarkBrandMark.massCorrection(for: id.raw) == correction, "\(id.raw) mass")
@@ -345,7 +345,7 @@ struct BrandColorValuesTests {
             #expect(abs(mark.width / mark.height - aspect) < 0.0001, "\(id.raw) aspect")
         }
         // Square marks fill their corrected box in both axes; the two non-square marks do not.
-        for id in [ProviderID.claude, .codex] {
+        for id in [ProviderID.claude, .codex, .antigravity] {
             let mark = PacemarkBrandMark.markSize(for: id.raw, slot: 15)
             #expect(abs(mark.height - 13 * PacemarkBrandMark.massCorrection(for: id.raw)) < 0.0001)
             #expect(abs(mark.width - mark.height) < 0.0001)
@@ -358,9 +358,6 @@ struct BrandColorValuesTests {
         let opencode = PacemarkBrandMark.markSize(for: ProviderID.opencode.raw, slot: 15)
         #expect(abs(opencode.height - 13) < 0.0001)
         #expect(abs(opencode.width - 10.4) < 0.0001)
-        let antigravity = PacemarkBrandMark.markSize(for: ProviderID.antigravity.raw, slot: 15)
-        #expect(abs(antigravity.width - 13) < 0.0001)
-        #expect(abs(antigravity.height - 13 * 22.1087 / 24) < 0.0001)
     }
 
     @Test func markSizeScalesLinearlyWithTheSlot() {
@@ -889,8 +886,6 @@ private let monochromeMarkFiles: [(URL, Bool)] = {
         (appIcons.appendingPathComponent("copilot-light.svg"), false),
         (appIcons.appendingPathComponent("opencode-dark.svg"), true),
         (appIcons.appendingPathComponent("opencode-light.svg"), false),
-        (appIcons.appendingPathComponent("antigravity-dark.svg"), true),
-        (appIcons.appendingPathComponent("antigravity-light.svg"), false),
     ]
 }()
 

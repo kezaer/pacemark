@@ -132,8 +132,9 @@ enum AccountsSettingsInteractions {
         isSurfaceEnabled: Bool,
         hasActiveHandoff: @MainActor (ProviderAccount) -> Bool = SetupSessions.hasActiveHandoff(for:)
     ) -> SubscriptionSwitchPresentation {
-        let accessibilityLabel = providerDisplayName == ProviderID.grok.displayName
-            ? providerDisplayName : "\(providerDisplayName) subscription"
+        // A name that already says "subscription" or is the plan itself needs no suffix.
+        let namesPlan = [ProviderID.grok, .antigravity].contains { providerDisplayName == $0.displayName }
+        let accessibilityLabel = namesPlan ? providerDisplayName : "\(providerDisplayName) subscription"
         guard accounts.contains(where: hasActiveHandoff) else {
             return SubscriptionSwitchPresentation(
                 isEnabled: true,

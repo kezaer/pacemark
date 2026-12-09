@@ -84,6 +84,8 @@ struct AddAccountSourceSheet: View {
     @State private var feedback: Feedback?
     @State private var busy = false
 
+    /// Names the CLI and T3 Code source, which keep the tool's name when the card carries the subscription's.
+    private var toolName: String { providerID == .antigravity ? providerID.toolName : displayName }
     private var defaultPath: String { AccountsSettingsInteractions.defaultCLIPath(for: providerID) ?? "" }
     private var builtIn: ProviderAccount? { store.accounts(for: providerID).first(where: \.isBuiltIn) }
     private var showsT3: Bool { sharesBuiltIn }
@@ -97,9 +99,9 @@ struct AddAccountSourceSheet: View {
     private var title: String {
         switch step {
         case .choose: "Add a \(displayName) source"
-        case .t3: "T3 Code · \(displayName)"
-        case .cli: "Existing CLI · \(displayName)"
-        case .separate: "Separate \(displayName) login"
+        case .t3: "T3 Code · \(toolName)"
+        case .cli: "Existing CLI · \(toolName)"
+        case .separate: "Separate \(toolName) login"
         }
     }
 
@@ -184,7 +186,7 @@ struct AddAccountSourceSheet: View {
                 } else if providerID == .antigravity, let name = t3Sources.antigravityName {
                     sharedT3Choice(name, path: nil)
                 } else {
-                    PDSHelpText("No T3 Code \(displayName) logins found.", readableMeasure: true)
+                    PDSHelpText("No T3 Code \(toolName) logins found.", readableMeasure: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(PDS.Space.s)
                 }
@@ -261,11 +263,11 @@ struct AddAccountSourceSheet: View {
     private var separateLogin: some View {
         VStack(alignment: .leading, spacing: PDS.Space.s) {
             if store.accountCapacity(for: providerID) == 1 {
-                PDSHelpText("\(displayName) supports one CLI account. Use Existing CLI to track that login.", readableMeasure: true)
+                PDSHelpText("\(toolName) supports one CLI account. Use Existing CLI to track that login.", readableMeasure: true)
             } else if !store.canAddAccount(for: providerID) {
                 PDSHelpText("Stop tracking an account to make room for a separate login.", readableMeasure: true)
             } else {
-                PDSHelpText("Pacemark creates a separate configuration folder and opens Terminal so you can sign in with the official \(displayName) CLI.", readableMeasure: true)
+                PDSHelpText("Pacemark creates a separate configuration folder and opens Terminal so you can sign in with the official \(toolName) CLI.", readableMeasure: true)
                 if let note = AccountsSettingsInteractions.providerGroupNote(for: providerID) {
                     PDSHelpText(note, readableMeasure: true)
                 }
@@ -551,7 +553,7 @@ struct CodexAddSourceSheet: View {
         VStack(alignment: .leading, spacing: PDS.Space.m) {
             HStack(spacing: PDS.Space.xs) {
                 ProviderLogoView(providerID: .codex, size: 16)
-                Text("Add a Codex source").font(PDS.Typography.rowTitle)
+                Text("Add a \(ProviderID.codex.displayName) source").font(PDS.Typography.rowTitle)
             }
             if !available.isEmpty {
                 SettingsLedgerTile("Available logins") {

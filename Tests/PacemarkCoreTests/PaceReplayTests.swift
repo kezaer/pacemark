@@ -195,13 +195,13 @@ struct PaceReplayBannerTests {
 
     @Test func veryFastThenBackOnPaceEachFireOnce() async {
         let timeline = await PaceReplay.run(.fastThenRecoverWeek)
-        #expect(timeline.banners.map(\.content.title) == ["Codex Weekly is running out fast", "Codex Weekly is back on pace"])
+        #expect(timeline.banners.map(\.content.title) == ["ChatGPT Weekly is running out fast", "ChatGPT Weekly is back on pace"])
         #expect(timeline.banners.map(\.content.level) == [.active, .passive])
         #expect(timeline.lines.last == "banners posted: 2")
     }
 
     @Test func outOfQuotaFiresOnceAfterVeryFast() async {
-        #expect(await titles(.outOfQuotaWeek) == ["Codex Weekly is running out fast", "Codex Weekly: limit reached"])
+        #expect(await titles(.outOfQuotaWeek) == ["ChatGPT Weekly is running out fast", "ChatGPT Weekly: limit reached"])
     }
 
     @Test func backOnPaceFromSlowFiresOnce() async {
@@ -224,7 +224,7 @@ struct PaceReplayBannerTests {
 
     /// L7: the sides of green are not the same recovery (M3).
     @Test func aSideFlipEarnsNoPraise() async {
-        #expect(await titles(.sideFlip) == ["Codex Weekly is running out fast"])
+        #expect(await titles(.sideFlip) == ["ChatGPT Weekly is running out fast"])
     }
 
     /// L7: a refill into week two ends the cycle with adjacent evidence, silently.

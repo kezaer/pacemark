@@ -153,7 +153,7 @@ public struct NotificationContent: Sendable, Equatable {
         return useItUp(proposal, providerName: account.providerID.displayName, accountLabel: nil, now: now)
     }
 
-    /// R16: "Codex banked a reset" / "{Account} now has N banked resets." With one Codex
+    /// R16: "ChatGPT banked a reset" / "{Account} now has N banked resets." With one ChatGPT
     /// account (`accountLabel` nil) the body reads "You now have N banked resets."
     public static func bankedReset(_ proposal: BankedResetProposal, accountLabel: String?) -> NotificationContent {
         let noun = proposal.count == 1 ? "banked reset" : "banked resets"
@@ -162,7 +162,7 @@ public struct NotificationContent: Sendable, Equatable {
         return NotificationContent(
             identifier: "codex-banked.\(proposal.account.accountID.raw).\(proposal.count)",
             threadIdentifier: threadIdentifier(for: proposal.account),
-            title: "Codex banked a reset",
+            title: "\(ProviderID.codex.displayName) banked a reset",
             body: body,
             target: .init(account: proposal.account),
             calloutText: bankedResetText(count: proposal.count)

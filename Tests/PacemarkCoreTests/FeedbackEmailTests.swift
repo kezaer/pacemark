@@ -31,7 +31,7 @@ struct FeedbackEmailTests {
             "Off: X Subscription",
             "Claude #1: live",
             "Claude #2: stale (notLoggedIn)",
-            "Codex #1: waiting",
+            "ChatGPT #1: waiting",
         ])
     }
 

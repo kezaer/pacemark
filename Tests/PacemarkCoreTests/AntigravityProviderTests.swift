@@ -234,7 +234,7 @@ struct AntigravityProviderTests {
         let source = FixedAntigravitySource([.usage(AntigravityUsage(buckets: liveBuckets, credits: nil))])
         let provider = AntigravityProvider(source: source)
         #expect(provider.id == .antigravity)
-        #expect(provider.displayName == "Antigravity")
+        #expect(provider.displayName == "Google AI Ultra")
         #expect(ProviderID.antigravity.raw == "antigravity")
         #expect(provider.accountKey == AccountKey(providerID: .antigravity, accountID: .primary))
         #expect(provider.pollingLane == .serial("antigravity-cli"))

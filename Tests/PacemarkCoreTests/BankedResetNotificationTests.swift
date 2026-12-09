@@ -171,7 +171,7 @@ struct BankedResetNotificationTests {
 
     @Test func singleAccountCopy() {
         let one = NotificationContent.bankedReset(BankedResetProposal(account: builtIn, count: 1, previousCount: 0), accountLabel: nil)
-        #expect(one.title == "Codex banked a reset")
+        #expect(one.title == "ChatGPT banked a reset")
         #expect(one.body == "You now have 1 banked reset.")
         #expect(one.identifier == "codex-banked.primary.1")
         #expect(one.threadIdentifier == "codex.primary")
@@ -182,7 +182,7 @@ struct BankedResetNotificationTests {
 
     @Test func multiAccountCopyNamesTheAccount() {
         let banner = NotificationContent.bankedReset(BankedResetProposal(account: work, count: 2, previousCount: 1), accountLabel: "Work")
-        #expect(banner.title == "Codex banked a reset")
+        #expect(banner.title == "ChatGPT banked a reset")
         #expect(banner.body == "Work now has 2 banked resets.")
         #expect(banner.identifier == "codex-banked.work.2")
         #expect(banner.threadIdentifier == "codex.work")

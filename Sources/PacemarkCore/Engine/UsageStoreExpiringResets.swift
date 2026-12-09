@@ -109,7 +109,8 @@ extension UsageStore {
         let rows = displayAccounts(for: key.providerID)
         let outcome: NotificationContent.ResetOutcome = used ? .expiringUsed : .expiringFailed
         let label = rows.count > 1 ? rows.first(where: { $0.key == display })?.label : nil
-        let account = label.map { "Codex (\($0))" } ?? "Codex"
+        let name = ProviderID.codex.displayName
+        let account = label.map { "\(name) (\($0))" } ?? name
         let body = used ? "Pacemark used one banked reset for \(account)." : failure.map { "\(account). \($0)." }
             ?? "Pacemark couldn’t use the banked reset for \(account) before its deadline."
         let content = NotificationContent(

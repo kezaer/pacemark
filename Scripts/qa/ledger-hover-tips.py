@@ -95,7 +95,7 @@ def main():
             heading, chip, reading = codex_controls()
             accounts = '4 accounts' if layout == 'multi' else '1 account'
             if not heading.endswith(f', {accounts}'):
-                raise RuntimeError(f'Expected Codex with {accounts}, found {heading!r}')
+                raise RuntimeError(f'Expected ChatGPT with {accounts}, found {heading!r}')
             banked_text = (f'{count} banked resets', 'Expires in:') if layout == 'multi' else (f'{count} banked resets',)
             verify_tip(output, f'{appearance}-{layout}-banked-resets',
                        chip['x'] + chip['w'] / 2, chip['y'] + chip['h'] / 2, banked_text)

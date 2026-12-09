@@ -297,8 +297,8 @@ struct NotificationsSettingsPaneTests {
         let choices = NotificationsPanePresentation.accountChoices(accounts, name: \.label)
         #expect(choices.map(\.key) == accounts.map(\.key))
         #expect(Set(choices.map(\.title)).count == accounts.count)
-        #expect(choices[0].title == "Codex (200) · T3 Code: /fixture/team-alpha/codex")
-        #expect(choices[1].title == "Codex (200) · T3 Code: /fixture/team-beta/codex")
+        #expect(choices[0].title == "ChatGPT (200) · T3 Code: /fixture/team-alpha/codex")
+        #expect(choices[1].title == "ChatGPT (200) · T3 Code: /fixture/team-beta/codex")
         #expect(choices[2...].allSatisfy { $0.title.contains(email) })
     }
 

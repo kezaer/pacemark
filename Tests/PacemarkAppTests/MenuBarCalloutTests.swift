@@ -304,7 +304,7 @@ struct MenuBarCalloutTests {
         let notices = PaceCoachContent.individualAlerts(Array(members.reversed()), now: date)
         var queue = MenuBarCalloutQueue()
         for notice in notices { queue.enqueue(notice) }
-        #expect(queue.contents.map(\.title) == ["Claude Weekly is running out fast", "Codex Weekly is running out fast"])
+        #expect(queue.contents.map(\.title) == ["Claude Weekly is running out fast", "ChatGPT Weekly is running out fast"])
         #expect(queue.contents.compactMap { $0.target?.account.providerID } == [.claude, .codex])
         #expect(queue.next?.target?.windowID == WindowKind.weekly.persistentID)
         #expect(queue.contents.compactMap { $0.payload?.limits.map(\.owner) } == [["claude"], ["codex"]])
@@ -397,7 +397,7 @@ struct MenuBarCalloutControllerTests {
             let announcement = example.content.calloutAnnouncement
             switch example {
             case .pace(_, kind: .fiveHour, limited: _, runOut: _): return "Claude (Main): \(announcement)"
-            case .bankedReset, .resetOutcome: return "Codex (CLI): \(announcement)"
+            case .bankedReset, .resetOutcome: return "ChatGPT (CLI): \(announcement)"
             default: return announcement
             }
         }

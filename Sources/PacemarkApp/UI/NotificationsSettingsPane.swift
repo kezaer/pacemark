@@ -281,10 +281,10 @@ struct NotificationsSettingsPane: View {
     }
 
     private func codexCard(_ presentation: NotificationsPanePresentation) -> some View {
-        SettingsLedgerTile("Codex") {
+        SettingsLedgerTile(ProviderID.codex.displayName) {
             SettingsLedgerSwitch(
-                title: "Tell me when Codex banks a new reset",
-                help: "Codex can save spare limit resets for later. Pacemark checks the count on each refresh.",
+                title: "Tell me when ChatGPT banks a new reset",
+                help: "ChatGPT can save spare limit resets for later. Pacemark checks the count on each refresh.",
                 isOn: switchBinding(.delivery(.bankedResets), isOn: presentation.bankedResetsEnabled)
             )
             .accessibilityIdentifier("notifications.bankedResets")

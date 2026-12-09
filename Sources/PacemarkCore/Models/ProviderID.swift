@@ -13,6 +13,24 @@ public struct ProviderID: Hashable, Sendable, Codable, CustomStringConvertible {
 
     public var subscriptionCardID: ProviderID { self == .cursor ? .grok : self }
 
+    /// Names the tool a person runs, never the subscription they pay for. Setup, sign-in and
+    /// install copy keeps it, so a card branded "ChatGPT" still sends people to the Codex CLI.
+    public var toolName: String {
+        switch self {
+        case .codex: "Codex"
+        case .antigravity: "Antigravity"
+        default: displayName
+        }
+    }
+
+    /// The card's name follows the product the user pays for, not the CLI that reports it.
+    public var brandsSubscriptionName: Bool {
+        switch subscriptionCardID {
+        case .grok, .codex, .antigravity: true
+        default: false
+        }
+    }
+
     public var subscriptionGlyph: MenuBarGlyphKind {
         subscriptionCardID == .grok ? .xSubscription : .providerMark(self)
     }
@@ -37,11 +55,11 @@ public struct ProviderID: Hashable, Sendable, Codable, CustomStringConvertible {
     public var displayName: String {
         switch self {
         case .claude: "Claude"
-        case .codex: "Codex"
+        case .codex: "ChatGPT"
         case .grok, .cursor: "X Subscription"
         case .copilot: "Copilot"
         case .opencode: "OpenCode"
-        case .antigravity: "Antigravity"
+        case .antigravity: "Google AI Ultra"
         default: raw.capitalized
         }
     }
@@ -57,7 +75,7 @@ public struct SubscriptionProviderPresentation: Equatable, Sendable {
 
     public init(providerID: ProviderID, name: String? = nil) {
         let card = providerID.subscriptionCardID
-        self.name = card == .grok ? card.displayName : (name ?? card.displayName)
+        self.name = card.brandsSubscriptionName ? card.displayName : (name ?? card.displayName)
         glyph = card.subscriptionGlyph
         titleHelp = card == .grok
             ? "Usage reported by the Grok Build CLI or Agent CLI. A shared allowance can include Grok chat usage."

@@ -12,7 +12,7 @@ allowance. API spend reporting uses separate keys you add to Pacemark.
   free status fetch with the official reset windows. For account labels and duplicate-login
   detection, Pacemark reads the email, account UUID and organization UUID from the CLI's
   `.claude.json` account metadata.
-- **Codex/ChatGPT** uses the official `codex app-server` for the built-in login, separate
+- **ChatGPT** (Codex) uses the official `codex app-server` for the built-in login, separate
   Pacemark logins and attached folders. It reads account status, usage windows and banked
   reset details. When the client confirms sign-out, the sign-in action opens the official
   `codex login` flow for that home. Manual resets require confirmation, and automatic
@@ -26,7 +26,7 @@ allowance. API spend reporting uses separate keys you add to Pacemark.
   The card uses the X Subscription name and X logo for every plan. Plan chips show the tier
   the source reports. A shared allowance can include Grok chat usage.
   See [the evidence Pacemark requires](../BEHAVIOR.md#accounts).
-- **Antigravity** is off by default; turn it on in Settings → Accounts. The official `agy` CLI
+- **Google AI Ultra** (Antigravity) is off by default; turn it on in Settings → Accounts. The official `agy` CLI
   1.5.9 or newer reports the Gemini and Claude & GPT quota pools, each with 5-hour and weekly
   windows, plus any AI-credits balance. Pacemark reads only `/usage` and `/credits` and checks
   that each answer used no model turn or tokens. “Show 5-hour windows” in Settings → Appearance
@@ -67,7 +67,7 @@ allowance. API spend reporting uses separate keys you add to Pacemark.
 
 ## Multiple accounts
 
-Pacemark shows any number of Claude, Codex, X Subscription and OpenCode subscriptions side by side,
+Pacemark shows any number of Claude, ChatGPT, X Subscription and OpenCode subscriptions side by side,
 tested up to 20 per provider. Each account refreshes on its own schedule, so one slow read
 delays the others by at most one read, and Settings › Accounts shows when a provider's accounts
 run slower than the interval you chose.
@@ -87,7 +87,7 @@ separate Pacemark-owned home would never receive.
 Antigravity is single-account because its CLI keeps sign-in in its own home and the Keychain;
 isolating another account has not been proven.
 
-**Settings → Accounts → Codex** lists the default CLI login, T3 Code logins and added folders
+**Settings → Accounts → ChatGPT** lists the default CLI login, T3 Code logins and added folders
 together. The default is `~/.codex` or the absolute `CODEX_HOME` path in Pacemark’s environment.
 Signed-in defaults track automatically and show as **CLI** by default. Settings identifies T3
 logins by name, such as **100 (T3 Code)**. The popover and menu bar shorten distinctive names

@@ -218,7 +218,7 @@ public enum BorrowedHomeRejection: Error, Sendable, Equatable {
         case .notADirectory: "Choose an existing Codex folder."
         case .isCLIDefault: "Use the CLI row to track the default Codex home."
         case .insidePacemarkStorage: "Choose a folder outside Pacemark’s account storage."
-        case .alreadyTracked: "This folder is already listed in Codex accounts."
+        case .alreadyTracked: "This folder is already listed in \(ProviderID.codex.displayName) accounts."
         case .atCapacity: "Remove an account before adding another folder."
         case .unsupportedProvider: "External folders are unavailable."
         }
