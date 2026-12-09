@@ -1,18 +1,84 @@
 {
   "swift-package": {
-    "command": ["Scripts/ci-local.sh", "swift-package"],
-    "requires": ["os=macos", "xcode=27"]
+    "command": [
+      "Scripts/ci-local.sh",
+      "swift-package"
+    ],
+    "requires": [
+      "os=macos",
+      "xcode=27"
+    ]
   },
   "mac-app-tests": {
-    "command": ["Scripts/ci-local.sh", "mac-app-tests"],
-    "requires": ["os=macos", "xcode=27"]
+    "command": [
+      "Scripts/ci-local.sh",
+      "mac-app-tests"
+    ],
+    "requires": [
+      "os=macos",
+      "xcode=27"
+    ]
   },
   "qa-display-smoke": {
-    "command": ["Scripts/ci-local.sh", "qa-display-smoke"],
-    "requires": ["os=macos", "xcode=27"],
+    "command": [
+      "Scripts/ci-local.sh",
+      "qa-display-smoke"
+    ],
+    "requires": [
+      "os=macos",
+      "xcode=27"
+    ],
     "ci": {
       "pin": "local",
       "why": "Needs a virtual display plus Accessibility and Screen Recording. Only `local` is known to have them. To widen: grant the permissions on another Mac, tag that runner (xiabo workers tag ID qa-display) and replace this pin with \"tag=qa-display\" in requires."
+    }
+  },
+  "dev-swift-test": {
+    "command": [
+      "Scripts/dev-run.sh",
+      "swift-test"
+    ],
+    "requires": [
+      "os=macos",
+      "xcode=27"
+    ]
+  },
+  "dev-mac-app-tests": {
+    "command": [
+      "Scripts/dev-run.sh",
+      "mac-app-tests"
+    ],
+    "requires": [
+      "os=macos",
+      "xcode=27"
+    ]
+  },
+  "dev-ui-pass": {
+    "command": [
+      "Scripts/dev-run.sh",
+      "ui-pass"
+    ],
+    "requires": [
+      "os=macos",
+      "xcode=27"
+    ],
+    "ci": {
+      "pin": "local",
+      "why": "Needs a virtual display plus Accessibility and Screen Recording; only `local` is known to have them. See docs/ci.md to widen."
+    }
+  },
+  "dev-ledger-rhythm": {
+    "command": [
+      "Scripts/dev-run.sh",
+      "ledger-rhythm"
+    ],
+    "requires": [
+      "os=macos",
+      "xcode=27"
+    ],
+    "ci": {
+      "pin": "local",
+      "why": "Needs a virtual display plus Accessibility and Screen Recording; only `local` is known to have them. See docs/ci.md to widen."
     }
   }
 }

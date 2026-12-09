@@ -7,6 +7,7 @@ it and .xiabo/recipes.json has one Xiabo recipe per job. This tool is the front 
   ci.sh local --pr N    test the PR's merge result through Xiabo, post commit statuses
   ci.sh gh --pr N       (re)run the hosted workflow
   ci.sh status --pr N   per job, which source reported last and how
+  ci.sh run RECIPE      any other local build, test or QA run, queued through Xiabo
 """
 import argparse
 import datetime
@@ -24,6 +25,8 @@ RECIPES_PATH = ".xiabo/recipes.json"
 WORKFLOW_PATH = ".github/workflows/ci.yml"
 XIABO_APP = "Pacemark"
 XIABO_PEAK_GIB = "8"
+DEV_PREFIX = "dev-"
+DEFAULT_REQUIRES = ["os=macos", "xcode=27"]
 ACTIVE_STATES = {"queued", "running", "offloaded"}
 HOSTED_ACTIVE = {"queued", "in_progress", "waiting", "pending", "requested"}
 STATE_ROOT = os.path.expanduser("~/Library/Application Support/Xiabo/build-queue/runner/receipts")
@@ -99,7 +102,12 @@ def check_recipes(jobs, recipes):
             problems.append(f"recipe {key} must run Scripts/ci-local.sh {key}")
         elif not any(str(item).startswith("os=") for item in recipe.get("requires", [])):
             problems.append(f"recipe {key} needs an os= requirement")
-    problems += [f"recipe {key} has no job in ci.yml" for key in recipes if key not in keys]
+    for key, recipe in recipes.items():
+        if key.startswith(DEV_PREFIX):
+            if not any(str(item).startswith("os=") for item in recipe.get("requires", [])):
+                problems.append(f"recipe {key} needs an os= requirement")
+        elif key not in keys:
+            problems.append(f"recipe {key} has no job in ci.yml (name non-CI recipes {DEV_PREFIX}*)")
     return problems
 
 
@@ -291,6 +299,17 @@ def xiabo_submit_argv(root, rev, key, recipe, worker=None):
     return argv
 
 
+def xiabo_adhoc_argv(root, rev, command, *, pin_local, worker=None):
+    argv = ["xiabo", "submit", "--repo", root, "--rev", rev, "--app", XIABO_APP, "--platform", "macos",
+            "--peak", XIABO_PEAK_GIB]
+    for item in DEFAULT_REQUIRES:
+        argv += ["--requires", item]
+    pin = worker or ("local" if pin_local else None)
+    if pin:
+        argv += ["--worker", pin]
+    return argv + ["--", *command]
+
+
 def xiabo_json(*args):
     out = run(["xiabo", *args]).stdout
     return json.loads(out)
@@ -396,27 +415,65 @@ def command_local(args):
     say()
     for key in selected:
         ident = submitted[key]
-        job = finished[ident]
-        host = job.get("execution_host") or job.get("assigned_host") or {}
-        runner = host.get("id")
-        seconds = (job["ended"] - job["started"]) if job.get("ended") and job.get("started") else None
-        state = state_for(job["state"])
+        state, runner, seconds = summarize_job(ident, finished[ident], names[key])
         post_status(slug, head, names[key], state,
                     describe_status(state, job_id=ident, runner=runner, tested=tested, base=base, seconds=seconds),
                     dry_run=False)
-        say(f"{state.upper():8} {names[key]}  xiabo #{ident} on {runner or '?'}  ({job['state']}: {job.get('detail')})")
-        if state != "success":
-            failed = True
-            path, tail = log_tail(ident)
-            say(f"         log: {path}")
-            for line in tail:
-                say(f"         | {line}")
+        failed = failed or state != "success"
     if args.pr:
         base_now = api(f"repos/{slug}/branches/{pull_request(slug, args.pr)['base']['ref']}")["commit"]["sha"]
         if base_now != base:
             say(f"\nNote: the base moved to {short(base_now)} while CI ran; the result tested contains {short(base)}. Run again before merging.")
     say(f"\n{'FAILED' if failed else 'PASSED'}: statuses posted on {short(head)}")
     return 1 if failed else 0
+
+
+def summarize_job(ident, job, label):
+    """Print one finished Xiabo job; return (state, runner, seconds)."""
+    host = job.get("execution_host") or job.get("assigned_host") or {}
+    runner = host.get("id")
+    seconds = (job["ended"] - job["started"]) if job.get("ended") and job.get("started") else None
+    state = state_for(job["state"])
+    say(f"{state.upper():8} {label}  xiabo #{ident} on {runner or '?'}  ({job['state']}: {job.get('detail')})")
+    if state != "success":
+        path, tail = log_tail(ident)
+        say(f"         log: {path}")
+        for line in tail:
+            say(f"         | {line}")
+    return state, runner, seconds
+
+
+def command_run(args):
+    """Queue one recipe or ad hoc command through Xiabo and wait: the way to run local builds, tests and QA."""
+    root = git("rev-parse", "--show-toplevel")
+    rev = git("rev-parse", "--verify", f"{args.rev}^{{commit}}", cwd=root)
+    if bool(args.recipe) == bool(args.adhoc):
+        raise CIError("Give a recipe name, or a command after `--` (not both).")
+    if args.recipe:
+        try:
+            recipes = json.loads(git("show", f"{rev}:{RECIPES_PATH}", cwd=root))
+        except CIError:
+            raise CIError(f"{short(rev)} has no {RECIPES_PATH}.")
+        if args.recipe not in recipes:
+            raise CIError(f"No recipe {args.recipe!r}. Recipes: {', '.join(sorted(recipes))}")
+        argv = xiabo_submit_argv(root, rev, args.recipe, recipes[args.recipe], args.worker)
+        label = args.recipe
+    else:
+        argv = xiabo_adhoc_argv(root, rev, args.adhoc, pin_local=args.qa, worker=args.worker)
+        label = shlex.join(args.adhoc)
+    say(f"Running {label} on {short(rev)} (committed state only; uncommitted edits are not tested)")
+    if args.dry_run:
+        say(f"  would run: {show_command(argv)}")
+        return 0
+    if not shutil.which("xiabo"):
+        raise CIError("xiabo is not installed. Run `xiabo install-cli`.")
+    result = json.loads(run(argv).stdout)
+    ident = result["id"]
+    say(f"  submitted as xiabo #{ident}" + (" (already queued, attached)" if result.get("reused") else ""))
+    job = wait_for_jobs({ident}, args.timeout)[ident]
+    state, _, _ = summarize_job(ident, job, label)
+    say(f"  receipt: xiabo receipt {ident}")
+    return 0 if state == "success" else 1
 
 
 def command_gh(args):
@@ -490,13 +547,26 @@ def build_parser():
         item.add_argument("--job", action="append", metavar="NAME", help="only this job (key or hosted name); repeatable")
         item.add_argument("--dry-run", action="store_true", help="show what would happen without doing it")
         item.add_argument("--repo-slug", metavar="OWNER/NAME", help="GitHub repository; default from origin")
+    item = sub.add_parser("run", help="queue a recipe or `-- command` through Xiabo and wait (local builds, tests, QA)")
+    item.add_argument("recipe", nargs="?", help="a recipe from .xiabo/recipes.json, e.g. dev-swift-test")
+    item.add_argument("--rev", default="HEAD", help="committed revision to run (default HEAD)")
+    item.add_argument("--worker", help="pin to one Xiabo runner")
+    item.add_argument("--qa", action="store_true", help="ad hoc command needs the QA display: pin to local")
+    item.add_argument("--timeout", type=int, default=10800, help="seconds to wait for Xiabo")
+    item.add_argument("--dry-run", action="store_true", help="show what would happen without doing it")
     return parser
 
 
 def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    command = []
+    if argv[:1] == ["run"] and "--" in argv:
+        split = argv.index("--")
+        argv, command = argv[:split], argv[split + 1:]
     args = build_parser().parse_args(argv)
+    args.adhoc = command
     try:
-        return {"local": command_local, "gh": command_gh, "status": command_status}[args.command](args)
+        return {"local": command_local, "gh": command_gh, "status": command_status, "run": command_run}[args.command](args)
     except CIError as error:
         print(f"ci: {error}", file=sys.stderr)
         return 2

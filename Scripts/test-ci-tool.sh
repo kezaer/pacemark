@@ -28,7 +28,7 @@ class JobMapping(unittest.TestCase):
 
     def test_recipe_drift_is_reported(self):
         self.assertIn("no recipe for job mac-app-tests", ci.check_recipes(JOBS, {k: v for k, v in RECIPES.items() if k != "mac-app-tests"}))
-        self.assertIn("recipe extra has no job in ci.yml", ci.check_recipes(JOBS, {**RECIPES, "extra": {}}))
+        self.assertIn("recipe extra has no job in ci.yml (name non-CI recipes dev-*)", ci.check_recipes(JOBS, {**RECIPES, "extra": {}}))
         self.assertTrue(ci.check_recipes(JOBS, {**RECIPES, "swift-package": {"command": ["true"], "requires": ["os=macos"]}}))
 
     def test_job_selection(self):
@@ -40,7 +40,7 @@ class JobMapping(unittest.TestCase):
             ci.resolve_jobs(JOBS, ["nope"])
 
     def test_only_the_display_job_is_pinned(self):
-        pins = {k: (v.get("ci") or {}).get("pin") for k, v in RECIPES.items()}
+        pins = {k: (v.get("ci") or {}).get("pin") for k, v in RECIPES.items() if k in dict(JOBS)}
         self.assertEqual(pins, {"swift-package": None, "mac-app-tests": None, "qa-display-smoke": "local"})
         argv = ci.xiabo_submit_argv("/r", "abc", "qa-display-smoke", RECIPES["qa-display-smoke"])
         self.assertEqual(argv[argv.index("--worker") + 1], "local")
@@ -79,6 +79,24 @@ class Statuses(unittest.TestCase):
         self.assertEqual(ci.assess(self.reports([], []), base, date)[1], ["Mac app tests: no report for this head"])
 
 
+class AdHoc(unittest.TestCase):
+    def test_dev_recipes_are_valid_and_not_ci_jobs(self):
+        dev = [k for k in RECIPES if k.startswith("dev-")]
+        self.assertEqual(sorted(dev), ["dev-ledger-rhythm", "dev-mac-app-tests", "dev-swift-test", "dev-ui-pass"])
+        for key in dev:
+            self.assertEqual(RECIPES[key]["command"][0], "Scripts/dev-run.sh")
+        self.assertEqual({k: (RECIPES[k].get("ci") or {}).get("pin") for k in dev},
+                         {"dev-swift-test": None, "dev-mac-app-tests": None, "dev-ui-pass": "local", "dev-ledger-rhythm": "local"})
+        self.assertIn("recipe stray has no job in ci.yml (name non-CI recipes dev-*)", ci.check_recipes(JOBS, {**RECIPES, "stray": {"command": ["x"], "requires": ["os=macos"]}}))
+
+    def test_adhoc_command_form(self):
+        argv = ci.xiabo_adhoc_argv("/r", "abc", ["Scripts/dev-run.sh", "ui-pass", "--pace-states"], pin_local=True)
+        self.assertEqual(argv[argv.index("--"):], ["--", "Scripts/dev-run.sh", "ui-pass", "--pace-states"])
+        self.assertEqual(argv[argv.index("--worker") + 1], "local")
+        self.assertEqual([argv[i + 1] for i, a in enumerate(argv) if a == "--requires"], ["os=macos", "xcode=27"])
+        self.assertNotIn("--worker", ci.xiabo_adhoc_argv("/r", "abc", ["true"], pin_local=False))
+
+
 class Arguments(unittest.TestCase):
     def parse(self, *argv):
         return ci.build_parser().parse_args(argv)
@@ -108,6 +126,12 @@ if git rev-parse --verify HEAD >/dev/null 2>&1 && git cat-file -e "HEAD:.xiabo/r
     grep -F "[QA display and rendered layout]" <<<"$out" >/dev/null
     one=$("$scripts/ci.sh" local --rev HEAD --dry-run --repo-slug example/pacemark --job "Mac app tests")
     [[ $(grep -c "would run: xiabo submit" <<<"$one") == 1 ]]
+    ran=$("$scripts/ci.sh" run dev-swift-test --dry-run)
+    grep -F -- "--recipe dev-swift-test" <<<"$ran" >/dev/null
+    ran=$("$scripts/ci.sh" run --qa --dry-run -- Scripts/dev-run.sh ui-pass --pace-states)
+    grep -F -- "--worker local" <<<"$ran" >/dev/null
+    grep -F -- "-- Scripts/dev-run.sh ui-pass --pace-states" <<<"$ran" >/dev/null
+    if "$scripts/ci.sh" run --dry-run >/dev/null 2>err; then echo "run without a target accepted" >&2; exit 1; fi
     if "$scripts/ci.sh" local --rev HEAD --dry-run --repo-slug example/pacemark --job nope >/dev/null 2>err; then
         echo "unknown job accepted" >&2; exit 1
     fi
