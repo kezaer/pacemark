@@ -91,6 +91,7 @@
   "codex#0: header title x relative to claude#0": 0,
   "grok#0: header title x relative to claude#0": 0,
   "spend#0: header title x relative to claude#0": 0,
+  "spend#0: row 1: action centre relative to row centre": 0.0,
   "Card viewport → footer content": 8.0,
   "Footer top → text": 4.88,
   "Footer content height": 24,
