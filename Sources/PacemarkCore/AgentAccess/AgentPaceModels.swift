@@ -69,10 +69,30 @@ public struct AgentPaceEntry: Encodable, Equatable, Sendable {
     public let fable: AgentPaceMain?
     public let pool: AgentPool?
     public let unreadable: AgentUnreadableReason?
+    /// T3 Code provider instance IDs signed in with this home. Nil, never empty, when none match.
+    public let t3Instances: [String]?
 
     private enum CodingKeys: String, CodingKey {
         case provider, account, home, main, fable, pool, unreadable
         case observedAt = "observed_at"
         case fiveHour = "five_hour"
+        case t3Instances = "t3_instances"
+    }
+
+    init(
+        provider: String, account: String, home: String, observedAt: Date?, main: AgentPaceMain?,
+        fiveHour: AgentFiveHour?, fable: AgentPaceMain?, pool: AgentPool?, unreadable: AgentUnreadableReason?,
+        t3Instances: [String]? = nil
+    ) {
+        self.provider = provider
+        self.account = account
+        self.home = home
+        self.observedAt = observedAt
+        self.main = main
+        self.fiveHour = fiveHour
+        self.fable = fable
+        self.pool = pool
+        self.unreadable = unreadable
+        self.t3Instances = t3Instances.flatMap { $0.isEmpty ? nil : Array(Set($0)).sorted() }
     }
 }

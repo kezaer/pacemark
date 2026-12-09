@@ -66,6 +66,18 @@ public struct T3Installation: Sendable {
         }
     }
 
+    /// Which enabled T3 instances sign in with which home. Nil when T3 is absent or its settings are unreadable.
+    /// Reads the same settings file as discovery. It starts no process and makes no network call.
+    public func instanceIndex(codexDefaultHome: URL? = nil) -> T3InstanceIndex? {
+        guard let data = try? Data(contentsOf: settingsFile), let instances = T3SettingsParser.parse(data) else {
+            return nil
+        }
+        return T3InstanceIndex(
+            instances: instances, userHome: userHome,
+            codexDefaultHome: codexDefaultHome ?? CodexCLI.defaultHome(userHome: userHome, configuredHome: nil)
+        )
+    }
+
     /// T3 Claude uses the default Claude CLI login, shared with Terminal.
     public func claudeInstanceName() -> String? {
         guard let settings = try? Data(contentsOf: settingsFile) else { return nil }
@@ -156,6 +168,8 @@ enum T3SettingsParser {
         let shadowHomePath: String?
         let binaryPath: String?
         let homePath: String?
+        /// A remote OpenCode server. Its login lives with that server, not in a local home.
+        let serverURL: String?
     }
 
     private struct Settings: Decodable { let providerInstances: [String: InstanceEntry] }
@@ -170,7 +184,7 @@ enum T3SettingsParser {
 
     private struct WireInstance: Decodable {
         private enum Field: String, CodingKey { case driver, displayName, enabled, config }
-        private enum PathField: String, CodingKey { case shadowHomePath, binaryPath, homePath }
+        private enum PathField: String, CodingKey { case shadowHomePath, binaryPath, homePath, serverUrl }
 
         let driver: String
         let displayName: String?
@@ -178,6 +192,7 @@ enum T3SettingsParser {
         let shadowHomePath: String?
         let binaryPath: String?
         let homePath: String?
+        let serverURL: String?
 
         init(from decoder: any Decoder) throws {
             let fields = try decoder.container(keyedBy: Field.self)
@@ -188,6 +203,7 @@ enum T3SettingsParser {
             shadowHomePath = try? paths?.decode(String.self, forKey: .shadowHomePath)
             binaryPath = try? paths?.decode(String.self, forKey: .binaryPath)
             homePath = try? paths?.decode(String.self, forKey: .homePath)
+            serverURL = try? paths?.decode(String.self, forKey: .serverUrl)
         }
     }
 
@@ -201,7 +217,7 @@ enum T3SettingsParser {
             return Instance(
                 id: id, driver: driver, displayName: nonblank(entry.displayName), enabled: entry.enabled ?? true,
                 shadowHomePath: nonblank(entry.shadowHomePath), binaryPath: nonblank(entry.binaryPath),
-                homePath: nonblank(entry.homePath)
+                homePath: nonblank(entry.homePath), serverURL: nonblank(entry.serverURL)
             )
         }
     }
