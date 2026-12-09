@@ -61,8 +61,6 @@ enum LedgerMetrics {
         + 2 * PDS.SetupChip.smallVerticalPadding
     // Detail, help and feedback rows share a baseline rhythm. Help can hold either recovery control.
     static let detailRowHeight = max(setupChipHeight, PDS.Metrics.compactGlyphTarget)
-    // The API spend recovery button needs the same space as an account help row.
-    static let spendRowHeight = detailRowHeight
     /// A multi-limit account groups its limit rows with a rounded vertical rule, quieter
     /// than a hairline. It sits under a reference "M" of the name so every account shares
     /// one x, and overhangs the first and last label centres by about half a line box.
@@ -156,12 +154,37 @@ enum LedgerMetrics {
     static let nameCapCenterOffset = nameText.capCenter(in: accountContentHeight)
         + nameBaselineOffset - accountContentHeight / 2
 
-    static func nameChipOffset(height: CGFloat) -> CGFloat {
-        nameText.baseline(in: height, offset: nameBaselineOffset) - height
-    }
-
     static func nameEdge(in height: CGFloat) -> PDSOpticalLayout.Edge {
         .textBaseline(nameText.baseline(in: height, offset: nameBaselineOffset))
+    }
+
+    static func nameLineEdges(
+        height: CGFloat = accountContentHeight, chipHeight: CGFloat? = nil
+    ) -> [PDSOpticalLayout.Edge] {
+        var edges = [nameEdge(in: height)]
+        if let chipHeight {
+            let center = height / 2 + nameCapCenterOffset
+            edges.append(.controlBox((center - chipHeight / 2)...(center + chipHeight / 2)))
+        }
+        return edges
+    }
+
+    static func nameLineOptics(
+        height: CGFloat = accountContentHeight, chipHeight: CGFloat? = nil
+    ) -> PDSOpticalLayout.Band {
+        .init(height: height, edges: nameLineEdges(height: height, chipHeight: chipHeight))
+    }
+
+    static func helpLineOptics(hasMessage: Bool = true, controlHeight: CGFloat) -> PDSOpticalLayout.Band {
+        let height = detailRowHeight
+        var edges: [PDSOpticalLayout.Edge] = []
+        if hasMessage {
+            edges.append(.textBaseline(statusText.baseline(in: height)))
+        }
+        if controlHeight > .zero {
+            edges.append(PDSOpticalLayout.centeredControl(height: controlHeight, in: height))
+        }
+        return .init(height: height, edges: edges)
     }
 
     static func columnMetrics(for count: Int) -> AccountColumnsMetrics {
@@ -191,7 +214,7 @@ typealias LedgerChip = PDSChip
 
 /// Optional frame reporting for the offscreen hosted Ledger tests.
 enum LedgerFramePart: String {
-    case cardBounds, cardMark, accountBlock, firstDetailLabel, detailLabel, limitRule, spendName, spendMark
+    case cardBounds, cardMark, accountBlock, firstDetailLabel, detailLabel, limitRule, spendName
     case paceHeading, percentageHeading, resetHeading
     case nameLine, name, badge, plan, status, hiddenStatus
     case recoveryChip, continueSetup, showTerminal, overflow, stopWaiting, helpLine

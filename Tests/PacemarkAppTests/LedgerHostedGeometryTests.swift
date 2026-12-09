@@ -579,16 +579,24 @@ struct LedgerHostedGeometryTests {
 
     @Test(arguments: [1.0, 2.0] as [CGFloat])
     func lastSpendRowKeepsTheOpticalCardInset(scale: CGFloat) throws {
-        for (snapshot, part) in [(DemoFixture.openAISpend, LedgerFramePart.spendName),
-                                 (DemoFixture.anthropicSpendKeyRejected, .spendAction)] {
+        for (snapshot, parts) in [(DemoFixture.openAISpend, [LedgerFramePart.spendName]),
+                                  (DemoFixture.openAISpendStaleRetained, [.spendName, .badge]),
+                                  (DemoFixture.anthropicSpendKeyRejected, [.status, .spendAction])] {
             let (card, rows) = hostedCard(LedgerSpendTable(snapshots: [snapshot], period: "Current month", onOpenSettings: {}),
                                           scale: scale)
             let headerMark = try #require(rows[PopoverColumnSlot.spendID]?[.cardMark])
             let row = try #require(rows["spend:\(snapshot.providerID.raw)"])
-            let mark = try #require(row[.spendMark])
-            let bottom = try opticalBottom(of: [part], in: row)
+            let name = try #require(row[.spendName])
+            let leading = name.minX + PopoverLedgerType.nameBearing(snapshot.displayName) - card.minX
+            let bottom = try opticalBottom(of: parts, in: row)
             checkInsets(top: titleCapTop(center: headerMark.midY) - card.minY,
-                        bottom: card.maxY - bottom, leading: mark.minX - card.minX, scale: scale, label: snapshot.displayName)
+                        bottom: card.maxY - bottom, leading: leading, scale: scale, label: snapshot.displayName)
+            #expect(abs(headerMark.minX - card.minX - PDS.Metrics.cardHorizontalInset) <= 1 / scale)
+            if let badge = row[.badge] {
+                let capCentre = name.maxY - 3 - PopoverLedgerType.nameFont.capHeight / 2
+                #expect(abs(badge.midY - capCentre) <= 1 / scale,
+                        "\(snapshot.displayName) badge is \(badge.midY - capCentre) pt from the name cap centre at \(scale)x")
+            }
         }
     }
 
@@ -971,7 +979,14 @@ struct LedgerHostedGeometryTests {
         let capabilityChildren: [LedgerFramePart] = [.capabilityStatus, .capabilityAction]
             + (capability.recovery.secondaryAction == nil ? [] : [.capabilitySecondary])
         try checkParts(capabilityChildren, in: .capabilityLine, frames: capabilityParts, label: "capability")
-        try checkParts([.spendAction], in: .spendLine, frames: try #require(rowFrames["spend:claude"]), label: "API spend")
+        let spendParts = try #require(rowFrames["spend:claude"])
+        try checkParts([.spendName, .badge], in: .spendLine, frames: spendParts, label: "API spend")
+        try checkParts([.status, .spendAction], in: .helpLine, frames: spendParts, label: "API spend")
+        let spendName = try #require(spendParts[.spendName])
+        let spendBadge = try #require(spendParts[.badge])
+        let spendCapCentre = spendName.maxY - 3 - PopoverLedgerType.nameFont.capHeight / 2
+        #expect(abs(spendBadge.midY - spendCapCentre) <= 1 / scale,
+                "API spend badge is \(spendBadge.midY - spendCapCentre) pt from the name cap centre at \(scale)x")
     }
 
     private func finalParts(_ reading: LedgerAccountPresentation, frames: [LedgerFramePart: CGRect]) -> [LedgerFramePart] {

@@ -5,8 +5,6 @@ import SwiftUI
 import PacemarkCore
 
 struct LedgerAccountRow: View {
-    private static let exposesNameLineGeometry = CommandLine.arguments.contains("--qa-ledger-geometry")
-
     let entry: ProviderAccountEntry
     let identity: DesktopAccountIdentity
     let presentation: LedgerAccountPresentation
@@ -86,8 +84,7 @@ struct LedgerAccountRow: View {
                 detailRow(row)
             }
             if let message = presentation.helpLineMessage {
-                helpLine { recoveryLine(message, beneathName: true) }
-                    .ledgerFrame(.helpLine, in: account.key.description)
+                helpLine(reportsFrame: true) { recoveryLine(message, beneathName: true) }
             }
             if let resetFeedback = presentation.resetFeedback {
                 helpLine {
@@ -165,24 +162,22 @@ struct LedgerAccountRow: View {
             .offset(x: limitRuleLeading, y: span.lowerBound)
     }
 
-    private func helpLine<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        content()
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: LedgerMetrics.detailRowHeight)
+    private func helpLine<Content: View>(
+        reportsFrame: Bool = false, @ViewBuilder content: () -> Content
+    ) -> some View {
+        LedgerHelpLine(frameID: reportsFrame ? account.key.description : nil) { content() }
     }
 
     private func recoveryLine(_ message: String, beneathName: Bool = false) -> some View {
         let recovery = presentation.recovery
         return HStack(spacing: PDS.Space.xs) {
             if beneathName, recovery.waitingStart == nil {
-                PDSHelpText(message)
-                    .lineLimit(1)
-                    .accessibilityLabel(Countdown.spokenAge(message))
-                    .accessibilityIdentifier("ledger.account.helpLine")
-                    .ledgerHelpLeadingInk(message)
-                    .ledgerFrame(.status, in: account.key.description)
-                    .ledgerHoverTip(recovery.fullMessage ?? recovery.message ?? message)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                LedgerHelpLineText(
+                    message: message,
+                    spoken: Countdown.spokenAge(message),
+                    tip: recovery.fullMessage ?? recovery.message ?? message,
+                    frameID: account.key.description
+                )
             } else {
                 status(message, waitingStart: recovery.waitingStart,
                        wraps: !beneathName && presentation.wrapsNameLineMessage)
@@ -225,47 +220,16 @@ struct LedgerAccountRow: View {
     }
 
     private func nameLine(dimmed: Bool, fit: LedgerBankedColumnLayout.Presentation) -> some View {
-        HStack(spacing: LedgerMetrics.nameGap) {
-            Text(identity.title)
-                .font(PopoverLedgerType.name).kerning(PopoverLedgerType.nameKerning)
-                .foregroundStyle(nameInk(dimmed: dimmed))
-                .truncationMode(fit.truncationMode(isEmailTitle: identity.isEmailTitle, hasBankedChip: bankedCount != nil))
-                .lineLimit(1)
-                .minimumScaleFactor(presentation.health.needsSignIn && !identity.isEmailTitle ? 0.9 : 1)
-                .accessibilityLabel(identity.title)
-                .accessibilityIdentifier("ledger.account.name", isEnabled: Self.exposesNameLineGeometry)
-                .ledgerFrame(.name, in: account.key.description)
-                .offset(y: LedgerMetrics.nameBaselineOffset)
-                .padding(.leading, -PopoverLedgerType.nameBearing(identity.title))
-                .layoutPriority(identity.isEmailTitle ? 0 : 1)
-            if let badge = fit.badge {
-                metadataChip(badge.title, icon: badge.icon, outlined: badge.isConnected, part: .badge)
-                    .ledgerFrame(.badge, in: account.key.description)
-                    .offset(y: LedgerMetrics.nameCapCenterOffset)
-                    .layoutPriority(3)
-            }
-            if fit.showsPlan, let plan {
-                metadataChip(plan, part: .plan)
-                    .ledgerFrame(.plan, in: account.key.description)
-                    .offset(y: LedgerMetrics.nameCapCenterOffset)
-                    .layoutPriority(2)
-            }
-        }
-        .accessibilityElement(children: Self.exposesNameLineGeometry ? .contain : .combine)
-        .accessibilityIdentifier("ledger.account.identity")
-    }
-
-    @ViewBuilder private func metadataChip(
-        _ title: String, icon: String? = nil, outlined: Bool = false, part: LedgerFramePart
-    ) -> some View {
-        let chip = LedgerChip(text: title, icon: icon, outlined: outlined).fixedSize()
-        if Self.exposesNameLineGeometry {
-            chip.accessibilityElement(children: .ignore)
-                .accessibilityLabel(title)
-                .accessibilityIdentifier("ledger.account.\(part.rawValue)")
-        } else {
-            chip
-        }
+        LedgerIdentityNameLine(
+            title: identity.title,
+            ink: nameInk(dimmed: dimmed),
+            truncationMode: fit.truncationMode(isEmailTitle: identity.isEmailTitle, hasBankedChip: bankedCount != nil),
+            minimumScaleFactor: presentation.health.needsSignIn && !identity.isEmailTitle ? 0.9 : 1,
+            nameLayoutPriority: identity.isEmailTitle ? 0 : 1,
+            badge: fit.badge.map { .init(title: $0.title, icon: $0.icon, outlined: $0.isConnected) },
+            plan: fit.showsPlan ? plan : nil,
+            frameID: account.key.description
+        )
     }
 
     private func nameInk(dimmed: Bool) -> Color {
@@ -648,7 +612,9 @@ struct LedgerAccountPresentation {
             return .init(height: detailHeight, edges: [.textBaseline(LedgerMetrics.statusText.baseline(in: detailHeight))])
         }
         if helpLineMessage != nil {
-            return .init(height: detailHeight, edges: statusEdges(in: detailHeight, includesControls: !putsRecoveryActionsOnNameLine))
+            return LedgerMetrics.helpLineOptics(
+                controlHeight: putsRecoveryActionsOnNameLine ? .zero : recoveryControlHeight
+            )
         }
         if let last = detailWindows.last {
             var edges: [PDSOpticalLayout.Edge] = [
@@ -661,11 +627,7 @@ struct LedgerAccountPresentation {
             return .init(height: last.height, edges: edges)
         }
         let height = nameLineHeight
-        var edges = [LedgerMetrics.nameEdge(in: height)]
-        if let nameChipHeight {
-            let center = height / 2 + LedgerMetrics.nameCapCenterOffset
-            edges.append(.controlBox((center - nameChipHeight / 2)...(center + nameChipHeight / 2)))
-        }
+        var edges = LedgerMetrics.nameLineEdges(height: height, chipHeight: nameChipHeight)
         if nameLineMessage != nil {
             edges += statusEdges(in: height, lines: wrapsNameLineMessage ? 2 : 1, includesControls: true)
         }
@@ -839,6 +801,117 @@ struct LedgerReadingTimeCell: View {
             }
         }
         .frame(width: width, alignment: .trailing)
+    }
+}
+
+struct LedgerIdentityNameLine: View {
+    private static let exposesGeometry = CommandLine.arguments.contains("--qa-ledger-geometry")
+
+    struct Badge {
+        let title: String
+        var icon: String? = nil
+        var outlined: Bool = false
+    }
+
+    let title: String
+    var accessibilityLabel: String? = nil
+    var ink: Color = .primary
+    var truncationMode: Text.TruncationMode = .tail
+    var minimumScaleFactor: CGFloat = 1
+    var nameLayoutPriority: Double = 1
+    var badge: Badge? = nil
+    var plan: String? = nil
+    let frameID: String
+    var namePart: LedgerFramePart = .name
+
+    var body: some View {
+        HStack(spacing: LedgerMetrics.nameGap) {
+            Text(title)
+                .font(PopoverLedgerType.name).kerning(PopoverLedgerType.nameKerning)
+                .foregroundStyle(ink)
+                .truncationMode(truncationMode)
+                .lineLimit(1)
+                .minimumScaleFactor(minimumScaleFactor)
+                .accessibilityLabel(accessibilityLabel ?? title)
+                .accessibilityIdentifier("ledger.account.name", isEnabled: Self.exposesGeometry)
+                .ledgerFrame(namePart, in: frameID)
+                .offset(y: LedgerMetrics.nameBaselineOffset)
+                .padding(.leading, -PopoverLedgerType.nameBearing(title))
+                .layoutPriority(nameLayoutPriority)
+            if let badge {
+                metadataChip(badge.title, icon: badge.icon, outlined: badge.outlined, part: .badge)
+                    .ledgerFrame(.badge, in: frameID)
+                    .offset(y: LedgerMetrics.nameCapCenterOffset)
+                    .layoutPriority(3)
+            }
+            if let plan {
+                metadataChip(plan, part: .plan)
+                    .ledgerFrame(.plan, in: frameID)
+                    .offset(y: LedgerMetrics.nameCapCenterOffset)
+                    .layoutPriority(2)
+            }
+        }
+        .accessibilityElement(children: Self.exposesGeometry ? .contain : .combine)
+        .accessibilityIdentifier("ledger.account.identity")
+    }
+
+    @ViewBuilder private func metadataChip(
+        _ title: String, icon: String? = nil, outlined: Bool = false, part: LedgerFramePart
+    ) -> some View {
+        let chip = LedgerChip(text: title, icon: icon, outlined: outlined).fixedSize()
+        if Self.exposesGeometry {
+            chip.accessibilityElement(children: .ignore)
+                .accessibilityLabel(title)
+                .accessibilityIdentifier("ledger.account.\(part.rawValue)")
+        } else {
+            chip
+        }
+    }
+}
+
+/// One help line under a name: the status sentence and its recovery chips. Only the line
+/// that carries the recovery message reports its frame, so `.helpLine` stays unique per row.
+struct LedgerHelpLine<Content: View>: View {
+    let frameID: String?
+    let content: Content
+
+    init(frameID: String?, @ViewBuilder content: () -> Content) {
+        self.frameID = frameID
+        self.content = content()
+    }
+
+    var body: some View {
+        content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: LedgerMetrics.detailRowHeight)
+            .modifier(OptionalLedgerFrame(part: .helpLine, frameID: frameID))
+    }
+}
+
+private struct OptionalLedgerFrame: ViewModifier {
+    let part: LedgerFramePart
+    let frameID: String?
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if let frameID { content.ledgerFrame(part, in: frameID) } else { content }
+    }
+}
+
+struct LedgerHelpLineText: View {
+    let message: String
+    var spoken: String? = nil
+    var tip: String? = nil
+    let frameID: String
+
+    var body: some View {
+        PDSHelpText(message)
+            .lineLimit(1)
+            .accessibilityLabel(spoken ?? message)
+            .accessibilityIdentifier("ledger.account.helpLine")
+            .ledgerHelpLeadingInk(message)
+            .ledgerFrame(.status, in: frameID)
+            .ledgerHoverTip(tip ?? message)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
