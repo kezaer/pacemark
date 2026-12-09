@@ -1009,7 +1009,7 @@ for look in light dark; do
         "$qa" ax tree --window settings > "$tree"
         grep -Fq 'Sources for 100 (T3 Code)' "$tree"
         grep -Fq '~/.codex-t3/pro100' "$tree"
-        grep -Eq 'AXStaticText +CLI$' "$tree"
+        grep -Eq 'AXStaticText (accounts[.]row[.]name)? +CLI$' "$tree"
         capture_window "$out/merged-$look.png" settings
         printf '<figure><img src="merged-%s.png" alt="Merged ChatGPT sources"><figcaption>Merged sources (%s)</figcaption></figure>\n' \
             "$look" "$look" >> "$out/index.html"
@@ -1046,7 +1046,7 @@ import json
 import sys
 
 words = " ".join(word["text"] for word in json.load(sys.stdin))
-for status in ("Off in T3", "Signed out"):
+for status in ("Off in T3", "Not tracked"):
     if status not in words:
         sys.exit(f"The screenshot is missing the {status} status.")
 '

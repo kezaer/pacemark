@@ -102,7 +102,7 @@ struct DemoFixtureTests {
         #expect(DemoFixture.multiFixture(for: .windowUnavailable).accounts.count == 2)
         #expect(DemoFixture.multiFixture(for: .bankedResets).accounts.count == 5)
         #expect(DemoFixture.multiFixture(for: .bankedNames).accounts.count == 5)
-        #expect(DemoFixture.multiFixture(for: .bankedColumns).accounts.count == 18)
+        #expect(DemoFixture.multiFixture(for: .bankedColumns).accounts.count == 20)
         #expect(DemoFixture.multiFixture(for: .fiveProviders).accounts.count == 5)
         #expect(DemoFixture.multiFixture(for: .copilotNoReading).accounts.count == 2)
         #expect(DemoFixture.multiFixture(for: .sixProviders).accounts.count == DemoFixture.registeredProviderOrder.count)

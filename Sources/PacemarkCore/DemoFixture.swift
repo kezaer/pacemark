@@ -1384,6 +1384,9 @@ extension DemoFixture {
                             fiveHour: 26, weekly: 30),
             ]
         case .bankedColumns:
+            // The popover plans its columns from each row's first-draw height, before readings
+            // load. Twenty accounts clear the 640 pt cap by that measure with room to spare;
+            // eighteen stopped clearing it when #123 narrowed the account gap.
             pairs = [
                 demoAccount(provider: .codex, id: "codex-main", label: "100", plan: "Prolite",
                             fiveHour: 9, weekly: 36, bankedResets: 4,
@@ -1391,7 +1394,7 @@ extension DemoFixture {
                             capturedSecondsAgo: 11 * 60, builtIn: true),
                 demoAccount(provider: .codex, id: "codex-200", label: "200", plan: "Pro",
                             fiveHour: 18, weekly: 30, bankedResets: 4),
-            ] + Array(generatedAccounts(provider: .codex, count: 15).dropFirst()) + [
+            ] + Array(generatedAccounts(provider: .codex, count: 17).dropFirst()) + [
                 demoAccount(provider: .codex, id: "codex-qa", label: "QA", plan: "Prolite",
                             fiveHour: 28, weekly: 52, bankedResets: 6),
                 demoAccount(provider: .codex, id: "codex-billing-team", label: "billing-team", plan: "Pro",
